@@ -56,15 +56,46 @@ function makeEnv(overrides: Partial<AdminArtworkEnv> = {}) {
   } as AdminArtworkEnv & { BUCKET: Bucket };
 }
 
-function withWireSpeciesTraits(content: unknown) {
+const VALID_PROMPT =
+  "Painterly tabletop RPG character illustration, vertical 3:4 portrait: A female smith in her late forties with a broad-shouldered sturdy build, square jaw, prominent brow, warm hazel eyes, thick chestnut braid pinned with an iron bodkin, soot-smudged olive skin with faint forearm burn scars, wearing a heavy waxed leather apron over a rolled linen tunic, working at craft gear viewed from the side in three-quarter length framing from a subtle low-angle perspective, focused composed expression, warm hearthside glow. Cohesive fantasy palette. No text, watermarks, borders or UI.";
+
+function withWireEnrichment(content: unknown) {
   if (
     content &&
     typeof content === "object" &&
     !Array.isArray(content) &&
-    "attireAndAccessories" in content &&
-    !("speciesTraits" in content)
+    "prompt" in content &&
+    "identity" in content
   ) {
-    return { ...content, speciesTraits: null };
+    const rec = content as {
+      prompt: string;
+      identity: Record<string, unknown>;
+    };
+    return {
+      prompt: rec.prompt,
+      identity:
+        "speciesTraits" in rec.identity
+          ? rec.identity
+          : { ...rec.identity, speciesTraits: null },
+    };
+  }
+  if (
+    content &&
+    typeof content === "object" &&
+    !Array.isArray(content) &&
+    "attireAndAccessories" in content
+  ) {
+    const id = content as Record<string, string>;
+    const isApolonia = id.attireAndAccessories?.includes(
+      "forensic audit badge",
+    );
+    const prompt = isApolonia
+      ? `Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female Filipino forensic accountant in her ${id.apparentAge}, ${id.physique}, ${id.faceMorphology}, ${id.hairAndGrooming}, ${id.complexionAndMarks}, wearing ${id.attireAndAccessories}, three-quarter length framing, subtle low-angle perspective, focused composed expression, warm ambient lighting. Cohesive contemporary palette. No text, watermarks, borders or UI.`
+      : `Painterly tabletop RPG character illustration, vertical 3:4 portrait: A ${id.presentation} smith in her ${id.apparentAge}, ${id.physique}, ${id.faceMorphology}, ${id.hairAndGrooming}, ${id.complexionAndMarks}, wearing ${id.attireAndAccessories}, three-quarter length framing, subtle low-angle perspective, focused composed expression, warm ambient lighting. Cohesive fantasy palette. No text, watermarks, borders or UI.`;
+    return {
+      prompt,
+      identity: "speciesTraits" in id ? id : { ...id, speciesTraits: null },
+    };
   }
   return content;
 }
@@ -74,7 +105,7 @@ function openAiJsonResponse(content: unknown, status = 200) {
     JSON.stringify({
       choices: [
         {
-          message: { content: JSON.stringify(withWireSpeciesTraits(content)) },
+          message: { content: JSON.stringify(withWireEnrichment(content)) },
         },
       ],
       usage: { prompt_tokens: 10, completion_tokens: 20 },
@@ -89,7 +120,7 @@ function geminiJsonResponse(content: unknown, status = 200) {
       candidates: [
         {
           content: {
-            parts: [{ text: JSON.stringify(withWireSpeciesTraits(content)) }],
+            parts: [{ text: JSON.stringify(withWireEnrichment(content)) }],
           },
         },
       ],
@@ -106,9 +137,11 @@ function auditActions(env: { BUCKET: Bucket }) {
 }
 
 describe("admin artwork identity enrichment", () => {
-  it("enriches a valid identity via luna-fast and records metadata-only audit entry", async () => {
+  it("enriches a valid identity and prompt via luna-fast and records metadata-only audit entry", async () => {
     const env = makeEnv();
-    const fetchImpl = vi.fn(async () => openAiJsonResponse(VALID_IDENTITY));
+    const fetchImpl = vi.fn(async () =>
+      openAiJsonResponse({ prompt: VALID_PROMPT, identity: VALID_IDENTITY }),
+    );
 
     const res = await handleAdminRoutes(
       new Request("https://example.test/api/admin/artwork/identity", {
@@ -128,6 +161,7 @@ describe("admin artwork identity enrichment", () => {
     const body = await res?.json();
     expect(body).toEqual({
       status: "ready",
+      prompt: VALID_PROMPT,
       identity: VALID_IDENTITY,
       meta: {
         schemaVersion: 1,
@@ -193,6 +227,7 @@ describe("admin artwork identity enrichment", () => {
 
     expect(result).toEqual({
       status: "ready",
+      prompt: expect.any(String),
       identity: VALID_IDENTITY,
       meta: {
         schemaVersion: 1,
@@ -240,6 +275,7 @@ describe("admin artwork identity enrichment", () => {
       );
       expect(result).toEqual({
         status: "ready",
+        prompt: expect.any(String),
         identity: VALID_IDENTITY,
         meta: {
           schemaVersion: 1,
@@ -277,6 +313,7 @@ describe("admin artwork identity enrichment", () => {
       expect(fetchImpl).toHaveBeenCalledTimes(1);
       expect(result).toEqual({
         status: "ready",
+        prompt: expect.any(String),
         identity: VALID_IDENTITY,
         meta: {
           schemaVersion: 1,
@@ -325,6 +362,7 @@ describe("admin artwork identity enrichment", () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
         status: "fallback",
+        prompt: null,
         identity: null,
         meta: {
           schemaVersion: 1,
@@ -359,6 +397,7 @@ describe("admin artwork identity enrichment", () => {
     expect(unconfiguredRes.status).toBe(200);
     expect(await unconfiguredRes.json()).toEqual({
       status: "fallback",
+      prompt: null,
       identity: null,
       meta: {
         schemaVersion: 1,
@@ -409,6 +448,7 @@ describe("admin artwork identity enrichment", () => {
     });
     expect(exhaustedRes).toEqual({
       status: "fallback",
+      prompt: null,
       identity: null,
       meta: {
         schemaVersion: 1,
@@ -611,5 +651,70 @@ describe("admin artwork identity enrichment", () => {
     expect(await piiRes.json()).toMatchObject({
       error: { code: "INVALID_REQUEST" },
     });
+  });
+
+  it("forwards clauses, collectionSummary, previousIdentitySummary, and preservedIdentity and repairs prompt-only contradictions (#5975)", async () => {
+    const env = makeEnv();
+    const promptInvalidFirst = {
+      prompt:
+        "Painterly tabletop RPG character illustration, vertical 3:4 portrait: A female smith with focused-calm expression in tight close-up framing wearing heavy boots., Cohesive fantasy palette. No text, watermarks, borders or UI.",
+      identity: VALID_IDENTITY,
+    };
+    const repaired = {
+      prompt:
+        "Painterly tabletop RPG character illustration, vertical 3:4 portrait: A middle-aged female smith in her late forties with a broad-shouldered build, square jaw, hazel eyes, thick chestnut braid with an iron pin, soot-smudged olive skin with faint forearm marks, wearing a waxed leather apron over rolled linen sleeves, side view working at craft gear in three-quarter framing, low-angle perspective, focused expression, warm ambient glow. Cohesive fantasy palette. No text, watermarks, borders or UI.",
+      identity: VALID_IDENTITY,
+    };
+
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(openAiJsonResponse(promptInvalidFirst))
+      .mockResolvedValueOnce(openAiJsonResponse(repaired));
+
+    const res = await handleAdminArtworkIdentity(
+      new Request("https://example.test/api/admin/artwork/identity", {
+        method: "POST",
+        body: JSON.stringify({
+          ...CANDIDATE,
+          clauses: {
+            pose: "working on craft gear at a bench, viewed from the side",
+            framing: "three-quarter length framing from knees up",
+            cameraAngle: "subtle low-angle perspective looking slightly upward",
+            expression: "focused, composed expression",
+            age: "weathered middle-aged adult",
+            physique: "broad-shouldered, sturdy build",
+            genderPresentation: "female presentation",
+            lightingMood: "warm candlelight and hearthside amber glow",
+          },
+          collectionSummary:
+            "Collection NPCs (4, fantasy): overrepresented optional motifs to vary: facial scar (3/4).",
+          preservedIdentity: VALID_IDENTITY,
+        }),
+      }),
+      env,
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe("ready");
+    expect(body.prompt).toBe(repaired.prompt);
+    expect(body.meta.promptVersion).toBe(NPC_VISUAL_IDENTITY_PROMPT_VERSION);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    const firstReq = JSON.parse(
+      String((fetchImpl.mock.calls[0] as [unknown, RequestInit])[1].body),
+    );
+    expect(firstReq.messages[1].content).toContain(
+      "working on craft gear at a bench",
+    );
+    expect(firstReq.messages[1].content).toContain(
+      "Preserved character identity",
+    );
+
+    const repairReq = JSON.parse(
+      String((fetchImpl.mock.calls[1] as [unknown, RequestInit])[1].body),
+    );
+    expect(repairReq.messages[3].content).toContain("focused-calm");
   });
 });

@@ -11,6 +11,8 @@ import {
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   parseCatalogue,
 } from "@codex/adventure-artwork-engine";
+import { buildPortraitCollectionSummary } from "@codex/adventure-artwork-engine/curation";
+import type { OpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
 import {
   handleAdminRoutes,
   type AdminRouteDeps,
@@ -65,6 +67,9 @@ const VALID_IDENTITY = {
   complexionAndMarks: "wind-tanned skin with a crescent eyebrow scar",
   attireAndAccessories: "salt-stained navy coat with brass harbour insignia",
 };
+
+const VALID_LLM_PROMPT =
+  "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An androgynous pirate official in their mid thirties, lean wiry build, sharp cheekbones, flinty grey eyes, auburn hair braided tightly beneath a tricorn, wind-tanned skin with a crescent eyebrow scar, wearing a salt-stained navy coat with brass harbour insignia, seated behind a carved timber desk, waist-up half-body framing, eye-level camera angle, focused expression, warm ambient glow. Cohesive pirate palette. No text, watermarks, borders or UI.";
 
 function makeWebp(width: number, height: number, length = 2000): Blob {
   const bytes = new Uint8Array(Math.max(length, 32));
@@ -234,19 +239,31 @@ async function listAuditEntries(
   return rows;
 }
 
-describe("NPC visual identity cross-layer contract (#5955)", () => {
-  it("enriches identity, reuses it across /generate, uploads variants, and persists provenance in D1 without audit prose leaks", async () => {
+describe("NPC visual identity cross-layer contract (#5955, #5975)", () => {
+  it("feeds collectionSummary from existing assets, authors { prompt, identity } in /identity, preserves prompt into D1, and supports Vary composition + manual edits", async () => {
     const { env, bucket, sqlite } = makeEnv();
-    const openAiFetch = vi.fn(async (url: string) => {
+    const capturedUserMessages: string[] = [];
+    const capturedImagePrompts: string[] = [];
+    const variatedPrompt =
+      "Painterly tabletop RPG character illustration, vertical 3:4 portrait: The same androgynous pirate official in their mid thirties, lean wiry build, sharp cheekbones, flinty grey eyes, auburn hair braided tightly beneath a tricorn, wind-tanned skin with a crescent eyebrow scar, salt-stained navy coat with brass harbour insignia, leaning forward mid-negotiation across a timber counter, three-quarter length framing, subtle low-angle perspective, wry smile, crisp rim lighting. Cohesive pirate palette. No text, watermarks, borders or UI.";
+    let chatCall = 0;
+
+    const openAiFetch = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/chat/completions")) {
+        chatCall += 1;
+        const reqBody = JSON.parse(String(init?.body ?? "{}"));
+        capturedUserMessages.push(String(reqBody.messages?.[1]?.content ?? ""));
         return new Response(
           JSON.stringify({
             choices: [
               {
                 message: {
                   content: JSON.stringify({
-                    ...VALID_IDENTITY,
-                    speciesTraits: null,
+                    prompt: chatCall === 1 ? VALID_LLM_PROMPT : variatedPrompt,
+                    identity: {
+                      ...VALID_IDENTITY,
+                      speciesTraits: null,
+                    },
                   }),
                 },
               },
@@ -257,6 +274,8 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
         );
       }
       if (url.endsWith("/images/generations")) {
+        const reqBody = JSON.parse(String(init?.body ?? "{}"));
+        capturedImagePrompts.push(String(reqBody.prompt ?? ""));
         return new Response(JSON.stringify({ data: [{ b64_json: "AQID" }] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
@@ -271,22 +290,78 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     const studio = new ArtworkStudioService(fetcher, WORKER_BASE);
     const catalogue = new ArtworkCatalogueService(fetcher, WORKER_BASE);
 
+    const existingPeer: OpenCatalogueAsset = buildStudioCatalogueAsset({
+      seed: PIRATE_SEED,
+      id: "npc-pirate-official-98",
+      alt: "Existing pirate official.",
+      prompt: "Existing pirate official portrait.",
+      intendedComposition: {
+        pose: "seated-command",
+        framing: "waist-up",
+        cameraAngle: "eye-level",
+        expression: "focused-calm",
+        age: "adult",
+        physique: "lean-wiry",
+        genderPresentation: "androgynous",
+        lightingMood: "warm-ambient",
+      },
+      visualIdentity: {
+        schemaVersion: 1,
+        promptVersion: 2,
+        source: "llm",
+        model: "luna-fast",
+        identity: VALID_IDENTITY,
+      },
+      date: "2026-12-10",
+      preview: {
+        key: "adventure-artwork/peer-prev.webp",
+        url: "https://assets.codexcryptica.com/adventure-artwork/peer-prev.webp",
+        sha256: "a".repeat(64),
+        bytes: 1200,
+        width: 240,
+        height: 320,
+        existed: false,
+      },
+      display: {
+        key: "adventure-artwork/peer-disp.webp",
+        url: "https://assets.codexcryptica.com/adventure-artwork/peer-disp.webp",
+        sha256: "b".repeat(64),
+        bytes: 4800,
+        width: 768,
+        height: 1024,
+        existed: false,
+      },
+    });
+    const peer2: OpenCatalogueAsset = {
+      ...structuredClone(existingPeer),
+      id: "npc-pirate-official-97",
+    };
+
     const planned = planNpcHousePrompt(PIRATE_SEED, {
-      catalogue: [],
+      catalogue: [existingPeer, peer2],
       variantIndex: 0,
     });
+    const proposal = studioSeedToProposal(PIRATE_SEED);
+    const collectionSummary = buildPortraitCollectionSummary(
+      [existingPeer, peer2],
+      proposal,
+    );
+    expect(collectionSummary).toContain("Collection NPCs (2, pirate)");
+
     const candidate = toNpcIdentityCandidate(
-      studioSeedToProposal(PIRATE_SEED),
+      proposal,
       planned.plan.composition,
       planned.plan.clauses,
     );
 
     const enriched = await studio.enrichIdentity(ADMIN_TOKEN, {
       ...candidate,
+      collectionSummary,
       reviewer: "alice",
     });
     expect(enriched).toEqual({
       status: "ready",
+      prompt: VALID_LLM_PROMPT,
       identity: VALID_IDENTITY,
       meta: {
         schemaVersion: 1,
@@ -295,36 +370,72 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
         model: "luna-fast",
       },
     });
+    expect(capturedUserMessages[0]).toContain("Collection context");
+    expect(capturedUserMessages[0]).toContain("auburn hair (2/2)");
 
-    const enrichedPlan = planNpcHousePrompt(PIRATE_SEED, {
-      catalogue: [],
-      variantIndex: 0,
-      identity: enriched.identity!,
-      composition: planned.plan.composition,
+    // Vary composition preserves identity and sends preservedIdentity
+    const variedPlan = planNpcHousePrompt(PIRATE_SEED, {
+      catalogue: [existingPeer, peer2],
+      variantIndex: 1,
+      lockedAxes: {
+        age: planned.plan.composition.age,
+        physique: planned.plan.composition.physique,
+        genderPresentation: planned.plan.composition.genderPresentation,
+      },
     });
+    const varied = await studio.enrichIdentity(ADMIN_TOKEN, {
+      ...toNpcIdentityCandidate(
+        proposal,
+        variedPlan.plan.composition,
+        variedPlan.plan.clauses,
+      ),
+      preservedIdentity: enriched.identity!,
+      reviewer: "alice",
+    });
+    expect(varied.prompt).toBe(variatedPrompt);
+    expect(capturedUserMessages[1]).toContain("Preserved character identity");
+
+    // Generate uses LLM prompt verbatim (no assemblePortraitFromClauses overwrite)
     const generated = await studio.generate(ADMIN_TOKEN, {
-      prompt: enrichedPlan.prompt,
+      prompt: varied.prompt!,
       orientation: "portrait",
       quality: "high",
       proposalKey: PIRATE_SEED.key,
       reviewer: "alice",
-      visualIdentity: enriched.identity!,
-      visualIdentityMeta: enriched.meta,
+      npcCandidate: toNpcIdentityCandidate(
+        proposal,
+        variedPlan.plan.composition,
+        variedPlan.plan.clauses,
+      ),
+      visualIdentity: varied.identity!,
+      visualIdentityMeta: varied.meta,
     });
     expect(generated.image).toBe("AQID");
-    expect(generated.visualIdentity).toEqual(VALID_IDENTITY);
-    expect(generated.identityMeta).toMatchObject({ source: "llm" });
-    // Only 1 LLM chat completions call + 1 image generation call (reused pre-rolled identity)
+    expect(capturedImagePrompts[0]).toBe(variatedPrompt);
+
+    // Manual edit + Regenerate Image preserves edited prompt verbatim with 0 LLM calls
+    const manualPrompt = "Operator hand-edited portrait prompt override.";
+    await studio.generate(ADMIN_TOKEN, {
+      prompt: manualPrompt,
+      promptEdited: true,
+      orientation: "portrait",
+      quality: "high",
+      proposalKey: PIRATE_SEED.key,
+      reviewer: "alice",
+    });
+    expect(capturedImagePrompts[1]).toBe(manualPrompt);
+
+    // 2 LLM chat completions calls (enrich + vary) + 2 image generation calls
     expect(
       openAiFetch.mock.calls.filter(([u]) =>
         String(u).endsWith("/chat/completions"),
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(
       openAiFetch.mock.calls.filter(([u]) =>
         String(u).endsWith("/images/generations"),
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
 
     const assetId = nextFreeId(PIRATE_SEED, new Set());
     const display = await studio.uploadVariant(
@@ -346,9 +457,9 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       seed: PIRATE_SEED,
       id: assetId,
       alt: "Harbourmaster portrait",
-      prompt: enrichedPlan.prompt,
+      prompt: variatedPrompt,
       model: generated.model,
-      intendedComposition: planned.plan.composition,
+      intendedComposition: variedPlan.plan.composition,
       visualIdentity: toVisualIdentityProvenance(
         generated.visualIdentity!,
         generated.identityMeta!,
@@ -367,6 +478,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       .prepare("SELECT asset FROM artwork_catalogue_assets WHERE asset_id = ?")
       .get(assetId) as { asset: string };
     const storedAsset = JSON.parse(row.asset);
+    expect(storedAsset.provenance.prompt).toBe(variatedPrompt);
     expect(storedAsset.provenance.visualIdentity).toEqual({
       schemaVersion: 1,
       promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
@@ -374,7 +486,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       model: "luna-fast",
       identity: VALID_IDENTITY,
     });
-    expect(() => parseCatalogue([storedAsset])).not.toThrow();
+    expect(() => parseCatalogue([existingPeer, storedAsset])).not.toThrow();
 
     const audits = await listAuditEntries(bucket);
     const serializedAudits = JSON.stringify(audits);
@@ -382,6 +494,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
     expect(audits.some((a) => a.action === "artwork.generate")).toBe(true);
     expect(serializedAudits).not.toContain("sharp cheekbones");
     expect(serializedAudits).not.toContain("navy coat");
+    expect(serializedAudits).not.toContain("hand-edited");
   });
 
   it("falls back cleanly to procedural prompt on LLM failure and persists fallback provenance in D1", async () => {
@@ -483,8 +596,11 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
               {
                 message: {
                   content: JSON.stringify({
-                    ...VALID_IDENTITY,
-                    speciesTraits: null,
+                    prompt: VALID_LLM_PROMPT,
+                    identity: {
+                      ...VALID_IDENTITY,
+                      speciesTraits: null,
+                    },
                   }),
                 },
               },
@@ -497,7 +613,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       if (url.endsWith("/images/generations")) {
         imageCalls += 1;
         const body = JSON.parse(String(init?.body ?? "{}"));
-        expect(body.prompt).toContain("sharp cheekbones");
+        expect(body.prompt).toBe(VALID_LLM_PROMPT);
         if (imageCalls === 1) {
           return new Response(
             JSON.stringify({ error: { message: "Image backend busy" } }),
@@ -539,7 +655,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       }),
     ).rejects.toMatchObject({ status: 502 });
 
-    // Second attempt succeeds and returns identity when sent npcCandidate or pre-rolled identity
+    // Second attempt succeeds and returns LLM-authored prompt directly
     const second = await studio.generate(ADMIN_TOKEN, {
       prompt: planned.prompt,
       orientation: "portrait",
@@ -548,7 +664,7 @@ describe("NPC visual identity cross-layer contract (#5955)", () => {
       npcCandidate: candidate,
     });
     expect(second.visualIdentity).toEqual(VALID_IDENTITY);
-    expect(second.prompt).toContain("sharp cheekbones");
+    expect(second.prompt).toBe(VALID_LLM_PROMPT);
 
     // Reusing the returned identity skips LLM enrichment
     const third = await studio.generate(ADMIN_TOKEN, {

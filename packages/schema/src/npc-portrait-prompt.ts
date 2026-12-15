@@ -1,6 +1,13 @@
-import type { AdminNpcVisualIdentity } from "./admin-artwork";
+import {
+  NPC_COLLECTION_SUMMARY_MAX_CHARS,
+  NPC_PORTRAIT_PROMPT_MAX_CHARS,
+  NPC_PORTRAIT_PROMPT_MIN_CHARS,
+  NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS,
+  type AdminNpcVisualIdentity,
+} from "./admin-artwork";
 import {
   PORTRAIT_ANCESTRY_TOKENS,
+  genreStyleBucket,
   type BuildNpcSubjectTextOptions,
   type NpcIdentityCandidateData,
   type NpcIdentityLlmMessage,
@@ -51,15 +58,13 @@ function extractHairPhrase(
     : null;
   if (texture === "bald") return "bald head";
 
-  const colours =
-    isExplicitRequestedFacet(hairColour) && hairColour.values.length > 0
-      ? joinWithAnd(hairColour.values.map((v) => v.replaceAll("-", " ")))
-      : "";
-  const formattedTexture = texture ? texture.replaceAll("-", " ") : "";
-  if (colours && formattedTexture) return `${colours} ${formattedTexture} hair`;
-  if (colours) return `${colours} hair`;
-  if (formattedTexture) return `${formattedTexture} hair`;
-  return null;
+  const colours = isExplicitRequestedFacet(hairColour)
+    ? joinWithAnd(hairColour.values.map((v) => v.replaceAll("-", " ")))
+    : "";
+  const parts = [colours, texture ? texture.replaceAll("-", " ") : ""].filter(
+    Boolean,
+  );
+  return parts.length > 0 ? `${parts.join(" ")} hair` : null;
 }
 
 function extractAppearancePhrases(
@@ -103,18 +108,39 @@ function extractRequestedIdentitySlices(
   };
 }
 
-/** Builds a short non-identifying facial/hair summary so "New identity" avoids repeating the same person. */
+function trimAtBoundary(value: string, max: number): string {
+  const collapsed = value.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= max) return collapsed;
+  const slice = collapsed.slice(0, max);
+  const commaIdx = slice.lastIndexOf(",");
+  const spaceIdx = slice.lastIndexOf(" ");
+  const cut =
+    commaIdx >= Math.floor(max * 0.55)
+      ? commaIdx
+      : spaceIdx >= Math.floor(max * 0.55)
+        ? spaceIdx
+        : max;
+  return slice
+    .slice(0, cut)
+    .replace(/[,;\s]+$/, "")
+    .trim();
+}
+
+/** Builds a compact labeled facial/hair/skin/gear summary within 400 chars so "New identity" avoids repeating the same person. */
 export function summarizeNpcVisualIdentity(
   identity: AdminNpcVisualIdentity,
 ): string {
-  return [
-    identity.faceMorphology,
-    identity.hairAndGrooming,
-    identity.complexionAndMarks,
-  ]
-    .join("; ")
-    .slice(0, 200)
-    .trim();
+  const parts = [
+    `age: ${trimAtBoundary(identity.apparentAge, 40)}`,
+    `face: ${trimAtBoundary(identity.faceMorphology, 90)}`,
+    `hair: ${trimAtBoundary(identity.hairAndGrooming, 82)}`,
+    `skin: ${trimAtBoundary(identity.complexionAndMarks, 82)}`,
+    `gear: ${trimAtBoundary(identity.attireAndAccessories, 65)}`,
+  ];
+  const joined = parts.join("; ");
+  return joined.length <= NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS
+    ? joined
+    : trimAtBoundary(joined, NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS);
 }
 
 function buildIdentityContextMessageLines(
@@ -183,46 +209,98 @@ function buildIdentityContextMessageLines(
   return lines;
 }
 
-/** Constructs bounded system + user messages for worker-side LLM visual identity generation. */
+function formatCompositionLines(candidate: NpcIdentityCandidateData): string[] {
+  const c = candidate.composition;
+  const clauses = candidate.clauses;
+  const line = (
+    axis: string,
+    raw: string,
+    clause: string | null | undefined,
+    fallbackNote?: string,
+  ) => {
+    const text =
+      clause?.trim() || (fallbackNote ? `${raw} (${fallbackNote})` : raw);
+    return `  - ${axis}: ${text}`;
+  };
+
+  return [
+    "Locked composition & framing (honour every axis without contradicting or duplicating them):",
+    line("age", c.age, clauses?.age),
+    line(
+      "genderPresentation",
+      c.genderPresentation,
+      clauses?.genderPresentation,
+    ),
+    line("physique", c.physique, clauses?.physique),
+    line("expression", c.expression, clauses?.expression),
+    line("pose", c.pose, clauses?.pose),
+    line("framing", c.framing, clauses?.framing),
+    line("cameraAngle", c.cameraAngle, clauses?.cameraAngle),
+    line(
+      "lightingMood",
+      c.lightingMood,
+      clauses?.lightingMood,
+      "explicit source lighting; honour it cleanly",
+    ),
+  ];
+}
+
+/** Constructs bounded system + user messages for worker-side LLM visual identity + prompt authoring. */
 export function buildNpcVisualIdentityMessages(
   candidate: NpcIdentityCandidateData,
   previousSummary?: string,
 ): NpcIdentityLlmMessage[] {
-  const cues = [
-    ...candidate.requiredDemographic,
-    ...candidate.requiredPrimary,
-    ...candidate.optionalCues,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const paletteLabel = `cohesive ${candidate.genre.replaceAll("-", " ")} palette`;
+  const effectivePrevious =
+    candidate.previousSummary?.trim() || previousSummary?.trim() || "";
+  const collectionSummary = candidate.collectionSummary?.trim() || "";
 
   const lines = [
-    `Genre: ${candidate.genre}`,
+    `Genre & style bucket: ${candidate.genre} (${genreStyleBucket(candidate.genre)}; ${paletteLabel})`,
     `Archetype: ${candidate.archetype}`,
-    `Required & optional cues: ${cues || "none"}`,
-    `Locked composition axes: age=${candidate.composition.age}, physique=${candidate.composition.physique}, genderPresentation=${candidate.composition.genderPresentation}, expression=${candidate.composition.expression}, pose=${candidate.composition.pose}, framing=${candidate.composition.framing}, cameraAngle=${candidate.composition.cameraAngle}, lightingMood=${candidate.composition.lightingMood}`,
+    `Required demographic cues: ${candidate.requiredDemographic.filter(Boolean).join(", ") || "none"}`,
+    `Required ancestry & role cues: ${candidate.requiredPrimary.filter(Boolean).join(", ") || "none"}`,
+    `Optional character, gear & setting cues (weave naturally in prose; never echo raw token lists): ${candidate.optionalCues.filter(Boolean).join(", ") || "none"}`,
     ...(candidate.identityContext
       ? buildIdentityContextMessageLines(candidate.identityContext)
       : []),
+    ...formatCompositionLines(candidate),
+    `Portrait format & negative constraints: Start with "Painterly tabletop RPG character illustration, vertical 3:4 portrait:" and end with "${paletteLabel}. No text, watermarks, borders or UI."`,
   ];
-  if (previousSummary?.trim()) {
+
+  if (candidate.preservedIdentity) {
     lines.push(
-      `Previous identity to avoid repeating: ${previousSummary.trim().slice(0, 200)}`,
+      `Preserved character identity (keep age, presentation, physique, face, hair, complexion, species traits, and attire consistent; adapt ONLY pose, expression, framing, camera angle, and lighting to the new locked composition): ${JSON.stringify(candidate.preservedIdentity)}`,
     );
+  } else {
+    if (effectivePrevious) {
+      lines.push(
+        `Previous identity to avoid repeating: ${effectivePrevious.slice(0, NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS)}`,
+      );
+    }
+    if (collectionSummary) {
+      lines.push(
+        `Collection context (avoid overrepresented optional motifs while preserving all required cues): ${collectionSummary.slice(0, NPC_COLLECTION_SUMMARY_MAX_CHARS)}`,
+      );
+    }
   }
+
   lines.push(
-    "Respond with a single JSON object matching the visual identity schema.",
+    "Respond with a single JSON object matching the { prompt, identity } schema.",
   );
 
   return [
     {
       role: "system",
       content: [
-        "You design distinctive visual identities for tabletop RPG character portraits so characters never share the same face.",
-        "Return ONLY valid JSON matching the schema: apparentAge, physique, presentation, faceMorphology, hairAndGrooming, complexionAndMarks, attireAndAccessories, and optional speciesTraits (omit or null for humans).",
-        "Give concrete, grounded facial structure, hair, skin/marks, and role-appropriate attire details. Match all locked age, gender presentation, physique, ancestry, feature cues, and genre era strictly.",
-        "Preserve any requested nationality, cultural heritage, fantasy ancestry, and explicit requested appearance traits faithfully. Never stereotype or assume skin tone, facial structure, hair texture, attire, or personality from nationality or cultural heritage alone; treat unspecified, optional, ambiguous, contradictory, or historical-unknown dimensions as open creative choices for a coherent individual, and never override explicit requested appearance traits.",
-        "Never use generic filler ('generic', 'typical', 'average', 'unspecified') or art/camera boilerplate ('painterly', '3:4', 'no text', 'watermark'). Keep the whole JSON concise (under 1,200 bytes).",
+        "You design distinctive visual identities and complete, ready-to-render portrait prompts for tabletop RPG characters so characters never share the same face.",
+        `Return ONLY valid JSON with two keys: "prompt" (a single cohesive image-generation prompt, ${NPC_PORTRAIT_PROMPT_MIN_CHARS}-${NPC_PORTRAIT_PROMPT_MAX_CHARS} chars) and "identity" (compact provenance metadata under 1,200 bytes: apparentAge, physique, presentation, faceMorphology, hairAndGrooming, complexionAndMarks, attireAndAccessories, and speciesTraits or null for humans).`,
+        'Author "prompt" as fluid, concrete visual prose starting with "Painterly tabletop RPG character illustration, vertical 3:4 portrait:" and ending with the genre palette and "No text, watermarks, borders or UI." Mention each required demographic, ancestry, role, expression, pose, framing, camera angle, and lighting detail once (keeping every required ancestry and role word explicitly by name) without duplicating clauses or leaking raw internal slugs or unpunctuated token lists (turn cues like cord, knot, cutlass into natural phrases).',
+        "Match all locked age, gender presentation, physique, ancestry, feature cues, and genre era strictly. When only broad adult is locked, vary adult ages broadly across twenties, thirties, forties, and fifties+.",
+        "Ordinary, unmarked skin and understated appearances are valid and welcome; for complexionAndMarks, most characters have ordinary unmarked skin, and distinguishing marks, jewellery, religious symbols, and ornate hair styling are optional and must not be added as defaults unless requested.",
+        "Crop and lighting coherence: describe only anatomy, clothing, and gear visible or plausible in the locked framing (in tight close-up or chest-up crops, omit out-of-frame legs, feet, boots, tails, and waist pouches; never depict bare or furred feet together with boots unless barefoot is requested; keep one coherent primary light source unless requested).",
+        "Preserve any requested nationality, cultural heritage, fantasy ancestry, and explicit requested appearance traits faithfully. Never stereotype or assume skin tone, facial structure, hair texture, attire, or personality from nationality or cultural heritage alone; treat unspecified, optional, ambiguous, contradictory, or historical-unknown dimensions as open creative choices, and never override explicit requested appearance traits.",
+        "Never use generic filler ('generic', 'typical', 'average', 'unspecified', 'ordinary looking') or put art/camera boilerplate inside identity fields.",
       ].join(" "),
     },
     {

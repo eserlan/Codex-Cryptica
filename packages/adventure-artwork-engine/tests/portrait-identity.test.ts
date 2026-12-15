@@ -17,6 +17,7 @@ import {
   planNpcPortraitComposition,
   summarizeNpcVisualIdentity,
   toIntendedPortraitIdentity,
+  validateNpcPortraitEnrichment,
   validateNpcVisualIdentity,
   type NpcVisualIdentity,
   type PortraitProposalInput,
@@ -85,6 +86,8 @@ const makeIdentity = (
 describe("portrait visual identity schema & exports", () => {
   it("keeps portrait-identity prompt and validator helpers off the root package entry", () => {
     expect("validateNpcVisualIdentity" in rootExports).toBe(false);
+    expect("validateNpcPortraitEnrichment" in rootExports).toBe(false);
+    expect("buildPortraitCollectionSummary" in rootExports).toBe(false);
     expect("assembleNpcPortraitPrompt" in rootExports).toBe(false);
     expect("buildNpcVisualIdentityMessages" in rootExports).toBe(false);
     expect("getNpcVisualIdentityJsonSchema" in rootExports).toBe(false);
@@ -154,11 +157,19 @@ describe("portrait visual identity schema & exports", () => {
     ).toThrow();
   });
 
-  it("exposes a flat JSON schema without $ref for LLM structured output", () => {
+  it("exposes a flat OpenAI-strict JSON schema without $ref or maxLength for LLM structured output", () => {
     const schema = getNpcVisualIdentityJsonSchema();
+    const serialized = JSON.stringify(schema);
     expect(schema.type).toBe("object");
-    expect(JSON.stringify(schema)).not.toContain("$ref");
-    expect(schema.required).toEqual([
+    expect(schema.additionalProperties).toBe(false);
+    expect(serialized).not.toContain("$ref");
+    expect(serialized).not.toContain("maxLength");
+    expect(schema.required).toEqual(["prompt", "identity"]);
+    const identitySchema = (
+      schema.properties as Record<string, Record<string, unknown>>
+    ).identity!;
+    expect(identitySchema.additionalProperties).toBe(false);
+    expect(identitySchema.required).toEqual([
       "apparentAge",
       "physique",
       "presentation",
@@ -512,7 +523,7 @@ describe("buildNpcVisualIdentityMessages & assembleNpcPortraitPrompt", () => {
       );
     }
 
-    // Accepts legacy promptVersion 1 alongside promptVersion 2
+    // Accepts legacy promptVersion 1 alongside promptVersion 2 and 3
     expect(
       NpcVisualIdentityProvenanceSchema.parse({
         schemaVersion: 1,
@@ -522,5 +533,23 @@ describe("buildNpcVisualIdentityMessages & assembleNpcPortraitPrompt", () => {
         identity: makeIdentity(),
       }).promptVersion,
     ).toBe(1);
+
+    // Re-exported validateNpcPortraitEnrichment works through ./curation
+    const enrichmentRes = validateNpcPortraitEnrichment(
+      {
+        prompt:
+          "Painterly tabletop RPG character illustration, vertical 3:4 portrait: An adult female human smith in her late thirties, broad-shouldered build, square jaw, hazel eyes, chestnut braid, soot-smudged olive skin, leather apron, side view working at craft gear in three-quarter framing, eye-level angle, warm hearth glow. Cohesive fantasy palette. No text, watermarks, borders or UI.",
+        identity: makeIdentity(),
+      },
+      makeProposal(),
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "female",
+          physique: "broad-stocky",
+        },
+      },
+    );
+    expect(enrichmentRes.ok).toBe(true);
   });
 });

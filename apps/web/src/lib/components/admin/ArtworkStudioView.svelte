@@ -9,7 +9,7 @@
     ArtworkGapType,
     OpenCatalogueAsset,
   } from "@codex/adventure-artwork-engine/gaps-contract";
-  import { ARTWORK_ID_PATTERN, type AdminNpcVisualIdentityMeta } from "schema";
+  import type { AdminNpcVisualIdentityMeta } from "schema";
   import type { ArtworkCatalogueService } from "#lib/services/admin/artwork-catalogue.js";
   import type { ArtworkGapsService } from "#lib/services/admin/artwork-gaps.js";
   import {
@@ -19,13 +19,8 @@
     housePrompt,
     nextFreeId,
     orientationFor,
-    parseCueInput,
-    parseStudioCrop,
     planNpcHousePrompt,
-    publishStudioToCatalogue,
-    studioSeedToProposal,
     suggestedAlt,
-    validateStudioDraftForPublish,
     type ArtworkQuality,
     type ArtworkStudioService,
     type StudioGeneratedMeta,
@@ -35,7 +30,20 @@
     formatAdminFailure,
     formatGenerationFailure,
   } from "#lib/services/admin/artwork-studio-errors.js";
-  import { resolveStudioIdentity } from "#lib/services/admin/artwork-studio-identity.js";
+  import {
+    EMPTY_CUE_INPUTS,
+    clearStudioSeedIdentityCache,
+    cueInputsFromSeed,
+    deriveSeedFromInputs,
+    executeStudioPublish,
+    lockIdentityAxes,
+    resolveStudioSeedInitialState,
+    runStudioCompositionVariation,
+    runStudioIdentityEnrichment,
+    studioIdProblem,
+    type LockedIdentityAxes,
+    type StudioCueInputs,
+  } from "#lib/services/admin/artwork-studio-flow.js";
   import type { EncodedVariant } from "#lib/services/admin/webp-variants.js";
   import {
     browserSessionStorage,
@@ -77,15 +85,7 @@
   const existingIds = $derived(new Set(catalogue.map((a) => a.id)));
   let type = $state<ArtworkGapType>("npc");
   let genre = $state<ArtworkCatalogueGenre>("fantasy");
-  let cueInputs = $state({
-    primary: "",
-    demographic: "",
-    setting: "",
-    mood: "",
-    time: "",
-    feature: "",
-    excludes: "",
-  });
+  let cueInputs = $state<StudioCueInputs>({ ...EMPTY_CUE_INPUTS });
   let id = $state("");
   let alt = $state("");
   let prompt = $state("");
@@ -97,6 +97,7 @@
   let identityState = $state<StudioIdentityState>("idle");
   let acceptedIdentity = $state<NpcVisualIdentity | null>(null);
   let identityMeta = $state<AdminNpcVisualIdentityMeta | null>(null);
+  let lockedIdentityAxes = $state<LockedIdentityAxes | null>(null);
   let generating = $state(false);
   let publishing = $state(false);
   let error = $state("");
@@ -115,49 +116,29 @@
   let disposed = false;
   const tracker = createObjectUrlTracker(() => disposed);
 
-  const parsed = $derived({
-    primary: parseCueInput(cueInputs.primary),
-    demographic: parseCueInput(cueInputs.demographic),
-    setting: parseCueInput(cueInputs.setting),
-    mood: parseCueInput(cueInputs.mood),
-    time: parseCueInput(cueInputs.time),
-    feature: parseCueInput(cueInputs.feature),
-    excludes: parseCueInput(cueInputs.excludes),
-  });
-  const cueErrors = $derived(Object.values(parsed).flatMap((f) => f.invalid));
-  const currentSeed = $derived<StudioSeed>({
-    key: seed.key,
-    ...(seed.gapKey ? { gapKey: seed.gapKey } : {}),
-    type,
-    genre,
-    primaryCues: parsed.primary.cues,
-    demographicCues: type === "npc" ? parsed.demographic.cues : [],
-    settingCues: parsed.setting.cues,
-    moodCues: parsed.mood.cues,
-    timeCues: parsed.time.cues,
-    featureCues: type === "npc" ? parsed.feature.cues : [],
-    excludes: parsed.excludes.cues,
-    ...(type === "npc" && seed.identityContext
-      ? { identityContext: seed.identityContext }
-      : {}),
-  });
+  const derivedSeed = $derived(
+    deriveSeedFromInputs(seed, type, genre, cueInputs),
+  );
+  const cueErrors = $derived(derivedSeed.cueErrors);
+  const currentSeed = $derived(derivedSeed.seed);
   const npcPlan = $derived(
     type === "npc"
       ? planNpcHousePrompt(currentSeed, {
           catalogue,
           variantIndex,
-          identity: acceptedIdentity,
+          ...(lockedIdentityAxes ? { lockedAxes: lockedIdentityAxes } : {}),
         })
       : null,
   );
-  const idProblem = $derived.by(() => {
-    const trimmed = id.trim();
-    if (!ARTWORK_ID_PATTERN.test(trimmed))
-      return "ID must match <prefix>-<genre>-<name>-NN.";
-    if (existingIds.has(trimmed))
-      return `"${trimmed}" already exists in catalogue.`;
-    return "";
-  });
+  const idProblem = $derived(studioIdProblem(id, existingIds));
+  const canPublish = $derived(
+    !publishing &&
+      !generating &&
+      !idProblem &&
+      cueErrors.length === 0 &&
+      Boolean(alt.trim()) &&
+      !publishedId,
+  );
 
   function clearGenerated() {
     tracker.revokeAll();
@@ -175,23 +156,21 @@
     clearGenerated();
     type = next.type;
     genre = next.genre;
-    cueInputs = {
-      primary: next.primaryCues.join(", "),
-      demographic: next.demographicCues.join(", "),
-      setting: next.settingCues.join(", "),
-      mood: next.moodCues.join(", "),
-      time: next.timeCues.join(", "),
-      feature: next.featureCues.join(", "),
-      excludes: next.excludes.join(", "),
-    };
+    cueInputs = cueInputsFromSeed(next);
     id = nextFreeId(next, existingIds);
     alt = next.alt ?? suggestedAlt(next);
     variantIndex = 0;
-    acceptedIdentity = null;
-    identityMeta = null;
-    identityState = "idle";
-    promptDirty = Boolean(next.prompt);
-    prompt = next.prompt ?? housePrompt(next, { catalogue, variantIndex: 0 });
+    const init = resolveStudioSeedInitialState(
+      identityStorage,
+      next,
+      catalogue,
+    );
+    acceptedIdentity = init.acceptedIdentity;
+    identityMeta = init.identityMeta;
+    lockedIdentityAxes = init.lockedIdentityAxes;
+    identityState = init.identityState;
+    promptDirty = init.promptDirty;
+    prompt = init.prompt;
     error = "";
     notice = "";
   }
@@ -211,62 +190,127 @@
   });
 
   function resetToBlank() {
+    clearStudioSeedIdentityCache(
+      identityStorage,
+      currentSeed,
+      catalogue,
+      npcPlan ? $state.snapshot(npcPlan.plan.composition) : null,
+    );
     const next = blankStudioSeed("npc", "fantasy");
+    clearStudioSeedIdentityCache(identityStorage, next, catalogue);
+    lockedIdentityAxes = null;
     onnewartwork(next);
     lastSeedKey = next.key;
     applySeed(next);
   }
 
   function syncPromptFromFields() {
+    if (
+      acceptedIdentity ||
+      identityMeta ||
+      lockedIdentityAxes ||
+      identityState !== "idle"
+    ) {
+      acceptedIdentity = null;
+      identityMeta = null;
+      lockedIdentityAxes = null;
+      identityState = "idle";
+    }
     if (!promptDirty) {
       prompt = housePrompt(currentSeed, {
         catalogue,
         variantIndex,
-        identity: acceptedIdentity,
       });
     }
     if (!seed.alt) alt = suggestedAlt(currentSeed);
     if (!publishedId) id = nextFreeId(currentSeed, existingIds);
   }
 
-  function varyComposition() {
-    if (generating || publishing || type !== "npc") return;
-    variantIndex += 1;
-    promptDirty = false;
-    prompt = housePrompt(currentSeed, {
-      catalogue,
-      variantIndex,
-      identity: acceptedIdentity,
-    });
-  }
-
-  async function enrichWithAi() {
-    if (generating || publishing || type !== "npc" || !npcPlan) return;
+  function startNpcIdentityAbort(): AbortController {
     identityController?.abort();
     const req = new AbortController();
     identityController = req;
     identityState = "loading";
-    const resolved = await resolveStudioIdentity({
+    notice = "";
+    return req;
+  }
+
+  function applyIdentityOutcome(res: {
+    readonly identity: NpcVisualIdentity | null;
+    readonly meta: AdminNpcVisualIdentityMeta | null;
+    readonly status: "ready" | "fallback";
+    readonly prompt: string;
+    readonly notice?: string;
+    readonly lockedAxes?: LockedIdentityAxes | null;
+  }) {
+    acceptedIdentity = res.identity;
+    identityMeta = res.meta ?? identityMeta;
+    identityState = res.status;
+    if (res.lockedAxes !== undefined) lockedIdentityAxes = res.lockedAxes;
+    promptDirty = false;
+    prompt = res.prompt;
+    if (res.notice !== undefined) notice = res.notice;
+  }
+
+  function isNpcIdentityActionBlocked(): boolean {
+    return generating || publishing || type !== "npc";
+  }
+
+  async function varyComposition() {
+    if (isNpcIdentityActionBlocked()) return;
+    variantIndex += 1;
+    const lockedAxes = lockedIdentityAxes
+      ? $state.snapshot(lockedIdentityAxes)
+      : null;
+    if (!acceptedIdentity) {
+      promptDirty = false;
+      prompt = planNpcHousePrompt(currentSeed, {
+        catalogue,
+        variantIndex,
+        ...(lockedAxes ? { lockedAxes } : {}),
+      }).prompt;
+      return;
+    }
+    const preserved = $state.snapshot(acceptedIdentity);
+    const req = startNpcIdentityAbort();
+    const outcome = await runStudioCompositionVariation({
       service: studioService,
       storage: identityStorage,
       token,
-      proposal: studioSeedToProposal(currentSeed),
-      composition: $state.snapshot(npcPlan.plan.composition),
-      reviewer,
-      forceRoll: true,
-      signal: req.signal,
-    });
-    if (disposed || req.signal.aborted || !resolved) return;
-    acceptedIdentity = resolved.identity;
-    identityMeta = resolved.meta;
-    identityState = resolved.status;
-    promptDirty = false;
-    prompt = housePrompt(currentSeed, {
+      seed: currentSeed,
       catalogue,
       variantIndex,
-      identity: resolved.identity,
-      composition: $state.snapshot(npcPlan.plan.composition),
+      lockedAxes,
+      preservedIdentity: preserved,
+      reviewer,
+      signal: req.signal,
     });
+    if (outcome && !disposed && !req.signal.aborted) {
+      applyIdentityOutcome({ ...outcome, status: "ready" });
+    }
+  }
+
+  async function enrichWithAi() {
+    if (isNpcIdentityActionBlocked()) return;
+    const previousIdentity = acceptedIdentity
+      ? $state.snapshot(acceptedIdentity)
+      : null;
+    const req = startNpcIdentityAbort();
+    lockedIdentityAxes = null;
+    const outcome = await runStudioIdentityEnrichment({
+      service: studioService,
+      storage: identityStorage,
+      token,
+      seed: currentSeed,
+      catalogue,
+      variantIndex,
+      previousIdentity,
+      reviewer,
+      signal: req.signal,
+    });
+    if (outcome && !disposed && !req.signal.aborted) {
+      applyIdentityOutcome(outcome);
+    }
   }
 
   function applyGenerationOutcome(
@@ -276,17 +320,25 @@
       acceptedIdentity = outcome.resolvedIdentity.identity;
       identityMeta = outcome.resolvedIdentity.meta;
       identityState = outcome.resolvedIdentity.status;
+      if (
+        outcome.resolvedIdentity.status === "ready" &&
+        outcome.meta.composition
+      ) {
+        lockedIdentityAxes = lockIdentityAxes(outcome.meta.composition);
+      }
     }
-    if (outcome.updatedPrompt) prompt = outcome.updatedPrompt;
-    ({
-      sourceUrl,
-      variants,
-      variantUrls,
-      meta: generatedMeta,
-      defaultReview: identityReview,
-    } = outcome);
-    if (outcome.auditFailed)
+    if (outcome.updatedPrompt) {
+      prompt = outcome.updatedPrompt;
+      promptDirty = false;
+    }
+    sourceUrl = outcome.sourceUrl;
+    variants = outcome.variants;
+    variantUrls = outcome.variantUrls;
+    generatedMeta = outcome.meta;
+    identityReview = outcome.defaultReview;
+    if (outcome.auditFailed) {
       notice = "Generated, but the audit log could not record it.";
+    }
   }
 
   function buildGenerationArgs(signal: AbortSignal) {
@@ -298,6 +350,7 @@
       isDisposed: () => disposed,
       token,
       seed: currentSeed,
+      catalogue,
       quality,
       reviewer,
       prompt,
@@ -331,55 +384,36 @@
     }
   }
 
-  function validatePublishInputs() {
-    if (!variants || !generatedMeta || publishing || generating) return null;
-    if (idProblem || cueErrors.length) return null;
-    const crop = parseStudioCrop(cropX, cropY);
-    const problem = validateStudioDraftForPublish({
-      seed: currentSeed,
-      id: id.trim(),
-      alt: alt.trim(),
-      variants,
-      meta: generatedMeta,
-      identityReview,
-      crop,
-      reviewer,
-      existingIds,
-    });
-    if (problem) {
-      error = problem;
-      return null;
-    }
-    return { variants, meta: generatedMeta, crop };
-  }
-
   async function publish() {
-    const draft = validatePublishInputs();
-    if (!draft) return;
+    if (!canPublish || !variants || !generatedMeta) return;
     publishing = true;
     error = "";
     notice = "";
     try {
-      const result = await publishStudioToCatalogue({
+      const res = await executeStudioPublish({
         studioService,
         catalogueService,
         gapsService,
         identityStorage,
         token,
         seed: currentSeed,
-        id: id.trim(),
-        alt: alt.trim(),
-        variants: draft.variants,
-        meta: draft.meta,
+        id,
+        alt,
+        cropX,
+        cropY,
+        variants,
+        meta: generatedMeta,
         identityReview,
-        crop: draft.crop,
         reviewer,
+        existingIds,
       });
-      publishedId = result.asset.id;
-      notice = result.gapResolved
-        ? `Published ${result.asset.id} to D1 catalogue and resolved gap.`
-        : `Published ${result.asset.id} to D1 catalogue.`;
-      await onpublished(result.asset, result.gapResolved);
+      if (!res.ok) {
+        if (res.error) error = res.error;
+        return;
+      }
+      publishedId = res.asset.id;
+      notice = res.notice;
+      await onpublished(res.asset, res.gapResolved);
     } catch (cause) {
       error = formatAdminFailure(
         cause,
@@ -434,7 +468,7 @@
       meta={identityMeta}
       identityContext={seed.identityContext}
       disabled={generating || publishing}
-      onvary={varyComposition}
+      onvary={() => void varyComposition()}
       onenrich={() => void enrichWithAi()}
     />
   {/if}
@@ -448,12 +482,7 @@
     {generating}
     {publishing}
     hasVariants={Boolean(variants)}
-    canPublish={!publishing &&
-      !generating &&
-      !idProblem &&
-      cueErrors.length === 0 &&
-      Boolean(alt.trim()) &&
-      !publishedId}
+    {canPublish}
     published={Boolean(publishedId)}
     {variants}
     {sourceUrl}

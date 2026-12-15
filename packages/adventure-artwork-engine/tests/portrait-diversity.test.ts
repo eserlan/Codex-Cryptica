@@ -321,4 +321,38 @@ describe("portrait diversity engine", () => {
     const emptySubject = formatNpcPortraitPrompt(prop, "   ");
     expect(emptySubject.prompt).toContain("fixer");
   });
+
+  it("keeps age, physique, and genderPresentation invariant across variantIndex when lockedAxes is supplied", () => {
+    const prop = makeProposal({
+      key: "npc:fantasy:rogue:half-elf+rogue:any",
+      genre: "fantasy",
+      archetype: "half-elf+rogue",
+      requiredPrimary: ["half-elf", "rogue"],
+      requiredDemographic: [],
+    });
+    const base = planNpcPortraitComposition(prop, { variantIndex: 0 });
+    const lockedAxes = {
+      age: base.composition.age,
+      physique: base.composition.physique,
+      genderPresentation: base.composition.genderPresentation,
+    };
+
+    const seenPoses = new Set<string>();
+    const seenFramings = new Set<string>();
+    for (let variantIndex = 0; variantIndex < 6; variantIndex += 1) {
+      const varied = planNpcPortraitComposition(prop, {
+        variantIndex,
+        lockedAxes,
+      });
+      expect(varied.composition.age).toBe(lockedAxes.age);
+      expect(varied.composition.physique).toBe(lockedAxes.physique);
+      expect(varied.composition.genderPresentation).toBe(
+        lockedAxes.genderPresentation,
+      );
+      seenPoses.add(varied.composition.pose);
+      seenFramings.add(varied.composition.framing);
+    }
+    expect(seenPoses.size).toBeGreaterThanOrEqual(2);
+    expect(seenFramings.size).toBeGreaterThanOrEqual(2);
+  });
 });

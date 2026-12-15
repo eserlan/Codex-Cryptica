@@ -1,5 +1,4 @@
 import {
-  assemblePortraitFromClauses,
   assemblePortraitPromptText,
   buildNpcSubjectText,
   extractExplicitAncestry,
@@ -118,7 +117,7 @@ export async function resolveGenerateIdentity(
       remainingTimeoutMs: timeoutMs,
     };
   }
-  if (!input.npcCandidate) {
+  if (input.promptEdited || !input.npcCandidate) {
     return {
       prompt: input.prompt,
       promptOverridden: false,
@@ -145,16 +144,8 @@ export async function resolveGenerateIdentity(
   }
   const remainingTimeoutMs = Math.max(1, timeoutMs - (Date.now() - startedAt));
   if (enrichment.status === "ready") {
-    const prompt = assemblePortraitFromClauses(
-      input.npcCandidate.proposal,
-      buildNpcSubjectText(input.npcCandidate.proposal, {
-        includeExplicitAppearance: false,
-      }),
-      enrichment.identity,
-      input.npcCandidate.clauses ?? null,
-    );
     return {
-      prompt,
+      prompt: enrichment.prompt,
       visualIdentity: enrichment.identity,
       identityMeta: enrichment.meta,
       promptOverridden: true,

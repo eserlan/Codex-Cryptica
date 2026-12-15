@@ -4,11 +4,13 @@ import type {
   NpcVisualIdentityProvenance,
   ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
-import type {
-  NpcVisualIdentity,
-  PortraitCompositionChip,
-  PortraitCompositionPlan,
+import {
+  buildPortraitCollectionSummary,
+  type NpcVisualIdentity,
+  type PortraitCompositionChip,
+  type PortraitCompositionPlan,
 } from "@codex/adventure-artwork-engine/curation";
+import type { OpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
 import {
   normalizeAdminActor,
   type AdminNpcVisualIdentityMeta,
@@ -146,6 +148,7 @@ export class ArtworkStudioService extends AdminConsoleService {
     return this.call<
       {
         status: "ready" | "fallback";
+        prompt: string | null;
         identity: NpcVisualIdentity | null;
         meta: AdminNpcVisualIdentityMeta;
       } & Audited
@@ -162,6 +165,7 @@ export class ArtworkStudioService extends AdminConsoleService {
     token: string,
     input: {
       prompt: string;
+      promptEdited?: boolean;
       orientation: ArtworkOrientation;
       quality: ArtworkQuality;
       proposalKey: string;
@@ -257,6 +261,7 @@ export interface ExecuteStudioGenerationOptions {
   readonly isDisposed: () => boolean;
   readonly token: string;
   readonly seed: StudioSeed;
+  readonly catalogue?: readonly OpenCatalogueAsset[];
   readonly quality: ArtworkQuality;
   readonly reviewer: string;
   readonly prompt: string;
@@ -273,6 +278,7 @@ function syncGeneratedIdentity(
   opts: ExecuteStudioGenerationOptions,
   identity: NpcVisualIdentity | null | undefined,
   meta: AdminNpcVisualIdentityMeta | undefined,
+  prompt: string | null | undefined,
 ): StudioGenerationOutcome["resolvedIdentity"] {
   if (!opts.composition || !meta) return undefined;
   const nextIdentity = identity ?? null;
@@ -281,7 +287,12 @@ function syncGeneratedIdentity(
     opts.storage,
     opts.seed.key,
     opts.composition,
-    { status, identity: nextIdentity, meta },
+    {
+      status,
+      prompt: status === "ready" ? (prompt ?? null) : null,
+      identity: nextIdentity,
+      meta,
+    },
     opts.seed.identityContext,
   );
   return { identity: nextIdentity, meta, status };
@@ -309,23 +320,39 @@ function buildGeneratedMeta(
   };
 }
 
+function canAttachStudioNpcCandidate(
+  opts: ExecuteStudioGenerationOptions,
+): boolean {
+  if (opts.seed.type !== "npc" || !opts.composition) return false;
+  if (opts.identityMeta?.source === "fallback") return false;
+  return Boolean(opts.identity) || !opts.promptDirty;
+}
+
+function buildStudioNpcCandidate(
+  opts: ExecuteStudioGenerationOptions,
+): NpcIdentityCandidateInput | undefined {
+  if (!opts.composition || !canAttachStudioNpcCandidate(opts)) return undefined;
+  const proposal = studioSeedToProposal(opts.seed);
+  const collectionSummary = opts.identity
+    ? undefined
+    : buildPortraitCollectionSummary(opts.catalogue ?? [], proposal);
+  return {
+    ...toNpcIdentityCandidate(proposal, opts.composition, opts.planClauses),
+    ...(collectionSummary ? { collectionSummary } : {}),
+  };
+}
+
 function buildStudioGeneratePayload(opts: ExecuteStudioGenerationOptions) {
-  const inlineCandidate =
-    opts.seed.type === "npc" && opts.composition && !opts.identity
-      ? toNpcIdentityCandidate(
-          studioSeedToProposal(opts.seed),
-          opts.composition,
-          opts.planClauses,
-        )
-      : undefined;
+  const npcCandidate = buildStudioNpcCandidate(opts);
   const actor = opts.reviewer.trim();
   return {
     prompt: opts.prompt.trim(),
+    ...(opts.promptDirty ? { promptEdited: true } : {}),
     orientation: orientationFor(opts.seed.type),
     quality: opts.quality,
     proposalKey: opts.seed.key,
     ...(actor ? { reviewer: actor } : {}),
-    ...(inlineCandidate ? { npcCandidate: inlineCandidate } : {}),
+    ...(npcCandidate ? { npcCandidate } : {}),
     ...(opts.identity ? { visualIdentity: opts.identity } : {}),
     ...(opts.identityMeta ? { visualIdentityMeta: opts.identityMeta } : {}),
   };
@@ -361,6 +388,7 @@ export async function executeStudioGeneration(
       opts,
       result.visualIdentity,
       result.identityMeta,
+      result.prompt ?? sentPrompt,
     ),
     defaultReview:
       opts.seed.type === "npc"
