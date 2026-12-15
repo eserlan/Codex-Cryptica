@@ -18,6 +18,7 @@ import { extractVisualCueTokens, partitionVisualCues } from "./visual-cues";
 export interface LibrarySubject {
   type?: string;
   title?: string;
+  seed?: string;
   labels?: readonly string[];
   cues?: readonly string[];
   illustrationId?: string;
@@ -63,6 +64,7 @@ export function selectIllustration(
     subject.labels?.slice(0, 24).map((label) => label.slice(0, 120)) ?? [];
   const structuredCues = normalizeStructuredCues(subject.cues, aliases);
   const title = subject.title?.slice(0, 240);
+  const seed = subject.seed?.trim() || title?.trim() || undefined;
   if (["character", "npc", "person", "villain", "bbeg"].includes(type)) {
     return matchArtwork(assets, {
       type: "npc",
@@ -74,6 +76,7 @@ export function selectIllustration(
         aliases,
       }),
       ...(subject.npcIdentity ? { npcIdentity: subject.npcIdentity } : {}),
+      ...(seed ? { seed } : {}),
     });
   }
   if (["creature", "monster", "alien-race"].includes(type)) {
@@ -92,7 +95,12 @@ export function selectIllustration(
       )
     )
       return null;
-    return matchArtwork(assets, { type: "monster", genre, ...cues });
+    return matchArtwork(assets, {
+      type: "monster",
+      genre,
+      ...cues,
+      ...(seed ? { seed } : {}),
+    });
   }
   if (
     ![
@@ -124,5 +132,10 @@ export function selectIllustration(
       aliases,
     ),
   ]);
-  return matchArtwork(assets, { type: "location", genre, ...cues });
+  return matchArtwork(assets, {
+    type: "location",
+    genre,
+    ...cues,
+    ...(seed ? { seed } : {}),
+  });
 }
