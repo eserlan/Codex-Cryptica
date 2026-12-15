@@ -114,6 +114,10 @@ export const ArtworkGapReportSchema = z
     type: z.enum(ARTWORK_GAP_TYPES),
     requestedCues: z.array(cueSchema).min(1).max(16),
     demographicCues: z.array(demographicCueSchema).max(6).default([]),
+    featureCues: z.array(cueSchema).max(4).default([]),
+    settingCues: z.array(cueSchema).max(4).default([]),
+    moodCues: z.array(cueSchema).max(4).default([]),
+    timeCues: z.array(cueSchema).max(4).default([]),
     matchedAssetId: z
       .string()
       .regex(ARTWORK_ID_PATTERN)
@@ -140,6 +144,12 @@ export const ArtworkGapReportSchema = z
       ctx.addIssue({
         code: "custom",
         message: "demographicCues is only valid for npc gap reports",
+      });
+    }
+    if (report.type !== "npc" && report.featureCues.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "featureCues is only valid for npc gap reports",
       });
     }
   });
@@ -179,15 +189,42 @@ export function canonicalizeIdentityHints(
     : undefined;
 }
 
+function takeUniqueCategorized(
+  values: readonly string[] | undefined,
+  seen: Set<string>,
+): string[] {
+  const out: string[] = [];
+  for (const cue of sortedUnique(values ?? [])) {
+    if (seen.has(cue)) continue;
+    seen.add(cue);
+    out.push(cue);
+  }
+  return out;
+}
+
 export function canonicalizeGapReport(
   report: ArtworkGapReport,
 ): ArtworkGapReport {
   const identityHints = canonicalizeIdentityHints(report.identityHints);
+  const requestedCues = sortedUnique(report.requestedCues);
+  const seen = new Set<string>(requestedCues);
+  const demographicCues = takeUniqueCategorized(
+    report.demographicCues,
+    seen,
+  ) as DemographicCue[];
+  const featureCues = takeUniqueCategorized(report.featureCues, seen);
+  const settingCues = takeUniqueCategorized(report.settingCues, seen);
+  const moodCues = takeUniqueCategorized(report.moodCues, seen);
+  const timeCues = takeUniqueCategorized(report.timeCues, seen);
   return {
     genre: report.genre,
     type: report.type,
-    requestedCues: sortedUnique(report.requestedCues),
-    demographicCues: sortedUnique(report.demographicCues) as DemographicCue[],
+    requestedCues,
+    demographicCues,
+    featureCues,
+    settingCues,
+    moodCues,
+    timeCues,
     matchedAssetId: report.matchedAssetId ?? null,
     outcome: report.outcome,
     ...(identityHints ? { identityHints } : {}),
@@ -200,28 +237,49 @@ export interface GapKeyInput {
   readonly type: ArtworkGapType;
   readonly requestedCues: readonly string[];
   readonly demographicCues?: readonly string[];
+  readonly featureCues?: readonly string[];
+  readonly settingCues?: readonly string[];
+  readonly moodCues?: readonly string[];
+  readonly timeCues?: readonly string[];
   readonly matchedAssetId?: string | null;
   readonly outcome: GapOutcome;
   readonly identityHints?: IdentityHints;
 }
 
 export async function computeGapKey(input: GapKeyInput): Promise<string> {
-  const sortedRequested = sortedUnique(input.requestedCues).join(",");
-  const sortedDemographics = sortedUnique(input.demographicCues ?? []).join(
-    ",",
-  );
+  const requested = sortedUnique(input.requestedCues);
+  const seen = new Set<string>(requested);
+  const demographics = takeUniqueCategorized(input.demographicCues, seen);
+  const features = takeUniqueCategorized(input.featureCues, seen);
+  const settings = takeUniqueCategorized(input.settingCues, seen);
+  const moods = takeUniqueCategorized(input.moodCues, seen);
+  const times = takeUniqueCategorized(input.timeCues, seen);
   const hints = canonicalizeIdentityHints(input.identityHints);
   const canonicalHints = hints ? JSON.stringify(hints) : "";
-  const canonical = [
+  const parts = [
     input.environment,
     input.genre,
     input.type,
-    sortedRequested,
-    sortedDemographics,
+    requested.join(","),
+    demographics.join(","),
     input.matchedAssetId ?? "",
     input.outcome,
     canonicalHints,
-  ].join("|");
+  ];
+  if (
+    features.length > 0 ||
+    settings.length > 0 ||
+    moods.length > 0 ||
+    times.length > 0
+  ) {
+    parts.push(
+      features.join(","),
+      settings.join(","),
+      moods.join(","),
+      times.join(","),
+    );
+  }
+  const canonical = parts.join("|");
   const digest = await globalThis.crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(canonical),

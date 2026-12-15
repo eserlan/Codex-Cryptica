@@ -48,6 +48,24 @@ describe("gaps-contract (#5977)", () => {
       outcome: "fallback",
     });
     expect(validFallback.demographicCues).toEqual([]);
+    expect(validFallback.featureCues).toEqual([]);
+    expect(validFallback.settingCues).toEqual([]);
+    expect(validFallback.moodCues).toEqual([]);
+    expect(validFallback.timeCues).toEqual([]);
+
+    const validCategorized = ArtworkGapReportSchema.parse({
+      genre: "cyberpunk",
+      type: "npc",
+      requestedCues: ["corporate-agent"],
+      demographicCues: ["female", "adult"],
+      featureCues: ["wire-glasses", "scarred"],
+      settingCues: ["alley-wall"],
+      moodCues: ["neon-lit"],
+      timeCues: ["night"],
+      outcome: "missing",
+    });
+    expect(validCategorized.featureCues).toEqual(["wire-glasses", "scarred"]);
+    expect(validCategorized.settingCues).toEqual(["alley-wall"]);
 
     for (const bad of [
       {},
@@ -89,6 +107,27 @@ describe("gaps-contract (#5977)", () => {
         type: "location",
         requestedCues: ["tavern"],
         outcome: "missing",
+        featureCues: ["scarred"],
+      },
+      {
+        genre: "fantasy",
+        type: "monster",
+        requestedCues: ["dragon"],
+        outcome: "missing",
+        featureCues: ["scarred"],
+      },
+      {
+        genre: "fantasy",
+        type: "npc",
+        requestedCues: ["farmer"],
+        featureCues: ["a1", "b2", "c3", "d4", "e5"],
+        outcome: "missing",
+      },
+      {
+        genre: "fantasy",
+        type: "location",
+        requestedCues: ["tavern"],
+        outcome: "missing",
         identityHints: { complexion: "olive" },
       },
       {
@@ -101,6 +140,63 @@ describe("gaps-contract (#5977)", () => {
     ]) {
       expect(ArtworkGapReportSchema.safeParse(bad).success).toBe(false);
     }
+  });
+
+  it("canonicalizes categorized gap reports disjointly across fields and preserves legacy gapKey hashes when categories are empty", async () => {
+    const parsed = ArtworkGapReportSchema.parse({
+      genre: "cyberpunk",
+      type: "npc",
+      requestedCues: ["nomad", "nomad", "male"],
+      demographicCues: ["male", "adult", "adult"],
+      featureCues: ["scarred", "nomad", "wire-glasses"],
+      settingCues: ["alley", "scarred"],
+      moodCues: ["tense", "alley"],
+      timeCues: ["night", "tense"],
+      outcome: "missing",
+    });
+    expect(canonicalizeGapReport(parsed)).toEqual({
+      genre: "cyberpunk",
+      type: "npc",
+      requestedCues: ["male", "nomad"],
+      demographicCues: ["adult"],
+      featureCues: ["scarred", "wire-glasses"],
+      settingCues: ["alley"],
+      moodCues: ["tense"],
+      timeCues: ["night"],
+      matchedAssetId: null,
+      outcome: "missing",
+    });
+
+    // Legacy hash parity: empty categorized arrays match omitted arrays and match pre-0017 SHA-256
+    const legacyInput = {
+      environment: "production" as const,
+      genre: "fantasy" as const,
+      type: "npc" as const,
+      requestedCues: ["farmer", "human"],
+      demographicCues: ["female", "adult"],
+      matchedAssetId: null,
+      outcome: "missing" as const,
+    };
+    const legacyKey = await computeGapKey(legacyInput);
+    const emptyCategoriesKey = await computeGapKey({
+      ...legacyInput,
+      featureCues: [],
+      settingCues: [],
+      moodCues: [],
+      timeCues: [],
+    });
+    expect(emptyCategoriesKey).toBe(legacyKey);
+
+    const withFeature = await computeGapKey({
+      ...legacyInput,
+      featureCues: ["scarred"],
+    });
+    const withSetting = await computeGapKey({
+      ...legacyInput,
+      settingCues: ["scarred"],
+    });
+    expect(withFeature).not.toBe(legacyKey);
+    expect(withSetting).not.toBe(withFeature);
   });
 
   it("enforces strict IdentityHintsSchema bounds", () => {

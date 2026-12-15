@@ -229,6 +229,8 @@ describe("parseNpcResponse", () => {
       expect(instruction).toContain("attire/props");
       expect(instruction).toContain("time, lighting, or weather");
       expect(instruction).toContain("ancestry (if non-human)");
+      expect(instruction).toContain("kebab-case");
+      expect(instruction).toContain("do not split");
     }
     const humanOnlyInstruction = buildNpcPrompt(
       { role: "Detective", theme: "Modern Conspiracy", mode: "table-card" },

@@ -148,6 +148,8 @@ export interface PublicGeneratorCueInput {
   readonly blockedNames?: readonly unknown[];
   /** Generated prose (capitalised proper names scrubbed from untrusted visualCues). */
   readonly generatedText?: readonly unknown[];
+  /** Normalise space-separated multi-word visualCues to kebab-case (after name/userText scrubbing). */
+  readonly allowSpaceToKebab?: boolean;
   /** Maximum number of cues returned (default 16). */
   readonly limit?: number;
 }
@@ -207,6 +209,24 @@ function normalizeGeneratorField(
 }
 
 /**
+ * Suppresses cues whose hyphen-delimited tokens are a contiguous sub-span of
+ * another compound cue in the same list, preserving any cue in `protectedCues`.
+ */
+export function suppressCoveredComponentCues(
+  cues: readonly string[],
+  protectedCues?: ReadonlySet<string>,
+): string[] {
+  if (cues.length <= 1) return [...cues];
+  return cues.filter((cue) => {
+    if (protectedCues?.has(cue)) return true;
+    const wrapped = `-${cue}-`;
+    return !cues.some(
+      (other) => other !== cue && `-${other}-`.includes(wrapped),
+    );
+  });
+}
+
+/**
  * Privacy & hygiene filter for public generator cues (#5977).
  * Curated preset fields are only blocked by `title` and `blockedNames` (never
  * `userText` or `capitalisedNameTokens`). Model-reported `visualCues` also
@@ -230,12 +250,14 @@ export function sanitizePublicGeneratorCues(
     (input.generatedText ?? []).flatMap(capitalisedNameTokens),
   );
 
+  const curatedCues = new Set<string>();
   const cues = new Set<string>();
   const addFrom = (
     values: readonly unknown[] | undefined,
     blocked: ReadonlySet<string>,
     allowSpaceToKebab: boolean,
     enforceLimit: boolean,
+    targetCurated: boolean,
     nameTokens?: ReadonlySet<string>,
   ) => {
     for (const raw of values ?? []) {
@@ -248,19 +270,23 @@ export function sanitizePublicGeneratorCues(
         nameTokens,
       )) {
         cues.add(cue);
+        if (targetCurated) curatedCues.add(cue);
         if (enforceLimit && cues.size >= limit) return;
       }
     }
   };
 
-  addFrom(input.curatedFields, curatedBlocked, true, !isMonster);
+  addFrom(input.curatedFields, curatedBlocked, true, !isMonster, true);
   addFrom(
     input.visualCues,
     visualBlocked,
-    isMonster,
-    !isMonster,
+    Boolean(isMonster || input.allowSpaceToKebab),
+    false,
+    false,
     proseNameTokens,
   );
-  if (!isMonster) return [...cues];
+  if (!isMonster) {
+    return suppressCoveredComponentCues([...cues], curatedCues).slice(0, limit);
+  }
   return [...cues].sort(compareMonsterCuePriority).slice(0, limit);
 }

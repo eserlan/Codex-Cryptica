@@ -26,17 +26,38 @@ export interface VisualCueGroups {
   time?: string[];
 }
 
-const VISUAL_CUE_SHAPE = /^[a-z]+(?:[-'][a-z]+)*(?: [a-z]+(?:[-'][a-z]+)*)?$/;
+const VISUAL_CUE_SHAPE = /^[a-z]+(?:-[a-z]+)*(?: [a-z]+(?:-[a-z]+)*)?$/;
 const CREATURE_CUE_INPUT_SHAPE = /^[a-z]+(?:[ -][a-z]+)*$/;
+
+function pruneCoveredPrimaryTokens(cues: readonly string[]): string[] {
+  if (cues.length <= 1) return [...cues];
+  return cues.filter((cue) => {
+    const wrapped = `-${cue}-`;
+    return !cues.some(
+      (other) => other !== cue && `-${other}-`.includes(wrapped),
+    );
+  });
+}
+
+function normalizeValidVisualCue(value: unknown): string[] {
+  if (typeof value !== "string") return [];
+  const collapsed = value.trim().toLowerCase().replace(/\s+/g, " ");
+  if (
+    collapsed.length < 2 ||
+    collapsed.length > 24 ||
+    !VISUAL_CUE_SHAPE.test(collapsed)
+  ) {
+    return [];
+  }
+  return [collapsed.replace(/ /g, "-")];
+}
 
 function parseVisualCueArray(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
-  const cues = raw.flatMap((value) => {
-    if (typeof value !== "string") return [];
-    const cue = value.trim().toLowerCase().replace(/\s+/g, " ");
-    return cue.length <= 24 && VISUAL_CUE_SHAPE.test(cue) ? [cue] : [];
-  });
-  return [...new Set(cues)].slice(0, MAX_VISUAL_CUES);
+  return [...new Set(raw.flatMap(normalizeValidVisualCue))].slice(
+    0,
+    MAX_VISUAL_CUES,
+  );
 }
 
 /**
@@ -52,7 +73,9 @@ export function parseCategorizedVisualCues(
   const groups: VisualCueGroups = {};
   let hasAny = false;
   for (const category of VISUAL_CUE_CATEGORIES) {
-    const parsed = parseVisualCueArray(record[category]);
+    const parsedRaw = parseVisualCueArray(record[category]);
+    const parsed =
+      category === "primary" ? pruneCoveredPrimaryTokens(parsedRaw) : parsedRaw;
     if (parsed.length > 0) {
       groups[category] = parsed;
       hasAny = true;

@@ -242,4 +242,182 @@ describe("NPC feature cue placement", () => {
     });
     expect(checkStudioAsset(invalidAsset, new Set())).toContain("featureCues");
   });
+
+  it("seeds categorized NPC, location, scene, atmosphere, and monster gaps cleanly without duplicate cues or empty primaryCues", () => {
+    const baseGap = {
+      environment: "production" as const,
+      genre: "cyberpunk" as const,
+      demographicCues: [] as const,
+      matchedAssetId: null,
+      outcome: "missing" as const,
+      hits: 2,
+      status: "open" as const,
+      firstSeenAt: "2026-12-15T00:00:00Z",
+      lastSeenAt: "2026-12-15T00:00:00Z",
+    };
+
+    const makePreviewDisplay = (
+      id: string,
+      orientation: "portrait" | "landscape",
+    ) => ({
+      preview: {
+        key: `adventure-artwork/${id}-preview.webp`,
+        url: `https://assets.codexcryptica.com/adventure-artwork/${id}-preview.webp`,
+        sha256: "a".repeat(64),
+        bytes: 12000,
+        width: orientation === "portrait" ? 240 : 320,
+        height: orientation === "portrait" ? 320 : 180,
+        existed: false,
+      },
+      display: {
+        key: `adventure-artwork/${id}-display.webp`,
+        url: `https://assets.codexcryptica.com/adventure-artwork/${id}-display.webp`,
+        sha256: "b".repeat(64),
+        bytes: 80000,
+        width: orientation === "portrait" ? 768 : 1280,
+        height: orientation === "portrait" ? 1024 : 720,
+        existed: false,
+      },
+    });
+
+    const categorizedNpc = gapToStudioSeed({
+      ...baseGap,
+      gapKey: "gap-npc-categorized",
+      type: "npc",
+      requestedCues: ["corporate-agent", "corporate-clone"],
+      demographicCues: ["female", "adult"],
+      featureCues: ["wire-glasses", "scarred", "hooded", "cyber-arm", "extra"],
+      settingCues: ["alley-wall"],
+      moodCues: ["neon-lit"],
+      timeCues: ["night"],
+    });
+    expect(categorizedNpc.primaryCues).toEqual([
+      "corporate-agent",
+      "corporate-clone",
+    ]);
+    expect(categorizedNpc.featureCues).toEqual([
+      "wire-glasses",
+      "scarred",
+      "hooded",
+      "cyber-arm",
+    ]);
+    expect(categorizedNpc.settingCues).toEqual(["alley-wall"]);
+    expect(categorizedNpc.moodCues).toEqual(["neon-lit"]);
+    expect(categorizedNpc.timeCues).toEqual(["night"]);
+    const npcId = nextFreeId(categorizedNpc, new Set());
+    expect(
+      validateOpenCatalogueAsset(
+        buildStudioCatalogueAsset({
+          seed: categorizedNpc,
+          id: npcId,
+          alt: "Corporate agent clone.",
+          prompt: "Portrait of a corporate agent clone.",
+          date: "2026-12-15",
+          ...makePreviewDisplay(npcId, "portrait"),
+        }),
+      ).ok,
+    ).toBe(true);
+
+    const tavernLoc = gapToStudioSeed({
+      ...baseGap,
+      gapKey: "gap-loc-tavern",
+      type: "location",
+      genre: "fantasy",
+      requestedCues: ["tavern", "interior", "ominous", "night"],
+      featureCues: ["scarred"], // ignored on non-npc
+    });
+    expect(tavernLoc.primaryCues).toEqual(["tavern"]);
+    expect(tavernLoc.settingCues).toEqual(["interior"]);
+    expect(tavernLoc.moodCues).toEqual(["ominous"]);
+    expect(tavernLoc.timeCues).toEqual(["night"]);
+    expect(tavernLoc.featureCues).toEqual([]);
+    const locId = nextFreeId(tavernLoc, new Set());
+    expect(
+      validateOpenCatalogueAsset(
+        buildStudioCatalogueAsset({
+          seed: tavernLoc,
+          id: locId,
+          alt: "Ominous tavern interior at night.",
+          prompt: "Scene of an ominous tavern interior at night.",
+          date: "2026-12-15",
+          ...makePreviewDisplay(locId, "landscape"),
+        }),
+      ).ok,
+    ).toBe(true);
+
+    const framingOnlyLoc = gapToStudioSeed({
+      ...baseGap,
+      gapKey: "gap-loc-urban-night",
+      type: "location",
+      requestedCues: ["urban", "night"],
+    });
+    expect(framingOnlyLoc.primaryCues).toEqual(["urban", "night"]);
+    expect(framingOnlyLoc.settingCues).toEqual([]);
+    expect(framingOnlyLoc.timeCues).toEqual([]);
+    const urbanId = nextFreeId(framingOnlyLoc, new Set());
+    expect(
+      validateOpenCatalogueAsset(
+        buildStudioCatalogueAsset({
+          seed: framingOnlyLoc,
+          id: urbanId,
+          alt: "Urban night street.",
+          prompt: "Scene of an urban street at night.",
+          date: "2026-12-15",
+          ...makePreviewDisplay(urbanId, "landscape"),
+        }),
+      ).ok,
+    ).toBe(true);
+
+    const atmo = gapToStudioSeed({
+      ...baseGap,
+      gapKey: "gap-atmo",
+      type: "atmosphere",
+      genre: "horror",
+      requestedCues: ["ominous", "night"],
+    });
+    expect(atmo.primaryCues).toEqual(["ominous", "night"]);
+    expect(atmo.moodCues).toEqual([]);
+    expect(atmo.timeCues).toEqual([]);
+    const atmoId = nextFreeId(atmo, new Set());
+    expect(
+      validateOpenCatalogueAsset(
+        buildStudioCatalogueAsset({
+          seed: atmo,
+          id: atmoId,
+          alt: "Ominous night atmosphere.",
+          prompt: "Ominous night atmosphere.",
+          date: "2026-12-15",
+          ...makePreviewDisplay(atmoId, "landscape"),
+        }),
+      ).ok,
+    ).toBe(true);
+
+    const scene = gapToStudioSeed({
+      ...baseGap,
+      gapKey: "gap-scene",
+      type: "scene",
+      genre: "fantasy",
+      requestedCues: ["ambush", "forest", "ominous", "dusk"],
+    });
+    expect(scene.primaryCues).toEqual(["ambush"]);
+    expect(scene.settingCues).toEqual(["forest"]);
+    expect(scene.moodCues).toEqual(["ominous"]);
+    expect(scene.timeCues).toEqual(["dusk"]);
+
+    const monster = gapToStudioSeed({
+      ...baseGap,
+      gapKey: "gap-monster",
+      type: "monster",
+      genre: "fantasy",
+      requestedCues: ["chimera", "large"],
+      settingCues: ["desert"],
+      moodCues: ["ominous"],
+      timeCues: ["dusk"],
+    });
+    expect(monster.primaryCues).toEqual(["chimera", "large"]);
+    expect(monster.settingCues).toEqual(["desert"]);
+    expect(monster.moodCues).toEqual(["ominous"]);
+    expect(monster.timeCues).toEqual(["dusk"]);
+    expect(monster.featureCues).toEqual([]);
+  });
 });

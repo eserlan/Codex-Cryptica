@@ -5,6 +5,7 @@ import {
   matchArtworkWithEvidence,
   normalizeArtworkCues,
   normalizeMonsterCue,
+  partitionVisualCues,
   type ArtworkAliases,
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
@@ -57,8 +58,11 @@ const OPTIONAL_SUBJECT_CATEGORIES = [
   "timeCues",
 ] as const;
 
+const CATEGORY_MAX = 4;
+
 function optionalCategoryCues(
   subject: PublicGeneratorSubject,
+  aliases: ArtworkAliases | undefined,
 ): Partial<
   Pick<
     PublicGeneratorSubject,
@@ -67,10 +71,81 @@ function optionalCategoryCues(
 > {
   const extra: Record<string, string[]> = {};
   for (const key of OPTIONAL_SUBJECT_CATEGORIES) {
+    if (key === "featureCues" && subject.type !== "npc") continue;
     const values = subject[key];
-    if (values?.length) extra[key] = values;
+    if (!values?.length) continue;
+    const normalized = normalizeArtworkCues(values, 16, aliases);
+    if (normalized.length) extra[key] = normalized;
   }
   return extra;
+}
+
+type PartitionedCategories = Partial<
+  Record<"settingCues" | "moodCues" | "timeCues", readonly string[]>
+>;
+
+function collectBoundedCues(
+  values: readonly string[],
+  seen: Set<string>,
+  aliases: ArtworkAliases | undefined,
+): string[] {
+  if (!values.length) return [];
+  const out: string[] = [];
+  for (const cue of normalizeArtworkCues(values, 16, aliases)) {
+    if (seen.has(cue)) continue;
+    seen.add(cue);
+    out.push(cue);
+    if (out.length >= CATEGORY_MAX) break;
+  }
+  return out;
+}
+
+function normalizeSubjectCategories(
+  subject: PublicGeneratorSubject,
+  requestedCues: readonly string[],
+  aliases: ArtworkAliases | undefined,
+  extra: PartitionedCategories = {},
+) {
+  const seen = new Set<string>([
+    ...requestedCues,
+    ...(subject.type === "npc" ? subject.demographicCues : []),
+  ]);
+  const featureCues =
+    subject.type === "npc"
+      ? collectBoundedCues(subject.featureCues ?? [], seen, aliases)
+      : [];
+  const [settingCues, moodCues, timeCues] = (
+    ["settingCues", "moodCues", "timeCues"] as const
+  ).map((key) =>
+    collectBoundedCues(
+      [...(subject[key] ?? []), ...(extra[key] ?? [])],
+      seen,
+      aliases,
+    ),
+  ) as [string[], string[], string[]];
+  return { featureCues, settingCues, moodCues, timeCues };
+}
+
+function partitionLocationGapCues(
+  type: PublicGeneratorSubject["type"],
+  effectiveCues: string[],
+  aliases: ArtworkAliases | undefined,
+): { requestedCues: string[]; extra: PartitionedCategories } {
+  if (type !== "location") {
+    return { requestedCues: effectiveCues, extra: {} };
+  }
+  const partitioned = partitionVisualCues("location", effectiveCues, aliases);
+  if (partitioned.primaryCues.length === 0) {
+    return { requestedCues: effectiveCues, extra: {} };
+  }
+  return {
+    requestedCues: partitioned.primaryCues.slice(0, 16),
+    extra: {
+      settingCues: partitioned.settingCues,
+      moodCues: partitioned.moodCues,
+      timeCues: partitioned.timeCues,
+    },
+  };
 }
 
 function classifyGapOutcome(
@@ -78,13 +153,14 @@ function classifyGapOutcome(
   subject: PublicGeneratorSubject,
   primaryCues: readonly string[],
   assets: readonly ArtworkAsset[],
+  aliases: ArtworkAliases | undefined,
 ): { outcome: "exact" | GapOutcome; matchedAssetId: string | null } {
   const match = matchArtworkWithEvidence(assets, {
     type: subject.type,
     genre: genre as Parameters<typeof matchArtworkWithEvidence>[1]["genre"],
     primaryCues,
     demographicCues: subject.demographicCues,
-    ...optionalCategoryCues(subject),
+    ...optionalCategoryCues(subject, aliases),
     npcIdentity: subject.npcIdentity,
   });
   if (!match) {
@@ -122,22 +198,36 @@ function buildGapReport(
     subject,
     effectiveCues,
     assets,
+    aliases,
   );
   if (outcome === "exact") return null;
+
+  const { requestedCues, extra } = partitionLocationGapCues(
+    subject.type,
+    effectiveCues,
+    aliases,
+  );
+  const categorized = normalizeSubjectCategories(
+    subject,
+    requestedCues,
+    aliases,
+    extra,
+  );
 
   const raw: Record<string, unknown> = {
     genre,
     type: subject.type,
-    requestedCues: effectiveCues,
+    requestedCues,
+    ...categorized,
     matchedAssetId,
     outcome,
+    ...(subject.type === "npc" && subject.demographicCues.length > 0
+      ? { demographicCues: subject.demographicCues }
+      : {}),
+    ...(subject.type === "npc" && subject.identityHints !== undefined
+      ? { identityHints: subject.identityHints }
+      : {}),
   };
-  if (subject.type === "npc" && subject.demographicCues.length > 0) {
-    raw.demographicCues = subject.demographicCues;
-  }
-  if (subject.type === "npc" && subject.identityHints !== undefined) {
-    raw.identityHints = subject.identityHints;
-  }
 
   const parsed = ArtworkGapReportSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;

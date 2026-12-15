@@ -179,4 +179,57 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       "quadruped",
     ]);
   });
+
+  it("normalizes 2-word cues with allowSpaceToKebab while scrubbing blocked names and suppresses non-curated compound sub-tokens for non-monsters", () => {
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        visualCues: ["wire glasses", "alley wall", "neon lit", "Toma Zoric"],
+        title: "Toma Zoric",
+        allowSpaceToKebab: true,
+      }),
+    ).toEqual(["wire-glasses", "alley-wall", "neon-lit"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        curatedFields: ["Corporate Agent", "Corporate Clone"],
+        visualCues: [
+          "corporate agent",
+          "agent",
+          "corporate-clone",
+          "clone",
+          "corporate",
+        ],
+        allowSpaceToKebab: true,
+      }),
+    ).toEqual(["corporate-agent", "corporate-clone"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        curatedFields: ["Half-Elf"],
+        visualCues: ["elf", "half-elf"],
+        allowSpaceToKebab: true,
+      }),
+    ).toEqual(["half-elf"]);
+
+    // Curated fields themselves stay intact even if one is a segment of another
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        curatedFields: ["Half-Elf", "Elf"],
+        visualCues: ["elf"],
+      }),
+    ).toEqual(["half-elf", "elf"]);
+
+    // Monster cues must never suppress relational sub-tokens
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "monster",
+        curatedFields: ["Wolf"],
+        visualCues: ["dire-wolf", "wolf"],
+      }),
+    ).toEqual(["wolf", "dire-wolf"]);
+  });
 });

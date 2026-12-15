@@ -411,7 +411,14 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
   });
 
   it("opens a gap in Studio, validates cues/ID, enriches NPC identity, generates, and publishes with gap resolution", async () => {
-    const services = makeServices([makeGap()]);
+    const services = makeServices([
+      makeGap({
+        featureCues: ["scarred"],
+        settingCues: ["alley"],
+        moodCues: ["tense"],
+        timeCues: ["night"],
+      }),
+    ]);
     render(ArtworkCuration, {
       props: {
         token: "secret-token",
@@ -424,7 +431,11 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       },
     });
 
-    await screen.findByTestId("gap-row");
+    const gapRow = await screen.findByTestId("gap-row");
+    expect(gapRow.textContent).toContain("feature: scarred");
+    expect(gapRow.textContent).toContain("setting: alley");
+    expect(gapRow.textContent).toContain("mood: tense");
+    expect(gapRow.textContent).toContain("time: night");
     await fireEvent.click(
       screen.getByRole("button", { name: "Generate in Studio" }),
     );

@@ -16,6 +16,10 @@ export interface ArtworkGapRow {
   readonly type: ArtworkGapType;
   readonly requestedCues: readonly string[];
   readonly demographicCues: readonly string[];
+  readonly featureCues?: readonly string[];
+  readonly settingCues?: readonly string[];
+  readonly moodCues?: readonly string[];
+  readonly timeCues?: readonly string[];
   readonly matchedAssetId: string | null;
   readonly outcome: GapOutcome;
   readonly identityHints: IdentityHints | null;
