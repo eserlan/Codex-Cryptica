@@ -80,6 +80,7 @@
   let loadingAliases = $state(false);
   let loadError = $state("");
   let aliasLoadError = $state("");
+  let aliasListGeneration = 0;
 
   let studioSeed = $state<StudioSeed>(blankStudioSeed("npc", "fantasy"));
   let lastFilters: {
@@ -135,18 +136,21 @@
   }
 
   async function refreshAliases() {
+    const generation = ++aliasListGeneration;
     loadingAliases = true;
     aliasLoadError = "";
     try {
       const res = await aliasesService.list(token);
-      aliasItems = res.items;
+      if (generation === aliasListGeneration) aliasItems = res.items;
     } catch (cause) {
-      aliasLoadError =
-        cause instanceof AdminConsoleError
-          ? cause.message
-          : "Could not load cue aliases.";
+      if (generation === aliasListGeneration) {
+        aliasLoadError =
+          cause instanceof AdminConsoleError
+            ? cause.message
+            : "Could not load cue aliases.";
+      }
     } finally {
-      loadingAliases = false;
+      if (generation === aliasListGeneration) loadingAliases = false;
     }
   }
 

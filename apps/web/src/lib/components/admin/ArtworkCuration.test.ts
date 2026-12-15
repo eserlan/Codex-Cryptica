@@ -1058,4 +1058,44 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       "Mira",
     );
   });
+
+  it("keeps the post-save alias list when the initial list request resolves late", async () => {
+    const services = makeServices();
+    let resolveInitial!: (value: { items: ArtworkCueAliasRow[] }) => void;
+    services.listAliases.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInitial = resolve;
+        }),
+    );
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        aliasesService: services.aliasesService,
+        storage: memoryStorage(),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await screen.findByTestId("artwork-cue-aliases-card");
+    await fireEvent.input(screen.getByLabelText("Alias cue"), {
+      target: { value: "warrior" },
+    });
+    await fireEvent.input(screen.getByLabelText("Canonical cue"), {
+      target: { value: "fighter" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save alias" }));
+
+    const savedRow = await screen.findByTestId("cue-alias-row");
+    expect(savedRow.textContent).toContain("warrior");
+    resolveInitial({ items: [] });
+    await waitFor(() =>
+      expect(screen.getByTestId("cue-alias-row").textContent).toContain(
+        "warrior",
+      ),
+    );
+  });
 });
