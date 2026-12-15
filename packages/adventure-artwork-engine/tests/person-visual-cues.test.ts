@@ -34,11 +34,24 @@ describe("visible subject descriptors", () => {
   });
 });
 
-it("distinguishes unmapped structured person labels from known compound descriptors", () => {
-  expect(hasUnmappedPersonCue(["human", "smuggler"])).toBe(true);
+it("distinguishes unmapped structured person labels from open kebab-case descriptors", () => {
+  expect(
+    projectPersonVisualCues({
+      structuredCues: ["human", "smuggler", "clockwork-smith"],
+    }).primaryCues,
+  ).toEqual(["human", "smuggler", "clockwork-smith"]);
+  expect(hasUnmappedPersonCue(["human", "smuggler", "clockwork-smith"])).toBe(
+    false,
+  );
   expect(hasUnmappedPersonCue(["half-elf", "female guard", "forest"])).toBe(
     false,
   );
   expect(hasUnmappedPersonCue(["", " "])).toBe(false);
-  expect(hasUnmappedPersonCue(["clockwork-smith"])).toBe(true);
+  expect(
+    hasUnmappedPersonCue([
+      "table-card",
+      "wizard's apprentice",
+      "mystery artisan",
+    ]),
+  ).toBe(true);
 });

@@ -1,6 +1,6 @@
 # Solo Adventure artwork evaluation (#5388)
 
-This is a deliberately offline, deterministic diagnostic baseline for the artwork quality epic (#5387). It is **not** a live-model benchmark, a visual QA pass or a measure of production player satisfaction. No gameplay code, catalogue metadata or telemetry is changed by this work.
+This is a deliberately offline, deterministic diagnostic baseline for the artwork quality epic (#5387). It is **not** a live-model benchmark, a visual QA pass or a measure of production player satisfaction. No gameplay code, catalogue metadata or telemetry is changed by this work (Solo Adventure Mode emits zero network telemetry since #5977, and structured kebab-case cues match openly against D1 `artwork_catalogue_assets`).
 
 ## Reproduce
 

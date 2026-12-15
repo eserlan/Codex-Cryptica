@@ -7,7 +7,7 @@ import {
   resolveIdentityTerm,
   type CompiledNpcIdentityVocabulary,
 } from "./npc-identity-vocabulary";
-import type { NpcIdentityDemand } from "./vocabulary/identity-demand";
+import type { ApprovedNpcIdentityHandoff } from "./npc-identity-schema";
 
 export type NpcIdentityFacetStatus =
   | "explicit"
@@ -123,9 +123,9 @@ function resolveSingle(
   return resolveIdentityTerm(dimension, raw, vocab) ?? null;
 }
 
-/** Projects a validated `#5960` `NpcIdentityDemand` into a matcher `NpcIdentityQuery`. */
+/** Projects an `ApprovedNpcIdentityHandoff` into a matcher `NpcIdentityQuery`. */
 export function npcIdentityQueryFromDemand(
-  demand: NpcIdentityDemand | undefined,
+  demand: ApprovedNpcIdentityHandoff | undefined,
 ): NpcIdentityQuery | undefined {
   if (!demand) return undefined;
   return {
@@ -133,12 +133,12 @@ export function npcIdentityQueryFromDemand(
     nationalityStatus: demand.nationality.status,
     culturalHeritage: [...demand.culturalHeritage.values],
     culturalHeritageStatus: demand.culturalHeritage.status,
-    complexion: demand.complexion.value,
-    complexionStatus: demand.complexion.status,
-    hairColour: [...demand.hairColour.values],
-    hairColourStatus: demand.hairColour.status,
-    hairTexture: demand.hairTexture.value,
-    hairTextureStatus: demand.hairTexture.status,
+    complexion: demand.visualAppearance.complexion.value,
+    complexionStatus: demand.visualAppearance.complexion.status,
+    hairColour: [...demand.visualAppearance.hairColour.values],
+    hairColourStatus: demand.visualAppearance.hairColour.status,
+    hairTexture: demand.visualAppearance.hairTexture.value,
+    hairTextureStatus: demand.visualAppearance.hairTexture.status,
   };
 }
 

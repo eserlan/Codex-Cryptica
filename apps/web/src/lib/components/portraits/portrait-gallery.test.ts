@@ -4,14 +4,6 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import {
-  BUNDLED_ARTWORK_VOCABULARY,
-  buildArtworkRelease,
-  compileArtworkVocabulary,
-  effectiveArtworkAssets,
-  resetActiveArtworkVocabulary,
-  withArtworkVocabulary,
-} from "@codex/adventure-artwork-engine/vocabulary";
-import {
   PORTRAIT_GALLERY_TYPES,
   selectGalleryAssets,
   extractGalleryFacets,
@@ -41,7 +33,6 @@ describe("portrait-gallery", () => {
   });
 
   afterEach(() => {
-    resetActiveArtworkVocabulary();
     vi.unstubAllGlobals();
   });
 
@@ -424,8 +415,8 @@ describe("portrait-gallery", () => {
     });
   });
 
-  describe("runtime vocabulary and release asset overrides", () => {
-    it("classifies newly added ancestry words and reflects runtime assets and assetTags overrides", async () => {
+  describe("runtime catalogue asset updates", () => {
+    it("classifies ancestry cues and reflects runtime catalogue overrides", () => {
       const guard = seedArtwork.find((a) => a.id === "npc-fantasy-guard-03")!;
       const studioPortrait = makeAsset({
         id: "npc-fantasy-aasimar-99",
@@ -436,59 +427,35 @@ describe("portrait-gallery", () => {
         alt: "Aasimar paladin holding a lantern.",
       });
 
-      const { document, issues } = await buildArtworkRelease({
-        bundled: BUNDLED_ARTWORK_VOCABULARY,
-        words: [
-          {
-            word: "aasimar",
-            facets: ["ancestry"],
-            synonyms: [],
-            status: "active",
-            origin: "admin",
-            seq: 1,
-          },
-        ],
-        tags: [
-          {
-            assetId: guard.id,
-            version: guard.version,
-            tags: {
-              ...guard,
-              primaryCues: ["aasimar", "guard"],
-            },
-          },
-        ],
-        assets: [studioPortrait],
-        seed: seedArtwork,
-        release: 1,
-      });
-      expect(issues).toEqual([]);
-
-      const vocabulary = compileArtworkVocabulary(document);
-      const effective = effectiveArtworkAssets(seedArtwork, vocabulary);
+      const effective = [
+        ...seedArtwork.map((asset) =>
+          asset.id === guard.id
+            ? { ...asset, primaryCues: ["aasimar", "guard"] }
+            : asset,
+        ),
+        studioPortrait,
+      ];
       const selected = selectGalleryAssets(effective, PORTRAIT_GALLERY_TYPES);
 
       expect(selected.some((a) => a.id === "npc-fantasy-aasimar-99")).toBe(
         true,
       );
 
-      withArtworkVocabulary(vocabulary, () => {
-        const facets = extractGalleryFacets(selected);
-        expect(
-          facets.ancestries.find((a) => a.value === "aasimar")?.count,
-        ).toBe(2);
-        expect(facets.roles.some((r) => r.value === "aasimar")).toBe(false);
+      const facets = extractGalleryFacets(selected);
+      expect(facets.ancestries.find((a) => a.value === "aasimar")?.count).toBe(
+        2,
+      );
+      expect(facets.roles.some((r) => r.value === "aasimar")).toBe(false);
 
-        const aasimarMatches = filterGalleryAssets(selected, {
-          ancestry: "aasimar",
-        });
-        expect(aasimarMatches.map((a) => a.id)).toContain(
-          "npc-fantasy-aasimar-99",
-        );
-        expect(aasimarMatches.map((a) => a.id)).toContain(guard.id);
-
-        expect(formatPortraitTitle(studioPortrait)).toBe("Aasimar Paladin");
+      const aasimarMatches = filterGalleryAssets(selected, {
+        ancestry: "aasimar",
       });
+      expect(aasimarMatches.map((a) => a.id)).toContain(
+        "npc-fantasy-aasimar-99",
+      );
+      expect(aasimarMatches.map((a) => a.id)).toContain(guard.id);
+
+      expect(formatPortraitTitle(studioPortrait)).toBe("Aasimar Paladin");
     });
   });
 });

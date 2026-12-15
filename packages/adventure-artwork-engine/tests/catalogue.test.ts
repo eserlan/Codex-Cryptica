@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { parseCatalogue } from "../src/catalogue";
+import { computeCatalogueVersion, parseCatalogue } from "../src/catalogue";
 import {
   FROZEN_SEED_COUNT,
   FROZEN_SEED_FINGERPRINT,
   seedArtwork,
 } from "../src/catalogue/seed";
-import { isArtworkCue, normalizeArtworkCues } from "../src/cues";
-import { readyArtworkCatalogue } from "../src/demand-catalogue";
+import {
+  isArtworkCue,
+  isKnownArtworkCue,
+  normalizeArtworkCues,
+} from "../src/cues";
 
 const variant = {
   url: "https://assets.codexcryptica.com/adventure-artwork/forest.webp",
@@ -98,23 +101,23 @@ describe("artwork catalogue", () => {
       seedArtwork.length,
       `seed.ts is frozen (#5924): expected ${FROZEN_SEED_COUNT} entries, got ${seedArtwork.length}. Edit the catalogue in D1 instead of modifying seed.ts.`,
     ).toBe(FROZEN_SEED_COUNT);
-    const ready = await readyArtworkCatalogue(
+    const catalogueVersion = await computeCatalogueVersion(
       parseCatalogue(seedArtwork),
-      null,
     );
-    expect(ready.status).toBe("ready");
-    if (ready.status === "ready") {
-      expect(
-        ready.catalogueVersion,
-        `seed.ts is frozen (#5924): expected SHA-256 ${FROZEN_SEED_FINGERPRINT}, got ${ready.catalogueVersion}. Edit the catalogue in D1 instead of modifying seed.ts.`,
-      ).toBe(FROZEN_SEED_FINGERPRINT);
-    }
+    expect(
+      catalogueVersion,
+      `seed.ts is frozen (#5924): expected SHA-256 ${FROZEN_SEED_FINGERPRINT}, got ${catalogueVersion}. Edit the catalogue in D1 instead of modifying seed.ts.`,
+    ).toBe(FROZEN_SEED_FINGERPRINT);
   });
 });
 
-it("rejects syntactically valid cues that are not in the controlled vocabulary", () => {
+it("accepts open kebab-case cues while rejecting non-kebab cues", () => {
+  const parsed = parseCatalogue([
+    { ...asset, primaryCues: ["unknown-secret-trait"] },
+  ]);
+  expect(parsed[0]?.primaryCues).toEqual(["unknown-secret-trait"]);
   expect(() =>
-    parseCatalogue([{ ...asset, primaryCues: ["unknown-secret-trait"] }]),
+    parseCatalogue([{ ...asset, primaryCues: ["Invalid Cue"] }]),
   ).toThrow();
 });
 
@@ -152,7 +155,7 @@ it("recognizes all 12 added NPC archetype and role cues", () => {
   for (const cue of addedCues) {
     expect(isArtworkCue(cue)).toBe(true);
   }
-  expect(isArtworkCue("priest")).toBe(false);
+  expect(isKnownArtworkCue("priest")).toBe(false);
   expect(normalizeArtworkCues(["priest", "reeve", "street child"])).toEqual([
     "cleric",
     "elder",

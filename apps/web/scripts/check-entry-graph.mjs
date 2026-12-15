@@ -40,7 +40,7 @@ export const ENTRY_GRAPH_DENYLIST = [
   "packages/ai-engine/src/client-manager.ts",
   "packages/graph-engine/src/",
   "packages/adventure-engine/src/",
-  "services/adventure/artwork/artwork-vocabulary-loader",
+  "services/adventure/artwork/artwork-catalogue-loader",
   "src/lib/stores/oracle/adventure-manager.svelte.ts",
   "layout.worker",
   "packages/gdrive-sync/src/",

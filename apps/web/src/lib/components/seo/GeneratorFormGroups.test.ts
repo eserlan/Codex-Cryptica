@@ -341,7 +341,7 @@ describe("generator form composition", () => {
       } as never,
       "Cyberpunk / Corporate",
     )!;
-    expect(projectCurated(output)?.candidates).toContain("netrunner");
+    expect(projectCurated(output)?.subjects[0]?.cues).toContain("netrunner");
 
     await fireEvent.change(roleSelect, { target: { value: "__custom__" } });
     const customInput = screen.getByLabelText(
@@ -363,7 +363,7 @@ describe("generator form composition", () => {
       projectCustom({
         ...output,
         visualCues: ["netrunner", "hooded"],
-      } as GeneratorOutput)?.candidates,
-    ).toEqual(["hooded"]);
+      } as GeneratorOutput)?.subjects[0]?.cues,
+    ).toEqual(["human", "hooded"]);
   });
 });

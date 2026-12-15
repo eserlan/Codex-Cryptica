@@ -3,17 +3,24 @@
 import { readFile, stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import {
+  buildArtworkCatalogueReadiness,
   parseCatalogue,
-  type ArtworkAsset,
-} from "../packages/adventure-artwork-engine/src/catalogue";
-import { isDemandGenre } from "../packages/adventure-artwork-engine/src/demand-telemetry";
-import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
-import {
-  readyArtworkCatalogue,
   type ReadyArtworkCatalogue,
-} from "../packages/adventure-artwork-engine/src/demand-catalogue";
+} from "../packages/adventure-artwork-engine/src/catalogue";
+import {
+  ARTWORK_GENRES,
+  type ArtworkCatalogueGenre,
+} from "../packages/adventure-artwork-engine/src/genres";
+import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
+import type { ArtworkCatalogueReadiness } from "../apps/web/src/lib/services/adventure/artwork/catalogue-service";
 import { replayDiagnosticSnapshot } from "../apps/web/src/lib/services/adventure/artwork/artwork-diagnostic-replay";
 import { artworkThemeForGenre } from "../apps/web/src/lib/services/adventure/artwork/artwork-resolver";
+
+type ReadyCatalogue = Extract<ArtworkCatalogueReadiness, { status: "ready" }>;
+
+const isKnownGenre = (genre: unknown): genre is ArtworkCatalogueGenre =>
+  typeof genre === "string" &&
+  (ARTWORK_GENRES as readonly string[]).includes(genre);
 
 export const harvestSnapshot = replayDiagnosticSnapshot;
 
@@ -41,14 +48,14 @@ async function loadArtworkCatalogue(file?: string) {
   const assets = parseCatalogue(
     file ? await readArtworkJson(file) : seedArtwork,
   );
-  const catalogue = await readyArtworkCatalogue(assets);
-  if (catalogue.status !== "ready") throw new Error("Catalogue unavailable");
+  const catalogue: ReadyArtworkCatalogue =
+    await buildArtworkCatalogueReadiness(assets);
   return { assets, catalogue };
 }
 
 function themeForGenre(genre?: string): string | undefined {
   if (genre === undefined) return undefined;
-  if (!isDemandGenre(genre)) throw new Error("Unsupported explicit genre");
+  if (!isKnownGenre(genre)) throw new Error("Unsupported explicit genre");
   return artworkThemeForGenre[genre];
 }
 
@@ -91,7 +98,7 @@ async function readSnapshot(file: string): Promise<unknown> {
 async function reportSnapshots(
   files: readonly string[],
   assets: readonly ArtworkAsset[],
-  catalogue: ReadyArtworkCatalogue,
+  catalogue: ReadyCatalogue,
   theme?: string,
 ) {
   const reports = [];

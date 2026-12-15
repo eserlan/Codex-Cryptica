@@ -1,6 +1,6 @@
 # Codex Cryptica Adventure Artwork Catalog
 
-Comprehensive inventory, seed checklist, and **140+ asset curation roadmap** for **Solo Adventure Mode** ([`seed.ts`](../packages/adventure-artwork-engine/src/catalogue/seed.ts), [`cues.ts`](../packages/adventure-artwork-engine/src/cues.ts), [`collections.ts`](../packages/adventure-artwork-engine/src/collections.ts)).
+Comprehensive inventory, seed checklist, and **140+ asset curation roadmap** for **Solo Adventure Mode** ([`seed.ts`](../packages/adventure-artwork-engine/src/catalogue/seed.ts), [`cues.ts`](../packages/adventure-artwork-engine/src/cues.ts), [`static-lexicon.ts`](../packages/adventure-artwork-engine/src/static-lexicon.ts), [`collections.ts`](../packages/adventure-artwork-engine/src/collections.ts)). Live production and staging catalogues overlay D1 `artwork_catalogue_assets` via `GET /api/artwork-catalogue` using open kebab-case cue tags (#5977).
 
 All images are hosted on Cloudflare R2 (`codex-cryptica-statics` bucket) under `https://assets.codexcryptica.com/adventure-artwork/` and browsable in the live [Asset Ledger](https://assets.codexcryptica.com/gallery). For generation, WebP encoding, R2 upload, and registration steps, see [`.agent/skills/adventure-artwork/SKILL.md`](../.agent/skills/adventure-artwork/SKILL.md).
 

@@ -1,16 +1,16 @@
 import {
   capitalisedNameTokens,
-  extractCandidateEntries,
-  type CandidateEntry,
-  type CandidateWordInput,
-} from "./candidate-words";
+  extractRoleCandidateEntries,
+  type RoleCandidateEntry,
+  type RoleCandidateInput,
+} from "./public-generator-cues";
 import {
   isNpcAgeCue,
   isNpcAncestryCue,
   isNpcGenderCue,
   isNpcGenericRoleCue,
   isNpcPersonCue,
-  normalizeArtworkCue,
+  normalizeKnownArtworkCue,
 } from "./cues";
 import {
   combineExplicitLayers,
@@ -48,7 +48,7 @@ import {
 } from "./npc-identity-vocabulary";
 
 const DEFAULT_ARTWORK_LOOKUP: ArtworkCueLookup = {
-  normalizeCue: normalizeArtworkCue,
+  normalizeCue: normalizeKnownArtworkCue,
   isAncestryCue: isNpcAncestryCue,
   isGenericRoleCue: isNpcGenericRoleCue,
   isGenderCue: isNpcGenderCue,
@@ -140,13 +140,14 @@ export class NpcIdentityExtractor {
   private readonly vocab: CompiledNpcIdentityVocabulary;
   private readonly artwork: ArtworkCueLookup;
   private readonly extractCandidates: (
-    input: CandidateWordInput,
-  ) => CandidateEntry[];
+    input: RoleCandidateInput,
+  ) => RoleCandidateEntry[];
 
   constructor(deps: NpcIdentityExtractorDeps = {}) {
     this.vocab = deps.vocabulary ?? BUNDLED_COMPILED_NPC_IDENTITY_VOCABULARY;
     this.artwork = deps.artworkCueLookup ?? DEFAULT_ARTWORK_LOOKUP;
-    this.extractCandidates = deps.extractCandidates ?? extractCandidateEntries;
+    this.extractCandidates =
+      deps.extractCandidates ?? extractRoleCandidateEntries;
   }
 
   private resolveIdentityDimension(

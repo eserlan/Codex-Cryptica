@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchArtwork, matchArtworkWithEvidence } from "../src/matching";
 import { readApprovedAssetIdentity } from "../src/identity-matching";
-import { applyArtworkTagOverrides } from "../src/vocabulary/tags";
-import {
-  BUNDLED_ARTWORK_VOCABULARY,
-  compileArtworkVocabulary,
-} from "../src/vocabulary";
 import type { ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
 const asset = (
@@ -1246,28 +1241,17 @@ describe("identity-aware matching (#5964)", () => {
       })?.evidence.identityCoverage,
     ).toBe("not-requested");
 
-    // Vocabulary tag overrides preserve intendedIdentity and identityReview.
-    const vocab = compileArtworkVocabulary(BUNDLED_ARTWORK_VOCABULARY);
-    const tagged = applyArtworkTagOverrides([palePortrait], {
-      ...vocab,
-      bundled: false,
-      assetTags: new Map([
-        [
-          `${palePortrait.id}@${palePortrait.version}`,
-          {
-            id: palePortrait.id,
-            version: palePortrait.version,
-            primaryCues: ["guard"],
-            settingCues: [],
-            moodCues: [],
-            timeCues: [],
-            demographicCues: ["female", "adult"],
-            excludes: [],
-          },
-        ],
-      ]),
-    });
-    expect(tagged.assets[0]?.review.identityReview).toEqual(
+    // Assets tagged via Studio preserve intendedIdentity and identityReview.
+    const taggedAsset: ArtworkAsset = {
+      ...structuredClone(palePortrait),
+      primaryCues: ["guard"],
+      settingCues: [],
+      moodCues: [],
+      timeCues: [],
+      demographicCues: ["female", "adult"],
+      excludes: [],
+    };
+    expect(taggedAsset.review.identityReview).toEqual(
       palePortrait.review.identityReview,
     );
   });

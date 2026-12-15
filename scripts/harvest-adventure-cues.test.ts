@@ -1,12 +1,23 @@
 import { describe, expect, it } from "bun:test";
+import {
+  computeCatalogueVersion,
+  parseCatalogue,
+  publicArtworkIds,
+} from "../packages/adventure-artwork-engine/src/catalogue";
 import { seedArtwork } from "../packages/adventure-artwork-engine/src/catalogue/seed";
-import { readyArtworkCatalogue } from "../packages/adventure-artwork-engine/src/demand-telemetry";
-import { collectArtworkDemandPayloads } from "../packages/adventure-artwork-engine/src/demand-payload";
-import { summarizeArtworkCues } from "../apps/web/src/lib/services/adventure/artwork/artwork-cue-summary";
 import { harvestSnapshot } from "./harvest-adventure-cues";
 
-const ready = await readyArtworkCatalogue(seedArtwork);
-if (ready.status !== "ready") throw new Error("fixture");
+const parsedSeed = parseCatalogue(seedArtwork);
+const ready = {
+  status: "ready" as const,
+  catalogueVersion: await computeCatalogueVersion(parsedSeed),
+  publicAssetIds: publicArtworkIds(parsedSeed),
+  publicAssets: new Map(
+    parsedSeed
+      .filter((a) => !a.withdrawn && a.review.status === "approved")
+      .map((a) => [a.id, a]),
+  ),
+};
 const fact = (id: string, text: string, cues: string[], props = {}) => ({
   id,
   text,
@@ -69,33 +80,22 @@ const snapshot = {
 };
 
 describe("shared diagnostic artwork extraction", () => {
-  it("matches live decisions and classified payloads for all five subjects without private data", () => {
-    const live = summarizeArtworkCues(
-      session,
-      session.vaultId,
-      entities,
-      true,
-      "fantasy_dark",
-      seedArtwork,
-    )!;
+  it("extracts candidate summaries for all present subjects without private data", () => {
     const report = harvestSnapshot(snapshot, seedArtwork, ready);
     expect(report.status).toBe("ready");
-    expect(report.payloads).toEqual(collectArtworkDemandPayloads(live, ready));
-    expect(report.payloads.map((p) => p.type).sort()).toEqual([
+    expect(report.candidates.map((c) => c.type).sort()).toEqual([
       "atmosphere",
       "location",
       "monster",
       "npc",
       "scene",
     ]);
-    expect(report.payloads.find((p) => p.type === "scene")).toMatchObject({
+    expect(report.candidates.find((c) => c.type === "scene")).toMatchObject({
       outcome: "fallback",
       selectedAssetType: "atmosphere",
       gap: "catalogue-gap",
     });
-    expect(report.payloads.find((p) => p.type === "monster")).toMatchObject({
-      knownCues: ["wolf"],
-      matchedAssetId: "vault-custom",
+    expect(report.candidates.find((c) => c.type === "monster")).toMatchObject({
       outcome: "private",
     });
     expect(JSON.stringify(report)).not.toMatch(
@@ -109,10 +109,10 @@ describe("shared diagnostic artwork extraction", () => {
       ready,
     );
     expect(report.status).toBe("unknown-genre");
-    expect(report.payloads).toEqual([]);
+    expect(report.candidates).toEqual([]);
     const legacy = harvestSnapshot({ state: session }, seedArtwork, ready);
     expect(legacy.status).toBe("missing-context");
-    expect(legacy.payloads).toEqual([]);
+    expect(legacy.candidates).toEqual([]);
   });
   it.each([
     [null, "invalid-snapshot"],
@@ -156,7 +156,7 @@ describe("shared diagnostic artwork extraction", () => {
     (input, status) => {
       expect(harvestSnapshot(input, seedArtwork, ready)).toMatchObject({
         status,
-        payloads: [],
+        candidates: [],
       });
     },
   );
@@ -168,7 +168,6 @@ describe("shared diagnostic artwork extraction", () => {
       "fantasy",
     );
     expect(report.status).toBe("limited-context");
-    expect(report.payloads).toEqual([]);
     expect(report.candidates.some((c) => c.type === "location")).toBe(true);
     expect(report.candidates.some((c) => c.type === "monster")).toBe(false); // no entity context to confirm Fang
   });

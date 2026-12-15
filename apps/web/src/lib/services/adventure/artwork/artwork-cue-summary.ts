@@ -273,11 +273,20 @@ function summarizeEnvironmentSlot(
   >,
   raw: readonly string[],
   entityNames: ReadonlySet<string>,
+  unmappedList?: readonly string[],
 ): CueSummarySlot {
+  const unmappedCues = unmappedList
+    ? collectUnmappedStructuredCues(unmappedList, entityNames).concat(
+        unmappedList.filter((c) => !entityNames.has(c.trim().toLowerCase())),
+      )
+    : collectUnmappedStructuredCues(raw, entityNames);
+  const dedupedUnmapped = [...new Set(unmappedCues)].sort();
   return {
     cues: flattenVisualCues(slot.projection.cues),
-    unmappedCues: collectUnmappedStructuredCues(raw, entityNames),
-    hasUnreviewedCue: hasUnreviewedCue(raw),
+    unmappedCues: dedupedUnmapped,
+    hasUnreviewedCue: unmappedList
+      ? unmappedList.length > 0
+      : hasUnreviewedCue(raw),
     match: selectionMatch(slot.selection),
     subjectKey: slot.subjectKey,
     candidateId: slot.candidate?.asset.id ?? null,
@@ -296,6 +305,7 @@ function summarizeEnvironment(
         result.scene,
         result.scene.projection.unmappedCues,
         entityNames,
+        result.scene.projection.unmappedCues,
       ),
     atmosphere:
       result?.atmosphere &&

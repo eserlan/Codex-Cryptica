@@ -23,13 +23,8 @@
     ".": "./src/index.ts",
     "./seed": "./src/catalogue/seed.ts",
     "./curation": "./src/curation.ts",
-    "./demand": "./src/demand-telemetry.ts",
-    "./demand-identity": "./src/vocabulary/identity-demand.ts",
-    "./candidate-words": "./src/candidate-words.ts",
-    "./generator-vocab-drift": "./src/generator-vocab-drift.ts",
     "./cues": "./src/cues.ts",
     "./gaps-contract": "./src/gaps-contract.ts",
-    "./vocabulary": "./src/vocabulary/index.ts",
     "./silhouettes": "./src/silhouettes.ts",
     "./entity-classification": "./src/entity-classification.ts",
     "./npc-identity": "./src/npc-identity.ts"
