@@ -4,7 +4,10 @@ import {
   AdminNpcVisualIdentityMetaSchema,
   ArtworkGenerateRequestSchema,
   ArtworkIdentityRequestSchema,
+  NPC_COLLECTION_SUMMARY_MAX_CHARS,
+  NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
+  NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS,
   NpcIdentityCandidateSchema,
   ProposalIdentityContextSchema,
   artworkOrientationForId,
@@ -101,9 +104,36 @@ describe("admin artwork contract", () => {
       ArtworkIdentityRequestSchema.parse({
         ...candidate,
         previousIdentitySummary: "  square jaw; chestnut braid  ",
+        collectionSummary:
+          "Collection NPCs (4, fantasy): overrepresented optional motifs to vary: auburn hair (2/4).",
         reviewer: "Mira Voss",
-      }).previousIdentitySummary,
-    ).toBe("square jaw; chestnut braid");
+      }),
+    ).toMatchObject({
+      previousIdentitySummary: "square jaw; chestnut braid",
+      collectionSummary:
+        "Collection NPCs (4, fantasy): overrepresented optional motifs to vary: auburn hair (2/4).",
+    });
+
+    expect(
+      ArtworkIdentityRequestSchema.safeParse({
+        ...candidate,
+        previousIdentitySummary: "x".repeat(
+          NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS + 1,
+        ),
+      }).success,
+    ).toBe(false);
+    expect(
+      ArtworkIdentityRequestSchema.safeParse({
+        ...candidate,
+        collectionSummary: "x".repeat(NPC_COLLECTION_SUMMARY_MAX_CHARS + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      ArtworkIdentityRequestSchema.safeParse({
+        ...candidate,
+        collectionSummary: "bad\ncontrol",
+      }).success,
+    ).toBe(false);
 
     expect(
       ArtworkIdentityRequestSchema.safeParse({
@@ -146,12 +176,22 @@ describe("admin artwork contract", () => {
         framing: "three-quarter waist-up framing",
         cameraAngle: "low camera angle",
         expression: "focused calm expression",
+        age: "weathered middle-aged adult",
+        physique: "broad-shouldered, sturdy build",
+        genderPresentation: "female presentation",
         lightingMood: null,
       },
+      preservedIdentity: withVisualIdentity.visualIdentity,
     };
-    expect(NpcIdentityCandidateSchema.parse(withClauses).clauses?.pose).toBe(
-      "side angle working at an anvil",
+    expect(NpcIdentityCandidateSchema.parse(withClauses).clauses?.age).toBe(
+      "weathered middle-aged adult",
     );
+    expect(
+      ArtworkGenerateRequestSchema.parse({
+        ...withVisualIdentity,
+        promptEdited: true,
+      }).promptEdited,
+    ).toBe(true);
     expect(
       assemblePortraitFromClauses(
         candidate.proposal,
@@ -170,7 +210,7 @@ describe("admin artwork contract", () => {
     ).toContain("Consistent scene lighting, cohesive fantasy palette.");
   });
 
-  it("validates ProposalIdentityContextSchema, promptVersion 1 | 2, and rejects PII/contradictions", () => {
+  it("validates ProposalIdentityContextSchema, promptVersion 1 | 2 | 3, and rejects PII/contradictions", () => {
     const unspecifiedList = {
       requirement: "unknown" as const,
       values: [],
@@ -203,22 +243,26 @@ describe("admin artwork contract", () => {
       apoloniaContext,
     );
 
+    expect(NPC_VISUAL_IDENTITY_PROMPT_VERSION).toBe(3);
+    expect(NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS).toEqual([1, 2, 3]);
+    for (const version of [1, 2, 3] as const) {
+      expect(
+        AdminNpcVisualIdentityMetaSchema.parse({
+          schemaVersion: 1,
+          promptVersion: version,
+          source: "llm",
+          model: "luna-fast",
+        }).promptVersion,
+      ).toBe(version);
+    }
     expect(
-      AdminNpcVisualIdentityMetaSchema.parse({
+      AdminNpcVisualIdentityMetaSchema.safeParse({
         schemaVersion: 1,
-        promptVersion: 1,
+        promptVersion: 4,
         source: "llm",
         model: "luna-fast",
-      }).promptVersion,
-    ).toBe(1);
-    expect(
-      AdminNpcVisualIdentityMetaSchema.parse({
-        schemaVersion: 1,
-        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
-        source: "llm",
-        model: "luna-fast",
-      }).promptVersion,
-    ).toBe(2);
+      }).success,
+    ).toBe(false);
 
     // Rejects contradictory requirement + status
     expect(

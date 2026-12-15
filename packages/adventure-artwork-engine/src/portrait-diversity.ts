@@ -59,6 +59,9 @@ export interface PortraitCompositionOptions {
   readonly catalogue?: readonly ArtworkAsset[];
   readonly variantIndex?: number;
   readonly seed?: string;
+  readonly lockedAxes?: Partial<
+    Pick<IntendedPortraitComposition, "age" | "physique" | "genderPresentation">
+  >;
 }
 
 export type PortraitCompositionAxis =
@@ -405,9 +408,13 @@ export function planNpcPortraitComposition(
     variantIndex,
   );
 
-  const agePool = explicit.age
+  const baseAgePool = explicit.age
     ? PORTRAIT_AGES.filter((item) => item.id === explicit.age)
     : PORTRAIT_AGES;
+  const lockedAge = options.lockedAxes?.age
+    ? baseAgePool.filter((item) => item.id === options.lockedAxes?.age)
+    : [];
+  const agePool = lockedAge.length > 0 ? lockedAge : baseAgePool;
   const age = rankAndPick(
     agePool,
     (candidate) => coverage.ageCounts[candidate.id] ?? 0,
@@ -416,19 +423,31 @@ export function planNpcPortraitComposition(
     variantIndex,
   );
 
+  const basePhysiquePool = resolvePhysiquePool(explicit);
+  const lockedPhysique = options.lockedAxes?.physique
+    ? basePhysiquePool.filter(
+        (item) => item.id === options.lockedAxes?.physique,
+      )
+    : [];
   const physique = rankAndPick(
-    resolvePhysiquePool(explicit),
+    lockedPhysique.length > 0 ? lockedPhysique : basePhysiquePool,
     (candidate) => coverage.physiqueCounts[candidate.id] ?? 0,
     seed,
     "physique",
     variantIndex,
   );
 
-  const genderPool = explicit.genderPresentation
+  const baseGenderPool = explicit.genderPresentation
     ? PORTRAIT_GENDER_PRESENTATIONS.filter(
         (item) => item.id === explicit.genderPresentation,
       )
     : PORTRAIT_GENDER_PRESENTATIONS;
+  const lockedGender = options.lockedAxes?.genderPresentation
+    ? baseGenderPool.filter(
+        (item) => item.id === options.lockedAxes?.genderPresentation,
+      )
+    : [];
+  const genderPool = lockedGender.length > 0 ? lockedGender : baseGenderPool;
   const genderPresentation = rankAndPick(
     genderPool,
     (candidate) => coverage.genderPresentationCounts[candidate.id] ?? 0,

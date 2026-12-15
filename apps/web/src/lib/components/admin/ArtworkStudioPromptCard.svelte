@@ -49,6 +49,25 @@
   } = $props();
 
   const busy = $derived(generating || publishing);
+  const generateLabel = $derived(
+    generating
+      ? "Generating…"
+      : hasVariants
+        ? "Regenerate Image"
+        : "Generate Image",
+  );
+  const publishLabel = $derived(
+    publishing
+      ? "Publishing…"
+      : published
+        ? "Published"
+        : "Publish to Catalogue",
+  );
+  const previewCardVisible = $derived(
+    Boolean(sourceUrl && variantUrls && variants),
+  );
+  const previewAlt = $derived(alt || "Preview variant");
+  const displayAlt = $derived(alt || "Display variant");
 </script>
 
 <div
@@ -110,7 +129,7 @@
     >
       <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
       ></span>
-      {generating ? "Generating…" : "Generate Image"}
+      {generateLabel}
     </button>
     {#if generating}
       <button
@@ -130,11 +149,7 @@
       >
         <span class="icon-[lucide--upload] h-3.5 w-3.5" aria-hidden="true"
         ></span>
-        {publishing
-          ? "Publishing…"
-          : published
-            ? "Published"
-            : "Publish to Catalogue"}
+        {publishLabel}
       </button>
     {/if}
   </div>
@@ -156,7 +171,7 @@
     {notice}
   </p>
 {/if}
-{#if sourceUrl && variantUrls && variants}
+{#if previewCardVisible && variantUrls && variants}
   <div
     class="grid gap-3 rounded border border-theme-border bg-theme-surface p-3 text-xs sm:grid-cols-2"
     data-testid="studio-preview"
@@ -169,7 +184,7 @@
       </figcaption>
       <img
         src={variantUrls.preview}
-        alt={alt || "Preview variant"}
+        alt={previewAlt}
         class="max-h-48 w-auto rounded border border-theme-border object-contain"
       />
     </figure>
@@ -181,7 +196,7 @@
       </figcaption>
       <img
         src={variantUrls.display}
-        alt={alt || "Display variant"}
+        alt={displayAlt}
         class="max-h-64 w-auto rounded border border-theme-border object-contain"
       />
     </figure>

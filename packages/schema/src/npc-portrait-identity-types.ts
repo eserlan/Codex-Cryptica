@@ -23,6 +23,17 @@ export interface PortraitCompositionAxes {
   readonly lightingMood: string;
 }
 
+export interface PortraitPromptClauses {
+  readonly lightingMood?: string | null;
+  readonly expression?: string | null;
+  readonly pose?: string | null;
+  readonly framing?: string | null;
+  readonly cameraAngle?: string | null;
+  readonly age?: string | null;
+  readonly physique?: string | null;
+  readonly genderPresentation?: string | null;
+}
+
 export interface NpcIdentityCandidateData {
   readonly genre: string;
   readonly archetype: string;
@@ -31,6 +42,10 @@ export interface NpcIdentityCandidateData {
   readonly optionalCues: readonly string[];
   readonly identityContext?: ProposalIdentityContextData;
   readonly composition: PortraitCompositionAxes;
+  readonly clauses?: PortraitPromptClauses;
+  readonly previousSummary?: string;
+  readonly collectionSummary?: string;
+  readonly preservedIdentity?: AdminNpcVisualIdentity;
 }
 
 export interface NpcIdentityLlmMessage {
@@ -42,24 +57,32 @@ export type NpcVisualIdentityValidationResult =
   | { readonly ok: true; readonly value: AdminNpcVisualIdentity }
   | { readonly ok: false; readonly issues: readonly string[] };
 
-export interface PortraitPromptClauses {
-  readonly lightingMood?: string | null;
-  readonly expression?: string | null;
-  readonly pose?: string | null;
-  readonly framing?: string | null;
-  readonly cameraAngle?: string | null;
+export interface NpcPortraitEnrichment {
+  readonly prompt: string;
+  readonly identity: AdminNpcVisualIdentity;
 }
+
+export type NpcPortraitEnrichmentValidationResult =
+  | { readonly ok: true; readonly value: NpcPortraitEnrichment }
+  | { readonly ok: false; readonly issues: readonly string[] };
 
 export interface IdentityValidationContext {
   readonly composition: Pick<
     PortraitCompositionAxes,
     "age" | "genderPresentation" | "physique"
-  >;
+  > &
+    Partial<
+      Pick<
+        PortraitCompositionAxes,
+        "pose" | "framing" | "cameraAngle" | "expression" | "lightingMood"
+      >
+    >;
   readonly genreBucket?: GenreStyleBucket;
   readonly explicit?: {
     readonly ancestry: string | null;
     readonly identityContext?: ProposalIdentityContextData;
   };
+  readonly preservedIdentity?: AdminNpcVisualIdentity;
 }
 
 export interface BuildNpcSubjectTextOptions {
@@ -121,36 +144,44 @@ export function extractExplicitAncestry(
   return null;
 }
 
-const IDENTITY_JSON_SCHEMA = {
+const ENRICHMENT_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: [
-    "apparentAge",
-    "physique",
-    "presentation",
-    "faceMorphology",
-    "hairAndGrooming",
-    "complexionAndMarks",
-    "attireAndAccessories",
-    "speciesTraits",
-  ],
+  required: ["prompt", "identity"],
   properties: {
-    apparentAge: { type: "string", minLength: 1 },
-    physique: { type: "string", minLength: 1 },
-    presentation: { type: "string", minLength: 1 },
-    faceMorphology: { type: "string", minLength: 1 },
-    hairAndGrooming: { type: "string", minLength: 1 },
-    complexionAndMarks: { type: "string", minLength: 1 },
-    attireAndAccessories: { type: "string", minLength: 1 },
-    speciesTraits: {
-      anyOf: [{ type: "string" }, { type: "null" }],
+    prompt: { type: "string", minLength: 1 },
+    identity: {
+      type: "object",
+      additionalProperties: false,
+      required: [
+        "apparentAge",
+        "physique",
+        "presentation",
+        "faceMorphology",
+        "hairAndGrooming",
+        "complexionAndMarks",
+        "attireAndAccessories",
+        "speciesTraits",
+      ],
+      properties: {
+        apparentAge: { type: "string", minLength: 1 },
+        physique: { type: "string", minLength: 1 },
+        presentation: { type: "string", minLength: 1 },
+        faceMorphology: { type: "string", minLength: 1 },
+        hairAndGrooming: { type: "string", minLength: 1 },
+        complexionAndMarks: { type: "string", minLength: 1 },
+        attireAndAccessories: { type: "string", minLength: 1 },
+        speciesTraits: {
+          anyOf: [{ type: "string" }, { type: "null" }],
+        },
+      },
     },
   },
 } as const;
 
-/** Returns a flat JSON Schema (no `$ref`) describing `NpcVisualIdentity` for structured LLM calls. */
+/** Returns a flat JSON Schema (no `$ref`, no `maxLength`) describing `{ prompt, identity }` for structured LLM calls. */
 export function getNpcVisualIdentityJsonSchema(): Record<string, unknown> {
-  return structuredClone(IDENTITY_JSON_SCHEMA) as unknown as Record<
+  return structuredClone(ENRICHMENT_JSON_SCHEMA) as unknown as Record<
     string,
     unknown
   >;

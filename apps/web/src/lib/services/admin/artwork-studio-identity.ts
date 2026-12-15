@@ -16,6 +16,7 @@ import {
   NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
   ProposalIdentityContextSchema,
   type AdminNpcVisualIdentityMeta,
+  type ArtworkIdentityRequest,
   type NpcIdentityCandidateInput,
   type ProposalIdentityContextData,
 } from "schema";
@@ -35,6 +36,7 @@ const IDENTITY_STORAGE_PREFIX = "codex-admin-studio-identity:";
 
 export interface StoredStudioIdentity {
   readonly status: "ready" | "fallback";
+  readonly prompt?: string | null;
   readonly identity: NpcVisualIdentity | null;
   readonly meta: AdminNpcVisualIdentityMeta;
 }
@@ -83,7 +85,7 @@ function identityStorageKey(
   return `${IDENTITY_STORAGE_PREFIX}${proposalKey}:${compositionKey(composition)}:${identityContextDigest(identityContext)}`;
 }
 
-function readStoredStudioIdentity(
+export function readStoredStudioIdentity(
   storage: StorageLike | null | undefined,
   proposalKey: string,
   composition: Required<IntendedPortraitComposition>,
@@ -97,6 +99,7 @@ function readStoredStudioIdentity(
   try {
     const parsed = JSON.parse(raw) as {
       status?: unknown;
+      prompt?: unknown;
       identity?: unknown;
       meta?: unknown;
     };
@@ -105,9 +108,26 @@ function readStoredStudioIdentity(
     if (meta.data.source === "llm") {
       const identity = NpcVisualIdentitySchema.safeParse(parsed?.identity);
       if (!identity.success) return null;
-      return { status: "ready", identity: identity.data, meta: meta.data };
+      const storedPrompt =
+        typeof parsed?.prompt === "string" && parsed.prompt.trim().length > 0
+          ? parsed.prompt.trim()
+          : null;
+      if (meta.data.promptVersion >= 3 && !storedPrompt) {
+        return null;
+      }
+      return {
+        status: "ready",
+        prompt: storedPrompt,
+        identity: identity.data,
+        meta: meta.data,
+      };
     }
-    return { status: "fallback", identity: null, meta: meta.data };
+    return {
+      status: "fallback",
+      prompt: null,
+      identity: null,
+      meta: meta.data,
+    };
   } catch {
     return null;
   }
@@ -180,6 +200,13 @@ export function toNpcIdentityCandidate(
             framing: clauses.framing,
             cameraAngle: clauses.cameraAngle,
             expression: clauses.expression,
+            ...(clauses.age !== undefined ? { age: clauses.age } : {}),
+            ...(clauses.physique !== undefined
+              ? { physique: clauses.physique }
+              : {}),
+            ...(clauses.genderPresentation !== undefined
+              ? { genderPresentation: clauses.genderPresentation }
+              : {}),
             lightingMood: clauses.lightingMood?.trim() || null,
           },
         }
@@ -255,11 +282,12 @@ export interface ResolveStudioIdentityOptions {
   readonly service: {
     enrichIdentity: (
       token: string,
-      input: import("schema").ArtworkIdentityRequest,
+      input: ArtworkIdentityRequest,
       signal?: AbortSignal,
       actor?: string,
     ) => Promise<{
       status: "ready" | "fallback";
+      prompt?: string | null;
       identity: NpcVisualIdentity | null;
       meta: AdminNpcVisualIdentityMeta;
     }>;
@@ -268,9 +296,12 @@ export interface ResolveStudioIdentityOptions {
   readonly token: string;
   readonly proposal: StudioIdentityProposal;
   readonly composition: Required<IntendedPortraitComposition>;
+  readonly clauses?: PortraitCompositionPlan["clauses"] | null;
   readonly reviewer?: string;
   readonly forceRoll?: boolean;
   readonly previousSummary?: string;
+  readonly collectionSummary?: string;
+  readonly preservedIdentity?: NpcVisualIdentity;
   readonly signal: AbortSignal;
 }
 
@@ -291,20 +322,39 @@ export async function resolveStudioIdentity(
     const res = await options.service.enrichIdentity(
       options.token,
       {
-        ...toNpcIdentityCandidate(options.proposal, options.composition),
+        ...toNpcIdentityCandidate(
+          options.proposal,
+          options.composition,
+          options.clauses,
+        ),
         ...(options.previousSummary
           ? { previousIdentitySummary: options.previousSummary }
+          : {}),
+        ...(options.collectionSummary
+          ? { collectionSummary: options.collectionSummary }
+          : {}),
+        ...(options.preservedIdentity
+          ? { preservedIdentity: options.preservedIdentity }
           : {}),
         ...(actor ? { reviewer: actor } : {}),
       },
       options.signal,
     );
     if (options.signal.aborted) return null;
-    const resolved: StoredStudioIdentity = {
-      status: res.status,
-      identity: res.identity,
-      meta: res.meta,
-    };
+    const resolved: StoredStudioIdentity =
+      res.status === "ready"
+        ? {
+            status: "ready",
+            prompt: res.prompt ?? null,
+            identity: res.identity,
+            meta: res.meta,
+          }
+        : {
+            status: "fallback",
+            prompt: null,
+            identity: null,
+            meta: res.meta,
+          };
     writeStoredStudioIdentity(
       options.storage,
       options.proposal.key,
@@ -317,6 +367,7 @@ export async function resolveStudioIdentity(
     if (options.signal.aborted) return null;
     return {
       status: "fallback",
+      prompt: null,
       identity: null,
       meta: {
         schemaVersion: NPC_VISUAL_IDENTITY_SCHEMA_VERSION,
@@ -326,4 +377,19 @@ export async function resolveStudioIdentity(
       },
     };
   }
+}
+
+export async function resolveStudioCompositionVariation(
+  options: Omit<
+    ResolveStudioIdentityOptions,
+    "forceRoll" | "previousSummary"
+  > & {
+    readonly preservedIdentity: NpcVisualIdentity;
+  },
+): Promise<StoredStudioIdentity | null> {
+  return resolveStudioIdentity({
+    ...options,
+    forceRoll: true,
+    preservedIdentity: options.preservedIdentity,
+  });
 }

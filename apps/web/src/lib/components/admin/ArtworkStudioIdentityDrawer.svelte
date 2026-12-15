@@ -116,7 +116,7 @@
         class="inline-flex items-center gap-1 rounded border border-theme-text px-2 py-1 text-theme-text hover:underline disabled:cursor-not-allowed"
       >
         <span class="icon-[lucide--shuffle] h-3 w-3" aria-hidden="true"></span>
-        Vary
+        Vary composition
       </button>
       <button
         type="button"
@@ -125,7 +125,7 @@
         class="inline-flex items-center gap-1 rounded border border-theme-text px-2 py-1 font-bold text-theme-text hover:underline disabled:cursor-not-allowed"
       >
         <span class="icon-[lucide--dices] h-3 w-3" aria-hidden="true"></span>
-        {identity ? "Re-enrich with AI" : "Enrich with AI"}
+        {identity ? "New identity" : "Enrich with AI"}
       </button>
     </div>
   </div>
