@@ -29,8 +29,8 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
 
   it("scrubs userText, title tokens, blocked names, capitalised prose names, digits, and meta labels", () => {
     const cues = sanitizePublicGeneratorCues({
-      curatedFields: ["Human", "Guard", "Secret", "Alaric"],
-      visualCues: ["table-card", "scarred", "guard-12", "korvath"],
+      curatedFields: ["Human", "Guard", "Alaric"],
+      visualCues: ["table-card", "secret", "scarred", "guard-12", "korvath"],
       title: "Alaric Vance",
       blockedNames: ["Vance"],
       userText: ["Secret underground contact"],
@@ -39,6 +39,21 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       ],
     });
     expect(cues).toEqual(["human", "guard", "scarred"]);
+  });
+
+  it("preserves curatedFields despite userText or capitalised prose and keeps known artwork cues in visualCues", () => {
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        curatedFields: ["Nomad", "Rogue", "Half-Elf"],
+        visualCues: ["rogue", "guard", "tavern", "korvath", "scarred"],
+        title: "Toma Zoric",
+        userText: ["Nomad Convoy Kid", "secret contact"],
+        generatedText: [
+          "Toma Zoric is a Nomad and a Rogue who met a Guard in the Tavern near Korvath.",
+        ],
+      }),
+    ).toEqual(["nomad", "rogue", "half-elf", "guard", "tavern", "scarred"]);
   });
 
   it("rejects negative / invalid inputs safely and caps at 16 cues", () => {

@@ -308,3 +308,102 @@ it("classifies monster matches missing preferred or setting cues as partial and 
   expect(body.requestedCues).toContain("desert");
   expect(body.requestedCues).toContain("three-heads-total");
 });
+
+it("keeps categorized NPC feature/setting/mood/time cues out of requestedCues while forwarding them for matching", async () => {
+  const nomadAsset = {
+    ...seedArtwork.find((a) => a.type === "npc")!,
+    id: "npc-cyberpunk-nomad-01",
+    genres: ["cyberpunk" as const],
+    primaryCues: ["nomad"],
+    demographicCues: ["male", "adult"],
+    featureCues: ["oil-stained"],
+    settingCues: ["culvert"],
+    moodCues: ["tense"],
+    timeCues: ["night"],
+  };
+
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [nomadAsset],
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+
+  const batch = captureGenerator(
+    "npc",
+    {
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Nomad",
+        background: "Nomad Convoy Kid",
+      },
+      curatedSelections: { npc: { role: true } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!({
+    title: "Toma Zoric",
+    summary: "A Nomad.",
+    content: "Toma Zoric is a Nomad in a culvert.",
+    labels: ["nomad"],
+    visualCues: [
+      "nomad",
+      "male",
+      "adult",
+      "oil-stained",
+      "culvert",
+      "tense",
+      "night",
+    ],
+    visualCueGroups: {
+      primary: ["nomad"],
+      demographics: ["male", "adult"],
+      features: ["oil-stained"],
+      setting: ["culvert"],
+      mood: ["tense"],
+      time: ["night"],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  await reporter.report({}, batch, new AbortController().signal);
+  // Exact match on nomadAsset (primary, demographic, setting, mood, time all match)
+  expect(post).not.toHaveBeenCalled();
+
+  const missingBatch = captureGenerator(
+    "npc",
+    {
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Nomad",
+        background: "Nomad Convoy Kid",
+      },
+      curatedSelections: { npc: { role: true } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!({
+    title: "Toma Zoric",
+    summary: "A Nomad.",
+    content: "Toma Zoric is a Nomad in an alley.",
+    labels: ["nomad"],
+    visualCues: ["nomad", "male", "adult", "oil-stained", "alley"],
+    visualCueGroups: {
+      primary: ["nomad"],
+      demographics: ["male", "adult"],
+      features: ["oil-stained"],
+      setting: ["alley"],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  await reporter.report({}, missingBatch, new AbortController().signal);
+  expect(post).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(post.mock.calls[0]![1].body));
+  expect(body).toEqual({
+    genre: "cyberpunk",
+    type: "npc",
+    requestedCues: ["nomad"],
+    demographicCues: ["male", "adult"],
+    matchedAssetId: "npc-cyberpunk-nomad-01",
+    outcome: "partial",
+  });
+});

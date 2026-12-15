@@ -86,3 +86,22 @@ it("resolves runtime aliases in projectPersonVisualCues and hasUnmappedPersonCue
   expect(hasUnmappedPersonCue(["Town Watchman"], aliases)).toBe(false);
   expect(hasUnmappedPersonCue(["bad-meta"], aliases)).toBe(true);
 });
+
+it("keeps explicit featureCues, settingCues, moodCues, and timeCues out of primaryCues", () => {
+  expect(
+    projectPersonVisualCues({
+      structuredCues: ["nomad", "male", "adult"],
+      featureCues: ["oil-stained", "scarred"],
+      settingCues: ["culvert", "alley"],
+      moodCues: ["tense"],
+      timeCues: ["night"],
+    }),
+  ).toEqual({
+    primaryCues: ["nomad"],
+    demographicCues: ["male", "adult"],
+    featureCues: ["oil-stained", "scarred"],
+    settingCues: ["culvert", "alley"],
+    moodCues: ["tense"],
+    timeCues: ["night"],
+  });
+});

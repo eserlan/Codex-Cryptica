@@ -88,6 +88,37 @@ describe("selectIllustration creature, monster, and structured cues", () => {
     expect(villain?.primaryCues).toContain("noble");
   });
 
+  test("routes categorized NPC featureCues and settingCues cleanly in selectIllustration without polluting primaryCues", () => {
+    const nomadCatalogue: typeof seedArtwork = [
+      {
+        ...seedArtwork.find((a) => a.type === "npc")!,
+        id: "npc-cyberpunk-nomad-01",
+        genres: ["cyberpunk"],
+        primaryCues: ["nomad"],
+        demographicCues: ["male", "adult"],
+        featureCues: ["oil-stained"],
+        settingCues: ["culvert"],
+        moodCues: ["tense"],
+        timeCues: ["night"],
+      },
+    ];
+    const matched = selectIllustration(
+      nomadCatalogue,
+      {
+        type: "character",
+        title: "Toma Zoric",
+        cues: ["nomad"],
+        demographicCues: ["male", "adult"],
+        featureCues: ["oil-stained"],
+        settingCues: ["culvert"],
+        moodCues: ["tense"],
+        timeCues: ["night"],
+      },
+      "Cyberpunk / Corporate",
+    );
+    expect(matched?.id).toBe("npc-cyberpunk-nomad-01");
+  });
+
   test("matches creature, monster, and alien-race subjects using aliases, species, setting, and genre", () => {
     expect(
       selectIllustration(
