@@ -435,7 +435,7 @@ describe("NPC feature cue placement", () => {
     expect(housePrompt(featureOnlyNpc)).not.toContain(": ,");
     const featureOnlyNpcId = nextFreeId(featureOnlyNpc, new Set());
     expect(
-      validateOpenCatalogueAsset(
+      checkStudioAsset(
         buildStudioCatalogueAsset({
           seed: featureOnlyNpc,
           id: featureOnlyNpcId,
@@ -443,6 +443,25 @@ describe("NPC feature cue placement", () => {
           prompt: housePrompt(featureOnlyNpc),
           date: "2026-12-15",
           ...makePreviewDisplay(featureOnlyNpcId, "portrait"),
+        }),
+        new Set(),
+      ),
+    ).toContain("primaryCue");
+
+    const completedNpcSeed: StudioSeed = {
+      ...featureOnlyNpc,
+      primaryCues: ["guard"],
+    };
+    const completedNpcId = nextFreeId(completedNpcSeed, new Set());
+    expect(
+      validateOpenCatalogueAsset(
+        buildStudioCatalogueAsset({
+          seed: completedNpcSeed,
+          id: completedNpcId,
+          alt: suggestedAlt(completedNpcSeed),
+          prompt: housePrompt(completedNpcSeed),
+          date: "2026-12-15",
+          ...makePreviewDisplay(completedNpcId, "portrait"),
         }),
       ).ok,
     ).toBe(true);

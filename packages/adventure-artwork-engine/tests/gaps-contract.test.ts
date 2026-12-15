@@ -197,6 +197,35 @@ describe("gaps-contract (#5977)", () => {
     });
     expect(withFeature).not.toBe(legacyKey);
     expect(withSetting).not.toBe(withFeature);
+
+    // Overlapping legacy requestedCues + demographicCues preserves pre-0017 key & canonical output when categories are empty
+    const overlappingLegacy = ArtworkGapReportSchema.parse({
+      genre: "fantasy",
+      type: "npc",
+      requestedCues: ["female", "merchant"],
+      demographicCues: ["female"],
+      outcome: "missing",
+    });
+    expect(canonicalizeGapReport(overlappingLegacy).demographicCues).toEqual([
+      "female",
+    ]);
+    const pre0017Canonical =
+      "production|fantasy|npc|female,merchant|female||missing|";
+    const expectedLegacyDigest = Array.from(
+      new Uint8Array(
+        await globalThis.crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(pre0017Canonical),
+        ),
+      ),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    expect(
+      await computeGapKey({
+        environment: "production",
+        ...overlappingLegacy,
+      }),
+    ).toBe(expectedLegacyDigest);
   });
 
   it("enforces strict IdentityHintsSchema bounds", () => {
@@ -309,6 +338,14 @@ describe("gaps-contract (#5977)", () => {
       featureCues: ["warrior"],
     };
     expect(validateOpenCatalogueAsset(invalidFeatureSlotNpc).ok).toBe(false);
+
+    const emptyPrimaryNpc = {
+      ...structuredClone(npcSeed),
+      id: "npc-fantasy-artwork-01",
+      primaryCues: [],
+      featureCues: ["scarred"],
+    };
+    expect(validateOpenCatalogueAsset(emptyPrimaryNpc).ok).toBe(false);
 
     const scarredMonster = {
       ...structuredClone(npcSeed),

@@ -495,13 +495,25 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       screen.getByRole("button", { name: "Regenerate Image" }),
     ).toBeTruthy();
 
-    // Invalid catalogue ID blocks publish
+    // Invalid catalogue ID or missing primary cue blocks publish
     await fireEvent.input(idInput, { target: { value: "bad id" } });
     const publishBtn = screen.getByRole("button", {
       name: "Publish to Catalogue",
     }) as HTMLButtonElement;
     expect(publishBtn.disabled).toBe(true);
 
+    await fireEvent.input(idInput, {
+      target: { value: "npc-fantasy-farmer-human-01" },
+    });
+    expect(publishBtn.disabled).toBe(false);
+
+    await fireEvent.input(primaryInput, { target: { value: "" } });
+    expect(studio.textContent).toContain(
+      "Enter at least one primary cue before publishing.",
+    );
+    expect(publishBtn.disabled).toBe(true);
+
+    await fireEvent.input(primaryInput, { target: { value: "farmer, human" } });
     await fireEvent.input(idInput, {
       target: { value: "npc-fantasy-farmer-human-01" },
     });

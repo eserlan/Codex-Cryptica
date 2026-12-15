@@ -133,10 +133,16 @@
       : null,
   );
   const idProblem = $derived(studioIdProblem(id, existingIds));
+  const primaryProblem = $derived(
+    currentSeed.primaryCues.length === 0
+      ? "Enter at least one primary cue before publishing."
+      : "",
+  );
   const studioBusy = $derived(generating || publishing || promptEnhancing);
   const canPublish = $derived(
     !studioBusy &&
       !idProblem &&
+      !primaryProblem &&
       cueErrors.length === 0 &&
       !culturalContextOverLimit &&
       Boolean(alt.trim()) &&
@@ -428,6 +434,7 @@
     disabled={studioBusy}
     idLocked={Boolean(publishedId)}
     {idProblem}
+    {primaryProblem}
     onsync={syncPromptFromFields}
   />
 

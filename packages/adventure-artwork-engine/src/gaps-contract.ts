@@ -202,20 +202,55 @@ function takeUniqueCategorized(
   return out;
 }
 
+function normalizeGapCues(input: {
+  readonly requestedCues: readonly string[];
+  readonly demographicCues?: readonly string[];
+  readonly featureCues?: readonly string[];
+  readonly settingCues?: readonly string[];
+  readonly moodCues?: readonly string[];
+  readonly timeCues?: readonly string[];
+}) {
+  const requestedCues = sortedUnique(input.requestedCues);
+  const seen = new Set<string>(requestedCues);
+  const rawDemographics = sortedUnique(input.demographicCues ?? []);
+  const disjointDemographics = takeUniqueCategorized(
+    input.demographicCues,
+    seen,
+  );
+  const featureCues = takeUniqueCategorized(input.featureCues, seen);
+  const settingCues = takeUniqueCategorized(input.settingCues, seen);
+  const moodCues = takeUniqueCategorized(input.moodCues, seen);
+  const timeCues = takeUniqueCategorized(input.timeCues, seen);
+  const hasCategorized =
+    featureCues.length > 0 ||
+    settingCues.length > 0 ||
+    moodCues.length > 0 ||
+    timeCues.length > 0;
+  return {
+    requestedCues,
+    demographicCues: (hasCategorized
+      ? disjointDemographics
+      : rawDemographics) as DemographicCue[],
+    featureCues,
+    settingCues,
+    moodCues,
+    timeCues,
+    hasCategorized,
+  };
+}
+
 export function canonicalizeGapReport(
   report: ArtworkGapReport,
 ): ArtworkGapReport {
   const identityHints = canonicalizeIdentityHints(report.identityHints);
-  const requestedCues = sortedUnique(report.requestedCues);
-  const seen = new Set<string>(requestedCues);
-  const demographicCues = takeUniqueCategorized(
-    report.demographicCues,
-    seen,
-  ) as DemographicCue[];
-  const featureCues = takeUniqueCategorized(report.featureCues, seen);
-  const settingCues = takeUniqueCategorized(report.settingCues, seen);
-  const moodCues = takeUniqueCategorized(report.moodCues, seen);
-  const timeCues = takeUniqueCategorized(report.timeCues, seen);
+  const {
+    requestedCues,
+    demographicCues,
+    featureCues,
+    settingCues,
+    moodCues,
+    timeCues,
+  } = normalizeGapCues(report);
   return {
     genre: report.genre,
     type: report.type,
@@ -247,36 +282,33 @@ export interface GapKeyInput {
 }
 
 export async function computeGapKey(input: GapKeyInput): Promise<string> {
-  const requested = sortedUnique(input.requestedCues);
-  const seen = new Set<string>(requested);
-  const demographics = takeUniqueCategorized(input.demographicCues, seen);
-  const features = takeUniqueCategorized(input.featureCues, seen);
-  const settings = takeUniqueCategorized(input.settingCues, seen);
-  const moods = takeUniqueCategorized(input.moodCues, seen);
-  const times = takeUniqueCategorized(input.timeCues, seen);
+  const {
+    requestedCues,
+    demographicCues,
+    featureCues,
+    settingCues,
+    moodCues,
+    timeCues,
+    hasCategorized,
+  } = normalizeGapCues(input);
   const hints = canonicalizeIdentityHints(input.identityHints);
   const canonicalHints = hints ? JSON.stringify(hints) : "";
   const parts = [
     input.environment,
     input.genre,
     input.type,
-    requested.join(","),
-    demographics.join(","),
+    requestedCues.join(","),
+    demographicCues.join(","),
     input.matchedAssetId ?? "",
     input.outcome,
     canonicalHints,
   ];
-  if (
-    features.length > 0 ||
-    settings.length > 0 ||
-    moods.length > 0 ||
-    times.length > 0
-  ) {
+  if (hasCategorized) {
     parts.push(
-      features.join(","),
-      settings.join(","),
-      moods.join(","),
-      times.join(","),
+      featureCues.join(","),
+      settingCues.join(","),
+      moodCues.join(","),
+      timeCues.join(","),
     );
   }
   const canonical = parts.join("|");
@@ -402,10 +434,13 @@ export const OpenCatalogueAssetSchema = z
     if (new Set(allCues).size !== allCues.length) {
       ctx.addIssue({ code: "custom", message: "Duplicate cue across fields" });
     }
-    if (asset.type === "monster" && asset.primaryCues.length < 1) {
+    if (asset.primaryCues.length < 1) {
       ctx.addIssue({
         code: "custom",
-        message: "Monster assets require at least one primaryCue",
+        message:
+          asset.type === "monster"
+            ? "Monster assets require at least one primaryCue"
+            : "Assets require at least one primaryCue",
       });
     }
 
