@@ -247,7 +247,7 @@ async function dispatchAdminRoute(
   if (id !== undefined && !ID_PATTERN.test(id)) return notFound(request);
 
   const route =
-    section && section in SECTION_ROUTES
+    section && Object.hasOwn(SECTION_ROUTES, section)
       ? SECTION_ROUTES[section as keyof typeof SECTION_ROUTES]
       : undefined;
   return route ? route(request, env, id, rest, deps) : notFound(request);

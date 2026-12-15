@@ -185,6 +185,8 @@ describe("admin routes: access", () => {
   it("gives an unknown path or a malformed id the same 404", async () => {
     const env = makeEnv();
     expect((await call(env, "GET", "/api/admin/nothing")).status).toBe(404);
+    expect((await call(env, "GET", "/api/admin/toString")).status).toBe(404);
+    expect((await call(env, "GET", "/api/admin/constructor")).status).toBe(404);
     expect((await call(env, "GET", "/api/admin/published/..")).status).toBe(
       404,
     );
