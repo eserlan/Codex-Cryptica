@@ -10,7 +10,11 @@
 
 import type { Rng } from "./random-utils";
 import { pickFrom } from "./random-utils";
-import { DELVE_ALERT_STAGES, NAME_BAN_PROMPT } from "./public-npc-constants";
+import {
+  buildNpcVisualCuesInstruction,
+  DELVE_ALERT_STAGES,
+  NAME_BAN_PROMPT,
+} from "./public-npc-constants";
 import type { ResolvedNpc } from "./public-npc";
 import type { TableCardLocalResult } from "./public-npc-table-card";
 
@@ -118,7 +122,6 @@ export function buildDossierSystemInstruction(
   const ancestryLine = isHumanOnly
     ? ""
     : "- **Ancestry**: species or lineage\\n";
-  const ancestryCue = isHumanOnly ? "" : "ancestry, ";
   const delveLabels = isDelve ? '"delve-boss", "dungeon-npc", ' : "";
   const delveAlert = isDelve
     ? "\\n### Alert & Lair Response\\n- **Stage 1 (Unaware)**: routine in lair\\n- **Stage 2 (Alerted)**: defensive response\\n- **Stage 3 (Lair Defense / Confrontation)**: combat or negotiation leverage"
@@ -133,7 +136,7 @@ OUTPUT FORMAT — return ONLY a valid JSON object, no markdown fences:
   "content": "Markdown. Use exactly these four section headers in order: '### Who they are', '### What they want', '### Why they are useful', '### How to use them at the table'. Each section: 2-4 tight sentences. Include campaign context if provided.",
   "lore": "Markdown. Use EXACTLY this structure with ### headers and '- **Label**: Value' list items:\\n### At a Glance\\n${ancestryLine}- **Background**: where they came from before\\n- **Role**: what they do\\n- **Mannerism / Vocal Tell**: distinctive physical habit, speech cadence, or behavioral quirk\\n- **Moral Stance**: behavioral anchor\\n- **Faction Stance & Biases**: sharp, biased opinion on relevant factions, institutions, or rival groups\\n- **Leverage & Price**: what buys their cooperation vs. what pressure point breaks them\\n- **Secret**: hidden truth that would change everything\\n- **Immediate Hook**: one-sentence GM hook${delveAlert}\\n### Personality\\n- two distinct personality traits as bullet points\\n### Faction Connection\\none sentence on their organisational ties or lack thereof",
   "labels": [${delveLabels}"2-4 lowercase labels describing their role and traits, plus 'rpg-character', 'npc-generator', 'imported-draft'"],
-  "visualCues": ["3-8 short lowercase cues (one or two words each) that would help pick a portrait of this person: anything visually telling, for example presentation (female, male), apparent age (young, adult, elderly), ${ancestryCue}role, attire, or a striking feature (scarred, hooded, tattooed). Must agree with the content. No names."]
+  "visualCues": ["${buildNpcVisualCuesInstruction(isHumanOnly)}"]
 }
 
 QUALITY RULES:

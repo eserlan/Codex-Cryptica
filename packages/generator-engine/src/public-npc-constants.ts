@@ -16,6 +16,12 @@ export function isHumanOnlyNpcTheme(theme?: string): boolean {
   return !!theme && HUMAN_ONLY_NPC_THEMES.has(theme);
 }
 
+/** Shared NPC `visualCues` prompt instruction covering all portrait categories. */
+export function buildNpcVisualCuesInstruction(isHumanOnly: boolean): string {
+  const ancestryClause = isHumanOnly ? "" : "ancestry (if non-human), ";
+  return `as many short lowercase cues (1–2 words each) as needed to help pick a portrait of this person across each relevant category: presentation (female, male), apparent age (young, adult, elderly), ${ancestryClause}role, observable physical features (scarred, hooded, bearded, tattooed, glasses, etc.), attire/props, and setting/mood/time/lighting when relevant. Must agree with the content. No names.`;
+}
+
 export const npcConfig = {
   races: [
     "Human",

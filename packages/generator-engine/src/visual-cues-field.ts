@@ -1,5 +1,5 @@
 /** Maximum number of visual cues accepted per non-creature generated entity. */
-export const MAX_VISUAL_CUES = 8;
+export const MAX_VISUAL_CUES = 16;
 
 /** Maximum number of relational visual cues accepted per generated creature. */
 export const MAX_CREATURE_VISUAL_CUES = 16;
