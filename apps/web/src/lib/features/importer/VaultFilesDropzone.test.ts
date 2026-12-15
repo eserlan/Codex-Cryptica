@@ -12,6 +12,16 @@ describe("VaultFilesDropzone", () => {
     expect(screen.getByText("Choose Files")).toBeTruthy();
   });
 
+  it("provides a visible keyboard focus outline on Choose Files", () => {
+    render(VaultFilesDropzone, { onSelect: vi.fn() });
+
+    const button = screen.getByRole("button", { name: "Choose Files" });
+
+    expect(button.className).toContain("focus-visible:outline-2");
+    expect(button.className).toContain("focus-visible:outline-theme-primary");
+    expect(button.className).toContain("focus-visible:outline-offset-2");
+  });
+
   it("calls onSelect with DroppedItems for files chosen via the upload dialog", async () => {
     const onSelect = vi.fn();
     render(VaultFilesDropzone, { onSelect });
