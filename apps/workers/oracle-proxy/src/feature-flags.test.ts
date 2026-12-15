@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_FEATURE_FLAGS,
   handleFeatureFlagsRequest,
+  readFeatureFlags,
+  resolveFlagEnvironment,
 } from "./feature-flags";
 import worker from "./index";
 import type { Env } from "./env";
@@ -184,5 +186,47 @@ describe("feature flags worker endpoint (/api/flags)", () => {
       makeEnv(),
     );
     expect(badMethod.status).toBe(405);
+  });
+
+  it("defaults npcAncestryConflicts to false, reads flags via readFeatureFlags, and resolves staging vs prod hostnames", async () => {
+    expect(DEFAULT_FEATURE_FLAGS.npcAncestryConflicts).toBe(false);
+
+    expect(resolveFlagEnvironment()).toBe("prod");
+    expect(
+      resolveFlagEnvironment(
+        new Request("https://oracle-proxy.test/api/admin/artwork/identity", {
+          headers: { Origin: "https://codexcryptica.com" },
+        }),
+      ),
+    ).toBe("prod");
+    expect(
+      resolveFlagEnvironment(
+        new Request("https://oracle-proxy.test/api/admin/artwork/identity", {
+          headers: { Origin: "https://staging.codexcryptica.com" },
+        }),
+      ),
+    ).toBe("staging");
+    expect(
+      resolveFlagEnvironment(
+        new Request("https://oracle-proxy.test/api/admin/artwork/identity", {
+          headers: { Host: "localhost:8787" },
+        }),
+      ),
+    ).toBe("staging");
+
+    const get = vi.fn(async (key: string) =>
+      key === "flags:staging"
+        ? JSON.stringify({ npcAncestryConflicts: true })
+        : null,
+    );
+    expect(
+      await readFeatureFlags(makeEnv({ FEATURE_FLAGS: { get } }), "staging"),
+    ).toEqual({
+      ...DEFAULT_FEATURE_FLAGS,
+      npcAncestryConflicts: true,
+    });
+    expect(await readFeatureFlags(makeEnv(), "staging")).toEqual(
+      DEFAULT_FEATURE_FLAGS,
+    );
   });
 });

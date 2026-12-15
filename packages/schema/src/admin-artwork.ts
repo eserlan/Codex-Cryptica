@@ -114,6 +114,7 @@ export const AdminNpcVisualIdentityMetaSchema = z
     schemaVersion: z.literal(NPC_VISUAL_IDENTITY_SCHEMA_VERSION),
     promptVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     ...adminArtworkMetaTrailerFields,
+    fallbackDetails: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type AdminNpcVisualIdentityMeta = z.infer<

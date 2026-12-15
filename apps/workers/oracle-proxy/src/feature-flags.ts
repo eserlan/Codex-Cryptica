@@ -8,11 +8,12 @@ export interface KVNamespaceLike {
 export const DEFAULT_FEATURE_FLAGS = {
   adventureArtwork: false,
   artworkDemandTelemetry: false,
+  npcAncestryConflicts: false,
 } as const;
 
-type FeatureFlagName = keyof typeof DEFAULT_FEATURE_FLAGS;
-type FeatureFlags = Record<FeatureFlagName, boolean>;
-type FeatureFlagEnvironment = "prod" | "staging";
+export type FeatureFlagName = keyof typeof DEFAULT_FEATURE_FLAGS;
+export type FeatureFlags = Record<FeatureFlagName, boolean>;
+export type FeatureFlagEnvironment = "prod" | "staging";
 
 const ALLOWED_ENVIRONMENTS = new Set<FeatureFlagEnvironment>([
   "prod",
@@ -29,6 +30,32 @@ function parseEnvironment(
     : undefined;
 }
 
+function matchesStagingHost(candidate: string | null): boolean {
+  if (!candidate) return false;
+  const lower = candidate.toLowerCase();
+  return lower.includes("staging") || lower.includes("localhost");
+}
+
+function safeUrlHostname(rawUrl: string): string | null {
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves `"staging"` when Origin, Host, or request hostname includes `staging` or `localhost`, else `"prod"`. */
+export function resolveFlagEnvironment(
+  request?: Request,
+): FeatureFlagEnvironment {
+  if (!request) return "prod";
+  return matchesStagingHost(request.headers.get("Origin")) ||
+    matchesStagingHost(request.headers.get("Host")) ||
+    matchesStagingHost(safeUrlHostname(request.url))
+    ? "staging"
+    : "prod";
+}
+
 function sanitiseFlags(raw: unknown): FeatureFlags | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
@@ -38,6 +65,40 @@ function sanitiseFlags(raw: unknown): FeatureFlags | null {
       flags[key] = record[key];
     }
   }
+  return flags;
+}
+
+async function readFeatureFlagsState(
+  env: Pick<Env, "FEATURE_FLAGS">,
+  envName: FeatureFlagEnvironment,
+): Promise<{ flags: FeatureFlags; source: "kv" | "defaults" }> {
+  let flags: FeatureFlags = { ...DEFAULT_FEATURE_FLAGS };
+  let source: "kv" | "defaults" = "defaults";
+
+  if (env.FEATURE_FLAGS) {
+    try {
+      const rawText = await env.FEATURE_FLAGS.get(`flags:${envName}`);
+      if (rawText !== null) {
+        const parsed = sanitiseFlags(JSON.parse(rawText));
+        if (parsed) {
+          flags = parsed;
+          source = "kv";
+        }
+      }
+    } catch {
+      // Fail open to safe in-code defaults if KV is unavailable or corrupt.
+    }
+  }
+
+  return { flags, source };
+}
+
+/** Reads runtime feature flags for `envName` from `FEATURE_FLAGS` KV, failing open to `DEFAULT_FEATURE_FLAGS`. */
+export async function readFeatureFlags(
+  env: Pick<Env, "FEATURE_FLAGS">,
+  envName: FeatureFlagEnvironment = "prod",
+): Promise<FeatureFlags> {
+  const { flags } = await readFeatureFlagsState(env, envName);
   return flags;
 }
 
@@ -90,23 +151,7 @@ export async function handleFeatureFlagsRequest(
     );
   }
 
-  let flags: FeatureFlags = { ...DEFAULT_FEATURE_FLAGS };
-  let source: "kv" | "defaults" = "defaults";
-
-  if (env.FEATURE_FLAGS) {
-    try {
-      const rawText = await env.FEATURE_FLAGS.get(`flags:${envName}`);
-      if (rawText !== null) {
-        const parsed = sanitiseFlags(JSON.parse(rawText));
-        if (parsed) {
-          flags = parsed;
-          source = "kv";
-        }
-      }
-    } catch {
-      // Fail open to safe in-code defaults if KV is unavailable or corrupt.
-    }
-  }
+  const { flags, source } = await readFeatureFlagsState(env, envName);
 
   return jsonResponse(
     { env: envName, flags, source },

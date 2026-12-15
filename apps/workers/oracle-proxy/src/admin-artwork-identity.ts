@@ -24,6 +24,11 @@ import {
   withAudit,
   type AdminArtworkEnv,
 } from "./admin-artwork-http";
+import {
+  DEFAULT_FEATURE_FLAGS,
+  readFeatureFlags,
+  resolveFlagEnvironment,
+} from "./feature-flags";
 import { createProviderResolver } from "./llm/provider-resolver";
 import type { LlmMessage, LlmUsage } from "./llm/types";
 import { enforceAdminArtworkGenerateRateLimit } from "./rate-limiting";
@@ -77,10 +82,13 @@ export interface EnrichNpcIdentityDeps {
   readonly timeoutMs?: number;
   readonly now?: () => number;
   readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
+  readonly enforceAncestryConflicts?: boolean;
+  readonly request?: Request;
 }
 
 function fallbackResult(
   fallbackReason: NpcVisualIdentityFallbackReason,
+  fallbackDetails?: readonly string[],
 ): EnrichNpcIdentityResult {
   return {
     status: "fallback",
@@ -91,6 +99,9 @@ function fallbackResult(
       promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
       source: "fallback",
       fallbackReason,
+      ...(fallbackDetails && fallbackDetails.length > 0
+        ? { fallbackDetails: [...fallbackDetails] }
+        : {}),
     },
   };
 }
@@ -240,7 +251,11 @@ async function attemptIdentityResolution(options: {
   readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
 }): Promise<
   | { readonly kind: "done"; readonly result: EnrichNpcIdentityResult }
-  | { readonly kind: "retry"; readonly repairMessages: LlmMessage[] }
+  | {
+      readonly kind: "retry";
+      readonly repairMessages: LlmMessage[];
+      readonly issues: readonly string[];
+    }
 > {
   const startedAt = options.now();
   const outcome = await options.resolver.resolve(
@@ -302,6 +317,7 @@ async function attemptIdentityResolution(options: {
       outcome.result.response.content,
       validation.issues,
     ),
+    issues: validation.issues,
   };
 }
 
@@ -320,6 +336,7 @@ async function runIdentityAttempts(options: {
   readonly onAttempt?: (telemetry: EnrichNpcIdentityAttemptTelemetry) => void;
 }): Promise<EnrichNpcIdentityResult> {
   let messages = options.initialMessages;
+  let lastIssues: readonly string[] | undefined;
   for (let attempt = 1; attempt <= MAX_IDENTITY_ATTEMPTS; attempt += 1) {
     const remainingMs = options.deadline - options.now();
     if (options.callerSignal?.aborted) return { status: "aborted" };
@@ -345,15 +362,16 @@ async function runIdentityAttempts(options: {
       onAttempt: options.onAttempt,
     });
     if (step.kind === "done") return step.result;
+    lastIssues = step.issues;
     if (
       attempt >= MAX_IDENTITY_ATTEMPTS ||
       options.deadline - options.now() <= MIN_REPAIR_BUDGET_MS
     ) {
-      return fallbackResult("validation-failed");
+      return fallbackResult("validation-failed", lastIssues);
     }
     messages = step.repairMessages;
   }
-  return fallbackResult("validation-failed");
+  return fallbackResult("validation-failed", lastIssues);
 }
 
 /**
@@ -371,6 +389,14 @@ export async function enrichNpcVisualIdentity(
   if (!env.OPENAI_API_KEY && !env.GEMINI_API_KEY) {
     return fallbackResult("unconfigured");
   }
+
+  const enforceAncestryConflicts =
+    deps.enforceAncestryConflicts ??
+    (env.FEATURE_FLAGS
+      ? (await readFeatureFlags(env, resolveFlagEnvironment(deps.request)))
+          .npcAncestryConflicts
+      : DEFAULT_FEATURE_FLAGS.npcAncestryConflicts);
+  if (deps.signal?.aborted) return { status: "aborted" };
 
   const now = deps.now ?? Date.now;
   const totalBudgetMs = Math.max(1, deps.timeoutMs ?? IDENTITY_TIMEOUT_MS);
@@ -412,6 +438,7 @@ export async function enrichNpcVisualIdentity(
         ...(candidate.preservedIdentity
           ? { preservedIdentity: candidate.preservedIdentity }
           : {}),
+        enforceAncestryConflicts,
       },
       onAttempt: deps.onAttempt,
     });
@@ -457,10 +484,12 @@ export async function handleAdminArtworkIdentity(
   }
 
   const input = parsed.data;
+  const flags = await readFeatureFlags(env, resolveFlagEnvironment(request));
   const result = await enrichNpcVisualIdentity(input, env, {
     fetchImpl,
     signal: request.signal,
     timeoutMs,
+    enforceAncestryConflicts: flags.npcAncestryConflicts,
   });
 
   if (result.status === "aborted") {

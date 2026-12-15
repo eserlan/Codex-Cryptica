@@ -1098,4 +1098,51 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
       ),
     );
   });
+
+  it("displays fallbackDetails in the identity drawer when validation-failed fallback occurs", async () => {
+    const services = makeServices();
+    services.enrichIdentity.mockResolvedValueOnce({
+      status: "fallback",
+      prompt: null,
+      identity: null,
+      meta: {
+        schemaVersion: 1,
+        promptVersion: 3,
+        source: "fallback",
+        fallbackReason: "validation-failed",
+        fallbackDetails: [
+          'Identity traits contradict ancestry "half-orc"',
+          "Prompt omits required role",
+        ],
+      },
+    });
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        aliasesService: services.aliasesService,
+        storage: memoryStorage(),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await screen.findByTestId("gap-row");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate in Studio" }),
+    );
+    await screen.findByTestId("artwork-studio-view");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Enrich with AI" }),
+    );
+    await waitFor(() => {
+      expect(services.enrichIdentity).toHaveBeenCalledTimes(1);
+    });
+    const drawer = screen.getByTestId("studio-identity-drawer");
+    expect(drawer.textContent).toContain(
+      'Procedural fallback (validation-failed): Identity traits contradict ancestry "half-orc"; Prompt omits required role',
+    );
+  });
 });

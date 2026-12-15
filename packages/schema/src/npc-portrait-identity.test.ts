@@ -553,6 +553,144 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     expect(pirateRogueRes.ok).toBe(true);
   });
 
+  it("allows pointed ears on half-orc and orc while still blocking elven ears", () => {
+    const halfOrcProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "half-orc+warrior",
+      requiredPrimary: ["half-orc", "warrior"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: ["scarred"],
+    };
+    const halfOrcIdentity = makeIdentity({
+      apparentAge: "late twenties",
+      physique: "broad-shouldered, muscular build",
+      faceMorphology: "strong jaw, small lower tusks, amber eyes, heavy brow",
+      hairAndGrooming: "dark braided hair shaved at the temples",
+      complexionAndMarks: "muted olive-grey skin with a healed brow scar",
+      attireAndAccessories: "dented steel pauldrons over boiled leather armor",
+      speciesTraits: "pointed ears and subtle lower tusks",
+    });
+
+    const accepted = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female half-orc warrior in her late twenties, broad-shouldered muscular build, pointed ears, subtle lower tusks, olive-grey skin with a healed scar across her brow, dark braided hair, wearing dented steel pauldrons over boiled leather armor, waist-up framing, eye-level angle, focused gaze, warm torchlight",
+        ),
+        identity: halfOrcIdentity,
+      },
+      halfOrcProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "female",
+          physique: "broad-stocky",
+          framing: "waist-up",
+          cameraAngle: "eye-level",
+        },
+      },
+    );
+    expect(accepted.ok).toBe(true);
+
+    const elvenEarsRejected = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female half-orc warrior in her late twenties, broad-shouldered muscular build, long elven ears, subtle lower tusks, olive-grey skin with a healed scar across her brow, dark braided hair, wearing dented steel pauldrons over boiled leather armor, waist-up framing, eye-level angle, focused gaze",
+        ),
+        identity: {
+          ...halfOrcIdentity,
+          speciesTraits: "long elven ears and subtle lower tusks",
+        },
+      },
+      halfOrcProposal,
+      {
+        composition: {
+          age: "adult",
+          genderPresentation: "female",
+          physique: "broad-stocky",
+          framing: "waist-up",
+          cameraAngle: "eye-level",
+        },
+      },
+    );
+    expect(elvenEarsRejected.ok).toBe(false);
+    if (!elvenEarsRejected.ok) {
+      expect(elvenEarsRejected.issues.join(" ")).toContain(
+        'contradict ancestry "half-orc"',
+      );
+    }
+  });
+
+  it("bypasses ANCESTRY_CONFLICTS when enforceAncestryConflicts is false while enforcing when true or omitted", () => {
+    const halfOrcProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "half-orc+warrior",
+      requiredPrimary: ["half-orc", "warrior"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: [],
+    };
+    const conflictingPayload = {
+      prompt: validPromptFor(
+        "An adult female half-orc warrior in her late twenties, long elven ears, olive-grey skin, dark braided hair, leather armor, waist-up framing, eye-level angle",
+      ),
+      identity: makeIdentity({
+        apparentAge: "late twenties",
+        physique: "broad-shouldered build",
+        speciesTraits: "long elven ears",
+      }),
+    };
+    const baseCtx = {
+      composition: {
+        age: "adult",
+        genderPresentation: "female",
+        physique: "broad-stocky",
+        framing: "waist-up",
+        cameraAngle: "eye-level",
+      },
+    };
+
+    expect(
+      validateNpcPortraitEnrichment(conflictingPayload, halfOrcProposal, {
+        ...baseCtx,
+        enforceAncestryConflicts: false,
+      }).ok,
+    ).toBe(true);
+
+    const enforcedExplicit = validateNpcPortraitEnrichment(
+      conflictingPayload,
+      halfOrcProposal,
+      { ...baseCtx, enforceAncestryConflicts: true },
+    );
+    expect(enforcedExplicit.ok).toBe(false);
+    if (!enforcedExplicit.ok) {
+      expect(enforcedExplicit.issues).toContain(
+        'Identity traits contradict ancestry "half-orc"',
+      );
+      expect(enforcedExplicit.issues).toContain(
+        'Prompt traits contradict ancestry "half-orc"',
+      );
+    }
+
+    const humanProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "guard",
+      requiredPrimary: ["guard"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: [],
+    };
+    const humanWithTraits = makeIdentity({
+      speciesTraits: "pointed ears",
+    });
+    expect(
+      validateNpcVisualIdentity(humanWithTraits, humanProposal, {
+        ...baseCtx,
+        enforceAncestryConflicts: false,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateNpcVisualIdentity(humanWithTraits, humanProposal, baseCtx).ok,
+    ).toBe(false);
+  });
+
   it("rejects punctuation artefacts, raw axis slugs, raw token dumps, out-of-crop feet/tails, and boots+bare-feet", () => {
     const tieflingProposal: PortraitProposalLike = {
       genre: "fantasy",

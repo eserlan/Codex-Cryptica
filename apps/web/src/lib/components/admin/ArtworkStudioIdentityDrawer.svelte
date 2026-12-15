@@ -65,6 +65,12 @@
     return items;
   });
 
+  const fallbackNotice = $derived.by(() => {
+    const base = `Procedural fallback (${meta?.fallbackReason ?? "unavailable"})`;
+    const details = meta?.fallbackDetails?.join("; ");
+    return details ? `${base}: ${details}` : base;
+  });
+
   const traits = $derived(
     identity
       ? [
@@ -103,9 +109,7 @@
         {meta.model}
       </span>
     {:else if identityState === "fallback"}
-      <span class="text-theme-text" role="status">
-        Procedural fallback ({meta?.fallbackReason ?? "unavailable"})
-      </span>
+      <span class="text-theme-text" role="status">{fallbackNotice}</span>
     {/if}
 
     <div class="ml-auto flex flex-wrap gap-1.5">
