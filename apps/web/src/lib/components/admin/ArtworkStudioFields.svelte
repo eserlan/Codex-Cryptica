@@ -8,16 +8,7 @@
     type ArtworkCatalogueGenre,
     type ArtworkGapType,
   } from "@codex/adventure-artwork-engine/gaps-contract";
-
-  export interface StudioCueInputs {
-    primary: string;
-    demographic: string;
-    setting: string;
-    mood: string;
-    time: string;
-    feature: string;
-    excludes: string;
-  }
+  import type { StudioCueInputs } from "#lib/services/admin/artwork-studio-flow.js";
 
   let {
     type = $bindable(),
@@ -62,6 +53,12 @@
       key: "feature",
       label: "Features (max 4)",
       placeholder: "e.g. scarred, hooded",
+      npcOnly: true,
+    },
+    {
+      key: "culturalContext",
+      label: "Cultural context",
+      placeholder: "e.g. turkish, canadian",
       npcOnly: true,
     },
     {

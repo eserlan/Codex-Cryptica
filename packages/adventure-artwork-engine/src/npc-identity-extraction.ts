@@ -18,6 +18,7 @@ import {
   nonEmptyStrings,
   resolveArtworkFacet,
   resolveLayer,
+  resolveUserTextDimensionLayer,
   sanitizeRoleCandidates,
   toRawItems,
   toSingleFacet,
@@ -171,11 +172,25 @@ export class NpcIdentityExtractor {
       ctx.structuredBlocked,
       options,
     );
-    return {
-      facet: combineExplicitLayers([curatedLayer, structuredLayer]),
-      unsupportedCount:
-        curatedLayer.unsupportedCount + structuredLayer.unsupportedCount,
-    };
+    const primary = combineExplicitLayers([curatedLayer, structuredLayer]);
+    const unsupportedCount =
+      curatedLayer.unsupportedCount + structuredLayer.unsupportedCount;
+    if (
+      primary.status === "unspecified" &&
+      (dimension === "nationality" || dimension === "culturalHeritage")
+    ) {
+      const userTextLayer = resolveUserTextDimensionLayer(
+        ctx.userStrings,
+        resolveDim,
+        ctx.piiBlocked,
+        options.maxValues,
+      );
+      return {
+        facet: combineExplicitLayers([userTextLayer]),
+        unsupportedCount,
+      };
+    }
+    return { facet: primary, unsupportedCount };
   }
 
   private resolveArtworkTriple(
