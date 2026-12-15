@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { NPC_VISUAL_IDENTITY_PROMPT_VERSION } from "../../../../../packages/schema/src/admin-artwork";
 import {
   ARTWORK_IMAGE_MODEL,
   GENERATE_TIMEOUT_MS,
@@ -710,7 +711,7 @@ describe("admin artwork: generate", () => {
     expect(inlineBody.visualIdentity).toEqual(suppliedIdentity);
     expect(inlineBody.identityMeta).toEqual({
       schemaVersion: 1,
-      promptVersion: 3,
+      promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
       source: "llm",
       model: "luna-fast",
     });
@@ -776,7 +777,7 @@ describe("admin artwork: generate", () => {
       visualIdentity: null,
       identityMeta: {
         schemaVersion: 1,
-        promptVersion: 3,
+        promptVersion: NPC_VISUAL_IDENTITY_PROMPT_VERSION,
         source: "fallback",
         fallbackReason: "upstream-error",
       },

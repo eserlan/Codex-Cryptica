@@ -119,6 +119,8 @@ export const PORTRAIT_ANCESTRY_TOKENS = new Set([
   "orc",
   "tiefling",
   "dragonborn",
+  "aasimar",
+  "goliath",
   "gnome",
   "goblin",
 ]);
