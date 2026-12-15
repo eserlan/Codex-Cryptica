@@ -6,11 +6,30 @@ export const MAX_CREATURE_VISUAL_CUES = 16;
 export const MAX_CREATURE_VISUAL_CUE_CHARS = 64;
 export const MAX_CREATURE_VISUAL_CUE_WORDS = 6;
 
+export const VISUAL_CUE_CATEGORIES = [
+  "primary",
+  "demographics",
+  "features",
+  "setting",
+  "mood",
+  "time",
+] as const;
+
+export type VisualCueCategory = (typeof VISUAL_CUE_CATEGORIES)[number];
+
+export interface VisualCueGroups {
+  primary?: string[];
+  demographics?: string[];
+  features?: string[];
+  setting?: string[];
+  mood?: string[];
+  time?: string[];
+}
+
 const VISUAL_CUE_SHAPE = /^[a-z]+(?:[-'][a-z]+)*(?: [a-z]+(?:[-'][a-z]+)*)?$/;
 const CREATURE_CUE_INPUT_SHAPE = /^[a-z]+(?:[ -][a-z]+)*$/;
 
-/** One- or two-word cues of up to 24 letters; anything else is dropped, not repaired. */
-export function parseVisualCues(raw: unknown): string[] {
+function parseVisualCueArray(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const cues = raw.flatMap((value) => {
     if (typeof value !== "string") return [];
@@ -20,10 +39,64 @@ export function parseVisualCues(raw: unknown): string[] {
   return [...new Set(cues)].slice(0, MAX_VISUAL_CUES);
 }
 
-/** Transient `visualCues` spread field; omitted when empty or invalid. */
-export function visualCuesField(raw: unknown): { visualCues?: string[] } {
-  const visualCues = parseVisualCues(raw);
-  return visualCues.length ? { visualCues } : {};
+/**
+ * Parses categorized NPC `visualCues` objects (`primary`, `demographics`,
+ * `features`, `setting`, `mood`, `time`). Omits empty/invalid categories and
+ * returns `undefined` when `raw` is not a categorized object or yields no cues.
+ */
+export function parseCategorizedVisualCues(
+  raw: unknown,
+): VisualCueGroups | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const groups: VisualCueGroups = {};
+  let hasAny = false;
+  for (const category of VISUAL_CUE_CATEGORIES) {
+    const parsed = parseVisualCueArray(record[category]);
+    if (parsed.length > 0) {
+      groups[category] = parsed;
+      hasAny = true;
+    }
+  }
+  return hasAny ? groups : undefined;
+}
+
+function flattenVisualCueGroups(groups: VisualCueGroups): string[] {
+  const flat: string[] = [];
+  for (const category of VISUAL_CUE_CATEGORIES) {
+    const values = groups[category];
+    if (values) flat.push(...values);
+  }
+  return [...new Set(flat)].slice(0, MAX_VISUAL_CUES);
+}
+
+/**
+ * One- or two-word cues of up to 24 letters; accepts either a legacy flat
+ * array or a categorized cue object. Anything invalid is dropped, not repaired.
+ */
+export function parseVisualCues(raw: unknown): string[] {
+  if (Array.isArray(raw)) return parseVisualCueArray(raw);
+  const groups = parseCategorizedVisualCues(raw);
+  return groups ? flattenVisualCueGroups(groups) : [];
+}
+
+/**
+ * Transient `visualCues` (and `visualCueGroups` when categorized) spread
+ * fields; omitted when empty or invalid.
+ */
+export function visualCuesField(raw: unknown): {
+  visualCues?: string[];
+  visualCueGroups?: VisualCueGroups;
+} {
+  const visualCueGroups = parseCategorizedVisualCues(raw);
+  const visualCues = visualCueGroups
+    ? flattenVisualCueGroups(visualCueGroups)
+    : parseVisualCueArray(raw);
+  if (!visualCues.length) return {};
+  return {
+    visualCues,
+    ...(visualCueGroups ? { visualCueGroups } : {}),
+  };
 }
 
 /**

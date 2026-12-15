@@ -562,6 +562,10 @@
       <!-- The scroll target after Generate: the result, not the lead. -->
       <div class="flex flex-col scroll-mt-20" bind:this={outputCard}>
         {#if session.generatedData && !session.isExampleDraft}
+          {@const cueGroups =
+            session.generatedData.type === "character"
+              ? session.generatedData.visualCueGroups
+              : undefined}
           <LibraryPicture
             large
             mode="illustrations-first"
@@ -572,13 +576,30 @@
                   ? "character"
                   : generatorType,
               title: session.generatedData.title,
-              labels: [
-                ...session.generatedData.labels,
-                ...(session.generatedData.visualCues ?? []),
-              ],
+              labels: cueGroups
+                ? [
+                    ...session.generatedData.labels,
+                    ...(cueGroups.primary ?? []),
+                    ...(cueGroups.demographics ?? []),
+                  ]
+                : [
+                    ...session.generatedData.labels,
+                    ...(session.generatedData.visualCues ?? []),
+                  ],
               ...(session.generatedCues.length
                 ? { cues: [...session.generatedCues] }
                 : {}),
+              ...(cueGroups?.demographics?.length
+                ? { demographicCues: cueGroups.demographics }
+                : {}),
+              ...(cueGroups?.features?.length
+                ? { featureCues: cueGroups.features }
+                : {}),
+              ...(cueGroups?.setting?.length
+                ? { settingCues: cueGroups.setting }
+                : {}),
+              ...(cueGroups?.mood?.length ? { moodCues: cueGroups.mood } : {}),
+              ...(cueGroups?.time?.length ? { timeCues: cueGroups.time } : {}),
             }}
           />
         {/if}

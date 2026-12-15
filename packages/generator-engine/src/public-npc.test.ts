@@ -220,8 +220,14 @@ describe("parseNpcResponse", () => {
       ).systemInstruction;
       expect(instruction).toContain('"visualCues"');
       expect(instruction).not.toContain("3-8");
+      expect(instruction).toContain('"primary"');
+      expect(instruction).toContain('"demographics"');
+      expect(instruction).toContain('"features"');
+      expect(instruction).toContain('"setting"');
+      expect(instruction).toContain('"mood"');
+      expect(instruction).toContain('"time"');
       expect(instruction).toContain("attire/props");
-      expect(instruction).toContain("setting/mood/time/lighting");
+      expect(instruction).toContain("time, lighting, or weather");
       expect(instruction).toContain("ancestry (if non-human)");
     }
     const humanOnlyInstruction = buildNpcPrompt(
@@ -233,12 +239,66 @@ describe("parseNpcResponse", () => {
     expect(humanOnlyInstruction).not.toContain("3-8");
   });
 
+  it("parses categorized visualCues into both flattened visualCues and visualCueGroups while preserving legacy flat arrays", () => {
+    const categorizedJson = JSON.stringify({
+      title: "Toma Zoric",
+      content: "### Who they are\nToma.",
+      lore: "### At a Glance\n- **Role**: Nomad",
+      labels: ["nomad"],
+      visualCues: {
+        primary: ["nomad"],
+        demographics: ["male", "adult"],
+        features: ["oil-stained", "scarred"],
+        setting: ["culvert", "alley"],
+        mood: ["tense"],
+        time: ["night"],
+      },
+    });
+    const categorizedOut = parseNpcResponse(
+      categorizedJson,
+      { role: "Nomad", theme: "Cyberpunk / Corporate" },
+      resolved,
+    );
+    expect(categorizedOut.visualCues).toEqual([
+      "nomad",
+      "male",
+      "adult",
+      "oil-stained",
+      "scarred",
+      "culvert",
+      "alley",
+      "tense",
+      "night",
+    ]);
+    expect(categorizedOut.visualCueGroups).toEqual({
+      primary: ["nomad"],
+      demographics: ["male", "adult"],
+      features: ["oil-stained", "scarred"],
+      setting: ["culvert", "alley"],
+      mood: ["tense"],
+      time: ["night"],
+    });
+
+    const legacyJson = JSON.stringify({
+      title: "Sora",
+      content: "x",
+      lore: "y",
+      labels: ["mage"],
+      visualCues: ["female", "mage", "scarred"],
+    });
+    const legacyOut = parseNpcResponse(legacyJson, { role: "Mage" }, resolved);
+    expect(legacyOut.visualCues).toEqual(["female", "mage", "scarred"]);
+    expect(legacyOut).not.toHaveProperty("visualCueGroups");
+  });
+
   it("omits visual cues when the model sends none or only invalid ones", () => {
     for (const visualCues of [
       undefined,
       "female",
       [],
       [42, "a name with: punctuation"],
+      {},
+      { primary: [], features: ["bad:cue"] },
     ]) {
       const out = parseNpcResponse(
         JSON.stringify({
@@ -252,6 +312,7 @@ describe("parseNpcResponse", () => {
         resolved,
       );
       expect(out).not.toHaveProperty("visualCues");
+      expect(out).not.toHaveProperty("visualCueGroups");
     }
   });
 
