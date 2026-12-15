@@ -21,7 +21,7 @@ import {
 } from "./static-lexicon";
 
 /** Shared provider, persistence and projection bounds. */
-export const MAX_VISUAL_CUES = 8;
+export const MAX_VISUAL_CUES = 16;
 export const MAX_FACT_VISUAL_CUE_CHARS = 40;
 export const MAX_PLACE_VISUAL_CUE_CHARS = 32;
 

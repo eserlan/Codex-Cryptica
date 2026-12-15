@@ -21,16 +21,24 @@ describe("NPC visual cues", () => {
     };
   };
 
-  it("preserves eight descriptive cues and rejects a ninth", () => {
+  it("preserves sixteen descriptive cues and rejects a seventeenth", () => {
     const cues = [
       "human",
       "official",
+      "female",
+      "adult",
       "uniform",
       "silver hair",
       "scar",
+      "glasses",
       "tall",
       "stern",
+      "satchel",
       "space-station",
+      "corridor",
+      "fluorescent",
+      "tense",
+      "night",
     ];
     const result = visiblePatchSchema.parse(patch(cues));
     expect(result.activeCharacters.add[0]?.cues).toEqual(cues);
@@ -40,16 +48,20 @@ describe("NPC visual cues", () => {
   });
 });
 
-it("round-trips all eight cues through a committed turn and preserves them on an omitted update", () => {
+it("round-trips twelve cues across categories through a committed turn and preserves them on an omitted update", () => {
   const cues = [
     "elf",
     "ranger",
     "female",
     "adult",
-    "woodland",
-    "quiet",
+    "scarred",
+    "hooded",
     "silver hair",
     "uniform",
+    "bow",
+    "woodland",
+    "misty",
+    "dusk",
   ];
   const p = proposal();
   p.visiblePatch.activeCharacters.add = [

@@ -166,31 +166,71 @@ describe("parseNpcResponse", () => {
     expect(out.labels).toEqual(["mage"]);
   });
 
-  it("keeps bounded visual cues and asks both modes for them", () => {
+  it("keeps bounded visual cues across categories (>8) and asks both modes for them without 3-8 cap", () => {
+    const richCues = [
+      " Female ",
+      "elderly",
+      "female",
+      "Sora of the Ninth Gate",
+      7,
+      "x".repeat(30),
+      "dragonborn",
+      "mage",
+      "scarred",
+      "hooded",
+      "bearded",
+      "glasses",
+      "staff",
+      "library",
+      "candlelit",
+      "night",
+      "sombre",
+    ];
     const json = JSON.stringify({
       title: "Sora",
       content: "x",
       lore: "y",
       labels: ["mage"],
-      visualCues: [
-        " Female ",
-        "elderly",
-        "female",
-        "Sora of the Ninth Gate",
-        7,
-        "x".repeat(30),
-        "dragonborn",
-      ],
+      visualCues: richCues,
     });
     const out = parseNpcResponse(json, { role: "Mage" }, resolved);
-    expect(out.visualCues).toEqual(["female", "elderly", "dragonborn"]);
+    expect(out.visualCues).toEqual([
+      "female",
+      "elderly",
+      "dragonborn",
+      "mage",
+      "scarred",
+      "hooded",
+      "bearded",
+      "glasses",
+      "staff",
+      "library",
+      "candlelit",
+      "night",
+      "sombre",
+    ]);
+    expect(out.visualCues?.length).toBeGreaterThan(8);
     // Visual cues never leak into vault labels.
     expect(out.labels).toEqual(["mage"]);
-    for (const mode of ["dossier", "table-card"] as const)
-      expect(
-        buildNpcPrompt({ role: "Mage", mode }, "", seededRng(3))
-          .systemInstruction,
-      ).toContain('"visualCues"');
+    for (const mode of ["dossier", "table-card"] as const) {
+      const instruction = buildNpcPrompt(
+        { role: "Mage", mode },
+        "",
+        seededRng(3),
+      ).systemInstruction;
+      expect(instruction).toContain('"visualCues"');
+      expect(instruction).not.toContain("3-8");
+      expect(instruction).toContain("attire/props");
+      expect(instruction).toContain("setting/mood/time/lighting");
+      expect(instruction).toContain("ancestry (if non-human)");
+    }
+    const humanOnlyInstruction = buildNpcPrompt(
+      { role: "Detective", theme: "Modern Conspiracy", mode: "table-card" },
+      "",
+      seededRng(3),
+    ).systemInstruction;
+    expect(humanOnlyInstruction).not.toContain("ancestry (if non-human)");
+    expect(humanOnlyInstruction).not.toContain("3-8");
   });
 
   it("omits visual cues when the model sends none or only invalid ones", () => {

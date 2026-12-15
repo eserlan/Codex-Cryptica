@@ -237,12 +237,12 @@ describe("adventure structured response contract", () => {
   );
 });
 
-it("exposes eight visual cues for both NPC patch paths and scene context", () => {
+it("exposes sixteen visual cues for both NPC patch paths and scene context", () => {
   const visible =
     adventureTurnResponseSchema.oneOf[0].properties.visiblePatch.properties;
   const expected = {
     type: "array",
-    maxItems: 8,
+    maxItems: 16,
     items: { type: "string", minLength: 1, maxLength: 40 },
   };
   expect(visible.activeCharacters.properties.add.items).toMatchObject({
