@@ -1310,4 +1310,50 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     });
     expect(screen.queryByLabelText("Cultural context")).toBeNull();
   });
+
+  it("defaults Studio quality to medium and allows switching to high", async () => {
+    const services = makeServices();
+    render(ArtworkCuration, {
+      props: {
+        token: "secret-token",
+        gapsService: services.gapsService,
+        catalogueService: services.catalogueService,
+        studioService: services.studioService,
+        aliasesService: services.aliasesService,
+        storage: memoryStorage({ "codex-admin-reviewer-name": "Mira" }),
+        identityStorage: memoryStorage(),
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("tab", { name: /^Studio$/ }));
+    await screen.findByTestId("artwork-studio-view");
+
+    const qualitySelect = screen.getByLabelText("Quality") as HTMLSelectElement;
+    expect(qualitySelect.value).toBe("medium");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Generate Image" }),
+    );
+    await screen.findByTestId("studio-preview");
+    expect(services.generate).toHaveBeenLastCalledWith(
+      "secret-token",
+      expect.objectContaining({ quality: "medium" }),
+      expect.any(AbortSignal),
+    );
+
+    await fireEvent.change(qualitySelect, { target: { value: "high" } });
+    expect(qualitySelect.value).toBe("high");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Regenerate Image" }),
+    );
+    await waitFor(() => {
+      expect(services.generate).toHaveBeenCalledTimes(2);
+    });
+    expect(services.generate).toHaveBeenLastCalledWith(
+      "secret-token",
+      expect.objectContaining({ quality: "high" }),
+      expect.any(AbortSignal),
+    );
+  });
 });
