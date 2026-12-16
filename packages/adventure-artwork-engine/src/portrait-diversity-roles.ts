@@ -330,10 +330,11 @@ const LIGHTING_TOKENS = new Set([
   "torchlit",
   "candlelit",
   "firelit",
+  "lanternlit",
   "neon-lit",
   "emergency-lighting",
 ]);
-const DAYPART_TOKENS = new Set(["day", "night", "dawn", "dusk"]);
+const DAYPART_TOKENS = new Set(["day", "noon", "night", "dawn", "dusk"]);
 
 export const LIGHTING_LABELS: Readonly<Record<string, string>> = {
   sunlit: "Sunlit",
@@ -342,6 +343,7 @@ export const LIGHTING_LABELS: Readonly<Record<string, string>> = {
   torchlit: "Torchlit",
   candlelit: "Candlelit",
   firelit: "Firelit",
+  lanternlit: "Lanternlit",
   "neon-lit": "Neon-lit",
   "emergency-lighting": "Emergency lighting",
 };

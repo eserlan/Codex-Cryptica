@@ -359,6 +359,12 @@ describe("parseNpcResponse", () => {
       expect(instruction).toContain("ancestry (if non-human)");
       expect(instruction).toContain("kebab-case");
       expect(instruction).toContain("do not split");
+      expect(instruction).toContain("single core role");
+      expect(instruction).toContain("no synonym role stacking");
+      expect(instruction).toContain("static observable physical traits");
+      expect(instruction).toContain("no gestures or postures");
+      expect(instruction).toContain("canonical single-token");
+      expect(instruction).toContain("no schedule phrases");
     }
     const humanOnlyInstruction = buildNpcPrompt(
       { role: "Detective", theme: "Modern Conspiracy", mode: "table-card" },

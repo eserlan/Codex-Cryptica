@@ -285,6 +285,27 @@ describe("portrait diversity engine", () => {
     expect(elfPrompt.toLowerCase().match(/neon[\s-]lit/g)?.length ?? 0).toBe(1);
   });
 
+  it("extracts lanternlit and noon as lighting/daypart constraints with Lanternlit label", () => {
+    const proposal = makeProposal({
+      optionalCues: ["lanternlit", "noon", "scarred"],
+    });
+    const constraints = extractExplicitPortraitConstraints(proposal);
+    expect(constraints.lighting).toBe("lanternlit");
+    expect(constraints.daypart).toBe("noon");
+    expect(constraints.features).toEqual(["scarred"]);
+
+    const plan = planNpcPortraitComposition(proposal, {
+      catalogue: seedArtwork,
+    });
+    const lightingChip = plan.chips.find(
+      (chip) => chip.axis === "lightingMood",
+    );
+    expect(lightingChip).toMatchObject({
+      value: "lanternlit",
+      label: "Lanternlit",
+    });
+  });
+
   it("is deterministic for identical inputs, cycles across variantIndex and handles empty/negative edge inputs", () => {
     const prop = makeProposal();
     const first = formatNpcPortraitPrompt(prop, "fixer", {

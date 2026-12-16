@@ -56,14 +56,17 @@ export function lookupArtworkAlias(
 ): string | undefined {
   const collapsed = value.trim().toLowerCase().replace(/\s+/g, " ");
   if (!collapsed) return undefined;
+  const slug = collapsed.replace(/ /g, "-");
   if (aliases && typeof aliases === "object") {
-    const slug = collapsed.replace(/ /g, "-");
     const runtimeHit =
       readRuntimeAlias(aliases, collapsed) ??
       (slug !== collapsed ? readRuntimeAlias(aliases, slug) : undefined);
     if (runtimeHit !== undefined) return runtimeHit;
   }
-  return ARTWORK_ALIASES.get(collapsed);
+  return (
+    ARTWORK_ALIASES.get(collapsed) ??
+    (slug !== collapsed ? ARTWORK_ALIASES.get(slug) : undefined)
+  );
 }
 
 /** Filters an untrusted object into sorted, single-hop kebab-case cue aliases. */
