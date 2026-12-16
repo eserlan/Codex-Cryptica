@@ -83,8 +83,11 @@ test.describe("Oracle Image Generation", () => {
     await page.keyboard.press("Enter");
 
     // 3. Verify image appears
-    const generatedImage = page.locator("img[alt*='tiny red pixel']");
-    await expect(generatedImage).toBeVisible({ timeout: 30000 });
+    await expect(
+      page.getByRole("button", {
+        name: 'Open generated image: Generated visualization for: "/draw a tiny red pixel"',
+      }),
+    ).toBeVisible({ timeout: 30000 });
   });
 
   test("should allow dragging an image to the detail panel", async ({
