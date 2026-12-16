@@ -487,7 +487,212 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     expect(system).toContain("dwarf/halfling/gnome: unmistakable stature");
     expect(system).toContain("dragonborn: draconic snout/crest");
     expect(system).toContain("goblin: pointed ears");
+    expect(system).toContain(
+      "human and non-marked characters without suppressing innate fantasy ancestry features",
+    );
+    expect(system).toContain("goliath skin bands/lithoderms");
+    expect(system).toContain("aasimar celestial glow/markings");
+    expect(system).toContain("dragonborn scales");
+    expect(system).toContain("orcish heavy bone/tusks");
+    expect(system).toContain("pupilless glowing opalescent eyes");
+    expect(system).toContain("pale-gold or pearlescent skin sheen");
+    expect(system).toContain("silver-gold hair streaks");
+    expect(system).toContain(
+      "glowing geometric celestial markings along temples or collarbone",
+    );
+    expect(system).toContain(
+      "floating halo ring or soft radiant light motes behind the head/shoulders",
+    );
+    expect(system).toContain(
+      "ash-grey, granite, or pale slate-blue mottled complexion",
+    );
+    expect(system).toContain(
+      "dark-charcoal or chalk-white natural geometric skin bands/swirls",
+    );
+    expect(system).toContain("bald or shaved scalp");
+    expect(system).toContain(
+      "lithoderm ridges along brow, temples, or shoulders",
+    );
+    expect(system).toContain("7-8 ft half-giant neck/shoulder scale");
+    expect(system).toContain("clearly protruding ivory lower tusks");
+    expect(system).toContain(
+      "heavier and thicker on full orc, sturdy and unmistakable on half-orc",
+    );
+    expect(system).toContain("heavy-boned non-elven facial anatomy");
+    expect(system).toContain("thick overhanging brow ridge");
+    expect(system).toContain("broad flattened/rugged nasal bridge");
+    expect(system).toContain("wide jutting square jaw/mandible");
+    expect(system).toContain("thick muscular neck/traps");
+    expect(system).toContain("matte ash-grey/slate-green/sage-green skin");
+    expect(system).toContain("broad ruggedly flared/tapered ears");
+    expect(system).toContain(
+      "never delicate human/elven cheekbones or tiny barely visible teeth",
+    );
     expect(user).toContain("Required ancestry & role cues: aasimar, smith");
+  });
+
+  it("validates upgraded aasimar, goliath, orc, and half-orc payloads within prompt length and identity byte budgets", () => {
+    const baseCtx = {
+      composition: {
+        age: "adult",
+        genderPresentation: "male",
+        physique: "broad-stocky",
+        framing: "waist-up",
+        cameraAngle: "eye-level",
+        lightingMood: "warm-ambient",
+      },
+    } as const;
+
+    const aasimarRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male aasimar smith in his thirties, broad, stocky frame, pupilless luminous pale-gold eyes, subtle pearlescent skin sheen, silver-gold hair streaks through dark waves, fine glowing geometric celestial markings along his temples and collarbone, and a faint floating halo ring behind his shoulders, wearing a soot-smudged leather apron over linen sleeves, waist-up framing, eye-level angle, warm ambient forge light",
+        ),
+        identity: makeIdentity({
+          apparentAge: "mid thirties",
+          physique: "broad-shouldered, stocky build",
+          presentation: "male",
+          faceMorphology:
+            "pupilless luminous pale-gold eyes, strong nose, calm expression",
+          hairAndGrooming: "dark waves threaded with silver-gold hair streaks",
+          complexionAndMarks:
+            "pearlescent skin sheen with fine glowing geometric celestial markings at temples",
+          attireAndAccessories:
+            "heavy leather apron over rolled linen shirt and blacksmith hammer",
+          speciesTraits:
+            "pupilless glowing pale-gold eyes, temple celestial markings, faint floating halo ring",
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "aasimar+smith",
+        requiredPrimary: ["aasimar", "smith"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(aasimarRes.ok).toBe(true);
+
+    const goliathRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male goliath guard in his thirties, massive 7-8 ft half-giant neck and shoulder scale dwarfing the stone doorway behind him, naturally bald scalp with bony pebble-like lithoderm ridges along his brow and temples, granite mottled skin crossed by bold symmetrical dark-charcoal geometric skin bands, steel breastplate, waist-up framing, eye-level angle, warm ambient torchlight",
+        ),
+        identity: makeIdentity({
+          apparentAge: "late thirties",
+          physique: "towering half-giant, massive broad-shouldered build",
+          presentation: "male",
+          faceMorphology:
+            "heavy square jaw, grey eyes, bony pebble-like lithoderm ridges along brow",
+          hairAndGrooming: "naturally bald scalp with lithoderm temple ridges",
+          complexionAndMarks:
+            "granite mottled skin with symmetrical dark-charcoal natural geometric bands",
+          attireAndAccessories: "brushed steel breastplate and wool cloak",
+          speciesTraits:
+            "7-8 ft half-giant scale, stone-toned skin bands, brow lithoderm ridges",
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "goliath+guard",
+        requiredPrimary: ["goliath", "guard"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(goliathRes.ok).toBe(true);
+
+    const orcRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male orc warrior in his forties, thick muscular neck and traps, heavy-boned facial anatomy with thick overhanging brow ridge, broad flattened nasal bridge, wide jutting square mandible, heavy protruding ivory lower tusks curving over the lower lip, broad ruggedly flared tapered ears, matte slate-green skin, iron-studded leather harness, waist-up framing, eye-level angle, warm ambient firelight",
+        ),
+        identity: makeIdentity({
+          apparentAge: "early forties",
+          physique: "thick-necked, heavily muscled broad build",
+          presentation: "male",
+          faceMorphology:
+            "thick overhanging brow ridge, broad rugged nasal bridge, wide jutting square jaw",
+          hairAndGrooming: "coarse black topknot pulled tight at the crown",
+          complexionAndMarks: "matte slate-green weathered skin",
+          attireAndAccessories: "iron-studded boiled leather harness",
+          speciesTraits:
+            "heavy protruding ivory lower tusks, heavy brow ridge, broad flared tapered ears",
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(orcRes.ok).toBe(true);
+
+    const halfOrcRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female half-orc smith in her thirties, broad, stocky frame with thick muscular neck, heavy brow ridge, flattened nasal bridge, wide square mandible with sturdy unmistakable ivory lower tusks curving over the lower lip, ruggedly tapered ears, matte ash-grey skin, canvas apron over smithing tunic, waist-up framing, eye-level angle, warm ambient hearth glow",
+        ),
+        identity: makeIdentity({
+          apparentAge: "mid thirties",
+          physique: "broad, stocky, thick-necked muscular build",
+          presentation: "female",
+          faceMorphology:
+            "heavy brow ridge, broad nasal bridge, wide square mandible",
+          hairAndGrooming: "short black hair swept back from temples",
+          complexionAndMarks: "matte ash-grey skin",
+          attireAndAccessories: "soot-dusted canvas smithing apron",
+          speciesTraits:
+            "sturdy protruding ivory lower tusks, heavy brow, ruggedly tapered ears",
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "half-orc+smith",
+        requiredPrimary: ["half-orc", "smith"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+      },
+      {
+        composition: {
+          ...baseCtx.composition,
+          genderPresentation: "female",
+        },
+      },
+    );
+    expect(halfOrcRes.ok).toBe(true);
+
+    // Negative check: prompt exceeding max char contract fails validation
+    const tooLongPrompt = validPromptFor(
+      `An adult male aasimar smith in his thirties, ${"detailed celestial filigree ".repeat(65)}waist-up framing, eye-level angle`,
+    );
+    const overLimit = validateNpcPortraitEnrichment(
+      {
+        prompt: tooLongPrompt,
+        identity: makeIdentity({
+          presentation: "male",
+          physique: "broad, stocky build",
+          speciesTraits: "luminous pale-gold eyes and floating halo ring",
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "aasimar+smith",
+        requiredPrimary: ["aasimar", "smith"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(overLimit.ok).toBe(false);
+    if (!overLimit.ok) {
+      expect(overLimit.issues.join(" ")).toContain("1400");
+    }
   });
 
   it("accepts #5975 halfling clerics A & B, dragonborn noble, ordinary unmarked skin, and natural cord/knot/cutlass prose", () => {
