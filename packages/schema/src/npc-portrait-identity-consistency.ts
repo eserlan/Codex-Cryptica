@@ -84,7 +84,7 @@ function checkPromptVsOwnIdentity(
   }
 }
 
-function checkPreservedHairAndPresentation(
+function checkPreservedPresentation(
   prompt: string,
   identity: AdminNpcVisualIdentity,
   preservedIdentity: AdminNpcVisualIdentity,
@@ -100,6 +100,14 @@ function checkPreservedHairAndPresentation(
       break;
     }
   }
+}
+
+function checkPreservedHairColour(
+  prompt: string,
+  identity: AdminNpcVisualIdentity,
+  preservedIdentity: AdminNpcVisualIdentity,
+  issues: string[],
+): void {
   const preservedHair = detectUnambiguousHairBucket(
     preservedIdentity.hairAndGrooming,
   );
@@ -169,10 +177,6 @@ export function checkPromptIdentityConsistency(
     promptComplexion,
     issues,
   );
-  checkPreservedHairAndPresentation(
-    prompt,
-    identity,
-    preservedIdentity,
-    issues,
-  );
+  checkPreservedPresentation(prompt, identity, preservedIdentity, issues);
+  checkPreservedHairColour(prompt, identity, preservedIdentity, issues);
 }

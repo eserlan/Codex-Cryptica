@@ -8,6 +8,7 @@ import { validateNpcVisualIdentity } from "./npc-visual-identity-validation";
 import { validateNpcPortraitEnrichment } from "./npc-portrait-identity-validation";
 import {
   checkExplicitHairColour,
+  checkExplicitAppearance,
   checkExplicitIdentityAppearance,
 } from "./npc-portrait-identity-appearance";
 import { checkPromptFormatAndArtefacts } from "./npc-portrait-identity-prompt-format";
@@ -181,6 +182,63 @@ describe("extracted portrait validation modules", () => {
         checkExplicitHairColour("bald", ["black"], true, issues),
       ),
     ).toEqual([]);
+  });
+
+  it("shares ordered appearance checks while retaining each caller's field labels", () => {
+    const requested = { requirement: "requested", status: "explicit" } as const;
+    const identityContext = {
+      version: 1,
+      variantMode: "requested-identity",
+      signalOrigin: "public-generator",
+      representativeVariantSuggested: false,
+      nonDeterministicContext: true,
+      facets: {
+        nationality: { ...requested, values: [] },
+        culturalHeritage: { ...requested, values: [] },
+        complexion: { ...requested, value: "pale" },
+        hairTexture: { ...requested, value: "straight" },
+        hairColour: { ...requested, values: ["black"] },
+      },
+    } as const;
+    expect(
+      collect((issues) =>
+        checkExplicitAppearance(
+          "pale skin",
+          "straight black hair",
+          identityContext,
+          issues,
+          { complexion: "Prompt", hair: "Prompt" },
+        ),
+      ),
+    ).toEqual([]);
+    const conflicting = {
+      ...identity,
+      complexionAndMarks: "dark-brown skin",
+      hairAndGrooming: "curly blonde hair",
+    };
+    const identityIssues = collect((issues) =>
+      checkExplicitIdentityAppearance(conflicting, identityContext, issues),
+    );
+    expect(identityIssues).toEqual([
+      'complexionAndMarks overrides explicit requested complexion "pale"',
+      'hairAndGrooming overrides explicit requested hairTexture "straight"',
+      'hairAndGrooming overrides explicit requested hairColour "black"',
+    ]);
+    expect(
+      collect((issues) =>
+        checkExplicitAppearance(
+          conflicting.complexionAndMarks,
+          conflicting.hairAndGrooming,
+          identityContext,
+          issues,
+          { complexion: "Prompt", hair: "Prompt" },
+        ),
+      ),
+    ).toEqual(
+      identityIssues.map((issue) =>
+        issue.replace(/^(complexionAndMarks|hairAndGrooming)/, "Prompt"),
+      ),
+    );
   });
 
   it("compares prompt and preserved identity without treating ambiguous hair as definite", () => {

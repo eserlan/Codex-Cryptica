@@ -171,6 +171,7 @@ function checkCuesAndGenre(
   }
 }
 
+/** Validates an LLM-generated visual identity against schema bounds and proposal invariants. */
 export function validateNpcVisualIdentity(
   raw: unknown,
   proposal: PortraitProposalLike,

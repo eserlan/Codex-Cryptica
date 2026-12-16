@@ -11,6 +11,7 @@ import { checkPromptCompositionAndGenre } from "./npc-portrait-identity-prompt-c
 import { checkPromptIdentityConsistency } from "./npc-portrait-identity-consistency";
 export { validateNpcVisualIdentity } from "./npc-visual-identity-validation";
 
+/** Validates portrait enrichment against proposal, composition and identity constraints. */
 export function validateNpcPortraitEnrichment(
   raw: unknown,
   proposal: PortraitProposalLike,

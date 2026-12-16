@@ -7,18 +7,13 @@ import {
   BEARD_TERMS_RE,
   CLEAN_SHAVEN_RE,
   ANCESTRY_CONFLICTS,
-  COMPLEXION_CONFLICTS,
-  HAIR_TEXTURE_CONFLICTS,
 } from "./npc-portrait-identity-patterns";
 import {
   escapeRegex,
   stripWeaponBeards,
   isExplicitFacet,
 } from "./npc-portrait-identity-helpers";
-import {
-  checkExplicitHairColour,
-  checkExplicitSinglePattern,
-} from "./npc-portrait-identity-appearance";
+import { checkExplicitAppearance } from "./npc-portrait-identity-appearance";
 
 const ANCESTRY_MENTION_PATTERNS: Record<string, RegExp> = {
   "half-elf": /\bhalf[- ]?elf\b|\bhalf[- ]?elven\b/i,
@@ -139,35 +134,10 @@ function checkPromptRequestedContext(
   const { facets } = identityContext;
   checkPromptNationalityAndHeritage(prompt, facets, issues);
 
-  checkExplicitSinglePattern(
-    prompt,
-    isExplicitFacet(facets.complexion) ? facets.complexion.value : null,
-    COMPLEXION_CONFLICTS,
-    "Prompt overrides explicit requested complexion",
-    issues,
-  );
-  const explicitTexture = isExplicitFacet(facets.hairTexture)
-    ? facets.hairTexture.value
-    : null;
-  checkExplicitSinglePattern(
-    prompt,
-    explicitTexture,
-    HAIR_TEXTURE_CONFLICTS,
-    "Prompt overrides explicit requested hairTexture",
-    issues,
-  );
-  if (
-    isExplicitFacet(facets.hairColour) &&
-    facets.hairColour.values.length > 0
-  ) {
-    checkExplicitHairColour(
-      prompt,
-      facets.hairColour.values,
-      explicitTexture === "bald" || explicitTexture === "cropped",
-      issues,
-      "Prompt",
-    );
-  }
+  checkExplicitAppearance(prompt, prompt, identityContext, issues, {
+    complexion: "Prompt",
+    hair: "Prompt",
+  });
 }
 
 export function checkPromptSourceRequirements(
