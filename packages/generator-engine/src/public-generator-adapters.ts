@@ -122,15 +122,17 @@ export function adaptEvent(
 
 /**
  * Generate a Vampire Clan. There is no dedicated `vampire` generator id; a
- * vampire clan is a faction generated under the gothic vampire theme, matching
- * the SEO `generateVampireClan` surface.
+ * vampire clan is a faction generated under the Vampire / Urban Noir theme,
+ * matching the SEO `generateVampireClan` surface.
  */
 export function adaptVampire(
   options: Record<string, unknown> = {},
-  themeId = "vampire-gothic-noir",
+  themeId = "vampire",
 ): PublicGeneratorOutput {
+  const resolvedThemeId =
+    themeId === "vampire-gothic-noir" ? "vampire" : themeId;
   const gen = getGenerator("faction");
-  const req = baseReq("faction", options, themeId);
+  const req = baseReq("faction", options, resolvedThemeId);
   return toPublic(gen.mapOutputToDraft(gen.generate(req), req));
 }
 
