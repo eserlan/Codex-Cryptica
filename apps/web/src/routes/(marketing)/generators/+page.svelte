@@ -73,10 +73,17 @@
       icon: "icon-[lucide--building]",
     },
     {
+      href: "/generators/gothic-horror",
+      label: "Gothic Horror Hub",
+      summary:
+        "Cursed estates, parish mysteries, fallen bloodlines, and dark omen hooks for gothic horror campaigns.",
+      icon: "icon-[lucide--flame]",
+    },
+    {
       href: "/generators/vampire",
       label: "Vampire Hub",
       summary:
-        "Vampire clans, gothic factions, undead NPCs, and dark quest hooks for horror campaigns.",
+        "Vampire clans, urban hunting grounds, nocturnal coteries, and Elysium intrigue for Kindred chronicles.",
       icon: "icon-[lucide--moon]",
     },
     {

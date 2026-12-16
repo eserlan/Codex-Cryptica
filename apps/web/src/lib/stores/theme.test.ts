@@ -182,6 +182,7 @@ describe("ThemeStore", () => {
         "cyberpunk",
         "apocalyptic",
         "horror",
+        "vampire",
         "cosmic_horror",
         "fallout",
         "starwars",
@@ -201,6 +202,18 @@ describe("ThemeStore", () => {
       expect(store.activeTheme.tokens.primary).toBe("#801414");
       expect(store.activeTheme.tokens.background).toBe("#e4dfd5");
       expect(store.activeTheme.tokens.accent).toBe("#801414");
+    });
+
+    it("should resolve vampire to Crimson Velvet / Nocturne Dossier tokens", async () => {
+      store.setAppAppearance("neutral-dark");
+      await store.setTheme("vampire");
+      expect(store.activeTheme.id).toBe("vampire");
+      expect(store.activeTheme.name).toBe("Crimson Velvet");
+
+      store.setAppAppearance("neutral-light");
+      expect(store.activeTheme.id).toBe("vampire_light");
+      expect(store.activeTheme.name).toBe("Nocturne Dossier");
+      expect(store.activeTheme.tokens.primary).toBe("#881337");
     });
 
     it("keeps cosmic horror separate from the gothic-noir horror theme", async () => {

@@ -25,8 +25,9 @@ Changes apply immediately. World genre themes affect content such as the graph a
 
 - **Ancient Parchment**: Our flagship fantasy theme, designed to feel like an enchanted magic tome with parchment textures and inked typography.
 - **Sci-Fi Terminal**: A high-contrast, neon-green terminal aesthetic for futuristic settings.
-- **Blood & Noir**: A dark, moody theme with crimson accents, ideal for horror or investigative campaigns.
-- **Cosmic Horror**: Sea-green ink, impossible geometry, and deep-sea unease for investigations into the unknown. Unlike Blood & Noir, it focuses on alien scale and forbidden knowledge—not vampires, bloodlines, or gothic-noir intrigue.
+- **Blood & Noir**: Candlelit Gothic horror aesthetics in deep black and crimson, built for cursed estates, witch-hunters, and occult mysteries.
+- **Crimson Velvet**: Modern vampire urban-noir styling in obsidian slate and velvet crimson, built for Elysium politics, blood oaths, and nocturnal city intrigue.
+- **Cosmic Horror**: Sea-green ink, impossible geometry, and deep-sea unease for investigations into the unknown. Unlike Blood & Noir or Crimson Velvet, it focuses on alien scale and forbidden knowledge—not bloodlines, gothic estates, or urban vampire courts.
 - **Neon Night**: A vibrant, cyberpunk-inspired palette with high-energy colors.
 - **Wasteland**: A rugged, textured theme for post-apocalyptic or industrial worlds.
 - **Workspace**: A neutral style for general-purpose worldbuilding.

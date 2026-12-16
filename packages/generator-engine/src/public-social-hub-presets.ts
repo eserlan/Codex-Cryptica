@@ -109,6 +109,32 @@ export const SOCIAL_HUB_PRESETS: readonly SmartPreset[] = [
       clientele: "Cowboys and drifters",
     },
   },
+  {
+    id: "misty-parish-tavern",
+    label: "Misty Parish Tavern",
+    description:
+      "A candlelit coaching inn where wary locals lock the shutters well before midnight.",
+    genres: ["Horror"],
+    set: {
+      venueType: "Misty Parish Tavern",
+      atmosphere: "Tense and suspicious",
+      wealthLevel: "Modest (reliable, no frills)",
+      clientele: "Frightened locals",
+    },
+  },
+  {
+    id: "velvet-elysium-club",
+    label: "Velvet Elysium Lounge",
+    description:
+      "An exclusive midnight club where rival coteries honour a fragile peace under crimson lights.",
+    genres: ["Vampire"],
+    set: {
+      venueType: "Blood Bar",
+      atmosphere: "Warm but secretive",
+      wealthLevel: "Wealthy (exclusive clientele)",
+      clientele: "Elysium regulars",
+    },
+  },
 ];
 
 export const TAVERN_PRESETS: readonly SmartPreset[] = [

@@ -5,8 +5,10 @@ const themeIdToLabelBase: Record<string, string> = {
   pirate_dark: "Pirate",
   cyberpunk: "Cyberpunk / Corporate",
   cyberpunk_light: "Cyberpunk / Corporate",
-  horror: "Vampire / Gothic Noir",
-  horror_light: "Vampire / Gothic Noir",
+  horror: "Gothic Horror",
+  horror_light: "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+  vampire_light: "Vampire / Urban Noir",
   cosmic_horror: "Cosmic Horror",
   cosmic_horror_light: "Cosmic Horror",
   scifi: "Sci-Fi / Space Opera",
@@ -44,3 +46,36 @@ export const themeIdToLabel: Record<string, string> = Object.fromEntries(
     return [base, `${base}_light`, `${base}_dark`].map((key) => [key, label]);
   }),
 );
+
+const HORROR_VAMPIRE_THEME_ALIASES: Readonly<Record<string, string>> = {
+  "vampire / gothic noir": "Gothic Horror",
+  "vampire-gothic-noir": "Gothic Horror",
+  "gothic horror": "Gothic Horror",
+  "gothic-horror": "Gothic Horror",
+  "gothic noir": "Gothic Horror",
+  "gothic-noir": "Gothic Horror",
+  horror: "Gothic Horror",
+  horror_light: "Gothic Horror",
+  "blood & noir": "Gothic Horror",
+  "archival dossier": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+  vampire_light: "Vampire / Urban Noir",
+  "vampire / urban noir": "Vampire / Urban Noir",
+  "vampire-urban-noir": "Vampire / Urban Noir",
+  "urban noir": "Vampire / Urban Noir",
+  "urban-noir": "Vampire / Urban Noir",
+  "crimson velvet": "Vampire / Urban Noir",
+  "nocturne dossier": "Vampire / Urban Noir",
+};
+
+/**
+ * Resolves split Gothic Horror / Vampire theme IDs, slugs, display names, and
+ * legacy `"Vampire / Gothic Noir"` inputs to `"Gothic Horror"` or `"Vampire / Urban Noir"`.
+ */
+export function resolveHorrorVampireThemeAlias(raw: string): string {
+  const trimmed = raw.trim();
+  const key = trimmed.toLowerCase();
+  return Object.hasOwn(HORROR_VAMPIRE_THEME_ALIASES, key)
+    ? HORROR_VAMPIRE_THEME_ALIASES[key]
+    : trimmed;
+}

@@ -65,7 +65,8 @@ export const HUB_THEME_TO_GENERATOR_GENRE: Record<string, string> = {
   "sci-fi": "Sci-Fi",
   "post-apocalyptic": "Post-Apocalyptic",
   modern: "Modern",
-  vampire: "Horror",
+  "gothic-horror": "Horror",
+  vampire: "Vampire",
   "cosmic-horror": "Cosmic Horror",
   western: "Western",
   steampunk: "Steampunk",
@@ -94,6 +95,7 @@ export const HUB_LABELS: Record<string, string> = {
   "sci-fi": "Sci-Fi Hub",
   "post-apocalyptic": "Post-Apocalyptic Hub",
   modern: "Modern Hub",
+  "gothic-horror": "Gothic Horror Hub",
   vampire: "Vampire Hub",
   "cosmic-horror": "Cosmic Horror Hub",
   western: "Western Hub",
@@ -107,12 +109,13 @@ export const HUB_LABELS: Record<string, string> = {
 
 export const SOCIAL_HUB_GENRE_TO_THEME: Record<string, string> = {
   Fantasy: "Classic Fantasy",
-  "Dark Fantasy": "Vampire / Gothic Noir",
+  "Dark Fantasy": "Gothic Horror",
   Pirate: "Pirate",
   Cyberpunk: "Cyberpunk / Corporate",
   "Sci-Fi": "Sci-Fi / Space Opera",
   Modern: "Modern Conspiracy",
-  Horror: "Vampire / Gothic Noir",
+  Horror: "Gothic Horror",
+  Vampire: "Vampire / Urban Noir",
   "Cosmic Horror": "Cosmic Horror",
   "Post-Apocalyptic": "Post-Apocalyptic",
   Western: "Western / Frontier",
@@ -126,7 +129,7 @@ export const SOCIAL_HUB_GENRE_TO_THEME: Record<string, string> = {
 };
 
 // Maps hub URL slugs to stored theme IDs (hub slugs differ from theme ids
-// in several cases, e.g. "sci-fi" → "scifi", "vampire" → "horror").
+// in several cases, e.g. "sci-fi" → "scifi", "gothic-horror" → "horror").
 export const HUB_SLUG_TO_THEME_ID: Record<string, string> = {
   fantasy: "fantasy",
   pirate: "pirate",
@@ -134,7 +137,8 @@ export const HUB_SLUG_TO_THEME_ID: Record<string, string> = {
   "sci-fi": "scifi",
   "post-apocalyptic": "apocalyptic",
   modern: "modern",
-  vampire: "horror",
+  "gothic-horror": "horror",
+  vampire: "vampire",
   "cosmic-horror": "cosmic_horror",
   western: "western",
   steampunk: "steampunk",
@@ -195,7 +199,7 @@ export function mapHubGenreToShipGenre(hubGenre: string): string {
   if (hubGenre === "Dark Fantasy") return "Dark Fantasy";
   if (hubGenre === "Steampunk") return "Steampunk";
   if (hubGenre === "Western") return "Western (River & Rail)";
-  if (hubGenre === "Horror") return "Dark Fantasy";
+  if (hubGenre === "Horror" || hubGenre === "Vampire") return "Dark Fantasy";
   if (hubGenre === "Cosmic Horror") return "Sci-Fi";
   return "Sci-Fi";
 }
@@ -215,7 +219,7 @@ export function mapShipGenreToTheme(genre: string): string | null {
     Fantasy: "Classic Fantasy",
     "Pirate / Age of Sail": "Pirate",
     Steampunk: "Steampunk",
-    "Dark Fantasy": "Vampire / Gothic Noir",
+    "Dark Fantasy": "Gothic Horror",
     "Western (River & Rail)": "Western / Frontier",
   };
 
@@ -249,7 +253,8 @@ export function mapAlienRaceGenreToTheme(genre: string): string {
 
 /** Genres the one-shot page used before it shared the canonical theme list. */
 const LEGACY_ONE_SHOT_GENRES: Record<string, string> = {
-  "Dark Fantasy": "Vampire / Gothic Noir",
+  "Dark Fantasy": "Gothic Horror",
+  "Vampire / Gothic Noir": "Gothic Horror",
   Horror: "Cosmic Horror",
   Cyberpunk: "Cyberpunk / Corporate",
   "Modern Mystery": "Modern Conspiracy",

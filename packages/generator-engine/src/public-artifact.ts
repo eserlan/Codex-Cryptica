@@ -95,7 +95,14 @@ export function getGenreCausality(genre: string): GenreCausality {
   if (genre === "Post-Apocalyptic") {
     return "post-apocalyptic";
   }
-  if (["Vampire / Gothic Noir", "Cosmic Horror"].includes(genre)) {
+  if (
+    [
+      "Gothic Horror",
+      "Vampire / Urban Noir",
+      "Vampire / Gothic Noir",
+      "Cosmic Horror",
+    ].includes(genre)
+  ) {
     return "occult";
   }
   return "magical";
@@ -282,19 +289,19 @@ const namesByTheme: Record<string, { adjs: string[]; nouns: string[] }> = {
       "Recorder",
     ],
   },
-  "Vampire / Gothic Noir": {
+  "Gothic Horror": {
     adjs: [
-      "Blood-Father",
+      "Mourning",
       "Sanguine",
-      "Crimson",
+      "Cathedral",
       "Gothic",
-      "Nocturne",
+      "Vesper",
       "Moon-Cursed",
       "Ancestral",
-      "Immortal",
+      "Sepulchral",
       "Venomous",
       "Grave-Dirt",
-      "Velvet",
+      "Thorn-Crowned",
       "Cenotaph",
     ],
     nouns: [
@@ -310,6 +317,36 @@ const namesByTheme: Record<string, { adjs: string[]; nouns: string[] }> = {
       "Monstrance",
       "Signet",
       "Censer",
+    ],
+  },
+  "Vampire / Urban Noir": {
+    adjs: [
+      "Blood-Father",
+      "Sanguine",
+      "Crimson",
+      "Velvet",
+      "Nocturne",
+      "Elysium",
+      "First-Sire",
+      "Immortal",
+      "Midnight",
+      "Coven",
+      "Thin-Blood",
+      "Neon-Hazed",
+    ],
+    nouns: [
+      "Chalice",
+      "Signet",
+      "Dagger",
+      "Ledger",
+      "Reliquary",
+      "Ring",
+      "Flask",
+      "Mask",
+      "Locket",
+      "Decanter",
+      "Blade",
+      "Seal",
     ],
   },
   "Cosmic Horror": {
@@ -551,11 +588,17 @@ function pickArtifactName(
   };
 }
 
+const ARTIFACT_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 export function resolveArtifact(
   options: ArtifactGeneratorOptions = {},
   rng: Rng = defaultRng,
 ): ResolvedArtifact {
-  const genre = options.genre || pickFrom(artifactConfig.genres, rng);
+  const rawGenre = options.genre || pickFrom(artifactConfig.genres, rng);
+  const genre = ARTIFACT_THEME_ALIASES[rawGenre] ?? rawGenre;
   const themePool = namesByTheme[genre] ?? namesByTheme["Classic Fantasy"];
   const form = options.form || pickFrom(artifactConfig.forms, rng);
   const presetNouns = FORM_NOUNS[form];

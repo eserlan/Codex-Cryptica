@@ -92,6 +92,7 @@ export const settlementConfig = {
     "Post-Apocalyptic",
     "Modern",
     "Horror",
+    "Vampire",
     "Cosmic Horror",
     "Western",
     "Steampunk",
@@ -243,6 +244,28 @@ export const settlementConfig = {
       {
         name: "City Quarter",
         range: "5,000–15,000 inhabitants",
+        pointsOfInterestCount: 6,
+      },
+    ],
+    Vampire: [
+      {
+        name: "Feeding Turf",
+        range: "500–2,000 mortals",
+        pointsOfInterestCount: 3,
+      },
+      {
+        name: "District",
+        range: "2,000–20,000 mortals",
+        pointsOfInterestCount: 4,
+      },
+      {
+        name: "Midtown Precinct",
+        range: "20,000–100,000 mortals",
+        pointsOfInterestCount: 5,
+      },
+      {
+        name: "Nocturnal Metropolis",
+        range: "100,000+ mortals",
         pointsOfInterestCount: 6,
       },
     ],
@@ -440,6 +463,13 @@ export const settlementConfig = {
       "Underground catacombs",
       "Decaying city district",
     ],
+    Vampire: [
+      "Neon-lit club district",
+      "Industrial waterfront",
+      "Underground transit tunnels",
+      "Historic brownstone quarter",
+      "After-hours financial district",
+    ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.environments,
     Western: [
       "Desert plains",
@@ -556,12 +586,19 @@ export const settlementConfig = {
     ],
     Horror: [
       "Isolated village",
-      "Hidden blood court",
+      "Cursed bloodline estate",
       "Cult commune",
       "Quarantine zone",
       "Ancient pilgrimage site",
       "Research facility",
       "Crumbling estate settlement",
+    ],
+    Vampire: [
+      "Hidden blood court",
+      "Elysium neutral hub",
+      "Smuggling & vitae market",
+      "Compromised precinct cover",
+      "Gentrified clan stronghold",
     ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.primaryFunctions,
     Western: [
@@ -673,6 +710,13 @@ export const settlementConfig = {
       "Desperate and hunted",
       "Ancient and unknowable",
     ],
+    Vampire: [
+      "Velvet and predatory",
+      "Paranoid and territorial",
+      "Noir and decadent",
+      "Silent and surveillance-watched",
+      "Tense under fragile truces",
+    ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.tones,
     Western: [
       "Lawless and dangerous",
@@ -783,11 +827,18 @@ export const settlementConfig = {
     Horror: [
       "Supernatural haunting",
       "Cult infiltration",
-      "Vampire feeding ring",
+      "Cursed bloodline feud",
       "Ancient entity awakening",
       "Mass disappearances",
       "Forbidden ritual",
       "Hidden monster in plain sight",
+    ],
+    Vampire: [
+      "Masquerade breach cover-up",
+      "Vampire feeding ring",
+      "Rival coterie turf war",
+      "Mortal hunter surveillance",
+      "Elder succession crisis",
     ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.mainTensions,
     Western: [
@@ -897,12 +948,19 @@ export const settlementConfig = {
       "Religious leader",
     ],
     Horror: [
-      "Ancient vampire lord",
+      "Undead manor lord",
       "Cult master",
       "Old family council",
       "Hidden entity's puppet",
       "Corrupt official",
       "Religious authority",
+    ],
+    Vampire: [
+      "City Prince and Primogen",
+      "Ancient vampire lord",
+      "Harpy court consensus",
+      "Barony council",
+      "Enforcer Sheriff",
     ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.authorityTypes,
     Western: [
@@ -1031,6 +1089,14 @@ export const settlementConfig = {
       "Witchwood Gate",
       "Ruined Mill",
     ],
+    Vampire: [
+      "The Velvet Elysium Lounge",
+      "Precinct 4 Cold Storage",
+      "Underground Transit Annex",
+      "Old Foundry Haven",
+      "The All-Night Blood Clinic",
+      "Glass Penthouse Suite",
+    ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.notableLocations,
     Western: [
       "The Saloon",
@@ -1148,6 +1214,13 @@ export const settlementConfig = {
       "The Whispering Circle",
       "The Fallen Church",
     ],
+    Vampire: [
+      "The Primogen Council",
+      "The Velvet Court",
+      "The Alleyway Pack",
+      "The Mortal Watchers",
+      "The Thin-Blood Collective",
+    ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.factions,
     Western: [
       "The Railroad Company",
@@ -1256,6 +1329,16 @@ export const settlementConfig = {
       "Hollowmere",
       "Dunmere",
       "Wraithgate",
+    ],
+    Vampire: [
+      "Mercer",
+      "Kestrel",
+      "Eastside",
+      "Vesper",
+      "Halcyon",
+      "Redline",
+      "Velvet",
+      "Ashbury",
     ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.namePrefixes,
     Western: [
@@ -1390,6 +1473,16 @@ export const settlementConfig = {
       " Fen",
       " Falls",
       " Vale",
+    ],
+    Vampire: [
+      " District",
+      " Docks",
+      " Ward",
+      " Heights",
+      " Quarter",
+      " Row",
+      " Mile",
+      " Precinct",
     ],
     "Cosmic Horror": COSMIC_HORROR_SETTLEMENT.nameSuffixes,
     Western: [

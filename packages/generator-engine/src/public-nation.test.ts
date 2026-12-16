@@ -211,4 +211,14 @@ describe("generateNationLocal wording", () => {
       "city-state (single settlement) city-state",
     );
   });
+
+  it("offers distinct Vampire urban-noir polities alongside Horror", () => {
+    expect(nationConfig.genres).toContain("Vampire");
+    expect(nationConfig.polityTypesByGenre.Vampire).toContain(
+      "Nocturnal Barony",
+    );
+    expect(nationConfig.polityTypesByGenre.Horror).not.toContain(
+      "Nocturnal Barony",
+    );
+  });
 });

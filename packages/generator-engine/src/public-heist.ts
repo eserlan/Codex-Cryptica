@@ -71,11 +71,17 @@ export const heistConfig = {
       "Data Fortress",
       "Executive Penthouse",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Ancestral Crypt",
       "Opera House Vault",
       "Bloodline Manor",
       "Cathedral Undercroft",
+    ],
+    "Vampire / Urban Noir": [
+      "Elysium Backroom",
+      "Blood-Bank Cold Storage",
+      "After-Hours Art Gallery",
+      "Penthouse Safe Room",
     ],
     "Cosmic Horror": [
       "University Special Collection",
@@ -703,8 +709,14 @@ export interface ResolvedHeist {
   };
 }
 
+const HEIST_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 function resolveHeist(options: HeistGeneratorOptions, rng: Rng): ResolvedHeist {
-  const genre = options.genre?.trim() || "Classic Fantasy";
+  const rawGenre = options.genre?.trim() || "Classic Fantasy";
+  const genre = HEIST_THEME_ALIASES[rawGenre] ?? rawGenre;
   const targetType =
     options.targetType?.trim() ||
     pickFrom(

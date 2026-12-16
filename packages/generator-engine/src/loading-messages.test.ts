@@ -14,8 +14,16 @@ describe("getThemeLoadingMessages", () => {
     expect(getThemeLoadingMessages("unknown-theme")).not.toHaveLength(0);
   });
 
-  it("uses a separate generator label from Vampire / Gothic Noir", () => {
+  it("separates Gothic Horror, Vampire / Urban Noir, and Cosmic Horror labels and loading messages", () => {
     expect(themeIdToLabel.cosmic_horror).toBe("Cosmic Horror");
+    expect(themeIdToLabel.horror).toBe("Gothic Horror");
+    expect(themeIdToLabel.vampire).toBe("Vampire / Urban Noir");
     expect(themeIdToLabel.cosmic_horror).not.toBe(themeIdToLabel.horror);
+    expect(getThemeLoadingMessages("Vampire / Gothic Noir")).toEqual(
+      getThemeLoadingMessages("Gothic Horror"),
+    );
+    expect(getThemeLoadingMessages("Vampire / Urban Noir")).toEqual(
+      getThemeLoadingMessages("vampire"),
+    );
   });
 });

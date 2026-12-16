@@ -44,7 +44,7 @@
   const visibleGroups = $derived.by(() => {
     const themeId = publicThemeStore.themeId ?? readStoredWorldThemeId();
     const isFantasy = themeId === "fantasy" || themeId === "workspace";
-    const isHorror = themeId === "horror";
+    const isHorror = themeId === "horror" || themeId === "vampire";
 
     // ⚡ Bolt Optimization: Replace chained .map().filter() with an imperative loop
     // to avoid intermediate array allocations during reactive updates.

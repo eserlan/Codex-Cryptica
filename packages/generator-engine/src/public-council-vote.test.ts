@@ -1239,4 +1239,24 @@ describe("extractCouncilVoteNames", () => {
     );
     expect(output.lore).not.toContain("elders's");
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir body types and aliases legacy theme", () => {
+    const legacy = generateCouncilVoteLocal(
+      { genre: "Vampire / Gothic Noir" },
+      seededRng(4),
+    );
+    expect(legacy.labels).toContain("Gothic Horror");
+
+    const urban = generateCouncilVoteLocal(
+      { genre: "Vampire / Urban Noir" },
+      seededRng(4),
+    );
+    expect(urban.labels).toContain("Vampire / Urban Noir");
+    expect(
+      councilVoteConfig.bodyTypesByTheme["Vampire / Urban Noir"],
+    ).toContain("Corporate Board");
+    expect(
+      councilVoteConfig.bodyTypesByTheme["Vampire / Urban Noir"],
+    ).not.toContain("Clan Moot");
+  });
 });

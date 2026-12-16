@@ -49,12 +49,22 @@ export const nameGeneratorConfig = {
       "Gang / Crew",
       "Hacker Alias",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Old European Aristocracy",
       "Victorian English",
       "French Gothic",
       "Romanian / Slavic",
       "Italian Renaissance",
+      "Secret Society",
+      "Occult / Latin",
+    ],
+    "Vampire / Urban Noir": [
+      "Old European Aristocracy",
+      "American",
+      "Eastern European",
+      "Latin American",
+      "Cover Identity",
+      "Street Handle",
       "Secret Society",
       "Occult / Latin",
     ],

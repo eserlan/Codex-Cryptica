@@ -25,6 +25,9 @@ describe("theme-to-generator defaults (US3, T039)", () => {
       "scifi",
       "modern",
       "horror",
+      "horror_light",
+      "vampire",
+      "vampire_light",
       "cosmic_horror",
       "cyberpunk",
     ];
@@ -40,18 +43,20 @@ describe("theme-to-generator defaults (US3, T039)", () => {
     });
   });
 
-  it("horror NPC has a Vampire / Gothic Noir role", () => {
-    expect(getThemeDefaults("horror", "npc").role).toBe("Private Detective");
+  it("horror NPC has a Gothic Horror role and vampire has an urban noir role", () => {
+    expect(getThemeDefaults("horror", "npc").role).toBe("Occultist");
+    expect(getThemeDefaults("vampire", "npc").role).toBe("Private Detective");
   });
 
   it("cyberpunk settlement is District", () => {
     expect(getThemeDefaults("cyberpunk", "settlement").type).toBe("District");
   });
 
-  it("horror faction is a Vampire / Gothic Noir type", () => {
+  it("horror faction is a Gothic Horror type and vampire faction is Vampire Coven", () => {
     expect(getThemeDefaults("horror", "faction").type).toBe(
       "Cult of the Damned",
     );
+    expect(getThemeDefaults("vampire", "faction").type).toBe("Vampire Coven");
   });
 
   it("cosmic horror defaults to investigation instead of vampire tropes", () => {

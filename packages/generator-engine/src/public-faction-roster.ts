@@ -45,6 +45,7 @@ import {
   avoidNamesExcludingContext,
 } from "./campaign-context";
 import { factionConfig, FACTION_THEME_VOICE } from "./public-faction-constants";
+import { resolveFactionThemeLabel } from "./public-faction";
 import { INHABITANT_NAMES_BY_GENRE } from "./public-settlement-inhabitant-names";
 
 export const factionRosterConfig = {
@@ -98,7 +99,8 @@ export function resolveFactionRoster(
   options: FactionRosterGeneratorOptions,
   rng: Rng,
 ): ResolvedFactionRoster {
-  const theme = options.theme || factionConfig.themes[0];
+  const theme =
+    resolveFactionThemeLabel(options.theme) || factionConfig.themes[0];
   const size = factionRosterConfig.sizes.includes(options.size ?? "")
     ? Number(options.size)
     : Number(pickFrom(factionRosterConfig.sizes, rng));

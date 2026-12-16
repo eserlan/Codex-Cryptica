@@ -26,7 +26,8 @@ describe("hub theme configuration", () => {
 
   it("preserves storage identifiers that differ from public slugs", () => {
     expect(themeConfig["sci-fi"].localStorageId).toBe("scifi");
-    expect(themeConfig.vampire.localStorageId).toBe("horror");
+    expect(themeConfig["gothic-horror"].localStorageId).toBe("horror");
+    expect(themeConfig.vampire.localStorageId).toBe("vampire");
     expect(themeConfig["cosmic-horror"].localStorageId).toBe("cosmic_horror");
     expect(themeConfig["optimistic-exploration-sci-fi"].localStorageId).toBe(
       "startrek",
@@ -46,6 +47,14 @@ describe("hub theme configuration", () => {
         (card) => card.slug === "vampire-clan",
       ),
     ).toBe(false);
+    expect(
+      themeConfig["gothic-horror"].cards.some(
+        (card) => card.slug === "vampire-clan",
+      ),
+    ).toBe(false);
+    expect(
+      themeConfig.vampire.cards.some((card) => card.slug === "vampire-clan"),
+    ).toBe(true);
     expect(
       themeConfig.pirate.cards.find((card) => card.slug === "ship-generator")
         ?.label,

@@ -345,8 +345,42 @@ describe("generateQuestLocal vibe pools and GM notes", () => {
     expect(themedQuestPool(questConfig.tonesByTheme, "Cyberpunk")).toBe(
       questConfig.tonesByTheme["Cyberpunk / Corporate"],
     );
+    expect(themedQuestPool(questConfig.tonesByTheme, "Dark Fantasy")).toBe(
+      questConfig.tonesByTheme["Gothic Horror"],
+    );
+    expect(themedQuestPool(questConfig.tonesByTheme, "Urban Noir")).toBe(
+      questConfig.tonesByTheme["Vampire / Urban Noir"],
+    );
     expect(
       themedQuestPool(questConfig.tonesByTheme, "No Such Genre"),
     ).toBeUndefined();
+  });
+
+  it("splits Gothic Horror and Vampire / Urban Noir and aliases legacy Vampire / Gothic Noir", () => {
+    expect(themeToQuestGenre["Gothic Horror"]).toBe("Dark Fantasy");
+    expect(themeToQuestGenre["Vampire / Urban Noir"]).toBe("Urban Noir");
+    expect(themeToQuestGenre["Vampire / Gothic Noir"]).toBe("Dark Fantasy");
+    expect(questGenreForTheme("Vampire / Gothic Noir")).toBe("Dark Fantasy");
+
+    const gothicOut = generateQuestLocal(
+      { genre: "Vampire / Gothic Noir" },
+      seededRng(2),
+    );
+    expect(
+      questConfig.locationTypesByTheme["Gothic Horror"].some((loc) =>
+        gothicOut.lore.includes(loc),
+      ),
+    ).toBe(true);
+
+    const vampireOut = generateQuestLocal(
+      { genre: "Vampire / Urban Noir" },
+      seededRng(2),
+    );
+    expect(
+      questConfig.locationTypesByTheme["Vampire / Urban Noir"].some((loc) =>
+        vampireOut.lore.includes(loc),
+      ),
+    ).toBe(true);
+    expect(vampireOut.lore).not.toContain("Gothic Cathedral");
   });
 });

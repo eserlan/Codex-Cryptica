@@ -95,11 +95,17 @@ interface ResolvedCouncilVote {
 
 const ROMAN_SUFFIXES = ["II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
 
+const COUNCIL_VOTE_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 function resolveCouncilVote(
   options: CouncilVoteGeneratorOptions,
   rng: Rng,
 ): ResolvedCouncilVote {
-  const genre = options.genre?.trim() || "Classic Fantasy";
+  const rawGenre = options.genre?.trim() || "Classic Fantasy";
+  const genre = COUNCIL_VOTE_THEME_ALIASES[rawGenre] ?? rawGenre;
   const governingBodyType =
     options.governingBodyType ||
     pickFrom(

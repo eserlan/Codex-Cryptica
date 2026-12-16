@@ -18,7 +18,8 @@ export const languageConfig = {
   genres: [
     "Classic Fantasy",
     "Cyberpunk / Corporate",
-    "Vampire / Gothic Noir",
+    "Gothic Horror",
+    "Vampire / Urban Noir",
     "Cosmic Horror",
     "Sci-Fi / Space Opera",
     "Modern Conspiracy",
@@ -56,8 +57,10 @@ const GENRE_HINTS: Record<string, string> = {
     "Draw on archaic, myth-inspired roots — the language should feel handed down through bloodlines and old magic.",
   "Cyberpunk / Corporate":
     "Blend clipped tech jargon, corporate acronyms, and brand-name loanwords into the vocabulary and naming conventions.",
-  "Vampire / Gothic Noir":
+  "Gothic Horror":
     "Favor old-world, aristocratic, and ecclesiastical roots — words should sound centuries-old and faintly ominous.",
+  "Vampire / Urban Noir":
+    "Blend centuries-old blood-court titles with coded modern street slang and Elysium terminology so secret meanings hide beneath ordinary nightlife speech.",
   "Cosmic Horror":
     "Favor precise scholarly language interrupted by untranslatable sounds, astronomical terms, and fragments that suggest an older, inhuman grammar.",
   "Sci-Fi / Space Opera":
@@ -93,13 +96,23 @@ export interface LanguagePromptResult {
   resolved: LanguagePrompt;
 }
 
+const LANGUAGE_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
+function resolveLanguageGenre(genre?: string): string {
+  const raw = genre || languageConfig.genres[0];
+  return LANGUAGE_THEME_ALIASES[raw] ?? raw;
+}
+
 export function buildLanguagePrompt(
   options: Partial<LanguagePrompt> = {},
   sessionContext = "",
   _rng: Rng = defaultRng,
 ): LanguagePromptResult {
   const resolved: LanguagePrompt = {
-    genre: options.genre || languageConfig.genres[0],
+    genre: resolveLanguageGenre(options.genre),
     tone: options.tone || languageConfig.tones[0],
     role: options.role || languageConfig.roles[0],
     structure: options.structure || languageConfig.structures[0],
@@ -368,7 +381,8 @@ const DEFAULT_SYLLABLES = {
 const GENRE_CONCEPT: Record<string, string> = {
   "Classic Fantasy": "sword-oath",
   "Cyberpunk / Corporate": "network",
-  "Vampire / Gothic Noir": "bloodline",
+  "Gothic Horror": "bloodline",
+  "Vampire / Urban Noir": "masquerade",
   "Sci-Fi / Space Opera": "starship",
   "Modern Conspiracy": "secret",
   "Post-Apocalyptic": "ruin",
@@ -414,7 +428,8 @@ export function generateLanguageLocal(
   const name1 = generateUniqueWord(syllables, rng, usedWords);
   const name2 = generateUniqueWord(syllables, rng, usedWords);
   const languageName = capitalize(name1 + name2);
-  const genreConcept = GENRE_CONCEPT[req.genre] || "wanderer";
+  const resolvedGenre = resolveLanguageGenre(req.genre);
+  const genreConcept = GENRE_CONCEPT[resolvedGenre] || "wanderer";
   const meanings = [
     "friend",
     "enemy",
@@ -450,7 +465,7 @@ export function generateLanguageLocal(
     `${capitalize(lexicon[first].word)} ${lexicon[second].word}`;
   const profile: LanguageProfileV1 = {
     inputs: {
-      genre: req.genre,
+      genre: resolvedGenre,
       tone: req.tone,
       role: req.role,
       structure: req.structure,

@@ -342,4 +342,14 @@ describe("Superhero / Comic Book genre (#3125)", () => {
     expect(out.type).toBe("location");
     expect(out.content).toBeTruthy();
   });
+
+  it("splits Vampire venues out of Horror into dedicated Vampire pools", () => {
+    expect(socialHubConfig.genres).toContain("Vampire");
+    expect(socialHubConfig.venueTypesByGenre.Horror).toContain(
+      "Misty Parish Tavern",
+    );
+    expect(socialHubConfig.venueTypesByGenre.Horror).not.toContain("Goth Club");
+    expect(socialHubConfig.venueTypesByGenre.Vampire).toContain("Blood Bar");
+    expect(socialHubConfig.venueTypesByGenre.Vampire).toContain("Goth Club");
+  });
 });

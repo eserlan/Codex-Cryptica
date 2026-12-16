@@ -112,13 +112,21 @@ export const npcConfig = {
       "Is paying off a fixer to delete their past arrest record before it resurfaces.",
       "Has been feeding sanitised intel to a street journalist trying to expose their employer.",
     ],
-    "Vampire / Gothic Noir": [
-      "Was turned decades ago and has spent years faking mortality to stay hidden.",
-      "Holds forged documents that implicate a respected family in a century-old murder.",
-      "Is a blood-bound thrall who despises their sire but cannot act against them.",
-      "Secretly supplies the local orphanage with funds drawn from extortion income.",
-      "Knows the location of a dormant elder vampire sealed beneath the city cathedral.",
-      "Has been slowly poisoning a rival clan's blood supply with sanctified silver tincture.",
+    "Gothic Horror": [
+      "Holds forged deeds implicating the estate's founding line in a century-old blood pact.",
+      "Is a blood-bound steward who despises their master's lineage but cannot defy the oath.",
+      "Knows the vault beneath the parish church holds a sealed elder rather than saintly bones.",
+      "Secretly supplies the poorhouse with silver tincture and garlic bought from apothecaries.",
+      "Witnessed the midnight carriage arrival the magistrate swore never entered the valley.",
+      "Has been burning pages from the parish register to hide their own true birth date.",
+    ],
+    "Vampire / Urban Noir": [
+      "Was Embraced two decades ago and pays a hacker monthly to keep mortal credit files alive.",
+      "Holds unedited club CCTV showing a rival clan elder breaking the Masquerade.",
+      "Is a blood-bound ghoul fixer who leaks their domitor's schedule to a street hunter.",
+      "Secretly funds a midnight clinic out of a blood-trafficking shell company's ledger.",
+      "Knows which abandoned subway spur hides a slumbering Methuselah.",
+      "Has been lacing VIP blood bags at Elysium with traceable sedatives.",
     ],
     "Sci-Fi / Space Opera": [
       "Carries a data-core that holds the coordinates of a derelict dreadnought full of rare alloys.",
@@ -218,13 +226,21 @@ export const npcConfig = {
       "To build a reputation clean enough that the big fixers will actually return their calls.",
       "To expose the corporation that erased their memory, and find out who they used to be.",
     ],
-    "Vampire / Gothic Noir": [
-      "To find the mortal bloodline that can grant them a permanent death on their own terms.",
-      "To destroy the sire who turned them without consent three centuries ago.",
-      "To protect a mortal family they've been secretly watching over for generations.",
-      "To recover a stolen painting that contains a hidden glyph binding their soul.",
-      "To broker a ceasefire between two clans before the inevitable war destroys the city.",
-      "To locate a long-dead archivist's journals before a rival elder can burn them.",
+    "Gothic Horror": [
+      "To uncover the mortal bloodline that can break an ancestral curse upon their house.",
+      "To destroy the sire who left them half-damned in the crypt three centuries ago.",
+      "To shield the isolated hamlet they have quietly guarded for three generations.",
+      "To recover a stolen oil portrait bearing a glyph bound to their soul.",
+      "To burn a dead inquisitor's journals before a secret cabal reads the names inside.",
+      "To purge the corrupted abbey before winter closes the mountain pass.",
+    ],
+    "Vampire / Urban Noir": [
+      "To erase a mortal surveillance trail linking their haven to a Masquerade breach.",
+      "To settle a century-old blood boon before the Prince calls a Blood Hunt.",
+      "To keep their mortal Touchstone safe while rival coteries carve up the docks.",
+      "To seize control of a private hospital blood bank without triggering a turf war.",
+      "To broker an uneasy truce at Elysium before the city's hunters burn both courts.",
+      "To track down a vanished sire whose last phone ping came from the industrial district.",
     ],
     "Sci-Fi / Space Opera": [
       "To find a colony ship manifest that lists a person everyone says never existed.",
@@ -324,13 +340,21 @@ export const npcConfig = {
       "Meridian Shadow, a mid-tier security contractor used by corps who want distance from messy work.",
       "The Glass Syndicate, information brokers who deal exclusively in verified, provable dirt.",
     ],
-    "Vampire / Gothic Noir": [
-      "The Covenant of the Pale Veil, elders who prefer manipulation to open conflict.",
-      "The Ashborn Circle, young vampires agitating for open acknowledgement of their existence.",
-      "The Order of the Tallow Seal, mortal hunters who have operated covertly for three generations.",
-      "The Red Ledger Society, a mortal criminal network that trades in vampire-adjacent favours.",
-      "The Quiet Congregation, a religious community that suspects the supernatural and watches carefully.",
-      "House Morrigan, an old bloodline running a legitimate funeral business as a very convenient front.",
+    "Gothic Horror": [
+      "The Order of the Tallow Seal, mortal hunters who have worked in secret for three generations.",
+      "House Morrigan, an old aristocracy running estate funerals as a silent veil.",
+      "The Quiet Congregation, a parish flock that watches the manor lanterns from behind bolted shutters.",
+      "The Midnight Vestry, disgraced clergy trading forbidden confessions in candlelit vaults.",
+      "The Ravensbury Medical Circle, anatomists smuggling cadavers and dubious elixirs.",
+      "The Blackthorn Watch, estate wardens hired to lock gates before dusk without asking why.",
+    ],
+    "Vampire / Urban Noir": [
+      "The Covenant of the Pale Veil, city elders who rule through blackmail and court protocol.",
+      "The Ashborn Circle, neonate vampires agitating to tear down the elders' Masquerade.",
+      "The Red Ledger Society, a mortal syndicate laundering protection money for nocturnal patrons.",
+      "The Velvet Chantry, blood-sorcerers hoarding occult manuscripts in a locked downtown vault.",
+      "The Neon Dusk Network, street-level couriers and thin-bloods running errands past curfew.",
+      "The Elysium Wardens, ruthless enforcers tasked with silencing Masquerade breaches by dawn.",
     ],
     "Sci-Fi / Space Opera": [
       "The Pale Compact, independent haulers bound by a mutual-aid charter when the lanes get dangerous.",
@@ -445,12 +469,19 @@ export const npcThemeConfig = {
       "Synthetic Android",
       "Uplifted Organism",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Human",
       "Dhampir",
       "Revenant",
       "Changed Mortal",
       "Witchblood",
+    ],
+    "Vampire / Urban Noir": [
+      "Human",
+      "Vampire",
+      "Ghoul",
+      "Thin-Blood",
+      "Dhampir",
     ],
     "Cosmic Horror": ["Human"],
     "Sci-Fi / Space Opera": [
@@ -544,7 +575,7 @@ export const npcThemeConfig = {
       "Ex-Corp Security",
       "Data-Slum Scavenger",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Cemetery Sexton",
       "Disowned Aristocrat",
       "Street Urchin",
@@ -553,6 +584,16 @@ export const npcThemeConfig = {
       "Apothecary's Assistant",
       "Debt-Prison Survivor",
       "Travelling Player",
+    ],
+    "Vampire / Urban Noir": [
+      "Night-Shift Paramedic",
+      "Disbarred Solicitor",
+      "Club Sound-Engineer",
+      "Morgue Attendant",
+      "Tabloid Stringer",
+      "Archival Restorer",
+      "Subway Night-Crew",
+      "Pawnshop Broker",
     ],
     "Cosmic Horror": [
       "Lighthouse Keeper",
@@ -690,14 +731,23 @@ export const npcThemeConfig = {
       "Nomad",
       "Rockerboy",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Vampire Hunter",
       "Occultist",
       "Corrupt Noble",
-      "Private Detective",
       "Fallen Clergy",
-      "Criminal Enforcer",
       "Asylum Keeper",
+      "Parish Physician",
+      "Grave-Robber",
+    ],
+    "Vampire / Urban Noir": [
+      "Private Detective",
+      "Criminal Enforcer",
+      "Clan Emissary",
+      "Blood Broker",
+      "Nightclub Fixer",
+      "Elysium Archivist",
+      "Thin-Blood Courier",
     ],
     "Cosmic Horror": [
       "Investigator",
@@ -918,7 +968,7 @@ export const npcThemeConfig = {
           "Make this character predatory, slippery, and untrustworthy. They use smooth talk to mask aggressive self-interest and are always scanning the room for an exploit or an escape route.",
       },
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       {
         id: "strict_ascetic",
         label: "Strict Ascetic",
@@ -954,6 +1004,44 @@ export const npcThemeConfig = {
         label: "Pragmatic Survivor",
         aiPromptDirective:
           "Write this NPC as highly defensive, paranoid, and survival-driven. Their speech is guarded, they avoid making definitive promises, and they prioritize exit strategies over loyalty.",
+      },
+    ],
+    "Vampire / Urban Noir": [
+      {
+        id: "masquerade_enforcer",
+        label: "Masquerade Enforcer",
+        aiPromptDirective:
+          "Write this character as a disciplined nocturnal operator obsessed with discretion, clean cover stories, and zero digital or physical traces.",
+      },
+      {
+        id: "humanity_clinger",
+        label: "Humanity Clinger",
+        aiPromptDirective:
+          "Dialogue conveys strained warmth and quiet desperation to preserve mortal routines and protect their human Touchstone from the Beast.",
+      },
+      {
+        id: "crimson_diplomat",
+        label: "Crimson Diplomat",
+        aiPromptDirective:
+          "Write this Kindred with silky courtesy, precise etiquette, and lethal ledger-keeping over boons, debts, and territory.",
+      },
+      {
+        id: "beast_indulgent",
+        label: "Beast-Indulgent",
+        aiPromptDirective:
+          "Dialogue carries predatory arrogance and reckless nocturnal appetite, barely veiled beneath modern street charm or penthouse luxury.",
+      },
+      {
+        id: "blood_pragmatist",
+        label: "Blood Pragmatist",
+        aiPromptDirective:
+          "Write this character as alert, street-smart, and strictly transactional, always tracking camera blind spots, exits, and blood-debt leverage.",
+      },
+      {
+        id: "elder_ascetic",
+        label: "Elder Ascetic",
+        aiPromptDirective:
+          "Dialogue is clipped, patient, and coldly observant, treating decades-long rivalries as routine urban logistics.",
       },
     ],
     "Cosmic Horror": [
@@ -1340,8 +1428,10 @@ export const NPC_THEME_VOICE: Record<string, string> = {
     "system-neutral pirate adventure — captains, crews, ports, naval powers, island communities, maritime superstition, and dangerous voyages",
   "Cyberpunk / Corporate":
     "near-future cyberpunk — megacorporations, street gangs, hackers, corporate espionage, neon-lit dystopia",
-  "Vampire / Gothic Noir":
-    "gothic horror — vampire covens, inquisitions, decadent aristocracy, forbidden rites, candlelit conspiracies",
+  "Gothic Horror":
+    "19th-century gothic horror — decaying estates, ancestral curses, witch-hunters, occult scholars, forbidden rites, and candlelit conspiracies",
+  "Vampire / Urban Noir":
+    "modern vampire urban noir — Kindred Elysium courts, blood bonds, masquerade cover-ups, neon-lit streets, covert fixers, and nocturnal predation",
   "Sci-Fi / Space Opera":
     "science fiction space opera — stellar federations, alien factions, interstellar trade, colony politics, advanced technology",
   "Modern Conspiracy":

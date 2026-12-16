@@ -47,6 +47,8 @@ export const themeToHubGenre: Record<string, string> = {
   "Classic Fantasy": "Fantasy",
   Pirate: "Pirate",
   "Cyberpunk / Corporate": "Cyberpunk",
+  "Gothic Horror": "Horror",
+  "Vampire / Urban Noir": "Vampire",
   "Vampire / Gothic Noir": "Horror",
   "Cosmic Horror": "Cosmic Horror",
   "Sci-Fi / Space Opera": "Sci-Fi",

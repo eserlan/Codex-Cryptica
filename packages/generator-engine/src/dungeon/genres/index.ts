@@ -5,6 +5,7 @@ import { sciFiTables } from "./sci-fi";
 import { cyberpunkTables } from "./cyberpunk";
 import { postApocalypticTables } from "./post-apocalyptic";
 import { vampireTables } from "./vampire";
+import { vampireUrbanNoirTables } from "./vampire-urban-noir";
 import { pirateTables } from "./pirate";
 import { westernTables } from "./western";
 import { steampunkTables } from "./steampunk";
@@ -30,7 +31,8 @@ export const DUNGEON_GENRE_TABLES: Record<string, DungeonGenreTables> = {
   "Sci-Fi / Space Opera": sciFiTables,
   "Cyberpunk / Corporate": cyberpunkTables,
   "Post-Apocalyptic": postApocalypticTables,
-  "Vampire / Gothic Noir": vampireTables,
+  "Gothic Horror": vampireTables,
+  "Vampire / Urban Noir": vampireUrbanNoirTables,
   Pirate: pirateTables,
   "Western / Frontier": westernTables,
   Steampunk: steampunkTables,

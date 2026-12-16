@@ -25,7 +25,10 @@ export const themeToQuestGenre: Record<string, string> = {
   "Classic Fantasy": "Classic Fantasy",
   Pirate: "Pirate",
   "Cyberpunk / Corporate": "Cyberpunk",
+  "Gothic Horror": "Dark Fantasy",
+  "Vampire / Urban Noir": "Urban Noir",
   "Vampire / Gothic Noir": "Dark Fantasy",
+  vampire: "Urban Noir",
   "Cosmic Horror": "Cosmic Horror",
   "Sci-Fi / Space Opera": "Sci-Fi",
   "Modern Conspiracy": "Political Intrigue",
@@ -64,6 +67,7 @@ export const questConfig = {
     "Classic Fantasy",
     "Pirate",
     "Dark Fantasy",
+    "Urban Noir",
     "Political Intrigue",
     "Horror",
     "Cosmic Horror",
@@ -86,12 +90,13 @@ export const questConfig = {
       "Cynical",
       "Bleak",
     ],
-    "Vampire / Gothic Noir": [
-      "Dread",
-      "Melancholic",
-      "Sinister",
+    "Gothic Horror": ["Dread", "Melancholic", "Sinister", "Brooding", "Tragic"],
+    "Vampire / Urban Noir": [
+      "Noir",
       "Brooding",
-      "Tragic",
+      "Paranoid",
+      "Sinister",
+      "Decadent",
     ],
     "Sci-Fi / Space Opera": [
       "Epic",
@@ -164,10 +169,15 @@ export const questConfig = {
       "City-wide",
       "Corporate-scale",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Local (neighbourhood / district)",
       "City-wide",
       "Ancient conspiracy",
+    ],
+    "Vampire / Urban Noir": [
+      "Local (precinct / club district)",
+      "City-wide",
+      "Elysium conspiracy",
     ],
     "Sci-Fi / Space Opera": [
       "Local (station / colony)",
@@ -253,13 +263,21 @@ export const questConfig = {
       "Off-Grid Settlement",
       "Server Farm",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Gothic Cathedral",
       "Haunted Manor",
       "Ancient Crypt",
       "Fog-Shrouded Port",
       "Secret Society Hall",
       "Underground Passage",
+    ],
+    "Vampire / Urban Noir": [
+      "After-Hours Nightclub",
+      "Condemned Subway Tunnel",
+      "High-Rise Penthouse",
+      "Morgue Archive",
+      "Private Gallery Vault",
+      "Neon-Lit Warehouse",
     ],
     "Sci-Fi / Space Opera": [
       "Space Station",
@@ -385,13 +403,21 @@ export const questConfig = {
       "Corrupt Official",
       "Megacorp Rival",
     ],
-    "Vampire / Gothic Noir": [
-      "Elder Vampire",
+    "Gothic Horror": [
+      "Undead Lord",
       "Werewolf Pack",
       "Inquisitor",
       "Ancient Blood Curse",
-      "Rival Bloodline",
+      "Cursed Bloodline",
       "Cult of the Damned",
+    ],
+    "Vampire / Urban Noir": [
+      "Rival Coterie",
+      "Primogen Enforcer",
+      "Mortal Hunter Cell",
+      "Rogue Ghoul Pack",
+      "Masquerade Breach",
+      "Blood-Bound Fixer",
     ],
     "Sci-Fi / Space Opera": [
       "Alien Threat",
@@ -550,13 +576,21 @@ export const questConfig = {
       "Intel on a powerful corp",
       "Street cred with a major gang",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Gold and a blood-debt cleared",
       "A safe haven in the city",
       "Access to forbidden archives",
       "An artefact from the crypt",
       "Blackmail material on a noble",
       "Passage through enemy territory",
+    ],
+    "Vampire / Urban Noir": [
+      "A blood-boon owed by a Primogen",
+      "A clean haven off the grid",
+      "Forged mortal identity records",
+      "Access to sealed Elysium ledgers",
+      "Blackmail material on a city official",
+      "Safe passage across rival feeding turf",
     ],
     "Cosmic Horror": [
       "The unredacted field report and the right to decide who reads it",
@@ -822,6 +856,25 @@ const STEAMPUNK_HOOK_POOL: QuestHookPool = {
   ],
 };
 
+const URBAN_NOIR_HOOK_POOL: QuestHookPool = {
+  hooks: [
+    "Security footage from a closed clinic shows an unregistered courier walking out with three units of rare plasma.",
+    "A club owner's ledger vanished during a police raid, and two rival coteries have until dawn to find who took it.",
+    "A coroner's clerk refuses to sign a cremation order after finding strange cold-storage receipts inside the morgue.",
+    "An underground art dealer is auctioning a photograph taken in 1924 that unmistakably shows a current council patron.",
+    "A mortal reporter has pieced together three missing-persons cases that all end inside the same fenced-off nightclub.",
+    "A blood-debt broker vanished mid-meeting, leaving two sealed envelopes on a diner booth table.",
+  ],
+  complications: [
+    "The mortal authorities already have an unmarked patrol watching the main entrance for unrelated reasons.",
+    "Silencing the witness cleanly violates the district's feeding truce and brings the Sheriff's hounds down on everyone.",
+    "The contact who hired the crew turns out to be indebted to the same elder they asked you to rob.",
+    "Surveillance feeds from the alley route back to a mortal detective on a rival bloodline's payroll.",
+    "Sunrise leaves the crew less than four hours to scrub the scene before morning staff unlock the doors.",
+    "Both competing factions think the party was sent as deniable cleaners for their enemy.",
+  ],
+};
+
 const GENERIC_HOOK_POOL: QuestHookPool = {
   hooks: questConfig.hooks,
   complications: questConfig.complications,
@@ -842,6 +895,7 @@ export const QUEST_HOOK_POOLS: Readonly<Record<string, QuestHookPool>> = {
   "Optimistic Exploration Sci-Fi": TECHNOLOGICAL_HOOK_POOL,
   "Space Western": TECHNOLOGICAL_HOOK_POOL,
   "Dark Fantasy": OCCULT_HOOK_POOL,
+  "Urban Noir": URBAN_NOIR_HOOK_POOL,
   "Cosmic Horror": OCCULT_HOOK_POOL,
   "Political Intrigue": POLITICAL_HOOK_POOL,
   Western: FRONTIER_HOOK_POOL,
@@ -856,6 +910,7 @@ export const QUEST_HOOK_POOLS: Readonly<Record<string, QuestHookPool>> = {
  */
 const QUEST_NAME_POOL_ALIAS: Readonly<Record<string, string>> = {
   "Political Intrigue": "Modern",
+  "Urban Noir": "Modern",
   Lancer: "Sci-Fi",
   "Space Fantasy": "Sci-Fi",
 };

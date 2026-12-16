@@ -253,21 +253,47 @@ export const themeConfig: Record<ThemeSlug, ThemeConfig> = {
       surpriseMeCard,
     ],
   },
+  "gothic-horror": {
+    label: "Gothic Horror",
+    localStorageId: "horror",
+    eyebrow: "Cursed Estates & Candlelit Dread",
+    intro:
+      "Cursed noble houses, fog-bound parishes, ancestral debts, and witch-hunters. Generate haunted estates, fallen orders, suspicious villagers, and dark omen hooks for your gothic horror campaign.",
+    metaTitle:
+      "Gothic Horror RPG Generators — NPC, Estate, Faction & More | Codex Cryptica",
+    metaDescription:
+      "Free gothic horror RPG generators for tabletop GMs. Create haunted estates, fallen orders, cursed heirlooms, and eerie quest hooks for your horror campaign. No login required.",
+    cards: [
+      darkFantasyFactionCard,
+      ...sharedCards(
+        "Estate & Parish Generator",
+        "Build fog-bound parishes, ancestral manors, and country seats with family debts, parish secrets, and eerie rumours.",
+      ),
+      socialHubCard,
+      nationCard,
+      newsSheetCard(
+        "Parish Broadsheet Generator",
+        "Generate a parish broadsheet: scandal sheets, coroner notices, vicarage rumours, and strange classifieds, with GM-only hooks.",
+      ),
+      languageCard,
+      surpriseMeCard,
+    ],
+  },
   vampire: {
     label: "Vampire",
-    localStorageId: "horror",
-    eyebrow: "Gothic Noir & the Eternal Night",
+    localStorageId: "vampire",
+    eyebrow: "Urban Noir & the Eternal Night",
     intro:
-      "Ancient bloodlines, forbidden pacts, and courts of the undead. Generate vampire clans, gothic factions, shadowy NPCs, and dark quest hooks for your vampire or gothic horror campaign.",
+      "Immortal bloodlines, nocturnal cities, and Kindred courts in the rain. Generate vampire clans, neon-lit Elysiums, mortal contacts, and street-level coterie hooks for your urban noir chronicle.",
     metaTitle:
       "Vampire RPG Generators — NPC, Clan, Quest & More | Codex Cryptica",
     metaDescription:
-      "Free vampire RPG generators for tabletop GMs. Create vampire clans, gothic factions, undead NPCs, and dark quest hooks for your horror campaign. No login required.",
+      "Free vampire RPG generators for tabletop GMs. Create vampire clans, Elysium factions, Kindred NPCs, and urban noir quest hooks for your chronicle. No login required.",
     cards: [
       vampireClanCard,
       ...sharedCards(
         "Domain Generator",
-        "Build vampire domains, gothic districts, and Elysiums with power brokers, hunting grounds, and dark secrets.",
+        "Build vampire domains, nocturnal districts, and Elysiums with power brokers, hunting grounds, and dark secrets.",
       ),
       socialHubCard,
       nationCard,

@@ -109,11 +109,16 @@ export const NPC_ANCESTRY_TRAITS: TraitMap = {
   "Synthetic Android": ["synthetic", "technical", "stoic"],
   "Uplifted Organism": ["outcast", "feral", "guarded"],
 
-  // Vampire / Gothic Noir
+  // Gothic Horror
   Dhampir: ["outcast", "martial", "guarded", "esoteric"],
   Revenant: ["outcast", "martial", "weary", "curse"],
   "Changed Mortal": ["underclass", "esoteric", "guarded"],
   Witchblood: ["esoteric", "arcane", "outcast"],
+
+  // Vampire / Urban Noir
+  Vampire: ["noble", "esoteric", "ruthless", "guarded"],
+  Ghoul: ["underclass", "loyalty", "debt", "weary"],
+  "Thin-Blood": ["outcast", "underclass", "survival", "paranoid"],
 
   // Sci-Fi / Space Opera
   Android: ["synthetic", "technical", "stoic"],
@@ -201,7 +206,7 @@ export const NPC_BACKGROUND_TRAITS: TraitMap = {
   "Ex-Corp Security": ["corporate", "military", "guarded"],
   "Data-Slum Scavenger": ["technical", "survival", "cynical"],
 
-  // Vampire / Gothic Noir
+  // Gothic Horror
   "Cemetery Sexton": ["commoner", "esoteric", "weary"],
   "Disowned Aristocrat": ["outcast", "reputation", "cynical"],
   "Street Urchin": ["commoner", "survival", "covert"],
@@ -210,6 +215,16 @@ export const NPC_BACKGROUND_TRAITS: TraitMap = {
   "Apothecary's Assistant": ["medical", "scholarly", "pragmatic"],
   "Debt-Prison Survivor": ["debt", "outcast", "guarded"],
   "Travelling Player": ["social", "affable", "cynical"],
+
+  // Vampire / Urban Noir
+  "Night-Shift Paramedic": ["medical", "weary", "survival"],
+  "Disbarred Solicitor": ["lawful", "outcast", "cynical"],
+  "Club Sound-Engineer": ["technical", "underclass", "covert"],
+  "Morgue Attendant": ["medical", "esoteric", "weary"],
+  "Tabloid Stringer": ["social", "covert", "cynical"],
+  "Archival Restorer": ["scholarly", "academic", "guarded"],
+  "Subway Night-Crew": ["labor", "commoner", "survival"],
+  "Pawnshop Broker": ["mercantile", "debt", "transactional"],
 
   // Cosmic Horror
   "Lighthouse Keeper": ["maritime", "outcast", "paranoid"],
@@ -353,14 +368,23 @@ export const NPC_ROLE_TRAITS: TraitMap = {
   Nomad: ["frontier", "survival", "technical", "loyalty"],
   Rockerboy: ["social", "rebellious", "intense", "reputation"],
 
-  // Vampire / Gothic Noir
+  // Gothic Horror
   "Vampire Hunter": ["martial", "fanatical", "intense", "zealous"],
   Occultist: ["esoteric", "arcane", "scholarly", "eccentric"],
   "Corrupt Noble": ["noble", "ruthless", "social", "decadent"],
-  "Private Detective": ["covert", "cynical", "weary", "scholarly"],
   "Fallen Clergy": ["religious", "guilt", "outcast", "weary"],
-  "Criminal Enforcer": ["criminal", "underclass", "martial", "rough"],
   "Asylum Keeper": ["medical", "esoteric", "ruthless", "intense"],
+  "Parish Physician": ["medical", "scholarly", "weary", "guarded"],
+  "Grave-Robber": ["criminal", "underclass", "survival", "cynical"],
+
+  // Vampire / Urban Noir
+  "Private Detective": ["covert", "cynical", "weary", "scholarly"],
+  "Criminal Enforcer": ["criminal", "underclass", "martial", "rough"],
+  "Clan Emissary": ["noble", "social", "formal", "guarded"],
+  "Blood Broker": ["mercantile", "transactional", "covert", "cynical"],
+  "Nightclub Fixer": ["social", "mercantile", "covert", "decadent"],
+  "Elysium Archivist": ["scholarly", "formal", "esoteric", "guarded"],
+  "Thin-Blood Courier": ["underclass", "covert", "survival", "paranoid"],
 
   // Cosmic Horror
   Investigator: ["covert", "scholarly", "weary", "paranoid"],
@@ -519,13 +543,21 @@ export const NPC_ALIGNMENT_TRAITS: TraitMap = {
   burned_out_cynic: ["cynical", "weary", "outcast"],
   predatory_opportunist: ["ruthless", "transactional", "intense"],
 
-  // Vampire / Gothic Noir
+  // Gothic Horror
   strict_ascetic: ["formal", "stoic", "guarded"],
   haunted_sympathizer: ["altruistic", "guilt", "weary"],
   cold_monster: ["ruthless", "stoic", "decadent"],
   obsessive_zealot: ["fanatical", "zealous", "intense"],
   decadent_hedonist: ["decadent", "cynical", "noble"],
   pragmatic_survivor: ["pragmatic", "guarded", "paranoid"],
+
+  // Vampire / Urban Noir
+  masquerade_enforcer: ["lawful", "covert", "guarded", "stoic"],
+  humanity_clinger: ["altruistic", "guilt", "family"],
+  crimson_diplomat: ["formal", "social", "noble", "transactional"],
+  beast_indulgent: ["ruthless", "decadent", "intense"],
+  blood_pragmatist: ["pragmatic", "transactional", "paranoid"],
+  elder_ascetic: ["stoic", "formal", "guarded"],
 
   // Cosmic Horror
   evidence_bound: ["scholarly", "lawful", "formal"],

@@ -291,7 +291,7 @@ describe("factionSchemas", () => {
     for (let i = 0; i < 200; i++) {
       const result = resolveSmart(
         vampireSchema,
-        { genre: "Vampire / Gothic Noir" },
+        { genre: "Vampire / Urban Noir" },
         rng,
       );
       for (const relaxation of result.relaxations) {

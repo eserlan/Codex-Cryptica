@@ -4,7 +4,7 @@ export const gothicHorror: LandingPageConfig = {
   slug: "gothic-horror",
   kind: "genre",
   theme: "horror",
-  hub: "vampire",
+  hub: "gothic-horror",
   surfaceStyle: "sharp",
   seo: {
     title: "Codex Cryptica for Gothic Horror Campaigns & Worldbuilding",

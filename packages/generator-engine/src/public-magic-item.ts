@@ -42,12 +42,19 @@ export const magicItemConfig = {
       "Black Market Augment",
       "Corporate Prototype",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Cursed Antique",
       "Bloodline Relic",
       "Occult Seal",
       "Bound Artifact",
       "Dark Talisman",
+    ],
+    "Vampire / Urban Noir": [
+      "Bloodline Signet",
+      "Concealed Blade",
+      "Alchemical Vial",
+      "Bound Fetter",
+      "Blackmail Ledger",
     ],
     "Sci-Fi / Space Opera": [
       "Weapon",
@@ -112,7 +119,8 @@ export const magicItemConfig = {
   generatorLabelByTheme: {
     "Classic Fantasy": "Magic Item",
     "Cyberpunk / Corporate": "Tech Artifact",
-    "Vampire / Gothic Noir": "Cursed Relic",
+    "Gothic Horror": "Cursed Relic",
+    "Vampire / Urban Noir": "Blood Relic",
     "Sci-Fi / Space Opera": "Tech Artifact",
     "Modern Conspiracy": "Anomalous Object",
     "Post-Apocalyptic": "Salvage Find",
@@ -144,7 +152,7 @@ export const magicItemConfig = {
       "Emits a low-frequency pulse that disrupts cheap drone optics within a five-meter radius.",
       "Auto-negotiates payment routing through three shell accounts to obfuscate transaction origin.",
     ] as string[],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Feeds on the wielder's regret, growing heavier with each decision left unmade.",
       "Reflects a version of the world as it appeared one hundred years ago.",
       "Seals a minor oath spoken over it, turning cold and black if the vow is broken.",
@@ -152,6 +160,14 @@ export const magicItemConfig = {
       "Tarnishes in the presence of sanctified ground and polishes itself in graveyards.",
       "Preserves a faint whisper of the last person who wept while holding it.",
       "Grants its bearer the unsettling ability to sense the exact moment of a nearby creature's death.",
+    ] as string[],
+    "Vampire / Urban Noir": [
+      "Keeps stored blood warm and uncoagulated for thirty nights without refrigeration.",
+      "Blurs digital CCTV and phone-camera lenses whenever the bearer passes through shadow.",
+      "Draws a silent crimson hairline toward any debtor whose blood-boon remains unpaid.",
+      "Dulls the scent of spilled vitae across an entire hotel suite until sunrise.",
+      "Chills to freezing inside Elysium neutral ground whenever someone prepares an ambush.",
+      "Carries a faint pulse that accelerates near thin-bloods and freshly embraced Kindred.",
     ] as string[],
     "Sci-Fi / Space Opera": [
       "Draws on residual xenotech power cells that can be recharged at any standard starport.",
@@ -242,12 +258,19 @@ export const magicItemConfig = {
       "Recovered from a corporate wet-team extraction gone wrong; everyone else on that team is unaccounted for.",
       "Listed as destroyed on a decommission manifest signed by a VP who was terminated three days later.",
     ] as string[],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Passed through the estates of four noble families, each of which ended in tragedy within a generation.",
       "Sealed inside a reliquary for eighty years by a cardinal who refused to explain why.",
       "Belonged to a detective who solved forty-one cases and vanished on the forty-second.",
       "Found in the possession of a woman who claimed to be twenty-three years old for sixty consecutive years.",
       "Donated to a museum anonymously; the curator who accepted it quit without notice the following morning.",
+    ] as string[],
+    "Vampire / Urban Noir": [
+      "Pawned at a 24-hour shop in 1994 by a courier who left three gold teeth and no name.",
+      "Lifted from a private locker in an Elysium nightclub just before the city Prince went missing.",
+      "Passed hand-to-hand between street ghouls as proof of truce along the waterfront precinct.",
+      "Stamped with a Victorian assay mark beneath an engraved modern club coat-check number.",
+      "Recovered from an unmarked cold-storage unit after a citywide blackout.",
     ] as string[],
     "Sci-Fi / Space Opera": [
       "Recovered from the wreck of the DSV Perihelion, lost with all hands on a survey run that was never publicly filed.",
@@ -323,14 +346,22 @@ interface ResolvedMagicItem {
   theme: string;
 }
 
+const MAGIC_ITEM_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 function resolveMagicItem(
   options: MagicItemGeneratorOptions,
   rng: Rng,
 ): ResolvedMagicItem {
+  const requestedTheme = options.theme
+    ? (MAGIC_ITEM_THEME_ALIASES[options.theme] ?? options.theme)
+    : undefined;
   const theme =
-    options.theme &&
-    magicItemConfig.propertiesByTheme[options.theme] !== undefined
-      ? options.theme
+    requestedTheme &&
+    magicItemConfig.propertiesByTheme[requestedTheme] !== undefined
+      ? requestedTheme
       : FALLBACK_THEME;
   const typePool =
     magicItemConfig.typesByTheme[theme] ??

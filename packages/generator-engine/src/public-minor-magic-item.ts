@@ -44,7 +44,7 @@ export const minorMagicItemConfig = {
       "Monofilament Snare / Wire",
       "Temporary Biocloak Strip",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Blood-Sealed Talisman",
       "Grave-Dirt Phial",
       "Haunted Trinket / Cameo",
@@ -53,6 +53,16 @@ export const minorMagicItemConfig = {
       "Bone Rune / Ossuary Shard",
       "Whispering Lock / Locket",
       "Alchemical Tincture",
+    ],
+    "Vampire / Urban Noir": [
+      "Wax-Sealed Boon Token",
+      "Tint-Glass Vitae Vial",
+      "Monogrammed Matchbook Charm",
+      "Scrambler Keycard",
+      "Silver-Lined Cigarette Case",
+      "Consecrated Salt Capsule",
+      "Cold-Storage Courier Tag",
+      "Whisper-Glass Locket",
     ],
     "Sci-Fi / Space Opera": [
       "One-Shot Xenotech Capsule",
@@ -245,7 +255,14 @@ export function getGenreCausality(genre: string): GenreCausality {
   if (genre === "Post-Apocalyptic") {
     return "post-apocalyptic";
   }
-  if (["Vampire / Gothic Noir", "Cosmic Horror"].includes(genre)) {
+  if (
+    [
+      "Gothic Horror",
+      "Vampire / Urban Noir",
+      "Vampire / Gothic Noir",
+      "Cosmic Horror",
+    ].includes(genre)
+  ) {
     return "occult";
   }
   return "magical";
@@ -494,7 +511,7 @@ const namesByTheme: Record<string, { adjs: string[]; nouns: string[] }> = {
       "Vane",
     ],
   },
-  "Vampire / Gothic Noir": {
+  "Gothic Horror": {
     adjs: [
       "Silvered",
       "Obsidian",
@@ -522,6 +539,34 @@ const namesByTheme: Record<string, { adjs: string[]; nouns: string[] }> = {
       "Seal",
       "Vane",
       "Spindle",
+    ],
+  },
+  "Vampire / Urban Noir": {
+    adjs: [
+      "Crimson",
+      "Nocturne",
+      "Velvet",
+      "Elysium",
+      "Midnight",
+      "Cold-Storage",
+      "Blood-Boon",
+      "Smoke-Stained",
+      "Masquerade",
+      "Tinted",
+      "Sanguine",
+      "Neon-Hazed",
+    ],
+    nouns: [
+      "Vial",
+      "Token",
+      "Keycard",
+      "Matchbook",
+      "Locket",
+      "Case",
+      "Capsule",
+      "Tag",
+      "Seal",
+      "Charm",
     ],
   },
   Pirate: {
@@ -646,47 +691,57 @@ const namesByTheme: Record<string, { adjs: string[]; nouns: string[] }> = {
   },
 };
 
+const MINOR_MAGIC_ITEM_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
+function resolveMinorMagicItemGenre(requested?: string): string {
+  if (!requested) return FALLBACK_THEME;
+  const normalized = MINOR_MAGIC_ITEM_THEME_ALIASES[requested] ?? requested;
+  return minorMagicItemConfig.formsByTheme[normalized] !== undefined
+    ? normalized
+    : FALLBACK_THEME;
+}
+
+function resolveMinorOption(
+  value: string | undefined,
+  pool: readonly string[],
+  rng: Rng,
+): string {
+  return value && pool.includes(value) ? value : pickFrom(pool, rng);
+}
+
 export function resolveMinorMagicItem(
   options: MinorMagicItemGeneratorOptions = {},
   rng: Rng = defaultRng,
 ): ResolvedMinorMagicItem {
-  const genre =
-    options.genre &&
-    minorMagicItemConfig.formsByTheme[options.genre] !== undefined
-      ? options.genre
-      : FALLBACK_THEME;
-
+  const genre = resolveMinorMagicItemGenre(options.genre);
   const formPool =
     minorMagicItemConfig.formsByTheme[genre] ??
     minorMagicItemConfig.formsByTheme[FALLBACK_THEME];
 
-  const form =
-    options.form && formPool.includes(options.form)
-      ? options.form
-      : pickFrom(formPool, rng);
-
-  const usageLimit =
-    options.usageLimit &&
-    minorMagicItemConfig.usageLimits.includes(options.usageLimit)
-      ? options.usageLimit
-      : pickFrom(minorMagicItemConfig.usageLimits, rng);
-
-  const utility =
-    options.utility && minorMagicItemConfig.utilities.includes(options.utility)
-      ? options.utility
-      : pickFrom(minorMagicItemConfig.utilities, rng);
-
-  const activation =
-    options.activation &&
-    minorMagicItemConfig.activations.includes(options.activation)
-      ? options.activation
-      : pickFrom(minorMagicItemConfig.activations, rng);
-
-  const quirkSeverity =
-    options.quirkSeverity &&
-    minorMagicItemConfig.quirkSeverities.includes(options.quirkSeverity)
-      ? options.quirkSeverity
-      : pickFrom(minorMagicItemConfig.quirkSeverities, rng);
+  const form = resolveMinorOption(options.form, formPool, rng);
+  const usageLimit = resolveMinorOption(
+    options.usageLimit,
+    minorMagicItemConfig.usageLimits,
+    rng,
+  );
+  const utility = resolveMinorOption(
+    options.utility,
+    minorMagicItemConfig.utilities,
+    rng,
+  );
+  const activation = resolveMinorOption(
+    options.activation,
+    minorMagicItemConfig.activations,
+    rng,
+  );
+  const quirkSeverity = resolveMinorOption(
+    options.quirkSeverity,
+    minorMagicItemConfig.quirkSeverities,
+    rng,
+  );
 
   const themeNames = namesByTheme[genre] ?? namesByTheme[FALLBACK_THEME];
   const nameAdjectives = themeNames.adjs;

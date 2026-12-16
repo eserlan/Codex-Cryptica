@@ -127,4 +127,32 @@ describe("parseMagicItemResponse", () => {
     expect(out.title).toBe(resolved.name);
     expect(() => parseMagicItemResponse("nope", resolved)).toThrow();
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir pools and resolves legacy alias", () => {
+    const legacy = buildMagicItemPrompt(
+      { theme: "Vampire / Gothic Noir" },
+      "",
+      seededRng(2),
+    );
+    expect(legacy.resolved.theme).toBe("Gothic Horror");
+    expect(magicItemConfig.typesByTheme["Gothic Horror"]).toContain(
+      legacy.resolved.itemType,
+    );
+
+    const urban = buildMagicItemPrompt(
+      { theme: "Vampire / Urban Noir" },
+      "",
+      seededRng(2),
+    );
+    expect(urban.resolved.theme).toBe("Vampire / Urban Noir");
+    expect(magicItemConfig.typesByTheme["Vampire / Urban Noir"]).toContain(
+      urban.resolved.itemType,
+    );
+    expect(magicItemConfig.generatorLabelByTheme["Gothic Horror"]).toBe(
+      "Cursed Relic",
+    );
+    expect(magicItemConfig.generatorLabelByTheme["Vampire / Urban Noir"]).toBe(
+      "Blood Relic",
+    );
+  });
 });

@@ -10,6 +10,7 @@ import {
   adaptLanguage,
   adaptDungeon,
 } from "./public-generator-adapters";
+import { factionConfig } from "./public-faction-constants";
 
 describe("public generator adapters (T052)", () => {
   it("adaptNPC returns PublicGeneratorOutput shape", () => {
@@ -68,11 +69,29 @@ describe("public generator adapters (T052)", () => {
     expect(result.content.length).toBeGreaterThan(0);
   });
 
-  it("adaptVampire generates a faction under the gothic theme", () => {
-    const result = adaptVampire();
-    expect(result.type).toBe("faction");
-    expect(result.title.length).toBeGreaterThan(0);
-    expect(() => adaptVampire({}, "vampire-gothic-noir")).not.toThrow();
+  it("adaptVampire generates a faction under Vampire / Urban Noir and preserves the legacy alias", () => {
+    const vampireTypes = factionConfig.typesByTheme["Vampire / Urban Noir"];
+    const fantasyTypes = new Set(factionConfig.typesByTheme["Classic Fantasy"]);
+    const gothicTypes = factionConfig.typesByTheme["Gothic Horror"];
+
+    const defaultLabels = Array.from({ length: 25 }, () => {
+      const result = adaptVampire();
+      expect(result.type).toBe("faction");
+      expect(result.title.length).toBeGreaterThan(0);
+      expect(vampireTypes).toContain(result.labels[0]);
+      return result.labels[0];
+    });
+    expect(defaultLabels.some((label) => !fantasyTypes.has(label))).toBe(true);
+
+    const legacyLabels = Array.from({ length: 25 }, () => {
+      const result = adaptVampire({}, "vampire-gothic-noir");
+      expect(vampireTypes).toContain(result.labels[0]);
+      return result.labels[0];
+    });
+    expect(legacyLabels.some((label) => !fantasyTypes.has(label))).toBe(true);
+
+    const horrorResult = adaptVampire({}, "horror");
+    expect(gothicTypes).toContain(horrorResult.labels[0]);
   });
 
   it("adaptDarkFaction returns PublicGeneratorOutput shape", () => {

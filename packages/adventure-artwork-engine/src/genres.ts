@@ -3,6 +3,7 @@ export const ARTWORK_GENRES = [
   "neutral",
   "fantasy",
   "contemporary",
+  "urban-noir",
   "science-fiction",
   "horror",
   "pirate",
@@ -36,6 +37,7 @@ export const THEME_ARTWORK_GENRE = {
   "optimistic-exploration-sci-fi": "science-fiction",
   modern: "contemporary",
   horror: "horror",
+  vampire: "urban-noir",
   cosmic_horror: "horror",
   pirate: "pirate",
   cyberpunk: "cyberpunk",
@@ -60,6 +62,7 @@ export const GENRE_FALLBACKS: Readonly<
   Partial<Record<ArtworkCatalogueGenre, readonly GenreFallback[]>>
 > = {
   neutral: [{ genre: "fantasy" }],
+  "urban-noir": [{ genre: "contemporary" }, { genre: "horror" }],
   cyberpunk: [{ genre: "science-fiction", types: ["npc", "location"] }],
   mecha: [{ genre: "science-fiction", types: ["npc", "location"] }],
   "space-western": [{ genre: "science-fiction", types: ["npc", "location"] }],
@@ -70,6 +73,7 @@ export const GENRE_FALLBACKS: Readonly<
  * to be listed here, and forbids listing a genre that already has art.
  */
 export const AWAITING_ART_GENRES: readonly ArtworkCatalogueGenre[] = [
+  "urban-noir",
   "pirate",
   "cyberpunk",
   "post-apocalyptic",
@@ -129,6 +133,8 @@ const GENRE_LABELS = {
   "urban fantasy": "fantasy",
   horror: "horror",
   "gothic horror": "horror",
+  "blood & noir": "horror",
+  "archival dossier": "horror",
   modern: "contemporary",
   contemporary: "contemporary",
   "sci-fi": "science-fiction",
@@ -142,6 +148,12 @@ const GENRE_LABELS = {
   "optimistic exploration sci-fi": "science-fiction",
   "cosmic horror": "horror",
   "vampire / gothic noir": "horror",
+  vampire: "urban-noir",
+  "vampire / urban noir": "urban-noir",
+  "urban noir": "urban-noir",
+  "urban-noir": "urban-noir",
+  "crimson velvet": "urban-noir",
+  "nocturne dossier": "urban-noir",
   "modern conspiracy": "contemporary",
   pirate: "pirate",
   "post-apocalyptic": "post-apocalyptic",

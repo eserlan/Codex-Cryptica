@@ -13,7 +13,7 @@ export function mapThemeToGenre(themeId: string): string {
   }
   if (["cyberpunk", "modern"].includes(rawId)) return "cyberpunk";
   if (["apocalyptic", "fallout"].includes(rawId)) return "apocalyptic";
-  if (["horror"].includes(rawId)) return "horror";
+  if (["horror", "vampire"].includes(rawId)) return "horror";
   if (["steampunk", "western"].includes(rawId)) return "steampunk";
   return "fantasy";
 }

@@ -349,6 +349,18 @@
     --color-text-dim: #4a4543;
     --color-theme-on-primary: #fff;
   }
+  [data-theme="vampire"][data-app-appearance="neutral-dark"],
+  html[data-app-appearance="neutral-dark"] [data-theme="vampire"] {
+    --color-text-muted: #c4b5c9;
+    --color-text-dim: #9d8ca5;
+    --color-theme-on-primary: #0b090e;
+  }
+  [data-theme="vampire_light"],
+  html[data-app-appearance="neutral-light"] [data-world-theme="vampire"] {
+    --color-text-muted: #4c4654;
+    --color-text-dim: #3d3845;
+    --color-theme-on-primary: #faf8fc;
+  }
   [data-theme="pirate"] {
     --color-danger: #991b1b;
   }
@@ -443,6 +455,7 @@
   [data-theme="cyberpunk"],
   [data-theme="apocalyptic"],
   [data-theme="horror"],
+  [data-theme="vampire"],
   [data-theme="cosmic_horror"],
   [data-theme="fallout"],
   [data-theme="starwars"],

@@ -17,6 +17,7 @@ import {
   generatePlaceholderName as generateName,
 } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { resolveHorrorVampireThemeAlias } from "./theme-id-labels";
 import { visualCuesField } from "./visual-cues-field";
 import {
   isHumanOnlyNpcTheme,
@@ -209,12 +210,18 @@ function pickTableCardFields(mode: NpcMode, rng: Rng) {
   };
 }
 
+/** Resolves theme ids and legacy labels (e.g. `"Vampire / Gothic Noir"`) to canonical NPC themes. */
+export function resolveNpcThemeLabel(theme?: string): string | undefined {
+  if (!theme) return theme;
+  return resolveHorrorVampireThemeAlias(theme);
+}
+
 export function resolveNpc(
   options: NpcGeneratorOptions,
   rng: Rng,
 ): ResolvedNpc {
   const isDelve = isDelveContext(options);
-  const theme = options.theme;
+  const theme = resolveNpcThemeLabel(options.theme);
   const isHumanOnly = isHumanOnlyNpcTheme(theme);
   const locked = buildNpcLockedAxes(options, isHumanOnly);
 

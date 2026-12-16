@@ -20,6 +20,7 @@ import {
   indefiniteArticle,
 } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { resolveHorrorVampireThemeAlias } from "./theme-id-labels";
 
 // ---------------------------------------------------------------------------
 // Config (ported verbatim from seo faction.ts; extracted to public-faction-constants.ts)
@@ -74,11 +75,18 @@ export interface ResolvedFaction {
   traits: readonly string[];
 }
 
+/** Resolves theme ids and legacy `"Vampire / Gothic Noir"` to canonical faction themes. */
+export function resolveFactionThemeLabel(theme?: string): string | undefined {
+  if (!theme) return theme;
+  return resolveHorrorVampireThemeAlias(theme);
+}
+
 export function resolveFaction(
   options: FactionGeneratorOptions,
   rng: Rng,
 ): ResolvedFaction {
-  const theme = options.theme || factionConfig.themes[0];
+  const theme =
+    resolveFactionThemeLabel(options.theme) || factionConfig.themes[0];
   const locked: Record<string, LockedValue> = {};
   if (options.type)
     locked.factionType = { value: options.type, source: "manual" };
@@ -578,7 +586,7 @@ export function resolveVampire(
 
   const { values, traits } = resolveSmart(
     vampireSchema,
-    { genre: "Vampire / Gothic Noir", locked },
+    { genre: "Vampire / Urban Noir", locked },
     rng,
   );
 

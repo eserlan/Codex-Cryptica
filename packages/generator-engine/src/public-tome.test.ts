@@ -1000,4 +1000,27 @@ ${duplicatedParagraph}
       "dated entries with the marginal corrections",
     );
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir pools and resolves legacy alias", () => {
+    const legacy = resolveTome(
+      { genre: "Vampire / Gothic Noir" },
+      seededRng(3),
+    );
+    expect(legacy.genre).toBe("Gothic Horror");
+    expect([
+      "Winter of 1684",
+      "Early 18th century",
+      "Early 19th century, 1812",
+      "Autumn of 1888",
+    ]).toContain(legacy.era);
+
+    const urban = resolveTome({ genre: "Vampire / Urban Noir" }, seededRng(3));
+    expect(urban.genre).toBe("Vampire / Urban Noir");
+    expect([
+      "Interwar period, 1924",
+      "Late 20th century, 1998",
+      "Early 21st century",
+    ]).toContain(urban.era);
+    expect(urban.era).not.toBe("Winter of 1684");
+  });
 });

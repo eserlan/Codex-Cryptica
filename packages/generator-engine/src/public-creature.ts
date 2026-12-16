@@ -67,11 +67,17 @@ function resolvePick(
   return requested;
 }
 
+const CREATURE_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 export function resolveCreature(
   options: CreatureGeneratorOptions,
   rng: Rng = defaultRng,
 ): ResolvedCreature {
-  const genre = options.genre || creatureConfig.genres[0];
+  const rawGenre = options.genre || creatureConfig.genres[0];
+  const genre = CREATURE_THEME_ALIASES[rawGenre] ?? rawGenre;
   const habitatChoices =
     creatureConfig.habitatByTheme[genre] ?? creatureConfig.habitats;
 

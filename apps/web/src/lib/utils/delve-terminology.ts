@@ -7,7 +7,7 @@ const FACILITY_THEME_IDS = new Set([
   "fallout",
 ]);
 
-const LAIR_THEME_IDS = new Set(["apocalyptic", "horror"]);
+const LAIR_THEME_IDS = new Set(["apocalyptic", "horror", "vampire"]);
 
 export type DelveTerm = "Delve" | "Facility" | "Lair" | "Hideout";
 

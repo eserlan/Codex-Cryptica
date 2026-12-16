@@ -69,11 +69,16 @@ export const creatureConfig = {
       "Subterranean / Caverns",
       "Radioactive / Blighted Wastes",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Urban Sewers & Ruins",
       "Dense Forest / Deep Jungle",
       "Subterranean / Caverns",
       "Swamps & Murky Wetlands",
+      "Astral & Ethereal Planes",
+    ],
+    "Vampire / Urban Noir": [
+      "Urban Sewers & Ruins",
+      "Subterranean / Caverns",
       "Astral & Ethereal Planes",
     ],
     "Cosmic Horror": [

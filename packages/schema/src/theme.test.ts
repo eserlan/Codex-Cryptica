@@ -20,6 +20,7 @@ import {
   SPACE_OPERA_RESISTANCE_DARK,
   SPACE_WESTERN_LIGHT,
   SUPERHERO_DARK,
+  VAMPIRE_LIGHT,
 } from "./theme-templates";
 
 describe("Theme Schema & Definitions", () => {
@@ -223,6 +224,15 @@ describe("Theme Schema & Definitions", () => {
     expect(() => StylingTemplateSchema.parse(HORROR_LIGHT)).not.toThrow();
   });
 
+  it("defines THEMES.vampire as Crimson Velvet and VAMPIRE_LIGHT as Nocturne Dossier", () => {
+    expect(THEMES.vampire.id).toBe("vampire");
+    expect(THEMES.vampire.name).toBe("Crimson Velvet");
+    expect(VAMPIRE_LIGHT.id).toBe("vampire_light");
+    expect(VAMPIRE_LIGHT.name).toBe("Nocturne Dossier");
+    expect(() => StylingTemplateSchema.parse(THEMES.vampire)).not.toThrow();
+    expect(() => StylingTemplateSchema.parse(VAMPIRE_LIGHT)).not.toThrow();
+  });
+
   it("defines light and dark counterparts for all world themes", () => {
     const counterparts: Record<string, { light: any; dark: any }> = {
       workspace: { light: THEMES.workspace, dark: WORKSPACE_DARK },
@@ -233,6 +243,7 @@ describe("Theme Schema & Definitions", () => {
       cyberpunk: { light: CYBERPUNK_LIGHT, dark: THEMES.cyberpunk },
       apocalyptic: { light: APOCALYPTIC_LIGHT, dark: THEMES.apocalyptic },
       horror: { light: HORROR_LIGHT, dark: THEMES.horror },
+      vampire: { light: VAMPIRE_LIGHT, dark: THEMES.vampire },
       cosmic_horror: {
         light: COSMIC_HORROR_LIGHT,
         dark: THEMES.cosmic_horror,
@@ -306,6 +317,8 @@ describe("Theme Schema & Definitions", () => {
       "space-western": "rust.svg",
       "space-western_light": "rust.svg",
       horror_light: "autopsy_smudge.svg",
+      vampire: "blood.svg",
+      vampire_light: "autopsy_smudge.svg",
       cosmic_horror: "eldritch_cartography.svg",
       cosmic_horror_light: "eldritch_cartography.svg",
       fallout_light: "vault_blueprint.svg",
@@ -330,6 +343,8 @@ describe("Theme Schema & Definitions", () => {
       "space-western": THEMES["space-western"],
       "space-western_light": SPACE_WESTERN_LIGHT,
       horror_light: HORROR_LIGHT,
+      vampire: THEMES.vampire,
+      vampire_light: VAMPIRE_LIGHT,
       cosmic_horror: THEMES.cosmic_horror,
       cosmic_horror_light: COSMIC_HORROR_LIGHT,
       fallout_light: FALLOUT_LIGHT,
