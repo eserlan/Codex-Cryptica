@@ -227,7 +227,14 @@ describe("buildNpcPrompt", () => {
   });
 
   it("suppresses presentation directive when campaignContext specifies gender while still rolling age", () => {
-    for (const context of ["my sister's rival", "she runs the harbor watch"]) {
+    for (const context of [
+      "my sister's rival",
+      "she runs the harbor watch",
+      "they patrol the outer ward",
+      "everyone owes them a favor",
+      "their ledger never balances",
+      "that stall is theirs alone",
+    ]) {
       const { userMessage } = buildNpcPrompt(
         { role: "Guard", background: "Soldier", campaignContext: context },
         "",

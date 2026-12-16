@@ -290,7 +290,7 @@ export function formatDelveContextBlock(
 }
 
 const GENDER_CUE_PATTERN =
-  /\b(?:man|men|woman|women|male|female|boy|girl|uncle|aunt|brother|sister|father|mother|husband|wife|son|daughter|niece|nephew|grandfather|grandmother|king|queen|matron|patriarch|widow|widower|gentleman|lady|he|him|his|she|her|hers|non-?binary|androgynous|they\/them)\b/i;
+  /\b(?:man|men|woman|women|male|female|boy|girl|uncle|aunt|brother|sister|father|mother|husband|wife|son|daughter|niece|nephew|grandfather|grandmother|king|queen|matron|patriarch|widow|widower|gentleman|lady|he|him|his|she|her|hers|non-?binary|androgynous|they|them|their|theirs)\b/i;
 
 const AGE_CUE_PATTERN =
   /\b(?:young(?:er|est|ster)?|youth|teen(?:age|ager|s)?|child|kid|adult|old(?:er|est)?|elder(?:ly)?|aged|middle-aged|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|(?:20|30|40|50|60|70|80|90)'?s|retired|\d+\s*-?\s*years?\s*-?\s*old)\b/i;
