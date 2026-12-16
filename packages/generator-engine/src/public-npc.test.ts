@@ -212,6 +212,7 @@ describe("buildNpcPrompt", () => {
     for (const context of [
       "an elderly retired fisherman",
       "a 45-year-old guild archivist",
+      "an adult courier from the harbor",
     ]) {
       const { userMessage } = buildNpcPrompt(
         { role: "Scholar", background: "Sage", campaignContext: context },
