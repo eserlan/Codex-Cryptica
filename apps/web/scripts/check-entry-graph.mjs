@@ -101,9 +101,10 @@ export const MARKETING_ROUTE_CHECKS = [
 export const ROUTE_GZIP_BUDGETS_KB = {
   "/(app)": 750,
   "/(marketing)/for/[slug]": 290,
-  // Creature/monster cue normalisation in @codex/adventure-artwork-engine brings
-  // the measured route to 562.15 KiB gzip (#5957).
-  "/(marketing)/answers/[slug]": 565,
+  // Splitting Vampire / Urban Noir (THEMES.vampire / VAMPIRE_LIGHT) from
+  // Gothic Horror adds ~0.5 KiB shared CSS/theme metadata, bringing the CI
+  // measured route to 565.37 KiB gzip (#6018).
+  "/(marketing)/answers/[slug]": 570,
   "/(marketing)/generators/[slug=generator_slug]": 1600,
   "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
   "/(marketing)/tools/session-prep-builder": 620,
