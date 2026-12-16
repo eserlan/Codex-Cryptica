@@ -3,6 +3,8 @@ import { seedArtwork } from "../src/catalogue/seed";
 import {
   isArtworkCue,
   isKnownArtworkCue,
+  isNpcPersonCue,
+  isTimeCue,
   lookupArtworkAlias,
   normalizeArtworkCue,
   normalizeArtworkCues,
@@ -10,6 +12,7 @@ import {
   parseArtworkAliases,
   resolveArtworkSynonym,
 } from "../src/cues";
+import { sanitizePublicGeneratorCues } from "../src/public-generator-cues";
 import { matchArtworkWithEvidence } from "../src/matching";
 import {
   ANCESTRY_CUES,
@@ -106,5 +109,53 @@ describe("static-lexicon & open kebab-case cues (#5977)", () => {
         badKey: "guard",
       }),
     ).toEqual({ warrior: "fighter" });
+  });
+
+  it("normalizes hyphenated and space-separated *-lit lighting aliases while keeping neon-lit hyphenated", () => {
+    const cases: Array<[string, string]> = [
+      ["lantern-lit", "lanternlit"],
+      ["lantern lit", "lanternlit"],
+      ["Lantern lit", "lanternlit"],
+      ["lanternlight", "lanternlit"],
+      ["candle-lit", "candlelit"],
+      ["candle lit", "candlelit"],
+      ["torch-lit", "torchlit"],
+      ["torch lit", "torchlit"],
+      ["fire-lit", "firelit"],
+      ["fire lit", "firelit"],
+      ["firelight", "firelit"],
+      ["moon-lit", "moonlit"],
+      ["moon lit", "moonlit"],
+      ["sun-lit", "sunlit"],
+      ["sun lit", "sunlit"],
+      ["star-lit", "starlit"],
+      ["star lit", "starlit"],
+    ];
+    for (const [raw, expected] of cases) {
+      expect(lookupArtworkAlias(raw)).toBe(expected);
+      expect(normalizeArtworkCue(raw)).toBe(expected);
+      expect(normalizeKnownArtworkCue(raw)).toBe(expected);
+    }
+
+    expect(normalizeArtworkCue("neon-lit")).toBe("neon-lit");
+    expect(normalizeKnownArtworkCue("neon-lit")).toBe("neon-lit");
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        visualCues: ["neon lit", "lantern lit"],
+        allowSpaceToKebab: true,
+      }),
+    ).toEqual(["neon-lit", "lanternlit"]);
+
+    for (const cue of ["lanternlit", "overcast", "noon"]) {
+      expect(normalizeArtworkCue(cue)).toBe(cue);
+      expect(normalizeKnownArtworkCue(cue)).toBe(cue);
+      expect(isTimeCue(cue)).toBe(true);
+      expect(isNpcPersonCue(cue)).toBe(false);
+    }
+
+    // Negative / invalid cues remain rejected
+    expect(normalizeArtworkCue("old road")).toBeUndefined();
+    expect(normalizeKnownArtworkCue("shift-change")).toBeUndefined();
   });
 });
