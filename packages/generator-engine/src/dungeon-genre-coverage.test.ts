@@ -7,6 +7,7 @@ import {
   CONDITION_BY_STATE,
   dungeonConfig,
   forGenre,
+  forGenreTables,
   type DungeonGenreTables,
 } from "./public-dungeon-constants";
 
@@ -248,7 +249,7 @@ describe("dungeon genre coverage", () => {
     }
   });
 
-  it("maps legacy Vampire / Gothic Noir to Gothic Horror and vampire to Vampire / Urban Noir", () => {
+  it("maps gothic-horror, legacy Vampire / Gothic Noir, and vampire aliases to their split tables", () => {
     expect(forGenre(DUNGEON_GENRE_TABLES as any, "Vampire / Gothic Noir")).toBe(
       DUNGEON_GENRE_TABLES["Gothic Horror"],
     );
@@ -256,6 +257,21 @@ describe("dungeon genre coverage", () => {
       DUNGEON_GENRE_TABLES["Vampire / Urban Noir"],
     );
     expect(forGenre(DUNGEON_GENRE_TABLES as any, "nonexistent-genre")).toBe(
+      DUNGEON_GENRE_TABLES["Fantasy"],
+    );
+    expect(forGenreTables("gothic-horror")).toBe(
+      DUNGEON_GENRE_TABLES["Gothic Horror"],
+    );
+    expect(forGenreTables("Vampire / Gothic Noir")).toBe(
+      DUNGEON_GENRE_TABLES["Gothic Horror"],
+    );
+    expect(forGenreTables("vampire")).toBe(
+      DUNGEON_GENRE_TABLES["Vampire / Urban Noir"],
+    );
+    expect(forGenreTables("urban-noir")).toBe(
+      DUNGEON_GENRE_TABLES["Vampire / Urban Noir"],
+    );
+    expect(forGenreTables("nonexistent-genre")).toBe(
       DUNGEON_GENRE_TABLES["Fantasy"],
     );
   });

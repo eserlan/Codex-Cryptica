@@ -14,6 +14,7 @@ import {
   resolveEntityType,
 } from "./campaign-generator-registry";
 import { ADVENTURE_GENRE_TABLES } from "./adventure/genres";
+import { forAdventureGenreTables } from "./public-adventure-constants";
 
 function seededRng(seed = 1): () => number {
   let s = seed >>> 0;
@@ -243,8 +244,10 @@ describe("buildAdventurePrompt", () => {
       ["horror", "Cosmic Horror"],
       ["western", "Western / Frontier"],
       ["vampire", "Vampire / Urban Noir"],
+      ["urban-noir", "Vampire / Urban Noir"],
       ["Vampire / Gothic Noir", "Gothic Horror"],
       ["gothic noir", "Gothic Horror"],
+      ["gothic-horror", "Gothic Horror"],
       ["post-apocalyptic", "Post-Apocalyptic"],
       ["post apocalyptic", "Post-Apocalyptic"],
       ["superhero", "Superhero / Comic Book"],
@@ -257,6 +260,21 @@ describe("buildAdventurePrompt", () => {
         `- Active Theme / Genre: ${alias} (${ADVENTURE_GENRE_TABLES[canonicalGenre].hint})`,
       );
     }
+  });
+
+  it("resolves kebab-case gothic-horror and urban-noir slugs in forAdventureGenreTables", () => {
+    expect(forAdventureGenreTables("gothic-horror")).toBe(
+      ADVENTURE_GENRE_TABLES["Gothic Horror"],
+    );
+    expect(forAdventureGenreTables("Vampire / Gothic Noir")).toBe(
+      ADVENTURE_GENRE_TABLES["Gothic Horror"],
+    );
+    expect(forAdventureGenreTables("vampire")).toBe(
+      ADVENTURE_GENRE_TABLES["Vampire / Urban Noir"],
+    );
+    expect(forAdventureGenreTables("urban-noir")).toBe(
+      ADVENTURE_GENRE_TABLES["Vampire / Urban Noir"],
+    );
   });
 
   it("includes multi-asset classification and preservation dilemma instructions", () => {

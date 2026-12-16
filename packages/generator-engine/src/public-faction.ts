@@ -20,6 +20,7 @@ import {
   indefiniteArticle,
 } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { resolveHorrorVampireThemeAlias } from "./theme-id-labels";
 
 // ---------------------------------------------------------------------------
 // Config (ported verbatim from seo faction.ts; extracted to public-faction-constants.ts)
@@ -74,29 +75,10 @@ export interface ResolvedFaction {
   traits: readonly string[];
 }
 
-const FACTION_THEME_ALIASES: Readonly<Record<string, string>> = {
-  "vampire / gothic noir": "Gothic Horror",
-  "gothic horror": "Gothic Horror",
-  horror: "Gothic Horror",
-  horror_light: "Gothic Horror",
-  "blood & noir": "Gothic Horror",
-  "archival dossier": "Gothic Horror",
-  vampire: "Vampire / Urban Noir",
-  vampire_light: "Vampire / Urban Noir",
-  "vampire / urban noir": "Vampire / Urban Noir",
-  "urban noir": "Vampire / Urban Noir",
-  "crimson velvet": "Vampire / Urban Noir",
-  "nocturne dossier": "Vampire / Urban Noir",
-};
-
 /** Resolves theme ids and legacy `"Vampire / Gothic Noir"` to canonical faction themes. */
 export function resolveFactionThemeLabel(theme?: string): string | undefined {
   if (!theme) return theme;
-  const trimmed = theme.trim();
-  const key = trimmed.toLowerCase();
-  return Object.hasOwn(FACTION_THEME_ALIASES, key)
-    ? FACTION_THEME_ALIASES[key]
-    : trimmed;
+  return resolveHorrorVampireThemeAlias(theme);
 }
 
 export function resolveFaction(

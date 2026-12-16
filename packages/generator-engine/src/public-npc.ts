@@ -17,6 +17,7 @@ import {
   generatePlaceholderName as generateName,
 } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { resolveHorrorVampireThemeAlias } from "./theme-id-labels";
 import { visualCuesField } from "./visual-cues-field";
 import {
   isHumanOnlyNpcTheme,
@@ -209,29 +210,10 @@ function pickTableCardFields(mode: NpcMode, rng: Rng) {
   };
 }
 
-const NPC_THEME_ALIASES: Readonly<Record<string, string>> = {
-  "vampire / gothic noir": "Gothic Horror",
-  "gothic horror": "Gothic Horror",
-  horror: "Gothic Horror",
-  horror_light: "Gothic Horror",
-  "blood & noir": "Gothic Horror",
-  "archival dossier": "Gothic Horror",
-  vampire: "Vampire / Urban Noir",
-  vampire_light: "Vampire / Urban Noir",
-  "vampire / urban noir": "Vampire / Urban Noir",
-  "urban noir": "Vampire / Urban Noir",
-  "crimson velvet": "Vampire / Urban Noir",
-  "nocturne dossier": "Vampire / Urban Noir",
-};
-
 /** Resolves theme ids and legacy labels (e.g. `"Vampire / Gothic Noir"`) to canonical NPC themes. */
 export function resolveNpcThemeLabel(theme?: string): string | undefined {
   if (!theme) return theme;
-  const trimmed = theme.trim();
-  const key = trimmed.toLowerCase();
-  return Object.hasOwn(NPC_THEME_ALIASES, key)
-    ? NPC_THEME_ALIASES[key]
-    : trimmed;
+  return resolveHorrorVampireThemeAlias(theme);
 }
 
 export function resolveNpc(
