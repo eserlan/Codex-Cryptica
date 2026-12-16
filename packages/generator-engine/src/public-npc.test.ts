@@ -152,6 +152,142 @@ describe("buildNpcPrompt", () => {
     );
     expect(systemInstruction).toContain("tabletop RPG");
   });
+
+  it("rotates presentation and age deterministically via seeded rng", () => {
+    const first = buildNpcPrompt(
+      { role: "Merchant", background: "Artisan" },
+      "",
+      seededRng(7),
+    );
+    const second = buildNpcPrompt(
+      { role: "Merchant", background: "Artisan" },
+      "",
+      seededRng(7),
+    );
+    expect(first.userMessage).toBe(second.userMessage);
+
+    const presentations = new Map<string, number>();
+    const ages = new Map<string, number>();
+    const demoRegex =
+      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (female|male|androgynous), (young adult|adult in their 30s-50s|older \/ elderly)/;
+
+    for (let seed = 1; seed <= 400; seed++) {
+      const { userMessage } = buildNpcPrompt(
+        {
+          role: "Merchant",
+          background: "Artisan",
+          includeDndQuickStats: true,
+        },
+        "",
+        seededRng(seed),
+      );
+      const match = userMessage.match(demoRegex);
+      expect(match).not.toBeNull();
+      presentations.set(match![1], (presentations.get(match![1]) ?? 0) + 1);
+      ages.set(match![2], (ages.get(match![2]) ?? 0) + 1);
+    }
+
+    expect(new Set(presentations.keys())).toEqual(
+      new Set(["female", "male", "androgynous"]),
+    );
+    expect(presentations.get("female")!).toBeGreaterThan(
+      presentations.get("androgynous")! * 2,
+    );
+    expect(presentations.get("male")!).toBeGreaterThan(
+      presentations.get("androgynous")! * 2,
+    );
+
+    expect(new Set(ages.keys())).toEqual(
+      new Set(["young adult", "adult in their 30s-50s", "older / elderly"]),
+    );
+    expect(ages.get("adult in their 30s-50s")!).toBeGreaterThan(
+      ages.get("young adult")!,
+    );
+    expect(ages.get("adult in their 30s-50s")!).toBeGreaterThan(
+      ages.get("older / elderly")!,
+    );
+  });
+
+  it("suppresses age directive when campaignContext specifies age while still rolling presentation", () => {
+    for (const context of [
+      "an elderly retired fisherman",
+      "a 45-year-old guild archivist",
+      "an adult courier from the harbor",
+    ]) {
+      const { userMessage } = buildNpcPrompt(
+        { role: "Scholar", background: "Sage", campaignContext: context },
+        "",
+        seededRng(11),
+      );
+      const line = userMessage.match(
+        /- Demographic Focus \(unless Campaign Context specifies otherwise\): (.+)/,
+      )?.[1];
+      expect(line).toMatch(/^(?:female|male|androgynous)$/);
+    }
+  });
+
+  it("suppresses presentation directive when campaignContext specifies gender while still rolling age", () => {
+    for (const context of [
+      "my sister's rival",
+      "she runs the harbor watch",
+      "they patrol the outer ward",
+      "everyone owes them a favor",
+      "their ledger never balances",
+      "that stall is theirs alone",
+    ]) {
+      const { userMessage } = buildNpcPrompt(
+        { role: "Guard", background: "Soldier", campaignContext: context },
+        "",
+        seededRng(13),
+      );
+      const line = userMessage.match(
+        /- Demographic Focus \(unless Campaign Context specifies otherwise\): (.+)/,
+      )?.[1];
+      expect(line).toMatch(
+        /^(?:young adult|adult in their 30s-50s|older \/ elderly)$/,
+      );
+    }
+  });
+
+  it("omits Demographic Focus when both gender and age cues are present or supplied via role/background", () => {
+    const bothInContext = buildNpcPrompt(
+      {
+        role: "Merchant",
+        background: "Sailor",
+        campaignContext: "an old man watching the pier",
+      },
+      "",
+      seededRng(5),
+    );
+    expect(bothInContext.userMessage).not.toContain("- Demographic Focus");
+
+    const genderRoleAgeBg = buildNpcPrompt(
+      {
+        role: "Guild Matron",
+        background: "Retired Soldier",
+      },
+      "",
+      seededRng(5),
+    );
+    expect(genderRoleAgeBg.userMessage).not.toContain("- Demographic Focus");
+  });
+
+  it("does not suppress demographic focus on substring false-positives", () => {
+    const { userMessage } = buildNpcPrompt(
+      {
+        role: "Merchant",
+        background: "Hermit",
+        race: "Human",
+        campaignContext:
+          "a hero from the ancient shelter who managed the eastern road",
+      },
+      "",
+      seededRng(9),
+    );
+    expect(userMessage).toMatch(
+      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+    );
+  });
 });
 
 describe("parseNpcResponse", () => {
