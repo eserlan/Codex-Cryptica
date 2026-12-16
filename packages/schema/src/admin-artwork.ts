@@ -54,9 +54,9 @@ const cue = z
   .max(64);
 export const NPC_VISUAL_IDENTITY_SCHEMA_VERSION = 1 as const;
 export const NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS = [
-  1, 2, 3, 4,
+  1, 2, 3, 4, 5,
 ] as const;
-export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 4 as const;
+export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 5 as const;
 export type NpcVisualIdentityPromptVersion =
   (typeof NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS)[number];
 export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1200;
@@ -119,6 +119,7 @@ export const AdminNpcVisualIdentityMetaSchema = z
       z.literal(2),
       z.literal(3),
       z.literal(4),
+      z.literal(5),
     ]),
     ...adminArtworkMetaTrailerFields,
     fallbackDetails: z.array(z.string().min(1)).optional(),
