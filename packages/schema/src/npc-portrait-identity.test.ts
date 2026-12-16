@@ -455,8 +455,8 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     ).toBe("adult male aasimar smith");
   });
 
-  it("includes non-human ancestry visual readability guidance across all fantasy ancestries in buildNpcVisualIdentityMessages", () => {
-    const messages = buildNpcVisualIdentityMessages({
+  it("scopes ancestry visual guidance to aasimar and enforces role-first visual hierarchy", () => {
+    const aasimarMessages = buildNpcVisualIdentityMessages({
       genre: "fantasy",
       archetype: "aasimar+smith",
       requiredPrimary: ["aasimar", "smith"],
@@ -470,66 +470,118 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
         lightingMood: "warm-forge-glow",
       },
     });
-
-    const system = messages[0]?.content ?? "";
-    const user = messages[1]?.content ?? "";
-
-    expect(messages).toHaveLength(2);
-    expect(system).toContain("non-human fantasy ancestry");
-    expect(system).toContain("identity.speciesTraits");
-    expect(system).toContain("2-3 clear visual signals");
-    expect(system).toContain("drowned out by role or setting grit");
-    expect(system).toContain("grounded in their role");
-    expect(system).toContain("aasimar: luminous pale-gold/silver eyes");
-    expect(system).toContain("elf/half-elf: tapered/pointed ears");
-    expect(system).toContain("tiefling: horns");
-    expect(system).toContain("orc/half-orc: lower tusks");
-    expect(system).toContain("goliath: towering build, stone-toned skin");
-    expect(system).toContain("dwarf/halfling/gnome: unmistakable stature");
-    expect(system).toContain("dragonborn: draconic snout/crest");
-    expect(system).toContain("goblin: pointed ears");
-    expect(system).toContain(
-      "human and non-marked characters without suppressing innate fantasy ancestry features",
-    );
-    expect(system).toContain("goliath skin bands/lithoderms");
-    expect(system).toContain("aasimar celestial glow/markings");
-    expect(system).toContain("dragonborn scales");
-    expect(system).toContain("orcish heavy bone/tusks");
-    expect(system).toContain("pupilless glowing opalescent eyes");
-    expect(system).toContain("pale-gold or pearlescent skin sheen");
-    expect(system).toContain("silver-gold hair streaks");
-    expect(system).toContain(
+    const aasimarSystem = aasimarMessages[0]?.content ?? "";
+    expect(aasimarMessages).toHaveLength(2);
+    expect(aasimarSystem).toContain("Role-first visual hierarchy");
+    expect(aasimarSystem).toContain("primary role first");
+    expect(aasimarSystem).toContain("secondary accents");
+    expect(aasimarSystem).toContain("2-3 clear visual signals");
+    expect(aasimarSystem).toContain("aasimar: luminous pale-gold/silver eyes");
+    expect(aasimarSystem).toContain("pupilless glowing opalescent eyes");
+    expect(aasimarSystem).toContain("pale-gold or pearlescent skin sheen");
+    expect(aasimarSystem).toContain("silver-gold hair streaks");
+    expect(aasimarSystem).toContain(
       "glowing geometric celestial markings along temples or collarbone",
     );
-    expect(system).toContain(
+    expect(aasimarSystem).toContain(
       "floating halo ring or soft radiant light motes behind the head/shoulders",
     );
-    expect(system).toContain(
+    expect(aasimarSystem).not.toMatch(
+      /\borc\b|\btusks?\b|\bgoliath\b|\btiefling\b|\bdragonborn\b/i,
+    );
+    expect(aasimarMessages[1]?.content ?? "").toContain(
+      "Required ancestry & role cues: aasimar, smith",
+    );
+  });
+
+  it("keeps goliath prompt messages free of orc or tusk bleed while preserving goliath anatomy and role-first guidance", () => {
+    const goliathMessages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "goliath+fighter",
+      requiredPrimary: ["goliath", "fighter"],
+      requiredDemographic: ["adult", "male"],
+      optionalCues: ["battle-worn"],
+      composition: {
+        ...BASE_COMPOSITION,
+        genderPresentation: "male",
+        physique: "broad-stocky",
+        framing: "waist-up",
+      },
+    });
+    const goliathSystem = goliathMessages[0]?.content ?? "";
+    const goliathUser = goliathMessages[1]?.content ?? "";
+    expect(goliathSystem).toContain(
+      "goliath: towering build, stone-toned skin",
+    );
+    expect(goliathSystem).toContain(
       "ash-grey, granite, or pale slate-blue mottled complexion",
     );
-    expect(system).toContain(
+    expect(goliathSystem).toContain(
       "dark-charcoal or chalk-white natural geometric skin bands/swirls",
     );
-    expect(system).toContain("bald or shaved scalp");
-    expect(system).toContain(
+    expect(goliathSystem).toContain("bald or shaved scalp");
+    expect(goliathSystem).toContain(
       "lithoderm ridges along brow, temples, or shoulders",
     );
-    expect(system).toContain("7-8 ft half-giant neck/shoulder scale");
-    expect(system).toContain("clearly protruding ivory lower tusks");
-    expect(system).toContain(
-      "heavier and thicker on full orc, sturdy and unmistakable on half-orc",
+    expect(goliathSystem).toContain("human-proportioned jaw");
+    expect(goliathSystem).toContain("7-8 ft half-giant neck/shoulder scale");
+    expect(goliathSystem).toContain("Role-first visual hierarchy");
+    expect(goliathSystem).not.toMatch(/orc|tusk/i);
+    expect(goliathUser).not.toMatch(/orc|tusk/i);
+    expect(goliathSystem).not.toMatch(
+      /\baasimar\b|\btiefling\b|\bdragonborn\b/i,
     );
-    expect(system).toContain("heavy-boned non-elven facial anatomy");
-    expect(system).toContain("thick overhanging brow ridge");
-    expect(system).toContain("broad flattened/rugged nasal bridge");
-    expect(system).toContain("wide jutting square jaw/mandible");
-    expect(system).toContain("thick muscular neck/traps");
-    expect(system).toContain("matte ash-grey/slate-green/sage-green skin");
-    expect(system).toContain("broad ruggedly flared/tapered ears");
-    expect(system).toContain(
-      "never delicate human/elven cheekbones or tiny barely visible teeth",
+  });
+
+  it("preserves full orc and half-orc lower tusk guidance without bleeding onto humans", () => {
+    for (const orcToken of ["orc", "half-orc"] as const) {
+      const orcMessages = buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: `${orcToken}+warrior`,
+        requiredPrimary: [orcToken, "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+        composition: {
+          ...BASE_COMPOSITION,
+          genderPresentation: "male",
+          physique: "broad-stocky",
+        },
+      });
+      const orcSystem = orcMessages[0]?.content ?? "";
+      expect(orcSystem).toContain("orc/half-orc: lower tusks");
+      expect(orcSystem).toContain("clearly protruding ivory lower tusks");
+      expect(orcSystem).toContain(
+        "heavier and thicker on full orc, sturdy and unmistakable on half-orc",
+      );
+      expect(orcSystem).toContain("heavy-boned non-elven facial anatomy");
+      expect(orcSystem).toContain("thick overhanging brow ridge");
+      expect(orcSystem).toContain("broad flattened/rugged nasal bridge");
+      expect(orcSystem).toContain("wide jutting square jaw/mandible");
+      expect(orcSystem).toContain("thick muscular neck/traps");
+      expect(orcSystem).toContain("matte ash-grey/slate-green/sage-green skin");
+      expect(orcSystem).toContain("broad ruggedly flared/tapered ears");
+      expect(orcSystem).toContain(
+        "never delicate human/elven cheekbones or tiny barely visible teeth",
+      );
+      expect(orcSystem).not.toMatch(
+        /\bgoliath\b|\baasimar\b|\btiefling\b|\bdragonborn\b/i,
+      );
+    }
+
+    const humanMessages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "human+fighter",
+      requiredPrimary: ["human", "fighter"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: [],
+      composition: BASE_COMPOSITION,
+    });
+    const humanSystem = humanMessages[0]?.content ?? "";
+    expect(humanSystem).toContain("Role-first visual hierarchy");
+    expect(humanSystem).not.toContain("2-3 clear visual signals");
+    expect(humanSystem).not.toMatch(
+      /\b(?:aasimar|goliath|tiefling|dragonborn|orc|tusks?|dwarf|halfling|gnome|goblin|vampire|dhampir)\b/i,
     );
-    expect(user).toContain("Required ancestry & role cues: aasimar, smith");
   });
 
   it("validates upgraded aasimar, goliath, orc, and half-orc payloads within prompt length and identity byte budgets", () => {
@@ -604,6 +656,40 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       baseCtx,
     );
     expect(goliathRes.ok).toBe(true);
+
+    const goliathWithTusks = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male goliath guard in his thirties, massive 7-8 ft half-giant neck and shoulder scale, granite mottled skin with dark-charcoal geometric bands, protruding ivory lower tusks, steel breastplate, waist-up framing, eye-level angle",
+        ),
+        identity: makeIdentity({
+          apparentAge: "late thirties",
+          physique: "towering half-giant, massive broad-shouldered build",
+          presentation: "male",
+          faceMorphology: "heavy jaw with small lower tusks, grey eyes",
+          hairAndGrooming: "naturally bald scalp with lithoderm temple ridges",
+          complexionAndMarks:
+            "granite mottled skin with symmetrical dark-charcoal natural geometric bands",
+          attireAndAccessories: "brushed steel breastplate and wool cloak",
+          speciesTraits:
+            "7-8 ft half-giant scale, stone-toned skin bands, lower tusks",
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "goliath+guard",
+        requiredPrimary: ["goliath", "guard"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(goliathWithTusks.ok).toBe(false);
+    if (!goliathWithTusks.ok) {
+      expect(goliathWithTusks.issues.join(" ")).toContain(
+        'contradict ancestry "goliath"',
+      );
+    }
 
     const orcRes = validateNpcPortraitEnrichment(
       {

@@ -3,7 +3,11 @@ import {
   isArtworkCue,
   sanitizePublicGeneratorCues,
 } from "@codex/adventure-artwork-engine";
-import { npcConfig, npcThemeConfig } from "./public-npc-constants";
+import {
+  buildNpcVisualCuesInstruction,
+  npcConfig,
+  npcThemeConfig,
+} from "./public-npc-constants";
 
 function collectNpcCuratedOptions(): string[] {
   const all = new Set<string>([
@@ -52,5 +56,26 @@ describe("public-npc-constants open artwork cue normalization (#5977)", () => {
       "infiltrator",
       "cybernetic-collective-escapee",
     ]);
+  });
+
+  it("instructs features and setting to reflect active role rather than past background trade props or workspaces", () => {
+    for (const isHumanOnly of [false, true]) {
+      const instruction = buildNpcVisualCuesInstruction(isHumanOnly);
+      const parsed = JSON.parse(instruction) as Record<string, string[]>;
+      expect(Object.keys(parsed)).toEqual([
+        "primary",
+        "demographics",
+        "features",
+        "setting",
+        "mood",
+        "time",
+      ]);
+      expect(parsed.features[0]).toContain("active role");
+      expect(parsed.features[0]).toContain("not past background trade props");
+      expect(parsed.features[0]).toContain("leather-apron");
+      expect(parsed.setting[0]).toContain("active role");
+      expect(parsed.setting[0]).toContain("not past background workspaces");
+      expect(parsed.setting[0]).toContain("forge");
+    }
   });
 });
