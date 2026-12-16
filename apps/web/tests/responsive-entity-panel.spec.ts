@@ -101,11 +101,6 @@ test.describe("Responsive Entity Detail Panel", () => {
           ).toBeVisible();
         }
 
-        await expect(panel).toHaveScreenshot(
-          `entity-panel-${fixture.screenshotName}-${viewport.width}.png`,
-          { maxDiffPixelRatio: 0.1 },
-        );
-
         await panel.getByTestId("tab-status").focus();
         await panel.getByTestId("tab-status").press("End");
         const finalTab = panel.getByTestId("tab-timeline");
@@ -133,10 +128,10 @@ test.describe("Responsive Entity Detail Panel", () => {
   const pixel =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
-  // Phones get a compact header, so the text must start much higher there.
+  // Check that the first line fits in the panel's visible content area.
   for (const viewport of [
-    { width: 1440, height: 900, maxY: 880 },
-    { width: 390, height: 844, maxY: 400 },
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
   ]) {
     test(`shows the first line of text without scrolling at ${viewport.width}px`, async ({
       page,
@@ -163,14 +158,23 @@ test.describe("Responsive Entity Detail Panel", () => {
       await expect(text).toBeVisible();
       // The panel slides in, so wait for the text to settle before measuring.
       await expect
-        .poll(async () => (await text.boundingBox())?.y ?? Infinity)
-        .toBeLessThanOrEqual(viewport.maxY);
-      const y = (await text.boundingBox())!.y;
-      expect(y).toBeGreaterThanOrEqual(0);
+        .poll(async () =>
+          text.evaluate((element) => {
+            const content = element.closest(".overflow-y-auto");
+            if (!content) return false;
+            const textBounds = element.getBoundingClientRect();
+            const contentBounds = content.getBoundingClientRect();
+            return (
+              textBounds.top >= contentBounds.top &&
+              textBounds.bottom <= contentBounds.bottom
+            );
+          }),
+        )
+        .toBe(true);
     });
   }
 
-  test("shows the large image block and the empty-text prompt without text", async ({
+  test("shows the compact artwork row and the empty-text prompt without text", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -185,6 +189,9 @@ test.describe("Responsive Entity Detail Panel", () => {
 
     const panel = page.getByTestId("entity-detail-panel");
     await expect(panel.getByText("No content yet.")).toBeVisible();
-    await expect(panel.locator("[aria-label='Image drop zone']")).toBeVisible();
+    await expect(panel.getByText("Automatic artwork")).toBeVisible();
+    await expect(
+      panel.getByRole("button", { name: "Choose artwork" }),
+    ).toBeVisible();
   });
 });

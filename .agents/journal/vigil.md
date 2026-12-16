@@ -42,3 +42,8 @@
 
 **Learning:** Playwright text and title locators match substrings by default, so responsive labels and modal close controls can make otherwise correct assertions ambiguous.
 **Action:** Use exact matches when the UI intentionally exposes longer desktop labels or distinct close-control titles.
+
+## 2026-12-16 - Drop images on the entity panel
+
+**Learning:** The entity image intake replaced the old image-block drop zone with panel-wide drag and paste handling.
+**Action:** E2E image-drop tests should dispatch onto the entity panel and assert the resulting entity image, not target a removed drop zone.
