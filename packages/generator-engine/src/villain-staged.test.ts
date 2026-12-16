@@ -841,3 +841,58 @@ describe("repair limits", () => {
     expect(result!.output.lore).not.toContain("x x x x");
   });
 });
+
+describe("categorized visualCues", () => {
+  it("asks for categorized visualCues in stage 1 and preserves them through assembly and repair", async () => {
+    const model = scriptedModel({
+      concept: [
+        {
+          ...VALID_CONCEPT,
+          visualCues: {
+            primary: ["corrupt-ruler"],
+            demographics: ["female", "aged"],
+            features: ["fur-cloak", "signet-ring"],
+            setting: ["harbour"],
+            mood: ["austere"],
+            time: ["overcast"],
+          },
+        },
+      ],
+      review: [
+        JSON.stringify({
+          verdict: "repair",
+          issues: [{ field: "weakness", problem: "Needs harbour detail." }],
+        }),
+      ],
+      repair: [
+        JSON.stringify({
+          fixes: {
+            weakness:
+              "Every harbour ledger bears her counter-signature, exposing her toll monopoly.",
+          },
+        }),
+      ],
+    });
+    const result = await run(model);
+    expect(model.messages[0]).toContain('"visualCues"');
+    expect(model.messages[0]).toContain('"primary"');
+    expect(result!.output.visualCueGroups).toEqual({
+      primary: ["corrupt-ruler"],
+      demographics: ["female", "aged"],
+      features: ["fur-cloak", "signet-ring"],
+      setting: ["harbour"],
+      mood: ["austere"],
+      time: ["overcast"],
+    });
+    expect(result!.output.visualCues).toEqual([
+      "corrupt-ruler",
+      "female",
+      "aged",
+      "fur-cloak",
+      "signet-ring",
+      "harbour",
+      "austere",
+      "overcast",
+    ]);
+  });
+});

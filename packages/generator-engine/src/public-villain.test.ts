@@ -76,10 +76,11 @@ describe("generateVillainLocal", () => {
     expect(out.lore).not.toMatch(/a random-scale random\b/i);
   });
 
-  it("is deterministic for a fixed seed", () => {
-    expect(generateVillainLocal({}, seededRng(9))).toEqual(
-      generateVillainLocal({}, seededRng(9)),
-    );
+  it("is deterministic for a fixed seed and omits visualCues locally", () => {
+    const out = generateVillainLocal({}, seededRng(9));
+    expect(out).toEqual(generateVillainLocal({}, seededRng(9)));
+    expect(out).not.toHaveProperty("visualCues");
+    expect(out).not.toHaveProperty("visualCueGroups");
   });
 
   it("tags a conflictDomain and varies it across seeds instead of always defaulting to one domain", () => {
@@ -274,6 +275,32 @@ describe("buildVillainPrompt", () => {
       buildVillainPrompt({ genre: "vampire" }, "", seededRng(2)).resolved.genre,
     ).toBe("Vampire / Urban Noir");
   });
+
+  it("includes categorized visualCues schema scoped by human-only theme and non-spoiler guardrail", () => {
+    const fantasy = buildVillainPrompt(
+      { genre: "Classic Fantasy" },
+      "",
+      seededRng(2),
+    ).userMessage;
+    expect(fantasy).toContain('"visualCues"');
+    expect(fantasy).toContain('"primary"');
+    expect(fantasy).toContain('"demographics"');
+    expect(fantasy).toContain('"features"');
+    expect(fantasy).toContain('"setting"');
+    expect(fantasy).toContain('"mood"');
+    expect(fantasy).toContain('"time"');
+    expect(fantasy).toContain("ancestry (if non-human)");
+    expect(fantasy).toContain("observable, public appearance");
+    expect(fantasy).toContain("without spoiling GM-only secret 'lore'");
+
+    const humanOnly = buildVillainPrompt(
+      { genre: "Modern Conspiracy" },
+      "",
+      seededRng(2),
+    ).userMessage;
+    expect(humanOnly).toContain('"visualCues"');
+    expect(humanOnly).not.toContain("ancestry (if non-human)");
+  });
 });
 
 describe("parseVillainResponse", () => {
@@ -294,5 +321,78 @@ describe("parseVillainResponse", () => {
     expect(out.title).toBe(resolved.villainName);
     expect(out.conflictDomain).toBeUndefined();
     expect(() => parseVillainResponse("nope", resolved)).toThrow();
+  });
+
+  it("parses categorized visualCues into visualCues and visualCueGroups, keeps flat arrays, and omits invalid cues", () => {
+    const categorized = parseVillainResponse(
+      JSON.stringify({
+        title: "Lord Vane",
+        conflictDomain: "Political Corruption",
+        content: "### Public Face\nA court magistrate.",
+        lore: "### Core Concept\nSecretly a lich.",
+        labels: ["villain", "bbeg-generator"],
+        visualCues: {
+          primary: ["magistrate", "human"],
+          demographics: ["male", "aged"],
+          features: ["velvet-robe", "silver-cane"],
+          setting: ["courtroom"],
+          mood: ["austere"],
+          time: ["candlelit"],
+        },
+      }),
+      resolved,
+    );
+    expect(categorized.visualCues).toEqual([
+      "magistrate",
+      "human",
+      "male",
+      "aged",
+      "velvet-robe",
+      "silver-cane",
+      "courtroom",
+      "austere",
+      "candlelit",
+    ]);
+    expect(categorized.visualCueGroups).toEqual({
+      primary: ["magistrate", "human"],
+      demographics: ["male", "aged"],
+      features: ["velvet-robe", "silver-cane"],
+      setting: ["courtroom"],
+      mood: ["austere"],
+      time: ["candlelit"],
+    });
+
+    const flat = parseVillainResponse(
+      JSON.stringify({
+        title: "Lord Vane",
+        content: "### Public Face\nA magistrate.",
+        lore: "### Core Concept\nCorrupt.",
+        visualCues: ["male", "magistrate", "scarred"],
+      }),
+      resolved,
+    );
+    expect(flat.visualCues).toEqual(["male", "magistrate", "scarred"]);
+    expect(flat).not.toHaveProperty("visualCueGroups");
+
+    for (const bad of [
+      undefined,
+      "male",
+      [],
+      ["bad:cue"],
+      {},
+      { primary: [], features: ["123bad"] },
+    ]) {
+      const out = parseVillainResponse(
+        JSON.stringify({
+          title: "Lord Vane",
+          content: "x",
+          lore: "y",
+          visualCues: bad,
+        }),
+        resolved,
+      );
+      expect(out).not.toHaveProperty("visualCues");
+      expect(out).not.toHaveProperty("visualCueGroups");
+    }
   });
 });

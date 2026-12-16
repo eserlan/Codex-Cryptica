@@ -1,6 +1,10 @@
 import { formatCampaignContextBlock } from "./campaign-context";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import {
+  buildNpcVisualCuesInstruction,
+  isHumanOnlyNpcTheme,
+} from "./public-npc-constants";
+import {
   MOTIF_VARIETY_GUARDRAIL,
   WORLD_RELATION_DEFINITIONS,
   domainVarietyGuardrail,
@@ -87,6 +91,7 @@ Write what the villain is, wants and gets wrong. British English, system-neutral
 - ultimateGoal: a concrete end state, never "gain power" or "conquer the world". Say what the world looks like when they have won.
 - whyNow: what changed recently so that the campaign begins at this moment. It must give a real deadline or trigger. State the deadline here once and do not repeat it in ultimateGoal. State the deadline here once; do not repeat it in the goal.
 - fatalFlaw: a flaw of the assigned kind that follows from this villain's worldview and history and changes what they do.
+- visualCues: observable, public appearance cues matching their publicFace and archetype without spoiling GM-only secret trueNature.
 ${MOTIF_VARIETY_GUARDRAIL}
 ${NAME_BAN_PROMPT}
 
@@ -106,7 +111,8 @@ ${NO_PREAMBLE}
   "motivation": "An internally coherent reason, from the villain's own perspective",
   "fatalFlaw": "...",
   "methods": "How they actually advance the agenda",
-  "resources": "What gives them power"
+  "resources": "What gives them power",
+  "visualCues": ${buildNpcVisualCuesInstruction(isHumanOnlyNpcTheme(resolved.genre))}
 }`;
 }
 
