@@ -378,7 +378,9 @@ it("keeps categorized NPC feature/setting/mood/time cues out of requestedCues wh
   // Exact match on nomadAsset (primary, demographic, setting, mood, time all match)
   expect(post).not.toHaveBeenCalled();
 
-  const missingBatch = captureGenerator(
+  // NPC matching genre, primary, demographics, and identity classifies as "exact"
+  // even when scene-level setting/mood/time cues differ from the asset.
+  const mismatchedContextBatch = captureGenerator(
     "npc",
     {
       npc: {
@@ -394,22 +396,65 @@ it("keeps categorized NPC feature/setting/mood/time cues out of requestedCues wh
     summary: "A Nomad.",
     content: "Toma Zoric is a Nomad in an alley.",
     labels: ["nomad"],
-    visualCues: ["nomad", "male", "adult", "oil-stained", "alley"],
+    visualCues: [
+      "nomad",
+      "male",
+      "adult",
+      "oil-stained",
+      "alley",
+      "ominous",
+      "rain",
+    ],
     visualCueGroups: {
       primary: ["nomad"],
+      demographics: ["male", "adult"],
+      features: ["oil-stained"],
+      setting: ["alley"],
+      mood: ["ominous"],
+      time: ["rain"],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  await reporter.report(
+    {},
+    mismatchedContextBatch,
+    new AbortController().signal,
+  );
+  expect(post).not.toHaveBeenCalled();
+
+  // NPC missing a requested primary cue still classifies as "partial" with full categorized cues.
+  const missingPrimaryBatch = captureGenerator(
+    "npc",
+    {
+      npc: {
+        theme: "Cyberpunk / Corporate",
+        role: "Nomad",
+        background: "Nomad Convoy Kid",
+      },
+      curatedSelections: { npc: { role: true } },
+    } as never,
+    "Cyberpunk / Corporate",
+  )!({
+    title: "Toma Zoric",
+    summary: "A Nomad hacker.",
+    content: "Toma Zoric is a Nomad hacker in an alley.",
+    labels: ["nomad"],
+    visualCues: ["nomad", "hacker", "male", "adult", "oil-stained", "alley"],
+    visualCueGroups: {
+      primary: ["nomad", "hacker"],
       demographics: ["male", "adult"],
       features: ["oil-stained"],
       setting: ["alley"],
     },
   } as unknown as GeneratorOutput)!;
 
-  await reporter.report({}, missingBatch, new AbortController().signal);
+  await reporter.report({}, missingPrimaryBatch, new AbortController().signal);
   expect(post).toHaveBeenCalledTimes(1);
   const body = JSON.parse(String(post.mock.calls[0]![1].body));
   expect(body).toEqual({
     genre: "cyberpunk",
     type: "npc",
-    requestedCues: ["nomad"],
+    requestedCues: ["nomad", "hacker"],
     demographicCues: ["male", "adult"],
     featureCues: ["oil-stained"],
     settingCues: ["alley"],
@@ -417,6 +462,106 @@ it("keeps categorized NPC feature/setting/mood/time cues out of requestedCues wh
     timeCues: [],
     matchedAssetId: "npc-cyberpunk-nomad-01",
     outcome: "partial",
+  });
+});
+
+it("treats omitted human ancestry on human-tagged NPC assets as exact while still reporting missing demographicCues and location setting gaps as partial", async () => {
+  const humanNomadAsset = {
+    ...seedArtwork.find((a) => a.type === "npc")!,
+    id: "npc-cyberpunk-human-nomad-01",
+    genres: ["cyberpunk" as const],
+    primaryCues: ["human", "nomad"],
+    demographicCues: ["male"],
+    featureCues: [],
+    settingCues: ["culvert"],
+    moodCues: [],
+    timeCues: [],
+  };
+  const tavernAsset = {
+    ...seedArtwork.find((a) => a.type === "location")!,
+    id: "loc-cyberpunk-tavern-01",
+    type: "location" as const,
+    genres: ["cyberpunk" as const],
+    primaryCues: ["tavern"],
+    demographicCues: [],
+    featureCues: undefined,
+    settingCues: ["interior"],
+    moodCues: ["quiet"],
+    timeCues: ["night"],
+  };
+
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [humanNomadAsset, tavernAsset],
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+
+  // Omitting "human" from primary on a "human"-tagged asset with matching demographics -> exact (no POST)
+  await reporter.report(
+    {},
+    {
+      genre: "Cyberpunk / Corporate",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["nomad"],
+          demographicCues: ["male"],
+          settingCues: ["alley"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).not.toHaveBeenCalled();
+
+  // Requesting an unconfirmed demographic cue ("adult") still reports "partial"
+  await reporter.report(
+    {},
+    {
+      genre: "Cyberpunk / Corporate",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["nomad"],
+          demographicCues: ["male", "adult"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(post.mock.calls[0]![1].body))).toMatchObject({
+    type: "npc",
+    matchedAssetId: "npc-cyberpunk-human-nomad-01",
+    outcome: "partial",
+    demographicCues: ["male", "adult"],
+  });
+
+  // Location subjects still honour evidence.coverage !== "complete" on setting mismatches
+  await reporter.report(
+    {},
+    {
+      genre: "Cyberpunk / Corporate",
+      subjects: [
+        {
+          type: "location",
+          cues: ["tavern"],
+          demographicCues: [],
+          settingCues: ["exterior"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(post.mock.calls[1]![1].body))).toMatchObject({
+    type: "location",
+    matchedAssetId: "loc-cyberpunk-tavern-01",
+    outcome: "partial",
+    settingCues: ["exterior"],
   });
 });
 

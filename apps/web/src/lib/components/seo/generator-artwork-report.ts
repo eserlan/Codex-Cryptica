@@ -155,7 +155,7 @@ function classifyGapOutcome(
     evidence.identityCoverage !== "not-requested" &&
     evidence.identityCoverage !== "complete";
   if (
-    evidence.coverage !== "complete" ||
+    (subject.type !== "npc" && evidence.coverage !== "complete") ||
     evidence.missingPrimary.length > 0 ||
     evidence.missingDemographic.length > 0 ||
     incompleteIdentity
