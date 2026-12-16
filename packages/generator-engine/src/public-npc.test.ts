@@ -370,6 +370,9 @@ describe("parseNpcResponse", () => {
       expect(instruction).toContain("single core role");
       expect(instruction).toContain("no synonym role stacking");
       expect(instruction).toContain("static observable physical traits");
+      expect(instruction).toContain("reflecting the active role");
+      expect(instruction).toContain("not past background trade props");
+      expect(instruction).toContain("not past background workspaces");
       expect(instruction).toContain("no gestures or postures");
       expect(instruction).toContain("canonical single-token");
       expect(instruction).toContain("no schedule phrases");
@@ -381,6 +384,8 @@ describe("parseNpcResponse", () => {
     ).systemInstruction;
     expect(humanOnlyInstruction).not.toContain("ancestry (if non-human)");
     expect(humanOnlyInstruction).not.toContain("3-8");
+    expect(humanOnlyInstruction).toContain("reflecting the active role");
+    expect(humanOnlyInstruction).toContain("not past background trade props");
   });
 
   it("parses categorized visualCues into both flattened visualCues and visualCueGroups while preserving legacy flat arrays", () => {

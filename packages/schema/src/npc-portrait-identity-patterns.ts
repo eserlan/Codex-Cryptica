@@ -83,6 +83,8 @@ export const ANCESTRY_CONFLICTS: Readonly<Record<string, RegExp>> = {
     /\b(?:elven ears?|demon(?:ic)? horns?|dragonborn|reptilian scales?)\b/i,
   tiefling: /\b(?:orc tusks?|dragonborn|reptilian scales?|elven ears?)\b/i,
   dragonborn: /\b(?:elven ears?|pointed ears?|orc tusks?)\b/i,
+  goliath:
+    /\b(?:tusks?|orc tusks?|elven ears?|demon(?:ic)? horns?|dragonborn|reptilian scales?)\b/i,
 };
 
 export const COMPLEXION_CONFLICTS: Readonly<Record<string, RegExp>> = {
