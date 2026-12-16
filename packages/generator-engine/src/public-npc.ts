@@ -289,6 +289,57 @@ export function formatDelveContextBlock(
   return lines.join("\n");
 }
 
+const GENDER_CUE_PATTERN =
+  /\b(?:man|men|woman|women|male|female|boy|girl|uncle|aunt|brother|sister|father|mother|husband|wife|son|daughter|niece|nephew|grandfather|grandmother|king|queen|matron|patriarch|widow|widower|gentleman|lady|he|him|his|she|her|hers|non-?binary|androgynous|they\/them)\b/i;
+
+const AGE_CUE_PATTERN =
+  /\b(?:young(?:er|est|ster)?|youth|teen(?:age|ager|s)?|child|kid|old(?:er|est)?|elder(?:ly)?|aged|middle-aged|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|(?:20|30|40|50|60|70|80|90)'?s|retired|\d+\s*-?\s*years?\s*-?\s*old)\b/i;
+
+const PRESENTATION_BUCKETS: ReadonlyArray<readonly [number, string]> = [
+  [0.45, "female"],
+  [0.45, "male"],
+  [0.1, "androgynous"],
+];
+
+const AGE_BUCKETS: ReadonlyArray<readonly [number, string]> = [
+  [0.25, "young adult"],
+  [0.5, "adult in their 30s-50s"],
+  [0.25, "older / elderly"],
+];
+
+function pickWeightedDemographic(
+  buckets: ReadonlyArray<readonly [number, string]>,
+  rng: Rng,
+): string {
+  const roll = rng();
+  let threshold = 0;
+  for (const [weight, value] of buckets) {
+    threshold += weight;
+    if (roll < threshold) return value;
+  }
+  return buckets[buckets.length - 1][1];
+}
+
+function buildDemographicDirective(
+  campaignContext: string | undefined,
+  role: string,
+  background: string,
+  rng: Rng,
+): string {
+  const sourceText = [campaignContext, role, background]
+    .filter(Boolean)
+    .join(" ");
+  const parts: string[] = [];
+  if (!GENDER_CUE_PATTERN.test(sourceText)) {
+    parts.push(pickWeightedDemographic(PRESENTATION_BUCKETS, rng));
+  }
+  if (!AGE_CUE_PATTERN.test(sourceText)) {
+    parts.push(pickWeightedDemographic(AGE_BUCKETS, rng));
+  }
+  if (parts.length === 0) return "";
+  return `\n- Demographic Focus (unless Campaign Context specifies otherwise): ${parts.join(", ")}`;
+}
+
 /**
  * Build the AI prompt for an NPC. `sessionContext` is the Session Hub fragment
  * (built web-side from sessionStorage); pass "" when none.
@@ -337,12 +388,18 @@ export function buildNpcPrompt(
   const moralityLabel = moralityAnchor?.label ?? alignment;
   const themeLine = theme ? `- Genre/Theme: ${theme}\n` : "";
   const ancestryLine = isHumanOnly ? "" : `- Ancestry/Race: ${race}\n`;
+  const demographicLine = buildDemographicDirective(
+    campaignContext,
+    role,
+    background,
+    rng,
+  );
 
   const userMessage = `Generate an NPC. Variation seed: ${varianceSeed}.
 ${themeLine}${ancestryLine}- Background: ${background}
 - Role: ${role}
 - Moral Stance: ${moralityLabel}
-- Behavioral Directive: ${behavioralDirective}${formatCampaignContextBlock(campaignContext)}${formatDelveContextBlock(delveContext)}
+- Behavioral Directive: ${behavioralDirective}${demographicLine}${formatCampaignContextBlock(campaignContext)}${formatDelveContextBlock(delveContext)}
 - Naming Directive: ${chosenNamingStyle}`;
 
   return {
