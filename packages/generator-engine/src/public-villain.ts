@@ -10,6 +10,11 @@
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import {
+  buildNpcVisualCuesInstruction,
+  isHumanOnlyNpcTheme,
+} from "./public-npc-constants";
+import { visualCuesField } from "./visual-cues-field";
+import {
   type Rng,
   defaultRng,
   pickFrom,
@@ -261,9 +266,10 @@ You must return a valid JSON object matching the following structure exactly:
   "conflictDomain": "A short 2-5 word label for the dominant conflict domain driving this villain's plan (see guardrail below)",
   "content": "Player/table-facing markdown (what the party can plausibly learn without metagaming) with these sections: '### Public Face' (what the wider world believes about them — tyrant, philanthropist, legend, or supposedly nonexistent threat), '### Signature / Calling Card' (a recurring motif, tactic, or trace that lets players recognise their influence before meeting them), '### First Signs' (several concrete, indirect early clues the campaign can reveal, e.g. strange orders, missing people, unusual movements — not the villain appearing personally).",
   "lore": "GM-only markdown (use exactly these '###' headings, in this order): '### Core Concept' (what makes this antagonist distinctive and campaign-worthy, one concise paragraph), '### True Nature' (what the GM knows that the world does not), '### Ultimate Goal' (a concrete desired end state — never a vague objective like 'gain power' or 'conquer the world'; explain what the world looks like when they have won), '### Why Now' (what changed recently that makes the villain act now, explaining why the campaign begins at this moment), '### Motivation' (an internally coherent reason for pursuing the goal, from the villain's own perspective), '### Fatal Flaw' (a weakness that affects behaviour, not decorative trivia), '### Methods' (how they actually advance their agenda), '### Resources' (what gives them power), '### Lieutenants & Inner Circle' (2-4 named subordinates, each as a bullet with role, relationship to the villain, personal motivation, degree of loyalty, and a vulnerability/secret/independent agenda — write these so each is usable later as a linked Character), '### Organisation & Power Structure' (how their power functions around them), '### Territory / Lair' (where they operate from and why it matters — avoid an isolated fortress by default), '### The Villain's Plan' (5-7 escalating numbered stages as '**Stage N: <name>**' sub-entries; each stage covers its objective, what the villain/agents do, clues available to players, factions or NPCs involved, consequences if successful, opportunities for player interference, and how disruption changes later stages), '### Escalation If Ignored' (how the situation develops if the party never intervenes), '### Discovery Layers' (three sub-parts: 'What the World Knows', 'What Their Servants Know', 'GM-Only Truth'), '### Personal Connections' (several optional hooks tying the villain to PCs without assuming backstory, e.g. former mentor, destroyed homeland, ideological rival), '### Weakness / Vulnerability' (at least one meaningful vulnerability discoverable and exploitable through play, not a single arbitrary object unless genre-appropriate), '### Moral Complication' (where appropriate, a reason defeating the villain does not cleanly solve the problem), '### Final Confrontation' (likely circumstances and stakes — not combat statistics), '### If Defeated' (consequences of removing the villain, appropriate to the threat scale).",
-  "labels": ["villain", "bbeg-generator", "imported-draft"]
+  "labels": ["villain", "bbeg-generator", "imported-draft"],
+  "visualCues": ${buildNpcVisualCuesInstruction(isHumanOnlyNpcTheme(resolved.genre))}
 }
-Quality guardrails: the villain should do things, not merely possess lore. Avoid generic evil-for-evil's-sake, avoid defaulting every villain to a misunderstood antihero, avoid every secret being 'serving an even bigger evil', avoid every organisation being a cult, avoid every goal being apocalypse/immortality/godhood unless the archetype specifically calls for it. Ensure goals, methods, resources, lieutenants, and plan stages logically reinforce one another, and that clues arise naturally from the villain's own actions.
+Quality guardrails: the villain should do things, not merely possess lore. Avoid generic evil-for-evil's-sake, avoid defaulting every villain to a misunderstood antihero, avoid every secret being 'serving an even bigger evil', avoid every organisation being a cult, avoid every goal being apocalypse/immortality/godhood unless the archetype specifically calls for it. Ensure goals, methods, resources, lieutenants, and plan stages logically reinforce one another, and that clues arise naturally from the villain's own actions. For "visualCues", describe only the villain's observable, public appearance and 'Public Face' without spoiling GM-only secret 'lore'.
 ${MOTIF_VARIETY_GUARDRAIL}
 ${domainVarietyGuardrail(recentDomains)}
 ${CONSISTENCY_PASS}
@@ -293,6 +299,7 @@ export function parseVillainResponse(
     labels: Array.isArray(data.labels)
       ? data.labels
       : ["villain", "bbeg-generator", "imported-draft"],
+    ...visualCuesField(data.visualCues),
     status: "active",
     conflictDomain:
       typeof data.conflictDomain === "string" && data.conflictDomain.trim()

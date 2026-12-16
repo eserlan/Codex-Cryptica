@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { expect, it } from "vitest";
 import { projectPersonVisualCues } from "@codex/adventure-artwork-engine";
+import {
+  buildVillainPrompt,
+  parseVillainResponse,
+} from "generator-engine/public-villain";
 import { GENERATOR_SLUGS } from "./generator-slugs";
 import {
   captureGenerator,
@@ -574,4 +578,58 @@ it("deduplicates partial compound tokens on NPC primary cues and normalises 2-wo
     visualCues: ["half-elf", "elf", "rogue"],
   } as unknown as GeneratorOutput)!;
   expect(halfElfBatch.subjects[0]?.cues).toEqual(["rogue", "half-elf"]);
+});
+
+it("round-trips categorized bbeg-generator visualCues through parseVillainResponse and captureGenerator", () => {
+  const { resolved } = buildVillainPrompt(
+    {
+      genre: "Classic Fantasy",
+      archetype: "Crime Lord",
+      campaignContext: "Smuggles silk through secret tunnels",
+    },
+    "",
+  );
+  const parsed = parseVillainResponse(
+    JSON.stringify({
+      title: "Corvin Locke",
+      conflictDomain: "Criminal Empire",
+      content:
+        "### Public Face\nCorvin Locke is a philanthropist merchant.\n### Signature / Calling Card\nStamped brass coins.",
+      lore: "### Core Concept\nHeads the dockside syndicate.",
+      labels: ["villain", "bbeg-generator", "imported-draft"],
+      visualCues: {
+        primary: ["crime-lord"],
+        demographics: ["male", "aged"],
+        features: ["scarred", "velvet-coat", "silk", "Corvin Locke"],
+        setting: ["harbour"],
+        mood: ["sinister"],
+        time: ["fog"],
+      },
+    }),
+    resolved,
+  );
+
+  const capture = captureGenerator(
+    "bbeg-generator",
+    {
+      ...forms,
+      villain: {
+        archetype: "Crime Lord",
+        campaignContext: "Smuggles silk through secret tunnels",
+      },
+      curatedSelections: { villain: { archetype: true } },
+    } as never,
+    "Classic Fantasy",
+  )!;
+
+  const batch = capture(parsed as unknown as GeneratorOutput)!;
+  const subject = batch.subjects[0]!;
+  expect(subject.type).toBe("npc");
+  expect(subject.cues).toEqual(["crime-lord"]);
+  expect(subject.demographicCues).toEqual(["male", "aged"]);
+  expect(subject.featureCues).toEqual(["scarred", "velvet-coat"]);
+  expect(subject.settingCues).toEqual(["harbour"]);
+  expect(subject.moodCues).toEqual(["sinister"]);
+  expect(subject.timeCues).toEqual(["fog"]);
+  expect(JSON.stringify(subject)).not.toMatch(/corvin|locke|silk|tunnels/i);
 });

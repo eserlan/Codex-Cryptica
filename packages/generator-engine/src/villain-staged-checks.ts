@@ -448,5 +448,8 @@ export function assembleVillain(
     content,
     lore,
     labels: ["villain", "bbeg-generator", "imported-draft"],
+    ...(concept.visualCues !== undefined
+      ? { visualCues: concept.visualCues }
+      : {}),
   };
 }
