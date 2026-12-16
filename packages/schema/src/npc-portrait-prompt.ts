@@ -7,6 +7,7 @@ import {
 } from "./admin-artwork";
 import {
   PORTRAIT_ANCESTRY_TOKENS,
+  collectIdentityTokens,
   genreStyleBucket,
   type BuildNpcSubjectTextOptions,
   type NpcIdentityCandidateData,
@@ -245,6 +246,47 @@ function formatCompositionLines(candidate: NpcIdentityCandidateData): string[] {
   ];
 }
 
+const ELF_GUIDANCE = "elf/half-elf: tapered/pointed ears and angular features";
+const ORC_GUIDANCE =
+  "orc/half-orc: lower tusks — clearly protruding ivory lower tusks curving over the lower lip, heavier and thicker on full orc, sturdy and unmistakable on half-orc — heavy-boned non-elven facial anatomy with thick overhanging brow ridge, broad flattened/rugged nasal bridge, wide jutting square jaw/mandible, thick muscular neck/traps, matte ash-grey/slate-green/sage-green skin, and broad ruggedly flared/tapered ears, never delicate human/elven cheekbones or tiny barely visible teeth";
+const SMALL_FOLK_GUIDANCE =
+  "dwarf/halfling/gnome: unmistakable stature, proportions, and brow/ear cues";
+const UNDEAD_LINEAGE_GUIDANCE =
+  "vampire/dhampir/revenant/thin-blood/ghoul: restrained predatory stillness grounded in genre (historical gothic or contemporary urban noir) — subtle sharp canines if expression parts the lips, quiet hollow-cheeked or cold nocturnal gaze, and muted blood-crimson accents without campy Halloween costume clichés, always preserving any explicitly requested skin tone or complexion faithfully rather than washing darker skin tones pale";
+
+const ANCESTRY_VISUAL_GUIDANCE: Readonly<Record<string, string>> = {
+  aasimar:
+    "aasimar: luminous pale-gold/silver eyes or pupilless glowing opalescent eyes, subtle pale-gold or pearlescent skin sheen and/or silver-gold hair streaks, fine glowing geometric celestial markings along temples or collarbone, and a faint floating halo ring or soft radiant light motes behind the head/shoulders",
+  elf: ELF_GUIDANCE,
+  "half-elf": ELF_GUIDANCE,
+  tiefling: "tiefling: horns, solid/glowing eyes, and tail when in frame",
+  orc: ORC_GUIDANCE,
+  "half-orc": ORC_GUIDANCE,
+  goliath:
+    "goliath: towering build, stone-toned skin — ash-grey, granite, or pale slate-blue mottled complexion with bold symmetrical dark-charcoal or chalk-white natural geometric skin bands/swirls — naturally bald or shaved scalp or minimal topknot with subtle bony pebble-like lithoderm ridges along brow, temples, or shoulders, broad human-proportioned jaw with even unprotruding teeth (never protruding fangs or lower teeth), and massive 7-8 ft half-giant neck/shoulder scale against nearby props/architecture",
+  dwarf: SMALL_FOLK_GUIDANCE,
+  halfling: SMALL_FOLK_GUIDANCE,
+  gnome: SMALL_FOLK_GUIDANCE,
+  dragonborn: "dragonborn: draconic snout/crest, scales, and reptilian eyes",
+  goblin: "goblin: pointed ears, sharp features, and compact build",
+  vampire: UNDEAD_LINEAGE_GUIDANCE,
+  dhampir: UNDEAD_LINEAGE_GUIDANCE,
+  revenant: UNDEAD_LINEAGE_GUIDANCE,
+  "thin-blood": UNDEAD_LINEAGE_GUIDANCE,
+  ghoul: UNDEAD_LINEAGE_GUIDANCE,
+};
+
+function resolveRequestedAncestryGuidance(
+  candidate: NpcIdentityCandidateData,
+): readonly string[] {
+  const seen = new Set<string>();
+  for (const token of collectIdentityTokens(candidate)) {
+    const guidance = ANCESTRY_VISUAL_GUIDANCE[token];
+    if (guidance) seen.add(guidance);
+  }
+  return [...seen];
+}
+
 /** Constructs bounded system + user messages for worker-side LLM visual identity + prompt authoring. */
 export function buildNpcVisualIdentityMessages(
   candidate: NpcIdentityCandidateData,
@@ -254,6 +296,8 @@ export function buildNpcVisualIdentityMessages(
   const effectivePrevious =
     candidate.previousSummary?.trim() || previousSummary?.trim() || "";
   const collectionSummary = candidate.collectionSummary?.trim() || "";
+  const ancestryGuidance = resolveRequestedAncestryGuidance(candidate);
+  const hasNonHumanGuidance = ancestryGuidance.length > 0;
 
   const lines = [
     `Genre & style bucket: ${candidate.genre} (${genreStyleBucket(candidate.genre)}; ${paletteLabel})`,
@@ -289,20 +333,29 @@ export function buildNpcVisualIdentityMessages(
     "Respond with a single JSON object matching the { prompt, identity } schema.",
   );
 
+  const systemParts = [
+    "You design distinctive visual identities and complete, ready-to-render portrait prompts for tabletop RPG characters so characters never share the same face.",
+    `Return ONLY valid JSON with two keys: "prompt" (a single cohesive image-generation prompt, ${NPC_PORTRAIT_PROMPT_MIN_CHARS}-${NPC_PORTRAIT_PROMPT_MAX_CHARS} chars) and "identity" (compact provenance metadata under 1,200 bytes: apparentAge, physique, presentation, faceMorphology, hairAndGrooming, complexionAndMarks, attireAndAccessories, and speciesTraits or null for humans).`,
+    'Author "prompt" as fluid, concrete visual prose starting with "Painterly tabletop RPG character illustration, vertical 3:4 portrait:" and ending with the genre palette and "No text, watermarks, borders or UI." Mention each required demographic, ancestry, role, expression, pose, framing, camera angle, and lighting detail once (keeping every required ancestry and role word explicitly by name) without duplicating clauses or leaking raw internal slugs or unpunctuated token lists (turn cues like cord, knot, cutlass into natural phrases).',
+    "Match all locked age, gender presentation, physique, ancestry, feature cues, and genre era strictly. When only broad adult is locked, vary adult ages broadly across twenties, thirties, forties, and fifties+.",
+    "Role-first visual hierarchy: attire, gear, and bearing must read unmistakably as the primary role first (for example, a fighter reads unmistakably as a combatant in martial attire and gear); treat optional feature and setting cues as secondary accents rather than letting them override the primary role.",
+    hasNonHumanGuidance
+      ? "Ordinary, unmarked skin and understated appearances are valid and welcome for non-marked characters without suppressing innate requested ancestry features; for complexionAndMarks, non-marked characters typically have ordinary unmarked skin, and optional distinguishing marks, jewellery, religious symbols, and ornate hair styling must not be added as defaults unless requested."
+      : "Ordinary, unmarked skin and understated appearances are valid and welcome; for complexionAndMarks, characters typically have ordinary unmarked skin, and optional distinguishing marks, jewellery, religious symbols, and ornate hair styling must not be added as defaults unless requested.",
+    "Crop and lighting coherence: describe only anatomy, clothing, and gear visible or plausible in the locked framing (in tight close-up or chest-up crops, omit out-of-frame legs, feet, boots, tails, and waist pouches; never depict bare or furred feet together with boots unless barefoot is requested; keep one coherent primary light source unless requested).",
+    "Preserve any requested nationality, cultural heritage, fantasy ancestry, and explicit requested appearance traits faithfully. Never stereotype or assume skin tone, facial structure, hair texture, attire, or personality from nationality or cultural heritage alone; treat unspecified, optional, ambiguous, contradictory, or historical-unknown dimensions as open creative choices, and never override explicit requested appearance traits.",
+    ...(hasNonHumanGuidance
+      ? [
+          `Give the requested ancestry unmistakable visual presence across 2-3 clear visual signals (face, markings/anatomy, silhouette, or lighting) in both "prompt" and identity.speciesTraits rather than a single subtle detail drowned out by role or setting grit, while keeping the character grounded in their role (${ancestryGuidance.join("; ")}).`,
+        ]
+      : []),
+    "Never use generic filler ('generic', 'typical', 'average', 'unspecified', 'ordinary looking') or put art/camera boilerplate inside identity fields.",
+  ];
+
   return [
     {
       role: "system",
-      content: [
-        "You design distinctive visual identities and complete, ready-to-render portrait prompts for tabletop RPG characters so characters never share the same face.",
-        `Return ONLY valid JSON with two keys: "prompt" (a single cohesive image-generation prompt, ${NPC_PORTRAIT_PROMPT_MIN_CHARS}-${NPC_PORTRAIT_PROMPT_MAX_CHARS} chars) and "identity" (compact provenance metadata under 1,200 bytes: apparentAge, physique, presentation, faceMorphology, hairAndGrooming, complexionAndMarks, attireAndAccessories, and speciesTraits or null for humans).`,
-        'Author "prompt" as fluid, concrete visual prose starting with "Painterly tabletop RPG character illustration, vertical 3:4 portrait:" and ending with the genre palette and "No text, watermarks, borders or UI." Mention each required demographic, ancestry, role, expression, pose, framing, camera angle, and lighting detail once (keeping every required ancestry and role word explicitly by name) without duplicating clauses or leaking raw internal slugs or unpunctuated token lists (turn cues like cord, knot, cutlass into natural phrases).',
-        "Match all locked age, gender presentation, physique, ancestry, feature cues, and genre era strictly. When only broad adult is locked, vary adult ages broadly across twenties, thirties, forties, and fifties+.",
-        "Ordinary, unmarked skin and understated appearances are valid and welcome for human and non-marked characters without suppressing innate fantasy ancestry features (such as goliath skin bands/lithoderms, aasimar celestial glow/markings, dragonborn scales, or orcish heavy bone/tusks); for complexionAndMarks, human and non-marked characters typically have ordinary unmarked skin, and optional distinguishing marks, jewellery, religious symbols, and ornate hair styling must not be added as defaults unless requested.",
-        "Crop and lighting coherence: describe only anatomy, clothing, and gear visible or plausible in the locked framing (in tight close-up or chest-up crops, omit out-of-frame legs, feet, boots, tails, and waist pouches; never depict bare or furred feet together with boots unless barefoot is requested; keep one coherent primary light source unless requested).",
-        "Preserve any requested nationality, cultural heritage, fantasy ancestry, and explicit requested appearance traits faithfully. Never stereotype or assume skin tone, facial structure, hair texture, attire, or personality from nationality or cultural heritage alone; treat unspecified, optional, ambiguous, contradictory, or historical-unknown dimensions as open creative choices, and never override explicit requested appearance traits.",
-        'When a non-human fantasy ancestry is requested, "prompt" and identity.speciesTraits must give the ancestry unmistakable visual presence across 2-3 clear visual signals (face, markings/anatomy, silhouette, or lighting) rather than a single subtle detail drowned out by role or setting grit, while keeping the character grounded in their role (aasimar: luminous pale-gold/silver eyes or pupilless glowing opalescent eyes, subtle pale-gold or pearlescent skin sheen and/or silver-gold hair streaks, fine glowing geometric celestial markings along temples or collarbone, and a faint floating halo ring or soft radiant light motes behind the head/shoulders; elf/half-elf: tapered/pointed ears and angular features; tiefling: horns, solid/glowing eyes, and tail when in frame; orc/half-orc: lower tusks — clearly protruding ivory lower tusks curving over the lower lip, heavier and thicker on full orc, sturdy and unmistakable on half-orc — heavy-boned non-elven facial anatomy with thick overhanging brow ridge, broad flattened/rugged nasal bridge, wide jutting square jaw/mandible, thick muscular neck/traps, matte ash-grey/slate-green/sage-green skin, and broad ruggedly flared/tapered ears, never delicate human/elven cheekbones or tiny barely visible teeth; goliath: towering build, stone-toned skin — ash-grey, granite, or pale slate-blue mottled complexion with bold symmetrical dark-charcoal or chalk-white natural geometric skin bands/swirls — naturally bald or shaved scalp or minimal topknot with subtle bony pebble-like lithoderm ridges along brow, temples, or shoulders, and massive 7-8 ft half-giant neck/shoulder scale against nearby props/architecture; dwarf/halfling/gnome: unmistakable stature, proportions, and brow/ear cues; dragonborn: draconic snout/crest, scales, and reptilian eyes; goblin: pointed ears, sharp features, and compact build; vampire/dhampir/revenant/thin-blood/ghoul: restrained predatory stillness grounded in genre (historical gothic or contemporary urban noir) — subtle sharp canines if expression parts the lips, quiet hollow-cheeked or cold nocturnal gaze, and muted blood-crimson accents without campy Halloween costume clichés, always preserving any explicitly requested skin tone or complexion faithfully rather than washing darker skin tones pale).',
-        "Never use generic filler ('generic', 'typical', 'average', 'unspecified', 'ordinary looking') or put art/camera boilerplate inside identity fields.",
-      ].join(" "),
+      content: systemParts.join(" "),
     },
     {
       role: "user",
