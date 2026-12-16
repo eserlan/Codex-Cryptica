@@ -474,7 +474,8 @@ describe("generator guide distinctness", () => {
     // The offline limits must match the engine: these vibes have no tables.
     for (const vibe of [
       "Cyberpunk / Corporate",
-      "Vampire / Gothic Noir",
+      "Gothic Horror",
+      "Vampire / Urban Noir",
       "Sci-Fi / Space Opera",
       "Modern Conspiracy",
       "Post-Apocalyptic",

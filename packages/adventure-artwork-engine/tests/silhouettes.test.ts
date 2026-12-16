@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { classifyEntityForVisuals } from "../src/entity-classification";
 import { resolveEntitySilhouette } from "../src/silhouettes";
 
 describe("resolveEntitySilhouette Heuristic Inference", () => {
@@ -1754,5 +1755,53 @@ describe("resolveEntitySilhouette guarded prose classification", () => {
       type: "character",
     });
     expect(invalidOverride.id).toBeTruthy();
+  });
+
+  it("separates modern Vampire / Urban Noir worldStyle from Gothic Horror while sharing gothic silhouettes", () => {
+    expect(
+      classifyEntityForVisuals(
+        { type: "character", title: "Nadia" },
+        { worldTheme: "vampire" },
+      ).worldStyle,
+    ).toBe("modern");
+    expect(
+      classifyEntityForVisuals(
+        { type: "character", title: "Nadia" },
+        { worldTheme: "Vampire / Urban Noir" },
+      ).worldStyle,
+    ).toBe("modern");
+    expect(
+      classifyEntityForVisuals(
+        { type: "character", title: "Nadia" },
+        { worldTheme: "Vampire / Gothic Noir" },
+      ).worldStyle,
+    ).toBe("gothic");
+    expect(
+      classifyEntityForVisuals(
+        { type: "character", title: "Nadia" },
+        { worldTheme: "Blood & Noir" },
+      ).worldStyle,
+    ).toBe("gothic");
+
+    const urbanVampire = resolveEntitySilhouette(
+      {
+        type: "character",
+        title: "Elena, Neon Kindred",
+        labels: ["vampire", "female"],
+        content: "A modern vampire enforcer in downtown alleyways.",
+      },
+      { worldTheme: "vampire" },
+    );
+    expect(urbanVampire.id).toBe("gothic-vampire-female");
+
+    const untaggedModern = resolveEntitySilhouette(
+      {
+        type: "character",
+        title: "Detective Novak",
+        content: "A homicide investigator carrying a badge and notebook.",
+      },
+      { worldTheme: "vampire" },
+    );
+    expect(untaggedModern.id).toBe("generic-humanoid-unknown");
   });
 });

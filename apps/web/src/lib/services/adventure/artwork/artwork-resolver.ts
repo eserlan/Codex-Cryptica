@@ -28,6 +28,7 @@ export const artworkThemeForGenre: Record<ArtworkCatalogueGenre, string> = {
   neutral: "workspace",
   fantasy: "fantasy",
   contemporary: "modern",
+  "urban-noir": "vampire",
   "science-fiction": "scifi",
   horror: "horror",
   pirate: "pirate",

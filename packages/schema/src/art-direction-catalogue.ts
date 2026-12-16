@@ -505,6 +505,34 @@ export const ART_THEMES: Record<string, ArtTheme> = {
     nameFreeFallback:
       "tenebrist painting, single practical light source, deep unresolved shadow",
   },
+  vampire: {
+    id: "theme.vampire",
+    label: "Vampire / Urban Noir",
+    aliases: [
+      "urban-noir",
+      "urban_noir",
+      "vampire-noir",
+      "vampire_noir",
+      "vampire-urban-noir",
+    ],
+    medium:
+      "rain-slicked urban noir cinematography on pushed colour stock — velvet shadow, wet asphalt reflections, and cold sodium-crimson spill",
+    palette:
+      "deep obsidian, wine crimson, rain-washed slate, and pale sodium amber",
+    lighting:
+      "wet neon and doorway spill cutting hard across deep nocturnal shadow",
+    craftMaterials:
+      "tailored wool, worn leather trench, brushed steel, smoked glass",
+    terrainMaterials:
+      "rain-darkened basalt, wet asphalt, wrought iron railings, velvet-draped stone",
+    exaltedMaterials:
+      "lacquered obsidian, blood-crimson silk, antique signet gold, cold silvered glass",
+    exaltedPalette: "velvet black and pale ash with a sharp crimson gleam",
+    defaultCamera: { lighting: "chiaroscuro" },
+    styleReferences: ["nocturnal urban noir still"],
+    nameFreeFallback:
+      "nocturnal urban noir illustration, rain-slicked surfaces, deep shadow with crimson and sodium highlights",
+  },
 
   cosmic_horror: {
     id: "theme.cosmic_horror",
@@ -799,6 +827,16 @@ export const FACTION_BLUEPRINTS: Record<string, FactionBlueprint> = {
     ],
     signals:
       "cult regalia, ceremonial dress, or aristocratic decay; sacred objects handled with practised familiarity; hierarchy shown by who stands closest to the centre",
+  },
+  vampire: {
+    moments: [
+      "holding private court in a shuttered penthouse",
+      "exchanging a sealed ledger in a rain-slicked alley",
+      "meeting beneath crimson club lighting after midnight",
+      "surveilling a wet avenue from a stone balcony",
+    ],
+    signals:
+      "tailored evening wear, heavy coats, discreet signet rings, and velvet shadows; silent deference and guarded distance signalling rank within the coterie",
   },
   cosmic_horror: {
     moments: [

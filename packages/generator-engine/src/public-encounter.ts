@@ -70,13 +70,21 @@ export const encounterConfig = {
       "Data Center",
       "Off-Grid Settlement",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Gothic Cathedral",
       "Fog-Shrouded Street",
       "Haunted Manor",
       "Ancient Crypt",
       "Secret Society Hall",
       "Moonlit Graveyard",
+    ],
+    "Vampire / Urban Noir": [
+      "Velvet Lounge",
+      "Rain-Slicked Alley",
+      "After-Hours Gallery",
+      "Subway Service Tunnel",
+      "Penthouse Terrace",
+      "Hospital Morgue",
     ],
     "Cosmic Horror": [
       "Remote Observatory",
@@ -192,11 +200,17 @@ const ROLLABLE_ENCOUNTER_TYPES = encounterConfig.encounterTypes.filter(
   (t) => t !== "Random",
 );
 
+const ENCOUNTER_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 function resolveEncounter(
   options: EncounterGeneratorOptions,
   rng: Rng,
 ): ResolvedEncounter {
-  const genre = options.genre || "Classic Fantasy";
+  const rawGenre = options.genre || "Classic Fantasy";
+  const genre = ENCOUNTER_THEME_ALIASES[rawGenre] ?? rawGenre;
   const encounterType =
     options.encounterType && options.encounterType !== "Random"
       ? options.encounterType

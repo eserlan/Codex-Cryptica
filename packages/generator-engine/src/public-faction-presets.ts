@@ -119,7 +119,7 @@ export const VAMPIRE_PRESETS: readonly SmartPreset[] = [
     label: "High Society Salon",
     description:
       "Centuries-old aristocracy feeding discreetly from mortal elite.",
-    genres: ["Vampire / Gothic Noir"],
+    genres: ["Vampire / Urban Noir"],
     set: {
       archetype: "Aristocratic Court",
       bloodline: "Sanguine Nobles (Charismatic Mind-Benders)",
@@ -131,7 +131,7 @@ export const VAMPIRE_PRESETS: readonly SmartPreset[] = [
     label: "Bestial Night Stalkers",
     description:
       "Savage predators roaming ruins and wilderness on red instinct.",
-    genres: ["Vampire / Gothic Noir"],
+    genres: ["Vampire / Urban Noir"],
     set: {
       archetype: "Predatory Brood",
       bloodline: "Bestial Ravagers (Feral Predator Shapeshifters)",

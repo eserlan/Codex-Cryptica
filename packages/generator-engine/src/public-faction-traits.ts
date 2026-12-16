@@ -137,8 +137,9 @@ export const FACTION_TYPE_TRAITS: TraitMap = {
     "secretive",
   ],
 
-  // Vampire / Gothic Noir
+  // Gothic Horror & Vampire / Urban Noir
   "Vampire Court": ["feudal", "coven", "decadent", "predatory", "blood"],
+  "Vampire Coven": ["coven", "clandestine", "predatory", "blood"],
   "Occult Order": ["esoteric", "magic", "secretive", "fanatical"],
   "Corrupt Nobility": ["feudal", "decadent", "ruthless", "wealth"],
   "Detective Agency": ["academic", "information", "lawful", "local"],
@@ -149,6 +150,18 @@ export const FACTION_TYPE_TRAITS: TraitMap = {
     "inquisition",
     "administrative",
   ],
+  "Vampire Hunter Lodge": ["military", "inquisition", "secretive", "local"],
+  "Apothecary Guild": ["medical", "trade", "esoteric", "local"],
+  "Sanitarium Board": ["medical", "administrative", "secretive", "oligarchic"],
+  "Elysium Council": ["feudal", "coven", "diplomatic", "oligarchic", "blood"],
+  "Blood Broker Ring": [
+    "trade",
+    "criminal",
+    "blood",
+    "syndicate",
+    "clandestine",
+  ],
+  "Occult Think-Tank": ["research", "academic", "esoteric", "corporate"],
 
   // Cosmic Horror
   "Research Society": ["academic", "research", "information"],
@@ -334,9 +347,13 @@ export const FACTION_SCOPE_TRAITS: TraitMap = {
   "Cross-city underground": ["regional", "clandestine"],
   "Multi-city corporate reach": ["global", "corporate"],
 
-  // Vampire
+  // Gothic Horror & Vampire / Urban Noir
   "Single city underbelly": ["city", "underground", "clandestine"],
   "Hidden manor & surrounds": ["isolated", "feudal"],
+  "Isolated parish": ["local", "isolated", "religious"],
+  "Cursed province": ["regional", "feudal", "esoteric"],
+  "Underground night-market": ["city", "underground", "trade"],
+  "Metropolitan rack network": ["regional", "city", "clandestine"],
   "Shadow trade network": ["regional", "clandestine", "trade"],
   "Metropolitan high society": ["city", "oligarchic", "wealth"],
   "Regional shadow court": ["regional", "feudal", "clandestine"],
@@ -562,18 +579,12 @@ export const FACTION_GOAL_TRAITS: TraitMap = {
     "rivalry",
   ],
 
-  // Vampire / Gothic Noir
-  "Blood-bind the city council before the rival clan gains a foothold.": [
-    "blood",
-    "administrative",
-    "clandestine",
-    "rivalry",
-  ],
+  // Gothic Horror
+  "Uncover the buried lineage covenant before the manor passes to a rival heir.":
+    ["feudal", "secretive", "blood", "rivalry"],
   "Recover the shattered tome that names every hidden bloodline in the region.":
     ["esoteric", "academic", "blood", "information"],
-  "Monopolize the underground blood supply before winter cuts off deliveries.":
-    ["blood", "scarcity", "trade", "predatory"],
-  "Eliminate the inquisitor cell closing in on their primary haven.": [
+  "Silence the inquisitor cell closing in on the parish crypt.": [
     "inquisition",
     "violence-power",
     "protective",
@@ -585,11 +596,51 @@ export const FACTION_GOAL_TRAITS: TraitMap = {
     "blood",
     "information",
   ],
+  "Bind the cathedral bells with blood-silver before the solstice eclipse.": [
+    "religious",
+    "esoteric",
+    "magic",
+    "blood",
+  ],
+  "Buy up every foreclosed estate bordering the misty moor.": [
+    "wealth",
+    "feudal",
+    "local",
+    "secretive",
+  ],
+
+  // Vampire / Urban Noir
+  "Blood-bind the city council before the rival clan gains a foothold.": [
+    "blood",
+    "administrative",
+    "clandestine",
+    "rivalry",
+  ],
+  "Monopolize the underground blood supply before winter cuts off deliveries.":
+    ["blood", "scarcity", "trade", "predatory"],
   "Rewrite the Masquerade record to erase a recent, very public incident.": [
     "exposure",
     "clandestine",
     "information",
     "secretive",
+  ],
+  "Blackmail the precinct captain to bury nocturnal homicide files.": [
+    "law-enforcement",
+    "information",
+    "clandestine",
+    "ruthless",
+  ],
+  "Seize the downtown hospital cold-storage wing via shell clinics.": [
+    "medical",
+    "blood",
+    "corporate",
+    "logistics",
+  ],
+  "Trap a rival primogen in a daylight corporate raid.": [
+    "rivalry",
+    "corporate",
+    "ruthless",
+    "violence-power",
   ],
 
   // Cosmic Horror

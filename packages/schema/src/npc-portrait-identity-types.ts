@@ -98,6 +98,7 @@ const TECH_GENRES = new Set([
   "cyberpunk",
   "science-fiction",
   "contemporary",
+  "urban-noir",
   "mecha",
   "space-western",
   "superhero",

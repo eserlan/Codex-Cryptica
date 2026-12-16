@@ -677,6 +677,8 @@ Use the **Guided / Full Toolbox** switch in the app header (or the mobile menu) 
 
 Guided mode keeps the main workspace focused on your entities and common creation tasks. The **+ Create** action asks what you want to make: a character, place, faction, event, item, or a custom creation. If an entity is selected, the generated draft can use it as context. Choosing **Custom** opens the full generator setup so you can pick a generator yourself.
 
+Turn on **Quick create (blank)** in the **+ Create** dialog to skip the generators and create a blank vault entry directly instead. Your toggle choice is saved in this browser. When **Quick create (blank)** is on, the text box acts as an optional entity title (falling back to an untitled name such as `Untitled Character` or `Untitled Note` if left blank), and choosing a category — or pressing Enter for a Character — creates and selects the blank entry immediately.
+
 Some advanced header controls are hidden while Guided mode is on, including the header die roller (for visitors to a published world), vault actions menu, sync and voice controls, and the public-world explorer. Switch to **Full Toolbox** to show those controls and the full tool selection. The mode changes which controls are visible; it does not delete, rewrite, or hide campaign entities.
 
 On a computer, Guided mode simplifies the side bar to five core tools — Graph, Table, Maps, Adventure, and Oracle — plus a **Full Toolbox** button to reveal the rest of the workspace. On a phone, the bottom bar and the row of views stay, so you can always get around. That includes everything in **Utilities**, such as **Import data** and **Share campaign**.
@@ -2781,8 +2783,9 @@ Changes apply immediately. World genre themes affect content such as the graph a
 
 - **Ancient Parchment**: Our flagship fantasy theme, designed to feel like an enchanted magic tome with parchment textures and inked typography.
 - **Sci-Fi Terminal**: A high-contrast, neon-green terminal aesthetic for futuristic settings.
-- **Blood & Noir**: A dark, moody theme with crimson accents, ideal for horror or investigative campaigns.
-- **Cosmic Horror**: Sea-green ink, impossible geometry, and deep-sea unease for investigations into the unknown. Unlike Blood & Noir, it focuses on alien scale and forbidden knowledge—not vampires, bloodlines, or gothic-noir intrigue.
+- **Blood & Noir**: Candlelit Gothic horror aesthetics in deep black and crimson, built for cursed estates, witch-hunters, and occult mysteries.
+- **Crimson Velvet**: Modern vampire urban-noir styling in obsidian slate and velvet crimson, built for Elysium politics, blood oaths, and nocturnal city intrigue.
+- **Cosmic Horror**: Sea-green ink, impossible geometry, and deep-sea unease for investigations into the unknown. Unlike Blood & Noir or Crimson Velvet, it focuses on alien scale and forbidden knowledge—not bloodlines, gothic estates, or urban vampire courts.
 - **Neon Night**: A vibrant, cyberpunk-inspired palette with high-energy colors.
 - **Wasteland**: A rugged, textured theme for post-apocalyptic or industrial worlds.
 - **Workspace**: A neutral style for general-purpose worldbuilding.
@@ -4177,23 +4180,25 @@ Read our latest dispatch: **The GM’s Guide to Data Sovereignty**.
 
 ### ADMIN ARTWORK CURATION
 
-The Artwork tab in **Admin → Vaults** helps an authorised operator turn anonymous artwork demand into reviewed catalogue entries. It does not add entries to the shipped catalogue automatically.
+The Artwork tab in **Admin → Vaults** helps an authorised operator turn public generator artwork gaps into live catalogue entries in D1 (`artwork_catalogue_assets`).
 
 ## Before you start
 
 - Sign in to the admin console with an admin token.
-- Configure the worker's `OPENAI_API_KEY` secret for `gpt-image-2` generation. Demand review and saved decisions work without this key, but generation will not.
-- Make sure the public artwork R2 bucket is available before publishing.
+- Configure the worker's `OPENAI_API_KEY` secret for image generation. Gap triage and direct catalogue edits work without this key.
+- Make sure the public artwork R2 bucket and D1 database are available before publishing.
 
-## Review and publish an image
+## Review gaps and publish an image
 
-1. Open **Admin → Vaults → Artwork**. Proposals are ranked from the available demand rows and the bundled catalogue. Use the type and genre filters, minimum observation count, and page controls to find a proposal.
-2. Review its evidence and choose **Approved**, **Deferred**, or **Rejected**. Decisions are saved to the worker and shared across authorised operator sessions. Approving a proposal does not generate or publish an image.
-3. Open **Studio** on an approved `generate` or `vary` proposal. Edit the prompt and choose image quality, then generate. Closing the studio cancels an in-flight generation and discards unpublished images.
-4. Review the source and encoded preview/display variants. Publishing uploads the two WebP files to the public asset bucket. The worker checks the variant dimensions, size and file framing before writing.
-5. Copy the generated seed entry and public links. Review the entry as a code change, add it to the artwork catalogue seed, and run the catalogue validation before releasing it. The console does not edit, commit, or release catalogue source files.
+1. Open **Admin → Vaults → Artwork → Gaps** (`GET /api/admin/artwork/gaps`). Rows aggregate anonymous misses, fallbacks, and partial matches submitted by public generators (`POST /api/artwork-gaps`, filtered by `status`, `type`, `genre`, `outcome`, and `environment`). Solo Adventure Mode and private Vaults never emit telemetry.
+2. Click **Open in Studio** on any gap to pre-fill the asset type, genre, and open kebab-case cue tags (`farmer`, `void-stalker`, `hacker-cafe`), or mark noise rows **Ignored**.
+3. In **Studio**, edit the prompt, cue tags, and optional NPC demographic/identity metadata, then generate preview and display WebP variants. Closing the studio cancels any in-flight generation and discards unpublished images.
+4. Review the encoded preview/display variants and click **Publish**. The Worker verifies R2 uploads, cue tag syntax (`isArtworkCue`), dimensions, and optimistic concurrency revision, then writes directly to D1 (`PUT /api/admin/artwork/catalogue/assets/:id`).
+5. **Resolve** the source gap (`PATCH /api/admin/artwork/gaps/:gapKey`). Public pages pick up the new asset immediately via `GET /api/artwork-catalogue` without a code deploy or vocabulary release.
 
-The demand endpoint includes at most the 5,000 most observed rows; the tab reports when that sample is truncated. Proposal pages are limited to 100 at a time. Published images are public and immutable, so verify the image, prompt provenance, alt text, and generated entry before publishing. The console cannot delete or replace a published asset.
+## Catalogue management
+
+Use **Catalogue** (`GET /api/admin/artwork/catalogue/assets`) to inspect live seed and Studio assets, edit open kebab-case cues (`primaryCues`, `settingCues`, `moodCues`, `timeCues`, `demographicCues`, `featureCues`, `excludes`), withdraw/reinstate entries, or remove Studio-added items (`DELETE /api/admin/artwork/catalogue/assets/:id`). All mutations record an entry in the admin audit log.
 
 ---
 
@@ -4240,6 +4245,42 @@ Location illustration controls apply to the underlying place, not temporary even
 - **Private Vault snapshots** (from **Keep this picture**) live in your Vault's private `images/` folder and are included in **owner `.codex.zip` backups**. They are never uploaded to public hosting and are stripped from guest/public exports.
 - **Disposable public cache**: Curated catalogue images are cached locally in your browser (`codex-adventure-artwork-v1`) within a finite automatic budget (up to 32 MiB, evicted least-recently-used). Pinning a catalogue image with **Keep** preserves its exact identity, not a guarantee that the browser cache will keep its bytes offline indefinitely. You can clear the disposable public cache from Artwork Settings without affecting your saved choices or private Vault snapshots.
 - **Cloud Backup**: Adventure sessions and kept private artwork are **not** included in Codex Cryptica Cloud Backup by default. To back them up to the cloud, open **Settings → Vault → Codex Cryptica Cloud** and explicitly accept the **Include adventures and kept artwork** disclosure. You can disable this inclusion and remove remote adventure data at any time without deleting your local adventures or snapshots.
+
+---
+
+### CHARACTER PORTRAITS
+
+The **Character & Monster Portraits** gallery provides curated, first-party illustrated portraits you can use for NPCs, player characters, and virtual tabletop tokens without creating an account or opening a vault.
+
+## Finding the gallery
+
+Open the gallery directly at [/portraits](/portraits), or follow **Character Portraits** from the [Explore](/explore) directory (under **Create**) and [Tools](/tools) (under **Reference & Asset Utilities**).
+
+## Searching and filtering
+
+- **Search**: Type in the search box to match portrait roles, ancestries, descriptions, genres, or asset IDs (for example `ranger`, `half-elf`, or `satchel`).
+- **Filter chips and selectors**: Narrow portraits by **Genre**, **Presentation / Age**, **Role / Subject**, and **Ancestry**. When more than one portrait subject type (such as Characters and Monsters) has approved artwork, a **Type** chip row appears automatically.
+- **Reset filters**: Clear active filters at any time with **Reset filters** in the filter bar or in the empty-results state.
+
+## Previewing and downloading WebP files
+
+1. Select any portrait card to open the preview lightbox (press **Escape**, click outside the dialog, or choose **Close** to dismiss).
+2. Review the full-resolution illustration, description, cue tags, pixel dimensions, and attribution.
+3. Choose **Download WebP** to save `<id>.webp` directly to your device.
+
+### If a direct download fails
+
+If your browser is offline or blocks the direct fetch, the lightbox shows an inline error message and an **Open image in new tab** fallback link so you can open and save the WebP image directly.
+
+## Attribution and usage terms
+
+- Every portrait is first-party team-generated artwork (**Codex Cryptica Team (AI-assisted)**).
+- Portraits are free to download and use in personal tabletop RPG campaigns, character sheets, virtual tabletops, and Codex Cryptica vaults.
+- They are not licensed for commercial resale or standalone stock redistribution.
+
+## Using portraits with Codex Cryptica
+
+From the preview lightbox or the bottom of the gallery, you can jump straight to **Generate an NPC** (`/generators/npc`) or **Use in Codex Cryptica** (`/`). Inside Codex Cryptica vaults, NPCs and adventure encounters match portraits from the bundled catalogue offline.
 
 ---
 
@@ -4444,6 +4485,18 @@ When you achieve or conclude a pursued adventure goal with committed world facts
 - **Find another adventure**: closes the current view and returns to the Adventure start and archive screen without archiving the session, so it stays active to resume later.
 - **Finish for now**: acknowledges the completion and archives the current session. You can still read or resume archived adventures from the Archive list.
 
+## ESSER checks and Strikes
+
+When the vault plays the ESSER system, the Oracle can ask for an ESSER check instead of a plain outcome. Choose **Roll check** and the app rolls the d20 for you, adds your character's bonus from their sheet and works out the result. The Oracle never chooses the dice or bonuses, and the free-text outcome box is hidden while a check is waiting.
+
+A **Strikes** panel lists any Strikes the Oracle proposes:
+
+- A Strike is applied to your sheet automatically only after you lose an opposed check.
+- Any other Strike, and any recovery, asks first. Choose **Apply to sheet** or **Dismiss**.
+- **Rest** recovers one Strike. Milestones are never awarded automatically.
+
+If a sheet update fails, the Strike stays pending so you can try again. Other game systems are unchanged.
+
 ---
 
 ## Answer Pages
@@ -4461,6 +4514,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [Does an RPG party need balanced roles?](https://codexcryptica.com/answers/does-an-rpg-party-need-balanced-roles)
 
 **Direct answer:** No. A tabletop RPG party does not need a set list of roles such as a frontline fighter, a healer and a damage dealer. What matters is what the characters can actually do together, what your chosen system expects them to handle, and whether the campaign gives their strengths room to matter while their gaps create interesting problems rather than repeated frustration. An unbalanced RPG party, including one with no healer, no tank or all spellcasters, can work well when the Game Master (GM) prepares situations around the party that exists instead of punishing it for not matching a template.
+
+### [Hard vs soft magic systems: which should you use?](https://codexcryptica.com/answers/hard-vs-soft-magic-systems)
+
+**Direct answer:** Use hard magic when readers or players should be able to predict how magic can solve a problem; use soft magic when uncertainty about what it will do is part of the effect. Neither is inherently better, and a soft system still needs consistent patterns and consequences. You can mix both by making familiar practices dependable while leaving particular forces unexplained.
 
 ### [How can I make free custom maps for online tabletop RPGs?](https://codexcryptica.com/answers/how-can-i-make-free-custom-maps-for-online-tabletop-rpgs)
 
@@ -4869,6 +4926,10 @@ Reference answers to real RPG and worldbuilding questions, indexed at https://co
 ### [How do you design RPG puzzles that do not stall the game?](https://codexcryptica.com/answers/how-do-you-design-rpg-puzzles-that-do-not-stall-the-game)
 
 **Direct answer:** Give the puzzle more than one solution and make failure cost something other than time. A puzzle stalls when there is exactly one intended answer and no way forward until someone says it out loud: the table stops, guesses, and waits. If the party can make partial progress, buy information, or take a worse route through, the puzzle becomes a pressure point rather than a locked door.
+
+### [How do you evaluate a magic system?](https://codexcryptica.com/answers/how-do-you-evaluate-a-magic-system)
+
+**Direct answer:** Evaluate a magic system against the job it is meant to do, not against a fixed ideal. Write down its intended feel, then test ten dimensions (identity, consistency, limits, cost, exploits, access, progression, world consequences, narrative purpose and clarity) with evidence from the draft itself. Mark each dimension Fit, Needs revision, Untested or N/A, quote the line or scene that supports the verdict, and choose revisions by their impact on the stated intent.
 
 ### [How do you find loopholes in a magic system?](https://codexcryptica.com/answers/how-do-you-find-loopholes-in-a-magic-system)
 
@@ -5458,9 +5519,9 @@ The canonical, no-login-required tools that actually generate and let you save a
 
 - [Random RPG Idea Generator](https://codexcryptica.com/generators/random): Draws from every generator at once, for a reader who wants a prompt rather than a specific artefact.
 
-- [RPG NPC Generator](https://codexcryptica.com/generators/npc): Need someone to bargain with, question or revisit? Choose a genre, ancestry, role and moral stance, then generate a quick Table Card or a Full Dossier for a recurring character. No account required.
+- [RPG NPC Generator](https://codexcryptica.com/generators/npc): Need someone to bargain with, question or revisit? Choose a genre, background, role and moral stance, plus ancestry on multi-species settings, then generate a quick Table Card or a Full Dossier for a recurring character. No account required.
 
-- [D&D NPC Generator](https://codexcryptica.com/generators/dnd-npc): Create a fantasy NPC with ancestry, role, personality traits, a hidden secret, and a table-ready GM hook. Works without login, then imports into your local vault.
+- [D&D NPC Generator](https://codexcryptica.com/generators/dnd-npc): Create a fantasy NPC with ancestry, background, role, personality traits, a hidden secret, and a table-ready GM hook. Works without login, then imports into your local vault.
 
 - [Personality Generator](https://codexcryptica.com/generators/personality): Work out how a character speaks, what they protect and what makes them lose their composure. Tailor a personality with AI, or take a random non-AI profile as a starting point for the next conversation.
 

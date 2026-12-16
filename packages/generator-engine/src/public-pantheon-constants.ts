@@ -6,7 +6,8 @@ export const pantheonConfig = {
   genres: [
     "Classic Fantasy",
     "Cyberpunk / Corporate",
-    "Vampire / Gothic Noir",
+    "Gothic Horror",
+    "Vampire / Urban Noir",
     "Sci-Fi / Space Opera",
     "Modern Conspiracy",
     "Post-Apocalyptic",
@@ -82,13 +83,21 @@ export const pantheonConfig = {
       "A fragmented QR code that resolves into a skull",
       "A chrome hand making the sign of the open upload",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "A blood-red wax seal bearing a cracked mirror",
       "A silver coffin lid engraved with a weeping moon",
       "A black rose preserved behind shattered glass",
       "An hourglass filled with dark crimson sand",
       "A pair of ivory fangs set into an onyx brooch",
       "A velvet blindfold embroidered with moth wings",
+    ],
+    "Vampire / Urban Noir": [
+      "A black lacquer signet ring etched with a broken sunrise",
+      "A sealed glass blood-vial suspended on a platinum chain",
+      "A torn neon matchbook stamped with three lunar phases",
+      "A silver coin whose reverse bears a weeping gargoyle",
+      "A crimson velvet choker clasped with an obsidian key",
+      "An unmarked VIP keycard etched with an archaic Roman numeral",
     ],
     "Sci-Fi / Space Opera": [
       "A stellar cartography glyph marking a forbidden system",
@@ -172,13 +181,21 @@ export const pantheonConfig = {
       "Leaving anonymous tip packages at designated dead-drop locations as an act of devotion.",
       "Wiping all surveillance records of a chosen person as a rite of divine mercy.",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "A moonlit blood-sharing ceremony conducted in silence on consecrated stone.",
       "Leaving a single red rose at the threshold of an enemy's door before dawn.",
       "Reciting the names of the fallen while a candle burns down to nothing.",
       "Immersing one's hands in blessed water at the stroke of midnight.",
       "Breaking a mirror deliberately to invite the attention of the divine.",
       "A vigil held in a sealed crypt where no word is spoken until sunrise.",
+    ],
+    "Vampire / Urban Noir": [
+      "Sharing a single crystal glass of warmed vitae before sealing a blood-boon under neon light.",
+      "Turning every mirror toward the wall inside an Elysium backroom at the stroke of midnight.",
+      "Dropping an embossed metal token onto a nightclub bar to invoke sanctuary before dawn.",
+      "Recording a sire's true lineage on paper and burning it into an ash-urn before mortal sunrise.",
+      "Fasting through the first hour of night while listening for rival heartbeats below street level.",
+      "Sealing a pact by pressing thumbprints in crimson wax inside an unmarked subway vault.",
     ],
     "Sci-Fi / Space Opera": [
       "Transmitting a personal prayer-signal toward a sacred star system once per solar cycle.",
@@ -259,12 +276,19 @@ export const pantheonConfig = {
       "The Burned Server: The day the deity destroyed their own temple — a server farm — to prevent a megacorp from weaponising their followers.",
       "The Last Transmission: A dying hacker's prayer that became the deity's sacred text, still pinging in encrypted loops across the net.",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "The First Bite: How the deity tasted mortality and wept blood, creating the first rain.",
       "The Broken Mirror: The night the deity shattered their reflection to prevent another god from reading their true name.",
       "The Blood Compact: The ancient agreement between the deity and death, guaranteeing neither would claim the other's faithful without warning.",
       "The Moonlit Betrayal: How a trusted servant revealed the deity's daylight weakness, leading to the great persecution.",
       "The Last Confession: A mortal's final words spoken to the deity before sunrise, which became the foundation of all the faith's liturgy.",
+    ],
+    "Vampire / Urban Noir": [
+      "The First Masquerade: How the mythic founder walked out of burning ancient streets in modern disguise, swearing the Kindred to secrecy forever.",
+      "The Shattered Chantry: How seven bloodlines broke one shared goblet and carried its jagged shards into the world's great cities.",
+      "The Neon Eclipse: The night mortals switched on electric streetlamps across the capital, forcing the ancient courts underground.",
+      "The Unpaid Boon: How the founder bound death itself to a promissory note written in mortal ink that has never come due.",
+      "The Silent Elysium: The legend of the first sanctuary club where ancient enemies drank beside one another until mortal cameras learned to see in the dark.",
     ],
     "Sci-Fi / Space Opera": [
       "The Dying Star Sermon: How the deity transmitted their final revelation from the core of a collapsing sun.",

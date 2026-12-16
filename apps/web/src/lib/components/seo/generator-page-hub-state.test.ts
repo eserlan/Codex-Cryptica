@@ -95,8 +95,17 @@ describe("resolveInitialActiveTheme", () => {
     ).toBe("Classic Fantasy");
   });
 
-  it("maps vampire hub to horror-themed initial theme", () => {
+  it("maps gothic-horror and vampire hubs to distinct initial themes", () => {
     const p = memoryPersistence();
+    expect(
+      resolveInitialActiveTheme({
+        urlHubTheme: "gothic-horror",
+        slug: "npc",
+        persistence: p,
+        browser: true,
+        fallbackTheme: "Classic Fantasy",
+      }),
+    ).toBe("Gothic Horror");
     expect(
       resolveInitialActiveTheme({
         urlHubTheme: "vampire",
@@ -105,7 +114,7 @@ describe("resolveInitialActiveTheme", () => {
         browser: true,
         fallbackTheme: "Classic Fantasy",
       }),
-    ).toBe("Vampire / Gothic Noir");
+    ).toBe("Vampire / Urban Noir");
   });
 
   it("maps superhero hub to Superhero / Comic Book initial theme", () => {
@@ -196,7 +205,7 @@ describe("getHubMountPatch", () => {
       slug: "vampire-clan",
       hubTheme: null,
     });
-    expect(patch?.activeTheme).toBe("Vampire / Gothic Noir");
+    expect(patch?.activeTheme).toBe("Vampire / Urban Noir");
   });
 
   it("returns pantheon patch using currentState", () => {

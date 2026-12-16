@@ -16,6 +16,7 @@
  */
 
 import { DUNGEON_GENRE_TABLES, byGenre } from "./dungeon/genres";
+import { resolveHorrorVampireThemeAlias } from "./theme-id-labels";
 
 export { DUNGEON_GENRE_TABLES };
 export type { DungeonGenreTables } from "./dungeon/genre-types";
@@ -29,9 +30,16 @@ export type { DungeonGenreTables } from "./dungeon/genre-types";
  * separate copies with different fallbacks the dropdown offered options the
  * engine would never pick on its own.
  */
+function resolveDungeonGenreAlias(genre: string): string {
+  const aliased = resolveHorrorVampireThemeAlias(genre);
+  return aliased !== genre.trim() ? aliased : genre;
+}
+
 export function forGenre<T>(record: Record<string, T[]>, genre: string): T[] {
+  const aliased = resolveDungeonGenreAlias(genre);
   return (
     record[genre] ??
+    record[aliased] ??
     record[genre.replace(/^Classic /, "")] ??
     record[genre.replace(/ \/ .*/, "")] ??
     record["Fantasy"] ??
@@ -41,8 +49,10 @@ export function forGenre<T>(record: Record<string, T[]>, genre: string): T[] {
 
 /** Resolve the whole table set for a theme label, using the same aliasing as forGenre. */
 export function forGenreTables(genre: string) {
+  const aliased = resolveDungeonGenreAlias(genre);
   return (
     DUNGEON_GENRE_TABLES[genre] ??
+    DUNGEON_GENRE_TABLES[aliased] ??
     DUNGEON_GENRE_TABLES[genre.replace(/^Classic /, "")] ??
     DUNGEON_GENRE_TABLES[genre.replace(/ \/ .*/, "")] ??
     DUNGEON_GENRE_TABLES["Fantasy"]

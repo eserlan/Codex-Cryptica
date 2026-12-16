@@ -12,6 +12,9 @@ import {
 describe("resolveWorldThemeId", () => {
   it("maps a known theme label to its world theme id", () => {
     expect(resolveWorldThemeId("Classic Fantasy")).toBe("fantasy");
+    expect(resolveWorldThemeId("Gothic Horror")).toBe("horror");
+    expect(resolveWorldThemeId("Vampire / Urban Noir")).toBe("vampire");
+    expect(resolveWorldThemeId("Vampire / Gothic Noir")).toBe("horror");
     expect(resolveWorldThemeId("Sci-Fi / Space Opera")).toBe("scifi");
     expect(resolveWorldThemeId("Superhero / Comic Book")).toBe("superhero");
   });
@@ -54,6 +57,10 @@ describe("resolveShareThemeId", () => {
     expect(resolveShareThemeId("Space Opera Resistance")).toBe(
       "space-opera-resistance",
     );
+    expect(resolveShareThemeId("Gothic Horror")).toBe("horror");
+    expect(resolveShareThemeId("Vampire / Urban Noir")).toBe("vampire");
+    expect(resolveShareThemeId("Vampire / Gothic Noir")).toBe("horror");
+    expect(resolveShareThemeId("Crimson Velvet")).toBe("vampire");
     expect(resolveShareThemeId("Ancient Parchment")).toBe("fantasy");
   });
 

@@ -53,6 +53,8 @@ export const FACTION_GOALS = [
 ];
 
 const SETTLEMENT_GENRE_ALIASES: Record<string, string> = {
+  "Gothic Horror": "Horror",
+  "Vampire / Urban Noir": "Vampire",
   "Vampire / Gothic Noir": "Horror",
   "Modern Conspiracy": "Modern",
   "Cyberpunk / Corporate": "Cyberpunk",

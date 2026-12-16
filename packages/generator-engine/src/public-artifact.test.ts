@@ -56,6 +56,8 @@ describe("public-artifact generator", () => {
     expect(getGenreCausality("Western / Frontier")).toBe("western-frontier");
     expect(getGenreCausality("Steampunk")).toBe("steampunk-industrial");
     expect(getGenreCausality("Post-Apocalyptic")).toBe("post-apocalyptic");
+    expect(getGenreCausality("Gothic Horror")).toBe("occult");
+    expect(getGenreCausality("Vampire / Urban Noir")).toBe("occult");
     expect(getGenreCausality("Vampire / Gothic Noir")).toBe("occult");
     expect(getGenreCausality("Cosmic Horror")).toBe("occult");
   });
@@ -368,5 +370,19 @@ describe("generateArtifactLocal offline options", () => {
     expect(sectionOf(tech, "Destruction or Sealing Conditions")).not.toContain(
       "dragon-bile",
     );
+  });
+
+  it("resolves legacy Vampire / Gothic Noir alias to Gothic Horror and separates Vampire / Urban Noir", () => {
+    const legacy = resolveArtifact(
+      { genre: "Vampire / Gothic Noir" },
+      seededRng(7),
+    );
+    expect(legacy.genre).toBe("Gothic Horror");
+    const urban = resolveArtifact(
+      { genre: "Vampire / Urban Noir" },
+      seededRng(7),
+    );
+    expect(urban.genre).toBe("Vampire / Urban Noir");
+    expect(urban.suggestedName).not.toBe(legacy.suggestedName);
   });
 });

@@ -297,4 +297,29 @@ describe("parseEncounterResponse", () => {
       ),
     ).toThrow("missing required section or has sections out of order");
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir environments and aliases legacy label", () => {
+    const legacy = buildEncounterPrompt(
+      { genre: "Vampire / Gothic Noir" },
+      "",
+      seededRng(3),
+    );
+    expect(legacy.resolved.genre).toBe("Gothic Horror");
+    expect(encounterConfig.environmentsByTheme["Gothic Horror"]).toContain(
+      legacy.resolved.environment,
+    );
+
+    const urban = buildEncounterPrompt(
+      { genre: "Vampire / Urban Noir" },
+      "",
+      seededRng(3),
+    );
+    expect(urban.resolved.genre).toBe("Vampire / Urban Noir");
+    expect(
+      encounterConfig.environmentsByTheme["Vampire / Urban Noir"],
+    ).toContain(urban.resolved.environment);
+    expect(
+      encounterConfig.environmentsByTheme["Vampire / Urban Noir"],
+    ).not.toContain("Gothic Cathedral");
+  });
 });

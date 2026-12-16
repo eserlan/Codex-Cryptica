@@ -76,10 +76,11 @@ describe("Landing Page Registry", () => {
   });
 
   describe("Vampire: The Masquerade Pack", () => {
-    it("is registered and has a disclaimer", () => {
+    it("is registered under the vampire theme and has a disclaimer", () => {
       const vtm = getLandingPage("vampire-the-masquerade");
       expect(vtm).toBeDefined();
       expect(vtm?.slug).toBe("vampire-the-masquerade");
+      expect(vtm?.theme).toBe("vampire");
       expect(vtm?.disclaimer).toContain("Paradox Interactive");
     });
 
@@ -1524,8 +1525,8 @@ describe("Landing Page Registry", () => {
 
     it("groups the horror systems under the hub matching their subject", () => {
       expect(getLandingPage("vampire-the-masquerade")?.hub).toBe("vampire");
-      expect(getLandingPage("gothic-horror")?.hub).toBe("vampire");
-      // Both are theme: "horror", but they belong to different hubs.
+      expect(getLandingPage("gothic-horror")?.hub).toBe("gothic-horror");
+      // Cosmic and gothic horror share theme: "horror", while vampire has its own theme and hub.
       expect(getLandingPage("call-of-cthulhu")?.hub).toBe("cosmic-horror");
       expect(getLandingPage("cosmic-horror")?.hub).toBe("cosmic-horror");
       expect(getLandingPage("delta-green")?.hub).toBe("cosmic-horror");

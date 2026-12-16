@@ -9,6 +9,8 @@ export const THEME_TO_WORLD_ID: Record<string, string> = {
   "Classic Fantasy": "fantasy",
   Pirate: "pirate",
   "Cyberpunk / Corporate": "cyberpunk",
+  "Gothic Horror": "horror",
+  "Vampire / Urban Noir": "vampire",
   "Vampire / Gothic Noir": "horror",
   "Cosmic Horror": "cosmic_horror",
   "Sci-Fi / Space Opera": "scifi",

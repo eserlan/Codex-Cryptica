@@ -89,6 +89,11 @@ function domainScope(width: PantheonWidth, domain: string): string {
   return `Central Theme Pantheon: create a diverse pantheon, but make ${domain} the central force, sacred obsession, source of crisis, or highest divine authority.`;
 }
 
+const PANTHEON_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 function resolvePantheon(
   options: PantheonGeneratorOptions,
   rng: Rng,
@@ -96,12 +101,14 @@ function resolvePantheon(
   const sizeCfg =
     pantheonConfig.sizes.find((s) => s.value === options.size) ??
     pantheonConfig.sizes[0];
+  const rawGenre = options.genre || "Classic Fantasy";
+  const genre = PANTHEON_THEME_ALIASES[rawGenre] ?? rawGenre;
 
   return {
     mode: options.mode || "single",
     sizeCfg,
     width: options.width || "balanced",
-    genre: options.genre || "Classic Fantasy",
+    genre,
     divineType: options.divineType || pickFrom(pantheonConfig.divineTypes, rng),
     domain: options.domain || pickFrom(pantheonConfig.domains, rng),
     tone: options.tone || pickFrom(pantheonConfig.tones, rng),
@@ -111,17 +118,17 @@ function resolvePantheon(
       options.conflictTheme || pickFrom(pantheonConfig.conflictThemes, rng),
     campaignContext: options.campaignContext?.trim() || "",
     randomSymbol: pickFrom(
-      pantheonConfig.symbolsByGenre[options.genre ?? ""] ??
+      pantheonConfig.symbolsByGenre[genre] ??
         pantheonConfig.symbolsByGenre["Classic Fantasy"],
       rng,
     ),
     randomHighlightRitual: pickFrom(
-      pantheonConfig.ritualsByGenre[options.genre ?? ""] ??
+      pantheonConfig.ritualsByGenre[genre] ??
         pantheonConfig.ritualsByGenre["Classic Fantasy"],
       rng,
     ),
     randomMyth: pickFrom(
-      pantheonConfig.mythsByGenre[options.genre ?? ""] ??
+      pantheonConfig.mythsByGenre[genre] ??
         pantheonConfig.mythsByGenre["Classic Fantasy"],
       rng,
     ),

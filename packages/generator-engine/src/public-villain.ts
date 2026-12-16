@@ -165,11 +165,17 @@ function resolvePick(
   return requested;
 }
 
+const VILLAIN_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 function resolveVillain(
   options: VillainGeneratorOptions,
   rng: Rng,
 ): ResolvedVillain {
-  const genre = options.genre || pickFrom(villainConfig.genres, rng);
+  const rawGenre = options.genre || pickFrom(villainConfig.genres, rng);
+  const genre = VILLAIN_THEME_ALIASES[rawGenre] ?? rawGenre;
   return {
     genre,
     tone: options.tone || pickFrom(villainConfig.tones, rng),

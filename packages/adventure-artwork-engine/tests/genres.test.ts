@@ -58,6 +58,9 @@ describe("theme to genre", () => {
       "post-apocalyptic",
     );
     expect(artworkGenreForThemeId("starwars")).toBe("science-fiction");
+    expect(artworkGenreForThemeId("vampire")).toBe("urban-noir");
+    expect(artworkGenreForThemeId("vampire_light")).toBe("urban-noir");
+    expect(artworkGenreForThemeId("horror")).toBe("horror");
     expect(artworkGenreForThemeId("workspace")).toBe("neutral");
   });
 
@@ -71,8 +74,16 @@ describe("theme to genre", () => {
   it("resolves display labels and leaves unreviewed text unmapped", () => {
     expect(artworkGenreForLabel(" Cyberpunk / Corporate ")).toBe("cyberpunk");
     expect(artworkGenreForLabel("Space Western")).toBe("space-western");
+    expect(artworkGenreForLabel("Gothic Horror")).toBe("horror");
+    expect(artworkGenreForLabel("Vampire / Gothic Noir")).toBe("horror");
+    expect(artworkGenreForLabel("Blood & Noir")).toBe("horror");
+    expect(artworkGenreForLabel("Archival Dossier")).toBe("horror");
+    expect(artworkGenreForLabel("Vampire / Urban Noir")).toBe("urban-noir");
+    expect(artworkGenreForLabel("Crimson Velvet")).toBe("urban-noir");
+    expect(artworkGenreForLabel("Nocturne Dossier")).toBe("urban-noir");
     expect(artworkGenreForLabel("Unknown Fantasy")).toBeNull();
     expect(artworkGenreForTheme("Classic Fantasy")).toBe("fantasy");
+    expect(artworkGenreForTheme("Vampire / Urban Noir")).toBe("urban-noir");
     expect(artworkGenreForTheme("gibberish")).toBe("unsupported");
     expect(artworkGenreForTheme(undefined)).toBe("unknown");
   });
@@ -99,6 +110,19 @@ describe("reviewed fallbacks", () => {
         );
     }
     expect(matchedFallbackGenre("cyberpunk", ["fantasy"], "npc")).toBeNull();
+    expect(genreFallbackAllows("urban-noir", ["contemporary"], "npc")).toBe(
+      true,
+    );
+    expect(genreFallbackAllows("urban-noir", ["horror"], "location")).toBe(
+      true,
+    );
+    expect(genreFallbackAllows("urban-noir", ["fantasy"], "npc")).toBe(false);
+    expect(
+      matchedFallbackGenre("urban-noir", ["contemporary", "horror"], "npc"),
+    ).toBe("contemporary");
+    expect(matchedFallbackGenre("urban-noir", ["horror"], "npc")).toBe(
+      "horror",
+    );
   });
 
   it("gives pirate, western, steampunk, post-apocalyptic and superhero no borrowed art", () => {

@@ -116,9 +116,24 @@ function resolveTomeEra(genre: string, rng: Rng): string {
   if (/cyberpunk/.test(setting)) {
     return pickFrom(["Late 21st century", "Near-future era"], rng);
   }
-  if (/modern conspiracy/.test(setting)) {
+  if (/modern conspiracy|urban noir|vampire/.test(setting)) {
     return pickFrom(
-      ["Interwar period, 1924", "Late 20th century", "Early 21st century"],
+      [
+        "Interwar period, 1924",
+        "Late 20th century, 1998",
+        "Early 21st century",
+      ],
+      rng,
+    );
+  }
+  if (/gothic horror/.test(setting)) {
+    return pickFrom(
+      [
+        "Winter of 1684",
+        "Early 18th century",
+        "Early 19th century, 1812",
+        "Autumn of 1888",
+      ],
       rng,
     );
   }
@@ -182,12 +197,18 @@ function pickDeceptionProfile(
   return { profile: selected.profile, key: `${genre}:${selected.index}` };
 }
 
+const TOME_THEME_ALIASES: Record<string, string> = {
+  "Vampire / Gothic Noir": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+};
+
 export function resolveTome(
   options: TomeGeneratorOptions,
   rng: Rng = defaultRng,
 ): ResolvedTome {
-  const genre =
+  const rawGenre =
     options.theme?.trim() || options.genre?.trim() || "Cosmic Horror";
+  const genre = TOME_THEME_ALIASES[rawGenre] ?? rawGenre;
   const themeTypes = tomeConfig.tomeTypesByTheme[genre] ?? tomeConfig.tomeTypes;
   const tomeType = options.tomeType?.trim() || pickFrom(themeTypes, rng);
   const format = pickThemed(

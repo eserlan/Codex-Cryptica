@@ -233,6 +233,15 @@ const GOLDEN_CASES: Array<{ name: string; input: ComposeImagePromptInput }> = [
       statureLabels: ["warrior", "legendary"],
     },
   },
+  {
+    name: "character / vampire",
+    input: {
+      subject:
+        "weathered trench coat over a dark wool suit on rain-slicked city pavement, cold neon spill across a shuttered alley doorway",
+      category: "character",
+      theme: "vampire",
+    },
+  },
 ];
 
 describe("golden prompts", () => {

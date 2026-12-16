@@ -243,6 +243,32 @@ export const SETTLEMENT_PRESETS: readonly SmartPreset[] = [
     },
   },
 
+  // Vampire
+  {
+    id: "elysium-club-district",
+    label: "Elysium Club District",
+    description:
+      "Neon velvet alleys where ancient blood-courts hold a delicate nocturnal truce.",
+    genres: ["Vampire"],
+    set: {
+      environment: "Neon-lit club district",
+      primaryFunction: "Elysium neutral hub",
+      tone: "Velvet and predatory",
+    },
+  },
+  {
+    id: "compromised-harbour-ward",
+    label: "Compromised Harbour Ward",
+    description:
+      "Shipping cold-storage and crooked patrol routes guarding smuggled vitae.",
+    genres: ["Vampire"],
+    set: {
+      environment: "Industrial waterfront",
+      primaryFunction: "Smuggling & vitae market",
+      mainTension: "Masquerade breach cover-up",
+    },
+  },
+
   // Western
   {
     id: "boom-town",

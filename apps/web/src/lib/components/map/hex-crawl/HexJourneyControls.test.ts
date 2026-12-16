@@ -91,17 +91,23 @@ describe("HexJourneyControls", () => {
     );
   });
 
-  it("maps the primary action foreground for both Horror variants", () => {
+  it("maps the primary action foreground for both Horror and Vampire variants", () => {
     const horrorDarkRule = cssRuleContaining(
       '[data-theme="horror"][data-app-appearance="neutral-dark"]',
     );
     const horrorLightRule = cssRuleContaining('[data-theme="horror_light"]');
+    const vampireDarkRule = cssRuleContaining(
+      '[data-theme="vampire"][data-app-appearance="neutral-dark"]',
+    );
+    const vampireLightRule = cssRuleContaining('[data-theme="vampire_light"]');
 
     expect(horrorDarkRule).toContain("--color-theme-on-primary: #fff");
     expect(APP_CSS).toContain(
       "--color-theme-on-primary: var(--color-bg-primary)",
     );
     expect(horrorLightRule).toContain("--color-theme-on-primary: #fff");
+    expect(vampireDarkRule).toContain("--color-theme-on-primary: #0b090e");
+    expect(vampireLightRule).toContain("--color-theme-on-primary: #faf8fc");
   });
 
   it("maps the primary action foreground for Space Western Light", () => {

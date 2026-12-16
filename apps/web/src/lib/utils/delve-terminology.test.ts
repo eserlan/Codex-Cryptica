@@ -14,6 +14,8 @@ describe("delve terminology", () => {
     ["cyberpunk_light", "Facility"],
     ["lancer", "Facility"],
     ["horror", "Lair"],
+    ["vampire", "Lair"],
+    ["vampire_light", "Lair"],
     ["apocalyptic_light", "Lair"],
     ["pirate_dark", "Hideout"],
   ])("uses the %s theme's term", (themeId, expected) => {

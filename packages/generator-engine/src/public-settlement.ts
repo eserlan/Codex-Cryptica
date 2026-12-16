@@ -241,6 +241,8 @@ const FIRST_IMPRESSION_BY_GENRE: Record<string, string> = {
     "A place that looks ordinary until you stay long enough to notice the cracks in the surface.",
   Horror:
     "Everything looks normal. That is the problem. The smiles are too practiced, the quiet too deliberate.",
+  Vampire:
+    "Neon washes down wet brick while velvet bouncers scan the street — and someone behind every tinted window already knows your scent.",
   Western:
     "Dust. Heat. The creak of a sign. A town that watches strangers ride in and makes no move to welcome them.",
   Steampunk:

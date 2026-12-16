@@ -421,7 +421,7 @@ describe("generateFactionRosterLocal offline output", () => {
 
   it("falls back to the fantasy name pool for a vibe with no name pool of its own", () => {
     const out = generateFactionRosterLocal(
-      { size: "3", theme: "Vampire / Gothic Noir", factionContext: undefined },
+      { size: "3", theme: "Gothic Horror", factionContext: undefined },
       seededRng(9),
     );
     for (const name of nameHeadings(out.content)) {

@@ -75,11 +75,18 @@ export const VENUE_TYPE_TRAITS: TraitMap = {
   "Truck Stop": ["transit", "frontier", "working-class", "modest"],
 
   // Horror
-  "Goth Club": ["entertainment", "decadent", "mysterious", "urban"],
+  "Coaching Inn": ["hospitality", "transit", "eerie", "isolated"],
   "Occult Café": ["mysterious", "supernatural", "clandestine", "academic"],
+  "Misty Parish Tavern": ["hospitality", "eerie", "religious", "isolated"],
+  "Private Parlour": ["clandestine", "highborn", "wealthy", "mysterious"],
+  "Crypt-Side Alehouse": ["eerie", "supernatural", "grim", "working-class"],
+
+  // Vampire
+  "Goth Club": ["entertainment", "decadent", "mysterious", "urban"],
   Speakeasy: ["criminal", "clandestine", "comfortable", "urban"],
   "Blood Bar": ["supernatural", "criminal", "decadent", "grim"],
   "Private Lounge": ["clandestine", "highborn", "wealthy", "mysterious"],
+  "After-Hours Lounge": ["entertainment", "clandestine", "urban", "decadent"],
 
   // Cosmic Horror
   "Expedition Mess Hall": ["academic", "research", "frontier", "sterile"],
@@ -289,6 +296,13 @@ export const CLIENTELE_TRAITS: TraitMap = {
   "Curious investigators": ["academic", "research", "mysterious"],
   "Predators in disguise": ["supernatural", "criminal", "clandestine"],
   "Frightened locals": ["desperate", "supernatural", "eerie"],
+
+  // Vampire
+  "Fledglings and ghouls": ["supernatural", "desperate", "clandestine"],
+  "Elysium regulars": ["highborn", "supernatural", "clandestine"],
+  "Midnight clubbers": ["entertainment", "urban", "vibrant"],
+  "Rival coterie envoys": ["politics", "supernatural", "criminal"],
+  "Unwitting mortals": ["urban", "modest", "hospitality"],
 
   // Cosmic Horror
   "Field researchers and survey crews": ["research", "academic", "isolated"],

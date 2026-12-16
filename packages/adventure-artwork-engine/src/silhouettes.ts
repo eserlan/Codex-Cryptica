@@ -26,6 +26,32 @@ function hasGenderSignal(
   );
 }
 
+function scoreWorldStyleMatch(
+  silhouetteGenres: SilhouetteDefinition["genres"],
+  worldStyle: EntityVisualClassification["worldStyle"],
+): number {
+  if (silhouetteGenres.includes(worldStyle)) return 6;
+  // Vampire / Urban Noir ("modern") shares gothic vampire & occult silhouettes
+  // while preserving a slight tie-break edge for exact "modern" silhouettes.
+  if (worldStyle === "modern" && silhouetteGenres.includes("gothic")) return 5;
+  return 0;
+}
+
+function scoreSilhouetteTags(
+  tags: readonly string[],
+  classification: EntityVisualClassification,
+): number {
+  let score = 0;
+  for (const tag of tags) {
+    const lowerTag = tag.toLowerCase();
+    if (classification.labelTokens.has(lowerTag)) score += 8;
+    if (classification.kindTokens.has(lowerTag)) score += 6;
+    if (classification.titleTokens.has(lowerTag)) score += 5;
+    if (classification.proseTokens.has(lowerTag)) score += 2;
+  }
+  return score;
+}
+
 function scoreSilhouetteCandidate(
   silhouette: SilhouetteDefinition,
   classification: EntityVisualClassification,
@@ -40,17 +66,8 @@ function scoreSilhouetteCandidate(
     score += 10;
   }
 
-  if (silhouette.genres.includes(classification.worldStyle)) {
-    score += 6;
-  }
-
-  for (const tag of silhouette.tags) {
-    const lowerTag = tag.toLowerCase();
-    if (classification.labelTokens.has(lowerTag)) score += 8;
-    if (classification.kindTokens.has(lowerTag)) score += 6;
-    if (classification.titleTokens.has(lowerTag)) score += 5;
-    if (classification.proseTokens.has(lowerTag)) score += 2;
-  }
+  score += scoreWorldStyleMatch(silhouette.genres, classification.worldStyle);
+  score += scoreSilhouetteTags(silhouette.tags, classification);
 
   if (
     (silhouette.gender === "female" || silhouette.gender === "male") &&

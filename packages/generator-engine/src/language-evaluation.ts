@@ -68,7 +68,7 @@ export const LANGUAGE_EVALUATION_CASES: readonly LanguageEvaluationCase[] = [
     id: "ancient-prefix-imperial",
     description: "Ancient imperial standard with office-bearing prefixes.",
     inputs: {
-      genre: "Vampire / Gothic Noir",
+      genre: "Gothic Horror",
       tone: "Ancient & Formal",
       role: "Imperial Standard",
       structure: "Prefix-heavy",

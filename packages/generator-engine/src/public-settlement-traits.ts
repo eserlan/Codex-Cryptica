@@ -162,6 +162,12 @@ export const ENVIRONMENT_TRAITS: TraitMap = {
   "Coastal cliffs": ["coastal", "isolated"],
   "Underground catacombs": ["underground", "ruined"],
   "Decaying city district": ["urban", "declining"],
+  // Vampire
+  "Neon-lit club district": ["urban", "entertainment", "decadent"],
+  "Industrial waterfront": ["coastal", "industrial", "urban"],
+  "Underground transit tunnels": ["underground", "transit", "urban"],
+  "Historic brownstone quarter": ["urban", "feudal"],
+  "After-hours financial district": ["urban", "trade", "prosperous"],
   // Cosmic Horror
   "Fog-bound coastline": ["coastal", "eerie"],
   "Highland observatory plateau": [
@@ -278,6 +284,12 @@ export const FUNCTION_TRAITS: TraitMap = {
   // Horror
   "Isolated village": ["isolated", "agrarian"],
   "Hidden blood court": ["supernatural", "criminal"],
+  "Cursed bloodline estate": ["supernatural", "feudal", "isolated"],
+  // Vampire
+  "Elysium neutral hub": ["supernatural", "politics", "entertainment"],
+  "Smuggling & vitae market": ["criminal", "trade", "supernatural"],
+  "Compromised precinct cover": ["administrative", "crime", "urban"],
+  "Gentrified clan stronghold": ["urban", "oligarchic", "supernatural"],
   "Cult commune": ["religious", "supernatural"],
   "Ancient pilgrimage site": ["religious", "ruined"],
   "Research facility": ["research", "academic"],
@@ -390,6 +402,12 @@ export const TONE_TRAITS: TraitMap = {
   "Outwardly normal but deeply wrong": ["eerie", "mysterious"],
   "Desperate and hunted": ["desperate"],
   "Ancient and unknowable": ["mysterious", "supernatural"],
+  // Vampire
+  "Velvet and predatory": ["decadent", "oppressive", "supernatural"],
+  "Paranoid and territorial": ["eerie", "politics", "oppressive"],
+  "Noir and decadent": ["decadent", "mysterious", "grim"],
+  "Silent and surveillance-watched": ["eerie", "oppressive", "technology"],
+  "Tense under fragile truces": ["politics", "desperate"],
   // Cosmic Horror
   "Methodical but uneasy": ["research", "eerie"],
   "Outwardly ordinary, quietly strained": ["eerie", "mysterious"],
@@ -494,6 +512,12 @@ export const TENSION_TRAITS: TraitMap = {
   // Horror
   "Supernatural haunting": ["supernatural"],
   "Vampire feeding ring": ["supernatural", "crime"],
+  "Cursed bloodline feud": ["supernatural", "feudal", "betrayal"],
+  // Vampire
+  "Masquerade breach cover-up": ["betrayal", "crime", "supernatural"],
+  "Rival coterie turf war": ["war", "crime", "supernatural"],
+  "Mortal hunter surveillance": ["politics", "betrayal"],
+  "Elder succession crisis": ["politics", "supernatural", "feudal"],
   "Ancient entity awakening": ["supernatural"],
   "Mass disappearances": ["supernatural", "crime"],
   "Forbidden ritual": ["supernatural", "religious"],
@@ -624,6 +648,12 @@ export const AUTHORITY_TRAITS: TraitMap = {
   "Religious leader": ["religious"],
   // Horror
   "Ancient vampire lord": ["supernatural", "autocratic"],
+  "Undead manor lord": ["supernatural", "feudal", "autocratic"],
+  // Vampire
+  "City Prince and Primogen": ["oligarchic", "supernatural", "politics"],
+  "Harpy court consensus": ["politics", "supernatural", "decadent"],
+  "Barony council": ["elected", "supernatural", "crime"],
+  "Enforcer Sheriff": ["military", "supernatural", "oppressive"],
   "Old family council": ["oligarchic", "feudal"],
   "Hidden entity's puppet": ["supernatural", "betrayal"],
   "Corrupt official": ["bureaucratic", "crime"],
@@ -842,6 +872,13 @@ export const LOCATION_TRAITS: TraitMap = {
   "Hidden Catacombs": ["underground", "supernatural"],
   "Witchwood Gate": ["forest", "supernatural"],
   "Ruined Mill": ["ruined", "industrial"],
+  // Vampire
+  "The Velvet Elysium Lounge": ["entertainment", "decadent", "supernatural"],
+  "Precinct 4 Cold Storage": ["administrative", "medical", "crime"],
+  "Underground Transit Annex": ["underground", "transit", "urban"],
+  "Old Foundry Haven": ["industrial", "ruined", "supernatural"],
+  "The All-Night Blood Clinic": ["medical", "criminal", "supernatural"],
+  "Glass Penthouse Suite": ["prosperous", "decadent", "urban"],
   // Cosmic Horror
   "The tidal observatory with its lenses covered at noon": [
     "maritime",
@@ -971,6 +1008,12 @@ export const FACTION_TRAITS: TraitMap = {
   "The Watchmen": ["military"],
   "The Whispering Circle": ["mysterious", "supernatural"],
   "The Fallen Church": ["religious", "ruined"],
+  // Vampire
+  "The Primogen Council": ["oligarchic", "supernatural", "politics"],
+  "The Velvet Court": ["decadent", "supernatural"],
+  "The Alleyway Pack": ["criminal", "lawless", "supernatural"],
+  "The Mortal Watchers": ["military", "mysterious"],
+  "The Thin-Blood Collective": ["defiant", "supernatural", "urban"],
   // Cosmic Horror
   "The Miskatonic field office": ["academic", "research"],
   "The harbour quarantine committee": ["maritime", "medical"],

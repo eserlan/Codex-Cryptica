@@ -12,6 +12,7 @@ export const HUB_THEME_LABELS = {
   "sci-fi": "Sci-Fi",
   "post-apocalyptic": "Post-Apocalyptic",
   modern: "Modern",
+  "gothic-horror": "Gothic Horror",
   vampire: "Vampire",
   "cosmic-horror": "Cosmic Horror",
   western: "Western",

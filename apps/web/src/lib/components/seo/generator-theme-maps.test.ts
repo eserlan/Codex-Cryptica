@@ -16,7 +16,8 @@ import {
 describe("resolveHubGeneratorGenre", () => {
   it("maps a known hub theme to its generator genre", () => {
     expect(resolveHubGeneratorGenre("cyberpunk")).toBe("Cyberpunk");
-    expect(resolveHubGeneratorGenre("vampire")).toBe("Horror");
+    expect(resolveHubGeneratorGenre("gothic-horror")).toBe("Horror");
+    expect(resolveHubGeneratorGenre("vampire")).toBe("Vampire");
     expect(resolveHubGeneratorGenre("cosmic-horror")).toBe("Cosmic Horror");
     expect(resolveHubGeneratorGenre("space-opera-resistance")).toBe(
       "Space Opera Resistance",
@@ -59,6 +60,7 @@ describe("mapHubGenreToShipGenre", () => {
   it("remaps genres the ship generator names differently", () => {
     expect(mapHubGenreToShipGenre("Western")).toBe("Western (River & Rail)");
     expect(mapHubGenreToShipGenre("Horror")).toBe("Dark Fantasy");
+    expect(mapHubGenreToShipGenre("Vampire")).toBe("Dark Fantasy");
   });
 
   it("falls back to Sci-Fi for an unrecognized genre", () => {
@@ -132,10 +134,12 @@ describe("mapAlienRaceGenreToTheme", () => {
 });
 
 describe("SOCIAL_HUB_GENRE_TO_THEME", () => {
-  it("maps Superhero to Superhero / Comic Book", () => {
+  it("maps Superhero, Horror, and Vampire social hub genres to split themes", () => {
     expect(SOCIAL_HUB_GENRE_TO_THEME["Superhero"]).toBe(
       "Superhero / Comic Book",
     );
+    expect(SOCIAL_HUB_GENRE_TO_THEME["Horror"]).toBe("Gothic Horror");
+    expect(SOCIAL_HUB_GENRE_TO_THEME["Vampire"]).toBe("Vampire / Urban Noir");
   });
 });
 
@@ -147,8 +151,9 @@ describe("mapOneShotGenreToTheme", () => {
     for (const theme of factionConfig.themes) {
       expect(oneShotConfig.genres).toContain(theme);
     }
-    expect(mapOneShotGenreToTheme("Dark Fantasy")).toBe(
-      "Vampire / Gothic Noir",
+    expect(mapOneShotGenreToTheme("Dark Fantasy")).toBe("Gothic Horror");
+    expect(mapOneShotGenreToTheme("Vampire / Gothic Noir")).toBe(
+      "Gothic Horror",
     );
     expect(mapOneShotGenreToTheme("Horror")).toBe("Cosmic Horror");
     expect(mapOneShotGenreToTheme("Cyberpunk")).toBe("Cyberpunk / Corporate");

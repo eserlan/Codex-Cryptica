@@ -160,6 +160,8 @@ describe("Creature Packs — pack import path (zero AI calls)", () => {
     expect(mapThemeToGenre("fallout")).toBe("apocalyptic");
     expect(mapThemeToGenre("modern")).toBe("cyberpunk");
     expect(mapThemeToGenre("western")).toBe("steampunk");
+    expect(mapThemeToGenre("horror")).toBe("horror");
+    expect(mapThemeToGenre("vampire")).toBe("horror");
 
     const getFilteredMasterPacks = (themeId: string) => {
       const targetGenre = mapThemeToGenre(themeId);

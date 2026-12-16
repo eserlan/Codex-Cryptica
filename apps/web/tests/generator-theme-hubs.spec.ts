@@ -22,7 +22,12 @@ const themes = [
     localStorageId: "apocalyptic",
   },
   { slug: "modern", h1: "Modern RPG Generators", localStorageId: "modern" },
-  { slug: "vampire", h1: "Vampire RPG Generators", localStorageId: "horror" },
+  {
+    slug: "gothic-horror",
+    h1: "Gothic Horror RPG Generators",
+    localStorageId: "horror",
+  },
+  { slug: "vampire", h1: "Vampire RPG Generators", localStorageId: "vampire" },
   { slug: "western", h1: "Western RPG Generators", localStorageId: "western" },
 ];
 
@@ -68,16 +73,32 @@ test.describe("Generator Theme Hubs", () => {
     await expect(page.getByRole("link", { name: "Surprise Me" })).toBeVisible();
   });
 
-  test("vampire hub has 36 cards including clan generator and surprise me", async ({
+  test("vampire hub has 35 cards including clan generator and surprise me", async ({
     page,
   }) => {
     await page.goto("/generators/vampire");
     const cards = page.locator("ul > li > a");
     await expect(cards.first()).toBeVisible();
-    expect(await cards.count()).toBe(36);
+    expect(await cards.count()).toBe(35);
     await expect(
       page.getByRole("link", { name: "Vampire Clan Generator" }),
     ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Surprise Me" })).toBeVisible();
+  });
+
+  test("gothic-horror hub has 35 cards without vampire clan and includes surprise me", async ({
+    page,
+  }) => {
+    await page.goto("/generators/gothic-horror");
+    const cards = page.locator("ul > li > a");
+    await expect(cards.first()).toBeVisible();
+    expect(await cards.count()).toBe(35);
+    await expect(
+      page.getByRole("link", { name: "Dark Fantasy Faction Generator" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Vampire Clan Generator" }),
+    ).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Surprise Me" })).toBeVisible();
   });
 
@@ -116,6 +137,9 @@ test.describe("Generator Theme Hubs", () => {
       page.getByRole("heading", { name: "Browse by Theme" }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Fantasy Hub" })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Gothic Horror Hub" }),
+    ).toBeVisible();
     await expect(page.getByRole("link", { name: "Vampire Hub" })).toBeVisible();
   });
 });

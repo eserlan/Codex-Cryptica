@@ -303,4 +303,27 @@ describe("parsePantheonResponse", () => {
       }),
     ).toThrow();
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir pantheon config and resolves legacy alias", () => {
+    expect(pantheonConfig.genres).toContain("Gothic Horror");
+    expect(pantheonConfig.genres).toContain("Vampire / Urban Noir");
+    expect(pantheonConfig.genres).not.toContain("Vampire / Gothic Noir");
+
+    const legacy = buildPantheonPrompt(
+      { genre: "Vampire / Gothic Noir" },
+      "",
+      seededRng(5),
+    );
+    expect(legacy.resolved.genre).toBe("Gothic Horror");
+
+    const urban = buildPantheonPrompt(
+      { genre: "Vampire / Urban Noir" },
+      "",
+      seededRng(5),
+    );
+    expect(urban.resolved.genre).toBe("Vampire / Urban Noir");
+    expect(pantheonConfig.symbolsByGenre["Vampire / Urban Noir"]).toContain(
+      urban.resolved.randomSymbol,
+    );
+  });
 });

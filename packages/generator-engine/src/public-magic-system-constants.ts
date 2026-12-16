@@ -101,7 +101,7 @@ export function classifyMagicGenre(genre: string): GenreFamily {
   const g = genre.toLowerCase();
   if (/cyberpunk|corporate/.test(g)) return "cyberpunk";
   if (/cosmic horror/.test(g)) return "horror";
-  if (/vampire|gothic|noir/.test(g)) return "gothic";
+  if (/vampire|gothic|noir|horror/.test(g)) return "gothic";
   if (/post-apocalyptic/.test(g)) return "postapoc";
   if (/steampunk/.test(g)) return "steampunk";
   if (/western|pirate|frontier/.test(g)) return "frontier";
