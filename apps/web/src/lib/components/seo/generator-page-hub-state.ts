@@ -224,7 +224,7 @@ export function getHubMountPatch(opts: {
     return { activeTheme: "Classic Fantasy" };
   }
   if (slug === "vampire-clan") {
-    return { activeTheme: "Vampire / Gothic Noir" };
+    return { activeTheme: "Vampire / Urban Noir" };
   }
   if (slug === "nomad-clan") {
     return { activeTheme: "Cyberpunk / Corporate" };

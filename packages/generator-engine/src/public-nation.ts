@@ -30,6 +30,7 @@ export const nationConfig = {
     "Sci-Fi",
     "Modern",
     "Horror",
+    "Vampire",
     "Cosmic Horror",
     "Post-Apocalyptic",
     "Western",
@@ -92,6 +93,13 @@ export const nationConfig = {
       "Isolated Community",
       "Shadow Government",
       "Quarantine Zone",
+    ],
+    Vampire: [
+      "Nocturnal Barony",
+      "Prince's Metropolis",
+      "Coven Territory",
+      "Bloodline Free City",
+      "Shadow Syndicate",
     ],
     "Cosmic Horror": [
       "Restricted Research Territory",

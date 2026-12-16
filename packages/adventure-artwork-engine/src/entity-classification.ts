@@ -43,7 +43,21 @@ const CATEGORY_MATCHERS: readonly [SilhouetteCategory, readonly string[]][] = [
 const WORLD_STYLE_MATCHERS: readonly [SilhouetteGenre, readonly string[]][] = [
   ["cyberpunk", ["cyberpunk", "neon", "tech"]],
   ["scifi", ["scifi", "space", "solar"]],
-  ["gothic", ["gothic", "horror", "vampire", "victorian"]],
+  [
+    "gothic",
+    ["gothic", "horror", "victorian", "blood & noir", "archival dossier"],
+  ],
+  [
+    "modern",
+    [
+      "modern",
+      "vampire",
+      "urban-noir",
+      "urban noir",
+      "crimson velvet",
+      "nocturne dossier",
+    ],
+  ],
   ["western", ["western", "frontier", "dust"]],
   ["cosmic-horror", ["cosmic", "cthulhu", "eldritch"]],
 ];

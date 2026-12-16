@@ -124,6 +124,7 @@ export const forEntries: DiscoveryEntryInput[] = [
     userJob: "adopt-workflow",
     uniqueValue:
       "Kindred politics as a web of boons, domains and Touchstones — the specific relationship shape a Vampire chronicle generates.",
+    relatedIntents: ["hub-vampire", "generator-vampire-clan"],
     parentCluster: "system-guides",
     indexable: true,
     status: "live",
@@ -179,6 +180,7 @@ export const forEntries: DiscoveryEntryInput[] = [
     userJob: "adopt-workflow",
     uniqueValue:
       "Bloodlines, curses and decaying estates — the inheritance-shaped relationships gothic campaigns run on.",
+    relatedIntents: ["hub-gothic-horror"],
     parentCluster: "genre-guides",
     indexable: true,
     status: "live",

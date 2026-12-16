@@ -303,4 +303,19 @@ describe("Superhero theme regression (#3108)", () => {
     expect(out.content).toBeTruthy();
     expect(out.title).toBeTruthy();
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir minor items and resolves legacy alias", () => {
+    const legacy = generateMinorMagicItemLocal(
+      { genre: "Vampire / Gothic Noir" },
+      seededRng(3),
+    );
+    expect(legacy.lore).toContain("**Setting / Theme**: Gothic Horror");
+
+    const urban = generateMinorMagicItemLocal(
+      { genre: "Vampire / Urban Noir" },
+      seededRng(3),
+    );
+    expect(urban.lore).toContain("**Setting / Theme**: Vampire / Urban Noir");
+    expect(urban.title).not.toContain("Grave-Dirt");
+  });
 });

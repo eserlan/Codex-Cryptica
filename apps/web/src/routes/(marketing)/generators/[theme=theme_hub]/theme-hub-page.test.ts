@@ -172,16 +172,20 @@ describe("Generator Theme Hub Page", () => {
     expect(screen.getByRole("link", { name: /ship generator/i })).toBeTruthy();
   });
 
-  it.each(["fantasy", "pirate", "western", "vampire", "steampunk"])(
-    "leaves the alien race generator off the %s hub",
-    (theme) => {
-      render(Page, { props: { data: { theme: theme as ThemeSlug } } });
+  it.each([
+    "fantasy",
+    "pirate",
+    "western",
+    "gothic-horror",
+    "vampire",
+    "steampunk",
+  ])("leaves the alien race generator off the %s hub", (theme) => {
+    render(Page, { props: { data: { theme: theme as ThemeSlug } } });
 
-      expect(
-        screen.queryByRole("link", { name: /alien race generator/i }),
-      ).toBeNull();
-    },
-  );
+    expect(
+      screen.queryByRole("link", { name: /alien race generator/i }),
+    ).toBeNull();
+  });
 
   it("links to the landing pages belonging to the hub", () => {
     render(Page, { props: { data: { theme: "vampire" } } });
@@ -190,6 +194,8 @@ describe("Generator Theme Hub Page", () => {
       name: /Vampire: The Masquerade/i,
     });
     expect(vtm.getAttribute("href")).toBe("/for/vampire-the-masquerade");
+
+    render(Page, { props: { data: { theme: "gothic-horror" } } });
     expect(
       screen
         .getByRole("link", { name: /for Gothic Horror/i })

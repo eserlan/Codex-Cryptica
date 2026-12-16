@@ -13,6 +13,7 @@ export const socialHubConfig = {
     "Sci-Fi",
     "Modern",
     "Horror",
+    "Vampire",
     "Cosmic Horror",
     "Post-Apocalyptic",
     "Western",
@@ -61,11 +62,18 @@ export const socialHubConfig = {
     ],
     Modern: ["Pub", "Café / Diner", "Hotel Bar", "Nightclub", "Truck Stop"],
     Horror: [
-      "Goth Club",
+      "Coaching Inn",
       "Occult Café",
-      "Speakeasy",
+      "Misty Parish Tavern",
+      "Private Parlour",
+      "Crypt-Side Alehouse",
+    ],
+    Vampire: [
+      "Goth Club",
       "Blood Bar",
+      "Speakeasy",
       "Private Lounge",
+      "After-Hours Lounge",
     ],
     "Cosmic Horror": [
       "Expedition Mess Hall",
@@ -198,6 +206,13 @@ export const socialHubConfig = {
       "Curious investigators",
       "Predators in disguise",
       "Frightened locals",
+    ],
+    Vampire: [
+      "Fledglings and ghouls",
+      "Elysium regulars",
+      "Midnight clubbers",
+      "Rival coterie envoys",
+      "Unwitting mortals",
     ],
     "Cosmic Horror": [
       "Field researchers and survey crews",

@@ -51,6 +51,7 @@ const REQUIRED_THEMES = [
   "modern",
   "apocalyptic",
   "horror",
+  "vampire",
   "cosmic_horror",
   "steampunk",
   "mythic",
@@ -129,6 +130,9 @@ describe("catalogue", () => {
     expect(resolveThemeId("post_apocalyptic")).toBe("apocalyptic");
     expect(resolveThemeId("gothic-horror")).toBe("horror");
     expect(resolveThemeId("gothic_horror")).toBe("horror");
+    expect(resolveThemeId("urban-noir")).toBe("vampire");
+    expect(resolveThemeId("vampire-noir")).toBe("vampire");
+    expect(resolveThemeId("vampire_light")).toBe("vampire");
     expect(resolveThemeId("cosmic-horror")).toBe("cosmic_horror");
     expect(resolveThemeId("cosmic_horror_light")).toBe("cosmic_horror");
     expect(resolveThemeId("pulp-adventure")).toBe("pulp_adventure");

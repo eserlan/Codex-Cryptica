@@ -5,6 +5,8 @@ import { conceptPool, genreFamily } from "./concept-pool";
 describe("concept eligibility", () => {
   it.each([
     ["Classic Fantasy", "pre-industrial", "river-mill"],
+    ["Gothic Horror", "gothic", "night-bathhouse"],
+    ["Vampire / Urban Noir", "gothic", "night-bathhouse"],
     ["Vampire / Gothic Noir", "gothic", "night-bathhouse"],
     ["Cyberpunk / Corporate", "modern", "machine-market"],
     ["Space Western", "space", "orbital-hatch"],

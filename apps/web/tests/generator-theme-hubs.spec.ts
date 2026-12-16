@@ -22,7 +22,12 @@ const themes = [
     localStorageId: "apocalyptic",
   },
   { slug: "modern", h1: "Modern RPG Generators", localStorageId: "modern" },
-  { slug: "vampire", h1: "Vampire RPG Generators", localStorageId: "horror" },
+  {
+    slug: "gothic-horror",
+    h1: "Gothic Horror RPG Generators",
+    localStorageId: "horror",
+  },
+  { slug: "vampire", h1: "Vampire RPG Generators", localStorageId: "vampire" },
   { slug: "western", h1: "Western RPG Generators", localStorageId: "western" },
 ];
 

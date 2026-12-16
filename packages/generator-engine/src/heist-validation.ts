@@ -95,6 +95,7 @@ const MODERN_TITLES =
 const PRE_INDUSTRIAL_GENRES = new Set([
   "Classic Fantasy",
   "Pirate",
+  "Gothic Horror",
   "Vampire / Gothic Noir",
 ]);
 

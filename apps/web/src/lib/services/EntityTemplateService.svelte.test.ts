@@ -8,6 +8,7 @@ import {
   CYBERPUNK_TEMPLATES,
   APOCALYPTIC_TEMPLATES,
   HORROR_TEMPLATES,
+  VAMPIRE_TEMPLATES,
   FALLOUT_TEMPLATES,
   STARWARS_TEMPLATES,
   STARTREK_TEMPLATES,
@@ -112,6 +113,16 @@ describe("EntityTemplateService", () => {
     it("should return horror character template when theme has light/dark suffix (horror_light)", async () => {
       const result = await service.resolveTemplate("character", "horror_light");
       expect(result).toBe(HORROR_TEMPLATES.character);
+    });
+
+    it("should return vampire character template for vampire and vampire_light", async () => {
+      expect(await service.resolveTemplate("character", "vampire")).toBe(
+        VAMPIRE_TEMPLATES.character,
+      );
+      expect(await service.resolveTemplate("character", "vampire_light")).toBe(
+        VAMPIRE_TEMPLATES.character,
+      );
+      expect(VAMPIRE_TEMPLATES.character).not.toBe(HORROR_TEMPLATES.character);
     });
 
     it("should return fallout character template when theme is fallout", async () => {

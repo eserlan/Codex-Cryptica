@@ -80,7 +80,7 @@ describe("generator mount reconciliation", () => {
     const fixed = options("vampire-clan");
     mountGeneratorPage(fixed);
     expect(fixed.setActiveTheme).toHaveBeenCalledExactlyOnceWith(
-      "Vampire / Gothic Noir",
+      "Vampire / Urban Noir",
     );
     expect(fixed.getItem).not.toHaveBeenCalled();
     const language = options("language-generator", "fantasy");

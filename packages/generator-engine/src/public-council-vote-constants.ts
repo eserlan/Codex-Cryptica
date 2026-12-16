@@ -30,11 +30,17 @@ export const councilVoteConfig = {
       "Criminal Syndicate",
       "Senate",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Noble Court",
       "Religious Conclave",
       "Criminal Syndicate",
       "Clan Moot",
+    ],
+    "Vampire / Urban Noir": [
+      "Criminal Syndicate",
+      "Corporate Board",
+      "Noble Court",
+      "Religious Conclave",
     ],
     "Cosmic Horror": [
       "Religious Conclave",

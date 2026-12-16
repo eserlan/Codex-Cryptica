@@ -38,6 +38,9 @@ describe("genreForTheme", () => {
   it("keeps semantic genre labels separate from theme display names", () => {
     expect(genreForTheme("fantasy")).toBe("Classic Fantasy");
     expect(genreForTheme("starwars")).toBe("Sci-Fi / Space Opera");
+    expect(genreForTheme("horror")).toBe("Gothic Horror");
+    expect(genreForTheme("vampire")).toBe("Vampire / Urban Noir");
+    expect(genreForTheme("vampire_light")).toBe("Vampire / Urban Noir");
   });
 
   it.each([undefined, null, "", "workspace", "nope", "constructor"])(

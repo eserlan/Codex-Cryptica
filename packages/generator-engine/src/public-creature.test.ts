@@ -280,4 +280,21 @@ describe("Public Creature generator", () => {
     );
     expect(invalidOnly).not.toHaveProperty("visualCues");
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir habitats and resolves legacy alias", () => {
+    const legacy = resolveCreature(
+      { genre: "Vampire / Gothic Noir" },
+      fixedRng,
+    );
+    expect(legacy.genre).toBe("Gothic Horror");
+
+    const urban = resolveCreature({ genre: "Vampire / Urban Noir" }, fixedRng);
+    expect(urban.genre).toBe("Vampire / Urban Noir");
+    expect(creatureConfig.habitatByTheme["Vampire / Urban Noir"]).toContain(
+      urban.habitat,
+    );
+    expect(creatureConfig.habitatByTheme["Vampire / Urban Noir"]).not.toContain(
+      "Swamps & Murky Wetlands",
+    );
+  });
 });

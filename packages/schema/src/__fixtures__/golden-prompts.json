@@ -676,5 +676,42 @@
       "removedNames": [],
       "truncated": false
     }
+  },
+  "character / vampire": {
+    "prompt": "weathered trench coat over a dark wool suit on rain-slicked city pavement, cold neon spill across a shuttered alley doorway. full-body character concept art with a clean readable silhouette, clear face, visible hands, and an expressive stance with purposeful gesture. Layered clothing with costume asymmetry, signature equipment, and practical wear — repairs, seams, fasteners, stains, crafted ornament. Presentation lighting frames the figure without competing with it. rain-slicked urban noir cinematography on pushed colour stock — velvet shadow, wet asphalt reflections, and cold sodium-crimson spill. Materials — tailored wool, worn leather trench, brushed steel, smoked glass. deep obsidian, wine crimson, rain-washed slate, and pale sodium amber. wet neon and doorway spill cutting hard across deep nocturnal shadow. full-length shot with headroom, 85mm lens, f/4, moderate depth of field, eye-level angle, chiaroscuro lighting with deep unresolved shadow, three-quarter turn, background legible but subordinate to the figure, 2:3 portrait framing. in the tradition of nocturnal urban noir still.",
+    "negativeTerms": [
+      "text",
+      "watermark",
+      "artist signature",
+      "logo",
+      "oversaturated HDR",
+      "lens dirt overlay",
+      "tiling",
+      "extra fingers",
+      "extra limbs",
+      "fused hands",
+      "distorted anatomy",
+      "asymmetrical eyes",
+      "plastic skin",
+      "cropped head",
+      "stiff A-pose",
+      "generic armour",
+      "blank expression",
+      "hidden hands",
+      "mirror symmetry",
+      "floating accessories"
+    ],
+    "metadata": {
+      "artDirectionVersion": 2,
+      "categoryId": "character",
+      "themeId": "vampire",
+      "cameraPresetId": "optics.character.default",
+      "styleReferenceMode": "named",
+      "styleOverridden": false,
+      "figureInFrame": true,
+      "aspectRatio": "2:3",
+      "removedNames": [],
+      "truncated": false
+    }
   }
 }

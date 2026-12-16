@@ -42,7 +42,8 @@ describe("shouldSyncGeneratorTheme", () => {
     expect(resolveHubGeneratorGenre("post-apocalyptic")).toBe(
       "Post-Apocalyptic",
     );
-    expect(resolveHubGeneratorGenre("vampire")).toBe("Horror");
+    expect(resolveHubGeneratorGenre("gothic-horror")).toBe("Horror");
+    expect(resolveHubGeneratorGenre("vampire")).toBe("Vampire");
     expect(resolveHubGeneratorGenre("western")).toBe("Western");
   });
 

@@ -96,7 +96,13 @@ describe("SETTLEMENT_PRESETS", () => {
   });
 
   it("offers presets for the highest-traffic genres", () => {
-    for (const genre of ["Fantasy", "Cyberpunk", "Sci-Fi", "Horror"]) {
+    for (const genre of [
+      "Fantasy",
+      "Cyberpunk",
+      "Sci-Fi",
+      "Horror",
+      "Vampire",
+    ]) {
       expect(presetsFor(SETTLEMENT_PRESETS, genre).length).toBeGreaterThan(1);
     }
   });

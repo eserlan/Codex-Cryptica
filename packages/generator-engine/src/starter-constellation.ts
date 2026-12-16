@@ -215,6 +215,35 @@ const THEME_ARCHETYPES: Record<string, ThemeArchetypeSet> = {
     ],
     flavor: "candlelight, dread, and secrets the fog won't give up",
   },
+  vampire: {
+    themeName: "Vampire / Urban Noir",
+    regionLabel: "Domain",
+    regionNames: [
+      "The Midtown Rack",
+      "The Rain-Slicked Docks",
+      "The Neon Quarter",
+    ],
+    settlementLabel: "District",
+    settlementNames: ["Velvet Row", "Station Ward", "Old Glassworks"],
+    factionLabel: "Coterie",
+    factionNames: [
+      "The Velvet Chantry",
+      "The Ashborn Circle",
+      "The Red Ledger Court",
+    ],
+    characterRoles: [
+      "night-court emissary",
+      "nocturnal private eye",
+      "blood-debt fixer",
+    ],
+    threatLabel: "Breach",
+    threatNames: [
+      "a Masquerade leak",
+      "a rogue Blood Hunt",
+      "a second-inquisition sweep",
+    ],
+    flavor: "neon-lit rain, velvet hierarchy, and fragile midnight pacts",
+  },
   cosmic_horror: {
     themeName: "Cosmic Horror",
     regionLabel: "Expanse",
@@ -536,10 +565,14 @@ function isKnownThemeId(themeId: string): boolean {
   return Object.hasOwn(THEME_ARCHETYPES, themeId);
 }
 
+function resolveThemeId(themeId: string): string {
+  if (isKnownThemeId(themeId)) return themeId;
+  const base = themeId.replace(/_(light|dark)$/, "");
+  return isKnownThemeId(base) ? base : DEFAULT_THEME_ID;
+}
+
 function getArchetypes(themeId: string): ThemeArchetypeSet {
-  return isKnownThemeId(themeId)
-    ? THEME_ARCHETYPES[themeId]
-    : THEME_ARCHETYPES[DEFAULT_THEME_ID];
+  return THEME_ARCHETYPES[resolveThemeId(themeId)];
 }
 
 function premiseFragment(premise?: string): string {
@@ -557,9 +590,7 @@ export function generateStarterConstellationLocal(
   config: StarterConstellationConfig,
   rng: Rng = defaultRng,
 ): StarterConstellationResult {
-  const themeId = isKnownThemeId(config.themeId)
-    ? config.themeId
-    : DEFAULT_THEME_ID;
+  const themeId = resolveThemeId(config.themeId);
   const archetypes = getArchetypes(themeId);
   const premiseNote = premiseFragment(config.premise);
 
@@ -775,7 +806,7 @@ export const STARTER_CONSTELLATION_THEME_IDS: readonly string[] =
 export function getStarterConstellationPreview(
   themeId: string,
 ): StarterConstellationPreview {
-  const resolvedId = isKnownThemeId(themeId) ? themeId : DEFAULT_THEME_ID;
+  const resolvedId = resolveThemeId(themeId);
   const a = getArchetypes(resolvedId);
 
   return {

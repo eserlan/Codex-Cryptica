@@ -221,6 +221,7 @@
           "cyberpunk",
           "apocalyptic",
           "horror",
+          "vampire",
           "fallout",
           "starwars",
           "startrek",
@@ -384,6 +385,28 @@
             texture: "blood.svg",
             muted: "#7f1d1d",
             dim: "#991b1b",
+          },
+          vampire: {
+            bg: "#0b090e",
+            surface: "#16121b",
+            text: "#f4eff5",
+            primary: "#fb5570",
+            secondary: "#fda4af",
+            border: "rgba(251, 85, 112, 0.32)",
+            texture: "blood.svg",
+            muted: "#c4b5c9",
+            dim: "#9d8ca5",
+          },
+          vampire_light: {
+            bg: "#eceaf0",
+            surface: "#f7f5fa",
+            text: "#18141d",
+            primary: "#881337",
+            secondary: "#475569",
+            border: "rgba(136, 19, 55, 0.28)",
+            texture: "autopsy_smudge.svg",
+            muted: "#4c4654",
+            dim: "#3d3845",
           },
           fallout: {
             bg: "#0a0a08",
@@ -641,6 +664,7 @@
             else if (baseTheme === "cyberpunk") theme = "cyberpunk_light";
             else if (baseTheme === "apocalyptic") theme = "apocalyptic_light";
             else if (baseTheme === "horror") theme = "horror_light";
+            else if (baseTheme === "vampire") theme = "vampire_light";
             else if (baseTheme === "fallout") theme = "fallout_light";
             else if (baseTheme === "starwars") theme = "starwars_light";
             else if (baseTheme === "startrek") theme = "startrek_light";
@@ -711,6 +735,11 @@
             horror_light: {
               header: "'Spectral', serif",
               body: "'Spectral', serif",
+            },
+            vampire: { header: "'Spectral', serif", body: "'Inter', sans-serif" },
+            vampire_light: {
+              header: "'Spectral', serif",
+              body: "'Inter', sans-serif",
             },
             fallout: {
               header: "'Share Tech Mono', monospace",

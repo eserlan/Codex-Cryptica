@@ -109,6 +109,18 @@ export const INHABITANT_NAMES_BY_GENRE: Record<string, readonly string[]> = {
     "Faye",
     "Barnaby",
   ],
+  Vampire: [
+    "Julian",
+    "Camille",
+    "Lucian",
+    "Sabine",
+    "Mateo",
+    "Vivienne",
+    "Dante",
+    "Nadia",
+    "Ronan",
+    "Helena",
+  ],
   "Cosmic Horror": [
     "Eldon",
     "Prudence",

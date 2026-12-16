@@ -3,7 +3,7 @@ import type { LandingPageConfig } from "../schema";
 export const vampireTheMasquerade: LandingPageConfig = {
   slug: "vampire-the-masquerade",
   kind: "system",
-  theme: "horror",
+  theme: "vampire",
   hub: "vampire",
   surfaceStyle: "sharp",
   seo: {

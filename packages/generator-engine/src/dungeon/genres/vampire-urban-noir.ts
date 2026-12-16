@@ -1,0 +1,186 @@
+import type { DungeonGenreTables } from "../genre-types";
+
+export const vampireUrbanNoirTables: DungeonGenreTables = {
+  hint: "Focus on modern nocturnal havens disguised beneath living cities — flooded subway spurs, soundproofed penthouse panic-rooms, cold-storage hospital basements, and Elysium back-chambers with keycards, CCTV blind spots, and old blood oaths.",
+  purposes: [
+    "Ancestral Mausoleum",
+    "Prison & Vault",
+    "Black Site",
+    "Data Vault & Archive",
+    "Rail Tunnel & Depot",
+    "Tomb & Catacomb",
+  ],
+  currentStates: [
+    "Occupied Stronghold",
+    "Sealed Vault",
+    "Still Operational",
+    "Overrun by Squatters",
+    "Cursed Ruin",
+    "Active Monster Lair",
+  ],
+  sampleTitles: [
+    "Sub-Basement Four Beneath Elysium",
+    "The Decommissioned Red Line Spur",
+    "Cold Storage Wing B",
+    "Vaults Under the Velvet Penthouse",
+    "The Old Exchange Switchroom",
+  ],
+  builders: [
+    "a cold-war civil defence contractor quietly bought out by a Kindred shell trust",
+    "a transit authority engineer who bricked off an unfinished 1960s spur on elder orders",
+    "a private blood-bank syndicate hiding surplus storage below a commercial laundry",
+    "the city's founding night-court architect, who never appeared in public permit files",
+    "a disgraced municipal coroner who dug an unmarked annex under the potter's field",
+  ],
+  originalUses: [
+    "a climate-controlled panic vault wired to seal at sunrise",
+    "an unlisted blood-distribution depot serving four downtown coteries",
+    "a subterranean back-door linking Elysium to the harbour freight tunnels",
+    "an emergency sanctuary built for elders waiting out a purge",
+    "a black-budget interrogation room kept off every precinct ledger",
+  ],
+  entrances: [
+    "a freight elevator requiring two staggered magnetic keycards",
+    "a maintenance hatch behind the walk-in freezer of a 24-hour diner",
+    "an abandoned subway platform fenced off behind riveted steel plates",
+    "a dry-cleaning service chute dropping into tiled nineteenth-century brickwork",
+    "a fire-exit stairwell under a shuttered velvet jazz club",
+  ],
+  compositions: [
+    "poured concrete stained by condensation and neon street-grate spill",
+    "heavy acoustic foam stapled over brick vaulting that swallows footsteps",
+    "copper chill-pipes humming behind frosted medical steel doors",
+    "velvet-draped alcove walls covering reinforced blast shutters",
+    "tiled transit corridors scarred with welded emergency bulkheads",
+  ],
+  conditions: [
+    "freezing cold from industrial refrigeration humming behind the plaster",
+    "still drawing unmetered power from an adjacent municipal substation",
+    "littered with shredded paper logs and wiped burner-phone shells",
+    "suspiciously spotless wherever the security cameras still pan",
+    "smelling of bleach, wet asphalt, and stale clove cigarettes",
+  ],
+  causes: [
+    "a prince's sudden disappearance that left automated daylight locks engaged",
+    "a Masquerade leak forcing an entire coterie to abandon their haven mid-week",
+    "an arson sweep that collapsed the upper warehouse onto the service stairs",
+    "a rival syndicate cutting the power to flush a primogen out before dawn",
+    "a mortal utility crew drilling three feet shy of an unmarked brick seal",
+  ],
+  sectors: [
+    {
+      name: "The Freight Lift Vestibule",
+      description:
+        "Flickering sodium strips illuminate steel cargo doors, a dead intercom, and boot-scuffed rubber floor mats.",
+    },
+    {
+      name: "Cold Storage Annex Three",
+      description:
+        "Rows of frosted medical lockers hum softly beside stainless tally benches and an empty shipping manifest clipboard.",
+    },
+    {
+      name: "The Shuttered Bar Back-Room",
+      description:
+        "Soundproofed booths and velvet banquettes conceal an iron fire door behind a wall-mounted liquor rack.",
+    },
+    {
+      name: "Substation Junction Nine",
+      description:
+        "Spliced heavy-gauge cables siphon city current down a brick tunnel streaked with rust.",
+    },
+    {
+      name: "The Day-Sleep Alcoves",
+      description:
+        "Windowless concrete chambers fitted with blackout-gasketed steel doors and emergency battery banks.",
+    },
+    {
+      name: "The Burned Ledger Room",
+      description:
+        "Metal filing cabinets stand warped around a floor drain choked with wet ash and melted magnetic tape.",
+    },
+  ],
+  inhabitants: [
+    "Mortal night-shift security contractors paid triple wages not to ask what the crates hold.",
+    "Feral thin-blood squatters camping around a warm steam main in the outer tunnels.",
+    "A blood-bound ghoul steward guarding the biometric vault lock until their domitor wakes.",
+    "A desperate hunter surveillance team tapping the building's fibre trunk from a utility room.",
+    "An exiled neonate coterie staging nocturnal courier runs out of the loading bay.",
+  ],
+  factionNames: [
+    "the Velvet Row Coterie",
+    "the Pier Nine Stevedores",
+    "the Night-Shift Wardens",
+    "the Ashborn Couriers",
+    "the Third-Precinct Fixers",
+    "the Cold-Chain Brokers",
+    "the Red-Line Squatters",
+    "the Lantern Press Stringers",
+    "the Station Ward Chantry",
+    "the Basement Tribunal",
+  ],
+  factionObstacles: [
+    "expired keycards that lock them out of the inner chill-room at sunrise",
+    "a dwindling supply of unscreened blood bags before Friday's shipment",
+    "a rival coterie claiming toll rights over the freight tunnel",
+    "municipal inspectors scheduled to audit the substation meters at noon",
+    "a wounded courier trapped behind the jammed hydraulic bulkhead",
+    "internal paranoia over which crew member sold last month's patrol route",
+    "battery backups failing three hours short of twilight",
+    "plainclothes detectives watching the alley loading dock from across the street",
+  ],
+  loreFinds: [
+    "A laminated courier route sheet marking dead-drops across four downtown subway stops.",
+    "A cold-storage maintenance log signed with the same handwritten initials since 1974.",
+    "A half-melted VHS security cassette still readable in the security office deck.",
+    "A prepaid burner phone holding three unsent voicemail drafts naming a city councilman.",
+    "An unfiled coroner's intake ledger listing four missing couriers under identical aliases.",
+  ],
+  roomEncounters: [
+    "A panicked ghoul courier reloading an empty pump-action shotgun behind stacked crates.",
+    "Two starving thin-bloods prying at a sealed refrigeration locker with a crowbar.",
+    "An automated security shutter dropping mid-corridor while guard dogs bark beyond the glass.",
+    "A masked information broker burning hard drives in a galvanized steel drum.",
+    "An awakened fledgling cornered near the freight lift, frantic before sunrise.",
+  ],
+  secrets: [
+    "The cold-storage warehouse pays full municipal taxes through a shell charity sitting on the mayor's committee.",
+    "One locked steel alcove hides a sleeping elder whose bloodline predates the city's street grid.",
+    "The building's CCTV feeds were cloned three weeks ago onto an external hard drive in a hunter safe-house.",
+    "The freight elevator connects directly to the city morgue's basement loading bay two blocks east.",
+    "Half the blood bags stencilled for hospital trauma wards have been replaced with synthetic saline.",
+    "The mortal landlord downstairs knows exactly what his tenants are and charges hazard rent in cash.",
+    "An unmarked brick wall seals off a 1920s speakeasy still stacked with untouched Prohibition-era ledgers.",
+    "Every biometric badge issued last quarter silently logs movements to a rival primogen's laptop.",
+  ],
+  hazards: [
+    "Rigged UV-halogen bank mounted above the vault threshold that fires on motion after midnight.",
+    "Slick transmission oil spilled across tilted steel subway gratecatwalks above electrified rails.",
+    "Exposed 440-volt spliced conduit spitting sparks across a flooded concrete service corridor.",
+    "Pressurized ammonia coolant lines ready to rupture when heavy door bolts vibrate.",
+    "Hidden magnetic tear-gas canisters wired into a decoy fire-alarm pull box.",
+  ],
+  treasures: [
+    "An encrypted solid-state drive holding ten years of Elysium favour tallies and court debts.",
+    "A velvet-lined aluminium case carrying six sealed vials of rare sovereign vitae.",
+    "A brass master-keychain and cloned RFID pass opening every freight lift along the avenue.",
+    "A water-damaged 1938 freehold deed predating the city's redevelopment charter.",
+    "Stashed non-sequential bearer bonds and uncut industrial diamonds hidden behind a breaker box.",
+    "A custom matte-steel walking cane concealing a silvered ritual stiletto.",
+    "An untouched reel-to-reel tape recording a Prince's private truce concessions.",
+    "A black-market medical centrifuge kit packed with stabilized coagulation inhibitors.",
+  ],
+  hooks: [
+    "A nocturnal courier vanished between the subway platform and the club basement with a court ledger.",
+    "City water workers broke into an unlisted brick tunnel and stopped answering radio checks an hour later.",
+    "A blood-broker needs an encrypted cold-storage locker emptied before morning sanitation inspectors arrive.",
+    "An anonymous caller tipped off street reporters about unmarked vans visiting the condemned laundry at 3 AM.",
+    "Your sire's signature just turned up on an expired lease for a sub-basement everyone swore was walled off.",
+  ],
+  signatureFeatures: [
+    "The Submerged Red-Line Car: A 1950s subway carriage stranded on flooded tracks and wired as a floating parlour.",
+    "The Walk-In Deep Freeze: A steel-walled meat locker hung with padded acoustic curtains to hide council hearings.",
+    "The One-Way Mirror Mezzanine: Smoked-glass overlook watching the club floor below, wired straight to a freight lift.",
+    "The Spliced Substation Wall: Hum of stolen city electricity vibrating through copper busbars bolted to Victorian brick.",
+    "The Sun-Timer Bulkhead: Three-inch naval steel blast doors set on mechanical astronomical clocks.",
+  ],
+};

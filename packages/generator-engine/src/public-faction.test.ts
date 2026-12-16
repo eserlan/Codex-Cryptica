@@ -197,22 +197,37 @@ describe("generateFactionLocal offline wording", () => {
     expect(out.content).not.toContain("Within the campaign setting");
   });
 
-  it("draws hooks and conflicts from the pool for the chosen vibe", () => {
+  it("draws hooks and conflicts from the pool for the chosen vibe and preserves legacy alias", () => {
     for (let seed = 1; seed <= 20; seed++) {
       const resolved = resolveFaction(
-        { theme: "Vampire / Gothic Noir" },
+        { theme: "Gothic Horror" },
         seededRng(seed),
       );
-      expect(factionConfig.hooksByTheme["Vampire / Gothic Noir"]).toContain(
+      expect(factionConfig.hooksByTheme["Gothic Horror"]).toContain(
         resolved.hook,
       );
-      expect(factionConfig.conflictsByTheme["Vampire / Gothic Noir"]).toContain(
+      expect(factionConfig.conflictsByTheme["Gothic Horror"]).toContain(
         resolved.conflict,
       );
       expect(factionConfig.hooksByTheme["Cyberpunk / Corporate"]).not.toContain(
         resolved.hook,
       );
     }
+
+    const legacy = resolveFaction(
+      { theme: "Vampire / Gothic Noir" },
+      seededRng(5),
+    );
+    expect(legacy.theme).toBe("Gothic Horror");
+    expect(factionConfig.typesByTheme["Gothic Horror"]).toContain(
+      legacy.factionType,
+    );
+
+    const vampire = resolveFaction({ theme: "vampire" }, seededRng(5));
+    expect(vampire.theme).toBe("Vampire / Urban Noir");
+    expect(factionConfig.typesByTheme["Vampire / Urban Noir"]).toContain(
+      vampire.factionType,
+    );
   });
 
   it("falls back to the Classic Fantasy pools for an unknown vibe", () => {

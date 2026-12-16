@@ -47,9 +47,9 @@ describe("generateNpcLocal", () => {
   });
 
   it("uses the theme morality label when a theme is provided", () => {
-    const morality = npcThemeConfig.moralities["Vampire / Gothic Noir"][0];
+    const morality = npcThemeConfig.moralities["Gothic Horror"][0];
     const out = generateNpcLocal(
-      { theme: "Vampire / Gothic Noir", alignment: morality.id },
+      { theme: "Gothic Horror", alignment: morality.id },
       seededRng(7),
     );
     expect(out.lore).toContain(`- **Moral Stance**: ${morality.label}`);
@@ -917,5 +917,43 @@ describe("NPC background field and theme-aware ancestry (Option B)", () => {
       );
       expect(prompt.userMessage).toContain(`- Role: ${role}`);
     }
+  });
+
+  it("splits Gothic Horror and Vampire / Urban Noir pools cleanly and preserves legacy Vampire / Gothic Noir alias", () => {
+    expect(npcThemeConfig.ancestries["Gothic Horror"]).not.toContain("Vampire");
+    expect(npcThemeConfig.ancestries["Gothic Horror"]).toContain("Dhampir");
+    expect(npcThemeConfig.ancestries["Vampire / Urban Noir"]).toContain(
+      "Vampire",
+    );
+    expect(npcThemeConfig.ancestries["Vampire / Urban Noir"]).toContain(
+      "Thin-Blood",
+    );
+    expect(npcThemeConfig.roles["Gothic Horror"]).not.toContain(
+      "Private Detective",
+    );
+    expect(npcThemeConfig.roles["Vampire / Urban Noir"]).toContain(
+      "Private Detective",
+    );
+
+    const legacyResolved = resolveNpc(
+      { theme: "Vampire / Gothic Noir" },
+      seededRng(13),
+    );
+    expect(legacyResolved.theme).toBe("Gothic Horror");
+    expect(npcThemeConfig.ancestries["Gothic Horror"]).toContain(
+      legacyResolved.race,
+    );
+
+    const vampireResolved = resolveNpc({ theme: "vampire" }, seededRng(13));
+    expect(vampireResolved.theme).toBe("Vampire / Urban Noir");
+    expect(npcThemeConfig.roles["Vampire / Urban Noir"]).toContain(
+      vampireResolved.role,
+    );
+
+    const unknownResolved = resolveNpc(
+      { theme: "Nonexistent Genre" },
+      seededRng(13),
+    );
+    expect(npcConfig.races).toContain(unknownResolved.race);
   });
 });

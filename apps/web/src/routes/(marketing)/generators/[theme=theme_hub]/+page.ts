@@ -11,6 +11,7 @@ export type ThemeSlug =
   | "sci-fi"
   | "post-apocalyptic"
   | "modern"
+  | "gothic-horror"
   | "vampire"
   | "cosmic-horror"
   | "western"
@@ -34,6 +35,7 @@ export const entries: EntryGenerator = () => [
   { theme: "sci-fi" },
   { theme: "post-apocalyptic" },
   { theme: "modern" },
+  { theme: "gothic-horror" },
   { theme: "vampire" },
   { theme: "cosmic-horror" },
   { theme: "western" },

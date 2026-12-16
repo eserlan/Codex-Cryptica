@@ -74,11 +74,37 @@ export interface ResolvedFaction {
   traits: readonly string[];
 }
 
+const FACTION_THEME_ALIASES: Readonly<Record<string, string>> = {
+  "vampire / gothic noir": "Gothic Horror",
+  "gothic horror": "Gothic Horror",
+  horror: "Gothic Horror",
+  horror_light: "Gothic Horror",
+  "blood & noir": "Gothic Horror",
+  "archival dossier": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+  vampire_light: "Vampire / Urban Noir",
+  "vampire / urban noir": "Vampire / Urban Noir",
+  "urban noir": "Vampire / Urban Noir",
+  "crimson velvet": "Vampire / Urban Noir",
+  "nocturne dossier": "Vampire / Urban Noir",
+};
+
+/** Resolves theme ids and legacy `"Vampire / Gothic Noir"` to canonical faction themes. */
+export function resolveFactionThemeLabel(theme?: string): string | undefined {
+  if (!theme) return theme;
+  const trimmed = theme.trim();
+  const key = trimmed.toLowerCase();
+  return Object.hasOwn(FACTION_THEME_ALIASES, key)
+    ? FACTION_THEME_ALIASES[key]
+    : trimmed;
+}
+
 export function resolveFaction(
   options: FactionGeneratorOptions,
   rng: Rng,
 ): ResolvedFaction {
-  const theme = options.theme || factionConfig.themes[0];
+  const theme =
+    resolveFactionThemeLabel(options.theme) || factionConfig.themes[0];
   const locked: Record<string, LockedValue> = {};
   if (options.type)
     locked.factionType = { value: options.type, source: "manual" };
@@ -578,7 +604,7 @@ export function resolveVampire(
 
   const { values, traits } = resolveSmart(
     vampireSchema,
-    { genre: "Vampire / Gothic Noir", locked },
+    { genre: "Vampire / Urban Noir", locked },
     rng,
   );
 

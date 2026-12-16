@@ -102,7 +102,13 @@ describe("buildBuiltinTemplates", () => {
   });
 
   it("never yields a blank built-in for the standard entity types", () => {
-    for (const theme of ["workspace", "fantasy", "scifi", "horror"]) {
+    for (const theme of [
+      "workspace",
+      "fantasy",
+      "scifi",
+      "horror",
+      "vampire",
+    ]) {
       for (const t of buildBuiltinTemplates(theme)) {
         expect(t.markdown).toContain("## ");
       }

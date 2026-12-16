@@ -1554,7 +1554,7 @@ export const SLUG_GUIDES: Partial<Record<ValidSlug, GeneratorGuide>> = {
       {
         title: "Give a region recognisable patterns",
         detail:
-          "Choose a vibe before Culture / Style, then repeat a few name stems across related places or family names. Do not assign moral character by sound. On the offline roll, Cyberpunk / Corporate, Vampire / Gothic Noir, Sci-Fi / Space Opera, Modern Conspiracy and Post-Apocalyptic cultures without local tables use generic fantasy syllables; review the Usage Suggestions and any Offline Tables notice.",
+          "Choose a vibe before Culture / Style, then repeat a few name stems across related places or family names. Do not assign moral character by sound. On the offline roll, Cyberpunk / Corporate, Gothic Horror, Vampire / Urban Noir, Sci-Fi / Space Opera, Modern Conspiracy and Post-Apocalyptic cultures without local tables use generic fantasy syllables; review the Usage Suggestions and any Offline Tables notice.",
       },
       {
         title: "Copy the shortlist into the right campaign records",

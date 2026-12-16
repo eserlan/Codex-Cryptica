@@ -247,4 +247,16 @@ describe("dungeon genre coverage", () => {
       }
     }
   });
+
+  it("maps legacy Vampire / Gothic Noir to Gothic Horror and vampire to Vampire / Urban Noir", () => {
+    expect(forGenre(DUNGEON_GENRE_TABLES as any, "Vampire / Gothic Noir")).toBe(
+      DUNGEON_GENRE_TABLES["Gothic Horror"],
+    );
+    expect(forGenre(DUNGEON_GENRE_TABLES as any, "vampire")).toBe(
+      DUNGEON_GENRE_TABLES["Vampire / Urban Noir"],
+    );
+    expect(forGenre(DUNGEON_GENRE_TABLES as any, "nonexistent-genre")).toBe(
+      DUNGEON_GENRE_TABLES["Fantasy"],
+    );
+  });
 });

@@ -459,88 +459,174 @@ A brief overview of rusted journals, survivor diaries, or scrap maps.`,
 
 export const HORROR_TEMPLATES: Record<string, string> = {
   character: `## Summary
-A brief overview of who this subject is and their place in the dark underbelly.
+A brief overview of who this person is and the shadow hanging over them.
 
-## Embrace & Origin
-When they were embraced, their clan or lineage, and who embraced them (their Sire).
+## Lineage & Affliction
+Their family name, hereditary burden, curse, or harrowing brush with the supernatural.
 
 ## Appearance
-Their physical features, how they conceal their monstrous nature, and sensory hallmarks (e.g., cold touch, crimson eyes).
+Distinctive gothic attire, pallor, scars, or sensory hallmarks (scent of grave dirt, cold clasp, candle wax).
 
-## Condition & Humanity
-Their remaining connection to humanity, and their current beast or predation temperaments.
+## Demeanour & Moral Weight
+What keeps their conscience intact, and the temptation or madness slowly eroding their resolve.
 
 ## Personality & Voice
-Temperament, conversational habits, speech rhythm, predatory tells, and in-character behavior rules.
+Temperament, formal or antiquated cadences, conversational tells, and in-character behaviour rules.
 
-## Knowledge & Expertise
-What occult lore, blood disciplines, or forbidden histories does this character know? What eldritch truths are still beyond them — concealed by elder kindred or sealed in untranslated grimoires?
+## Occult Knowledge & Secrets
+Forbidden texts, parish rumours, ancestral sins, and eldritch truths kept hidden behind locked study doors.
 
-## Disciplines & Powers
-Supernatural abilities, blood magic, or physical gifts of the blood.
+## Marks, Relics & Afflictions
+Supernatural gifts, silvered heirlooms, curses carried in the blood, or dark pacts.
 
-## Blood Bonds & Allies
-Who is bound to them, their touchstones, or coterie ties.
+## Patrons, Rivals & Debts
+Who protects or hunts them, blood debts owed, and tragic family ties.
 
-## Secrets & Gehenna Signs
-Dark occult secrets, hidden sins, or portents of the end.
+## Hidden Sin & Omens
+Unspoken crimes, prophetic nightmares, or portents pointing toward catastrophe.
 
 ## Story Hooks
-Whispers at Elysium, suspicious nocturnal activities, or hunting ground disputes.`,
+Candlelit rumours at the manor, missing heirs, or nocturnal sightings near the parish crypt.`,
 
   faction: `## Summary
-A brief overview of this dark coven, secret cult, or vampire coterie.
+A brief overview of this occult order, secret society, or cursed aristocratic circle.
 
 ## Dark Agendas & Oaths
-Unholy mission, blood oaths, and occult beliefs.
+Unholy mission, ancestral oaths, and occult beliefs.
 
 ## Forbidden Archives & Relics
-Cursed texts, blood gems, or unholy artifacts commanded.
+Cursed texts, sealed letters, or haunted heirlooms guarded by the order.
 
-## Rites & Blood Magic
-Rituals performed, occult sacrifices, and seasonal ceremonies.`,
+## Rites & Occult Practices
+Rituals performed in private chapels, midnight vigils, and inherited taboos.`,
 
   location: `## Summary
-A brief description of this gothic manor, flooded crypt, or dark alley.
+A brief description of this gothic manor, flooded crypt, or mist-shrouded parish.
 
 ## Sensory & Occult Atmosphere
-Hallmarks (smells, cold spots), local ambient dread, and active magical wards.
+Hallmarks (damp stone, tallow smoke, cold spots), ambient dread, and forgotten wards.
 
 ## Hidden Altars & Crypts
-Secret rooms, sacrificial chambers, and resting places of ancient evils.`,
+Bricked-up cellars, family tombs, and locked study passages.`,
 
   item: `## Summary
-A brief description of this cursed relic, forbidden tome, or occult weapon.
+A brief description of this cursed relic, forbidden tome, or silvered weapon.
 
 ## Curses & Dark Blessings
-Supernatural properties, costs of usage, and ritual bonds.
+Supernatural properties, costs of use, and ritual bonds.
 
 ## History of Bloodshed
-Past sacrifices, notable owners, and tragic legends surrounding the item.`,
+Past keepers, estate tragedies, and dark legends surrounding the item.`,
 
   event: `## Summary
-A brief overview of this unholy ritual, demonic eclipse, or dark sacrifice.
+A brief overview of this forbidden ritual, lunar eclipse, or reckoning.
 
-## Stellar Alignment & Phase
-The celestial positioning required for the event's success.
+## Omens & Timing
+The bell, season, or celestial alignment tied to the gathering.
 
 ## Sequence of Rites
-Step-by-step unholy rituals, incantations, and blood sacrifices.`,
+Step-by-step occult rituals, vows, and harrowing consequences.`,
 
   creature: `## Summary
-A brief description of this demon, feral ghoul, or cosmic terror.
+A brief description of this revenant, stalking beast, or cursed horror.
 
-## Unholy classification
-Eldritch category, origin plane, and banishment difficulty.
+## Unholy Classification
+Supernatural origin, folklore name, and vulnerability to iron, silver, or consecrated rites.
 
-## Predatory Powers & Sins
-Terror auras, mind-flaying spells, or necrotic touches.
+## Predatory Powers & Dread
+Terror presence, blood-draining instincts, or necrotic touch.
 
 ## Methods of Banishment
-Wards, sacred objects, or specific holy rituals required.`,
+Wards, consecrated ground, or specific ancestral rites required to destroy it.`,
 
   note: `## Summary
-A brief overview of bloodstained journals, occult symbols, or logs.`,
+A brief overview of confession letters, parish registers, or occult notes.`,
+};
+
+export const VAMPIRE_TEMPLATES: Record<string, string> = {
+  character: `## Summary
+A brief overview of who this Kindred or mortal operator is and where they stand in the city's night society.
+
+## Embrace & Lineage
+When they were embraced, their clan or bloodline, and who sired or bound them.
+
+## Appearance
+Nocturnal style, urban camouflage, and subtle predatory tells (cold touch, unwavering gaze).
+
+## Condition & Humanity
+What mortal touchstones keep them grounded, and how close their inner Hunger sits to the surface.
+
+## Personality & Voice
+Temperament, nocturnal poise, guarded speech habits, and social tells at Elysium.
+
+## Knowledge & Territory
+What blood politics, city rack secrets, or mortal police cover-ups they know—and what older conspiracies remain sealed.
+
+## Blood Powers & Assets
+Disciplines, ghouls, shell accounts, safe havens, or hidden armour caches.
+
+## Boons, Touchstones & Coterie
+Unpaid blood-boons, living touchstones, coterie loyalties, and dangerous rivals.
+
+## Masquerade & Secrets
+Breaches they helped bury, secret blood-debts, or blackmail waiting to leak before dawn.
+
+## Story Hooks
+Whispers in an Elysium backroom, missing blood shipments, or contested feeding turf.`,
+
+  faction: `## Summary
+A brief overview of this coterie, blood-court clique, or nocturnal syndicate.
+
+## Agendas & Blood-Boons
+Territorial ambitions, political debts, and Elysium manoeuvring.
+
+## Havens, Fronts & Assets
+Nightclubs, cold-storage clinics, shell corporations, and bribed mortal officials.
+
+## Masquerade Protocols
+Cover stories, cleanup crews, and how breaches are silenced before sunrise.`,
+
+  location: `## Summary
+A brief description of this neon nightclub, Elysium lounge, or fortified subterranean haven.
+
+## Nocturnal Atmosphere & Security
+Lighting, mortal crowd vs hidden Kindred rooms, surveillance blind spots, and dawn lockdowns.
+
+## Secrets & Back Channels
+Bolt-holes into subway tunnels, cold-storage vaults, and private meeting booths.`,
+
+  item: `## Summary
+A brief description of this blood-court relic, coded ledger, or forged identity dossier.
+
+## Properties & Taboos
+Occult effects, blood-bound safeguards, and risks if exposed to mortal authorities.
+
+## Chain of Custody
+Previous sires, harpies, or couriers who paid dearly to hold it.`,
+
+  event: `## Summary
+A brief overview of this Elysium convocation, Blood Hunt, or midnight truce summit.
+
+## Timing & Cover Story
+The mortal charity gala, nightclub opening, or blackout staging the gathering.
+
+## Protocol & Flashpoints
+Host guarantees, armed enforcers, and what sparks open bloodshed before dawn.`,
+
+  creature: `## Summary
+A brief description of this feral wight, blood-warped ghoul, or urban night predator.
+
+## Origin & Hunger
+How prolonged deprivation or reckless blood magic twisted them beyond mortal likeness.
+
+## Hunting Patterns
+Roosting tunnels, stealth habits, and lethal nocturnal ambush tactics.
+
+## Weaknesses & Containment
+Sunlight, fire, stakes, or blood-line rituals needed to put it down permanently.`,
+
+  note: `## Summary
+A brief overview of burned burner-phone logs, Elysium decrees, or coroner memos.`,
 };
 
 export const FALLOUT_TEMPLATES: Record<string, string> = {
@@ -790,6 +876,7 @@ const THEME_TEMPLATE_MAP: Record<string, Record<string, string>> = {
   cyberpunk: CYBERPUNK_TEMPLATES,
   apocalyptic: APOCALYPTIC_TEMPLATES,
   horror: HORROR_TEMPLATES,
+  vampire: VAMPIRE_TEMPLATES,
   fallout: FALLOUT_TEMPLATES,
   starwars: STARWARS_TEMPLATES,
   startrek: STARTREK_TEMPLATES,

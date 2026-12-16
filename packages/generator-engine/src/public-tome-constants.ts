@@ -32,11 +32,17 @@ export const tomeConfig = {
       "Cryptographic Manifesto",
       "CEO's Personal Datapad",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "Family Confession & Journal",
       "Inherited Bloodline Chronicle",
       "Forbidden Correspondence",
       "Coroner's Suppressed Diary",
+    ],
+    "Vampire / Urban Noir": [
+      "Elysium Black-Book Ledger",
+      "Nightclub Courier Manifest",
+      "Morgue Chain-of-Custody File",
+      "Encrypted Haven Lease Archive",
     ],
     "Cosmic Horror": [
       "Blasphemous Translation",
@@ -130,6 +136,12 @@ export const tomeConfig = {
       "Scorched Parchment Roll",
       "Wax-tablet Ledger",
     ],
+    "Vampire / Urban Noir": [
+      "Leather-bound Ledger",
+      "Water-damaged Pocket Notebook",
+      "Redacted Manilla Dossier",
+      "Encrypted Burn-Drive & Printout",
+    ],
   } as Record<string, string[]>,
   raritiesByTheme: {
     "Classic Fantasy": [
@@ -148,6 +160,12 @@ export const tomeConfig = {
       "Active Cult / Secret Society",
       "Cathedral / Temple Undercroft",
       "Smugglers' Auction House",
+    ],
+    "Vampire / Urban Noir": [
+      "Prince's Private Vault",
+      "Hospital Morgue Evidence Room",
+      "After-Hours Club Back Office",
+      "Condemned Subway Relay Vault",
     ],
   } as Record<string, string[]>,
   languagesByTheme: {
@@ -187,11 +205,17 @@ export const tomeConfig = {
       "Testament of the Silt Covenant",
       "De Vermis Subterraneis (Fragmentary 1684 Octavo)",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "The Confessions of Julian Blackwood (1812)",
       "Anatomical Studies of the House of Valois",
       "The Redacted Diary of Sister Beatrice",
       "Ledger of the Forgotten Bloodlines",
+    ],
+    "Vampire / Urban Noir": [
+      "The Precinct 4 Cold-Storage Manifest (1998)",
+      "Ledger of Blood-Boons: Eastside Chapter",
+      "Coroner's Memo on the Velvet Lounge Fire",
+      "The Redacted Registry of Night-Shift Couriers",
     ],
     "Modern Conspiracy": [
       "Operation Deep Threshold: Field Debriefing (1967)",
@@ -334,11 +358,17 @@ export const tomeConfig = {
       "The collapsed observatory in the Crag of Weeping",
       "The submerged library of Old Vorst",
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       "The sealed mausoleum of the House of Valois",
       "The flooded charnel house behind Saint Jude's Chapel",
       "The bricked-up cellar of Blackwood Manor",
       "The anatomical theatre at the Old Infirmary",
+    ],
+    "Vampire / Urban Noir": [
+      "The locked evidence room beneath Precinct 4",
+      "The sub-basement walk-in vault of Velvet Lounge",
+      "The decommissioned tunnel siding under Central Station",
+      "The private study behind the Prince's penthouse gallery",
     ],
     "Modern Conspiracy": [
       "The decommissioned radar bunker at Site 14",
@@ -505,7 +535,7 @@ export const tomeConfig = {
         clue: "A dated eclipse observation could only have been made under summer skies at the recorded latitude",
       },
     ],
-    "Vampire / Gothic Noir": [
+    "Gothic Horror": [
       {
         claim:
           "The family chronicle states that the direct bloodline perished without heirs during the winter epidemic",
@@ -514,6 +544,17 @@ export const tomeConfig = {
         truth:
           "The sole surviving heir was placed in the care of the county orphanage under an assumed maternal surname",
         clue: "A tipped-in baptismal leaf whose wax seal was applied over scraped, bleached parchment",
+      },
+    ],
+    "Vampire / Urban Noir": [
+      {
+        claim:
+          "The precinct cold-storage manifest logs every unidentified body as cremated after seventy-two hours",
+        deception:
+          "The night coroner stamped destruction codes on three bodies that were actually wheeled into a private ambulance bay",
+        truth:
+          "All three victims survived the attack and were moved to a private safehouse beneath Eastside Docks",
+        clue: "Sequential disposal voucher numbers whose courier signatures all come from an out-of-commission precinct stamp",
       },
     ],
     "Modern Conspiracy": [

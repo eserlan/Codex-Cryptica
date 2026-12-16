@@ -30,7 +30,8 @@ export const ADVENTURE_GENRE_TABLES: Record<string, AdventureGenreTables> = {
   "Sci-Fi / Space Opera": sciFiAdventureTables,
   "Cyberpunk / Corporate": cyberpunkAdventureTables,
   "Post-Apocalyptic": postApocAdventureTables,
-  "Vampire / Gothic Noir": vampireAdventureTables,
+  "Gothic Horror": gothicHorrorAdventureTables,
+  "Vampire / Urban Noir": vampireAdventureTables,
   Pirate: pirateAdventureTables,
   "Western / Frontier": westernAdventureTables,
   Steampunk: steampunkAdventureTables,
@@ -39,8 +40,6 @@ export const ADVENTURE_GENRE_TABLES: Record<string, AdventureGenreTables> = {
   "Space Opera Resistance": spaceOperaResistanceAdventureTables,
   "Optimistic Exploration Sci-Fi": optimisticSciFiAdventureTables,
   "Space Western": spaceWesternAdventureTables,
-  // Gothic Horror maps to the Vampire/Gothic Noir table for dungeon parity.
-  "Gothic Horror": gothicHorrorAdventureTables,
   "Cosmic Horror": cosmicHorrorAdventureTables,
   "Superhero / Comic Book": superheroAdventureTables,
 };

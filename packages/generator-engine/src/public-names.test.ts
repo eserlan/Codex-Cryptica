@@ -367,4 +367,19 @@ describe("rollNames follows the name type for fantasy cultures", () => {
     for (const ending of new Set(endings))
       expect(endings.filter((e) => e === ending).length).toBeLessThanOrEqual(2);
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir culture pools", () => {
+    expect(nameGeneratorConfig.culturesByTheme["Gothic Horror"]).toContain(
+      "Victorian English",
+    );
+    expect(
+      nameGeneratorConfig.culturesByTheme["Vampire / Urban Noir"],
+    ).toContain("Street Handle");
+    expect(
+      nameGeneratorConfig.culturesByTheme["Vampire / Urban Noir"],
+    ).not.toContain("Victorian English");
+    expect(
+      nameGeneratorConfig.culturesByTheme["Vampire / Gothic Noir"],
+    ).toBeUndefined();
+  });
 });

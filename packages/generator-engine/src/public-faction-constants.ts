@@ -92,7 +92,8 @@ const FACTION_VIBE_GROUP: Record<string, FactionVibeGroup> = {
   "Space Opera Resistance": "technological",
   "Optimistic Exploration Sci-Fi": "technological",
   "Space Western": "technological",
-  "Vampire / Gothic Noir": "occult",
+  "Gothic Horror": "occult",
+  "Vampire / Urban Noir": "occult",
   "Cosmic Horror": "occult",
   Steampunk: "steampunk",
   "Post-Apocalyptic": "post-apocalyptic",
@@ -115,7 +116,8 @@ export const factionConfig = {
     "Classic Fantasy",
     "Pirate",
     "Cyberpunk / Corporate",
-    "Vampire / Gothic Noir",
+    "Gothic Horror",
+    "Vampire / Urban Noir",
     "Cosmic Horror",
     "Sci-Fi / Space Opera",
     "Modern Conspiracy",
@@ -166,15 +168,25 @@ export const factionConfig = {
       "Megacorp Subsidiary",
       "Intelligence Bureau",
     ],
-    "Vampire / Gothic Noir": [
-      "Vampire Court",
+    "Gothic Horror": [
       "Secret Society",
       "Occult Order",
       "Corrupt Nobility",
-      "Detective Agency",
-      "Criminal Syndicate",
       "Cult of the Damned",
       "Ecclesiastical Order",
+      "Vampire Hunter Lodge",
+      "Apothecary Guild",
+      "Sanitarium Board",
+    ],
+    "Vampire / Urban Noir": [
+      "Vampire Court",
+      "Vampire Coven",
+      "Secret Society",
+      "Detective Agency",
+      "Criminal Syndicate",
+      "Elysium Council",
+      "Blood Broker Ring",
+      "Occult Think-Tank",
     ],
     "Cosmic Horror": [
       "Research Society",
@@ -342,12 +354,20 @@ export const factionConfig = {
       "Cross-city underground",
       "Multi-city corporate reach",
     ],
-    "Vampire / Gothic Noir": [
-      "Single city underbelly",
+    "Gothic Horror": [
       "Hidden manor & surrounds",
+      "Isolated parish",
       "Shadow trade network",
-      "Metropolitan high society",
+      "Cursed province",
       "Regional shadow court",
+      "Continental blood compact",
+    ],
+    "Vampire / Urban Noir": [
+      "Single city underbelly",
+      "Metropolitan high society",
+      "Underground night-market",
+      "Shadow trade network",
+      "Metropolitan rack network",
       "Continental blood compact",
     ],
     "Cosmic Horror": [
@@ -464,13 +484,21 @@ export const factionConfig = {
       "Acquire the encryption keys to the city's surveillance backbone.",
       "Undercut a competitor's street supply chain and absorb their territory.",
     ],
-    "Vampire / Gothic Noir": [
-      "Blood-bind the city council before the rival clan gains a foothold.",
+    "Gothic Horror": [
+      "Uncover the buried lineage covenant before the manor passes to a rival heir.",
       "Recover the shattered tome that names every hidden bloodline in the region.",
-      "Monopolize the underground blood supply before winter cuts off deliveries.",
-      "Eliminate the inquisitor cell closing in on their primary haven.",
+      "Silence the inquisitor cell closing in on the parish crypt.",
       "Awaken a dormant elder whose knowledge could shift the balance of power.",
+      "Bind the cathedral bells with blood-silver before the solstice eclipse.",
+      "Buy up every foreclosed estate bordering the misty moor.",
+    ],
+    "Vampire / Urban Noir": [
+      "Blood-bind the city council before the rival clan gains a foothold.",
+      "Monopolize the underground blood supply before winter cuts off deliveries.",
       "Rewrite the Masquerade record to erase a recent, very public incident.",
+      "Blackmail the precinct captain to bury nocturnal homicide files.",
+      "Seize the downtown hospital cold-storage wing via shell clinics.",
+      "Trap a rival primogen in a daylight corporate raid.",
     ],
     "Cosmic Horror": [
       "Secure every surviving copy of a field report before it reaches the public archive.",
@@ -652,8 +680,10 @@ export const FACTION_THEME_VOICE: Record<string, string> = {
     "system-neutral pirate adventure — crews, privateers, merchant companies, port authorities, island communities, sea cults, and contested trade routes",
   "Cyberpunk / Corporate":
     "near-future cyberpunk — megacorporations, street gangs, hackers, corporate espionage, neon-lit dystopia",
-  "Vampire / Gothic Noir":
-    "gothic horror — vampire covens, inquisitions, decadent aristocracy, forbidden rites, candlelit conspiracies",
+  "Gothic Horror":
+    "19th-century gothic horror — decaying estates, witch-hunter lodges, decadent aristocracy, cursed parishes, and candlelit conspiracies",
+  "Vampire / Urban Noir":
+    "modern vampire urban noir — Kindred Elysium courts, blood syndicates, masquerade cleaners, neon nightclubs, and nocturnal turf politics",
   "Sci-Fi / Space Opera":
     "science fiction space opera — stellar federations, alien factions, interstellar trade, colony politics, advanced technology",
   "Modern Conspiracy":

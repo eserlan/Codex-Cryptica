@@ -41,7 +41,10 @@ describe("one-shot seed pools", () => {
     expect(seedKeyForGenre("Post-Apocalyptic")).toBe("wasteland");
     expect(seedKeyForGenre("Western / Frontier")).toBe("frontier");
     expect(seedKeyForGenre("Classic Fantasy")).toBe("fantasy");
+    expect(seedKeyForGenre("Gothic Horror")).toBe("darkfantasy");
     expect(seedKeyForGenre("Vampire / Gothic Noir")).toBe("darkfantasy");
+    expect(seedKeyForGenre("Vampire / Urban Noir")).toBe("modern");
+    expect(seedKeyForGenre("vampire")).toBe("modern");
     expect(seedKeyForGenre("Cosmic Horror")).toBe("horror");
     expect(seedKeyForGenre("Something new")).toBe("fantasy");
   });

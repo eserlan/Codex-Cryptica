@@ -1169,4 +1169,29 @@ describe("extractHeistNames", () => {
     };
     expect(extractHeistNames(output)).toEqual([]);
   });
+
+  it("splits Gothic Horror and Vampire / Urban Noir targets and resolves legacy alias", () => {
+    const legacy = buildHeistPrompt(
+      { genre: "Vampire / Gothic Noir" },
+      "",
+      seededRng(3),
+    );
+    expect(legacy.resolved.genre).toBe("Gothic Horror");
+    expect(heistConfig.targetTypesByTheme["Gothic Horror"]).toContain(
+      legacy.resolved.targetType,
+    );
+
+    const urban = buildHeistPrompt(
+      { genre: "Vampire / Urban Noir" },
+      "",
+      seededRng(3),
+    );
+    expect(urban.resolved.genre).toBe("Vampire / Urban Noir");
+    expect(heistConfig.targetTypesByTheme["Vampire / Urban Noir"]).toContain(
+      urban.resolved.targetType,
+    );
+    expect(
+      heistConfig.targetTypesByTheme["Vampire / Urban Noir"],
+    ).not.toContain("Ancestral Crypt");
+  });
 });

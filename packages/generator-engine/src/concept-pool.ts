@@ -13,6 +13,8 @@ const GENRE_FAMILY = new Map<string, GenreFamily>([
   ["Pirate", "pre-industrial"],
   ["Western / Frontier", "pre-industrial"],
   ["Steampunk", "pre-industrial"],
+  ["Gothic Horror", "gothic"],
+  ["Vampire / Urban Noir", "gothic"],
   ["Vampire / Gothic Noir", "gothic"],
   ["Cosmic Horror", "gothic"],
   ["Modern Conspiracy", "modern"],

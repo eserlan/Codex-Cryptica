@@ -29,9 +29,34 @@ export type { DungeonGenreTables } from "./dungeon/genre-types";
  * separate copies with different fallbacks the dropdown offered options the
  * engine would never pick on its own.
  */
+const DUNGEON_GENRE_ALIASES: Readonly<Record<string, string>> = {
+  "vampire / gothic noir": "Gothic Horror",
+  "gothic horror": "Gothic Horror",
+  "gothic noir": "Gothic Horror",
+  horror: "Gothic Horror",
+  horror_light: "Gothic Horror",
+  "blood & noir": "Gothic Horror",
+  "archival dossier": "Gothic Horror",
+  vampire: "Vampire / Urban Noir",
+  vampire_light: "Vampire / Urban Noir",
+  "vampire / urban noir": "Vampire / Urban Noir",
+  "urban noir": "Vampire / Urban Noir",
+  "crimson velvet": "Vampire / Urban Noir",
+  "nocturne dossier": "Vampire / Urban Noir",
+};
+
+function resolveDungeonGenreAlias(genre: string): string {
+  const key = genre.trim().toLowerCase();
+  return Object.hasOwn(DUNGEON_GENRE_ALIASES, key)
+    ? DUNGEON_GENRE_ALIASES[key]
+    : genre;
+}
+
 export function forGenre<T>(record: Record<string, T[]>, genre: string): T[] {
+  const aliased = resolveDungeonGenreAlias(genre);
   return (
     record[genre] ??
+    record[aliased] ??
     record[genre.replace(/^Classic /, "")] ??
     record[genre.replace(/ \/ .*/, "")] ??
     record["Fantasy"] ??
@@ -41,8 +66,10 @@ export function forGenre<T>(record: Record<string, T[]>, genre: string): T[] {
 
 /** Resolve the whole table set for a theme label, using the same aliasing as forGenre. */
 export function forGenreTables(genre: string) {
+  const aliased = resolveDungeonGenreAlias(genre);
   return (
     DUNGEON_GENRE_TABLES[genre] ??
+    DUNGEON_GENRE_TABLES[aliased] ??
     DUNGEON_GENRE_TABLES[genre.replace(/^Classic /, "")] ??
     DUNGEON_GENRE_TABLES[genre.replace(/ \/ .*/, "")] ??
     DUNGEON_GENRE_TABLES["Fantasy"]

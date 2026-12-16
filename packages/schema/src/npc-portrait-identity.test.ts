@@ -6,6 +6,7 @@ import {
   buildNpcSubjectText,
   buildNpcVisualIdentityMessages,
   extractExplicitAncestry,
+  genreStyleBucket,
   getNpcVisualIdentityJsonSchema,
   summarizeNpcVisualIdentity,
   validateNpcPortraitEnrichment,
@@ -1326,5 +1327,24 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
         expect(rejected.issues.join(" ")).toContain('age axis "young"');
       }
     }
+  });
+
+  it("classifies urban-noir as tech for modern attire and guides vampiric traits without overriding requested complexions", () => {
+    expect(genreStyleBucket("urban-noir")).toBe("tech");
+    expect(genreStyleBucket("horror")).toBe("historical");
+
+    const messages = buildNpcVisualIdentityMessages({
+      genre: "urban-noir",
+      archetype: "vampire-enforcer",
+      requiredPrimary: ["vampire", "enforcer"],
+      requiredDemographic: ["adult", "female", "deep brown skin"],
+      optionalCues: ["leather-jacket"],
+      composition: BASE_COMPOSITION,
+    });
+    const systemPrompt = messages[0]?.content ?? "";
+    expect(systemPrompt).toContain("vampire/dhampir/revenant/thin-blood/ghoul");
+    expect(systemPrompt).toContain(
+      "preserving any explicitly requested skin tone or complexion faithfully",
+    );
   });
 });

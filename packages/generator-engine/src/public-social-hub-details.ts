@@ -56,7 +56,8 @@ const SIGNATURE_BY_GENRE: Record<string, string> = {
   "Sci-Fi":
     "Station-distilled spirits flavoured to taste like a planet nobody here has visited",
   Modern: "Bottomless filter coffee and a back room with no cameras",
-  Horror: "A house red so dark it stains the glass",
+  Horror: "Spiced claret and tallow candles in crooked brass holders",
+  Vampire: "A house red so dark it stains the glass",
   "Cosmic Horror":
     "Strong black tea and a logbook where guests are asked to record their dreams",
   "Post-Apocalyptic":
@@ -75,7 +76,10 @@ const SIGNATURE_BY_GENRE: Record<string, string> = {
 };
 
 /** Genres without their own name pool borrow the closest one. */
-const NAME_POOL_ALIASES: Record<string, string> = { Lancer: "Sci-Fi" };
+const NAME_POOL_ALIASES: Record<string, string> = {
+  Lancer: "Sci-Fi",
+  Vampire: "Modern",
+};
 
 const REGULAR_NOTES: readonly ((clientele: string) => string)[] = [
   (c) =>

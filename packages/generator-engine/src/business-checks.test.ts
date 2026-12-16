@@ -578,6 +578,7 @@ describe("the regression matrix of businesses (offline consistency)", () => {
     ["Bioengineering clinic", "Cyberpunk / Corporate"],
     ["Starship repair yard", "Sci-Fi / Space Opera"],
     ["Newspaper", "Steampunk"],
+    ["Temple hospice", "Gothic Horror"],
     ["Temple hospice", "Vampire / Gothic Noir"],
   ];
   it.each(matrix)(

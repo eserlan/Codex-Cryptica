@@ -414,7 +414,7 @@ export function getGateTemplates(
   if (/cyber|modern/i.test(genre)) {
     return GATE_TEMPLATES_BY_GENRE["Cyberpunk / Corporate"];
   }
-  if (/horror|vampire|dark/i.test(genre)) {
+  if (/horror|gothic|vampire|dark/i.test(genre)) {
     return GATE_TEMPLATES_BY_GENRE["Cosmic Horror"];
   }
   return GATE_TEMPLATES_BY_GENRE["Classic Fantasy"];

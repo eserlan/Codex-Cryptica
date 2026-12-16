@@ -257,12 +257,22 @@ describe("buildVillainPrompt", () => {
     expect(userMessage).not.toContain("Domains used in this session");
   });
 
-  it("reuses the canonical 15-theme genre vocabulary", () => {
+  it("reuses the canonical 16-theme genre vocabulary and resolves legacy alias", () => {
     expect(villainConfig.genres).toContain("Classic Fantasy");
     expect(villainConfig.genres).toContain("Cyberpunk / Corporate");
+    expect(villainConfig.genres).toContain("Gothic Horror");
+    expect(villainConfig.genres).toContain("Vampire / Urban Noir");
     expect(villainConfig.genres).toContain("Space Western");
     expect(villainConfig.genres).toContain("Superhero / Comic Book");
-    expect(villainConfig.genres.length).toBe(15);
+    expect(villainConfig.genres.length).toBe(16);
+
+    expect(
+      buildVillainPrompt({ genre: "Vampire / Gothic Noir" }, "", seededRng(2))
+        .resolved.genre,
+    ).toBe("Gothic Horror");
+    expect(
+      buildVillainPrompt({ genre: "vampire" }, "", seededRng(2)).resolved.genre,
+    ).toBe("Vampire / Urban Noir");
   });
 });
 

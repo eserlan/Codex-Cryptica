@@ -25,19 +25,22 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
     purposesByGenre: {
       Fantasy: ["Temple & Shrine", "Fortress & Citadel"],
       "Cyberpunk / Corporate": ["Data Vault & Archive", "Fortress & Citadel"],
-      "Vampire / Gothic Noir": ["Ancestral Mausoleum", "Temple & Shrine"],
+      "Gothic Horror": ["Ancestral Mausoleum", "Temple & Shrine"],
+      "Vampire / Urban Noir": ["Ancestral Mausoleum", "Temple & Shrine"],
     },
     currentStatesByGenre: {
       Fantasy: ["Active Monster Lair", "Abandoned Ruins"],
       "Cyberpunk / Corporate": ["Overrun by Squatters", "Abandoned Ruins"],
-      "Vampire / Gothic Noir": ["Abandoned Ruins", "Active Monster Lair"],
+      "Gothic Horror": ["Abandoned Ruins", "Active Monster Lair"],
+      "Vampire / Urban Noir": ["Abandoned Ruins", "Active Monster Lair"],
     },
   },
   factionConfig: {
     themes: [
       "Fantasy",
       "Cyberpunk / Corporate",
-      "Vampire / Gothic Noir",
+      "Gothic Horror",
+      "Vampire / Urban Noir",
       "Sci-Fi / Space Opera",
     ],
   },
@@ -106,10 +109,10 @@ describe("DungeonFormFields theme selector", () => {
       "Choose a vibe",
     ) as HTMLSelectElement;
     await fireEvent.change(themeSelect, {
-      target: { value: "Vampire / Gothic Noir" },
+      target: { value: "Gothic Horror" },
     });
 
-    expect(themeSelect.value).toBe("Vampire / Gothic Noir");
+    expect(themeSelect.value).toBe("Gothic Horror");
   });
 
   it("leaves the selected theme untouched when Surprise Me is clicked", async () => {

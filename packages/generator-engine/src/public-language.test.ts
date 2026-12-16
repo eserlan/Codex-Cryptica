@@ -218,3 +218,27 @@ test("generateLanguageLocal includes a genre-specific vocabulary concept", () =>
   });
   expect(pirate.content).toContain("crew-oath");
 });
+
+test("splits Gothic Horror and Vampire / Urban Noir languages and aliases legacy theme", () => {
+  expect(languageConfig.genres).toContain("Gothic Horror");
+  expect(languageConfig.genres).toContain("Vampire / Urban Noir");
+  expect(languageConfig.genres).not.toContain("Vampire / Gothic Noir");
+
+  const legacy = generateLanguageLocal({
+    genre: "Vampire / Gothic Noir",
+    tone: "Ancient & Formal",
+    role: "Sacred / Ritual Tongue",
+    structure: "Suffix-heavy",
+  });
+  expect(legacy.languageProfile?.inputs.genre).toBe("Gothic Horror");
+  expect(legacy.content).toContain("bloodline");
+
+  const urban = generateLanguageLocal({
+    genre: "Vampire / Urban Noir",
+    tone: "Shadowy & Whispered",
+    role: "Thieves' Cant",
+    structure: "Compound Words",
+  });
+  expect(urban.languageProfile?.inputs.genre).toBe("Vampire / Urban Noir");
+  expect(urban.content).toContain("masquerade");
+});

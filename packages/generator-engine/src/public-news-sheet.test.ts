@@ -181,4 +181,14 @@ describe("Superhero theme regression (#3108)", () => {
     expect(out.type).toBe("note");
     expect(out.content).toBeTruthy();
   });
+
+  it("offers distinct Vampire urban-noir publication types alongside Horror", () => {
+    expect(newsSheetConfig.genres).toContain("Vampire");
+    expect(newsSheetConfig.publicationTypesByGenre.Vampire).toContain(
+      "Encrypted Elysium courier",
+    );
+    expect(newsSheetConfig.publicationTypesByGenre.Horror).not.toContain(
+      "Encrypted Elysium courier",
+    );
+  });
 });

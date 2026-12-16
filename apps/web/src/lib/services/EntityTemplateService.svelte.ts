@@ -6,6 +6,7 @@ import {
   CYBERPUNK_TEMPLATES,
   APOCALYPTIC_TEMPLATES,
   HORROR_TEMPLATES,
+  VAMPIRE_TEMPLATES,
   FALLOUT_TEMPLATES,
   STARWARS_TEMPLATES,
   STARTREK_TEMPLATES,
@@ -173,6 +174,12 @@ export class EntityTemplateService {
       HORROR_TEMPLATES[normalizedType] !== undefined
     ) {
       return HORROR_TEMPLATES[normalizedType];
+    }
+    if (
+      baseThemeId === "vampire" &&
+      VAMPIRE_TEMPLATES[normalizedType] !== undefined
+    ) {
+      return VAMPIRE_TEMPLATES[normalizedType];
     }
     if (
       baseThemeId === "fallout" &&

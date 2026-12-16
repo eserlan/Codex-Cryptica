@@ -22,12 +22,17 @@ describe("Generator hubs", () => {
     expect(link.querySelector("span.font-header")).toBeTruthy();
   });
 
-  it("keeps the cosmic-horror hub distinct from the vampire hub", () => {
+  it("keeps the cosmic-horror, gothic-horror, and vampire hubs distinct", () => {
     render(Page);
 
     expect(
       screen.getByRole("link", { name: /vampire hub/i }).getAttribute("href"),
     ).toBe("/generators/vampire");
+    expect(
+      screen
+        .getByRole("link", { name: /gothic horror hub/i })
+        .getAttribute("href"),
+    ).toBe("/generators/gothic-horror");
   });
 });
 
