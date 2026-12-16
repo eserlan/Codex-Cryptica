@@ -98,8 +98,8 @@ test.describe("Oracle Image Generation", () => {
     });
 
     // Wait for detail panel to open
-    const dropZone = page.locator("[aria-label='Image drop zone']");
-    await expect(dropZone).toBeVisible({
+    const detailPanel = page.getByTestId("entity-detail-panel");
+    await expect(detailPanel).toBeVisible({
       timeout: 15000,
     });
 
@@ -114,7 +114,7 @@ test.describe("Oracle Image Generation", () => {
     });
 
     // 2. Drop a synthetic image file onto the detail panel
-    await dropZone.evaluate((zone) => {
+    await detailPanel.evaluate((panel) => {
       const file = new File(
         [new Uint8Array([137, 80, 78, 71])],
         "synthetic.png",
@@ -123,7 +123,7 @@ test.describe("Oracle Image Generation", () => {
       const dataTransfer = new DataTransfer();
 
       dataTransfer.items.add(file);
-      zone.dispatchEvent(
+      panel.dispatchEvent(
         new DragEvent("drop", {
           bubbles: true,
           cancelable: true,
@@ -132,7 +132,11 @@ test.describe("Oracle Image Generation", () => {
       );
     });
 
-    // 3. Verify image appears in drop zone
-    await expect(dropZone.locator("img")).toBeVisible({ timeout: 10000 });
+    // 3. Verify the panel now displays the entity image.
+    await expect(
+      detailPanel.locator("img[alt='Test Drag Entity']"),
+    ).toBeVisible({
+      timeout: 10000,
+    });
   });
 });

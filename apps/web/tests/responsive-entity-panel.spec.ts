@@ -170,7 +170,7 @@ test.describe("Responsive Entity Detail Panel", () => {
     });
   }
 
-  test("shows the large image block and the empty-text prompt without text", async ({
+  test("shows the compact artwork row and the empty-text prompt without text", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -185,6 +185,9 @@ test.describe("Responsive Entity Detail Panel", () => {
 
     const panel = page.getByTestId("entity-detail-panel");
     await expect(panel.getByText("No content yet.")).toBeVisible();
-    await expect(panel.locator("[aria-label='Image drop zone']")).toBeVisible();
+    await expect(panel.getByText("Automatic artwork")).toBeVisible();
+    await expect(
+      panel.getByRole("button", { name: "Choose artwork" }),
+    ).toBeVisible();
   });
 });
