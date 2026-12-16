@@ -277,8 +277,9 @@
               <button
                 type="button"
                 onclick={() => modalUIStore.openParentPicker(entity.id)}
-                class="touch-target flex items-center gap-1.5 text-xs text-theme-muted hover:text-theme-primary transition-colors focus:outline-none"
+                class="touch-target flex items-center gap-1.5 text-xs text-theme-text hover:text-theme-text transition-colors focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
                 title="Nest this under another entity"
+                aria-label="Set parent entity"
                 data-testid="zen-set-parent-button"
               >
                 <span

@@ -92,7 +92,11 @@ describe("ZenHeader parent selection", () => {
     // reachable here too, not only from the side panel.
     const { getByTestId, queryByTestId } = renderHeader({});
 
-    expect(getByTestId("zen-set-parent-button")).toBeTruthy();
+    const setParentButton = getByTestId("zen-set-parent-button");
+    expect(setParentButton.getAttribute("aria-label")).toBe(
+      "Set parent entity",
+    );
+    expect(setParentButton.className).toContain("focus-visible:ring-2");
     expect(queryByTestId("zen-parent-indicator")).toBeNull();
   });
 
