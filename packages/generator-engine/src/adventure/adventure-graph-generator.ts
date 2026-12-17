@@ -34,6 +34,10 @@ function cleanText(str: string | undefined): string | undefined {
   return cleaned || undefined;
 }
 
+function stripHorizonTitlePrefix(str: string): string {
+  return str.replace(/^\[Horizon\s*(?:-|—)\s*Act\s*\d+\]\s*/i, "").trim();
+}
+
 function extractTitleAndDesc(
   rawText: string,
   fallbackCategory: string,
@@ -44,7 +48,9 @@ function extractTitleAndDesc(
     clean.match(/^-(?:\s*)\*\*(.*?)\*\*(?::|-|—)?\s*([\s\S]*)$/) ||
     clean.match(/^\*\*(.*?)\*\*(?::|-|—)?\s*([\s\S]*)$/);
   if (match && match[1].trim()) {
-    const title = cleanText(match[1].trim())!;
+    const title =
+      stripHorizonTitlePrefix(cleanText(match[1].trim()) || "") ||
+      `${fallbackCategory} #${index + 1}`;
     return { title, description: cleanText(match[2].trim()) || title };
   }
 
@@ -54,14 +60,16 @@ function extractTitleAndDesc(
     firstSentenceMatch[1].trim().length > 3 &&
     firstSentenceMatch[1].trim().length < 50
   ) {
-    const title = cleanText(firstSentenceMatch[1].trim())!;
+    const title =
+      stripHorizonTitlePrefix(cleanText(firstSentenceMatch[1].trim()) || "") ||
+      `${fallbackCategory} #${index + 1}`;
     return {
       title,
       description: cleanText(firstSentenceMatch[2].trim()) || title,
     };
   }
 
-  const titleStr = clean
+  const titleStr = stripHorizonTitlePrefix(clean)
     .split(/\s+/)
     .slice(0, 4)
     .join(" ")
@@ -93,6 +101,10 @@ function applyScenarioMetadata(
     act: graphNode.act,
     tier: graphNode.tier,
     detailState: graphNode.detailState,
+    ...(graphNode.horizon ? { horizon: graphNode.horizon } : {}),
+    ...(graphNode.expandedFromPlayContext
+      ? { expandedFromPlayContext: graphNode.expandedFromPlayContext }
+      : {}),
     ...(graphNode.gatedBy ? { gatedBy: graphNode.gatedBy } : {}),
     ...(graphNode.agenda && !data.agenda ? { agenda: graphNode.agenda } : {}),
   };
@@ -113,7 +125,8 @@ function resolveScenarioNode(
 
 function parseBlockTitle(block: string, fallback: string): string {
   const m = block.match(/- \*\*(.*?)\*\*(?::| -| —|\n|$)/);
-  return cleanText(m?.[1]?.trim() || fallback)!;
+  const raw = m?.[1]?.trim() ? stripHorizonTitlePrefix(m[1].trim()) : undefined;
+  return cleanText(raw || fallback)!;
 }
 
 function parseBlockDesc(block: string): string | undefined {
@@ -528,6 +541,9 @@ export function generateAdventureGraphTopology(
       kind: "adventure",
       sourceLore: combinedText,
       scenarioGraph,
+      ...(output.adventureScenario
+        ? { adventureScenario: output.adventureScenario }
+        : {}),
     },
     createdAt: now,
     updatedAt: now,

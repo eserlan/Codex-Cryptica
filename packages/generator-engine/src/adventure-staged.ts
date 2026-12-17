@@ -44,8 +44,13 @@ import {
   runCheckedStage,
   throwIfAborted,
 } from "./staged-runtime";
-import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
+import {
+  resolveAdventurePrepMode,
+  resolveAdventureScaleProfile,
+} from "./adventure/adventure-scale";
 import { buildScenarioGraphFromStages } from "./adventure/adventure-scenario-graph";
+import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
+import { renderAdventureScenarioToOutput } from "./adventure/adventure-local-renderer";
 import {
   type CastCounts,
   type ConsequenceCounts,
@@ -263,6 +268,10 @@ async function runStaged(
   const scaleProfile = resolveAdventureScaleProfile(
     options.scale ?? resolved.scale,
   );
+  const prepMode = resolveAdventurePrepMode(
+    scaleProfile.label,
+    options.prepMode,
+  );
   const run: RunState = {
     stats,
     progress: new StagedProgress(PROGRESS_STEPS, deps.onProgress),
@@ -311,8 +320,8 @@ async function runStaged(
     run,
     "cast",
     system,
-    castMessage(prompt, prefix, contract, counts, scaleProfile),
-    (d) => checkCast(d, contract, avoid, scaleProfile),
+    castMessage(prompt, prefix, contract, counts, scaleProfile, prepMode),
+    (d) => checkCast(d, contract, avoid, scaleProfile, prepMode),
   );
   if (!cast) return stop("cast");
 
@@ -338,6 +347,7 @@ async function runStaged(
       { ...contract, ...cast.data },
       consequenceCounts,
       scaleProfile,
+      prepMode,
     ),
     (d) =>
       checkConsequences(
@@ -374,12 +384,29 @@ async function runStaged(
         resolved,
       );
       if (!parsed.rejected) {
-        parsed.output.adventureGraph = buildScenarioGraphFromStages(
+        const graph = buildScenarioGraphFromStages(
           parts.situation,
           parts.cast,
           parts.consequences,
           scaleProfile,
         );
+        const doc = buildScenarioDocumentFromStages({
+          situation: parts.situation,
+          cast: parts.cast,
+          consequences: parts.consequences,
+          options,
+          graph,
+          scaleProfile,
+        });
+        const rendered = renderAdventureScenarioToOutput(doc);
+        parsed.output =
+          prepMode === "horizon"
+            ? rendered
+            : {
+                ...parsed.output,
+                adventureGraph: doc.graph,
+                adventureScenario: doc,
+              };
       }
       return parsed;
     },

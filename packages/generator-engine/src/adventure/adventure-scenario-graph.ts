@@ -23,6 +23,7 @@ import type {
   AdventureNodeType,
 } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
+import type { AdventureHorizonSketch } from "./adventure-scenario-types";
 import {
   addUniqueScenarioEdge as addUniqueEdge,
   buildScenarioGraphFromMarkdown,
@@ -43,6 +44,8 @@ export interface AdventureScenarioNode {
   act: 1 | 2 | 3 | 4;
   tier: AdventureScenarioTier;
   detailState: AdventureScenarioDetailState;
+  horizon?: AdventureHorizonSketch;
+  expandedFromPlayContext?: string;
   gatedBy?: string;
   agenda?: string;
   isEntry?: boolean;
@@ -86,6 +89,26 @@ function clampAct(raw: unknown, fallback: 1 | 2 | 3 | 4): 1 | 2 | 3 | 4 {
   return fallback;
 }
 
+function readHorizonSketch(raw: unknown): AdventureHorizonSketch | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const hook = text(r.hook);
+  const stakes = text(r.stakes);
+  if (!hook && !stakes) return undefined;
+  const gate = text(r.gate) || undefined;
+  const factionOwner = text(r.factionOwner) || undefined;
+  return {
+    hook: hook || stakes,
+    stakes: stakes || hook,
+    ...(gate ? { gate } : {}),
+    ...(factionOwner ? { factionOwner } : {}),
+  };
+}
+
+function readDetailState(raw: unknown): AdventureScenarioDetailState {
+  return raw === "horizon" ? "horizon" : "detailed";
+}
+
 function toLocationNode(
   loc: Json,
   idx: number,
@@ -104,13 +127,15 @@ function toLocationNode(
       ? "entry"
       : "core";
   const defaultAct: 1 | 2 | 3 | 4 = isCrucible ? finalAct : isEntry ? 1 : 2;
+  const horizon = readHorizonSketch(loc.horizon);
   return {
     id: `loc-${idx}`,
     kind: "location",
     title: name,
     act: clampAct(loc.act, defaultAct),
     tier,
-    detailState: "detailed",
+    detailState: readDetailState(loc.detailState),
+    ...(horizon ? { horizon } : {}),
     ...(gatedBy ? { gatedBy } : {}),
     ...(isEntry ? { isEntry: true } : {}),
     ...(isCrucible ? { isCrucible: true } : {}),
@@ -132,13 +157,15 @@ function toNpcNode(
         locationNodes,
         `${text(npc.relation)} ${text(npc.role)}`,
       )[0];
+  const horizon = readHorizonSketch(npc.horizon);
   const node: AdventureScenarioNode = {
     id: `npc-${idx}`,
     kind: "npc",
     title: name,
-    act: baseLoc?.act ?? 2,
+    act: clampAct(npc.act, baseLoc?.act ?? 2),
     tier: baseLoc?.tier === "entry" ? "entry" : "core",
-    detailState: "detailed",
+    detailState: readDetailState(npc.detailState),
+    ...(horizon ? { horizon } : {}),
     ...(agenda ? { agenda } : {}),
   };
   const anchor =
@@ -334,13 +361,15 @@ export function buildScenarioGraphFromStages(
   const castNodes = [...locationNodes, ...npcNodes];
   rawDiscoveries.forEach((disc, idx) => {
     const title = text(disc.title) || `Clue ${idx + 1}`;
+    const horizon = readHorizonSketch(disc.horizon);
     const clueNode: AdventureScenarioNode = {
       id: `clue-${idx}`,
       kind: "clue",
       title,
-      act: 2,
+      act: clampAct(disc.act, 2),
       tier: "core",
-      detailState: "detailed",
+      detailState: readDetailState(disc.detailState),
+      ...(horizon ? { horizon } : {}),
     };
     nodes.push(clueNode);
 
@@ -393,13 +422,15 @@ export function buildScenarioGraphFromStages(
   // 4. Threats
   rawThreats.forEach((threat, idx) => {
     const title = text(threat.title) || `Threat ${idx + 1}`;
+    const horizon = readHorizonSketch(threat.horizon);
     const threatNode: AdventureScenarioNode = {
       id: `threat-${idx}`,
       kind: "threat",
       title,
-      act: 2,
+      act: clampAct(threat.act, 2),
       tier: "core",
-      detailState: "detailed",
+      detailState: readDetailState(threat.detailState),
+      ...(horizon ? { horizon } : {}),
     };
     nodes.push(threatNode);
     addUniqueEdge(edges, {
@@ -425,13 +456,15 @@ export function buildScenarioGraphFromStages(
   const crucibleNodes = locationNodes.filter((l) => l.tier === "crucible");
   rawOutcomes.forEach((outcome, idx) => {
     const title = text(outcome.title) || `Outcome ${idx + 1}`;
+    const horizon = readHorizonSketch(outcome.horizon);
     const outcomeNode: AdventureScenarioNode = {
       id: `outcome-${idx}`,
       kind: "outcome",
       title,
-      act: finalAct,
+      act: clampAct(outcome.act, finalAct),
       tier: "crucible",
-      detailState: "detailed",
+      detailState: readDetailState(outcome.detailState),
+      ...(horizon ? { horizon } : {}),
     };
     nodes.push(outcomeNode);
 

@@ -332,4 +332,35 @@ describe("selectAdventureForPlay", () => {
     const selected = selectAdventureForPlay(draft, undefined, "indented-only");
     expect(selected.playerVisible.startingLocations).toEqual([]);
   });
+
+  it("never leaks Horizon Act II-IV stakes, gates, or hiddenTruth into playerVisible.startingLocations", () => {
+    const draft = generateAdventureLocal(
+      {
+        themeId: "fantasy",
+        genre: "Classic Fantasy",
+        scale: "Campaign Arc (4-6 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(88),
+    );
+    const doc = draft.adventureScenario!;
+    expect(doc.prepMode).toBe("horizon");
+
+    const selected = selectAdventureForPlay(draft, undefined, "horizon-safe");
+    const joinedLocations = selected.playerVisible.startingLocations.join("\n");
+
+    expect(joinedLocations).not.toContain(doc.lockedTruth.hiddenTruth);
+    expect(joinedLocations).not.toContain("**Stakes:**");
+    expect(joinedLocations).not.toContain("**Gate:**");
+    for (const loc of doc.locations.filter(
+      (l) => l.detailState === "horizon",
+    )) {
+      if (loc.horizon?.stakes) {
+        expect(joinedLocations).not.toContain(loc.horizon.stakes);
+      }
+      if (loc.horizon?.gate) {
+        expect(joinedLocations).not.toContain(loc.horizon.gate);
+      }
+    }
+  });
 });

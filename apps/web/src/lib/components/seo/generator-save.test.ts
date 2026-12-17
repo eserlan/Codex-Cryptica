@@ -1451,4 +1451,61 @@ describe("dnd-npc GM secrecy handoff (#5345)", () => {
     expect(serialized).not.toContain("Smuggles nightshade for the Regent");
     expect(serialized).not.toContain("Poisoned the previous guildmaster");
   });
+
+  it("attaches metadata.adventureScenario when present, omits it when absent, and strips it in GuestExporter", async () => {
+    const { generateAdventureLocal } =
+      await import("generator-engine/public-adventure");
+    const horizonOut = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "Short Arc (2-3 Sessions)",
+      prepMode: "horizon",
+    }) as GeneratorOutput;
+    const horizonPayload = buildGeneratorSavePayload(
+      horizonOut,
+      getGeneratorDocumentLayout(horizonOut),
+      undefined,
+      "adventure-generator",
+    );
+    expect(horizonPayload.metadata?.adventureScenario).toEqual(
+      horizonOut.adventureScenario,
+    );
+
+    const legacyPayload = buildGeneratorSavePayload(
+      {
+        ...horizonOut,
+        adventureScenario: undefined,
+      },
+      getGeneratorDocumentLayout(horizonOut),
+      undefined,
+      "adventure-generator",
+    );
+    expect(legacyPayload.metadata).toBeUndefined();
+
+    const bundle = GuestExporter.export({
+      entities: [
+        {
+          id: "adv-horizon-1",
+          type: horizonPayload.type,
+          kind: horizonPayload.kind,
+          title: horizonPayload.title,
+          content: horizonPayload.content,
+          lore: horizonPayload.lore,
+          labels: horizonPayload.labels,
+          status: "active",
+          aliases: [],
+          connections: [],
+          metadata: horizonPayload.metadata as Entity["metadata"],
+        } satisfies Entity,
+      ],
+      defaultVisibility: "visible",
+      activeTheme: { primaryColor: "#000000" },
+      publishId: "horizon-export-test",
+      vaultTitle: "Test Vault",
+      publisherVersion: "test",
+    });
+    expect(bundle.entities[0]?.metadata?.adventureScenario).toBeUndefined();
+    expect(JSON.stringify(bundle)).not.toContain(
+      horizonOut.adventureScenario!.lockedTruth.hiddenTruth,
+    );
+  });
 });

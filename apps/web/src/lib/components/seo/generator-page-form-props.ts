@@ -54,6 +54,10 @@ type MysteryInvestigationState = {
   campaignContext: string;
 };
 
+type AdventureFormState = StringState & {
+  prepMode?: "full" | "horizon";
+};
+
 export interface CuratedSelectionProvenance {
   npc?: Partial<Record<"role" | "ancestry", boolean>>;
   dndNpc?: Partial<Record<"role" | "race", boolean>>;
@@ -99,7 +103,7 @@ export interface GeneratorPageFormProps {
   language: StringState;
   newsSheet: StringState;
   dungeon: StringState;
-  adventure: StringState;
+  adventure: AdventureFormState;
   plotTwist: StringState;
   villain: StringState;
   comicBookEvent: StringState;

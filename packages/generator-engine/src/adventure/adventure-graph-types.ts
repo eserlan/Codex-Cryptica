@@ -9,6 +9,8 @@
  * IndexedDB/OPFS persistence.
  */
 
+import type { AdventureHorizonSketch } from "./adventure-scenario-types";
+
 export type AdventureNodeType =
   | "situation"
   | "location"
@@ -45,6 +47,8 @@ export interface AdventureNodeData {
   act?: 1 | 2 | 3 | 4;
   tier?: "entry" | "core" | "crucible";
   detailState?: "detailed" | "horizon";
+  horizon?: AdventureHorizonSketch;
+  expandedFromPlayContext?: string;
   hazard?: string;
   agenda?: string;
   tactic?: string;

@@ -24,6 +24,8 @@ import {
   analyzeScenarioGraph,
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
+import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
+import type { AdventurePrepMode } from "./adventure-scenario-types";
 
 type Json = Record<string, unknown>;
 
@@ -310,6 +312,7 @@ export function checkCast(
   situation: Json,
   avoid: string[],
   scaleProfile: AdventureScaleProfile = resolveAdventureScaleProfile(),
+  prepMode: AdventurePrepMode = "full",
 ): DraftCheck {
   const hard: string[] = [];
   const soft: string[] = [];
@@ -379,6 +382,13 @@ export function checkCast(
     hard,
     soft,
   );
+  const horizonCheck = checkHorizonCastRequirements(
+    locations,
+    prepMode,
+    scaleProfile,
+  );
+  hard.push(...horizonCheck.hard);
+  soft.push(...horizonCheck.soft);
   hard.push(...nameProblems(all, avoid));
   return { hard, soft };
 }

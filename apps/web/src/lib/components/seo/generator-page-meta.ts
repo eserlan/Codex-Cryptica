@@ -1535,6 +1535,11 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
           "No. Choose a vibe to set the world theme, from Classic Fantasy to science fiction and horror. The situation, stakes and opposition can then be adapted to your campaign.",
       },
       {
+        question: "Can I prep just Act I now and detail later acts after play?",
+        answer:
+          "Yes. For Short Arc and Campaign Arc adventures, turn on Prep Act I Only (Expand Later) to lock the core mystery and detail Act I while leaving Acts II–IV as Horizon sketches you can expand node by node or act by act as the party makes choices.",
+      },
+      {
         question: "Does it work without an account?",
         answer:
           "Yes. Generate and copy adventure ideas without an account. Add to my Codex opens one Note in your browser-local vault, with the summary in main text and the scenario details in GM notes. Open Adventure Canvas is a separate way to prepare a relationship map.",

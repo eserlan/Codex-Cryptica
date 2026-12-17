@@ -32,8 +32,14 @@ import {
   buildScenarioGraphFromStages,
   type AdventureScenarioGraph,
 } from "./adventure-scenario-graph";
+import { buildScenarioDocumentFromStages } from "./adventure-scenario-doc";
+import type {
+  AdventurePrepMode,
+  AdventureScenarioDocument,
+} from "./adventure-scenario-types";
 import {
   renderAdventureOutput,
+  renderAdventureScenarioToOutput,
   type RenderedClimaxSetPiece,
   type RenderedEscalationBeat,
   type RenderedLocationInput,
@@ -153,16 +159,19 @@ export interface LocalAdventurePlan {
   keyLocationSummaries: string[];
   npcSummaries: string[];
   graph: AdventureScenarioGraph;
+  scenarioDocument: AdventureScenarioDocument;
 }
 
 /** Build a complete graph-first local adventure plan for the requested options. */
 export function buildLocalAdventurePlan(
   options: {
+    themeId?: string;
     genre: string;
     archetype: string;
     scale: string;
     tone: string;
     seed?: string;
+    prepMode?: AdventurePrepMode;
   },
   rng: Rng,
 ): LocalAdventurePlan {
@@ -379,25 +388,69 @@ export function buildLocalAdventurePlan(
     },
   );
 
-  // 6. Build Scenario Graph directly from structured stages
+  // 6. Build Scenario Graph & Scenario Document directly from structured stages
+  const finalAct = profile.acts.at(-1)!;
+  const stageLocations = keyLocations.map((l, idx) => ({
+    ...l,
+    isEntry: idx === 0,
+    act:
+      idx === 0
+        ? 1
+        : idx === crucibleIdx
+          ? finalAct
+          : profile.id === "campaign-arc" && idx >= Math.ceil(locCount / 2)
+            ? 3
+            : 2,
+  }));
+  const stageNpcs = npcs.map((n, idx) => ({
+    ...n,
+    act: idx === 0 ? 1 : profile.id === "campaign-arc" && idx >= 2 ? 3 : 2,
+  }));
+  const stageDiscoveries = discoveryObjects.map((d, idx) => ({
+    ...d,
+    act: idx === 0 ? 1 : 2,
+  }));
+  const stageThreats = threatObjects.map((t, idx) => ({
+    ...t,
+    act: idx === 0 ? 1 : 2,
+  }));
   const graph = buildScenarioGraphFromStages(
     { title },
+    { keyLocations: stageLocations, npcs: stageNpcs },
     {
-      keyLocations: keyLocations.map((l, idx) => ({
-        ...l,
-        isEntry: idx === 0,
-        act: idx === 0 ? 1 : idx === crucibleIdx ? profile.acts.at(-1)! : 2,
-      })),
-      npcs,
-    },
-    {
-      discoveries: discoveryObjects,
-      threats: threatObjects,
+      discoveries: stageDiscoveries,
+      threats: stageThreats,
       climaxSetPieces,
       outcomes: outcomeObjects,
     },
     profile,
   );
+  const scenarioDocument = buildScenarioDocumentFromStages({
+    situation: {
+      title,
+      summary: premise,
+      throughline: premise,
+      coldOpen,
+      initialSituation: coldOpen,
+      primaryObjective,
+      hiddenTruth,
+      midpointTurn,
+    },
+    cast: { keyLocations: stageLocations, npcs: stageNpcs },
+    consequences: {
+      threats: stageThreats,
+      discoveries: stageDiscoveries,
+      escalationBeats,
+      climaxSetPieces,
+      complications,
+      rewards,
+      outcomes: outcomeObjects,
+      hooks,
+    },
+    options,
+    graph,
+    scaleProfile: profile,
+  });
 
   return {
     title,
@@ -424,7 +477,8 @@ export function buildLocalAdventurePlan(
       (l) => `${l.name}: ${l.description}`,
     ),
     npcSummaries: npcs.map((n) => `${n.name}: ${n.role}`),
-    graph,
+    graph: scenarioDocument.graph,
+    scenarioDocument,
   };
 }
 
@@ -433,6 +487,9 @@ export function renderLocalAdventurePlan(
   plan: LocalAdventurePlan,
   meta: { genre: string; archetype: string },
 ): PublicGeneratorOutput {
+  if (plan.scenarioDocument) {
+    return renderAdventureScenarioToOutput(plan.scenarioDocument);
+  }
   return renderAdventureOutput({
     title: plan.title,
     summary: plan.premise,

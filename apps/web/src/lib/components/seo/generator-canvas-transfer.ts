@@ -44,5 +44,8 @@ export function buildAdventureCanvasTransfer(
     lore: [data.content, data.lore].filter(Boolean).join("\n\n"),
     labels: data.labels,
     status: data.status,
+    ...(data.adventureScenario
+      ? { metadata: { adventureScenario: data.adventureScenario } }
+      : {}),
   });
 }

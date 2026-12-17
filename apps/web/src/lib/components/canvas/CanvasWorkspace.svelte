@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
     SvelteFlow,
     Background,
@@ -45,6 +46,7 @@
   import { useCanvasDossier } from "./hooks/use-canvas-dossier.svelte";
   import { useDelveRoomSelection } from "./hooks/use-delve-room-selection.svelte";
   import { useAdventureNodeSelection } from "./hooks/use-adventure-node-selection.svelte";
+  import { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
   import { useEdgeAttributeEditor } from "./hooks/use-edge-attribute-editor.svelte";
 
   let { engine }: { engine: CanvasStore } = $props();
@@ -99,6 +101,13 @@
     logic,
     updateRoomData: roomSelection.saveRoomData,
   });
+  const adventureExpansion = useAdventureCanvasExpansion({
+    vault,
+    canvasRegistry,
+    logic,
+    getCanvas: () => source.canvas,
+  });
+  onDestroy(() => adventureExpansion.abort());
   const dossier = useCanvasDossier({
     logic,
     vault,
@@ -341,7 +350,9 @@
     {areaEnhancement}
     {roomSelection}
     {adventureSelection}
+    {adventureExpansion}
     {edgeEditor}
+    isGuest={!canEdit}
   />
 </div>
 

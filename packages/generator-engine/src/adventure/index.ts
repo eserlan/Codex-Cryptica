@@ -4,5 +4,17 @@ export * from "./adventure-graph-validator";
 export * from "./adventure-flow-layout";
 export * from "./adventure-scale";
 export * from "./adventure-scenario-graph";
+export * from "./adventure-scenario-types";
+export { buildScenarioDocumentFromStages } from "./adventure-scenario-doc";
+export { renderAdventureScenarioToOutput } from "./adventure-local-renderer";
+export {
+  expandAdventureHorizonLocal,
+  renderAdventureGmSheet,
+} from "./adventure-horizon-local";
+export {
+  expandAdventureHorizonTarget,
+  type ExpandAdventureHorizonOptions,
+} from "./adventure-horizon-expand";
+export { synthesizeScenarioDocumentFromCanvas } from "./adventure-horizon-canvas";
 export { ADVENTURE_GENRE_TABLES, byGenre } from "./genres";
 export type { AdventureGenreTables } from "./genre-types";

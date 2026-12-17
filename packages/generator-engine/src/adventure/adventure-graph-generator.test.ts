@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { generateAdventureLocal } from "../public-adventure";
 import { generateAdventureGraphTopology } from "./adventure-graph-generator";
 import { validateAdventureGraph } from "./adventure-graph-validator";
 import type { PublicGeneratorOutput } from "../public-generator-types";
@@ -481,5 +482,34 @@ describe("semantic Adventure Canvas conversion (Phase 1)", () => {
     expect(warnings.some((w) => w.message.includes("Key-Behind-Lock"))).toBe(
       false,
     );
+  });
+
+  it("propagates Horizon sketches, detailState, and adventureScenario metadata onto Canvas and emits info diagnostic", () => {
+    const out = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "Short Arc (2-3 Sessions)",
+      prepMode: "horizon",
+    });
+    const canvasDoc = generateAdventureGraphTopology(out, { now: () => 99 });
+
+    expect(canvasDoc.metadata?.adventureScenario).toEqual(
+      out.adventureScenario,
+    );
+    const horizonNodes = canvasDoc.nodes.filter(
+      (n) => n.data.detailState === "horizon",
+    );
+    expect(horizonNodes.length).toBeGreaterThan(0);
+    for (const hn of horizonNodes) {
+      expect(hn.data.title).not.toContain("[Horizon");
+      expect(hn.data.horizon?.hook).toBeTruthy();
+      expect(hn.data.horizon?.stakes).toBeTruthy();
+    }
+
+    const warnings = validateAdventureGraph(canvasDoc);
+    expect(
+      warnings.some(
+        (w) => w.id === "info-horizon-unexpanded" && w.severity === "info",
+      ),
+    ).toBe(true);
   });
 });

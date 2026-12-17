@@ -271,6 +271,37 @@ function isLoreOnlyDraft(data: GeneratorOutput): boolean {
   );
 }
 
+function resolveInitialSaveLayout(
+  data: GeneratorOutput,
+  layout: GeneratorSaveLayout,
+  generatorType: string | undefined,
+  loreOnly: boolean,
+): GeneratorSaveLayout {
+  if (loreOnly) {
+    return { content: "", lore: data.lore ?? "" };
+  }
+  return resolveCalendarTwistSaveBodyAndLore(
+    data,
+    vaultSaveLayout(
+      data,
+      getInhabitedPlaceHandoffLayout(data, layout, generatorType),
+      generatorType,
+    ),
+    generatorType,
+  );
+}
+
+function mergeSaveMetadata(
+  mechanicsMetadata: Record<string, unknown> | undefined,
+  adventureScenario: GeneratorOutput["adventureScenario"],
+): Record<string, unknown> | undefined {
+  if (!mechanicsMetadata && !adventureScenario) return undefined;
+  return {
+    ...(mechanicsMetadata ?? {}),
+    ...(adventureScenario ? { adventureScenario } : {}),
+  };
+}
+
 export function buildGeneratorSavePayload(
   data: GeneratorOutput,
   layout: GeneratorSaveLayout,
@@ -282,29 +313,25 @@ export function buildGeneratorSavePayload(
     !loreOnly &&
     !usesPrivateBodyAndLore(generatorType) &&
     (data.kind === "adventure" || data.labels.includes("adventure"));
-  const { content, lore: initialLore } = loreOnly
-    ? { content: "", lore: data.lore ?? "" }
-    : resolveCalendarTwistSaveBodyAndLore(
-        data,
-        vaultSaveLayout(
-          data,
-          getInhabitedPlaceHandoffLayout(data, layout, generatorType),
-          generatorType,
-        ),
-        generatorType,
-      );
-  let lore = initialLore;
-
-  const { markdown, metadata } = resolveMechanicsSaveExtension(data.mechanics);
-  if (markdown) {
-    lore = lore ? `${lore}\n\n${markdown}` : markdown;
-  }
+  const initial = resolveInitialSaveLayout(
+    data,
+    layout,
+    generatorType,
+    loreOnly,
+  );
+  const { markdown, metadata: mechanicsMetadata } =
+    resolveMechanicsSaveExtension(data.mechanics);
+  const lore = [initial.lore, markdown].filter(Boolean).join("\n\n");
+  const combinedMetadata = mergeSaveMetadata(
+    mechanicsMetadata,
+    data.adventureScenario,
+  );
 
   return {
     type: isAdventure ? "note" : data.type,
     kind: data.kind,
     title: data.title,
-    content,
+    content: initial.content,
     lore,
     labels: data.labels,
     // An explicit public Mystery save is the acceptance action; preserving its
@@ -312,7 +339,7 @@ export function buildGeneratorSavePayload(
     status: generatorType === "mystery-investigation" ? "active" : data.status,
     systemId: data.systemId ?? data.mechanics?.systemId,
     ...(mapImageDataUrl ? { mapImageDataUrl } : {}),
-    ...(metadata ? { metadata } : {}),
+    ...(combinedMetadata ? { metadata: combinedMetadata } : {}),
   };
 }
 

@@ -1,0 +1,268 @@
+<script lang="ts">
+  import { onDestroy } from "svelte";
+  import {
+    expandAdventureHorizonTarget,
+    renderAdventureGmSheet,
+    type AdventureExpandTarget,
+    type AdventureScenarioNode,
+  } from "generator-engine/adventure";
+  import { onlineStatus } from "#lib/stores/online.svelte.js";
+  import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+  import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
+  import AdventureRefineActs from "./AdventureRefineActs.svelte";
+  import RefineNotice from "./RefineNotice.svelte";
+
+  type GeneratorEngine =
+    (typeof import("#lib/services/seo/generator-engine.js"))["generatorEngine"];
+
+  let {
+    output,
+    useAI = false,
+    onReplace,
+    loadEngine = async () =>
+      (await import("#lib/services/seo/generator-engine.js")).generatorEngine,
+  }: {
+    output: GeneratorOutput;
+    useAI?: boolean;
+    onReplace: (output: GeneratorOutput) => void;
+    loadEngine?: () => Promise<GeneratorEngine>;
+  } = $props();
+
+  const scenario = $derived(output.adventureScenario);
+  const canUseAI = $derived(
+    useAI &&
+      onlineStatus.current &&
+      (typeof navigator === "undefined" || navigator.onLine) &&
+      !discoveryPolicyStore.aiDisabled,
+  );
+  const horizonNodes = $derived(
+    scenario
+      ? scenario.graph.nodes.filter((n) => n.detailState === "horizon")
+      : [],
+  );
+  const acts = $derived.by(() => {
+    const grouped = new Map<2 | 3 | 4, AdventureScenarioNode[]>();
+    for (const node of horizonNodes) {
+      if (node.act === 2 || node.act === 3 || node.act === 4) {
+        const list = grouped.get(node.act) ?? [];
+        list.push(node);
+        grouped.set(node.act, list);
+      }
+    }
+    return [...grouped.entries()].sort((a, b) => a[0] - b[0]);
+  });
+  const nextHorizonAct = $derived(acts[0]?.[0] ?? null);
+
+  let partyChoices = $state("");
+  let busyId = $state<string | null>(null);
+  let warnings = $state<string[]>([]);
+  let notice = $state<string | null>(null);
+  let requestToken = 0;
+  let requestController: AbortController | null = null;
+  let observedScenario: unknown = undefined;
+
+  function abortAndReset() {
+    requestController?.abort();
+    requestController = null;
+    requestToken += 1;
+    busyId = null;
+    warnings = [];
+    notice = null;
+  }
+
+  $effect(() => {
+    const currentScenario = scenario;
+    if (observedScenario === undefined) {
+      observedScenario = currentScenario;
+      return;
+    }
+    if (currentScenario === observedScenario) return;
+    observedScenario = currentScenario;
+    abortAndReset();
+  });
+
+  onDestroy(() => {
+    abortAndReset();
+  });
+
+  function isCurrentRequest(token: number, startedFrom: typeof scenario) {
+    return token === requestToken && output.adventureScenario === startedFrom;
+  }
+
+  function settle(token: number) {
+    if (token !== requestToken) return;
+    busyId = null;
+    requestController = null;
+  }
+
+  async function executeExpansion(
+    startedFrom: NonNullable<typeof scenario>,
+    target: AdventureExpandTarget,
+    token: number,
+    controller: AbortController,
+  ) {
+    if (!canUseAI) {
+      return expandAdventureHorizonTarget(startedFrom, target, {
+        useAI: false,
+        partyChoices,
+        signal: controller.signal,
+      });
+    }
+    const engine = await loadEngine();
+    if (!isCurrentRequest(token, startedFrom) || controller.signal.aborted) {
+      return null;
+    }
+    return engine.expandAdventureHorizon(startedFrom, target, {
+      useAI: true,
+      partyChoices,
+      signal: controller.signal,
+    });
+  }
+
+  async function runExpansion(target: AdventureExpandTarget) {
+    if (!scenario || busyId) return;
+    busyId = target.kind === "act" ? `act-${target.act}` : target.nodeId;
+    warnings = [];
+    notice = null;
+    const startedFrom = scenario;
+    const token = ++requestToken;
+    const controller = new AbortController();
+    requestController = controller;
+    try {
+      const result = await executeExpansion(
+        startedFrom,
+        target,
+        token,
+        controller,
+      );
+      if (!result || !isCurrentRequest(token, startedFrom)) return;
+      warnings = result.warnings;
+      if (result.document === startedFrom) return;
+      observedScenario = result.document;
+      onReplace({
+        ...output,
+        ...result.output,
+        type: output.type,
+        status: output.status,
+        adventureScenario: result.document,
+      } as GeneratorOutput);
+      const targetSummary =
+        target.kind === "act"
+          ? `Act ${target.act}`
+          : (startedFrom.graph.nodes.find((n) => n.id === target.nodeId)
+              ?.title ?? "node");
+      notice = result.aiFallback
+        ? `Expanded ${targetSummary} using local tables. Locked truth is unchanged.`
+        : `Expanded ${targetSummary}. Locked truth and earlier acts are unchanged.`;
+    } catch {
+      if (isCurrentRequest(token, startedFrom)) {
+        notice = "That didn't work. Nothing was changed.";
+      }
+    } finally {
+      settle(token);
+    }
+  }
+
+  async function copyGmSheet() {
+    if (!scenario) return;
+    try {
+      await navigator.clipboard.writeText(renderAdventureGmSheet(scenario));
+      notice = "GM cheat sheet copied.";
+    } catch {
+      notice = "Couldn't copy. Select the GM sheet text and copy it by hand.";
+    }
+  }
+
+  const buttonClass =
+    "flex items-center gap-1.5 px-2.5 py-1 bg-theme-surface border border-theme-border-interactive rounded-lg text-micro font-bold uppercase tracking-wider text-theme-text enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary enabled:hover:border-theme-primary transition-all cursor-pointer disabled:cursor-not-allowed";
+</script>
+
+{#if scenario}
+  <section
+    class="mt-4 rounded-xl border border-theme-border/60 bg-theme-surface/40 p-4"
+    aria-labelledby="adventure-horizon-heading"
+    data-testid="adventure-refine-panel"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2
+        id="adventure-horizon-heading"
+        class="text-meta font-bold uppercase tracking-wider text-theme-text"
+      >
+        Horizon Prep
+      </h2>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if nextHorizonAct !== null}
+          <button
+            type="button"
+            class="flex items-center gap-1.5 px-3 py-1 bg-theme-primary text-theme-on-primary rounded-lg text-micro font-bold uppercase tracking-wider hover:brightness-110 transition-all cursor-pointer disabled:cursor-not-allowed"
+            disabled={busyId !== null}
+            onclick={() => runExpansion({ kind: "act", act: nextHorizonAct })}
+          >
+            <span
+              class={busyId === `act-${nextHorizonAct}`
+                ? "icon-[lucide--refresh-cw] h-3.5 w-3.5 animate-spin"
+                : "icon-[lucide--layers] h-3.5 w-3.5"}
+              aria-hidden="true"
+            ></span>
+            Prep Next Act (Act {nextHorizonAct})
+          </button>
+        {/if}
+        <button type="button" class={buttonClass} onclick={copyGmSheet}>
+          <span
+            class="icon-[lucide--clipboard-list] h-3.5 w-3.5"
+            aria-hidden="true"
+          ></span>
+          Copy GM sheet
+        </button>
+      </div>
+    </div>
+
+    {#if horizonNodes.length > 0}
+      <p class="mt-1 text-micro text-theme-text leading-relaxed">
+        Act I and the core mystery are locked. Expand individual Horizon
+        sketches below or prep the entire next act as the party plays.
+      </p>
+
+      <div class="mt-3 flex flex-col gap-1">
+        <label
+          for="adventure-party-choices"
+          class="text-micro font-bold uppercase tracking-wider text-theme-text"
+        >
+          What happened so far / Party choices (optional)
+        </label>
+        <textarea
+          id="adventure-party-choices"
+          bind:value={partyChoices}
+          maxlength="1200"
+          rows="2"
+          disabled={busyId !== null}
+          placeholder="e.g. Allied with the harbour watch; lost the cipher in the flood."
+          class="w-full rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-xs leading-relaxed text-theme-text placeholder:text-theme-text/85 focus:border-theme-primary focus:outline-none resize-y"
+        ></textarea>
+      </div>
+
+      <AdventureRefineActs
+        {acts}
+        {busyId}
+        {buttonClass}
+        onExpandNode={(nodeId) => runExpansion({ kind: "node", nodeId })}
+      />
+    {:else}
+      <div
+        class="mt-3 flex items-center gap-2 rounded-lg border border-theme-border/50 bg-theme-bg/40 px-3 py-2 text-xs text-theme-text"
+        data-testid="horizon-all-detailed"
+      >
+        <span
+          class="icon-[lucide--check-circle-2] h-4 w-4 shrink-0 text-theme-primary"
+          aria-hidden="true"
+        ></span>
+        <span>
+          <strong>All acts detailed.</strong> Copy the GM cheat sheet, refine prose
+          above, or save directly to your Vault.
+        </span>
+      </div>
+    {/if}
+
+    <RefineNotice {notice} {warnings} />
+  </section>
+{/if}

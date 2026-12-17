@@ -205,6 +205,9 @@ export class PendingDelveTransferService {
       labels: draft.labels,
       status: draft.status,
       kind: targetKind,
+      ...(draft.metadata
+        ? { metadata: draft.metadata as Entity["metadata"] }
+        : {}),
     });
   }
 }

@@ -8,6 +8,7 @@
   import type { useCanvasAreaEnhancement } from "./canvas-area-enhancement.svelte";
   import type { useDelveRoomSelection } from "./hooks/use-delve-room-selection.svelte";
   import type { useAdventureNodeSelection } from "./hooks/use-adventure-node-selection.svelte";
+  import type { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
   import type { useEdgeAttributeEditor } from "./hooks/use-edge-attribute-editor.svelte";
 
   let {
@@ -16,14 +17,18 @@
     areaEnhancement,
     roomSelection,
     adventureSelection,
+    adventureExpansion = undefined,
     edgeEditor,
+    isGuest = false,
   }: {
     logic: CanvasLogic;
     canvas: Canvas | undefined;
     areaEnhancement: ReturnType<typeof useCanvasAreaEnhancement>;
     roomSelection: ReturnType<typeof useDelveRoomSelection>;
     adventureSelection: ReturnType<typeof useAdventureNodeSelection>;
+    adventureExpansion?: ReturnType<typeof useAdventureCanvasExpansion>;
     edgeEditor: ReturnType<typeof useEdgeAttributeEditor>;
+    isGuest?: boolean;
   } = $props();
 </script>
 
@@ -51,6 +56,15 @@
 <AdventureNodeDrawer
   isOpen={adventureSelection.activeNode !== null}
   node={adventureSelection.activeNode}
-  onClose={adventureSelection.close}
+  {isGuest}
+  isExpanding={adventureExpansion?.isExpanding ?? false}
+  expansionError={adventureExpansion?.expansionError ?? null}
+  onExpandHorizon={adventureExpansion
+    ? (node, partyChoices) => adventureExpansion.expandNode(node, partyChoices)
+    : undefined}
+  onClose={() => {
+    adventureExpansion?.clearExpansionError();
+    adventureSelection.close();
+  }}
   onSave={adventureSelection.save}
 />

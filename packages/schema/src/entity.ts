@@ -249,7 +249,9 @@ export const EntitySchema = z.object({
       coordinates: z.object({ x: z.number(), y: z.number() }).optional(),
       width: z.number().optional(),
       height: z.number().optional(),
+      adventureScenario: z.unknown().optional(),
     })
+    .passthrough()
     .optional(),
   status: z.enum(["active", "draft"]).optional().default("active"),
   discoverySource: z.string().optional(),

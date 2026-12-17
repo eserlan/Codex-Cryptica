@@ -236,6 +236,25 @@ describe("isPlayerSafeEntity & sanitizePlayerSafeEntity", () => {
     expect(sanitized.content).not.toContain("https://private.example/ref");
   });
 
+  it("strips GM-only metadata.adventureScenario while keeping public coordinates", () => {
+    const sanitized = sanitizePlayerSafeEntity(
+      {
+        ...base,
+        metadata: {
+          coordinates: { x: 10, y: 20 },
+          adventureScenario: {
+            lockedTruth: { hiddenTruth: "The mayor is the cultist." },
+          },
+        },
+      } as Entity,
+      new Set(["pub-1"]),
+      new Set(["pub-1"]),
+    );
+
+    expect(sanitized.metadata?.coordinates).toEqual({ x: 10, y: 20 });
+    expect(sanitized.metadata?.adventureScenario).toBeUndefined();
+  });
+
   it("redacts image links, wikilinks, reference links/defs, and trailing incomplete boundary links", () => {
     const entity = {
       ...base,

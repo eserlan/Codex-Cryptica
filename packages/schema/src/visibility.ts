@@ -554,6 +554,15 @@ export function sanitizePlayerSafeEntity(
   delete sanitized.artDirection;
   delete sanitized.adventureArtwork;
   delete sanitized.adventureSource;
+  if (sanitized.metadata && "adventureScenario" in sanitized.metadata) {
+    const restMeta = { ...sanitized.metadata };
+    delete restMeta.adventureScenario;
+    if (Object.keys(restMeta).length === 0) {
+      delete sanitized.metadata;
+    } else {
+      sanitized.metadata = restMeta;
+    }
+  }
   if (isPrivateArtworkSnapshotPath(sanitized.image)) delete sanitized.image;
   if (isPrivateArtworkSnapshotPath(sanitized.thumbnail)) {
     delete sanitized.thumbnail;

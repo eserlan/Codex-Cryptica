@@ -478,6 +478,8 @@ export const LOCAL_GENERATOR_SLUGS = Object.keys(loaders) as ValidSlug[];
 
 const refinementPreloaders: Partial<Record<ValidSlug, () => Promise<unknown>>> =
   {
+    "adventure-generator": () => import("./AdventureRefinePanel.svelte"),
+    "adventure-idea-generator": () => import("./AdventureRefinePanel.svelte"),
     "one-shot-adventure-generator": () => import("./OneShotRefinePanel.svelte"),
     "point-crawl": () => import("./PointCrawlRefinePanel.svelte"),
     business: () => import("./BusinessRefinePanel.svelte"),

@@ -40,8 +40,12 @@ import {
   buildActFraming,
   buildPremiseAmbitionDirectives,
   isAssetCentricPremise,
+  resolveAdventurePrepMode,
   resolveAdventureScaleProfile,
 } from "./adventure/adventure-scale";
+import { buildHorizonModeDirective } from "./adventure/adventure-horizon-prompts";
+import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
+import type { AdventurePrepMode } from "./adventure/adventure-scenario-types";
 import {
   type LocalAdventurePlan,
   buildLocalAdventurePlan,
@@ -49,6 +53,7 @@ import {
 } from "./adventure/adventure-local-builder";
 import {
   renderAdventureOutput,
+  renderAdventureScenarioToOutput,
   type RenderAdventureDocumentInput,
   type RenderedClimaxSetPiece,
   type RenderedEscalationBeat,
@@ -78,6 +83,8 @@ export interface AdventureGeneratorOptions {
   campaignContext?: string;
   /** Names already used elsewhere in this session. */
   avoidNames?: string[];
+  /** Full upfront prep vs Act I detailed + Acts II-IV Horizon sketches. */
+  prepMode?: AdventurePrepMode;
 }
 
 export interface ResolvedAdventure {
@@ -184,8 +191,17 @@ function resolveAdventure(
     "Heroic & High Stakes";
 
   const profile = resolveAdventureScaleProfile(scale);
+  const prepMode = resolveAdventurePrepMode(profile.label, options.prepMode);
   const localPlan = buildLocalAdventurePlan(
-    { genre, archetype, scale: profile.label, tone, seed: options.seed },
+    {
+      themeId,
+      genre,
+      archetype,
+      scale: profile.label,
+      tone,
+      seed: options.seed,
+      prepMode,
+    },
     rng,
   );
 
@@ -435,6 +451,7 @@ export function buildAdventurePrompt(
 ): AdventurePrompt {
   const adventure = resolveAdventure(options, rng);
   const profile = resolveAdventureScaleProfile(adventure.scale);
+  const prepMode = resolveAdventurePrepMode(profile.label, options.prepMode);
   const genreHint = forAdventureGenreTables(adventure.genre).hint;
 
   const systemInstruction = `You are a master worldbuilder and TTRPG adventure designer. You write original ${adventure.genre} adventure concepts that a GM can run at the table.
@@ -493,8 +510,12 @@ ${formatAdventureSeeds(
 )}`;
 
   const briefing = withPublicCreativeCue(briefingText, "event", rng);
+  const horizonDirective =
+    prepMode === "horizon" && profile.id !== "one-shot"
+      ? `\n${buildHorizonModeDirective(profile)}\n`
+      : "";
 
-  const userMessage = `${briefing}
+  const userMessage = `${briefing}${horizonDirective}
 
 Required JSON schema:
 {
@@ -1208,9 +1229,20 @@ function buildParsedAdventureOutput(
     rawNpcs,
     options.scale ?? foundation?.scale,
   );
+  const adventureScenario = buildScenarioDocumentFromStages({
+    situation: parsed,
+    cast: { keyLocations: rawLocations, npcs: rawNpcs },
+    consequences: parsed,
+    options: { ...options, scale: options.scale ?? foundation?.scale },
+    graph: adventureGraph,
+  });
+  if (adventureScenario.prepMode === "horizon") {
+    return renderAdventureScenarioToOutput(adventureScenario);
+  }
   return {
     ...baseOutput,
     adventureGraph,
+    adventureScenario,
   };
 }
 

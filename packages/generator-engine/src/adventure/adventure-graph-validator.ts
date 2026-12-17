@@ -202,6 +202,20 @@ export function validateAdventureGraph(
     ? bfsReachable(situationNode.id, edges)
     : null;
 
+  const horizonCount = nodes.filter(
+    (n) => n.data.detailState === "horizon",
+  ).length;
+  const horizonInfo: AdventureGraphValidationWarning[] =
+    horizonCount > 0
+      ? [
+          {
+            id: "info-horizon-unexpanded",
+            severity: "info",
+            message: `${horizonCount} Horizon node${horizonCount === 1 ? "" : "s"} still await prep expansion before reaching those scenes.`,
+          },
+        ]
+      : [];
+
   return [
     ...collectNodeWarnings(
       nodes,
@@ -211,5 +225,6 @@ export function validateAdventureGraph(
     ),
     ...collectKeyBehindLockWarnings(situationNode?.id, edges, nodeById),
     ...collectBottleneckWarnings(nodes, edges, situationNode?.id),
+    ...horizonInfo,
   ];
 }

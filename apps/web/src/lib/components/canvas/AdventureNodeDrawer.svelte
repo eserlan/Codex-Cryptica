@@ -1,16 +1,28 @@
 <script lang="ts">
   import type { AdventureNode } from "generator-engine";
+  import AdventureNodeHorizonSection from "./AdventureNodeHorizonSection.svelte";
 
   let {
     node,
     isOpen = false,
+    isGuest = false,
+    isExpanding = false,
+    expansionError = null,
     onClose,
     onSave,
+    onExpandHorizon = undefined,
   }: {
     node: AdventureNode | null;
     isOpen: boolean;
+    isGuest?: boolean;
+    isExpanding?: boolean;
+    expansionError?: string | null;
     onClose: () => void;
     onSave: (updatedNode: AdventureNode) => void;
+    onExpandHorizon?: (
+      node: AdventureNode,
+      partyChoices: string,
+    ) => Promise<boolean> | boolean;
   } = $props();
 
   let title = $state("");
@@ -21,21 +33,30 @@
   let dilemma = $state("");
   let wants = $state("");
   let secret = $state("");
+  let partyChoices = $state("");
 
   let isNew = $state(false);
+  let lastNodeId = $state<string | null>(null);
+
+  function syncFormFromNode(current: AdventureNode) {
+    if (lastNodeId !== current.id) {
+      lastNodeId = current.id;
+      partyChoices = "";
+    }
+    const d = current.data;
+    isNew = !d.title;
+    title = d.title ?? "";
+    description = d.description ?? d.summary ?? "";
+    role = d.role ?? "";
+    relation = d.relation ?? "";
+    leverage = d.leverage ?? "";
+    dilemma = d.dilemma ?? "";
+    wants = d.wants ?? "";
+    secret = d.secret ?? "";
+  }
 
   $effect(() => {
-    if (node) {
-      isNew = !node.data.title;
-      title = node.data.title || "";
-      description = node.data.description || node.data.summary || "";
-      role = node.data.role || "";
-      relation = node.data.relation || "";
-      leverage = node.data.leverage || "";
-      dilemma = node.data.dilemma || "";
-      wants = node.data.wants || "";
-      secret = node.data.secret || "";
-    }
+    if (node) syncFormFromNode(node);
   });
 
   function handleSave() {
@@ -60,36 +81,18 @@
     onSave(updated);
     onClose();
   }
+  async function handleExpandHorizon() {
+    if (!node || !onExpandHorizon || isGuest || isExpanding) return;
+    const expanded = await onExpandHorizon(node, partyChoices);
+    if (expanded) onClose();
+  }
 </script>
 
 {#if isOpen && node}
   <div
     class="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-theme-bg border-l border-theme-border shadow-2xl p-5 overflow-y-auto flex flex-col gap-4"
   >
-    <div
-      class="flex items-center justify-between border-b border-theme-border/50 pb-3"
-    >
-      <h3
-        class="font-header font-bold text-sm text-theme-text flex items-center gap-2"
-      >
-        <span
-          class="{isNew
-            ? 'icon-[lucide--sparkles]'
-            : 'icon-[lucide--edit-3]'} h-4 w-4 text-theme-primary"
-          aria-hidden="true"
-        ></span>
-        {isNew ? "Create Node:" : "Edit Node:"}
-        {node.data.type.toUpperCase()}
-      </h3>
-      <button
-        type="button"
-        onclick={onClose}
-        aria-label="Close drawer"
-        class="text-theme-muted hover:text-theme-text p-1 rounded-md transition-colors"
-      >
-        <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>
-      </button>
-    </div>
+    {@render drawerHeader(node)}
 
     <div class="space-y-3 flex-1 text-xs">
       <div>
@@ -205,6 +208,15 @@
           class="w-full px-2.5 py-1.5 rounded-md border border-theme-border bg-theme-bg/60 text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
         />
       </div>
+
+      <AdventureNodeHorizonSection
+        {node}
+        bind:partyChoices
+        {isGuest}
+        {isExpanding}
+        {expansionError}
+        onExpand={onExpandHorizon ? handleExpandHorizon : undefined}
+      />
     </div>
 
     <div
@@ -229,3 +241,30 @@
     </div>
   </div>
 {/if}
+
+{#snippet drawerHeader(current: AdventureNode)}
+  <div
+    class="flex items-center justify-between border-b border-theme-border/50 pb-3"
+  >
+    <h3
+      class="font-header font-bold text-sm text-theme-text flex items-center gap-2"
+    >
+      <span
+        class="{isNew
+          ? 'icon-[lucide--sparkles]'
+          : 'icon-[lucide--edit-3]'} h-4 w-4 text-theme-primary"
+        aria-hidden="true"
+      ></span>
+      {isNew ? "Create Node:" : "Edit Node:"}
+      {current.data.type.toUpperCase()}
+    </h3>
+    <button
+      type="button"
+      onclick={onClose}
+      aria-label="Close drawer"
+      class="text-theme-text hover:bg-theme-surface p-1 rounded-md transition-colors"
+    >
+      <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>
+    </button>
+  </div>
+{/snippet}

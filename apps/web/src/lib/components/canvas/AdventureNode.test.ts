@@ -1,8 +1,18 @@
 /** @vitest-environment jsdom */
 
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
+
+vi.mock("@xyflow/svelte", () => ({
+  Handle: function HandleMock() {
+    return {};
+  },
+  Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
+}));
+
 import AdventureNodeDrawer from "./AdventureNodeDrawer.svelte";
+import AdventureNodeCard from "./AdventureNode.svelte";
+import { vault } from "#lib/stores/vault.svelte.js";
 import type { AdventureNode as AdventureNodeType } from "generator-engine";
 
 describe("AdventureNodeDrawer Component", () => {
@@ -38,5 +48,161 @@ describe("AdventureNodeDrawer Component", () => {
 
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Horizon Sketch preview, passes partyChoices to onExpandHorizon, and stays open on failure", async () => {
+    const onClose = vi.fn();
+    const onExpandHorizon = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    const horizonNode: AdventureNodeType = {
+      id: "node-loc-2",
+      type: "location",
+      position: { x: 200, y: 200 },
+      data: {
+        title: "Sunken Signal Tower",
+        type: "location",
+        act: 2,
+        detailState: "horizon",
+        horizon: {
+          hook: "Lantern flashes from the flooded spire.",
+          stakes: "High tide seals the undercroft in three hours.",
+          gate: "Harbour Master's Seal",
+        },
+      },
+    };
+
+    const { rerender } = render(AdventureNodeDrawer, {
+      props: {
+        node: horizonNode,
+        isOpen: true,
+        isGuest: false,
+        expansionError: null,
+        onClose,
+        onSave: vi.fn(),
+        onExpandHorizon,
+      },
+    });
+
+    expect(screen.getByTestId("drawer-horizon-section")).toBeTruthy();
+    expect(
+      screen.getByText(/Lantern flashes from the flooded spire/),
+    ).toBeTruthy();
+
+    const choices = screen.getByLabelText(/What happened so far/i);
+    await fireEvent.input(choices, {
+      target: { value: "Smugglers flooded the lower quay." },
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Expand on Canvas/i }),
+    );
+    await waitFor(() => expect(onExpandHorizon).toHaveBeenCalledTimes(1));
+    expect(onExpandHorizon).toHaveBeenCalledWith(
+      horizonNode,
+      "Smugglers flooded the lower quay.",
+    );
+    // Failed expansion keeps drawer open and preserves error display
+    expect(onClose).not.toHaveBeenCalled();
+
+    await rerender({
+      node: horizonNode,
+      isOpen: true,
+      isGuest: false,
+      expansionError: "Network timeout",
+      onClose,
+      onSave: vi.fn(),
+      onExpandHorizon,
+    });
+    expect(screen.getByRole("alert").textContent).toContain("Network timeout");
+
+    // Second attempt succeeds -> closes drawer cleanly
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Expand on Canvas/i }),
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("hides Horizon expansion controls for guest sessions", () => {
+    const horizonNode: AdventureNodeType = {
+      id: "node-loc-2",
+      type: "location",
+      position: { x: 200, y: 200 },
+      data: {
+        title: "Sunken Signal Tower",
+        type: "location",
+        act: 2,
+        detailState: "horizon",
+        horizon: {
+          hook: "Lantern flashes from the flooded spire.",
+          stakes: "High tide seals the undercroft.",
+        },
+      },
+    };
+
+    render(AdventureNodeDrawer, {
+      props: {
+        node: horizonNode,
+        isOpen: true,
+        isGuest: true,
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+        onExpandHorizon: vi.fn(),
+      },
+    });
+
+    expect(screen.getByTestId("drawer-horizon-section")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Expand on Canvas/i }),
+    ).toBeNull();
+  });
+});
+
+describe("AdventureNode Horizon styling & guest visibility", () => {
+  it("renders Horizon badge and preview on unexpanded nodes and hides Expand trigger for guests", async () => {
+    const onExpandHorizon = vi.fn();
+    const horizonData: AdventureNodeType["data"] = {
+      title: "Flooded Spire",
+      type: "location",
+      act: 3,
+      detailState: "horizon",
+      horizon: {
+        hook: "Bell rings underwater at midnight.",
+        stakes: "Rival syndicate steals the astrolabe.",
+        gate: "Tide Key",
+      },
+    };
+
+    const guestSpy = vi.spyOn(vault, "isGuest", "get").mockReturnValue(false);
+    try {
+      const { rerender } = render(AdventureNodeCard, {
+        props: { data: horizonData, onExpandHorizon },
+      });
+      expect(
+        screen.getByTestId("adventure-node-horizon-badge").textContent,
+      ).toContain("Act 3 · Horizon");
+      expect(
+        screen.getByText(/Bell rings underwater at midnight/),
+      ).toBeTruthy();
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: /Expand Horizon/i }),
+      );
+      expect(onExpandHorizon).toHaveBeenCalledOnce();
+
+      guestSpy.mockReturnValue(true);
+      await rerender({
+        data: { ...horizonData },
+        isGuest: true,
+        onExpandHorizon,
+      });
+      expect(
+        screen.queryByRole("button", { name: /Expand Horizon/i }),
+      ).toBeNull();
+    } finally {
+      guestSpy.mockRestore();
+    }
   });
 });
