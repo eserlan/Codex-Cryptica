@@ -61,6 +61,8 @@ import {
   type RenderedNpcInput,
 } from "./adventure/adventure-local-renderer";
 import {
+  type AdventureScenarioGraph,
+  analyzeScenarioGraph,
   buildScenarioGraphFromMarkdown,
   buildScenarioGraphFromStages,
 } from "./adventure/adventure-scenario-graph";
@@ -1209,6 +1211,7 @@ function buildParsedAdventureOutput(
   rawNpcs: unknown[],
   options: AdventureGeneratorOptions,
   foundation?: ResolvedAdventure,
+  prebuiltGraph?: AdventureScenarioGraph,
 ): PublicGeneratorOutput {
   const themeId = options.themeId || "fantasy";
   const genre = options.genre || themeIdToLabel[themeId] || "Classic Fantasy";
@@ -1222,13 +1225,15 @@ function buildParsedAdventureOutput(
     foundation ?? {},
   );
   const baseOutput = renderAdventureOutput(input);
-  const adventureGraph = resolveScenarioGraph(
-    parsed,
-    baseOutput,
-    rawLocations,
-    rawNpcs,
-    options.scale ?? foundation?.scale,
-  );
+  const adventureGraph =
+    prebuiltGraph ??
+    resolveScenarioGraph(
+      parsed,
+      baseOutput,
+      rawLocations,
+      rawNpcs,
+      options.scale ?? foundation?.scale,
+    );
   const adventureScenario = buildScenarioDocumentFromStages({
     situation: parsed,
     cast: { keyLocations: rawLocations, npcs: rawNpcs },
@@ -1246,6 +1251,99 @@ function buildParsedAdventureOutput(
   };
 }
 
+function buildFallbackAdventureResult(
+  options: AdventureGeneratorOptions,
+  rng: Rng,
+  foundation: ResolvedAdventure | undefined,
+  problems: string[],
+): AdventureParseResult {
+  return {
+    output: {
+      ...(foundation
+        ? renderResolvedAdventure(foundation)
+        : generateAdventureLocal(options, rng)),
+      aiFallback: true,
+    },
+    problems,
+    rejected: true,
+  };
+}
+
+function collectGraphHardProblems(
+  output: PublicGeneratorOutput,
+  scaleId: string | undefined,
+  requireOppositionWeb = true,
+): string[] {
+  if (!output.adventureGraph) return [];
+  const scaleProfile = resolveAdventureScaleProfile(scaleId);
+  return analyzeScenarioGraph(output.adventureGraph, scaleProfile, {
+    requireOppositionWeb,
+  }).hard;
+}
+
+function parseAdventureResponseCore(
+  rawText: string,
+  options: AdventureGeneratorOptions = {},
+  rng: Rng = defaultRng,
+  foundation?: ResolvedAdventure,
+  prebuiltGraph?: AdventureScenarioGraph,
+): AdventureParseResult {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = parseFencedJson<Record<string, unknown>>(rawText);
+  } catch {
+    return buildFallbackAdventureResult(options, rng, foundation, [
+      "the response was not valid JSON matching the requested schema",
+    ]);
+  }
+  const title = readStrField(parsed.title, "An Untitled Adventure");
+  const summary = readStrField(
+    parsed.summary,
+    "A campaign-ready adventure concept.",
+  );
+  const rawNpcs = Array.isArray(parsed.npcs) ? parsed.npcs : [];
+  const rawLocations = Array.isArray(parsed.keyLocations)
+    ? parsed.keyLocations
+    : [];
+  const problems = collectResponseProblems(
+    parsed,
+    title,
+    rawLocations,
+    rawNpcs,
+    options,
+  );
+  const hasBannedOrReused = problems.some(
+    (p) => p.startsWith("uses banned") || p.startsWith("reuses names"),
+  );
+  if (hasBannedOrReused && foundation) {
+    return buildFallbackAdventureResult(options, rng, foundation, problems);
+  }
+  const output = buildParsedAdventureOutput(
+    parsed,
+    title,
+    summary,
+    rawLocations,
+    rawNpcs,
+    options,
+    foundation,
+    prebuiltGraph,
+  );
+  const requireOppositionWeb =
+    Boolean(prebuiltGraph) || hasStructuredLinks(rawLocations, rawNpcs);
+  const graphProblems = collectGraphHardProblems(
+    output,
+    options.scale ?? foundation?.scale,
+    requireOppositionWeb,
+  );
+  if (graphProblems.length > 0) {
+    return buildFallbackAdventureResult(options, rng, foundation, [
+      ...problems,
+      ...graphProblems,
+    ]);
+  }
+  return { output, problems, rejected: false };
+}
+
 /**
  * Parse an AI JSON response for an Adventure concept, falling back to local generator on error.
  */
@@ -1255,63 +1353,26 @@ export function parseAdventureResponseDetailed(
   rng: Rng = defaultRng,
   foundation?: ResolvedAdventure,
 ): AdventureParseResult {
-  try {
-    const parsed = parseFencedJson<Record<string, unknown>>(rawText);
-    const title = readStrField(parsed.title, "An Untitled Adventure");
-    const summary = readStrField(
-      parsed.summary,
-      "A campaign-ready adventure concept.",
-    );
-    const rawNpcs = Array.isArray(parsed.npcs) ? parsed.npcs : [];
-    const rawLocations = Array.isArray(parsed.keyLocations)
-      ? parsed.keyLocations
-      : [];
-    const problems = collectResponseProblems(
-      parsed,
-      title,
-      rawLocations,
-      rawNpcs,
-      options,
-    );
+  return parseAdventureResponseCore(rawText, options, rng, foundation);
+}
 
-    const structural = problems.filter(
-      (p) => p.startsWith("uses banned") || p.startsWith("reuses names"),
-    );
-    if (structural.length > 0 && foundation) {
-      return {
-        output: { ...renderResolvedAdventure(foundation), aiFallback: true },
-        problems,
-        rejected: true,
-      };
-    }
-
-    return {
-      output: buildParsedAdventureOutput(
-        parsed,
-        title,
-        summary,
-        rawLocations,
-        rawNpcs,
-        options,
-        foundation,
-      ),
-      problems,
-      rejected: false,
-    };
-  } catch {
-    return {
-      output: {
-        ...(foundation
-          ? renderResolvedAdventure(foundation)
-          : generateAdventureLocal(options, rng)),
-        aiFallback: true,
-      },
-      problems: [
-        "the response was not valid JSON matching the requested schema",
-      ],
-      rejected: true,
-    };
-  }
+/**
+ * Parse an assembled adventure response using a prebuilt structured scenario graph.
+ */
+export function parseAdventureResponseWithGraph(
+  rawText: string,
+  options: AdventureGeneratorOptions,
+  rng: Rng,
+  foundation: ResolvedAdventure | undefined,
+  prebuiltGraph: AdventureScenarioGraph,
+): AdventureParseResult {
+  return parseAdventureResponseCore(
+    rawText,
+    options,
+    rng,
+    foundation,
+    prebuiltGraph,
+  );
 }
 
 /**

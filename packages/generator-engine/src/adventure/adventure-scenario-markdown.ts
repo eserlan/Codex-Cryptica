@@ -67,6 +67,90 @@ function findSec(
   return "";
 }
 
+export function coerceScenarioConsequence(
+  raw: unknown,
+  idx: number,
+  fallbackPrefix: "Clue" | "Threat" | "Outcome",
+  castNodes: readonly AdventureScenarioNode[],
+  locationNodes: readonly AdventureScenarioNode[],
+): Record<string, unknown> {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw !== "string" || !raw.trim()) return {};
+  const { title, body } = parseScenarioLineTitle(
+    raw,
+    `${fallbackPrefix} ${idx + 1}`,
+  );
+  if (fallbackPrefix === "Outcome") {
+    const locHits = findScenarioNodesMentionedIn(locationNodes, raw);
+    return {
+      title,
+      text: body,
+      involves: locHits.map((n) => n.title),
+    };
+  }
+  if (fallbackPrefix === "Threat") {
+    return {
+      title,
+      text: body,
+      involves: findScenarioNodesMentionedIn(castNodes, raw).map(
+        (n) => n.title,
+      ),
+    };
+  }
+  const opensMatch = raw.match(
+    /(?:\bopens?|\bunlocks?|\bleads?\s+to)\s+(?:a|the)?\s*([^.;\n]+)/i,
+  );
+  let opensNode = opensMatch?.[1]
+    ? findScenarioNodesMentionedIn(castNodes, opensMatch[1])[0]
+    : undefined;
+  if (!opensNode) {
+    const lowerRaw = raw.toLowerCase();
+    opensNode = locationNodes.find(
+      (loc) =>
+        loc.gatedBy?.trim() &&
+        lowerRaw.includes(loc.gatedBy.trim().toLowerCase()),
+    );
+  }
+  const sourceWindow = opensMatch?.index ? raw.slice(0, opensMatch.index) : raw;
+  const candidateSources = opensMatch
+    ? castNodes.filter((n) => n.id !== opensNode?.id)
+    : castNodes;
+  const sourceHits = findScenarioNodesMentionedIn(
+    candidateSources,
+    sourceWindow,
+  );
+  return {
+    title,
+    text: body,
+    foundAt: sourceHits.map((n) => n.title),
+    opens: opensNode?.title ?? "",
+    involves: sourceHits.map((n) => n.title),
+  };
+}
+
+export function parseScenarioLineTitle(
+  rawLine: string,
+  fallback: string,
+): { title: string; body: string } {
+  const firstLine = rawLine.split("\n")[0] ?? rawLine;
+  const cleaned = firstLine.replace(/^[-*]\s+/, "").trim();
+  const bold = cleaned.match(/^\*\*(.*?)\*\*(?::| -| —)?\s*(.*)$/);
+  if (bold && bold[1]!.trim()) {
+    return { title: bold[1]!.trim(), body: bold[2]?.trim() || cleaned };
+  }
+  const colonIdx = cleaned.indexOf(":");
+  if (colonIdx > 2 && colonIdx < 50) {
+    return {
+      title: cleaned.slice(0, colonIdx).trim(),
+      body: cleaned.slice(colonIdx + 1).trim() || cleaned,
+    };
+  }
+  const words = cleaned.split(/\s+/).slice(0, 4).join(" ");
+  return { title: words || fallback, body: cleaned };
+}
+
 function parseBulletBlocks(sectionBody: string): Array<{
   title: string;
   body: string;
@@ -76,20 +160,10 @@ function parseBulletBlocks(sectionBody: string): Array<{
     .split(/\n(?=[-*]\s+)/)
     .map((b) => b.trim())
     .filter((b) => /^[-*]\s+/.test(b));
-  return blocks.map((block, idx) => {
-    const firstLine = block.split("\n")[0] ?? block;
-    const bold = firstLine.match(/^[-*]\s+\*\*(.*?)\*\*(?::| -| —)?\s*(.*)$/);
-    if (bold && bold[1].trim()) {
-      return { title: bold[1].trim(), body: block };
-    }
-    const plain = firstLine.replace(/^[-*]\s+/, "").trim();
-    const colonIdx = plain.indexOf(":");
-    const title =
-      colonIdx > 2 && colonIdx < 50
-        ? plain.slice(0, colonIdx).trim()
-        : plain.split(/\s+/).slice(0, 4).join(" ") || `Item ${idx + 1}`;
-    return { title, body: block };
-  });
+  return blocks.map((block, idx) => ({
+    title: parseScenarioLineTitle(block, `Item ${idx + 1}`).title,
+    body: block,
+  }));
 }
 
 /**

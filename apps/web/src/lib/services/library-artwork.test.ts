@@ -1,6 +1,15 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { resolveLibraryArt } from "./library-artwork";
 
+vi.mock("./adventure/artwork/artwork-catalogue-loader", async () => {
+  const { seedArtwork } = await import("@codex/adventure-artwork-engine/seed");
+  return {
+    artworkCatalogueLoader: {
+      resolve: async () => ({ source: "seed", assets: seedArtwork }),
+    },
+  };
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });

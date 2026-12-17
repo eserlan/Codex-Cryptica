@@ -279,11 +279,287 @@ describe("analyzeScenarioGraph", () => {
 
     const analysis = analyzeScenarioGraph(graph, shortArc);
     expect(
-      analysis.soft.some((s) => s.includes('opening "Sanctum Heart"')),
+      analysis.hard.some((h) => h.includes('opening "Sanctum Heart"')),
+    ).toBe(true);
+    expect(
+      analysis.hard.some((h) =>
+        h.includes('"Narrow Bridge" is a single-point-of-failure chokepoint'),
+      ),
     ).toBe(true);
     expect(analysis.chokepointLocationIds).toContain("loc-1");
     expect(analysis.hasOppositionTriangleOrChain).toBe(false);
-    expect(analysis.soft.some((s) => /agenda|oppos/i.test(s))).toBe(true);
+    expect(analysis.hard.some((h) => /agenda|oppos/i.test(h))).toBe(true);
+
+    const legacyAnalysis = analyzeScenarioGraph(graph, shortArc, {
+      requireOppositionWeb: false,
+    });
+    expect(legacyAnalysis.soft.some((s) => /agenda|oppos/i.test(s))).toBe(true);
+    expect(legacyAnalysis.hard.some((h) => /agenda|oppos/i.test(h))).toBe(
+      false,
+    );
+  });
+
+  it("rejects duplicate agendas or missing opposition web as hard errors unless disabled", () => {
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const oneShot = resolveAdventureScaleProfile("One-Shot (Single Session)");
+    const graph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "Faction Test",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Dock",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "npc-0",
+          kind: "npc",
+          title: "Broker A",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          agenda: "Control the dock",
+        },
+        {
+          id: "npc-1",
+          kind: "npc",
+          title: "Broker B",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+          agenda: "Control the dock",
+        },
+        {
+          id: "npc-2",
+          kind: "npc",
+          title: "Broker C",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+          agenda: "Burn the dock",
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "npc-0", type: "leads_to" },
+        { from: "loc-0", to: "npc-1", type: "leads_to" },
+        { from: "loc-0", to: "npc-2", type: "leads_to" },
+        { from: "npc-0", to: "npc-1", type: "opposes" },
+      ],
+    };
+
+    const shortAnalysis = analyzeScenarioGraph(graph, shortArc);
+    expect(shortAnalysis.hard.some((h) => /agendas/i.test(h))).toBe(true);
+    expect(
+      shortAnalysis.hard.some((h) => /3-actor faction opposition web/i.test(h)),
+    ).toBe(true);
+
+    const noEdgesOneShot: AdventureScenarioGraph = {
+      nodes: graph.nodes.slice(0, 4),
+      edges: graph.edges.slice(0, 3),
+    };
+    const oneShotAnalysis = analyzeScenarioGraph(noEdgesOneShot, oneShot);
+    expect(oneShotAnalysis.hard.some((h) => /agendas/i.test(h))).toBe(true);
+    expect(
+      oneShotAnalysis.hard.some((h) => /at least one "opposes"/i.test(h)),
+    ).toBe(true);
+    expect(
+      analyzeScenarioGraph(noEdgesOneShot, oneShot, {
+        requireOppositionWeb: false,
+      }).hard,
+    ).toEqual([]);
+  });
+
+  it("rejects fake Crucible redundancy from multiple clues at one location or behind a bottleneck", () => {
+    // Graph A: sole entry has direct edge + clue to Crucible; loc-1 is a dead end.
+    const sameOriginGraph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "Same Origin Test",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Entry Hall",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "loc-1",
+          kind: "location",
+          title: "Unused Wing",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-2",
+          kind: "location",
+          title: "Inner Sanctum",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+          isCrucible: true,
+        },
+        {
+          id: "clue-0",
+          kind: "clue",
+          title: "Sanctum Map",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "loc-1", type: "leads_to" },
+        { from: "loc-0", to: "loc-2", type: "leads_to" },
+        { from: "loc-0", to: "clue-0", type: "holds_clue" },
+        { from: "clue-0", to: "loc-2", type: "leads_to" },
+      ],
+    };
+
+    const sameOriginAnalysis = analyzeScenarioGraph(sameOriginGraph);
+    expect(
+      sameOriginAnalysis.hard.some((h) =>
+        h.includes('opening "Inner Sanctum"'),
+      ),
+    ).toBe(true);
+
+    // Graph B: downstream diamond after single bottleneck loc-1.
+    const bottleneckDiamond: AdventureScenarioGraph = {
+      nodes: [
+        sameOriginGraph.nodes[0]!,
+        sameOriginGraph.nodes[1]!,
+        {
+          id: "loc-1",
+          kind: "location",
+          title: "Toll Bridge",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-2",
+          kind: "location",
+          title: "East Causeway",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-3",
+          kind: "location",
+          title: "West Sluice",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-4",
+          kind: "location",
+          title: "Sunken Keep",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+          isCrucible: true,
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "loc-1", type: "leads_to" },
+        { from: "loc-1", to: "loc-2", type: "leads_to" },
+        { from: "loc-1", to: "loc-3", type: "leads_to" },
+        { from: "loc-2", to: "loc-4", type: "leads_to" },
+        { from: "loc-3", to: "loc-4", type: "leads_to" },
+      ],
+    };
+
+    const diamondAnalysis = analyzeScenarioGraph(bottleneckDiamond);
+    expect(diamondAnalysis.chokepointLocationIds).toContain("loc-1");
+    expect(diamondAnalysis.hard.some((h) => h.includes('"Toll Bridge"'))).toBe(
+      true,
+    );
+    expect(
+      diamondAnalysis.hard.some((h) => h.includes('opening "Sunken Keep"')),
+    ).toBe(true);
+  });
+
+  it("accepts two independent Crucible routes when a second location supplies a clue bypass", () => {
+    const graph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "Bypass Test",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Entry Plaza",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "loc-1",
+          kind: "location",
+          title: "Archive Annex",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-2",
+          kind: "location",
+          title: "High Vault",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+          isCrucible: true,
+        },
+        {
+          id: "clue-0",
+          kind: "clue",
+          title: "Service Shaft Blueprint",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "loc-2", type: "leads_to" },
+        { from: "loc-0", to: "loc-1", type: "leads_to" },
+        { from: "loc-1", to: "clue-0", type: "holds_clue" },
+        { from: "clue-0", to: "loc-2", type: "leads_to" },
+      ],
+    };
+
+    const analysis = analyzeScenarioGraph(graph);
+    expect(analysis.hard).toEqual([]);
+    expect(analysis.chokepointLocationIds).toEqual([]);
   });
 });
 
