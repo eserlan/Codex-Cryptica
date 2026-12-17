@@ -7,6 +7,8 @@ import {
 } from "./generator-share-og";
 
 /** Limits for anonymous, text-only generator result sharing. */
+export const MAX_GENERATOR_SHARE_ID_LENGTH = 256;
+
 export const GENERATOR_SHARE_LIMITS = {
   maxPayloadBytes: 64 * 1024,
   maxGeneratorIdLength: 80,
@@ -162,7 +164,7 @@ export const GeneratorShareCreateSchema = z
 const shareId = z
   .string()
   .min(1)
-  .max(256)
+  .max(MAX_GENERATOR_SHARE_ID_LENGTH)
   .regex(
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/i,
     "Share ID must be alphanumeric with hyphens",
