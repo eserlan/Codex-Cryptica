@@ -53,6 +53,7 @@
     bind:archetype={adventure.archetype}
     bind:scale={adventure.scale}
     bind:tone={adventure.tone}
+    bind:prepMode={adventure.prepMode}
     bind:seed={adventure.seed}
     bind:campaignContext={adventure.campaignContext}
     onSurprise={trigger}

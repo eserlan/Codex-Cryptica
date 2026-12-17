@@ -236,6 +236,34 @@ describe("isPlayerSafeEntity & sanitizePlayerSafeEntity", () => {
     expect(sanitized.content).not.toContain("https://private.example/ref");
   });
 
+  it("strips GM-only adventureScenario and arbitrary private metadata while keeping allowlisted public keys", () => {
+    const sanitized = sanitizePlayerSafeEntity(
+      {
+        ...base,
+        metadata: {
+          coordinates: { x: 10, y: 20 },
+          width: 320,
+          height: 180,
+          adventureScenario: {
+            lockedTruth: { hiddenTruth: "The mayor is the cultist." },
+          },
+          privateGmNote: "SECRET_CULTIST_PLAN",
+          customExtension: { secretFlag: true },
+        } as Entity["metadata"],
+      } as Entity,
+      new Set(["pub-1"]),
+      new Set(["pub-1"]),
+    );
+
+    expect(sanitized.metadata).toEqual({
+      coordinates: { x: 10, y: 20 },
+      width: 320,
+      height: 180,
+    });
+    expect(JSON.stringify(sanitized)).not.toContain("SECRET_CULTIST_PLAN");
+    expect(JSON.stringify(sanitized)).not.toContain("customExtension");
+  });
+
   it("redacts image links, wikilinks, reference links/defs, and trailing incomplete boundary links", () => {
     const entity = {
       ...base,

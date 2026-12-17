@@ -40,7 +40,7 @@ interface PendingCanvasSave {
   canvasId: string;
   vaultId: string;
   generation: number;
-  promise: Promise<void>;
+  promise: Promise<boolean>;
 }
 
 export class CanvasImportInterruptedError extends Error {
@@ -292,14 +292,17 @@ export class CanvasRegistryStore {
     }
   }
 
-  async saveCanvas(id: string, options?: { explicitVaultId?: string }) {
-    if (!vaultRegistry.rootHandle || !this.saveQueue) return;
+  async saveCanvas(
+    id: string,
+    options?: { explicitVaultId?: string },
+  ): Promise<boolean> {
+    if (!vaultRegistry.rootHandle || !this.saveQueue) return false;
 
     const vaultId = options?.explicitVaultId || vaultRegistry.activeVaultId;
-    if (!vaultId) return;
+    if (!vaultId) return false;
 
     const data = this.canvases[id];
-    if (!data) return;
+    if (!data) return false;
 
     const generation = this.registryGeneration;
     this.status = "saving";
@@ -314,6 +317,7 @@ export class CanvasRegistryStore {
         });
 
         this.status = "idle";
+        return true;
       } catch (err) {
         console.error("[CanvasRegistryStore] Failed to save canvas", id, err);
         this.status = "error";
@@ -321,6 +325,7 @@ export class CanvasRegistryStore {
           "Failed to save canvas data. Please check your storage quota.",
           "error",
         );
+        return false;
       }
     });
 
@@ -332,7 +337,7 @@ export class CanvasRegistryStore {
     };
     this.pendingSaves.set(id, pending);
     try {
-      await promise;
+      return await promise;
     } finally {
       if (this.pendingSaves.get(id) === pending) {
         this.pendingSaves.delete(id);

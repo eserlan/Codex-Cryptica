@@ -5,6 +5,7 @@ import type { OneShotAdventure } from "./one-shot-types";
 import type { PointCrawlNetwork } from "./point-crawl-state";
 import type { MysteryGraph } from "./mystery-graph";
 import type { AdventureScenarioGraph } from "./adventure/adventure-scenario-graph";
+import type { AdventureScenarioDocument } from "./adventure/adventure-scenario-types";
 import type { StarSystemBody } from "./public-star-system";
 import type { MagicSystemDocument } from "./public-magic-system-types";
 import type {
@@ -98,6 +99,8 @@ export interface PublicGeneratorOutput {
   mysteryGraph?: MysteryGraph;
   /** Structured scenario graph for Adventure Canvas & Phase 2 progressive horizon. */
   adventureGraph?: AdventureScenarioGraph;
+  /** Structured scenario document with locked truth & progressive Horizon sketches. */
+  adventureScenario?: AdventureScenarioDocument;
   /** Structured canonical facts for tomes. */
   tomeFacts?: TomeCanonicalFacts;
   /** Structured magic system document and linked entities. */

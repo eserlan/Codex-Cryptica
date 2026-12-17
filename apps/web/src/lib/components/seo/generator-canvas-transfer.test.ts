@@ -67,5 +67,25 @@ describe("generator canvas transfer builders", () => {
     );
 
     expect(transfer.sourceEntity.content).toBe("");
+    expect(transfer.sourceEntity.metadata).toBeUndefined();
+  });
+
+  it("carries metadata.adventureScenario onto sourceEntity when Horizon scenario is attached", () => {
+    const scenario = {
+      version: 1,
+      prepMode: "horizon",
+    } as never;
+    const transfer = buildAdventureCanvasTransfer(
+      { ...generated, adventureScenario: scenario },
+      () => ({
+        nodes: [],
+        edges: [],
+        metadata: { adventureScenario: scenario },
+      }),
+    );
+
+    expect(transfer.sourceEntity.metadata).toEqual({
+      adventureScenario: scenario,
+    });
   });
 });

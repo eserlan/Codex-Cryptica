@@ -12,23 +12,28 @@
  */
 
 import { asArray, asRecord } from "../llm-response-utils";
-import {
-  normName,
-  sameName,
-  trimmedText as text,
-  trimmedTexts as texts,
-} from "../adventure-name";
+import { trimmedText as text, trimmedTexts as texts } from "../adventure-name";
 import type {
   AdventureEdgeType,
   AdventureNodeType,
 } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
+import type { AdventureHorizonSketch } from "./adventure-scenario-types";
 import {
   addUniqueScenarioEdge as addUniqueEdge,
   buildScenarioGraphFromMarkdown,
   coerceScenarioConsequence,
   findScenarioNodesMentionedIn as findNodesMentionedIn,
 } from "./adventure-scenario-markdown";
+import {
+  clampAct,
+  findNodeByName,
+  npcOpensGatedLocation,
+  readDetailState,
+  readHorizonSketch,
+  toLocationNode,
+  toNpcNode,
+} from "./adventure-scenario-graph-nodes";
 import {
   analyzeScenarioGraph,
   type ScenarioGraphAnalysisOptions,
@@ -51,6 +56,8 @@ export interface AdventureScenarioNode {
   act: 1 | 2 | 3 | 4;
   tier: AdventureScenarioTier;
   detailState: AdventureScenarioDetailState;
+  horizon?: AdventureHorizonSketch;
+  expandedFromPlayContext?: string;
   gatedBy?: string;
   agenda?: string;
   isEntry?: boolean;
@@ -87,122 +94,6 @@ export interface ScenarioGraphAnalysis {
 }
 
 type Json = Record<string, unknown>;
-
-function clampAct(raw: unknown, fallback: 1 | 2 | 3 | 4): 1 | 2 | 3 | 4 {
-  const num = Number(raw);
-  if (num === 1 || num === 2 || num === 3 || num === 4) return num;
-  return fallback;
-}
-
-function toLocationNode(
-  loc: Json,
-  idx: number,
-  hasExplicitEntry: boolean,
-  crucibleNames: readonly string[],
-  finalAct: 1 | 2 | 3 | 4,
-): AdventureScenarioNode {
-  const name = text(loc.name) || `Location ${idx + 1}`;
-  const gatedBy = text(loc.gatedBy) || undefined;
-  const isCrucible = crucibleNames.some((cn) => sameName(cn, name));
-  const isEntry =
-    loc.isEntry === true || (!hasExplicitEntry && idx === 0 && !gatedBy);
-  const tier: AdventureScenarioTier = isCrucible
-    ? "crucible"
-    : isEntry
-      ? "entry"
-      : "core";
-  const defaultAct: 1 | 2 | 3 | 4 = isCrucible ? finalAct : isEntry ? 1 : 2;
-  return {
-    id: `loc-${idx}`,
-    kind: "location",
-    title: name,
-    act: clampAct(loc.act, defaultAct),
-    tier,
-    detailState: "detailed",
-    ...(gatedBy ? { gatedBy } : {}),
-    ...(isEntry ? { isEntry: true } : {}),
-    ...(isCrucible ? { isCrucible: true } : {}),
-  };
-}
-
-function toNpcNode(
-  npc: Json,
-  idx: number,
-  locationNodes: readonly AdventureScenarioNode[],
-  edges: AdventureScenarioEdge[],
-): AdventureScenarioNode {
-  const name = text(npc.name) || `NPC ${idx + 1}`;
-  const agenda = text(npc.agenda || npc.goal) || undefined;
-  const baseName = text(npc.operatesAt);
-  const baseLoc = baseName
-    ? findNodeByName(locationNodes, baseName)
-    : findNodesMentionedIn(
-        locationNodes,
-        `${text(npc.relation)} ${text(npc.role)}`,
-      )[0];
-  const node: AdventureScenarioNode = {
-    id: `npc-${idx}`,
-    kind: "npc",
-    title: name,
-    act: baseLoc?.act ?? 2,
-    tier: baseLoc?.tier === "entry" ? "entry" : "core",
-    detailState: "detailed",
-    ...(agenda ? { agenda } : {}),
-  };
-  const anchor =
-    baseLoc ??
-    (locationNodes.length > 0
-      ? locationNodes[idx % locationNodes.length]
-      : undefined);
-  if (anchor) {
-    addUniqueEdge(edges, {
-      from: anchor.id,
-      to: node.id,
-      type: "leads_to",
-      label: "operates at",
-    });
-  }
-  return node;
-}
-
-function findNodeByName(
-  nodes: readonly AdventureScenarioNode[],
-  name: string,
-  kinds?: readonly AdventureScenarioNodeKind[],
-): AdventureScenarioNode | undefined {
-  if (!name.trim()) return undefined;
-  return nodes.find(
-    (n) => (!kinds || kinds.includes(n.kind)) && sameName(n.title, name),
-  );
-}
-
-const UNLOCK_ACTION_RE =
-  /\b(open\w*|unlock\w*|access|enter|entry|passage|route|bypass|admit\w*|clearance|key|seal|pass|gate\w*|smuggl\w*|escort\w*|grant\w*|allow\w*|control\w*|command\w*|guard\w*)\b/i;
-
-function mentionsPhrase(haystack: string, target: string): boolean {
-  const h = normName(haystack);
-  const t = normName(target);
-  return t.length >= 3 && ` ${h} `.includes(` ${t} `);
-}
-
-function npcOpensGatedLocation(
-  rawNpc: Json,
-  npcNode: AdventureScenarioNode,
-  locNode: AdventureScenarioNode,
-): boolean {
-  const gatedBy = locNode.gatedBy?.trim();
-  if (!gatedBy) return false;
-  if (normName(gatedBy) === normName(npcNode.title)) return true;
-  if (!/'s\b|s'\b/i.test(gatedBy) && mentionsPhrase(gatedBy, npcNode.title)) {
-    return true;
-  }
-  const combined = `${text(rawNpc.leverage)} ${text(rawNpc.secret)}`.trim();
-  if (!combined) return false;
-  if (mentionsPhrase(combined, gatedBy)) return true;
-  return (
-    mentionsPhrase(combined, locNode.title) && UNLOCK_ACTION_RE.test(combined)
-  );
-}
 
 /**
  * Build an AdventureScenarioGraph directly from Stage 1–3 structured JSON.
@@ -349,13 +240,15 @@ export function buildScenarioGraphFromStages(
       locationNodes,
     );
     const title = text(disc.title) || `Clue ${idx + 1}`;
+    const horizon = readHorizonSketch(disc.horizon);
     const clueNode: AdventureScenarioNode = {
       id: `clue-${idx}`,
       kind: "clue",
       title,
-      act: 2,
+      act: clampAct(disc.act, 2),
       tier: "core",
-      detailState: "detailed",
+      detailState: readDetailState(disc.detailState),
+      ...(horizon ? { horizon } : {}),
     };
     nodes.push(clueNode);
 
@@ -415,13 +308,15 @@ export function buildScenarioGraphFromStages(
       locationNodes,
     );
     const title = text(threat.title) || `Threat ${idx + 1}`;
+    const horizon = readHorizonSketch(threat.horizon);
     const threatNode: AdventureScenarioNode = {
       id: `threat-${idx}`,
       kind: "threat",
       title,
-      act: 2,
+      act: clampAct(threat.act, 2),
       tier: "core",
-      detailState: "detailed",
+      detailState: readDetailState(threat.detailState),
+      ...(horizon ? { horizon } : {}),
     };
     nodes.push(threatNode);
     addUniqueEdge(edges, {
@@ -458,7 +353,7 @@ export function buildScenarioGraphFromStages(
       id: `outcome-${idx}`,
       kind: "outcome",
       title,
-      act: finalAct,
+      act: clampAct(outcome.act, finalAct),
       tier: "crucible",
       detailState: "detailed",
     };

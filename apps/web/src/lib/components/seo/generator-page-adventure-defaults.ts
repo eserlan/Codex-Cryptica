@@ -167,6 +167,7 @@ export function createAdventureDefaults(
       archetype: adventureConfig.archetypes[0],
       scale: adventureConfig.scales[1],
       tone: adventureConfig.tones[0],
+      prepMode: "full" as const,
       seed: "",
       campaignContext: "",
     },

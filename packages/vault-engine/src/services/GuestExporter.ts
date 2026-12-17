@@ -9,6 +9,7 @@ import {
   type StatSheet,
 } from "schema";
 import { type Clock, systemClock } from "../runtime";
+import { sanitizeGuestCanvases } from "./guest-canvas-sanitizer";
 
 /**
  * Turns an entity's stat sheet into the version players may see (#3964).
@@ -137,29 +138,6 @@ export class GuestExporter {
       });
   }
 
-  private static sanitizeCanvas(
-    canvas: any,
-    includedEntityIds: ReadonlySet<string>,
-  ): any {
-    const nodes = (canvas.nodes || []).filter(
-      (n: any) => n.type !== "entity" || includedEntityIds.has(n.entityId),
-    );
-    const nodeIds = new Set(nodes.map((n: any) => n.id));
-    const edges = (canvas.edges || []).filter(
-      (e: any) => nodeIds.has(e.source) && nodeIds.has(e.target),
-    );
-    return { ...canvas, nodes, edges };
-  }
-
-  private static sanitizeGuestCanvases(
-    canvases: readonly any[],
-    includedEntityIds: ReadonlySet<string>,
-  ): any[] {
-    return canvases
-      .filter((c) => c.playerVisible === true)
-      .map((c) => GuestExporter.sanitizeCanvas(c, includedEntityIds));
-  }
-
   private static sanitizeEntity(
     entity: Entity,
     includedEntitiesMap: globalThis.Map<string, Entity>,
@@ -246,10 +224,7 @@ export class GuestExporter {
         includedEntityIds,
       ),
       maps: GuestExporter.sanitizeGuestMaps(maps, includedEntityIds),
-      canvases: GuestExporter.sanitizeGuestCanvases(
-        canvases,
-        includedEntityIds,
-      ),
+      canvases: sanitizeGuestCanvases(canvases, includedEntityIds),
       assetManifest: assetManifest.filter(
         (item) => !isPrivateArtworkSnapshotPath(item.filename),
       ),

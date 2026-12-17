@@ -17,7 +17,7 @@ export interface SourceEntityVault {
 }
 
 export interface SourceEntityCanvasRegistry {
-  saveCanvas: (id: string) => Promise<void>;
+  saveCanvas: (id: string) => Promise<boolean | void>;
 }
 
 export interface SourceEntityModalUIStore {

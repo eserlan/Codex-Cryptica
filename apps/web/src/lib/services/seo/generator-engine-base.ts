@@ -12,6 +12,7 @@ import {
 } from "./generator-ai-transport";
 import { WorldGenerationService } from "./world-generation";
 import { FactionGenerationService } from "./faction-generation";
+import { AdventureHorizonService } from "./adventure-horizon-service";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 
 import type { GeneratorOutput } from "./generator-helpers";
@@ -20,12 +21,14 @@ export class GeneratorEngineBase {
   protected transport: GeneratorAITransport;
   protected readonly worldGeneration: WorldGenerationService;
   protected readonly factionGeneration: FactionGenerationService;
+  protected readonly adventureHorizon: AdventureHorizonService;
 
   constructor(clientManager = createLazyAIClientManager()) {
     this.transport = new GeneratorAITransport(clientManager);
     const sharedDependencies = this.createSharedGenerationDependencies();
     this.factionGeneration = new FactionGenerationService(sharedDependencies);
     this.worldGeneration = new WorldGenerationService(sharedDependencies);
+    this.adventureHorizon = new AdventureHorizonService(sharedDependencies);
   }
 
   private createSharedGenerationDependencies() {

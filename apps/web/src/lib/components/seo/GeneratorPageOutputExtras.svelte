@@ -23,6 +23,13 @@
       : import("./BusinessRefinePanel.svelte?retry");
   }
 
+  function loadAdventurePanel() {
+    if (loadAdventureOverride) return loadAdventureOverride();
+    return retryAttempt === 0
+      ? import("./AdventureRefinePanel.svelte")
+      : import("./AdventureRefinePanel.svelte?retry");
+  }
+
   let {
     slug,
     recoveryKey = slug,
@@ -32,6 +39,7 @@
     saveOutput = saveGeneratorOutputForReload,
     reloadPage = () => window.location.reload(),
     loadOneShotOverride = undefined,
+    loadAdventureOverride = undefined,
   }: {
     slug: string;
     recoveryKey?: string;
@@ -42,6 +50,9 @@
     reloadPage?: () => void;
     loadOneShotOverride?: () => Promise<
       typeof import("./OneShotRefinePanel.svelte")
+    >;
+    loadAdventureOverride?: () => Promise<
+      typeof import("./AdventureRefinePanel.svelte")
     >;
   } = $props();
 
@@ -128,6 +139,14 @@
         {useAI}
         onReplaceOutput={onReplace}
       />
+    {:catch}
+      {@render refinementFailure()}
+    {/await}
+  {/key}
+{:else if (slug === "adventure-generator" || slug === "adventure-idea-generator") && output.adventureScenario}
+  {#key retryAttempt}
+    {#await loadAdventurePanel() then { default: AdventureRefinePanel }}
+      <AdventureRefinePanel {output} {useAI} {onReplace} />
     {:catch}
       {@render refinementFailure()}
     {/await}

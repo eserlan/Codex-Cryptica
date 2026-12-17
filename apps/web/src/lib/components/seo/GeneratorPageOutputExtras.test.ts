@@ -206,4 +206,61 @@ describe("generator output refinement selection", () => {
     });
     expect(container.textContent).toBe("");
   });
+
+  it("renders AdventureRefinePanel for adventure slugs when adventureScenario exists and supports retry/reload recovery", async () => {
+    const { generateAdventureLocal } =
+      await import("generator-engine/public-adventure");
+    const horizonOut = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "Short Arc (2-3 Sessions)",
+      prepMode: "horizon",
+    }) as GeneratorOutput;
+
+    const saveOutput = vi.fn().mockReturnValue(true);
+    const reloadPage = vi.fn();
+    let attempt = 0;
+    const loadAdventureOverride = vi.fn(async () => {
+      if (attempt++ === 0) throw new Error("adventure chunk failed");
+      return await import("./AdventureRefinePanel.svelte");
+    });
+
+    const { rerender } = render(GeneratorPageOutputExtras, {
+      props: {
+        slug: "adventure-generator",
+        output: horizonOut,
+        useAI: false,
+        onReplace: vi.fn(),
+        saveOutput,
+        reloadPage,
+        loadAdventureOverride,
+      },
+    });
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("adventure-refine-panel")).toBeTruthy();
+
+    await rerender({
+      slug: "adventure-idea-generator",
+      output: horizonOut,
+      useAI: false,
+      onReplace: vi.fn(),
+      saveOutput,
+      reloadPage,
+      loadAdventureOverride,
+    });
+    expect(await screen.findByTestId("adventure-refine-panel")).toBeTruthy();
+
+    // Hidden cleanly for legacy adventure drafts without adventureScenario
+    await rerender({
+      slug: "adventure-generator",
+      output: { ...horizonOut, adventureScenario: undefined },
+      useAI: false,
+      onReplace: vi.fn(),
+      saveOutput,
+      reloadPage,
+      loadAdventureOverride,
+    });
+    expect(screen.queryByTestId("adventure-refine-panel")).toBeNull();
+  });
 });
