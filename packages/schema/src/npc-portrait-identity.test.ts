@@ -877,6 +877,75 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     );
     expect(halfOrcRes.ok).toBe(true);
 
+    const systemPrompt =
+      buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+        composition: { ...BASE_COMPOSITION, ...baseCtx.composition },
+      })[0]?.content ?? "";
+    expect(systemPrompt).toContain("under 1,400 bytes");
+    expect(systemPrompt).toContain("under 220 chars");
+
+    // Rich ~180-char multi-signal speciesTraits passes validateNpcPortraitEnrichment cleanly
+    const richOrcSpeciesTraits =
+      "clearly protruding ivory lower tusks curving over lower lip, heavy overhanging brow ridge, broad flattened nasal bridge, matte sage-green skin, and broad ruggedly flared ears";
+    expect(richOrcSpeciesTraits.length).toBeGreaterThan(170);
+    expect(richOrcSpeciesTraits.length).toBeLessThanOrEqual(240);
+    const richOrcRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male orc warrior in his thirties, broad, stocky frame, clearly protruding ivory lower tusks curving over his lower lip, thick overhanging brow ridge, broad flattened nasal bridge, matte sage-green skin, and broad ruggedly flared ears, wearing riveted leather brigandine over chainmail, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: makeIdentity({
+          apparentAge: "mid thirties",
+          physique: "heavy-muscled, broad-stocky build",
+          presentation: "male",
+          faceMorphology:
+            "heavy-boned brow ridge, broad flattened nasal bridge, wide jutting square jaw",
+          hairAndGrooming: "coarse black topknot braided with iron rings",
+          complexionAndMarks: "matte sage-green skin with weathered scars",
+          attireAndAccessories:
+            "riveted boiled-leather brigandine over chainmail hauberk and war-belt",
+          speciesTraits: richOrcSpeciesTraits,
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(richOrcRes.ok).toBe(true);
+
+    // Negative check: speciesTraits > 240 chars still fails validateNpcPortraitEnrichment
+    const overSpeciesTraits = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male orc warrior in his thirties, broad, stocky frame, clearly protruding ivory lower tusks, thick brow ridge, matte sage-green skin, leather brigandine, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: makeIdentity({
+          presentation: "male",
+          physique: "broad, stocky build",
+          speciesTraits: `ivory lower tusks, ${"x".repeat(230)}`,
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(overSpeciesTraits.ok).toBe(false);
+
     // Negative check: prompt exceeding max char contract fails validation
     const tooLongPrompt = validPromptFor(
       `An adult male aasimar smith in his thirties, ${"detailed celestial filigree ".repeat(65)}waist-up framing, eye-level angle`,
