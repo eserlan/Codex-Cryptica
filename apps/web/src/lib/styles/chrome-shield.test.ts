@@ -120,7 +120,7 @@ describe("page-level headers are not shielded", () => {
     ).toEqual([
       "lib/components/seo/MarketingFooter.svelte",
       "lib/components/seo/MarketingShell.svelte",
-      "routes/(app)/+layout.svelte",
+      "routes/(app)/LayoutHeader.svelte",
     ]);
   });
 
