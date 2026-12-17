@@ -877,6 +877,75 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     );
     expect(halfOrcRes.ok).toBe(true);
 
+    const systemPrompt =
+      buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+        composition: { ...BASE_COMPOSITION, ...baseCtx.composition },
+      })[0]?.content ?? "";
+    expect(systemPrompt).toContain("under 1,400 bytes");
+    expect(systemPrompt).toContain("under 220 chars");
+
+    // Rich ~180-char multi-signal speciesTraits passes validateNpcPortraitEnrichment cleanly
+    const richOrcSpeciesTraits =
+      "clearly protruding ivory lower tusks curving over lower lip, heavy overhanging brow ridge, broad flattened nasal bridge, matte sage-green skin, and broad ruggedly flared ears";
+    expect(richOrcSpeciesTraits.length).toBeGreaterThan(170);
+    expect(richOrcSpeciesTraits.length).toBeLessThanOrEqual(240);
+    const richOrcRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male orc warrior in his thirties, broad, stocky frame, clearly protruding ivory lower tusks curving over his lower lip, thick overhanging brow ridge, broad flattened nasal bridge, matte sage-green skin, and broad ruggedly flared ears, wearing riveted leather brigandine over chainmail, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: makeIdentity({
+          apparentAge: "mid thirties",
+          physique: "heavy-muscled, broad-stocky build",
+          presentation: "male",
+          faceMorphology:
+            "heavy-boned brow ridge, broad flattened nasal bridge, wide jutting square jaw",
+          hairAndGrooming: "coarse black topknot braided with iron rings",
+          complexionAndMarks: "matte sage-green skin with weathered scars",
+          attireAndAccessories:
+            "riveted boiled-leather brigandine over chainmail hauberk and war-belt",
+          speciesTraits: richOrcSpeciesTraits,
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(richOrcRes.ok).toBe(true);
+
+    // Negative check: speciesTraits > 240 chars still fails validateNpcPortraitEnrichment
+    const overSpeciesTraits = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male orc warrior in his thirties, broad, stocky frame, clearly protruding ivory lower tusks, thick brow ridge, matte sage-green skin, leather brigandine, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: makeIdentity({
+          presentation: "male",
+          physique: "broad, stocky build",
+          speciesTraits: `ivory lower tusks, ${"x".repeat(230)}`,
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(overSpeciesTraits.ok).toBe(false);
+
     // Negative check: prompt exceeding max char contract fails validation
     const tooLongPrompt = validPromptFor(
       `An adult male aasimar smith in his thirties, ${"detailed celestial filigree ".repeat(65)}waist-up framing, eye-level angle`,
@@ -1884,6 +1953,184 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
         })[0]?.content ?? "";
       expect(systemPrompt).not.toContain("Divine domain visual language");
       expect(systemPrompt).not.toContain("Arcane school visual language");
+    }
+  });
+
+  it("validates child age axis and rejects conflicting adult or elder descriptors", () => {
+    const childProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "urchin",
+      requiredPrimary: ["urchin"],
+      requiredDemographic: ["female", "child"],
+      optionalCues: [],
+    };
+    const childComposition = {
+      ...BASE_COMPOSITION,
+      age: "child" as const,
+      framing: "three-quarter" as const,
+    };
+
+    for (const [apparentAge, promptBody] of [
+      [
+        "9-year-old child",
+        "A 9-year-old female child urchin in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged 9",
+        "A female child urchin aged 9 in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged nine",
+        "A female child urchin aged nine in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      expect(
+        validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(promptBody),
+            identity: makeIdentity({
+              apparentAge,
+              attireAndAccessories:
+                "patched wool tunic and worn leather satchel",
+            }),
+          },
+          childProposal,
+          { composition: childComposition },
+        ).ok,
+      ).toBe(true);
+    }
+
+    for (const conflictTerm of [
+      "adult",
+      "middle-aged",
+      "elder",
+      "elderly",
+      "aged",
+      "aged face",
+      "aged 16",
+      "aged 70",
+      "twenties",
+      "20s",
+      "thirties",
+      "30s",
+      "forties",
+      "40s",
+      "fifties",
+      "50s",
+      "sixties",
+      "60s",
+      "seventies",
+      "70s",
+      "eighties",
+      "80s",
+      "geriatric",
+    ]) {
+      const res = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(
+            `A female urchin in a patched wool tunic (${conflictTerm}), lean wiry build, three-quarter framing, eye-level angle`,
+          ),
+          identity: makeIdentity({
+            apparentAge: conflictTerm,
+            attireAndAccessories: "patched wool tunic and worn leather satchel",
+          }),
+        },
+        childProposal,
+        { composition: childComposition },
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.issues.join(" ")).toContain('age axis "child"');
+      }
+    }
+  });
+
+  it("validates teen age axis and rejects conflicting child, middle-aged, or elder descriptors", () => {
+    const teenProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "courier",
+      requiredPrimary: ["courier"],
+      requiredDemographic: ["male", "teen"],
+      optionalCues: [],
+    };
+    const teenComposition = {
+      ...BASE_COMPOSITION,
+      age: "teen" as const,
+      genderPresentation: "male" as const,
+      framing: "three-quarter" as const,
+    };
+
+    for (const [apparentAge, promptBody] of [
+      [
+        "16-year-old teenager",
+        "A 16-year-old male teenager working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged 16",
+        "A male teenager aged 16 working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged sixteen",
+        "A male teenager aged sixteen working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      expect(
+        validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(promptBody),
+            identity: makeIdentity({
+              apparentAge,
+              presentation: "male",
+              attireAndAccessories: "weathered leather cloak and messenger bag",
+            }),
+          },
+          teenProposal,
+          { composition: teenComposition },
+        ).ok,
+      ).toBe(true);
+    }
+
+    for (const conflictTerm of [
+      "child",
+      "middle-aged",
+      "elder",
+      "elderly",
+      "aged",
+      "aged face",
+      "aged 9",
+      "aged 35",
+      "thirties",
+      "30s",
+      "forties",
+      "40s",
+      "fifties",
+      "50s",
+      "sixties",
+      "60s",
+      "seventies",
+      "70s",
+      "eighties",
+      "80s",
+      "geriatric",
+    ]) {
+      const res = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(
+            `A male courier in a leather cloak (${conflictTerm}), lean wiry build, three-quarter framing, eye-level angle`,
+          ),
+          identity: makeIdentity({
+            apparentAge: conflictTerm,
+            presentation: "male",
+            attireAndAccessories: "weathered leather cloak and messenger bag",
+          }),
+        },
+        teenProposal,
+        { composition: teenComposition },
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.issues.join(" ")).toContain('age axis "teen"');
+      }
     }
   });
 });

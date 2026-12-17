@@ -103,7 +103,7 @@ describe("portrait visual identity schema & exports", () => {
       new TextEncoder().encode(JSON.stringify(valid)).length,
     ).toBeLessThanOrEqual(NPC_VISUAL_IDENTITY_MAX_BYTES);
 
-    // Multi-byte UTF-8 characters can pass character caps while exceeding the 1,200-byte JSON budget.
+    // Multi-byte UTF-8 characters can pass character caps while exceeding the 1,400-byte JSON budget.
     const oversized = makeIdentity({
       apparentAge: "é".repeat(60),
       physique: "é".repeat(80),
@@ -112,10 +112,10 @@ describe("portrait visual identity schema & exports", () => {
       hairAndGrooming: "é".repeat(140),
       complexionAndMarks: "é".repeat(140),
       attireAndAccessories: "é".repeat(180),
-      speciesTraits: "é".repeat(120),
+      speciesTraits: "é".repeat(240),
     });
     expect(() => NpcVisualIdentitySchema.parse(oversized)).toThrow(
-      /1200-byte JSON budget/,
+      /1400-byte JSON budget/,
     );
   });
 
