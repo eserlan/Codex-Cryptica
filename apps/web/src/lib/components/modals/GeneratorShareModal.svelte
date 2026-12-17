@@ -1,10 +1,13 @@
 <script lang="ts">
   import ModalShell from "#lib/components/ui/ModalShell.svelte";
-  import type { GeneratorShareFlowState } from "#lib/services/sharing/generator-share-flow.svelte.js";
+  import type {
+    GeneratorShareFlowState,
+    ShareFlowOptions,
+  } from "#lib/services/sharing/generator-share-flow.svelte.js";
 
   let {
     open,
-    state,
+    state: flowState,
     subject,
     shareData,
     onConfirm,
@@ -15,18 +18,26 @@
     state: GeneratorShareFlowState;
     subject?: string;
     shareData?: { url: string; title?: string; text?: string };
-    onConfirm: () => void;
+    onConfirm: (options?: ShareFlowOptions) => void;
     onCopyLink: (url: string) => void;
     onClose: () => void;
   } = $props();
+
+  let isPublic = $state(false);
+
+  $effect(() => {
+    if (!open) {
+      isPublic = false;
+    }
+  });
 
   const label = $derived(subject || "this");
 </script>
 
 <ModalShell
   {open}
-  onClose={state === "loading" ? () => {} : onClose}
-  dismissible={state !== "loading"}
+  onClose={flowState === "loading" ? () => {} : onClose}
+  dismissible={flowState !== "loading"}
   labelledBy="share-heading"
   maxWidthClass="max-w-sm"
   class="rounded-xl border border-theme-border bg-theme-surface p-6"
@@ -34,7 +45,7 @@
   fadeDuration={120}
   scaleDuration={150}
 >
-  {#if state === "confirm"}
+  {#if flowState === "confirm"}
     <h2
       id="share-heading"
       class="text-sm font-bold uppercase tracking-wider text-theme-text"
@@ -44,6 +55,26 @@
     <p class="mt-1 text-xs leading-relaxed text-theme-muted">
       Create a shareable link for {label}.
     </p>
+    <label
+      for="share-public-opt-in"
+      class="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-theme-border bg-theme-bg p-3 text-left"
+    >
+      <input
+        id="share-public-opt-in"
+        type="checkbox"
+        bind:checked={isPublic}
+        class="mt-0.5 h-4 w-4 shrink-0 rounded border-theme-text/60 accent-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      />
+      <span class="min-w-0">
+        <span class="block text-xs font-bold text-theme-text">
+          List in the public community gallery
+        </span>
+        <span class="mt-0.5 block text-xs leading-relaxed text-theme-text">
+          Off by default — only people with the link can view it. Check to share
+          it on /shares.
+        </span>
+      </span>
+    </label>
     <div class="mt-4 flex justify-end gap-2">
       <button
         type="button"
@@ -54,14 +85,14 @@
       </button>
       <button
         type="button"
-        onclick={onConfirm}
-        class="rounded-md bg-theme-primary px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-theme-bg transition hover:opacity-90"
+        onclick={() => onConfirm({ isPublic })}
+        class="rounded-md bg-theme-primary px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-theme-on-primary transition hover:brightness-110"
         data-testid="share-confirm-button"
       >
         Create Link
       </button>
     </div>
-  {:else if state === "loading"}
+  {:else if flowState === "loading"}
     <div class="flex items-start gap-4">
       <span
         class="icon-[lucide--loader-2] h-6 w-6 shrink-0 animate-spin text-theme-primary"

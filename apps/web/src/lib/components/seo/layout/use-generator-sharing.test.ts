@@ -53,15 +53,24 @@ describe("useGeneratorSharing", () => {
 
     await sharing.prepareCurrentOutputShare();
 
-    expect(prepareCurrentOutputShareMock).toHaveBeenCalledWith({
-      title: "Mara",
-      summary: "A cunning villain.",
-      labels: ["bbeg"],
-      visualCues: ["female", "ranger"],
-      content: "Body",
-      lore: "Secret",
-      type: "character",
-    });
+    expect(prepareCurrentOutputShareMock).toHaveBeenCalledWith(
+      {
+        title: "Mara",
+        summary: "A cunning villain.",
+        labels: ["bbeg"],
+        visualCues: ["female", "ranger"],
+        content: "Body",
+        lore: "Secret",
+        type: "character",
+      },
+      undefined,
+    );
+
+    await sharing.prepareCurrentOutputShare({ isPublic: true });
+    expect(prepareCurrentOutputShareMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Mara" }),
+      { isPublic: true },
+    );
   });
 
   it("keeps type undefined for non-character generators so route slugs resolve location artwork", async () => {
@@ -98,6 +107,7 @@ describe("useGeneratorSharing", () => {
         visualCues: ["hearth-lit"],
         type: undefined,
       }),
+      undefined,
     );
   });
 

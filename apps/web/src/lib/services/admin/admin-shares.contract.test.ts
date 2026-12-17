@@ -18,8 +18,10 @@ import { handleCorsPreflight } from "../../../../../workers/oracle-proxy/src/cor
 import {
   getGeneratorShareKey,
   handleCreateGeneratorShare,
+  handleGeneratorSharesRoute,
   handleGetGeneratorShare,
 } from "../../../../../workers/oracle-proxy/src/generator-shares";
+import { GeneratorShareService } from "../sharing/GeneratorShareService";
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
 
 const ADMIN_TOKEN = "contract-admin-token";
@@ -32,6 +34,15 @@ function createContractEnv() {
     readFileSync(
       new URL(
         "../../../../../workers/oracle-proxy/migrations/0014_generator_shares.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
+      new URL(
+        "../../../../../workers/oracle-proxy/migrations/0018_generator_shares_public_gallery.sql",
         import.meta.url,
       ),
       "utf8",
@@ -92,13 +103,20 @@ function browserCorsFetch(origin: string, env: AdminArtworkEnv): typeof fetch {
       throw new TypeError("CORS preflight failed");
     }
 
-    const response = await handleAdminRoutes(
-      new Request(url, { ...init, method, headers: requestHeaders }),
-      env,
-      url.pathname,
-    );
+    const response =
+      (await handleAdminRoutes(
+        new Request(url, { ...init, method, headers: requestHeaders }),
+        env,
+        url.pathname,
+      )) ??
+      (await handleGeneratorSharesRoute(
+        new Request(url, { ...init, method, headers: requestHeaders }),
+        env as any,
+        url.pathname,
+      ));
     if (!response) throw new Error(`Unhandled route ${url.pathname}`);
-    if (response.headers.get("Access-Control-Allow-Origin") !== origin) {
+    const allowOrigin = response.headers.get("Access-Control-Allow-Origin");
+    if (allowOrigin !== origin && allowOrigin !== "*") {
       throw new TypeError("CORS response missing Access-Control-Allow-Origin");
     }
     return response;
@@ -293,6 +311,76 @@ describe("Admin shares cross-layer contract (#5985)", () => {
 
       const revoked = await sharesService.revoke(ADMIN_TOKEN, firstId);
       expect(revoked.revoked).toBe(true);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("wires GeneratorShareService visibility opt-in, public gallery read, and AdminSharesService hide/restore/feature over real CORS + SQLite", async () => {
+    const { sqlite, env } = createContractEnv();
+    try {
+      const storage = new Map<string, string>();
+      const corsFetch = browserCorsFetch(ALLOWED_ORIGIN, env);
+      const clientShares = new GeneratorShareService({
+        fetch: corsFetch,
+        baseUrl: WORKER_BASE,
+        storage: {
+          getItem: (k) => storage.get(k) ?? null,
+          setItem: (k, v) => void storage.set(k, v),
+          removeItem: (k) => void storage.delete(k),
+        },
+      });
+      const adminShares = new AdminSharesService(corsFetch, WORKER_BASE);
+      const consoleService = new AdminConsoleService(corsFetch, WORKER_BASE);
+
+      const created = await clientShares.create({
+        generatorId: "npc",
+        title: "Kaelen Stormwind",
+        content: "# Kaelen",
+        metadata: {
+          description: "Stormwarden",
+          theme: "fantasy",
+          generatorPath: "/generators/npc",
+        },
+      });
+
+      expect((await clientShares.listPublic()).items).toEqual([]);
+
+      await clientShares.updateVisibility(created.share.shareId, true);
+      expect(
+        (await clientShares.listPublic()).items.map((i) => i.shareId),
+      ).toEqual([created.share.shareId]);
+
+      await adminShares.moderate(ADMIN_TOKEN, created.share.shareId, {
+        moderationStatus: "hidden",
+      });
+      expect((await clientShares.listPublic()).items).toEqual([]);
+
+      // Creator toggling off/on cannot clear admin hidden status
+      await clientShares.updateVisibility(created.share.shareId, false);
+      const stuck = await clientShares.updateVisibility(
+        created.share.shareId,
+        true,
+      );
+      expect(stuck.moderationStatus).toBe("hidden");
+      expect((await clientShares.listPublic()).items).toEqual([]);
+
+      await adminShares.moderate(ADMIN_TOKEN, created.share.shareId, {
+        moderationStatus: "approved",
+        featured: true,
+      });
+      const gallery = await clientShares.listPublic();
+      expect(gallery.items).toHaveLength(1);
+      expect(gallery.items[0].featured).toBe(true);
+
+      const audit = await consoleService.listAudit(ADMIN_TOKEN, null);
+      expect(audit.entries.map((e) => e.action)).toEqual(
+        expect.arrayContaining([
+          "share.hide",
+          "share.approve",
+          "share.feature",
+        ]),
+      );
     } finally {
       sqlite.close();
     }

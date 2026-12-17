@@ -5,9 +5,12 @@ import {
   AdminAuditWriteEntrySchema,
   AdminShareDeleteResponseSchema,
   AdminShareListItemSchema,
+  AdminShareModerateResponseSchema,
+  AdminShareModerationPatchSchema,
   AdminSharesQuerySchema,
   AdminSharesResponseSchema,
   AdminShareStatusSchema,
+  AdminShareVisibilityFilterSchema,
   ReportStatusSchema,
 } from "./admin-moderation";
 
@@ -147,24 +150,32 @@ describe("Admin share moderation schemas", () => {
   it("applies defaults and validates AdminSharesQuerySchema strictly", () => {
     expect(AdminSharesQuerySchema.parse({})).toEqual({
       status: "all",
+      visibility: "all",
       limit: 50,
     });
     expect(
       AdminSharesQuerySchema.parse({
         status: "active",
+        visibility: "approved",
         generatorId: "npc",
+        theme: "Classic Fantasy",
         q: "Mara",
         cursor: "2026-12-15T10:00:00.000Z|npc-mara-123456",
         limit: "25",
       }),
     ).toEqual({
       status: "active",
+      visibility: "approved",
       generatorId: "npc",
+      theme: "Classic Fantasy",
       q: "Mara",
       cursor: "2026-12-15T10:00:00.000Z|npc-mara-123456",
       limit: 25,
     });
     expect(AdminShareStatusSchema.safeParse("deleted").success).toBe(false);
+    expect(AdminShareVisibilityFilterSchema.safeParse("private").success).toBe(
+      false,
+    );
     expect(AdminSharesQuerySchema.safeParse({ limit: 0 }).success).toBe(false);
     expect(AdminSharesQuerySchema.safeParse({ limit: 101 }).success).toBe(
       false,
@@ -188,6 +199,10 @@ describe("Admin share moderation schemas", () => {
       viewCount: 3,
       lastViewedAt: "2026-12-15T11:00:00.000Z",
       status: "active" as const,
+      isPublic: true,
+      moderationStatus: "approved" as const,
+      featured: false,
+      moderatedAt: null,
     };
     expect(AdminShareListItemSchema.safeParse(validItem).success).toBe(true);
     expect(
@@ -229,5 +244,56 @@ describe("Admin share moderation schemas", () => {
         source: "d1",
       }).success,
     ).toBe(false);
+  });
+
+  it("validates share moderation audit actions, patch body, and response", () => {
+    for (const action of [
+      "share.approve",
+      "share.hide",
+      "share.feature",
+      "share.unfeature",
+    ] as const) {
+      expect(ADMIN_AUDIT_ACTIONS).toContain(action);
+      expect(
+        AdminAuditWriteEntrySchema.safeParse({
+          schemaVersion: 1,
+          id: `audit-${action}`,
+          at: "2026-12-16T10:00:00.000Z",
+          action,
+          target: { kind: "share", id: "npc-mara-venn-abc123" },
+        }).success,
+      ).toBe(true);
+    }
+
+    expect(
+      AdminShareModerationPatchSchema.parse({ moderationStatus: "hidden" }),
+    ).toEqual({ moderationStatus: "hidden" });
+    expect(
+      AdminShareModerationPatchSchema.parse({
+        moderationStatus: "approved",
+        featured: true,
+      }),
+    ).toEqual({ moderationStatus: "approved", featured: true });
+    expect(AdminShareModerationPatchSchema.safeParse({}).success).toBe(false);
+    expect(
+      AdminShareModerationPatchSchema.safeParse({ moderationStatus: "pending" })
+        .success,
+    ).toBe(false);
+    expect(
+      AdminShareModerationPatchSchema.safeParse({
+        moderationStatus: "approved",
+        isPublic: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      AdminShareModerateResponseSchema.parse({
+        shareId: "npc-mara-venn-abc123",
+        isPublic: true,
+        moderationStatus: "approved",
+        featured: true,
+        moderatedAt: "2026-12-16T10:00:00.000Z",
+      }),
+    ).toMatchObject({ featured: true, moderationStatus: "approved" });
   });
 });

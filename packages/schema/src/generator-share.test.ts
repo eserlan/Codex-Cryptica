@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   GeneratorShareCreateSchema,
+  GeneratorShareReadMetadataSchema,
   GeneratorShareSchema,
+  GeneratorShareVisibilityPatchSchema,
+  GeneratorShareVisibilityResponseSchema,
   GENERATOR_SHARE_LIMITS,
-} from "./generator-share";
+  PublicShareGalleryItemSchema,
+  PublicShareGalleryQuerySchema,
+  PublicShareGalleryResponseSchema,
+  expandGeneratorShareThemeFilter,
+  formatGeneratorShareThemeLabel,
+  supportsShareVisibility,
+} from "./index";
 
 const valid = {
   generatorId: "npc",
@@ -184,5 +193,164 @@ describe("portrait and public asset allowlist validation", () => {
         },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("public gallery and visibility schemas", () => {
+  it("accepts optional isPublic on create and visibility status on read", () => {
+    expect(
+      GeneratorShareCreateSchema.parse({ ...valid, isPublic: true }).isPublic,
+    ).toBe(true);
+    expect(
+      GeneratorShareSchema.parse({
+        ...valid,
+        shareId: "npc-mara-venn-a1b2c3",
+        createdAt: "2026-12-16T12:00:00.000Z",
+        isPublic: true,
+        moderationStatus: "approved",
+      }),
+    ).toMatchObject({ isPublic: true, moderationStatus: "approved" });
+
+    expect(
+      GeneratorShareCreateSchema.safeParse({ ...valid, isPublic: "yes" })
+        .success,
+    ).toBe(false);
+    expect(
+      GeneratorShareSchema.safeParse({
+        ...valid,
+        shareId: "npc-mara-venn-a1b2c3",
+        createdAt: "2026-12-16T12:00:00.000Z",
+        moderationStatus: "deleted",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates visibility patch and response payloads strictly", () => {
+    expect(
+      GeneratorShareVisibilityPatchSchema.parse({ isPublic: true }),
+    ).toEqual({ isPublic: true });
+    expect(
+      GeneratorShareVisibilityPatchSchema.safeParse({
+        isPublic: true,
+        moderationStatus: "approved",
+      }).success,
+    ).toBe(false);
+    expect(
+      GeneratorShareVisibilityResponseSchema.parse({
+        shareId: "npc-mara-venn-a1b2c3",
+        isPublic: false,
+        moderationStatus: "hidden",
+      }),
+    ).toEqual({
+      shareId: "npc-mara-venn-a1b2c3",
+      isPublic: false,
+      moderationStatus: "hidden",
+    });
+  });
+
+  it("validates PublicShareGalleryQuerySchema defaults, limits, and invalid inputs", () => {
+    expect(PublicShareGalleryQuerySchema.parse({})).toEqual({ limit: 24 });
+    expect(
+      PublicShareGalleryQuerySchema.parse({
+        generatorId: "bbeg-generator",
+        theme: "fantasy",
+        q: "Mara",
+        limit: "50",
+      }),
+    ).toEqual({
+      generatorId: "bbeg-generator",
+      theme: "fantasy",
+      q: "Mara",
+      limit: 50,
+    });
+
+    for (const bad of [
+      { limit: 0 },
+      { limit: 51 },
+      { limit: "abc" },
+      { generatorId: "../bad" },
+      { extra: "nope" },
+    ]) {
+      expect(PublicShareGalleryQuerySchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it("strictly strips or rejects content and managementTokenHash on PublicShareGalleryItemSchema", () => {
+    const galleryItem = {
+      shareId: "npc-mara-venn-a1b2c3",
+      generatorId: "npc",
+      title: "Mara Venn",
+      createdAt: "2026-12-16T12:00:00.000Z",
+      viewCount: 4,
+      featured: true,
+      metadata: {
+        description: "A watchful guide.",
+        theme: "fantasy",
+        generatorPath: "/generators/npc",
+      },
+    };
+
+    expect(
+      PublicShareGalleryResponseSchema.parse({
+        items: [galleryItem],
+        cursor: null,
+      }),
+    ).toEqual({ items: [galleryItem], cursor: null });
+
+    expect(
+      GeneratorShareReadMetadataSchema.safeParse(galleryItem.metadata).success,
+    ).toBe(true);
+    expect(
+      PublicShareGalleryItemSchema.safeParse({
+        ...galleryItem,
+        content: "# Secret",
+      }).success,
+    ).toBe(false);
+    expect(
+      PublicShareGalleryItemSchema.safeParse({
+        ...galleryItem,
+        managementTokenHash: "hash",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("expands canonical theme IDs, hub slugs, and historical display labels symmetrically", () => {
+    expect(expandGeneratorShareThemeFilter("fantasy")).toEqual(
+      expect.arrayContaining(["fantasy", "classic fantasy"]),
+    );
+    expect(expandGeneratorShareThemeFilter("Classic Fantasy")).toEqual(
+      expect.arrayContaining(["fantasy", "classic fantasy"]),
+    );
+    expect(expandGeneratorShareThemeFilter("gothic-horror")).toEqual(
+      expect.arrayContaining([
+        "gothic-horror",
+        "horror",
+        "gothic horror",
+        "vampire / gothic noir",
+      ]),
+    );
+    expect(expandGeneratorShareThemeFilter("sci-fi")).toEqual(
+      expect.arrayContaining(["sci-fi", "scifi", "sci-fi / space opera"]),
+    );
+    expect(expandGeneratorShareThemeFilter("custom-unknown")).toEqual([
+      "custom-unknown",
+    ]);
+    expect(formatGeneratorShareThemeLabel("fantasy")).toBe("Classic Fantasy");
+    expect(formatGeneratorShareThemeLabel("gothic-horror")).toBe(
+      "Gothic Horror",
+    );
+    expect(formatGeneratorShareThemeLabel(null)).toBeNull();
+  });
+
+  it("reports visibility control support only when D1 gallery metadata is present", () => {
+    expect(
+      supportsShareVisibility({ isPublic: false, moderationStatus: "none" }),
+    ).toBe(true);
+    expect(
+      supportsShareVisibility({ isPublic: true, moderationStatus: "approved" }),
+    ).toBe(true);
+    expect(supportsShareVisibility({})).toBe(false);
+    expect(supportsShareVisibility({ isPublic: false })).toBe(false);
+    expect(supportsShareVisibility({ moderationStatus: "none" })).toBe(false);
   });
 });

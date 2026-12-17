@@ -8,6 +8,7 @@ import Page from "./+page.svelte";
 const getShareMock = vi.hoisted(() => vi.fn());
 const hasManagementTokenMock = vi.hoisted(() => vi.fn(() => false));
 const revokeShareMock = vi.hoisted(() => vi.fn());
+const updateVisibilityMock = vi.hoisted(() => vi.fn());
 const trackMock = vi.hoisted(() => vi.fn());
 
 vi.mock("$app/paths", () => ({
@@ -24,6 +25,7 @@ vi.mock("#lib/services/sharing/GeneratorShareService.js", () => ({
   generatorShareService: {
     get: getShareMock,
     revoke: revokeShareMock,
+    updateVisibility: updateVisibilityMock,
     hasManagementToken: hasManagementTokenMock,
   },
 }));
@@ -302,4 +304,70 @@ describe("Public share page (/share/[shareId])", () => {
       setThemeSpy.mockRestore();
     },
   );
+
+  it("lets the share owner toggle public visibility when management token exists and hides controls otherwise", async () => {
+    hasManagementTokenMock.mockReturnValue(true);
+    getShareMock.mockResolvedValue({
+      shareId: "npc-owner-123456",
+      generatorId: "npc",
+      title: "Owner Guide",
+      createdAt: "2026-12-16T12:00:00Z",
+      content: "Body",
+      isPublic: false,
+      moderationStatus: "none",
+      metadata: {
+        description: "Body",
+        theme: "fantasy",
+        generatorPath: "/generators/npc",
+      },
+    });
+    updateVisibilityMock
+      .mockResolvedValueOnce({
+        shareId: "npc-owner-123456",
+        isPublic: true,
+        moderationStatus: "approved",
+      })
+      .mockRejectedValueOnce(new Error("Request failed"));
+
+    render(Page, { props: { data: { shareId: "npc-owner-123456" } } });
+    await screen.findByRole("heading", { name: "Owner Guide" });
+    expect(screen.getByText("Unlisted")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Make public" }));
+    expect(updateVisibilityMock).toHaveBeenCalledWith("npc-owner-123456", true);
+    expect(await screen.findByText("Public gallery")).toBeTruthy();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Make unlisted" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Request failed",
+    );
+  });
+
+  it("hides gallery visibility controls for legacy R2-only shares while keeping revoke available", async () => {
+    hasManagementTokenMock.mockReturnValue(true);
+    getShareMock.mockResolvedValue({
+      shareId: "npc-legacy-abc123",
+      generatorId: "npc",
+      title: "Legacy Guide",
+      createdAt: "2026-10-01T00:00:00Z",
+      content: "Body",
+      metadata: {
+        description: "Body",
+        generatorPath: "/generators/npc",
+      },
+    });
+
+    render(Page, { props: { data: { shareId: "npc-legacy-abc123" } } });
+    await screen.findByRole("heading", { name: "Legacy Guide" });
+
+    expect(
+      screen.getByRole("button", { name: "Revoke this share" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Unlisted")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Make public|Make unlisted/i }),
+    ).toBeNull();
+  });
 });

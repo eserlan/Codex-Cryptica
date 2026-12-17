@@ -73,13 +73,20 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
   {
     title: "Get inspired",
     description:
-      "Browse shared worlds, unedited outputs, and real-world floorplans for your next session.",
+      "Browse shared worlds, community creations, unedited outputs, and real-world floorplans for your next session.",
     links: [
       {
         href: "/worlds",
         label: "Explore Worlds",
         summary: "Browse public vaults other worldbuilders have shared.",
         icon: "icon-[lucide--globe]",
+      },
+      {
+        href: "/shares",
+        label: "Public Share Gallery",
+        summary:
+          "Browse NPCs, taverns, heists, and other generator results creators chose to share publicly.",
+        icon: "icon-[lucide--sparkles]",
       },
       {
         href: "/examples",

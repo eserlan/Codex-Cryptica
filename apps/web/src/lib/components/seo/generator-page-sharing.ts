@@ -11,6 +11,7 @@ import {
   type GeneratorCopyDocument,
 } from "./generator-copy";
 import type { GeneratorShareSource } from "#lib/services/sharing/generator-share-tracking.js";
+import type { SharedGeneratorItem } from "#lib/services/my-stuff/types.js";
 
 export type GeneratorShareDocument = GeneratorCopyDocument & {
   /** Entity type used to select the share preview silhouette or portrait. */
@@ -19,8 +20,13 @@ export type GeneratorShareDocument = GeneratorCopyDocument & {
   visualCues?: string[];
 };
 
+export interface GeneratorSharePrepareOptions {
+  isPublic?: boolean;
+}
+
 export interface GeneratorPageSharingDeps {
   getGeneratorType: () => string;
+  getGeneratorTitle?: () => string | undefined;
   getTheme: () => string;
   getWorldTheme: () => string;
   getCanonicalPath: () => string | undefined;
@@ -33,6 +39,7 @@ export interface GeneratorPageSharingDeps {
     generatorType: string;
     source: GeneratorShareSource;
   }) => void;
+  onRecordShare?: (item: SharedGeneratorItem) => void;
 }
 
 function validDimension(value: number): number | undefined {
@@ -81,9 +88,11 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
   async function prepareShare(
     source: GeneratorShareSource,
     document: GeneratorShareDocument,
+    options?: GeneratorSharePrepareOptions,
   ) {
     const generatorType = deps.getGeneratorType();
     const worldTheme = deps.getTheme() || deps.getWorldTheme();
+    const isPublic = Boolean(options?.isPublic);
     const subjectLabels = [
       ...new Set([...(document.labels ?? []), ...(document.visualCues ?? [])]),
     ];
@@ -100,6 +109,7 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
       generatorId: generatorType,
       title: document.title,
       content: buildGeneratorMarkdown(document),
+      ...(options?.isPublic !== undefined ? { isPublic } : {}),
       metadata: {
         description: buildShareDescription(document),
         theme: worldTheme,
@@ -111,6 +121,20 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
       },
     });
     deps.onShareCreated({ generatorType, source });
+    deps.onRecordShare?.({
+      shareId: share.share.shareId,
+      title: share.share.title,
+      generatorId: share.share.generatorId,
+      generatorTitle: deps.getGeneratorTitle?.(),
+      hasDescriptiveMetadata: true,
+      createdAt: share.share.createdAt,
+      url: share.url,
+      excerpt: share.share.metadata.description,
+      managementToken: share.managementToken,
+      isPublic: share.share.isPublic ?? isPublic,
+      moderationStatus:
+        share.share.moderationStatus ?? (isPublic ? "approved" : "none"),
+    });
     return {
       url: share.url,
       title: document.title,
@@ -120,21 +144,30 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
   }
 
   return {
-    prepareCurrentOutputShare: (document: GeneratorShareDocument) =>
-      prepareShare("current_output", document),
-    prepareSessionEntityShare: (entity: SessionEntity) =>
-      prepareShare("session_hub_detail", {
-        title: entity.title,
-        summary: entity.summary,
-        labels: entity.labels,
-        visualCues: entity.visualCues,
-        content: entity.content,
-        lore: entity.lore,
-        type: entity.type,
-        summaryIncludedInContent: Boolean(
-          entity.summary &&
-          entity.content.trim().startsWith(`*${entity.summary.trim()}*`),
-        ),
-      }),
+    prepareCurrentOutputShare: (
+      document: GeneratorShareDocument,
+      options?: GeneratorSharePrepareOptions,
+    ) => prepareShare("current_output", document, options),
+    prepareSessionEntityShare: (
+      entity: SessionEntity,
+      options?: GeneratorSharePrepareOptions,
+    ) =>
+      prepareShare(
+        "session_hub_detail",
+        {
+          title: entity.title,
+          summary: entity.summary,
+          labels: entity.labels,
+          visualCues: entity.visualCues,
+          content: entity.content,
+          lore: entity.lore,
+          type: entity.type,
+          summaryIncludedInContent: Boolean(
+            entity.summary &&
+            entity.content.trim().startsWith(`*${entity.summary.trim()}*`),
+          ),
+        },
+        options,
+      ),
   };
 }

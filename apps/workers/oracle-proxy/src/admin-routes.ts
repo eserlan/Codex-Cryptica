@@ -31,7 +31,11 @@ import {
   handleAdminReportList,
   handleAdminReportStatus,
 } from "./admin-reports";
-import { handleAdminShareDelete, handleAdminSharesList } from "./admin-shares";
+import {
+  handleAdminShareDelete,
+  handleAdminShareModerate,
+  handleAdminSharesList,
+} from "./admin-shares";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
 
@@ -59,6 +63,7 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   POST   /api/admin/artwork/generate
  *   PUT    /api/admin/artwork/assets/{id}/{variant}
  *   GET    /api/admin/shares
+ *   PATCH  /api/admin/shares/{shareId}
  *   DELETE /api/admin/shares/{shareId}
  *
  * The token is checked before the path is matched, so a wrong token and an
@@ -245,6 +250,7 @@ function routeShares(
   }
   if (id !== undefined && rest.length === 0) {
     return byMethod(request, {
+      PATCH: () => handleAdminShareModerate(request, env, id),
       DELETE: () => handleAdminShareDelete(request, env, id),
     });
   }

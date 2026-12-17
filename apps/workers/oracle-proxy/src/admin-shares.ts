@@ -1,16 +1,19 @@
 import {
   AdminShareListItemSchema,
+  AdminShareModerationPatchSchema,
   AdminSharesQuerySchema,
+  type AdminAuditAction,
   type AdminShareListItem,
+  type AdminShareModerationPatch,
+  type AdminSharesQuery,
 } from "../../../../packages/schema/src/admin-moderation";
+import type { ShareModerationStatus } from "../../../../packages/schema/src/generator-share";
 import { fail, withAudit, type AdminArtworkEnv } from "./admin-artwork-http";
 import { appendAuditEntry } from "./admin-audit";
 import type { D1DatabaseLike } from "./answer-aggregates";
 import { json } from "./cloud-backup-http";
-import {
-  getGeneratorShareKey,
-  normalizeShareTitleSearch,
-} from "./generator-shares";
+import { getGeneratorShareKey } from "./generator-shares";
+import { appendShareFilterConditions } from "./generator-shares-public";
 
 /**
  * Operator moderation of public generator result shares (#5985).
@@ -29,10 +32,10 @@ interface AdminShareRow {
   revoked_at: string | null;
   view_count: number;
   last_viewed_at: string | null;
-}
-
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  is_public: number;
+  moderation_status: ShareModerationStatus;
+  featured: number;
+  moderated_at: string | null;
 }
 
 function getDb(
@@ -46,7 +49,15 @@ function getDb(
 
 function parseQuery(searchParams: URLSearchParams) {
   const raw: Record<string, string> = {};
-  for (const key of ["status", "generatorId", "q", "cursor", "limit"]) {
+  for (const key of [
+    "status",
+    "visibility",
+    "generatorId",
+    "theme",
+    "q",
+    "cursor",
+    "limit",
+  ]) {
     const value = searchParams.get(key);
     if (value !== null && value.trim() !== "") raw[key] = value;
   }
@@ -84,6 +95,61 @@ function toListItem(row: AdminShareRow): AdminShareListItem {
     viewCount: Number(row.view_count ?? 0),
     lastViewedAt: row.last_viewed_at ?? null,
     status: row.revoked_at ? "revoked" : "active",
+    isPublic: Boolean(row.is_public),
+    moderationStatus: row.moderation_status ?? "none",
+    featured: Boolean(row.featured),
+    moderatedAt: row.moderated_at ?? null,
+  };
+}
+
+const VISIBILITY_CLAUSES: Record<string, string | undefined> = {
+  public: "revoked_at IS NULL AND is_public = 1",
+  unlisted: "revoked_at IS NULL AND is_public = 0",
+  pending: "revoked_at IS NULL AND moderation_status = 'pending'",
+  approved: "revoked_at IS NULL AND moderation_status = 'approved'",
+  hidden: "revoked_at IS NULL AND moderation_status = 'hidden'",
+  featured: "revoked_at IS NULL AND featured = 1",
+};
+
+function resolveAdminShareTarget(
+  request: Request,
+  env: AdminArtworkEnv,
+  shareId: string,
+): D1DatabaseLike | Response {
+  if (
+    !shareId ||
+    shareId.length > MAX_SHARE_ID_LENGTH ||
+    !SHARE_ID_PATTERN.test(shareId)
+  ) {
+    return fail(request, "Not found", 404, env);
+  }
+  return getDb(request, env);
+}
+
+function buildAdminSharesFilter(
+  query: AdminSharesQuery,
+): { whereSql: string; bindings: unknown[] } | null {
+  const clauses: string[] = [];
+  const bindings: unknown[] = [];
+
+  if (query.status === "active") clauses.push("revoked_at IS NULL");
+  else if (query.status === "revoked") clauses.push("revoked_at IS NOT NULL");
+
+  const visibilityClause = VISIBILITY_CLAUSES[query.visibility];
+  if (visibilityClause) clauses.push(visibilityClause);
+
+  appendShareFilterConditions(query, clauses, bindings);
+
+  if (query.cursor) {
+    const decoded = parseCursor(query.cursor);
+    if (!decoded) return null;
+    clauses.push("((created_at < ?) OR (created_at = ? AND share_id < ?))");
+    bindings.push(decoded.createdAt, decoded.createdAt, decoded.shareId);
+  }
+
+  return {
+    whereSql: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
+    bindings,
   };
 }
 
@@ -99,42 +165,20 @@ export async function handleAdminSharesList(
   if (!parsed.success)
     return fail(request, "Invalid query parameters", 400, env);
 
-  const { status, generatorId, q, cursor, limit } = parsed.data;
-  const clauses: string[] = [];
-  const bindings: unknown[] = [];
+  const built = buildAdminSharesFilter(parsed.data);
+  if (!built) return fail(request, "Invalid cursor", 400, env);
 
-  if (status === "active") clauses.push("revoked_at IS NULL");
-  else if (status === "revoked") clauses.push("revoked_at IS NOT NULL");
-
-  if (generatorId) {
-    clauses.push("generator_id = ?");
-    bindings.push(generatorId);
-  }
-  if (q) {
-    const folded = normalizeShareTitleSearch(q);
-    const pattern = `%${escapeLike(folded)}%`;
-    clauses.push(
-      "(title_search LIKE ? ESCAPE '\\' OR LOWER(share_id) LIKE ? ESCAPE '\\')",
-    );
-    bindings.push(pattern, pattern);
-  }
-  if (cursor) {
-    const decoded = parseCursor(cursor);
-    if (!decoded) return fail(request, "Invalid cursor", 400, env);
-    clauses.push("((created_at < ?) OR (created_at = ? AND share_id < ?))");
-    bindings.push(decoded.createdAt, decoded.createdAt, decoded.shareId);
-  }
-
-  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const { limit } = parsed.data;
   const { results } = await db
     .prepare(
-      `SELECT share_id, generator_id, title, theme, created_at, revoked_at, view_count, last_viewed_at
+      `SELECT share_id, generator_id, title, theme, created_at, revoked_at, view_count, last_viewed_at,
+              is_public, moderation_status, featured, moderated_at
        FROM generator_shares
-       ${whereSql}
+       ${built.whereSql}
        ORDER BY created_at DESC, share_id DESC
        LIMIT ?`,
     )
-    .bind(...bindings, limit + 1)
+    .bind(...built.bindings, limit + 1)
     .all<AdminShareRow>();
 
   const hasMore = results.length > limit;
@@ -158,15 +202,7 @@ export async function handleAdminShareDelete(
   env: AdminArtworkEnv,
   shareId: string,
 ): Promise<Response> {
-  if (
-    !shareId ||
-    shareId.length > MAX_SHARE_ID_LENGTH ||
-    !SHARE_ID_PATTERN.test(shareId)
-  ) {
-    return fail(request, "Not found", 404, env);
-  }
-
-  const db = getDb(request, env);
+  const db = resolveAdminShareTarget(request, env, shareId);
   if (db instanceof Response) return db;
 
   const { results } = await db
@@ -247,6 +283,132 @@ export async function handleAdminShareDelete(
     request,
     { revoked: true, alreadyRevoked: false, revokedAt: null, source: "r2" },
     audited,
+    env,
+  );
+}
+
+interface ModerationRow {
+  share_id: string;
+  revoked_at: string | null;
+  is_public: number;
+  moderation_status: ShareModerationStatus;
+  featured: number;
+  moderated_at: string | null;
+}
+
+function buildPartialModerationUpdate(
+  shareId: string,
+  patch: AdminShareModerationPatch,
+  moderatedAt: string,
+) {
+  const setClauses: string[] = [];
+  const bindings: unknown[] = [];
+  const actions: AdminAuditAction[] = [];
+
+  if (patch.moderationStatus !== undefined) {
+    setClauses.push("moderation_status = ?");
+    bindings.push(patch.moderationStatus);
+    actions.push(
+      patch.moderationStatus === "approved" ? "share.approve" : "share.hide",
+    );
+  }
+  if (patch.featured !== undefined) {
+    setClauses.push("featured = ?");
+    bindings.push(patch.featured ? 1 : 0);
+    actions.push(patch.featured ? "share.feature" : "share.unfeature");
+  }
+
+  setClauses.push("moderated_at = ?");
+  bindings.push(moderatedAt, shareId);
+
+  return {
+    sql: `UPDATE generator_shares SET ${setClauses.join(", ")} WHERE share_id = ? AND revoked_at IS NULL`,
+    bindings,
+    actions,
+  };
+}
+
+async function loadModerationRow(
+  db: D1DatabaseLike,
+  shareId: string,
+): Promise<ModerationRow | undefined> {
+  const { results } = await db
+    .prepare(
+      `SELECT share_id, revoked_at, is_public, moderation_status, featured, moderated_at
+       FROM generator_shares
+       WHERE share_id = ?1
+       LIMIT 1`,
+    )
+    .bind(shareId)
+    .all<ModerationRow>();
+  return results[0];
+}
+
+async function recordModerationAudits(
+  env: AdminArtworkEnv,
+  shareId: string,
+  actions: AdminAuditAction[],
+): Promise<boolean> {
+  let auditOk = true;
+  for (const action of actions) {
+    const audited = await appendAuditEntry(env, {
+      action,
+      target: { kind: "share", id: shareId },
+    });
+    if (!audited) auditOk = false;
+  }
+  return auditOk;
+}
+
+/** PATCH /api/admin/shares/{shareId} */
+export async function handleAdminShareModerate(
+  request: Request,
+  env: AdminArtworkEnv,
+  shareId: string,
+): Promise<Response> {
+  const db = resolveAdminShareTarget(request, env, shareId);
+  if (db instanceof Response) return db;
+
+  let patch: AdminShareModerationPatch;
+  try {
+    patch = AdminShareModerationPatchSchema.parse(await request.json());
+  } catch {
+    return fail(request, "Invalid moderation payload", 400, env);
+  }
+
+  const existing = await loadModerationRow(db, shareId);
+  if (!existing) return fail(request, "Not found", 404, env);
+  if (existing.revoked_at !== null && existing.revoked_at !== undefined) {
+    return fail(request, "Cannot moderate a revoked share", 409, env);
+  }
+
+  const moderatedAt = new Date().toISOString();
+  const { sql, bindings, actions } = buildPartialModerationUpdate(
+    shareId,
+    patch,
+    moderatedAt,
+  );
+  const updateRes = (await db
+    .prepare(sql)
+    .bind(...bindings)
+    .run()) as { meta?: { changes?: number } } | undefined;
+
+  if (updateRes?.meta?.changes === 0) {
+    return fail(request, "Cannot moderate a revoked share", 409, env);
+  }
+
+  const committed = (await loadModerationRow(db, shareId)) ?? existing;
+  const auditOk = await recordModerationAudits(env, shareId, actions);
+  return withAudit(
+    request,
+    {
+      shareId,
+      isPublic: Boolean(committed.is_public),
+      moderationStatus: committed.moderation_status ?? "none",
+      featured: Boolean(committed.featured),
+      moderatedAt: committed.moderated_at ?? moderatedAt,
+    },
+    auditOk,
     env,
   );
 }

@@ -3,6 +3,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
   AdminShareDeleteResponseSchema,
+  AdminShareModerateResponseSchema,
   AdminSharesResponseSchema,
 } from "../../../../../packages/schema/src/admin-moderation";
 import type { AdminArtworkEnv } from "../admin-artwork-http";
@@ -21,6 +22,15 @@ function createEnv(token: string | null = ADMIN_TOKEN) {
   sqlite.exec(
     readFileSync(
       new URL("../../migrations/0014_generator_shares.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
+      new URL(
+        "../../migrations/0018_generator_shares_public_gallery.sql",
+        import.meta.url,
+      ),
       "utf8",
     ),
   );
@@ -57,6 +67,10 @@ const DEFAULT_SHARE = {
   revokedAt: null as string | null,
   viewCount: 0,
   lastViewedAt: null as string | null,
+  isPublic: 0,
+  moderationStatus: "none" as "none" | "pending" | "approved" | "hidden",
+  featured: 0,
+  moderatedAt: null as string | null,
 };
 
 function seedShare(
@@ -68,8 +82,9 @@ function seedShare(
     .prepare(
       `INSERT INTO generator_shares (
         share_id, generator_id, title, title_search, content, metadata_json, theme,
-        management_token_hash, created_at, revoked_at, view_count, last_viewed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        management_token_hash, created_at, revoked_at, view_count, last_viewed_at,
+        is_public, moderation_status, featured, moderated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       row.shareId,
@@ -87,6 +102,10 @@ function seedShare(
       row.revokedAt,
       row.viewCount,
       row.lastViewedAt,
+      row.isPublic,
+      row.moderationStatus,
+      row.featured,
+      row.moderatedAt,
     );
 }
 
@@ -95,12 +114,18 @@ async function call(
   method: string,
   path: string,
   token: string | null = ADMIN_TOKEN,
+  body?: unknown,
 ) {
   const url = new URL(`https://worker.test${path}`);
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await handleAdminRoutes(
-    new Request(url, { method, headers }),
+    new Request(url, {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    }),
     env,
     url.pathname,
   );
@@ -409,6 +434,271 @@ describe("admin shares routes (/api/admin/shares)", () => {
         auditFailed: true,
       });
       expect(env.BUCKET.store.has(getGeneratorShareKey(legacyId))).toBe(false);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("filters admin shares by visibility and theme aliases, and moderates (hide/restore/feature) with metadata-only audits", async () => {
+    const { sqlite, env } = createEnv();
+    try {
+      seedShare(sqlite, {
+        shareId: "npc-public-111111",
+        title: "Secret Public Title",
+        theme: "Classic Fantasy",
+        isPublic: 1,
+        moderationStatus: "approved",
+        featured: 1,
+      });
+      seedShare(sqlite, {
+        shareId: "npc-unlisted-222222",
+        title: "Unlisted Share",
+        theme: "fantasy",
+        isPublic: 0,
+        moderationStatus: "none",
+      });
+      seedShare(sqlite, {
+        shareId: "npc-hidden-333333",
+        title: "Hidden Share",
+        theme: "horror",
+        isPublic: 1,
+        moderationStatus: "hidden",
+      });
+      seedShare(sqlite, {
+        shareId: "npc-revoked-444444",
+        title: "Revoked Share",
+        revokedAt: "2026-12-15T12:00:00.000Z",
+        isPublic: 1,
+        moderationStatus: "approved",
+      });
+
+      const pubList = await call(
+        env,
+        "GET",
+        "/api/admin/shares?visibility=public",
+      );
+      expect(
+        AdminSharesResponseSchema.parse(pubList.body).items.map(
+          (i) => i.shareId,
+        ),
+      ).toEqual(["npc-public-111111", "npc-hidden-333333"]);
+
+      const featuredList = await call(
+        env,
+        "GET",
+        "/api/admin/shares?visibility=featured&theme=fantasy",
+      );
+      expect(
+        AdminSharesResponseSchema.parse(featuredList.body).items.map(
+          (i) => i.shareId,
+        ),
+      ).toEqual(["npc-public-111111"]);
+
+      const hiddenList = await call(
+        env,
+        "GET",
+        "/api/admin/shares?visibility=hidden",
+      );
+      expect(
+        AdminSharesResponseSchema.parse(hiddenList.body).items.map(
+          (i) => i.shareId,
+        ),
+      ).toEqual(["npc-hidden-333333"]);
+
+      // Wrong admin token -> 404
+      expect(
+        (
+          await call(
+            env,
+            "PATCH",
+            "/api/admin/shares/npc-public-111111",
+            "wrong",
+            { moderationStatus: "hidden" },
+          )
+        ).status,
+      ).toBe(404);
+
+      // Missing share -> 404
+      expect(
+        (
+          await call(
+            env,
+            "PATCH",
+            "/api/admin/shares/npc-missing-999999",
+            ADMIN_TOKEN,
+            { moderationStatus: "hidden" },
+          )
+        ).status,
+      ).toBe(404);
+
+      // Revoked share -> 409
+      expect(
+        (
+          await call(
+            env,
+            "PATCH",
+            "/api/admin/shares/npc-revoked-444444",
+            ADMIN_TOKEN,
+            { moderationStatus: "approved" },
+          )
+        ).status,
+      ).toBe(409);
+
+      // Invalid patch body -> 400
+      expect(
+        (
+          await call(
+            env,
+            "PATCH",
+            "/api/admin/shares/npc-public-111111",
+            ADMIN_TOKEN,
+            {},
+          )
+        ).status,
+      ).toBe(400);
+
+      // Hide and unfeature
+      const hideRes = await call(
+        env,
+        "PATCH",
+        "/api/admin/shares/npc-public-111111",
+        ADMIN_TOKEN,
+        { moderationStatus: "hidden", featured: false },
+      );
+      expect(hideRes.status).toBe(200);
+      expect(
+        AdminShareModerateResponseSchema.parse(hideRes.body),
+      ).toMatchObject({
+        shareId: "npc-public-111111",
+        isPublic: true,
+        moderationStatus: "hidden",
+        featured: false,
+      });
+
+      // Restore hidden share
+      const restoreRes = await call(
+        env,
+        "PATCH",
+        "/api/admin/shares/npc-hidden-333333",
+        ADMIN_TOKEN,
+        { moderationStatus: "approved", featured: true },
+      );
+      expect(restoreRes.status).toBe(200);
+      expect(
+        AdminShareModerateResponseSchema.parse(restoreRes.body),
+      ).toMatchObject({
+        shareId: "npc-hidden-333333",
+        moderationStatus: "approved",
+        featured: true,
+      });
+
+      const audits = [...env.BUCKET.store.entries()]
+        .filter(([key]) => key.startsWith("moderation/audit/"))
+        .map(([, val]) => JSON.parse(String(val.body)));
+      expect(audits.map((a) => a.action)).toEqual(
+        expect.arrayContaining([
+          "share.hide",
+          "share.unfeature",
+          "share.approve",
+          "share.feature",
+        ]),
+      );
+      expect(JSON.stringify(audits)).not.toContain("Secret Public Title");
+      expect(JSON.stringify(audits)).not.toContain("Secret Content");
+
+      // Audit failure surfaces auditFailed: true without dropping D1 update
+      const origPut = env.BUCKET.put.bind(env.BUCKET);
+      env.BUCKET.put = async (key: string, ...args: unknown[]) => {
+        if (key.startsWith("moderation/audit/")) {
+          throw new Error("audit failed");
+        }
+        return origPut(key, ...(args as [string]));
+      };
+      const auditFailRes = await call(
+        env,
+        "PATCH",
+        "/api/admin/shares/npc-unlisted-222222",
+        ADMIN_TOKEN,
+        { featured: true },
+      );
+      expect(auditFailRes.status).toBe(200);
+      expect(
+        AdminShareModerateResponseSchema.parse(auditFailRes.body),
+      ).toMatchObject({
+        shareId: "npc-unlisted-222222",
+        featured: true,
+        auditFailed: true,
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("applies partial admin updates so concurrent feature and hide writes do not clobber each other", async () => {
+    const { env, sqlite } = createEnv();
+    try {
+      seedShare(sqlite, {
+        shareId: "npc-race-111111",
+        isPublic: 1,
+        moderationStatus: "approved",
+        featured: 0,
+      });
+
+      const basePrepare = env.ANSWER_AGGREGATES!.prepare;
+      let interleavedHide = false;
+      const racingEnv: AdminArtworkEnv = {
+        ...env,
+        ANSWER_AGGREGATES: {
+          prepare(query: string) {
+            const stmt = basePrepare(query);
+            if (
+              !interleavedHide &&
+              query.startsWith("UPDATE generator_shares")
+            ) {
+              interleavedHide = true;
+              return {
+                bind: (...values: unknown[]) => ({
+                  run: async () => {
+                    // Interleaved admin hide arrives after feature-only PATCH read 'approved'.
+                    sqlite
+                      .prepare(
+                        "UPDATE generator_shares SET moderation_status = 'hidden' WHERE share_id = ?",
+                      )
+                      .run("npc-race-111111");
+                    return stmt.bind(...values).run();
+                  },
+                  all: stmt.bind(...values).all,
+                }),
+              };
+            }
+            return stmt;
+          },
+        },
+      };
+
+      const res = await call(
+        racingEnv,
+        "PATCH",
+        "/api/admin/shares/npc-race-111111",
+        ADMIN_TOKEN,
+        { featured: true },
+      );
+      expect(res.status).toBe(200);
+      expect(AdminShareModerateResponseSchema.parse(res.body)).toMatchObject({
+        shareId: "npc-race-111111",
+        moderationStatus: "hidden",
+        featured: true,
+      });
+
+      const row = sqlite
+        .prepare(
+          "SELECT moderation_status, featured FROM generator_shares WHERE share_id = ?",
+        )
+        .get("npc-race-111111") as {
+        moderation_status: string;
+        featured: number;
+      };
+      expect(row).toEqual({ moderation_status: "hidden", featured: 1 });
     } finally {
       sqlite.close();
     }

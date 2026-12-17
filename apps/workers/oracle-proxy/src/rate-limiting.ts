@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { getCorsHeaders, type CorsEnv } from "./cors";
+import { getCorsHeaders, isOriginAllowed, type CorsEnv } from "./cors";
 import { json } from "./cloud-backup-http";
 
 export interface RateLimiterBinding {
@@ -30,6 +30,22 @@ export async function enforceAdminArtworkGenerateRateLimit(
     { "Retry-After": "60" },
     env,
   );
+}
+
+export async function guardPublishAccess(
+  request: Request,
+  env: Env,
+  pathname: string,
+  isPublicRead: boolean,
+): Promise<Response | null> {
+  const origin = request.headers.get("Origin") || "";
+  if (!isPublicRead && !isOriginAllowed(origin, env)) {
+    return new Response("Forbidden", {
+      status: 403,
+      headers: getCorsHeaders(request.headers, env),
+    });
+  }
+  return enforcePublishRateLimit(request, env, pathname);
 }
 
 export async function enforcePublishRateLimit(

@@ -1,14 +1,16 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
+import { PublicShareGalleryResponseSchema } from "../../../../packages/schema/src/generator-share";
 import {
   getGeneratorShareKey,
   handleCreateGeneratorShare,
   handleDeleteGeneratorShare,
+  handleGeneratorSharesRoute,
   handleGetGeneratorShare,
 } from "./generator-shares";
 
-function createTestEnv() {
+function createTestEnv(options: { applyPublicMigration?: boolean } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(
     readFileSync(
@@ -16,6 +18,17 @@ function createTestEnv() {
       "utf8",
     ),
   );
+  if (options.applyPublicMigration !== false) {
+    sqlite.exec(
+      readFileSync(
+        new URL(
+          "../migrations/0018_generator_shares_public_gallery.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+  }
   const db = {
     prepare: (query: string) => ({
       bind: (...values: unknown[]) => ({
@@ -451,4 +464,675 @@ describe("generator share worker handlers", () => {
       }
     },
   );
+
+  it("backfills existing non-revoked rows to public in 0018 while defaulting future shares to unlisted", async () => {
+    const { sqlite, env } = createTestEnv({ applyPublicMigration: false });
+    try {
+      sqlite
+        .prepare(
+          `INSERT INTO generator_shares (
+            share_id, generator_id, title, title_search, content, metadata_json, theme,
+            management_token_hash, created_at, revoked_at, view_count
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "bbeg-existing-active-111111",
+          "bbeg-generator",
+          "Existing Active BBEG",
+          "existing active bbeg",
+          "# Body",
+          JSON.stringify({ generatorPath: "/generators/bbeg-generator" }),
+          "Classic Fantasy",
+          "hash-1",
+          "2026-12-10T10:00:00.000Z",
+          null,
+          3,
+        );
+      sqlite
+        .prepare(
+          `INSERT INTO generator_shares (
+            share_id, generator_id, title, title_search, content, metadata_json, theme,
+            management_token_hash, created_at, revoked_at, view_count
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "npc-existing-revoked-222222",
+          "npc",
+          "Existing Revoked NPC",
+          "existing revoked npc",
+          "# Body",
+          JSON.stringify({ generatorPath: "/generators/npc" }),
+          "fantasy",
+          "hash-2",
+          "2026-12-09T10:00:00.000Z",
+          "2026-12-11T10:00:00.000Z",
+          1,
+        );
+
+      sqlite.exec(
+        readFileSync(
+          new URL(
+            "../migrations/0018_generator_shares_public_gallery.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+
+      const activeRow = sqlite
+        .prepare(
+          "SELECT is_public, moderation_status FROM generator_shares WHERE share_id = ?",
+        )
+        .get("bbeg-existing-active-111111") as {
+        is_public: number;
+        moderation_status: string;
+      };
+      expect(activeRow).toEqual({
+        is_public: 1,
+        moderation_status: "approved",
+      });
+
+      const revokedRow = sqlite
+        .prepare(
+          "SELECT is_public, moderation_status FROM generator_shares WHERE share_id = ?",
+        )
+        .get("npc-existing-revoked-222222") as {
+        is_public: number;
+        moderation_status: string;
+      };
+      expect(revokedRow).toEqual({ is_public: 0, moderation_status: "none" });
+
+      const createdFuture = await handleCreateGeneratorShare(
+        request("POST", "/api/generator-shares", payload),
+        env,
+      );
+      expect(createdFuture.status).toBe(201);
+      const futureBody = await createdFuture.json();
+      expect(futureBody.share.isPublic).toBe(false);
+      expect(futureBody.share.moderationStatus).toBe("none");
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("supports opt-in public creation, PATCH visibility with sticky admin hidden status, and skips view counts on preview=1", async () => {
+    const { sqlite, env } = createTestEnv();
+    try {
+      const unlistedRes = await handleCreateGeneratorShare(
+        request("POST", "/api/generator-shares", payload),
+        env,
+      );
+      expect(unlistedRes.status).toBe(201);
+      expect(unlistedRes.headers.get("Access-Control-Allow-Methods")).toContain(
+        "PATCH",
+      );
+      const unlistedBody = await unlistedRes.json();
+      expect(unlistedBody.share).toMatchObject({
+        isPublic: false,
+        moderationStatus: "none",
+      });
+
+      const optedInRes = await handleCreateGeneratorShare(
+        request("POST", "/api/generator-shares", {
+          ...payload,
+          title: "Immediate Public Guide",
+          isPublic: true,
+        }),
+        env,
+      );
+      expect(optedInRes.status).toBe(201);
+      const optedInBody = await optedInRes.json();
+      expect(optedInBody.share).toMatchObject({
+        isPublic: true,
+        moderationStatus: "approved",
+      });
+
+      // Preview query param skips view increment cleanly
+      const previewRes = await handleGetGeneratorShare(
+        request(
+          "GET",
+          `/api/generator-shares/${optedInBody.share.shareId}?preview=1`,
+        ),
+        env,
+        optedInBody.share.shareId,
+      );
+      expect(previewRes.status).toBe(200);
+      const previewRow = sqlite
+        .prepare("SELECT view_count FROM generator_shares WHERE share_id = ?")
+        .get(optedInBody.share.shareId) as { view_count: number };
+      expect(previewRow.view_count).toBe(0);
+
+      // Missing/invalid token -> 401
+      const badToken = await handleGeneratorSharesRoute(
+        request(
+          "PATCH",
+          `/api/generator-shares/${unlistedBody.share.shareId}`,
+          { isPublic: true },
+          "wrong-token",
+        ),
+        env as any,
+        `/api/generator-shares/${unlistedBody.share.shareId}`,
+      );
+      expect(badToken?.status).toBe(401);
+
+      // Invalid body -> 400
+      const badBody = await handleGeneratorSharesRoute(
+        request(
+          "PATCH",
+          `/api/generator-shares/${unlistedBody.share.shareId}`,
+          { isPublic: true, moderationStatus: "approved" },
+          unlistedBody.managementToken,
+        ),
+        env as any,
+        `/api/generator-shares/${unlistedBody.share.shareId}`,
+      );
+      expect(badBody?.status).toBe(400);
+
+      // Disallowed origin -> 403
+      const forbiddenOrigin = await handleGeneratorSharesRoute(
+        new Request(
+          `https://oracle.example/api/generator-shares/${unlistedBody.share.shareId}`,
+          {
+            method: "PATCH",
+            headers: {
+              Origin: "https://evil.example",
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${unlistedBody.managementToken}`,
+            },
+            body: JSON.stringify({ isPublic: true }),
+          },
+        ),
+        env as any,
+        `/api/generator-shares/${unlistedBody.share.shareId}`,
+      );
+      expect(forbiddenOrigin?.status).toBe(403);
+
+      // Creator opts in -> immediately approved
+      const makePublic = await handleGeneratorSharesRoute(
+        request(
+          "PATCH",
+          `/api/generator-shares/${unlistedBody.share.shareId}`,
+          { isPublic: true },
+          unlistedBody.managementToken,
+        ),
+        env as any,
+        `/api/generator-shares/${unlistedBody.share.shareId}`,
+      );
+      expect(makePublic?.status).toBe(200);
+      expect(await makePublic?.json()).toEqual({
+        shareId: unlistedBody.share.shareId,
+        isPublic: true,
+        moderationStatus: "approved",
+      });
+
+      // Operator hides -> creator toggling off and back on cannot unhide
+      sqlite
+        .prepare(
+          "UPDATE generator_shares SET moderation_status = 'hidden' WHERE share_id = ?",
+        )
+        .run(unlistedBody.share.shareId);
+
+      const makeUnlistedWhileHidden = await handleGeneratorSharesRoute(
+        request(
+          "PATCH",
+          `/api/generator-shares/${unlistedBody.share.shareId}`,
+          { isPublic: false },
+          unlistedBody.managementToken,
+        ),
+        env as any,
+        `/api/generator-shares/${unlistedBody.share.shareId}`,
+      );
+      expect(makeUnlistedWhileHidden?.status).toBe(200);
+      expect(await makeUnlistedWhileHidden?.json()).toEqual({
+        shareId: unlistedBody.share.shareId,
+        isPublic: false,
+        moderationStatus: "hidden",
+      });
+
+      const makePublicWhileHidden = await handleGeneratorSharesRoute(
+        request(
+          "PATCH",
+          `/api/generator-shares/${unlistedBody.share.shareId}`,
+          { isPublic: true },
+          unlistedBody.managementToken,
+        ),
+        env as any,
+        `/api/generator-shares/${unlistedBody.share.shareId}`,
+      );
+      expect(makePublicWhileHidden?.status).toBe(200);
+      expect(await makePublicWhileHidden?.json()).toEqual({
+        shareId: unlistedBody.share.shareId,
+        isPublic: true,
+        moderationStatus: "hidden",
+      });
+
+      // Missing or revoked share -> 404
+      expect(
+        (
+          await handleGeneratorSharesRoute(
+            request(
+              "PATCH",
+              "/api/generator-shares/nonexistent-123456",
+              { isPublic: true },
+              "any-token",
+            ),
+            env as any,
+            "/api/generator-shares/nonexistent-123456",
+          )
+        )?.status,
+      ).toBe(404);
+
+      await handleDeleteGeneratorShare(
+        request(
+          "DELETE",
+          `/api/generator-shares/${unlistedBody.share.shareId}`,
+          undefined,
+          unlistedBody.managementToken,
+        ),
+        env,
+        unlistedBody.share.shareId,
+      );
+      expect(
+        (
+          await handleGeneratorSharesRoute(
+            request(
+              "PATCH",
+              `/api/generator-shares/${unlistedBody.share.shareId}`,
+              { isPublic: true },
+              unlistedBody.managementToken,
+            ),
+            env as any,
+            `/api/generator-shares/${unlistedBody.share.shareId}`,
+          )
+        )?.status,
+      ).toBe(404);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("routes /api/generator-shares/public before :shareId, filters by generator/theme/q, paginates with featured first, and excludes hidden/unlisted/revoked", async () => {
+    const { sqlite, env } = createTestEnv();
+    try {
+      const insertRow = (opts: {
+        shareId: string;
+        generatorId: string;
+        title: string;
+        theme: string | null;
+        createdAt: string;
+        isPublic: number;
+        moderationStatus: string;
+        featured?: number;
+        revokedAt?: string | null;
+        metadataJson?: string;
+      }) => {
+        sqlite
+          .prepare(
+            `INSERT INTO generator_shares (
+              share_id, generator_id, title, title_search, content, metadata_json, theme,
+              management_token_hash, created_at, revoked_at, view_count, is_public, moderation_status, featured
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            opts.shareId,
+            opts.generatorId,
+            opts.title,
+            opts.title.toLowerCase(),
+            "# Secret Markdown Body",
+            opts.metadataJson ??
+              JSON.stringify({
+                description: `Summary of ${opts.title}`,
+                ...(opts.theme ? { theme: opts.theme } : {}),
+                generatorPath: `/generators/${opts.generatorId}`,
+              }),
+            opts.theme,
+            "secret-management-hash",
+            opts.createdAt,
+            opts.revokedAt ?? null,
+            5,
+            opts.isPublic,
+            opts.moderationStatus,
+            opts.featured ?? 0,
+          );
+      };
+
+      insertRow({
+        shareId: "npc-unlisted-000001",
+        generatorId: "npc",
+        title: "Unlisted NPC",
+        theme: "fantasy",
+        createdAt: "2026-12-16T12:00:00.000Z",
+        isPublic: 0,
+        moderationStatus: "none",
+      });
+      insertRow({
+        shareId: "npc-hidden-000002",
+        generatorId: "npc",
+        title: "Hidden NPC",
+        theme: "fantasy",
+        createdAt: "2026-12-16T12:01:00.000Z",
+        isPublic: 1,
+        moderationStatus: "hidden",
+      });
+      insertRow({
+        shareId: "npc-revoked-000003",
+        generatorId: "npc",
+        title: "Revoked Public NPC",
+        theme: "fantasy",
+        createdAt: "2026-12-16T12:02:00.000Z",
+        isPublic: 1,
+        moderationStatus: "approved",
+        revokedAt: "2026-12-16T12:05:00.000Z",
+      });
+      insertRow({
+        shareId: "npc-pending-000004",
+        generatorId: "npc",
+        title: "Pending NPC",
+        theme: "fantasy",
+        createdAt: "2026-12-16T12:03:00.000Z",
+        isPublic: 1,
+        moderationStatus: "pending",
+      });
+      insertRow({
+        shareId: "npc-corrupt-000005",
+        generatorId: "npc",
+        title: "Corrupt Metadata",
+        theme: "fantasy",
+        createdAt: "2026-12-14T12:04:00.000Z",
+        isPublic: 1,
+        moderationStatus: "approved",
+        metadataJson: "{bad-json",
+      });
+      insertRow({
+        shareId: "tavern-featured-000006",
+        generatorId: "tavern",
+        title: "The Gilded Anchor",
+        theme: "Classic Fantasy",
+        createdAt: "2026-12-15T10:00:00.000Z",
+        isPublic: 1,
+        moderationStatus: "approved",
+        featured: 1,
+      });
+      insertRow({
+        shareId: "npc-id-theme-000007",
+        generatorId: "npc",
+        title: "Kaelen 100% Ward",
+        theme: "fantasy",
+        createdAt: "2026-12-16T10:00:00.000Z",
+        isPublic: 1,
+        moderationStatus: "approved",
+      });
+      insertRow({
+        shareId: "heist-noir-000008",
+        generatorId: "heist",
+        title: "Velvet Vault",
+        theme: "Vampire / Gothic Noir",
+        createdAt: "2026-12-16T10:00:00.000Z",
+        isPublic: 1,
+        moderationStatus: "approved",
+      });
+
+      // Route precedence: POST/PATCH/DELETE on /api/generator-shares/public returns 405, never 404 share-not-found
+      for (const method of ["POST", "PATCH", "DELETE"]) {
+        const res = await handleGeneratorSharesRoute(
+          request(
+            method,
+            "/api/generator-shares/public",
+            { isPublic: true },
+            "tok",
+          ),
+          env as any,
+          "/api/generator-shares/public",
+        );
+        expect(res?.status).toBe(405);
+      }
+
+      // Page 1 (limit=2): featured row first, then newest non-featured tie-broken by share_id DESC
+      const page1Res = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public?limit=2"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      expect(page1Res?.status).toBe(200);
+      expect(page1Res?.headers.get("X-Robots-Tag")).toBe("noindex, follow");
+      expect(page1Res?.headers.get("Cache-Control")).toBe("no-store");
+      expect(page1Res?.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      const page1Text = await page1Res!.text();
+      expect(page1Text).not.toContain("Secret Markdown Body");
+      expect(page1Text).not.toContain("secret-management-hash");
+      const page1 = PublicShareGalleryResponseSchema.parse(
+        JSON.parse(page1Text),
+      );
+      expect(page1.items.map((i) => i.shareId)).toEqual([
+        "tavern-featured-000006",
+        "npc-id-theme-000007",
+      ]);
+      expect(page1.cursor).toBe(
+        "0|2026-12-16T10:00:00.000Z|npc-id-theme-000007",
+      );
+
+      const page2Res = await handleGeneratorSharesRoute(
+        request(
+          "GET",
+          `/api/generator-shares/public?limit=2&cursor=${encodeURIComponent(page1.cursor!)}`,
+        ),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const page2 = PublicShareGalleryResponseSchema.parse(
+        await page2Res!.json(),
+      );
+      expect(page2.items.map((i) => i.shareId)).toEqual(["heist-noir-000008"]);
+      expect(page2.cursor).toBeNull();
+
+      // Theme alias matching: "fantasy" matches both "Classic Fantasy" and "fantasy"
+      const fantasyRes = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public?theme=fantasy"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const fantasy = PublicShareGalleryResponseSchema.parse(
+        await fantasyRes!.json(),
+      );
+      expect(fantasy.items.map((i) => i.shareId)).toEqual([
+        "tavern-featured-000006",
+        "npc-id-theme-000007",
+      ]);
+
+      // Gothic Horror hub slug matches legacy "Vampire / Gothic Noir"
+      const gothicRes = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public?theme=gothic-horror"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const gothic = PublicShareGalleryResponseSchema.parse(
+        await gothicRes!.json(),
+      );
+      expect(gothic.items.map((i) => i.shareId)).toEqual(["heist-noir-000008"]);
+
+      // Generator & q search (with LIKE % escape)
+      const qRes = await handleGeneratorSharesRoute(
+        request(
+          "GET",
+          `/api/generator-shares/public?generatorId=npc&q=${encodeURIComponent("100%")}`,
+        ),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const qBody = PublicShareGalleryResponseSchema.parse(await qRes!.json());
+      expect(qBody.items.map((i) => i.shareId)).toEqual([
+        "npc-id-theme-000007",
+      ]);
+
+      // Validation errors -> 400
+      for (const badPath of [
+        "/api/generator-shares/public?limit=0",
+        "/api/generator-shares/public?limit=51",
+        "/api/generator-shares/public?generatorId=bad/id",
+        "/api/generator-shares/public?cursor=bogus",
+      ]) {
+        const res = await handleGeneratorSharesRoute(
+          request("GET", badPath),
+          env as any,
+          "/api/generator-shares/public",
+        );
+        expect(res?.status).toBe(400);
+      }
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("preserves admin hidden moderation_status atomically if admin hides between creator read and write", async () => {
+    const { env, sqlite } = createTestEnv();
+    try {
+      const createdRes = await handleCreateGeneratorShare(
+        request("POST", "/api/generator-shares", payload),
+        env,
+        { randomBytes: () => Uint8Array.from([0xaa, 0xbb, 0xcc]) },
+      );
+      const created = (await createdRes.json()) as {
+        share: { shareId: string };
+        managementToken: string;
+      };
+      const shareId = created.share.shareId;
+
+      const basePrepare = env.ANSWER_AGGREGATES.prepare;
+      let interleavedAdminHide = false;
+      const racingDb = {
+        prepare(query: string) {
+          const stmt = basePrepare(query);
+          if (
+            !interleavedAdminHide &&
+            query.startsWith("UPDATE generator_shares")
+          ) {
+            interleavedAdminHide = true;
+            return {
+              bind: (...values: unknown[]) => ({
+                run: async () => {
+                  // Admin hides the share after creator PATCH read the prior 'none' status.
+                  sqlite
+                    .prepare(
+                      "UPDATE generator_shares SET moderation_status = 'hidden' WHERE share_id = ?",
+                    )
+                    .run(shareId);
+                  return stmt.bind(...values).run();
+                },
+                all: stmt.bind(...values).all,
+              }),
+            };
+          }
+          return stmt;
+        },
+      };
+
+      const patchRes = await handleGeneratorSharesRoute(
+        request(
+          "PATCH",
+          `/api/generator-shares/${shareId}`,
+          { isPublic: true },
+          created.managementToken,
+        ),
+        { ...env, ANSWER_AGGREGATES: racingDb } as any,
+        `/api/generator-shares/${shareId}`,
+      );
+      expect(patchRes?.status).toBe(200);
+      expect(await patchRes?.json()).toMatchObject({
+        shareId,
+        isPublic: true,
+        moderationStatus: "hidden",
+      });
+
+      const galleryRes = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const gallery = PublicShareGalleryResponseSchema.parse(
+        await galleryRes?.json(),
+      );
+      expect(gallery.items).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("scans past leading invalid metadata rows up to the batch bound and emits a valid cursor", async () => {
+    const { env, sqlite } = createTestEnv();
+    try {
+      const insertRow = sqlite.prepare(`
+        INSERT INTO generator_shares (
+          share_id, generator_id, title, title_search, content, metadata_json, theme,
+          management_token_hash, created_at, revoked_at, view_count, is_public, moderation_status, featured
+        ) VALUES (?, 'npc', ?, ?, '# Body', ?, 'fantasy', 'hash', ?, NULL, 0, 1, 'approved', 0)
+      `);
+
+      // Seed 6 corrupt leading rows followed by 2 valid older shares
+      for (let i = 1; i <= 6; i++) {
+        insertRow.run(
+          `npc-corrupt-${i}`,
+          `Corrupt ${i}`,
+          `corrupt ${i}`,
+          '{"broken":true}',
+          `2026-12-16T12:00:0${9 - i}.000Z`,
+        );
+      }
+      insertRow.run(
+        "npc-valid-newer-1",
+        "Valid Newer",
+        "valid newer",
+        JSON.stringify({ generatorPath: "/generators/npc", theme: "fantasy" }),
+        "2026-12-16T11:00:00.000Z",
+      );
+      insertRow.run(
+        "npc-valid-older-2",
+        "Valid Older",
+        "valid older",
+        JSON.stringify({ generatorPath: "/generators/npc", theme: "fantasy" }),
+        "2026-12-16T10:00:00.000Z",
+      );
+
+      // With limit=2, 2 rows per batch x 5 batches reaches both valid rows in one response.
+      const res2 = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public?limit=2"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      expect(res2?.status).toBe(200);
+      const body2 = PublicShareGalleryResponseSchema.parse(await res2?.json());
+      expect(body2.items.map((item) => item.shareId)).toEqual([
+        "npc-valid-newer-1",
+        "npc-valid-older-2",
+      ]);
+      expect(body2.cursor).toBeNull();
+
+      // With limit=1 (5 batches = 5 rows), corrupt-1..5 exhausts the scan bound
+      // and returns an empty items page with a non-null continuation cursor.
+      const res1 = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public?limit=1"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const body1 = PublicShareGalleryResponseSchema.parse(await res1?.json());
+      expect(body1.items).toEqual([]);
+      expect(body1.cursor).toBeTruthy();
+
+      const nextRes1 = await handleGeneratorSharesRoute(
+        request(
+          "GET",
+          `/api/generator-shares/public?limit=1&cursor=${encodeURIComponent(body1.cursor!)}`,
+        ),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const nextBody1 = PublicShareGalleryResponseSchema.parse(
+        await nextRes1?.json(),
+      );
+      expect(nextBody1.items.map((item) => item.shareId)).toEqual([
+        "npc-valid-newer-1",
+      ]);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

@@ -321,4 +321,373 @@ describe("MyStuffService", () => {
       url: expect.stringContaining("/share/malformed-share"),
     });
   });
+
+  it("toggles share visibility remotely and updates local share metadata without losing concurrent records", async () => {
+    const storage = new MockStorage();
+    storage.setItem(
+      LOCAL_SHARES_KEY,
+      JSON.stringify([
+        {
+          shareId: "share-1",
+          title: "Alder Forge",
+          generatorId: "tavern",
+          createdAt: "2026-12-16T10:00:00.000Z",
+          url: "https://codexcryptica.com/share/share-1",
+          isPublic: false,
+          moderationStatus: "none",
+        },
+      ]),
+    );
+    storage.setItem(
+      MANAGEMENT_TOKENS_KEY,
+      JSON.stringify({ "share-1": "tok-1" }),
+    );
+
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        // Simulate another share being saved while PATCH is in flight
+        const existing = JSON.parse(storage.getItem(LOCAL_SHARES_KEY) || "[]");
+        existing.push({
+          shareId: "share-concurrent",
+          title: "Concurrent Share",
+          generatorId: "npc",
+          createdAt: "2026-12-16T11:00:00.000Z",
+          url: "https://codexcryptica.com/share/share-concurrent",
+        });
+        storage.setItem(LOCAL_SHARES_KEY, JSON.stringify(existing));
+        return new Response(
+          JSON.stringify({
+            shareId: "share-1",
+            isPublic: true,
+            moderationStatus: "approved",
+          }),
+          { status: 200 },
+        );
+      })
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { message: "Share not found" } }),
+          { status: 404 },
+        ),
+      );
+
+    const service = new MyStuffService({
+      storage,
+      fetch: fetchMock as any,
+      baseUrl: "https://mock-proxy.workers.dev",
+    });
+
+    const updated = await service.toggleShareVisibility("share-1", true);
+    expect(updated).toEqual({
+      ok: true,
+      isPublic: true,
+      moderationStatus: "approved",
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://mock-proxy.workers.dev/api/generator-shares/share-1",
+      expect.objectContaining({
+        method: "PATCH",
+        headers: expect.objectContaining({
+          Authorization: "Bearer tok-1",
+        }),
+        body: JSON.stringify({ isPublic: true }),
+      }),
+    );
+
+    const shares = service.getSharedGenerators();
+    expect(shares.map((s) => s.shareId)).toEqual([
+      "share-concurrent",
+      "share-1",
+    ]);
+    expect(shares.find((s) => s.shareId === "share-1")).toMatchObject({
+      isPublic: true,
+      moderationStatus: "approved",
+    });
+
+    const failed = await service.toggleShareVisibility("share-1", false);
+    expect(failed).toEqual({
+      ok: false,
+      error: "Share not found",
+    });
+    expect(
+      service.getSharedGenerators().find((s) => s.shareId === "share-1")
+        ?.isPublic,
+    ).toBe(true);
+  });
+
+  it("syncs descriptive metadata and live visibility for token-only or unhydrated shares with preview=1", async () => {
+    const storage = new MockStorage();
+    storage.setItem(
+      MANAGEMENT_TOKENS_KEY,
+      JSON.stringify({
+        "token-only-1": "tok-legacy",
+        "missing-share-2": "tok-missing",
+      }),
+    );
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("token-only-1")) {
+        return new Response(
+          JSON.stringify({
+            shareId: "token-only-1",
+            generatorId: "bbeg-generator",
+            title: "Lord Malakor",
+            content: "# Body",
+            createdAt: "2026-12-10T10:00:00.000Z",
+            isPublic: true,
+            moderationStatus: "approved",
+            metadata: {
+              generatorPath: "/generators/bbeg-generator",
+              description: "A scheming necromancer.",
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const service = new MyStuffService({
+      storage,
+      fetch: fetchMock as any,
+      baseUrl: "https://mock-proxy.workers.dev",
+    });
+
+    const changed = await service.syncSharedMetadata();
+    expect(changed).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://mock-proxy.workers.dev/api/generator-shares/token-only-1?preview=1",
+    );
+
+    const shares = service.getSharedGenerators();
+    expect(shares.find((s) => s.shareId === "token-only-1")).toMatchObject({
+      title: "Lord Malakor",
+      generatorId: "bbeg-generator",
+      excerpt: "A scheming necromancer.",
+      isPublic: true,
+      moderationStatus: "approved",
+      hasDescriptiveMetadata: true,
+    });
+  });
+
+  it("refreshes moderation state for already-hydrated shares without rewriting unchanged records", async () => {
+    const storage = new MockStorage();
+    const initialRecord = {
+      shareId: "hydrated-1",
+      title: "Misty Keep",
+      generatorId: "dungeon",
+      generatorTitle: "Dungeon Generator",
+      hasDescriptiveMetadata: true,
+      createdAt: "2026-12-16T10:00:00.000Z",
+      url: "https://codexcryptica.com/share/hydrated-1",
+      excerpt: "A fog-wrapped fortress.",
+      isPublic: true,
+      moderationStatus: "approved",
+    };
+    storage.setItem(LOCAL_SHARES_KEY, JSON.stringify([initialRecord]));
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            shareId: "hydrated-1",
+            generatorId: "dungeon",
+            title: "Misty Keep",
+            content: "# Misty Keep",
+            createdAt: "2026-12-16T10:00:00.000Z",
+            isPublic: true,
+            moderationStatus: "approved",
+            metadata: {
+              generatorPath: "/generators/dungeon",
+              description: "A fog-wrapped fortress.",
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            shareId: "hydrated-1",
+            generatorId: "dungeon",
+            title: "Misty Keep",
+            content: "# Misty Keep",
+            createdAt: "2026-12-16T10:00:00.000Z",
+            isPublic: true,
+            moderationStatus: "hidden",
+            metadata: {
+              generatorPath: "/generators/dungeon",
+              description: "A fog-wrapped fortress.",
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const setItemSpy = vi.spyOn(storage, "setItem");
+    const service = new MyStuffService({
+      storage,
+      fetch: fetchMock as any,
+      baseUrl: "https://mock-proxy.workers.dev",
+    });
+
+    // First sync: remote matches local -> returns false without unnecessary write
+    await expect(service.syncSharedMetadata()).resolves.toBe(false);
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // Second sync: moderator hid the share -> updates local moderationStatus
+    await expect(service.syncSharedMetadata()).resolves.toBe(true);
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
+    expect(service.getSharedGenerators()[0]).toMatchObject({
+      shareId: "hydrated-1",
+      isPublic: true,
+      moderationStatus: "hidden",
+    });
+  });
+
+  it("does not overwrite a concurrent toggleShareVisibility commit when an older preview resolves later", async () => {
+    const storage = new MockStorage();
+    storage.setItem(
+      LOCAL_SHARES_KEY,
+      JSON.stringify([
+        {
+          shareId: "race-share-1",
+          title: "Placeholder",
+          generatorId: "npc",
+          hasDescriptiveMetadata: false,
+          createdAt: "2026-12-16T10:00:00.000Z",
+          url: "https://codexcryptica.com/share/race-share-1",
+          managementToken: "tok-race-1",
+          isPublic: false,
+          moderationStatus: "none",
+        },
+      ]),
+    );
+
+    let releasePreview!: (response: Response) => void;
+    let patchCount = 0;
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        patchCount += 1;
+        const body = JSON.parse(String(init.body ?? "{}")) as {
+          isPublic: boolean;
+        };
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              shareId: "race-share-1",
+              isPublic: body.isPublic,
+              moderationStatus: body.isPublic ? "approved" : "none",
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes("?preview=1")) {
+        return new Promise<Response>((resolve) => {
+          releasePreview = resolve;
+        });
+      }
+      return Promise.resolve(new Response("Not found", { status: 404 }));
+    });
+
+    const service = new MyStuffService({
+      storage,
+      fetch: fetchMock as any,
+      baseUrl: "https://mock-proxy.workers.dev",
+    });
+
+    const syncPromise = service.syncSharedMetadata();
+    await expect(
+      service.toggleShareVisibility("race-share-1", true),
+    ).resolves.toMatchObject({
+      ok: true,
+      isPublic: true,
+      moderationStatus: "approved",
+    });
+
+    // Even a rapid round-trip toggle (false -> true -> false) before preview resolves stays protected.
+    await expect(
+      service.toggleShareVisibility("race-share-1", false),
+    ).resolves.toMatchObject({
+      ok: true,
+      isPublic: false,
+      moderationStatus: "none",
+    });
+    expect(patchCount).toBe(2);
+
+    releasePreview(
+      new Response(
+        JSON.stringify({
+          shareId: "race-share-1",
+          generatorId: "npc",
+          title: "Kaelen the Ash-Sworn",
+          content: "# Kaelen",
+          createdAt: "2026-12-16T10:00:00.000Z",
+          isPublic: true,
+          moderationStatus: "approved",
+          metadata: {
+            generatorPath: "/generators/npc",
+            description: "An oathbound ranger.",
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(syncPromise).resolves.toBe(true);
+    expect(service.getSharedGenerators()[0]).toMatchObject({
+      shareId: "race-share-1",
+      title: "Kaelen the Ash-Sworn",
+      excerpt: "An oathbound ranger.",
+      hasDescriptiveMetadata: true,
+      isPublic: false,
+      moderationStatus: "none",
+    });
+  });
+
+  it("leaves visibility undefined for legacy R2-only previews that omit gallery metadata", async () => {
+    const storage = new MockStorage();
+    storage.setItem(
+      MANAGEMENT_TOKENS_KEY,
+      JSON.stringify({ "r2-legacy-1": "tok-r2" }),
+    );
+
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            shareId: "r2-legacy-1",
+            generatorId: "npc",
+            title: "Legacy Guide",
+            content: "# Legacy Guide",
+            createdAt: "2026-10-01T00:00:00.000Z",
+            metadata: {
+              generatorPath: "/generators/npc",
+              description: "Stored only in R2.",
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const service = new MyStuffService({
+      storage,
+      fetch: fetchMock as any,
+      baseUrl: "https://mock-proxy.workers.dev",
+    });
+
+    await expect(service.syncSharedMetadata()).resolves.toBe(true);
+    const synced = service.getSharedGenerators()[0];
+    expect(synced).toMatchObject({
+      shareId: "r2-legacy-1",
+      title: "Legacy Guide",
+      excerpt: "Stored only in R2.",
+      hasDescriptiveMetadata: true,
+    });
+    expect(synced.isPublic).toBeUndefined();
+    expect(synced.moderationStatus).toBeUndefined();
+  });
 });

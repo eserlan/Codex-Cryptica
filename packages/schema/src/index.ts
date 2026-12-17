@@ -26,6 +26,7 @@ export * from "./entity-template-listing";
 export * from "./entity-template-public";
 export * from "./generator-share";
 export * from "./generator-share-og";
+export * from "./generator-share-themes";
 export * from "./language-profile";
 
 export * from "./theme-templates";

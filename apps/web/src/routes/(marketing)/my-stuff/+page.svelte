@@ -5,6 +5,8 @@
   import SeoHead from "#lib/components/seo/SeoHead.svelte";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
   import { myStuffService } from "#lib/services/my-stuff/my-stuff-service.js";
+  import { generatorShareService } from "#lib/services/sharing/GeneratorShareService.js";
+  import MyStuffSharedCard from "#lib/components/my-stuff/MyStuffSharedCard.svelte";
   import {
     trackMyStuffOpened,
     trackMyStuffItemOpened,
@@ -28,6 +30,9 @@
   let copiedShareId = $state<string | null>(null);
   let revokingShareId = $state<string | null>(null);
   let revokeErrorShareId = $state<string | null>(null);
+  let togglingShareId = $state<string | null>(null);
+  let visibilityErrorByShareId = $state<Record<string, string>>({});
+  let mounted = true;
 
   function refreshData() {
     if (!browser) return;
@@ -36,15 +41,30 @@
     isLoaded = true;
   }
 
+  async function syncSharedTabMetadata() {
+    if (!browser) return;
+    const changed = await myStuffService.syncSharedMetadata();
+    if (changed && mounted) {
+      sharedGenerators = myStuffService.getSharedGenerators();
+    }
+  }
+
   onMount(() => {
+    mounted = true;
     refreshData();
     trackMyStuffOpened(activeTab);
+    return () => {
+      mounted = false;
+    };
   });
 
   function setTab(tab: MyStuffTab) {
     if (activeTab === tab) return;
     activeTab = tab;
     trackMyStuffOpened(tab);
+    if (tab === "shared") {
+      void syncSharedTabMetadata();
+    }
   }
 
   function handleRemoveLiked(slug: string) {
@@ -66,9 +86,44 @@
     }
   }
 
-  function getSharedLinkLabel(item: SharedGeneratorItem): string {
-    if (item.hasDescriptiveMetadata === false) return "View Shared Page";
-    return `View ${item.title} (${item.generatorTitle || item.generatorId})`;
+  async function handleToggleShareVisibility(item: SharedGeneratorItem) {
+    if (togglingShareId === item.shareId) return;
+    const nextIsPublic = !item.isPublic;
+    togglingShareId = item.shareId;
+    const { [item.shareId]: _prev, ...restErrors } = visibilityErrorByShareId;
+    visibilityErrorByShareId = restErrors;
+    try {
+      const result = await myStuffService.toggleShareVisibility(
+        item.shareId,
+        nextIsPublic,
+      );
+      if (!mounted) return;
+      if (!result.ok) {
+        visibilityErrorByShareId = {
+          ...visibilityErrorByShareId,
+          [item.shareId]: result.error,
+        };
+        return;
+      }
+      sharedGenerators = sharedGenerators.map((entry) =>
+        entry.shareId === item.shareId
+          ? {
+              ...entry,
+              isPublic: result.isPublic,
+              moderationStatus: result.moderationStatus,
+            }
+          : entry,
+      );
+    } catch {
+      if (mounted) {
+        visibilityErrorByShareId = {
+          ...visibilityErrorByShareId,
+          [item.shareId]: "Could not update share visibility.",
+        };
+      }
+    } finally {
+      togglingShareId = null;
+    }
   }
 
   async function handleRevokeShare(item: SharedGeneratorItem) {
@@ -76,7 +131,7 @@
     const confirmed =
       typeof window === "undefined" ||
       window.confirm(
-        `Are you sure you want to revoke the public share link for "${item.title}"? Anyone with the link will no longer be able to view it.`,
+        `Are you sure you want to revoke the share link for "${item.title}"? Anyone with the link will no longer be able to view it.`,
       );
     if (!confirmed) return;
 
@@ -94,19 +149,6 @@
       revokeErrorShareId = item.shareId;
     } finally {
       revokingShareId = null;
-    }
-  }
-
-  function formatDate(isoString: string): string {
-    try {
-      const date = new Date(isoString);
-      return date.toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      });
-    } catch {
-      return isoString;
     }
   }
 </script>
@@ -383,114 +425,33 @@
             </div>
           </div>
         {:else}
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <p class="text-theme-text">
+              Only results you mark as public appear in the community gallery.
+            </p>
+            <a
+              href="{cleanBase}/shares"
+              class="font-header font-bold text-theme-text underline decoration-theme-primary underline-offset-4 hover:opacity-90 shrink-0"
+            >
+              Browse public gallery
+            </a>
+          </div>
           <div class="grid gap-4 sm:grid-cols-1">
             {#each sharedGenerators as item (item.shareId)}
-              <article
-                class="p-5 rounded-xl border border-theme-border bg-theme-surface hover:border-theme-primary/40 transition-all space-y-3"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <span
-                    class="px-2.5 py-0.5 text-meta font-mono font-medium rounded-full bg-theme-bg border border-theme-border text-theme-primary"
-                  >
-                    {item.generatorTitle || item.generatorId}
-                  </span>
-                  <span class="text-xs text-theme-muted">
-                    {formatDate(item.createdAt)}
-                  </span>
-                </div>
-
-                <div class="space-y-1">
-                  <h2 class="font-header text-lg font-bold text-theme-text">
-                    <a
-                      href="{cleanBase}/share/{item.shareId}"
-                      class="hover:text-theme-primary transition-colors"
-                      onclick={() =>
-                        trackMyStuffItemOpened("generator_share", item.shareId)}
-                    >
-                      {item.title}
-                    </a>
-                  </h2>
-                  {#if item.excerpt}
-                    <p class="text-xs sm:text-sm text-theme-muted line-clamp-2">
-                      {item.excerpt}
-                    </p>
-                  {/if}
-                </div>
-
-                <div
-                  class="pt-3 border-t border-theme-border/50 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div class="flex items-center gap-2 min-w-0">
-                    <a
-                      href="{cleanBase}/share/{item.shareId}"
-                      class="text-xs font-header font-bold text-theme-primary hover:underline inline-flex items-center gap-1 min-w-0"
-                      title={getSharedLinkLabel(item)}
-                      onclick={() =>
-                        trackMyStuffItemOpened("generator_share", item.shareId)}
-                    >
-                      <span class="truncate max-w-[220px]"
-                        >{getSharedLinkLabel(item)}</span
-                      >
-                      <span
-                        class="icon-[lucide--external-link] h-3.5 w-3.5 shrink-0"
-                        aria-hidden="true"
-                      ></span>
-                    </a>
-                  </div>
-
-                  <div class="flex items-center gap-2">
-                    <button
-                      type="button"
-                      class="px-3 py-1.5 text-xs font-header font-medium rounded-lg border border-theme-border bg-theme-bg hover:bg-theme-surface transition-colors inline-flex items-center gap-1.5 text-theme-text"
-                      onclick={() => handleCopyShareLink(item)}
-                    >
-                      {#if copiedShareId === item.shareId}
-                        <span
-                          class="icon-[lucide--check] h-3.5 w-3.5 text-green-400"
-                          aria-hidden="true"
-                        ></span>
-                        <span class="text-green-400">Copied</span>
-                      {:else}
-                        <span
-                          class="icon-[lucide--copy] h-3.5 w-3.5 text-theme-muted"
-                          aria-hidden="true"
-                        ></span>
-                        <span>Copy Link</span>
-                      {/if}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={revokingShareId === item.shareId}
-                      aria-busy={revokingShareId === item.shareId}
-                      class="px-3 py-1.5 text-xs font-header font-medium rounded-lg border border-theme-border/60 hover:border-red-500/40 text-theme-muted hover:text-red-400 transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
-                      onclick={() => handleRevokeShare(item)}
-                    >
-                      {#if revokingShareId === item.shareId}
-                        <span
-                          class="icon-[lucide--loader-2] h-3.5 w-3.5 animate-spin"
-                          aria-hidden="true"
-                        ></span>
-                      {:else}
-                        <span
-                          class="icon-[lucide--trash-2] h-3.5 w-3.5"
-                          aria-hidden="true"
-                        ></span>
-                      {/if}
-                      <span
-                        >{revokingShareId === item.shareId
-                          ? "Revoking..."
-                          : "Revoke"}</span
-                      >
-                    </button>
-                  </div>
-                </div>
-                {#if revokeErrorShareId === item.shareId}
-                  <p class="text-xs text-theme-danger" role="alert">
-                    Could not revoke this share. It is still available publicly.
-                  </p>
-                {/if}
-              </article>
+              <MyStuffSharedCard
+                {item}
+                {cleanBase}
+                canManage={Boolean(item.managementToken) ||
+                  generatorShareService.hasManagementToken(item.shareId)}
+                isCopied={copiedShareId === item.shareId}
+                isRevoking={revokingShareId === item.shareId}
+                revokeError={revokeErrorShareId === item.shareId}
+                isTogglingVisibility={togglingShareId === item.shareId}
+                visibilityError={visibilityErrorByShareId[item.shareId] ?? null}
+                onCopyLink={handleCopyShareLink}
+                onRevoke={handleRevokeShare}
+                onToggleVisibility={handleToggleShareVisibility}
+              />
             {/each}
           </div>
         {/if}

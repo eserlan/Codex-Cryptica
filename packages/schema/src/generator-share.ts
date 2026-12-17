@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createShareListQueryFields } from "./share-query-helpers";
 import {
   isAllowedLegacyShareImageUrl,
   isAllowedPortraitAssetUrl,
@@ -121,8 +122,32 @@ function buildGeneratorShareMetadataSchema(imageSchema: z.ZodType<string>) {
 export const GeneratorShareMetadataSchema =
   buildGeneratorShareMetadataSchema(safePublicImageUrl);
 
-const GeneratorShareReadMetadataSchema =
+export const GeneratorShareReadMetadataSchema =
   buildGeneratorShareMetadataSchema(safeReadImageUrl);
+
+export const SHARE_MODERATION_STATUSES = [
+  "none",
+  "pending",
+  "approved",
+  "hidden",
+] as const;
+
+export const ShareModerationStatusSchema = z.enum(SHARE_MODERATION_STATUSES);
+
+export type ShareModerationStatus = z.infer<typeof ShareModerationStatusSchema>;
+
+/**
+ * Whether a share carries D1-backed visibility metadata and supports creator
+ * visibility toggling (legacy R2-only fallback shares omit both fields).
+ */
+export function supportsShareVisibility(share: {
+  isPublic?: boolean;
+  moderationStatus?: ShareModerationStatus;
+}): boolean {
+  return (
+    typeof share.isPublic === "boolean" && share.moderationStatus !== undefined
+  );
+}
 
 export const GeneratorShareCreateSchema = z
   .object({
@@ -130,14 +155,17 @@ export const GeneratorShareCreateSchema = z
     title: z.string().trim().min(1).max(GENERATOR_SHARE_LIMITS.maxTitleLength),
     content: z.string().min(1).max(GENERATOR_SHARE_LIMITS.maxContentLength),
     metadata: GeneratorShareMetadataSchema,
+    isPublic: z.boolean().optional(),
   })
   .strict();
 
 const shareId = z
   .string()
+  .min(1)
+  .max(256)
   .regex(
-    /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
-    "Share ID must be lowercase alphanumeric with hyphens",
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/i,
+    "Share ID must be alphanumeric with hyphens",
   );
 
 export const GeneratorShareSchema = z
@@ -148,8 +176,64 @@ export const GeneratorShareSchema = z
     content: z.string().min(1).max(GENERATOR_SHARE_LIMITS.maxContentLength),
     metadata: GeneratorShareReadMetadataSchema,
     createdAt: z.string().datetime(),
+    isPublic: z.boolean().optional(),
+    moderationStatus: ShareModerationStatusSchema.optional(),
+  })
+  .strict();
+
+export const GeneratorShareVisibilityPatchSchema = z
+  .object({
+    isPublic: z.boolean(),
+  })
+  .strict();
+
+export const GeneratorShareVisibilityResponseSchema = z
+  .object({
+    shareId,
+    isPublic: z.boolean(),
+    moderationStatus: ShareModerationStatusSchema,
+  })
+  .strict();
+
+export const PublicShareGalleryQuerySchema = z
+  .object({
+    ...createShareListQueryFields(50, 24),
+  })
+  .strict();
+
+export const PublicShareGalleryItemSchema = z
+  .object({
+    shareId,
+    generatorId: safeGeneratorId,
+    title: z.string().trim().min(1).max(GENERATOR_SHARE_LIMITS.maxTitleLength),
+    createdAt: z.string().datetime(),
+    viewCount: z.number().int().min(0),
+    featured: z.boolean(),
+    metadata: GeneratorShareReadMetadataSchema,
+  })
+  .strict();
+
+export const PublicShareGalleryResponseSchema = z
+  .object({
+    items: z.array(PublicShareGalleryItemSchema),
+    cursor: z.string().nullable(),
   })
   .strict();
 
 export type GeneratorShareCreate = z.infer<typeof GeneratorShareCreateSchema>;
 export type GeneratorShare = z.infer<typeof GeneratorShareSchema>;
+export type GeneratorShareVisibilityPatch = z.infer<
+  typeof GeneratorShareVisibilityPatchSchema
+>;
+export type GeneratorShareVisibilityResponse = z.infer<
+  typeof GeneratorShareVisibilityResponseSchema
+>;
+export type PublicShareGalleryQuery = z.infer<
+  typeof PublicShareGalleryQuerySchema
+>;
+export type PublicShareGalleryItem = z.infer<
+  typeof PublicShareGalleryItemSchema
+>;
+export type PublicShareGalleryResponse = z.infer<
+  typeof PublicShareGalleryResponseSchema
+>;
