@@ -208,7 +208,7 @@ describe("buildNpcPrompt", () => {
     );
   });
 
-  it("suppresses age directive when campaignContext specifies age while still rolling presentation", () => {
+  it("keeps both demographic picks when campaign context mentions age cues", () => {
     for (const context of [
       "an elderly retired fisherman",
       "a 45-year-old guild archivist",
@@ -222,11 +222,13 @@ describe("buildNpcPrompt", () => {
       const line = userMessage.match(
         /- Demographic Focus \(unless Campaign Context specifies otherwise\): (.+)/,
       )?.[1];
-      expect(line).toMatch(/^(?:female|male|androgynous)$/);
+      expect(line).toMatch(
+        /^(?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)$/,
+      );
     }
   });
 
-  it("suppresses presentation directive when campaignContext specifies gender while still rolling age", () => {
+  it("keeps both demographic picks when campaign context mentions unrelated pronouns", () => {
     for (const context of [
       "my sister's rival",
       "she runs the harbor watch",
@@ -244,13 +246,13 @@ describe("buildNpcPrompt", () => {
         /- Demographic Focus \(unless Campaign Context specifies otherwise\): (.+)/,
       )?.[1];
       expect(line).toMatch(
-        /^(?:young adult|adult in their 30s-50s|older \/ elderly)$/,
+        /^(?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)$/,
       );
     }
   });
 
-  it("omits Demographic Focus when both gender and age cues are present or supplied via role/background", () => {
-    const bothInContext = buildNpcPrompt(
+  it("ignores demographic words in campaign context but honors cues in role/background", () => {
+    const unrelatedContext = buildNpcPrompt(
       {
         role: "Merchant",
         background: "Sailor",
@@ -259,7 +261,34 @@ describe("buildNpcPrompt", () => {
       "",
       seededRng(5),
     );
-    expect(bothInContext.userMessage).not.toContain("- Demographic Focus");
+    expect(unrelatedContext.userMessage).toMatch(
+      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+    );
+
+    const genderedContext = buildNpcPrompt(
+      {
+        role: "Merchant",
+        background: "Sailor",
+        campaignContext: "The king's men guard their bridge by the old ruins.",
+      },
+      "",
+      seededRng(6),
+    );
+    expect(genderedContext.userMessage).toMatch(
+      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+    );
+
+    const explicitRole = buildNpcPrompt(
+      { role: "A grandmother who runs the inn", background: "Merchant" },
+      "",
+      seededRng(7),
+    );
+    expect(explicitRole.userMessage).toMatch(
+      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+    );
+    expect(explicitRole.userMessage).not.toMatch(
+      /, (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+    );
 
     const genderRoleAgeBg = buildNpcPrompt(
       {
@@ -270,6 +299,26 @@ describe("buildNpcPrompt", () => {
       seededRng(5),
     );
     expect(genderRoleAgeBg.userMessage).not.toContain("- Demographic Focus");
+  });
+
+  it("leaves campaign context about this NPC to the model", () => {
+    // Campaign context is never scanned: the directive defers to it in words,
+    // and the context itself reaches the prompt for the model to apply.
+    for (const campaignContext of [
+      "The NPC is a 70-year-old woman.",
+      "The old king is a 70-year-old woman and the NPC guards the archive.",
+      "The old king is a 70-year-old woman, while the NPC guards the archive.",
+    ]) {
+      const { userMessage } = buildNpcPrompt(
+        { role: "Scholar", background: "Sage", campaignContext },
+        "",
+        seededRng(8),
+      );
+      expect(userMessage).toMatch(
+        /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+      );
+      expect(userMessage).toContain(campaignContext);
+    }
   });
 
   it("does not suppress demographic focus on substring false-positives", () => {
