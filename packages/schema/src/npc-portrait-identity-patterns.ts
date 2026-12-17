@@ -3,8 +3,8 @@ export const FILLER_PHRASE_RE =
 
 export const AGE_CONFLICTS: Readonly<Record<string, RegExp>> = {
   child:
-    /\b(?:adult|middle-aged|elder|elderly|aged|twenties|20s|thirties|30s|forties|40s|fifties|50s|sixties|60s|seventies|70s|eighties|80s|geriatric)\b/i,
-  teen: /\b(?:child|middle-aged|elder|elderly|aged|thirties|30s|forties|40s|fifties|50s|sixties|60s|seventies|70s|eighties|80s|geriatric)\b/i,
+    /\b(?:adult|middle-aged|elder|elderly|twenties|20s|thirties|30s|forties|40s|fifties|50s|sixties|60s|seventies|70s|eighties|80s|geriatric)\b|\baged\b(?!\s+(?:about\s+|around\s+|roughly\s+)?(?:1[0-2]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)/i,
+  teen: /\b(?:child|middle-aged|elder|elderly|thirties|30s|forties|40s|fifties|50s|sixties|60s|seventies|70s|eighties|80s|geriatric)\b|\baged\b(?!\s+(?:about\s+|around\s+|roughly\s+)?(?:1[3-9]|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b)/i,
   aged: /\b(?:young|youth|youthful|teen|teenage|adolescent|child|boyish|girlish|twenties|20s|thirties|30s)\b/i,
   young:
     /\b(?:elder|elderly|aged|wizened|middle-aged|fifties|50s|sixties|60s|seventies|70s|eighties|80s|geriatric)\b|(?<!-)\bold\s+(?:man|woman|person|folk|face|skin)\b/i,

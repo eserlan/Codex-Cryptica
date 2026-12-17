@@ -5,6 +5,11 @@ import {
 } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
 import {
+  isNpcAgeCue,
+  isNpcDemographicCue,
+  normalizeArtworkCue,
+} from "../src/cues";
+import {
   PORTRAIT_AGES,
   PORTRAIT_CAMERA_ANGLES,
   PORTRAIT_EXPRESSIONS,
@@ -650,5 +655,17 @@ describe("portrait diversity engine", () => {
     );
     expect(coverage.ageCounts.child).toBe(1);
     expect(coverage.ageCounts.teen).toBe(2);
+  });
+
+  it("recognizes child and teen as canonical NPC demographic age cues in cue normalization", () => {
+    expect(isNpcAgeCue("child")).toBe(true);
+    expect(isNpcAgeCue("teen")).toBe(true);
+    expect(isNpcDemographicCue("child")).toBe(true);
+    expect(isNpcDemographicCue("teen")).toBe(true);
+    expect(normalizeArtworkCue("child")).toBe("child");
+    expect(normalizeArtworkCue("kid")).toBe("child");
+    expect(normalizeArtworkCue("teen")).toBe("teen");
+    expect(normalizeArtworkCue("teenager")).toBe("teen");
+    expect(normalizeArtworkCue("adolescent")).toBe("teen");
   });
 });

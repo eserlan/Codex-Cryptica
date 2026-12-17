@@ -1778,21 +1778,35 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       framing: "three-quarter" as const,
     };
 
-    expect(
-      validateNpcPortraitEnrichment(
-        {
-          prompt: validPromptFor(
-            "A 9-year-old female child urchin in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
-          ),
-          identity: makeIdentity({
-            apparentAge: "9-year-old child",
-            attireAndAccessories: "patched wool tunic and worn leather satchel",
-          }),
-        },
-        childProposal,
-        { composition: childComposition },
-      ).ok,
-    ).toBe(true);
+    for (const [apparentAge, promptBody] of [
+      [
+        "9-year-old child",
+        "A 9-year-old female child urchin in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged 9",
+        "A female child urchin aged 9 in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged nine",
+        "A female child urchin aged nine in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      expect(
+        validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(promptBody),
+            identity: makeIdentity({
+              apparentAge,
+              attireAndAccessories:
+                "patched wool tunic and worn leather satchel",
+            }),
+          },
+          childProposal,
+          { composition: childComposition },
+        ).ok,
+      ).toBe(true);
+    }
 
     for (const conflictTerm of [
       "adult",
@@ -1800,6 +1814,9 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       "elder",
       "elderly",
       "aged",
+      "aged face",
+      "aged 16",
+      "aged 70",
       "twenties",
       "20s",
       "thirties",
@@ -1851,22 +1868,35 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       framing: "three-quarter" as const,
     };
 
-    expect(
-      validateNpcPortraitEnrichment(
-        {
-          prompt: validPromptFor(
-            "A 16-year-old male teenager working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
-          ),
-          identity: makeIdentity({
-            apparentAge: "16-year-old teenager",
-            presentation: "male",
-            attireAndAccessories: "weathered leather cloak and messenger bag",
-          }),
-        },
-        teenProposal,
-        { composition: teenComposition },
-      ).ok,
-    ).toBe(true);
+    for (const [apparentAge, promptBody] of [
+      [
+        "16-year-old teenager",
+        "A 16-year-old male teenager working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged 16",
+        "A male teenager aged 16 working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged sixteen",
+        "A male teenager aged sixteen working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      expect(
+        validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(promptBody),
+            identity: makeIdentity({
+              apparentAge,
+              presentation: "male",
+              attireAndAccessories: "weathered leather cloak and messenger bag",
+            }),
+          },
+          teenProposal,
+          { composition: teenComposition },
+        ).ok,
+      ).toBe(true);
+    }
 
     for (const conflictTerm of [
       "child",
@@ -1874,6 +1904,9 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       "elder",
       "elderly",
       "aged",
+      "aged face",
+      "aged 9",
+      "aged 35",
       "thirties",
       "30s",
       "forties",

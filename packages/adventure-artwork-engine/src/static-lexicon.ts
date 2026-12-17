@@ -175,9 +175,10 @@ export const ARTWORK_ALIASES: ReadonlyMap<string, string> = new Map([
   ["boy", "male"],
   ["nonbinary", "androgynous"],
   ["non-binary", "androgynous"],
+  ["kid", "child"],
   ["youth", "young"],
-  ["teen", "young"],
-  ["teenager", "young"],
+  ["teenager", "teen"],
+  ["adolescent", "teen"],
   ["middle-aged", "adult"],
   ["middleaged", "adult"],
   ["elderly", "aged"],
@@ -312,6 +313,8 @@ export const GENDER_CUES: ReadonlySet<string> = new Set([
 ]);
 
 export const AGE_CUES: ReadonlySet<string> = new Set([
+  "child",
+  "teen",
   "young",
   "adult",
   "aged",
