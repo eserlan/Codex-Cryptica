@@ -156,4 +156,42 @@ describe("useAdventureCanvasPackage", () => {
     await emptyController.exportJson();
     expect(emptyController.error).toBeTruthy();
   });
+
+  it("aborts Save & Play without staging or navigating when canvas changes mid-save", async () => {
+    const { canvas, nodes, edges } = makeAdventureCanvas();
+    let currentCanvasId = canvas.id;
+    const hash = "d".repeat(64);
+    const stageReadyStart = vi.fn(() => ({ ok: true as const }));
+    const navigate = vi.fn(async () => {});
+
+    const controller = useAdventureCanvasPackage({
+      getCanvas: () => ({ ...canvas, id: currentCanvasId }),
+      getSourceEntity: () => undefined,
+      getNodes: () => nodes,
+      getEdges: () => edges,
+      vault: {
+        activeVaultId: "vault-owner",
+        isGuest: false,
+        getSpecificVaultHandle: vi.fn(),
+      },
+      navigate,
+      configureRepository: vi.fn(),
+      saveApprovedJson: vi.fn(async (_id, pkg) => {
+        currentCanvasId = "other-canvas";
+        return {
+          status: "created" as const,
+          path: `.codex/adventures/packages/${hash}.json`,
+          hash,
+          package: pkg,
+        };
+      }),
+      stageReadyStart,
+    });
+
+    await controller.saveAndPlayFullModule();
+
+    expect(stageReadyStart).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(controller.busy).toBeNull();
+  });
 });

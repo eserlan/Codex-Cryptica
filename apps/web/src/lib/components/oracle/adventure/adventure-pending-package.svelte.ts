@@ -57,7 +57,9 @@ export function createAdventurePendingPackageController(
     vaultId: string,
     saved: { package: AdventureJsonV1; hash: string; readyOnly: boolean },
   ): Promise<void> {
+    if (deps.getVaultId() !== vaultId) return;
     await deps.refreshLibrary(vaultId);
+    if (deps.getVaultId() !== vaultId) return;
     const manager = deps.getManager();
     if (manager?.session) {
       conflictError = null;

@@ -74,10 +74,12 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
 
   async function exportJson(): Promise<void> {
     if (busy) return;
+    const canvasId = deps.getCanvas()?.id;
     busy = "export";
     error = null;
     try {
       const compiled = await compileCurrentCanvas();
+      if (deps.getCanvas()?.id !== canvasId) return;
       if (!compiled.ok) {
         error = compiled.error;
         deps.notify?.(compiled.error, "error");
@@ -86,6 +88,7 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
       const { filename } = exportFile(compiled);
       deps.notify?.(`Exported ${filename}.`, "success");
     } catch {
+      if (deps.getCanvas()?.id !== canvasId) return;
       error = "Could not compile this canvas into Adventure JSON v1.";
       deps.notify?.(error, "error");
     } finally {
@@ -96,6 +99,7 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
   async function saveAndPlayFullModule(): Promise<void> {
     if (busy) return;
     const vaultId = deps.vault.activeVaultId;
+    const canvasId = deps.getCanvas()?.id;
     if (!vaultId || deps.vault.isGuest) {
       error =
         "Open an owner Vault before saving this module to Adventure Mode.";
@@ -106,6 +110,13 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
     error = null;
     try {
       const compiled = await compileCurrentCanvas();
+      if (
+        deps.getCanvas()?.id !== canvasId ||
+        deps.vault.activeVaultId !== vaultId ||
+        deps.vault.isGuest
+      ) {
+        return;
+      }
       if (!compiled.ok) {
         error = compiled.error;
         deps.notify?.(compiled.error, "error");
@@ -113,6 +124,13 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
       }
       configureRepo(deps.vault);
       const saved = await saveApproved(vaultId, compiled.package);
+      if (
+        deps.getCanvas()?.id !== canvasId ||
+        deps.vault.activeVaultId !== vaultId ||
+        deps.vault.isGuest
+      ) {
+        return;
+      }
       const staged = stageReady(saved.package, saved.hash, "adventure-canvas");
       if (!staged.ok) {
         error = staged.error;
