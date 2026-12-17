@@ -734,6 +734,30 @@ describe("stage checks", () => {
     ]);
   });
 
+  it("rejects insufficient distinct agendas and missing opposition webs as hard errors even when opposes/agenda keys are omitted", () => {
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const bases = ["Weir Mill", "Lantern Toll-House", "Ferry Causeway"];
+    const sameAgendaAndNoOpposes = {
+      ...CAST,
+      npcs: ["Oren Pell", "Mira Tallow", "Sera Rook"].map((name, i) => ({
+        name,
+        operatesAt: bases[i] ?? "Weir Mill",
+        role: "Guild agent",
+        goal: "Hold the toll charter",
+        dilemma: "Bribe or intimidate.",
+      })),
+    };
+    const result = checkCast(sameAgendaAndNoOpposes, SITUATION, [], shortArc);
+    expect(
+      result.hard.some((h) =>
+        h.includes("establish at least 3 distinct agendas"),
+      ),
+    ).toBe(true);
+    expect(result.hard.some((h) => h.includes('3 npcs via "opposes"'))).toBe(
+      true,
+    );
+  });
+
   const established = [
     "Weir Mill",
     "Lantern Toll-House",
@@ -824,6 +848,33 @@ describe("stage checks", () => {
       return [];
     });
     expect(assembled).toBe(false);
+  });
+
+  it("rejects consequence lists and climaxSetPieces above scale max as hard errors", () => {
+    const oneShot = resolveAdventureScaleProfile("One-Shot (Single Session)");
+    const overMax = {
+      ...CONSEQUENCES,
+      outcomes: [entry("One"), entry("Two"), entry("Three"), entry("Four")],
+      climaxSetPieces: [
+        {
+          title: "Mill Fire",
+          location: "Weir Mill",
+          situation: "Floodgates lock.",
+        },
+        {
+          title: "Causeway Collapse",
+          location: "Ferry Causeway",
+          situation: "Barge breaks loose.",
+        },
+      ],
+    };
+    const result = checkConsequences(overMax, established, () => [], oneShot);
+    expect(result.hard).toContain(
+      `write at most ${oneShot.outcomes.max} outcomes (got 4)`,
+    );
+    expect(result.hard).toContain(
+      `write at most ${oneShot.climaxSetPieces.max} climaxSetPieces (got 2)`,
+    );
   });
 });
 

@@ -250,11 +250,11 @@ function checkStage2Graph(
   npcNames: string[],
   scaleProfile: AdventureScaleProfile,
   hard: string[],
-  soft: string[],
 ): void {
   checkLocationConnectivity(locations, locationNames, hard);
 
   const opposesAdj = new Map<string, Set<string>>();
+  let opposesCount = 0;
   npcs.forEach((npc, i) => {
     const base = text(npc.operatesAt);
     if (base && !isKnownName(base, locationNames)) {
@@ -270,6 +270,7 @@ function checkStage2Graph(
     } else if (!isKnownName(opp, npcNames)) {
       hard.push(`npcs[${i}].opposes names "${opp}", which is not in npcs`);
     } else {
+      opposesCount++;
       const a = normName(selfName);
       const b = normName(opp);
       if (!opposesAdj.has(a)) opposesAdj.set(a, new Set());
@@ -288,18 +289,21 @@ function checkStage2Graph(
     npcs.length >= scaleProfile.minDistinctAgendas &&
     agendas.length < scaleProfile.minDistinctAgendas
   ) {
-    soft.push(
+    hard.push(
       `establish at least ${scaleProfile.minDistinctAgendas} distinct agendas across npcs (got ${agendas.length})`,
     );
   }
   if (
     scaleProfile.id !== "one-shot" &&
     npcs.length >= 3 &&
-    !hasThreeActorWeb(opposesAdj) &&
-    npcs.some((n) => "opposes" in n || "agenda" in n)
+    !hasThreeActorWeb(opposesAdj)
   ) {
-    soft.push(
+    hard.push(
       `connect at least 3 npcs via "opposes" into a multi-sided faction opposition web`,
+    );
+  } else if (npcs.length >= 2 && opposesCount === 0) {
+    hard.push(
+      `connect competing npcs with at least one "opposes" relationship`,
     );
   }
 }
@@ -377,7 +381,6 @@ export function checkCast(
     npcNames,
     scaleProfile,
     hard,
-    soft,
   );
   hard.push(...nameProblems(all, avoid));
   return { hard, soft };
@@ -409,7 +412,6 @@ function checkConsequenceLists(
   established: string[],
   scaleProfile: AdventureScaleProfile,
   hard: string[],
-  soft: string[],
 ): void {
   const listRules: Record<ConsequenceList, AdventureCountRange> = {
     threats: scaleProfile.threats,
@@ -427,7 +429,7 @@ function checkConsequenceLists(
     if (entries.length < rule.min) {
       hard.push(`write at least ${rule.min} ${list} (got ${entries.length})`);
     } else if (entries.length > rule.max) {
-      soft.push(`write at most ${rule.max} ${list} (got ${entries.length})`);
+      hard.push(`write at most ${rule.max} ${list} (got ${entries.length})`);
     }
     entries.forEach((entry, i) => {
       if (!text(entry.title) || !text(entry.text)) {
@@ -486,7 +488,7 @@ function checkDiscoveriesAndSetPieces(
         `write at least ${scaleProfile.escalationBeats.min} escalationBeats (got ${beats.length})`,
       );
     } else if (beats.length > scaleProfile.escalationBeats.max) {
-      soft.push(
+      hard.push(
         `write at most ${scaleProfile.escalationBeats.max} escalationBeats (got ${beats.length})`,
       );
     }
@@ -504,6 +506,10 @@ function checkDiscoveriesAndSetPieces(
     if (climaxes.length < scaleProfile.climaxSetPieces.min) {
       hard.push(
         `write at least ${scaleProfile.climaxSetPieces.min} climaxSetPieces (got ${climaxes.length})`,
+      );
+    } else if (climaxes.length > scaleProfile.climaxSetPieces.max) {
+      hard.push(
+        `write at most ${scaleProfile.climaxSetPieces.max} climaxSetPieces (got ${climaxes.length})`,
       );
     }
     const locNames = stageContext
@@ -537,7 +543,7 @@ export function checkConsequences(
   const hard: string[] = [];
   const soft: string[] = [];
 
-  checkConsequenceLists(d, established, scaleProfile, hard, soft);
+  checkConsequenceLists(d, established, scaleProfile, hard);
   checkDiscoveriesAndSetPieces(
     d,
     established,

@@ -1240,10 +1240,13 @@ function buildFallbackAdventureResult(
 function collectGraphHardProblems(
   output: PublicGeneratorOutput,
   scaleId: string | undefined,
+  requireOppositionWeb = true,
 ): string[] {
   if (!output.adventureGraph) return [];
   const scaleProfile = resolveAdventureScaleProfile(scaleId);
-  return analyzeScenarioGraph(output.adventureGraph, scaleProfile).hard;
+  return analyzeScenarioGraph(output.adventureGraph, scaleProfile, {
+    requireOppositionWeb,
+  }).hard;
 }
 
 function parseAdventureResponseCore(
@@ -1293,9 +1296,12 @@ function parseAdventureResponseCore(
     foundation,
     prebuiltGraph,
   );
+  const requireOppositionWeb =
+    Boolean(prebuiltGraph) || hasStructuredLinks(rawLocations, rawNpcs);
   const graphProblems = collectGraphHardProblems(
     output,
     options.scale ?? foundation?.scale,
+    requireOppositionWeb,
   );
   if (graphProblems.length > 0) {
     return buildFallbackAdventureResult(options, rng, foundation, [

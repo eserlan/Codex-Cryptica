@@ -29,9 +29,16 @@ import {
   coerceScenarioConsequence,
   findScenarioNodesMentionedIn as findNodesMentionedIn,
 } from "./adventure-scenario-markdown";
-import { analyzeScenarioGraph } from "./adventure-scenario-analyzer";
+import {
+  analyzeScenarioGraph,
+  type ScenarioGraphAnalysisOptions,
+} from "./adventure-scenario-analyzer";
 
-export { buildScenarioGraphFromMarkdown, analyzeScenarioGraph };
+export {
+  buildScenarioGraphFromMarkdown,
+  analyzeScenarioGraph,
+  type ScenarioGraphAnalysisOptions,
+};
 
 export type AdventureScenarioNodeKind = AdventureNodeType;
 export type AdventureScenarioTier = "entry" | "core" | "crucible";

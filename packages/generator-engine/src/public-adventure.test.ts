@@ -882,6 +882,28 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
             dilemma: "Storm the doors or sneak below.",
           },
         ],
+        npcs: [
+          {
+            name: "Aldric Venn",
+            role: "Council faction leader",
+            goal: "Destroy the ledger before the morning session",
+            agenda: "Burn the ledger before the council convenes",
+            operatesAt: "Courier's Lodging",
+            opposes: "Sera Osel",
+            secret: "Cooperating with the second faction.",
+            dilemma: "Extort Venn or expose him.",
+          },
+          {
+            name: "Sera Osel",
+            role: "Magistrate's clerk",
+            goal: "Ensure the ledger reaches her employer",
+            agenda: "Deliver the original ledger to the magistrate",
+            operatesAt: "Magistrate's Court",
+            opposes: "Aldric Venn",
+            secret: "Already copied three pages.",
+            dilemma: "Trust Sera or use her copies as bait.",
+          },
+        ],
         escalationBeats: [
           {
             phase: "Beat 1",
@@ -974,6 +996,28 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
             dilemma: "Storm the doors or sneak below.",
           },
         ],
+        npcs: [
+          {
+            name: "Aldric Venn",
+            role: "Council faction leader",
+            goal: "Destroy the ledger",
+            agenda: "Destroy the ledger",
+            operatesAt: "Courier's Lodging",
+            opposes: "Sera Osel",
+            secret: "Bribed the harbor guard.",
+            dilemma: "Extort Venn or expose him.",
+          },
+          {
+            name: "Sera Osel",
+            role: "Magistrate's clerk",
+            goal: "Deliver the ledger",
+            agenda: "Expose Venn at the magistrate's tribunal",
+            operatesAt: "Magistrate's Court",
+            opposes: "Aldric Venn",
+            secret: "Already copied three pages.",
+            dilemma: "Trust Sera or use her copies.",
+          },
+        ],
         discoveries: [
           "- **Sewer Grate Key**: Found at Courier's Lodging; opens Magistrate's Court.",
         ],
@@ -1015,5 +1059,52 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
     expect(
       softlocked.problems.some((p) => /softlock|unreachable/i.test(p)),
     ).toBe(true);
+  });
+
+  it("rejects structured one-pass responses with insufficient agendas or missing opposition web", () => {
+    const duplicateAgendaOneShot = JSON.stringify({
+      ...JSON.parse(VALID_AI_RESPONSE),
+      keyLocations: [
+        {
+          name: "Courier's Lodging",
+          isEntry: true,
+          connectsTo: ["Magistrate's Court"],
+          description: "Smoke curls above a cooperage.",
+          dilemma: "Save the cooper or chase the assassin.",
+        },
+        {
+          name: "Magistrate's Court",
+          connectsTo: [],
+          description: "A fortified hall.",
+          dilemma: "Storm the doors or sneak below.",
+        },
+      ],
+      npcs: [
+        {
+          name: "Aldric Venn",
+          role: "Broker",
+          goal: "Seize the ledger",
+          agenda: "Seize the ledger",
+          operatesAt: "Courier's Lodging",
+          dilemma: "Bribe or fight.",
+        },
+        {
+          name: "Sera Osel",
+          role: "Clerk",
+          goal: "Seize the ledger",
+          agenda: "Seize the ledger",
+          operatesAt: "Magistrate's Court",
+          dilemma: "Expose or hide.",
+        },
+      ],
+    });
+    const oneShotResult = parseAdventureResponseDetailed(
+      duplicateAgendaOneShot,
+      { genre: "Fantasy", scale: "One-Shot (Single Session)" },
+    );
+    expect(oneShotResult.rejected).toBe(true);
+    expect(oneShotResult.output.aiFallback).toBe(true);
+    expect(oneShotResult.problems.some((p) => /agendas/i.test(p))).toBe(true);
+    expect(oneShotResult.problems.some((p) => /opposes/i.test(p))).toBe(true);
   });
 });

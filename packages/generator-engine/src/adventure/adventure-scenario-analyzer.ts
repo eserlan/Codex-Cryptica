@@ -295,11 +295,16 @@ function buildOpposesAdjacency(edges: readonly AdventureScenarioEdge[]) {
   return { opposesEdgesCount, hasTriangleOrChain };
 }
 
+export interface ScenarioGraphAnalysisOptions {
+  /** Whether insufficient NPC agendas or missing opposition-web edges fail as hard errors (default true). */
+  requireOppositionWeb?: boolean;
+}
+
 function analyzeOppositionWeb(
   edges: readonly AdventureScenarioEdge[],
   npcNodes: readonly AdventureScenarioNode[],
   scaleProfile: AdventureScaleProfile | undefined,
-  soft: string[],
+  bucket: string[],
 ) {
   const distinctAgendas = [
     ...new Set(
@@ -310,7 +315,7 @@ function analyzeOppositionWeb(
   ];
   const minAgendas = scaleProfile?.minDistinctAgendas ?? 2;
   if (npcNodes.length >= minAgendas && distinctAgendas.length < minAgendas) {
-    soft.push(
+    bucket.push(
       `Only ${distinctAgendas.length} distinct NPC/faction agendas found; establish at least ${minAgendas} competing agendas.`,
     );
   }
@@ -320,11 +325,11 @@ function analyzeOppositionWeb(
     scaleProfile && scaleProfile.id !== "one-shot" && npcNodes.length >= 3,
   );
   if (needsThreeWeb && !hasTriangleOrChain) {
-    soft.push(
+    bucket.push(
       `Scale "${scaleProfile!.label}" needs a 3-actor faction opposition web ("opposes" links connecting at least 3 actors).`,
     );
   } else if (npcNodes.length >= 2 && opposesEdgesCount === 0) {
-    soft.push(
+    bucket.push(
       `Add at least one "opposes" relationship between competing NPCs or factions.`,
     );
   }
@@ -337,6 +342,7 @@ function analyzeOppositionWeb(
 export function analyzeScenarioGraph(
   graph: AdventureScenarioGraph,
   scaleProfile?: AdventureScaleProfile,
+  options: ScenarioGraphAnalysisOptions = {},
 ): ScenarioGraphAnalysis {
   const hard: string[] = [];
   const soft: string[] = [];
@@ -409,8 +415,9 @@ export function analyzeScenarioGraph(
       nodeMap,
       hard,
     );
+  const oppositionBucket = options.requireOppositionWeb === false ? soft : hard;
   const { distinctAgendas, opposesEdgesCount, hasTriangleOrChain } =
-    analyzeOppositionWeb(graph.edges, npcNodes, scaleProfile, soft);
+    analyzeOppositionWeb(graph.edges, npcNodes, scaleProfile, oppositionBucket);
 
   return {
     hard,

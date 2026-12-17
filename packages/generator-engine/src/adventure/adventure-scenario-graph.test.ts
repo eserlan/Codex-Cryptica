@@ -288,7 +288,96 @@ describe("analyzeScenarioGraph", () => {
     ).toBe(true);
     expect(analysis.chokepointLocationIds).toContain("loc-1");
     expect(analysis.hasOppositionTriangleOrChain).toBe(false);
-    expect(analysis.soft.some((s) => /agenda|oppos/i.test(s))).toBe(true);
+    expect(analysis.hard.some((h) => /agenda|oppos/i.test(h))).toBe(true);
+
+    const legacyAnalysis = analyzeScenarioGraph(graph, shortArc, {
+      requireOppositionWeb: false,
+    });
+    expect(legacyAnalysis.soft.some((s) => /agenda|oppos/i.test(s))).toBe(true);
+    expect(legacyAnalysis.hard.some((h) => /agenda|oppos/i.test(h))).toBe(
+      false,
+    );
+  });
+
+  it("rejects duplicate agendas or missing opposition web as hard errors unless disabled", () => {
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const oneShot = resolveAdventureScaleProfile("One-Shot (Single Session)");
+    const graph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "Faction Test",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Dock",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "npc-0",
+          kind: "npc",
+          title: "Broker A",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          agenda: "Control the dock",
+        },
+        {
+          id: "npc-1",
+          kind: "npc",
+          title: "Broker B",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+          agenda: "Control the dock",
+        },
+        {
+          id: "npc-2",
+          kind: "npc",
+          title: "Broker C",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+          agenda: "Burn the dock",
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "npc-0", type: "leads_to" },
+        { from: "loc-0", to: "npc-1", type: "leads_to" },
+        { from: "loc-0", to: "npc-2", type: "leads_to" },
+        { from: "npc-0", to: "npc-1", type: "opposes" },
+      ],
+    };
+
+    const shortAnalysis = analyzeScenarioGraph(graph, shortArc);
+    expect(shortAnalysis.hard.some((h) => /agendas/i.test(h))).toBe(true);
+    expect(
+      shortAnalysis.hard.some((h) => /3-actor faction opposition web/i.test(h)),
+    ).toBe(true);
+
+    const noEdgesOneShot: AdventureScenarioGraph = {
+      nodes: graph.nodes.slice(0, 4),
+      edges: graph.edges.slice(0, 3),
+    };
+    const oneShotAnalysis = analyzeScenarioGraph(noEdgesOneShot, oneShot);
+    expect(oneShotAnalysis.hard.some((h) => /agendas/i.test(h))).toBe(true);
+    expect(
+      oneShotAnalysis.hard.some((h) => /at least one "opposes"/i.test(h)),
+    ).toBe(true);
+    expect(
+      analyzeScenarioGraph(noEdgesOneShot, oneShot, {
+        requireOppositionWeb: false,
+      }).hard,
+    ).toEqual([]);
   });
 
   it("rejects fake Crucible redundancy from multiple clues at one location or behind a bottleneck", () => {
