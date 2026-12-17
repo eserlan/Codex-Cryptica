@@ -72,6 +72,15 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
     return compile(adventureJsonToCompileInputFromCanvas(input));
   }
 
+  function isScopeStale(
+    canvasId: string | undefined,
+    vaultId?: string,
+  ): boolean {
+    if (deps.getCanvas()?.id !== canvasId) return true;
+    if (!vaultId) return false;
+    return deps.vault.activeVaultId !== vaultId || Boolean(deps.vault.isGuest);
+  }
+
   async function exportJson(): Promise<void> {
     if (busy) return;
     const canvasId = deps.getCanvas()?.id;
@@ -79,7 +88,7 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
     error = null;
     try {
       const compiled = await compileCurrentCanvas();
-      if (deps.getCanvas()?.id !== canvasId) return;
+      if (isScopeStale(canvasId)) return;
       if (!compiled.ok) {
         error = compiled.error;
         deps.notify?.(compiled.error, "error");
@@ -88,7 +97,7 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
       const { filename } = exportFile(compiled);
       deps.notify?.(`Exported ${filename}.`, "success");
     } catch {
-      if (deps.getCanvas()?.id !== canvasId) return;
+      if (isScopeStale(canvasId)) return;
       error = "Could not compile this canvas into Adventure JSON v1.";
       deps.notify?.(error, "error");
     } finally {
@@ -110,13 +119,7 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
     error = null;
     try {
       const compiled = await compileCurrentCanvas();
-      if (
-        deps.getCanvas()?.id !== canvasId ||
-        deps.vault.activeVaultId !== vaultId ||
-        deps.vault.isGuest
-      ) {
-        return;
-      }
+      if (isScopeStale(canvasId, vaultId)) return;
       if (!compiled.ok) {
         error = compiled.error;
         deps.notify?.(compiled.error, "error");
@@ -124,13 +127,7 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
       }
       configureRepo(deps.vault);
       const saved = await saveApproved(vaultId, compiled.package);
-      if (
-        deps.getCanvas()?.id !== canvasId ||
-        deps.vault.activeVaultId !== vaultId ||
-        deps.vault.isGuest
-      ) {
-        return;
-      }
+      if (isScopeStale(canvasId, vaultId)) return;
       const staged = stageReady(saved.package, saved.hash, "adventure-canvas");
       if (!staged.ok) {
         error = staged.error;

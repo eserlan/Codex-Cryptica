@@ -11,9 +11,7 @@
     buildRumourScenario,
     buildReadyAdventureScenario,
   } from "#lib/stores/oracle/rumour-adventure-handoff.svelte.js";
-  import RumourPlayActions from "./RumourPlayActions.svelte";
-  import AdventurePlayAction from "./AdventurePlayAction.svelte";
-  import { saveAndPlayCampaignAdventureModule } from "./campaign-adventure-package.js";
+  import CampaignReviewPlayActions from "./CampaignReviewPlayActions.svelte";
   import {
     campaignGeneratorSaver,
     toBusinessSource,
@@ -453,29 +451,16 @@
         onGeneratePlotTwist={plotTwistAction}
         onGenerateBoss={bossAction}
       />
-      {#if generation.draft.sourceGeneratorId === "rumour" && !vault.isGuest}
-        <RumourPlayActions
-          draft={generation.draft}
-          aiDisabled={discoveryPolicyStore.aiDisabled}
-          disabled={generation.stage === "saving"}
-          onplay={playGeneratedRumour}
-        />
-      {:else if generation.draft.sourceGeneratorId === "adventure"}
-        <AdventurePlayAction
-          draft={generation.draft}
-          aiDisabled={discoveryPolicyStore.aiDisabled}
-          disabled={generation.stage === "saving"}
-          isGuest={vault.isGuest}
-          onplay={playGeneratedAdventure}
-          onplayfullmodule={(reviewedDraft) =>
-            saveAndPlayCampaignAdventureModule({
-              draft: reviewedDraft,
-              vaultStore: oracle.vault,
-              navigateToAdventure: () => goto(resolve("/(app)/adventure")),
-              closeModal: () => close({ preserveSession: true }),
-            })}
-        />
-      {/if}
+      <CampaignReviewPlayActions
+        draft={generation.draft}
+        vaultStore={oracle.vault}
+        isGuest={vault.isGuest}
+        aiDisabled={discoveryPolicyStore.aiDisabled}
+        disabled={generation.stage === "saving"}
+        onplayrumour={playGeneratedRumour}
+        onplayadventure={playGeneratedAdventure}
+        onclosepreserve={() => close({ preserveSession: true })}
+      />
     {:else if generation.stage === "error"}
       <div class="py-4">
         <p class="mb-4 text-sm text-red-400">{generation.errorMsg}</p>
