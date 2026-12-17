@@ -210,7 +210,7 @@
     </span>
     {#if showHorizon}
       <span
-        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-nano font-mono uppercase tracking-wider border border-dashed border-theme-border-interactive bg-theme-surface text-theme-text font-bold"
+        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-nano font-mono uppercase tracking-wider border border-dashed border-theme-text/75 bg-theme-surface text-theme-text font-bold"
         data-testid="adventure-node-horizon-badge"
       >
         Act {data.act ?? 2} · Horizon

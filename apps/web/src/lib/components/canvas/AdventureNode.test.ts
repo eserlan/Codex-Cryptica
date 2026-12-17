@@ -138,6 +138,80 @@ describe("AdventureNodeDrawer Component", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
+  it("clears partyChoices when canvasKey changes even for matching node IDs, while preserving it across nodes on the same canvas", async () => {
+    const horizonA: AdventureNodeType = {
+      id: "node-loc-2",
+      type: "location",
+      position: { x: 200, y: 200 },
+      data: {
+        title: "Sunken Signal Tower",
+        type: "location",
+        act: 2,
+        detailState: "horizon",
+        horizon: {
+          hook: "Lantern flashes from the flooded spire.",
+          stakes: "High tide seals the undercroft.",
+        },
+      },
+    };
+    const horizonB: AdventureNodeType = {
+      ...horizonA,
+      id: "node-npc-3",
+      type: "npc",
+      data: {
+        ...horizonA.data,
+        type: "npc",
+        title: "Harbour Broker",
+      },
+    };
+    const onExpandHorizon = vi.fn().mockResolvedValue(false);
+
+    const { rerender } = render(AdventureNodeDrawer, {
+      props: {
+        node: horizonA,
+        canvasKey: "vault-1:canvas-a",
+        isOpen: true,
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+        onExpandHorizon,
+      },
+    });
+
+    const input = screen.getByLabelText(
+      /What happened so far/i,
+    ) as HTMLTextAreaElement;
+    await fireEvent.input(input, {
+      target: { value: "Party bribed the watch." },
+    });
+    expect(input.value).toBe("Party bribed the watch.");
+
+    // Switching to another node on the SAME canvas keeps partyChoices
+    await rerender({
+      node: horizonB,
+      canvasKey: "vault-1:canvas-a",
+      isOpen: true,
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+      onExpandHorizon,
+    });
+    expect(input.value).toBe("Party bribed the watch.");
+
+    // Switching Canvas (even back to same node ID) clears partyChoices
+    await rerender({
+      node: horizonA,
+      canvasKey: "vault-1:canvas-b",
+      isOpen: true,
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+      onExpandHorizon,
+    });
+    expect(input.value).toBe("");
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Expand Locally/i }),
+    );
+    expect(onExpandHorizon).toHaveBeenCalledWith(horizonA, "", false);
+  });
+
   it("disables remote AI expansion when AI is disabled while keeping Expand Locally active", () => {
     const horizonNode: AdventureNodeType = {
       id: "node-loc-2",

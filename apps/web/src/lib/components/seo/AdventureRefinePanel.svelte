@@ -207,7 +207,7 @@
   }
 
   const buttonClass =
-    "flex items-center gap-1.5 px-2.5 py-1.5 bg-theme-surface border border-theme-border-interactive rounded-lg text-helper font-bold text-theme-text enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary enabled:hover:border-theme-primary transition-all cursor-pointer disabled:cursor-not-allowed";
+    "flex items-center gap-1.5 px-2.5 py-1.5 bg-theme-surface border border-theme-text/75 rounded-lg text-helper font-bold text-theme-text enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary enabled:hover:border-theme-primary transition-all cursor-pointer disabled:cursor-not-allowed";
 </script>
 
 {#snippet actPrepControls(actNumber: 2 | 3 | 4)}

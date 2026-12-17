@@ -106,7 +106,7 @@
 {#if supportsHorizonMode}
   <label
     for="adventure-horizon-toggle"
-    class="flex items-start gap-2.5 rounded-lg border border-theme-border-interactive bg-theme-surface/40 px-3 py-2.5 cursor-pointer hover:border-theme-primary transition-colors"
+    class="flex items-start gap-2.5 rounded-lg border border-theme-text/75 bg-theme-surface/40 px-3 py-2.5 cursor-pointer hover:border-theme-primary transition-colors"
   >
     <input
       id="adventure-horizon-toggle"
@@ -117,7 +117,7 @@
           ? "horizon"
           : "full";
       }}
-      class="mt-0.5 h-4 w-4 shrink-0 rounded border-theme-border-interactive bg-theme-bg text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+      class="mt-0.5 h-4 w-4 shrink-0 rounded border-theme-text/75 bg-theme-bg text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
     />
     <span class="flex flex-col gap-0.5">
       <span class="text-xs font-semibold text-theme-text">

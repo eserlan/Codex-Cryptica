@@ -302,6 +302,58 @@ describe("Horizon Mode generation & progressive expansion", () => {
     expect(doc.graph.nodes.some((n) => n.detailState === "horizon")).toBe(true);
   });
 
+  it("synthesizes a fresh AdventureScenarioDocument when imported metadata.adventureScenario is malformed", () => {
+    const doc = synthesizeScenarioDocumentFromCanvas(
+      [
+        {
+          id: "node-situation",
+          type: "situation",
+          position: { x: 0, y: 0 },
+          data: {
+            title: "Broken Gate",
+            type: "situation",
+            summary: "Harbour chain snapped.",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+          },
+        },
+        {
+          id: "node-loc-1",
+          type: "location",
+          position: { x: 0, y: 200 },
+          data: {
+            title: "Tide Lock",
+            type: "location",
+            act: 2,
+            tier: "core",
+            detailState: "horizon",
+            horizon: {
+              hook: "Gears grind below deck.",
+              stakes: "Spillway floods.",
+            },
+          },
+        },
+      ],
+      [],
+      {
+        kind: "adventure",
+        adventureScenario: {
+          version: 1,
+          title: "Broken Import",
+          locations: [],
+          graph: null,
+        },
+      },
+    );
+
+    expect(doc.version).toBe(1);
+    expect(doc.title).toBe("Broken Gate");
+    expect(Array.isArray(doc.graph.nodes)).toBe(true);
+    expect(doc.graph.nodes).toHaveLength(2);
+    expect(doc.graph.nodes[1].detailState).toBe("horizon");
+  });
+
   it("keeps outcome nodes detailed and out of expandable Horizon targets", async () => {
     const out = generateAdventureLocal(
       {

@@ -14,6 +14,7 @@
   let {
     logic,
     canvas,
+    canvasKey = null,
     areaEnhancement,
     roomSelection,
     adventureSelection,
@@ -23,6 +24,7 @@
   }: {
     logic: CanvasLogic;
     canvas: Canvas | undefined;
+    canvasKey?: string | null;
     areaEnhancement: ReturnType<typeof useCanvasAreaEnhancement>;
     roomSelection: ReturnType<typeof useDelveRoomSelection>;
     adventureSelection: ReturnType<typeof useAdventureNodeSelection>;
@@ -56,6 +58,7 @@
 <AdventureNodeDrawer
   isOpen={adventureSelection.activeNode !== null}
   node={adventureSelection.activeNode}
+  {canvasKey}
   {isGuest}
   isExpanding={adventureExpansion?.isExpanding ?? false}
   expansionError={adventureExpansion?.expansionError ?? null}

@@ -107,12 +107,18 @@
     logic,
     getCanvas: () => source.canvas,
   });
-  let observedExpansionCanvasId: string | undefined = source.canvasId;
+  const adventureCanvasKey = $derived(
+    `${vault.activeVaultId ?? ""}:${source.canvas?.id ?? source.canvasId ?? ""}`,
+  );
+  let observedExpansionScope = untrack(() => adventureCanvasKey);
   $effect(() => {
-    const currentCanvasId = source.canvasId;
-    if (currentCanvasId !== observedExpansionCanvasId) {
-      observedExpansionCanvasId = currentCanvasId;
-      untrack(() => adventureExpansion.abort());
+    const currentScope = adventureCanvasKey;
+    if (currentScope !== observedExpansionScope) {
+      observedExpansionScope = currentScope;
+      untrack(() => {
+        adventureExpansion.abort();
+        adventureSelection.close();
+      });
     }
   });
   onDestroy(() => adventureExpansion.abort());
@@ -355,6 +361,7 @@
   <CanvasEditorPanels
     {logic}
     canvas={source.canvas}
+    canvasKey={adventureCanvasKey}
     {areaEnhancement}
     {roomSelection}
     {adventureSelection}

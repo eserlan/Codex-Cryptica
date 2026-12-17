@@ -29,7 +29,7 @@
 
 {#if !isGuest && node.data.detailState === "horizon" && horizon}
   <div
-    class="space-y-2 rounded-lg border border-dashed border-theme-border-interactive bg-theme-surface/40 p-3"
+    class="space-y-2 rounded-lg border border-dashed border-theme-text/75 bg-theme-surface/40 p-3"
     data-testid="drawer-horizon-section"
   >
     <div class="flex items-center justify-between gap-2">
@@ -127,7 +127,7 @@
         type="button"
         onclick={() => expand(false)}
         disabled={isExpanding}
-        class="flex-1 justify-center px-3 py-1.5 rounded-md border border-theme-border-interactive bg-theme-surface text-theme-text font-semibold text-xs hover:bg-theme-primary hover:text-theme-on-primary transition-all flex items-center gap-1.5 disabled:cursor-not-allowed"
+        class="flex-1 justify-center px-3 py-1.5 rounded-md border border-theme-text/75 bg-theme-surface text-theme-text font-semibold text-xs hover:bg-theme-primary hover:text-theme-on-primary transition-all flex items-center gap-1.5 disabled:cursor-not-allowed"
       >
         <span class="icon-[lucide--book-open] h-3.5 w-3.5" aria-hidden="true"
         ></span>

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { AdventureNode } from "generator-engine";
   import AdventureNodeHorizonSection from "./AdventureNodeHorizonSection.svelte";
 
   let {
     node,
+    canvasKey = null,
     isOpen = false,
     isGuest = false,
     isExpanding = false,
@@ -13,6 +15,7 @@
     onExpandHorizon = undefined,
   }: {
     node: AdventureNode | null;
+    canvasKey?: string | null;
     isOpen: boolean;
     isGuest?: boolean;
     isExpanding?: boolean;
@@ -37,13 +40,9 @@
   let partyChoices = $state("");
 
   let isNew = $state(false);
-  let lastNodeId = $state<string | null>(null);
+  let lastCanvasKey: string | null = untrack(() => canvasKey ?? null);
 
   function syncFormFromNode(current: AdventureNode) {
-    if (lastNodeId !== current.id) {
-      lastNodeId = current.id;
-      partyChoices = "";
-    }
     const d = current.data;
     isNew = !d.title;
     title = d.title ?? "";
@@ -55,6 +54,14 @@
     wants = d.wants ?? "";
     secret = d.secret ?? "";
   }
+
+  $effect(() => {
+    const normalizedKey = canvasKey ?? null;
+    if (normalizedKey !== lastCanvasKey) {
+      lastCanvasKey = normalizedKey;
+      partyChoices = "";
+    }
+  });
 
   $effect(() => {
     if (node) syncFormFromNode(node);
@@ -84,8 +91,9 @@
   }
   async function handleExpandHorizon(useAI = true) {
     if (!node || !onExpandHorizon || isGuest || isExpanding) return;
+    const startedCanvasKey = canvasKey ?? null;
     const expanded = await onExpandHorizon(node, partyChoices, useAI);
-    if (expanded) onClose();
+    if (expanded && (canvasKey ?? null) === startedCanvasKey) onClose();
   }
 </script>
 

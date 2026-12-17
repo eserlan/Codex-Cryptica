@@ -15,6 +15,9 @@ export {
   expandAdventureHorizonTarget,
   type ExpandAdventureHorizonOptions,
 } from "./adventure-horizon-expand";
-export { synthesizeScenarioDocumentFromCanvas } from "./adventure-horizon-canvas";
+export {
+  parseAdventureScenarioDocument,
+  synthesizeScenarioDocumentFromCanvas,
+} from "./adventure-horizon-canvas";
 export { ADVENTURE_GENRE_TABLES, byGenre } from "./genres";
 export type { AdventureGenreTables } from "./genre-types";

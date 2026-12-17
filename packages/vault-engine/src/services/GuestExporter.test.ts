@@ -381,6 +381,40 @@ describe("GuestExporter", () => {
     );
   });
 
+  it("strips arbitrary private extension metadata on entities while keeping allowlisted coordinates and size", () => {
+    const GM_CANARY = "GM-SECRET-ENTITY-METADATA-CANARY";
+    const entityWithPrivateMeta: Entity = {
+      id: "entity-meta-canary",
+      type: "note",
+      title: "Public Town Map Note",
+      status: "active",
+      visibility: "visible",
+      content: "Public harbor overview.",
+      connections: [],
+      metadata: {
+        coordinates: { x: 42, y: 84 },
+        width: 280,
+        adventureScenario: {
+          lockedTruth: { hiddenTruth: `Scenario ${GM_CANARY}` },
+        },
+        privateExtensionSecret: `Extension ${GM_CANARY}`,
+      } as Entity["metadata"],
+    };
+
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      entities: [entityWithPrivateMeta],
+    });
+
+    expect(bundle.entities).toHaveLength(1);
+    expect(bundle.entities[0].metadata).toEqual({
+      coordinates: { x: 42, y: 84 },
+      width: 280,
+    });
+    expect(JSON.stringify(bundle)).not.toContain(GM_CANARY);
+    expect(JSON.stringify(bundle)).not.toContain("privateExtensionSecret");
+  });
+
   describe("report entities", () => {
     const report: Entity = {
       id: "report-1",

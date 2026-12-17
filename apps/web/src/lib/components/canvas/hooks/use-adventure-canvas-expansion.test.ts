@@ -615,4 +615,197 @@ describe("useAdventureCanvasExpansion", () => {
     expect(logic.edges.some((e) => e.id === "concurrent-edge")).toBe(true);
     expect(logic.edges.some((e) => e.id === deletedEdge.id)).toBe(false);
   });
+
+  it("passes explicitVaultId, treats updateEntity returning false as partial failure, and isolates Vault switches", async () => {
+    const first = setupHorizonCanvas();
+    const saveCanvas = vi.fn().mockResolvedValue(true);
+    const updateEntity = vi.fn().mockResolvedValue(false);
+    const logic = {
+      nodes: first.canvas.nodes.map(canvasNodeToFlowNode),
+      edges: first.canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      activeVaultId: "vault-1" as string | null,
+      canvases: { [first.canvas.id!]: first.canvas },
+      entities: {
+        "entity-adv-1": { metadata: { coordinates: { x: 1, y: 1 } } },
+      },
+      saveCanvas,
+      updateEntity,
+    };
+    const canvasRegistry = { canvases: { [first.canvas.id!]: first.canvas } };
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry,
+      logic,
+      getCanvas: () => vault.canvases[first.canvas.id!],
+    });
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const advNode: AdventureNode = {
+      id: horizonFlowNode.id,
+      type: horizonFlowNode.type as AdventureNode["type"],
+      position: horizonFlowNode.position,
+      data: horizonFlowNode.data as AdventureNode["data"],
+    };
+
+    // updateEntity resolving false -> treated as partial write failure
+    expect(await expansion.expandNode(advNode, "Table note", false)).toBe(
+      false,
+    );
+    expect(saveCanvas).toHaveBeenCalledWith(first.canvas.id, {
+      explicitVaultId: "vault-1",
+    });
+    expect(expansion.expansionError).toMatch(/partial write/i);
+
+    // Mid-save Vault switch (same Canvas ID in vault-2): rollback & Note sync must not touch vault-2
+    const second = setupHorizonCanvas();
+    const vault2Canvas: Canvas = {
+      ...second.canvas,
+      id: first.canvas.id,
+      name: "Vault 2 Same-ID Canvas",
+    };
+    const vault1Canvas = setupHorizonCanvas().canvas;
+    const logic2 = {
+      nodes: vault1Canvas.nodes.map(canvasNodeToFlowNode),
+      edges: vault1Canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    let resolveVault1Save!: (ok: boolean) => void;
+    const saveVault1 = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveVault1Save = resolve;
+        }),
+    );
+    const updateEntityVaultSwitch = vi.fn().mockResolvedValue(true);
+    const switchingVault = {
+      isGuest: false,
+      activeVaultId: "vault-1" as string | null,
+      canvases: { [vault1Canvas.id!]: vault1Canvas } as Record<string, Canvas>,
+      entities: {
+        "entity-adv-1": { metadata: { coordinates: { x: 2, y: 2 } } },
+      },
+      saveCanvas: saveVault1,
+      updateEntity: updateEntityVaultSwitch,
+    };
+    const switchingRegistry = {
+      canvases: { [vault1Canvas.id!]: vault1Canvas } as Record<string, Canvas>,
+    };
+    const vault2SentinelNodes = [
+      {
+        id: "vault-2-sentinel",
+        type: "text",
+        position: { x: 5, y: 5 },
+        data: { text: "Vault 2" },
+      },
+    ];
+    const expansion2 = useAdventureCanvasExpansion({
+      vault: switchingVault,
+      canvasRegistry: switchingRegistry,
+      logic: logic2,
+      getCanvas: () => switchingVault.canvases[vault1Canvas.id!],
+    });
+    const h2 = logic2.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const pendingFail = expansion2.expandNode(
+      {
+        id: h2.id,
+        type: h2.type as AdventureNode["type"],
+        position: h2.position,
+        data: h2.data as AdventureNode["data"],
+      },
+      "",
+      false,
+    );
+    await vi.waitFor(() => expect(saveVault1).toHaveBeenCalledTimes(1));
+
+    // Switch active Vault to vault-2 which has a different Canvas with the same ID
+    switchingVault.activeVaultId = "vault-2";
+    switchingVault.canvases[vault2Canvas.id!] = vault2Canvas;
+    switchingRegistry.canvases[vault2Canvas.id!] = vault2Canvas;
+    logic2.nodes = vault2SentinelNodes as never;
+    logic2.edges = [];
+
+    resolveVault1Save(false);
+    expect(await pendingFail).toBe(false);
+    expect(switchingVault.canvases[vault2Canvas.id!]).toBe(vault2Canvas);
+    expect(switchingRegistry.canvases[vault2Canvas.id!]).toBe(vault2Canvas);
+    expect(logic2.nodes).toEqual(vault2SentinelNodes);
+    expect(updateEntityVaultSwitch).not.toHaveBeenCalled();
+
+    // Also when saveCanvas succeeds after switching to vault-2: must NOT call updateEntity on vault-2
+    switchingVault.activeVaultId = "vault-1";
+    switchingVault.canvases[vault1Canvas.id!] = vault1Canvas;
+    switchingRegistry.canvases[vault1Canvas.id!] = vault1Canvas;
+    logic2.nodes = vault1Canvas.nodes.map(canvasNodeToFlowNode);
+    logic2.edges = vault1Canvas.edges.map(canvasEdgeToFlowEdge);
+    let resolveVault1SaveOk!: (ok: boolean) => void;
+    saveVault1.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveVault1SaveOk = resolve;
+        }),
+    );
+    const pendingOk = expansion2.expandNode(
+      {
+        id: h2.id,
+        type: h2.type as AdventureNode["type"],
+        position: h2.position,
+        data: h2.data as AdventureNode["data"],
+      },
+      "",
+      false,
+    );
+    await vi.waitFor(() => expect(resolveVault1SaveOk).toBeDefined());
+    switchingVault.activeVaultId = "vault-2";
+    resolveVault1SaveOk(true);
+    expect(await pendingOk).toBe(false);
+    expect(updateEntityVaultSwitch).not.toHaveBeenCalled();
+  });
+
+  it("synthesizes a valid document cleanly when metadata.adventureScenario is malformed", async () => {
+    const { canvas } = setupHorizonCanvas();
+    canvas.metadata!.adventureScenario = {
+      version: 1,
+      title: "Corrupted Import",
+      locations: [],
+      graph: null,
+    };
+    const saveCanvas = vi.fn().mockResolvedValue(true);
+    const logic = {
+      nodes: canvas.nodes.map(canvasNodeToFlowNode),
+      edges: canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      canvases: { [canvas.id!]: canvas },
+      saveCanvas,
+    };
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: { [canvas.id!]: canvas } },
+      logic,
+      getCanvas: () => vault.canvases[canvas.id!],
+    });
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+
+    const ok = await expansion.expandNode(
+      {
+        id: horizonFlowNode.id,
+        type: horizonFlowNode.type as AdventureNode["type"],
+        position: horizonFlowNode.position,
+        data: horizonFlowNode.data as AdventureNode["data"],
+      },
+      "Followed the lantern signal.",
+      false,
+    );
+
+    expect(ok).toBe(true);
+    expect(expansion.expansionError).toBeNull();
+  });
 });

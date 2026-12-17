@@ -5,7 +5,7 @@
 </script>
 
 <div
-  class="space-y-1 my-2 text-helper border-t border-dashed border-theme-border-interactive pt-1.5"
+  class="space-y-1 my-2 text-helper border-t border-dashed border-theme-text/75 pt-1.5"
 >
   <div class="text-theme-text line-clamp-2">
     <strong class="font-semibold">Hook:</strong>

@@ -19,13 +19,13 @@
 </script>
 
 <li
-  class="flex flex-col gap-1.5 rounded-lg border border-dashed border-theme-border-interactive bg-theme-surface px-3 py-2 text-xs sm:flex-row sm:items-start sm:justify-between"
+  class="flex flex-col gap-1.5 rounded-lg border border-dashed border-theme-text/75 bg-theme-surface px-3 py-2 text-xs sm:flex-row sm:items-start sm:justify-between"
 >
   <div class="min-w-0 flex-1 space-y-0.5">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="font-semibold text-theme-text">{node.title}</span>
       <span
-        class="rounded border border-dashed border-theme-border-interactive bg-theme-bg px-1.5 py-0.5 text-micro font-bold uppercase tracking-wider text-theme-text"
+        class="rounded border border-dashed border-theme-text/75 bg-theme-bg px-1.5 py-0.5 text-micro font-bold uppercase tracking-wider text-theme-text"
       >
         Act {node.act} · Horizon
       </span>
