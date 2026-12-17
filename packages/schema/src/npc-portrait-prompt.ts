@@ -247,7 +247,10 @@ function formatCompositionLines(candidate: NpcIdentityCandidateData): string[] {
   ];
 }
 
-const ELF_GUIDANCE = "elf/half-elf: tapered/pointed ears and angular features";
+const ELF_GUIDANCE =
+  "elf: long, finely tapered backward-swept ears clearly exposed (not buried under loose hair), high sculpted cheekbones, narrow tapering chin, fine straight brows, and slightly tilted/upswept almond-shaped luminous eyes (pale amber, slate-grey, sea-green, or silver-blue); even when aged or elderly, elves read as centuries-old, serene, and ageless with smooth, unweathered skin—communicating age through a knowing gaze, poised bearing, and silver-white hair rather than human wrinkles, deep nasolabial folds, or sun-weathered skin; straight, sleek, glossy, lustrous, or intricately woven/braided hair (even when silver or white) rather than loose/frizzy curls unless another hair texture is explicitly requested; and in medieval fantasy settings, deliberate, fine-woven, botanical or geometric medieval fantasy attire (fine-woven wool, muted silk, embroidered velvet, slender silver or brass leaf-motif clasps, sleeker high-collared lines) rather than coarse homespun peasant wool/linen";
+const HALF_ELF_GUIDANCE =
+  "half-elf: subtly/moderately tapered ears and refined angular features blending human warmth with elven poise";
 const ORC_GUIDANCE =
   "orc/half-orc: lower tusks — clearly protruding ivory lower tusks curving over the lower lip, heavier and thicker on full orc, sturdy and unmistakable on half-orc — heavy-boned non-elven facial anatomy with thick overhanging brow ridge, broad flattened/rugged nasal bridge, wide jutting square jaw/mandible, thick muscular neck/traps, matte ash-grey/slate-green/sage-green skin, and broad ruggedly flared/tapered ears, never delicate human/elven cheekbones or tiny barely visible teeth";
 const SMALL_FOLK_GUIDANCE =
@@ -259,7 +262,7 @@ const ANCESTRY_VISUAL_GUIDANCE: Readonly<Record<string, string>> = {
   aasimar:
     "aasimar: luminous pale-gold/silver eyes or pupilless glowing opalescent eyes, subtle pale-gold or pearlescent skin sheen and/or silver-gold hair streaks, fine glowing geometric celestial markings along temples or collarbone, and a faint floating halo ring or soft radiant light motes behind the head/shoulders",
   elf: ELF_GUIDANCE,
-  "half-elf": ELF_GUIDANCE,
+  "half-elf": HALF_ELF_GUIDANCE,
   tiefling: "tiefling: horns, solid/glowing eyes, and tail when in frame",
   orc: ORC_GUIDANCE,
   "half-orc": ORC_GUIDANCE,
