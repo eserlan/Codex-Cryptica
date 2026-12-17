@@ -122,7 +122,7 @@
     onRefine?: (data: GeneratorOutput) => void;
     onCopyMarkdown: () => void;
     onCopySection: (sectionId: string, markdown: string) => void;
-    onPrepareShare?: () => Promise<{
+    onPrepareShare?: (options?: { isPublic?: boolean }) => Promise<{
       url: string;
       title?: string;
       text?: string;

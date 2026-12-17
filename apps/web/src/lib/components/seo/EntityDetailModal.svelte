@@ -22,7 +22,10 @@
     onClose: () => void;
     onCopy?: (entity: SessionEntity) => Promise<boolean>;
     onRefine?: (entity: SessionEntity) => void;
-    onPrepareShare?: (entity: SessionEntity) => Promise<{
+    onPrepareShare?: (
+      entity: SessionEntity,
+      options?: { isPublic?: boolean },
+    ) => Promise<{
       url: string;
       title?: string;
       text?: string;
@@ -145,7 +148,7 @@
             url="https://codexcryptica.com/generators"
             title={entity.title}
             subjectLabel="this result"
-            prepareShare={() => onPrepareShare!(entity)}
+            prepareShare={(options) => onPrepareShare!(entity, options)}
             {onShareClicked}
             {onShareCompleted}
             onLinkCopied={onShareLinkCopied}

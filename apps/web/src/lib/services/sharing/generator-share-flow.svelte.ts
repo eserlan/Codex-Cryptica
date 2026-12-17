@@ -6,9 +6,13 @@ import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
 export type GeneratorShareFlowState = "confirm" | "loading" | "ready";
 
+export interface ShareFlowOptions {
+  isPublic?: boolean;
+}
+
 export interface ShareFlowInput {
   title: string;
-  prepareShare: () => Promise<{
+  prepareShare: (options?: ShareFlowOptions) => Promise<{
     url: string;
     title?: string;
     text?: string;
@@ -43,11 +47,11 @@ export function createGeneratorShareFlow() {
     shareData = undefined;
   }
 
-  async function confirm() {
+  async function confirm(options?: ShareFlowOptions) {
     if (!pendingInput || state !== "confirm") return;
     state = "loading";
     try {
-      const data = await pendingInput.prepareShare();
+      const data = await pendingInput.prepareShare(options);
       shareData = data;
       state = "ready";
       // Try to call navigator.share if available, but don't fail if it doesn't work

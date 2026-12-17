@@ -361,6 +361,8 @@
   });
   const sharing = useGeneratorSharing({
     getGeneratorType: () => generatorType,
+    getGeneratorTitle: () =>
+      eyebrow && eyebrow !== "Free RPG Tool" ? eyebrow : undefined,
     getTheme: () => theme,
     getWorldTheme: () => worldTheme,
     getCanonicalPath: () => canonicalPath,

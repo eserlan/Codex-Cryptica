@@ -19,7 +19,7 @@ Every draft you generate appears in the Session Hub automatically, with the newe
 
 - **Reuse it as context** so the next thing you generate fits the same world.
 - **Refine it** to ask for a focused change, then review the new version before you accept it.
-- **Share it** as a public snapshot. Your original draft stays private.
+- **Share it** as an unlisted link-only snapshot by default (your original draft stays private), or opt in to list it in the **Public Share Gallery** (`/shares`). You can toggle public listing or revoke the share anytime from the share page or `/my-stuff`.
 - **Save it to Codex** when you want to keep it. Pick which drafts to save; unticked drafts are left behind.
 
 ## Starting over

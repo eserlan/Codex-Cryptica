@@ -616,6 +616,10 @@ describe("admin console: shared results", () => {
     viewCount: 12,
     lastViewedAt: "2026-12-15T11:00:00.000Z",
     status: "active",
+    isPublic: true,
+    moderationStatus: "approved",
+    featured: false,
+    moderatedAt: null,
     ...overrides,
   });
 
@@ -684,6 +688,7 @@ describe("admin console: shared results", () => {
     );
     expect(listShares).toHaveBeenNthCalledWith(2, "admin", {
       status: "all",
+      visibility: "all",
       generatorId: "",
       q: "",
       cursor: "2026-12-15T10:00:00.000Z|npc-mara-venn-abc123",
@@ -697,6 +702,7 @@ describe("admin console: shared results", () => {
     );
     expect(listShares).toHaveBeenLastCalledWith("admin", {
       status: "revoked",
+      visibility: "all",
       generatorId: "",
       q: "",
       cursor: null,
@@ -785,5 +791,86 @@ describe("admin console: shared results", () => {
     );
     expect(await screen.findByText("Could not reach the worker.")).toBeTruthy();
     expect(screen.queryByText(/No shared results/)).toBeNull();
+  });
+
+  it("filters by visibility and runs Hide / Restore / Feature moderation actions while locking tabs in flight", async () => {
+    const services = setup();
+    const listSpy = vi.spyOn(services.shares, "list").mockResolvedValue({
+      items: [
+        shareItem({
+          isPublic: true,
+          moderationStatus: "approved",
+          featured: false,
+        }),
+      ],
+      cursor: null,
+    });
+
+    let resolveModerate!: (value: any) => void;
+    const moderateSpy = vi
+      .spyOn(services.shares, "moderate")
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveModerate = resolve;
+          }),
+      );
+
+    await loadConsole(services);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Shared Results" }),
+    );
+    await screen.findByTestId("shared-result-row");
+
+    await fireEvent.change(screen.getByLabelText("Visibility"), {
+      target: { value: "hidden" },
+    });
+    await vi.waitFor(() =>
+      expect(listSpy).toHaveBeenLastCalledWith("admin", {
+        status: "all",
+        visibility: "hidden",
+        generatorId: "",
+        q: "",
+        cursor: null,
+      }),
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(moderateSpy).toHaveBeenCalledWith("admin", "npc-mara-venn-abc123", {
+      moderationStatus: "hidden",
+    });
+
+    const logTab = screen.getByRole("button", {
+      name: "Log",
+    }) as HTMLButtonElement;
+    expect(logTab.disabled).toBe(true);
+
+    resolveModerate({
+      shareId: "npc-mara-venn-abc123",
+      isPublic: true,
+      moderationStatus: "hidden",
+      featured: false,
+      moderatedAt: "2026-12-16T12:00:00.000Z",
+    });
+    await vi.waitFor(() => expect(logTab.disabled).toBe(false));
+    expect(screen.getByTestId("shared-result-row").textContent).toContain(
+      "Hidden",
+    );
+    expect(screen.getByRole("button", { name: "Restore" })).toBeTruthy();
+
+    moderateSpy.mockResolvedValueOnce({
+      shareId: "npc-mara-venn-abc123",
+      isPublic: true,
+      moderationStatus: "hidden",
+      featured: true,
+      moderatedAt: "2026-12-16T12:01:00.000Z",
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Feature" }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("shared-result-row").textContent).toContain(
+        "Featured",
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Unfeature" })).toBeTruthy();
   });
 });

@@ -141,6 +141,7 @@ describe("/explore route", () => {
     ).map((link) => link.getAttribute("href"));
     expect(inspiredHrefs).toEqual([
       "/worlds",
+      "/shares",
       "/examples",
       "/resources/castle-floorplans",
     ]);

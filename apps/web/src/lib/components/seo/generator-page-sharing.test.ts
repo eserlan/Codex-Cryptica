@@ -1,11 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
 import { createGeneratorPageSharing } from "./generator-page-sharing";
 
+vi.mock(
+  "#lib/services/adventure/artwork/artwork-catalogue-loader",
+  async () => {
+    const { seedArtwork } =
+      await import("@codex/adventure-artwork-engine/seed");
+    return {
+      artworkCatalogueLoader: {
+        resolve: async () => ({ source: "seed" as const, assets: seedArtwork }),
+      },
+    };
+  },
+);
+
 function createDeps() {
   const createShare = vi.fn().mockResolvedValue({
     url: "https://codexcryptica.com/share/share-1",
     share: {
       shareId: "share-1",
+      generatorId: "npc",
+      title: "Mara Venn",
+      createdAt: "2026-12-16T10:00:00.000Z",
+      isPublic: false,
+      moderationStatus: "none",
       metadata: { description: "A useful description" },
     },
     managementToken: "token",
@@ -14,7 +32,9 @@ function createDeps() {
     createShare,
     revokeShare: vi.fn().mockResolvedValue(undefined),
     onShareCreated: vi.fn(),
+    onRecordShare: vi.fn(),
     getGeneratorType: () => "npc",
+    getGeneratorTitle: () => "RPG NPC Generator",
     getTheme: () => "fantasy",
     getWorldTheme: () => "workspace",
     getCanonicalPath: () => "/generators/npc",
@@ -182,4 +202,48 @@ it("pins the reviewed illustration id on a generator share without promoting loc
   expect(metadata.imageUrl).toBe(
     "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
   );
+});
+
+it("forwards isPublic opt-in and records created shares with descriptive metadata", async () => {
+  const deps = createDeps();
+  deps.createShare.mockResolvedValueOnce({
+    url: "https://codexcryptica.com/share/share-public-1",
+    share: {
+      shareId: "share-public-1",
+      generatorId: "npc",
+      title: "Mara Venn",
+      createdAt: "2026-12-16T12:00:00.000Z",
+      isPublic: true,
+      moderationStatus: "approved",
+      metadata: { description: "A watchful guide." },
+    },
+    managementToken: "tok-public",
+  });
+  const sharing = createGeneratorPageSharing(deps);
+
+  await sharing.prepareCurrentOutputShare(
+    {
+      title: "Mara Venn",
+      summary: "A watchful guide.",
+      content: "Details.",
+    },
+    { isPublic: true },
+  );
+
+  expect(deps.createShare).toHaveBeenCalledWith(
+    expect.objectContaining({ isPublic: true }),
+  );
+  expect(deps.onRecordShare).toHaveBeenCalledWith({
+    shareId: "share-public-1",
+    title: "Mara Venn",
+    generatorId: "npc",
+    generatorTitle: "RPG NPC Generator",
+    createdAt: "2026-12-16T12:00:00.000Z",
+    url: "https://codexcryptica.com/share/share-public-1",
+    excerpt: "A watchful guide.",
+    managementToken: "tok-public",
+    isPublic: true,
+    moderationStatus: "approved",
+    hasDescriptiveMetadata: true,
+  });
 });

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ShareModerationStatusSchema } from "./generator-share";
+import { createShareListQueryFields } from "./share-query-helpers";
 
 /**
  * Operator console records (docs/plans/admin-world-console.mini-spec.md).
@@ -35,6 +37,10 @@ export const ADMIN_AUDIT_ACTIONS = [
   "artwork.gap-status",
   "artwork.alias",
   "share.revoke",
+  "share.approve",
+  "share.hide",
+  "share.feature",
+  "share.unfeature",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
@@ -104,23 +110,29 @@ export const AdminShareStatusSchema = z.enum(ADMIN_SHARE_STATUSES);
 
 export type AdminShareStatus = z.infer<typeof AdminShareStatusSchema>;
 
+export const ADMIN_SHARE_VISIBILITY_FILTERS = [
+  "all",
+  "public",
+  "unlisted",
+  "pending",
+  "approved",
+  "hidden",
+  "featured",
+] as const;
+
+export const AdminShareVisibilityFilterSchema = z.enum(
+  ADMIN_SHARE_VISIBILITY_FILTERS,
+);
+
+export type AdminShareVisibilityFilter = z.infer<
+  typeof AdminShareVisibilityFilterSchema
+>;
+
 export const AdminSharesQuerySchema = z
   .object({
     status: AdminShareStatusSchema.default("all"),
-    generatorId: z
-      .string()
-      .trim()
-      .min(1)
-      .max(80)
-      .regex(/^[a-z0-9][a-z0-9-]*$/)
-      .optional(),
-    q: z.string().trim().min(1).max(120).optional(),
-    cursor: z.string().trim().min(1).max(400).optional(),
-    limit: z
-      .union([z.number(), z.string().regex(/^\d+$/)])
-      .transform((value) => Number(value))
-      .pipe(z.number().int().min(1).max(100))
-      .default(50),
+    visibility: AdminShareVisibilityFilterSchema.default("all"),
+    ...createShareListQueryFields(100, 50),
   })
   .strict();
 
@@ -141,10 +153,52 @@ export const AdminShareListItemSchema = z
     viewCount: z.number().int().min(0),
     lastViewedAt: z.string().datetime().nullable(),
     status: z.enum(["active", "revoked"]),
+    isPublic: z.boolean(),
+    moderationStatus: ShareModerationStatusSchema,
+    featured: z.boolean(),
+    moderatedAt: z.string().datetime().nullable(),
   })
   .strict();
 
 export type AdminShareListItem = z.infer<typeof AdminShareListItemSchema>;
+
+export const AdminShareModerationPatchSchema = z
+  .object({
+    moderationStatus: z.enum(["approved", "hidden"]).optional(),
+    featured: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.moderationStatus !== undefined || value.featured !== undefined,
+    {
+      message:
+        "At least one moderation field (moderationStatus or featured) is required",
+    },
+  );
+
+export type AdminShareModerationPatch = z.infer<
+  typeof AdminShareModerationPatchSchema
+>;
+
+export const AdminShareModerateResponseSchema = z
+  .object({
+    shareId: z
+      .string()
+      .min(1)
+      .max(256)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i),
+    isPublic: z.boolean(),
+    moderationStatus: ShareModerationStatusSchema,
+    featured: z.boolean(),
+    moderatedAt: z.string().datetime(),
+    auditFailed: z.literal(true).optional(),
+  })
+  .strict();
+
+export type AdminShareModerateResponse = z.infer<
+  typeof AdminShareModerateResponseSchema
+>;
 
 export const AdminSharesResponseSchema = z
   .object({

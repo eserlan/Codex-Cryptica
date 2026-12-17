@@ -8,8 +8,10 @@
   import { AdminConsoleError } from "#lib/services/admin/admin-console.js";
   import type {
     AdminShareListItem,
+    AdminShareModerationPatch,
     AdminSharesService,
     AdminShareStatus,
+    AdminShareVisibilityFilter,
   } from "#lib/services/admin/admin-shares.js";
   import LoadMore from "./LoadMore.svelte";
 
@@ -26,6 +28,7 @@
   let items = $state<AdminShareListItem[]>([]);
   let cursor = $state<string | null>(null);
   let status = $state<AdminShareStatus>("all");
+  let visibility = $state<AdminShareVisibilityFilter>("all");
   let generatorId = $state("");
   let q = $state("");
   let loading = $state(false);
@@ -65,6 +68,7 @@
     try {
       const page = await service.list(token, {
         status,
+        visibility,
         generatorId,
         q,
         cursor: nextCursor,
@@ -110,6 +114,46 @@
       onbusychange?.(false);
     }
   }
+
+  async function moderate(
+    item: AdminShareListItem,
+    patch: AdminShareModerationPatch,
+  ) {
+    if (busyId) return;
+    busyId = item.shareId;
+    onbusychange?.(true);
+    error = "";
+    auditWarning = false;
+    try {
+      const result = await service.moderate(token, item.shareId, patch);
+      items = items.map((row) =>
+        row.shareId === item.shareId
+          ? {
+              ...row,
+              isPublic: result.isPublic,
+              moderationStatus: result.moderationStatus,
+              featured: result.featured,
+              moderatedAt: result.moderatedAt,
+            }
+          : row,
+      );
+      auditWarning = result.auditFailed === true;
+    } catch (cause) {
+      error = formatError(cause, "Could not update the shared result.");
+    } finally {
+      busyId = null;
+      onbusychange?.(false);
+    }
+  }
+
+  function visibilityLabel(item: AdminShareListItem): string {
+    if (item.moderationStatus === "hidden") return "Hidden";
+    if (item.isPublic && item.moderationStatus === "approved") return "Public";
+    if (item.isPublic && item.moderationStatus === "pending") {
+      return "Pending review";
+    }
+    return "Unlisted";
+  }
 </script>
 
 {#snippet filterBar()}
@@ -131,6 +175,23 @@
         <option value="all">All</option>
         <option value="active">Active</option>
         <option value="revoked">Revoked</option>
+      </select>
+    </label>
+    <label class="flex flex-col gap-1">
+      <span>Visibility</span>
+      <select
+        bind:value={visibility}
+        onchange={() => void load(null)}
+        disabled={busyId !== null}
+        class="rounded border border-theme-text bg-theme-bg px-2 py-1 text-theme-text"
+      >
+        <option value="all">All</option>
+        <option value="public">Public / Opted-in</option>
+        <option value="pending">Pending review</option>
+        <option value="approved">Approved</option>
+        <option value="hidden">Hidden</option>
+        <option value="unlisted">Unlisted</option>
+        <option value="featured">Featured</option>
       </select>
     </label>
     <label class="flex flex-col gap-1">
@@ -179,6 +240,50 @@
       ></span>
     </a>
     {#if item.status === "active"}
+      {#if item.moderationStatus === "hidden"}
+        <button
+          type="button"
+          disabled={busyId !== null}
+          class="rounded border border-theme-text px-2 py-0.5 text-theme-text hover:underline disabled:cursor-not-allowed disabled:border-dashed"
+          onclick={() => void moderate(item, { moderationStatus: "approved" })}
+        >
+          Restore
+        </button>
+      {:else if item.moderationStatus === "pending"}
+        <button
+          type="button"
+          disabled={busyId !== null}
+          class="rounded border border-theme-text px-2 py-0.5 font-bold text-theme-text hover:underline disabled:cursor-not-allowed disabled:border-dashed"
+          onclick={() => void moderate(item, { moderationStatus: "approved" })}
+        >
+          Approve
+        </button>
+        <button
+          type="button"
+          disabled={busyId !== null}
+          class="rounded border border-theme-text px-2 py-0.5 text-theme-text hover:underline disabled:cursor-not-allowed disabled:border-dashed"
+          onclick={() => void moderate(item, { moderationStatus: "hidden" })}
+        >
+          Hide
+        </button>
+      {:else}
+        <button
+          type="button"
+          disabled={busyId !== null}
+          class="rounded border border-theme-text px-2 py-0.5 text-theme-text hover:underline disabled:cursor-not-allowed disabled:border-dashed"
+          onclick={() => void moderate(item, { moderationStatus: "hidden" })}
+        >
+          Hide
+        </button>
+      {/if}
+      <button
+        type="button"
+        disabled={busyId !== null}
+        class="rounded border border-theme-text px-2 py-0.5 text-theme-text hover:underline disabled:cursor-not-allowed disabled:border-dashed"
+        onclick={() => void moderate(item, { featured: !item.featured })}
+      >
+        {item.featured ? "Unfeature" : "Feature"}
+      </button>
       {#if confirmingId === item.shareId}
         <span
           class="inline-flex items-center gap-1"
@@ -234,6 +339,28 @@
       {item.viewCount}
     </td>
     <td class="px-2 py-2 whitespace-nowrap">
+      <div class="inline-flex flex-wrap items-center gap-1">
+        <span
+          class="inline-block rounded border px-1.5 py-0.5 text-xs {item.moderationStatus ===
+          'hidden'
+            ? 'border-theme-danger font-bold text-theme-text'
+            : item.isPublic
+              ? 'border-theme-text font-bold text-theme-text'
+              : 'border-theme-border text-theme-text'}"
+        >
+          {visibilityLabel(item)}
+        </span>
+        {#if item.featured}
+          <span
+            class="inline-flex items-center gap-1 rounded border border-theme-primary px-1.5 py-0.5 text-xs font-bold text-theme-text"
+          >
+            <span class="icon-[lucide--star] h-3 w-3" aria-hidden="true"></span>
+            Featured
+          </span>
+        {/if}
+      </div>
+    </td>
+    <td class="px-2 py-2 whitespace-nowrap">
       <span
         class="inline-block rounded border px-1.5 py-0.5 text-xs {item.status ===
         'revoked'
@@ -275,6 +402,7 @@
             <th scope="col" class="px-2 py-2 font-bold">Theme</th>
             <th scope="col" class="px-2 py-2 font-bold">Created</th>
             <th scope="col" class="px-2 py-2 text-right font-bold">Views</th>
+            <th scope="col" class="px-2 py-2 font-bold">Visibility</th>
             <th scope="col" class="px-2 py-2 font-bold">Status</th>
             <th scope="col" class="px-2 py-2 text-right font-bold">Actions</th>
           </tr>
