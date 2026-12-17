@@ -1,5 +1,12 @@
 import { getAnswerSummary } from "#lib/content/answers/metadata-registry.js";
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
+import { GENERATOR_CATALOGUE } from "#lib/content/generator-catalogue.js";
+import {
+  ShareModerationStatusSchema,
+  type GeneratorShare,
+  type GeneratorShareVisibilityResponse,
+  type ShareModerationStatus,
+} from "schema";
 import {
   browserStorage,
   systemClock,
@@ -7,17 +14,13 @@ import {
   type Clock,
 } from "#lib/utils/runtime-deps.js";
 import { buildAbsoluteUrl } from "#lib/seo/site.js";
-import type {
-  LikedAnswerItem,
-  SharedGeneratorItem,
-  MyStuffData,
-} from "./types";
+import type { LikedAnswerItem, SharedGeneratorItem } from "./types";
 
 export const ANSWER_FEEDBACK_PREFIX = "codex_answer_feedback_";
 export const LOCAL_SHARES_KEY = "codex_local_generator_shares";
 export const MANAGEMENT_TOKENS_KEY = "codex_generator_share_management_tokens";
 
-export const CATEGORY_LABELS: Record<string, string> = {
+const CATEGORY_LABELS: Record<string, string> = {
   "getting-started": "Getting Started",
   "session-prep": "Session Prep",
   "adventure-design": "Adventure Design",
@@ -49,6 +52,45 @@ function getAllStorageKeys(storage: StorageLike): string[] {
   return [];
 }
 
+function readTrimmedString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function readStoredShareUrl(url: unknown, shareId: string): string {
+  return typeof url === "string" && /^https?:\/\//i.test(url)
+    ? url
+    : buildAbsoluteUrl(`/share/${encodeURIComponent(shareId)}`);
+}
+
+function resolveDescriptiveMetadataFlag(
+  record: Record<string, unknown>,
+  generatorTitle: string | undefined,
+): boolean {
+  if (record.hasDescriptiveMetadata === false) return false;
+  const hasTitle = Boolean(readTrimmedString(record.title));
+  const hasGenerator =
+    Boolean(generatorTitle) || Boolean(readTrimmedString(record.generatorId));
+  return hasTitle && hasGenerator;
+}
+
+function readStoredShareVisibility(
+  record: Record<string, unknown>,
+): Pick<SharedGeneratorItem, "isPublic" | "moderationStatus"> {
+  const modParsed = ShareModerationStatusSchema.safeParse(
+    record.moderationStatus,
+  );
+  return {
+    ...(typeof record.isPublic === "boolean"
+      ? { isPublic: record.isPublic }
+      : {}),
+    ...(modParsed.success ? { moderationStatus: modParsed.data } : {}),
+  };
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
 function parseStoredShare(
   item: unknown,
   clock: Clock,
@@ -56,55 +98,84 @@ function parseStoredShare(
   if (!item || typeof item !== "object") return null;
 
   const record = item as Record<string, unknown>;
-  if (typeof record.shareId !== "string" || !record.shareId.trim()) {
-    return null;
-  }
+  const shareId = readTrimmedString(record.shareId);
+  if (!shareId) return null;
 
-  const shareId = record.shareId;
-  const title =
-    typeof record.title === "string" && record.title.trim()
-      ? record.title
-      : "Shared Generator Snapshot";
-  const generatorId =
-    typeof record.generatorId === "string" && record.generatorId.trim()
-      ? record.generatorId
-      : "generator";
-  const createdAt =
-    typeof record.createdAt === "string" && record.createdAt.trim()
-      ? record.createdAt
-      : new Date(clock.now()).toISOString();
-  const url =
-    typeof record.url === "string" && /^https?:\/\//i.test(record.url)
-      ? record.url
-      : buildAbsoluteUrl(`/share/${encodeURIComponent(shareId)}`);
-  const generatorTitle =
-    typeof record.generatorTitle === "string" && record.generatorTitle.trim()
-      ? record.generatorTitle
-      : undefined;
-  const hasDescriptiveMetadata =
-    record.hasDescriptiveMetadata === false
-      ? false
-      : typeof record.title === "string" &&
-        record.title.trim().length > 0 &&
-        (Boolean(generatorTitle) ||
-          (typeof record.generatorId === "string" &&
-            record.generatorId.trim().length > 0));
-
+  const generatorTitle = readTrimmedString(record.generatorTitle);
   return {
     shareId,
-    title,
-    generatorId,
+    title: readTrimmedString(record.title) ?? "Shared Generator Snapshot",
+    generatorId: readTrimmedString(record.generatorId) ?? "generator",
     generatorTitle,
-    hasDescriptiveMetadata,
-    createdAt,
-    url,
-    excerpt: typeof record.excerpt === "string" ? record.excerpt : undefined,
-    managementToken:
-      typeof record.managementToken === "string"
-        ? record.managementToken
-        : undefined,
+    hasDescriptiveMetadata: resolveDescriptiveMetadataFlag(
+      record,
+      generatorTitle,
+    ),
+    createdAt:
+      readTrimmedString(record.createdAt) ??
+      new Date(clock.now()).toISOString(),
+    url: readStoredShareUrl(record.url, shareId),
+    excerpt: readOptionalString(record.excerpt),
+    managementToken: readOptionalString(record.managementToken),
+    ...readStoredShareVisibility(record),
   };
 }
+
+function pickDefined<T>(...candidates: (T | undefined)[]): T | undefined {
+  return candidates.find((value) => value !== undefined);
+}
+
+function mergeSyncedShare(
+  item: SharedGeneratorItem,
+  remote: GeneratorShare,
+): SharedGeneratorItem {
+  const cataloguedTitle =
+    item.generatorTitle ??
+    GENERATOR_CATALOGUE.find((entry) => entry.slug === remote.generatorId)
+      ?.label;
+  return {
+    ...item,
+    title: remote.title,
+    generatorId: remote.generatorId,
+    generatorTitle: cataloguedTitle,
+    hasDescriptiveMetadata: true,
+    createdAt: remote.createdAt || item.createdAt,
+    excerpt: pickDefined(remote.metadata.description, item.excerpt),
+    isPublic: pickDefined(remote.isPublic, item.isPublic) ?? false,
+    moderationStatus:
+      pickDefined(remote.moderationStatus, item.moderationStatus) ?? "none",
+  };
+}
+
+function readStoredToken(
+  storage: StorageLike,
+  shareId: string,
+  shares: SharedGeneratorItem[],
+): string | undefined {
+  const rawTokens = storage.getItem(MANAGEMENT_TOKENS_KEY);
+  if (rawTokens) {
+    try {
+      const parsed = JSON.parse(rawTokens);
+      if (parsed && typeof parsed[shareId] === "string") {
+        return parsed[shareId];
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  return shares.find((s) => s.shareId === shareId)?.managementToken;
+}
+
+export type ToggleShareVisibilityResult =
+  | {
+      ok: true;
+      isPublic: boolean;
+      moderationStatus: ShareModerationStatus;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
 
 export class MyStuffService {
   private readonly clock: Clock;
@@ -297,11 +368,123 @@ export class MyStuffService {
     return true;
   }
 
-  getAllData(): MyStuffData {
+  async toggleShareVisibility(
+    shareId: string,
+    nextIsPublic: boolean,
+  ): Promise<ToggleShareVisibilityResult> {
+    const token = readStoredToken(
+      this.storage,
+      shareId,
+      this.getSharedGenerators(),
+    );
+    if (!token) {
+      return {
+        ok: false,
+        error: "This share cannot be updated from this device.",
+      };
+    }
+
+    let updated: GeneratorShareVisibilityResponse;
+    try {
+      const response = await this.fetcher(
+        `${this.baseUrl}/api/generator-shares/${encodeURIComponent(shareId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ isPublic: nextIsPublic }),
+        },
+      );
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        return {
+          ok: false,
+          error: detail?.error?.message || "Could not update share visibility.",
+        };
+      }
+      updated = (await response.json()) as GeneratorShareVisibilityResponse;
+    } catch {
+      return {
+        ok: false,
+        error: "Could not reach the sharing service.",
+      };
+    }
+
+    const latestShares = this.getSharedGenerators();
+    const nextShares = latestShares.map((item) =>
+      item.shareId === shareId
+        ? {
+            ...item,
+            isPublic: updated.isPublic,
+            moderationStatus: updated.moderationStatus,
+          }
+        : item,
+    );
+    try {
+      this.storage.setItem(LOCAL_SHARES_KEY, JSON.stringify(nextShares));
+    } catch {
+      // Ignore storage quota errors
+    }
+
     return {
-      likedAnswers: this.getLikedAnswers(),
-      sharedGenerators: this.getSharedGenerators(),
+      ok: true,
+      isPublic: updated.isPublic,
+      moderationStatus: updated.moderationStatus,
     };
+  }
+
+  async syncSharedMetadata(): Promise<boolean> {
+    const initialShares = this.getSharedGenerators();
+    const toSync = initialShares
+      .filter(
+        (item) =>
+          item.hasDescriptiveMetadata === false ||
+          item.isPublic === undefined ||
+          item.moderationStatus === undefined,
+      )
+      .slice(0, 25);
+    if (toSync.length === 0) return false;
+
+    const updates = new Map<string, GeneratorShare>();
+    const concurrency = 4;
+    for (let index = 0; index < toSync.length; index += concurrency) {
+      const batch = toSync.slice(index, index + concurrency);
+      const settled = await Promise.allSettled(
+        batch.map(async (item) => {
+          const response = await this.fetcher(
+            `${this.baseUrl}/api/generator-shares/${encodeURIComponent(item.shareId)}?preview=1`,
+          );
+          if (!response.ok) return null;
+          return (await response.json()) as GeneratorShare;
+        }),
+      );
+      for (const result of settled) {
+        if (result.status === "fulfilled" && result.value) {
+          updates.set(result.value.shareId, result.value);
+        }
+      }
+    }
+
+    if (updates.size === 0) return false;
+
+    const latestShares = this.getSharedGenerators();
+    let changed = false;
+    const nextShares = latestShares.map((item) => {
+      const remote = updates.get(item.shareId);
+      if (!remote) return item;
+      changed = true;
+      return mergeSyncedShare(item, remote);
+    });
+
+    if (!changed) return false;
+    try {
+      this.storage.setItem(LOCAL_SHARES_KEY, JSON.stringify(nextShares));
+    } catch {
+      return false;
+    }
+    return true;
   }
 }
 

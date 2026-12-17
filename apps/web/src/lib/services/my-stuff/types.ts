@@ -1,4 +1,5 @@
 import type { AnswerCategoryId } from "#lib/content/answers/schema.js";
+import type { ShareModerationStatus } from "schema";
 
 export interface LikedAnswerItem {
   slug: string;
@@ -20,9 +21,6 @@ export interface SharedGeneratorItem {
   url: string;
   excerpt?: string;
   managementToken?: string;
-}
-
-export interface MyStuffData {
-  likedAnswers: LikedAnswerItem[];
-  sharedGenerators: SharedGeneratorItem[];
+  isPublic?: boolean;
+  moderationStatus?: ShareModerationStatus;
 }

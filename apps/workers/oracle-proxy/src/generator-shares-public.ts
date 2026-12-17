@@ -1,0 +1,215 @@
+import {
+  PublicShareGalleryItemSchema,
+  PublicShareGalleryQuerySchema,
+  type PublicShareGalleryItem,
+} from "../../../../packages/schema/src/generator-share";
+import { expandGeneratorShareThemeFilter } from "../../../../packages/schema/src/generator-share-themes";
+import type { D1DatabaseLike } from "./answer-aggregates";
+
+interface PublicGalleryEnv {
+  ANSWER_AGGREGATES?: D1DatabaseLike;
+}
+
+interface PublicGalleryRow {
+  share_id: string;
+  generator_id: string;
+  title: string;
+  metadata_json: string;
+  created_at: string;
+  view_count: number;
+  featured: number;
+}
+
+const SHARE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+const MAX_SHARE_ID_LENGTH = 256;
+
+function escapeShareLike(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export function normalizeShareTitleSearch(value: string): string {
+  return value.normalize("NFC").toLowerCase();
+}
+
+export function appendShareFilterConditions(
+  filters: { generatorId?: string; theme?: string; q?: string },
+  clauses: string[],
+  bindings: unknown[],
+): void {
+  if (filters.generatorId) {
+    clauses.push("generator_id = ?");
+    bindings.push(filters.generatorId);
+  }
+  if (filters.theme) {
+    const aliases = expandGeneratorShareThemeFilter(filters.theme);
+    if (aliases.length > 0) {
+      clauses.push(`LOWER(theme) IN (${aliases.map(() => "?").join(", ")})`);
+      bindings.push(...aliases);
+    }
+  }
+  if (filters.q) {
+    const pattern = `%${escapeShareLike(normalizeShareTitleSearch(filters.q))}%`;
+    clauses.push(
+      "(title_search LIKE ? ESCAPE '\\' OR LOWER(share_id) LIKE ? ESCAPE '\\')",
+    );
+    bindings.push(pattern, pattern);
+  }
+}
+
+function appendGalleryCursorCondition(
+  cursor: string,
+  clauses: string[],
+  bindings: unknown[],
+): boolean {
+  const decoded = parseCursor(cursor);
+  if (!decoded) return false;
+  clauses.push(
+    "((featured < ?) OR (featured = ? AND created_at < ?) OR (featured = ? AND created_at = ? AND share_id < ?))",
+  );
+  bindings.push(
+    decoded.featured,
+    decoded.featured,
+    decoded.createdAt,
+    decoded.featured,
+    decoded.createdAt,
+    decoded.shareId,
+  );
+  return true;
+}
+
+function galleryError(
+  request: Request,
+  message: string,
+  status: number,
+): Response {
+  return new Response(JSON.stringify({ error: { message } }), {
+    status,
+    headers: {
+      "Access-Control-Allow-Origin": request.headers.get("Origin") || "*",
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function parseQuery(searchParams: URLSearchParams) {
+  const raw: Record<string, string> = {};
+  for (const key of ["generatorId", "theme", "q", "cursor", "limit"]) {
+    const value = searchParams.get(key);
+    if (value !== null && value.trim() !== "") raw[key] = value;
+  }
+  return PublicShareGalleryQuerySchema.safeParse(raw);
+}
+
+function parseCursor(
+  cursor: string,
+): { featured: number; createdAt: string; shareId: string } | null {
+  const parts = cursor.split("|");
+  if (parts.length !== 3) return null;
+  const [featuredBit, createdAt, shareId] = parts;
+  if (featuredBit !== "0" && featuredBit !== "1") return null;
+  if (
+    !createdAt ||
+    !shareId ||
+    shareId.length > MAX_SHARE_ID_LENGTH ||
+    !SHARE_ID_PATTERN.test(shareId)
+  ) {
+    return null;
+  }
+  if (
+    !PublicShareGalleryItemSchema.shape.createdAt.safeParse(createdAt).success
+  ) {
+    return null;
+  }
+  return { featured: Number(featuredBit), createdAt, shareId };
+}
+
+function toGalleryItem(row: PublicGalleryRow): PublicShareGalleryItem | null {
+  try {
+    const parsed = PublicShareGalleryItemSchema.safeParse({
+      shareId: row.share_id,
+      generatorId: row.generator_id,
+      title: row.title,
+      createdAt: row.created_at,
+      viewCount: Number(row.view_count ?? 0),
+      featured: Boolean(row.featured),
+      metadata: JSON.parse(row.metadata_json),
+    });
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * GET /api/generator-shares/public — paginated, metadata-only public gallery.
+ * Never returns `content`, `management_token_hash`, unlisted, hidden, or revoked rows.
+ */
+export async function handleListPublicGeneratorShares(
+  request: Request,
+  env: PublicGalleryEnv,
+): Promise<Response> {
+  const db = env.ANSWER_AGGREGATES;
+  if (!db) {
+    return galleryError(request, "Share storage is not configured", 500);
+  }
+
+  const parsed = parseQuery(new URL(request.url).searchParams);
+  if (!parsed.success) {
+    return galleryError(request, "Invalid query parameters", 400);
+  }
+
+  const { generatorId, theme, q, cursor, limit } = parsed.data;
+  const clauses: string[] = [
+    "revoked_at IS NULL",
+    "is_public = 1",
+    "moderation_status = 'approved'",
+  ];
+  const bindings: unknown[] = [];
+
+  appendShareFilterConditions({ generatorId, theme, q }, clauses, bindings);
+
+  if (cursor && !appendGalleryCursorCondition(cursor, clauses, bindings)) {
+    return galleryError(request, "Invalid cursor", 400);
+  }
+
+  try {
+    const { results } = await db
+      .prepare(
+        `SELECT share_id, generator_id, title, metadata_json, created_at, view_count, featured
+         FROM generator_shares
+         WHERE ${clauses.join(" AND ")}
+         ORDER BY featured DESC, created_at DESC, share_id DESC
+         LIMIT ?`,
+      )
+      .bind(...bindings, limit + 1)
+      .all<PublicGalleryRow>();
+
+    const hasMore = results.length > limit;
+    const page = hasMore ? results.slice(0, limit) : results;
+    const items = page
+      .map(toGalleryItem)
+      .filter((item): item is PublicShareGalleryItem => item !== null);
+    const last = hasMore ? page[page.length - 1] : undefined;
+
+    return new Response(
+      JSON.stringify({
+        items,
+        cursor: last
+          ? `${last.featured ? 1 : 0}|${last.created_at}|${last.share_id}`
+          : null,
+      }),
+      {
+        status: 200,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, follow",
+        },
+      },
+    );
+  } catch {
+    return galleryError(request, "Share storage is unavailable", 500);
+  }
+}

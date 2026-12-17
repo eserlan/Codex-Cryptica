@@ -43,6 +43,10 @@
     "artwork.gap-status": "Updated artwork gap status",
     "artwork.alias": "Updated artwork cue alias",
     "share.revoke": "Revoked share",
+    "share.approve": "Approved share",
+    "share.hide": "Hidden share",
+    "share.feature": "Featured share",
+    "share.unfeature": "Unfeatured share",
   };
 
   async function load(next: string | null) {

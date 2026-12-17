@@ -36,7 +36,7 @@
     onShareCompleted?: () => void;
     onLinkCopied?: () => void;
     /** Optionally creates the final URL immediately before sharing. */
-    prepareShare?: () => Promise<PreparedShare>;
+    prepareShare?: (options?: { isPublic?: boolean }) => Promise<PreparedShare>;
     /** The thing named in the button's accessible label. */
     subjectLabel?: string;
     /** Injectable for testing; defaults to the real `navigator`. */
@@ -185,7 +185,7 @@
     state={flow.state}
     subject={flow.subject}
     shareData={flow.shareData}
-    onConfirm={() => flow.confirm()}
+    onConfirm={(options) => flow.confirm(options)}
     onCopyLink={(url) => {
       flow.copyLink(url);
       onLinkCopied?.();

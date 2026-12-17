@@ -30,7 +30,9 @@ describe("AdminSharesService", () => {
 
     const res = await service.list("admin-tok", {
       status: "active",
+      visibility: "approved",
       generatorId: " npc ",
+      theme: " fantasy ",
       q: " Mara Venn ",
       cursor: "2026-12-15T10:00:00.000Z|npc-mara-1",
       limit: 25,
@@ -39,7 +41,7 @@ describe("AdminSharesService", () => {
 
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe(
-      `${BASE}/api/admin/shares?status=active&generatorId=npc&q=Mara+Venn&cursor=2026-12-15T10%3A00%3A00.000Z%7Cnpc-mara-1&limit=25`,
+      `${BASE}/api/admin/shares?status=active&visibility=approved&generatorId=npc&theme=fantasy&q=Mara+Venn&cursor=2026-12-15T10%3A00%3A00.000Z%7Cnpc-mara-1&limit=25`,
     );
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       "Bearer admin-tok",
@@ -91,5 +93,29 @@ describe("AdminSharesService", () => {
     const netErr = await offlineSvc.list("tok").catch((cause) => cause);
     expect(netErr).toBeInstanceOf(AdminConsoleError);
     expect(netErr.details).toEqual({ code: "NETWORK_ERROR" });
+  });
+
+  it("sends PATCH moderation payloads via moderate()", async () => {
+    const { service, fetchImpl } = serviceWith(() =>
+      respond(200, {
+        shareId: "npc-mara-1",
+        isPublic: true,
+        moderationStatus: "hidden",
+        featured: true,
+        moderatedAt: "2026-12-16T12:00:00.000Z",
+      }),
+    );
+
+    const res = await service.moderate("admin-tok", "npc-mara-1", {
+      moderationStatus: "hidden",
+      featured: true,
+    });
+    expect(res).toMatchObject({ moderationStatus: "hidden", featured: true });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(`${BASE}/api/admin/shares/npc-mara-1`);
+    expect(init?.method).toBe("PATCH");
+    expect(init?.body).toBe(
+      JSON.stringify({ moderationStatus: "hidden", featured: true }),
+    );
   });
 });

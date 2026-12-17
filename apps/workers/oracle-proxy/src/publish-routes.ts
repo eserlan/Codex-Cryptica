@@ -1,6 +1,6 @@
 import type { Env } from "./env";
-import { getCorsHeaders, isOriginAllowed } from "./cors";
-import { enforcePublishRateLimit } from "./rate-limiting";
+import { getCorsHeaders } from "./cors";
+import { guardPublishAccess } from "./rate-limiting";
 import {
   handlePublishVault,
   handleGetBundle,
@@ -29,22 +29,15 @@ export async function handlePublishedRoutes(
     return null;
   }
 
-  const origin = request.headers.get("Origin") || "";
   const isReadOnlyPublishedRequest =
     pathname.startsWith("/api/published/") && request.method === "GET";
-  if (!isReadOnlyPublishedRequest && !isOriginAllowed(origin, env)) {
-    return new Response("Forbidden", {
-      status: 403,
-      headers: getCorsHeaders(request.headers, env),
-    });
-  }
-
-  const rateLimitResponse = await enforcePublishRateLimit(
+  const guardResponse = await guardPublishAccess(
     request,
     env,
     pathname,
+    isReadOnlyPublishedRequest,
   );
-  if (rateLimitResponse) return rateLimitResponse;
+  if (guardResponse) return guardResponse;
 
   if (pathname === "/api/publish-vault") {
     return handlePublishVaultRoute(request, env);

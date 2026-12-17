@@ -12,6 +12,7 @@
   import PublicLabelChip from "#lib/components/labels/PublicLabelChip.svelte";
   import ShareButton from "#lib/components/ShareButton.svelte";
   import ShareArtwork from "./ShareArtwork.svelte";
+  import ShareOwnerControls from "./ShareOwnerControls.svelte";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import { parseGeneratorShareMarkdown } from "#lib/components/seo/generator-copy.js";
   import { resolveShareThemeId } from "#lib/components/seo/generator-page-identity.js";
@@ -39,6 +40,8 @@
   let errorMessage = $state<string | null>(null);
   let revoking = $state(false);
   let revoked = $state(false);
+  let updatingVisibility = $state(false);
+  let visibilityError = $state<string | null>(null);
   const cleanBase = basePath();
 
   const shareUrl = $derived(buildAbsoluteUrl(`/share/${data.shareId}`));
@@ -94,6 +97,7 @@
     let active = true;
     loading = true;
     errorMessage = null;
+    visibilityError = null;
     revoked = false;
     share = null;
     void generatorShareService
@@ -131,7 +135,7 @@
   });
 
   async function revokeShare() {
-    if (!share || revoking) return;
+    if (!share || revoking || updatingVisibility) return;
     revoking = true;
     try {
       await generatorShareService.revoke(share.shareId);
@@ -141,6 +145,34 @@
       errorMessage = "This share could not be revoked from this device.";
     } finally {
       revoking = false;
+    }
+  }
+
+  async function toggleShareVisibility() {
+    if (!share || updatingVisibility || revoking) return;
+    const targetId = share.shareId;
+    const nextIsPublic = !share.isPublic;
+    updatingVisibility = true;
+    visibilityError = null;
+    try {
+      const updated = await generatorShareService.updateVisibility(
+        targetId,
+        nextIsPublic,
+      );
+      if (share && share.shareId === targetId) {
+        share = {
+          ...share,
+          isPublic: updated.isPublic,
+          moderationStatus: updated.moderationStatus,
+        };
+      }
+    } catch (cause) {
+      visibilityError =
+        cause instanceof Error && cause.message
+          ? cause.message
+          : "Could not update share visibility.";
+    } finally {
+      updatingVisibility = false;
     }
   }
 </script>
@@ -291,16 +323,14 @@
       </footer>
 
       {#if generatorShareService.hasManagementToken(share.shareId)}
-        <div class="mt-5 text-right">
-          <button
-            type="button"
-            onclick={revokeShare}
-            disabled={revoking}
-            class="text-xs text-theme-muted underline decoration-theme-border underline-offset-4 hover:text-theme-danger disabled:opacity-60"
-          >
-            {revoking ? "Revoking…" : "Revoke this share"}
-          </button>
-        </div>
+        <ShareOwnerControls
+          {share}
+          {revoking}
+          {updatingVisibility}
+          {visibilityError}
+          onToggleVisibility={toggleShareVisibility}
+          onRevoke={revokeShare}
+        />
       {/if}
     {:else}
       <section

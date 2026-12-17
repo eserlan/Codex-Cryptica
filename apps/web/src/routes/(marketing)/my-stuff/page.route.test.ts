@@ -174,4 +174,58 @@ describe("/my-stuff route", () => {
       }),
     ).toBeNull();
   });
+
+  it("displays visibility status, syncs metadata on tab open, and toggles public visibility with inline error feedback", async () => {
+    myStuffService.recordSharedGenerator({
+      shareId: "toggle-share-1",
+      title: "The Velvet Anchor",
+      generatorId: "tavern",
+      generatorTitle: "Tavern Generator",
+      createdAt: "2026-12-16T10:00:00.000Z",
+      url: "https://codexcryptica.com/share/toggle-share-1",
+      managementToken: "tok-toggle-1",
+      isPublic: false,
+      moderationStatus: "none",
+    });
+    localStorage.setItem(
+      MANAGEMENT_TOKENS_KEY,
+      JSON.stringify({ "toggle-share-1": "tok-toggle-1" }),
+    );
+
+    const syncSpy = vi
+      .spyOn(myStuffService, "syncSharedMetadata")
+      .mockResolvedValue(false);
+    const toggleSpy = vi
+      .spyOn(myStuffService, "toggleShareVisibility")
+      .mockResolvedValueOnce({
+        ok: true,
+        isPublic: true,
+        moderationStatus: "approved",
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: "Could not update visibility.",
+      });
+
+    render(Page);
+    await fireEvent.click(screen.getByRole("tab", { name: /Shared Results/i }));
+
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Unlisted")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: /Make public/i }));
+    expect(toggleSpy).toHaveBeenNthCalledWith(1, "toggle-share-1", true);
+    expect(await screen.findByText("Public gallery")).toBeTruthy();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Make unlisted/i }),
+    );
+    expect(toggleSpy).toHaveBeenNthCalledWith(2, "toggle-share-1", false);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not update visibility.",
+    );
+
+    syncSpy.mockRestore();
+    toggleSpy.mockRestore();
+  });
 });

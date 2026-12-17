@@ -1,4 +1,10 @@
-import type { GeneratorShare, GeneratorShareCreate } from "schema";
+import {
+  PublicShareGalleryResponseSchema,
+  type GeneratorShare,
+  type GeneratorShareCreate,
+  type GeneratorShareVisibilityResponse,
+  type PublicShareGalleryResponse,
+} from "schema";
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 import { buildAbsoluteUrl } from "#lib/seo/site.js";
@@ -6,6 +12,14 @@ import { buildAbsoluteUrl } from "#lib/seo/site.js";
 const MANAGEMENT_TOKENS_KEY = "codex_generator_share_management_tokens";
 
 export type GeneratorShareCreateInput = GeneratorShareCreate;
+
+export interface PublicShareGalleryFilters {
+  generatorId?: string;
+  theme?: string;
+  q?: string;
+  cursor?: string;
+  limit?: number;
+}
 
 export interface CreatedGeneratorShare {
   share: GeneratorShare;
@@ -100,13 +114,74 @@ export class GeneratorShareService {
     };
   }
 
-  async get(shareId: string): Promise<GeneratorShare | null> {
+  async get(
+    shareId: string,
+    options?: { preview?: boolean },
+  ): Promise<GeneratorShare | null> {
+    const query = options?.preview ? "?preview=1" : "";
     const response = await this.fetcher(
-      `${this.baseUrl}/api/generator-shares/${encodeURIComponent(shareId)}`,
+      `${this.baseUrl}/api/generator-shares/${encodeURIComponent(shareId)}${query}`,
     );
     if (response.status === 404) return null;
     if (!response.ok) throw new Error("Could not load this shared result.");
     return (await response.json()) as GeneratorShare;
+  }
+
+  async updateVisibility(
+    shareId: string,
+    isPublic: boolean,
+  ): Promise<GeneratorShareVisibilityResponse> {
+    const token = readTokens(this.storage)[shareId];
+    if (!token) {
+      throw new Error("This share cannot be updated on this device.");
+    }
+    const response = await this.fetcher(
+      `${this.baseUrl}/api/generator-shares/${encodeURIComponent(shareId)}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ isPublic }),
+      },
+    );
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null);
+      throw new Error(
+        detail?.error?.message || "Could not update share visibility.",
+      );
+    }
+    return (await response.json()) as GeneratorShareVisibilityResponse;
+  }
+
+  async listPublic(
+    filters: PublicShareGalleryFilters = {},
+  ): Promise<PublicShareGalleryResponse> {
+    const params = new URLSearchParams();
+    if (filters.generatorId?.trim()) {
+      params.set("generatorId", filters.generatorId.trim());
+    }
+    if (filters.theme?.trim()) {
+      params.set("theme", filters.theme.trim());
+    }
+    if (filters.q?.trim()) {
+      params.set("q", filters.q.trim());
+    }
+    if (filters.cursor?.trim()) {
+      params.set("cursor", filters.cursor.trim());
+    }
+    if (filters.limit !== undefined) {
+      params.set("limit", String(filters.limit));
+    }
+    const query = params.toString();
+    const response = await this.fetcher(
+      `${this.baseUrl}/api/generator-shares/public${query ? `?${query}` : ""}`,
+    );
+    if (!response.ok) {
+      throw new Error("Could not load shared results.");
+    }
+    return PublicShareGalleryResponseSchema.parse(await response.json());
   }
 
   async revoke(shareId: string): Promise<void> {

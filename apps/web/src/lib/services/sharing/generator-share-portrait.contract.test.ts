@@ -40,6 +40,19 @@ vi.mock("$app/environment", () => ({
   browser: true,
 }));
 
+vi.mock(
+  "#lib/services/adventure/artwork/artwork-catalogue-loader",
+  async () => {
+    const { seedArtwork } =
+      await import("@codex/adventure-artwork-engine/seed");
+    return {
+      artworkCatalogueLoader: {
+        resolve: async () => ({ source: "seed" as const, assets: seedArtwork }),
+      },
+    };
+  },
+);
+
 const BASE_HTML =
   "<!doctype html><html lang='en'><head><meta charset='utf-8' /></head><body><div id='app'></div></body></html>";
 const WORKER_ORIGIN = "https://oracle-proxy.espen-erlandsen.workers.dev";
@@ -56,6 +69,8 @@ interface StoredShareRow {
   revoked_at: string | null;
   view_count: number;
   last_viewed_at: string | null;
+  is_public: number;
+  moderation_status: "none" | "pending" | "approved" | "hidden";
 }
 
 function createMemorySharesDb(): {
@@ -78,6 +93,8 @@ function createMemorySharesDb(): {
               theme,
               management_token_hash,
               created_at,
+              is_public = 0,
+              moderation_status = "none",
             ] = values as [
               string,
               string,
@@ -88,6 +105,8 @@ function createMemorySharesDb(): {
               string | null,
               string,
               string,
+              number?,
+              ("none" | "pending" | "approved" | "hidden")?,
             ];
             rows.set(share_id, {
               share_id,
@@ -101,6 +120,8 @@ function createMemorySharesDb(): {
               revoked_at: null,
               view_count: 0,
               last_viewed_at: null,
+              is_public,
+              moderation_status,
             });
           } else if (query.includes("view_count = view_count + 1")) {
             const [last_viewed_at, share_id] = values as [string, string];

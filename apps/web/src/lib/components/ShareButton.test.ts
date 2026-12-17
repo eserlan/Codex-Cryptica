@@ -300,4 +300,62 @@ describe("ShareButton", () => {
     expect(writeText).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Link copied to clipboard")).toBeTruthy();
   });
+
+  it("keeps public gallery opt-in unchecked by default, resets on reopen, and forwards isPublic", async () => {
+    const prepareShare = vi
+      .fn()
+      .mockResolvedValue({ url: props.url, title: props.title });
+
+    render(ShareButton, {
+      props: {
+        ...props,
+        nav: undefined,
+        prepareShare,
+      },
+    });
+
+    const trigger = screen.getByRole("button", {
+      name: "Copy link to this article",
+    });
+
+    // 1. Open -> checkbox starts unchecked -> Cancel resets state cleanly
+    await fireEvent.click(trigger);
+    await tick();
+    const checkbox1 = screen.getByRole("checkbox", {
+      name: /List in the public community gallery/i,
+    }) as HTMLInputElement;
+    expect(checkbox1.checked).toBe(false);
+
+    await fireEvent.click(checkbox1);
+    expect(checkbox1.checked).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await tick();
+    expect(prepareShare).not.toHaveBeenCalled();
+
+    // 2. Reopen -> checkbox is reset to unchecked -> Confirm passes { isPublic: false }
+    await fireEvent.click(trigger);
+    await tick();
+    const checkbox2 = screen.getByRole("checkbox", {
+      name: /List in the public community gallery/i,
+    }) as HTMLInputElement;
+    expect(checkbox2.checked).toBe(false);
+    await fireEvent.click(screen.getByTestId("share-confirm-button"));
+    await tick();
+    expect(prepareShare).toHaveBeenNthCalledWith(1, { isPublic: false });
+
+    // Close ready modal
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await tick();
+
+    // 3. Reopen -> opt in -> Confirm passes { isPublic: true }
+    await fireEvent.click(trigger);
+    await tick();
+    const checkbox3 = screen.getByRole("checkbox", {
+      name: /List in the public community gallery/i,
+    }) as HTMLInputElement;
+    await fireEvent.click(checkbox3);
+    await fireEvent.click(screen.getByTestId("share-confirm-button"));
+    await tick();
+    expect(prepareShare).toHaveBeenNthCalledWith(2, { isPublic: true });
+  });
 });
