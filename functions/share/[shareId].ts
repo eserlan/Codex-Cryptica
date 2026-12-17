@@ -16,6 +16,7 @@ import {
   resolveShareOgMetadata,
   type ShareOgInput,
 } from "../../packages/schema/src/generator-share-og";
+import { MAX_GENERATOR_SHARE_ID_LENGTH } from "../../packages/schema/src/generator-share";
 
 interface R2ObjectBodyLike {
   text(): Promise<string>;
@@ -42,7 +43,6 @@ export type SharePagesFunction = (
 
 const SHARE_KEY_PREFIX = "generator-shares/";
 const SAFE_SHARE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
-const MAX_SHARE_ID_LENGTH = 180;
 const PROXY_ORIGIN = "https://oracle-proxy.espen-erlandsen.workers.dev";
 const PROXY_TIMEOUT_MS = 1500;
 
@@ -52,7 +52,7 @@ function extractShareId(context: ShareRouteContext): string | null {
   if (
     typeof candidate !== "string" ||
     candidate.length === 0 ||
-    candidate.length > MAX_SHARE_ID_LENGTH ||
+    candidate.length > MAX_GENERATOR_SHARE_ID_LENGTH ||
     !SAFE_SHARE_ID.test(candidate)
   ) {
     return null;

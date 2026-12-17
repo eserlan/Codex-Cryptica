@@ -7,7 +7,10 @@ import {
   type AdminShareModerationPatch,
   type AdminSharesQuery,
 } from "../../../../packages/schema/src/admin-moderation";
-import type { ShareModerationStatus } from "../../../../packages/schema/src/generator-share";
+import {
+  MAX_GENERATOR_SHARE_ID_LENGTH,
+  type ShareModerationStatus,
+} from "../../../../packages/schema/src/generator-share";
 import { fail, withAudit, type AdminArtworkEnv } from "./admin-artwork-http";
 import { appendAuditEntry } from "./admin-audit";
 import type { D1DatabaseLike } from "./answer-aggregates";
@@ -21,7 +24,6 @@ import { appendShareFilterConditions } from "./generator-shares-public";
  */
 
 const SHARE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
-const MAX_SHARE_ID_LENGTH = 256;
 
 interface AdminShareRow {
   share_id: string;
@@ -73,7 +75,7 @@ function parseCursor(
   if (
     !createdAt ||
     !shareId ||
-    shareId.length > MAX_SHARE_ID_LENGTH ||
+    shareId.length > MAX_GENERATOR_SHARE_ID_LENGTH ||
     !SHARE_ID_PATTERN.test(shareId)
   ) {
     return null;
@@ -118,7 +120,7 @@ function resolveAdminShareTarget(
 ): D1DatabaseLike | Response {
   if (
     !shareId ||
-    shareId.length > MAX_SHARE_ID_LENGTH ||
+    shareId.length > MAX_GENERATOR_SHARE_ID_LENGTH ||
     !SHARE_ID_PATTERN.test(shareId)
   ) {
     return fail(request, "Not found", 404, env);
