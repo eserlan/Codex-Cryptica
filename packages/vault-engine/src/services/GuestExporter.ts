@@ -44,6 +44,22 @@ export interface ExporterOptions {
   metadata?: { description?: string; coverImage?: string };
 }
 
+const GM_ONLY_CANVAS_METADATA_KEYS = [
+  "adventureScenario",
+  "sourceLore",
+  "scenarioGraph",
+  "lastHorizonExpandedAt",
+] as const;
+
+const GM_ONLY_CANVAS_NODE_DATA_KEYS = [
+  "expandedFromPlayContext",
+  "hiddenTruth",
+  "secret",
+  "midpointTurn",
+  "escalationBeats",
+  "climaxSetPiece",
+] as const;
+
 export class GuestExporter {
   /**
    * The sheet as it is published. Without a sanitiser a merchant ledger is
@@ -137,18 +153,74 @@ export class GuestExporter {
       });
   }
 
+  private static sanitizeCanvasNodeData(
+    data: unknown,
+    includedEntityIds: ReadonlySet<string>,
+  ): unknown {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+    const sanitized: Record<string, unknown> = {
+      ...(data as Record<string, unknown>),
+    };
+    for (const key of GM_ONLY_CANVAS_NODE_DATA_KEYS) {
+      delete sanitized[key];
+    }
+    if (
+      typeof sanitized.entityId === "string" &&
+      !includedEntityIds.has(sanitized.entityId)
+    ) {
+      delete sanitized.entityId;
+    }
+    return sanitized;
+  }
+
+  private static sanitizeCanvasMetadata(
+    metadata: unknown,
+  ): Record<string, unknown> | undefined {
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+      return metadata as Record<string, unknown> | undefined;
+    }
+    const sanitized: Record<string, unknown> = {
+      ...(metadata as Record<string, unknown>),
+    };
+    for (const key of GM_ONLY_CANVAS_METADATA_KEYS) {
+      delete sanitized[key];
+    }
+    return Object.keys(sanitized).length > 0 ? sanitized : undefined;
+  }
+
   private static sanitizeCanvas(
     canvas: any,
     includedEntityIds: ReadonlySet<string>,
   ): any {
-    const nodes = (canvas.nodes || []).filter(
-      (n: any) => n.type !== "entity" || includedEntityIds.has(n.entityId),
-    );
+    const nodes = (canvas.nodes || [])
+      .filter(
+        (n: any) => n.type !== "entity" || includedEntityIds.has(n.entityId),
+      )
+      .map((n: any) =>
+        n.data !== undefined
+          ? {
+              ...n,
+              data: GuestExporter.sanitizeCanvasNodeData(
+                n.data,
+                includedEntityIds,
+              ),
+            }
+          : n,
+      );
     const nodeIds = new Set(nodes.map((n: any) => n.id));
     const edges = (canvas.edges || []).filter(
       (e: any) => nodeIds.has(e.source) && nodeIds.has(e.target),
     );
-    return { ...canvas, nodes, edges };
+    const sanitizedMetadata = GuestExporter.sanitizeCanvasMetadata(
+      canvas.metadata,
+    );
+    const nextCanvas = { ...canvas, nodes, edges };
+    if (sanitizedMetadata === undefined) {
+      delete nextCanvas.metadata;
+    } else {
+      nextCanvas.metadata = sanitizedMetadata;
+    }
+    return nextCanvas;
   }
 
   private static sanitizeGuestCanvases(

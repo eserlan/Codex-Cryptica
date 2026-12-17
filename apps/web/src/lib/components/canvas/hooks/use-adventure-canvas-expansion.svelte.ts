@@ -16,6 +16,8 @@ import type {
   AdventureScenarioDocument,
 } from "generator-engine/adventure/adventure-scenario-types";
 import { sameName } from "generator-engine/adventure-name";
+import { onlineStatus } from "#lib/stores/online.svelte.js";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { systemClock, type Clock } from "#lib/utils/runtime-deps.js";
 import {
   canvasEdgeToFlowEdge,
@@ -42,7 +44,7 @@ export interface AdventureCanvasExpansionDeps {
       string,
       { metadata?: Record<string, unknown> } | undefined
     >;
-    saveCanvas: (canvasId: string) => Promise<void>;
+    saveCanvas: (canvasId: string) => Promise<boolean | void>;
     updateEntity?: (
       id: string,
       updates: Record<string, unknown>,
@@ -144,45 +146,181 @@ function mergeExpandedFlowGraph(
   return validationWarnings;
 }
 
-async function persistCanvasAndSourceEntity(
+interface ExpansionRollbackSnapshot {
+  nodes: Node[];
+  edges: Edge[];
+  warnings: AdventureGraphValidationWarning[];
+  vaultCanvas: Canvas | undefined;
+  registryCanvas: Canvas | undefined;
+}
+
+function restoreExpansionSnapshot(
   deps: Pick<
     AdventureCanvasExpansionDeps,
     "vault" | "canvasRegistry" | "logic"
   >,
-  canvas: Canvas | undefined,
+  canvasId: string,
+  snapshot: ExpansionRollbackSnapshot,
+): AdventureGraphValidationWarning[] {
+  deps.logic.nodes = snapshot.nodes;
+  deps.logic.edges = snapshot.edges;
+  if (snapshot.vaultCanvas) {
+    deps.vault.canvases[canvasId] = snapshot.vaultCanvas;
+  } else {
+    delete deps.vault.canvases[canvasId];
+  }
+  if (snapshot.registryCanvas) {
+    deps.canvasRegistry.canvases[canvasId] = snapshot.registryCanvas;
+  } else {
+    delete deps.canvasRegistry.canvases[canvasId];
+  }
+  return snapshot.warnings;
+}
+
+function isRemoteAiEnabled(): boolean {
+  const navigatorOnline = typeof navigator === "undefined" || navigator.onLine;
+  return (
+    onlineStatus.current && navigatorOnline && !discoveryPolicyStore.aiDisabled
+  );
+}
+
+function findExpandableHorizonNode(
+  doc: AdventureScenarioDocument,
+  node: AdventureNode,
+) {
+  return doc.graph.nodes.find(
+    (n) =>
+      n.detailState === "horizon" &&
+      n.kind !== "outcome" &&
+      (n.id === node.id ||
+        node.id === `node-${n.id}` ||
+        sameName(n.title, node.data.title)),
+  );
+}
+
+function buildUpdatedCanvas(
+  canvas: Canvas,
+  logic: { nodes: Node[]; edges: Edge[] },
   result: AdventureExpandResult,
   nowMs: number,
-) {
-  if (!canvas?.id) return;
-  const updatedCanvas: Canvas = {
+): Canvas {
+  return {
     ...canvas,
-    nodes: flowNodesToCanvasNodes(deps.logic.nodes),
-    edges: deps.logic.edges.map((e) => flowEdgeToCanvasEdge(e)),
+    nodes: flowNodesToCanvasNodes(logic.nodes),
+    edges: logic.edges.map((e) => flowEdgeToCanvasEdge(e)),
     metadata: {
       ...(canvas.metadata ?? {}),
       adventureScenario: result.document,
       lastHorizonExpandedAt: nowMs,
     },
   };
-  deps.vault.canvases[canvas.id] = updatedCanvas;
-  deps.canvasRegistry.canvases[canvas.id] = updatedCanvas;
-  await deps.vault.saveCanvas(canvas.id);
+}
 
+async function saveCanvasWithRollback(
+  deps: Pick<
+    AdventureCanvasExpansionDeps,
+    "vault" | "canvasRegistry" | "logic"
+  >,
+  canvasId: string,
+  updatedCanvas: Canvas,
+  snapshot: ExpansionRollbackSnapshot,
+): Promise<
+  | { ok: true }
+  | {
+      ok: false;
+      error: string;
+      restoredWarnings: AdventureGraphValidationWarning[];
+    }
+> {
+  deps.vault.canvases[canvasId] = updatedCanvas;
+  deps.canvasRegistry.canvases[canvasId] = updatedCanvas;
+
+  let canvasSaved: boolean;
+  try {
+    const saved = await deps.vault.saveCanvas(canvasId);
+    canvasSaved = saved !== false;
+  } catch {
+    canvasSaved = false;
+  }
+  if (canvasSaved) return { ok: true };
+
+  return {
+    ok: false,
+    error:
+      "Failed to save Canvas changes. The Canvas and linked Note were not updated.",
+    restoredWarnings: restoreExpansionSnapshot(deps, canvasId, snapshot),
+  };
+}
+
+async function syncLinkedSourceEntity(
+  vault: AdventureCanvasExpansionDeps["vault"],
+  updatedCanvas: Canvas,
+  result: AdventureExpandResult,
+): Promise<{ ok: true } | { ok: false; error: string }> {
   const sourceEntityId = updatedCanvas.metadata?.sourceEntityId;
-  if (typeof sourceEntityId !== "string" || !sourceEntityId) return;
-  if (!deps.vault.updateEntity) return;
-
-  const existingEntity = deps.vault.entities?.[sourceEntityId];
+  if (
+    typeof sourceEntityId !== "string" ||
+    !sourceEntityId ||
+    !vault.updateEntity
+  ) {
+    return { ok: true };
+  }
+  const existingEntity = vault.entities?.[sourceEntityId];
   const lore = [result.output.content, result.output.lore]
     .filter(Boolean)
     .join("\n\n");
-  await deps.vault.updateEntity(sourceEntityId, {
-    lore,
-    metadata: {
-      ...(existingEntity?.metadata ?? {}),
-      adventureScenario: result.document,
-    },
-  });
+  try {
+    await vault.updateEntity(sourceEntityId, {
+      lore,
+      metadata: {
+        ...(existingEntity?.metadata ?? {}),
+        adventureScenario: result.document,
+      },
+    });
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error:
+        "Canvas was saved, but syncing the linked Note failed (partial write). Re-save or reload to match the linked Note.",
+    };
+  }
+}
+
+async function persistCanvasAndSourceEntity(
+  deps: Pick<
+    AdventureCanvasExpansionDeps,
+    "vault" | "canvasRegistry" | "logic" | "getCanvas"
+  >,
+  canvas: Canvas | undefined,
+  result: AdventureExpandResult,
+  nowMs: number,
+  snapshot: ExpansionRollbackSnapshot,
+  isCurrentRequest: () => boolean,
+): Promise<
+  | { ok: true }
+  | {
+      ok: false;
+      error: string;
+      restoredWarnings?: AdventureGraphValidationWarning[];
+    }
+> {
+  if (!canvas?.id || !isCurrentRequest()) {
+    return {
+      ok: false,
+      error: "Canvas changed before expansion could be saved.",
+    };
+  }
+  const updatedCanvas = buildUpdatedCanvas(canvas, deps.logic, result, nowMs);
+  const canvasSave = await saveCanvasWithRollback(
+    deps,
+    canvas.id,
+    updatedCanvas,
+    snapshot,
+  );
+  if (!canvasSave.ok) return canvasSave;
+  if (!isCurrentRequest()) return { ok: false, error: "" };
+  return syncLinkedSourceEntity(deps.vault, updatedCanvas, result);
 }
 
 export function useAdventureCanvasExpansion({
@@ -210,32 +348,77 @@ export function useAdventureCanvasExpansion({
     expansionError = null;
   }
 
-  async function expandNode(
-    node: AdventureNode,
-    partyChoices = "",
-    useAI = true,
+  function captureSnapshot(
+    canvasId: string | undefined,
+  ): ExpansionRollbackSnapshot {
+    return {
+      nodes: logic.nodes,
+      edges: logic.edges,
+      warnings,
+      vaultCanvas: canvasId ? vault.canvases[canvasId] : undefined,
+      registryCanvas: canvasId ? canvasRegistry.canvases[canvasId] : undefined,
+    };
+  }
+
+  async function applyAndPersistExpansion(
+    canvas: Canvas | undefined,
+    capturedCanvasId: string | undefined,
+    result: AdventureExpandResult,
+    isCurrentRequest: () => boolean,
   ): Promise<boolean> {
+    const snapshot = captureSnapshot(capturedCanvasId);
+    warnings = mergeExpandedFlowGraph(logic, result);
+
+    const persisted = await persistCanvasAndSourceEntity(
+      { vault, canvasRegistry, logic, getCanvas },
+      canvas,
+      result,
+      clock.now(),
+      snapshot,
+      isCurrentRequest,
+    );
+    if (persisted.ok) return true;
+
+    if (persisted.restoredWarnings) {
+      warnings = persisted.restoredWarnings;
+    }
+    if (persisted.error && getCanvas()?.id === capturedCanvasId) {
+      expansionError = persisted.error;
+    }
+    return false;
+  }
+
+  function canStartExpansion(node: AdventureNode, useAI: boolean): boolean {
     if (vault.isGuest) {
       expansionError = "Guest sessions cannot expand Horizon nodes.";
       return false;
     }
     if (isExpandingNodeId) return false;
+    if (useAI && !isRemoteAiEnabled()) {
+      expansionError =
+        "AI expansion is unavailable while offline or when AI is disabled. Use Expand Locally instead.";
+      return false;
+    }
+    return Boolean(node.id);
+  }
+
+  async function expandNode(
+    node: AdventureNode,
+    partyChoices = "",
+    useAI = true,
+  ): Promise<boolean> {
+    if (!canStartExpansion(node, useAI)) return false;
 
     const canvas = getCanvas();
+    const capturedCanvasId = canvas?.id;
     const scenarioDoc = resolveCanvasScenarioDoc(
       canvas,
       logic.nodes,
       logic.edges,
     );
-    const targetScenarioNode = scenarioDoc.graph.nodes.find(
-      (n) =>
-        (n.id === node.id ||
-          node.id === `node-${n.id}` ||
-          sameName(n.title, node.data.title)) &&
-        n.detailState === "horizon",
-    );
+    const targetScenarioNode = findExpandableHorizonNode(scenarioDoc, node);
     if (!targetScenarioNode) {
-      expansionError = `"${node.data.title}" is already detailed or could not be matched to a Horizon sketch.`;
+      expansionError = `"${node.data.title}" is already detailed or could not be matched to an expandable Horizon sketch.`;
       return false;
     }
 
@@ -244,6 +427,10 @@ export function useAdventureCanvasExpansion({
     const token = ++requestToken;
     const controller = new AbortController();
     activeController = controller;
+    const isCurrentRequest = () =>
+      token === requestToken &&
+      !controller.signal.aborted &&
+      getCanvas()?.id === capturedCanvasId;
 
     try {
       const result = await expandHorizon(
@@ -251,21 +438,18 @@ export function useAdventureCanvasExpansion({
         { kind: "node", nodeId: targetScenarioNode.id },
         { useAI, partyChoices, signal: controller.signal },
       );
-      if (token !== requestToken || controller.signal.aborted) return false;
-
-      warnings = mergeExpandedFlowGraph(logic, result);
-      await persistCanvasAndSourceEntity(
-        { vault, canvasRegistry, logic },
+      if (!isCurrentRequest()) return false;
+      return await applyAndPersistExpansion(
         canvas,
+        capturedCanvasId,
         result,
-        clock.now(),
+        isCurrentRequest,
       );
-      return true;
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
         return false;
       }
-      if (token === requestToken) {
+      if (token === requestToken && getCanvas()?.id === capturedCanvasId) {
         expansionError =
           error instanceof Error
             ? error.message

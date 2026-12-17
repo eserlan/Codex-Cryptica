@@ -12,6 +12,7 @@ vi.mock("@xyflow/svelte", () => ({
 
 import AdventureNodeDrawer from "./AdventureNodeDrawer.svelte";
 import AdventureNodeCard from "./AdventureNode.svelte";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import type { AdventureNode as AdventureNodeType } from "generator-engine";
 
@@ -90,6 +91,11 @@ describe("AdventureNodeDrawer Component", () => {
     expect(
       screen.getByText(/Lantern flashes from the flooded spire/),
     ).toBeTruthy();
+    expect(
+      screen
+        .getByTestId("horizon-ai-disclosure")
+        .textContent?.replace(/\s+/g, " "),
+    ).toMatch(/scenario's canon.*party choices/i);
 
     const choices = screen.getByLabelText(/What happened so far/i);
     await fireEvent.input(choices, {
@@ -97,12 +103,13 @@ describe("AdventureNodeDrawer Component", () => {
     });
 
     await fireEvent.click(
-      screen.getByRole("button", { name: /Expand on Canvas/i }),
+      screen.getByRole("button", { name: /Expand on Canvas with AI/i }),
     );
     await waitFor(() => expect(onExpandHorizon).toHaveBeenCalledTimes(1));
     expect(onExpandHorizon).toHaveBeenCalledWith(
       horizonNode,
       "Smugglers flooded the lower quay.",
+      true,
     );
     // Failed expansion keeps drawer open and preserves error display
     expect(onClose).not.toHaveBeenCalled();
@@ -118,11 +125,64 @@ describe("AdventureNodeDrawer Component", () => {
     });
     expect(screen.getByRole("alert").textContent).toContain("Network timeout");
 
-    // Second attempt succeeds -> closes drawer cleanly
+    // Second attempt succeeds via Expand Locally -> closes drawer cleanly
     await fireEvent.click(
-      screen.getByRole("button", { name: /Expand on Canvas/i }),
+      screen.getByRole("button", { name: /Expand Locally/i }),
+    );
+    await waitFor(() => expect(onExpandHorizon).toHaveBeenCalledTimes(2));
+    expect(onExpandHorizon).toHaveBeenLastCalledWith(
+      horizonNode,
+      "Smugglers flooded the lower quay.",
+      false,
     );
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("disables remote AI expansion when AI is disabled while keeping Expand Locally active", () => {
+    const horizonNode: AdventureNodeType = {
+      id: "node-loc-2",
+      type: "location",
+      position: { x: 200, y: 200 },
+      data: {
+        title: "Sunken Signal Tower",
+        type: "location",
+        act: 2,
+        detailState: "horizon",
+        horizon: {
+          hook: "Lantern flashes from the flooded spire.",
+          stakes: "High tide seals the undercroft in three hours.",
+        },
+      },
+    };
+    discoveryPolicyStore.aiDisabled = true;
+    try {
+      render(AdventureNodeDrawer, {
+        props: {
+          node: horizonNode,
+          isOpen: true,
+          isGuest: false,
+          onClose: vi.fn(),
+          onSave: vi.fn(),
+          onExpandHorizon: vi.fn(),
+        },
+      });
+      expect(
+        (
+          screen.getByRole("button", {
+            name: /Expand on Canvas with AI/i,
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        (
+          screen.getByRole("button", {
+            name: /Expand Locally/i,
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false);
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+    }
   });
 
   it("hides Horizon expansion controls for guest sessions", () => {

@@ -15,6 +15,7 @@ import { renderAdventureScenarioToOutput } from "./adventure-local-renderer";
 import { analyzeScenarioGraph } from "./adventure-scenario-analyzer";
 import type { AdventureScenarioNode } from "./adventure-scenario-graph";
 import type {
+  AdventureClimaxSetPiece,
   AdventureDiscoveryCard,
   AdventureExpandResult,
   AdventureExpandTarget,
@@ -24,8 +25,23 @@ import type {
   AdventureThreatCard,
 } from "./adventure-scenario-types";
 
+const EXPANDABLE_HORIZON_KINDS = new Set<AdventureScenarioNode["kind"]>([
+  "location",
+  "npc",
+  "clue",
+  "threat",
+]);
+
 const LOST_LEAD_PATTERN =
   /\b(miss|missed|lost|lose|destroy|destroyed|burn|burned|burnt|fail|failed|skip|skipped|dead|killed|collapse|collapsed)\b/i;
+
+export function isExpandableHorizonNode(
+  node: Pick<AdventureScenarioNode, "kind" | "detailState">,
+): boolean {
+  return (
+    node.detailState === "horizon" && EXPANDABLE_HORIZON_KINDS.has(node.kind)
+  );
+}
 
 export function resolveTargetNodes(
   doc: AdventureScenarioDocument,
@@ -33,21 +49,21 @@ export function resolveTargetNodes(
 ): { nodes: AdventureScenarioNode[]; warning?: string } {
   if (target.kind === "node") {
     const found = doc.graph.nodes.find((n) => n.id === target.nodeId);
-    if (!found || found.detailState !== "horizon") {
+    if (!found || !isExpandableHorizonNode(found)) {
       return {
         nodes: [],
-        warning: `Node "${target.nodeId}" is already detailed or no longer exists.`,
+        warning: `Node "${target.nodeId}" is already detailed, unsupported for expansion, or no longer exists.`,
       };
     }
     return { nodes: [found] };
   }
   const actNodes = doc.graph.nodes.filter(
-    (n) => n.act === target.act && n.detailState === "horizon",
+    (n) => n.act === target.act && isExpandableHorizonNode(n),
   );
   if (actNodes.length === 0) {
     return {
       nodes: [],
-      warning: `All nodes in Act ${target.act} are already detailed.`,
+      warning: `All expandable nodes in Act ${target.act} are already detailed.`,
     };
   }
   return { nodes: actNodes };
@@ -138,6 +154,27 @@ function expandDiscoveryCard(
     ...disc,
     detailState: "detailed",
     text: `${hook} (${stakes})${choices ? ` — Adapted: ${choices}` : ""}`,
+    ...(choices ? { expandedFromPlayContext: choices } : {}),
+  };
+}
+
+export function expandClimaxCard(
+  climax: AdventureClimaxSetPiece,
+  choices: string,
+): AdventureClimaxSetPiece {
+  const hook =
+    climax.horizon?.hook ||
+    `All surviving factions converge at ${climax.location || "the Crucible"}.`;
+  const stakes = climax.horizon?.stakes || "Decides the final fate of the arc.";
+  const choiceNote = choices ? ` Shaped by table events: ${choices}.` : "";
+  return {
+    ...climax,
+    detailState: "detailed",
+    situation: climax.situation || `${hook}${choiceNote}`.trim(),
+    dynamicElements:
+      climax.dynamicElements ||
+      `Escalating clock at ${climax.location || "the Crucible"} with rival objectives colliding each round.`,
+    stakes: climax.stakes || stakes,
     ...(choices ? { expandedFromPlayContext: choices } : {}),
   };
 }
@@ -278,7 +315,9 @@ export function expandAdventureHorizonLocal(
 
   if (target.kind === "act") {
     nextDoc.climaxSetPieces = nextDoc.climaxSetPieces.map((c) =>
-      c.act === target.act ? { ...c, detailState: "detailed" } : c,
+      c.act === target.act && c.detailState === "horizon"
+        ? expandClimaxCard(c, choices)
+        : c,
     );
   }
 

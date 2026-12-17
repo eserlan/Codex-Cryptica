@@ -102,9 +102,6 @@ function applyScenarioMetadata(
     tier: graphNode.tier,
     detailState: graphNode.detailState,
     ...(graphNode.horizon ? { horizon: graphNode.horizon } : {}),
-    ...(graphNode.expandedFromPlayContext
-      ? { expandedFromPlayContext: graphNode.expandedFromPlayContext }
-      : {}),
     ...(graphNode.gatedBy ? { gatedBy: graphNode.gatedBy } : {}),
     ...(graphNode.agenda && !data.agenda ? { agenda: graphNode.agenda } : {}),
   };

@@ -37,7 +37,9 @@
   );
   const horizonNodes = $derived(
     scenario
-      ? scenario.graph.nodes.filter((n) => n.detailState === "horizon")
+      ? scenario.graph.nodes.filter(
+          (n) => n.detailState === "horizon" && n.kind !== "outcome",
+        )
       : [],
   );
   const acts = $derived.by(() => {
@@ -218,7 +220,7 @@
     </div>
 
     {#if horizonNodes.length > 0}
-      <p class="mt-1 text-micro text-theme-text leading-relaxed">
+      <p class="mt-1 text-helper text-theme-text leading-relaxed">
         Act I and the core mystery are locked. Expand individual Horizon
         sketches below or prep the entire next act as the party plays.
       </p>

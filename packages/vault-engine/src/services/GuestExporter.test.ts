@@ -277,6 +277,97 @@ describe("GuestExporter", () => {
     expect(bundle.canvases[0].edges[0].id).toBe("edge-1-3");
   });
 
+  it("redacts adventureScenario, sourceLore, scenarioGraph, and GM-only node fields from player-visible Adventure Canvases", () => {
+    const GM_CANARY = "GM-SECRET-PARTY-CHOICE-CANARY";
+    const originalCanvas = {
+      id: "adv-canvas-public",
+      name: "Public Adventure Board",
+      playerVisible: true,
+      nodes: [
+        {
+          id: "node-situation",
+          type: "situation",
+          data: {
+            title: "Flooded Quay",
+            type: "situation",
+            summary: "Public quay description.",
+            hiddenTruth: `${GM_CANARY} hidden truth`,
+            midpointTurn: `${GM_CANARY} midpoint`,
+            escalationBeats: [`${GM_CANARY} escalation`],
+            climaxSetPiece: `${GM_CANARY} climax`,
+            expandedFromPlayContext: `${GM_CANARY} node choice`,
+            entityId: "entity-2",
+          },
+        },
+        {
+          id: "node-npc-0",
+          type: "npc",
+          data: {
+            title: "Harbour Master",
+            type: "npc",
+            secret: `${GM_CANARY} npc secret`,
+            expandedFromPlayContext: `${GM_CANARY} npc context`,
+            entityId: "entity-1",
+          },
+        },
+      ],
+      edges: [{ id: "e1", source: "node-situation", target: "node-npc-0" }],
+      metadata: {
+        kind: "adventure",
+        adventureScenario: {
+          version: 1,
+          lockedTruth: { hiddenTruth: `${GM_CANARY} scenario truth` },
+          playUpdates: [{ id: "p1", summary: `${GM_CANARY} play update` }],
+        },
+        sourceLore: `### Hidden Truth & Midpoint Turn\n${GM_CANARY}`,
+        scenarioGraph: {
+          nodes: [
+            {
+              id: "loc-1",
+              expandedFromPlayContext: `${GM_CANARY} graph choice`,
+            },
+          ],
+          edges: [],
+        },
+        lastHorizonExpandedAt: 12345,
+      },
+    };
+
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      canvases: [originalCanvas as any],
+    });
+
+    expect(bundle.canvases).toHaveLength(1);
+    const exported = bundle.canvases[0];
+    expect(exported.metadata?.kind).toBe("adventure");
+    expect(exported.metadata?.adventureScenario).toBeUndefined();
+    expect(exported.metadata?.sourceLore).toBeUndefined();
+    expect(exported.metadata?.scenarioGraph).toBeUndefined();
+    expect(exported.metadata?.lastHorizonExpandedAt).toBeUndefined();
+
+    const sitData = exported.nodes[0].data;
+    expect(sitData.title).toBe("Flooded Quay");
+    expect(sitData.hiddenTruth).toBeUndefined();
+    expect(sitData.midpointTurn).toBeUndefined();
+    expect(sitData.escalationBeats).toBeUndefined();
+    expect(sitData.climaxSetPiece).toBeUndefined();
+    expect(sitData.expandedFromPlayContext).toBeUndefined();
+    expect(sitData.entityId).toBeUndefined();
+
+    const npcData = exported.nodes[1].data;
+    expect(npcData.secret).toBeUndefined();
+    expect(npcData.expandedFromPlayContext).toBeUndefined();
+    expect(npcData.entityId).toBe("entity-1");
+
+    expect(JSON.stringify(bundle)).not.toContain(GM_CANARY);
+    // Original canvas remains intact in-memory
+    expect(originalCanvas.metadata.adventureScenario).toBeDefined();
+    expect(originalCanvas.nodes[0].data.expandedFromPlayContext).toContain(
+      GM_CANARY,
+    );
+  });
+
   describe("report entities", () => {
     const report: Entity = {
       id: "report-1",

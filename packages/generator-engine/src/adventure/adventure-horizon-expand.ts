@@ -18,6 +18,7 @@ import {
 } from "./adventure-horizon-prompts";
 import {
   expandAdventureHorizonLocal,
+  expandClimaxCard,
   resolveTargetNodes,
 } from "./adventure-horizon-local";
 import { renderAdventureScenarioToOutput } from "./adventure-local-renderer";
@@ -26,12 +27,15 @@ import type { AdventureEdgeType } from "./adventure-graph-types";
 import type { AdventureScenarioNode } from "./adventure-scenario-graph";
 export { synthesizeScenarioDocumentFromCanvas } from "./adventure-horizon-canvas";
 import type {
+  AdventureClimaxSetPiece,
+  AdventureDiscoveryCard,
   AdventureExpandResult,
   AdventureExpandTarget,
   AdventureHorizonSketch,
   AdventureLocationCard,
   AdventureNpcCard,
   AdventureScenarioDocument,
+  AdventureThreatCard,
 } from "./adventure-scenario-types";
 
 export interface ExpandAdventureHorizonOptions {
@@ -227,72 +231,100 @@ function updateGraphNodeFromPatch(
     : node;
 }
 
-function applyAiExpansionPatch(
-  doc: AdventureScenarioDocument,
-  target: AdventureExpandTarget,
-  targetIds: readonly string[],
-  parsed: Json,
+function hasRequiredLocationPatch(
+  loc: AdventureLocationCard,
+  patch: Json | undefined,
+): patch is Json {
+  if (!patch) return false;
+  const description = text(patch.description);
+  const hazard = text(patch.hazard) || loc.hazard;
+  const leverageOrDilemma =
+    text(patch.leverage) || text(patch.dilemma) || loc.leverage || loc.dilemma;
+  return Boolean(description && hazard && leverageOrDilemma);
+}
+
+function hasRequiredNpcPatch(
+  npc: AdventureNpcCard,
+  patch: Json | undefined,
+): patch is Json {
+  if (!patch) return false;
+  const tacticOrRole = text(patch.tactic) || text(patch.role);
+  const tableCraft =
+    text(patch.secret) ||
+    text(patch.leverage) ||
+    text(patch.dilemma) ||
+    npc.secret ||
+    npc.leverage ||
+    npc.dilemma;
+  return Boolean(tacticOrRole && tableCraft);
+}
+
+function patchThreat(
+  threat: AdventureThreatCard,
+  patch: Json | undefined,
   choices: string,
-  now: () => number,
-): { candidate: AdventureScenarioDocument; errors: string[] } {
-  const targetSet = new Set(targetIds);
-  const nextDoc: AdventureScenarioDocument = structuredClone(doc);
-  const errors: string[] = [];
-  const collectedNewNames: string[] = [];
+): AdventureThreatCard | null {
+  const body = text(patch?.text);
+  const escalates = text(patch?.escalates) || threat.escalates;
+  if (!patch || !body || !escalates) return null;
+  return {
+    ...threat,
+    detailState: "detailed",
+    text: body,
+    escalates,
+    ...(choices ? { expandedFromPlayContext: choices } : {}),
+  };
+}
 
-  const expLocs = indexPatches(parsed.expandedLocations);
-  const expNpcs = indexPatches(parsed.expandedNpcs);
-  const expThreats = indexPatches(parsed.expandedThreats);
-  const expDiscs = indexPatches(parsed.expandedDiscoveries);
+function patchDiscovery(
+  disc: AdventureDiscoveryCard,
+  patch: Json | undefined,
+  choices: string,
+): AdventureDiscoveryCard | null {
+  const body = text(patch?.text);
+  const foundAt = texts(patch?.foundAt);
+  const opens = text(patch?.opens);
+  const hasLink =
+    foundAt.length > 0 ||
+    Boolean(opens) ||
+    disc.foundAt.length > 0 ||
+    Boolean(disc.opens);
+  if (!patch || !body || !hasLink) return null;
+  return {
+    ...disc,
+    detailState: "detailed",
+    text: body,
+    ...(foundAt.length ? { foundAt } : {}),
+    ...(opens ? { opens } : {}),
+    ...(choices ? { expandedFromPlayContext: choices } : {}),
+  };
+}
 
-  nextDoc.locations = nextDoc.locations.map((loc) =>
-    targetSet.has(loc.id)
-      ? patchLocation(loc, expLocs.get(loc.id), choices, collectedNewNames)
-      : loc,
-  );
-  nextDoc.npcs = nextDoc.npcs.map((npc) =>
-    targetSet.has(npc.id)
-      ? patchNpc(npc, expNpcs.get(npc.id), choices, collectedNewNames)
-      : npc,
-  );
-  nextDoc.threats = nextDoc.threats.map((threat) => {
-    const patch = targetSet.has(threat.id)
-      ? expThreats.get(threat.id)
-      : undefined;
-    if (!patch) return threat;
-    return {
-      ...threat,
-      detailState: "detailed",
-      text: text(patch.text) || threat.text,
-      escalates: text(patch.escalates) || threat.escalates,
-      ...(choices ? { expandedFromPlayContext: choices } : {}),
-    };
-  });
-  nextDoc.discoveries = nextDoc.discoveries.map((disc) => {
-    const patch = targetSet.has(disc.id) ? expDiscs.get(disc.id) : undefined;
-    if (!patch) return disc;
-    const foundAt = texts(patch.foundAt);
-    const opens = text(patch.opens);
-    return {
-      ...disc,
-      detailState: "detailed",
-      text: text(patch.text) || disc.text,
-      ...(foundAt.length ? { foundAt } : {}),
-      ...(opens ? { opens } : {}),
-      ...(choices ? { expandedFromPlayContext: choices } : {}),
-    };
-  });
+function patchClimaxCard(
+  climax: AdventureClimaxSetPiece,
+  patch: Json | undefined,
+  choices: string,
+): AdventureClimaxSetPiece {
+  const sit = text(patch?.situation);
+  if (!patch || !sit) return expandClimaxCard(climax, choices);
+  return {
+    ...climax,
+    detailState: "detailed",
+    situation: sit,
+    dynamicElements:
+      text(patch.dynamicElements) ||
+      expandClimaxCard(climax, choices).dynamicElements,
+    stakes: text(patch.stakes) || climax.horizon?.stakes || "",
+    ...(choices ? { expandedFromPlayContext: choices } : {}),
+  };
+}
 
-  appendNewDiscoveries(
-    nextDoc,
-    parsed.newDiscoveries,
-    target.kind === "act" ? target.act : 2,
-    choices,
-    collectedNewNames,
-  );
-
+function applyRequestedEdges(
+  nextDoc: AdventureScenarioDocument,
+  rawEdges: unknown,
+): void {
   const nodeIds = new Set(nextDoc.graph.nodes.map((n) => n.id));
-  for (const rawEdge of asArray(parsed.addEdges).map(asRecord)) {
+  for (const rawEdge of asArray(rawEdges).map(asRecord)) {
     const from = text(rawEdge.from);
     const to = text(rawEdge.to);
     if (!nodeIds.has(from) || !nodeIds.has(to)) continue;
@@ -303,6 +335,107 @@ function applyAiExpansionPatch(
       ...(text(rawEdge.label) ? { label: text(rawEdge.label) } : {}),
     });
   }
+}
+
+function applyCardPatches<T extends { id: string }>(
+  cards: readonly T[],
+  targetSet: ReadonlySet<string>,
+  patches: ReadonlyMap<string, Json>,
+  patchedNodeIds: Set<string>,
+  applyOne: (card: T, patch: Json | undefined) => T | null,
+): T[] {
+  return cards.map((card) => {
+    if (!targetSet.has(card.id)) return card;
+    const next = applyOne(card, patches.get(card.id));
+    if (!next) return card;
+    patchedNodeIds.add(card.id);
+    return next;
+  });
+}
+
+function applyAiExpansionPatch(
+  doc: AdventureScenarioDocument,
+  target: AdventureExpandTarget,
+  targetIds: readonly string[],
+  parsed: Json,
+  choices: string,
+  now: () => number,
+): { candidate: AdventureScenarioDocument; errors: string[] } {
+  const targetSet = new Set(targetIds);
+  const targetNodeById = new Map(
+    doc.graph.nodes.filter((n) => targetSet.has(n.id)).map((n) => [n.id, n]),
+  );
+  const nextDoc: AdventureScenarioDocument = structuredClone(doc);
+  const errors: string[] = [];
+  const collectedNewNames: string[] = [];
+  const patchedNodeIds = new Set<string>();
+
+  const expLocs = indexPatches(parsed.expandedLocations);
+  const expNpcs = indexPatches(parsed.expandedNpcs);
+  const expThreats = indexPatches(parsed.expandedThreats);
+  const expDiscs = indexPatches(parsed.expandedDiscoveries);
+  const expClimaxes = indexPatches(parsed.expandedClimaxes);
+
+  nextDoc.locations = applyCardPatches(
+    nextDoc.locations,
+    targetSet,
+    expLocs,
+    patchedNodeIds,
+    (loc, patch) =>
+      hasRequiredLocationPatch(loc, patch)
+        ? patchLocation(loc, patch, choices, collectedNewNames)
+        : null,
+  );
+  nextDoc.npcs = applyCardPatches(
+    nextDoc.npcs,
+    targetSet,
+    expNpcs,
+    patchedNodeIds,
+    (npc, patch) =>
+      hasRequiredNpcPatch(npc, patch)
+        ? patchNpc(npc, patch, choices, collectedNewNames)
+        : null,
+  );
+  nextDoc.threats = applyCardPatches(
+    nextDoc.threats,
+    targetSet,
+    expThreats,
+    patchedNodeIds,
+    (threat, patch) => patchThreat(threat, patch, choices),
+  );
+  nextDoc.discoveries = applyCardPatches(
+    nextDoc.discoveries,
+    targetSet,
+    expDiscs,
+    patchedNodeIds,
+    (disc, patch) => patchDiscovery(disc, patch, choices),
+  );
+
+  if (target.kind === "act") {
+    nextDoc.climaxSetPieces = nextDoc.climaxSetPieces.map((climax) =>
+      climax.act === target.act && climax.detailState === "horizon"
+        ? patchClimaxCard(climax, expClimaxes.get(climax.id), choices)
+        : climax,
+    );
+  }
+
+  for (const targetId of targetIds) {
+    if (!patchedNodeIds.has(targetId)) {
+      const kind = targetNodeById.get(targetId)?.kind ?? "unknown";
+      errors.push(
+        `Expansion response omitted or returned incomplete typed patch for target "${targetId}" (${kind}).`,
+      );
+    }
+  }
+
+  appendNewDiscoveries(
+    nextDoc,
+    parsed.newDiscoveries,
+    target.kind === "act" ? target.act : 2,
+    choices,
+    collectedNewNames,
+  );
+  applyRequestedEdges(nextDoc, parsed.addEdges);
 
   const hookUpdates = new Map(
     asArray(parsed.updatedHorizonHooks)
@@ -310,14 +443,11 @@ function applyAiExpansionPatch(
       .map((r) => [text(r.nodeId), r] as const),
   );
   nextDoc.graph.nodes = nextDoc.graph.nodes.map((node) =>
-    updateGraphNodeFromPatch(node, targetSet, hookUpdates, choices),
+    updateGraphNodeFromPatch(node, patchedNodeIds, hookUpdates, choices),
   );
 
   if (collectedNewNames.length > 0) {
     errors.push(...collectBannedOrReusedNameProblems(collectedNewNames, []));
-  }
-  if (expLocs.size + expNpcs.size + expThreats.size + expDiscs.size === 0) {
-    errors.push("Expansion response did not expand any requested target node.");
   }
 
   const analysis = analyzeScenarioGraph(

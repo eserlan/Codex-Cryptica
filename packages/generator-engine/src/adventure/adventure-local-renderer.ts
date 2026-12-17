@@ -57,6 +57,9 @@ export interface RenderedClimaxSetPiece {
   situation: string;
   dynamicElements: string;
   stakes: string;
+  act?: 1 | 2 | 3 | 4;
+  detailState?: "detailed" | "horizon";
+  horizon?: AdventureHorizonSketch;
 }
 
 export interface RenderAdventureDocumentInput {
@@ -281,24 +284,33 @@ function formatEscalationBeats(
   );
 }
 
+function formatSingleClimaxPiece(p: RenderedClimaxSetPiece | string): string {
+  if (typeof p === "string") return p;
+  const title = stripEmdashes(p.title || "Crucible");
+  const loc = p.location ? ` (${stripEmdashes(p.location)})` : "";
+  if (p.detailState === "horizon") {
+    const actNum = p.act ?? 3;
+    const header = `**[Horizon — Act ${actNum}] ${title}${loc}**: Awaiting Act ${actNum} play expansion.`;
+    const sub = pushLabeledBullets([
+      ["Hook", p.horizon?.hook],
+      ["Stakes", p.horizon?.stakes],
+    ]);
+    return sub.length ? `${header}\n${sub.join("\n")}` : header;
+  }
+  const parts = [
+    p.situation ? stripEmdashes(p.situation) : "",
+    p.dynamicElements
+      ? `Dynamic Element: ${stripEmdashes(p.dynamicElements)}`
+      : "",
+    p.stakes ? `Stakes: ${stripEmdashes(p.stakes)}` : "",
+  ].filter(Boolean);
+  return `**${title}${loc}**: ${parts.join(" ")}`;
+}
+
 function formatClimaxSetPieces(
   pieces: (RenderedClimaxSetPiece | string)[],
 ): string {
-  return formatList(
-    pieces.map((p) => {
-      if (typeof p === "string") return p;
-      const title = stripEmdashes(p.title || "Crucible");
-      const loc = p.location ? ` (${stripEmdashes(p.location)})` : "";
-      const parts = [
-        p.situation ? stripEmdashes(p.situation) : "",
-        p.dynamicElements
-          ? `Dynamic Element: ${stripEmdashes(p.dynamicElements)}`
-          : "",
-        p.stakes ? `Stakes: ${stripEmdashes(p.stakes)}` : "",
-      ].filter(Boolean);
-      return `**${title}${loc}**: ${parts.join(" ")}`;
-    }),
-  );
+  return formatList(pieces.map(formatSingleClimaxPiece));
 }
 
 function renderContentMarkdown(input: RenderAdventureDocumentInput): string {

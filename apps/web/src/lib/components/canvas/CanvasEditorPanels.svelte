@@ -60,7 +60,8 @@
   isExpanding={adventureExpansion?.isExpanding ?? false}
   expansionError={adventureExpansion?.expansionError ?? null}
   onExpandHorizon={adventureExpansion
-    ? (node, partyChoices) => adventureExpansion.expandNode(node, partyChoices)
+    ? (node, partyChoices, useAI = true) =>
+        adventureExpansion.expandNode(node, partyChoices, useAI)
     : undefined}
   onClose={() => {
     adventureExpansion?.clearExpansionError();

@@ -32,12 +32,12 @@
       </span>
     </div>
     {#if node.horizon?.hook}
-      <p class="text-micro text-theme-text leading-relaxed">
+      <p class="text-helper text-theme-text leading-relaxed">
         {node.horizon.hook}
       </p>
     {/if}
     {#if node.horizon?.stakes || node.horizon?.gate}
-      <p class="text-micro text-theme-text leading-relaxed">
+      <p class="text-helper text-theme-text leading-relaxed">
         {#if node.horizon.stakes}<span>Stakes: {node.horizon.stakes}</span>{/if}
         {#if node.horizon.stakes && node.horizon.gate}<span> · </span>{/if}
         {#if node.horizon.gate}<span>Gate: {node.horizon.gate}</span>{/if}

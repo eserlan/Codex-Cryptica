@@ -4,6 +4,7 @@ import type { Canvas } from "@codex/canvas-engine";
 import { generateAdventureLocal } from "generator-engine/public-adventure";
 import { generateAdventureGraphTopology } from "generator-engine/adventure/adventure-graph-generator";
 import type { AdventureNode } from "generator-engine/adventure/adventure-graph-types";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import {
   canvasEdgeToFlowEdge,
   canvasNodeToFlowNode,
@@ -190,5 +191,174 @@ describe("useAdventureCanvasExpansion", () => {
     expect(await failingExpansion.expandNode(nodeObj, "", true)).toBe(false);
     expect(failingExpansion.expansionError).toContain("AI backend unavailable");
     expect(saveCanvas).not.toHaveBeenCalled();
+  });
+
+  it("ignores stale expansion results if the active Canvas switches mid-flight", async () => {
+    const first = setupHorizonCanvas();
+    const second = setupHorizonCanvas();
+    second.canvas.id = "adv-canvas-2";
+    second.canvas.name = "Second Board";
+
+    let activeCanvas: Canvas | undefined = first.canvas;
+    const secondSentinelNode = {
+      id: "second-sentinel",
+      type: "text",
+      position: { x: 10, y: 10 },
+      data: { text: "Keep me" },
+    };
+    const saveCanvas = vi.fn().mockResolvedValue(true);
+    const updateEntity = vi.fn().mockResolvedValue(undefined);
+    const logic = {
+      nodes: first.canvas.nodes.map(canvasNodeToFlowNode),
+      edges: first.canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      canvases: {
+        [first.canvas.id!]: first.canvas,
+        [second.canvas.id!]: second.canvas,
+      },
+      saveCanvas,
+      updateEntity,
+    };
+
+    let finishExpand!: (val: unknown) => void;
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: { ...vault.canvases } },
+      logic,
+      getCanvas: () => activeCanvas,
+      expandHorizon: () =>
+        new Promise((resolve) => {
+          finishExpand = resolve;
+        }) as never,
+    });
+
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const pending = expansion.expandNode(
+      {
+        id: horizonFlowNode.id,
+        type: horizonFlowNode.type as AdventureNode["type"],
+        position: horizonFlowNode.position,
+        data: horizonFlowNode.data as AdventureNode["data"],
+      },
+      "Stale party choice",
+      false,
+    );
+    await vi.waitFor(() => expect(finishExpand).toBeDefined());
+
+    // Switch to adv-canvas-2 before AI/expansion resolves
+    activeCanvas = second.canvas;
+    logic.nodes = [secondSentinelNode as never];
+    logic.edges = [];
+
+    finishExpand({
+      document: first.output.adventureScenario,
+      output: first.output,
+      expandedNodeIds: [horizonFlowNode.id],
+      warnings: [],
+    });
+
+    expect(await pending).toBe(false);
+    expect(logic.nodes).toEqual([secondSentinelNode]);
+    expect(saveCanvas).not.toHaveBeenCalled();
+    expect(updateEntity).not.toHaveBeenCalled();
+    expect(vault.canvases[first.canvas.id!]).toBe(first.canvas);
+  });
+
+  it("rolls back Canvas and skips Note sync when saveCanvas returns false, and surfaces partial write if updateEntity fails", async () => {
+    const { canvas } = setupHorizonCanvas();
+    const saveCanvas = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const updateEntity = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Note disk failure"));
+    const logic = {
+      nodes: canvas.nodes.map(canvasNodeToFlowNode),
+      edges: canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const originalNodes = logic.nodes;
+    const originalEdges = logic.edges;
+    const vault = {
+      isGuest: false,
+      canvases: { [canvas.id!]: canvas },
+      entities: { "entity-adv-1": { metadata: { keep: 1 } } },
+      saveCanvas,
+      updateEntity,
+    };
+    const canvasRegistry = { canvases: { [canvas.id!]: canvas } };
+
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry,
+      logic,
+      getCanvas: () => vault.canvases[canvas.id!],
+    });
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const advNode: AdventureNode = {
+      id: horizonFlowNode.id,
+      type: horizonFlowNode.type as AdventureNode["type"],
+      position: horizonFlowNode.position,
+      data: horizonFlowNode.data as AdventureNode["data"],
+    };
+
+    // Case 1: Canvas write returns false -> full rollback & Note untouched
+    expect(await expansion.expandNode(advNode, "Choice A", false)).toBe(false);
+    expect(expansion.expansionError).toMatch(/Failed to save Canvas/i);
+    expect(logic.nodes).toBe(originalNodes);
+    expect(logic.edges).toBe(originalEdges);
+    expect(vault.canvases[canvas.id!]).toBe(canvas);
+    expect(canvasRegistry.canvases[canvas.id!]).toBe(canvas);
+    expect(updateEntity).not.toHaveBeenCalled();
+
+    // Case 2: Canvas write succeeds, Note sync fails -> surface partial write
+    expect(await expansion.expandNode(advNode, "Choice B", false)).toBe(false);
+    expect(expansion.expansionError).toMatch(/partial write/i);
+  });
+
+  it("blocks remote AI expansion when AI is disabled while still allowing local expansion", async () => {
+    const { canvas } = setupHorizonCanvas();
+    const saveCanvas = vi.fn().mockResolvedValue(true);
+    const expandHorizon = vi.fn();
+    const logic = {
+      nodes: canvas.nodes.map(canvasNodeToFlowNode),
+      edges: canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      canvases: { [canvas.id!]: canvas },
+      saveCanvas,
+    };
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: { [canvas.id!]: canvas } },
+      logic,
+      getCanvas: () => vault.canvases[canvas.id!],
+      expandHorizon,
+    });
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const advNode: AdventureNode = {
+      id: horizonFlowNode.id,
+      type: horizonFlowNode.type as AdventureNode["type"],
+      position: horizonFlowNode.position,
+      data: horizonFlowNode.data as AdventureNode["data"],
+    };
+
+    discoveryPolicyStore.aiDisabled = true;
+    try {
+      expect(await expansion.expandNode(advNode, "Choice", true)).toBe(false);
+      expect(expansion.expansionError).toMatch(/AI expansion is unavailable/i);
+      expect(expandHorizon).not.toHaveBeenCalled();
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+    }
   });
 });

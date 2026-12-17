@@ -29,7 +29,6 @@ import type {
   AdventureHorizonSketch,
   AdventureLocationCard,
   AdventureNpcCard,
-  AdventurePrepMode,
   AdventureScenarioDocument,
   AdventureThreatCard,
 } from "./adventure-scenario-types";
@@ -43,7 +42,6 @@ function syncGraphNodesFromCards(
   threats: readonly AdventureThreatCard[],
   discoveries: readonly AdventureDiscoveryCard[],
   finalAct: 1 | 2 | 3 | 4,
-  prepMode: AdventurePrepMode,
 ): AdventureScenarioGraph {
   const cardById = new Map<
     string,
@@ -71,20 +69,11 @@ function syncGraphNodesFromCards(
       };
     }
     if (node.kind === "outcome") {
-      const detailState: AdventureScenarioDetailState =
-        prepMode === "horizon" ? "horizon" : "detailed";
       return {
         ...node,
         act: finalAct,
-        detailState,
-        ...(detailState === "horizon"
-          ? {
-              horizon: node.horizon ?? {
-                hook: `${node.title} looms as an unresolved Act ${finalAct} ending.`,
-                stakes: `Determines the final shape of the crisis.`,
-              },
-            }
-          : {}),
+        detailState: "detailed",
+        horizon: undefined,
       };
     }
     return { ...node, act: 1, detailState: "detailed" };
@@ -135,7 +124,6 @@ export function buildScenarioDocumentFromStages(params: {
     threats,
     discoveries,
     finalAct,
-    prepMode,
   );
 
   return {

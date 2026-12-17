@@ -22,6 +22,7 @@
     onExpandHorizon?: (
       node: AdventureNode,
       partyChoices: string,
+      useAI?: boolean,
     ) => Promise<boolean> | boolean;
   } = $props();
 
@@ -81,9 +82,9 @@
     onSave(updated);
     onClose();
   }
-  async function handleExpandHorizon() {
+  async function handleExpandHorizon(useAI = true) {
     if (!node || !onExpandHorizon || isGuest || isExpanding) return;
-    const expanded = await onExpandHorizon(node, partyChoices);
+    const expanded = await onExpandHorizon(node, partyChoices, useAI);
     if (expanded) onClose();
   }
 </script>

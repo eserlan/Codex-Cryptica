@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { CanvasSchema } from "@codex/canvas-engine";
+import { GuestExporter } from "@codex/vault-engine";
 import { generateAdventureLocal } from "generator-engine/public-adventure";
 import { selectAdventureForPlay } from "generator-engine/adventure-play-selection";
 import {
@@ -105,5 +106,32 @@ describe("Phase 2 Adventure Horizon cross-layer contract", () => {
     expect(playDraft.playerVisible.startingLocations.join("\n")).not.toContain(
       "**Stakes:**",
     );
+
+    // Guest Canvas export strips adventureScenario, playUpdates, sourceLore, and GM-only node fields
+    const guestBundle = GuestExporter.export({
+      entities: [],
+      defaultVisibility: "visible",
+      publishId: "pub-1",
+      vaultTitle: "Test",
+      publisherVersion: "1.0.0",
+      canvases: [{ ...parsedCanvas, playerVisible: true } as any],
+    });
+    const exportedCanvas = guestBundle.canvases[0];
+    expect(exportedCanvas.metadata?.adventureScenario).toBeUndefined();
+    expect(exportedCanvas.metadata?.sourceLore).toBeUndefined();
+    expect(exportedCanvas.metadata?.scenarioGraph).toBeUndefined();
+    const serialized = JSON.stringify(exportedCanvas);
+    expect(serialized).not.toContain(
+      actExpanded.document.lockedTruth.hiddenTruth,
+    );
+    expect(
+      exportedCanvas.nodes.every(
+        (n: { data?: Record<string, unknown> }) =>
+          n.data?.expandedFromPlayContext === undefined &&
+          n.data?.hiddenTruth === undefined &&
+          n.data?.secret === undefined,
+      ),
+    ).toBe(true);
+    expect(serialized).not.toContain("playUpdate");
   });
 });

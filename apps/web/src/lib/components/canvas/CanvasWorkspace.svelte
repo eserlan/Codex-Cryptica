@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import {
     SvelteFlow,
     Background,
@@ -106,6 +106,14 @@
     canvasRegistry,
     logic,
     getCanvas: () => source.canvas,
+  });
+  let observedExpansionCanvasId: string | undefined = source.canvasId;
+  $effect(() => {
+    const currentCanvasId = source.canvasId;
+    if (currentCanvasId !== observedExpansionCanvasId) {
+      observedExpansionCanvasId = currentCanvasId;
+      untrack(() => adventureExpansion.abort());
+    }
   });
   onDestroy(() => adventureExpansion.abort());
   const dossier = useCanvasDossier({

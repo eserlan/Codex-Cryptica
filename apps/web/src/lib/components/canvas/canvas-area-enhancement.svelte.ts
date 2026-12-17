@@ -24,7 +24,7 @@ export interface CanvasAreaEnhancementDeps {
   >;
   vault: {
     canvases: Record<string, Canvas>;
-    saveCanvas: (canvasId: string) => Promise<void>;
+    saveCanvas: (canvasId: string) => Promise<boolean | void>;
   };
   canvasRegistry: {
     canvases: Record<string, Canvas>;

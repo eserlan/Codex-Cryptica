@@ -485,15 +485,13 @@ export function buildScenarioGraphFromStages(
       locationNodes,
     );
     const title = text(outcome.title) || `Outcome ${idx + 1}`;
-    const horizon = readHorizonSketch(outcome.horizon);
     const outcomeNode: AdventureScenarioNode = {
       id: `outcome-${idx}`,
       kind: "outcome",
       title,
       act: clampAct(outcome.act, finalAct),
       tier: "crucible",
-      detailState: readDetailState(outcome.detailState),
-      ...(horizon ? { horizon } : {}),
+      detailState: "detailed",
     };
     nodes.push(outcomeNode);
 

@@ -375,6 +375,28 @@ export function buildClimaxCards(
     const location = text(r.location);
     const detailState: AdventureScenarioDetailState =
       prepMode === "horizon" ? "horizon" : "detailed";
+    if (detailState === "horizon") {
+      const sketch = asRecord(r.horizon);
+      return {
+        id: `climax-${idx}`,
+        title,
+        act: finalAct,
+        detailState,
+        location,
+        situation: "",
+        dynamicElements: "",
+        stakes: "",
+        involves: texts(r.involves),
+        horizon: {
+          hook:
+            text(sketch.hook) ||
+            `Convergence looms at ${location || "the Crucible"} in Act ${finalAct}.`,
+          stakes:
+            text(sketch.stakes) ||
+            `Decides who controls ${location || "the final confrontation"}.`,
+        },
+      };
+    }
     return {
       id: `climax-${idx}`,
       title,
@@ -385,16 +407,6 @@ export function buildClimaxCards(
       dynamicElements: text(r.dynamicElements),
       stakes: text(r.stakes),
       involves: texts(r.involves),
-      ...(detailState === "horizon"
-        ? {
-            horizon: {
-              hook:
-                text(r.situation) ||
-                `Convergence at ${location || "the Crucible"}.`,
-              stakes: text(r.stakes) || "Decides the outcome of the arc.",
-            },
-          }
-        : {}),
     };
   });
 }

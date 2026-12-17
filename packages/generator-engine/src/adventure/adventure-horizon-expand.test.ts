@@ -301,4 +301,120 @@ describe("Horizon Mode generation & progressive expansion", () => {
     expect(doc.prepMode).toBe("horizon");
     expect(doc.graph.nodes.some((n) => n.detailState === "horizon")).toBe(true);
   });
+
+  it("keeps outcome nodes detailed and out of expandable Horizon targets", async () => {
+    const out = generateAdventureLocal(
+      {
+        genre: "Classic Fantasy",
+        scale: "Short Arc (2-3 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(41),
+    );
+    const doc = out.adventureScenario!;
+    const outcomes = doc.graph.nodes.filter((n) => n.kind === "outcome");
+    expect(outcomes.length).toBeGreaterThan(0);
+    expect(outcomes.every((n) => n.detailState === "detailed")).toBe(true);
+    expect(outcomes.every((n) => n.horizon === undefined)).toBe(true);
+
+    // Even if a legacy graph marks an outcome node as horizon, expansion rejects it
+    const legacyDoc = structuredClone(doc);
+    legacyDoc.graph.nodes = legacyDoc.graph.nodes.map((n) =>
+      n.kind === "outcome" ? { ...n, detailState: "horizon" as const } : n,
+    );
+    const outcomeRes = await expandAdventureHorizonTarget(
+      legacyDoc,
+      { kind: "node", nodeId: outcomes[0].id },
+      { useAI: false },
+    );
+    expect(outcomeRes.expandedNodeIds).toEqual([]);
+    expect(outcomeRes.warnings[0]).toMatch(/unsupported|already detailed/i);
+  });
+
+  it("defers climax details in Horizon mode and reveals full set-piece only when final Act expands", async () => {
+    const out = generateAdventureLocal(
+      {
+        genre: "Classic Fantasy",
+        scale: "Short Arc (2-3 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(42),
+    );
+    const doc = out.adventureScenario!;
+    expect(doc.climaxSetPieces.length).toBeGreaterThan(0);
+    for (const c of doc.climaxSetPieces) {
+      expect(c.detailState).toBe("horizon");
+      expect(c.situation).toBe("");
+      expect(c.dynamicElements).toBe("");
+      expect(c.stakes).toBe("");
+      expect(c.horizon?.hook).toBeTruthy();
+      expect(c.horizon?.stakes).toBeTruthy();
+    }
+    expect(out.lore).toContain("[Horizon — Act 3]");
+    expect(out.lore).not.toContain("Dynamic Element:");
+
+    const act3Res = await expandAdventureHorizonTarget(
+      doc,
+      { kind: "act", act: 3 },
+      {
+        useAI: false,
+        partyChoices: "Secured the signal lantern.",
+        rng: seededRng(42),
+      },
+    );
+    for (const c of act3Res.document.climaxSetPieces) {
+      expect(c.detailState).toBe("detailed");
+      expect(c.situation.length).toBeGreaterThan(0);
+      expect(c.dynamicElements.length).toBeGreaterThan(0);
+      expect(c.stakes.length).toBeGreaterThan(0);
+    }
+    expect(act3Res.output.lore).toContain("Dynamic Element:");
+  });
+
+  it("rejects partial AI expansion patches that omit a target in a multi-node Act without marking omitted nodes detailed", async () => {
+    const out = generateAdventureLocal(
+      {
+        genre: "Classic Fantasy",
+        scale: "Short Arc (2-3 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(53),
+    );
+    const doc = out.adventureScenario!;
+    const act2Nodes = doc.graph.nodes.filter(
+      (n) => n.act === 2 && n.detailState === "horizon" && n.kind !== "outcome",
+    );
+    expect(act2Nodes.length).toBeGreaterThan(1);
+    const onlyFirstLoc = act2Nodes.find((n) => n.kind === "location")!;
+    const omittedNode = act2Nodes.find((n) => n.id !== onlyFirstLoc.id)!;
+
+    // Both AI attempts return only one location patch and omit the other Act 2 targets
+    const partialPayload = JSON.stringify({
+      expandedLocations: [
+        {
+          id: onlyFirstLoc.id,
+          name: onlyFirstLoc.title,
+          description: "Detailed description.",
+          hazard: "Collapsing walkway.",
+          leverage: "Rope bridge winch.",
+          dilemma: "Save the envoy or the ledger.",
+        },
+      ],
+    });
+    const complete = vi.fn().mockResolvedValue(partialPayload);
+
+    const res = await expandAdventureHorizonTarget(
+      doc,
+      { kind: "act", act: 2 },
+      { useAI: true, complete, rng: seededRng(54) },
+    );
+
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(res.aiFallback).toBe(true);
+    expect(res.warnings[0]).toContain(omittedNode.id);
+    expect(
+      res.document.graph.nodes.find((n) => n.id === omittedNode.id)
+        ?.detailState,
+    ).toBe("detailed");
+  });
 });

@@ -11,6 +11,8 @@ import type {
   AdventureScenarioDocument,
 } from "./adventure-scenario-types";
 
+const EXPANDABLE_HORIZON_KINDS = new Set(["location", "npc", "clue", "threat"]);
+
 const MAX_PARTY_CHOICES_CHARS = 1500;
 
 /**
@@ -95,8 +97,10 @@ function summarizeTargetsAndNeighbors(
 ): { targetIds: string[]; summary: string } {
   const targetNodes = doc.graph.nodes.filter((n) =>
     target.kind === "node"
-      ? n.id === target.nodeId
-      : n.act === target.act && n.detailState === "horizon",
+      ? n.id === target.nodeId && EXPANDABLE_HORIZON_KINDS.has(n.kind)
+      : n.act === target.act &&
+        n.detailState === "horizon" &&
+        EXPANDABLE_HORIZON_KINDS.has(n.kind),
   );
   const targetIds = targetNodes.map((n) => n.id);
   const lines = targetNodes.map((n) => {
@@ -109,8 +113,25 @@ function summarizeTargetsAndNeighbors(
     return `- Node "${n.id}" (${n.kind}, Act ${n.act}, tier: ${n.tier}, title: "${n.title}"): Hook="${h?.hook ?? ""}", Stakes="${h?.stakes ?? ""}", Gate="${h?.gate ?? ""}", Faction="${h?.factionOwner ?? ""}" | Edges: ${neighbors || "none"}`;
   });
 
+  const targetClimaxes =
+    target.kind === "act"
+      ? doc.climaxSetPieces.filter(
+          (c) => c.act === target.act && c.detailState === "horizon",
+        )
+      : [];
+  for (const c of targetClimaxes) {
+    lines.push(
+      `- Climax "${c.id}" (Act ${c.act}, location: "${c.location}", title: "${c.title}"): Hook="${c.horizon?.hook ?? ""}", Stakes="${c.horizon?.stakes ?? ""}"`,
+    );
+  }
+
   const remainingHorizon = doc.graph.nodes
-    .filter((n) => n.detailState === "horizon" && !targetIds.includes(n.id))
+    .filter(
+      (n) =>
+        n.detailState === "horizon" &&
+        EXPANDABLE_HORIZON_KINDS.has(n.kind) &&
+        !targetIds.includes(n.id),
+    )
     .map(
       (n) =>
         `- [Remaining Horizon ${n.id}] Act ${n.act} ${n.kind} "${n.title}": ${n.horizon?.hook ?? ""}`,
@@ -171,6 +192,9 @@ Return ONLY a JSON object with this exact shape (omit empty arrays if unused):
   ],
   "expandedDiscoveries": [
     { "id": "target node id", "title": "", "text": "1-2 sentences", "foundAt": ["Reachable location or NPC name"], "opens": "Target location or decision", "involves": [""] }
+  ],
+  "expandedClimaxes": [
+    { "id": "target climax id", "situation": "", "dynamicElements": "", "stakes": "" }
   ],
   "newDiscoveries": [
     { "title": "", "text": "Backup or scoped clue", "foundAt": ["Already-reachable location name"], "opens": "Target location name", "involves": [""] }
