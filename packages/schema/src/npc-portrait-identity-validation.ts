@@ -54,7 +54,14 @@ export function validateNpcPortraitEnrichment(
     issues,
     context.enforceAncestryConflicts !== false,
   );
-  checkPromptCompositionAndGenre(prompt, context, genreBucket, tokens, issues);
+  checkPromptCompositionAndGenre(
+    prompt,
+    context,
+    genreBucket,
+    tokens,
+    issues,
+    proposal.genre,
+  );
   if (identityResult.ok) {
     checkPromptIdentityConsistency(
       prompt,

@@ -1433,4 +1433,230 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       "preserving any explicitly requested skin tone or complexion faithfully",
     );
   });
+
+  it("scopes medieval-fantasy era wardrobe, props, and arms guidance to fantasy and dark-fantasy only", () => {
+    for (const genre of [
+      "fantasy",
+      "dark-fantasy",
+      " Fantasy ",
+      "DARK-FANTASY",
+    ]) {
+      const messages = buildNpcVisualIdentityMessages({
+        genre,
+        archetype: "scholar",
+        requiredPrimary: ["scholar"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+        composition: BASE_COMPOSITION,
+      });
+      const systemPrompt = messages[0]?.content ?? "";
+      expect(systemPrompt).toContain("Medieval-fantasy era discipline");
+      expect(systemPrompt).toContain("tunics, laced doublets, tabards");
+      expect(systemPrompt).toContain("goose-feather quills");
+      expect(systemPrompt).toContain("gambeson, brigandine");
+      expect(systemPrompt).toContain("waistcoat");
+      expect(systemPrompt).toContain("fountain pen");
+      expect(systemPrompt).toContain("flintlock");
+    }
+
+    for (const nonMedievalGenre of [
+      "pirate",
+      "western",
+      "steampunk",
+      "gothic-horror",
+      "vampire",
+      "cosmic-horror",
+      "contemporary",
+      "cyberpunk",
+      "sci-fi",
+      "post-apoc",
+    ]) {
+      const messages = buildNpcVisualIdentityMessages({
+        genre: nonMedievalGenre,
+        archetype: "scholar",
+        requiredPrimary: ["scholar"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+        composition: BASE_COMPOSITION,
+      });
+      expect(messages[0]?.content ?? "").not.toContain(
+        "Medieval-fantasy era discipline",
+      );
+    }
+  });
+
+  it("accepts medieval-fantasy scholar and warrior prompts while rejecting Victorian/modern tailoring, stationery, and firearms", () => {
+    const scholarProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "scholar",
+      requiredPrimary: ["scholar"],
+      requiredDemographic: ["adult", "female"],
+      optionalCues: [],
+    };
+    const scholarRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female scholar in her thirties, lean build, belted wool robes with wide sleeves and brass clasps over a linen tunic, holding a goose-feather quill beside an inkhorn, parchment scroll with wax seal, tallow candle, and wire-rimmed spectacles, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: makeIdentity({
+          attireAndAccessories:
+            "belted wool robes with brass clasps, wire-rimmed spectacles, goose-feather quill",
+        }),
+      },
+      scholarProposal,
+      {
+        composition: {
+          ...BASE_COMPOSITION,
+          framing: "waist-up",
+        },
+      },
+    );
+    expect(scholarRes.ok).toBe(true);
+
+    const warriorProposal: PortraitProposalLike = {
+      genre: "dark-fantasy",
+      archetype: "warrior",
+      requiredPrimary: ["warrior"],
+      requiredDemographic: ["adult", "male"],
+      optionalCues: [],
+    };
+    const warriorRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male warrior in his thirties, broad stocky frame, riveted plate over chainmail and padded gambeson, leather girdle pouch, heater shield strapped to his arm, steel sword and dagger at his hip, waist-up framing, eye-level angle, warm ambient light",
+          "dark fantasy",
+        ),
+        identity: makeIdentity({
+          presentation: "male",
+          physique: "broad-shouldered, stocky build",
+          attireAndAccessories:
+            "riveted plate over chainmail and gambeson, heater shield, sword",
+        }),
+      },
+      warriorProposal,
+      {
+        composition: {
+          ...BASE_COMPOSITION,
+          genderPresentation: "male",
+          physique: "broad-stocky",
+          framing: "waist-up",
+        },
+      },
+    );
+    expect(warriorRes.ok).toBe(true);
+
+    // Non-flagged medieval prose words that share substrings with "pen", "holster", or "rifle"
+    const boundarySafe = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult female scholar in her thirties, lean build, open wool cloak fastened with a gold pendant, pensive expression beside a crimson pennant and an upholstered timber bench with parchment, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: makeIdentity({
+          attireAndAccessories: "open wool cloak, gold pendant, linen tunic",
+        }),
+      },
+      scholarProposal,
+      {
+        composition: {
+          ...BASE_COMPOSITION,
+          framing: "waist-up",
+        },
+      },
+    );
+    expect(boundarySafe.ok).toBe(true);
+
+    // Flagged anachronisms in fantasy & dark-fantasy
+    for (const anachronism of [
+      "tailored waistcoat",
+      "dark frock coat",
+      "velvet tailcoat",
+      "felt top hat",
+      "silk cravat",
+      "silk bow tie",
+      "striped necktie",
+      "folded handkerchief in a breast pocket",
+      "brass pince-nez",
+      "glass monocle",
+      "chained pocket watch",
+      "gold fountain pen",
+      "cheap ballpoint",
+      "brass pen in hand",
+      "steel revolver",
+      "dueling pistol",
+      "long rifle",
+      "heavy shotgun",
+      "powder musket",
+      "ornate flintlock",
+      "leather holster",
+      "brass zipper",
+    ]) {
+      for (const genre of ["fantasy", "dark-fantasy"] as const) {
+        const rejected = validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(
+              `An adult female scholar in her thirties, lean build, linen tunic with a ${anachronism}, waist-up framing, eye-level angle, warm ambient light`,
+              genre.replaceAll("-", " "),
+            ),
+            identity: makeIdentity({
+              attireAndAccessories: "linen tunic and leather belt",
+            }),
+          },
+          { ...scholarProposal, genre },
+          {
+            composition: {
+              ...BASE_COMPOSITION,
+              framing: "waist-up",
+            },
+          },
+        );
+        expect(rejected.ok).toBe(false);
+        if (!rejected.ok) {
+          expect(rejected.issues.join(" ")).toContain(
+            "Victorian/modern tailoring, stationery, or firearm anachronisms",
+          );
+        }
+      }
+    }
+
+    // Non-medieval genres remain unaffected
+    for (const [genre, attirePhrase] of [
+      [
+        "steampunk",
+        "brass-buttoned waistcoat, monocle, pocket watch, and fountain pen",
+      ],
+      [
+        "pirate",
+        "weathered frock coat, silk cravat, and brass-mounted flintlock pistol",
+      ],
+      ["western", "wool waistcoat, leather holster, and six-shot revolver"],
+      [
+        "gothic-horror",
+        "tailcoat, top hat, pince-nez, and silver pocket watch",
+      ],
+      [
+        "contemporary",
+        "zippered jacket with breast pocket, necktie, and ballpoint pen",
+      ],
+    ] as const) {
+      const allowed = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(
+            `An adult female scholar in her thirties, lean build, wearing ${attirePhrase}, waist-up framing, eye-level angle, warm ambient light`,
+            genre.replaceAll("-", " "),
+          ),
+          identity: makeIdentity({
+            attireAndAccessories: attirePhrase,
+          }),
+        },
+        { ...scholarProposal, genre },
+        {
+          composition: {
+            ...BASE_COMPOSITION,
+            framing: "waist-up",
+          },
+        },
+      );
+      expect(allowed.ok).toBe(true);
+    }
+  });
 });
