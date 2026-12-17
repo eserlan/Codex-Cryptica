@@ -55,6 +55,8 @@ export const DEMOGRAPHIC_CUES = [
   "female",
   "male",
   "androgynous",
+  "child",
+  "teen",
   "young",
   "adult",
   "aged",
@@ -62,7 +64,13 @@ export const DEMOGRAPHIC_CUES = [
 export type DemographicCue = (typeof DEMOGRAPHIC_CUES)[number];
 
 const NPC_GENDER_CUES = new Set<string>(["female", "male", "androgynous"]);
-const NPC_AGE_CUES = new Set<string>(["young", "adult", "aged"]);
+const NPC_AGE_CUES = new Set<string>([
+  "child",
+  "teen",
+  "young",
+  "adult",
+  "aged",
+]);
 
 const demographicCueSchema = z.enum(DEMOGRAPHIC_CUES);
 

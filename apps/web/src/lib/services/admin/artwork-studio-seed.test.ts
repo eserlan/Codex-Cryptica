@@ -500,4 +500,104 @@ describe("NPC feature cue placement", () => {
       ),
     ).toContain("Too many cues");
   });
+
+  it("allows all canonical NPC age cues including child and teen through Studio asset validation", () => {
+    for (const ageCue of ["child", "teen", "young", "adult", "aged"] as const) {
+      const seed = gapToStudioSeed({
+        environment: "production",
+        genre: "fantasy",
+        gapKey: `gap-npc-age-${ageCue}`,
+        type: "npc",
+        requestedCues: ["urchin"],
+        demographicCues: ["female", ageCue],
+        matchedAssetId: null,
+        outcome: "missing",
+        identityHints: null,
+        hits: 1,
+        status: "open",
+        firstSeenAt: "2026-12-15T00:00:00Z",
+        lastSeenAt: "2026-12-15T00:00:00Z",
+      });
+      expect(seed.demographicCues).toEqual(["female", ageCue]);
+      const id = nextFreeId(seed, new Set());
+      const asset = buildStudioCatalogueAsset({
+        seed,
+        id,
+        alt: suggestedAlt(seed),
+        prompt: housePrompt(seed),
+        date: "2026-12-15",
+        preview: {
+          key: `adventure-artwork/${id}-preview.webp`,
+          url: `https://assets.codexcryptica.com/adventure-artwork/${id}-preview.webp`,
+          sha256: "a".repeat(64),
+          bytes: 12000,
+          width: 240,
+          height: 320,
+          existed: false,
+        },
+        display: {
+          key: `adventure-artwork/${id}-display.webp`,
+          url: `https://assets.codexcryptica.com/adventure-artwork/${id}-display.webp`,
+          sha256: "b".repeat(64),
+          bytes: 80000,
+          width: 768,
+          height: 1024,
+          existed: false,
+        },
+      });
+      expect(checkStudioAsset(asset, new Set())).toBeNull();
+      expect(validateOpenCatalogueAsset(asset).ok).toBe(true);
+    }
+
+    const invalidAgeAsset = buildStudioCatalogueAsset({
+      seed: {
+        key: "new:npc:fantasy",
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["urchin"],
+        demographicCues: ["female", "toddler"],
+        settingCues: [],
+        moodCues: [],
+        timeCues: [],
+        featureCues: [],
+        excludes: [],
+      },
+      id: "npc-fantasy-urchin-99",
+      alt: "Portrait of fantasy urchin.",
+      prompt: housePrompt({
+        key: "new:npc:fantasy",
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["urchin"],
+        demographicCues: ["female"],
+        settingCues: [],
+        moodCues: [],
+        timeCues: [],
+        featureCues: [],
+        excludes: [],
+      }),
+      date: "2026-12-15",
+      preview: {
+        key: "adventure-artwork/npc-fantasy-urchin-99-preview.webp",
+        url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-urchin-99-preview.webp",
+        sha256: "a".repeat(64),
+        bytes: 12000,
+        width: 240,
+        height: 320,
+        existed: false,
+      },
+      display: {
+        key: "adventure-artwork/npc-fantasy-urchin-99-display.webp",
+        url: "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-urchin-99-display.webp",
+        sha256: "b".repeat(64),
+        bytes: 80000,
+        width: 768,
+        height: 1024,
+        existed: false,
+      },
+    });
+    expect(checkStudioAsset(invalidAgeAsset, new Set())).toContain(
+      "Invalid NPC demographic cues",
+    );
+  });
 });

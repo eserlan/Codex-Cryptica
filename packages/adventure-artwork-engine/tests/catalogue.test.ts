@@ -173,6 +173,8 @@ it("accepts demographic gender and age cues on npc assets and normalizes synonym
     "female",
     "male",
     "androgynous",
+    "child",
+    "teen",
     "young",
     "adult",
     "aged",
@@ -181,7 +183,7 @@ it("accepts demographic gender and age cues on npc assets and normalizes synonym
   }
   expect(
     normalizeArtworkCues(["woman", "youth", "elderly", "non-binary"]),
-  ).toEqual(["female", "young", "aged", "androgynous"]);
+  ).toEqual(["female", "teen", "aged", "androgynous"]);
   const parsed = parseCatalogue([
     {
       ...asset,

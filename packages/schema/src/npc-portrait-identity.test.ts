@@ -1955,4 +1955,182 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       expect(systemPrompt).not.toContain("Arcane school visual language");
     }
   });
+
+  it("validates child age axis and rejects conflicting adult or elder descriptors", () => {
+    const childProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "urchin",
+      requiredPrimary: ["urchin"],
+      requiredDemographic: ["female", "child"],
+      optionalCues: [],
+    };
+    const childComposition = {
+      ...BASE_COMPOSITION,
+      age: "child" as const,
+      framing: "three-quarter" as const,
+    };
+
+    for (const [apparentAge, promptBody] of [
+      [
+        "9-year-old child",
+        "A 9-year-old female child urchin in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged 9",
+        "A female child urchin aged 9 in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged nine",
+        "A female child urchin aged nine in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      expect(
+        validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(promptBody),
+            identity: makeIdentity({
+              apparentAge,
+              attireAndAccessories:
+                "patched wool tunic and worn leather satchel",
+            }),
+          },
+          childProposal,
+          { composition: childComposition },
+        ).ok,
+      ).toBe(true);
+    }
+
+    for (const conflictTerm of [
+      "adult",
+      "middle-aged",
+      "elder",
+      "elderly",
+      "aged",
+      "aged face",
+      "aged 16",
+      "aged 70",
+      "twenties",
+      "20s",
+      "thirties",
+      "30s",
+      "forties",
+      "40s",
+      "fifties",
+      "50s",
+      "sixties",
+      "60s",
+      "seventies",
+      "70s",
+      "eighties",
+      "80s",
+      "geriatric",
+    ]) {
+      const res = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(
+            `A female urchin in a patched wool tunic (${conflictTerm}), lean wiry build, three-quarter framing, eye-level angle`,
+          ),
+          identity: makeIdentity({
+            apparentAge: conflictTerm,
+            attireAndAccessories: "patched wool tunic and worn leather satchel",
+          }),
+        },
+        childProposal,
+        { composition: childComposition },
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.issues.join(" ")).toContain('age axis "child"');
+      }
+    }
+  });
+
+  it("validates teen age axis and rejects conflicting child, middle-aged, or elder descriptors", () => {
+    const teenProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "courier",
+      requiredPrimary: ["courier"],
+      requiredDemographic: ["male", "teen"],
+      optionalCues: [],
+    };
+    const teenComposition = {
+      ...BASE_COMPOSITION,
+      age: "teen" as const,
+      genderPresentation: "male" as const,
+      framing: "three-quarter" as const,
+    };
+
+    for (const [apparentAge, promptBody] of [
+      [
+        "16-year-old teenager",
+        "A 16-year-old male teenager working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged 16",
+        "A male teenager aged 16 working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged sixteen",
+        "A male teenager aged sixteen working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      expect(
+        validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(promptBody),
+            identity: makeIdentity({
+              apparentAge,
+              presentation: "male",
+              attireAndAccessories: "weathered leather cloak and messenger bag",
+            }),
+          },
+          teenProposal,
+          { composition: teenComposition },
+        ).ok,
+      ).toBe(true);
+    }
+
+    for (const conflictTerm of [
+      "child",
+      "middle-aged",
+      "elder",
+      "elderly",
+      "aged",
+      "aged face",
+      "aged 9",
+      "aged 35",
+      "thirties",
+      "30s",
+      "forties",
+      "40s",
+      "fifties",
+      "50s",
+      "sixties",
+      "60s",
+      "seventies",
+      "70s",
+      "eighties",
+      "80s",
+      "geriatric",
+    ]) {
+      const res = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(
+            `A male courier in a leather cloak (${conflictTerm}), lean wiry build, three-quarter framing, eye-level angle`,
+          ),
+          identity: makeIdentity({
+            apparentAge: conflictTerm,
+            presentation: "male",
+            attireAndAccessories: "weathered leather cloak and messenger bag",
+          }),
+        },
+        teenProposal,
+        { composition: teenComposition },
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.issues.join(" ")).toContain('age axis "teen"');
+      }
+    }
+  });
 });
