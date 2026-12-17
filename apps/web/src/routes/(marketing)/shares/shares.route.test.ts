@@ -228,4 +228,96 @@ describe("/shares public gallery route", () => {
       "/shares?generator=npc&theme=fantasy&q=Mara",
     );
   });
+
+  it("discards stale in-flight Load more responses when route filters change", async () => {
+    let resolveStale!: (value: {
+      items: unknown[];
+      cursor: string | null;
+    }) => void;
+    listPublicMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStale = resolve;
+        }),
+    );
+
+    const view = render(Page, {
+      props: {
+        data: {
+          query: { generator: "npc", theme: "", q: "" },
+          cursor: "0|2026-12-16T12:00:00.000Z|npc-mara-venn-abc123",
+          error: "",
+          items: [
+            {
+              shareId: "npc-mara-venn-abc123",
+              generatorId: "npc",
+              title: "Mara Venn",
+              createdAt: "2026-12-16T12:00:00.000Z",
+              viewCount: 9,
+              featured: false,
+              metadata: {
+                description: "Watchful trail guide.",
+                theme: "fantasy",
+                labels: ["npc"],
+                generatorPath: "/generators/npc",
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: /Load more/i }));
+
+    await view.rerender({
+      data: {
+        query: { generator: "tavern", theme: "", q: "" },
+        cursor: null,
+        error: "",
+        items: [
+          {
+            shareId: "tavern-copper-kettle-111111",
+            generatorId: "tavern",
+            title: "The Copper Kettle",
+            createdAt: "2026-12-16T13:00:00.000Z",
+            viewCount: 3,
+            featured: false,
+            metadata: {
+              description: "Warm hearth by the docks.",
+              theme: "fantasy",
+              labels: ["tavern"],
+              generatorPath: "/generators/tavern",
+            },
+          },
+        ],
+      },
+    });
+
+    resolveStale({
+      items: [
+        {
+          shareId: "npc-stale-page-2-999999",
+          generatorId: "npc",
+          title: "Stale NPC Result",
+          createdAt: "2026-12-14T10:00:00.000Z",
+          viewCount: 1,
+          featured: false,
+          metadata: {
+            description: "Should never appear under tavern filter.",
+            theme: "fantasy",
+            labels: ["npc"],
+            generatorPath: "/generators/npc",
+          },
+        },
+      ],
+      cursor: "stale-cursor-2",
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.getByText("The Copper Kettle")).toBeTruthy();
+    expect(screen.queryByText("Stale NPC Result")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Load more/i })).toBeNull();
+  });
 });

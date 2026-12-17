@@ -59,6 +59,37 @@ function pickDefined<T>(...candidates: (T | undefined)[]): T | undefined {
   return candidates.find((value) => value !== undefined);
 }
 
+function needsMetadataHydration(item: SharedGeneratorItem): boolean {
+  return (
+    item.hasDescriptiveMetadata === false ||
+    item.isPublic === undefined ||
+    item.moderationStatus === undefined
+  );
+}
+
+function sharesSyncFieldsDiffer(
+  current: SharedGeneratorItem,
+  next: SharedGeneratorItem,
+): boolean {
+  return (
+    current.title !== next.title ||
+    current.generatorId !== next.generatorId ||
+    current.generatorTitle !== next.generatorTitle ||
+    current.hasDescriptiveMetadata !== next.hasDescriptiveMetadata ||
+    current.excerpt !== next.excerpt ||
+    current.isPublic !== next.isPublic ||
+    current.moderationStatus !== next.moderationStatus
+  );
+}
+
+function selectSharesToSync(
+  shares: SharedGeneratorItem[],
+): SharedGeneratorItem[] {
+  const incomplete = shares.filter(needsMetadataHydration);
+  const complete = shares.filter((item) => !needsMetadataHydration(item));
+  return [...incomplete, ...complete].slice(0, 25);
+}
+
 function mergeSyncedShare(
   item: SharedGeneratorItem,
   remote: GeneratorShare,
@@ -314,17 +345,35 @@ export class MyStuffService {
   }
 
   async syncSharedMetadata(): Promise<boolean> {
-    const initialShares = this.getSharedGenerators();
-    const toSync = initialShares
-      .filter(
-        (item) =>
-          item.hasDescriptiveMetadata === false ||
-          item.isPublic === undefined ||
-          item.moderationStatus === undefined,
-      )
-      .slice(0, 25);
+    const toSync = selectSharesToSync(this.getSharedGenerators());
     if (toSync.length === 0) return false;
 
+    const updates = await this.fetchSharePreviews(toSync);
+    if (updates.size === 0) return false;
+
+    const latestShares = this.getSharedGenerators();
+    let changed = false;
+    const nextShares = latestShares.map((item) => {
+      const remote = updates.get(item.shareId);
+      if (!remote) return item;
+      const merged = mergeSyncedShare(item, remote);
+      if (!sharesSyncFieldsDiffer(item, merged)) return item;
+      changed = true;
+      return merged;
+    });
+
+    if (!changed) return false;
+    try {
+      this.storage.setItem(LOCAL_SHARES_KEY, JSON.stringify(nextShares));
+    } catch {
+      return false;
+    }
+    return true;
+  }
+
+  private async fetchSharePreviews(
+    toSync: SharedGeneratorItem[],
+  ): Promise<Map<string, GeneratorShare>> {
     const updates = new Map<string, GeneratorShare>();
     const concurrency = 4;
     for (let index = 0; index < toSync.length; index += concurrency) {
@@ -344,25 +393,7 @@ export class MyStuffService {
         }
       }
     }
-
-    if (updates.size === 0) return false;
-
-    const latestShares = this.getSharedGenerators();
-    let changed = false;
-    const nextShares = latestShares.map((item) => {
-      const remote = updates.get(item.shareId);
-      if (!remote) return item;
-      changed = true;
-      return mergeSyncedShare(item, remote);
-    });
-
-    if (!changed) return false;
-    try {
-      this.storage.setItem(LOCAL_SHARES_KEY, JSON.stringify(nextShares));
-    } catch {
-      return false;
-    }
-    return true;
+    return updates;
   }
 }
 

@@ -470,4 +470,80 @@ describe("MyStuffService", () => {
       hasDescriptiveMetadata: true,
     });
   });
+
+  it("refreshes moderation state for already-hydrated shares without rewriting unchanged records", async () => {
+    const storage = new MockStorage();
+    const initialRecord = {
+      shareId: "hydrated-1",
+      title: "Misty Keep",
+      generatorId: "dungeon",
+      generatorTitle: "Dungeon Generator",
+      hasDescriptiveMetadata: true,
+      createdAt: "2026-12-16T10:00:00.000Z",
+      url: "https://codexcryptica.com/share/hydrated-1",
+      excerpt: "A fog-wrapped fortress.",
+      isPublic: true,
+      moderationStatus: "approved",
+    };
+    storage.setItem(LOCAL_SHARES_KEY, JSON.stringify([initialRecord]));
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            shareId: "hydrated-1",
+            generatorId: "dungeon",
+            title: "Misty Keep",
+            content: "# Misty Keep",
+            createdAt: "2026-12-16T10:00:00.000Z",
+            isPublic: true,
+            moderationStatus: "approved",
+            metadata: {
+              generatorPath: "/generators/dungeon",
+              description: "A fog-wrapped fortress.",
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            shareId: "hydrated-1",
+            generatorId: "dungeon",
+            title: "Misty Keep",
+            content: "# Misty Keep",
+            createdAt: "2026-12-16T10:00:00.000Z",
+            isPublic: true,
+            moderationStatus: "hidden",
+            metadata: {
+              generatorPath: "/generators/dungeon",
+              description: "A fog-wrapped fortress.",
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const setItemSpy = vi.spyOn(storage, "setItem");
+    const service = new MyStuffService({
+      storage,
+      fetch: fetchMock as any,
+      baseUrl: "https://mock-proxy.workers.dev",
+    });
+
+    // First sync: remote matches local -> returns false without unnecessary write
+    await expect(service.syncSharedMetadata()).resolves.toBe(false);
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // Second sync: moderator hid the share -> updates local moderationStatus
+    await expect(service.syncSharedMetadata()).resolves.toBe(true);
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
+    expect(service.getSharedGenerators()[0]).toMatchObject({
+      shareId: "hydrated-1",
+      isPublic: true,
+      moderationStatus: "hidden",
+    });
+  });
 });

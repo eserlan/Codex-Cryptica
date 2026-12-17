@@ -19,12 +19,15 @@
   let cursor = $state<string | null>(null);
   let loadingMore = $state(false);
   let loadMoreError = $state("");
+  let loadEpoch = 0;
 
   const hasActiveFilters = $derived(
     Boolean(data.query.generator || data.query.theme || data.query.q),
   );
 
   $effect(() => {
+    loadEpoch += 1;
+    loadingMore = false;
     generator = data.query.generator;
     theme = data.query.theme;
     q = data.query.q;
@@ -46,6 +49,7 @@
 
   async function handleLoadMore() {
     if (!cursor || loadingMore) return;
+    const epoch = ++loadEpoch;
     loadingMore = true;
     loadMoreError = "";
     try {
@@ -55,6 +59,7 @@
         q: data.query.q || undefined,
         cursor,
       });
+      if (epoch !== loadEpoch) return;
       const existingIds = new Set(items.map((item) => item.shareId));
       const appended = next.items.filter(
         (item) => !existingIds.has(item.shareId),
@@ -62,9 +67,12 @@
       items = [...items, ...appended];
       cursor = next.cursor;
     } catch {
+      if (epoch !== loadEpoch) return;
       loadMoreError = "Could not load more shared results. Try again.";
     } finally {
-      loadingMore = false;
+      if (epoch === loadEpoch) {
+        loadingMore = false;
+      }
     }
   }
 </script>
