@@ -1,8 +1,8 @@
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 import type { SessionEntity } from "generator-engine/session-hub-helpers";
 import { generatorShareService } from "#lib/services/sharing/GeneratorShareService.js";
-import { myStuffService } from "#lib/services/my-stuff/my-stuff-service.js";
-import { GENERATOR_CATALOGUE } from "#lib/content/generator-catalogue.js";
+import { recordSharedGeneratorInStorage } from "#lib/services/my-stuff/local-shares-storage.js";
+import { browserStorage, systemClock } from "#lib/utils/runtime-deps.js";
 import {
   trackGeneratorShareCreated,
   trackGeneratorShareLinkCopied,
@@ -31,11 +31,7 @@ export function useGeneratorSharing(deps: {
 }) {
   const pageSharing = createGeneratorPageSharing({
     getGeneratorType: deps.getGeneratorType,
-    getGeneratorTitle: () =>
-      deps.getGeneratorTitle?.() ??
-      GENERATOR_CATALOGUE.find(
-        (entry) => entry.slug === deps.getGeneratorType(),
-      )?.label,
+    getGeneratorTitle: () => deps.getGeneratorTitle?.(),
     getTheme: deps.getTheme,
     getWorldTheme: deps.getWorldTheme,
     getCanonicalPath: deps.getCanonicalPath,
@@ -43,7 +39,8 @@ export function useGeneratorSharing(deps: {
     createShare: (input) => generatorShareService.create(input),
     revokeShare: (shareId) => generatorShareService.revoke(shareId),
     onShareCreated: trackGeneratorShareCreated,
-    onRecordShare: (item) => myStuffService.recordSharedGenerator(item),
+    onRecordShare: (item) =>
+      recordSharedGeneratorInStorage(browserStorage, systemClock, item),
   });
 
   function tracking(source: GeneratorShareSource) {

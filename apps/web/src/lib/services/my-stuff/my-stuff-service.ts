@@ -1,11 +1,10 @@
 import { getAnswerSummary } from "#lib/content/answers/metadata-registry.js";
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 import { GENERATOR_CATALOGUE } from "#lib/content/generator-catalogue.js";
-import {
-  ShareModerationStatusSchema,
-  type GeneratorShare,
-  type GeneratorShareVisibilityResponse,
-  type ShareModerationStatus,
+import type {
+  GeneratorShare,
+  GeneratorShareVisibilityResponse,
+  ShareModerationStatus,
 } from "schema";
 import {
   browserStorage,
@@ -13,12 +12,16 @@ import {
   type StorageLike,
   type Clock,
 } from "#lib/utils/runtime-deps.js";
-import { buildAbsoluteUrl } from "#lib/seo/site.js";
+import {
+  LOCAL_SHARES_KEY,
+  MANAGEMENT_TOKENS_KEY,
+  readStoredSharedGenerators,
+  recordSharedGeneratorInStorage,
+} from "./local-shares-storage";
 import type { LikedAnswerItem, SharedGeneratorItem } from "./types";
 
 export const ANSWER_FEEDBACK_PREFIX = "codex_answer_feedback_";
-export const LOCAL_SHARES_KEY = "codex_local_generator_shares";
-export const MANAGEMENT_TOKENS_KEY = "codex_generator_share_management_tokens";
+export { LOCAL_SHARES_KEY, MANAGEMENT_TOKENS_KEY };
 
 const CATEGORY_LABELS: Record<string, string> = {
   "getting-started": "Getting Started",
@@ -50,75 +53,6 @@ function getAllStorageKeys(storage: StorageLike): string[] {
     return (storage as any).keys();
   }
   return [];
-}
-
-function readTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value : undefined;
-}
-
-function readStoredShareUrl(url: unknown, shareId: string): string {
-  return typeof url === "string" && /^https?:\/\//i.test(url)
-    ? url
-    : buildAbsoluteUrl(`/share/${encodeURIComponent(shareId)}`);
-}
-
-function resolveDescriptiveMetadataFlag(
-  record: Record<string, unknown>,
-  generatorTitle: string | undefined,
-): boolean {
-  if (record.hasDescriptiveMetadata === false) return false;
-  const hasTitle = Boolean(readTrimmedString(record.title));
-  const hasGenerator =
-    Boolean(generatorTitle) || Boolean(readTrimmedString(record.generatorId));
-  return hasTitle && hasGenerator;
-}
-
-function readStoredShareVisibility(
-  record: Record<string, unknown>,
-): Pick<SharedGeneratorItem, "isPublic" | "moderationStatus"> {
-  const modParsed = ShareModerationStatusSchema.safeParse(
-    record.moderationStatus,
-  );
-  return {
-    ...(typeof record.isPublic === "boolean"
-      ? { isPublic: record.isPublic }
-      : {}),
-    ...(modParsed.success ? { moderationStatus: modParsed.data } : {}),
-  };
-}
-
-function readOptionalString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function parseStoredShare(
-  item: unknown,
-  clock: Clock,
-): SharedGeneratorItem | null {
-  if (!item || typeof item !== "object") return null;
-
-  const record = item as Record<string, unknown>;
-  const shareId = readTrimmedString(record.shareId);
-  if (!shareId) return null;
-
-  const generatorTitle = readTrimmedString(record.generatorTitle);
-  return {
-    shareId,
-    title: readTrimmedString(record.title) ?? "Shared Generator Snapshot",
-    generatorId: readTrimmedString(record.generatorId) ?? "generator",
-    generatorTitle,
-    hasDescriptiveMetadata: resolveDescriptiveMetadataFlag(
-      record,
-      generatorTitle,
-    ),
-    createdAt:
-      readTrimmedString(record.createdAt) ??
-      new Date(clock.now()).toISOString(),
-    url: readStoredShareUrl(record.url, shareId),
-    excerpt: readOptionalString(record.excerpt),
-    managementToken: readOptionalString(record.managementToken),
-    ...readStoredShareVisibility(record),
-  };
 }
 
 function pickDefined<T>(...candidates: (T | undefined)[]): T | undefined {
@@ -236,67 +170,11 @@ export class MyStuffService {
   }
 
   getSharedGenerators(): SharedGeneratorItem[] {
-    const items: SharedGeneratorItem[] = [];
-    const seenShareIds = new Set<string>();
-
-    // 1. Read explicitly stored generator share records
-    const rawShares = this.storage.getItem(LOCAL_SHARES_KEY);
-    if (rawShares) {
-      try {
-        const parsed = JSON.parse(rawShares);
-        if (Array.isArray(parsed)) {
-          for (const item of parsed) {
-            const share = parseStoredShare(item, this.clock);
-            if (!share) continue;
-            items.push(share);
-            seenShareIds.add(share.shareId);
-          }
-        }
-      } catch {
-        // Ignore unparseable records
-      }
-    }
-
-    // 2. Cross-reference management tokens (from #2916) that may not be in local shares
-    const rawTokens = this.storage.getItem(MANAGEMENT_TOKENS_KEY);
-    if (rawTokens) {
-      try {
-        const parsedTokens = JSON.parse(rawTokens);
-        if (parsedTokens && typeof parsedTokens === "object") {
-          for (const [shareId, token] of Object.entries(parsedTokens)) {
-            if (!seenShareIds.has(shareId) && typeof token === "string") {
-              items.push({
-                shareId,
-                title: "Shared Result",
-                generatorId: "generator",
-                hasDescriptiveMetadata: false,
-                createdAt: new Date(this.clock.now()).toISOString(),
-                url: buildAbsoluteUrl(`/share/${shareId}`),
-                managementToken: token,
-              });
-              seenShareIds.add(shareId);
-            }
-          }
-        }
-      } catch {
-        // Ignore unparseable tokens
-      }
-    }
-
-    // Sort newest first
-    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return readStoredSharedGenerators(this.storage, this.clock);
   }
 
   recordSharedGenerator(item: SharedGeneratorItem): void {
-    const shares = this.getSharedGenerators().filter(
-      (s) => s.shareId !== item.shareId,
-    );
-    shares.unshift(item);
-    try {
-      this.storage.setItem(LOCAL_SHARES_KEY, JSON.stringify(shares));
-    } catch {
-      // Ignore quota error
-    }
+    recordSharedGeneratorInStorage(this.storage, this.clock, item);
   }
 
   async revokeSharedGenerator(shareId: string): Promise<boolean> {
