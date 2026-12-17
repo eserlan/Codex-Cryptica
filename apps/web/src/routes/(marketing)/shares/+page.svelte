@@ -6,6 +6,7 @@
   import ShareGalleryCard from "#lib/components/sharing/ShareGalleryCard.svelte";
   import ShareGalleryEmptyState from "#lib/components/sharing/ShareGalleryEmptyState.svelte";
   import ShareGalleryFilters from "#lib/components/sharing/ShareGalleryFilters.svelte";
+  import ShareGalleryPagination from "#lib/components/sharing/ShareGalleryPagination.svelte";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
   import { generatorShareService } from "#lib/services/sharing/GeneratorShareService.js";
   import type { PageData } from "./$types";
@@ -133,44 +134,23 @@
           Retry
         </button>
       </div>
-    {:else if items.length === 0}
-      <ShareGalleryEmptyState {hasActiveFilters} />
     {:else}
-      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {#each items as item (item.shareId)}
-          <ShareGalleryCard {item} />
-        {/each}
-      </div>
-
-      {#if loadMoreError}
-        <p
-          role="alert"
-          class="rounded-lg border border-theme-border bg-theme-surface px-4 py-3 text-sm text-theme-text"
-        >
-          {loadMoreError}
-        </p>
-      {/if}
-
-      {#if cursor}
-        <div class="flex justify-center pt-2">
-          <button
-            type="button"
-            onclick={() => void handleLoadMore()}
-            disabled={loadingMore}
-            class="inline-flex items-center gap-2 rounded-lg border border-theme-text bg-theme-surface px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-theme-text transition hover:bg-theme-bg disabled:cursor-not-allowed"
-          >
-            {#if loadingMore}
-              <span
-                class="icon-[lucide--loader-2] h-4 w-4 animate-spin"
-                aria-hidden="true"
-              ></span>
-              Loading…
-            {:else}
-              Load more
-            {/if}
-          </button>
+      {#if items.length === 0}
+        <ShareGalleryEmptyState {hasActiveFilters} />
+      {:else}
+        <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {#each items as item (item.shareId)}
+            <ShareGalleryCard {item} />
+          {/each}
         </div>
       {/if}
+
+      <ShareGalleryPagination
+        {cursor}
+        {loadingMore}
+        {loadMoreError}
+        onLoadMore={() => void handleLoadMore()}
+      />
     {/if}
   </div>
 </main>

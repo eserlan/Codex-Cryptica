@@ -1056,4 +1056,83 @@ describe("generator share worker handlers", () => {
       sqlite.close();
     }
   });
+
+  it("scans past leading invalid metadata rows up to the batch bound and emits a valid cursor", async () => {
+    const { env, sqlite } = createTestEnv();
+    try {
+      const insertRow = sqlite.prepare(`
+        INSERT INTO generator_shares (
+          share_id, generator_id, title, title_search, content, metadata_json, theme,
+          management_token_hash, created_at, revoked_at, view_count, is_public, moderation_status, featured
+        ) VALUES (?, 'npc', ?, ?, '# Body', ?, 'fantasy', 'hash', ?, NULL, 0, 1, 'approved', 0)
+      `);
+
+      // Seed 6 corrupt leading rows followed by 2 valid older shares
+      for (let i = 1; i <= 6; i++) {
+        insertRow.run(
+          `npc-corrupt-${i}`,
+          `Corrupt ${i}`,
+          `corrupt ${i}`,
+          '{"broken":true}',
+          `2026-12-16T12:00:0${9 - i}.000Z`,
+        );
+      }
+      insertRow.run(
+        "npc-valid-newer-1",
+        "Valid Newer",
+        "valid newer",
+        JSON.stringify({ generatorPath: "/generators/npc", theme: "fantasy" }),
+        "2026-12-16T11:00:00.000Z",
+      );
+      insertRow.run(
+        "npc-valid-older-2",
+        "Valid Older",
+        "valid older",
+        JSON.stringify({ generatorPath: "/generators/npc", theme: "fantasy" }),
+        "2026-12-16T10:00:00.000Z",
+      );
+
+      // With limit=2, 2 rows per batch x 5 batches reaches both valid rows in one response.
+      const res2 = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public?limit=2"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      expect(res2?.status).toBe(200);
+      const body2 = PublicShareGalleryResponseSchema.parse(await res2?.json());
+      expect(body2.items.map((item) => item.shareId)).toEqual([
+        "npc-valid-newer-1",
+        "npc-valid-older-2",
+      ]);
+      expect(body2.cursor).toBeNull();
+
+      // With limit=1 (5 batches = 5 rows), corrupt-1..5 exhausts the scan bound
+      // and returns an empty items page with a non-null continuation cursor.
+      const res1 = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public?limit=1"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const body1 = PublicShareGalleryResponseSchema.parse(await res1?.json());
+      expect(body1.items).toEqual([]);
+      expect(body1.cursor).toBeTruthy();
+
+      const nextRes1 = await handleGeneratorSharesRoute(
+        request(
+          "GET",
+          `/api/generator-shares/public?limit=1&cursor=${encodeURIComponent(body1.cursor!)}`,
+        ),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const nextBody1 = PublicShareGalleryResponseSchema.parse(
+        await nextRes1?.json(),
+      );
+      expect(nextBody1.items.map((item) => item.shareId)).toEqual([
+        "npc-valid-newer-1",
+      ]);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

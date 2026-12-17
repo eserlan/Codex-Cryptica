@@ -141,6 +141,52 @@ function toGalleryItem(row: PublicGalleryRow): PublicShareGalleryItem | null {
   }
 }
 
+const MAX_GALLERY_SCAN_BATCHES = 5;
+
+function encodeCursor(row: PublicGalleryRow): string {
+  return `${row.featured ? 1 : 0}|${row.created_at}|${row.share_id}`;
+}
+
+async function queryPublicGalleryBatch(
+  db: D1DatabaseLike,
+  baseClauses: string[],
+  baseBindings: unknown[],
+  cursor: string | null,
+  batchLimit: number,
+): Promise<{
+  items: PublicShareGalleryItem[];
+  nextCursor: string | null;
+}> {
+  const clauses = [...baseClauses];
+  const bindings = [...baseBindings];
+  if (cursor && !appendGalleryCursorCondition(cursor, clauses, bindings)) {
+    return { items: [], nextCursor: null };
+  }
+
+  const { results } = await db
+    .prepare(
+      `SELECT share_id, generator_id, title, metadata_json, created_at, view_count, featured
+       FROM generator_shares
+       WHERE ${clauses.join(" AND ")}
+       ORDER BY featured DESC, created_at DESC, share_id DESC
+       LIMIT ?`,
+    )
+    .bind(...bindings, batchLimit + 1)
+    .all<PublicGalleryRow>();
+
+  const hasMore = results.length > batchLimit;
+  const page = hasMore ? results.slice(0, batchLimit) : results;
+  const items = page
+    .map(toGalleryItem)
+    .filter((item): item is PublicShareGalleryItem => item !== null);
+  const last = hasMore ? page[page.length - 1] : undefined;
+
+  return {
+    items,
+    nextCursor: last ? encodeCursor(last) : null,
+  };
+}
+
 /**
  * GET /api/generator-shares/public — paginated, metadata-only public gallery.
  * Never returns `content`, `management_token_hash`, unlisted, hidden, or revoked rows.
@@ -160,44 +206,44 @@ export async function handleListPublicGeneratorShares(
   }
 
   const { generatorId, theme, q, cursor, limit } = parsed.data;
-  const clauses: string[] = [
+  const baseClauses: string[] = [
     "revoked_at IS NULL",
     "is_public = 1",
     "moderation_status = 'approved'",
   ];
-  const bindings: unknown[] = [];
+  const baseBindings: unknown[] = [];
+  appendShareFilterConditions(
+    { generatorId, theme, q },
+    baseClauses,
+    baseBindings,
+  );
 
-  appendShareFilterConditions({ generatorId, theme, q }, clauses, bindings);
-
-  if (cursor && !appendGalleryCursorCondition(cursor, clauses, bindings)) {
+  if (cursor && !parseCursor(cursor)) {
     return galleryError(request, "Invalid cursor", 400);
   }
 
   try {
-    const { results } = await db
-      .prepare(
-        `SELECT share_id, generator_id, title, metadata_json, created_at, view_count, featured
-         FROM generator_shares
-         WHERE ${clauses.join(" AND ")}
-         ORDER BY featured DESC, created_at DESC, share_id DESC
-         LIMIT ?`,
-      )
-      .bind(...bindings, limit + 1)
-      .all<PublicGalleryRow>();
+    const items: PublicShareGalleryItem[] = [];
+    let scanCursor: string | null = cursor ?? null;
 
-    const hasMore = results.length > limit;
-    const page = hasMore ? results.slice(0, limit) : results;
-    const items = page
-      .map(toGalleryItem)
-      .filter((item): item is PublicShareGalleryItem => item !== null);
-    const last = hasMore ? page[page.length - 1] : undefined;
+    for (let batch = 0; batch < MAX_GALLERY_SCAN_BATCHES; batch++) {
+      const remaining = limit - items.length;
+      const result = await queryPublicGalleryBatch(
+        db,
+        baseClauses,
+        baseBindings,
+        scanCursor,
+        remaining,
+      );
+      items.push(...result.items);
+      scanCursor = result.nextCursor;
+      if (items.length >= limit || !scanCursor) break;
+    }
 
     return new Response(
       JSON.stringify({
         items,
-        cursor: last
-          ? `${last.featured ? 1 : 0}|${last.created_at}|${last.share_id}`
-          : null,
+        cursor: scanCursor,
       }),
       {
         status: 200,

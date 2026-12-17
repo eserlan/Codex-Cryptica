@@ -320,4 +320,43 @@ describe("/shares public gallery route", () => {
     expect(screen.queryByText("Stale NPC Result")).toBeNull();
     expect(screen.queryByRole("button", { name: /Load more/i })).toBeNull();
   });
+
+  it("keeps Load more available when a page returns empty items with a continuation cursor", async () => {
+    listPublicMock.mockResolvedValueOnce({
+      items: [
+        {
+          shareId: "npc-recovered-444444",
+          generatorId: "npc",
+          title: "Recovered Wanderer",
+          createdAt: "2026-12-15T09:00:00.000Z",
+          viewCount: 1,
+          featured: false,
+          metadata: {
+            description: "Found on continuation page.",
+            theme: "fantasy",
+            labels: ["npc"],
+            generatorPath: "/generators/npc",
+          },
+        },
+      ],
+      cursor: null,
+    });
+
+    render(Page, {
+      props: {
+        data: {
+          query: { generator: "", theme: "", q: "" },
+          cursor: "0|2026-12-16T12:00:00.000Z|npc-corrupt-5",
+          error: "",
+          items: [],
+        },
+      },
+    });
+
+    const loadMoreBtn = screen.getByRole("button", { name: /Load more/i });
+    expect(loadMoreBtn).toBeTruthy();
+    await fireEvent.click(loadMoreBtn);
+
+    expect(await screen.findByText("Recovered Wanderer")).toBeTruthy();
+  });
 });
