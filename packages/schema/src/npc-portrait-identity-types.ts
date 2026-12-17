@@ -110,6 +110,15 @@ export function genreStyleBucket(genre: string): GenreStyleBucket {
   return TECH_GENRES.has(genre.trim().toLowerCase()) ? "tech" : "historical";
 }
 
+const MEDIEVAL_FANTASY_GENRES = new Set(["fantasy", "dark-fantasy"]);
+
+/** True when a genre slug expects pre-industrial medieval-fantasy attire, props, and arms. */
+export function isMedievalFantasyGenre(genre: string | undefined): boolean {
+  return Boolean(
+    genre && MEDIEVAL_FANTASY_GENRES.has(genre.trim().toLowerCase()),
+  );
+}
+
 export const PORTRAIT_ANCESTRY_TOKENS = new Set([
   "human",
   "elf",

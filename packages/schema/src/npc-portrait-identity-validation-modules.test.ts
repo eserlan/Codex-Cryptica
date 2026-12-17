@@ -147,6 +147,30 @@ describe("extracted portrait validation modules", () => {
     expect(run("A female scribe with a smartphone")).toEqual([
       "Prompt includes modern/cyberpunk gear in a historical genre",
     ]);
+
+    const runGenre = (text: string, genre?: string) =>
+      collect((issues) =>
+        checkPromptCompositionAndGenre(
+          text,
+          { composition: context.composition },
+          "historical",
+          new Set<string>(),
+          issues,
+          genre,
+        ),
+      );
+    expect(runGenre("A female scribe in a waistcoat", "fantasy")).toEqual([
+      "Prompt includes post-medieval Victorian/modern tailoring, stationery, or firearm anachronisms in a medieval fantasy genre",
+    ]);
+    expect(
+      runGenre("A female scribe with a flintlock", "dark-fantasy"),
+    ).toEqual([
+      "Prompt includes post-medieval Victorian/modern tailoring, stationery, or firearm anachronisms in a medieval fantasy genre",
+    ]);
+    expect(runGenre("A female scribe in a waistcoat", "steampunk")).toEqual([]);
+    expect(runGenre("A female scribe with a flintlock", "pirate")).toEqual([]);
+    expect(runGenre("A female scribe with a revolver", "western")).toEqual([]);
+    expect(runGenre("A female scribe in a waistcoat")).toEqual([]);
   });
 
   it("allows requested mixed hair colours and rejects overrides and unrequested baldness", () => {

@@ -1,4 +1,5 @@
 import {
+  isMedievalFantasyGenre,
   type GenreStyleBucket,
   type IdentityValidationContext,
 } from "./npc-portrait-identity-types";
@@ -8,6 +9,7 @@ import {
   PHYSIQUE_CONFLICTS,
   HISTORICAL_TECH_GEAR_RE,
   TECH_MEDIEVAL_GEAR_RE,
+  FANTASY_ERA_ANACHRONISM_RE,
   BEARD_TERMS_RE,
   TIGHT_CROP_OUT_OF_FRAME_RE,
   BOOTS_RE,
@@ -144,6 +146,7 @@ function checkPromptCameraLightingGenre(
   genreBucket: GenreStyleBucket,
   tokens: ReadonlySet<string>,
   issues: string[],
+  genre?: string,
 ): void {
   const camConflict = composition.cameraAngle
     ? CAMERA_ANGLE_CONFLICTS[composition.cameraAngle]
@@ -162,6 +165,14 @@ function checkPromptCameraLightingGenre(
   }
   const genreConflict = GENRE_GEAR_CONFLICTS[genreBucket];
   if (genreConflict?.pattern.test(prompt)) issues.push(genreConflict.message);
+  if (
+    isMedievalFantasyGenre(genre) &&
+    FANTASY_ERA_ANACHRONISM_RE.test(prompt)
+  ) {
+    issues.push(
+      "Prompt includes post-medieval Victorian/modern tailoring, stationery, or firearm anachronisms in a medieval fantasy genre",
+    );
+  }
 }
 
 export function checkPromptCompositionAndGenre(
@@ -170,6 +181,7 @@ export function checkPromptCompositionAndGenre(
   genreBucket: GenreStyleBucket,
   tokens: ReadonlySet<string>,
   issues: string[],
+  genre?: string,
 ): void {
   const { composition } = context;
   const axisChecks: readonly [RegExp | undefined, string][] = [
@@ -205,5 +217,6 @@ export function checkPromptCompositionAndGenre(
     genreBucket,
     tokens,
     issues,
+    genre,
   );
 }

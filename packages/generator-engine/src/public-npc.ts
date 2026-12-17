@@ -328,14 +328,15 @@ function pickWeightedDemographic(
 }
 
 function buildDemographicDirective(
-  campaignContext: string | undefined,
   role: string,
   background: string,
   rng: Rng,
 ): string {
-  const sourceText = [campaignContext, role, background]
-    .filter(Boolean)
-    .join(" ");
+  // Only the NPC's own role and background can rule a demographic in or out.
+  // Campaign context describes the wider setting and other characters, so the
+  // directive defers to it in words ("unless Campaign Context specifies
+  // otherwise") and leaves resolving it to the model.
+  const sourceText = `${role} ${background}`;
   const parts: string[] = [];
   if (!GENDER_CUE_PATTERN.test(sourceText)) {
     parts.push(pickWeightedDemographic(PRESENTATION_BUCKETS, rng));
@@ -395,12 +396,7 @@ export function buildNpcPrompt(
   const moralityLabel = moralityAnchor?.label ?? alignment;
   const themeLine = theme ? `- Genre/Theme: ${theme}\n` : "";
   const ancestryLine = isHumanOnly ? "" : `- Ancestry/Race: ${race}\n`;
-  const demographicLine = buildDemographicDirective(
-    campaignContext,
-    role,
-    background,
-    rng,
-  );
+  const demographicLine = buildDemographicDirective(role, background, rng);
 
   const userMessage = `Generate an NPC. Variation seed: ${varianceSeed}.
 ${themeLine}${ancestryLine}- Background: ${background}

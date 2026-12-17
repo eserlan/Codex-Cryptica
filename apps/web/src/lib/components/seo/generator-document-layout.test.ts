@@ -603,6 +603,50 @@ The mayor is skimming grain taxes and the harvest is already short.
     expect(layout.lore).toContain("### Possible Outcomes");
   });
 
+  it("promotes Escalation & Act Beats and Climax Crucible into layout.content while keeping GM sections in layout.lore", () => {
+    const layout = getGeneratorDocumentLayout({
+      type: "note",
+      kind: "adventure",
+      title: "The Shattered Causeway",
+      content:
+        "## Initial Situation\n**Cold Open:** Alarm bells sound across the bridge.\n\n## Primary Objective & Pressure\nHold the span until dawn.",
+      lore: [
+        "### Hidden Truth & Midpoint Turn",
+        "The bridge warden sold the keystone.",
+        "### Escalation & Act Beats",
+        "- **Act I**: Scouts cut the anchor ropes.",
+        "### Climax Crucible",
+        "- **Span Collapse (Keystone Arch)**: Both forces meet on the cracking arch.",
+        "### Complications & Escalating Pressures",
+        "- Rising floodwaters.",
+        "### Rewards & Stakes",
+        "- Charter of the river road.",
+        "### Possible Outcomes",
+        "- The span holds.",
+        "### Adventure Hooks",
+        "- A courier begs for escort.",
+        "### Unrecognized GM Note",
+        "- Keep this private in the rail.",
+      ].join("\n\n"),
+      labels: ["adventure", "event", "fantasy"],
+      status: "active",
+    });
+
+    expect(layout.content).toContain("### Escalation & Act Beats");
+    expect(layout.content).toContain("### Climax Crucible");
+    expect(layout.content).not.toContain("### Hidden Truth & Midpoint Turn");
+    expect(layout.content).not.toContain("### Possible Outcomes");
+
+    expect(layout.lore).toContain("### Hidden Truth & Midpoint Turn");
+    expect(layout.lore).toContain("### Complications & Escalating Pressures");
+    expect(layout.lore).toContain("### Rewards & Stakes");
+    expect(layout.lore).toContain("### Possible Outcomes");
+    expect(layout.lore).toContain("### Adventure Hooks");
+    expect(layout.lore).toContain("### Unrecognized GM Note");
+    expect(layout.lore).not.toContain("### Escalation & Act Beats");
+    expect(layout.lore).not.toContain("### Climax Crucible");
+  });
+
   it("keeps council-vote's quick-reference sections in the rail and moves the narrative payoff to the main document", () => {
     const layout = getGeneratorDocumentLayout({
       type: "event",

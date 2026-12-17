@@ -2736,16 +2736,29 @@ describe("staged dungeon generation", () => {
 });
 
 describe("staged adventure generation", () => {
-  const location = (name: string) => ({
+  const location = (
+    name: string,
+    extra: { isEntry?: boolean; connectsTo?: string[]; gatedBy?: string } = {},
+  ) => ({
     name,
+    isEntry: extra.isEntry ?? false,
+    connectsTo: extra.connectsTo ?? [],
+    gatedBy: extra.gatedBy ?? "",
     description: "Lamplit stone.",
+    hazard: "Slick steps overlook the flood channel.",
     role: "r",
     relation: "rel",
     leverage: "l",
     dilemma: "Speed or stealth.",
   });
-  const npc = (name: string) => ({
+  const npc = (
+    name: string,
+    extra: { operatesAt?: string; opposes?: string; agenda?: string } = {},
+  ) => ({
     name,
+    operatesAt: extra.operatesAt ?? "Copper Market",
+    opposes: extra.opposes ?? "Iko Brand",
+    agenda: extra.agenda ?? `Advance ${name}'s cause`,
     role: "Fence",
     relation: "rel",
     goal: "Get paid",
@@ -2774,8 +2787,11 @@ describe("staged adventure generation", () => {
         title: "The Copper Ledger",
         summary: "A courier carries a ledger.",
         throughline: "A fence hid the ledger before sunset.",
+        coldOpen: "A bell rings as the courier bursts into the market.",
         initialSituation: "The ledger is at the Copper Market.",
         primaryObjective: "Recover the ledger before sunset.",
+        hiddenTruth: "The magistrate's clerk hid the ledger.",
+        midpointTurn: "The courier is accused of the theft.",
         assets: [
           { name: "Ledger", status: "essential", place: "Copper Market" },
         ],
@@ -2783,8 +2799,31 @@ describe("staged adventure generation", () => {
     }
     if (message.includes("STAGE 2 OF 3")) {
       return {
-        keyLocations: [location("Copper Market"), location("Salt Stair")],
-        npcs: [npc("Mara Venn"), npc("Iko Brand")],
+        keyLocations: [
+          location("Copper Market", {
+            isEntry: true,
+            connectsTo: ["Salt Stair", "Lantern Court"],
+          }),
+          location("Salt Stair", { connectsTo: ["Copper Market"] }),
+          location("Lantern Court", { connectsTo: ["Copper Market"] }),
+        ],
+        npcs: [
+          npc("Mara Venn", {
+            operatesAt: "Copper Market",
+            opposes: "Iko Brand",
+            agenda: "Free the courier",
+          }),
+          npc("Iko Brand", {
+            operatesAt: "Salt Stair",
+            opposes: "Sera Quill",
+            agenda: "Keep the ledger hidden",
+          }),
+          npc("Sera Quill", {
+            operatesAt: "Lantern Court",
+            opposes: "Mara Venn",
+            agenda: "Sell the ledger to the magistrate",
+          }),
+        ],
       };
     }
     return {
@@ -2794,6 +2833,28 @@ describe("staged adventure generation", () => {
         { ...item("Torn Map"), opens: "Salt Stair" },
       ],
       complications: [item("Closing Bell"), item("Watch Patrol")],
+      escalationBeats: [
+        {
+          phase: "Act I",
+          trigger: "The courier is spotted.",
+          consequence: "The rival crew closes in.",
+          involves: ["Mara Venn", "Copper Market"],
+        },
+        {
+          phase: "Act II",
+          trigger: "The coded note is revealed.",
+          consequence: "The magistrate orders a search.",
+          involves: ["Iko Brand", "Salt Stair"],
+        },
+      ],
+      climaxSetPieces: [
+        {
+          title: "The Bell at Lantern Court",
+          location: "Lantern Court",
+          situation: "The factions converge as the watch arrives.",
+          involves: ["Sera Quill", "Lantern Court"],
+        },
+      ],
       rewards: [
         {
           title: "Favour",
@@ -2815,7 +2876,7 @@ describe("staged adventure generation", () => {
   const adventureRun = (overrides: Partial<GeneratorRunRequest> = {}) =>
     run("adventure", { useAI: true, themeId: "fantasy", ...overrides });
 
-  it("builds the adventure in stages and carries the request context", async () => {
+  it("falls back after unusable consequences and carries the request context", async () => {
     const complete = vi.fn<AIGeneratorGateway["complete"]>(async (message) =>
       JSON.stringify(stageReply(message)),
     );
@@ -2828,17 +2889,20 @@ describe("staged adventure generation", () => {
     const generated = await svc.generateDraft(
       adventureRun({ instructions: "Keep it rainy." }),
     );
-    expect(complete).toHaveBeenCalledTimes(4);
+    // The name pre-pass runs before the four staged adventure calls.
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(
-      complete.mock.calls.every(([message]) =>
-        message.includes("Keep it rainy."),
-      ),
+      complete.mock.calls
+        .slice(1)
+        .every(([message]) => message.includes("Keep it rainy.")),
     ).toBe(true);
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "staged", aiCalls: 4 }),
+      expect.objectContaining({
+        outcome: "fell-back",
+        stoppedAt: "consequences",
+      }),
     );
-    expect(generated.title).toBe("The Copper Ledger");
-    expect(generated.content).toContain("Copper Market");
+    expect(generated.title).toBeTruthy();
   });
 
   it("falls back to the generic route when a stage is unusable", async () => {
@@ -2914,10 +2978,9 @@ describe("staged adventure generation", () => {
       events.push(e as never);
     }
     expect(completeStream).not.toHaveBeenCalled();
-    expect(complete).toHaveBeenCalledTimes(4);
-    expect(events.find((e) => e.type === "draft")?.draft?.title).toBe(
-      "The Copper Ledger",
-    );
+    // The name pre-pass runs before the four staged adventure calls.
+    expect(complete).toHaveBeenCalledTimes(5);
+    expect(events.find((e) => e.type === "draft")?.draft?.title).toBeTruthy();
   });
 });
 

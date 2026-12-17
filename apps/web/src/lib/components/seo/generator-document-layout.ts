@@ -254,6 +254,18 @@ const LAYOUT_RULES: LayoutRule[] = [
     railSections: new Set(["At a Glance"]),
   },
   {
+    label: "adventure",
+    unrecognizedLoreToRail: true,
+    documentSections: new Set(["Escalation & Act Beats", "Climax Crucible"]),
+    railSections: new Set([
+      "Hidden Truth & Midpoint Turn",
+      "Complications & Escalating Pressures",
+      "Rewards & Stakes",
+      "Possible Outcomes",
+      "Adventure Hooks",
+    ]),
+  },
+  {
     label: "magic-system",
     unrecognizedLoreToRail: true,
     railSections: new Set([

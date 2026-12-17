@@ -11,6 +11,7 @@ import {
 } from "./adventure-staged";
 import { CONSISTENCY_CHECKS } from "./adventure-consistency";
 import { generateAdventureGraphTopology } from "./adventure/adventure-graph-generator";
+import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import {
   buildAdventurePrompt,
   type AdventureGeneratorOptions,
@@ -25,10 +26,16 @@ const SITUATION: Json = {
     "A river toll-house holds the proof that a mill guild poisoned the ford.",
   throughline:
     "Guildmaster Oren Pell fouled the ford to seize the toll, and the proof is split between his mill and the toll-house before the magistrate's audit.",
+  coldOpen:
+    "Torchlight flickers across poisoned floodwater as ferry bells clang the alarm.",
   initialSituation:
     "Two halves of a sealed assay are split: one at the Weir Mill, one in the Lantern Toll-House. The party are hired by the ferry folk.",
   primaryObjective:
     "Recover both halves of the assay before the audit at dawn, or the guild's claim stands.",
+  hiddenTruth:
+    "Oren Pell poisoned the ford under secret pact with the magistrate's clerk.",
+  midpointTurn:
+    "At midnight, the ferry folk seize the causeway and threaten to burn the mill.",
   assets: [
     {
       name: "First assay half",
@@ -45,17 +52,39 @@ const SITUATION: Json = {
   ],
 };
 
-const location = (name: string) => ({
+const location = (
+  name: string,
+  extra: Partial<{
+    isEntry: boolean;
+    connectsTo: string[];
+    gatedBy: string;
+  }> = {},
+) => ({
   name,
+  isEntry: extra.isEntry ?? false,
+  connectsTo: extra.connectsTo ?? [],
+  gatedBy: extra.gatedBy ?? "",
   description: "Wet stone and lamplight.",
+  hazard: "Slick millrace catwalks above surging water.",
   role: "Holds part of the proof.",
   relation: "Tied to Oren Pell.",
   leverage: "Bribe the night clerk.",
   dilemma: "Speed or stealth.",
 });
-const npc = (name: string) => ({
+const npc = (
+  name: string,
+  extra: Partial<{
+    operatesAt: string;
+    opposes: string;
+    agenda: string;
+  }> = {},
+) => ({
   name,
+  operatesAt: extra.operatesAt ?? "Weir Mill",
+  opposes: extra.opposes ?? "Mira Tallow",
   role: "Mill guildmaster",
+  agenda: extra.agenda ?? `Advance ${name}'s faction`,
+  tactic: "Deploys armed watchmen along the sluice.",
   relation: "Owns the Weir Mill.",
   goal: "Keep the toll",
   secret: "Fouled the ford himself.",
@@ -64,8 +93,31 @@ const npc = (name: string) => ({
 });
 
 const CAST: Json = {
-  keyLocations: [location("Weir Mill"), location("Lantern Toll-House")],
-  npcs: [npc("Oren Pell"), npc("Mira Tallow")],
+  keyLocations: [
+    location("Lantern Toll-House", {
+      isEntry: true,
+      connectsTo: ["Ferry Causeway", "Weir Mill"],
+    }),
+    location("Ferry Causeway", { connectsTo: ["Weir Mill"] }),
+    location("Weir Mill", { gatedBy: "Sluice Key" }),
+  ],
+  npcs: [
+    npc("Oren Pell", {
+      operatesAt: "Weir Mill",
+      opposes: "Mira Tallow",
+      agenda: "Seize the ford toll monopoly",
+    }),
+    npc("Mira Tallow", {
+      operatesAt: "Lantern Toll-House",
+      opposes: "Sera Rook",
+      agenda: "Expose the guild to the magistrate",
+    }),
+    npc("Sera Rook", {
+      operatesAt: "Ferry Causeway",
+      opposes: "Oren Pell",
+      agenda: "Break both factions and claim the ferry charter",
+    }),
+  ],
 };
 
 const entry = (title: string, involves: string[] = ["Oren Pell"]) => ({
@@ -75,10 +127,54 @@ const entry = (title: string, involves: string[] = ["Oren Pell"]) => ({
 });
 
 const CONSEQUENCES: Json = {
-  threats: [entry("Guild Bravos")],
+  threats: [entry("Guild Bravos"), entry("River Patrol")],
   discoveries: [
-    { ...entry("Sluice Ledger"), opens: "the Weir Mill's lower sluice" },
-    { ...entry("Clerk's Ink"), opens: "Lantern Toll-House records" },
+    {
+      ...entry("Sluice Ledger", ["Lantern Toll-House", "Weir Mill"]),
+      foundAt: ["Lantern Toll-House"],
+      opens: "Weir Mill",
+    },
+    {
+      ...entry("Clerk's Ink", ["Ferry Causeway", "Weir Mill"]),
+      foundAt: ["Ferry Causeway"],
+      opens: "Weir Mill",
+    },
+    {
+      ...entry("Ferry Manifesto", ["Ferry Causeway"]),
+      foundAt: ["Ferry Causeway"],
+      opens: "Sera Rook",
+    },
+  ],
+  escalationBeats: [
+    {
+      phase: "Act I",
+      trigger: "Curfew bell rings",
+      consequence: "Oren Pell locks the Weir Mill sluice.",
+      involves: ["Oren Pell", "Weir Mill"],
+    },
+    {
+      phase: "Act II",
+      trigger: "Causeway blockade",
+      consequence: "Sera Rook cuts the ferry lines.",
+      involves: ["Sera Rook", "Ferry Causeway"],
+    },
+    {
+      phase: "Act III",
+      trigger: "Audit approach",
+      consequence:
+        "Mira Tallow threatens to burn the toll records before dawn.",
+      involves: ["Mira Tallow", "Lantern Toll-House"],
+    },
+  ],
+  climaxSetPieces: [
+    {
+      title: "Showdown at the Weir Sluice",
+      location: "Weir Mill",
+      situation: "All three factions converge above the roaring floodgate.",
+      dynamicElements: "Rising water and collapsing catwalks.",
+      stakes: "Control of Lantern Ford.",
+      involves: ["Weir Mill", "Oren Pell"],
+    },
   ],
   complications: [entry("Rising Water"), entry("Ferry Strike")],
   rewards: [
@@ -87,8 +183,17 @@ const CONSEQUENCES: Json = {
       text: "A cut of the ford toll.",
       involves: ["Weir Mill"],
     },
+    {
+      title: "Charter Warrant",
+      text: "Official backing from the magistrate.",
+      involves: ["Lantern Toll-House"],
+    },
   ],
-  outcomes: [entry("Guild Broken"), entry("Guild Triumphant")],
+  outcomes: [
+    entry("Guild Broken"),
+    entry("Guild Triumphant"),
+    entry("Ferry Charter Seized", ["Sera Rook"]),
+  ],
   hooks: [
     {
       title: "Ferry Plea",
@@ -244,7 +349,22 @@ describe("generateAdventureStaged", () => {
   it("retries when a split asset's place has no location card", async () => {
     const missingToll = {
       ...CAST,
-      keyLocations: [location("Weir Mill"), location("Old Chapel")],
+      keyLocations: [
+        location("Weir Mill", {
+          isEntry: true,
+          connectsTo: ["Old Chapel", "Ferry Causeway"],
+        }),
+        location("Old Chapel", { connectsTo: ["Ferry Causeway"] }),
+        location("Ferry Causeway"),
+      ],
+      npcs: [
+        npc("Oren Pell", { operatesAt: "Weir Mill", opposes: "Mira Tallow" }),
+        npc("Mira Tallow", { operatesAt: "Old Chapel", opposes: "Sera Rook" }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+        }),
+      ],
     };
     const { result, stats, sent } = await run(fakeModel({ 2: [missingToll] }));
     expect(result).not.toBeNull();
@@ -258,7 +378,22 @@ describe("generateAdventureStaged", () => {
   it("falls back when the target location never appears", async () => {
     const missingToll = {
       ...CAST,
-      keyLocations: [location("Weir Mill"), location("Old Chapel")],
+      keyLocations: [
+        location("Weir Mill", {
+          isEntry: true,
+          connectsTo: ["Old Chapel", "Ferry Causeway"],
+        }),
+        location("Old Chapel", { connectsTo: ["Ferry Causeway"] }),
+        location("Ferry Causeway"),
+      ],
+      npcs: [
+        npc("Oren Pell", { operatesAt: "Weir Mill", opposes: "Mira Tallow" }),
+        npc("Mira Tallow", { operatesAt: "Old Chapel", opposes: "Sera Rook" }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+        }),
+      ],
     };
     const { result, stats, progress, sent } = await run(
       fakeModel({ 2: [missingToll, missingToll] }),
@@ -281,7 +416,11 @@ describe("generateAdventureStaged", () => {
   it("rejects an outcome that needs an NPC nobody introduced", async () => {
     const stranger = {
       ...CONSEQUENCES,
-      outcomes: [entry("Guild Broken"), entry("Saint's Return", ["Saint Ivo"])],
+      outcomes: [
+        entry("Guild Broken"),
+        entry("Saint's Return", ["Saint Ivo"]),
+        entry("Ferry Charter Seized", ["Sera Rook"]),
+      ],
     };
     const { result, stats, sent } = await run(fakeModel({ 3: [stranger] }));
     expect(result).not.toBeNull();
@@ -337,6 +476,7 @@ describe("generateAdventureStaged", () => {
       ...CONSEQUENCES,
       threats: [
         { title: "Guild Bravos", text: "Thugs.", involves: ["Oren Pell"] },
+        { title: "River Patrol", text: "Guards.", involves: ["Mira Tallow"] },
       ],
       complications: [
         {
@@ -366,6 +506,11 @@ describe("generateAdventureStaged", () => {
           title: "Guild Bravos",
           text: "They block the bridge.",
           involves: ["Oren Pell"],
+        },
+        {
+          title: "River Patrol",
+          text: "They watch the bank.",
+          involves: ["Mira Tallow"],
         },
       ],
       complications: [
@@ -472,12 +617,12 @@ describe("stage checks", () => {
   });
 
   it("rejects assets spread over too many places", () => {
-    const assets = ["A", "B", "C", "D"].map((p) => ({
+    const assets = ["A", "B", "C", "D", "E"].map((p) => ({
       name: `${p} piece`,
       place: `${p} Tower`,
     }));
     expect(checkSituation({ ...SITUATION, assets }, OPTIONS, []).hard).toEqual([
-      "objective assets are spread over more than 3 places; use at most 3",
+      "objective assets are spread over more than 4 places; use at most 4",
     ]);
   });
 
@@ -490,7 +635,20 @@ describe("stage checks", () => {
 
   it("requires every asset holder in the cast", () => {
     const result = checkCast(
-      { ...CAST, npcs: [npc("Mira Tallow"), npc("Dov Reed")] },
+      {
+        ...CAST,
+        npcs: [
+          npc("Mira Tallow", {
+            operatesAt: "Lantern Toll-House",
+            opposes: "Sera Rook",
+          }),
+          npc("Sera Rook", {
+            operatesAt: "Ferry Causeway",
+            opposes: "Dov Reed",
+          }),
+          npc("Dov Reed", { operatesAt: "Weir Mill", opposes: "Mira Tallow" }),
+        ],
+      },
       SITUATION,
       [],
     );
@@ -501,7 +659,19 @@ describe("stage checks", () => {
 
   it("lets a faction share a word with its base", () => {
     const result = checkCast(
-      { ...CAST, npcs: [npc("Oren Pell"), npc("Weir Mill Guild")] },
+      {
+        ...CAST,
+        npcs: [
+          npc("Oren Pell", {
+            operatesAt: "Weir Mill",
+            opposes: "Weir Mill Guild",
+          }),
+          npc("Weir Mill Guild", {
+            operatesAt: "Lantern Toll-House",
+            opposes: "Oren Pell",
+          }),
+        ],
+      },
       SITUATION,
       [],
     );
@@ -511,8 +681,26 @@ describe("stage checks", () => {
   it("flags duplicate names and missing dilemmas", () => {
     const result = checkCast(
       {
-        keyLocations: [location("Weir Mill"), location("Lantern Toll-House")],
-        npcs: [npc("Oren Pell"), { ...npc("the Weir Mill"), dilemma: "" }],
+        keyLocations: [
+          location("Weir Mill", {
+            isEntry: true,
+            connectsTo: ["Lantern Toll-House"],
+          }),
+          location("Lantern Toll-House"),
+        ],
+        npcs: [
+          npc("Oren Pell", {
+            operatesAt: "Weir Mill",
+            opposes: "the Weir Mill",
+          }),
+          {
+            ...npc("the Weir Mill", {
+              operatesAt: "Lantern Toll-House",
+              opposes: "Oren Pell",
+            }),
+            dilemma: "",
+          },
+        ],
       },
       SITUATION,
       [],
@@ -524,17 +712,60 @@ describe("stage checks", () => {
   });
 
   it("accepts any count in range and rejects one outside it", () => {
-    expect(checkCast(CAST, SITUATION, [])).toEqual({ hard: [], soft: [] });
+    expect(
+      checkCast(
+        CAST,
+        SITUATION,
+        [],
+        resolveAdventureScaleProfile("Short Arc (2-3 Sessions)"),
+      ),
+    ).toEqual({ hard: [], soft: [] });
     const crowded = {
       ...CAST,
-      npcs: ["Oren Pell", "A Reed", "B Reed", "C Reed"].map(npc),
+      npcs: ["Oren Pell", "A Reed", "B Reed", "C Reed", "D Reed"].map((n) =>
+        npc(n, {
+          operatesAt: "Weir Mill",
+          opposes: n === "Oren Pell" ? "A Reed" : "Oren Pell",
+        }),
+      ),
     };
     expect(checkCast(crowded, SITUATION, []).hard).toEqual([
-      "write 2-3 npcs (got 4)",
+      "write 2-4 npcs (got 5)",
     ]);
   });
 
-  const established = ["Weir Mill", "Lantern Toll-House", "Oren Pell"];
+  it("rejects insufficient distinct agendas and missing opposition webs as hard errors even when opposes/agenda keys are omitted", () => {
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const bases = ["Weir Mill", "Lantern Toll-House", "Ferry Causeway"];
+    const sameAgendaAndNoOpposes = {
+      ...CAST,
+      npcs: ["Oren Pell", "Mira Tallow", "Sera Rook"].map((name, i) => ({
+        name,
+        operatesAt: bases[i] ?? "Weir Mill",
+        role: "Guild agent",
+        goal: "Hold the toll charter",
+        dilemma: "Bribe or intimidate.",
+      })),
+    };
+    const result = checkCast(sameAgendaAndNoOpposes, SITUATION, [], shortArc);
+    expect(
+      result.hard.some((h) =>
+        h.includes("establish at least 3 distinct agendas"),
+      ),
+    ).toBe(true);
+    expect(result.hard.some((h) => h.includes('3 npcs via "opposes"'))).toBe(
+      true,
+    );
+  });
+
+  const established = [
+    "Weir Mill",
+    "Lantern Toll-House",
+    "Ferry Causeway",
+    "Oren Pell",
+    "Mira Tallow",
+    "Sera Rook",
+  ];
 
   it("lets established names through", () => {
     const d = {
@@ -617,6 +848,33 @@ describe("stage checks", () => {
       return [];
     });
     expect(assembled).toBe(false);
+  });
+
+  it("rejects consequence lists and climaxSetPieces above scale max as hard errors", () => {
+    const oneShot = resolveAdventureScaleProfile("One-Shot (Single Session)");
+    const overMax = {
+      ...CONSEQUENCES,
+      outcomes: [entry("One"), entry("Two"), entry("Three"), entry("Four")],
+      climaxSetPieces: [
+        {
+          title: "Mill Fire",
+          location: "Weir Mill",
+          situation: "Floodgates lock.",
+        },
+        {
+          title: "Causeway Collapse",
+          location: "Ferry Causeway",
+          situation: "Barge breaks loose.",
+        },
+      ],
+    };
+    const result = checkConsequences(overMax, established, () => [], oneShot);
+    expect(result.hard).toContain(
+      `write at most ${oneShot.outcomes.max} outcomes (got 4)`,
+    );
+    expect(result.hard).toContain(
+      `write at most ${oneShot.climaxSetPieces.max} climaxSetPieces (got 2)`,
+    );
   });
 });
 
@@ -830,6 +1088,7 @@ describe("final consistency check", () => {
             checks: failing("timeline"),
             revisions: [
               calm("threats[0]"),
+              calm("threats[1]"),
               calm("complications[0]"),
               calm("complications[1]"),
             ],
@@ -896,5 +1155,243 @@ describe("final consistency check", () => {
       }),
     ).rejects.toThrow();
     expect(stats).toBeUndefined();
+  });
+});
+
+describe("Phase 1 graph-first staged validation", () => {
+  it("attaches adventureGraph to staged outputs and accepts assets: [] for non-asset archetypes", async () => {
+    const rebellionSit = { ...SITUATION, assets: [] };
+    const { result, stats } = await run(fakeModel({ 1: [rebellionSit] }), {
+      ...OPTIONS,
+      archetype: "Rebellion & Uprising",
+    });
+    expect(result).not.toBeNull();
+    expect(stats?.outcome).toBe("staged");
+    expect(result!.output.adventureGraph).toBeDefined();
+    expect(
+      result!.output.adventureGraph!.edges.some((e) => e.type === "opposes"),
+    ).toBe(true);
+  });
+
+  it("rejects and repairs a disconnected location map in Stage 2", async () => {
+    const disconnectedCast = {
+      ...CAST,
+      keyLocations: [
+        location("Lantern Toll-House", {
+          isEntry: true,
+          connectsTo: ["Ferry Causeway"],
+        }),
+        location("Ferry Causeway", { connectsTo: [] }),
+        location("Weir Mill", { connectsTo: [] }),
+      ],
+    };
+    const { result, stats, sent } = await run(
+      fakeModel({ 2: [disconnectedCast] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats?.repairedStages).toContain("cast");
+    expect(lastOf(sent, 2).message).toContain("disconnected keyLocations");
+  });
+
+  it("rejects and repairs a key-behind-lock softlock in Stage 3", async () => {
+    const softlockedConsequences = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...entry("Sluice Ledger", ["Weir Mill"]),
+          // Key clue hidden INSIDE the gated Weir Mill!
+          foundAt: ["Weir Mill"],
+          opens: "Weir Mill",
+        },
+        {
+          ...entry("Clerk's Ink", ["Weir Mill"]),
+          foundAt: ["Weir Mill"],
+          opens: "Weir Mill",
+        },
+        {
+          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+      ],
+    };
+    const { result, stats, sent } = await run(
+      fakeModel({ 3: [softlockedConsequences] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats?.repairedStages).toContain("consequences");
+    expect(lastOf(sent, 3).message).toMatch(/softlock|unreachable/i);
+  });
+
+  it("enforces Campaign Arc scale counts cleanly", async () => {
+    const campaignOpts: AdventureGeneratorOptions = {
+      ...OPTIONS,
+      scale: "Campaign Arc (4-6 Sessions)",
+    };
+    const check = checkCast(
+      CAST,
+      SITUATION,
+      [],
+      resolveAdventureScaleProfile(campaignOpts.scale),
+    );
+    expect(check.hard.some((h) => h.includes("write 4-6 keyLocations"))).toBe(
+      true,
+    );
+    expect(check.hard.some((h) => h.includes("write 5-6 npcs"))).toBe(true);
+  });
+
+  it("accepts an actor-key route without repair when a reachable NPC holds leverage opening the gated location", async () => {
+    const actorKeyCast: Json = {
+      ...CAST,
+      npcs: [
+        npc("Oren Pell", {
+          operatesAt: "Weir Mill",
+          opposes: "Mira Tallow",
+          agenda: "Seize the ford toll monopoly",
+        }),
+        {
+          ...npc("Mira Tallow", {
+            operatesAt: "Lantern Toll-House",
+            opposes: "Sera Rook",
+            agenda: "Expose the guild to the magistrate",
+          }),
+          leverage: "Holds the Sluice Key and can unlock Weir Mill.",
+        },
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+          agenda: "Break both factions and claim the ferry charter",
+        }),
+      ],
+    };
+    const actorKeyConsequences: Json = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...entry("Sluice Ledger", ["Lantern Toll-House", "Mira Tallow"]),
+          foundAt: ["Lantern Toll-House"],
+          opens: "Mira Tallow",
+        },
+        {
+          ...entry("Clerk's Ink", ["Ferry Causeway", "Mira Tallow"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Mira Tallow",
+        },
+        {
+          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+      ],
+    };
+    const { result, stats } = await run(
+      fakeModel({ 2: [actorKeyCast], 3: [actorKeyConsequences] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats?.outcome).toBe("staged");
+    expect(stats?.repairedStages ?? []).not.toContain("consequences");
+    expect(
+      result!.output.adventureGraph!.edges.some(
+        (e) => e.from === "loc-2" && e.to === "npc-1" && e.type === "requires",
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects and repairs when the only NPC gate key operates inside the gated location", async () => {
+    const trappedActorCast: Json = {
+      ...CAST,
+      npcs: [
+        {
+          ...npc("Oren Pell", {
+            operatesAt: "Weir Mill",
+            opposes: "Mira Tallow",
+            agenda: "Seize the ford toll monopoly",
+          }),
+          leverage: "Holds the Sluice Key to unlock Weir Mill.",
+        },
+        npc("Mira Tallow", {
+          operatesAt: "Lantern Toll-House",
+          opposes: "Sera Rook",
+          agenda: "Expose the guild to the magistrate",
+        }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+          agenda: "Break both factions and claim the ferry charter",
+        }),
+      ],
+    };
+    const trappedConsequences: Json = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...entry("Sluice Ledger", ["Lantern Toll-House"]),
+          foundAt: ["Lantern Toll-House"],
+          opens: "Mira Tallow",
+        },
+        {
+          ...entry("Clerk's Ink", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+        {
+          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+      ],
+    };
+    const { result, stats, sent } = await run(
+      fakeModel({ 2: [trappedActorCast], 3: [trappedConsequences] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats?.repairedStages).toContain("consequences");
+    expect(lastOf(sent, 3).message).toMatch(/softlock|unreachable/i);
+  });
+
+  it("rejects Stage 3 and falls back when a qualifying Crucible depends on a chokepoint or fake multi-clue route", async () => {
+    const linearCast: Json = {
+      ...CAST,
+      keyLocations: [
+        location("Lantern Toll-House", {
+          isEntry: true,
+          connectsTo: ["Ferry Causeway"],
+        }),
+        location("Ferry Causeway", { connectsTo: ["Weir Mill"] }),
+        location("Weir Mill", { gatedBy: "Sluice Key" }),
+      ],
+    };
+    const sameBottleneckConsequences: Json = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...entry("Sluice Ledger", ["Ferry Causeway", "Weir Mill"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Weir Mill",
+        },
+        {
+          ...entry("Clerk's Ink", ["Ferry Causeway", "Weir Mill"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Weir Mill",
+        },
+        {
+          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+      ],
+    };
+    const { result, stats, sent } = await run(
+      fakeModel({
+        2: [linearCast],
+        3: [sameBottleneckConsequences, sameBottleneckConsequences],
+      }),
+    );
+    expect(result).toBeNull();
+    expect(stats).toMatchObject({
+      outcome: "fell-back",
+      stoppedAt: "consequences",
+    });
+    expect(lastOf(sent, 3).message).toMatch(/chokepoint|independent route/i);
   });
 });

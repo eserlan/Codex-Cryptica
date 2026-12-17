@@ -1,20 +1,28 @@
 /**
- * Adventure Canvas Topology Generator.
+ * Adventure Canvas Topology Generator (Phase 1 Semantic Graph-Driven).
  *
- * Converts a generated adventure output (from `parseAdventureResponseDetailed`
- * or `generateAdventureLocal`) into an auto-layout `AdventureCanvasDocument` graph.
- *
- * Issue #1881.
+ * Converts a generated adventure output into an auto-layout
+ * `AdventureCanvasDocument` using `output.adventureGraph` when present and
+ * `buildScenarioGraphFromMarkdown` semantic inference when absent — eliminating
+ * blind modulo wiring.
  */
 
 import { type Clock, systemClock } from "@codex/runtime";
 import { AdventureFlowLayout } from "./adventure-flow-layout";
 import type { PublicGeneratorOutput } from "../public-generator-types";
+import { sameName } from "../adventure-name";
+import {
+  buildScenarioGraphFromMarkdown,
+  type AdventureScenarioEdge,
+  type AdventureScenarioGraph,
+  type AdventureScenarioNode,
+} from "./adventure-scenario-graph";
 import type {
   AdventureCanvasDocument,
   AdventureEdge,
   AdventureNode,
   AdventureNodeData,
+  AdventureNodeType,
 } from "./adventure-graph-types";
 
 function cleanText(str: string | undefined): string | undefined {
@@ -36,12 +44,8 @@ function extractTitleAndDesc(
     clean.match(/^-(?:\s*)\*\*(.*?)\*\*(?::|-|—)?\s*([\s\S]*)$/) ||
     clean.match(/^\*\*(.*?)\*\*(?::|-|—)?\s*([\s\S]*)$/);
   if (match && match[1].trim()) {
-    const extractedTitle = cleanText(match[1].trim())!;
-    const extractedDesc = cleanText(match[2].trim()) || extractedTitle;
-    return {
-      title: extractedTitle,
-      description: extractedDesc,
-    };
+    const title = cleanText(match[1].trim())!;
+    return { title, description: cleanText(match[2].trim()) || title };
   }
 
   const firstSentenceMatch = clean.match(/^([^.:—–\n]+)[.:—–]?\s*([\s\S]*)$/);
@@ -50,23 +54,367 @@ function extractTitleAndDesc(
     firstSentenceMatch[1].trim().length > 3 &&
     firstSentenceMatch[1].trim().length < 50
   ) {
-    const derivedTitle = cleanText(firstSentenceMatch[1].trim())!;
-    const rest = cleanText(firstSentenceMatch[2].trim()) || derivedTitle;
+    const title = cleanText(firstSentenceMatch[1].trim())!;
     return {
-      title: derivedTitle,
-      description: rest,
+      title,
+      description: cleanText(firstSentenceMatch[2].trim()) || title,
     };
   }
 
-  const words = clean.split(/\s+/);
-  const titleStr = words
+  const titleStr = clean
+    .split(/\s+/)
     .slice(0, 4)
     .join(" ")
     .replace(/[^a-zA-Z0-9\s]$/, "");
   return {
-    title: titleStr.length > 0 ? titleStr : `${fallbackCategory} #${index + 1}`,
+    title: titleStr || `${fallbackCategory} #${index + 1}`,
     description: clean,
   };
+}
+
+function matchSection(text: string, headingPattern: RegExp): string {
+  return text.match(headingPattern)?.[1]?.trim() ?? "";
+}
+
+function matchSubField(
+  block: string,
+  labelPattern: RegExp,
+): string | undefined {
+  return cleanText(block.match(labelPattern)?.[1]?.trim());
+}
+
+function applyScenarioMetadata(
+  data: AdventureNodeData,
+  graphNode: AdventureScenarioNode | undefined,
+): AdventureNodeData {
+  if (!graphNode) return data;
+  return {
+    ...data,
+    act: graphNode.act,
+    tier: graphNode.tier,
+    detailState: graphNode.detailState,
+    ...(graphNode.gatedBy ? { gatedBy: graphNode.gatedBy } : {}),
+    ...(graphNode.agenda && !data.agenda ? { agenda: graphNode.agenda } : {}),
+  };
+}
+
+function resolveScenarioNode(
+  scenarioGraph: AdventureScenarioGraph,
+  graphNodeById: Map<string, AdventureScenarioNode>,
+  id: string,
+  kind: AdventureNodeType,
+  title: string,
+): AdventureScenarioNode | undefined {
+  return (
+    graphNodeById.get(id) ??
+    scenarioGraph.nodes.find((n) => n.kind === kind && sameName(n.title, title))
+  );
+}
+
+function parseBlockTitle(block: string, fallback: string): string {
+  const m = block.match(/- \*\*(.*?)\*\*(?::| -| —|\n|$)/);
+  return cleanText(m?.[1]?.trim() || fallback)!;
+}
+
+function parseBlockDesc(block: string): string | undefined {
+  const first = block.split("\n")[0]?.trim() ?? "";
+  return cleanText(first.replace(/- \*\*.*?\*\*(?::| -| —)?\s*/, ""));
+}
+
+function splitBoldBlocks(sectionText: string): string[] {
+  return sectionText
+    .split(/\n(?=- \*\*)/)
+    .filter((b) => b.trim().startsWith("- **"));
+}
+
+function splitBulletLines(sectionText: string): string[] {
+  return sectionText
+    .split("\n")
+    .filter((l) => l.trim().startsWith("- "))
+    .map((l) => l.replace(/^- /, "").trim());
+}
+
+function buildSectionBlockNodes(
+  combinedText: string,
+  sectionPattern: RegExp,
+  idPrefix: string,
+  scenarioKind: AdventureScenarioNode["kind"],
+  fallbackPrefix: string,
+  scenarioGraph: AdventureScenarioGraph,
+  graphNodeById: Map<string, AdventureScenarioNode>,
+  canvasIdByScenarioId: Map<string, string>,
+  buildEntry: (
+    block: string,
+    idx: number,
+    title: string,
+    scenarioNode: AdventureScenarioNode | undefined,
+  ) => AdventureNode,
+): AdventureNode[] {
+  const raw = matchSection(combinedText, sectionPattern);
+  return splitBoldBlocks(raw).map((block, idx) => {
+    const title = parseBlockTitle(block, `${fallbackPrefix} ${idx + 1}`);
+    const scenarioNode = resolveScenarioNode(
+      scenarioGraph,
+      graphNodeById,
+      `${idPrefix}-${idx}`,
+      scenarioKind,
+      title,
+    );
+    const node = buildEntry(block, idx, title, scenarioNode);
+    if (scenarioNode) canvasIdByScenarioId.set(scenarioNode.id, node.id);
+    return node;
+  });
+}
+
+function buildLocationNodes(
+  combinedText: string,
+  climaxRaw: string,
+  scenarioGraph: AdventureScenarioGraph,
+  graphNodeById: Map<string, AdventureScenarioNode>,
+  canvasIdByScenarioId: Map<string, string>,
+): AdventureNode[] {
+  return buildSectionBlockNodes(
+    combinedText,
+    /## Key Locations\n([\s\S]*?)(?=\n##|\n###|$)/,
+    "loc",
+    "location",
+    "Location",
+    scenarioGraph,
+    graphNodeById,
+    canvasIdByScenarioId,
+    (block, idx, title, scenarioNode) => {
+      const matchesClimax =
+        Boolean(climaxRaw) &&
+        climaxRaw.toLowerCase().includes(title.toLowerCase());
+      const data = applyScenarioMetadata(
+        {
+          title,
+          type: "location",
+          description: parseBlockDesc(block),
+          hazard: matchSubField(
+            block,
+            /-\s*\*\*Set-Piece \/ Hazard:\*\*\s*(.*)/,
+          ),
+          role: matchSubField(block, /-\s*\*\*Role:\*\*\s*(.*)/),
+          relation:
+            matchSubField(block, /-\s*\*\*Connections:\*\*\s*(.*)/) ??
+            matchSubField(block, /-\s*\*\*Relation:\*\*\s*(.*)/),
+          leverage: matchSubField(block, /-\s*\*\*Leverage:\*\*\s*(.*)/),
+          dilemma: matchSubField(block, /-\s*\*\*Dilemma:\*\*\s*(.*)/),
+          ...(matchesClimax ? { climaxSetPiece: cleanText(climaxRaw) } : {}),
+          canLaunchDungeon: true,
+          entityCategory: "location",
+        },
+        scenarioNode,
+      );
+      return {
+        id: `node-loc-${idx}`,
+        type: "location",
+        position: { x: idx * 340, y: 240 },
+        data,
+      };
+    },
+  );
+}
+
+function buildNpcNodes(
+  combinedText: string,
+  scenarioGraph: AdventureScenarioGraph,
+  graphNodeById: Map<string, AdventureScenarioNode>,
+  canvasIdByScenarioId: Map<string, string>,
+): AdventureNode[] {
+  return buildSectionBlockNodes(
+    combinedText,
+    /## Important NPCs & Factions\n([\s\S]*?)(?=\n##|\n###|$)/,
+    "npc",
+    "npc",
+    "NPC",
+    scenarioGraph,
+    graphNodeById,
+    canvasIdByScenarioId,
+    (block, idx, title, scenarioNode) => {
+      const driveField = matchSubField(
+        block,
+        /-\s*\*\*Drive & Faction:\*\*\s*(.*)/,
+      );
+      const secretLev = matchSubField(
+        block,
+        /-\s*\*\*Secret & Leverage:\*\*\s*(.*)/,
+      );
+      const firstDrivePart = driveField?.split("|")[0]?.trim();
+      const data = applyScenarioMetadata(
+        {
+          title,
+          type: "npc",
+          description: parseBlockDesc(block),
+          agenda: firstDrivePart,
+          tactic: matchSubField(block, /-\s*\*\*Active Move:\*\*\s*(.*)/),
+          relation:
+            matchSubField(block, /-\s*\*\*Relation:\*\*\s*(.*)/) ?? driveField,
+          wants:
+            matchSubField(block, /-\s*\*\*Wants:\*\*\s*(.*)/) ?? firstDrivePart,
+          secret:
+            matchSubField(block, /-\s*\*\*Secret:\*\*\s*(.*)/) ?? secretLev,
+          leverage:
+            matchSubField(block, /-\s*\*\*Leverage:\*\*\s*(.*)/) ?? secretLev,
+          dilemma: matchSubField(block, /-\s*\*\*Dilemma:\*\*\s*(.*)/),
+          entityCategory: "character",
+        },
+        scenarioNode,
+      );
+      return {
+        id: `node-npc-${idx}`,
+        type: "npc",
+        position: { x: idx * 340, y: 480 },
+        data,
+      };
+    },
+  );
+}
+
+function buildLineNodes(
+  sectionText: string,
+  kind: "clue" | "threat" | "outcome",
+  idPrefix: string,
+  fallbackCategory: string,
+  posFor: (idx: number) => { x: number; y: number },
+  scenarioGraph: AdventureScenarioGraph,
+  graphNodeById: Map<string, AdventureScenarioNode>,
+  canvasIdByScenarioId: Map<string, string>,
+): AdventureNode[] {
+  return splitBulletLines(sectionText).map((line, idx) => {
+    const { title, description } = extractTitleAndDesc(
+      line,
+      fallbackCategory,
+      idx,
+    );
+    const scenarioNode = resolveScenarioNode(
+      scenarioGraph,
+      graphNodeById,
+      `${idPrefix}-${idx}`,
+      kind,
+      title,
+    );
+    const node: AdventureNode = {
+      id: `node-${idPrefix}-${idx}`,
+      type: kind,
+      position: posFor(idx),
+      data: applyScenarioMetadata(
+        { title, type: kind, description },
+        scenarioNode,
+      ),
+    };
+    if (scenarioNode) canvasIdByScenarioId.set(scenarioNode.id, node.id);
+    return node;
+  });
+}
+
+function buildCanvasEdges(
+  scenarioEdges: readonly AdventureScenarioEdge[],
+  nodes: readonly AdventureNode[],
+  canvasIdByScenarioId: Map<string, string>,
+): AdventureEdge[] {
+  const edges: AdventureEdge[] = [];
+  const canvasIds = new Set(nodes.map((n) => n.id));
+  scenarioEdges.forEach((se, idx) => {
+    const source = canvasIdByScenarioId.get(se.from);
+    const target = canvasIdByScenarioId.get(se.to);
+    if (
+      !source ||
+      !target ||
+      !canvasIds.has(source) ||
+      !canvasIds.has(target)
+    ) {
+      return;
+    }
+    const exists = edges.some(
+      (e) => e.source === source && e.target === target && e.type === se.type,
+    );
+    if (exists) return;
+    edges.push({
+      id: `edge-${se.type}-${idx}`,
+      source,
+      target,
+      label: se.label ?? se.type.replace(/_/g, " "),
+      type: se.type,
+    });
+  });
+  return edges;
+}
+
+function buildSituationNode(
+  combinedText: string,
+  output: PublicGeneratorOutput,
+  climaxRaw: string,
+  locationCount: number,
+  scenarioGraph: AdventureScenarioGraph,
+  graphNodeById: Map<string, AdventureScenarioNode>,
+  canvasIdByScenarioId: Map<string, string>,
+): AdventureNode {
+  const initialSituationRaw =
+    matchSection(
+      combinedText,
+      /## Initial Situation\n([\s\S]*?)(?=\n##|\n###|$)/,
+    ) ||
+    output.summary ||
+    "Adventure Starting Situation";
+  const primaryObjectiveRaw = matchSection(
+    combinedText,
+    /## Primary Objective & Pressure\n([\s\S]*?)(?=\n##|\n###|$)/,
+  );
+  const hiddenTruthRaw = matchSection(
+    combinedText,
+    /### Hidden Truth & Midpoint Turn\n([\s\S]*?)(?=\n##|\n###|$)/,
+  );
+  const escalationRaw = matchSection(
+    combinedText,
+    /### Escalation & Act Beats\n([\s\S]*?)(?=\n##|\n###|$)/,
+  );
+
+  const sitScenario =
+    graphNodeById.get("situation") ??
+    scenarioGraph.nodes.find((n) => n.kind === "situation");
+  const coldOpen = initialSituationRaw.match(
+    /^\*\*Cold Open:\*\*\s*([\s\S]*)$/i,
+  )?.[1];
+  const midpointMatch = hiddenTruthRaw.match(
+    /\*\*Midpoint Turn:\*\*\s*([\s\S]*)$/i,
+  );
+  const hiddenTruthOnly = midpointMatch
+    ? hiddenTruthRaw.slice(0, midpointMatch.index).trim()
+    : hiddenTruthRaw;
+  const escalationBeats = escalationRaw
+    ? splitBulletLines(escalationRaw)
+        .map((l) => cleanText(l))
+        .filter((l): l is string => Boolean(l))
+    : undefined;
+
+  const situationX = Math.max(0, (Math.max(1, locationCount) * 340 - 260) / 2);
+  const node: AdventureNode = {
+    id: "node-situation",
+    type: "situation",
+    position: { x: situationX, y: 0 },
+    data: applyScenarioMetadata(
+      {
+        title: cleanText(output.title) || "Initial Situation",
+        type: "situation",
+        summary: cleanText(initialSituationRaw),
+        description: cleanText(primaryObjectiveRaw)
+          ? `Objective: ${cleanText(primaryObjectiveRaw)}`
+          : undefined,
+        ...(coldOpen ? { coldOpen: cleanText(coldOpen) } : {}),
+        ...(hiddenTruthOnly ? { hiddenTruth: cleanText(hiddenTruthOnly) } : {}),
+        ...(midpointMatch?.[1]
+          ? { midpointTurn: cleanText(midpointMatch[1]) }
+          : {}),
+        ...(escalationBeats?.length ? { escalationBeats } : {}),
+        ...(climaxRaw ? { climaxSetPiece: cleanText(climaxRaw) } : {}),
+      },
+      sitScenario,
+    ),
+  };
+  if (sitScenario) canvasIdByScenarioId.set(sitScenario.id, node.id);
+  return node;
 }
 
 /**
@@ -77,280 +425,100 @@ export function generateAdventureGraphTopology(
   clock: Clock = systemClock,
 ): AdventureCanvasDocument {
   const timestamp = clock.now();
-  const documentId = `adv-canvas-${timestamp}`;
   const now = new Date(timestamp).toISOString();
+  const scenarioGraph =
+    output.adventureGraph ?? buildScenarioGraphFromMarkdown(output);
+  const graphNodeById = new Map(scenarioGraph.nodes.map((n) => [n.id, n]));
+  const canvasIdByScenarioId = new Map<string, string>();
 
-  const nodes: AdventureNode[] = [];
-  const edges: AdventureEdge[] = [];
-
-  // Parse sections from content and lore markdown
   const combinedText = [output.content, output.lore]
     .filter(Boolean)
     .join("\n\n")
     .replace(/—/g, " - ");
 
-  const initialSituationMatch = combinedText.match(
-    /## Initial Situation\n([\s\S]*?)(?=\n##|\n###|$)/,
-  );
-  const primaryObjectiveMatch = combinedText.match(
-    /## Primary Objective & Pressure\n([\s\S]*?)(?=\n##|\n###|$)/,
+  const climaxRaw = matchSection(
+    combinedText,
+    /### Climax Crucible\n([\s\S]*?)(?=\n##|\n###|$)/,
   );
 
-  const initialSituationText = cleanText(
-    initialSituationMatch
-      ? initialSituationMatch[1].trim()
-      : output.summary || "Adventure Starting Situation",
+  const locationNodes = buildLocationNodes(
+    combinedText,
+    climaxRaw,
+    scenarioGraph,
+    graphNodeById,
+    canvasIdByScenarioId,
   );
-  const primaryObjectiveText = cleanText(
-    primaryObjectiveMatch ? primaryObjectiveMatch[1].trim() : "",
+  const situationNode = buildSituationNode(
+    combinedText,
+    output,
+    climaxRaw,
+    locationNodes.length,
+    scenarioGraph,
+    graphNodeById,
+    canvasIdByScenarioId,
+  );
+  const npcNodes = buildNpcNodes(
+    combinedText,
+    scenarioGraph,
+    graphNodeById,
+    canvasIdByScenarioId,
+  );
+  const clueNodes = buildLineNodes(
+    matchSection(
+      combinedText,
+      /## Clues, Secrets & Discoveries\n([\s\S]*?)(?=\n##|\n###|$)/,
+    ),
+    "clue",
+    "clue",
+    "Clue",
+    (idx) => ({ x: idx * 340, y: 720 }),
+    scenarioGraph,
+    graphNodeById,
+    canvasIdByScenarioId,
+  );
+  const threatNodes = buildLineNodes(
+    matchSection(
+      combinedText,
+      /## Threats & Antagonists\n([\s\S]*?)(?=\n##|\n###|$)/,
+    ),
+    "threat",
+    "threat",
+    "Threat",
+    (idx) => ({ x: (clueNodes.length + idx) * 340, y: 720 }),
+    scenarioGraph,
+    graphNodeById,
+    canvasIdByScenarioId,
+  );
+  const outcomeNodes = buildLineNodes(
+    matchSection(
+      combinedText,
+      /### Possible Outcomes\n([\s\S]*?)(?=\n###|\n##|$)/,
+    ),
+    "outcome",
+    "outcome",
+    "Outcome",
+    (idx) => ({ x: idx * 360 + 100, y: 960 }),
+    scenarioGraph,
+    graphNodeById,
+    canvasIdByScenarioId,
   );
 
-  // 1. Key Locations (Row 1, Y: 240)
-  const locationsMatch = combinedText.match(
-    /## Key Locations\n([\s\S]*?)(?=\n##|\n###|$)/,
+  const nodes = [
+    ...locationNodes,
+    situationNode,
+    ...npcNodes,
+    ...clueNodes,
+    ...threatNodes,
+    ...outcomeNodes,
+  ];
+  const edges = buildCanvasEdges(
+    scenarioGraph.edges,
+    nodes,
+    canvasIdByScenarioId,
   );
-  const rawLocations = locationsMatch ? locationsMatch[1].trim() : "";
-  const locationBlocks = rawLocations
-    .split(/\n(?=- \*\*)/)
-    .filter((b) => b.trim().startsWith("- **"));
-
-  const locationNodes: AdventureNode[] = [];
-  locationBlocks.forEach((block, idx) => {
-    const titleMatch = block.match(/- \*\*(.*?)\*\*(?::| -| —|\n|$)/);
-    const title = cleanText(
-      titleMatch ? titleMatch[1].trim() : `Location ${idx + 1}`,
-    )!;
-
-    const roleMatch = block.match(/-\s*\*\*Role:\*\*\s*(.*)/);
-    const relationMatch = block.match(/-\s*\*\*Relation:\*\*\s*(.*)/);
-    const leverageMatch = block.match(/-\s*\*\*Leverage:\*\*\s*(.*)/);
-    const dilemmaMatch = block.match(/-\s*\*\*Dilemma:\*\*\s*(.*)/);
-
-    // Extract basic description line
-    const lines = block.split("\n").map((l) => l.trim());
-    const descLine = lines[0].replace(/- \*\*.*?\*\*(?::| -| —)?\s*/, "");
-
-    const data: AdventureNodeData = {
-      title,
-      type: "location",
-      description: cleanText(descLine),
-      role: cleanText(roleMatch ? roleMatch[1].trim() : undefined),
-      relation: cleanText(relationMatch ? relationMatch[1].trim() : undefined),
-      leverage: cleanText(leverageMatch ? leverageMatch[1].trim() : undefined),
-      dilemma: cleanText(dilemmaMatch ? dilemmaMatch[1].trim() : undefined),
-      canLaunchDungeon: true,
-      entityCategory: "location",
-    };
-
-    const locNode: AdventureNode = {
-      id: `node-loc-${idx}`,
-      type: "location",
-      position: { x: idx * 340, y: 240 },
-      data,
-    };
-    locationNodes.push(locNode);
-    nodes.push(locNode);
-  });
-
-  // 2. Row 0 (Y: 0): Starting Situation Node (Centered above locations)
-  const locCount = Math.max(1, locationNodes.length);
-  const situationX = Math.max(0, (locCount * 340 - 260) / 2);
-  const situationNode: AdventureNode = {
-    id: "node-situation",
-    type: "situation",
-    position: { x: situationX, y: 0 },
-    data: {
-      title: cleanText(output.title) || "Initial Situation",
-      type: "situation",
-      summary: initialSituationText,
-      description: primaryObjectiveText
-        ? `Objective: ${primaryObjectiveText}`
-        : undefined,
-    },
-  };
-  nodes.push(situationNode);
-
-  // Edges: Situation (Top) -> Location(s) (Bottom)
-  locationNodes.forEach((locNode, idx) => {
-    edges.push({
-      id: `edge-sit-loc-${idx}`,
-      source: "node-situation",
-      target: locNode.id,
-      label: idx === 0 ? "starts at" : "leads to",
-      type: "leads_to",
-    });
-  });
-
-  // 3. Important NPCs & Factions (Row 2, Y: 480)
-  const npcsMatch = combinedText.match(
-    /## Important NPCs & Factions\n([\s\S]*?)(?=\n##|\n###|$)/,
-  );
-  const rawNpcs = npcsMatch ? npcsMatch[1].trim() : "";
-  const npcBlocks = rawNpcs
-    .split(/\n(?=- \*\*)/)
-    .filter((b) => b.trim().startsWith("- **"));
-
-  const npcNodes: AdventureNode[] = [];
-  npcBlocks.forEach((block, idx) => {
-    const titleMatch = block.match(/- \*\*(.*?)\*\*(?::| -| —|\n|$)/);
-    const title = cleanText(
-      titleMatch ? titleMatch[1].trim() : `NPC ${idx + 1}`,
-    )!;
-
-    const relationMatch = block.match(/-\s*\*\*Relation:\*\*\s*(.*)/);
-    const wantsMatch = block.match(/-\s*\*\*Wants:\*\*\s*(.*)/);
-    const secretMatch = block.match(/-\s*\*\*Secret:\*\*\s*(.*)/);
-    const leverageMatch = block.match(/-\s*\*\*Leverage:\*\*\s*(.*)/);
-    const dilemmaMatch = block.match(/-\s*\*\*Dilemma:\*\*\s*(.*)/);
-
-    const lines = block.split("\n").map((l) => l.trim());
-    const descLine = lines[0].replace(/- \*\*.*?\*\*(?::| -| —)?\s*/, "");
-
-    const npcNode: AdventureNode = {
-      id: `node-npc-${idx}`,
-      type: "npc",
-      position: { x: idx * 340, y: 480 },
-      data: {
-        title,
-        type: "npc",
-        description: cleanText(descLine),
-        relation: cleanText(
-          relationMatch ? relationMatch[1].trim() : undefined,
-        ),
-        wants: cleanText(wantsMatch ? wantsMatch[1].trim() : undefined),
-        secret: cleanText(secretMatch ? secretMatch[1].trim() : undefined),
-        leverage: cleanText(
-          leverageMatch ? leverageMatch[1].trim() : undefined,
-        ),
-        dilemma: cleanText(dilemmaMatch ? dilemmaMatch[1].trim() : undefined),
-        entityCategory: "character",
-      },
-    };
-    npcNodes.push(npcNode);
-    nodes.push(npcNode);
-
-    // Edge: Location (Row 1) -> NPC (Row 2)
-    const sourceLocId =
-      locationNodes[idx % Math.max(1, locationNodes.length)]?.id ??
-      "node-situation";
-    edges.push({
-      id: `edge-loc-npc-${idx}`,
-      source: sourceLocId,
-      target: npcNode.id,
-      label: "operates at",
-      type: "leads_to",
-    });
-  });
-
-  // 4. Clues & Discoveries (Row 3, Y: 720)
-  const discoveriesMatch = combinedText.match(
-    /## Clues, Secrets & Discoveries\n([\s\S]*?)(?=\n##|\n###|$)/,
-  );
-  const rawDiscoveries = discoveriesMatch ? discoveriesMatch[1].trim() : "";
-  const discoveryLines = rawDiscoveries
-    .split("\n")
-    .filter((l) => l.trim().startsWith("- "))
-    .map((l) => l.replace(/^- /, "").trim());
-
-  let clueCount = 0;
-  discoveryLines.forEach((text, idx) => {
-    const { title, description } = extractTitleAndDesc(text, "Clue", idx);
-    const clueNode: AdventureNode = {
-      id: `node-clue-${idx}`,
-      type: "clue",
-      position: { x: idx * 340, y: 720 },
-      data: {
-        title,
-        type: "clue",
-        description,
-      },
-    };
-    nodes.push(clueNode);
-    clueCount++;
-
-    const sourceLocId =
-      locationNodes[idx % Math.max(1, locationNodes.length)]?.id ??
-      "node-situation";
-    edges.push({
-      id: `edge-loc-clue-${idx}`,
-      source: sourceLocId,
-      target: clueNode.id,
-      label: "holds clue",
-      type: "holds_clue",
-    });
-  });
-
-  // 5. Threats & Antagonists (Row 3, Y: 720 alongside Clues)
-  const threatsMatch = combinedText.match(
-    /## Threats & Antagonists\n([\s\S]*?)(?=\n##|\n###|$)/,
-  );
-  const rawThreats = threatsMatch ? threatsMatch[1].trim() : "";
-  const threatLines = rawThreats
-    .split("\n")
-    .filter((l) => l.trim().startsWith("- "))
-    .map((l) => l.replace(/^- /, "").trim());
-
-  threatLines.forEach((text, idx) => {
-    const { title, description } = extractTitleAndDesc(text, "Threat", idx);
-    const threatNode: AdventureNode = {
-      id: `node-threat-${idx}`,
-      type: "threat",
-      position: { x: (clueCount + idx) * 340, y: 720 },
-      data: {
-        title,
-        type: "threat",
-        description,
-      },
-    };
-    nodes.push(threatNode);
-
-    edges.push({
-      id: `edge-sit-threat-${idx}`,
-      source: "node-situation",
-      target: threatNode.id,
-      label: "threatens",
-      type: "threatens",
-    });
-  });
-
-  // 6. Possible Outcomes (Row 4, Y: 960)
-  const outcomesMatch = combinedText.match(
-    /### Possible Outcomes\n([\s\S]*?)(?=\n###|\n##|$)/,
-  );
-  const rawOutcomes = outcomesMatch ? outcomesMatch[1].trim() : "";
-  const outcomeLines = rawOutcomes
-    .split("\n")
-    .filter((l) => l.trim().startsWith("- "))
-    .map((l) => l.replace(/^- /, "").trim());
-
-  outcomeLines.forEach((text, idx) => {
-    const { title, description } = extractTitleAndDesc(text, "Outcome", idx);
-    const outcomeNode: AdventureNode = {
-      id: `node-outcome-${idx}`,
-      type: "outcome",
-      position: { x: idx * 360 + 100, y: 960 },
-      data: {
-        title,
-        type: "outcome",
-        description,
-      },
-    };
-    nodes.push(outcomeNode);
-
-    const sourceLocId =
-      locationNodes[idx % Math.max(1, locationNodes.length)]?.id ??
-      "node-situation";
-    edges.push({
-      id: `edge-loc-outcome-${idx}`,
-      source: sourceLocId,
-      target: outcomeNode.id,
-      label: "resolves to",
-      type: "resolves_to",
-    });
-  });
 
   const rawDoc: AdventureCanvasDocument = {
-    id: documentId,
+    id: `adv-canvas-${timestamp}`,
     title: cleanText(output.title) || "Adventure Canvas",
     summary: cleanText(output.summary) || "",
     genre: output.lore || "Classic Fantasy",
@@ -359,11 +527,11 @@ export function generateAdventureGraphTopology(
     metadata: {
       kind: "adventure",
       sourceLore: combinedText,
+      scenarioGraph,
     },
     createdAt: now,
     updatedAt: now,
   };
 
-  const layoutEngine = new AdventureFlowLayout();
-  return layoutEngine.applyLayout(rawDoc);
+  return new AdventureFlowLayout().applyLayout(rawDoc);
 }

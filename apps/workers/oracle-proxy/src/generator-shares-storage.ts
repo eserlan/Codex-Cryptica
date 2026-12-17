@@ -1,4 +1,5 @@
 import {
+  MAX_GENERATOR_SHARE_ID_LENGTH,
   GeneratorShareSchema,
   type GeneratorShare,
   type ShareModerationStatus,
@@ -36,7 +37,6 @@ const PREFIX = "generator-shares/";
 // could otherwise continue serving a deleted or revoked snapshot.
 const CACHE_CONTROL = "no-store";
 const OG_PREVIEW_HEADER = "X-Codex-Share-Og";
-const MAX_SHARE_ID_LENGTH = 256;
 
 // Locked Decision #1b: Opt-in shares enter the public gallery immediately.
 export const INITIAL_OPT_IN_MODERATION_STATUS: ShareModerationStatus =
@@ -93,7 +93,7 @@ export function generateShareId(
   const generatorSlug = generatorId.replace("/", "-");
   const rawTitleSlug = slugify(title) || "result";
   const reserved = generatorSlug.length + randomSuffixValue.length + 2;
-  const maxTitleLen = Math.max(1, MAX_SHARE_ID_LENGTH - reserved);
+  const maxTitleLen = Math.max(1, MAX_GENERATOR_SHARE_ID_LENGTH - reserved);
   const titleSlug =
     rawTitleSlug.slice(0, maxTitleLen).replace(/-+$/, "") || "r";
   return [generatorSlug, titleSlug, randomSuffixValue].join("-");
