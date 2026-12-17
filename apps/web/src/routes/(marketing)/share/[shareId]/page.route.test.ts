@@ -344,4 +344,30 @@ describe("Public share page (/share/[shareId])", () => {
       "Request failed",
     );
   });
+
+  it("hides gallery visibility controls for legacy R2-only shares while keeping revoke available", async () => {
+    hasManagementTokenMock.mockReturnValue(true);
+    getShareMock.mockResolvedValue({
+      shareId: "npc-legacy-abc123",
+      generatorId: "npc",
+      title: "Legacy Guide",
+      createdAt: "2026-10-01T00:00:00Z",
+      content: "Body",
+      metadata: {
+        description: "Body",
+        generatorPath: "/generators/npc",
+      },
+    });
+
+    render(Page, { props: { data: { shareId: "npc-legacy-abc123" } } });
+    await screen.findByRole("heading", { name: "Legacy Guide" });
+
+    expect(
+      screen.getByRole("button", { name: "Revoke this share" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Unlisted")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Make public|Make unlisted/i }),
+    ).toBeNull();
+  });
 });

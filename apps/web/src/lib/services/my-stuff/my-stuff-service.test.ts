@@ -546,4 +546,148 @@ describe("MyStuffService", () => {
       moderationStatus: "hidden",
     });
   });
+
+  it("does not overwrite a concurrent toggleShareVisibility commit when an older preview resolves later", async () => {
+    const storage = new MockStorage();
+    storage.setItem(
+      LOCAL_SHARES_KEY,
+      JSON.stringify([
+        {
+          shareId: "race-share-1",
+          title: "Placeholder",
+          generatorId: "npc",
+          hasDescriptiveMetadata: false,
+          createdAt: "2026-12-16T10:00:00.000Z",
+          url: "https://codexcryptica.com/share/race-share-1",
+          managementToken: "tok-race-1",
+          isPublic: false,
+          moderationStatus: "none",
+        },
+      ]),
+    );
+
+    let releasePreview!: (response: Response) => void;
+    let patchCount = 0;
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        patchCount += 1;
+        const body = JSON.parse(String(init.body ?? "{}")) as {
+          isPublic: boolean;
+        };
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              shareId: "race-share-1",
+              isPublic: body.isPublic,
+              moderationStatus: body.isPublic ? "approved" : "none",
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes("?preview=1")) {
+        return new Promise<Response>((resolve) => {
+          releasePreview = resolve;
+        });
+      }
+      return Promise.resolve(new Response("Not found", { status: 404 }));
+    });
+
+    const service = new MyStuffService({
+      storage,
+      fetch: fetchMock as any,
+      baseUrl: "https://mock-proxy.workers.dev",
+    });
+
+    const syncPromise = service.syncSharedMetadata();
+    await expect(
+      service.toggleShareVisibility("race-share-1", true),
+    ).resolves.toMatchObject({
+      ok: true,
+      isPublic: true,
+      moderationStatus: "approved",
+    });
+
+    // Even a rapid round-trip toggle (false -> true -> false) before preview resolves stays protected.
+    await expect(
+      service.toggleShareVisibility("race-share-1", false),
+    ).resolves.toMatchObject({
+      ok: true,
+      isPublic: false,
+      moderationStatus: "none",
+    });
+    expect(patchCount).toBe(2);
+
+    releasePreview(
+      new Response(
+        JSON.stringify({
+          shareId: "race-share-1",
+          generatorId: "npc",
+          title: "Kaelen the Ash-Sworn",
+          content: "# Kaelen",
+          createdAt: "2026-12-16T10:00:00.000Z",
+          isPublic: true,
+          moderationStatus: "approved",
+          metadata: {
+            generatorPath: "/generators/npc",
+            description: "An oathbound ranger.",
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(syncPromise).resolves.toBe(true);
+    expect(service.getSharedGenerators()[0]).toMatchObject({
+      shareId: "race-share-1",
+      title: "Kaelen the Ash-Sworn",
+      excerpt: "An oathbound ranger.",
+      hasDescriptiveMetadata: true,
+      isPublic: false,
+      moderationStatus: "none",
+    });
+  });
+
+  it("leaves visibility undefined for legacy R2-only previews that omit gallery metadata", async () => {
+    const storage = new MockStorage();
+    storage.setItem(
+      MANAGEMENT_TOKENS_KEY,
+      JSON.stringify({ "r2-legacy-1": "tok-r2" }),
+    );
+
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            shareId: "r2-legacy-1",
+            generatorId: "npc",
+            title: "Legacy Guide",
+            content: "# Legacy Guide",
+            createdAt: "2026-10-01T00:00:00.000Z",
+            metadata: {
+              generatorPath: "/generators/npc",
+              description: "Stored only in R2.",
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const service = new MyStuffService({
+      storage,
+      fetch: fetchMock as any,
+      baseUrl: "https://mock-proxy.workers.dev",
+    });
+
+    await expect(service.syncSharedMetadata()).resolves.toBe(true);
+    const synced = service.getSharedGenerators()[0];
+    expect(synced).toMatchObject({
+      shareId: "r2-legacy-1",
+      title: "Legacy Guide",
+      excerpt: "Stored only in R2.",
+      hasDescriptiveMetadata: true,
+    });
+    expect(synced.isPublic).toBeUndefined();
+    expect(synced.moderationStatus).toBeUndefined();
+  });
 });

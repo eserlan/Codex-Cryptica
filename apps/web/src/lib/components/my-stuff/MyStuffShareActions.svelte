@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { supportsShareVisibility } from "schema";
   import type { SharedGeneratorItem } from "#lib/services/my-stuff/types.js";
   import { trackMyStuffItemOpened } from "#lib/services/my-stuff/my-stuff-tracking.js";
 
@@ -34,7 +35,9 @@
       : `View ${item.title} (${item.generatorTitle || item.generatorId})`,
   );
   const canToggleVisibility = $derived(
-    canManage && (item.moderationStatus !== "hidden" || item.isPublic),
+    canManage &&
+      supportsShareVisibility(item) &&
+      (item.moderationStatus !== "hidden" || item.isPublic),
   );
   const toggleIcon = $derived.by(() => {
     if (isTogglingVisibility) return "icon-[lucide--loader-2] animate-spin";

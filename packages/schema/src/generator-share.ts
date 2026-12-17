@@ -136,6 +136,19 @@ export const ShareModerationStatusSchema = z.enum(SHARE_MODERATION_STATUSES);
 
 export type ShareModerationStatus = z.infer<typeof ShareModerationStatusSchema>;
 
+/**
+ * Whether a share carries D1-backed visibility metadata and supports creator
+ * visibility toggling (legacy R2-only fallback shares omit both fields).
+ */
+export function supportsShareVisibility(share: {
+  isPublic?: boolean;
+  moderationStatus?: ShareModerationStatus;
+}): boolean {
+  return (
+    typeof share.isPublic === "boolean" && share.moderationStatus !== undefined
+  );
+}
+
 export const GeneratorShareCreateSchema = z
   .object({
     generatorId: safeGeneratorId,

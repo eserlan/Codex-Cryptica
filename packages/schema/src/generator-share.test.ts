@@ -11,6 +11,7 @@ import {
   PublicShareGalleryResponseSchema,
   expandGeneratorShareThemeFilter,
   formatGeneratorShareThemeLabel,
+  supportsShareVisibility,
 } from "./index";
 
 const valid = {
@@ -339,5 +340,17 @@ describe("public gallery and visibility schemas", () => {
       "Gothic Horror",
     );
     expect(formatGeneratorShareThemeLabel(null)).toBeNull();
+  });
+
+  it("reports visibility control support only when D1 gallery metadata is present", () => {
+    expect(
+      supportsShareVisibility({ isPublic: false, moderationStatus: "none" }),
+    ).toBe(true);
+    expect(
+      supportsShareVisibility({ isPublic: true, moderationStatus: "approved" }),
+    ).toBe(true);
+    expect(supportsShareVisibility({})).toBe(false);
+    expect(supportsShareVisibility({ isPublic: false })).toBe(false);
+    expect(supportsShareVisibility({ moderationStatus: "none" })).toBe(false);
   });
 });

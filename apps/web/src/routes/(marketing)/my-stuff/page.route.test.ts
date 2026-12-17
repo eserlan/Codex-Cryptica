@@ -173,6 +173,10 @@ describe("/my-stuff route", () => {
         name: /View Shared Result \(generator\)/,
       }),
     ).toBeNull();
+    // Legacy shares without D1 visibility metadata must not expose broken Make public controls.
+    expect(screen.queryByText("Unlisted")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Make public/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /Revoke/i })).toBeTruthy();
   });
 
   it("displays visibility status, syncs metadata on tab open, and toggles public visibility with inline error feedback", async () => {

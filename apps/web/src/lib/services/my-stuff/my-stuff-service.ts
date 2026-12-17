@@ -93,6 +93,7 @@ function selectSharesToSync(
 function mergeSyncedShare(
   item: SharedGeneratorItem,
   remote: GeneratorShare,
+  preserveLocalVisibility = false,
 ): SharedGeneratorItem {
   const cataloguedTitle =
     item.generatorTitle ??
@@ -106,10 +107,36 @@ function mergeSyncedShare(
     hasDescriptiveMetadata: true,
     createdAt: remote.createdAt || item.createdAt,
     excerpt: pickDefined(remote.metadata.description, item.excerpt),
-    isPublic: pickDefined(remote.isPublic, item.isPublic) ?? false,
-    moderationStatus:
-      pickDefined(remote.moderationStatus, item.moderationStatus) ?? "none",
+    isPublic: preserveLocalVisibility
+      ? item.isPublic
+      : pickDefined(remote.isPublic, item.isPublic),
+    moderationStatus: preserveLocalVisibility
+      ? item.moderationStatus
+      : pickDefined(remote.moderationStatus, item.moderationStatus),
   };
+}
+
+const visibilityWriteEpochs = new WeakMap<StorageLike, Map<string, number>>();
+
+function getStorageWriteEpochs(storage: StorageLike): Map<string, number> {
+  let map = visibilityWriteEpochs.get(storage);
+  if (!map) {
+    map = new Map<string, number>();
+    visibilityWriteEpochs.set(storage, map);
+  }
+  return map;
+}
+
+function readVisibilityWriteEpoch(
+  storage: StorageLike,
+  shareId: string,
+): number {
+  return getStorageWriteEpochs(storage).get(shareId) ?? 0;
+}
+
+function bumpVisibilityWriteEpoch(storage: StorageLike, shareId: string): void {
+  const map = getStorageWriteEpochs(storage);
+  map.set(shareId, (map.get(shareId) ?? 0) + 1);
 }
 
 function readStoredToken(
@@ -205,6 +232,7 @@ export class MyStuffService {
   }
 
   recordSharedGenerator(item: SharedGeneratorItem): void {
+    bumpVisibilityWriteEpoch(this.storage, item.shareId);
     recordSharedGeneratorInStorage(this.storage, this.clock, item);
   }
 
@@ -321,6 +349,7 @@ export class MyStuffService {
       };
     }
 
+    bumpVisibilityWriteEpoch(this.storage, shareId);
     const latestShares = this.getSharedGenerators();
     const nextShares = latestShares.map((item) =>
       item.shareId === shareId
@@ -348,6 +377,17 @@ export class MyStuffService {
     const toSync = selectSharesToSync(this.getSharedGenerators());
     if (toSync.length === 0) return false;
 
+    const initialVisibilityById = new Map(
+      toSync.map((item) => [
+        item.shareId,
+        {
+          isPublic: item.isPublic,
+          moderationStatus: item.moderationStatus,
+          writeEpoch: readVisibilityWriteEpoch(this.storage, item.shareId),
+        },
+      ]),
+    );
+
     const updates = await this.fetchSharePreviews(toSync);
     if (updates.size === 0) return false;
 
@@ -356,7 +396,15 @@ export class MyStuffService {
     const nextShares = latestShares.map((item) => {
       const remote = updates.get(item.shareId);
       if (!remote) return item;
-      const merged = mergeSyncedShare(item, remote);
+      const snapshot = initialVisibilityById.get(item.shareId);
+      // Do not let an in-flight preview overwrite a local toggle/record committed meanwhile.
+      const preserveLocalVisibility =
+        snapshot !== undefined &&
+        (readVisibilityWriteEpoch(this.storage, item.shareId) !==
+          snapshot.writeEpoch ||
+          item.isPublic !== snapshot.isPublic ||
+          item.moderationStatus !== snapshot.moderationStatus);
+      const merged = mergeSyncedShare(item, remote, preserveLocalVisibility);
       if (!sharesSyncFieldsDiffer(item, merged)) return item;
       changed = true;
       return merged;

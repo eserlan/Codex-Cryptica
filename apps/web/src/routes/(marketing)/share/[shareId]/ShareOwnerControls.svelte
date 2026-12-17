@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { GeneratorShare } from "schema";
+  import { supportsShareVisibility, type GeneratorShare } from "schema";
 
   let {
     share,
@@ -17,7 +17,10 @@
     onRevoke: () => void;
   } = $props();
 
+  const hasVisibilityControls = $derived(supportsShareVisibility(share));
+
   const visibilityLabel = $derived.by(() => {
+    if (!hasVisibilityControls) return null;
     if (share.moderationStatus === "hidden") return "Hidden by moderator";
     if (share.isPublic && share.moderationStatus === "pending") {
       return "Pending review";
@@ -28,12 +31,14 @@
 </script>
 
 <div class="mt-5 flex flex-wrap items-center justify-end gap-3 text-xs">
-  <span
-    class="inline-flex items-center gap-1 rounded-full border border-theme-border bg-theme-surface px-2.5 py-0.5 text-theme-text"
-  >
-    {visibilityLabel}
-  </span>
-  {#if share.moderationStatus !== "hidden" || share.isPublic}
+  {#if visibilityLabel}
+    <span
+      class="inline-flex items-center gap-1 rounded-full border border-theme-border bg-theme-surface px-2.5 py-0.5 text-theme-text"
+    >
+      {visibilityLabel}
+    </span>
+  {/if}
+  {#if hasVisibilityControls && (share.moderationStatus !== "hidden" || share.isPublic)}
     <button
       type="button"
       onclick={onToggleVisibility}

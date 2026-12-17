@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { supportsShareVisibility } from "schema";
   import type { SharedGeneratorItem } from "#lib/services/my-stuff/types.js";
   import { trackMyStuffItemOpened } from "#lib/services/my-stuff/my-stuff-tracking.js";
   import MyStuffShareActions from "./MyStuffShareActions.svelte";
@@ -30,6 +31,7 @@
   } = $props();
 
   const visibilityBadge = $derived.by(() => {
+    if (!supportsShareVisibility(item)) return null;
     if (item.moderationStatus === "hidden") {
       return {
         label: "Hidden by moderator",
@@ -84,12 +86,15 @@
       >
         {item.generatorTitle || item.generatorId}
       </span>
-      <span
-        class="inline-flex items-center gap-1 px-2.5 py-0.5 text-meta font-medium rounded-full border {visibilityBadge.classes}"
-      >
-        <span class="{visibilityBadge.icon} h-3 w-3" aria-hidden="true"></span>
-        <span>{visibilityBadge.label}</span>
-      </span>
+      {#if visibilityBadge}
+        <span
+          class="inline-flex items-center gap-1 px-2.5 py-0.5 text-meta font-medium rounded-full border {visibilityBadge.classes}"
+        >
+          <span class="{visibilityBadge.icon} h-3 w-3" aria-hidden="true"
+          ></span>
+          <span>{visibilityBadge.label}</span>
+        </span>
+      {/if}
     </div>
     <span class="text-xs text-theme-text">
       {formatDate(item.createdAt)}
