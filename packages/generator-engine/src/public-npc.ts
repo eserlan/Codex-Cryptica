@@ -330,25 +330,13 @@ function pickWeightedDemographic(
 function buildDemographicDirective(
   role: string,
   background: string,
-  campaignContext: string | undefined,
   rng: Rng,
 ): string {
-  // Campaign context describes the wider setting. Only consider a sentence
-  // that explicitly identifies the generated NPC, so unrelated setting cues
-  // cannot suppress variety.
-  const npcReferencePattern =
-    /\b(?:(?:the|this|our|your|generated)\s+)?NPC\b|\bNPC\s*:/i;
-  const npcContext = (campaignContext ?? "")
-    .split(/(?<=[.!?])\s+|\n+/)
-    .flatMap((sentence) =>
-      sentence
-        // Coordinating clauses can describe someone else before identifying
-        // the NPC; keep cues from the clause that actually names the NPC.
-        .split(/,\s*(?=(?:while|whereas|but)\b)/i)
-        .filter((clause) => npcReferencePattern.test(clause)),
-    )
-    .join(" ");
-  const sourceText = `${role} ${background} ${npcContext}`;
+  // Only the NPC's own role and background can rule a demographic in or out.
+  // Campaign context describes the wider setting and other characters, so the
+  // directive defers to it in words ("unless Campaign Context specifies
+  // otherwise") and leaves resolving it to the model.
+  const sourceText = `${role} ${background}`;
   const parts: string[] = [];
   if (!GENDER_CUE_PATTERN.test(sourceText)) {
     parts.push(pickWeightedDemographic(PRESENTATION_BUCKETS, rng));
@@ -408,12 +396,7 @@ export function buildNpcPrompt(
   const moralityLabel = moralityAnchor?.label ?? alignment;
   const themeLine = theme ? `- Genre/Theme: ${theme}\n` : "";
   const ancestryLine = isHumanOnly ? "" : `- Ancestry/Race: ${race}\n`;
-  const demographicLine = buildDemographicDirective(
-    role,
-    background,
-    campaignContext,
-    rng,
-  );
+  const demographicLine = buildDemographicDirective(role, background, rng);
 
   const userMessage = `Generate an NPC. Variation seed: ${varianceSeed}.
 ${themeLine}${ancestryLine}- Background: ${background}

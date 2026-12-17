@@ -301,45 +301,24 @@ describe("buildNpcPrompt", () => {
     expect(genderRoleAgeBg.userMessage).not.toContain("- Demographic Focus");
   });
 
-  it("honors demographic cues when campaign context explicitly describes this NPC", () => {
-    const explicitContext = buildNpcPrompt(
-      {
-        role: "Scholar",
-        background: "Sage",
-        campaignContext: "The NPC is a 70-year-old woman.",
-      },
-      "",
-      seededRng(8),
-    );
-    expect(explicitContext.userMessage).not.toContain("- Demographic Focus");
-
-    const unrelatedContext = buildNpcPrompt(
-      {
-        role: "Scholar",
-        background: "Sage",
-        campaignContext:
-          "The old king is a 70-year-old woman. The NPC guards the archive.",
-      },
-      "",
-      seededRng(8),
-    );
-    expect(unrelatedContext.userMessage).toMatch(
-      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
-    );
-
-    const sameSentenceUnrelatedContext = buildNpcPrompt(
-      {
-        role: "Scholar",
-        background: "Sage",
-        campaignContext:
-          "The old king is a 70-year-old woman, while the NPC guards the archive.",
-      },
-      "",
-      seededRng(8),
-    );
-    expect(sameSentenceUnrelatedContext.userMessage).toMatch(
-      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
-    );
+  it("leaves campaign context about this NPC to the model", () => {
+    // Campaign context is never scanned: the directive defers to it in words,
+    // and the context itself reaches the prompt for the model to apply.
+    for (const campaignContext of [
+      "The NPC is a 70-year-old woman.",
+      "The old king is a 70-year-old woman and the NPC guards the archive.",
+      "The old king is a 70-year-old woman, while the NPC guards the archive.",
+    ]) {
+      const { userMessage } = buildNpcPrompt(
+        { role: "Scholar", background: "Sage", campaignContext },
+        "",
+        seededRng(8),
+      );
+      expect(userMessage).toMatch(
+        /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+      );
+      expect(userMessage).toContain(campaignContext);
+    }
   });
 
   it("does not suppress demographic focus on substring false-positives", () => {
