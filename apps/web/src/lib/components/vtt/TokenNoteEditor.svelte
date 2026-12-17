@@ -164,7 +164,7 @@
           onclick={() => (viewMode = "edit")}
           aria-controls="token-note-body"
           class={[
-            "rounded px-1.5 py-0.5 font-medium transition-colors",
+            "rounded px-1.5 py-0.5 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none",
             viewMode === "edit"
               ? "bg-theme-surface text-theme-primary font-bold shadow-xs"
               : "text-theme-muted hover:text-theme-text",
@@ -179,7 +179,7 @@
           onclick={() => (viewMode = "preview")}
           aria-controls="token-note-preview-content"
           class={[
-            "rounded px-1.5 py-0.5 font-medium transition-colors",
+            "rounded px-1.5 py-0.5 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none",
             viewMode === "preview"
               ? "bg-theme-surface text-theme-primary font-bold shadow-xs"
               : "text-theme-muted hover:text-theme-text",
@@ -194,7 +194,7 @@
     {#if onToggleCollapsed && !disabled}
       <button
         type="button"
-        class="flex items-center gap-1 rounded border border-theme-border px-2 py-0.5 text-nano font-bold uppercase tracking-widest text-theme-muted transition-colors hover:border-theme-primary hover:text-theme-primary"
+        class="flex items-center gap-1 rounded border border-theme-text/75 px-2 py-0.5 text-nano font-bold uppercase tracking-widest text-theme-text transition-colors hover:border-theme-primary hover:text-theme-text focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
         onclick={onToggleCollapsed}
         data-testid="token-note-collapse"
         title={collapsed
@@ -212,7 +212,7 @@
   {#if canGenerate}
     <button
       type="button"
-      class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-theme-primary/40 px-2 py-1.5 text-meta font-bold text-theme-primary transition-colors hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-60"
+      class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-theme-text/75 px-2 py-1.5 text-meta font-bold text-theme-text transition-colors hover:bg-theme-primary/10 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-not-allowed"
       onclick={onGenerateEncounter}
       disabled={generating}
       aria-busy={generating}
@@ -237,7 +237,7 @@
         {#each FORMAT_ACTIONS as action (action.id)}
           <button
             type="button"
-            class="rounded p-1.5 text-theme-muted transition-colors hover:bg-theme-primary/10 hover:text-theme-primary"
+            class="rounded p-1.5 text-theme-text transition-colors hover:bg-theme-primary/10 hover:text-theme-text focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
             onclick={action.apply}
             title={action.label}
             aria-label={action.label}
@@ -308,7 +308,7 @@
   {#if canSaveToVault}
     <button
       type="button"
-      class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-theme-border px-2 py-1.5 text-meta font-bold text-theme-muted transition-colors hover:border-theme-primary hover:text-theme-primary disabled:cursor-not-allowed disabled:opacity-60"
+      class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-theme-text/75 px-2 py-1.5 text-meta font-bold text-theme-text transition-colors hover:border-theme-primary hover:text-theme-text focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-not-allowed"
       onclick={onSaveToVault}
       disabled={savingToVault}
       data-testid="token-note-save-to-vault"
