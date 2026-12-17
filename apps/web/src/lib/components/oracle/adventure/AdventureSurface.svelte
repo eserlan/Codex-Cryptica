@@ -7,10 +7,15 @@
   import AdventureArchive from "./AdventureArchive.svelte";
   import { AdventureImportController } from "./adventure-import.svelte.js";
   import { AdventurePackageLibrary } from "./adventure-package-library.svelte.js";
+  import {
+    createAdventurePendingPackageController,
+    type AdventurePendingPackageController,
+  } from "./adventure-pending-package.svelte.js";
   import { AdventureStartDraft } from "./adventure-start-draft.svelte.js";
   import { AdventureWorldEntry } from "./adventure-world-entry.svelte.js";
   import { AdventureRumourActions } from "./adventure-rumour-actions.svelte.js";
   import AdventureFocusPlay from "./AdventureFocusPlay.svelte";
+  import AdventurePackageHandoffConflict from "./AdventurePackageHandoffConflict.svelte";
   import AdventurePromoteToVaultDialog from "./AdventurePromoteToVaultDialog.svelte";
   import AdventureRumourConflict from "./AdventureRumourConflict.svelte";
   import type {
@@ -60,6 +65,9 @@
   let rumours = $state.raw<AdventureRumourActions | null>(null);
   let imports = $state.raw<AdventureImportController | null>(null);
   let library = $state.raw<AdventurePackageLibrary | null>(null);
+  let pendingPackages = $state.raw<AdventurePendingPackageController | null>(
+    null,
+  );
   let promotions = $state.raw<AdventureSurfacePromotion | null>(null);
   let promoteDialogOpen = $state(false);
   let promoteDialogTrigger = $state<HTMLElement | null>(null);
@@ -173,6 +181,16 @@
       resumeArchived: (id, sessionId) => manager.resumeArchived(id, sessionId),
       removeApproved: (id, hash, pinnedHashes) =>
         adventurePackageRepository.removeApproved(id, hash, pinnedHashes),
+    });
+    pendingPackages = createAdventurePendingPackageController({
+      getManager: () => adventure,
+      getVaultId: () => vaultId,
+      isGuest: () => vault.isGuest,
+      saveApprovedJson: (id, pkg) =>
+        adventurePackageRepository.saveApprovedJson(id, pkg),
+      refreshLibrary: (id) => library?.refresh(id),
+      draft,
+      notify: (message, level) => notificationStore.notify(message, level),
     });
     promotions = new AdventureSurfacePromotion({
       getSession: () => manager.session,
@@ -293,7 +311,80 @@
         if (request === activeRestoreRequest) restoringActiveAdventure = false;
       });
   });
+
+  $effect(() => {
+    if (
+      !adventure ||
+      !oracle.vault.isInitialized ||
+      restoringActiveAdventure ||
+      !pendingPackages
+    )
+      return;
+    void vaultId;
+    void untrack(() => pendingPackages!.checkAndConsume());
+  });
 </script>
+
+{#snippet pendingPackageNotice(manager: AdventureManager)}
+  {#if pendingPackages?.notice}
+    <AdventurePackageHandoffConflict
+      notice={pendingPackages.notice}
+      readOnly={manager.readOnly}
+      archiving={pendingPackages.archiving}
+      conflictError={pendingPackages.conflictError}
+      onExport={() => pendingPackages?.exportStagedPackage()}
+      onDismiss={() => pendingPackages?.dismissNotice()}
+      onRetry={() => void pendingPackages?.checkAndConsume()}
+      onArchiveAndStart={() => void pendingPackages?.archiveAndStartModule()}
+    />
+  {/if}
+{/snippet}
+
+{#snippet activeSessionView(
+  manager: AdventureManager,
+  session: NonNullable<AdventureManager["session"]>,
+)}
+  {#if selectedRumour && !session.scenarioCollection?.items.some((item) => item.id === selectedRumour.scenario.id)}
+    <AdventureRumourConflict
+      kind={selectedRumour.sourceGeneratorId === "adventure"
+        ? "adventure"
+        : "rumour"}
+      readOnly={manager.readOnly}
+      pendingRoll={!!session.pendingRoll}
+      archiving={rumours!.archiving}
+      error={rumours!.error}
+      onAdd={() => void rumours!.add()}
+      onContinue={() => rumourAdventureHandoff.clear()}
+      onCancel={rumours!.cancel}
+      onArchive={() => void rumours!.archive()}
+    />
+  {/if}
+  {#key session.id}
+    <AdventureFocusPlay
+      {manager}
+      existingTitles={existingEntityTitles}
+      onAddProvisionalFact={promotions!.add}
+      onAddAllProvisionalFacts={promotions!.addAll}
+      repository={adventureSessionRepository}
+      {vaultId}
+      onResume={(sessionId) => manager.switchTo(vaultId, sessionId)}
+      onResumeArchived={async (sessionId) => {
+        await manager.resumeArchived(vaultId, sessionId);
+      }}
+      onOpenPromoteToVault={openPromoteDialog}
+    />
+  {/key}
+  <AdventurePromoteToVaultDialog
+    open={promoteDialogOpen}
+    {session}
+    existingEntities={oracle.vault.allEntities}
+    deps={createPromoteDeps(manager, session.id, oracle.vault.activeVaultId)}
+    readOnly={promoteReadOnly}
+    readOnlyReason={promoteReadOnlyReason}
+    onClose={closePromoteDialog}
+    onCompleted={handlePromoteCompleted}
+  />
+{/snippet}
 
 <!-- fallow-ignore-next-line css-broken-reference -->
 <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
@@ -325,78 +416,39 @@
       ></span>
       Checking for an active adventure…
     </div>
-  {:else if adventure.session}
-    {#if selectedRumour && !adventure.session.scenarioCollection?.items.some((item) => item.id === selectedRumour.scenario.id)}
-      <AdventureRumourConflict
-        kind={selectedRumour.sourceGeneratorId === "adventure"
-          ? "adventure"
-          : "rumour"}
-        readOnly={adventure.readOnly}
-        pendingRoll={!!adventure.session.pendingRoll}
-        archiving={rumours!.archiving}
-        error={rumours!.error}
-        onAdd={() => void rumours!.add()}
-        onContinue={() => rumourAdventureHandoff.clear()}
-        onCancel={rumours!.cancel}
-        onArchive={() => void rumours!.archive()}
-      />
-    {/if}
-    {#key adventure.session.id}
-      <AdventureFocusPlay
+  {:else}
+    {@render pendingPackageNotice(adventure)}
+    {#if adventure.session}
+      {@render activeSessionView(adventure, adventure.session)}
+    {:else}
+      <AdventureEntryFlow
         manager={adventure}
-        existingTitles={existingEntityTitles}
-        onAddProvisionalFact={promotions!.add}
-        onAddAllProvisionalFacts={promotions!.addAll}
+        {vaultId}
+        {draft}
+        worldEntry={worldEntry!}
+        rumours={rumours!}
+        imports={imports!}
+        library={library!}
+        {selectedRumour}
+        {characters}
+        {locations}
+        calendar={calendarStore.config}
+        {canDiscover}
+        {canImport}
+        {onCreatureImportBusyChange}
+        onDiscover={discoverAdventure}
+        onSurpriseMe={() =>
+          modalUIStore.openIntentGeneratorWorkflow("adventure")}
+        onScenarioStarted={() => rumourAdventureHandoff.clear()}
+      />
+      <AdventureArchive
         repository={adventureSessionRepository}
         {vaultId}
-        onResume={(sessionId) => adventure!.switchTo(vaultId, sessionId)}
+        onResume={(sessionId) => adventure!.open(vaultId, sessionId)}
         onResumeArchived={async (sessionId) => {
           await adventure!.resumeArchived(vaultId, sessionId);
         }}
-        onOpenPromoteToVault={openPromoteDialog}
       />
-    {/key}
-    <AdventurePromoteToVaultDialog
-      open={promoteDialogOpen}
-      session={adventure.session}
-      existingEntities={oracle.vault.allEntities}
-      deps={createPromoteDeps(
-        adventure,
-        adventure.session.id,
-        oracle.vault.activeVaultId,
-      )}
-      readOnly={promoteReadOnly}
-      readOnlyReason={promoteReadOnlyReason}
-      onClose={closePromoteDialog}
-      onCompleted={handlePromoteCompleted}
-    />
-  {:else}
-    <AdventureEntryFlow
-      manager={adventure}
-      {vaultId}
-      {draft}
-      worldEntry={worldEntry!}
-      rumours={rumours!}
-      imports={imports!}
-      library={library!}
-      {selectedRumour}
-      {characters}
-      {locations}
-      calendar={calendarStore.config}
-      {canDiscover}
-      {canImport}
-      {onCreatureImportBusyChange}
-      onDiscover={discoverAdventure}
-      onSurpriseMe={() => modalUIStore.openIntentGeneratorWorkflow("adventure")}
-      onScenarioStarted={() => rumourAdventureHandoff.clear()}
-    />
-    <AdventureArchive
-      repository={adventureSessionRepository}
-      {vaultId}
-      onResume={(sessionId) => adventure!.open(vaultId, sessionId)}
-      onResumeArchived={async (sessionId) => {
-        await adventure!.resumeArchived(vaultId, sessionId);
-      }}
-    />
+    {/if}
   {/if}
 </div>

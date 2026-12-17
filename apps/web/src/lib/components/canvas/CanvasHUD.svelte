@@ -1,6 +1,7 @@
 <script lang="ts">
   /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import CategoryFilter from "#lib/components/labels/CategoryFilter.svelte";
+  import CanvasAdventureModuleActions from "./CanvasAdventureModuleActions.svelte";
   import { canvasRegistry } from "#lib/stores/canvas-registry.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import {
@@ -30,6 +31,10 @@
     onDrawingColorChange,
     onDrawingWidthChange,
     onAddAdventureNode,
+    adventureModuleBusy = null,
+    adventureModuleError = null,
+    onExportAdventureJson,
+    onSaveAndPlayAdventureModule,
     activeCategories,
     onToggleCategory,
     onClearCategories,
@@ -64,6 +69,10 @@
     onAddAdventureNode?: (
       type: "location" | "npc" | "clue" | "threat" | "outcome" | "situation",
     ) => void;
+    adventureModuleBusy?: "export" | "play" | null;
+    adventureModuleError?: string | null;
+    onExportAdventureJson?: () => void;
+    onSaveAndPlayAdventureModule?: () => void;
     activeCategories: Set<string>;
     onToggleCategory: (categoryId: string) => void;
     onClearCategories: () => void;
@@ -468,6 +477,14 @@
           </div>
         {/if}
       </div>
+    {/if}
+    {#if onExportAdventureJson}
+      <CanvasAdventureModuleActions
+        busy={adventureModuleBusy}
+        error={adventureModuleError}
+        onExportJson={onExportAdventureJson}
+        onSaveAndPlay={onSaveAndPlayAdventureModule}
+      />
     {/if}
   </div>
 

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import {
     SvelteFlow,
     Background,
@@ -47,6 +49,7 @@
   import { useDelveRoomSelection } from "./hooks/use-delve-room-selection.svelte";
   import { useAdventureNodeSelection } from "./hooks/use-adventure-node-selection.svelte";
   import { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
+  import { useAdventureCanvasPackage } from "./hooks/use-adventure-canvas-package.svelte";
   import { useEdgeAttributeEditor } from "./hooks/use-edge-attribute-editor.svelte";
   import { focusCanvasNodeOrWorkspace } from "./hooks/adventure-canvas-focus";
 
@@ -197,6 +200,15 @@
   const addAdventureNode = (
     type: Parameters<typeof logic.handleAddAdventureNode>[0],
   ) => logic.handleAddAdventureNode(type);
+  const adventurePackage = useAdventureCanvasPackage({
+    getCanvas: () => source.canvas,
+    getSourceEntity: () => source.sourceEntity,
+    getNodes: () => logic.nodes,
+    getEdges: () => logic.edges,
+    vault,
+    notify: (message, level) => notificationStore.notify(message, level),
+    navigate: () => goto(resolve("/(app)/adventure")),
+  });
 </script>
 
 <svelte:window
@@ -266,6 +278,16 @@
         drawingLogic.handleDrawingWidthChange,
       )}
       onAddAdventureNode={when(source.isAdventureCanvas, addAdventureNode)}
+      adventureModuleBusy={adventurePackage.busy}
+      adventureModuleError={adventurePackage.error}
+      onExportAdventureJson={when(
+        source.isAdventureCanvas,
+        adventurePackage.exportJson,
+      )}
+      onSaveAndPlayAdventureModule={when(
+        source.isAdventureCanvas && canEdit,
+        adventurePackage.saveAndPlayFullModule,
+      )}
       activeCategories={logic.activeCategories}
       onToggleCategory={logic.toggleCategoryFilter}
       onClearCategories={logic.clearCategoryFilters}

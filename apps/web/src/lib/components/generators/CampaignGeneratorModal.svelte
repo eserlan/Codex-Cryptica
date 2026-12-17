@@ -13,6 +13,7 @@
   } from "#lib/stores/oracle/rumour-adventure-handoff.svelte.js";
   import RumourPlayActions from "./RumourPlayActions.svelte";
   import AdventurePlayAction from "./AdventurePlayAction.svelte";
+  import { saveAndPlayCampaignAdventureModule } from "./campaign-adventure-package.js";
   import {
     campaignGeneratorSaver,
     toBusinessSource,
@@ -459,12 +460,20 @@
           disabled={generation.stage === "saving"}
           onplay={playGeneratedRumour}
         />
-      {:else if generation.draft.sourceGeneratorId === "adventure" && !vault.isGuest}
+      {:else if generation.draft.sourceGeneratorId === "adventure"}
         <AdventurePlayAction
           draft={generation.draft}
           aiDisabled={discoveryPolicyStore.aiDisabled}
           disabled={generation.stage === "saving"}
+          isGuest={vault.isGuest}
           onplay={playGeneratedAdventure}
+          onplayfullmodule={(reviewedDraft) =>
+            saveAndPlayCampaignAdventureModule({
+              draft: reviewedDraft,
+              vaultStore: oracle.vault,
+              navigateToAdventure: () => goto(resolve("/(app)/adventure")),
+              closeModal: () => close({ preserveSession: true }),
+            })}
         />
       {/if}
     {:else if generation.stage === "error"}

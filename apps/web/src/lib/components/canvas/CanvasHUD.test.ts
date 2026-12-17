@@ -372,4 +372,21 @@ describe("CanvasHUD generate report button", () => {
     render(CanvasHUD, { props: { ...hudBase } });
     expect(screen.queryByTestId("canvas-generate-report")).toBeNull();
   });
+
+  it("renders Adventure Canvas module actions and fires callbacks", async () => {
+    const onExportAdventureJson = vi.fn();
+    const onSaveAndPlayAdventureModule = vi.fn();
+    render(CanvasHUD, {
+      props: {
+        ...hudBase,
+        onExportAdventureJson,
+        onSaveAndPlayAdventureModule,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("canvas-export-adventure-v1"));
+    await fireEvent.click(screen.getByTestId("canvas-save-play-adventure-v1"));
+    expect(onExportAdventureJson).toHaveBeenCalledTimes(1);
+    expect(onSaveAndPlayAdventureModule).toHaveBeenCalledTimes(1);
+  });
 });

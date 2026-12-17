@@ -101,4 +101,43 @@ describe("AdventurePlayAction", () => {
     ).toBeTruthy();
     expect(screen.queryByTestId("play-generated-adventure")).toBeNull();
   });
+
+  it("exports .v1.json even in Guest mode while hiding Vault-only play buttons", async () => {
+    const onexportjson = vi.fn(async () => ({
+      filename: "the-sunken-bastion.adventure.v1.json",
+    }));
+    render(AdventurePlayAction, {
+      draft: sampleDraft,
+      isGuest: true,
+      onplay: vi.fn(),
+      onexportjson,
+    });
+
+    expect(screen.getByTestId("adventure-play-guest-note")).toBeTruthy();
+    expect(screen.queryByTestId("play-generated-adventure")).toBeNull();
+    expect(screen.queryByTestId("save-play-full-module")).toBeNull();
+
+    await fireEvent.click(screen.getByTestId("export-adventure-v1-json"));
+    expect(onexportjson).toHaveBeenCalledWith(sampleDraft);
+    expect(await screen.findByRole("status")).toBeTruthy();
+  });
+
+  it("triggers onplayfullmodule and surfaces failure alerts cleanly", async () => {
+    const onplayfullmodule = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Vault save unavailable"));
+    render(AdventurePlayAction, {
+      draft: sampleDraft,
+      onplay: vi.fn(),
+      onplayfullmodule,
+    });
+
+    const fullButton = screen.getByTestId("save-play-full-module");
+    await fireEvent.click(fullButton);
+    expect(onplayfullmodule).toHaveBeenCalledWith(sampleDraft);
+
+    await fireEvent.click(fullButton);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
 });

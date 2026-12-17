@@ -251,7 +251,7 @@ describe("generator output refinement selection", () => {
     });
     expect(await screen.findByTestId("adventure-refine-panel")).toBeTruthy();
 
-    // Hidden cleanly for legacy adventure drafts without adventureScenario
+    // AdventureModuleActions stays visible for legacy drafts while AdventureRefinePanel hides cleanly
     await rerender({
       slug: "adventure-generator",
       output: { ...horizonOut, adventureScenario: undefined },
@@ -262,5 +262,18 @@ describe("generator output refinement selection", () => {
       loadAdventureOverride,
     });
     expect(screen.queryByTestId("adventure-refine-panel")).toBeNull();
+    expect(screen.getByTestId("adventure-module-actions")).toBeTruthy();
+
+    // Hidden completely for non-adventure slugs
+    await rerender({
+      slug: "npc",
+      output: horizonOut,
+      useAI: false,
+      onReplace: vi.fn(),
+      saveOutput,
+      reloadPage,
+      loadAdventureOverride,
+    });
+    expect(screen.queryByTestId("adventure-module-actions")).toBeNull();
   });
 });

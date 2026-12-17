@@ -1,0 +1,600 @@
+import { describe, expect, it } from "bun:test";
+import {
+  AdventureJsonV1Schema,
+  computeAdventureJsonHash,
+  preflightAdventureJson,
+  retrieveAdventureJsonContext,
+  validateAdventureJson,
+} from "../index";
+import {
+  compileAdventureJsonV1Sync,
+  compileAdventureToJsonV1,
+  type CompilableAdventureScenarioDocument,
+  type CompilableCanvasInput,
+  type CompilableLegacyMarkdownInput,
+} from "./index";
+
+function makeFullScenario(): CompilableAdventureScenarioDocument {
+  return {
+    version: 1,
+    prepMode: "full",
+    themeId: "fantasy",
+    genre: "Classic Fantasy",
+    archetype: "Investigation & Mystery",
+    scale: "One-Shot (Single Session)",
+    tone: "Tense & Atmospheric",
+    title: "The Drowned Bell of Oakhaven",
+    summary:
+      "Salt tides expose a sunken bell tower while rival factions race to claim its ledger.",
+    throughline: "Unmask who flooded Oakhaven before the next spring tide.",
+    lockedTruth: {
+      coldOpen:
+        "Lanterns bob across the flooded causeway as the drowned bell tolls underwater.",
+      initialSituation:
+        "A spring ebb has exposed the upper arches of the sunken bell tower.",
+      primaryObjective:
+        "Recover the harbourmaster's ledger from the tower before high tide.",
+      hiddenTruth:
+        "Harbourmaster Corvo deliberately opened the sea-wall sluices ten years ago to hide a smuggling debt.",
+      midpointTurn:
+        "At midnight the Ash Syndicate floods the lower vaults to erase the brass seal.",
+      assets: [
+        {
+          name: "Harbourmaster's Copper Seal",
+          status: "Secretly critical",
+          place: "Drowned Bell Tower",
+          heldBy: "Corvo Vance",
+        },
+      ],
+    },
+    locations: [
+      {
+        id: "loc-0",
+        name: "Silt Landing",
+        act: 1,
+        tier: "entry",
+        detailState: "detailed",
+        isEntry: true,
+        connectsTo: ["Drowned Bell Tower", "Sluice House"],
+        description: "Rotting timber pilings jut out of ankle-deep black silt.",
+        hazard: "Slick barnacle pilings threaten a fall into freezing brine.",
+        leverage: "Dockhands know the safe low-tide plank path.",
+        dilemma: "Pay the toll or risk crossing the unstable jetty.",
+      },
+      {
+        id: "loc-1",
+        name: "Sluice House",
+        act: 2,
+        tier: "core",
+        detailState: "detailed",
+        connectsTo: ["Silt Landing", "Drowned Bell Tower"],
+        description: "A squat stone winch house humming with trapped sea wind.",
+        hazard: "Corroded chain gears can snap under tension.",
+        leverage: "The iron crank can drain the upper cellar for one hour.",
+        dilemma: "Draining the tower floods the fishermen's huts below.",
+      },
+      {
+        id: "loc-2",
+        name: "Drowned Bell Tower",
+        act: 3,
+        tier: "crucible",
+        detailState: "detailed",
+        isCrucible: true,
+        connectsTo: ["Sluice House", "Silt Landing"],
+        gatedBy: "Brass Tide Key",
+        description:
+          "A tilted spire draped in kelp and bronze chains above a dark shaft.",
+        hazard: "Rising surf surges through cracked lancet windows.",
+        leverage: "The bell rope reaches straight into the flooded crypt.",
+        dilemma:
+          "Ring the bell to summon help or stay silent to evade syndicate divers.",
+      },
+    ],
+    npcs: [
+      {
+        id: "npc-0",
+        name: "Corvo Vance",
+        act: 1,
+        detailState: "detailed",
+        operatesAt: "Silt Landing",
+        opposes: "Captain Mirel",
+        role: "Harbourmaster of Oakhaven",
+        agenda: "Harbour Guild",
+        tactic: "Delays diving crews with forged tide charts.",
+        goal: "Destroy the ledger before anyone reads the tenth-year entry.",
+        secret: "Corvo took Ash Syndicate gold to open the sea-wall sluices.",
+        leverage: "Terrified of his niece learning his betrayal.",
+        dilemma: "Burn the ledger now or save his niece trapped below.",
+      },
+      {
+        id: "npc-1",
+        name: "Captain Mirel",
+        act: 2,
+        detailState: "detailed",
+        operatesAt: "Sluice House",
+        opposes: "Corvo Vance",
+        role: "Syndicate Salvage Captain",
+        agenda: "Ash Syndicate",
+        tactic: "Deploys grapple-divers at dusk.",
+        goal: "Claim the copper seal and blackmail the town council.",
+        secret: "She already possesses the spare sluice key.",
+        leverage: "Short on lanterns and loyal divers.",
+        dilemma: "Secure the seal or rescue her stranded lookout.",
+      },
+    ],
+    threats: [
+      {
+        id: "threat-0",
+        title: "Rising Solstice Surge",
+        act: 1,
+        detailState: "detailed",
+        text: "The tide rises one storey every twenty minutes.",
+        escalates: "Submerges the Sluice House winch room at midnight.",
+        involves: ["Sluice House", "Drowned Bell Tower"],
+      },
+    ],
+    discoveries: [
+      {
+        id: "clue-0",
+        title: "Waterlogged Winch Tally",
+        act: 1,
+        detailState: "detailed",
+        text: "Proves the sluices were unlocked from inside on the night of the storm.",
+        foundAt: ["Silt Landing", "Sluice House"],
+        opens: "Drowned Bell Tower",
+        involves: ["Corvo Vance"],
+      },
+    ],
+    escalationBeats: [
+      {
+        phase: "Act I Tide",
+        act: 1,
+        trigger: "Divers enter the silt basin",
+        consequence: "Corvo orders the causeway lanterns extinguished.",
+        involves: ["Corvo Vance", "Silt Landing"],
+      },
+    ],
+    climaxSetPieces: [
+      {
+        id: "climax-0",
+        title: "Reckoning in the Belfry",
+        act: 3,
+        detailState: "detailed",
+        location: "Drowned Bell Tower",
+        situation:
+          "Water pours over the stone sill as Mirel and Corvo confront each other.",
+        dynamicElements: "Swinging bronze bell and snapping winch chains.",
+        stakes: "Whoever holds the ledger controls Oakhaven's future.",
+        involves: ["Corvo Vance", "Captain Mirel"],
+      },
+    ],
+    complications: [
+      "Fog blankets the causeway, cutting lantern sightlines in half.",
+    ],
+    rewards: ["A salvaged salvage-charter worth 400 silver marks."],
+    outcomes: [
+      "Truth Exposed: The council arrests Corvo and rebuilds the sea-wall.",
+      "Tide Claims All: The tower collapses into the deep trench.",
+    ],
+    hooks: ["Fishermen report a bronze bell ringing from beneath the waves."],
+    graph: {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "The Drowned Bell of Oakhaven",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Silt Landing",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "loc-1",
+          kind: "location",
+          title: "Sluice House",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-2",
+          kind: "location",
+          title: "Drowned Bell Tower",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+          isCrucible: true,
+          gatedBy: "Brass Tide Key",
+        },
+      ],
+      edges: [
+        {
+          from: "situation",
+          to: "loc-0",
+          type: "leads_to",
+          label: "starts at",
+        },
+        { from: "loc-0", to: "loc-1", type: "leads_to", label: "connects to" },
+        { from: "loc-1", to: "loc-2", type: "leads_to", label: "connects to" },
+        { from: "loc-2", to: "loc-0", type: "leads_to", label: "connects to" },
+      ],
+    },
+    playUpdates: [],
+  };
+}
+
+function makeHorizonScenario(): CompilableAdventureScenarioDocument {
+  const base = makeFullScenario();
+  return {
+    ...base,
+    prepMode: "horizon",
+    scale: "Short Arc (2-3 Sessions)",
+    locations: [
+      base.locations[0]!,
+      {
+        id: "loc-1",
+        name: "Tide-Gate Cistern",
+        act: 2,
+        tier: "core",
+        detailState: "horizon",
+        connectsTo: ["Silt Landing", "Drowned Bell Tower"],
+        gatedBy: "Harbour Guild Seal",
+        description: "",
+        horizon: {
+          hook: "A locked cistern beneath the breakwater hums with muffled hammering.",
+          stakes:
+            "If the cistern collapses, the Ash Syndicate loses its smuggler tunnel.",
+          gate: "Harbour Guild Seal",
+          factionOwner: "Deepwater Smugglers",
+        },
+      },
+      {
+        ...base.locations[2]!,
+        detailState: "horizon",
+        description: "",
+        horizon: {
+          hook: "Lantern sparks flicker inside the sunken belfry at dead low tide.",
+          stakes: "Whoever claims the sunken archive rewrites Oakhaven's debt.",
+          gate: "Brass Tide Key",
+          factionOwner: "Ash Syndicate",
+        },
+      },
+    ],
+    npcs: [
+      base.npcs[0]!,
+      {
+        id: "npc-1",
+        name: "Warden Selene",
+        act: 3,
+        detailState: "horizon",
+        operatesAt: "Tide-Gate Cistern",
+        role: "Vault Keeper",
+        horizon: {
+          hook: "An armoured diver guarding the eastern bulkhead.",
+          stakes: "Selene holds the second copy of the town debt ledger.",
+          factionOwner: "Deepwater Smugglers",
+        },
+      },
+    ],
+    discoveries: [
+      base.discoveries[0]!,
+      {
+        id: "clue-1",
+        title: "Chalked Tide Marks",
+        act: 2,
+        detailState: "horizon",
+        text: "",
+        foundAt: ["Tide-Gate Cistern"],
+        opens: "Drowned Bell Tower",
+        involves: [],
+        horizon: {
+          hook: "Fresh chalk tally marks line the cistern arch.",
+          stakes:
+            "Reveals the exact midnight slack-water window into the belfry.",
+        },
+      },
+    ],
+    climaxSetPieces: [
+      {
+        ...base.climaxSetPieces[0]!,
+        detailState: "horizon",
+        horizon: {
+          hook: "The belfry trembles as the final tide surge begins.",
+          stakes: "Decides whether the ledger surfaces or sinks forever.",
+        },
+      },
+    ],
+  };
+}
+
+describe("compileAdventureToJsonV1", () => {
+  it("compiles a Phase 2 full scenario into a validated, hash-deterministic AdventureJsonV1 package", async () => {
+    const scenario = makeFullScenario();
+
+    const first = await compileAdventureToJsonV1(scenario, {
+      author: "Codex Tester",
+      systemName: "System-Agnostic TTRPG",
+    });
+    const second = await compileAdventureToJsonV1(scenario, {
+      author: "Codex Tester",
+      systemName: "System-Agnostic TTRPG",
+    });
+    const syncResult = compileAdventureJsonV1Sync(scenario, {
+      author: "Codex Tester",
+      systemName: "System-Agnostic TTRPG",
+    });
+
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    expect(syncResult.ok).toBe(true);
+    if (!first.ok || !second.ok || !syncResult.ok) return;
+
+    expect(first.hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(first.hash).toBe(second.hash);
+    expect(first.canonicalJson).toBe(second.canonicalJson);
+    expect(syncResult.package).toEqual(first.package);
+    expect(await computeAdventureJsonHash(first.package)).toBe(first.hash);
+
+    expect(AdventureJsonV1Schema.safeParse(first.package).success).toBe(true);
+    expect(validateAdventureJson(first.package).ok).toBe(true);
+    expect(first.preflight.status).toBe("valid");
+    expect(preflightAdventureJson(JSON.stringify(first.package)).status).toBe(
+      "valid",
+    );
+
+    // Scenes[0] is the opening scene and cycles have no mandatory dead-end loops
+    expect(first.package.scenes.length).toBeGreaterThanOrEqual(4);
+    expect(first.package.scenes[0]!.id).toContain("scene-");
+    expect(first.package.scenes[0]!.locationId).toBe(
+      first.package.locations[0]!.id,
+    );
+
+    // Secretly critical item is redacted in player-visible summary
+    const copperSeal = first.package.items.find((i) =>
+      i.name.includes("Copper Seal"),
+    );
+    expect(copperSeal).toBeTruthy();
+    expect(copperSeal!.summary.toLowerCase()).not.toContain(
+      "secretly critical",
+    );
+    expect(copperSeal!.fieldVisibility?.description).toBe("gm-only");
+
+    // Secrets & retrieval surface GM context while keeping playerSafe clean
+    const retrieval = retrieveAdventureJsonContext(first.package, {
+      sceneId: first.package.scenes[0]!.id,
+    });
+    const playerText = retrieval.playerSafe.map((e) => e.text).join("\n");
+    const gmText = retrieval.gmOnly.map((e) => e.text).join("\n");
+    expect(playerText).not.toContain(scenario.lockedTruth.hiddenTruth);
+    expect(playerText).not.toContain(scenario.lockedTruth.midpointTurn);
+    expect(playerText).not.toContain(scenario.npcs[0]!.secret!);
+    expect(gmText).toContain(scenario.lockedTruth.hiddenTruth);
+  });
+
+  it("compiles Horizon scenarios cleanly without inventing prose or dangling references", async () => {
+    const horizonScenario = makeHorizonScenario();
+    const result = await compileAdventureToJsonV1(horizonScenario);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(validateAdventureJson(result.package).ok).toBe(true);
+    expect(result.preflight.status).toBe("valid");
+
+    const horizonNotices = result.package.unresolved.filter(
+      (u) => u.code === "HORIZON_NODE_UNEXPANDED",
+    );
+    expect(horizonNotices.length).toBeGreaterThanOrEqual(3);
+
+    const cistern = result.package.locations.find(
+      (l) => l.name === "Tide-Gate Cistern",
+    );
+    expect(cistern?.epistemicStatus).toBe("inferred");
+    expect(cistern?.summary).not.toContain("smuggler tunnel");
+
+    const retrieval = retrieveAdventureJsonContext(result.package, {
+      sceneId: result.package.scenes[0]!.id,
+    });
+    const playerText = retrieval.playerSafe.map((e) => e.text).join("\n");
+    expect(playerText).not.toContain("smuggler tunnel");
+    expect(playerText).not.toContain("rewrites Oakhaven's debt");
+  });
+
+  it("falls back to Phase 1 markdown + adventureGraph and markdown-only drafts", async () => {
+    const markdownWithGraph: CompilableLegacyMarkdownInput = {
+      title: "Vault of the Glass Choir",
+      summary: "An ancient conservatory sinks beneath frozen marshland.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Frost cracks across the drowned nave as chimes sound below. Water spills through broken stained glass.",
+        "",
+        "## Primary Objective & Pressure",
+        "Silence the resonant choir organ before the ice shelf collapses.",
+        "",
+        "## Key Locations",
+        "- **Frozen Cloister**: Ice-rimed arches overlooking the flooded nave.\n  - **Set-Piece / Hazard:** Thin ice sheets over deep water.\n  - **Connections:** Choir Organ Hall\n  - **Leverage:** Loose bell-pulls hang along the gallery.\n  - **Dilemma:** Cut the ropes for climbing or keep the alarm silent.",
+        "- **Choir Organ Hall**: Bronze pipes rise through frozen mist.\n  - **Set-Piece / Hazard:** Deafening harmonic blasts.\n  - **Connections:** Frozen Cloister\n  - **Leverage:** Steam valves sit behind the altar.\n  - **Dilemma:** Shatter the pipes or preserve the guild's relic.",
+        "",
+        "## Important NPCs & Factions",
+        "- **Cantor Vael**: Blind archivist of the choir.\n  - **Drive & Faction:** Glasswright Guild | Operates at Frozen Cloister | Opposes Warden Orla\n  - **Active Move:** Seeks to seal the nave doors.\n  - **Secret & Leverage:** Vael hid the master tuning fork inside his staff. | Leverage: Needs escorts through the ice.\n  - **Dilemma:** Save the scores or save the trapped apprentices.",
+        "- **Warden Orla**: Ice-breaker captain.\n  - **Drive & Faction:** Salvage Company | Operates at Choir Organ Hall | Opposes Cantor Vael\n  - **Active Move:** Prepares blasting charges.\n  - **Secret & Leverage:** Works for a rival city patron. | Leverage: Lacks dry fuses.",
+        "",
+        "## Threats & Antagonists",
+        "- **Harmonic Quake**: Every chime fractures the ice ceiling further.",
+        "",
+        "## Clues, Secrets & Discoveries",
+        "- **Cracked Tuning Sheet**: Shows the organ responds to cold iron rather than bronze.",
+      ].join("\n"),
+      lore: [
+        "### Hidden Truth & Midpoint Turn",
+        "The choir organ was built to imprison a dormant leviathan beneath the marsh.\n\n**Midpoint Turn:** Orla's charges awaken the leviathan's pulse.",
+        "",
+        "### Escalation & Act Beats",
+        "- **Act I**: Ice cracks across the cloister -> Apprentices trapped on the gallery.",
+        "",
+        "### Climax Crucible",
+        "- **Crucible (Choir Organ Hall)**: Water surges as the pipes roar. Dynamic Element: Collapsing gallery rafters. Stakes: Floods the entire valley if unstopped.",
+        "",
+        "### Complications & Escalating Pressures",
+        "- Freezing spray numbs ungloved hands.",
+        "",
+        "### Rewards & Stakes",
+        "- Undamaged guild tuning forks worth 300 crowns.",
+        "",
+        "### Possible Outcomes",
+        "- **Organ Silenced**: The ice holds and the apprentices escape.",
+        "- **Vault Flooded**: The leviathan stirs beneath the valley.",
+        "",
+        "### Adventure Hooks",
+        "- Choir bells ring underwater every winter solstice.",
+      ].join("\n"),
+      adventureGraph: {
+        nodes: [
+          {
+            id: "situation",
+            kind: "situation",
+            title: "Vault of the Glass Choir",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+          },
+          {
+            id: "loc-0",
+            kind: "location",
+            title: "Frozen Cloister",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+            isEntry: true,
+          },
+          {
+            id: "loc-1",
+            kind: "location",
+            title: "Choir Organ Hall",
+            act: 3,
+            tier: "crucible",
+            detailState: "detailed",
+            isCrucible: true,
+          },
+        ],
+        edges: [
+          { from: "situation", to: "loc-0", type: "leads_to" },
+          { from: "loc-0", to: "loc-1", type: "leads_to" },
+        ],
+      },
+    };
+
+    const withGraph = await compileAdventureToJsonV1(markdownWithGraph);
+    expect(withGraph.ok).toBe(true);
+    if (!withGraph.ok) return;
+    expect(validateAdventureJson(withGraph.package).ok).toBe(true);
+    expect(withGraph.preflight.status).toBe("valid");
+    expect(withGraph.package.locations.length).toBeGreaterThanOrEqual(2);
+    expect(withGraph.package.actors.length).toBeGreaterThanOrEqual(2);
+    expect(
+      withGraph.package.secrets.some((s) => s.text.includes("leviathan")),
+    ).toBe(true);
+
+    const markdownOnly: CompilableLegacyMarkdownInput = {
+      title: markdownWithGraph.title,
+      summary: markdownWithGraph.summary,
+      content: markdownWithGraph.content,
+      lore: markdownWithGraph.lore,
+    };
+    const withoutGraph = await compileAdventureToJsonV1(markdownOnly);
+    expect(withoutGraph.ok).toBe(true);
+    if (!withoutGraph.ok) return;
+    expect(validateAdventureJson(withoutGraph.package).ok).toBe(true);
+    expect(withoutGraph.preflight.status).toBe("valid");
+  });
+
+  it("handles disconnected Canvas clusters via UNKNOWN_SCENE_PROGRESSION and broken references via UNRESOLVED_LINK_TARGET without inventing branches", async () => {
+    const canvas: CompilableCanvasInput = {
+      name: "Edited Sanctuary Canvas",
+      nodes: [
+        {
+          id: "sit-1",
+          type: "situation",
+          data: {
+            title: "Broken Gate Crisis",
+            summary: "Smoke rises from the outer gatehouse.",
+            description: "Find the missing magistrate inside the keep.",
+            hiddenTruth: "The magistrate staged his own abduction.",
+          },
+        },
+        {
+          id: "loc-entry",
+          type: "location",
+          data: {
+            title: "Outer Gatehouse",
+            act: 1,
+            tier: "entry",
+            isEntry: true,
+            description: "Shattered oak doors swing over charred cobbles.",
+            connectsTo: ["Nonexistent Vault"],
+          },
+        },
+        {
+          id: "loc-orphan",
+          type: "location",
+          data: {
+            title: "Isolated Crypt",
+            act: 3,
+            tier: "core",
+            description: "An unlinked vault deep beneath the hill.",
+          },
+        },
+      ],
+      edges: [
+        { id: "e1", source: "sit-1", target: "loc-entry", type: "leads_to" },
+      ],
+    };
+
+    const result = await compileAdventureToJsonV1({ canvas });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(validateAdventureJson(result.package).ok).toBe(true);
+    expect(result.preflight.status).toBe("valid");
+    expect(
+      result.package.unresolved.some(
+        (u) => u.code === "UNKNOWN_SCENE_PROGRESSION",
+      ),
+    ).toBe(true);
+    expect(
+      result.package.unresolved.some(
+        (u) => u.code === "UNRESOLVED_LINK_TARGET",
+      ),
+    ).toBe(true);
+  });
+
+  it("returns structured failure on empty or invalid input without throwing", async () => {
+    const emptyRes = await compileAdventureToJsonV1({
+      title: "",
+      content: "",
+      lore: "",
+    });
+    expect(emptyRes.ok).toBe(false);
+    if (!emptyRes.ok) {
+      expect(emptyRes.reason).toBe("empty-adventure-input");
+      expect(emptyRes.preflight.status).toBe("invalid");
+    }
+
+    const badVersion = await compileAdventureToJsonV1(makeFullScenario(), {
+      version: "invalid-semver",
+    });
+    expect(badVersion.ok).toBe(false);
+    if (!badVersion.ok) {
+      expect(badVersion.reason).toBe("validation-failed");
+      expect(badVersion.errors.length).toBeGreaterThan(0);
+    }
+  });
+});

@@ -603,6 +603,24 @@ describe("CampaignGeneratorModal", () => {
 
       expect(await screen.findByTestId("adventure-play-action")).toBeTruthy();
       expect(screen.getByTestId("play-generated-adventure")).toBeTruthy();
+      expect(screen.getByTestId("save-play-full-module")).toBeTruthy();
+      expect(screen.getByTestId("export-adventure-v1-json")).toBeTruthy();
+    });
+
+    it("keeps Export .v1.json available in Guest mode inside the modal", async () => {
+      vaultMock.isGuest = true;
+      try {
+        store._workflow.generatorId = "adventure";
+        Object.assign(draftOverrides, await adventureDraft());
+        render(CampaignGeneratorModal);
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+        expect(await screen.findByTestId("adventure-play-action")).toBeTruthy();
+        expect(screen.getByTestId("export-adventure-v1-json")).toBeTruthy();
+        expect(screen.queryByTestId("save-play-full-module")).toBeNull();
+      } finally {
+        vaultMock.isGuest = false;
+      }
     });
 
     it("reopens on the kept adventure draft after a cancelled start", async () => {

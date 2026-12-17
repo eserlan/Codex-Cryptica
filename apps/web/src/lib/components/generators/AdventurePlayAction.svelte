@@ -2,17 +2,24 @@
   import { selectAdventureForPlay } from "generator-engine/adventure-play-selection";
   import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
   import type { SelectedAdventureForPlay } from "generator-engine/adventure-play-selection";
+  import { exportCampaignAdventureDraftJson } from "./campaign-adventure-package.js";
 
   let {
     draft,
     disabled = false,
     aiDisabled = false,
+    isGuest = false,
     onplay,
+    onplayfullmodule = undefined,
+    onexportjson = (d: GeneratedDraft) => exportCampaignAdventureDraftJson(d),
   }: {
     draft: GeneratedDraft;
     disabled?: boolean;
     aiDisabled?: boolean;
+    isGuest?: boolean;
     onplay: (selected: SelectedAdventureForPlay) => Promise<void>;
+    onplayfullmodule?: (draft: GeneratedDraft) => Promise<void>;
+    onexportjson?: (draft: GeneratedDraft) => Promise<{ filename: string }>;
   } = $props();
 
   const selectedAdventure = $derived.by<SelectedAdventureForPlay | null>(() => {
@@ -29,38 +36,167 @@
     }
   });
 
-  let busy = $state(false);
+  let busyAction = $state<"quick" | "full" | "export" | null>(null);
   let errorMessage = $state("");
+  let statusMessage = $state("");
 
-  async function startPlay() {
-    if (busy || aiDisabled || !selectedAdventure) return;
-    busy = true;
+  async function startQuickPlay() {
+    if (busyAction || aiDisabled || isGuest || !selectedAdventure) return;
+    busyAction = "quick";
     errorMessage = "";
+    statusMessage = "";
     try {
       await onplay(selectedAdventure);
     } catch {
       errorMessage =
         "Could not open Adventure Mode. Your generated adventure is still here.";
     } finally {
-      busy = false;
+      busyAction = null;
+    }
+  }
+
+  async function startFullModule() {
+    if (busyAction || aiDisabled || isGuest || !onplayfullmodule) return;
+    busyAction = "full";
+    errorMessage = "";
+    statusMessage = "";
+    try {
+      await onplayfullmodule(draft);
+    } catch (cause) {
+      errorMessage =
+        cause instanceof Error && cause.message
+          ? cause.message
+          : "Could not save and open the full Adventure JSON v1 module.";
+    } finally {
+      busyAction = null;
+    }
+  }
+
+  async function exportJson() {
+    if (busyAction) return;
+    busyAction = "export";
+    errorMessage = "";
+    statusMessage = "";
+    try {
+      const { filename } = await onexportjson(draft);
+      statusMessage = `Exported ${filename}.`;
+    } catch (cause) {
+      errorMessage =
+        cause instanceof Error && cause.message
+          ? cause.message
+          : "Could not export Adventure JSON v1 from this draft.";
+    } finally {
+      busyAction = null;
     }
   }
 </script>
+
+{#snippet fullModuleButton(buttonClass: string, showIcon: boolean)}
+  {#if !isGuest && onplayfullmodule}
+    <button
+      type="button"
+      class={buttonClass}
+      data-testid="save-play-full-module"
+      disabled={disabled || busyAction !== null || aiDisabled}
+      onclick={() => void startFullModule()}
+    >
+      {#if showIcon}
+        <span aria-hidden="true" class="icon-[lucide--play] h-3.5 w-3.5"></span>
+      {/if}
+      {busyAction === "full" ? "Saving…" : "Save & Play Full Module"}
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet selectedAdventureCard(selected: SelectedAdventureForPlay)}
+  <div
+    class="flex flex-col gap-3 rounded-lg border border-chrome-border bg-chrome-surface/50 p-3 sm:flex-row sm:items-center sm:justify-between"
+  >
+    <div class="min-w-0 space-y-1">
+      <p class="text-sm font-semibold text-chrome-text">
+        {selected.playerVisible.title}
+      </p>
+      <p class="text-xs text-chrome-muted line-clamp-2">
+        <span class="font-medium text-chrome-text">Situation:</span>
+        {selected.playerVisible.openingSituation}
+      </p>
+      <p class="text-xs text-chrome-muted line-clamp-2">
+        <span class="font-medium text-chrome-text">Objective:</span>
+        {selected.playerVisible.primaryObjective}
+      </p>
+      {#if selected.playerVisible.startingLocations.length > 0}
+        <p class="text-micro text-chrome-muted">
+          {selected.playerVisible.startingLocations.length} starting {selected
+            .playerVisible.startingLocations.length === 1
+            ? "location"
+            : "locations"}
+        </p>
+      {/if}
+    </div>
+
+    {#if !isGuest}
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
+        {@render fullModuleButton(
+          "inline-flex items-center gap-1.5 rounded-lg border border-chrome-accent bg-chrome-accent/15 px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/25 disabled:opacity-50",
+          true,
+        )}
+        <button
+          type="button"
+          class="shrink-0 rounded-lg border border-chrome-border px-3.5 py-2 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:opacity-50"
+          data-testid="play-generated-adventure"
+          disabled={disabled || busyAction !== null || aiDisabled}
+          onclick={() => void startQuickPlay()}
+        >
+          {busyAction === "quick"
+            ? "Opening…"
+            : "Play with Oracle (Quick Start)"}
+        </button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
 
 <section
   aria-label="Play generated adventure"
   data-testid="adventure-play-action"
   class="mt-5 space-y-3 border-t border-chrome-border pt-4"
 >
-  <div class="flex flex-col gap-1">
-    <h3 class="text-sm font-bold text-chrome-text">Play with Oracle</h3>
-    <p class="text-xs text-chrome-muted">
-      Jump into this ready-to-play adventure. The Oracle keeps the
-      complications, threats, and GM secrets hidden while you play.
-    </p>
+  <div
+    class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
+  >
+    <div class="flex flex-col gap-1">
+      <h3 class="text-sm font-bold text-chrome-text">Play with Oracle</h3>
+      <p class="text-xs text-chrome-muted">
+        Save as a validated Adventure JSON v1 module, download offline, or
+        quick-start while Oracle keeps GM secrets hidden.
+      </p>
+    </div>
+    <button
+      type="button"
+      class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-chrome-border px-3 py-1.5 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:opacity-50"
+      data-testid="export-adventure-v1-json"
+      disabled={disabled || busyAction !== null}
+      onclick={() => void exportJson()}
+    >
+      <span
+        aria-hidden="true"
+        class={busyAction === "export"
+          ? "icon-[lucide--loader-2] h-3.5 w-3.5 animate-spin"
+          : "icon-[lucide--download] h-3.5 w-3.5"}
+      ></span>
+      {busyAction === "export" ? "Exporting…" : "Export .v1.json"}
+    </button>
   </div>
 
-  {#if aiDisabled}
+  {#if isGuest}
+    <p
+      class="text-xs text-chrome-muted"
+      data-testid="adventure-play-guest-note"
+    >
+      Guest mode is read-only — export <code>.v1.json</code> to keep or import into
+      an owner Vault.
+    </p>
+  {:else if aiDisabled}
     <p
       class="text-xs text-chrome-text"
       data-testid="adventure-play-ai-disabled"
@@ -71,51 +207,24 @@
   {/if}
 
   {#if selectedAdventure}
-    <div
-      class="flex flex-col gap-3 rounded-lg border border-chrome-border bg-chrome-surface/50 p-3 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div class="min-w-0 space-y-1">
-        <p class="text-sm font-semibold text-chrome-text">
-          {selectedAdventure.playerVisible.title}
-        </p>
-        <p class="text-xs text-chrome-muted line-clamp-2">
-          <span class="font-medium text-chrome-text">Situation:</span>
-          {selectedAdventure.playerVisible.openingSituation}
-        </p>
-        <p class="text-xs text-chrome-muted line-clamp-2">
-          <span class="font-medium text-chrome-text">Objective:</span>
-          {selectedAdventure.playerVisible.primaryObjective}
-        </p>
-        {#if selectedAdventure.playerVisible.startingLocations.length > 0}
-          <p class="text-micro text-chrome-muted">
-            {selectedAdventure.playerVisible.startingLocations.length} starting {selectedAdventure
-              .playerVisible.startingLocations.length === 1
-              ? "location"
-              : "locations"}
-          </p>
-        {/if}
-      </div>
-
-      <button
-        type="button"
-        class="shrink-0 rounded-lg border border-chrome-accent/60 px-4 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/10 disabled:opacity-50"
-        data-testid="play-generated-adventure"
-        disabled={disabled || busy || aiDisabled}
-        onclick={() => void startPlay()}
-      >
-        {busy ? "Opening…" : "Play with Oracle"}
-      </button>
-    </div>
-
-    {#if errorMessage}
-      <p role="alert" class="text-xs text-red-400">
-        {errorMessage}
-      </p>
-    {/if}
+    {@render selectedAdventureCard(selectedAdventure)}
   {:else}
     <p role="alert" class="text-sm text-chrome-muted">
       This adventure could not be formatted for play with Oracle. Review or
       regenerate the draft.
+    </p>
+    {@render fullModuleButton(
+      "inline-flex items-center gap-1.5 rounded-lg border border-chrome-accent/60 px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/10 disabled:opacity-50",
+      false,
+    )}
+  {/if}
+
+  {#if statusMessage}
+    <p role="status" class="text-xs text-chrome-text">{statusMessage}</p>
+  {/if}
+  {#if errorMessage}
+    <p role="alert" class="text-xs text-red-400">
+      {errorMessage}
     </p>
   {/if}
 </section>
