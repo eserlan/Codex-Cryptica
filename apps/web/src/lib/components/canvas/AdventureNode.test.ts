@@ -185,7 +185,7 @@ describe("AdventureNodeDrawer Component", () => {
     }
   });
 
-  it("hides Horizon expansion controls for guest sessions", () => {
+  it("hides Horizon sketch and expansion controls for guest sessions", () => {
     const horizonNode: AdventureNodeType = {
       id: "node-loc-2",
       type: "location",
@@ -198,6 +198,7 @@ describe("AdventureNodeDrawer Component", () => {
         horizon: {
           hook: "Lantern flashes from the flooded spire.",
           stakes: "High tide seals the undercroft.",
+          gate: "Harbour Seal",
         },
       },
     };
@@ -213,7 +214,10 @@ describe("AdventureNodeDrawer Component", () => {
       },
     });
 
-    expect(screen.getByTestId("drawer-horizon-section")).toBeTruthy();
+    expect(screen.queryByTestId("drawer-horizon-section")).toBeNull();
+    expect(
+      screen.queryByText(/Lantern flashes from the flooded spire/),
+    ).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Expand on Canvas/i }),
     ).toBeNull();
@@ -254,13 +258,22 @@ describe("AdventureNode Horizon styling & guest visibility", () => {
 
       guestSpy.mockReturnValue(true);
       await rerender({
-        data: { ...horizonData },
+        data: { ...horizonData, secret: "Hidden guest secret" },
         isGuest: true,
         onExpandHorizon,
       });
       expect(
         screen.queryByRole("button", { name: /Expand Horizon/i }),
       ).toBeNull();
+      expect(screen.queryByTestId("adventure-node-horizon-badge")).toBeNull();
+      expect(
+        screen.queryByText(/Bell rings underwater at midnight/),
+      ).toBeNull();
+      expect(
+        screen.queryByText(/Rival syndicate steals the astrolabe/),
+      ).toBeNull();
+      expect(screen.queryByText(/Tide Key/)).toBeNull();
+      expect(screen.queryByText(/Hidden guest secret/)).toBeNull();
     } finally {
       guestSpy.mockRestore();
     }

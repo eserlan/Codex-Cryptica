@@ -8,6 +8,10 @@
   } from "generator-engine/adventure";
   import { onlineStatus } from "#lib/stores/online.svelte.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+  import {
+    clipboardService as defaultClipboardService,
+    type ClipboardService,
+  } from "#lib/services/ClipboardService.js";
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
   import AdventureRefineActs from "./AdventureRefineActs.svelte";
   import RefineNotice from "./RefineNotice.svelte";
@@ -21,11 +25,13 @@
     onReplace,
     loadEngine = async () =>
       (await import("#lib/services/seo/generator-engine.js")).generatorEngine,
+    clipboardService = defaultClipboardService,
   }: {
     output: GeneratorOutput;
     useAI?: boolean;
     onReplace: (output: GeneratorOutput) => void;
     loadEngine?: () => Promise<GeneratorEngine>;
+    clipboardService?: Pick<ClipboardService, "copyContent">;
   } = $props();
 
   const scenario = $derived(output.adventureScenario);
@@ -102,8 +108,9 @@
     target: AdventureExpandTarget,
     token: number,
     controller: AbortController,
+    useAiForRun: boolean,
   ) {
-    if (!canUseAI) {
+    if (!useAiForRun) {
       return expandAdventureHorizonTarget(startedFrom, target, {
         useAI: false,
         partyChoices,
@@ -121,7 +128,43 @@
     });
   }
 
-  async function runExpansion(target: AdventureExpandTarget) {
+  function buildExpansionNotice(
+    startedFrom: NonNullable<typeof scenario>,
+    target: AdventureExpandTarget,
+    aiFallback: boolean | undefined,
+  ): string {
+    const targetSummary =
+      target.kind === "act"
+        ? `Act ${target.act}`
+        : (startedFrom.graph.nodes.find((n) => n.id === target.nodeId)?.title ??
+          "node");
+    return aiFallback
+      ? `Expanded ${targetSummary} using local tables. Locked truth is unchanged.`
+      : `Expanded ${targetSummary}. Locked truth and earlier acts are unchanged.`;
+  }
+
+  function applyExpansionResult(
+    startedFrom: NonNullable<typeof scenario>,
+    target: AdventureExpandTarget,
+    result: NonNullable<Awaited<ReturnType<typeof executeExpansion>>>,
+  ): void {
+    warnings = result.warnings;
+    if (result.document === startedFrom) return;
+    observedScenario = result.document;
+    onReplace({
+      ...output,
+      ...result.output,
+      type: output.type,
+      status: output.status,
+      adventureScenario: result.document,
+    } as GeneratorOutput);
+    notice = buildExpansionNotice(startedFrom, target, result.aiFallback);
+  }
+
+  async function runExpansion(
+    target: AdventureExpandTarget,
+    preferAI = canUseAI,
+  ) {
     if (!scenario || busyId) return;
     busyId = target.kind === "act" ? `act-${target.act}` : target.nodeId;
     warnings = [];
@@ -136,26 +179,10 @@
         target,
         token,
         controller,
+        preferAI && canUseAI,
       );
       if (!result || !isCurrentRequest(token, startedFrom)) return;
-      warnings = result.warnings;
-      if (result.document === startedFrom) return;
-      observedScenario = result.document;
-      onReplace({
-        ...output,
-        ...result.output,
-        type: output.type,
-        status: output.status,
-        adventureScenario: result.document,
-      } as GeneratorOutput);
-      const targetSummary =
-        target.kind === "act"
-          ? `Act ${target.act}`
-          : (startedFrom.graph.nodes.find((n) => n.id === target.nodeId)
-              ?.title ?? "node");
-      notice = result.aiFallback
-        ? `Expanded ${targetSummary} using local tables. Locked truth is unchanged.`
-        : `Expanded ${targetSummary}. Locked truth and earlier acts are unchanged.`;
+      applyExpansionResult(startedFrom, target, result);
     } catch {
       if (isCurrentRequest(token, startedFrom)) {
         notice = "That didn't work. Nothing was changed.";
@@ -168,16 +195,67 @@
   async function copyGmSheet() {
     if (!scenario) return;
     try {
-      await navigator.clipboard.writeText(renderAdventureGmSheet(scenario));
-      notice = "GM cheat sheet copied.";
+      const copied = await clipboardService.copyContent({
+        markdown: renderAdventureGmSheet(scenario),
+      });
+      notice = copied
+        ? "GM cheat sheet copied."
+        : "Couldn't copy. Select the GM sheet text and copy it by hand.";
     } catch {
       notice = "Couldn't copy. Select the GM sheet text and copy it by hand.";
     }
   }
 
   const buttonClass =
-    "flex items-center gap-1.5 px-2.5 py-1 bg-theme-surface border border-theme-border-interactive rounded-lg text-micro font-bold uppercase tracking-wider text-theme-text enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary enabled:hover:border-theme-primary transition-all cursor-pointer disabled:cursor-not-allowed";
+    "flex items-center gap-1.5 px-2.5 py-1.5 bg-theme-surface border border-theme-border-interactive rounded-lg text-helper font-bold text-theme-text enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary enabled:hover:border-theme-primary transition-all cursor-pointer disabled:cursor-not-allowed";
 </script>
+
+{#snippet actPrepControls(actNumber: 2 | 3 | 4)}
+  <button
+    type="button"
+    class="flex items-center gap-1.5 px-3 py-1.5 bg-theme-primary text-theme-on-primary rounded-lg text-helper font-bold hover:brightness-110 transition-all cursor-pointer disabled:cursor-not-allowed"
+    disabled={busyId !== null}
+    onclick={() => runExpansion({ kind: "act", act: actNumber }, canUseAI)}
+  >
+    <span
+      class={busyId === `act-${actNumber}`
+        ? "icon-[lucide--refresh-cw] h-3.5 w-3.5 animate-spin"
+        : "icon-[lucide--layers] h-3.5 w-3.5"}
+      aria-hidden="true"
+    ></span>
+    Prep Next Act (Act {actNumber}){canUseAI ? " with AI" : ""}
+  </button>
+  {#if canUseAI}
+    <button
+      type="button"
+      class={buttonClass}
+      disabled={busyId !== null}
+      onclick={() => runExpansion({ kind: "act", act: actNumber }, false)}
+    >
+      <span class="icon-[lucide--shield-check] h-3.5 w-3.5" aria-hidden="true"
+      ></span>
+      Prep Act {actNumber} Locally
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet aiDisclosureBanner()}
+  <p
+    class="mt-2 rounded-lg border border-theme-border/60 bg-theme-bg/60 px-3 py-2 text-helper text-theme-text leading-relaxed"
+    data-testid="horizon-ai-disclosure"
+  >
+    {#if canUseAI}
+      AI expansion sends this adventure's campaign canon (including locked
+      hidden truth and GM secrets) and your party choices below off-device.
+      Choose
+      <strong>Expand Locally</strong> or
+      <strong>Prep Act {nextHorizonAct ?? 2} Locally</strong> to stay on your device.
+    {:else}
+      AI expansion is disabled or offline. Horizon expansions run locally on
+      your device without sending campaign canon or party choices off-device.
+    {/if}
+  </p>
+{/snippet}
 
 {#if scenario}
   <section
@@ -194,20 +272,7 @@
       </h2>
       <div class="flex flex-wrap items-center gap-2">
         {#if nextHorizonAct !== null}
-          <button
-            type="button"
-            class="flex items-center gap-1.5 px-3 py-1 bg-theme-primary text-theme-on-primary rounded-lg text-micro font-bold uppercase tracking-wider hover:brightness-110 transition-all cursor-pointer disabled:cursor-not-allowed"
-            disabled={busyId !== null}
-            onclick={() => runExpansion({ kind: "act", act: nextHorizonAct })}
-          >
-            <span
-              class={busyId === `act-${nextHorizonAct}`
-                ? "icon-[lucide--refresh-cw] h-3.5 w-3.5 animate-spin"
-                : "icon-[lucide--layers] h-3.5 w-3.5"}
-              aria-hidden="true"
-            ></span>
-            Prep Next Act (Act {nextHorizonAct})
-          </button>
+          {@render actPrepControls(nextHorizonAct)}
         {/if}
         <button type="button" class={buttonClass} onclick={copyGmSheet}>
           <span
@@ -224,6 +289,10 @@
         Act I and the core mystery are locked. Expand individual Horizon
         sketches below or prep the entire next act as the party plays.
       </p>
+
+      {#if useAI}
+        {@render aiDisclosureBanner()}
+      {/if}
 
       <div class="mt-3 flex flex-col gap-1">
         <label
@@ -246,8 +315,10 @@
       <AdventureRefineActs
         {acts}
         {busyId}
+        {canUseAI}
         {buttonClass}
-        onExpandNode={(nodeId) => runExpansion({ kind: "node", nodeId })}
+        onExpandNode={(nodeId, expandWithAI) =>
+          runExpansion({ kind: "node", nodeId }, expandWithAI)}
       />
     {:else}
       <div

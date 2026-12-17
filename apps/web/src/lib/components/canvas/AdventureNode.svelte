@@ -26,6 +26,7 @@
 
   const isHorizon = $derived(data.detailState === "horizon");
   const effectiveIsGuest = $derived(isGuest ?? Boolean(vault?.isGuest));
+  const showHorizon = $derived(isHorizon && !effectiveIsGuest);
 
   function getTypeBadge(type: AdventureNodeType) {
     switch (type) {
@@ -161,17 +162,22 @@
   const containerClass = $derived(
     [
       "relative min-w-[220px] max-w-[260px] rounded-xl border p-3.5 shadow-md transition-all duration-200",
-      isHorizon ? "border-dashed bg-theme-surface/75" : "bg-theme-bg/95",
+      showHorizon ? "border-dashed bg-theme-surface/75" : "bg-theme-bg/95",
       selected
         ? "border-theme-primary ring-2 ring-theme-primary/40 shadow-lg"
-        : isHorizon
+        : showHorizon
           ? "border-theme-primary/60 hover:border-theme-primary"
           : "border-theme-border/70 hover:border-theme-border",
     ].join(" "),
   );
 </script>
 
-<div class={containerClass} data-detail-state={data.detailState ?? "detailed"}>
+<div
+  class={containerClass}
+  data-detail-state={effectiveIsGuest
+    ? "detailed"
+    : (data.detailState ?? "detailed")}
+>
   <CanvasCenterConnectionHandles
     legacyTargetHandleIds={["target-top", "target-left"]}
     legacySourceHandleIds={["source-bottom", "source-right"]}
@@ -202,7 +208,7 @@
       <span class="{badge.icon} h-3 w-3" aria-hidden="true"></span>
       {badge.label}
     </span>
-    {#if isHorizon}
+    {#if showHorizon}
       <span
         class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-nano font-mono uppercase tracking-wider border border-dashed border-theme-border-interactive bg-theme-surface text-theme-text font-bold"
         data-testid="adventure-node-horizon-badge"
@@ -214,7 +220,7 @@
 {/snippet}
 
 {#snippet summarySection()}
-  {#if isHorizon && data.horizon}
+  {#if showHorizon && data.horizon}
     <AdventureNodeHorizonPreview horizon={data.horizon} />
   {:else if data.description || data.summary}
     <p
@@ -241,7 +247,7 @@
     {#if data.wants}
       {@render metadataRow("Wants", data.wants)}
     {/if}
-    {#if data.secret}
+    {#if data.secret && !effectiveIsGuest}
       {@render metadataRow("Secret", data.secret)}
     {/if}
     {#if data.leverage}
@@ -257,7 +263,7 @@
   <div
     class="flex flex-wrap items-center justify-between gap-1 pt-1.5 mt-auto border-t border-theme-border/40"
   >
-    {#if isHorizon && !effectiveIsGuest}
+    {#if showHorizon}
       {#if onExpandHorizon}
         <button
           type="button"
@@ -265,18 +271,18 @@
             e.stopPropagation();
             onExpandHorizon(data);
           }}
-          class="inline-flex items-center gap-1 text-nano font-semibold text-theme-text underline decoration-theme-primary hover:decoration-2 transition-all"
+          class="inline-flex items-center gap-1 text-helper font-semibold text-theme-text underline decoration-theme-primary hover:decoration-2 transition-all"
           title="Expand this Horizon sketch into full table prep"
         >
-          <span class="icon-[lucide--sparkles] h-3 w-3" aria-hidden="true"
+          <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
           ></span>
           Expand Horizon
         </button>
       {:else}
         <span
-          class="inline-flex items-center gap-1 text-nano font-semibold text-theme-text"
+          class="inline-flex items-center gap-1 text-helper font-semibold text-theme-text"
         >
-          <span class="icon-[lucide--sparkles] h-3 w-3" aria-hidden="true"
+          <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
           ></span>
           Click to Expand
         </span>

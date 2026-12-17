@@ -2,7 +2,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Canvas } from "@codex/canvas-engine";
 import { generateAdventureLocal } from "generator-engine/public-adventure";
-import { generateAdventureGraphTopology } from "generator-engine/adventure/adventure-graph-generator";
+import {
+  expandAdventureHorizonTarget,
+  generateAdventureGraphTopology,
+} from "generator-engine/adventure";
 import type { AdventureNode } from "generator-engine/adventure/adventure-graph-types";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import {
@@ -360,5 +363,256 @@ describe("useAdventureCanvasExpansion", () => {
     } finally {
       discoveryPolicyStore.aiDisabled = false;
     }
+  });
+
+  it("does not overwrite Canvas B logic on rollback when Canvas A save fails after switching mid-save", async () => {
+    const first = setupHorizonCanvas();
+    const second = setupHorizonCanvas();
+    second.canvas.id = "adv-canvas-2";
+
+    let activeCanvas: Canvas | undefined = first.canvas;
+    const secondSentinelNode = {
+      id: "second-sentinel",
+      type: "text",
+      position: { x: 20, y: 30 },
+      data: { text: "Canvas B graph" },
+    };
+
+    let resolveSave!: (ok: boolean) => void;
+    const saveCanvas = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    const updateEntity = vi.fn().mockResolvedValue(undefined);
+    const logic = {
+      nodes: first.canvas.nodes.map(canvasNodeToFlowNode),
+      edges: first.canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      canvases: {
+        [first.canvas.id!]: first.canvas,
+        [second.canvas.id!]: second.canvas,
+      },
+      saveCanvas,
+      updateEntity,
+    };
+    const canvasRegistry = { canvases: { ...vault.canvases } };
+
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry,
+      logic,
+      getCanvas: () => activeCanvas,
+    });
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const pending = expansion.expandNode(
+      {
+        id: horizonFlowNode.id,
+        type: horizonFlowNode.type as AdventureNode["type"],
+        position: horizonFlowNode.position,
+        data: horizonFlowNode.data as AdventureNode["data"],
+      },
+      "",
+      false,
+    );
+
+    await vi.waitFor(() => expect(resolveSave).toBeDefined());
+
+    // Switch to Canvas B before Canvas A's save completes
+    activeCanvas = second.canvas;
+    logic.nodes = [secondSentinelNode as never];
+    logic.edges = [];
+    expansion.abort();
+
+    resolveSave(false);
+    expect(await pending).toBe(false);
+    expect(logic.nodes).toEqual([secondSentinelNode]);
+    expect(logic.edges).toEqual([]);
+    expect(vault.canvases[first.canvas.id!]).toBe(first.canvas);
+    expect(canvasRegistry.canvases[first.canvas.id!]).toBe(first.canvas);
+    expect(updateEntity).not.toHaveBeenCalled();
+  });
+
+  it("completes linked Note sync for Canvas A even if the active Canvas switches while saveCanvas commits", async () => {
+    const first = setupHorizonCanvas();
+    const second = setupHorizonCanvas();
+    second.canvas.id = "adv-canvas-2";
+
+    let activeCanvas: Canvas | undefined = first.canvas;
+    const secondSentinelNode = {
+      id: "second-sentinel",
+      type: "text",
+      position: { x: 20, y: 30 },
+      data: { text: "Canvas B graph" },
+    };
+
+    let resolveSave!: (ok: boolean) => void;
+    const saveCanvas = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    const updateEntity = vi.fn().mockResolvedValue(undefined);
+    const logic = {
+      nodes: first.canvas.nodes.map(canvasNodeToFlowNode),
+      edges: first.canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      canvases: {
+        [first.canvas.id!]: first.canvas,
+        [second.canvas.id!]: second.canvas,
+      },
+      entities: {
+        "entity-adv-1": { metadata: { keep: true } },
+      },
+      saveCanvas,
+      updateEntity,
+    };
+
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: { ...vault.canvases } },
+      logic,
+      getCanvas: () => activeCanvas,
+    });
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const pending = expansion.expandNode(
+      {
+        id: horizonFlowNode.id,
+        type: horizonFlowNode.type as AdventureNode["type"],
+        position: horizonFlowNode.position,
+        data: horizonFlowNode.data as AdventureNode["data"],
+      },
+      "Spoke with the dockwright.",
+      false,
+    );
+
+    await vi.waitFor(() => expect(resolveSave).toBeDefined());
+
+    activeCanvas = second.canvas;
+    logic.nodes = [secondSentinelNode as never];
+    logic.edges = [];
+    expansion.abort();
+
+    resolveSave(true);
+    expect(await pending).toBe(true);
+    expect(updateEntity).toHaveBeenCalledTimes(1);
+    expect(updateEntity.mock.calls[0][0]).toBe("entity-adv-1");
+    expect(updateEntity.mock.calls[0][1].lore).toContain(
+      "Spoke with the dockwright.",
+    );
+    expect(logic.nodes).toEqual([secondSentinelNode]);
+  });
+
+  it("preserves concurrent Canvas edits, moved positions, added nodes, and deleted edges while expansion is pending", async () => {
+    const { output, canvas } = setupHorizonCanvas();
+    const saveCanvas = vi.fn().mockResolvedValue(true);
+    const logic = {
+      nodes: canvas.nodes.map(canvasNodeToFlowNode),
+      edges: canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      canvases: { [canvas.id!]: canvas },
+      saveCanvas,
+    };
+
+    let finishExpand!: (val: unknown) => void;
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: { [canvas.id!]: canvas } },
+      logic,
+      getCanvas: () => vault.canvases[canvas.id!],
+      expandHorizon: () =>
+        new Promise((resolve) => {
+          finishExpand = resolve;
+        }) as never,
+    });
+
+    const targetFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const otherNode = logic.nodes.find((n) => n.id !== targetFlowNode.id)!;
+    const deletedEdge = logic.edges[0];
+    expect(deletedEdge).toBeDefined();
+
+    const pending = expansion.expandNode(
+      {
+        id: targetFlowNode.id,
+        type: targetFlowNode.type as AdventureNode["type"],
+        position: targetFlowNode.position,
+        data: targetFlowNode.data as AdventureNode["data"],
+      },
+      "Bribed the watchman.",
+      false,
+    );
+
+    await vi.waitFor(() => expect(finishExpand).toBeDefined());
+
+    // Simulate concurrent user edits while AI request is in flight:
+    otherNode.position = { x: 999, y: 888 };
+    otherNode.data = {
+      ...(otherNode.data as Record<string, unknown>),
+      description: "GM concurrent edit",
+      entityId: "concurrent-entity-id",
+    };
+    logic.nodes = [
+      ...logic.nodes,
+      {
+        id: "concurrent-adv-node",
+        type: "clue",
+        position: { x: 420, y: 520 },
+        data: { title: "Concurrent Clue", type: "clue" },
+      } as never,
+    ];
+    logic.edges = [
+      ...logic.edges.slice(1),
+      {
+        id: "concurrent-edge",
+        source: otherNode.id,
+        target: "concurrent-adv-node",
+        type: "smoothstep",
+      } as never,
+    ];
+
+    const realExpanded = await expandAdventureHorizonTarget(
+      output.adventureScenario!,
+      {
+        kind: "node",
+        nodeId: output.adventureScenario!.graph.nodes.find(
+          (n) => n.detailState === "horizon",
+        )!.id,
+      },
+      { useAI: false, partyChoices: "Bribed the watchman." },
+    );
+    finishExpand(realExpanded);
+
+    expect(await pending).toBe(true);
+    const expandedResultNode = logic.nodes.find(
+      (n) => n.id === targetFlowNode.id,
+    )!;
+    expect((expandedResultNode.data as AdventureNode["data"]).detailState).toBe(
+      "detailed",
+    );
+    const preservedOther = logic.nodes.find((n) => n.id === otherNode.id)!;
+    expect(preservedOther.position).toEqual({ x: 999, y: 888 });
+    expect((preservedOther.data as Record<string, unknown>).description).toBe(
+      "GM concurrent edit",
+    );
+    expect((preservedOther.data as Record<string, unknown>).entityId).toBe(
+      "concurrent-entity-id",
+    );
+    expect(logic.nodes.some((n) => n.id === "concurrent-adv-node")).toBe(true);
+    expect(logic.edges.some((e) => e.id === "concurrent-edge")).toBe(true);
+    expect(logic.edges.some((e) => e.id === deletedEdge.id)).toBe(false);
   });
 });

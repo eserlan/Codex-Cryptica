@@ -417,4 +417,86 @@ describe("Horizon Mode generation & progressive expansion", () => {
         ?.detailState,
     ).toBe("detailed");
   });
+
+  it("keeps unexpanded Horizon card sketches, graph nodes, and rendered Markdown in sync after local and AI hook shifts", async () => {
+    const out = generateAdventureLocal(
+      {
+        genre: "Classic Fantasy",
+        scale: "Short Arc (2-3 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(71),
+    );
+    const doc = out.adventureScenario!;
+    const act2Node = doc.graph.nodes.find(
+      (n) =>
+        n.act === 2 && n.detailState === "horizon" && n.kind === "location",
+    )!;
+    const act3Node = doc.graph.nodes.find(
+      (n) =>
+        n.act === 3 && n.detailState === "horizon" && n.kind === "location",
+    )!;
+    expect(act2Node).toBeTruthy();
+    expect(act3Node).toBeTruthy();
+
+    // Local expansion shifts Act 3 horizon sketch on graph, card, and Markdown output
+    const localRes = await expandAdventureHorizonTarget(
+      doc,
+      { kind: "node", nodeId: act2Node.id },
+      { useAI: false, partyChoices: "Flooded the lower sluice gate." },
+    );
+    const shiftedGraphNode = localRes.document.graph.nodes.find(
+      (n) => n.id === act3Node.id,
+    )!;
+    const shiftedCard = localRes.document.locations.find(
+      (l) => l.id === act3Node.id,
+    )!;
+    expect(shiftedGraphNode.horizon?.hook).toContain(
+      "Flooded the lower sluice",
+    );
+    expect(shiftedCard.horizon).toEqual(shiftedGraphNode.horizon);
+    expect(localRes.output.content).toContain("Flooded the lower sluice");
+
+    // AI updatedHorizonHooks also syncs graph, card, and rendered Markdown output
+    const aiPayload = JSON.stringify({
+      expandedLocations: [
+        {
+          id: act2Node.id,
+          name: act2Node.title,
+          description: "Detailed Act 2 site.",
+          hazard: "Broken stone piers.",
+          leverage: "Sluice lever.",
+          dilemma: "Save the barges or the archive.",
+        },
+      ],
+      updatedHorizonHooks: [
+        {
+          nodeId: act3Node.id,
+          hook: "Tide-watchers barricade the spire after the sluice breach.",
+          stakes: "Two bells before the archive floods.",
+          gate: "Harbour Sluice Key",
+        },
+      ],
+    });
+    const aiRes = await expandAdventureHorizonTarget(
+      doc,
+      { kind: "node", nodeId: act2Node.id },
+      {
+        useAI: true,
+        partyChoices: "Breached the sluice.",
+        complete: vi.fn().mockResolvedValue(aiPayload),
+      },
+    );
+    const aiGraphNode = aiRes.document.graph.nodes.find(
+      (n) => n.id === act3Node.id,
+    )!;
+    const aiCard = aiRes.document.locations.find((l) => l.id === act3Node.id)!;
+    expect(aiGraphNode.horizon?.hook).toBe(
+      "Tide-watchers barricade the spire after the sluice breach.",
+    );
+    expect(aiCard.horizon).toEqual(aiGraphNode.horizon);
+    expect(aiRes.output.content).toContain(
+      "Tide-watchers barricade the spire after the sluice breach.",
+    );
+  });
 });

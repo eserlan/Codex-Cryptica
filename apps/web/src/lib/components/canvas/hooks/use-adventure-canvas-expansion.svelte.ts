@@ -107,43 +107,242 @@ function resolveCanvasScenarioDoc(
   );
 }
 
-function mergeExpandedFlowGraph(
+interface GraphBaseline {
+  nodesById: Map<string, Node>;
+  edgeKeys: Set<string>;
+  revision: number;
+  targetNodeId: string;
+}
+
+function flowEdgeKey(edge: {
+  source: string;
+  target: string;
+  label?: unknown;
+}): string {
+  return `${edge.source}->${edge.target}::${String(edge.label ?? "")}`;
+}
+
+function captureGraphBaseline(
+  canvas: Canvas | undefined,
+  logic: { nodes: Node[]; edges: Edge[] },
+  targetNodeId: string,
+): GraphBaseline {
+  const rev = canvas?.metadata?.graphRevision;
+  return {
+    nodesById: new Map(logic.nodes.map((n) => [n.id, structuredClone(n)])),
+    edgeKeys: new Set(logic.edges.map(flowEdgeKey)),
+    revision: typeof rev === "number" ? rev : 0,
+    targetNodeId,
+  };
+}
+
+function resolveTargetedLaidOutIds(
+  result: AdventureExpandResult,
+  targetNodeId: string,
+  laidOutNodes: readonly AdventureNode[],
+): Set<string> {
+  const expandedScenarioIds = new Set(result.expandedNodeIds);
+  const expandedTitles = new Set(
+    result.document.graph.nodes
+      .filter((n) => expandedScenarioIds.has(n.id))
+      .map((n) => n.title.toLowerCase()),
+  );
+  const targeted = new Set<string>([targetNodeId]);
+  for (const laidOutNode of laidOutNodes) {
+    const strippedId = laidOutNode.id.replace(/^node-/, "");
+    if (
+      expandedScenarioIds.has(laidOutNode.id) ||
+      expandedScenarioIds.has(strippedId) ||
+      expandedTitles.has(laidOutNode.data.title.toLowerCase())
+    ) {
+      targeted.add(laidOutNode.id);
+    }
+  }
+  return targeted;
+}
+
+const PRESERVABLE_CONCURRENT_DATA_KEYS = [
+  "title",
+  "description",
+  "role",
+  "wants",
+  "secret",
+  "leverage",
+  "dilemma",
+] as const;
+
+function applyConcurrentDataEdits(
+  nextData: Record<string, unknown>,
+  liveData: Record<string, unknown>,
+  startedNode: Node | undefined,
+): void {
+  if (liveData.entityId !== undefined) {
+    nextData.entityId = liveData.entityId;
+  }
+  if (!startedNode) return;
+  const startedData = (startedNode.data ?? {}) as Record<string, unknown>;
+  for (const key of PRESERVABLE_CONCURRENT_DATA_KEYS) {
+    if (liveData[key] !== undefined && liveData[key] !== startedData[key]) {
+      nextData[key] = liveData[key];
+    }
+  }
+}
+
+function mergeTargetedFlowNode(
+  liveNode: Node,
+  startedNode: Node | undefined,
+  laidOutNode: AdventureNode,
+): Node {
+  const laidOutFlow = canvasNodeToFlowNode(
+    laidOutNode as unknown as Parameters<typeof canvasNodeToFlowNode>[0],
+  );
+  const liveData = (liveNode.data ?? {}) as Record<string, unknown>;
+  const nextData: Record<string, unknown> = {
+    ...((laidOutFlow.data ?? {}) as Record<string, unknown>),
+  };
+  applyConcurrentDataEdits(nextData, liveData, startedNode);
+
+  return {
+    ...laidOutFlow,
+    id: liveNode.id,
+    position: liveNode.position ?? laidOutFlow.position,
+    data: nextData,
+  };
+}
+
+function mergeUnexpandedHorizonData(
+  liveNode: Node,
+  startedNode: Node | undefined,
+  laidOutNode: AdventureNode,
+): Node {
+  const liveData = (liveNode.data ?? {}) as Record<string, unknown>;
+  const startedData = (startedNode?.data ?? {}) as Record<string, unknown>;
+  if (
+    liveData.detailState !== "horizon" ||
+    !laidOutNode.data.horizon ||
+    JSON.stringify(liveData.horizon) !== JSON.stringify(startedData.horizon)
+  ) {
+    return liveNode;
+  }
+  return {
+    ...liveNode,
+    data: { ...liveData, horizon: laidOutNode.data.horizon },
+  };
+}
+
+function rebaseSingleLiveNode(
+  liveNode: Node,
+  laidOutById: ReadonlyMap<string, AdventureNode>,
+  laidOutByTitle: ReadonlyMap<string, AdventureNode>,
+  targetedIds: ReadonlySet<string>,
+  baseline: GraphBaseline,
+): Node {
+  if (!ADVENTURE_NODE_TYPES.has(liveNode.type ?? "")) return liveNode;
+  const liveTitle = String(
+    (liveNode.data as Record<string, unknown> | undefined)?.title ?? "",
+  ).toLowerCase();
+  const laidOutMatch =
+    laidOutById.get(liveNode.id) ?? laidOutByTitle.get(liveTitle);
+  if (!laidOutMatch) return liveNode;
+  const startedNode = baseline.nodesById.get(liveNode.id);
+  const isTarget =
+    targetedIds.has(laidOutMatch.id) || liveNode.id === baseline.targetNodeId;
+  return isTarget
+    ? mergeTargetedFlowNode(liveNode, startedNode, laidOutMatch)
+    : mergeUnexpandedHorizonData(liveNode, startedNode, laidOutMatch);
+}
+
+function collectAppendedEdges(
+  laidOutEdges: readonly AdventureEdge[],
+  liveEdges: readonly Edge[],
+  mergedNodeIds: ReadonlySet<string>,
+  baselineEdgeKeys: ReadonlySet<string>,
+): Edge[] {
+  const currentEdgeIds = new Set(liveEdges.map((e) => e.id));
+  const currentEdgeKeys = new Set(liveEdges.map(flowEdgeKey));
+  const appended: Edge[] = [];
+  for (const edge of laidOutEdges) {
+    const key = flowEdgeKey(edge);
+    if (
+      !mergedNodeIds.has(edge.source) ||
+      !mergedNodeIds.has(edge.target) ||
+      currentEdgeIds.has(edge.id) ||
+      currentEdgeKeys.has(key) ||
+      baselineEdgeKeys.has(key)
+    ) {
+      continue;
+    }
+    appended.push(
+      canvasEdgeToFlowEdge({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        label: edge.label,
+        type: edge.type ?? "smoothstep",
+      }),
+    );
+  }
+  return appended;
+}
+
+function rebaseExpandedFlowGraph(
   logic: { nodes: Node[]; edges: Edge[] },
   result: AdventureExpandResult,
-): AdventureGraphValidationWarning[] {
+  baseline: GraphBaseline,
+): { ok: true; warnings: AdventureGraphValidationWarning[] } | { ok: false } {
+  const liveById = new Map(logic.nodes.map((n) => [n.id, n]));
+  if (!liveById.has(baseline.targetNodeId)) {
+    return { ok: false };
+  }
+
   const topology = generateAdventureGraphTopology(result.output);
   const laidOut = new AdventureFlowLayout().applyLayout(topology);
   const validationWarnings = validateAdventureGraph(laidOut);
 
-  const customFlowNodes = logic.nodes.filter(
-    (n) => !ADVENTURE_NODE_TYPES.has(n.type ?? ""),
+  const targetedIds = resolveTargetedLaidOutIds(
+    result,
+    baseline.targetNodeId,
+    laidOut.nodes,
   );
-  const customIds = new Set(customFlowNodes.map((n) => n.id));
-  const customFlowEdges = logic.edges.filter(
-    (e) => customIds.has(e.source) || customIds.has(e.target),
+  const laidOutById = new Map(laidOut.nodes.map((n) => [n.id, n]));
+  const laidOutByTitle = new Map(
+    laidOut.nodes.map((n) => [n.data.title.toLowerCase(), n]),
   );
 
-  logic.nodes = [
-    ...laidOut.nodes.map((n) =>
-      canvasNodeToFlowNode(
-        n as unknown as Parameters<typeof canvasNodeToFlowNode>[0],
-      ),
+  const mergedNodes: Node[] = logic.nodes.map((liveNode) =>
+    rebaseSingleLiveNode(
+      liveNode,
+      laidOutById,
+      laidOutByTitle,
+      targetedIds,
+      baseline,
     ),
-    ...customFlowNodes,
-  ];
-  logic.edges = [
-    ...laidOut.edges.map((e) =>
-      canvasEdgeToFlowEdge({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        label: e.label,
-        type: e.type ?? "smoothstep",
-      }),
-    ),
-    ...customFlowEdges,
-  ];
-  return validationWarnings;
+  );
+
+  for (const laidOutNode of laidOut.nodes) {
+    if (
+      !liveById.has(laidOutNode.id) &&
+      !baseline.nodesById.has(laidOutNode.id)
+    ) {
+      mergedNodes.push(
+        canvasNodeToFlowNode(
+          laidOutNode as unknown as Parameters<typeof canvasNodeToFlowNode>[0],
+        ),
+      );
+    }
+  }
+
+  const mergedNodeIds = new Set(mergedNodes.map((n) => n.id));
+  const appendedEdges = collectAppendedEdges(
+    laidOut.edges,
+    logic.edges,
+    mergedNodeIds,
+    baseline.edgeKeys,
+  );
+
+  logic.nodes = mergedNodes;
+  logic.edges = [...logic.edges, ...appendedEdges];
+  return { ok: true, warnings: validationWarnings };
 }
 
 interface ExpansionRollbackSnapshot {
@@ -157,13 +356,15 @@ interface ExpansionRollbackSnapshot {
 function restoreExpansionSnapshot(
   deps: Pick<
     AdventureCanvasExpansionDeps,
-    "vault" | "canvasRegistry" | "logic"
+    "vault" | "canvasRegistry" | "logic" | "getCanvas"
   >,
   canvasId: string,
   snapshot: ExpansionRollbackSnapshot,
 ): AdventureGraphValidationWarning[] {
-  deps.logic.nodes = snapshot.nodes;
-  deps.logic.edges = snapshot.edges;
+  if (deps.getCanvas()?.id === canvasId) {
+    deps.logic.nodes = snapshot.nodes;
+    deps.logic.edges = snapshot.edges;
+  }
   if (snapshot.vaultCanvas) {
     deps.vault.canvases[canvasId] = snapshot.vaultCanvas;
   } else {
@@ -203,6 +404,7 @@ function buildUpdatedCanvas(
   logic: { nodes: Node[]; edges: Edge[] },
   result: AdventureExpandResult,
   nowMs: number,
+  nextRevision: number,
 ): Canvas {
   return {
     ...canvas,
@@ -212,6 +414,7 @@ function buildUpdatedCanvas(
       ...(canvas.metadata ?? {}),
       adventureScenario: result.document,
       lastHorizonExpandedAt: nowMs,
+      graphRevision: nextRevision,
     },
   };
 }
@@ -219,7 +422,7 @@ function buildUpdatedCanvas(
 async function saveCanvasWithRollback(
   deps: Pick<
     AdventureCanvasExpansionDeps,
-    "vault" | "canvasRegistry" | "logic"
+    "vault" | "canvasRegistry" | "logic" | "getCanvas"
   >,
   canvasId: string,
   updatedCanvas: Canvas,
@@ -295,6 +498,7 @@ async function persistCanvasAndSourceEntity(
   canvas: Canvas | undefined,
   result: AdventureExpandResult,
   nowMs: number,
+  nextRevision: number,
   snapshot: ExpansionRollbackSnapshot,
   isCurrentRequest: () => boolean,
 ): Promise<
@@ -311,7 +515,13 @@ async function persistCanvasAndSourceEntity(
       error: "Canvas changed before expansion could be saved.",
     };
   }
-  const updatedCanvas = buildUpdatedCanvas(canvas, deps.logic, result, nowMs);
+  const updatedCanvas = buildUpdatedCanvas(
+    canvas,
+    deps.logic,
+    result,
+    nowMs,
+    nextRevision,
+  );
   const canvasSave = await saveCanvasWithRollback(
     deps,
     canvas.id,
@@ -319,7 +529,8 @@ async function persistCanvasAndSourceEntity(
     snapshot,
   );
   if (!canvasSave.ok) return canvasSave;
-  if (!isCurrentRequest()) return { ok: false, error: "" };
+  // Once the Canvas write has committed, always finish syncing its captured
+  // linked Note even if the user switched Canvases while saveCanvas flushed.
   return syncLinkedSourceEntity(deps.vault, updatedCanvas, result);
 }
 
@@ -364,22 +575,30 @@ export function useAdventureCanvasExpansion({
     canvas: Canvas | undefined,
     capturedCanvasId: string | undefined,
     result: AdventureExpandResult,
+    baseline: GraphBaseline,
     isCurrentRequest: () => boolean,
   ): Promise<boolean> {
     const snapshot = captureSnapshot(capturedCanvasId);
-    warnings = mergeExpandedFlowGraph(logic, result);
+    const rebased = rebaseExpandedFlowGraph(logic, result, baseline);
+    if (!rebased.ok) {
+      expansionError =
+        "The target Horizon node was removed before expansion finished.";
+      return false;
+    }
+    warnings = rebased.warnings;
 
     const persisted = await persistCanvasAndSourceEntity(
       { vault, canvasRegistry, logic, getCanvas },
       canvas,
       result,
       clock.now(),
+      baseline.revision + 1,
       snapshot,
       isCurrentRequest,
     );
     if (persisted.ok) return true;
 
-    if (persisted.restoredWarnings) {
+    if (persisted.restoredWarnings && getCanvas()?.id === capturedCanvasId) {
       warnings = persisted.restoredWarnings;
     }
     if (persisted.error && getCanvas()?.id === capturedCanvasId) {
@@ -424,6 +643,7 @@ export function useAdventureCanvasExpansion({
 
     isExpandingNodeId = node.id;
     expansionError = null;
+    const baseline = captureGraphBaseline(canvas, logic, node.id);
     const token = ++requestToken;
     const controller = new AbortController();
     activeController = controller;
@@ -443,6 +663,7 @@ export function useAdventureCanvasExpansion({
         canvas,
         capturedCanvasId,
         result,
+        baseline,
         isCurrentRequest,
       );
     } catch (error) {

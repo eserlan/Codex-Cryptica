@@ -20,6 +20,7 @@ import {
   expandAdventureHorizonLocal,
   expandClimaxCard,
   resolveTargetNodes,
+  syncCardHorizonSketches,
 } from "./adventure-horizon-local";
 import { renderAdventureScenarioToOutput } from "./adventure-local-renderer";
 import { analyzeScenarioGraph } from "./adventure-scenario-analyzer";
@@ -445,6 +446,7 @@ function applyAiExpansionPatch(
   nextDoc.graph.nodes = nextDoc.graph.nodes.map((node) =>
     updateGraphNodeFromPatch(node, patchedNodeIds, hookUpdates, choices),
   );
+  syncCardHorizonSketches(nextDoc);
 
   if (collectedNewNames.length > 0) {
     errors.push(...collectBannedOrReusedNameProblems(collectedNewNames, []));

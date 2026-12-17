@@ -124,12 +124,21 @@ describe("Phase 2 Adventure Horizon cross-layer contract", () => {
     expect(serialized).not.toContain(
       actExpanded.document.lockedTruth.hiddenTruth,
     );
+    const remainingHorizonHook = actExpanded.document.graph.nodes.find(
+      (n) => n.detailState === "horizon" && n.horizon?.hook,
+    )?.horizon?.hook;
+    expect(remainingHorizonHook).toBeTruthy();
+    if (remainingHorizonHook) {
+      expect(serialized).not.toContain(remainingHorizonHook);
+    }
     expect(
       exportedCanvas.nodes.every(
         (n: { data?: Record<string, unknown> }) =>
           n.data?.expandedFromPlayContext === undefined &&
           n.data?.hiddenTruth === undefined &&
-          n.data?.secret === undefined,
+          n.data?.secret === undefined &&
+          n.data?.horizon === undefined &&
+          n.data?.detailState === undefined,
       ),
     ).toBe(true);
     expect(serialized).not.toContain("playUpdate");

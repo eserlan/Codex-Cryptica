@@ -27,7 +27,7 @@
   );
 </script>
 
-{#if node.data.detailState === "horizon" && horizon}
+{#if !isGuest && node.data.detailState === "horizon" && horizon}
   <div
     class="space-y-2 rounded-lg border border-dashed border-theme-border-interactive bg-theme-surface/40 p-3"
     data-testid="drawer-horizon-section"

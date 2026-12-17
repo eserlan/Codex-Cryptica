@@ -58,6 +58,10 @@ const GM_ONLY_CANVAS_NODE_DATA_KEYS = [
   "midpointTurn",
   "escalationBeats",
   "climaxSetPiece",
+  "horizon",
+  "detailState",
+  "act",
+  "scenarioNodeId",
 ] as const;
 
 export class GuestExporter {

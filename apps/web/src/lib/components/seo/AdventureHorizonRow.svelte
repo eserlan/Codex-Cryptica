@@ -4,13 +4,15 @@
   let {
     node,
     busyId,
+    canUseAI = false,
     buttonClass,
     onExpand,
   }: {
     node: AdventureScenarioNode;
     busyId: string | null;
+    canUseAI?: boolean;
     buttonClass: string;
-    onExpand: (nodeId: string) => void;
+    onExpand: (nodeId: string, useAI?: boolean) => void;
   } = $props();
 
   const isExpanding = $derived(busyId === node.id);
@@ -44,19 +46,34 @@
       </p>
     {/if}
   </div>
-  <button
-    type="button"
-    class={`${buttonClass} shrink-0 self-start`}
-    disabled={busyId !== null}
-    aria-label={`Expand ${node.title}`}
-    onclick={() => onExpand(node.id)}
-  >
-    <span
-      class={isExpanding
-        ? "icon-[lucide--refresh-cw] h-3.5 w-3.5 animate-spin"
-        : "icon-[lucide--sparkles] h-3.5 w-3.5"}
-      aria-hidden="true"
-    ></span>
-    Expand
-  </button>
+  <div class="flex flex-wrap items-center gap-1.5 shrink-0 self-start">
+    <button
+      type="button"
+      class={buttonClass}
+      disabled={busyId !== null}
+      aria-label={`Expand ${node.title}`}
+      onclick={() => onExpand(node.id, canUseAI)}
+    >
+      <span
+        class={isExpanding
+          ? "icon-[lucide--refresh-cw] h-3.5 w-3.5 animate-spin"
+          : "icon-[lucide--sparkles] h-3.5 w-3.5"}
+        aria-hidden="true"
+      ></span>
+      {canUseAI ? "Expand with AI" : "Expand"}
+    </button>
+    {#if canUseAI}
+      <button
+        type="button"
+        class={buttonClass}
+        disabled={busyId !== null}
+        aria-label={`Expand ${node.title} locally`}
+        onclick={() => onExpand(node.id, false)}
+      >
+        <span class="icon-[lucide--shield-check] h-3.5 w-3.5" aria-hidden="true"
+        ></span>
+        Expand Locally
+      </button>
+    {/if}
+  </div>
 </li>

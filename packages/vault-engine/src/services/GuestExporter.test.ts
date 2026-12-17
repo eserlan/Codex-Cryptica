@@ -307,6 +307,15 @@ describe("GuestExporter", () => {
             type: "npc",
             secret: `${GM_CANARY} npc secret`,
             expandedFromPlayContext: `${GM_CANARY} npc context`,
+            act: 2,
+            detailState: "horizon",
+            scenarioNodeId: "npc-0",
+            horizon: {
+              hook: `${GM_CANARY} horizon hook`,
+              stakes: `${GM_CANARY} horizon stakes`,
+              gate: `${GM_CANARY} horizon gate`,
+              factionOwner: `${GM_CANARY} horizon faction`,
+            },
             entityId: "entity-1",
           },
         },
@@ -358,6 +367,10 @@ describe("GuestExporter", () => {
     const npcData = exported.nodes[1].data;
     expect(npcData.secret).toBeUndefined();
     expect(npcData.expandedFromPlayContext).toBeUndefined();
+    expect(npcData.horizon).toBeUndefined();
+    expect(npcData.detailState).toBeUndefined();
+    expect(npcData.act).toBeUndefined();
+    expect(npcData.scenarioNodeId).toBeUndefined();
     expect(npcData.entityId).toBe("entity-1");
 
     expect(JSON.stringify(bundle)).not.toContain(GM_CANARY);

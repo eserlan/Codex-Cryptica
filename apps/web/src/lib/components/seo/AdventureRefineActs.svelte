@@ -5,13 +5,15 @@
   let {
     acts,
     busyId,
+    canUseAI = false,
     buttonClass,
     onExpandNode,
   }: {
     acts: ReadonlyArray<readonly [2 | 3 | 4, AdventureScenarioNode[]]>;
     busyId: string | null;
+    canUseAI?: boolean;
     buttonClass: string;
-    onExpandNode: (nodeId: string) => void;
+    onExpandNode: (nodeId: string, useAI?: boolean) => void;
   } = $props();
 </script>
 
@@ -30,6 +32,7 @@
           <AdventureHorizonRow
             {node}
             {busyId}
+            {canUseAI}
             {buttonClass}
             onExpand={onExpandNode}
           />

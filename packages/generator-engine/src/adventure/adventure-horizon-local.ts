@@ -19,6 +19,7 @@ import type {
   AdventureDiscoveryCard,
   AdventureExpandResult,
   AdventureExpandTarget,
+  AdventureHorizonSketch,
   AdventureLocationCard,
   AdventureNpcCard,
   AdventureScenarioDocument,
@@ -247,30 +248,43 @@ function addBackupClueIfNeeded(
   );
 }
 
-/**
- * Deterministically expand a single Horizon node or an entire Act offline.
- */
-export function expandAdventureHorizonLocal(
-  doc: AdventureScenarioDocument,
-  target: AdventureExpandTarget,
-  partyChoices?: string,
-  rng: Rng = defaultRng,
-  now: () => number = Date.now,
-): AdventureExpandResult {
-  const { nodes: targets, warning } = resolveTargetNodes(doc, target);
-  if (targets.length === 0) {
-    return {
-      document: doc,
-      output: renderAdventureScenarioToOutput(doc),
-      expandedNodeIds: [],
-      warnings: warning ? [warning] : [],
-      aiFallback: false,
-    };
-  }
+function syncCardArrayHorizon<
+  T extends {
+    id: string;
+    detailState: string;
+    horizon?: AdventureHorizonSketch;
+  },
+>(cards: readonly T[], byId: ReadonlyMap<string, AdventureHorizonSketch>): T[] {
+  return cards.map((card) =>
+    card.detailState === "horizon" && byId.has(card.id)
+      ? { ...card, horizon: byId.get(card.id) }
+      : card,
+  );
+}
 
-  const choices = sanitizePartyChoices(partyChoices);
-  const targetIdSet = new Set(targets.map((n) => n.id));
-  const nextDoc: AdventureScenarioDocument = structuredClone(doc);
+/**
+ * Sync updated unexpanded Horizon sketches from graph nodes onto matching card
+ * records so rendered Markdown and UI panels agree.
+ */
+export function syncCardHorizonSketches(doc: AdventureScenarioDocument): void {
+  const graphHorizonById = new Map(
+    doc.graph.nodes
+      .filter((n) => n.detailState === "horizon" && n.horizon)
+      .map((n) => [n.id, n.horizon!] as const),
+  );
+  if (graphHorizonById.size === 0) return;
+  doc.locations = syncCardArrayHorizon(doc.locations, graphHorizonById);
+  doc.npcs = syncCardArrayHorizon(doc.npcs, graphHorizonById);
+  doc.threats = syncCardArrayHorizon(doc.threats, graphHorizonById);
+  doc.discoveries = syncCardArrayHorizon(doc.discoveries, graphHorizonById);
+}
+
+function expandLocalHorizonCards(
+  nextDoc: AdventureScenarioDocument,
+  targetIdSet: ReadonlySet<string>,
+  choices: string,
+  rng: Rng,
+): void {
   const crucibleName =
     nextDoc.locations.find((l) => l.isCrucible || l.tier === "crucible")
       ?.name ??
@@ -291,8 +305,14 @@ export function expandAdventureHorizonLocal(
   nextDoc.discoveries = nextDoc.discoveries.map((d) =>
     targetIdSet.has(d.id) ? expandDiscoveryCard(d, choices) : d,
   );
+}
 
-  // Sync graph nodes for expanded targets and adapt remaining horizon hooks.
+function updateGraphAndClimaxLocal(
+  nextDoc: AdventureScenarioDocument,
+  target: AdventureExpandTarget,
+  targetIdSet: ReadonlySet<string>,
+  choices: string,
+): void {
   nextDoc.graph.nodes = nextDoc.graph.nodes.map((node) => {
     if (targetIdSet.has(node.id)) {
       return {
@@ -319,8 +339,63 @@ export function expandAdventureHorizonLocal(
         ? expandClimaxCard(c, choices)
         : c,
     );
+  } else if (choices) {
+    nextDoc.climaxSetPieces = nextDoc.climaxSetPieces.map((c) =>
+      c.detailState === "horizon" && c.horizon
+        ? {
+            ...c,
+            horizon: {
+              ...c.horizon,
+              hook: `${c.horizon.hook} (Shifted by: ${choices.slice(0, 120)})`,
+            },
+          }
+        : c,
+    );
+  }
+}
+
+function ensureExpandedLocationConnections(
+  nextDoc: AdventureScenarioDocument,
+  targetIdSet: ReadonlySet<string>,
+): void {
+  for (const loc of nextDoc.locations) {
+    if (targetIdSet.has(loc.id) && loc.connectsTo.length === 0) {
+      const fallbackDest = nextDoc.locations.find(
+        (other) => !sameName(other.name, loc.name),
+      );
+      if (fallbackDest) loc.connectsTo = [fallbackDest.name];
+    }
+  }
+}
+
+/**
+ * Deterministically expand a single Horizon node or an entire Act offline.
+ */
+export function expandAdventureHorizonLocal(
+  doc: AdventureScenarioDocument,
+  target: AdventureExpandTarget,
+  partyChoices?: string,
+  rng: Rng = defaultRng,
+  now: () => number = Date.now,
+): AdventureExpandResult {
+  const { nodes: targets, warning } = resolveTargetNodes(doc, target);
+  if (targets.length === 0) {
+    return {
+      document: doc,
+      output: renderAdventureScenarioToOutput(doc),
+      expandedNodeIds: [],
+      warnings: warning ? [warning] : [],
+      aiFallback: false,
+    };
   }
 
+  const choices = sanitizePartyChoices(partyChoices);
+  const targetIdSet = new Set(targets.map((n) => n.id));
+  const nextDoc: AdventureScenarioDocument = structuredClone(doc);
+
+  expandLocalHorizonCards(nextDoc, targetIdSet, choices, rng);
+  updateGraphAndClimaxLocal(nextDoc, target, targetIdSet, choices);
+  syncCardHorizonSketches(nextDoc);
   addBackupClueIfNeeded(nextDoc, choices, rng);
 
   if (choices) {
@@ -336,15 +411,7 @@ export function expandAdventureHorizonLocal(
     });
   }
 
-  // Ensure every newly detailed location retains a named connection if isolated.
-  for (const loc of nextDoc.locations) {
-    if (targetIdSet.has(loc.id) && loc.connectsTo.length === 0) {
-      const fallbackDest = nextDoc.locations.find(
-        (other) => !sameName(other.name, loc.name),
-      );
-      if (fallbackDest) loc.connectsTo = [fallbackDest.name];
-    }
-  }
+  ensureExpandedLocationConnections(nextDoc, targetIdSet);
 
   const profile = resolveAdventureScaleProfile(nextDoc.scale);
   const analysis = analyzeScenarioGraph(nextDoc.graph, profile);

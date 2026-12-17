@@ -110,7 +110,7 @@ describe("AdventureRefinePanel", () => {
     }
   });
 
-  it("shows All acts detailed and copies the GM sheet once zero Horizon nodes remain", async () => {
+  it("shows All acts detailed and copies the GM sheet through ClipboardService once zero Horizon nodes remain", async () => {
     let doc = makeHorizonOutput().adventureScenario!;
     for (const act of [2, 3] as const) {
       const res = await expandAdventureHorizonTarget(doc, { kind: "act", act });
@@ -121,14 +121,18 @@ describe("AdventureRefinePanel", () => {
       ...base,
       adventureScenario: doc,
     };
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
+    const copyContent = vi
+      .fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
 
     render(AdventureRefinePanel, {
-      props: { output: fullyDetailed, useAI: false, onReplace: vi.fn() },
+      props: {
+        output: fullyDetailed,
+        useAI: false,
+        onReplace: vi.fn(),
+        clipboardService: { copyContent },
+      },
     });
 
     expect(screen.getByTestId("horizon-all-detailed").textContent).toContain(
@@ -137,8 +141,53 @@ describe("AdventureRefinePanel", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: /Copy GM sheet/i }),
     );
-    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
-    expect(writeText.mock.calls[0][0]).toContain(doc.title);
+    await waitFor(() => expect(copyContent).toHaveBeenCalledTimes(1));
+    expect(copyContent.mock.calls[0][0].markdown).toContain(doc.title);
+    expect(screen.getByText(/GM cheat sheet copied/i)).toBeTruthy();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Copy GM sheet/i }),
+    );
+    await waitFor(() => expect(copyContent).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(/Couldn't copy/i)).toBeTruthy();
+  });
+
+  it("shows pre-request AI disclosure when AI is enabled and allows local expansion without loading engine", async () => {
+    const output = makeHorizonOutput();
+    const targetNode = output.adventureScenario!.graph.nodes.find(
+      (n) => n.detailState === "horizon",
+    )!;
+    const loadEngine = vi.fn();
+    const onReplace = vi.fn();
+
+    render(AdventureRefinePanel, {
+      props: {
+        output,
+        useAI: true,
+        onReplace,
+        loadEngine: loadEngine as never,
+      },
+    });
+
+    expect(
+      screen
+        .getByTestId("horizon-ai-disclosure")
+        .textContent?.replace(/\s+/g, " "),
+    ).toMatch(/campaign canon.*party choices/i);
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand ${targetNode.title} locally`,
+      }),
+    );
+    await waitFor(() => expect(onReplace).toHaveBeenCalledTimes(1));
+    expect(loadEngine).not.toHaveBeenCalled();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Prep Act 2 Locally/i }),
+    );
+    await waitFor(() => expect(onReplace).toHaveBeenCalledTimes(2));
+    expect(loadEngine).not.toHaveBeenCalled();
   });
 
   it("drops late AI expansion results when output changes or during loadEngine, and aborts on unmount", async () => {
