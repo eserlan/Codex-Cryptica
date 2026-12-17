@@ -1,9 +1,8 @@
-import {
-  compileAdventureToJsonV1,
-  type AdventureCompileInput,
-  type AdventureCompileOptions,
-  type AdventurePreflightReport,
-  type CompiledAdventureJsonResult,
+import type {
+  AdventureCompileInput,
+  AdventureCompileOptions,
+  AdventurePreflightReport,
+  CompiledAdventureJsonResult,
 } from "@codex/adventure-engine";
 import { downloadText } from "#lib/utils/download.js";
 
@@ -39,6 +38,7 @@ export async function compileAdventureForExport(
   input: AdventureCompileInput,
   options: AdventureCompileOptions = {},
 ): Promise<AdventureExportCompileResult> {
+  const { compileAdventureToJsonV1 } = await import("@codex/adventure-engine");
   const compiled = await compileAdventureToJsonV1(input, options);
   if (compiled.ok) return compiled;
 

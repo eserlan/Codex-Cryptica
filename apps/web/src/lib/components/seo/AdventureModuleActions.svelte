@@ -3,22 +3,34 @@
   import { resolve } from "$app/paths";
   import { dev } from "$app/env";
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
-  import {
-    compileAdventureForExport,
-    exportAdventurePackageFile,
-    type AdventureExportCompileResult,
-  } from "#lib/services/adventure/compiled-adventure-package.js";
-  import { pendingAdventurePackageService } from "#lib/services/adventure/pending-adventure-package.js";
+  import type { AdventureExportCompileResult } from "#lib/services/adventure/compiled-adventure-package.js";
+  import type { TextDownloader } from "#lib/services/adventure/compiled-adventure-package.js";
   import { unregisterDevelopmentServiceWorkers } from "#lib/utils/dev-service-worker.js";
   import type { AdventureJsonV1 } from "@codex/adventure-engine";
+
+  type CompiledOk = Extract<AdventureExportCompileResult, { ok: true }>;
 
   let {
     output,
     slug,
-    onCompile = (item: GeneratorOutput) => compileAdventureForExport(item),
-    onExportFile = exportAdventurePackageFile,
-    onStagePending = (pkg: AdventureJsonV1, sourceSlug: string) =>
-      pendingAdventurePackageService.stage(pkg, sourceSlug),
+    onCompile = async (item: GeneratorOutput) => {
+      const { compileAdventureForExport } =
+        await import("#lib/services/adventure/compiled-adventure-package.js");
+      return compileAdventureForExport(item);
+    },
+    onExportFile = async (
+      compiled: Pick<CompiledOk, "package">,
+      downloader?: TextDownloader,
+    ) => {
+      const { exportAdventurePackageFile } =
+        await import("#lib/services/adventure/compiled-adventure-package.js");
+      return exportAdventurePackageFile(compiled, downloader);
+    },
+    onStagePending = async (pkg: AdventureJsonV1, sourceSlug: string) => {
+      const { pendingAdventurePackageService } =
+        await import("#lib/services/adventure/pending-adventure-package.js");
+      return pendingAdventurePackageService.stage(pkg, sourceSlug);
+    },
     onUnregisterServiceWorkers = () => unregisterDevelopmentServiceWorkers(dev),
     onNavigate = () =>
       dev
@@ -30,11 +42,16 @@
     onCompile?: (
       item: GeneratorOutput,
     ) => Promise<AdventureExportCompileResult>;
-    onExportFile?: typeof exportAdventurePackageFile;
+    onExportFile?: (
+      compiled: Pick<CompiledOk, "package">,
+      downloader?: TextDownloader,
+    ) => { filename: string } | Promise<{ filename: string }>;
     onStagePending?: (
       pkg: AdventureJsonV1,
       sourceSlug: string,
-    ) => { ok: true } | { ok: false; error: string };
+    ) =>
+      | ({ ok: true } | { ok: false; error: string })
+      | Promise<{ ok: true } | { ok: false; error: string }>;
     onUnregisterServiceWorkers?: () => Promise<void>;
     onNavigate?: () => unknown;
   } = $props();
@@ -67,7 +84,7 @@
         errorMessage = compiled.error;
         return;
       }
-      const { filename } = onExportFile(compiled);
+      const { filename } = await onExportFile(compiled);
       statusMessage = `Downloaded ${filename}.`;
     } catch {
       errorMessage = "Could not compile this adventure into Adventure JSON v1.";
@@ -87,7 +104,7 @@
         errorMessage = compiled.error;
         return;
       }
-      const staged = onStagePending(compiled.package, slug);
+      const staged = await onStagePending(compiled.package, slug);
       if (!staged.ok) {
         errorMessage = staged.error;
         return;
