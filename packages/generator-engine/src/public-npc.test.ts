@@ -435,6 +435,65 @@ describe("parseNpcResponse", () => {
     expect(humanOnlyInstruction).not.toContain("3-8");
     expect(humanOnlyInstruction).toContain("reflecting the active role");
     expect(humanOnlyInstruction).toContain("not past background trade props");
+    expect(humanOnlyInstruction).toContain("sun-domain");
+    expect(humanOnlyInstruction).toContain("tyranny-domain");
+    expect(humanOnlyInstruction).toContain("sunburst-medallion");
+    expect(humanOnlyInstruction).toContain("bone-censer");
+    expect(humanOnlyInstruction).toContain("iron-crown");
+    expect(humanOnlyInstruction).toContain("leaf-stole");
+    expect(humanOnlyInstruction).toContain("necromancy");
+    expect(humanOnlyInstruction).toContain("evocation");
+    expect(humanOnlyInstruction).toContain("bone-tome");
+    expect(humanOnlyInstruction).toContain("ember-staff");
+    expect(humanOnlyInstruction).toContain("astral-astrolabe");
+    expect(humanOnlyInstruction).toContain("warded-robes");
+  });
+
+  it("injects divine/arcane role guidance only for divine and arcane roles, not unrelated roles", () => {
+    for (const mode of ["dossier", "table-card"] as const) {
+      for (const divineRole of ["Cleric", "Priest", "Paladin", "Cultist"]) {
+        const { userMessage } = buildNpcPrompt(
+          { role: divineRole, mode },
+          "",
+          seededRng(19),
+        );
+        expect(userMessage).toContain("- Role Guidance:");
+        expect(userMessage).toContain("deity's domain/portfolio");
+        expect(userMessage).not.toContain("arcane school or magical specialty");
+      }
+
+      for (const arcaneRole of ["Wizard", "Mage", "Sorcerer", "Warlock"]) {
+        const { userMessage } = buildNpcPrompt(
+          { role: arcaneRole, mode },
+          "",
+          seededRng(19),
+        );
+        expect(userMessage).toContain("- Role Guidance:");
+        expect(userMessage).toContain("arcane school or magical specialty");
+        expect(userMessage).not.toContain("deity's domain/portfolio");
+      }
+
+      for (const unrelatedRole of [
+        "Smith",
+        "Guard",
+        "Merchant",
+        "Damage Assessor",
+      ]) {
+        const { userMessage } = buildNpcPrompt(
+          {
+            role: unrelatedRole,
+            mode,
+            campaignContext:
+              "Serves near the king's wizard tower and the high priest's temple.",
+          },
+          "",
+          seededRng(19),
+        );
+        expect(userMessage).not.toContain("- Role Guidance:");
+        expect(userMessage).not.toContain("deity's domain/portfolio");
+        expect(userMessage).not.toContain("arcane school or magical specialty");
+      }
+    }
   });
 
   it("parses categorized visualCues into both flattened visualCues and visualCueGroups while preserving legacy flat arrays", () => {
