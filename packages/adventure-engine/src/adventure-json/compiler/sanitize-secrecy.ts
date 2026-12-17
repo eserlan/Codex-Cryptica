@@ -1,10 +1,19 @@
-import type { AdventureJsonSecret, AdventureJsonV1 } from "../schema";
+import type {
+  AdventureJsonClue,
+  AdventureJsonSecret,
+  AdventureJsonV1,
+} from "../schema";
 import type { CompilableAdventureScenarioDocument } from "./types";
 
 type GuardedRecord = {
   visibility?: "player-visible" | "gm-only";
   fieldVisibility?: Record<string, "player-visible" | "gm-only">;
 };
+
+interface SecretMatcher {
+  lower: string;
+  regex: RegExp;
+}
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -17,10 +26,11 @@ function isFieldVisible(record: GuardedRecord, field: string): boolean {
   );
 }
 
-function collectSecretPhrases(
+function collectSecretMatchers(
   scenario: CompilableAdventureScenarioDocument,
   secrets: readonly AdventureJsonSecret[],
-): string[] {
+  clues: readonly AdventureJsonClue[],
+): SecretMatcher[] {
   const raw = [
     scenario.lockedTruth.hiddenTruth,
     scenario.lockedTruth.midpointTurn,
@@ -35,27 +45,39 @@ function collectSecretPhrases(
       l.dilemma,
       l.horizon?.stakes,
     ]),
+    ...scenario.threats.flatMap((t) => [t.escalates, t.horizon?.stakes]),
+    ...scenario.discoveries.map((d) => d.horizon?.stakes),
+    ...scenario.climaxSetPieces.flatMap((c) => [c.stakes, c.horizon?.stakes]),
     ...secrets.map((s) => s.text),
+    ...clues.map((c) => c.reveals),
   ];
   const phrases = new Set<string>();
   for (const item of raw) {
     const trimmed = item?.trim();
     if (!trimmed) continue;
-    if (trimmed.length >= 12) phrases.add(trimmed);
+    phrases.add(trimmed);
     for (const sentence of trimmed.split(/(?<=[.!?])\s+/)) {
       const s = sentence.trim();
       if (s.length >= 12) phrases.add(s);
     }
   }
-  return [...phrases].sort((a, b) => b.length - a.length);
+  return [...phrases]
+    .sort((a, b) => b.length - a.length)
+    .map((phrase) => ({
+      lower: phrase.toLowerCase(),
+      regex: new RegExp(escapeRegExp(phrase), "gi"),
+    }));
 }
 
-function stripSecrets(text: string, phrases: readonly string[]): string {
+function stripSecrets(
+  text: string,
+  matchers: readonly SecretMatcher[],
+): string {
   if (!text) return "";
   let out = text.replace(/\bsecretly critical\b/gi, "notable");
-  for (const phrase of phrases) {
-    if (out.toLowerCase().includes(phrase.toLowerCase())) {
-      out = out.replace(new RegExp(escapeRegExp(phrase), "gi"), "").trim();
+  for (const matcher of matchers) {
+    if (out.toLowerCase().includes(matcher.lower)) {
+      out = out.replace(matcher.regex, "").trim();
     }
   }
   return out.replace(/\s{2,}/g, " ").trim();
@@ -63,7 +85,7 @@ function stripSecrets(text: string, phrases: readonly string[]): string {
 
 function scrubOptionalField(
   value: string | undefined,
-  phrases: readonly string[],
+  phrases: readonly SecretMatcher[],
 ): string | undefined {
   if (!value) return value;
   return stripSecrets(value, phrases) || undefined;
@@ -71,7 +93,7 @@ function scrubOptionalField(
 
 function scrubStringList(
   values: readonly string[] | undefined,
-  phrases: readonly string[],
+  phrases: readonly SecretMatcher[],
 ): string[] | undefined {
   if (!values) return values;
   const cleaned = values.map((v) => stripSecrets(v, phrases)).filter(Boolean);
@@ -81,7 +103,12 @@ function scrubStringList(
 function scrubRequired<
   K extends string,
   T extends GuardedRecord & Record<K, string>,
->(record: T, field: K, fallback: string, phrases: readonly string[]): void {
+>(
+  record: T,
+  field: K,
+  fallback: string,
+  phrases: readonly SecretMatcher[],
+): void {
   if (record[field] && isFieldVisible(record, field)) {
     record[field] = (stripSecrets(record[field], phrases) || fallback) as T[K];
   }
@@ -90,7 +117,7 @@ function scrubRequired<
 function scrubOptional<
   K extends string,
   T extends GuardedRecord & Partial<Record<K, string>>,
->(record: T, field: K, phrases: readonly string[]): void {
+>(record: T, field: K, phrases: readonly SecretMatcher[]): void {
   const value = record[field];
   if (typeof value === "string" && isFieldVisible(record, field)) {
     record[field] = scrubOptionalField(value, phrases) as T[K];
@@ -99,7 +126,7 @@ function scrubOptional<
 
 function scrubLocation(
   loc: AdventureJsonV1["locations"][number],
-  phrases: readonly string[],
+  phrases: readonly SecretMatcher[],
 ): void {
   scrubRequired(loc, "summary", loc.name, phrases);
   scrubOptional(loc, "description", phrases);
@@ -114,7 +141,7 @@ function scrubLocation(
 
 function scrubScene(
   scene: AdventureJsonV1["scenes"][number],
-  phrases: readonly string[],
+  phrases: readonly SecretMatcher[],
 ): void {
   scrubRequired(scene, "summary", scene.title, phrases);
   scrubOptional(scene, "body", phrases);
@@ -133,7 +160,7 @@ function scrubScene(
 
 function scrubEncounter(
   enc: AdventureJsonV1["encounters"][number],
-  phrases: readonly string[],
+  phrases: readonly SecretMatcher[],
 ): void {
   scrubRequired(enc, "description", enc.title || enc.id, phrases);
   if (enc.conditions && isFieldVisible(enc, "conditions")) {
@@ -147,7 +174,7 @@ function scrubEncounter(
 
 function scrubActor(
   actor: AdventureJsonV1["actors"][number],
-  phrases: readonly string[],
+  phrases: readonly SecretMatcher[],
 ): void {
   scrubRequired(actor, "summary", actor.name, phrases);
   scrubOptional(actor, "description", phrases);
@@ -158,7 +185,7 @@ function scrubActor(
 
 function scrubWorldEntities(
   pkg: AdventureJsonV1,
-  phrases: readonly string[],
+  phrases: readonly SecretMatcher[],
 ): void {
   for (const item of pkg.items) {
     scrubRequired(item, "summary", item.name, phrases);
@@ -176,9 +203,9 @@ function scrubWorldEntities(
   }
 }
 
-function scrubVisibleNarratives(
+function scrubPremiseAndOverview(
   pkg: AdventureJsonV1,
-  phrases: readonly string[],
+  phrases: readonly SecretMatcher[],
 ): void {
   if (pkg.description) {
     pkg.description = scrubOptionalField(pkg.description, phrases);
@@ -190,7 +217,13 @@ function scrubVisibleNarratives(
   if (pkg.premise.tone) {
     pkg.premise.tone = scrubOptionalField(pkg.premise.tone, phrases);
   }
+}
 
+function scrubVisibleNarratives(
+  pkg: AdventureJsonV1,
+  phrases: readonly SecretMatcher[],
+): void {
+  scrubPremiseAndOverview(pkg, phrases);
   for (const loc of pkg.locations) scrubLocation(loc, phrases);
   for (const scene of pkg.scenes) scrubScene(scene, phrases);
   for (const enc of pkg.encounters) scrubEncounter(enc, phrases);
@@ -243,12 +276,23 @@ function buildPlayerVisibleBlob(pkg: AdventureJsonV1): string {
     pkg.premise.hook,
   ];
   pushVisibleFields(parts, pkg.locations, ["name", "summary", "description"]);
-  pushVisibleFields(parts, pkg.scenes, ["title", "summary"]);
+  pushVisibleFields(parts, pkg.factions, ["name", "summary", "description"]);
+  pushVisibleFields(parts, pkg.scenes, ["title", "summary", "body"]);
+  for (const scene of pkg.scenes) {
+    if (scene.readAloud && isFieldVisible(scene, "readAloud")) {
+      parts.push(
+        typeof scene.readAloud === "string"
+          ? scene.readAloud
+          : scene.readAloud.join(" "),
+      );
+    }
+  }
   pushVisibleFields(parts, pkg.encounters, ["title", "description"]);
   pushVisibleFields(parts, pkg.actors, ["name", "summary"]);
   pushVisibleFields(parts, pkg.clues, ["text"]);
   pushVisibleFields(parts, pkg.rumours, ["text"]);
   pushVisibleFields(parts, pkg.items, ["name", "summary"]);
+  pushVisibleFields(parts, pkg.endings, ["title"]);
   return parts.join(" ").toLowerCase();
 }
 
@@ -260,8 +304,12 @@ export function sanitizePackageSecrecy(
   pkg: AdventureJsonV1,
   scenario: CompilableAdventureScenarioDocument,
 ): void {
-  const secretPhrases = collectSecretPhrases(scenario, pkg.secrets);
-  scrubVisibleNarratives(pkg, secretPhrases);
+  const secretMatchers = collectSecretMatchers(
+    scenario,
+    pkg.secrets,
+    pkg.clues,
+  );
+  scrubVisibleNarratives(pkg, secretMatchers);
   const playerVisibleBlob = buildPlayerVisibleBlob(pkg);
 
   protectCollidingGmRecords(

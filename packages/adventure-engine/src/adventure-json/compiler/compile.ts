@@ -2,10 +2,7 @@ import {
   canonicalizeAdventureJson,
   computeAdventureJsonHash,
 } from "../canonical";
-import {
-  preflightReportFromValidationErrors,
-  type AdventurePreflightReport,
-} from "../preflight";
+import { preflightReportFromValidationErrors } from "../preflight";
 import {
   ADVENTURE_JSON_V1_FORMAT_VERSION,
   type AdventureJsonSecret,
@@ -13,9 +10,10 @@ import {
   type AdventureJsonV1,
 } from "../schema";
 import { validateAdventureJson } from "../validator";
-import { isScenarioDoc } from "./extract-canvas-overlay";
+import { isPlainRecord } from "./extract-canvas-helpers";
 import { extractScenarioFromCanvas } from "./extract-from-canvas";
 import { extractScenarioFromMarkdown } from "./extract-from-markdown";
+import { isScenarioDoc } from "./extract-scenario-schema";
 import {
   NameIndex,
   normalizePackageId,
@@ -37,62 +35,175 @@ import type {
 export const MAX_COMPILER_LOCATIONS = 250;
 export const MAX_COMPILER_NPCS = 250;
 export const MAX_COMPILER_THREATS = 250;
+export const MAX_COMPILER_DISCOVERIES = 250;
+export const MAX_COMPILER_ESCALATION_BEATS = 250;
+export const MAX_COMPILER_CLIMAX_SET_PIECES = 100;
+export const MAX_COMPILER_LIST_ITEMS = 250;
 export const MAX_COMPILER_GRAPH_NODES = 1000;
 export const MAX_COMPILER_GRAPH_EDGES = 4000;
 
-function checkRawInputBounds(input: AdventureCompileInput): string | null {
-  if (!input || typeof input !== "object") return null;
-  const wrapped = input as { canvas?: CompilableCanvasInput };
-  if (!wrapped.canvas) return null;
-  if (wrapped.canvas.nodes.length > MAX_COMPILER_GRAPH_NODES) {
-    return `Canvas exceeds maximum compilable node count (${MAX_COMPILER_GRAPH_NODES}).`;
+const COLLECTION_LIMITS: ReadonlyArray<[string, number, string]> = [
+  ["locations", MAX_COMPILER_LOCATIONS, "locations"],
+  ["npcs", MAX_COMPILER_NPCS, "NPCs"],
+  ["threats", MAX_COMPILER_THREATS, "threats"],
+  ["discoveries", MAX_COMPILER_DISCOVERIES, "discoveries"],
+  ["escalationBeats", MAX_COMPILER_ESCALATION_BEATS, "escalation beats"],
+  ["climaxSetPieces", MAX_COMPILER_CLIMAX_SET_PIECES, "climax set pieces"],
+  ["complications", MAX_COMPILER_LIST_ITEMS, "complications"],
+  ["rewards", MAX_COMPILER_LIST_ITEMS, "rewards"],
+  ["outcomes", MAX_COMPILER_LIST_ITEMS, "outcomes"],
+  ["hooks", MAX_COMPILER_LIST_ITEMS, "hooks"],
+];
+
+function exceeds(val: unknown, max: number): boolean {
+  return Array.isArray(val) && val.length > max;
+}
+
+function checkRawScenarioCollectionCounts(raw: unknown): string | null {
+  if (!isPlainRecord(raw)) return null;
+  for (const [key, max, label] of COLLECTION_LIMITS) {
+    if (exceeds(raw[key], max)) {
+      return `Scenario exceeds maximum compilable ${label} (${max}).`;
+    }
   }
-  if (wrapped.canvas.edges.length > MAX_COMPILER_GRAPH_EDGES) {
-    return `Canvas exceeds maximum compilable edge count (${MAX_COMPILER_GRAPH_EDGES}).`;
+  if (
+    isPlainRecord(raw.lockedTruth) &&
+    exceeds(raw.lockedTruth.assets, MAX_COMPILER_LIST_ITEMS)
+  ) {
+    return `Scenario exceeds maximum compilable assets (${MAX_COMPILER_LIST_ITEMS}).`;
+  }
+  if (isPlainRecord(raw.graph)) {
+    if (exceeds(raw.graph.nodes, MAX_COMPILER_GRAPH_NODES)) {
+      return `Scenario exceeds maximum compilable graph nodes (${MAX_COMPILER_GRAPH_NODES}).`;
+    }
+    if (exceeds(raw.graph.edges, MAX_COMPILER_GRAPH_EDGES)) {
+      return `Scenario exceeds maximum compilable graph edges (${MAX_COMPILER_GRAPH_EDGES}).`;
+    }
   }
   return null;
 }
 
-function checkScenarioBounds(
-  scenario: CompilableAdventureScenarioDocument,
-): string | null {
-  if (scenario.locations.length > MAX_COMPILER_LOCATIONS) {
-    return `Scenario exceeds maximum compilable locations (${MAX_COMPILER_LOCATIONS}).`;
+function validCanvasNode(node: unknown): boolean {
+  return (
+    isPlainRecord(node) &&
+    typeof node.id === "string" &&
+    node.id.trim().length > 0 &&
+    (node.data === undefined || isPlainRecord(node.data))
+  );
+}
+
+function validCanvasEdge(edge: unknown): boolean {
+  return (
+    isPlainRecord(edge) &&
+    typeof edge.source === "string" &&
+    typeof edge.target === "string" &&
+    (edge.data === undefined || isPlainRecord(edge.data))
+  );
+}
+
+function checkCanvasShapeAndBounds(canvas: unknown): string | null {
+  if (!isPlainRecord(canvas)) return "Canvas input must be an object.";
+  if (!Array.isArray(canvas.nodes))
+    return "Canvas input requires a nodes array.";
+  if (!Array.isArray(canvas.edges))
+    return "Canvas input requires an edges array.";
+  if (canvas.nodes.length > MAX_COMPILER_GRAPH_NODES) {
+    return `Canvas exceeds maximum compilable node count (${MAX_COMPILER_GRAPH_NODES}).`;
   }
-  if (scenario.npcs.length > MAX_COMPILER_NPCS) {
-    return `Scenario exceeds maximum compilable NPCs (${MAX_COMPILER_NPCS}).`;
+  if (canvas.edges.length > MAX_COMPILER_GRAPH_EDGES) {
+    return `Canvas exceeds maximum compilable edge count (${MAX_COMPILER_GRAPH_EDGES}).`;
   }
-  if (scenario.threats.length > MAX_COMPILER_THREATS) {
-    return `Scenario exceeds maximum compilable threats (${MAX_COMPILER_THREATS}).`;
+  if (!canvas.nodes.every(validCanvasNode)) {
+    return "Canvas input contains malformed node entries.";
   }
-  if (scenario.graph.nodes.length > MAX_COMPILER_GRAPH_NODES) {
-    return `Scenario exceeds maximum compilable graph nodes (${MAX_COMPILER_GRAPH_NODES}).`;
+  if (!canvas.edges.every(validCanvasEdge)) {
+    return "Canvas input contains malformed edge entries.";
   }
-  if (scenario.graph.edges.length > MAX_COMPILER_GRAPH_EDGES) {
-    return `Scenario exceeds maximum compilable graph edges (${MAX_COMPILER_GRAPH_EDGES}).`;
+  return isPlainRecord(canvas.metadata)
+    ? checkRawScenarioCollectionCounts(canvas.metadata.adventureScenario)
+    : null;
+}
+
+function checkRawInputBounds(input: AdventureCompileInput): string | null {
+  if (!isPlainRecord(input)) return null;
+  if (input.canvas !== undefined)
+    return checkCanvasShapeAndBounds(input.canvas);
+  if (input.scenario !== undefined) {
+    return checkRawScenarioCollectionCounts(input.scenario);
   }
-  return null;
+  const mdSource = isPlainRecord(input.output) ? input.output : input;
+  const nestedScenario =
+    "adventureScenario" in mdSource ? mdSource.adventureScenario : undefined;
+  return (
+    checkRawScenarioCollectionCounts(nestedScenario) ??
+    checkRawScenarioCollectionCounts(input)
+  );
+}
+
+type ScenarioResolution =
+  | { status: "ok"; scenario: CompilableAdventureScenarioDocument }
+  | { status: "empty" }
+  | { status: "invalid"; message: string };
+
+function isDirectScenarioPayload(input: Record<string, unknown>): boolean {
+  const isLegacyMd =
+    "content" in input ||
+    "lore" in input ||
+    "adventureGraph" in input ||
+    "adventureScenario" in input;
+  const hasScenarioShape =
+    "lockedTruth" in input || "locations" in input || "graph" in input;
+  return !isLegacyMd && hasScenarioShape;
+}
+
+function wrapExtractedScenario(
+  scenario: CompilableAdventureScenarioDocument | null,
+): ScenarioResolution {
+  return scenario && scenario.title.trim()
+    ? { status: "ok", scenario }
+    : { status: "empty" };
+}
+
+function validateScenarioCandidate(
+  candidate: unknown,
+  message: string,
+): ScenarioResolution {
+  return isScenarioDoc(candidate)
+    ? { status: "ok", scenario: candidate }
+    : { status: "invalid", message };
 }
 
 function resolveScenarioInput(
   input: AdventureCompileInput,
-): CompilableAdventureScenarioDocument | null {
-  if (!input || typeof input !== "object") return null;
-  if (isScenarioDoc(input)) return input;
-  const wrapped = input as {
-    scenario?: CompilableAdventureScenarioDocument;
-    output?: CompilableLegacyMarkdownInput;
-    canvas?: CompilableCanvasInput;
-  };
-  if (wrapped.canvas) return extractScenarioFromCanvas(wrapped.canvas);
-  if (wrapped.scenario && isScenarioDoc(wrapped.scenario)) {
-    return wrapped.scenario;
+): ScenarioResolution {
+  if (!isPlainRecord(input)) return { status: "empty" };
+  if (input.scenario !== undefined) {
+    return validateScenarioCandidate(
+      input.scenario,
+      "Scenario input failed structural validation.",
+    );
   }
-  const mdSource = wrapped.output ?? (input as CompilableLegacyMarkdownInput);
-  if (mdSource.adventureScenario && isScenarioDoc(mdSource.adventureScenario)) {
-    return mdSource.adventureScenario;
+  if (input.canvas !== undefined) {
+    return wrapExtractedScenario(
+      extractScenarioFromCanvas(input.canvas as CompilableCanvasInput),
+    );
   }
-  return extractScenarioFromMarkdown(mdSource);
+  if (isDirectScenarioPayload(input)) {
+    return validateScenarioCandidate(
+      input,
+      "Scenario document is missing required fields or contains invalid entries.",
+    );
+  }
+  const mdSource = (
+    isPlainRecord(input.output) ? input.output : input
+  ) as CompilableLegacyMarkdownInput;
+  if (mdSource.adventureScenario !== undefined) {
+    return validateScenarioCandidate(
+      mdSource.adventureScenario,
+      "Embedded adventure scenario failed structural validation.",
+    );
+  }
+  return wrapExtractedScenario(extractScenarioFromMarkdown(mdSource));
 }
 
 function emptyFailure(
@@ -106,6 +217,57 @@ function emptyFailure(
     preflight: preflightReportFromValidationErrors(errors),
     errors,
   };
+}
+
+function buildSourceBlock(
+  options: AdventureCompileOptions,
+  title: string,
+): AdventureJsonV1["source"] {
+  const author = options.author?.trim();
+  const url = options.sourceUrl?.trim();
+  return {
+    title: options.sourceTitle?.trim() || title,
+    ...(author ? { authors: [author] } : {}),
+    ...(url ? { url } : {}),
+    ...(options.sourceDocumentHash
+      ? { documentHash: options.sourceDocumentHash }
+      : {}),
+  };
+}
+
+function buildPremiseBlock(
+  scenario: CompilableAdventureScenarioDocument,
+  summary: string,
+  title: string,
+): AdventureJsonV1["premise"] {
+  const lt = scenario.lockedTruth;
+  const background =
+    summary || lt.initialSituation.trim() || lt.coldOpen.trim() || title;
+  const hook =
+    lt.primaryObjective.trim() ||
+    scenario.hooks[0]?.trim() ||
+    summary ||
+    "Uncover the crisis unfolding at the starting location.";
+  const theme = [scenario.genre, scenario.archetype, scenario.scale]
+    .map((s) => s?.trim())
+    .filter((s): s is string => Boolean(s));
+  const tone = scenario.tone.trim();
+  return {
+    background,
+    hook,
+    ...(theme.length > 0 ? { theme } : {}),
+    ...(tone ? { tone } : {}),
+  };
+}
+
+function buildSystemBlock(
+  options: AdventureCompileOptions,
+): AdventureJsonV1["system"] {
+  const system: AdventureJsonV1["system"] = {
+    name: options.systemName?.trim() || "System-Agnostic TTRPG",
+  };
+  if (options.targetParty) system.targetParty = options.targetParty;
+  return system;
 }
 
 function buildPackageMetadata(
@@ -125,49 +287,15 @@ function buildPackageMetadata(
   | "system"
   | "extensions"
 > {
-  // Keep premise.background distinct from openingScene.readAloud to avoid retrieval bloat.
-  const background =
-    scenario.summary.trim() ||
-    scenario.lockedTruth.initialSituation.trim() ||
-    scenario.lockedTruth.coldOpen.trim() ||
-    title;
-  const hook =
-    scenario.lockedTruth.primaryObjective.trim() ||
-    scenario.hooks[0]?.trim() ||
-    scenario.summary.trim() ||
-    "Uncover the crisis unfolding at the starting location.";
-  const theme = [scenario.genre, scenario.archetype, scenario.scale]
-    .map((s) => s?.trim())
-    .filter((s): s is string => Boolean(s));
   const summary = scenario.summary.trim();
-  const tone = scenario.tone.trim();
-  const author = options.author?.trim();
-  const sourceUrl = options.sourceUrl?.trim();
-
-  return {
+  const base: ReturnType<typeof buildPackageMetadata> = {
     formatVersion: ADVENTURE_JSON_V1_FORMAT_VERSION,
     id: normalizePackageId(options.packageId, title),
     title,
     version: options.version?.trim() || "1.0.0",
-    ...(summary ? { description: summary } : {}),
-    premise: {
-      background,
-      hook,
-      ...(theme.length > 0 ? { theme } : {}),
-      ...(tone ? { tone } : {}),
-    },
-    source: {
-      title: options.sourceTitle?.trim() || title,
-      ...(author ? { authors: [author] } : {}),
-      ...(sourceUrl ? { url: sourceUrl } : {}),
-      ...(options.sourceDocumentHash
-        ? { documentHash: options.sourceDocumentHash }
-        : {}),
-    },
-    system: {
-      name: options.systemName?.trim() || "System-Agnostic TTRPG",
-      ...(options.targetParty ? { targetParty: options.targetParty } : {}),
-    },
+    premise: buildPremiseBlock(scenario, summary, title),
+    source: buildSourceBlock(options, title),
+    system: buildSystemBlock(options),
     extensions: {
       "com.codexcryptica.scenario": {
         version: 1,
@@ -180,6 +308,8 @@ function buildPackageMetadata(
       },
     },
   };
+  if (summary) base.description = summary;
+  return base;
 }
 
 /** Deterministic synchronous compiler from Scenario/Markdown/Canvas to AdventureJsonV1. */
@@ -187,85 +317,91 @@ export function compileAdventureJsonV1Sync(
   input: AdventureCompileInput,
   options: AdventureCompileOptions = {},
 ): CompiledAdventureJsonSyncResult {
-  const rawBoundError = checkRawInputBounds(input);
-  if (rawBoundError) return emptyFailure("validation-failed", rawBoundError);
+  try {
+    const rawBoundError = checkRawInputBounds(input);
+    if (rawBoundError) return emptyFailure("validation-failed", rawBoundError);
 
-  const scenario = resolveScenarioInput(input);
-  if (!scenario || !scenario.title.trim()) {
+    const resolution = resolveScenarioInput(input);
+    if (resolution.status === "invalid") {
+      return emptyFailure("validation-failed", resolution.message);
+    }
+    if (resolution.status === "empty") {
+      return emptyFailure(
+        "empty-adventure-input",
+        "Adventure input has no title or structured scenario content to compile.",
+      );
+    }
+    const scenario = resolution.scenario;
+    const scenarioBoundError = checkRawScenarioCollectionCounts(scenario);
+    if (scenarioBoundError) {
+      return emptyFailure("validation-failed", scenarioBoundError);
+    }
+
+    const alloc = new ScopedIdAllocator();
+    const nameIndex = new NameIndex();
+    const unresolved: AdventureJsonUnresolved[] = [];
+    const worldSecrets: AdventureJsonSecret[] = [];
+    const world = compileWorldCollections(
+      scenario,
+      alloc,
+      nameIndex,
+      unresolved,
+      worldSecrets,
+    );
+    const narrative = compileNarrativeCollections(
+      scenario,
+      world,
+      alloc,
+      nameIndex,
+      unresolved,
+      worldSecrets,
+    );
+    const title = scenario.title.trim().slice(0, 200) || "Untitled Adventure";
+    const horizonRecordIds = unresolved
+      .filter((u) => u.code === "HORIZON_NODE_UNEXPANDED")
+      .map((u) => u.relatedEntityId ?? u.id);
+
+    const pkg: AdventureJsonV1 = {
+      ...buildPackageMetadata(scenario, options, title, horizonRecordIds),
+      locations: world.locations,
+      actors: world.actors,
+      factions: world.factions,
+      scenes: narrative.scenes,
+      encounters: narrative.encounters,
+      clues: narrative.clues,
+      rumours: narrative.rumours,
+      items: world.items,
+      secrets: narrative.secrets,
+      endings: narrative.endings,
+      unresolved,
+    };
+    sanitizePackageSecrecy(pkg, scenario);
+
+    const validated = validateAdventureJson(pkg);
+    if (!validated.ok) {
+      return {
+        ok: false,
+        reason: "validation-failed",
+        preflight: preflightReportFromValidationErrors(validated.errors),
+        errors: validated.errors,
+      };
+    }
+    return {
+      ok: true,
+      package: validated.value,
+      preflight: {
+        status: "valid",
+        sourceFidelity: "not-checked",
+        findings: [],
+      },
+      warnings: unresolved.map((u) => u.message),
+    };
+  } catch (err) {
     return emptyFailure(
-      "empty-adventure-input",
-      "Adventure input has no title or structured scenario content to compile.",
+      "validation-failed",
+      err instanceof Error ? err.message : "Adventure compilation failed.",
     );
   }
-  const scenarioBoundError = checkScenarioBounds(scenario);
-  if (scenarioBoundError) {
-    return emptyFailure("validation-failed", scenarioBoundError);
-  }
-
-  const alloc = new ScopedIdAllocator();
-  const nameIndex = new NameIndex();
-  const unresolved: AdventureJsonUnresolved[] = [];
-  const worldSecrets: AdventureJsonSecret[] = [];
-
-  const world = compileWorldCollections(
-    scenario,
-    alloc,
-    nameIndex,
-    unresolved,
-    worldSecrets,
-  );
-  const narrative = compileNarrativeCollections(
-    scenario,
-    world,
-    alloc,
-    nameIndex,
-    unresolved,
-    worldSecrets,
-  );
-
-  const title = scenario.title.trim().slice(0, 200) || "Untitled Adventure";
-  const horizonRecordIds = unresolved
-    .filter((u) => u.code === "HORIZON_NODE_UNEXPANDED")
-    .map((u) => u.relatedEntityId ?? u.id);
-
-  const pkg: AdventureJsonV1 = {
-    ...buildPackageMetadata(scenario, options, title, horizonRecordIds),
-    locations: world.locations,
-    actors: world.actors,
-    factions: world.factions,
-    scenes: narrative.scenes,
-    encounters: narrative.encounters,
-    clues: narrative.clues,
-    rumours: narrative.rumours,
-    items: world.items,
-    secrets: narrative.secrets,
-    endings: narrative.endings,
-    unresolved,
-  };
-
-  sanitizePackageSecrecy(pkg, scenario);
-
-  const validated = validateAdventureJson(pkg);
-  if (!validated.ok) {
-    return {
-      ok: false,
-      reason: "validation-failed",
-      preflight: preflightReportFromValidationErrors(validated.errors),
-      errors: validated.errors,
-    };
-  }
-
-  const preflight: AdventurePreflightReport = {
-    status: "valid",
-    sourceFidelity: "not-checked",
-    findings: [],
-  };
-  return {
-    ok: true,
-    package: validated.value,
-    preflight,
-    warnings: unresolved.map((u) => u.message),
-  };
 }
 
 /** Compile, validate, and compute deterministic canonical SHA-256 hash. */

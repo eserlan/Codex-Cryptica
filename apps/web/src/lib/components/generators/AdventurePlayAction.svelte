@@ -39,55 +39,91 @@
   let busyAction = $state<"quick" | "full" | "export" | null>(null);
   let errorMessage = $state("");
   let statusMessage = $state("");
+  let actionRun = 0;
 
-  async function startQuickPlay() {
+  $effect(() => {
+    void draft;
+    actionRun += 1;
+    busyAction = null;
+    errorMessage = "";
+    statusMessage = "";
+  });
+
+  function resolveActionError(
+    cause: unknown,
+    useCauseMessage: boolean,
+    fallbackError: string,
+  ): string {
+    if (useCauseMessage && cause instanceof Error && cause.message) {
+      return cause.message;
+    }
+    return fallbackError;
+  }
+
+  async function runDraftAction(
+    mode: "quick" | "full" | "export",
+    fallbackError: string,
+    useCauseMessage: boolean,
+    task: (originDraft: GeneratedDraft) => Promise<string | void>,
+  ): Promise<void> {
+    const originDraft = draft;
+    const run = ++actionRun;
+    busyAction = mode;
+    errorMessage = "";
+    statusMessage = "";
+    try {
+      const nextStatus = await task(originDraft);
+      if (actionRun === run && draft === originDraft && nextStatus) {
+        statusMessage = nextStatus;
+      }
+    } catch (cause) {
+      if (actionRun === run && draft === originDraft) {
+        errorMessage = resolveActionError(
+          cause,
+          useCauseMessage,
+          fallbackError,
+        );
+      }
+    } finally {
+      if (actionRun === run) {
+        busyAction = null;
+      }
+    }
+  }
+
+  function startQuickPlay() {
     if (busyAction || aiDisabled || isGuest || !selectedAdventure) return;
-    busyAction = "quick";
-    errorMessage = "";
-    statusMessage = "";
-    try {
-      await onplay(selectedAdventure);
-    } catch {
-      errorMessage =
-        "Could not open Adventure Mode. Your generated adventure is still here.";
-    } finally {
-      busyAction = null;
-    }
+    const selected = selectedAdventure;
+    return runDraftAction(
+      "quick",
+      "Could not open Adventure Mode. Your generated adventure is still here.",
+      false,
+      () => onplay(selected),
+    );
   }
 
-  async function startFullModule() {
+  function startFullModule() {
     if (busyAction || aiDisabled || isGuest || !onplayfullmodule) return;
-    busyAction = "full";
-    errorMessage = "";
-    statusMessage = "";
-    try {
-      await onplayfullmodule(draft);
-    } catch (cause) {
-      errorMessage =
-        cause instanceof Error && cause.message
-          ? cause.message
-          : "Could not save and open the full Adventure JSON v1 module.";
-    } finally {
-      busyAction = null;
-    }
+    const playFull = onplayfullmodule;
+    return runDraftAction(
+      "full",
+      "Could not save and open the full Adventure JSON v1 module.",
+      true,
+      (originDraft) => playFull(originDraft),
+    );
   }
 
-  async function exportJson() {
+  function exportJson() {
     if (busyAction) return;
-    busyAction = "export";
-    errorMessage = "";
-    statusMessage = "";
-    try {
-      const { filename } = await onexportjson(draft);
-      statusMessage = `Exported ${filename}.`;
-    } catch (cause) {
-      errorMessage =
-        cause instanceof Error && cause.message
-          ? cause.message
-          : "Could not export Adventure JSON v1 from this draft.";
-    } finally {
-      busyAction = null;
-    }
+    return runDraftAction(
+      "export",
+      "Could not export Adventure JSON v1 from this draft.",
+      true,
+      async (originDraft) => {
+        const { filename } = await onexportjson(originDraft);
+        return `Exported ${filename}.`;
+      },
+    );
   }
 </script>
 
@@ -110,7 +146,7 @@
 
 {#snippet selectedAdventureCard(selected: SelectedAdventureForPlay)}
   <div
-    class="flex flex-col gap-3 rounded-lg border border-chrome-border bg-chrome-surface/50 p-3 sm:flex-row sm:items-center sm:justify-between"
+    class="flex flex-col gap-3 rounded-lg border border-chrome-muted bg-chrome-surface/50 p-3 sm:flex-row sm:items-center sm:justify-between"
   >
     <div class="min-w-0 space-y-1">
       <p class="text-sm font-semibold text-chrome-text">
@@ -137,12 +173,12 @@
     {#if !isGuest}
       <div class="flex shrink-0 flex-wrap items-center gap-2">
         {@render fullModuleButton(
-          "inline-flex items-center gap-1.5 rounded-lg border border-chrome-accent bg-chrome-accent/15 px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/25 disabled:opacity-50",
+          "inline-flex items-center gap-1.5 rounded-lg border border-chrome-accent bg-chrome-accent/15 px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/25 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-chrome-muted disabled:border-chrome-muted",
           true,
         )}
         <button
           type="button"
-          class="shrink-0 rounded-lg border border-chrome-border px-3.5 py-2 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:opacity-50"
+          class="shrink-0 rounded-lg border border-chrome-muted px-3.5 py-2 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:cursor-not-allowed disabled:text-chrome-muted"
           data-testid="play-generated-adventure"
           disabled={disabled || busyAction !== null || aiDisabled}
           onclick={() => void startQuickPlay()}
@@ -159,7 +195,7 @@
 <section
   aria-label="Play generated adventure"
   data-testid="adventure-play-action"
-  class="mt-5 space-y-3 border-t border-chrome-border pt-4"
+  class="mt-5 space-y-3 border-t border-chrome-muted pt-4"
 >
   <div
     class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
@@ -173,7 +209,7 @@
     </div>
     <button
       type="button"
-      class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-chrome-border px-3 py-1.5 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:opacity-50"
+      class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-chrome-muted px-3 py-1.5 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:cursor-not-allowed disabled:text-chrome-muted"
       data-testid="export-adventure-v1-json"
       disabled={disabled || busyAction !== null}
       onclick={() => void exportJson()}
@@ -211,7 +247,7 @@
       regenerate the draft.
     </p>
     {@render fullModuleButton(
-      "inline-flex items-center gap-1.5 rounded-lg border border-chrome-accent/60 px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/10 disabled:opacity-50",
+      "inline-flex items-center gap-1.5 rounded-lg border border-chrome-accent px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/10 disabled:cursor-not-allowed disabled:text-chrome-muted disabled:border-chrome-muted",
       false,
     )}
   {/if}
@@ -220,7 +256,7 @@
     <p role="status" class="text-xs text-chrome-text">{statusMessage}</p>
   {/if}
   {#if errorMessage}
-    <p role="alert" class="text-xs text-red-400">
+    <p role="alert" class="text-xs text-chrome-danger">
       {errorMessage}
     </p>
   {/if}

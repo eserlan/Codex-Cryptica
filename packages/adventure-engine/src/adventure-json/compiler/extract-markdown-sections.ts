@@ -98,22 +98,30 @@ function splitBoldHeader(raw: string): {
   return { title: raw.trim(), body: "" };
 }
 
+function firstPresent(
+  a: string | undefined,
+  b: string | undefined,
+): string | undefined {
+  return a || b || undefined;
+}
+
 function readHorizon(
   sub: Map<string, string>,
   graphNode?: CompilableAdventureNode,
 ): CompilableHorizonSketch | undefined {
-  const sketch = graphNode?.horizon;
-  const hook = sub.get("hook") ?? sketch?.hook;
-  const stakes = sub.get("stakes") ?? sketch?.stakes;
-  const gate = sub.get("gate") ?? sketch?.gate;
-  const factionOwner = sub.get("faction") ?? sketch?.factionOwner;
-  if (!hook && !stakes && !gate && !factionOwner) return undefined;
-  return {
-    hook: hook || stakes || "Unexpanded horizon sketch.",
-    stakes: stakes || hook || "",
-    ...(gate ? { gate } : {}),
-    ...(factionOwner ? { factionOwner } : {}),
+  const sketch: Partial<CompilableHorizonSketch> = graphNode?.horizon ?? {};
+  const hook = firstPresent(sub.get("hook"), sketch.hook);
+  const stakes = firstPresent(sub.get("stakes"), sketch.stakes);
+  const gate = firstPresent(sub.get("gate"), sketch.gate);
+  const factionOwner = firstPresent(sub.get("faction"), sketch.factionOwner);
+  if (![hook, stakes, gate, factionOwner].some(Boolean)) return undefined;
+  const result: CompilableHorizonSketch = {
+    hook: hook || "Unexpanded horizon sketch.",
+    stakes: stakes || "",
   };
+  if (gate) result.gate = gate;
+  if (factionOwner) result.factionOwner = factionOwner;
+  return result;
 }
 
 function parseConnections(raw: string | undefined): {
@@ -133,12 +141,15 @@ function parseConnections(raw: string | undefined): {
   };
 }
 
-function matchGraphNode(
+function indexGraphNodesByTitle(
   nodes: readonly CompilableAdventureNode[],
-  title: string,
-): CompilableAdventureNode | undefined {
-  const target = normalizeLookupName(title);
-  return nodes.find((n) => normalizeLookupName(n.title) === target);
+): Map<string, CompilableAdventureNode> {
+  const index = new Map<string, CompilableAdventureNode>();
+  for (const node of nodes) {
+    const key = normalizeLookupName(node.title);
+    if (key && !index.has(key)) index.set(key, node);
+  }
+  return index;
 }
 
 function resolveLocationDescription(
@@ -150,30 +161,55 @@ function resolveLocationDescription(
   return body || title;
 }
 
+function resolveDefaultLocationIdentity(
+  idx: number,
+  gatedBy: string | undefined,
+  hasNode: boolean,
+  nodeEntry: boolean | undefined,
+) {
+  const isFirst = idx === 0;
+  return {
+    fallbackAct: (isFirst ? 1 : 2) as CompilableAct,
+    fallbackTier: (isFirst
+      ? "entry"
+      : "core") as CompilableLocationCard["tier"],
+    isEntry: hasNode ? Boolean(nodeEntry) : isFirst && !gatedBy,
+  };
+}
+
 function pickLocationIdentity(
   node: CompilableAdventureNode | undefined,
   parsed: ReturnType<typeof splitBoldHeader>,
   idx: number,
   gatedBy: string | undefined,
 ) {
-  const isFirst = idx === 0;
+  const n: Partial<CompilableAdventureNode> = node ?? {};
+  const defaults = resolveDefaultLocationIdentity(
+    idx,
+    gatedBy,
+    Boolean(node),
+    n.isEntry,
+  );
+  const act = (parsed.horizonAct ??
+    n.act ??
+    defaults.fallbackAct) as CompilableAct;
   return {
-    id: node?.id || `loc-${idx}`,
+    id: n.id || `loc-${idx}`,
     name: parsed.title || `Location ${idx + 1}`,
-    act: (parsed.horizonAct || node?.act || (isFirst ? 1 : 2)) as CompilableAct,
-    tier: node?.tier || (isFirst ? "entry" : "core"),
-    isEntry: node ? Boolean(node.isEntry) : isFirst && !gatedBy,
-    isCrucible: Boolean(node?.isCrucible),
+    act,
+    tier: n.tier || defaults.fallbackTier,
+    isEntry: defaults.isEntry,
+    isCrucible: Boolean(n.isCrucible),
   };
 }
 
 function buildLocationFromBlock(
   block: ParsedCardBlock,
   idx: number,
-  graphLocs: readonly CompilableAdventureNode[],
+  graphLocIndex: ReadonlyMap<string, CompilableAdventureNode>,
 ): CompilableLocationCard {
   const parsed = splitBoldHeader(block.header);
-  const node = matchGraphNode(graphLocs, parsed.title);
+  const node = graphLocIndex.get(normalizeLookupName(parsed.title));
   const parsedConn = parseConnections(block.subBullets.get("connections"));
   const horizon = readHorizon(block.subBullets, node);
   const isHorizon =
@@ -203,67 +239,101 @@ export function buildLocations(
   body: string,
   graph?: CompilableAdventureGraph,
 ): CompilableLocationCard[] {
-  const graphLocs = (graph?.nodes ?? []).filter((n) => n.kind === "location");
-  return parseBulletBlocks(body).map((block, idx) =>
-    buildLocationFromBlock(block, idx, graphLocs),
+  const graphLocIndex = indexGraphNodesByTitle(
+    (graph?.nodes ?? []).filter((n) => n.kind === "location"),
   );
+  return parseBulletBlocks(body).map((block, idx) =>
+    buildLocationFromBlock(block, idx, graphLocIndex),
+  );
+}
+
+function stripDriveField(
+  driveParts: readonly string[],
+  prefix: RegExp,
+): string | undefined {
+  const matched = driveParts.find((p) => prefix.test(p));
+  return matched ? matched.replace(prefix, "").trim() : undefined;
+}
+
+function parseNpcSecrets(sub: Map<string, string>): {
+  secret?: string;
+  leverage?: string;
+} {
+  const secLev = (sub.get("secret & leverage") ?? "").split(/\s*\|\s*/);
+  const fallbackSecret = secLev.find((p) => !/^leverage:/i.test(p));
+  const leverageLine = secLev.find((p) => /^leverage:/i.test(p));
+  const fallbackLev = leverageLine
+    ? leverageLine.replace(/^leverage:\s*/i, "")
+    : undefined;
+  return {
+    secret: sub.get("secret") ?? fallbackSecret,
+    leverage: sub.get("leverage") ?? fallbackLev,
+  };
+}
+
+function parseNpcDrive(
+  sub: Map<string, string>,
+  fallbackAgenda: string | undefined,
+): { agenda?: string; operatesAt?: string; opposes?: string } {
+  const driveParts = (sub.get("drive & faction") ?? "").split(/\s*\|\s*/);
+  const parsedAgenda = driveParts.find(
+    (p) => !/^operates at /i.test(p) && !/^opposes /i.test(p),
+  );
+  return {
+    agenda: parsedAgenda || fallbackAgenda,
+    operatesAt: stripDriveField(driveParts, /^operates at /i),
+    opposes: stripDriveField(driveParts, /^opposes /i),
+  };
+}
+
+function resolveNpcIdentity(
+  parsed: ReturnType<typeof splitBoldHeader>,
+  node: Partial<CompilableAdventureNode>,
+  idx: number,
+) {
+  const isHorizon =
+    parsed.horizonAct !== undefined || node.detailState === "horizon";
+  return {
+    id: node.id ?? `npc-${idx}`,
+    name: parsed.title || `NPC ${idx + 1}`,
+    act: parsed.horizonAct ?? node.act ?? 2,
+    detailState: (isHorizon ? "horizon" : "detailed") as "horizon" | "detailed",
+    role: parsed.body || "Key Figure",
+  };
 }
 
 function buildNpcFromBlock(
   block: ParsedCardBlock,
   idx: number,
-  graphNpcs: readonly CompilableAdventureNode[],
+  graphNpcIndex: ReadonlyMap<string, CompilableAdventureNode>,
 ): CompilableNpcCard {
   const parsed = splitBoldHeader(block.header);
-  const node = matchGraphNode(graphNpcs, parsed.title);
-  const driveParts = (block.subBullets.get("drive & faction") ?? "").split(
-    /\s*\|\s*/,
-  );
-  const agenda = driveParts.find(
-    (p) => !/^operates at /i.test(p) && !/^opposes /i.test(p),
-  );
-  const stripDrive = (prefix: RegExp) =>
-    driveParts
-      .find((p) => prefix.test(p))
-      ?.replace(prefix, "")
-      .trim();
-  const secLev = (block.subBullets.get("secret & leverage") ?? "").split(
-    /\s*\|\s*/,
-  );
-  const horizon = readHorizon(block.subBullets, node);
-  const isHorizon = Boolean(
-    parsed.horizonAct || node?.detailState === "horizon",
-  );
-  return {
-    id: node?.id ?? `npc-${idx}`,
-    name: parsed.title || `NPC ${idx + 1}`,
-    act: parsed.horizonAct ?? node?.act ?? 2,
-    detailState: isHorizon ? "horizon" : "detailed",
-    role: parsed.body || "Key Figure",
-    agenda: agenda || node?.agenda,
-    operatesAt: stripDrive(/^operates at /i),
-    opposes: stripDrive(/^opposes /i),
-    tactic: block.subBullets.get("active move"),
-    goal: block.subBullets.get("wants"),
-    secret:
-      block.subBullets.get("secret") ??
-      secLev.find((p) => !/^leverage:/i.test(p)),
-    leverage:
-      block.subBullets.get("leverage") ??
-      secLev.find((p) => /^leverage:/i.test(p))?.replace(/^leverage:\s*/i, ""),
-    dilemma: block.subBullets.get("dilemma"),
-    relation: block.subBullets.get("relation"),
-    ...(horizon ? { horizon } : {}),
+  const matchedNode = graphNpcIndex.get(normalizeLookupName(parsed.title));
+  const node: Partial<CompilableAdventureNode> = matchedNode ?? {};
+  const sub = block.subBullets;
+  const card: CompilableNpcCard = {
+    ...resolveNpcIdentity(parsed, node, idx),
+    ...parseNpcDrive(sub, node.agenda),
+    tactic: sub.get("active move"),
+    goal: sub.get("wants"),
+    ...parseNpcSecrets(sub),
+    dilemma: sub.get("dilemma"),
+    relation: sub.get("relation"),
   };
+  const horizon = readHorizon(sub, matchedNode);
+  if (horizon) card.horizon = horizon;
+  return card;
 }
 
 export function buildNpcs(
   body: string,
   graph?: CompilableAdventureGraph,
 ): CompilableNpcCard[] {
-  const graphNpcs = (graph?.nodes ?? []).filter((n) => n.kind === "npc");
+  const graphNpcIndex = indexGraphNodesByTitle(
+    (graph?.nodes ?? []).filter((n) => n.kind === "npc"),
+  );
   return parseBulletBlocks(body).map((block, idx) =>
-    buildNpcFromBlock(block, idx, graphNpcs),
+    buildNpcFromBlock(block, idx, graphNpcIndex),
   );
 }
 

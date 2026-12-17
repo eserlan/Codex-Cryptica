@@ -53,17 +53,25 @@ export function normalizeLookupName(raw: string | undefined): string {
 /** Allocates globally unique entity IDs across all 11 AdventureJsonV1 collections. */
 export class ScopedIdAllocator {
   private readonly used = new Set<string>();
+  private readonly nextSuffix = new Map<string, number>();
 
   allocate(prefix: string, rawLabel: string): string {
     const cleanPrefix = prefix.endsWith("-") ? prefix : `${prefix}-`;
     const maxBody = Math.max(8, 60 - cleanPrefix.length);
     const base = `${cleanPrefix}${slugifyIdPart(rawLabel || "item", maxBody)}`;
-    let candidate = base.slice(0, 64);
-    let suffix = 2;
-    while (this.used.has(candidate)) {
+    const initial = base.slice(0, 64);
+    if (!this.used.has(initial)) {
+      this.used.add(initial);
+      this.nextSuffix.set(initial, 2);
+      return initial;
+    }
+    let suffix = this.nextSuffix.get(initial) ?? 2;
+    let candidate: string;
+    do {
       const tag = `-${suffix++}`;
       candidate = `${base.slice(0, 64 - tag.length)}${tag}`;
-    }
+    } while (this.used.has(candidate));
+    this.nextSuffix.set(initial, suffix);
     this.used.add(candidate);
     return candidate;
   }

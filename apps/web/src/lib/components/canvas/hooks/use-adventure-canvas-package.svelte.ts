@@ -81,6 +81,16 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
     return deps.vault.activeVaultId !== vaultId || Boolean(deps.vault.isGuest);
   }
 
+  function failInScope(
+    message: string,
+    canvasId: string | undefined,
+    vaultId?: string,
+  ): void {
+    if (isScopeStale(canvasId, vaultId)) return;
+    error = message;
+    deps.notify?.(message, "error");
+  }
+
   async function exportJson(): Promise<void> {
     if (busy) return;
     const canvasId = deps.getCanvas()?.id;
@@ -90,18 +100,55 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
       const compiled = await compileCurrentCanvas();
       if (isScopeStale(canvasId)) return;
       if (!compiled.ok) {
-        error = compiled.error;
-        deps.notify?.(compiled.error, "error");
+        failInScope(compiled.error, canvasId);
         return;
       }
       const { filename } = exportFile(compiled);
       deps.notify?.(`Exported ${filename}.`, "success");
     } catch {
-      if (isScopeStale(canvasId)) return;
-      error = "Could not compile this canvas into Adventure JSON v1.";
-      deps.notify?.(error, "error");
+      failInScope(
+        "Could not compile this canvas into Adventure JSON v1.",
+        canvasId,
+      );
     } finally {
       busy = null;
+    }
+  }
+
+  async function compileAndStage(
+    canvasId: string | undefined,
+    vaultId: string,
+  ): Promise<boolean> {
+    const compiled = await compileCurrentCanvas();
+    if (isScopeStale(canvasId, vaultId)) return false;
+    if (!compiled.ok) {
+      failInScope(compiled.error, canvasId, vaultId);
+      return false;
+    }
+    configureRepo(deps.vault);
+    const saved = await saveApproved(vaultId, compiled.package);
+    if (isScopeStale(canvasId, vaultId)) return false;
+    const staged = stageReady(saved.package, saved.hash, "adventure-canvas");
+    if (!staged.ok) {
+      failInScope(staged.error, canvasId, vaultId);
+      return false;
+    }
+    return true;
+  }
+
+  async function navigateStagedAdventure(
+    canvasId: string | undefined,
+    vaultId: string,
+  ): Promise<void> {
+    try {
+      await deps.navigate();
+    } catch {
+      if (!isScopeStale(canvasId, vaultId)) clearStaged();
+      failInScope(
+        "Could not open Adventure Mode right now.",
+        canvasId,
+        vaultId,
+      );
     }
   }
 
@@ -118,32 +165,15 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
     busy = "play";
     error = null;
     try {
-      const compiled = await compileCurrentCanvas();
-      if (isScopeStale(canvasId, vaultId)) return;
-      if (!compiled.ok) {
-        error = compiled.error;
-        deps.notify?.(compiled.error, "error");
-        return;
-      }
-      configureRepo(deps.vault);
-      const saved = await saveApproved(vaultId, compiled.package);
-      if (isScopeStale(canvasId, vaultId)) return;
-      const staged = stageReady(saved.package, saved.hash, "adventure-canvas");
-      if (!staged.ok) {
-        error = staged.error;
-        deps.notify?.(staged.error, "error");
-        return;
-      }
-      try {
-        await deps.navigate();
-      } catch {
-        clearStaged();
-        error = "Could not open Adventure Mode right now.";
-        deps.notify?.(error, "error");
+      if (await compileAndStage(canvasId, vaultId)) {
+        await navigateStagedAdventure(canvasId, vaultId);
       }
     } catch {
-      error = "Could not save this module to your Vault Adventure Library.";
-      deps.notify?.(error, "error");
+      failInScope(
+        "Could not save this module to your Vault Adventure Library.",
+        canvasId,
+        vaultId,
+      );
     } finally {
       busy = null;
     }

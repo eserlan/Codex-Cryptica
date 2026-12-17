@@ -45,7 +45,9 @@ describe("AdventureModuleActions", () => {
       scale: "One-Shot (Single Session)",
       prepMode: "full",
     }) as GeneratorOutput;
-    const onStagePending = vi.fn(() => ({ ok: true as const }));
+    const onStagePending = vi.fn((_pkg: unknown, _slug: string) => ({
+      ok: true as const,
+    }));
     const onUnregisterServiceWorkers = vi.fn(async () => {});
     const onNavigate = vi.fn(async () => {});
 

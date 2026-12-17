@@ -59,6 +59,7 @@
   let busy = $state<"export" | "play" | null>(null);
   let errorMessage = $state<string | null>(null);
   let statusMessage = $state<string | null>(null);
+  let actionRun = 0;
 
   const hasUnexpandedHorizon = $derived(
     output.adventureScenario?.prepMode === "horizon" &&
@@ -69,58 +70,100 @@
 
   $effect(() => {
     void output;
+    actionRun += 1;
+    busy = null;
     errorMessage = null;
     statusMessage = null;
   });
 
-  async function handleExport(): Promise<void> {
-    if (busy) return;
-    busy = "export";
-    errorMessage = null;
-    statusMessage = null;
+  type GuardedOrigin = {
+    run: number;
+    output: typeof output;
+    slug: string;
+  };
+
+  function isStale(origin: GuardedOrigin): boolean {
+    return (
+      actionRun !== origin.run ||
+      output !== origin.output ||
+      slug !== origin.slug
+    );
+  }
+
+  async function cleanupServiceWorkersBestEffort(): Promise<void> {
     try {
-      const compiled = await onCompile(output);
-      if (!compiled.ok) {
-        errorMessage = compiled.error;
-        return;
-      }
-      const { filename } = await onExportFile(compiled);
-      statusMessage = `Downloaded ${filename}.`;
+      await onUnregisterServiceWorkers();
     } catch {
-      errorMessage = "Could not compile this adventure into Adventure JSON v1.";
-    } finally {
-      busy = null;
+      // Stale service worker cleanup is best-effort.
     }
   }
 
-  async function handleSaveAndPlay(): Promise<void> {
+  async function runCompiledAction(
+    mode: "export" | "play",
+    fallbackError: string,
+    execute: (
+      compiled: Extract<Awaited<ReturnType<typeof onCompile>>, { ok: true }>,
+      origin: GuardedOrigin,
+    ) => Promise<void>,
+  ): Promise<void> {
     if (busy) return;
-    busy = "play";
+    const origin: GuardedOrigin = {
+      run: ++actionRun,
+      output,
+      slug,
+    };
+    busy = mode;
     errorMessage = null;
     statusMessage = null;
     try {
-      const compiled = await onCompile(output);
+      const compiled = await onCompile(origin.output);
+      if (isStale(origin)) return;
       if (!compiled.ok) {
         errorMessage = compiled.error;
         return;
       }
-      const staged = await onStagePending(compiled.package, slug);
-      if (!staged.ok) {
-        errorMessage = staged.error;
-        return;
-      }
-      try {
-        await onUnregisterServiceWorkers();
-      } catch {
-        // Stale service worker cleanup is best-effort.
-      }
-      await onNavigate();
+      await execute(compiled, origin);
     } catch {
-      errorMessage =
-        "Could not open Adventure Mode right now. Try Export .v1.json instead.";
+      if (!isStale(origin)) {
+        errorMessage = fallbackError;
+      }
     } finally {
-      busy = null;
+      if (actionRun === origin.run) {
+        busy = null;
+      }
     }
+  }
+
+  function handleExport(): Promise<void> {
+    return runCompiledAction(
+      "export",
+      "Could not compile this adventure into Adventure JSON v1.",
+      async (compiled, origin) => {
+        const { filename } = await onExportFile(compiled);
+        if (!isStale(origin)) {
+          statusMessage = `Downloaded ${filename}.`;
+        }
+      },
+    );
+  }
+
+  function handleSaveAndPlay(): Promise<void> {
+    return runCompiledAction(
+      "play",
+      "Could not open Adventure Mode right now. Try Export .v1.json instead.",
+      async (compiled, origin) => {
+        const staged = await onStagePending(compiled.package, origin.slug);
+        if (isStale(origin)) return;
+        if (!staged.ok) {
+          errorMessage = staged.error;
+          return;
+        }
+        await cleanupServiceWorkersBestEffort();
+        if (!isStale(origin)) {
+          await onNavigate();
+        }
+      },
+    );
   }
 </script>
 

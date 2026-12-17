@@ -9,11 +9,13 @@ import {
 import {
   compileAdventureJsonV1Sync,
   compileAdventureToJsonV1,
+  MAX_COMPILER_DISCOVERIES,
   MAX_COMPILER_GRAPH_EDGES,
   type CompilableAdventureScenarioDocument,
   type CompilableCanvasInput,
   type CompilableLegacyMarkdownInput,
 } from "./index";
+import { ScopedIdAllocator } from "./id-allocator";
 
 function makeFullScenario(): CompilableAdventureScenarioDocument {
   return {
@@ -684,5 +686,288 @@ describe("compileAdventureToJsonV1", () => {
     if (!malformedCanvasMeta.ok) {
       expect(malformedCanvasMeta.reason).toBe("empty-adventure-input");
     }
+
+    const nullMemberCanvasMeta = await compileAdventureToJsonV1({
+      canvas: {
+        name: "Null Collection Member Canvas",
+        metadata: {
+          adventureScenario: {
+            ...makeFullScenario(),
+            locations: [
+              null as unknown as CompilableAdventureScenarioDocument["locations"][number],
+            ],
+          },
+        },
+        nodes: [],
+        edges: [],
+      },
+    });
+    expect(nullMemberCanvasMeta.ok).toBe(false);
+
+    const nullMemberScenario = await compileAdventureToJsonV1({
+      scenario: {
+        ...makeFullScenario(),
+        locations: [
+          null as unknown as CompilableAdventureScenarioDocument["locations"][number],
+        ],
+      },
+    });
+    expect(nullMemberScenario.ok).toBe(false);
+    if (!nullMemberScenario.ok) {
+      expect(nullMemberScenario.reason).toBe("validation-failed");
+    }
+
+    const nullCanvasNode = await compileAdventureToJsonV1({
+      canvas: {
+        name: "Null Canvas Node",
+        nodes: [null as unknown as CompilableCanvasInput["nodes"][number]],
+        edges: [],
+      },
+    });
+    expect(nullCanvasNode.ok).toBe(false);
+    if (!nullCanvasNode.ok) {
+      expect(nullCanvasNode.reason).toBe("validation-failed");
+    }
+  });
+
+  it("merges edited and newly added Canvas nodes of all supported kinds into scenario collections and graph", async () => {
+    const scenario = makeFullScenario();
+    const canvas: CompilableCanvasInput = {
+      name: scenario.title,
+      metadata: { adventureScenario: scenario },
+      nodes: [
+        {
+          id: "node-situation",
+          type: "situation",
+          data: {
+            type: "situation",
+            title: "The Drowned Bell (Canvas Revised)",
+            description:
+              "Objective: Reclaim the copper seal before flood peak.",
+            hiddenTruth: "Corvo framed the diver guild.",
+          },
+        },
+        {
+          id: "node-loc-0",
+          type: "location",
+          data: {
+            type: "location",
+            title: "Silt Landing Revised",
+            description: "Salt-crusted jetty lashed by gale-force spray.",
+            isEntry: true,
+          },
+        },
+        {
+          id: "loc-canvas-new",
+          type: "location",
+          data: {
+            type: "location",
+            title: "Tide-Gate Vault",
+            act: 2,
+            description: "Flooded stone chamber beneath the outer seawall.",
+          },
+        },
+        {
+          id: "node-npc-0",
+          type: "npc",
+          data: {
+            type: "npc",
+            title: "Corvo Vance",
+            role: "Disgraced Harbourmaster",
+            wants: "Burn the Vault Ledger",
+            secret: "Hid the spare key inside the buoy bell.",
+          },
+        },
+        {
+          id: "npc-canvas-new",
+          type: "npc",
+          data: {
+            type: "npc",
+            title: "Lantern-Keeper Mara",
+            role: "Breakwater Lookout",
+            wants: "Protect the fishing quarter",
+          },
+        },
+        {
+          id: "node-clue-0",
+          type: "clue",
+          data: {
+            type: "clue",
+            title: "Waterlogged Winch Tally",
+            description: "Margin marks list bribes paid to the Silt Watch.",
+          },
+        },
+        {
+          id: "clue-canvas-new",
+          type: "clue",
+          data: {
+            type: "clue",
+            title: "Barnacled Brass Cipher",
+            description: "Unlocks the inner vault wheel combination.",
+          },
+        },
+        {
+          id: "threat-canvas-new",
+          type: "threat",
+          data: {
+            type: "threat",
+            title: "Drowned Leviathan Eel",
+            description:
+              "Circles the pilings at slack water. Escalates: Breaches the sluice gate.",
+          },
+        },
+        {
+          id: "node-outcome-0",
+          type: "outcome",
+          data: {
+            type: "outcome",
+            title: "Bell Raised",
+            description: "Townspeople salvage the seal and oust the syndicate.",
+          },
+        },
+        {
+          id: "outcome-canvas-new",
+          type: "outcome",
+          data: {
+            type: "outcome",
+            title: "Salt Vault Sealed",
+            description: "Both factions retreat as the tide seals the vault.",
+          },
+        },
+      ],
+      edges: [
+        { source: "node-situation", target: "node-loc-0", type: "leads_to" },
+        { source: "node-loc-0", target: "loc-canvas-new", type: "leads_to" },
+        {
+          source: "loc-canvas-new",
+          target: "clue-canvas-new",
+          type: "holds_clue",
+        },
+        { source: "node-loc-2", target: "clue-canvas-new", type: "requires" },
+        {
+          source: "npc-canvas-new",
+          target: "loc-canvas-new",
+          type: "leads_to",
+        },
+        {
+          source: "threat-canvas-new",
+          target: "loc-canvas-new",
+          type: "threatens",
+        },
+      ],
+    };
+
+    const compiled = await compileAdventureToJsonV1({ canvas });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    expect(compiled.package.title).toBe("The Drowned Bell (Canvas Revised)");
+    expect(
+      compiled.package.locations.some((l) => l.name === "Tide-Gate Vault"),
+    ).toBe(true);
+    expect(
+      compiled.package.actors.some((a) => a.name === "Lantern-Keeper Mara"),
+    ).toBe(true);
+
+    const editedClue = compiled.package.clues.find(
+      (c) => c.text === "Waterlogged Winch Tally",
+    );
+    expect(editedClue?.reveals).toContain("bribes paid to the Silt Watch");
+
+    const addedClue = compiled.package.clues.find(
+      (c) => c.text === "Barnacled Brass Cipher",
+    );
+    expect(addedClue).toBeDefined();
+    expect(addedClue!.reveals).toContain("inner vault wheel combination");
+    expect(addedClue!.placedLocationId).toBeDefined();
+    expect(addedClue!.leadTargetId).toBeDefined();
+
+    const addedThreat = compiled.package.encounters.find(
+      (e) => e.title === "Drowned Leviathan Eel",
+    );
+    expect(addedThreat).toBeDefined();
+    expect(addedThreat!.conditions).toContain(
+      "Escalation: Breaches the sluice gate.",
+    );
+    expect(addedThreat!.locationId).toBeDefined();
+
+    expect(
+      compiled.package.endings.some((e) => e.title === "Bell Raised"),
+    ).toBe(true);
+    expect(
+      compiled.package.endings.some((e) => e.title === "Salt Vault Sealed"),
+    ).toBe(true);
+  });
+
+  it("scrubs short (< 12 char) GM-only secrets verbatim from opening readAloud and player-visible fields", async () => {
+    const scenario = makeFullScenario();
+    const shortTruth = "He lies.";
+    const shortNpcSecret = "Bribed";
+    scenario.lockedTruth.hiddenTruth = shortTruth;
+    scenario.lockedTruth.coldOpen = `Lanterns flicker over the harbour. ${shortTruth} ${shortNpcSecret} guards watch the pier.`;
+    scenario.npcs[0] = {
+      ...scenario.npcs[0]!,
+      secret: shortNpcSecret,
+    };
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const openingScene = compiled.package.scenes[0];
+    const readAloudText = Array.isArray(openingScene?.readAloud)
+      ? openingScene.readAloud.join(" ")
+      : (openingScene?.readAloud ?? "");
+    expect(readAloudText.toLowerCase()).not.toContain(shortTruth.toLowerCase());
+    expect(readAloudText.toLowerCase()).not.toContain(
+      shortNpcSecret.toLowerCase(),
+    );
+
+    for (const scene of compiled.package.scenes) {
+      const ctx = retrieveAdventureJsonContext(compiled.package, {
+        sceneId: scene.id,
+      });
+      const blob = JSON.stringify(ctx.playerSafe).toLowerCase();
+      expect(blob).not.toContain(shortTruth.toLowerCase());
+      expect(blob).not.toContain(shortNpcSecret.toLowerCase());
+    }
+
+    expect(
+      compiled.package.secrets.some((s) => s.text.includes(shortTruth)),
+    ).toBe(true);
+  });
+
+  it("enforces discovery bounds early and allocates duplicate IDs in O(1) time", async () => {
+    const scenario = makeFullScenario();
+    scenario.discoveries = Array.from(
+      { length: MAX_COMPILER_DISCOVERIES + 1 },
+      (_, idx) => ({
+        id: `clue-dup-${idx}`,
+        title: "Identical Clue Title",
+        act: 1,
+        detailState: "detailed",
+        text: `Clue body ${idx}`,
+        foundAt: ["Silt Landing"],
+        opens: "",
+        involves: [],
+      }),
+    );
+
+    const bounded = await compileAdventureToJsonV1(scenario);
+    expect(bounded.ok).toBe(false);
+    if (!bounded.ok) {
+      expect(bounded.reason).toBe("validation-failed");
+      expect(bounded.errors[0]?.message).toContain("discoveries");
+    }
+
+    const alloc = new ScopedIdAllocator();
+    const allocated = new Set<string>();
+    const startedAt = performance.now();
+    for (let i = 0; i < 10_000; i += 1) {
+      allocated.add(alloc.allocate("clue", "Identical Clue Title"));
+    }
+    const elapsedMs = performance.now() - startedAt;
+    expect(allocated.size).toBe(10_000);
+    expect(elapsedMs).toBeLessThan(200);
   });
 });

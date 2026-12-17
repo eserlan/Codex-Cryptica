@@ -1,5 +1,22 @@
 import type { AdventureJsonUnresolved } from "../schema";
 import type { ScopedIdAllocator } from "./id-allocator";
+import type { CompilableAdventureScenarioDocument } from "./types";
+
+/** Format climax set-piece prose uniformly for climax scenes and encounters. */
+export function formatClimaxSetPieceText(
+  piece: CompilableAdventureScenarioDocument["climaxSetPieces"][number],
+  isHorizon: boolean,
+): string {
+  if (isHorizon) {
+    return [piece.horizon?.hook, piece.horizon?.stakes]
+      .filter(Boolean)
+      .join(" ");
+  }
+  const parts = [piece.situation];
+  if (piece.dynamicElements) parts.push(`Dynamic: ${piece.dynamicElements}`);
+  if (piece.stakes) parts.push(`Stakes: ${piece.stakes}`);
+  return parts.filter(Boolean).join(" ");
+}
 
 /** Record an unexpanded Horizon node without inventing missing lore. */
 export function pushHorizonNotice(

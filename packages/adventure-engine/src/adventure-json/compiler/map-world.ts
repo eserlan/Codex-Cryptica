@@ -20,6 +20,7 @@ import {
 import type {
   CompilableAdventureScenarioDocument,
   CompilableLocationCard,
+  CompilableNpcCard,
 } from "./types";
 import { pushHorizonNotice, pushUnresolvedLink } from "./unresolved-helpers";
 
@@ -33,6 +34,8 @@ export interface WorldCompilationResult {
   entryLocationIds: string[];
   crucibleLocationIds: string[];
   locationRecordsByCompiledId: Map<string, CompilableLocationCard>;
+  npcRecordsByCompiledId: Map<string, CompilableNpcCard>;
+  actorLocationById: Map<string, string>;
 }
 
 function sortLocations(
@@ -86,6 +89,49 @@ function buildLocationConnections(
   return connections;
 }
 
+function locationGmDescription(loc: CompilableLocationCard): string {
+  const parts: string[] = [];
+  if (loc.leverage) parts.push(`Leverage: ${loc.leverage.trim()}`);
+  if (loc.dilemma) parts.push(`Dilemma: ${loc.dilemma.trim()}`);
+  return parts.join(" | ");
+}
+
+function recordHorizonLocation(
+  loc: CompilableLocationCard,
+  id: string,
+  alloc: ScopedIdAllocator,
+  unresolved: AdventureJsonUnresolved[],
+  extraSecrets: AdventureJsonSecret[],
+): void {
+  pushHorizonNotice(
+    unresolved,
+    alloc,
+    loc.act,
+    "location",
+    loc.name,
+    id,
+    "Key Locations",
+    loc.id,
+  );
+  const stakes = loc.horizon?.stakes?.trim();
+  if (!stakes) return;
+  extraSecrets.push({
+    id: alloc.allocate("secret", `horizon-${loc.id}`),
+    text: `Act ${loc.act} stakes (${loc.name}): ${stakes}`,
+    relatedEntityIds: [id],
+    visibility: "gm-only",
+    epistemicStatus: "inferred",
+  });
+}
+
+function resolveLocationStatus(
+  isHorizon: boolean,
+  horizonHook: string | undefined,
+): "explicit" | "inferred" | "unresolved" {
+  if (!isHorizon) return "explicit";
+  return horizonHook ? "inferred" : "unresolved";
+}
+
 function compileSingleLocation(
   loc: CompilableLocationCard,
   id: string,
@@ -97,14 +143,12 @@ function compileSingleLocation(
   locationRecordsByCompiledId: Map<string, CompilableLocationCard>,
 ): AdventureJsonLocation {
   const isHorizon = loc.detailState === "horizon";
+  const horizonHook = loc.horizon?.hook?.trim();
   const summary = isHorizon
-    ? loc.horizon?.hook?.trim() || `Act ${loc.act} Horizon location.`
+    ? horizonHook || `Act ${loc.act} Horizon location.`
     : loc.description.trim() || loc.name;
   // Keep Leverage & Dilemma inside gm-only description so they are not duplicated in secrets[].
-  const gmDescParts = [
-    loc.leverage ? `Leverage: ${loc.leverage.trim()}` : "",
-    loc.dilemma ? `Dilemma: ${loc.dilemma.trim()}` : "",
-  ].filter(Boolean);
+  const gmDesc = locationGmDescription(loc);
   const connections = buildLocationConnections(
     loc,
     id,
@@ -115,44 +159,89 @@ function compileSingleLocation(
     locationRecordsByCompiledId,
   );
   if (isHorizon) {
-    pushHorizonNotice(
-      unresolved,
-      alloc,
-      loc.act,
-      "location",
-      loc.name,
-      id,
-      "Key Locations",
-      loc.id,
-    );
-    if (loc.horizon?.stakes?.trim()) {
-      extraSecrets.push({
-        id: alloc.allocate("secret", `horizon-${loc.id}`),
-        text: `Act ${loc.act} stakes (${loc.name}): ${loc.horizon.stakes.trim()}`,
-        relatedEntityIds: [id],
-        visibility: "gm-only",
-        epistemicStatus: "inferred",
-      });
-    }
+    recordHorizonLocation(loc, id, alloc, unresolved, extraSecrets);
   }
-  const epistemicStatus = !isHorizon
-    ? "explicit"
-    : loc.horizon?.hook?.trim()
-      ? "inferred"
-      : "unresolved";
-  return {
+  const result: AdventureJsonLocation = {
     id,
     name: loc.name,
     summary,
-    ...(gmDescParts.length > 0 ? { description: gmDescParts.join(" | ") } : {}),
-    ...(connections.length > 0 ? { connections } : {}),
     visibility: "player-visible",
-    ...(gmDescParts.length > 0
-      ? { fieldVisibility: { description: "gm-only" as const } }
-      : {}),
-    epistemicStatus,
+    epistemicStatus: resolveLocationStatus(isHorizon, horizonHook),
     sourceRef: { section: "Key Locations", anchor: loc.id },
   };
+  if (gmDesc) {
+    result.description = gmDesc;
+    result.fieldVisibility = { description: "gm-only" };
+  }
+  if (connections.length > 0) result.connections = connections;
+  return result;
+}
+
+interface LocationIndexState {
+  locationSourceToId: Map<string, string>;
+  locationRecordsByCompiledId: Map<string, CompilableLocationCard>;
+  gateByLocId: Map<string, string>;
+  entryLocationIds: string[];
+  crucibleLocationIds: string[];
+}
+
+function registerLocationInIndex(
+  loc: CompilableLocationCard,
+  alloc: ScopedIdAllocator,
+  nameIndex: NameIndex,
+  state: LocationIndexState,
+): void {
+  const id = alloc.allocate("loc", loc.name);
+  state.locationSourceToId.set(loc.id, id);
+  state.locationRecordsByCompiledId.set(id, loc);
+  nameIndex.addLocation(loc.name, id, loc.id);
+  const gate = loc.gatedBy?.trim() || loc.horizon?.gate?.trim();
+  if (gate) state.gateByLocId.set(id, gate);
+  if (loc.isEntry || loc.tier === "entry" || (loc.act === 1 && !gate)) {
+    state.entryLocationIds.push(id);
+  }
+  if (loc.isCrucible || loc.tier === "crucible") {
+    state.crucibleLocationIds.push(id);
+  }
+}
+
+function indexSortedLocations(
+  orderedLocs: readonly CompilableLocationCard[],
+  alloc: ScopedIdAllocator,
+  nameIndex: NameIndex,
+): LocationIndexState {
+  const state: LocationIndexState = {
+    locationSourceToId: new Map<string, string>(),
+    locationRecordsByCompiledId: new Map<string, CompilableLocationCard>(),
+    gateByLocId: new Map<string, string>(),
+    entryLocationIds: [],
+    crucibleLocationIds: [],
+  };
+  for (const loc of orderedLocs) {
+    registerLocationInIndex(loc, alloc, nameIndex, state);
+  }
+  if (state.entryLocationIds.length === 0 && orderedLocs.length > 0) {
+    const firstId = state.locationSourceToId.get(orderedLocs[0]!.id);
+    if (firstId) state.entryLocationIds.push(firstId);
+  }
+  return state;
+}
+
+function indexActorLookups(
+  npcs: readonly CompilableNpcCard[],
+  actorSourceToId: ReadonlyMap<string, string>,
+  actors: readonly AdventureJsonActor[],
+) {
+  const npcRecordsByCompiledId = new Map<string, CompilableNpcCard>();
+  for (const npc of npcs) {
+    const compiledId = actorSourceToId.get(npc.id);
+    if (compiledId) npcRecordsByCompiledId.set(compiledId, npc);
+  }
+  const actorLocationById = new Map<string, string>();
+  for (const actor of actors) {
+    if (actor.locationId) actorLocationById.set(actor.id, actor.locationId);
+  }
+  return { npcRecordsByCompiledId, actorLocationById };
 }
 
 /** Compile factions, entry-ordered locations, actors, and items while collecting GM secrets. */
@@ -165,43 +254,19 @@ export function compileWorldCollections(
 ): WorldCompilationResult {
   const factions = compileFactions(scenario, alloc, nameIndex);
   const orderedLocs = sortLocations(scenario.locations);
-  const locationSourceToId = new Map<string, string>();
-  const locationRecordsByCompiledId = new Map<string, CompilableLocationCard>();
-  const gateByLocId = new Map<string, string>();
-  const entryLocationIds: string[] = [];
-  const crucibleLocationIds: string[] = [];
-
-  for (const loc of orderedLocs) {
-    const id = alloc.allocate("loc", loc.name);
-    locationSourceToId.set(loc.id, id);
-    locationRecordsByCompiledId.set(id, loc);
-    nameIndex.addLocation(loc.name, id, loc.id);
-    const gate = loc.gatedBy?.trim() || loc.horizon?.gate?.trim();
-    if (gate) gateByLocId.set(id, gate);
-    if (loc.isEntry || loc.tier === "entry" || (loc.act === 1 && !gate)) {
-      entryLocationIds.push(id);
-    }
-    if (loc.isCrucible || loc.tier === "crucible") {
-      crucibleLocationIds.push(id);
-    }
-  }
-  if (entryLocationIds.length === 0 && orderedLocs.length > 0) {
-    entryLocationIds.push(locationSourceToId.get(orderedLocs[0]!.id)!);
-  }
-
-  const locations: AdventureJsonLocation[] = orderedLocs.map((loc) =>
+  const indexedLocs = indexSortedLocations(orderedLocs, alloc, nameIndex);
+  const locations = orderedLocs.map((loc) =>
     compileSingleLocation(
       loc,
-      locationSourceToId.get(loc.id)!,
+      indexedLocs.locationSourceToId.get(loc.id)!,
       alloc,
       nameIndex,
       unresolved,
       extraSecrets,
-      gateByLocId,
-      locationRecordsByCompiledId,
+      indexedLocs.gateByLocId,
+      indexedLocs.locationRecordsByCompiledId,
     ),
   );
-
   const { actors, actorSourceToId } = compileActors(
     scenario,
     alloc,
@@ -209,17 +274,19 @@ export function compileWorldCollections(
     unresolved,
     extraSecrets,
   );
+  const actorLookups = indexActorLookups(
+    scenario.npcs,
+    actorSourceToId,
+    actors,
+  );
   const items = compileItems(scenario, alloc, nameIndex, extraSecrets);
-
   return {
     factions,
     locations,
     actors,
     items,
-    locationSourceToId,
     actorSourceToId,
-    entryLocationIds,
-    crucibleLocationIds,
-    locationRecordsByCompiledId,
+    ...indexedLocs,
+    ...actorLookups,
   };
 }

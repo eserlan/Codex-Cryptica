@@ -134,10 +134,20 @@ describe("AdventurePlayAction", () => {
     });
 
     const fullButton = screen.getByTestId("save-play-full-module");
+    expect(fullButton.className).toContain("border-chrome-accent");
+    expect(screen.getByTestId("play-generated-adventure").className).toContain(
+      "border-chrome-muted",
+    );
+    expect(screen.getByTestId("export-adventure-v1-json").className).toContain(
+      "border-chrome-muted",
+    );
+
     await fireEvent.click(fullButton);
     expect(onplayfullmodule).toHaveBeenCalledWith(sampleDraft);
 
     await fireEvent.click(fullButton);
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toBeTruthy();
+    expect(alert.className).toContain("text-chrome-danger");
   });
 });

@@ -1,44 +1,71 @@
 import {
-  actOf,
+  buildDiscoveryCardFromCanvas,
+  buildLocationCardFromCanvas,
+  buildNpcCardFromCanvas,
+  buildThreatCardFromCanvas,
+  toGraphNode,
+} from "./extract-canvas-cards";
+import {
+  CANVAS_NODE_KINDS,
   canvasNodeTitle,
   canvasNodeType,
-  isScenarioDoc,
-  overlayScenarioFromCanvas,
-  readCanvasHorizon,
+  formatCanvasOutcome,
   str,
-  strArray,
-} from "./extract-canvas-overlay";
+  type CanvasEdgeContext,
+} from "./extract-canvas-helpers";
+import { overlayScenarioFromCanvas } from "./extract-canvas-overlay";
+import { isScenarioDoc } from "./extract-scenario-schema";
 import { extractScenarioFromMarkdown } from "./extract-from-markdown";
 import type {
   CompilableAdventureEdge,
   CompilableAdventureNode,
   CompilableAdventureScenarioDocument,
   CompilableCanvasInput,
-  CompilableLocationCard,
-  CompilableNpcCard,
+  CompilableCanvasNode,
+  CompilableLockedTruth,
 } from "./types";
 
-const CANVAS_NODE_KINDS = new Set([
-  "situation",
-  "location",
-  "npc",
-  "clue",
-  "threat",
-  "outcome",
-]);
-
-function toCanvasNodeCard(node: import("./types").CompilableCanvasNode) {
+function buildCanvasLockedTruth(
+  sitData: Record<string, unknown>,
+  title: string,
+): CompilableLockedTruth {
+  const summary = str(sitData.summary);
+  const desc = str(sitData.description);
   return {
-    id: node.id,
-    title: canvasNodeTitle(node),
-    act: actOf(node.data?.act, 2),
-    detailState: (node.data?.detailState === "horizon"
-      ? "horizon"
-      : "detailed") as "horizon" | "detailed",
-    text: str(node.data?.description) || canvasNodeTitle(node),
-    involves: [] as string[],
-    horizon: readCanvasHorizon(node.data ?? {}),
+    coldOpen: str(sitData.coldOpen) || summary,
+    initialSituation:
+      str(sitData.initialSituation) ||
+      summary ||
+      desc ||
+      `The situation unfolds around ${title}.`,
+    primaryObjective:
+      desc.replace(/^Objective:\s*/i, "").trim() ||
+      summary ||
+      `Investigate ${title}.`,
+    hiddenTruth: str(sitData.hiddenTruth),
+    midpointTurn: str(sitData.midpointTurn),
+    assets: [],
   };
+}
+
+function buildScratchContext(
+  advNodes: readonly CompilableCanvasNode[],
+  edges: readonly CompilableAdventureEdge[],
+): CanvasEdgeContext {
+  const kindById = new Map<string, string>();
+  const titleById = new Map<string, string>();
+  for (const node of advNodes) {
+    kindById.set(node.id, canvasNodeType(node));
+    titleById.set(node.id, canvasNodeTitle(node));
+  }
+  return { edges, kindById, titleById };
+}
+
+function nodesByKind(
+  advNodes: readonly CompilableCanvasNode[],
+  kind: string,
+): CompilableCanvasNode[] {
+  return advNodes.filter((n) => canvasNodeType(n) === kind);
 }
 
 /** Normalize an Adventure Canvas document (with optional metadata.adventureScenario or linkedNote). */
@@ -49,104 +76,29 @@ export function extractScenarioFromCanvas(
   if (isScenarioDoc(embedded)) {
     return overlayScenarioFromCanvas(embedded, canvas);
   }
-  if (canvas.nodes.length === 0) {
+  const advNodes = nodesByKindFromCanvas(canvas);
+  if (advNodes.length === 0) {
     return canvas.linkedNote
       ? extractScenarioFromMarkdown(canvas.linkedNote)
       : null;
   }
 
-  const advNodes = canvas.nodes.filter((n) =>
-    CANVAS_NODE_KINDS.has(canvasNodeType(n)),
-  );
-  if (advNodes.length === 0 && canvas.linkedNote) {
-    return extractScenarioFromMarkdown(canvas.linkedNote);
-  }
-  if (advNodes.length === 0) return null;
-
-  const sitNode = advNodes.find((n) => canvasNodeType(n) === "situation");
-  const sitData = sitNode?.data ?? {};
+  const sitData = nodesByKind(advNodes, "situation")[0]?.data ?? {};
   const title =
     str(sitData.title) ||
     str(canvas.name) ||
     str(canvas.title) ||
     "Adventure Canvas";
-
-  const locations: CompilableLocationCard[] = advNodes
-    .filter((n) => canvasNodeType(n) === "location")
-    .map((n, idx) => {
-      const d = n.data ?? {};
-      const detailState = d.detailState === "horizon" ? "horizon" : "detailed";
-      return {
-        id: n.id,
-        name: canvasNodeTitle(n),
-        act: actOf(d.act, 2),
-        tier: d.tier === "entry" || d.tier === "crucible" ? d.tier : "core",
-        detailState,
-        isEntry: d.isEntry === true || d.tier === "entry",
-        isCrucible: d.isCrucible === true || d.tier === "crucible",
-        connectsTo: strArray(d.connectsTo),
-        gatedBy: str(d.gatedBy) || undefined,
-        description:
-          str(d.description) ||
-          (detailState === "horizon"
-            ? ""
-            : canvasNodeTitle(n) || `Location ${idx + 1}`),
-        hazard: str(d.hazard) || undefined,
-        leverage: str(d.leverage) || undefined,
-        dilemma: str(d.dilemma) || undefined,
-        horizon: readCanvasHorizon(d),
-      };
-    });
-
-  const npcs: CompilableNpcCard[] = advNodes
-    .filter((n) => canvasNodeType(n) === "npc")
-    .map((n) => {
-      const d = n.data ?? {};
-      return {
-        id: n.id,
-        name: canvasNodeTitle(n),
-        act: actOf(d.act, 2),
-        detailState: d.detailState === "horizon" ? "horizon" : "detailed",
-        operatesAt: str(d.operatesAt) || undefined,
-        opposes: str(d.opposes) || undefined,
-        role: str(d.role) || "Faction actor",
-        agenda: str(d.agenda) || undefined,
-        tactic: str(d.tactic) || undefined,
-        secret: str(d.secret) || undefined,
-        leverage: str(d.leverage) || undefined,
-        dilemma: str(d.dilemma) || undefined,
-        horizon: readCanvasHorizon(d),
-      };
-    });
-
-  const graphNodes: CompilableAdventureNode[] = advNodes.map((n) => {
-    const d = n.data ?? {};
-    const kind = canvasNodeType(n);
-    const horizon = readCanvasHorizon(d);
-    return {
-      id: n.id,
-      kind,
-      title: canvasNodeTitle(n),
-      act: actOf(d.act, kind === "situation" ? 1 : 2),
-      tier:
-        d.tier === "entry" || d.tier === "crucible"
-          ? d.tier
-          : kind === "situation"
-            ? "entry"
-            : "core",
-      detailState: d.detailState === "horizon" ? "horizon" : "detailed",
-      ...(d.isEntry === true ? { isEntry: true } : {}),
-      ...(d.isCrucible === true ? { isCrucible: true } : {}),
-      ...(horizon ? { horizon } : {}),
-    };
-  });
-
+  const graphNodes: CompilableAdventureNode[] = advNodes.map((n) =>
+    toGraphNode(n, n.id, canvasNodeType(n)),
+  );
   const graphEdges: CompilableAdventureEdge[] = canvas.edges.map((e) => ({
     from: e.source,
     to: e.target,
     type: str(e.type) || "leads_to",
     ...(str(e.label) ? { label: str(e.label) } : {}),
   }));
+  const ctx = buildScratchContext(advNodes, graphEdges);
 
   return {
     version: 1,
@@ -161,41 +113,35 @@ export function extractScenarioFromCanvas(
     title,
     summary: str(sitData.summary),
     throughline: str(sitData.summary) || str(sitData.description),
-    lockedTruth: {
-      coldOpen: str(sitData.coldOpen) || str(sitData.summary),
-      initialSituation:
-        str(sitData.summary) ||
-        str(sitData.description) ||
-        `The situation unfolds around ${title}.`,
-      primaryObjective:
-        str(sitData.description) ||
-        str(sitData.summary) ||
-        `Investigate ${title}.`,
-      hiddenTruth: str(sitData.hiddenTruth),
-      midpointTurn: str(sitData.midpointTurn),
-      assets: [],
-    },
-    locations,
-    npcs,
-    threats: advNodes
-      .filter((n) => canvasNodeType(n) === "threat")
-      .map((n) => toCanvasNodeCard(n)),
-    discoveries: advNodes
-      .filter((n) => canvasNodeType(n) === "clue")
-      .map((n) => ({
-        ...toCanvasNodeCard(n),
-        foundAt: [],
-        opens: "",
-      })),
+    lockedTruth: buildCanvasLockedTruth(sitData, title),
+    locations: nodesByKind(advNodes, "location").map((n, idx) =>
+      buildLocationCardFromCanvas(n, n.id, ctx, undefined, idx),
+    ),
+    npcs: nodesByKind(advNodes, "npc").map((n) =>
+      buildNpcCardFromCanvas(n, n.id, ctx),
+    ),
+    threats: nodesByKind(advNodes, "threat").map((n) =>
+      buildThreatCardFromCanvas(n, n.id, ctx),
+    ),
+    discoveries: nodesByKind(advNodes, "clue").map((n) =>
+      buildDiscoveryCardFromCanvas(n, n.id, ctx),
+    ),
     escalationBeats: [],
     climaxSetPieces: [],
     complications: [],
     rewards: [],
-    outcomes: advNodes
-      .filter((n) => canvasNodeType(n) === "outcome")
-      .map((n) => str(n.data?.description) || canvasNodeTitle(n)),
+    outcomes: nodesByKind(advNodes, "outcome")
+      .map((n) => formatCanvasOutcome(n))
+      .filter(Boolean),
     hooks: [],
     graph: { nodes: graphNodes, edges: graphEdges },
     playUpdates: [],
   };
+}
+
+function nodesByKindFromCanvas(
+  canvas: CompilableCanvasInput,
+): CompilableCanvasNode[] {
+  if (canvas.nodes.length === 0) return [];
+  return canvas.nodes.filter((n) => CANVAS_NODE_KINDS.has(canvasNodeType(n)));
 }

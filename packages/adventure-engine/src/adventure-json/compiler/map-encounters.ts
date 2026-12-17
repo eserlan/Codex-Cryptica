@@ -9,6 +9,7 @@ import type { NameIndex, ScopedIdAllocator } from "./id-allocator";
 import type { CompiledScenesResult } from "./map-scenes";
 import type { WorldCompilationResult } from "./map-world";
 import type { CompilableAdventureScenarioDocument } from "./types";
+import { formatClimaxSetPieceText } from "./unresolved-helpers";
 
 export function dedupeIds(ids: readonly (string | undefined)[]): string[] {
   return [...new Set(ids.filter((id): id is string => Boolean(id)))];
@@ -46,6 +47,50 @@ function resolveCluePlacement(
   return { placedLocationId, placedActorId, placedSceneId };
 }
 
+function resolveClueLeadTarget(
+  disc: CompilableAdventureScenarioDocument["discoveries"][number],
+  clueId: string,
+  alloc: ScopedIdAllocator,
+  nameIndex: NameIndex,
+  unresolved: AdventureJsonUnresolved[],
+): string | undefined {
+  const opens = disc.opens.trim();
+  if (!opens) return undefined;
+  const leadTargetId = nameIndex.resolveAnyEntityId(opens, clueId);
+  if (!leadTargetId) {
+    unresolved.push({
+      id: alloc.allocate("unresolved", `clue-lead-${clueId}`),
+      code: "UNRESOLVED_LINK_TARGET",
+      message: `Clue "${disc.title}" opens "${disc.opens}" which could not be resolved.`,
+      relatedEntityId: clueId,
+      context: `clues[${clueId}].leadTargetId`,
+      epistemicStatus: "unresolved",
+    });
+  }
+  return leadTargetId;
+}
+
+function recordHorizonClue(
+  disc: CompilableAdventureScenarioDocument["discoveries"][number],
+  clueId: string,
+  alloc: ScopedIdAllocator,
+  unresolved: AdventureJsonUnresolved[],
+): { text: string; epistemicStatus: "inferred" | "unresolved" } {
+  unresolved.push({
+    id: alloc.allocate("unresolved", `horizon-${disc.id}`),
+    code: "HORIZON_NODE_UNEXPANDED",
+    message: `Act ${disc.act} clue "${disc.title}" is a Horizon sketch; expand before detailed play if visited.`,
+    relatedEntityId: clueId,
+    context: "prepMode=horizon; detailState=horizon",
+    epistemicStatus: "unresolved",
+  });
+  const hook = disc.horizon?.hook?.trim();
+  return {
+    text: hook || disc.title,
+    epistemicStatus: hook ? "inferred" : "unresolved",
+  };
+}
+
 function compileSingleClue(
   disc: CompilableAdventureScenarioDocument["discoveries"][number],
   scenes: CompiledScenesResult,
@@ -54,52 +99,37 @@ function compileSingleClue(
   unresolved: AdventureJsonUnresolved[],
 ): AdventureJsonClue {
   const id = alloc.allocate("clue", disc.title);
-  const isHorizon = disc.detailState === "horizon";
   const { placedLocationId, placedActorId, placedSceneId } =
     resolveCluePlacement(disc, scenes, nameIndex);
-  const opens = disc.opens.trim();
-  const leadTargetId = opens
-    ? nameIndex.resolveAnyEntityId(opens, id)
-    : undefined;
-  if (opens && !leadTargetId) {
-    unresolved.push({
-      id: alloc.allocate("unresolved", `clue-lead-${id}`),
-      code: "UNRESOLVED_LINK_TARGET",
-      message: `Clue "${disc.title}" opens "${disc.opens}" which could not be resolved.`,
-      relatedEntityId: id,
-      context: `clues[${id}].leadTargetId`,
-      epistemicStatus: "unresolved",
-    });
-  }
-  const reveals = resolveClueReveals(disc);
-  if (isHorizon) {
-    unresolved.push({
-      id: alloc.allocate("unresolved", `horizon-${disc.id}`),
-      code: "HORIZON_NODE_UNEXPANDED",
-      message: `Act ${disc.act} clue "${disc.title}" is a Horizon sketch; expand before detailed play if visited.`,
-      relatedEntityId: id,
-      context: "prepMode=horizon; detailState=horizon",
-      epistemicStatus: "unresolved",
-    });
-  }
-  const epistemicStatus = !isHorizon
-    ? "explicit"
-    : disc.horizon?.hook?.trim()
-      ? "inferred"
-      : "unresolved";
-  return {
+  const leadTargetId = resolveClueLeadTarget(
+    disc,
     id,
-    text: isHorizon ? disc.horizon?.hook?.trim() || disc.title : disc.title,
-    ...(reveals ? { reveals } : {}),
-    ...(leadTargetId ? { leadTargetId } : {}),
-    ...(placedLocationId ? { placedLocationId } : {}),
-    ...(placedActorId ? { placedActorId } : {}),
+    alloc,
+    nameIndex,
+    unresolved,
+  );
+  const reveals = resolveClueReveals(disc);
+  const isHorizon = disc.detailState === "horizon";
+  const statusAndText = isHorizon
+    ? recordHorizonClue(disc, id, alloc, unresolved)
+    : { text: disc.title, epistemicStatus: "explicit" as const };
+
+  const clue: AdventureJsonClue = {
+    id,
+    text: statusAndText.text,
     placedSceneId,
     visibility: "player-visible",
-    ...(reveals ? { fieldVisibility: { reveals: "gm-only" as const } } : {}),
-    epistemicStatus,
+    epistemicStatus: statusAndText.epistemicStatus,
     sourceRef: { section: "Clues & Discoveries", anchor: disc.id },
   };
+  if (reveals) {
+    clue.reveals = reveals;
+    clue.fieldVisibility = { reveals: "gm-only" };
+  }
+  if (leadTargetId) clue.leadTargetId = leadTargetId;
+  if (placedLocationId) clue.placedLocationId = placedLocationId;
+  if (placedActorId) clue.placedActorId = placedActorId;
+  return clue;
 }
 
 /** Compile discoveries into player-discoverable clues with GM-only reveals. */
@@ -117,15 +147,12 @@ export function compileClues(
 }
 
 function groundedSolutionsFor(
-  scenario: CompilableAdventureScenarioDocument,
   world: WorldCompilationResult,
   locId: string | undefined,
   actorIds: readonly string[],
 ): EncounterAlternativeSolution[] {
   for (const actorId of actorIds) {
-    const npc = scenario.npcs.find(
-      (n) => world.actorSourceToId.get(n.id) === actorId,
-    );
+    const npc = world.npcRecordsByCompiledId.get(actorId);
     if (npc?.leverage?.trim()) {
       return [
         {
@@ -180,9 +207,47 @@ function recordUnexpandedThreat(
   });
 }
 
+function resolveThreatPlace(
+  involves: readonly string[],
+  actorIds: readonly string[],
+  world: WorldCompilationResult,
+  scenes: CompiledScenesResult,
+  nameIndex: NameIndex,
+): { locationId: string | undefined; sceneId: string } {
+  const directLoc = involves
+    .map((item) => nameIndex.resolveLocationId(item))
+    .find(Boolean);
+  const actorLoc = actorIds
+    .map((aid) => world.actorLocationById.get(aid))
+    .find(Boolean);
+  const locationId = directLoc ?? actorLoc;
+  const sceneId =
+    (locationId ? scenes.sceneByLocId.get(locationId) : undefined) ??
+    scenes.openingSceneId;
+  return { locationId, sceneId };
+}
+
+function threatPresentation(
+  threat: CompilableAdventureScenarioDocument["threats"][number],
+): {
+  description: string;
+  epistemicStatus: "explicit" | "inferred" | "unresolved";
+} {
+  if (threat.detailState !== "horizon") {
+    return {
+      description: threat.text.trim() || threat.title,
+      epistemicStatus: "explicit",
+    };
+  }
+  const hook = threat.horizon?.hook?.trim();
+  return {
+    description: hook || threat.title,
+    epistemicStatus: hook ? "inferred" : "unresolved",
+  };
+}
+
 function compileSingleThreat(
   threat: CompilableAdventureScenarioDocument["threats"][number],
-  scenario: CompilableAdventureScenarioDocument,
   world: WorldCompilationResult,
   scenes: CompiledScenesResult,
   alloc: ScopedIdAllocator,
@@ -191,23 +256,17 @@ function compileSingleThreat(
   worldSecrets: AdventureJsonSecret[],
 ): AdventureJsonEncounter {
   const id = alloc.allocate("enc", threat.title);
-  const isHorizon = threat.detailState === "horizon";
   const actorIds = dedupeIds(
-    threat.involves.map((i) => nameIndex.resolveActorId(i)),
+    threat.involves.map((item) => nameIndex.resolveActorId(item)),
   );
-  const directLoc = threat.involves
-    .map((i) => nameIndex.resolveLocationId(i))
-    .find(Boolean);
-  const actorLoc = actorIds
-    .map((aid) => world.actors.find((a) => a.id === aid)?.locationId)
-    .find(Boolean);
-  const locationId = directLoc ?? actorLoc;
-  const sceneId =
-    (locationId ? scenes.sceneByLocId.get(locationId) : undefined) ??
-    scenes.openingSceneId;
-  const escalates = threat.escalates?.trim();
-  const conditions = escalates ? [`Escalation: ${escalates}`] : undefined;
-  if (isHorizon) {
+  const { locationId, sceneId } = resolveThreatPlace(
+    threat.involves,
+    actorIds,
+    world,
+    scenes,
+    nameIndex,
+  );
+  if (threat.detailState === "horizon") {
     recordUnexpandedThreat(
       threat,
       id,
@@ -219,41 +278,40 @@ function compileSingleThreat(
       worldSecrets,
     );
   }
-  const hook = threat.horizon?.hook?.trim();
-  const epistemicStatus = !isHorizon
-    ? "explicit"
-    : hook
-      ? "inferred"
-      : "unresolved";
-  return {
+  const { description, epistemicStatus } = threatPresentation(threat);
+  const escalates = threat.escalates?.trim();
+  const encounter: AdventureJsonEncounter = {
     id,
     title: threat.title,
     sceneId,
-    ...(locationId ? { locationId } : {}),
-    description: isHorizon
-      ? hook || threat.title
-      : threat.text.trim() || threat.title,
-    ...(conditions ? { conditions } : {}),
-    ...(actorIds.length > 0 ? { actorIds } : {}),
-    alternativeSolutions: groundedSolutionsFor(
-      scenario,
-      world,
-      locationId,
-      actorIds,
-    ),
+    description,
+    alternativeSolutions: groundedSolutionsFor(world, locationId, actorIds),
     visibility: "player-visible",
-    fieldVisibility: {
-      ...(conditions ? { conditions: "gm-only" as const } : {}),
-      alternativeSolutions: "gm-only",
-    },
+    fieldVisibility: { alternativeSolutions: "gm-only" },
     epistemicStatus,
     sourceRef: { section: "Threats & Antagonists", anchor: threat.id },
   };
+  if (locationId) encounter.locationId = locationId;
+  if (escalates) {
+    encounter.conditions = [`Escalation: ${escalates}`];
+    encounter.fieldVisibility = {
+      ...encounter.fieldVisibility,
+      conditions: "gm-only",
+    };
+  }
+  if (actorIds.length > 0) encounter.actorIds = actorIds;
+  return encounter;
+}
+
+function formatClimaxEncounterDescription(
+  piece: CompilableAdventureScenarioDocument["climaxSetPieces"][number],
+  isHorizon: boolean,
+): string {
+  return formatClimaxSetPieceText(piece, isHorizon) || piece.title;
 }
 
 function compileClimaxEncounter(
   piece: CompilableAdventureScenarioDocument["climaxSetPieces"][number],
-  scenario: CompilableAdventureScenarioDocument,
   world: WorldCompilationResult,
   scenes: CompiledScenesResult,
   alloc: ScopedIdAllocator,
@@ -264,36 +322,22 @@ function compileClimaxEncounter(
   const sceneId = scenes.climaxSceneByPieceId.get(piece.id);
   const locationId = nameIndex.resolveLocationId(piece.location);
   const actorIds = dedupeIds(
-    (piece.involves ?? []).map((i) => nameIndex.resolveActorId(i)),
+    (piece.involves ?? []).map((item) => nameIndex.resolveActorId(item)),
   );
-  const desc = isHorizon
-    ? [piece.horizon?.hook, piece.horizon?.stakes].filter(Boolean).join(" ") ||
-      piece.title
-    : [
-        piece.situation,
-        piece.dynamicElements ? `Dynamic: ${piece.dynamicElements}` : "",
-        piece.stakes ? `Stakes: ${piece.stakes}` : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-  return {
+  const encounter: AdventureJsonEncounter = {
     id,
     title: piece.title,
-    ...(sceneId ? { sceneId } : {}),
-    ...(locationId ? { locationId } : {}),
-    description: desc,
+    description: formatClimaxEncounterDescription(piece, isHorizon),
     conditions: [`Climax Crucible (Act ${piece.act})`],
-    ...(actorIds.length > 0 ? { actorIds } : {}),
-    alternativeSolutions: groundedSolutionsFor(
-      scenario,
-      world,
-      locationId,
-      actorIds,
-    ),
+    alternativeSolutions: groundedSolutionsFor(world, locationId, actorIds),
     visibility: "gm-only",
     epistemicStatus: isHorizon ? "inferred" : "explicit",
     sourceRef: { section: "Climax Crucible", anchor: piece.id },
   };
+  if (sceneId) encounter.sceneId = sceneId;
+  if (locationId) encounter.locationId = locationId;
+  if (actorIds.length > 0) encounter.actorIds = actorIds;
+  return encounter;
 }
 
 /** Compile threats and climax set pieces into grounded encounters. */
@@ -309,7 +353,6 @@ export function compileEncounters(
   const threats = scenario.threats.map((threat) =>
     compileSingleThreat(
       threat,
-      scenario,
       world,
       scenes,
       alloc,
@@ -319,7 +362,7 @@ export function compileEncounters(
     ),
   );
   const climaxes = scenario.climaxSetPieces.map((piece) =>
-    compileClimaxEncounter(piece, scenario, world, scenes, alloc, nameIndex),
+    compileClimaxEncounter(piece, world, scenes, alloc, nameIndex),
   );
   return [...threats, ...climaxes];
 }

@@ -54,19 +54,19 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
       label: "One-Shot",
       scale: "One-Shot (Single Session)" as const,
       prepMode: "full" as const,
-      focus: "Flooded Dock",
+      seed: "Flooded Dock",
     },
     {
       label: "Short Arc",
       scale: "Short Arc (2-3 Sessions)" as const,
       prepMode: "full" as const,
-      focus: "Ashen Library",
+      seed: "Ashen Library",
     },
     {
       label: "Campaign Arc (Horizon)",
       scale: "Campaign Arc (5+ Sessions)" as const,
       prepMode: "horizon" as const,
-      focus: "Shattered Crown",
+      seed: "Shattered Crown",
     },
   ]) {
     it(`compiles ${config.label}, validates, persists, and plays cleanly without leaking GM secrets`, async () => {
@@ -77,7 +77,7 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
         scale: config.scale,
         prepMode: config.prepMode,
         tone: "Tense & Atmospheric",
-        focus: config.focus,
+        seed: config.seed,
       });
 
       const compiled = await compileAdventureToJsonV1(
@@ -160,7 +160,7 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
       await play.checkPlayerOutputs(`${config.label}: roll resolved`);
 
       await play.reload();
-      expect(play.session.sourcePackage.packageId).toBe(compiled.package.id);
+      expect(play.session?.sourcePackage?.packageId).toBe(compiled.package.id);
       await play.checkPlayerOutputs(`${config.label}: reload`);
 
       // Deliberately verify leak harness catches an injected secret.
@@ -179,7 +179,6 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
       scale: "One-Shot (Single Session)",
       prepMode: "full",
       tone: "Tense & Atmospheric",
-      focus: "Flooded Dock",
     });
     const scenario = structuredClone(generated.adventureScenario!);
     const echoedTruth = scenario.lockedTruth.hiddenTruth.trim();
@@ -204,5 +203,41 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
       assertNoGmLeak(guarded, ctx.playerSafe, `threat echo ${scene.id}`);
       expect(ctx.playerSafe).not.toContain(echoedTruth);
     }
+  });
+
+  it("scrubs short (< 12 char) GM-only secrets before player retrieval or opening play", async () => {
+    const generated = generateAdventureLocal({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+      tone: "Tense & Atmospheric",
+    });
+    const scenario = structuredClone(generated.adventureScenario!);
+    const shortTruth = "He lies.";
+    scenario.lockedTruth.hiddenTruth = shortTruth;
+    scenario.lockedTruth.coldOpen = `Lanterns sway over the breakwater. ${shortTruth}`;
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const guarded = collectGmOnlyStrings(compiled.package);
+    for (const scene of compiled.package.scenes) {
+      const ctx = retrieveAdventureJsonContext(compiled.package, {
+        sceneId: scene.id,
+      });
+      assertNoGmLeak(guarded, ctx.playerSafe, `short secret ${scene.id}`);
+      expect(JSON.stringify(ctx.playerSafe).toLowerCase()).not.toContain(
+        shortTruth.toLowerCase(),
+      );
+    }
+
+    const play = createPlay(compiled.package);
+    cleanups.push(() => play.stop());
+    play.queue.push(turn("Waves lap against the pilings as the fog lifts."));
+    await play.start();
+    await play.checkPlayerOutputs("short secret opening");
   });
 });

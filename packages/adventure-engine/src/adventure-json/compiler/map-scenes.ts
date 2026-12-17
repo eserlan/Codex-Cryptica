@@ -7,6 +7,7 @@ import type {
 import type { NameIndex, ScopedIdAllocator } from "./id-allocator";
 import type { WorldCompilationResult } from "./map-world";
 import type { CompilableAdventureScenarioDocument } from "./types";
+import { formatClimaxSetPieceText } from "./unresolved-helpers";
 
 export interface CompiledScenesResult {
   openingSceneId: string;
@@ -66,6 +67,42 @@ function compileLocationScenes(
   return { locScenes, sceneByLocId };
 }
 
+function resolveClimaxSceneMeta(
+  piece: CompilableAdventureScenarioDocument["climaxSetPieces"][number],
+  sceneId: string,
+  alloc: ScopedIdAllocator,
+  unresolved: AdventureJsonUnresolved[],
+): {
+  summary: string;
+  body: string;
+  epistemicStatus: "explicit" | "inferred" | "unresolved";
+} {
+  const isHorizon = piece.detailState === "horizon";
+  const body = formatClimaxSetPieceText(piece, isHorizon);
+  if (!isHorizon) {
+    const locSuffix = piece.location ? ` at ${piece.location}` : "";
+    return {
+      summary: `Final confrontation${locSuffix}.`,
+      body,
+      epistemicStatus: "explicit",
+    };
+  }
+  unresolved.push({
+    id: alloc.allocate("unresolved", `horizon-${piece.id}`),
+    code: "HORIZON_NODE_UNEXPANDED",
+    message: `Act ${piece.act} climax "${piece.title}" is a Horizon sketch; expand before detailed play if visited.`,
+    relatedEntityId: sceneId,
+    context: "prepMode=horizon; detailState=horizon",
+    epistemicStatus: "unresolved",
+  });
+  const hook = piece.horizon?.hook?.trim();
+  return {
+    summary: hook || `Approaching ${piece.title}.`,
+    body,
+    epistemicStatus: hook ? "inferred" : "unresolved",
+  };
+}
+
 function compileSingleClimaxScene(
   piece: CompilableAdventureScenarioDocument["climaxSetPieces"][number],
   alloc: ScopedIdAllocator,
@@ -74,50 +111,21 @@ function compileSingleClimaxScene(
 ): { scene: AdventureJsonScene; locId: string | undefined } {
   const sceneId = alloc.allocate("scene", `climax-${piece.title}`);
   const locId = nameIndex.resolveLocationId(piece.location);
-  const isHorizon = piece.detailState === "horizon";
-  const body = isHorizon
-    ? [piece.horizon?.hook, piece.horizon?.stakes].filter(Boolean).join(" ")
-    : [
-        piece.situation,
-        piece.dynamicElements ? `Dynamic: ${piece.dynamicElements}` : "",
-        piece.stakes ? `Stakes: ${piece.stakes}` : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-  if (isHorizon) {
-    unresolved.push({
-      id: alloc.allocate("unresolved", `horizon-${piece.id}`),
-      code: "HORIZON_NODE_UNEXPANDED",
-      message: `Act ${piece.act} climax "${piece.title}" is a Horizon sketch; expand before detailed play if visited.`,
-      relatedEntityId: sceneId,
-      context: "prepMode=horizon; detailState=horizon",
-      epistemicStatus: "unresolved",
-    });
-  }
-  const summary = isHorizon
-    ? piece.horizon?.hook?.trim() || `Approaching ${piece.title}.`
-    : `Final confrontation${piece.location ? ` at ${piece.location}` : ""}.`;
-  const epistemicStatus = !isHorizon
-    ? "explicit"
-    : piece.horizon?.hook?.trim()
-      ? "inferred"
-      : "unresolved";
-  return {
-    locId,
-    scene: {
-      id: sceneId,
-      title: piece.title,
-      summary,
-      ...(locId ? { locationId: locId } : {}),
-      ...(body ? { body } : {}),
-      conditions: [`Act ${piece.act} Climax Crucible`],
-      branches: [],
-      visibility: "player-visible",
-      fieldVisibility: { body: "gm-only", conditions: "gm-only" },
-      epistemicStatus,
-      sourceRef: { section: "Climax Crucible", anchor: piece.id },
-    },
+  const meta = resolveClimaxSceneMeta(piece, sceneId, alloc, unresolved);
+  const scene: AdventureJsonScene = {
+    id: sceneId,
+    title: piece.title,
+    summary: meta.summary,
+    conditions: [`Act ${piece.act} Climax Crucible`],
+    branches: [],
+    visibility: "player-visible",
+    fieldVisibility: { body: "gm-only", conditions: "gm-only" },
+    epistemicStatus: meta.epistemicStatus,
+    sourceRef: { section: "Climax Crucible", anchor: piece.id },
   };
+  if (locId) scene.locationId = locId;
+  if (meta.body) scene.body = meta.body;
+  return { locId, scene };
 }
 
 function compileClimaxScenes(
@@ -206,82 +214,105 @@ function collectSituationEdges(
   return sitEdges;
 }
 
-function addOpeningSceneCandidates(
-  candidateAdj: Map<string, CandidateBranch[]>,
-  seenTargets: Map<string, Set<string>>,
+interface BranchBuilderCtx {
+  candidateAdj: Map<string, CandidateBranch[]>;
+  seenTargets: Map<string, Set<string>>;
+  world: WorldCompilationResult;
+  sceneByLocId: Map<string, string>;
+  locationById: Map<string, WorldCompilationResult["locations"][number]>;
+}
+
+function addFallbackEntryCandidates(
+  ctx: BranchBuilderCtx,
   openingSceneId: string,
-  scenario: CompilableAdventureScenarioDocument,
-  world: WorldCompilationResult,
-  sceneByLocId: Map<string, string>,
-  locationById: Map<string, WorldCompilationResult["locations"][number]>,
-  sitEdges: CompilableAdventureScenarioDocument["graph"]["edges"][number][],
 ): void {
-  if (sitEdges.length === 0) {
-    if (scenario.graph.edges.length > 0) return;
-    for (const entryLocId of world.entryLocationIds) {
-      const locName = locationById.get(entryLocId)?.name;
-      addCandidateBranch(
-        candidateAdj,
-        seenTargets,
-        openingSceneId,
-        sceneByLocId.get(entryLocId),
-        `Enter ${locName ?? "starting area"}.`,
-      );
-    }
-    return;
-  }
-  for (const edge of sitEdges) {
-    const targetLocId = world.locationSourceToId.get(edge.to);
-    const targetSceneId = targetLocId
-      ? sceneByLocId.get(targetLocId)
-      : undefined;
-    if (!targetSceneId || !targetLocId) continue;
-    const name = locationById.get(targetLocId)?.name;
+  for (const entryLocId of ctx.world.entryLocationIds) {
+    const locName = ctx.locationById.get(entryLocId)?.name ?? "starting area";
     addCandidateBranch(
-      candidateAdj,
-      seenTargets,
+      ctx.candidateAdj,
+      ctx.seenTargets,
       openingSceneId,
-      targetSceneId,
-      `Begin at ${name ?? "entry"}.`,
+      ctx.sceneByLocId.get(entryLocId),
+      `Enter ${locName}.`,
     );
   }
 }
 
-function addLocationAndGraphCandidates(
-  candidateAdj: Map<string, CandidateBranch[]>,
-  seenTargets: Map<string, Set<string>>,
+function addOpeningSceneCandidates(
+  ctx: BranchBuilderCtx,
+  openingSceneId: string,
   scenario: CompilableAdventureScenarioDocument,
-  world: WorldCompilationResult,
-  sceneByLocId: Map<string, string>,
-  locationById: Map<string, WorldCompilationResult["locations"][number]>,
+  sitEdges: CompilableAdventureScenarioDocument["graph"]["edges"][number][],
 ): void {
-  for (const loc of world.locations) {
-    const fromScene = sceneByLocId.get(loc.id)!;
-    for (const conn of loc.connections ?? []) {
-      const targetLoc = locationById.get(conn.targetLocationId);
-      addCandidateBranch(
-        candidateAdj,
-        seenTargets,
-        fromScene,
-        sceneByLocId.get(conn.targetLocationId),
-        `Travel to ${targetLoc?.name ?? conn.targetLocationId}.`,
-        conn.travelConditions?.[0],
-      );
+  if (sitEdges.length === 0) {
+    if (scenario.graph.edges.length === 0) {
+      addFallbackEntryCandidates(ctx, openingSceneId);
     }
+    return;
+  }
+  for (const edge of sitEdges) {
+    const targetLocId = ctx.world.locationSourceToId.get(edge.to);
+    const targetSceneId = targetLocId
+      ? ctx.sceneByLocId.get(targetLocId)
+      : undefined;
+    if (!targetSceneId || !targetLocId) continue;
+    const name = ctx.locationById.get(targetLocId)?.name ?? "entry";
+    addCandidateBranch(
+      ctx.candidateAdj,
+      ctx.seenTargets,
+      openingSceneId,
+      targetSceneId,
+      `Begin at ${name}.`,
+    );
+  }
+}
+
+function addConnectionCandidatesForLocation(
+  ctx: BranchBuilderCtx,
+  loc: WorldCompilationResult["locations"][number],
+): void {
+  const fromScene = ctx.sceneByLocId.get(loc.id)!;
+  for (const conn of loc.connections ?? []) {
+    const targetLoc = ctx.locationById.get(conn.targetLocationId);
+    const targetName = targetLoc?.name ?? conn.targetLocationId;
+    addCandidateBranch(
+      ctx.candidateAdj,
+      ctx.seenTargets,
+      fromScene,
+      ctx.sceneByLocId.get(conn.targetLocationId),
+      `Travel to ${targetName}.`,
+      conn.travelConditions?.[0],
+    );
+  }
+}
+
+function addGraphEdgeBranch(
+  ctx: BranchBuilderCtx,
+  edge: CompilableAdventureScenarioDocument["graph"]["edges"][number],
+): void {
+  if (edge.type !== "leads_to" && edge.type !== "resolves_to") return;
+  const fromLoc = ctx.world.locationSourceToId.get(edge.from);
+  const toLoc = ctx.world.locationSourceToId.get(edge.to);
+  if (!fromLoc || !toLoc) return;
+  const targetName = ctx.locationById.get(toLoc)?.name ?? toLoc;
+  addCandidateBranch(
+    ctx.candidateAdj,
+    ctx.seenTargets,
+    ctx.sceneByLocId.get(fromLoc)!,
+    ctx.sceneByLocId.get(toLoc),
+    `Proceed to ${targetName}.`,
+  );
+}
+
+function addLocationAndGraphCandidates(
+  ctx: BranchBuilderCtx,
+  scenario: CompilableAdventureScenarioDocument,
+): void {
+  for (const loc of ctx.world.locations) {
+    addConnectionCandidatesForLocation(ctx, loc);
   }
   for (const edge of scenario.graph.edges) {
-    if (edge.type !== "leads_to" && edge.type !== "resolves_to") continue;
-    const fromLoc = world.locationSourceToId.get(edge.from);
-    const toLoc = world.locationSourceToId.get(edge.to);
-    if (!fromLoc || !toLoc) continue;
-    const targetName = locationById.get(toLoc)?.name ?? toLoc;
-    addCandidateBranch(
-      candidateAdj,
-      seenTargets,
-      sceneByLocId.get(fromLoc)!,
-      sceneByLocId.get(toLoc),
-      `Proceed to ${targetName}.`,
-    );
+    addGraphEdgeBranch(ctx, edge);
   }
 }
 
@@ -295,26 +326,15 @@ function collectSceneCandidates(
   climaxScenes: AdventureJsonScene[],
   climaxTargetLocIds: Map<string, string | undefined>,
 ): Map<string, CandidateBranch[]> {
-  const candidateAdj = new Map<string, CandidateBranch[]>();
-  const seenTargets = new Map<string, Set<string>>();
-  addOpeningSceneCandidates(
-    candidateAdj,
-    seenTargets,
-    openingSceneId,
-    scenario,
+  const ctx: BranchBuilderCtx = {
+    candidateAdj: new Map<string, CandidateBranch[]>(),
+    seenTargets: new Map<string, Set<string>>(),
     world,
     sceneByLocId,
     locationById,
-    sitEdges,
-  );
-  addLocationAndGraphCandidates(
-    candidateAdj,
-    seenTargets,
-    scenario,
-    world,
-    sceneByLocId,
-    locationById,
-  );
+  };
+  addOpeningSceneCandidates(ctx, openingSceneId, scenario, sitEdges);
+  addLocationAndGraphCandidates(ctx, scenario);
   const fallbackCrucible = world.crucibleLocationIds[0]
     ? sceneByLocId.get(world.crucibleLocationIds[0])
     : undefined;
@@ -325,14 +345,14 @@ function collectSceneCandidates(
       fallbackCrucible ??
       openingSceneId;
     addCandidateBranch(
-      candidateAdj,
-      seenTargets,
+      ctx.candidateAdj,
+      ctx.seenTargets,
       parentSceneId,
       climaxScene.id,
       `Face ${climaxScene.title}.`,
     );
   }
-  return candidateAdj;
+  return ctx.candidateAdj;
 }
 
 function attachCycleSafeBranches(

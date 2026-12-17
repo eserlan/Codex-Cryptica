@@ -253,6 +253,7 @@
     if (previousVaultId === null) worldEntry?.reset(currentVaultId);
     if (previousVaultId !== null && previousVaultId !== currentVaultId) {
       draft.reset();
+      pendingPackages?.reset();
       worldEntry?.reset(currentVaultId);
       imports?.reset();
       library?.reset();

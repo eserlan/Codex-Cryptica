@@ -12,11 +12,13 @@ export type PendingPackageNotice =
   | { kind: "active-conflict"; pkg: AdventureJsonV1; hash: string }
   | { kind: "save-error"; pkg: AdventureJsonV1; error: string };
 
+type ManagedAdventure = Pick<
+  AdventureManager,
+  "session" | "readOnly" | "end" | "close"
+>;
+
 interface PendingPackageDeps {
-  getManager: () => Pick<
-    AdventureManager,
-    "session" | "readOnly" | "end" | "close"
-  > | null;
+  getManager: () => ManagedAdventure | null;
   getVaultId: () => string;
   isGuest: () => boolean;
   saveApprovedJson: (
@@ -41,6 +43,24 @@ export interface AdventurePendingPackageController {
   exportStagedPackage(): void;
   dismissNotice(): void;
   archiveAndStartModule(): Promise<void>;
+  reset(): void;
+}
+
+function hasSessionChanged(
+  manager: ManagedAdventure,
+  originSessionId: string | null,
+  originSessionVaultId: string,
+  disallowActive: boolean,
+): boolean {
+  const current = manager.session;
+  if (!current) return false;
+  if (
+    current.id !== originSessionId ||
+    current.vaultId !== originSessionVaultId
+  ) {
+    return true;
+  }
+  return disallowActive && current.status === "active";
 }
 
 /** Handles incoming staged Adventure JSON v1 handoffs on the `/adventure` surface. */
@@ -51,17 +71,43 @@ export function createAdventurePendingPackageController(
   let archiving = $state(false);
   let conflictError = $state<string | null>(null);
   let processing = false;
+  let epoch = 0;
   const service = deps.service ?? pendingAdventurePackageService;
 
+  function reset(): void {
+    epoch += 1;
+    notice = null;
+    conflictError = null;
+    archiving = false;
+    processing = false;
+  }
+
+  function isVaultScopeStale(
+    originEpoch: number,
+    originVaultId: string,
+    originManager?: ManagedAdventure,
+  ): boolean {
+    if (
+      epoch !== originEpoch ||
+      deps.getVaultId() !== originVaultId ||
+      deps.isGuest()
+    ) {
+      return true;
+    }
+    if (!originManager) return false;
+    const current = deps.getManager();
+    return !current || current !== originManager || current.readOnly;
+  }
+
   async function applySavedPackage(
+    originEpoch: number,
     vaultId: string,
     saved: { package: AdventureJsonV1; hash: string; readyOnly: boolean },
   ): Promise<void> {
-    if (deps.getVaultId() !== vaultId) return;
+    if (isVaultScopeStale(originEpoch, vaultId)) return;
     await deps.refreshLibrary(vaultId);
-    if (deps.getVaultId() !== vaultId) return;
-    const manager = deps.getManager();
-    if (manager?.session) {
+    if (isVaultScopeStale(originEpoch, vaultId)) return;
+    if (deps.getManager()?.session) {
       conflictError = null;
       notice = {
         kind: "active-conflict",
@@ -84,29 +130,45 @@ export function createAdventurePendingPackageController(
     }
   }
 
+  async function handleConsumeOutcome(
+    originEpoch: number,
+    vaultId: string,
+    result: Awaited<ReturnType<typeof service.consumeAndSaveToVault>>,
+  ): Promise<void> {
+    if (result.status === "empty") return;
+    if (result.status === "guest-blocked") {
+      notice = { kind: "guest-readonly", pkg: result.pkg };
+      return;
+    }
+    if (result.status === "error") {
+      notice = { kind: "save-error", pkg: result.pkg, error: result.error };
+      deps.notify(result.error, "error");
+      return;
+    }
+    await applySavedPackage(originEpoch, vaultId, result);
+  }
+
   async function checkAndConsume(): Promise<void> {
     if (processing || !service.peek()) return;
     processing = true;
+    const originEpoch = epoch;
+    const vaultId = deps.getVaultId();
+    const guest = deps.isGuest();
     try {
-      const vaultId = deps.getVaultId();
       const result = await service.consumeAndSaveToVault({
         vaultId,
-        isGuest: deps.isGuest(),
+        isGuest: guest,
         saveApprovedJson: deps.saveApprovedJson,
       });
-      if (result.status === "empty") return;
-      if (result.status === "guest-blocked") {
-        notice = { kind: "guest-readonly", pkg: result.pkg };
-        return;
+      const scopeChanged =
+        epoch !== originEpoch ||
+        deps.getVaultId() !== vaultId ||
+        deps.isGuest() !== guest;
+      if (!scopeChanged) {
+        await handleConsumeOutcome(originEpoch, vaultId, result);
       }
-      if (result.status === "error") {
-        notice = { kind: "save-error", pkg: result.pkg, error: result.error };
-        deps.notify(result.error, "error");
-        return;
-      }
-      await applySavedPackage(vaultId, result);
     } finally {
-      processing = false;
+      if (epoch === originEpoch) processing = false;
     }
   }
 
@@ -123,24 +185,98 @@ export function createAdventurePendingPackageController(
     notice = null;
   }
 
+  async function archiveAndCloseOrigin(
+    originEpoch: number,
+    originVaultId: string,
+    originManager: ManagedAdventure,
+    originSessionId: string | null,
+    originSessionVaultId: string,
+  ): Promise<boolean> {
+    await originManager.end();
+    if (
+      isVaultScopeStale(originEpoch, originVaultId, originManager) ||
+      hasSessionChanged(
+        originManager,
+        originSessionId,
+        originSessionVaultId,
+        true,
+      )
+    ) {
+      return false;
+    }
+    await originManager.close();
+    if (
+      isVaultScopeStale(originEpoch, originVaultId, originManager) ||
+      hasSessionChanged(
+        originManager,
+        originSessionId,
+        originSessionVaultId,
+        false,
+      )
+    ) {
+      return false;
+    }
+    await deps.refreshLibrary(originVaultId);
+    return (
+      !isVaultScopeStale(originEpoch, originVaultId, originManager) &&
+      originManager.session === null
+    );
+  }
+
+  function captureSessionOrigin(
+    originManager: ManagedAdventure,
+    conflict: Extract<PendingPackageNotice, { kind: "active-conflict" }>,
+  ) {
+    const originVaultId = deps.getVaultId();
+    const session = originManager.session;
+    return {
+      originEpoch: epoch,
+      originVaultId,
+      originManager,
+      originSessionId: session ? session.id : null,
+      originSessionVaultId: session ? session.vaultId : originVaultId,
+      pkg: conflict.pkg,
+      hash: conflict.hash,
+    };
+  }
+
+  function captureArchiveOrigin() {
+    if (notice?.kind !== "active-conflict" || archiving) return null;
+    const originManager = deps.getManager();
+    if (!originManager || originManager.readOnly) return null;
+    return captureSessionOrigin(originManager, notice);
+  }
+
   async function archiveAndStartModule(): Promise<void> {
-    if (notice?.kind !== "active-conflict" || archiving) return;
-    const manager = deps.getManager();
-    if (!manager || manager.readOnly) return;
-    const { pkg, hash } = notice;
+    const origin = captureArchiveOrigin();
+    if (!origin) return;
     archiving = true;
     conflictError = null;
     try {
-      await manager.end();
-      await manager.close();
-      await deps.refreshLibrary(deps.getVaultId());
+      const completed = await archiveAndCloseOrigin(
+        origin.originEpoch,
+        origin.originVaultId,
+        origin.originManager,
+        origin.originSessionId,
+        origin.originSessionVaultId,
+      );
+      if (!completed) return;
       notice = null;
-      deps.draft.fromPackage(pkg, hash, pkg.scenes[0]?.id);
+      const firstScene = origin.pkg.scenes[0];
+      deps.draft.fromPackage(origin.pkg, origin.hash, firstScene?.id);
     } catch {
-      conflictError =
-        "The current adventure could not be archived. It has not been replaced.";
+      if (
+        !isVaultScopeStale(
+          origin.originEpoch,
+          origin.originVaultId,
+          origin.originManager,
+        )
+      ) {
+        conflictError =
+          "The current adventure could not be archived. It has not been replaced.";
+      }
     } finally {
-      archiving = false;
+      if (epoch === origin.originEpoch) archiving = false;
     }
   }
 
@@ -158,5 +294,6 @@ export function createAdventurePendingPackageController(
     exportStagedPackage,
     dismissNotice,
     archiveAndStartModule,
+    reset,
   };
 }

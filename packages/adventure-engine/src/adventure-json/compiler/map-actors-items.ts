@@ -101,6 +101,14 @@ export function compileActors(
   return { actors, actorSourceToId };
 }
 
+function formatNpcSecretText(npc: import("./types").CompilableNpcCard): string {
+  const parts: string[] = [];
+  if (npc.secret?.trim()) parts.push(`Secret: ${npc.secret.trim()}`);
+  if (npc.leverage?.trim()) parts.push(`Leverage: ${npc.leverage.trim()}`);
+  if (npc.dilemma?.trim()) parts.push(`Dilemma: ${npc.dilemma.trim()}`);
+  return parts.join(" | ");
+}
+
 function collectNpcSecrets(
   npc: import("./types").CompilableNpcCard,
   id: string,
@@ -110,18 +118,13 @@ function collectNpcSecrets(
   extraSecrets: AdventureJsonSecret[],
 ): void {
   const isHorizon = npc.detailState === "horizon";
-  const secretText = [
-    npc.secret?.trim() ? `Secret: ${npc.secret.trim()}` : "",
-    npc.leverage?.trim() ? `Leverage: ${npc.leverage.trim()}` : "",
-    npc.dilemma?.trim() ? `Dilemma: ${npc.dilemma.trim()}` : "",
-  ]
-    .filter(Boolean)
-    .join(" | ");
+  const relatedEntityIds = locationId ? [id, locationId] : [id];
+  const secretText = formatNpcSecretText(npc);
   if (secretText) {
     extraSecrets.push({
       id: alloc.allocate("secret", `npc-${npc.id}`),
       text: `${npc.name}: ${secretText}`,
-      relatedEntityIds: [id, ...(locationId ? [locationId] : [])],
+      relatedEntityIds,
       visibility: "gm-only",
       epistemicStatus: isHorizon ? "inferred" : "explicit",
     });
@@ -137,15 +140,15 @@ function collectNpcSecrets(
     "Key NPCs & Factions",
     npc.id,
   );
-  if (npc.horizon?.stakes?.trim()) {
-    extraSecrets.push({
-      id: alloc.allocate("secret", `horizon-npc-${npc.id}`),
-      text: `Act ${npc.act} stakes (${npc.name}): ${npc.horizon.stakes.trim()}`,
-      relatedEntityIds: [id, ...(locationId ? [locationId] : [])],
-      visibility: "gm-only",
-      epistemicStatus: "inferred",
-    });
-  }
+  const stakes = npc.horizon?.stakes?.trim();
+  if (!stakes) return;
+  extraSecrets.push({
+    id: alloc.allocate("secret", `horizon-npc-${npc.id}`),
+    text: `Act ${npc.act} stakes (${npc.name}): ${stakes}`,
+    relatedEntityIds,
+    visibility: "gm-only",
+    epistemicStatus: "inferred",
+  });
 }
 
 function buildActorMotivation(
@@ -193,6 +196,27 @@ function resolveActorLinks(
   return { locationId, factionId };
 }
 
+function actorSummaryAndStatus(
+  npc: import("./types").CompilableNpcCard,
+  isHorizon: boolean,
+): {
+  summary: string;
+  epistemicStatus: "explicit" | "inferred" | "unresolved";
+} {
+  const relation = npc.relation?.trim();
+  const hook = npc.horizon?.hook?.trim();
+  if (!isHorizon) {
+    return {
+      summary: relation || npc.name,
+      epistemicStatus: "explicit",
+    };
+  }
+  return {
+    summary: hook || relation || npc.name,
+    epistemicStatus: hook ? "inferred" : "unresolved",
+  };
+}
+
 function compileSingleActor(
   npc: import("./types").CompilableNpcCard,
   id: string,
@@ -210,34 +234,99 @@ function compileSingleActor(
     unresolved,
   );
   const motivation = buildActorMotivation(npc);
-  const summary = isHorizon
-    ? npc.horizon?.hook?.trim() || npc.relation?.trim() || npc.name
-    : npc.relation?.trim() || npc.name;
-
+  const { summary, epistemicStatus } = actorSummaryAndStatus(npc, isHorizon);
   collectNpcSecrets(npc, id, locationId, alloc, unresolved, extraSecrets);
 
-  const role = npc.role?.trim();
-  const epistemicStatus = !isHorizon
-    ? "explicit"
-    : npc.horizon?.hook?.trim()
-      ? "inferred"
-      : "unresolved";
-  return {
+  const actor: AdventureJsonActor = {
     id,
     name: npc.name,
     kind: "character",
     summary,
-    ...(role ? { role } : {}),
-    ...(motivation ? { motivation } : {}),
-    ...(factionId ? { factionId } : {}),
-    ...(locationId ? { locationId } : {}),
     visibility: "player-visible",
-    ...(motivation
-      ? { fieldVisibility: { motivation: "gm-only" as const } }
-      : {}),
     epistemicStatus,
     sourceRef: { section: "Key NPCs & Factions", anchor: npc.id },
   };
+  const role = npc.role?.trim();
+  if (role) actor.role = role;
+  if (motivation) {
+    actor.motivation = motivation;
+    actor.fieldVisibility = { motivation: "gm-only" };
+  }
+  if (factionId) actor.factionId = factionId;
+  if (locationId) actor.locationId = locationId;
+  return actor;
+}
+
+function formatAssetDescription(
+  asset: CompilableAdventureScenarioDocument["lockedTruth"]["assets"][number],
+): string {
+  const parts: string[] = [];
+  if (asset.status.trim()) parts.push(asset.status.trim());
+  if (asset.place.trim()) parts.push(`Place: ${asset.place.trim()}`);
+  if (asset.heldBy.trim()) parts.push(`Held by: ${asset.heldBy.trim()}`);
+  return parts.join(" | ");
+}
+
+function recordSecretlyCriticalItem(
+  itemName: string,
+  desc: string,
+  id: string,
+  locationId: string | undefined,
+  actorId: string | undefined,
+  alloc: ScopedIdAllocator,
+  extraSecrets: AdventureJsonSecret[],
+): void {
+  const relatedEntityIds = [id];
+  if (locationId) relatedEntityIds.push(locationId);
+  if (actorId) relatedEntityIds.push(actorId);
+  extraSecrets.push({
+    id: alloc.allocate("secret", `asset-${id}`),
+    text: `${itemName}: ${desc}`,
+    relatedEntityIds,
+    visibility: "gm-only",
+    epistemicStatus: "explicit",
+  });
+}
+
+function compileSingleItem(
+  asset: CompilableAdventureScenarioDocument["lockedTruth"]["assets"][number],
+  alloc: ScopedIdAllocator,
+  nameIndex: NameIndex,
+  extraSecrets: AdventureJsonSecret[],
+): AdventureJsonItem {
+  const id = alloc.allocate("item", asset.name);
+  nameIndex.addEntity(asset.name, id);
+  const locationId = nameIndex.resolveLocationId(asset.place);
+  const actorId = nameIndex.resolveActorId(asset.heldBy);
+  const isSecretlyCritical = asset.status
+    .toLowerCase()
+    .includes("secretly critical");
+  const desc = formatAssetDescription(asset);
+  if (isSecretlyCritical) {
+    recordSecretlyCriticalItem(
+      asset.name,
+      desc,
+      id,
+      locationId,
+      actorId,
+      alloc,
+      extraSecrets,
+    );
+  }
+  const item: AdventureJsonItem = {
+    id,
+    name: asset.name,
+    summary: isSecretlyCritical
+      ? "Key scenario object located in play."
+      : asset.status.trim() || asset.name,
+    visibility: "player-visible",
+    epistemicStatus: "explicit",
+  };
+  if (desc) item.description = desc;
+  if (locationId) item.locationId = locationId;
+  if (actorId) item.actorId = actorId;
+  if (isSecretlyCritical) item.fieldVisibility = { description: "gm-only" };
+  return item;
 }
 
 /** Compile scenario lockedTruth assets into items, masking "secretly critical" status. */
@@ -249,49 +338,5 @@ export function compileItems(
 ): AdventureJsonItem[] {
   return scenario.lockedTruth.assets
     .filter((a) => a.name.trim())
-    .map((asset) => {
-      const id = alloc.allocate("item", asset.name);
-      nameIndex.addEntity(asset.name, id);
-      const locationId = nameIndex.resolveLocationId(asset.place);
-      const actorId = nameIndex.resolveActorId(asset.heldBy);
-      const isSecretlyCritical = asset.status
-        .toLowerCase()
-        .includes("secretly critical");
-      const summary = isSecretlyCritical
-        ? "Key scenario object located in play."
-        : asset.status.trim() || asset.name;
-      const desc = [
-        asset.status.trim(),
-        asset.place.trim() ? `Place: ${asset.place.trim()}` : "",
-        asset.heldBy.trim() ? `Held by: ${asset.heldBy.trim()}` : "",
-      ]
-        .filter(Boolean)
-        .join(" | ");
-      if (isSecretlyCritical) {
-        extraSecrets.push({
-          id: alloc.allocate("secret", `asset-${id}`),
-          text: `${asset.name}: ${desc}`,
-          relatedEntityIds: [
-            id,
-            ...(locationId ? [locationId] : []),
-            ...(actorId ? [actorId] : []),
-          ],
-          visibility: "gm-only",
-          epistemicStatus: "explicit",
-        });
-      }
-      return {
-        id,
-        name: asset.name,
-        summary,
-        ...(desc ? { description: desc } : {}),
-        ...(locationId ? { locationId } : {}),
-        ...(actorId ? { actorId } : {}),
-        visibility: "player-visible",
-        ...(isSecretlyCritical
-          ? { fieldVisibility: { description: "gm-only" as const } }
-          : {}),
-        epistemicStatus: "explicit",
-      };
-    });
+    .map((asset) => compileSingleItem(asset, alloc, nameIndex, extraSecrets));
 }
