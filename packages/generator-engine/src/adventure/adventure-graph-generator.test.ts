@@ -439,4 +439,47 @@ describe("semantic Adventure Canvas conversion (Phase 1)", () => {
       ),
     ).toBe(false);
   });
+
+  it("suppresses key-behind-lock warnings when at least one requires key is reachable outside the lock", () => {
+    const fakeClock = { now: () => 1234567890 };
+    const doc = generateAdventureGraphTopology(
+      MOCK_ADVENTURE_OUTPUT,
+      fakeClock,
+    );
+    const loc0 = doc.nodes.find((n) => n.id === "node-loc-0")!;
+    const loc1 = doc.nodes.find((n) => n.id === "node-loc-1")!;
+    const npc0 = doc.nodes.find((n) => n.id === "node-npc-0")!;
+    const clue0 = doc.nodes.find((n) => n.id === "node-clue-0")!;
+    doc.edges.push(
+      {
+        id: "edge-loc0-npc0",
+        source: loc0.id,
+        target: npc0.id,
+        type: "leads_to",
+      },
+      {
+        id: "edge-loc1-req-npc0",
+        source: loc1.id,
+        target: npc0.id,
+        type: "requires",
+      },
+      {
+        id: "edge-loc1-holds-clue0",
+        source: loc1.id,
+        target: clue0.id,
+        type: "holds_clue",
+      },
+      {
+        id: "edge-loc1-req-clue0",
+        source: loc1.id,
+        target: clue0.id,
+        type: "requires",
+      },
+    );
+
+    const warnings = validateAdventureGraph(doc);
+    expect(warnings.some((w) => w.message.includes("Key-Behind-Lock"))).toBe(
+      false,
+    );
+  });
 });

@@ -2,6 +2,7 @@
  * Playability Invariant Analyzer for AdventureScenarioGraph (Phase 1).
  */
 
+import { normName } from "../adventure-name";
 import type { AdventureEdgeType } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import type {
@@ -42,14 +43,30 @@ function bfsSkippingNode(
 }
 
 function buildRequiresMap(
+  nodes: readonly AdventureScenarioNode[],
   edges: readonly AdventureScenarioEdge[],
 ): Map<string, string[]> {
   const map = new Map<string, string[]>();
+  const addReq = (fromId: string, toId: string) => {
+    const list = map.get(fromId) ?? [];
+    if (!list.includes(toId)) {
+      list.push(toId);
+      map.set(fromId, list);
+    }
+  };
   for (const e of edges) {
     if (e.type !== "requires") continue;
-    const list = map.get(e.from) ?? [];
-    list.push(e.to);
-    map.set(e.from, list);
+    addReq(e.from, e.to);
+  }
+  const npcNodes = nodes.filter((n) => n.kind === "npc");
+  for (const loc of nodes) {
+    if (loc.kind !== "location" || !loc.gatedBy?.trim()) continue;
+    const gateNorm = normName(loc.gatedBy);
+    for (const npc of npcNodes) {
+      if (gateNorm && gateNorm === normName(npc.title)) {
+        addReq(loc.id, npc.id);
+      }
+    }
   }
   return map;
 }
@@ -103,6 +120,9 @@ function collectSoftlockCycles(
     const loc = nodeMap.get(locId);
     if (!loc) continue;
     const withoutLoc = bfsSkippingNode(graph.edges, situationId, locId);
+    if (reqs.some((reqId) => withoutLoc.has(reqId) && visited.has(reqId))) {
+      continue;
+    }
     for (const reqId of reqs) {
       if (withoutLoc.has(reqId) && visited.has(reqId)) continue;
       const blockerTitle = nodeMap.get(reqId)?.title ?? reqId;
@@ -276,7 +296,7 @@ export function analyzeScenarioGraph(
 
   const locationNodes = graph.nodes.filter((n) => n.kind === "location");
   const npcNodes = graph.nodes.filter((n) => n.kind === "npc");
-  const requiresByNode = buildRequiresMap(graph.edges);
+  const requiresByNode = buildRequiresMap(graph.nodes, graph.edges);
   const entryLocationIds = locationNodes
     .filter(
       (l) =>

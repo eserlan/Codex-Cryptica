@@ -110,17 +110,28 @@ function collectKeyBehindLockWarnings(
 ): AdventureGraphValidationWarning[] {
   if (!situationId) return [];
   const warnings: AdventureGraphValidationWarning[] = [];
+  const requiresBySource = new Map<string, AdventureEdge[]>();
   for (const edge of edges) {
     if (edge.type !== "requires") continue;
-    const lockedNode = nodeById.get(edge.source);
-    const keyNode = nodeById.get(edge.target);
-    if (!lockedNode || !keyNode) continue;
+    const list = requiresBySource.get(edge.source) ?? [];
+    list.push(edge);
+    requiresBySource.set(edge.source, list);
+  }
+  for (const [sourceId, reqEdges] of requiresBySource.entries()) {
+    const lockedNode = nodeById.get(sourceId);
+    if (!lockedNode) continue;
     const reachableWithoutLock = bfsReachable(
       situationId,
       edges,
       lockedNode.id,
     );
-    if (!reachableWithoutLock.has(keyNode.id)) {
+    const hasReachableKey = reqEdges.some(
+      (e) => nodeById.has(e.target) && reachableWithoutLock.has(e.target),
+    );
+    if (hasReachableKey) continue;
+    for (const edge of reqEdges) {
+      const keyNode = nodeById.get(edge.target);
+      if (!keyNode) continue;
       warnings.push({
         id: `warn-key-behind-lock-${edge.id}`,
         nodeId: lockedNode.id,

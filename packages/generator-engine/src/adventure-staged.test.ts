@@ -1188,4 +1188,113 @@ describe("Phase 1 graph-first staged validation", () => {
     );
     expect(check.hard.some((h) => h.includes("write 5-6 npcs"))).toBe(true);
   });
+
+  it("accepts an actor-key route without repair when a reachable NPC holds leverage opening the gated location", async () => {
+    const actorKeyCast: Json = {
+      ...CAST,
+      npcs: [
+        npc("Oren Pell", {
+          operatesAt: "Weir Mill",
+          opposes: "Mira Tallow",
+          agenda: "Seize the ford toll monopoly",
+        }),
+        {
+          ...npc("Mira Tallow", {
+            operatesAt: "Lantern Toll-House",
+            opposes: "Sera Rook",
+            agenda: "Expose the guild to the magistrate",
+          }),
+          leverage: "Holds the Sluice Key and can unlock Weir Mill.",
+        },
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+          agenda: "Break both factions and claim the ferry charter",
+        }),
+      ],
+    };
+    const actorKeyConsequences: Json = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...entry("Sluice Ledger", ["Lantern Toll-House", "Mira Tallow"]),
+          foundAt: ["Lantern Toll-House"],
+          opens: "Mira Tallow",
+        },
+        {
+          ...entry("Clerk's Ink", ["Ferry Causeway", "Mira Tallow"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Mira Tallow",
+        },
+        {
+          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+      ],
+    };
+    const { result, stats } = await run(
+      fakeModel({ 2: [actorKeyCast], 3: [actorKeyConsequences] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats?.outcome).toBe("staged");
+    expect(stats?.repairedStages ?? []).not.toContain("consequences");
+    expect(
+      result!.output.adventureGraph!.edges.some(
+        (e) => e.from === "loc-2" && e.to === "npc-1" && e.type === "requires",
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects and repairs when the only NPC gate key operates inside the gated location", async () => {
+    const trappedActorCast: Json = {
+      ...CAST,
+      npcs: [
+        {
+          ...npc("Oren Pell", {
+            operatesAt: "Weir Mill",
+            opposes: "Mira Tallow",
+            agenda: "Seize the ford toll monopoly",
+          }),
+          leverage: "Holds the Sluice Key to unlock Weir Mill.",
+        },
+        npc("Mira Tallow", {
+          operatesAt: "Lantern Toll-House",
+          opposes: "Sera Rook",
+          agenda: "Expose the guild to the magistrate",
+        }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+          agenda: "Break both factions and claim the ferry charter",
+        }),
+      ],
+    };
+    const trappedConsequences: Json = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...entry("Sluice Ledger", ["Lantern Toll-House"]),
+          foundAt: ["Lantern Toll-House"],
+          opens: "Mira Tallow",
+        },
+        {
+          ...entry("Clerk's Ink", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+        {
+          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+      ],
+    };
+    const { result, stats, sent } = await run(
+      fakeModel({ 2: [trappedActorCast], 3: [trappedConsequences] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats?.repairedStages).toContain("consequences");
+    expect(lastOf(sent, 3).message).toMatch(/softlock|unreachable/i);
+  });
 });

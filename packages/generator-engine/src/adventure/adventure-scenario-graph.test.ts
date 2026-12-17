@@ -405,4 +405,202 @@ Curfew falls over The Weeping Salt-Bazaar.
       ),
     ).toBe(true);
   });
+
+  it("wires reachable NPC gate keys via leverage or gatedBy and unlocks the gated location", () => {
+    const graph = buildScenarioGraphFromStages(
+      { title: "The Harbor Bribe" },
+      {
+        keyLocations: [
+          {
+            name: "Ash Pier",
+            isEntry: true,
+            connectsTo: ["Vault of Tides"],
+          },
+          {
+            name: "Vault of Tides",
+            gatedBy: "Tide-Gate Pass",
+            connectsTo: [],
+          },
+        ],
+        npcs: [
+          {
+            name: "Captain Vael",
+            operatesAt: "Ash Pier",
+            opposes: "Broker Tovin",
+            agenda: "Sell harbor passes",
+            leverage: "Holds the Tide-Gate Pass to unlock Vault of Tides",
+          },
+          {
+            name: "Broker Tovin",
+            operatesAt: "Vault of Tides",
+            opposes: "Captain Vael",
+            agenda: "Control the vault",
+          },
+        ],
+      },
+      {
+        discoveries: [
+          {
+            title: "Dock Rumor",
+            foundAt: ["Ash Pier"],
+            opens: "Captain Vael",
+          },
+        ],
+        climaxSetPieces: [
+          { title: "Vault Showdown", location: "Vault of Tides" },
+        ],
+        outcomes: [{ title: "Vault Opened", involves: ["Vault of Tides"] }],
+      },
+    );
+
+    expect(
+      graph.edges.some(
+        (e) => e.from === "loc-1" && e.to === "npc-0" && e.type === "requires",
+      ),
+    ).toBe(true);
+
+    const analysis = analyzeScenarioGraph(graph);
+    expect(analysis.hard).toEqual([]);
+    expect(analysis.unreachableNodeIds).toEqual([]);
+    expect(analysis.softlockCycles).toEqual([]);
+  });
+
+  it("rejects actor-key softlocks when the key NPC operates inside the gated location", () => {
+    const graph = buildScenarioGraphFromStages(
+      { title: "Locked Inside" },
+      {
+        keyLocations: [
+          {
+            name: "Ash Pier",
+            isEntry: true,
+            connectsTo: ["Vault of Tides"],
+          },
+          {
+            name: "Vault of Tides",
+            gatedBy: "Broker Tovin",
+            connectsTo: [],
+          },
+        ],
+        npcs: [
+          {
+            name: "Broker Tovin",
+            operatesAt: "Vault of Tides",
+            agenda: "Hold the vault",
+          },
+        ],
+      },
+      {
+        discoveries: [],
+        climaxSetPieces: [
+          { title: "Vault Showdown", location: "Vault of Tides" },
+        ],
+        outcomes: [{ title: "Vault Opened", involves: ["Vault of Tides"] }],
+      },
+    );
+
+    const analysis = analyzeScenarioGraph(graph);
+    expect(analysis.softlockCycles.length).toBeGreaterThan(0);
+    expect(analysis.hard.some((h) => /softlock|key-behind-lock/i.test(h))).toBe(
+      true,
+    );
+    expect(analysis.unreachableNodeIds).toContain("loc-1");
+  });
+
+  it("does not treat a possessive item gate (e.g. 'Captain Vael's Seal') as satisfied by the NPC alone", () => {
+    const graph = buildScenarioGraphFromStages(
+      { title: "Possessive Gate" },
+      {
+        keyLocations: [
+          {
+            name: "Ash Pier",
+            isEntry: true,
+            connectsTo: ["Vault of Tides"],
+          },
+          {
+            name: "Vault of Tides",
+            gatedBy: "Captain Vael's Seal",
+            connectsTo: [],
+          },
+        ],
+        npcs: [
+          {
+            name: "Captain Vael",
+            operatesAt: "Ash Pier",
+            agenda: "Protect the harbor",
+            leverage: "Needs naval backing",
+          },
+        ],
+      },
+      {
+        discoveries: [
+          {
+            title: "Captain Vael's Seal",
+            foundAt: ["Vault of Tides"],
+            opens: "Vault of Tides",
+          },
+        ],
+        climaxSetPieces: [
+          { title: "Vault Showdown", location: "Vault of Tides" },
+        ],
+        outcomes: [{ title: "Vault Opened", involves: ["Vault of Tides"] }],
+      },
+    );
+
+    const analysis = analyzeScenarioGraph(graph);
+    expect(analysis.softlockCycles.length).toBeGreaterThan(0);
+    expect(analysis.unreachableNodeIds).toContain("loc-1");
+  });
+
+  it("evaluates an NPC named in gatedBy via their reachable operatesAt base in analyzeScenarioGraph", () => {
+    const graph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "Direct Actor Gate",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Ash Pier",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "loc-1",
+          kind: "location",
+          title: "Vault of Tides",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+          gatedBy: "Captain Vael",
+          isCrucible: true,
+        },
+        {
+          id: "npc-0",
+          kind: "npc",
+          title: "Captain Vael",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          agenda: "Guard the vault",
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "loc-1", type: "leads_to" },
+        { from: "loc-0", to: "npc-0", type: "leads_to" },
+      ],
+    };
+
+    const analysis = analyzeScenarioGraph(graph);
+    expect(analysis.hard).toEqual([]);
+    expect(analysis.unreachableNodeIds).toEqual([]);
+    expect(analysis.softlockCycles).toEqual([]);
+  });
 });

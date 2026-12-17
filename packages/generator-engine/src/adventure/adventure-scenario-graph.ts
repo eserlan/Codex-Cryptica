@@ -13,6 +13,7 @@
 
 import { asArray, asRecord } from "../llm-response-utils";
 import {
+  normName,
   sameName,
   trimmedText as text,
   trimmedTexts as texts,
@@ -167,6 +168,34 @@ function findNodeByName(
   );
 }
 
+const UNLOCK_ACTION_RE =
+  /\b(open\w*|unlock\w*|access|enter|entry|passage|route|bypass|admit\w*|clearance|key|seal|pass|gate\w*|smuggl\w*|escort\w*|grant\w*|allow\w*|control\w*|command\w*|guard\w*)\b/i;
+
+function mentionsPhrase(haystack: string, target: string): boolean {
+  const h = normName(haystack);
+  const t = normName(target);
+  return t.length >= 3 && ` ${h} `.includes(` ${t} `);
+}
+
+function npcOpensGatedLocation(
+  rawNpc: Json,
+  npcNode: AdventureScenarioNode,
+  locNode: AdventureScenarioNode,
+): boolean {
+  const gatedBy = locNode.gatedBy?.trim();
+  if (!gatedBy) return false;
+  if (normName(gatedBy) === normName(npcNode.title)) return true;
+  if (!/'s\b|s'\b/i.test(gatedBy) && mentionsPhrase(gatedBy, npcNode.title)) {
+    return true;
+  }
+  const combined = `${text(rawNpc.leverage)} ${text(rawNpc.secret)}`.trim();
+  if (!combined) return false;
+  if (mentionsPhrase(combined, gatedBy)) return true;
+  return (
+    mentionsPhrase(combined, locNode.title) && UNLOCK_ACTION_RE.test(combined)
+  );
+}
+
 /**
  * Build an AdventureScenarioGraph directly from Stage 1–3 structured JSON.
  */
@@ -259,6 +288,28 @@ export function buildScenarioGraphFromStages(
     toNpcNode(npc, idx, locationNodes, edges),
   );
   nodes.push(...npcNodes);
+
+  // NPC gate keys (when gatedBy or NPC leverage/secret opens a gated location)
+  for (const locNode of locationNodes) {
+    if (!locNode.gatedBy?.trim()) continue;
+    rawNpcs.forEach((rawNpc, idx) => {
+      const npcNode = npcNodes[idx];
+      if (npcNode && npcOpensGatedLocation(rawNpc, npcNode, locNode)) {
+        addUniqueEdge(edges, {
+          from: npcNode.id,
+          to: locNode.id,
+          type: "leads_to",
+          label: "opens",
+        });
+        addUniqueEdge(edges, {
+          from: locNode.id,
+          to: npcNode.id,
+          type: "requires",
+          label: "requires",
+        });
+      }
+    });
+  }
 
   // NPC opposes web
   rawNpcs.forEach((npc, idx) => {
