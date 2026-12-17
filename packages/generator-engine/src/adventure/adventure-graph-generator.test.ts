@@ -232,6 +232,75 @@ describe("validateAdventureGraph", () => {
       ),
     ).toBe(true);
   });
+
+  it("does not emit false-positive bottleneck warnings when no outcome is reachable from the situation", () => {
+    const fakeClock = { now: () => 1234567890 };
+    const doc = generateAdventureGraphTopology(
+      MOCK_ADVENTURE_OUTPUT,
+      fakeClock,
+    );
+    const situation = doc.nodes.find((n) => n.type === "situation")!;
+    const loc0 = doc.nodes.find((n) => n.id === "node-loc-0")!;
+    const loc1 = doc.nodes.find((n) => n.id === "node-loc-1")!;
+    const outcome0 = doc.nodes.find((n) => n.id === "node-outcome-0")!;
+
+    const disconnectedMulti = {
+      ...doc,
+      nodes: [situation, loc0, loc1, outcome0],
+      edges: [
+        {
+          id: "e1",
+          source: situation.id,
+          target: loc0.id,
+          type: "leads_to" as const,
+        },
+      ],
+    };
+    const multiWarnings = validateAdventureGraph(disconnectedMulti);
+    expect(multiWarnings.some((w) => w.id.startsWith("warn-bottleneck-"))).toBe(
+      false,
+    );
+    expect(
+      multiWarnings.some((w) => w.id.startsWith("warn-unreachable-outcome-")),
+    ).toBe(true);
+
+    const disconnectedSingle = {
+      ...doc,
+      nodes: [situation, loc0, outcome0],
+      edges: [],
+    };
+    const singleWarnings = validateAdventureGraph(disconnectedSingle);
+    expect(
+      singleWarnings.some((w) => w.id.startsWith("warn-bottleneck-")),
+    ).toBe(false);
+    expect(
+      singleWarnings.some((w) => w.id.startsWith("warn-unreachable-outcome-")),
+    ).toBe(true);
+
+    const connectedSingle = {
+      ...disconnectedSingle,
+      edges: [
+        {
+          id: "e-in",
+          source: situation.id,
+          target: loc0.id,
+          type: "leads_to" as const,
+        },
+        {
+          id: "e-out",
+          source: loc0.id,
+          target: outcome0.id,
+          type: "resolves_to" as const,
+        },
+      ],
+    };
+    const connectedSingleWarnings = validateAdventureGraph(connectedSingle);
+    expect(
+      connectedSingleWarnings.some((w) =>
+        w.message.includes("Single Bottleneck"),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("semantic Adventure Canvas conversion (Phase 1)", () => {

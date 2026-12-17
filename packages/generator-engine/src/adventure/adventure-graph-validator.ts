@@ -148,33 +148,29 @@ function collectBottleneckWarnings(
   nodes: readonly AdventureNode[],
   edges: readonly AdventureEdge[],
   situationId: string | undefined,
+  reachableFromSit: Set<string> | null,
 ): AdventureGraphValidationWarning[] {
+  if (!situationId || !reachableFromSit) return [];
   const locationNodes = nodes.filter((n) => n.type === "location");
-  const outcomeNodes = nodes.filter((n) => n.type === "outcome");
-  if (outcomeNodes.length === 0 || locationNodes.length === 0) return [];
-  if (locationNodes.length === 1) {
-    const singleLoc = locationNodes[0];
-    return [
-      {
-        id: `warn-bottleneck-${singleLoc.id}`,
-        nodeId: singleLoc.id,
-        severity: "info",
-        message: `Single Bottleneck: '${singleLoc.data.title}' is the only location connecting the situation to outcomes. Consider adding an alternate route.`,
-      },
-    ];
-  }
-  if (!situationId) return [];
+  const reachableOutcomeIds = nodes
+    .filter((n) => n.type === "outcome" && reachableFromSit.has(n.id))
+    .map((n) => n.id);
+  if (locationNodes.length === 0 || reachableOutcomeIds.length === 0) return [];
   const warnings: AdventureGraphValidationWarning[] = [];
   for (const loc of locationNodes) {
     const reachableWithoutLoc = bfsReachable(situationId, edges, loc.id);
-    if (!outcomeNodes.some((o) => reachableWithoutLoc.has(o.id))) {
-      warnings.push({
-        id: `warn-bottleneck-${loc.id}`,
-        nodeId: loc.id,
-        severity: "info",
-        message: `Cut-Vertex Bottleneck: '${loc.data.title}' is a single point of failure separating the situation from all outcomes. Consider adding an alternate route.`,
-      });
+    if (reachableOutcomeIds.some((oId) => reachableWithoutLoc.has(oId))) {
+      continue;
     }
+    warnings.push({
+      id: `warn-bottleneck-${loc.id}`,
+      nodeId: loc.id,
+      severity: "info",
+      message:
+        locationNodes.length === 1
+          ? `Single Bottleneck: '${loc.data.title}' is the only location connecting the situation to outcomes. Consider adding an alternate route.`
+          : `Cut-Vertex Bottleneck: '${loc.data.title}' is a single point of failure separating the situation from all outcomes. Consider adding an alternate route.`,
+    });
   }
   return warnings;
 }
@@ -210,6 +206,11 @@ export function validateAdventureGraph(
       reachableFromSit,
     ),
     ...collectKeyBehindLockWarnings(situationNode?.id, edges, nodeById),
-    ...collectBottleneckWarnings(nodes, edges, situationNode?.id),
+    ...collectBottleneckWarnings(
+      nodes,
+      edges,
+      situationNode?.id,
+      reachableFromSit,
+    ),
   ];
 }
