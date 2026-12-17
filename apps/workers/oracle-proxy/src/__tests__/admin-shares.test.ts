@@ -633,4 +633,74 @@ describe("admin shares routes (/api/admin/shares)", () => {
       sqlite.close();
     }
   });
+
+  it("applies partial admin updates so concurrent feature and hide writes do not clobber each other", async () => {
+    const { env, sqlite } = createEnv();
+    try {
+      seedShare(sqlite, {
+        shareId: "npc-race-111111",
+        isPublic: 1,
+        moderationStatus: "approved",
+        featured: 0,
+      });
+
+      const basePrepare = env.ANSWER_AGGREGATES!.prepare;
+      let interleavedHide = false;
+      const racingEnv: AdminArtworkEnv = {
+        ...env,
+        ANSWER_AGGREGATES: {
+          prepare(query: string) {
+            const stmt = basePrepare(query);
+            if (
+              !interleavedHide &&
+              query.startsWith("UPDATE generator_shares")
+            ) {
+              interleavedHide = true;
+              return {
+                bind: (...values: unknown[]) => ({
+                  run: async () => {
+                    // Interleaved admin hide arrives after feature-only PATCH read 'approved'.
+                    sqlite
+                      .prepare(
+                        "UPDATE generator_shares SET moderation_status = 'hidden' WHERE share_id = ?",
+                      )
+                      .run("npc-race-111111");
+                    return stmt.bind(...values).run();
+                  },
+                  all: stmt.bind(...values).all,
+                }),
+              };
+            }
+            return stmt;
+          },
+        },
+      };
+
+      const res = await call(
+        racingEnv,
+        "PATCH",
+        "/api/admin/shares/npc-race-111111",
+        ADMIN_TOKEN,
+        { featured: true },
+      );
+      expect(res.status).toBe(200);
+      expect(AdminShareModerateResponseSchema.parse(res.body)).toMatchObject({
+        shareId: "npc-race-111111",
+        moderationStatus: "hidden",
+        featured: true,
+      });
+
+      const row = sqlite
+        .prepare(
+          "SELECT moderation_status, featured FROM generator_shares WHERE share_id = ?",
+        )
+        .get("npc-race-111111") as {
+        moderation_status: string;
+        featured: number;
+      };
+      expect(row).toEqual({ moderation_status: "hidden", featured: 1 });
+    } finally {
+      sqlite.close();
+    }
+  });
 });

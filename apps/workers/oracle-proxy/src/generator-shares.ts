@@ -160,17 +160,6 @@ export async function handleGetGeneratorShare(
   return publicShareResponse(legacy.share);
 }
 
-function resolvePatchedModerationStatus(
-  currentStatus: ShareModerationStatus,
-  isPublic: boolean,
-): ShareModerationStatus {
-  if (currentStatus === "hidden") return "hidden";
-  if (!isPublic) return "none";
-  return currentStatus === "approved"
-    ? "approved"
-    : INITIAL_OPT_IN_MODERATION_STATUS;
-}
-
 /** PATCH /api/generator-shares/:shareId — updates public gallery opt-in using the creator token. */
 async function handlePatchGeneratorShare(
   request: Request,
@@ -211,28 +200,48 @@ async function handlePatchGeneratorShare(
     );
   }
 
-  const nextModerationStatus = resolvePatchedModerationStatus(
-    d1.moderationStatus,
-    isPublic,
-  );
+  const targetNonHiddenStatus: ShareModerationStatus = isPublic
+    ? INITIAL_OPT_IN_MODERATION_STATUS
+    : "none";
 
+  // Atomically preserve admin-hidden moderation_status at SQL update time so
+  // concurrent moderation between read and write cannot be overwritten.
   const updateRes = (await d1.db
     .prepare(
       `UPDATE generator_shares
-       SET is_public = ?1, moderation_status = ?2
+       SET is_public = ?1,
+           moderation_status = CASE
+             WHEN moderation_status = 'hidden' THEN 'hidden'
+             ELSE ?2
+           END
        WHERE share_id = ?3 AND revoked_at IS NULL`,
     )
-    .bind(isPublic ? 1 : 0, nextModerationStatus, shareId)
+    .bind(isPublic ? 1 : 0, targetNonHiddenStatus, shareId)
     .run()) as { meta?: { changes?: number } } | undefined;
 
   if (updateRes?.meta?.changes === 0) {
     return shareJson(request, { error: { message: "Share not found" } }, 404);
   }
 
+  const { results } = await d1.db
+    .prepare(
+      `SELECT is_public, moderation_status
+       FROM generator_shares
+       WHERE share_id = ?1 AND revoked_at IS NULL
+       LIMIT 1`,
+    )
+    .bind(shareId)
+    .all<{ is_public: number; moderation_status: ShareModerationStatus }>();
+
+  const committed = results[0];
+  if (!committed) {
+    return shareJson(request, { error: { message: "Share not found" } }, 404);
+  }
+
   return shareJson(request, {
     shareId,
-    isPublic,
-    moderationStatus: nextModerationStatus,
+    isPublic: Boolean(committed.is_public),
+    moderationStatus: committed.moderation_status ?? "none",
   });
 }
 

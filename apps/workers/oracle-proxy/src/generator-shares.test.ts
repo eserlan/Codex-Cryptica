@@ -982,4 +982,78 @@ describe("generator share worker handlers", () => {
       sqlite.close();
     }
   });
+
+  it("preserves admin hidden moderation_status atomically if admin hides between creator read and write", async () => {
+    const { env, sqlite } = createTestEnv();
+    try {
+      const createdRes = await handleCreateGeneratorShare(
+        request("POST", "/api/generator-shares", payload),
+        env,
+        { randomBytes: () => Uint8Array.from([0xaa, 0xbb, 0xcc]) },
+      );
+      const created = (await createdRes.json()) as {
+        share: { shareId: string };
+        managementToken: string;
+      };
+      const shareId = created.share.shareId;
+
+      const basePrepare = env.ANSWER_AGGREGATES.prepare;
+      let interleavedAdminHide = false;
+      const racingDb = {
+        prepare(query: string) {
+          const stmt = basePrepare(query);
+          if (
+            !interleavedAdminHide &&
+            query.startsWith("UPDATE generator_shares")
+          ) {
+            interleavedAdminHide = true;
+            return {
+              bind: (...values: unknown[]) => ({
+                run: async () => {
+                  // Admin hides the share after creator PATCH read the prior 'none' status.
+                  sqlite
+                    .prepare(
+                      "UPDATE generator_shares SET moderation_status = 'hidden' WHERE share_id = ?",
+                    )
+                    .run(shareId);
+                  return stmt.bind(...values).run();
+                },
+                all: stmt.bind(...values).all,
+              }),
+            };
+          }
+          return stmt;
+        },
+      };
+
+      const patchRes = await handleGeneratorSharesRoute(
+        request(
+          "PATCH",
+          `/api/generator-shares/${shareId}`,
+          { isPublic: true },
+          created.managementToken,
+        ),
+        { ...env, ANSWER_AGGREGATES: racingDb } as any,
+        `/api/generator-shares/${shareId}`,
+      );
+      expect(patchRes?.status).toBe(200);
+      expect(await patchRes?.json()).toMatchObject({
+        shareId,
+        isPublic: true,
+        moderationStatus: "hidden",
+      });
+
+      const galleryRes = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public"),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      const gallery = PublicShareGalleryResponseSchema.parse(
+        await galleryRes?.json(),
+      );
+      expect(gallery.items).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

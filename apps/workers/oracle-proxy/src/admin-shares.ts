@@ -293,28 +293,55 @@ interface ModerationRow {
   is_public: number;
   moderation_status: ShareModerationStatus;
   featured: number;
+  moderated_at: string | null;
 }
 
-function resolveModerationUpdate(
-  existing: ModerationRow,
+function buildPartialModerationUpdate(
+  shareId: string,
   patch: AdminShareModerationPatch,
+  moderatedAt: string,
 ) {
-  const moderationStatus: ShareModerationStatus =
-    patch.moderationStatus ?? existing.moderation_status ?? "none";
-  const featured =
-    patch.featured !== undefined
-      ? Boolean(patch.featured)
-      : Boolean(existing.featured);
+  const setClauses: string[] = [];
+  const bindings: unknown[] = [];
   const actions: AdminAuditAction[] = [];
+
   if (patch.moderationStatus !== undefined) {
+    setClauses.push("moderation_status = ?");
+    bindings.push(patch.moderationStatus);
     actions.push(
       patch.moderationStatus === "approved" ? "share.approve" : "share.hide",
     );
   }
   if (patch.featured !== undefined) {
+    setClauses.push("featured = ?");
+    bindings.push(patch.featured ? 1 : 0);
     actions.push(patch.featured ? "share.feature" : "share.unfeature");
   }
-  return { moderationStatus, featured, actions };
+
+  setClauses.push("moderated_at = ?");
+  bindings.push(moderatedAt, shareId);
+
+  return {
+    sql: `UPDATE generator_shares SET ${setClauses.join(", ")} WHERE share_id = ? AND revoked_at IS NULL`,
+    bindings,
+    actions,
+  };
+}
+
+async function loadModerationRow(
+  db: D1DatabaseLike,
+  shareId: string,
+): Promise<ModerationRow | undefined> {
+  const { results } = await db
+    .prepare(
+      `SELECT share_id, revoked_at, is_public, moderation_status, featured, moderated_at
+       FROM generator_shares
+       WHERE share_id = ?1
+       LIMIT 1`,
+    )
+    .bind(shareId)
+    .all<ModerationRow>();
+  return results[0];
 }
 
 async function recordModerationAudits(
@@ -349,49 +376,37 @@ export async function handleAdminShareModerate(
     return fail(request, "Invalid moderation payload", 400, env);
   }
 
-  const { results } = await db
-    .prepare(
-      `SELECT share_id, revoked_at, is_public, moderation_status, featured
-       FROM generator_shares
-       WHERE share_id = ?1
-       LIMIT 1`,
-    )
-    .bind(shareId)
-    .all<ModerationRow>();
-
-  const existing = results[0];
+  const existing = await loadModerationRow(db, shareId);
   if (!existing) return fail(request, "Not found", 404, env);
   if (existing.revoked_at !== null && existing.revoked_at !== undefined) {
     return fail(request, "Cannot moderate a revoked share", 409, env);
   }
 
-  const { moderationStatus, featured, actions } = resolveModerationUpdate(
-    existing,
-    patch,
-  );
   const moderatedAt = new Date().toISOString();
+  const { sql, bindings, actions } = buildPartialModerationUpdate(
+    shareId,
+    patch,
+    moderatedAt,
+  );
   const updateRes = (await db
-    .prepare(
-      `UPDATE generator_shares
-       SET moderation_status = ?1, featured = ?2, moderated_at = ?3
-       WHERE share_id = ?4 AND revoked_at IS NULL`,
-    )
-    .bind(moderationStatus, featured ? 1 : 0, moderatedAt, shareId)
+    .prepare(sql)
+    .bind(...bindings)
     .run()) as { meta?: { changes?: number } } | undefined;
 
   if (updateRes?.meta?.changes === 0) {
     return fail(request, "Cannot moderate a revoked share", 409, env);
   }
 
+  const committed = (await loadModerationRow(db, shareId)) ?? existing;
   const auditOk = await recordModerationAudits(env, shareId, actions);
   return withAudit(
     request,
     {
       shareId,
-      isPublic: Boolean(existing.is_public),
-      moderationStatus,
-      featured,
-      moderatedAt,
+      isPublic: Boolean(committed.is_public),
+      moderationStatus: committed.moderation_status ?? "none",
+      featured: Boolean(committed.featured),
+      moderatedAt: committed.moderated_at ?? moderatedAt,
     },
     auditOk,
     env,
