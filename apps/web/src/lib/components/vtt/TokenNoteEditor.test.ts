@@ -17,6 +17,25 @@ function select(textarea: HTMLTextAreaElement, start: number, end: number) {
 }
 
 describe("TokenNoteEditor formatting toolbar", () => {
+  it("shows keyboard focus on every editor action", () => {
+    renderEditor("A note", {
+      onToggleCollapsed: vi.fn(),
+      onSaveToVault: vi.fn(),
+    });
+
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.className).toContain("focus-visible:ring-2");
+    }
+  });
+
+  it("shows keyboard focus on encounter generation", () => {
+    renderEditor("", { onGenerateEncounter: vi.fn() });
+
+    expect(
+      screen.getByTestId("token-note-generate-encounter").className,
+    ).toContain("focus-visible:ring-2");
+  });
+
   it("wraps the selection in bold markers", async () => {
     const { onChange, textarea } = renderEditor("2 goblins arguing");
     select(textarea, 0, 9);
