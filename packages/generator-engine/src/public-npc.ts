@@ -394,11 +394,7 @@ export function buildNpcPrompt(
   const moralityLabel = moralityAnchor?.label ?? alignment;
   const themeLine = theme ? `- Genre/Theme: ${theme}\n` : "";
   const ancestryLine = isHumanOnly ? "" : `- Ancestry/Race: ${race}\n`;
-  const demographicLine = buildDemographicDirective(
-    role,
-    background,
-    rng,
-  );
+  const demographicLine = buildDemographicDirective(role, background, rng);
 
   const userMessage = `Generate an NPC. Variation seed: ${varianceSeed}.
 ${themeLine}${ancestryLine}- Background: ${background}

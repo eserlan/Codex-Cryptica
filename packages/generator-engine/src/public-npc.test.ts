@@ -286,7 +286,9 @@ describe("buildNpcPrompt", () => {
     expect(explicitRole.userMessage).toMatch(
       /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:young adult|adult in their 30s-50s|older \/ elderly)/,
     );
-    expect(explicitRole.userMessage).not.toMatch(/, (?:young adult|adult in their 30s-50s|older \/ elderly)/);
+    expect(explicitRole.userMessage).not.toMatch(
+      /, (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+    );
 
     const genderRoleAgeBg = buildNpcPrompt(
       {
