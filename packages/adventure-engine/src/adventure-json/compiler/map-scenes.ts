@@ -149,34 +149,80 @@ function compileClimaxScenes(
 
 function addCandidateBranch(
   candidateAdj: Map<string, CandidateBranch[]>,
+  seenTargets: Map<string, Set<string>>,
   from: string,
   to: string | undefined,
   desc: string,
   cond?: string,
 ): void {
   if (!to || from === to) return;
+  let seen = seenTargets.get(from);
+  if (!seen) {
+    seen = new Set<string>();
+    seenTargets.set(from, seen);
+  }
+  if (seen.has(to)) return;
+  seen.add(to);
   const list = candidateAdj.get(from) ?? [];
-  if (!list.some((b) => b.to === to)) list.push({ to, desc, cond });
+  list.push({ to, desc, cond });
   candidateAdj.set(from, list);
+}
+
+function indexEdgesByFrom(
+  edges: CompilableAdventureScenarioDocument["graph"]["edges"],
+): Map<
+  string,
+  CompilableAdventureScenarioDocument["graph"]["edges"][number][]
+> {
+  const byFrom = new Map<
+    string,
+    CompilableAdventureScenarioDocument["graph"]["edges"][number][]
+  >();
+  for (const edge of edges) {
+    const list = byFrom.get(edge.from) ?? [];
+    list.push(edge);
+    byFrom.set(edge.from, list);
+  }
+  return byFrom;
+}
+
+function collectSituationEdges(
+  scenario: CompilableAdventureScenarioDocument,
+  edgesByFrom: ReturnType<typeof indexEdgesByFrom>,
+): CompilableAdventureScenarioDocument["graph"]["edges"][number][] {
+  const sitNodes = scenario.graph.nodes.filter((n) => n.kind === "situation");
+  const sitIds = new Set(
+    sitNodes.length > 0 ? sitNodes.map((n) => n.id) : ["situation"],
+  );
+  const sitEdges: CompilableAdventureScenarioDocument["graph"]["edges"][number][] =
+    [];
+  for (const sitId of sitIds) {
+    for (const edge of edgesByFrom.get(sitId) ?? []) {
+      if (edge.type === "leads_to" || edge.type === "resolves_to") {
+        sitEdges.push(edge);
+      }
+    }
+  }
+  return sitEdges;
 }
 
 function addOpeningSceneCandidates(
   candidateAdj: Map<string, CandidateBranch[]>,
+  seenTargets: Map<string, Set<string>>,
   openingSceneId: string,
   scenario: CompilableAdventureScenarioDocument,
   world: WorldCompilationResult,
   sceneByLocId: Map<string, string>,
+  locationById: Map<string, WorldCompilationResult["locations"][number]>,
+  sitEdges: CompilableAdventureScenarioDocument["graph"]["edges"][number][],
 ): void {
-  const sitEdges = scenario.graph.edges.filter(
-    (e) =>
-      e.from === "situation" &&
-      (e.type === "leads_to" || e.type === "resolves_to"),
-  );
   if (sitEdges.length === 0) {
+    if (scenario.graph.edges.length > 0) return;
     for (const entryLocId of world.entryLocationIds) {
-      const locName = world.locations.find((l) => l.id === entryLocId)?.name;
+      const locName = locationById.get(entryLocId)?.name;
       addCandidateBranch(
         candidateAdj,
+        seenTargets,
         openingSceneId,
         sceneByLocId.get(entryLocId),
         `Enter ${locName ?? "starting area"}.`,
@@ -189,10 +235,11 @@ function addOpeningSceneCandidates(
     const targetSceneId = targetLocId
       ? sceneByLocId.get(targetLocId)
       : undefined;
-    if (!targetSceneId) continue;
-    const name = world.locations.find((l) => l.id === targetLocId)?.name;
+    if (!targetSceneId || !targetLocId) continue;
+    const name = locationById.get(targetLocId)?.name;
     addCandidateBranch(
       candidateAdj,
+      seenTargets,
       openingSceneId,
       targetSceneId,
       `Begin at ${name ?? "entry"}.`,
@@ -202,18 +249,19 @@ function addOpeningSceneCandidates(
 
 function addLocationAndGraphCandidates(
   candidateAdj: Map<string, CandidateBranch[]>,
+  seenTargets: Map<string, Set<string>>,
   scenario: CompilableAdventureScenarioDocument,
   world: WorldCompilationResult,
   sceneByLocId: Map<string, string>,
+  locationById: Map<string, WorldCompilationResult["locations"][number]>,
 ): void {
   for (const loc of world.locations) {
     const fromScene = sceneByLocId.get(loc.id)!;
     for (const conn of loc.connections ?? []) {
-      const targetLoc = world.locations.find(
-        (l) => l.id === conn.targetLocationId,
-      );
+      const targetLoc = locationById.get(conn.targetLocationId);
       addCandidateBranch(
         candidateAdj,
+        seenTargets,
         fromScene,
         sceneByLocId.get(conn.targetLocationId),
         `Travel to ${targetLoc?.name ?? conn.targetLocationId}.`,
@@ -226,10 +274,10 @@ function addLocationAndGraphCandidates(
     const fromLoc = world.locationSourceToId.get(edge.from);
     const toLoc = world.locationSourceToId.get(edge.to);
     if (!fromLoc || !toLoc) continue;
-    const targetName =
-      world.locations.find((l) => l.id === toLoc)?.name ?? toLoc;
+    const targetName = locationById.get(toLoc)?.name ?? toLoc;
     addCandidateBranch(
       candidateAdj,
+      seenTargets,
       sceneByLocId.get(fromLoc)!,
       sceneByLocId.get(toLoc),
       `Proceed to ${targetName}.`,
@@ -242,18 +290,31 @@ function collectSceneCandidates(
   scenario: CompilableAdventureScenarioDocument,
   world: WorldCompilationResult,
   sceneByLocId: Map<string, string>,
+  locationById: Map<string, WorldCompilationResult["locations"][number]>,
+  sitEdges: CompilableAdventureScenarioDocument["graph"]["edges"][number][],
   climaxScenes: AdventureJsonScene[],
   climaxTargetLocIds: Map<string, string | undefined>,
 ): Map<string, CandidateBranch[]> {
   const candidateAdj = new Map<string, CandidateBranch[]>();
+  const seenTargets = new Map<string, Set<string>>();
   addOpeningSceneCandidates(
     candidateAdj,
+    seenTargets,
     openingSceneId,
     scenario,
     world,
     sceneByLocId,
+    locationById,
+    sitEdges,
   );
-  addLocationAndGraphCandidates(candidateAdj, scenario, world, sceneByLocId);
+  addLocationAndGraphCandidates(
+    candidateAdj,
+    seenTargets,
+    scenario,
+    world,
+    sceneByLocId,
+    locationById,
+  );
   const fallbackCrucible = world.crucibleLocationIds[0]
     ? sceneByLocId.get(world.crucibleLocationIds[0])
     : undefined;
@@ -265,6 +326,7 @@ function collectSceneCandidates(
       openingSceneId;
     addCandidateBranch(
       candidateAdj,
+      seenTargets,
       parentSceneId,
       climaxScene.id,
       `Face ${climaxScene.title}.`,
@@ -339,7 +401,13 @@ export function compileScenesAndBranches(
   unresolved: AdventureJsonUnresolved[],
 ): CompiledScenesResult {
   const openingSceneId = alloc.allocate("scene", "opening");
-  const primaryEntryLocId = world.entryLocationIds[0];
+  const locationById = new Map(world.locations.map((l) => [l.id, l]));
+  const edgesByFrom = indexEdgesByFrom(scenario.graph.edges);
+  const sitEdges = collectSituationEdges(scenario, edgesByFrom);
+  const sitLocId = sitEdges
+    .map((e) => world.locationSourceToId.get(e.to))
+    .find(Boolean);
+  const primaryEntryLocId = sitLocId ?? world.entryLocationIds[0];
   const openingReadAloud = scenario.lockedTruth.coldOpen.trim() || undefined;
   const openingSummary =
     scenario.lockedTruth.initialSituation.trim() ||
@@ -371,6 +439,8 @@ export function compileScenesAndBranches(
     scenario,
     world,
     sceneByLocId,
+    locationById,
+    sitEdges,
     climaxScenes,
     climaxTargetLocIds,
   );

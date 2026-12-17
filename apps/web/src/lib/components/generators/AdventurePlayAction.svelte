@@ -166,7 +166,7 @@
   >
     <div class="flex flex-col gap-1">
       <h3 class="text-sm font-bold text-chrome-text">Play with Oracle</h3>
-      <p class="text-xs text-chrome-muted">
+      <p class="text-xs text-chrome-text">
         Save as a validated Adventure JSON v1 module, download offline, or
         quick-start while Oracle keeps GM secrets hidden.
       </p>
@@ -189,10 +189,7 @@
   </div>
 
   {#if isGuest}
-    <p
-      class="text-xs text-chrome-muted"
-      data-testid="adventure-play-guest-note"
-    >
+    <p class="text-xs text-chrome-text" data-testid="adventure-play-guest-note">
       Guest mode is read-only — export <code>.v1.json</code> to keep or import into
       an owner Vault.
     </p>
@@ -209,7 +206,7 @@
   {#if selectedAdventure}
     {@render selectedAdventureCard(selectedAdventure)}
   {:else}
-    <p role="alert" class="text-sm text-chrome-muted">
+    <p role="alert" class="text-sm text-chrome-text">
       This adventure could not be formatted for play with Oracle. Review or
       regenerate the draft.
     </p>

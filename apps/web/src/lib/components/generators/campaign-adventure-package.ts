@@ -29,6 +29,17 @@ export async function exportCampaignAdventureDraftJson(
   return exportAdventurePackageFile(compiled);
 }
 
+function assertVaultScopeActive(
+  vaultStore: Pick<VaultStore, "activeVaultId" | "isGuest">,
+  expectedVaultId: string,
+): void {
+  if (vaultStore.isGuest || vaultStore.activeVaultId !== expectedVaultId) {
+    throw new Error(
+      "The active Vault changed while preparing this adventure. Please try again.",
+    );
+  }
+}
+
 /**
  * Compile a generated modal draft, persist it as an approved Adventure JSON v1
  * module in the owner Vault, and stage it for `/adventure` start.
@@ -50,12 +61,15 @@ export async function saveAndPlayCampaignAdventureModule(options: {
     toCompilableDraftInput(options.draft),
   );
   if (!compiled.ok) throw new Error(compiled.error);
+  assertVaultScopeActive(options.vaultStore, vaultId);
 
   configureAdventureRepository(options.vaultStore);
   const saved = await adventurePackageRepository.saveApprovedJson(
     vaultId,
     compiled.package,
   );
+  assertVaultScopeActive(options.vaultStore, vaultId);
+
   const staged = pendingAdventurePackageService.stageReadyStart(
     saved.package,
     saved.hash,

@@ -1,6 +1,11 @@
 export {
   compileAdventureJsonV1Sync,
   compileAdventureToJsonV1,
+  MAX_COMPILER_GRAPH_EDGES,
+  MAX_COMPILER_GRAPH_NODES,
+  MAX_COMPILER_LOCATIONS,
+  MAX_COMPILER_NPCS,
+  MAX_COMPILER_THREATS,
 } from "./compile";
 export type {
   AdventureCompileInput,

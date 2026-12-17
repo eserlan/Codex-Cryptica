@@ -170,4 +170,39 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
       ).toThrow();
     });
   }
+
+  it("keeps hidden-truth phrases repeated inside threat descriptions out of player-safe retrieval", async () => {
+    const generated = generateAdventureLocal({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+      tone: "Tense & Atmospheric",
+      focus: "Flooded Dock",
+    });
+    const scenario = structuredClone(generated.adventureScenario!);
+    const echoedTruth = scenario.lockedTruth.hiddenTruth.trim();
+    scenario.threats.push({
+      id: "threat-secret-echo",
+      title: "Harbor Enforcers",
+      act: 1,
+      detailState: "detailed",
+      text: `Thugs block the pier. ${echoedTruth}`,
+      involves: [],
+    });
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const guarded = collectGmOnlyStrings(compiled.package);
+    for (const scene of compiled.package.scenes) {
+      const ctx = retrieveAdventureJsonContext(compiled.package, {
+        sceneId: scene.id,
+      });
+      assertNoGmLeak(guarded, ctx.playerSafe, `threat echo ${scene.id}`);
+      expect(ctx.playerSafe).not.toContain(echoedTruth);
+    }
+  });
 });

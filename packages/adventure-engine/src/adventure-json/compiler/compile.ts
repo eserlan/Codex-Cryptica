@@ -34,6 +34,46 @@ import type {
   CompiledAdventureJsonSyncResult,
 } from "./types";
 
+export const MAX_COMPILER_LOCATIONS = 250;
+export const MAX_COMPILER_NPCS = 250;
+export const MAX_COMPILER_THREATS = 250;
+export const MAX_COMPILER_GRAPH_NODES = 1000;
+export const MAX_COMPILER_GRAPH_EDGES = 4000;
+
+function checkRawInputBounds(input: AdventureCompileInput): string | null {
+  if (!input || typeof input !== "object") return null;
+  const wrapped = input as { canvas?: CompilableCanvasInput };
+  if (!wrapped.canvas) return null;
+  if (wrapped.canvas.nodes.length > MAX_COMPILER_GRAPH_NODES) {
+    return `Canvas exceeds maximum compilable node count (${MAX_COMPILER_GRAPH_NODES}).`;
+  }
+  if (wrapped.canvas.edges.length > MAX_COMPILER_GRAPH_EDGES) {
+    return `Canvas exceeds maximum compilable edge count (${MAX_COMPILER_GRAPH_EDGES}).`;
+  }
+  return null;
+}
+
+function checkScenarioBounds(
+  scenario: CompilableAdventureScenarioDocument,
+): string | null {
+  if (scenario.locations.length > MAX_COMPILER_LOCATIONS) {
+    return `Scenario exceeds maximum compilable locations (${MAX_COMPILER_LOCATIONS}).`;
+  }
+  if (scenario.npcs.length > MAX_COMPILER_NPCS) {
+    return `Scenario exceeds maximum compilable NPCs (${MAX_COMPILER_NPCS}).`;
+  }
+  if (scenario.threats.length > MAX_COMPILER_THREATS) {
+    return `Scenario exceeds maximum compilable threats (${MAX_COMPILER_THREATS}).`;
+  }
+  if (scenario.graph.nodes.length > MAX_COMPILER_GRAPH_NODES) {
+    return `Scenario exceeds maximum compilable graph nodes (${MAX_COMPILER_GRAPH_NODES}).`;
+  }
+  if (scenario.graph.edges.length > MAX_COMPILER_GRAPH_EDGES) {
+    return `Scenario exceeds maximum compilable graph edges (${MAX_COMPILER_GRAPH_EDGES}).`;
+  }
+  return null;
+}
+
 function resolveScenarioInput(
   input: AdventureCompileInput,
 ): CompilableAdventureScenarioDocument | null {
@@ -147,12 +187,19 @@ export function compileAdventureJsonV1Sync(
   input: AdventureCompileInput,
   options: AdventureCompileOptions = {},
 ): CompiledAdventureJsonSyncResult {
+  const rawBoundError = checkRawInputBounds(input);
+  if (rawBoundError) return emptyFailure("validation-failed", rawBoundError);
+
   const scenario = resolveScenarioInput(input);
   if (!scenario || !scenario.title.trim()) {
     return emptyFailure(
       "empty-adventure-input",
       "Adventure input has no title or structured scenario content to compile.",
     );
+  }
+  const scenarioBoundError = checkScenarioBounds(scenario);
+  if (scenarioBoundError) {
+    return emptyFailure("validation-failed", scenarioBoundError);
   }
 
   const alloc = new ScopedIdAllocator();

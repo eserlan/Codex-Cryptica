@@ -9,6 +9,7 @@ import {
 import {
   compileAdventureJsonV1Sync,
   compileAdventureToJsonV1,
+  MAX_COMPILER_GRAPH_EDGES,
   type CompilableAdventureScenarioDocument,
   type CompilableCanvasInput,
   type CompilableLegacyMarkdownInput,
@@ -547,7 +548,7 @@ describe("compileAdventureToJsonV1", () => {
           type: "location",
           data: {
             title: "Isolated Crypt",
-            act: 3,
+            act: 1,
             tier: "core",
             description: "An unlinked vault deep beneath the hill.",
           },
@@ -564,9 +565,22 @@ describe("compileAdventureToJsonV1", () => {
 
     expect(validateAdventureJson(result.package).ok).toBe(true);
     expect(result.preflight.status).toBe("valid");
+    const openingBranches = result.package.scenes[0]?.branches ?? [];
+    expect(openingBranches.length).toBe(1);
+    expect(
+      result.package.scenes.find((s) => s.title === "Isolated Crypt")?.id,
+    ).toBeDefined();
+    const orphanScene = result.package.scenes.find(
+      (s) => s.title === "Isolated Crypt",
+    )!;
+    expect(
+      openingBranches.some((b) => b.targetSceneId === orphanScene.id),
+    ).toBe(false);
     expect(
       result.package.unresolved.some(
-        (u) => u.code === "UNKNOWN_SCENE_PROGRESSION",
+        (u) =>
+          u.code === "UNKNOWN_SCENE_PROGRESSION" &&
+          u.relatedEntityId === orphanScene.id,
       ),
     ).toBe(true);
     expect(
@@ -574,6 +588,60 @@ describe("compileAdventureToJsonV1", () => {
         (u) => u.code === "UNRESOLVED_LINK_TARGET",
       ),
     ).toBe(true);
+  });
+
+  it("scrubs hidden-truth phrases echoed in threat descriptions from player-visible encounter context", async () => {
+    const scenario = makeFullScenario();
+    const secretPhrase = scenario.lockedTruth.hiddenTruth.trim();
+    scenario.threats.push({
+      id: "threat-echo",
+      title: "Drowned Bell Patrol",
+      act: 1,
+      detailState: "detailed",
+      text: `Armored wardens guard the causeway. ${secretPhrase}`,
+      involves: ["Silt Landing"],
+    });
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const threatEnc = compiled.package.encounters.find(
+      (e) => e.title === "Drowned Bell Patrol",
+    );
+    expect(threatEnc).toBeDefined();
+    expect(threatEnc!.description).not.toContain(secretPhrase);
+
+    for (const scene of compiled.package.scenes) {
+      const ctx = retrieveAdventureJsonContext(compiled.package, {
+        sceneId: scene.id,
+      });
+      expect(ctx.playerSafe).not.toContain(secretPhrase);
+    }
+  });
+
+  it("rejects oversized graphs exceeding compiler resource bounds before synchronous traversal", async () => {
+    const tooManyEdges = Array.from(
+      { length: MAX_COMPILER_GRAPH_EDGES + 1 },
+      (_, idx) => ({
+        id: `e-${idx}`,
+        source: "sit-1",
+        target: "loc-1",
+        type: "leads_to",
+      }),
+    );
+    const result = await compileAdventureToJsonV1({
+      canvas: {
+        name: "Oversized Canvas",
+        nodes: [{ id: "sit-1", type: "situation", data: { title: "Huge" } }],
+        edges: tooManyEdges,
+      },
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("validation-failed");
+      expect(result.errors[0]?.message).toContain("edge count");
+    }
   });
 
   it("returns structured failure on empty or invalid input without throwing", async () => {

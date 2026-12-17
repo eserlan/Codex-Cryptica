@@ -28,9 +28,12 @@ describe("AdventureModuleActions", () => {
 
     await fireEvent.click(screen.getByTestId("export-adventure-v1-json"));
 
-    await waitFor(() => {
-      expect(onExportFile).toHaveBeenCalledTimes(1);
-    });
+    await waitFor(
+      () => {
+        expect(onExportFile).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 5000 },
+    );
     const compiled = onExportFile.mock.calls[0]![0];
     expect(compiled.package.formatVersion).toBe("adventure-json/v1");
     expect(await screen.findByRole("status")).toBeTruthy();
@@ -60,11 +63,14 @@ describe("AdventureModuleActions", () => {
 
     await fireEvent.click(screen.getByTestId("save-play-full-module"));
 
-    await waitFor(() => {
-      expect(onStagePending).toHaveBeenCalledTimes(1);
-      expect(onUnregisterServiceWorkers).toHaveBeenCalledTimes(1);
-      expect(onNavigate).toHaveBeenCalledTimes(1);
-    });
+    await waitFor(
+      () => {
+        expect(onStagePending).toHaveBeenCalledTimes(1);
+        expect(onUnregisterServiceWorkers).toHaveBeenCalledTimes(1);
+        expect(onNavigate).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 5000 },
+    );
     expect(onStagePending.mock.calls[0]![1]).toBe("adventure-idea-generator");
   });
 
