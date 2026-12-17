@@ -55,16 +55,31 @@ export function canvasNodeTitle(node: CompilableCanvasNode): string {
   );
 }
 
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return val !== null && typeof val === "object" && !Array.isArray(val);
+}
+
 export function isScenarioDoc(
   raw: unknown,
 ): raw is CompilableAdventureScenarioDocument {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  const r = raw as Record<string, unknown>;
+  if (!isPlainRecord(raw)) return false;
+  if (typeof raw.title !== "string" || raw.title.trim().length === 0) {
+    return false;
+  }
+  if (!isPlainRecord(raw.lockedTruth) || !isPlainRecord(raw.graph)) {
+    return false;
+  }
+  const graph = raw.graph;
   return (
-    typeof r.title === "string" &&
-    Array.isArray(r.locations) &&
-    r.lockedTruth !== undefined &&
-    r.graph !== undefined
+    Array.isArray(graph.nodes) &&
+    Array.isArray(graph.edges) &&
+    Array.isArray(raw.locations) &&
+    Array.isArray(raw.npcs) &&
+    Array.isArray(raw.threats) &&
+    Array.isArray(raw.discoveries) &&
+    Array.isArray(raw.escalationBeats) &&
+    Array.isArray(raw.climaxSetPieces) &&
+    Array.isArray(raw.outcomes)
   );
 }
 

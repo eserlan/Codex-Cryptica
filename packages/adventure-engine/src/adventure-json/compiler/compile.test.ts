@@ -596,5 +596,25 @@ describe("compileAdventureToJsonV1", () => {
       expect(badVersion.reason).toBe("validation-failed");
       expect(badVersion.errors.length).toBeGreaterThan(0);
     }
+
+    const malformedCanvasMeta = await compileAdventureToJsonV1({
+      canvas: {
+        name: "Corrupt Metadata Canvas",
+        metadata: {
+          adventureScenario: {
+            title: "Broken",
+            locations: [],
+            lockedTruth: null,
+            graph: {},
+          },
+        },
+        nodes: [],
+        edges: [],
+      },
+    });
+    expect(malformedCanvasMeta.ok).toBe(false);
+    if (!malformedCanvasMeta.ok) {
+      expect(malformedCanvasMeta.reason).toBe("empty-adventure-input");
+    }
   });
 });
