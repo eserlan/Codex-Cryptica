@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { ShareModerationStatusSchema } from "./generator-share";
+import {
+  MAX_GENERATOR_SHARE_ID_LENGTH,
+  ShareModerationStatusSchema,
+} from "./generator-share";
 import { createShareListQueryFields } from "./share-query-helpers";
 
 /**
@@ -143,7 +146,7 @@ export const AdminShareListItemSchema = z
     shareId: z
       .string()
       .min(1)
-      .max(256)
+      .max(MAX_GENERATOR_SHARE_ID_LENGTH)
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i),
     generatorId: z.string().min(1).max(80),
     title: z.string().min(1).max(200),
@@ -186,7 +189,7 @@ export const AdminShareModerateResponseSchema = z
     shareId: z
       .string()
       .min(1)
-      .max(256)
+      .max(MAX_GENERATOR_SHARE_ID_LENGTH)
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i),
     isPublic: z.boolean(),
     moderationStatus: ShareModerationStatusSchema,

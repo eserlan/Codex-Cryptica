@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createOnRequest, onRequest } from "./[shareId]";
 import { DEFAULT_SHARE_OG_IMAGE } from "../../packages/schema/src/generator-share-og";
+import { generateShareId } from "../../apps/workers/oracle-proxy/src/generator-shares-storage";
 
 const PORTRAIT_URL =
   "https://assets.codexcryptica.com/adventure-artwork/npc-fantasy-traveller-02-display-ebc65926c657.webp";
@@ -78,6 +79,28 @@ function makeContext(
 }
 
 describe("functions/share/[shareId] onRequest", () => {
+  it("accepts a maximum-length ID generated for a share", async () => {
+    const shareId = generateShareId(
+      "g".repeat(80),
+      "Long title ".repeat(40),
+      "abcdef",
+    );
+    expect(shareId).toHaveLength(256);
+    const bucketGet = vi.fn().mockResolvedValue({
+      text: async () =>
+        JSON.stringify({
+          shareId,
+          generatorId: "g".repeat(80),
+          title: "Long title",
+        }),
+    });
+    const { context } = makeContext({ shareId, bucketGet });
+
+    await onRequest(context as never);
+
+    expect(bucketGet).toHaveBeenCalledWith(`generator-shares/${shareId}.json`);
+  });
+
   it("injects portrait OG tags from R2 BUCKET and sets no-store + noindex headers", async () => {
     const bucketGet = vi.fn().mockResolvedValue({
       text: async () =>
