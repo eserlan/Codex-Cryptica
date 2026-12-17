@@ -52,6 +52,8 @@
 
 ## 3. Tasks & Execution Sequence (When)
 
+<!-- PR Slice Plan (required if >20 non-mechanical files, spanning >1 UI/persistence surface, or crossing engine + UI + multi-store persistence/export): split into PR 1 (Pure Engine / Contract), PR 2 (Primary UI), PR 3 (Secondary Surface / Persistence), each <= 15-20 non-mechanical files and max 1 UI/persistence surface -->
+
 - [ ] **Task 1: Tests (TDD)** — Add failing unit tests covering happy path and at least one negative/failure path.
 - [ ] **Task 2: Core Logic / Engine** — Implement business logic, state mutations, or store handlers.
 - [ ] **Task 3: UI Integration** — Wire into Svelte 5 components with semantic tokens and Iconify icons.
