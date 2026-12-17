@@ -33,6 +33,9 @@ export const HISTORICAL_TECH_GEAR_RE =
 export const TECH_MEDIEVAL_GEAR_RE =
   /\b(?:chainmail|plate armour|plate armor|wizard hat|spellbook|parchment scroll|doublet|tabard)\b/i;
 
+export const FANTASY_ERA_ANACHRONISM_RE =
+  /\b(?:waist[- ]?coats?|frock[- ]?coats?|tail[- ]?coats?|top[- ]?hats?|cravats?|bow[- ]?ties?|neck[- ]?ties?|breast[- ]?pockets?|pince[- ]nez|monocles?|pocket[- ]?watch(?:es)?|fountain[- ]pens?|ball[- ]?points?|pens?|revolvers?|pistols?|rifles?|shotguns?|muskets?|flintlocks?|holster(?:s|ed)?|zipper(?:s|ed)?)\b/i;
+
 export const BEARD_TERMS_RE =
   /\b(?:beard|bearded|goatee|moustache|mustache|muttonchops|full beard|stubble)\b/i;
 

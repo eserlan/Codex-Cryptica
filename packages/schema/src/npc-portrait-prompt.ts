@@ -9,6 +9,7 @@ import {
   PORTRAIT_ANCESTRY_TOKENS,
   collectIdentityTokens,
   genreStyleBucket,
+  isMedievalFantasyGenre,
   type BuildNpcSubjectTextOptions,
   type NpcIdentityCandidateData,
   type NpcIdentityLlmMessage,
@@ -287,6 +288,12 @@ function resolveRequestedAncestryGuidance(
   return [...seen];
 }
 
+const MEDIEVAL_FANTASY_ERA_RULE =
+  "Medieval-fantasy era discipline (ALL roles): " +
+  "Garments & fastenings must be pre-industrial medieval attire (tunics, laced doublets, tabards, surcoats, cloaks, belted wool/linen/velvet robes or gowns with wide sleeves, leather girdle/belt pouches, buckles, frog closures, or brass clasps) — never 18th/19th-century Victorian/Regency or modern tailoring (waistcoat, frock coat, tailcoat, top hat, cravat, bow tie, necktie, breast pocket, pince-nez, monocle, pocket watch, suit jacket, zipper). " +
+  "Scholarly & everyday props must fit the era (goose-feather quills, inkhorns/inkpots, parchment, wax seals, tallow candles, wire-rimmed or rivet spectacles) — never pen, fountain pen, or ballpoint. " +
+  "Armour & weaponry must use medieval arms and armour (gambeson, brigandine, boiled leather, chainmail, riveted plate, heater/kite/buckler shields, swords, axes, warhammers, polearms, spears, bows, crossbows, daggers) — never firearms or modern tactical gear (flintlock, musket, pistol, revolver, rifle, shotgun, holster, bandolier of cartridges).";
+
 /** Constructs bounded system + user messages for worker-side LLM visual identity + prompt authoring. */
 export function buildNpcVisualIdentityMessages(
   candidate: NpcIdentityCandidateData,
@@ -348,6 +355,9 @@ export function buildNpcVisualIdentityMessages(
       ? [
           `Give the requested ancestry unmistakable visual presence across 2-3 clear visual signals (face, markings/anatomy, silhouette, or lighting) in both "prompt" and identity.speciesTraits rather than a single subtle detail drowned out by role or setting grit, while keeping the character grounded in their role (${ancestryGuidance.join("; ")}).`,
         ]
+      : []),
+    ...(isMedievalFantasyGenre(candidate.genre)
+      ? [MEDIEVAL_FANTASY_ERA_RULE]
       : []),
     "Never use generic filler ('generic', 'typical', 'average', 'unspecified', 'ordinary looking') or put art/camera boilerplate inside identity fields.",
   ];
