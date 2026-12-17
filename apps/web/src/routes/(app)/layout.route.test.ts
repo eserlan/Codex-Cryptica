@@ -271,6 +271,13 @@ vi.mock("#lib/stores/calendar.svelte.js", () => ({
   calendarStore: {},
 }));
 
+import LayoutHeader from "./LayoutHeader.svelte";
+import {
+  registerServiceWorker,
+  initializeGlobalListeners,
+  bootSystem,
+} from "#lib/app/init/app-init.js";
+import { searchStore } from "#lib/stores/search.svelte.js";
 import LayoutTestHost from "./__tests__/LayoutTestHost.svelte";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { helpStore } from "#lib/stores/help.svelte.js";
@@ -328,6 +335,7 @@ describe("+layout.svelte", () => {
     vi.mocked(themeStore.hasSavedThemeForVault).mockResolvedValue(true);
     vi.mocked(vaultThemePromptStore.shouldAutoPrompt).mockClear();
     vi.mocked(vaultThemePromptStore.shouldAutoPrompt).mockReturnValue(false);
+    searchStore.isOpen = false;
     quickNoteScratchpadMock.mockClear();
     setVaultSessionActiveMock.mockClear();
   });
@@ -414,6 +422,7 @@ describe("+layout.svelte", () => {
       ).toBe("690px");
 
       unmount();
+      expect(listeners.size).toBe(0);
     } finally {
       (window as any).visualViewport = originalVisualViewport;
       document.documentElement.style.removeProperty("--app-viewport-height");
@@ -687,5 +696,125 @@ describe("+layout.svelte", () => {
       turnstileSpy.mockRestore();
       sessionTokenSpy.mockRestore();
     }
+  });
+
+  describe("LayoutWorkspace", () => {
+    it("keeps route children and suppresses the reader overlay on pop-out routes", () => {
+      layoutUIStore.leftSidebarOpen = true;
+      layoutUIStore.activeSidebarTool = "explorer";
+      layoutUIStore.isWideViewport = true;
+      layoutUIStore.focusedEntityId = "entity-1";
+      page.url = new URL("http://localhost/dice") as typeof page.url;
+      render(LayoutTestHost);
+      expect(screen.getByTestId("layout-children").textContent).toBe(
+        "Route Content",
+      );
+      expect(
+        screen.queryByTestId("entity-explorer-workspace-overlay"),
+      ).toBeNull();
+      expect(
+        screen.getByTestId("layout-route-content").hasAttribute("inert"),
+      ).toBe(false);
+    });
+  });
+
+  describe("LayoutHeader", () => {
+    it("renders the cold welcome navigation", () => {
+      render(LayoutHeader, { visible: true, coldWelcome: true });
+      expect(screen.getByTestId("cold-welcome-wordmark").textContent).toContain(
+        "Codex Cryptica",
+      );
+      expect(
+        screen.getByRole("link", { name: "Explore" }).getAttribute("href"),
+      ).toBe("/(marketing)/explore");
+      expect(
+        screen.getByRole("link", { name: "Generators" }).getAttribute("href"),
+      ).toBe("/(marketing)/generators");
+    });
+    it("hides the header when chrome is suppressed", () => {
+      const { container } = render(LayoutHeader, {
+        visible: false,
+        coldWelcome: true,
+      });
+      expect(container.querySelector("header")).toBeNull();
+      expect(screen.queryByTestId("cold-welcome-wordmark")).toBeNull();
+    });
+  });
+
+  describe("layout browser integration", () => {
+    it("blurs focused background controls before making the shell inert", async () => {
+      const button = document.createElement("button");
+      document.body.append(button);
+      button.focus();
+      const blur = vi.spyOn(button, "blur");
+      searchStore.isOpen = true;
+      try {
+        const { container } = render(LayoutTestHost);
+        await tick();
+        expect(blur).toHaveBeenCalledOnce();
+        expect(
+          (container.querySelector(".contents") as HTMLElement).inert,
+        ).toBe(true);
+        expect(
+          container.querySelector(".contents")?.getAttribute("aria-hidden"),
+        ).toBe("true");
+      } finally {
+        button.remove();
+      }
+    });
+    it("keeps the background interactive without an open modal", () => {
+      const { container } = render(LayoutTestHost);
+      expect(container.querySelector(".contents")?.hasAttribute("inert")).toBe(
+        false,
+      );
+      expect(
+        container.querySelector(".contents")?.hasAttribute("aria-hidden"),
+      ).toBe(false);
+    });
+  });
+
+  describe("layout bootstrap lifecycle", () => {
+    it("installs global listeners before booting and destroys the service worker session", async () => {
+      vi.mocked(initializeGlobalListeners).mockClear();
+      vi.mocked(bootSystem).mockClear();
+      const { unmount } = render(LayoutTestHost);
+      await waitFor(() => expect(setVaultSessionActiveMock).toHaveBeenCalled());
+      expect(
+        vi.mocked(initializeGlobalListeners).mock.invocationCallOrder[0],
+      ).toBeLessThan(vi.mocked(bootSystem).mock.invocationCallOrder[0]);
+      const session = vi
+        .mocked(registerServiceWorker)
+        .mock.results.at(-1)!.value;
+      unmount();
+      expect(session.destroy).toHaveBeenCalledOnce();
+    });
+    it("does not enable local vault caching for guest sessions", async () => {
+      sessionModeStore.isGuestMode = true;
+      render(LayoutTestHost);
+      await waitFor(() =>
+        expect(setVaultSessionActiveMock).toHaveBeenCalledWith(false),
+      );
+      expect(setVaultSessionActiveMock).not.toHaveBeenCalledWith(true);
+    });
+  });
+
+  describe("layout onboarding lifecycle", () => {
+    it("cancels pending Help hash navigation when the layout unmounts", async () => {
+      vi.useFakeTimers();
+      vi.mocked(helpStore.openHelpToArticle).mockClear();
+      helpStore.isInitialized = true;
+      page.url = new URL(
+        "http://localhost/world#help/family-tree",
+      ) as typeof page.url;
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+        unmount();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(helpStore.openHelpToArticle).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
