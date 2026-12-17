@@ -1297,4 +1297,50 @@ describe("Phase 1 graph-first staged validation", () => {
     expect(stats?.repairedStages).toContain("consequences");
     expect(lastOf(sent, 3).message).toMatch(/softlock|unreachable/i);
   });
+
+  it("rejects Stage 3 and falls back when a qualifying Crucible depends on a chokepoint or fake multi-clue route", async () => {
+    const linearCast: Json = {
+      ...CAST,
+      keyLocations: [
+        location("Lantern Toll-House", {
+          isEntry: true,
+          connectsTo: ["Ferry Causeway"],
+        }),
+        location("Ferry Causeway", { connectsTo: ["Weir Mill"] }),
+        location("Weir Mill", { gatedBy: "Sluice Key" }),
+      ],
+    };
+    const sameBottleneckConsequences: Json = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...entry("Sluice Ledger", ["Ferry Causeway", "Weir Mill"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Weir Mill",
+        },
+        {
+          ...entry("Clerk's Ink", ["Ferry Causeway", "Weir Mill"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Weir Mill",
+        },
+        {
+          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
+          foundAt: ["Ferry Causeway"],
+          opens: "Sera Rook",
+        },
+      ],
+    };
+    const { result, stats, sent } = await run(
+      fakeModel({
+        2: [linearCast],
+        3: [sameBottleneckConsequences, sameBottleneckConsequences],
+      }),
+    );
+    expect(result).toBeNull();
+    expect(stats).toMatchObject({
+      outcome: "fell-back",
+      stoppedAt: "consequences",
+    });
+    expect(lastOf(sent, 3).message).toMatch(/chokepoint|independent route/i);
+  });
 });

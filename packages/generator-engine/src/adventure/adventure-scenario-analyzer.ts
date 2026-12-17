@@ -5,6 +5,10 @@
 import { normName } from "../adventure-name";
 import type { AdventureEdgeType } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
+import {
+  buildLocationRouteAdjacency,
+  countIndependentCrucibleRoutes,
+} from "./adventure-route-independence";
 import type {
   AdventureScenarioEdge,
   AdventureScenarioGraph,
@@ -139,44 +143,81 @@ function collectSoftlockCycles(
   return cycles;
 }
 
-function countCruciblePredecessors(
-  edges: readonly AdventureScenarioEdge[],
-  crucibleId: string,
-): number {
-  const preds = new Set<string>();
-  for (const e of edges) {
-    if (e.type === "leads_to" && e.to === crucibleId) preds.add(e.from);
-    if (e.type === "requires" && e.from === crucibleId) preds.add(e.to);
-  }
-  return preds.size;
-}
-
 function findChokepointLocations(
   edges: readonly AdventureScenarioEdge[],
   situationId: string | undefined,
   locationNodes: readonly AdventureScenarioNode[],
   crucibleLocationIds: readonly string[],
   entryCount: number,
+  baselineReached: Set<string>,
 ): string[] {
   const chokepoints: string[] = [];
   for (const candidate of locationNodes) {
     if (crucibleLocationIds.includes(candidate.id)) continue;
     if (candidate.isEntry && entryCount === 1) continue;
     const reached = bfsSkippingNode(edges, situationId, candidate.id);
-    if (crucibleLocationIds.some((cId) => !reached.has(cId))) {
+    if (
+      crucibleLocationIds.some(
+        (cId) => baselineReached.has(cId) && !reached.has(cId),
+      )
+    ) {
       chokepoints.push(candidate.id);
     }
   }
   return chokepoints;
 }
 
+function resolveRouteSourceId(
+  locAdj: Map<string, Set<string>>,
+  situationId: string | undefined,
+  entryLocationIds: readonly string[],
+): string | undefined {
+  if (entryLocationIds.length !== 1 || !situationId) return situationId;
+  const targets = locAdj.get(situationId);
+  return targets?.size === 1 && targets.has(entryLocationIds[0]!)
+    ? entryLocationIds[0]!
+    : situationId;
+}
+
+function pushCrucibleRouteFindings(
+  crucibleLocationIds: readonly string[],
+  baselineReached: Set<string>,
+  locAdj: Map<string, Set<string>>,
+  sourceId: string | undefined,
+  nodeMap: Map<string, AdventureScenarioNode>,
+  hard: string[],
+): void {
+  for (const cId of crucibleLocationIds) {
+    if (!baselineReached.has(cId)) continue;
+    if (countIndependentCrucibleRoutes(locAdj, sourceId, cId) < 2) {
+      const title = nodeMap.get(cId)?.title ?? cId;
+      hard.push(
+        `Crucible location "${title}" relies on a single independent route; add an alternate route or second location opening "${title}".`,
+      );
+    }
+  }
+}
+
+function pushChokepointFindings(
+  chokepointLocationIds: readonly string[],
+  nodeMap: Map<string, AdventureScenarioNode>,
+  hard: string[],
+): void {
+  for (const chokeId of chokepointLocationIds) {
+    const chokeTitle = nodeMap.get(chokeId)?.title ?? chokeId;
+    hard.push(
+      `Location "${chokeTitle}" is a single-point-of-failure chokepoint to a Crucible location; add an alternate route bypassing "${chokeTitle}".`,
+    );
+  }
+}
+
 function checkCrucibleRedundancy(
   graph: AdventureScenarioGraph,
   situationId: string | undefined,
   locationNodes: readonly AdventureScenarioNode[],
-  entryCount: number,
+  entryLocationIds: readonly string[],
   nodeMap: Map<string, AdventureScenarioNode>,
-  soft: string[],
+  hard: string[],
 ): { crucibleLocationIds: string[]; chokepointLocationIds: string[] } {
   const crucibleLocationIds = locationNodes
     .filter((l) => l.tier === "crucible" || l.isCrucible)
@@ -184,21 +225,30 @@ function checkCrucibleRedundancy(
   if (locationNodes.length < 3 || crucibleLocationIds.length === 0) {
     return { crucibleLocationIds, chokepointLocationIds: [] };
   }
-  for (const cId of crucibleLocationIds) {
-    const title = nodeMap.get(cId)?.title ?? cId;
-    if (countCruciblePredecessors(graph.edges, cId) < 2) {
-      soft.push(
-        `Crucible location "${title}" relies on a single route; add an alternate route or second discovery opening "${title}".`,
-      );
-    }
-  }
+  const baselineReached = bfsSkippingNode(graph.edges, situationId, "");
+  const locAdj = buildLocationRouteAdjacency(
+    graph,
+    situationId,
+    PROGRESSION_EDGES,
+  );
+  const sourceId = resolveRouteSourceId(locAdj, situationId, entryLocationIds);
+  pushCrucibleRouteFindings(
+    crucibleLocationIds,
+    baselineReached,
+    locAdj,
+    sourceId,
+    nodeMap,
+    hard,
+  );
   const chokepointLocationIds = findChokepointLocations(
     graph.edges,
     situationId,
     locationNodes,
     crucibleLocationIds,
-    entryCount,
+    entryLocationIds.length,
+    baselineReached,
   );
+  pushChokepointFindings(chokepointLocationIds, nodeMap, hard);
   return { crucibleLocationIds, chokepointLocationIds };
 }
 
@@ -355,9 +405,9 @@ export function analyzeScenarioGraph(
       graph,
       situation?.id,
       locationNodes,
-      entryLocationIds.length,
+      entryLocationIds,
       nodeMap,
-      soft,
+      hard,
     );
   const { distinctAgendas, opposesEdgesCount, hasTriangleOrChain } =
     analyzeOppositionWeb(graph.edges, npcNodes, scaleProfile, soft);

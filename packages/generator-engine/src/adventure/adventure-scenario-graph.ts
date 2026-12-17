@@ -26,6 +26,7 @@ import type { AdventureScaleProfile } from "./adventure-scale";
 import {
   addUniqueScenarioEdge as addUniqueEdge,
   buildScenarioGraphFromMarkdown,
+  coerceScenarioConsequence,
   findScenarioNodesMentionedIn as findNodesMentionedIn,
 } from "./adventure-scenario-markdown";
 import { analyzeScenarioGraph } from "./adventure-scenario-analyzer";
@@ -221,9 +222,9 @@ export function buildScenarioGraphFromStages(
 
   const rawLocations = asArray(cast.keyLocations).map(asRecord);
   const rawNpcs = asArray(cast.npcs).map(asRecord);
-  const rawDiscoveries = asArray(consequences.discoveries).map(asRecord);
-  const rawThreats = asArray(consequences.threats).map(asRecord);
-  const rawOutcomes = asArray(consequences.outcomes).map(asRecord);
+  const rawDiscoveries = asArray(consequences.discoveries);
+  const rawThreats = asArray(consequences.threats);
+  const rawOutcomes = asArray(consequences.outcomes);
   const rawClimaxes = asArray(consequences.climaxSetPieces).map(asRecord);
 
   const crucibleNames = rawClimaxes
@@ -332,7 +333,14 @@ export function buildScenarioGraphFromStages(
 
   // 3. Discoveries / Clues
   const castNodes = [...locationNodes, ...npcNodes];
-  rawDiscoveries.forEach((disc, idx) => {
+  rawDiscoveries.forEach((rawDisc, idx) => {
+    const disc = coerceScenarioConsequence(
+      rawDisc,
+      idx,
+      "Clue",
+      castNodes,
+      locationNodes,
+    );
     const title = text(disc.title) || `Clue ${idx + 1}`;
     const clueNode: AdventureScenarioNode = {
       id: `clue-${idx}`,
@@ -391,7 +399,14 @@ export function buildScenarioGraphFromStages(
   });
 
   // 4. Threats
-  rawThreats.forEach((threat, idx) => {
+  rawThreats.forEach((rawThreat, idx) => {
+    const threat = coerceScenarioConsequence(
+      rawThreat,
+      idx,
+      "Threat",
+      castNodes,
+      locationNodes,
+    );
     const title = text(threat.title) || `Threat ${idx + 1}`;
     const threatNode: AdventureScenarioNode = {
       id: `threat-${idx}`,
@@ -423,7 +438,14 @@ export function buildScenarioGraphFromStages(
 
   // 5. Outcomes
   const crucibleNodes = locationNodes.filter((l) => l.tier === "crucible");
-  rawOutcomes.forEach((outcome, idx) => {
+  rawOutcomes.forEach((rawOutcome, idx) => {
+    const outcome = coerceScenarioConsequence(
+      rawOutcome,
+      idx,
+      "Outcome",
+      castNodes,
+      locationNodes,
+    );
     const title = text(outcome.title) || `Outcome ${idx + 1}`;
     const outcomeNode: AdventureScenarioNode = {
       id: `outcome-${idx}`,

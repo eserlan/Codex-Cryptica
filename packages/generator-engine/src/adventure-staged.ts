@@ -21,7 +21,8 @@ import {
 import {
   type AdventureGeneratorOptions,
   type AdventurePrompt,
-  parseAdventureResponseDetailed,
+  type AdventureParseResult,
+  parseAdventureResponseWithGraph,
   userSuppliedText,
 } from "./public-adventure";
 import { asArray, asRecord, asString } from "./llm-response-utils";
@@ -344,11 +345,12 @@ async function runStaged(
         d,
         established,
         () =>
-          parseAdventureResponseDetailed(
+          parseAdventureResponseWithGraph(
             JSON.stringify(assembleAdventure(contract, cast.data, d)),
             options,
             rng,
             resolved,
+            buildScenarioGraphFromStages(contract, cast.data, d, scaleProfile),
           ).problems,
         scaleProfile,
         { situation: contract, cast: cast.data },
@@ -365,23 +367,21 @@ async function runStaged(
       consequences: consequences.data,
     },
     (parts) => {
-      const parsed = parseAdventureResponseDetailed(
+      const graph = buildScenarioGraphFromStages(
+        parts.situation,
+        parts.cast,
+        parts.consequences,
+        scaleProfile,
+      );
+      return parseAdventureResponseWithGraph(
         JSON.stringify(
           assembleAdventure(parts.situation, parts.cast, parts.consequences),
         ),
         options,
         rng,
         resolved,
+        graph,
       );
-      if (!parsed.rejected) {
-        parsed.output.adventureGraph = buildScenarioGraphFromStages(
-          parts.situation,
-          parts.cast,
-          parts.consequences,
-          scaleProfile,
-        );
-      }
-      return parsed;
     },
     `${prefix}${prompt.briefing}`,
     established,
@@ -392,9 +392,7 @@ async function finishAdventure(
   deps: AdventureStagedDeps,
   run: RunState,
   parts: AdventureParts,
-  assemble: (
-    parts: AdventureParts,
-  ) => ReturnType<typeof parseAdventureResponseDetailed>,
+  assemble: (parts: AdventureParts) => AdventureParseResult,
   briefing: string,
   established: string[],
 ): Promise<PublicGeneratorOutput | null> {

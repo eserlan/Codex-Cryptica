@@ -225,6 +225,13 @@ export function buildLocalAdventurePlan(
       if (!isEntry && !isCrucible && idx + 1 < crucibleIdx) {
         connectsTo.push(locationNames[idx + 1]!);
       }
+      if (
+        profile.climaxSetPieces.target >= 2 &&
+        idx === 1 &&
+        crucibleIdx - 1 > idx + 1
+      ) {
+        connectsTo.push(locationNames[crucibleIdx - 1]!);
+      }
       const uniqueConnects = [...new Set(connectsTo)].filter((c) => c !== name);
       return {
         name,
@@ -315,8 +322,19 @@ export function buildLocalAdventurePlan(
   );
   const discoveryObjects = rawDiscoveries.map((d, idx) => {
     const sourceLoc = locationNames[idx % Math.max(1, locCount - 1)]!;
+    const secondaryCrucible =
+      profile.climaxSetPieces.target >= 2 && crucibleIdx > 1
+        ? locationNames[crucibleIdx - 1]!
+        : crucibleName;
     const opensTarget =
-      idx < 2 ? crucibleName : locationNames[(idx + 1) % locCount]!;
+      idx < 2
+        ? crucibleName
+        : idx === 2 && secondaryCrucible !== sourceLoc
+          ? secondaryCrucible
+          : crucibleName !== sourceLoc
+            ? crucibleName
+            : (locationNames.find((n, nIdx) => nIdx > 0 && n !== sourceLoc) ??
+              crucibleName);
     return {
       title: `Key Lead ${idx + 1}`,
       text: `${d.charAt(0).toUpperCase() + d.slice(1)} (found at ${sourceLoc}, opening a route to ${opensTarget}).`,

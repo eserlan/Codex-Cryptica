@@ -188,6 +188,62 @@ describe("generator engine modules", () => {
       });
     },
   );
+
+  describe("one-pass adventure graph invariant enforcement", () => {
+    function structuredAdventure(title: string, connected: boolean) {
+      const base = JSON.parse(adventureResponse(title));
+      base.keyLocations = [
+        {
+          name: "Copper Market",
+          isEntry: true,
+          connectsTo: connected ? ["Sunken Vault"] : [],
+          description: "A crowded bazaar.",
+          dilemma: "Question stallholders or search alleys.",
+        },
+        {
+          name: "Sunken Vault",
+          connectsTo: [],
+          description: "Flooded archive.",
+          dilemma: "Flood the seal or preserve the ink.",
+        },
+      ];
+      return JSON.stringify(base);
+    }
+
+    it("retries when a one-pass response has unreachable locations and uses a valid repair", async () => {
+      const engine = new GeneratorEngineSpecialized(clientManager as never);
+      const runModel = spyOnRunModel(engine)
+        .mockResolvedValueOnce(structuredAdventure("Broken One-Pass", false))
+        .mockResolvedValueOnce(structuredAdventure("Repaired One-Pass", true));
+
+      const output = await engine.generateAdventure({
+        useAI: true,
+        staged: false,
+      });
+
+      expect(runModel).toHaveBeenCalledTimes(2);
+      expect(runModel.mock.calls[1]?.[1]).toContain("Sunken Vault");
+      expect(output.title).toBe("Repaired One-Pass");
+      expect(output.aiFallback).toBeUndefined();
+    });
+
+    it("falls back to the valid local foundation when both one-pass attempts fail graph invariants", async () => {
+      const engine = new GeneratorEngineSpecialized(clientManager as never);
+      const runModel = spyOnRunModel(engine).mockResolvedValue(
+        structuredAdventure("Still Broken One-Pass", false),
+      );
+
+      const output = await engine.generateAdventure({
+        useAI: true,
+        staged: false,
+      });
+
+      expect(runModel).toHaveBeenCalledTimes(2);
+      expect(output.aiFallback).toBe(true);
+      expect(output.title).not.toBe("Still Broken One-Pass");
+    });
+  });
+
   describe("staged dungeon generation", () => {
     function stageReply(message: string) {
       const plan = [
