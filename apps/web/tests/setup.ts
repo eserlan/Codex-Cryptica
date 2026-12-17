@@ -1,4 +1,24 @@
 import "fake-indexeddb/auto";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+
+// Keep browser-facing tests independent of the live, remotely published
+// catalogue. Tests that exercise the catalogue loader directly inject fetch.
+const nativeFetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  const url =
+    typeof input === "string" || input instanceof URL
+      ? String(input)
+      : input.url;
+  if (new URL(url, "http://localhost").pathname === "/api/artwork-catalogue") {
+    return Promise.resolve(
+      new Response(JSON.stringify({ assets: seedArtwork }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  }
+  return nativeFetch(input, init);
+}) as typeof globalThis.fetch;
 
 // Fix Worker is not defined in jsdom environment
 class MockWorker {
