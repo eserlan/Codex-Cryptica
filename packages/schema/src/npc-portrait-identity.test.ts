@@ -1659,4 +1659,108 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       expect(allowed.ok).toBe(true);
     }
   });
+
+  it("injects divine domain visual guidance for divine roles and domain cues", () => {
+    for (const role of ["cleric", "priest", "paladin", "cultist"] as const) {
+      const messages = buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: role,
+        requiredPrimary: [role],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+        composition: BASE_COMPOSITION,
+      });
+      const systemPrompt = messages[0]?.content ?? "";
+      expect(systemPrompt).toContain("Divine domain visual language");
+      for (const domain of [
+        "sun:",
+        "death:",
+        "life:",
+        "nature:",
+        "tyranny:",
+        "war:",
+        "tempest:",
+        "trickery:",
+      ]) {
+        expect(systemPrompt).toContain(domain);
+      }
+      expect(systemPrompt).not.toContain("Arcane school visual language");
+    }
+
+    const sunClericSystem =
+      buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: "cleric",
+        requiredPrimary: ["cleric"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: ["sun-domain", "sunburst-medallion"],
+        composition: BASE_COMPOSITION,
+      })[0]?.content ?? "";
+    expect(sunClericSystem).toContain("Divine domain visual language");
+    expect(sunClericSystem).toContain("sunburst bronze or gold medallion");
+    expect(sunClericSystem).not.toContain("death:");
+    expect(sunClericSystem).not.toContain("Arcane school visual language");
+  });
+
+  it("injects arcane school visual guidance for arcane roles and school cues", () => {
+    for (const role of ["wizard", "mage", "sorcerer", "warlock"] as const) {
+      const messages = buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: role,
+        requiredPrimary: [role],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+        composition: BASE_COMPOSITION,
+      });
+      const systemPrompt = messages[0]?.content ?? "";
+      expect(systemPrompt).toContain("Arcane school visual language");
+      for (const school of [
+        "necromancy:",
+        "evocation:",
+        "divination:",
+        "illusion:",
+        "abjuration:",
+        "conjuration:",
+        "transmutation:",
+        "enchantment:",
+      ]) {
+        expect(systemPrompt).toContain(school);
+      }
+      expect(systemPrompt).not.toContain("Divine domain visual language");
+    }
+
+    const necromancerSystem =
+      buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: "scholar",
+        requiredPrimary: ["scholar"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: ["necromancy", "bone-tome"],
+        composition: BASE_COMPOSITION,
+      })[0]?.content ?? "";
+    expect(necromancerSystem).toContain("Arcane school visual language");
+    expect(necromancerSystem).toContain("bone-bound tome");
+    expect(necromancerSystem).not.toContain("evocation:");
+    expect(necromancerSystem).not.toContain("Divine domain visual language");
+  });
+
+  it("omits divine domain and arcane school guidance for unrelated roles", () => {
+    for (const [role, optionalCues] of [
+      ["smith", ["bearded", "hammer"]],
+      ["guard", ["halberd", "scarred"]],
+      ["fighter", ["lantern"]],
+    ] as const) {
+      const systemPrompt =
+        buildNpcVisualIdentityMessages({
+          genre: "fantasy",
+          archetype: "cleric",
+          requiredPrimary: [role],
+          requiredDemographic: ["adult", "male"],
+          optionalCues: [...optionalCues],
+          composition: BASE_COMPOSITION,
+        })[0]?.content ?? "";
+      expect(systemPrompt).not.toContain("Divine domain visual language");
+      expect(systemPrompt).not.toContain("Arcane school visual language");
+    }
+  });
 });

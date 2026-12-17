@@ -217,7 +217,7 @@ describe("admin artwork contract", () => {
     ).toContain("Consistent scene lighting, cohesive fantasy palette.");
   });
 
-  it("validates ProposalIdentityContextSchema, promptVersion 1..7, and rejects PII/contradictions", () => {
+  it("validates ProposalIdentityContextSchema, promptVersion 1..8, and rejects PII/contradictions", () => {
     const unspecifiedList = {
       requirement: "unknown" as const,
       values: [],
@@ -250,11 +250,11 @@ describe("admin artwork contract", () => {
       apoloniaContext,
     );
 
-    expect(NPC_VISUAL_IDENTITY_PROMPT_VERSION).toBe(7);
+    expect(NPC_VISUAL_IDENTITY_PROMPT_VERSION).toBe(8);
     expect(NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS).toEqual([
-      1, 2, 3, 4, 5, 6, 7,
+      1, 2, 3, 4, 5, 6, 7, 8,
     ]);
-    for (const version of [1, 2, 3, 4, 5, 6, 7] as const) {
+    for (const version of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
       expect(
         AdminNpcVisualIdentityMetaSchema.parse({
           schemaVersion: 1,
@@ -267,7 +267,7 @@ describe("admin artwork contract", () => {
     expect(
       AdminNpcVisualIdentityMetaSchema.safeParse({
         schemaVersion: 1,
-        promptVersion: 8,
+        promptVersion: 9,
         source: "llm",
         model: "luna-fast",
       }).success,
