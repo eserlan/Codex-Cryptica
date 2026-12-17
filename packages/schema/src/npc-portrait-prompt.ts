@@ -288,6 +288,122 @@ function resolveRequestedAncestryGuidance(
   return [...seen];
 }
 
+const DIVINE_ROLE_CUES = new Set([
+  "cleric",
+  "priest",
+  "priestess",
+  "paladin",
+  "cultist",
+]);
+
+const ARCANE_ROLE_CUES = new Set([
+  "wizard",
+  "mage",
+  "archmage",
+  "sorcerer",
+  "sorceress",
+  "warlock",
+]);
+
+const DIVINE_DOMAIN_GUIDANCE: Readonly<Record<string, string>> = {
+  sun: "sun: white-and-gold solar-ray vestments, sunburst bronze or gold medallion, radiant brazier or lantern, warm golden rim lighting",
+  death:
+    "death: black-and-ash funerary vestments with bone or hourglass motifs, swinging brass or bone censer, pale mortuary candlelight",
+  life: "life: ivory-and-sage sanctuary vestments with chalice or evergreen embroidery, herb-bound healer satchel or blessed vial, soft warm sanctuary light",
+  nature:
+    "nature: moss-green and russet woven stole with antler, oak-leaf, or thorn motifs, gnarled staff or carved wooden totem, dappled woodland light",
+  tyranny:
+    "tyranny: austere crimson-and-obsidian high-collared vestments with chain or iron-gauntlet motifs, iron crown or heavy signet rod, stark dramatic chiaroscuro lighting",
+  war: "war: martial surcoat or weathered tabard over mail or brigandine with crossed-blade or shield iconography, blessed warhammer or scarred pommel, ember-lit forge or battle-torch glow",
+  tempest:
+    "tempest: storm-slate and sea-teal layered vestments with wave or lightning embroidery, copper-ringed storm staff or brass compass, cool slate-blue stormlight",
+  trickery:
+    "trickery: reversible plum-and-charcoal hooded vestments with twin-mask or fox-key motifs, concealed silver charm or loaded bone dice, oblique split shadow lighting",
+};
+
+const ARCANE_SCHOOL_GUIDANCE: Readonly<Record<string, string>> = {
+  necromancy:
+    "necromancy: charcoal-and-violet layered scholar vestments with bone-clasp or skull-moth filigree, bone-bound tome or phylactery flask, cold pale-green or candlelit glow",
+  evocation:
+    "evocation: scorched crimson-and-brass battle-mage coat or mantle with flare-sigil trim, ember-crowned staff or rune-etched wand, warm fiery spark-lit illumination",
+  divination:
+    "divination: indigo-and-silver star-charted robes with third-eye or celestial-wheel embroidery, brass astral astrolabe or scrying mirror, cool starlit or moonlit sheen",
+  illusion:
+    "illusion: iridescent plum-and-teal layered silks with prism or mirrored-mask clasps, crystal prism lens or shimmering smoke phial, soft refractive dual-tone lighting",
+  abjuration:
+    "abjuration: structured cobalt-and-steel warded robes with interlocking shield-glyph piping, silver sigil-warded bracers or protective talisman, steady cool protective rim glow",
+  conjuration:
+    "conjuration: saffron-and-slate expedition robes with summoning-circle and compass motifs, chalk-dusted pouch or brass summoning bell, crisp arcane portal-edge glow",
+  transmutation:
+    "transmutation: stained leather-and-ochre alchemist vestments with crucible and mercury-spiral clasps, brass calipers or reagent phials, warm furnace-amber side light",
+  enchantment:
+    "enchantment: velvet burgundy-and-gilt courtly vestments with serpent-vine or silver-bell embroidery, filigree tuning fork or perfumed charm-censer, soft rose-amber candlelit warmth",
+};
+
+function collectMatchingGuidanceKeys(
+  tokens: readonly string[],
+  guidanceMap: Readonly<Record<string, string>>,
+  suffixPattern: RegExp,
+): string[] {
+  const keys = new Set<string>();
+  for (const token of tokens) {
+    const normalized = token.replace(suffixPattern, "");
+    if (Object.hasOwn(guidanceMap, normalized)) keys.add(normalized);
+  }
+  return [...keys];
+}
+
+function formatTraditionGuidanceSection(
+  label: string,
+  description: string,
+  hasRole: boolean,
+  matchedKeys: readonly string[],
+  guidanceMap: Readonly<Record<string, string>>,
+): string | null {
+  if (!hasRole && matchedKeys.length === 0) return null;
+  const keys = matchedKeys.length > 0 ? matchedKeys : Object.keys(guidanceMap);
+  const details = keys.map((key) => guidanceMap[key]).join("; ");
+  return `${label} (avoid plain, unadorned robes — ${description}: ${details}).`;
+}
+
+function resolveDomainAndSchoolGuidance(
+  candidate: NpcIdentityCandidateData,
+): readonly string[] {
+  const tokens = [...candidate.requiredPrimary, ...candidate.optionalCues]
+    .map((token) => token.trim().toLowerCase().replace(/\s+/g, "-"))
+    .filter(Boolean);
+
+  const hasDivineRole = tokens.some((token) => DIVINE_ROLE_CUES.has(token));
+  const hasArcaneRole = tokens.some((token) => ARCANE_ROLE_CUES.has(token));
+  const domains = collectMatchingGuidanceKeys(
+    tokens,
+    DIVINE_DOMAIN_GUIDANCE,
+    /-domain$/,
+  );
+  const schools = collectMatchingGuidanceKeys(
+    tokens,
+    ARCANE_SCHOOL_GUIDANCE,
+    /-(?:school|magic)$/,
+  );
+
+  return [
+    formatTraditionGuidanceSection(
+      "Divine domain visual language",
+      "express the deity's portfolio through unmistakable vestments, holy motifs, props, and lighting",
+      hasDivineRole,
+      domains,
+      DIVINE_DOMAIN_GUIDANCE,
+    ),
+    formatTraditionGuidanceSection(
+      "Arcane school visual language",
+      "express the magical tradition through unmistakable vestments, arcane motifs, focus props, and lighting",
+      hasArcaneRole,
+      schools,
+      ARCANE_SCHOOL_GUIDANCE,
+    ),
+  ].filter((section): section is string => section !== null);
+}
+
 const MEDIEVAL_FANTASY_ERA_RULE =
   "Medieval-fantasy era discipline (ALL roles): " +
   "Garments & fastenings must be pre-industrial medieval attire (tunics, laced doublets, tabards, surcoats, cloaks, belted wool/linen/velvet robes or gowns with wide sleeves, leather girdle/belt pouches, buckles, frog closures, or brass clasps) — never 18th/19th-century Victorian/Regency or modern tailoring (waistcoat, frock coat, tailcoat, top hat, cravat, bow tie, necktie, breast pocket, pince-nez, monocle, pocket watch, suit jacket, zipper). " +
@@ -305,6 +421,7 @@ export function buildNpcVisualIdentityMessages(
   const collectionSummary = candidate.collectionSummary?.trim() || "";
   const ancestryGuidance = resolveRequestedAncestryGuidance(candidate);
   const hasNonHumanGuidance = ancestryGuidance.length > 0;
+  const domainAndSchoolGuidance = resolveDomainAndSchoolGuidance(candidate);
 
   const lines = [
     `Genre & style bucket: ${candidate.genre} (${genreStyleBucket(candidate.genre)}; ${paletteLabel})`,
@@ -356,6 +473,7 @@ export function buildNpcVisualIdentityMessages(
           `Give the requested ancestry unmistakable visual presence across 2-3 clear visual signals (face, markings/anatomy, silhouette, or lighting) in both "prompt" and identity.speciesTraits rather than a single subtle detail drowned out by role or setting grit, while keeping the character grounded in their role (${ancestryGuidance.join("; ")}).`,
         ]
       : []),
+    ...domainAndSchoolGuidance,
     ...(isMedievalFantasyGenre(candidate.genre)
       ? [MEDIEVAL_FANTASY_ERA_RULE]
       : []),
