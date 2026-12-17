@@ -7,6 +7,8 @@ import {
   adventureConfig,
   generateAdventureLocal,
 } from "./public-adventure";
+import { analyzeScenarioGraph } from "./adventure/adventure-scenario-graph";
+import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import {
   getGenerator,
   isSupportedGenerator,
@@ -801,5 +803,308 @@ describe("campaign context", () => {
       "[HIGHEST PRIORITY — Campaign context",
     );
     expect(prompt.userMessage).toContain("GIVEN SITUATION");
+  });
+});
+
+describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
+  it("builds graph-first local adventures with valid invariants across all three scales", () => {
+    for (const scale of adventureConfig.scales) {
+      const profile = resolveAdventureScaleProfile(scale);
+      const out = generateAdventureLocal(
+        { genre: "Sci-Fi", scale },
+        seededRng(17),
+      );
+      expect(out.content).toContain("**Cold Open:**");
+      expect(out.content).toContain("**Set-Piece / Hazard:**");
+      expect(out.content).toContain("**Drive & Faction:**");
+      expect(out.content).toContain("**Active Move:**");
+      expect(out.lore).toContain("### Hidden Truth & Midpoint Turn");
+      expect(out.lore).toContain("### Escalation & Act Beats");
+      expect(out.lore).toContain("### Climax Crucible");
+      expect(out.adventureGraph).toBeDefined();
+
+      const locations = out.adventureGraph!.nodes.filter(
+        (n) => n.kind === "location",
+      );
+      const npcs = out.adventureGraph!.nodes.filter((n) => n.kind === "npc");
+      expect(locations).toHaveLength(profile.keyLocations.target);
+      expect(npcs).toHaveLength(profile.npcs.target);
+
+      const analysis = analyzeScenarioGraph(out.adventureGraph!, profile);
+      expect(analysis.hard).toEqual([]);
+      expect(analysis.softlockCycles).toEqual([]);
+      expect(analysis.chokepointLocationIds).toEqual([]);
+    }
+  });
+
+  it("steers non-asset archetypes away from split-MacGuffin prompts and includes scale ambition", () => {
+    const prompt = buildAdventurePrompt({
+      genre: "Fantasy",
+      archetype: "Rebellion & Uprising",
+      scale: "Campaign Arc (4-6 Sessions)",
+    });
+    expect(prompt.userMessage).toContain("World-Tilting Epic Arc");
+    expect(prompt.userMessage).toContain("Non-asset dramatic premise");
+    expect(prompt.userMessage).toContain("coldOpen");
+    expect(prompt.userMessage).toContain("climaxSetPieces");
+  });
+
+  it("attaches adventureGraph to parsed legacy and Phase 1 AI responses", () => {
+    const legacy = parseAdventureResponseDetailed(VALID_AI_RESPONSE, {
+      genre: "Fantasy",
+    });
+    expect(legacy.rejected).toBe(false);
+    expect(legacy.output.adventureGraph).toBeDefined();
+    expect(legacy.output.adventureGraph!.nodes.length).toBeGreaterThan(0);
+
+    const modern = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        coldOpen: "Ash rains across the courtyard as the bell tolls twice.",
+        hiddenTruth: "The magistrate ordered the courier killed.",
+        midpointTurn: "The second faction burns the safehouse.",
+        keyLocations: [
+          {
+            name: "Courier's Lodging",
+            isEntry: true,
+            connectsTo: ["Magistrate's Court"],
+            description: "Smoke curls above a cooperage.",
+            hazard: "Collapsing loft stairs.",
+            leverage: "Bribe the cooper.",
+            dilemma: "Save the cooper or chase the assassin.",
+          },
+          {
+            name: "Magistrate's Court",
+            connectsTo: [],
+            description: "A fortified hall.",
+            hazard: "Locked portcullis.",
+            leverage: "Sewer grate key.",
+            dilemma: "Storm the doors or sneak below.",
+          },
+        ],
+        npcs: [
+          {
+            name: "Aldric Venn",
+            role: "Council faction leader",
+            goal: "Destroy the ledger before the morning session",
+            agenda: "Burn the ledger before the council convenes",
+            operatesAt: "Courier's Lodging",
+            opposes: "Sera Osel",
+            secret: "Cooperating with the second faction.",
+            dilemma: "Extort Venn or expose him.",
+          },
+          {
+            name: "Sera Osel",
+            role: "Magistrate's clerk",
+            goal: "Ensure the ledger reaches her employer",
+            agenda: "Deliver the original ledger to the magistrate",
+            operatesAt: "Magistrate's Court",
+            opposes: "Aldric Venn",
+            secret: "Already copied three pages.",
+            dilemma: "Trust Sera or use her copies as bait.",
+          },
+        ],
+        escalationBeats: [
+          {
+            phase: "Beat 1",
+            trigger: "Alarm sounds",
+            consequence: "Gates lock.",
+          },
+        ],
+        climaxSetPieces: [
+          {
+            title: "Trial Chamber Standoff",
+            location: "Magistrate's Court",
+            situation: "Both factions confront the party.",
+            dynamicElements: "Burning gallery.",
+            stakes: "Control of the city council.",
+          },
+        ],
+      }),
+      { genre: "Fantasy" },
+    );
+    expect(modern.rejected).toBe(false);
+    expect(modern.output.content).toContain("**Cold Open:**");
+    expect(modern.output.lore).toContain("### Hidden Truth & Midpoint Turn");
+    expect(modern.output.lore).toContain("### Climax Crucible");
+    expect(
+      modern.output.adventureGraph!.nodes.some(
+        (n) => n.title === "Magistrate's Court" && n.tier === "crucible",
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects one-pass responses with unreachable locations or outcomes and falls back safely", () => {
+    const brokenOnePass = JSON.stringify({
+      ...JSON.parse(VALID_AI_RESPONSE),
+      keyLocations: [
+        {
+          name: "Courier's Lodging",
+          isEntry: true,
+          connectsTo: [],
+          description: "A rainy room.",
+          dilemma: "Burn the notes or keep them.",
+        },
+        {
+          name: "Isolated Vault",
+          connectsTo: [],
+          description: "Sealed off completely.",
+          dilemma: "Risk the tunnel or retreat.",
+        },
+      ],
+      outcomes: [
+        {
+          title: "Vault Reclaimed",
+          text: "The seals break inside Isolated Vault.",
+          involves: ["Isolated Vault"],
+        },
+      ],
+    });
+    const result = parseAdventureResponseDetailed(brokenOnePass, {
+      genre: "Fantasy",
+    });
+    expect(result.rejected).toBe(true);
+    expect(result.output.aiFallback).toBe(true);
+    expect(result.problems.some((p) => p.includes("Isolated Vault"))).toBe(
+      true,
+    );
+    expect(result.problems.some((p) => p.includes("Vault Reclaimed"))).toBe(
+      true,
+    );
+    expect(analyzeScenarioGraph(result.output.adventureGraph!).hard).toEqual(
+      [],
+    );
+  });
+
+  it("validates gated one-pass locations unlocked by formatted discovery strings", () => {
+    const unlocked = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        keyLocations: [
+          {
+            name: "Courier's Lodging",
+            isEntry: true,
+            connectsTo: ["Magistrate's Court"],
+            description: "Smoke curls above a cooperage.",
+            dilemma: "Save the cooper or chase the assassin.",
+          },
+          {
+            name: "Magistrate's Court",
+            connectsTo: [],
+            gatedBy: "Sewer Grate Key",
+            description: "A fortified hall.",
+            dilemma: "Storm the doors or sneak below.",
+          },
+        ],
+        npcs: [
+          {
+            name: "Aldric Venn",
+            role: "Council faction leader",
+            goal: "Destroy the ledger",
+            agenda: "Destroy the ledger",
+            operatesAt: "Courier's Lodging",
+            opposes: "Sera Osel",
+            secret: "Bribed the harbor guard.",
+            dilemma: "Extort Venn or expose him.",
+          },
+          {
+            name: "Sera Osel",
+            role: "Magistrate's clerk",
+            goal: "Deliver the ledger",
+            agenda: "Expose Venn at the magistrate's tribunal",
+            operatesAt: "Magistrate's Court",
+            opposes: "Aldric Venn",
+            secret: "Already copied three pages.",
+            dilemma: "Trust Sera or use her copies.",
+          },
+        ],
+        discoveries: [
+          "- **Sewer Grate Key**: Found at Courier's Lodging; opens Magistrate's Court.",
+        ],
+      }),
+      { genre: "Fantasy" },
+    );
+    expect(unlocked.rejected).toBe(false);
+    expect(analyzeScenarioGraph(unlocked.output.adventureGraph!).hard).toEqual(
+      [],
+    );
+
+    const softlocked = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        keyLocations: [
+          {
+            name: "Courier's Lodging",
+            isEntry: true,
+            connectsTo: ["Magistrate's Court"],
+            description: "Smoke curls above a cooperage.",
+            dilemma: "Save the cooper or chase the assassin.",
+          },
+          {
+            name: "Magistrate's Court",
+            connectsTo: [],
+            gatedBy: "Sewer Grate Key",
+            description: "A fortified hall.",
+            dilemma: "Storm the doors or sneak below.",
+          },
+        ],
+        discoveries: [
+          "- **Sewer Grate Key**: Locked inside Magistrate's Court.",
+        ],
+      }),
+      { genre: "Fantasy" },
+    );
+    expect(softlocked.rejected).toBe(true);
+    expect(softlocked.output.aiFallback).toBe(true);
+    expect(
+      softlocked.problems.some((p) => /softlock|unreachable/i.test(p)),
+    ).toBe(true);
+  });
+
+  it("rejects structured one-pass responses with insufficient agendas or missing opposition web", () => {
+    const duplicateAgendaOneShot = JSON.stringify({
+      ...JSON.parse(VALID_AI_RESPONSE),
+      keyLocations: [
+        {
+          name: "Courier's Lodging",
+          isEntry: true,
+          connectsTo: ["Magistrate's Court"],
+          description: "Smoke curls above a cooperage.",
+          dilemma: "Save the cooper or chase the assassin.",
+        },
+        {
+          name: "Magistrate's Court",
+          connectsTo: [],
+          description: "A fortified hall.",
+          dilemma: "Storm the doors or sneak below.",
+        },
+      ],
+      npcs: [
+        {
+          name: "Aldric Venn",
+          role: "Broker",
+          goal: "Seize the ledger",
+          agenda: "Seize the ledger",
+          operatesAt: "Courier's Lodging",
+          dilemma: "Bribe or fight.",
+        },
+        {
+          name: "Sera Osel",
+          role: "Clerk",
+          goal: "Seize the ledger",
+          agenda: "Seize the ledger",
+          operatesAt: "Magistrate's Court",
+          dilemma: "Expose or hide.",
+        },
+      ],
+    });
+    const oneShotResult = parseAdventureResponseDetailed(
+      duplicateAgendaOneShot,
+      { genre: "Fantasy", scale: "One-Shot (Single Session)" },
+    );
+    expect(oneShotResult.rejected).toBe(true);
+    expect(oneShotResult.output.aiFallback).toBe(true);
+    expect(oneShotResult.problems.some((p) => /agendas/i.test(p))).toBe(true);
+    expect(oneShotResult.problems.some((p) => /opposes/i.test(p))).toBe(true);
   });
 });

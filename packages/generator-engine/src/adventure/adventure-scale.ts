@@ -1,0 +1,207 @@
+/**
+ * Scale Profiles, Premise Ambition Tiers, and Asset-Centricity Heuristics
+ * for the Ambitious Adventure Generator (Phase 1).
+ */
+
+export type AdventureScaleId = "one-shot" | "short-arc" | "campaign-arc";
+
+export interface AdventureCountRange {
+  target: number;
+  min: number;
+  max: number;
+}
+
+export interface AdventureScaleProfile {
+  id: AdventureScaleId;
+  label: string;
+  premiseTierLabel: string;
+  premiseAmbitionDirective: string;
+  antiMundaneDirective: string;
+  acts: readonly (1 | 2 | 3 | 4)[];
+  actFraming: string;
+  keyLocations: AdventureCountRange;
+  npcs: AdventureCountRange;
+  minDistinctAgendas: number;
+  threats: AdventureCountRange;
+  discoveries: AdventureCountRange;
+  complications: AdventureCountRange;
+  rewards: AdventureCountRange;
+  outcomes: AdventureCountRange;
+  hooks: AdventureCountRange;
+  escalationBeats: AdventureCountRange;
+  climaxSetPieces: AdventureCountRange;
+  maxAssetPlaces: number;
+  maxAssetHolders: number;
+}
+
+export const ANTI_MUNDANE_PAPERWORK_GUARDRAIL =
+  "Do NOT default to mundane paperwork, auditing a second set of guild ledgers, recovering duplicate toll manifests, or tax stamps unless the user's seed explicitly asks for an audit or ledger plot.";
+
+const ASSET_ARCHETYPE_PATTERN =
+  /heist|theft|rescue|recovery|escort|delivery|smuggl|extraction|salvage/i;
+
+const CUSTODY_SEED_PATTERN =
+  /\b(cargo|ledger|manifest|relic|artifact|artefact|prisoner|hostage|vip|witness|courier|convoy|shipment|crate|vault|treaty|affidavit|seal|deed|key|map|payload|sample|specimen|prototype|heir|captive|package|parcel)\b/i;
+
+const PAPERWORK_SEED_PATTERN =
+  /\b(ledger|audit|toll|manifest|tax|affidavit|account book|clerk|receipt)\b/i;
+
+export const ADVENTURE_SCALE_PROFILES: Record<
+  AdventureScaleId,
+  AdventureScaleProfile
+> = {
+  "one-shot": {
+    id: "one-shot",
+    label: "One-Shot (Single Session)",
+    premiseTierLabel: "Pressure-Cooker Flashpoint",
+    premiseAmbitionDirective:
+      "Immediate high-voltage crisis with one striking genre hook, tight physical stakes, and decisive choices within a single session.",
+    antiMundaneDirective: ANTI_MUNDANE_PAPERWORK_GUARDRAIL,
+    acts: [1, 2, 3],
+    actFraming:
+      "Tight single-session pressure arc: Cold Open flashpoint -> Escalating Midpoint Turn -> Single-Site Climax Crucible.",
+    keyLocations: { target: 3, min: 2, max: 3 },
+    npcs: { target: 3, min: 2, max: 4 },
+    minDistinctAgendas: 2,
+    threats: { target: 2, min: 1, max: 2 },
+    discoveries: { target: 3, min: 2, max: 3 },
+    complications: { target: 2, min: 2, max: 3 },
+    rewards: { target: 2, min: 1, max: 3 },
+    outcomes: { target: 3, min: 2, max: 3 },
+    hooks: { target: 2, min: 2, max: 3 },
+    escalationBeats: { target: 3, min: 2, max: 3 },
+    climaxSetPieces: { target: 1, min: 1, max: 1 },
+    maxAssetPlaces: 3,
+    maxAssetHolders: 3,
+  },
+  "short-arc": {
+    id: "short-arc",
+    label: "Short Arc (2-3 Sessions)",
+    premiseTierLabel: "Escalating Regional Crisis",
+    premiseAmbitionDirective:
+      "A local flashpoint that cracks open a wider conspiracy, metaphysical breach, or multi-faction clash with irreversible regional consequences.",
+    antiMundaneDirective: ANTI_MUNDANE_PAPERWORK_GUARDRAIL,
+    acts: [1, 2, 3],
+    actFraming:
+      "Act I (Flashpoint & Opening Web) -> Act II (Midpoint Turn & Cross-Faction Escalation) -> Act III (Convergence & Climax Crucible).",
+    keyLocations: { target: 4, min: 3, max: 4 },
+    npcs: { target: 4, min: 3, max: 5 },
+    minDistinctAgendas: 3,
+    threats: { target: 3, min: 2, max: 3 },
+    discoveries: { target: 4, min: 3, max: 4 },
+    complications: { target: 3, min: 2, max: 4 },
+    rewards: { target: 3, min: 2, max: 3 },
+    outcomes: { target: 3, min: 3, max: 4 },
+    hooks: { target: 3, min: 2, max: 3 },
+    escalationBeats: { target: 4, min: 3, max: 4 },
+    climaxSetPieces: { target: 2, min: 1, max: 2 },
+    maxAssetPlaces: 4,
+    maxAssetHolders: 4,
+  },
+  "campaign-arc": {
+    id: "campaign-arc",
+    label: "Campaign Arc (4-6 Sessions)",
+    premiseTierLabel: "World-Tilting Epic Arc",
+    premiseAmbitionDirective:
+      "Audacious, high-concept stakes that reshape a city, realm, sector, or faction order — ancient powers waking, regimes fracturing, or frontiers tipping.",
+    antiMundaneDirective: ANTI_MUNDANE_PAPERWORK_GUARDRAIL,
+    acts: [1, 2, 3, 4],
+    actFraming:
+      "Act I (Inciting Fracture) -> Act II (Factional Realignment & Midpoint Truth) -> Act III (Regional Breakdown & Rival Moves) -> Act IV (Twin-Front Climax Crucible).",
+    keyLocations: { target: 5, min: 4, max: 6 },
+    npcs: { target: 6, min: 5, max: 6 },
+    minDistinctAgendas: 3,
+    threats: { target: 4, min: 3, max: 4 },
+    discoveries: { target: 5, min: 4, max: 5 },
+    complications: { target: 4, min: 3, max: 5 },
+    rewards: { target: 3, min: 3, max: 4 },
+    outcomes: { target: 4, min: 3, max: 5 },
+    hooks: { target: 3, min: 3, max: 4 },
+    escalationBeats: { target: 5, min: 4, max: 6 },
+    climaxSetPieces: { target: 2, min: 2, max: 2 },
+    maxAssetPlaces: 6,
+    maxAssetHolders: 6,
+  },
+};
+
+/** Resolve a scale label (or undefined) into its canonical AdventureScaleProfile. */
+export function resolveAdventureScaleProfile(
+  scale?: string,
+): AdventureScaleProfile {
+  const normalized = (scale ?? "").toLowerCase();
+  if (
+    normalized.includes("campaign") ||
+    normalized.includes("epic") ||
+    normalized.includes("4-6")
+  ) {
+    return ADVENTURE_SCALE_PROFILES["campaign-arc"];
+  }
+  if (normalized.includes("short") || normalized.includes("2-3")) {
+    return ADVENTURE_SCALE_PROFILES["short-arc"];
+  }
+  return ADVENTURE_SCALE_PROFILES["one-shot"];
+}
+
+/**
+ * Determine whether the scenario revolves around physical asset custody/splitting.
+ * Non-asset archetypes (mysteries, rebellions, diplomacy, sieges, survival)
+ * default to `assets: []` unless the user's seed introduces custody items.
+ */
+export function isAssetCentricPremise(
+  archetype?: string,
+  seed?: string,
+): boolean {
+  if (archetype && ASSET_ARCHETYPE_PATTERN.test(archetype)) {
+    return true;
+  }
+  if (seed && CUSTODY_SEED_PATTERN.test(seed)) {
+    return true;
+  }
+  return false;
+}
+
+/** Build prompt-ready Premise Ambition & Wonder directives matched to scale. */
+export function buildPremiseAmbitionDirectives(
+  profile: AdventureScaleProfile,
+  options: { genre: string; archetype: string; seed?: string },
+): string {
+  const seedWantsPaperwork = Boolean(
+    options.seed && PAPERWORK_SEED_PATTERN.test(options.seed),
+  );
+  const lines = [
+    `Premise Ambition Tier — ${profile.premiseTierLabel} (${profile.label}):`,
+    `- ${profile.premiseAmbitionDirective}`,
+    `- Ground the premise in vivid ${options.genre} wonder, spectacle, and high-stakes ${options.archetype} conflict.`,
+  ];
+  if (!seedWantsPaperwork) {
+    lines.push(`- ${profile.antiMundaneDirective}`);
+  }
+  return lines.join("\n");
+}
+
+/** Format Act progression guidance for prompts and escalation beats. */
+export function buildActFraming(profile: AdventureScaleProfile): string {
+  return `Act Framing (${profile.label}): ${profile.actFraming}`;
+}
+
+/**
+ * Clamp prose to at most `maxChars` on a clean sentence boundary when possible.
+ */
+export function clampSentenceBoundary(value: string, maxChars = 550): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  const slice = trimmed.slice(0, maxChars);
+  const lastStop = Math.max(
+    slice.lastIndexOf(". "),
+    slice.lastIndexOf("! "),
+    slice.lastIndexOf("? "),
+  );
+  if (lastStop > Math.floor(maxChars * 0.45)) {
+    return slice.slice(0, lastStop + 1).trim();
+  }
+  const periodAtEnd = slice.lastIndexOf(".");
+  if (periodAtEnd > Math.floor(maxChars * 0.45)) {
+    return slice.slice(0, periodAtEnd + 1).trim();
+  }
+  return `${slice.slice(0, maxChars - 1).trimEnd()}…`;
+}

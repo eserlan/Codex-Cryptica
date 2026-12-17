@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import {
+  ADVENTURE_SCALE_PROFILES,
+  buildActFraming,
+  buildPremiseAmbitionDirectives,
+  clampSentenceBoundary,
+  isAssetCentricPremise,
+  resolveAdventureScaleProfile,
+} from "./adventure-scale";
+
+describe("resolveAdventureScaleProfile", () => {
+  it("resolves distinct profiles for One-Shot, Short Arc, and Campaign Arc", () => {
+    const oneShot = resolveAdventureScaleProfile("One-Shot (Single Session)");
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const campaign = resolveAdventureScaleProfile(
+      "Campaign Arc (4-6 Sessions)",
+    );
+
+    expect(oneShot.id).toBe("one-shot");
+    expect(shortArc.id).toBe("short-arc");
+    expect(campaign.id).toBe("campaign-arc");
+
+    expect(oneShot.keyLocations.target).toBe(3);
+    expect(shortArc.keyLocations.target).toBe(4);
+    expect(campaign.keyLocations.target).toBe(5);
+
+    expect(oneShot.npcs.target).toBe(3);
+    expect(shortArc.npcs.target).toBe(4);
+    expect(campaign.npcs.target).toBe(6);
+
+    expect(oneShot.threats.target).toBe(2);
+    expect(shortArc.threats.target).toBe(3);
+    expect(campaign.threats.target).toBe(4);
+
+    expect(oneShot.discoveries.target).toBe(3);
+    expect(shortArc.discoveries.target).toBe(4);
+    expect(campaign.discoveries.target).toBe(5);
+
+    expect(oneShot.escalationBeats.target).toBe(3);
+    expect(shortArc.escalationBeats.target).toBe(4);
+    expect(campaign.escalationBeats.target).toBe(5);
+
+    expect(oneShot.climaxSetPieces.target).toBe(1);
+    expect(campaign.climaxSetPieces.target).toBe(2);
+    expect(shortArc.climaxSetPieces.min).toBe(1);
+    expect(shortArc.climaxSetPieces.max).toBe(2);
+
+    expect(oneShot.minDistinctAgendas).toBe(2);
+    expect(shortArc.minDistinctAgendas).toBe(3);
+    expect(campaign.minDistinctAgendas).toBe(3);
+  });
+
+  it("defaults safely to one-shot when scale is omitted or unknown", () => {
+    expect(resolveAdventureScaleProfile()).toEqual(
+      ADVENTURE_SCALE_PROFILES["one-shot"],
+    );
+    expect(resolveAdventureScaleProfile("Unknown Scale")).toEqual(
+      ADVENTURE_SCALE_PROFILES["one-shot"],
+    );
+  });
+});
+
+describe("isAssetCentricPremise", () => {
+  it("returns true for asset-centric archetypes", () => {
+    expect(isAssetCentricPremise("Heist & Theft")).toBe(true);
+    expect(isAssetCentricPremise("Rescue & Recovery")).toBe(true);
+    expect(isAssetCentricPremise("Escort & Delivery")).toBe(true);
+  });
+
+  it("returns false for non-asset archetypes without custody keywords", () => {
+    expect(isAssetCentricPremise("Investigation & Mystery")).toBe(false);
+    expect(isAssetCentricPremise("Rebellion & Uprising")).toBe(false);
+    expect(
+      isAssetCentricPremise(
+        "Diplomatic Mission",
+        "Broker a truce between two warring houses before the eclipse.",
+      ),
+    ).toBe(false);
+  });
+
+  it("returns true when a non-asset archetype seed includes custody keywords", () => {
+    expect(
+      isAssetCentricPremise(
+        "Investigation & Mystery",
+        "A stolen corporate neural key surfaces at Dock Nine",
+      ),
+    ).toBe(true);
+    expect(
+      isAssetCentricPremise(
+        "Survival & Escape",
+        "Smuggle the hostage envoy past the orbital blockade",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("buildPremiseAmbitionDirectives & buildActFraming", () => {
+  it("includes anti-mundane-paperwork guardrail unless seed asks for paperwork", () => {
+    const campaign = resolveAdventureScaleProfile(
+      "Campaign Arc (4-6 Sessions)",
+    );
+    const directives = buildPremiseAmbitionDirectives(campaign, {
+      genre: "Classic Fantasy",
+      archetype: "Rebellion & Uprising",
+    });
+    expect(directives).toContain("World-Tilting Epic Arc");
+    expect(directives.toLowerCase()).toContain("ledger");
+    expect(directives.toLowerCase()).toContain("mundane");
+
+    const seededDirectives = buildPremiseAmbitionDirectives(campaign, {
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      seed: "Audit the guild's duplicate toll manifests before the magistrate arrives.",
+    });
+    expect(seededDirectives).not.toContain("Do NOT default to mundane");
+  });
+
+  it("frames acts differently between short-arc and campaign-arc", () => {
+    expect(
+      buildActFraming(resolveAdventureScaleProfile("Short Arc")),
+    ).toContain("Act I");
+    expect(
+      buildActFraming(resolveAdventureScaleProfile("Campaign Arc")),
+    ).toContain("Act IV");
+  });
+});
+
+describe("clampSentenceBoundary", () => {
+  it("bounds text to maxChars on a sentence boundary", () => {
+    const text =
+      "First urgent sentence ends here. Second sentence builds tension quickly. " +
+      "A".repeat(500) +
+      ".";
+    const clamped = clampSentenceBoundary(text, 550);
+    expect(clamped.length).toBeLessThanOrEqual(550);
+    expect(clamped).toContain("Second sentence builds tension quickly.");
+  });
+});
