@@ -340,7 +340,13 @@ function buildDemographicDirective(
     /\b(?:(?:the|this|our|your|generated)\s+)?NPC\b|\bNPC\s*:/i;
   const npcContext = (campaignContext ?? "")
     .split(/(?<=[.!?])\s+|\n+/)
-    .filter((sentence) => npcReferencePattern.test(sentence))
+    .flatMap((sentence) =>
+      sentence
+        // Coordinating clauses can describe someone else before identifying
+        // the NPC; keep cues from the clause that actually names the NPC.
+        .split(/,\s*(?=(?:while|whereas|but)\b)/i)
+        .filter((clause) => npcReferencePattern.test(clause)),
+    )
     .join(" ");
   const sourceText = `${role} ${background} ${npcContext}`;
   const parts: string[] = [];

@@ -326,6 +326,20 @@ describe("buildNpcPrompt", () => {
     expect(unrelatedContext.userMessage).toMatch(
       /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
     );
+
+    const sameSentenceUnrelatedContext = buildNpcPrompt(
+      {
+        role: "Scholar",
+        background: "Sage",
+        campaignContext:
+          "The old king is a 70-year-old woman, while the NPC guards the archive.",
+      },
+      "",
+      seededRng(8),
+    );
+    expect(sameSentenceUnrelatedContext.userMessage).toMatch(
+      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+    );
   });
 
   it("does not suppress demographic focus on substring false-positives", () => {
