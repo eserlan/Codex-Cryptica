@@ -47,6 +47,8 @@
   import { useDelveRoomSelection } from "./hooks/use-delve-room-selection.svelte";
   import { useAdventureNodeSelection } from "./hooks/use-adventure-node-selection.svelte";
   import { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
+  import { useAdventureNodeHydration } from "./hooks/use-adventure-node-hydration.svelte";
+  import { setAdventureCanvasActions } from "./hooks/adventure-canvas-context";
   import { useEdgeAttributeEditor } from "./hooks/use-edge-attribute-editor.svelte";
   import { focusCanvasNodeOrWorkspace } from "./hooks/adventure-canvas-focus";
 
@@ -102,11 +104,23 @@
     logic,
     updateRoomData: roomSelection.saveRoomData,
   });
+  const adventureHydration = useAdventureNodeHydration({
+    vault,
+    canvasRegistry,
+    logic,
+    getCanvas: () => source.canvas,
+  });
+  setAdventureCanvasActions({
+    viewOrHydrateNode: (nodeId, nodeData, options) =>
+      adventureHydration.viewOrHydrateNode(nodeId, nodeData, options),
+    isHydratingNode: (nodeId) => adventureHydration.isHydratingNode(nodeId),
+  });
   const adventureExpansion = useAdventureCanvasExpansion({
     vault,
     canvasRegistry,
     logic,
     getCanvas: () => source.canvas,
+    onExpanded: () => adventureHydration.wireHydratedConnections(),
   });
   const adventureCanvasKey = $derived(
     `${vault.activeVaultId ?? ""}:${vault.isGuest ? "guest" : "gm"}:${source.canvas?.id ?? source.canvasId ?? ""}`,
@@ -118,11 +132,15 @@
       observedExpansionScope = currentScope;
       untrack(() => {
         adventureExpansion.abort();
+        adventureHydration.abort();
         adventureSelection.close();
       });
     }
   });
-  onDestroy(() => adventureExpansion.abort());
+  onDestroy(() => {
+    adventureExpansion.abort();
+    adventureHydration.abort();
+  });
   const dossier = useCanvasDossier({
     logic,
     vault,
@@ -171,6 +189,21 @@
     canGenerateCanvasReport(source.canvas, logic.nodes),
   );
   const canEdit = $derived(!vault.isGuest);
+  const adventureBatchProps = $derived(
+    source.isAdventureCanvas && canEdit
+      ? {
+          totalCount: adventureHydration.actOneSummary.totalCount,
+          remainingCount: adventureHydration.actOneSummary.remainingCount,
+          isRunning: adventureHydration.isBatchRunning,
+          progress: adventureHydration.batchProgress,
+          lastError: adventureHydration.lastError,
+          lastNotice: adventureHydration.lastNotice,
+          onMaterialize: () => adventureHydration.materializeActOne(),
+          onCancel: () => adventureHydration.abort(),
+          onDismissStatus: () => adventureHydration.clearStatus(),
+        }
+      : undefined,
+  );
   const isEmptyCanvas = $derived(logic.nodes.length === 0);
   const canFinalizeDossier = $derived(
     canEdit &&
@@ -269,6 +302,7 @@
       activeCategories={logic.activeCategories}
       onToggleCategory={logic.toggleCategoryFilter}
       onClearCategories={logic.clearCategoryFilters}
+      adventureBatch={adventureBatchProps}
     />
 
     <div
@@ -372,6 +406,8 @@
     {roomSelection}
     {adventureSelection}
     {adventureExpansion}
+    {adventureHydration}
+    vaultEntities={vault.entities}
     {edgeEditor}
     isGuest={!canEdit}
     onAfterAdventureExpandClose={(nodeId) =>

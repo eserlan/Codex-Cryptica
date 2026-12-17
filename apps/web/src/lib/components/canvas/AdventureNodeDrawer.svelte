@@ -1,7 +1,12 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import type { AdventureNode } from "generator-engine";
+  import {
+    inferAdventureHydrationKind,
+    type AdventureHydrationKind,
+  } from "generator-engine/adventure";
   import AdventureNodeHorizonSection from "./AdventureNodeHorizonSection.svelte";
+  import AdventureNodeHydrationSection from "./AdventureNodeHydrationSection.svelte";
   import { focusCanvasNodeOrWorkspace } from "./hooks/adventure-canvas-focus";
 
   let {
@@ -11,10 +16,16 @@
     isGuest = false,
     isExpanding = false,
     expansionError = null,
+    isHydrating = false,
+    hydrationError = null,
+    hydrationNotice = null,
+    linkedEntityExists = undefined,
     onClose,
     onSave,
     onExpandHorizon = undefined,
     onAfterExpandClose = undefined,
+    onHydrateNode = undefined,
+    onOpenHydratedEntity = undefined,
   }: {
     node: AdventureNode | null;
     canvasKey?: string | null;
@@ -22,6 +33,10 @@
     isGuest?: boolean;
     isExpanding?: boolean;
     expansionError?: string | null;
+    isHydrating?: boolean;
+    hydrationError?: string | null;
+    hydrationNotice?: string | null;
+    linkedEntityExists?: boolean;
     onClose: () => void;
     onSave: (updatedNode: AdventureNode) => void;
     onExpandHorizon?: (
@@ -30,7 +45,19 @@
       useAI?: boolean,
     ) => Promise<boolean> | boolean;
     onAfterExpandClose?: (nodeId: string) => void;
+    onHydrateNode?: (
+      node: AdventureNode,
+      options: {
+        hydrationKindOverride?: AdventureHydrationKind;
+        visibilityOverride?: "visible" | "hidden";
+        useAI?: boolean;
+        nodeDataPatch?: Partial<AdventureNode["data"]>;
+      },
+    ) => Promise<string | null> | string | null;
+    onOpenHydratedEntity?: (entityId: string) => void;
   } = $props();
+
+  const HYDRATABLE_KIND_TYPES = new Set(["npc", "threat", "clue"]);
 
   let title = $state("");
   let description = $state("");
@@ -41,9 +68,21 @@
   let wants = $state("");
   let secret = $state("");
   let partyChoices = $state("");
+  let hydrationKindOverride = $state<AdventureHydrationKind>("character");
+  let hydratedVisibility = $state<"visible" | "hidden">("visible");
 
   let isNew = $state(false);
   let lastCanvasKey: string | null = untrack(() => canvasKey ?? null);
+  let drawerEl = $state<HTMLDivElement | null>(null);
+
+  function syncHydrationDefaults(current: AdventureNode) {
+    const d = current.data;
+    hydrationKindOverride =
+      d.hydrationKindOverride ?? inferAdventureHydrationKind(current);
+    const defaultVisibility =
+      d.type === "clue" || d.type === "threat" ? "hidden" : "visible";
+    hydratedVisibility = d.hydratedVisibility ?? defaultVisibility;
+  }
 
   function syncFormFromNode(current: AdventureNode) {
     const d = current.data;
@@ -56,6 +95,7 @@
     dilemma = d.dilemma ?? "";
     wants = d.wants ?? "";
     secret = d.secret ?? "";
+    syncHydrationDefaults(current);
   }
 
   $effect(() => {
@@ -70,35 +110,107 @@
     if (node) syncFormFromNode(node);
   });
 
-  function handleSave() {
-    if (!node) return;
-    const finalTitle =
-      title.trim() ||
-      `Untitled ${node.data.type.slice(0, 1).toUpperCase() + node.data.type.slice(1)}`;
+  $effect(() => {
+    if (isOpen && drawerEl && !drawerEl.contains(document.activeElement)) {
+      drawerEl.focus();
+    }
+  });
+
+  function collectHydrationDataPatch(nodeType: string) {
+    const hasKindOptions = HYDRATABLE_KIND_TYPES.has(nodeType);
+    const hasVisibilityOption = nodeType === "clue" || nodeType === "threat";
+    return {
+      ...(hasKindOptions ? { hydrationKindOverride } : {}),
+      ...(hasVisibilityOption ? { hydratedVisibility } : {}),
+    };
+  }
+
+  function resolveSyncedAgenda(
+    current: AdventureNode,
+    nextWants: string | undefined,
+  ) {
+    if (current.data.type !== "npc") return {};
+    const changed = nextWants !== current.data.wants;
+    const synced =
+      changed &&
+      (!current.data.agenda || current.data.agenda === current.data.wants);
+    return { agenda: synced ? nextWants : current.data.agenda };
+  }
+
+  function buildUpdatedNode(): AdventureNode | null {
+    if (!node) return null;
+    const kindLabel =
+      node.data.type.slice(0, 1).toUpperCase() + node.data.type.slice(1);
     const nextWants = wants || undefined;
-    const syncedAgenda =
-      node.data.type === "npc" &&
-      nextWants !== node.data.wants &&
-      (!node.data.agenda || node.data.agenda === node.data.wants)
-        ? nextWants
-        : node.data.agenda;
-    const updated: AdventureNode = {
+    return {
       ...node,
       data: {
         ...node.data,
-        title: finalTitle,
+        title: title.trim() || `Untitled ${kindLabel}`,
         description,
         role: role || undefined,
         relation: relation || undefined,
         leverage: leverage || undefined,
         dilemma: dilemma || undefined,
         wants: nextWants,
-        ...(node.data.type === "npc" ? { agenda: syncedAgenda } : {}),
+        ...resolveSyncedAgenda(node, nextWants),
         secret: secret || undefined,
+        ...collectHydrationDataPatch(node.data.type),
       },
     };
+  }
+
+  function handleSave() {
+    const updated = buildUpdatedNode();
+    if (!updated) return;
     onSave(updated);
     onClose();
+  }
+
+  async function finishClosedDrawerFocus(closedNodeId: string) {
+    onClose();
+    await tick();
+    if (onAfterExpandClose) {
+      onAfterExpandClose(closedNodeId);
+    } else {
+      focusCanvasNodeOrWorkspace(undefined, closedNodeId);
+    }
+  }
+
+  async function closeAndRestoreFocus() {
+    const closedNodeId = node?.id;
+    if (!closedNodeId) {
+      onClose();
+      return;
+    }
+    await finishClosedDrawerFocus(closedNodeId);
+  }
+
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (!isOpen || e.key !== "Escape") return;
+    // ui-check-ignore: read-only DOM query checks whether another modal is open before handling Escape
+    if (document.querySelector('[aria-modal="true"]')) return;
+    e.preventDefault();
+    void closeAndRestoreFocus();
+  }
+
+  async function handleHydrateAction() {
+    if (!node || isGuest) return;
+    const existingId = node.data.entityId?.trim();
+    if (existingId && linkedEntityExists !== false && onOpenHydratedEntity) {
+      onOpenHydratedEntity(existingId);
+      return;
+    }
+    if (!onHydrateNode || isHydrating) return;
+    const updated = buildUpdatedNode();
+    if (!updated) return;
+    const patch = collectHydrationDataPatch(node.data.type);
+    await onHydrateNode(updated, {
+      hydrationKindOverride: patch.hydrationKindOverride,
+      visibilityOverride: patch.hydratedVisibility,
+      useAI: true,
+      nodeDataPatch: updated.data,
+    });
   }
   const TITLE_PLACEHOLDERS: Record<string, string> = {
     clue: "e.g. Wax-Sealed Governor's Dispatch",
@@ -113,20 +225,20 @@
     const startedCanvasKey = canvasKey ?? null;
     const expanded = await onExpandHorizon(node, partyChoices, useAI);
     if (expanded && (canvasKey ?? null) === startedCanvasKey) {
-      onClose();
-      await tick();
-      if (onAfterExpandClose) {
-        onAfterExpandClose(expandedNodeId);
-      } else {
-        focusCanvasNodeOrWorkspace(undefined, expandedNodeId);
-      }
+      await finishClosedDrawerFocus(expandedNodeId);
     }
   }
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 {#if isOpen && node}
   <div
-    class="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-theme-bg border-l border-theme-border shadow-2xl p-5 overflow-y-auto flex flex-col gap-4"
+    bind:this={drawerEl}
+    tabindex="-1"
+    aria-label={`Edit ${node.data.type} node`}
+    class="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-theme-bg border-l border-theme-border shadow-2xl p-5 overflow-y-auto flex flex-col gap-4 focus:outline-none"
+    data-testid="adventure-node-drawer"
   >
     {@render drawerHeader(node)}
 
@@ -171,6 +283,21 @@
         "Meaningful choice between competing priorities...",
         (v) => (dilemma = v),
       )}
+
+      {#if !isGuest}
+        <AdventureNodeHydrationSection
+          {node}
+          bind:hydrationKindOverride
+          bind:hydratedVisibility
+          {isHydrating}
+          {hydrationError}
+          {hydrationNotice}
+          {linkedEntityExists}
+          hasHydrateHandler={Boolean(onHydrateNode)}
+          hasOpenHandler={Boolean(onOpenHydratedEntity)}
+          onAction={() => void handleHydrateAction()}
+        />
+      {/if}
 
       <AdventureNodeHorizonSection
         {node}
@@ -241,11 +368,10 @@
   >
     <button
       type="button"
-      onclick={onClose}
+      onclick={() => void closeAndRestoreFocus()}
       class="px-3 py-1.5 rounded-md border border-theme-text/75 text-theme-text hover:bg-theme-surface text-xs transition-colors"
+      >Cancel</button
     >
-      Cancel
-    </button>
     <button
       type="button"
       onclick={handleSave}
@@ -276,7 +402,7 @@
     </h3>
     <button
       type="button"
-      onclick={onClose}
+      onclick={() => void closeAndRestoreFocus()}
       aria-label="Close drawer"
       class="text-theme-text hover:bg-theme-surface p-1 rounded-md transition-colors"
     >

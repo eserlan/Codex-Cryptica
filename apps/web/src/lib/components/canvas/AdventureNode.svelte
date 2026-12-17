@@ -5,28 +5,50 @@
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { adventureNodeHydrationService } from "#lib/services/adventure/adventure-node-hydration-service.js";
   import CanvasCenterConnectionHandles from "./CanvasCenterConnectionHandles.svelte";
   import AdventureNodeHorizonPreview from "./AdventureNodeHorizonPreview.svelte";
+  import { getAdventureCanvasActions } from "./hooks/adventure-canvas-context";
 
   let {
+    id = "",
     data,
     selected = false,
     isGuest = undefined,
     onLaunchDungeon,
     onCreateEntity,
+    onHydrateNode,
     onExpandHorizon,
   }: {
+    id?: string;
     data: AdventureNodeData;
     selected?: boolean;
     isGuest?: boolean;
     onLaunchDungeon?: (nodeData: AdventureNodeData) => void;
     onCreateEntity?: (nodeData: AdventureNodeData) => void;
+    onHydrateNode?: (
+      nodeId: string,
+      nodeData: AdventureNodeData,
+      options?: { openOnComplete?: boolean },
+    ) => Promise<string | null> | string | null;
     onExpandHorizon?: (nodeData: AdventureNodeData) => void;
   } = $props();
 
+  const canvasActions = getAdventureCanvasActions();
   const isHorizon = $derived(data.detailState === "horizon");
   const effectiveIsGuest = $derived(isGuest ?? Boolean(vault?.isGuest));
   const showHorizon = $derived(isHorizon && !effectiveIsGuest);
+  const effectiveNodeId = $derived(
+    id || data.entityId || data.title || "standalone-adventure-node",
+  );
+  const isHydrating = $derived(
+    Boolean(id && canvasActions?.isHydratingNode(id)),
+  );
+  const hasLinkedEntity = $derived(
+    Boolean(data.entityId) &&
+      (!vault?.isInitialized ||
+        Boolean(data.entityId && vault?.entities?.[data.entityId])),
+  );
 
   function getTypeBadge(type: AdventureNodeType) {
     switch (type) {
@@ -71,70 +93,107 @@
 
   const badge = $derived(getTypeBadge(data.type));
 
-  async function handleCreateOrViewEntity(nodeData: AdventureNodeData) {
+  async function hydrateStandaloneNode(
+    nodeData: AdventureNodeData,
+    openOnComplete: boolean,
+  ): Promise<string | null> {
+    const result = await adventureNodeHydrationService.hydrateNode({
+      canvasId: "",
+      nodeId: effectiveNodeId,
+      nodes: [
+        {
+          id: effectiveNodeId,
+          type: "adventure",
+          position: { x: 0, y: 0 },
+          data: nodeData,
+        },
+      ],
+      edges: [],
+    });
+
+    if (!result.ok) {
+      notificationStore.notify(result.error, "error");
+      return null;
+    }
+    if (!result.entityId) return null;
+
+    nodeData.entityId = result.entityId;
+    nodeData.entityCategory = result.entityType;
+    notificationStore.notify(
+      `Hydrated "${result.title ?? nodeData.title}" to Vault`,
+      "success",
+    );
+    if (openOnComplete) modalUIStore.openZenMode(result.entityId);
+    return result.entityId;
+  }
+
+  function resolveStandaloneExistingId(
+    nodeData: AdventureNodeData,
+  ): string | null {
+    const existingId = nodeData.entityId?.trim();
+    if (!existingId) return null;
+    if (!vault?.isInitialized || vault?.entities?.[existingId])
+      return existingId;
+    return null;
+  }
+
+  async function runPropOrContextHydrate(
+    nodeData: AdventureNodeData,
+    openOnComplete: boolean,
+  ): Promise<{ handled: boolean; entityId: string | null }> {
+    if (onHydrateNode) {
+      const entityId =
+        (await onHydrateNode(effectiveNodeId, nodeData, { openOnComplete })) ??
+        nodeData.entityId ??
+        null;
+      return { handled: true, entityId };
+    }
     if (onCreateEntity) {
       onCreateEntity(nodeData);
-      return;
+      return { handled: true, entityId: nodeData.entityId ?? null };
     }
-
-    if (nodeData.entityId) {
-      modalUIStore.openZenMode(nodeData.entityId);
-      return;
-    }
-
-    try {
-      let entityType: any = "concept";
-      let entityKind = undefined;
-      switch (nodeData.type) {
-        case "situation":
-          entityType = "event";
-          entityKind = "adventure";
-          break;
-        case "location":
-          entityType = "location";
-          entityKind = "dungeon";
-          break;
-        case "npc":
-          entityType = "character";
-          break;
-        case "clue":
-          entityType = "concept";
-          break;
-        case "threat":
-          entityType = "threat";
-          break;
-        case "outcome":
-          entityType = "concept";
-          break;
-      }
-
-      const content = [
-        nodeData.description || nodeData.summary || "",
-        nodeData.role ? `\n\n**Role:** ${nodeData.role}` : "",
-        nodeData.leverage ? `\n\n**Leverage:** ${nodeData.leverage}` : "",
-        nodeData.dilemma ? `\n\n**Dilemma:** ${nodeData.dilemma}` : "",
-        nodeData.secret ? `\n\n**Secret:** ${nodeData.secret}` : "",
-      ]
-        .filter(Boolean)
-        .join("");
-
-      const entityId = await vault.createEntity(
-        entityType,
-        nodeData.title || "Untitled Node",
-        {
-          content,
-          kind: entityKind,
-          labels: [nodeData.type, "adventure-canvas"],
-        },
+    if (canvasActions) {
+      const entityId = await canvasActions.viewOrHydrateNode(
+        effectiveNodeId,
+        nodeData,
+        { openOnComplete },
       );
-
-      nodeData.entityId = entityId;
-      notificationStore.notify(`Created entity "${nodeData.title}"`, "success");
-      modalUIStore.openZenMode(entityId);
-    } catch (err) {
-      console.error("Failed to create entity from adventure node:", err);
-      notificationStore.notify("Failed to create entity", "error");
+      return { handled: true, entityId };
     }
+    return { handled: false, entityId: null };
+  }
+
+  async function handleHydrateOrView(
+    nodeData: AdventureNodeData,
+    options: { openOnComplete?: boolean; silentGuest?: boolean } = {},
+  ): Promise<string | null> {
+    const { openOnComplete = true, silentGuest = false } = options;
+    const delegated = await runPropOrContextHydrate(nodeData, openOnComplete);
+    if (delegated.handled) return delegated.entityId;
+
+    if (nodeData.detailState === "horizon") {
+      notificationStore.notify(
+        "Expand this Horizon sketch before materializing it to your Vault.",
+        "info",
+      );
+      return null;
+    }
+
+    const existingId = resolveStandaloneExistingId(nodeData);
+    if (existingId) {
+      if (openOnComplete) modalUIStore.openZenMode(existingId);
+      return existingId;
+    }
+    if (effectiveIsGuest) {
+      if (!silentGuest) {
+        notificationStore.notify(
+          "Guests cannot create vault entities.",
+          "info",
+        );
+      }
+      return null;
+    }
+    return hydrateStandaloneNode(nodeData, openOnComplete);
   }
 
   async function handleLaunchDungeon(nodeData: AdventureNodeData) {
@@ -143,12 +202,18 @@
       return;
     }
 
-    let targetEntityId = nodeData.entityId;
-
-    if (!targetEntityId) {
-      await handleCreateOrViewEntity(nodeData);
-      targetEntityId = nodeData.entityId;
+    if (effectiveIsGuest && !nodeData.entityId) {
+      void goto(resolve("generators/dungeon-generator"));
+      return;
     }
+
+    const targetEntityId =
+      nodeData.entityId && onCreateEntity
+        ? nodeData.entityId
+        : await handleHydrateOrView(nodeData, {
+            openOnComplete: false,
+            silentGuest: true,
+          });
 
     if (targetEntityId) {
       modalUIStore.openGeneratorWorkflowForEntity(
@@ -216,6 +281,15 @@
         data-testid="adventure-node-horizon-badge"
       >
         Act {data.act ?? 2} · Horizon
+      </span>
+    {:else if hasLinkedEntity}
+      <span
+        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-nano font-mono uppercase tracking-wider border border-theme-text/75 bg-theme-surface text-theme-text font-bold"
+        data-testid="adventure-node-hydrated-badge"
+      >
+        <span class="icon-[lucide--check] h-2.5 w-2.5" aria-hidden="true"
+        ></span>
+        In Vault
       </span>
     {/if}
   </div>
@@ -304,17 +378,42 @@
       </button>
     {/if}
 
-    <button
-      type="button"
-      onclick={(e) => {
-        e.stopPropagation();
-        handleCreateOrViewEntity(data);
-      }}
-      class="inline-flex items-center gap-1 text-nano font-semibold text-theme-primary hover:text-theme-primary/80 transition-colors ml-auto"
-      title="Create or view linked vault entity"
-    >
-      <span class="icon-[lucide--plus] h-3 w-3" aria-hidden="true"></span>
-      {data.entityId ? "View Entity" : "Create Entity"}
-    </button>
+    {#if !effectiveIsGuest || hasLinkedEntity}
+      {@render hydrateFooterButton()}
+    {/if}
   </div>
+{/snippet}
+
+{#snippet hydrateFooterButton()}
+  <button
+    type="button"
+    disabled={isHorizon || isHydrating}
+    onclick={(e) => {
+      e.stopPropagation();
+      void handleHydrateOrView(data, { openOnComplete: true });
+    }}
+    class="inline-flex items-center gap-1 text-xs font-semibold text-theme-text hover:underline transition-colors ml-auto disabled:text-theme-text disabled:no-underline disabled:cursor-not-allowed"
+    title={isHorizon
+      ? "Expand this Horizon sketch before hydrating to Vault"
+      : hasLinkedEntity
+        ? "Open linked Vault entry"
+        : "Materialize this node into a Vault entry"}
+    data-testid="adventure-node-hydrate-btn"
+  >
+    {#if isHydrating}
+      <span
+        class="icon-[lucide--loader-2] h-3.5 w-3.5 animate-spin"
+        aria-hidden="true"
+      ></span>
+      Hydrating...
+    {:else if hasLinkedEntity}
+      <span class="icon-[lucide--external-link] h-3.5 w-3.5" aria-hidden="true"
+      ></span>
+      Open Vault Entry
+    {:else}
+      <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
+      ></span>
+      Hydrate to Vault
+    {/if}
+  </button>
 {/snippet}
