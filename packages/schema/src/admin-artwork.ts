@@ -59,7 +59,7 @@ export const NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS = [
 export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 9 as const;
 export type NpcVisualIdentityPromptVersion =
   (typeof NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS)[number];
-export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1200;
+export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1400;
 export const NPC_PORTRAIT_PROMPT_MIN_CHARS = 120;
 export const NPC_PORTRAIT_PROMPT_MAX_CHARS = 1400;
 export const NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS = 400;
@@ -87,7 +87,7 @@ export const AdminNpcVisualIdentitySchema = z
     hairAndGrooming: identityField(140),
     complexionAndMarks: identityField(140),
     attireAndAccessories: identityField(180),
-    speciesTraits: identityField(120).optional(),
+    speciesTraits: identityField(240).optional(),
   })
   .strict()
   .superRefine((identity, ctx) => {
