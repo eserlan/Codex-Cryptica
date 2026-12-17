@@ -158,4 +158,84 @@ describe("static-lexicon & open kebab-case cues (#5977)", () => {
     expect(normalizeArtworkCue("old road")).toBeUndefined();
     expect(normalizeKnownArtworkCue("shift-change")).toBeUndefined();
   });
+
+  it("normalizes arcane/wizard role synonyms to wizard and matches elf+wizard over elf+guard", () => {
+    const wizardSynonyms = [
+      "mage",
+      "archmage",
+      "battlemage",
+      "battle-mage",
+      "battle mage",
+      "warmage",
+      "war-mage",
+      "war mage",
+      "evoker",
+      "abjurer",
+      "conjurer",
+      "diviner",
+      "enchanter",
+      "illusionist",
+      "transmuter",
+      "arcanist",
+      "spellcaster",
+      "spellsword",
+      "sorcerer",
+    ];
+    for (const raw of wizardSynonyms) {
+      expect(lookupArtworkAlias(raw)).toBe("wizard");
+      expect(normalizeArtworkCue(raw)).toBe("wizard");
+      expect(normalizeKnownArtworkCue(raw)).toBe("wizard");
+    }
+
+    // Distinct primary cues must stay distinct rather than collapsing to wizard
+    expect(normalizeKnownArtworkCue("necromancer")).toBe("necromancer");
+    expect(normalizeKnownArtworkCue("warlock")).toBe("warlock");
+    expect(normalizeKnownArtworkCue("unknown-caster")).toBeUndefined();
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        curatedFields: ["Mage", "Elf"],
+        visualCues: ["elf", "battlemage"],
+      }),
+    ).toEqual(["wizard", "elf"]);
+
+    const elfWizard = {
+      ...seedArtwork.find((a) => a.id === "npc-fantasy-elf-wizard-01")!,
+      id: "test-elf-wizard",
+      primaryCues: ["elf", "wizard"],
+    };
+    const elfGuard = {
+      ...elfWizard,
+      id: "test-elf-guard",
+      primaryCues: ["elf", "guard"],
+    };
+    const pool = [elfGuard, elfWizard];
+
+    for (const roleCue of wizardSynonyms) {
+      const poolMatch = matchArtworkWithEvidence(pool, {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["elf", roleCue],
+      });
+      expect(poolMatch?.asset.id).toBe("test-elf-wizard");
+      expect(poolMatch?.evidence.matchedPrimary).toEqual(["elf", "wizard"]);
+
+      const seedMatch = matchArtworkWithEvidence(seedArtwork, {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["elf", roleCue],
+      });
+      expect(seedMatch?.asset.id).toBe("npc-fantasy-elf-wizard-01");
+    }
+
+    // Negative matching: distinct necromancer role does not match wizard or guard
+    expect(
+      matchArtworkWithEvidence(pool, {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["elf", "necromancer"],
+      }),
+    ).toBeNull();
+  });
 });
