@@ -281,6 +281,10 @@ export const HELP_ARTICLE_METADATA = [
     title: "Adventure Artwork",
   },
   {
+    id: "adventure-generator",
+    title: "Adventure Generator & Horizon Prep",
+  },
+  {
     id: "admin-artwork-curation",
     title: "Admin Artwork Curation",
   },

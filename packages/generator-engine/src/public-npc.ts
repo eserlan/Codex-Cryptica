@@ -348,6 +348,27 @@ function buildDemographicDirective(
   return `\n- Demographic Focus (unless Campaign Context specifies otherwise): ${parts.join(", ")}`;
 }
 
+const DIVINE_ROLE_PATTERN =
+  /\b(?:cleric|priest(?:ess)?|paladin|cultist|clergy)\b/i;
+const ARCANE_ROLE_PATTERN =
+  /\b(?:wizard|mage|archmage|sorcerer|sorceress|warlock|necromancer|enchanter|illusionist|evoker|diviner|abjurer|conjurer|transmuter)\b/i;
+
+function buildRoleTraditionDirective(role: string): string {
+  const parts: string[] = [];
+  if (DIVINE_ROLE_PATTERN.test(role)) {
+    parts.push(
+      "State their deity's domain/portfolio (e.g. tyranny, sun, death, life, nature, tempest) and reflect it in their bearing, vestments, and holy iconography.",
+    );
+  }
+  if (ARCANE_ROLE_PATTERN.test(role)) {
+    parts.push(
+      "State their arcane school or magical specialty (e.g. necromancy, evocation, divination, illusion, abjuration) and reflect it in their arcane focus, attire, and habits.",
+    );
+  }
+  if (parts.length === 0) return "";
+  return `\n- Role Guidance: ${parts.join(" ")}`;
+}
+
 /**
  * Build the AI prompt for an NPC. `sessionContext` is the Session Hub fragment
  * (built web-side from sessionStorage); pass "" when none.
@@ -396,11 +417,12 @@ export function buildNpcPrompt(
   const moralityLabel = moralityAnchor?.label ?? alignment;
   const themeLine = theme ? `- Genre/Theme: ${theme}\n` : "";
   const ancestryLine = isHumanOnly ? "" : `- Ancestry/Race: ${race}\n`;
+  const roleTraditionLine = buildRoleTraditionDirective(role);
   const demographicLine = buildDemographicDirective(role, background, rng);
 
   const userMessage = `Generate an NPC. Variation seed: ${varianceSeed}.
 ${themeLine}${ancestryLine}- Background: ${background}
-- Role: ${role}
+- Role: ${role}${roleTraditionLine}
 - Moral Stance: ${moralityLabel}
 - Behavioral Directive: ${behavioralDirective}${demographicLine}${formatCampaignContextBlock(campaignContext)}${formatDelveContextBlock(delveContext)}
 - Naming Directive: ${chosenNamingStyle}`;

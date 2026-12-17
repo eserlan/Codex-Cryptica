@@ -3,6 +3,8 @@
  * for the Ambitious Adventure Generator (Phase 1).
  */
 
+import type { AdventurePrepMode } from "./adventure-scenario-types";
+
 export type AdventureScaleId = "one-shot" | "short-arc" | "campaign-arc";
 
 export interface AdventureCountRange {
@@ -140,6 +142,19 @@ export function resolveAdventureScaleProfile(
     return ADVENTURE_SCALE_PROFILES["short-arc"];
   }
   return ADVENTURE_SCALE_PROFILES["one-shot"];
+}
+
+/**
+ * Resolve prepMode: One-Shot always forces "full"; multi-session arcs honour "horizon".
+ */
+export function resolveAdventurePrepMode(
+  scale?: string,
+  requested?: AdventurePrepMode,
+): AdventurePrepMode {
+  if (resolveAdventureScaleProfile(scale).id === "one-shot") {
+    return "full";
+  }
+  return requested === "horizon" ? "horizon" : "full";
 }
 
 /**

@@ -5,6 +5,7 @@
     forAdventureGenre,
     pickFrom,
   } from "#lib/services/seo/generator-config.js";
+  import { resolveAdventureScaleProfile } from "generator-engine/adventure/adventure-scale";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
@@ -12,6 +13,7 @@
     archetype = $bindable(adventureConfig.archetypes[0]),
     scale = $bindable(adventureConfig.scales[1]),
     tone = $bindable(adventureConfig.tones[0]),
+    prepMode = $bindable<"full" | "horizon">("full"),
     seed = $bindable(""),
     campaignContext = $bindable(""),
     onSurprise = undefined,
@@ -20,6 +22,7 @@
     archetype: string;
     scale: string;
     tone: string;
+    prepMode?: "full" | "horizon";
     seed: string;
     campaignContext: string;
     onSurprise?: () => void;
@@ -35,6 +38,11 @@
   );
   const availableTones = $derived(
     forAdventureGenre(adventureConfig.tonesByGenre, theme),
+  );
+  const scaleProfile = $derived(resolveAdventureScaleProfile(scale));
+  const supportsHorizonMode = $derived(scaleProfile.id !== "one-shot");
+  const horizonActsLabel = $derived(
+    scaleProfile.acts.includes(4) ? "Acts II–IV" : "Acts II–III",
   );
 
   const knownArchetypes = adventureConfig.archetypes;
@@ -53,6 +61,12 @@
   $effect(() => {
     if (tone && knownTones.includes(tone) && !availableTones.includes(tone)) {
       tone = availableTones[0];
+    }
+  });
+
+  $effect(() => {
+    if (!supportsHorizonMode && prepMode === "horizon") {
+      prepMode = "full";
     }
   });
 </script>
@@ -90,6 +104,34 @@
   inputClass={selectClass}
   customPlaceholder="Enter custom scale"
 />
+
+{#if supportsHorizonMode}
+  <label
+    for="adventure-horizon-toggle"
+    class="flex items-start gap-2.5 rounded-lg border border-theme-text/75 bg-theme-surface/40 px-3 py-2.5 cursor-pointer hover:border-theme-primary transition-colors"
+  >
+    <input
+      id="adventure-horizon-toggle"
+      type="checkbox"
+      checked={prepMode === "horizon"}
+      onchange={(e) => {
+        prepMode = (e.currentTarget as HTMLInputElement).checked
+          ? "horizon"
+          : "full";
+      }}
+      class="mt-0.5 h-4 w-4 shrink-0 rounded border-theme-text/75 bg-theme-bg text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+    />
+    <span class="flex flex-col gap-0.5">
+      <span class="text-xs font-semibold text-theme-text">
+        Prep Act I Only (Expand Later)
+      </span>
+      <span class="text-micro text-theme-text leading-relaxed">
+        Detailed Act I plus Horizon sketches for {horizonActsLabel} you can expand
+        as the party acts.
+      </span>
+    </span>
+  </label>
+{/if}
 
 <SelectWithCustomOption
   id="adventure-tone-select"

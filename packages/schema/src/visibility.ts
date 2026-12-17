@@ -537,6 +537,28 @@ export function truncatePlayerSafeText(
   return useEllipsis ? `${cut.trimEnd()}…` : cut;
 }
 
+const PLAYER_SAFE_ENTITY_METADATA_KEYS = [
+  "coordinates",
+  "width",
+  "height",
+] as const;
+
+function sanitizeEntityMetadata(
+  metadata: Entity["metadata"],
+): Entity["metadata"] | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined;
+  const record = metadata as Record<string, unknown>;
+  const safe: Record<string, unknown> = {};
+  for (const key of PLAYER_SAFE_ENTITY_METADATA_KEYS) {
+    if (record[key] !== undefined) {
+      safe[key] = record[key];
+    }
+  }
+  return Object.keys(safe).length > 0
+    ? (safe as Entity["metadata"])
+    : undefined;
+}
+
 /**
  * Canonical player-safe entity projection shared by Guest export and
  * player-visible vault tools: strips GM-only fields (`lore`, `artDirection`,
@@ -554,6 +576,12 @@ export function sanitizePlayerSafeEntity(
   delete sanitized.artDirection;
   delete sanitized.adventureArtwork;
   delete sanitized.adventureSource;
+  const safeMetadata = sanitizeEntityMetadata(sanitized.metadata);
+  if (safeMetadata === undefined) {
+    delete sanitized.metadata;
+  } else {
+    sanitized.metadata = safeMetadata;
+  }
   if (isPrivateArtworkSnapshotPath(sanitized.image)) delete sanitized.image;
   if (isPrivateArtworkSnapshotPath(sanitized.thumbnail)) {
     delete sanitized.thumbnail;

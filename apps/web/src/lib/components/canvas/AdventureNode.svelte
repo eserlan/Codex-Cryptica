@@ -6,18 +6,27 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import CanvasCenterConnectionHandles from "./CanvasCenterConnectionHandles.svelte";
+  import AdventureNodeHorizonPreview from "./AdventureNodeHorizonPreview.svelte";
 
   let {
     data,
     selected = false,
+    isGuest = undefined,
     onLaunchDungeon,
     onCreateEntity,
+    onExpandHorizon,
   }: {
     data: AdventureNodeData;
     selected?: boolean;
+    isGuest?: boolean;
     onLaunchDungeon?: (nodeData: AdventureNodeData) => void;
     onCreateEntity?: (nodeData: AdventureNodeData) => void;
+    onExpandHorizon?: (nodeData: AdventureNodeData) => void;
   } = $props();
+
+  const isHorizon = $derived(data.detailState === "horizon");
+  const effectiveIsGuest = $derived(isGuest ?? Boolean(vault?.isGuest));
+  const showHorizon = $derived(isHorizon && !effectiveIsGuest);
 
   function getTypeBadge(type: AdventureNodeType) {
     switch (type) {
@@ -150,26 +159,31 @@
       void goto(resolve("generators/dungeon-generator"));
     }
   }
+  const containerClass = $derived(
+    [
+      "relative min-w-[220px] max-w-[260px] rounded-xl border p-3.5 shadow-md transition-all duration-200",
+      showHorizon ? "border-dashed bg-theme-surface/75" : "bg-theme-bg/95",
+      selected
+        ? "border-theme-primary ring-2 ring-theme-primary/40 shadow-lg"
+        : showHorizon
+          ? "border-theme-primary/60 hover:border-theme-primary"
+          : "border-theme-border/70 hover:border-theme-border",
+    ].join(" "),
+  );
 </script>
 
 <div
-  class="relative min-w-[220px] max-w-[260px] rounded-xl border bg-theme-bg/95 p-3.5 shadow-md transition-all duration-200 {selected
-    ? 'border-theme-primary ring-2 ring-theme-primary/40 shadow-lg'
-    : 'border-theme-border/70 hover:border-theme-border'}"
+  class={containerClass}
+  data-detail-state={effectiveIsGuest
+    ? "detailed"
+    : (data.detailState ?? "detailed")}
 >
   <CanvasCenterConnectionHandles
     legacyTargetHandleIds={["target-top", "target-left"]}
     legacySourceHandleIds={["source-bottom", "source-right"]}
   />
 
-  <div class="flex items-center justify-between gap-2 mb-1.5">
-    <span
-      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-nano font-mono uppercase tracking-wider border font-bold {badge.color}"
-    >
-      <span class="{badge.icon} h-3 w-3" aria-hidden="true"></span>
-      {badge.label}
-    </span>
-  </div>
+  {@render headerBadges()}
 
   <h4
     class="font-header font-bold text-xs text-theme-text/95 line-clamp-1 mb-1"
@@ -177,7 +191,40 @@
     {data.title || "Untitled Node"}
   </h4>
 
-  {#if data.description || data.summary}
+  {#if !(effectiveIsGuest && isHorizon)}
+    {@render summarySection()}
+
+    {#if data.role || data.wants || (!effectiveIsGuest && (data.secret || data.leverage || data.dilemma))}
+      {@render metadataRows()}
+    {/if}
+  {/if}
+
+  {@render footerActions()}
+</div>
+
+{#snippet headerBadges()}
+  <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+    <span
+      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-nano font-mono uppercase tracking-wider border font-bold {badge.color}"
+    >
+      <span class="{badge.icon} h-3 w-3" aria-hidden="true"></span>
+      {badge.label}
+    </span>
+    {#if showHorizon}
+      <span
+        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-nano font-mono uppercase tracking-wider border border-dashed border-theme-text/75 bg-theme-surface text-theme-text font-bold"
+        data-testid="adventure-node-horizon-badge"
+      >
+        Act {data.act ?? 2} · Horizon
+      </span>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet summarySection()}
+  {#if showHorizon && data.horizon}
+    <AdventureNodeHorizonPreview horizon={data.horizon} />
+  {:else if !(effectiveIsGuest && isHorizon) && (data.description || data.summary)}
     <p
       class="text-micro text-theme-muted line-clamp-3 leading-tight mb-2"
       title={data.description || data.summary}
@@ -185,48 +232,64 @@
       {data.description || data.summary}
     </p>
   {/if}
+{/snippet}
 
-  {#if data.role || data.wants || data.secret || data.leverage || data.dilemma}
-    <div
-      class="space-y-1 my-2 text-nano border-t border-theme-border/30 pt-1.5"
-    >
-      {#if data.role}
-        <div class="text-theme-muted line-clamp-1">
-          <strong class="text-theme-text font-semibold">Role:</strong>
-          {data.role}
-        </div>
-      {/if}
-      {#if data.wants}
-        <div class="text-theme-muted line-clamp-1">
-          <strong class="text-theme-text font-semibold">Wants:</strong>
-          {data.wants}
-        </div>
-      {/if}
-      {#if data.secret}
-        <div class="text-theme-muted line-clamp-1">
-          <strong class="text-theme-text font-semibold">Secret:</strong>
-          {data.secret}
-        </div>
-      {/if}
-      {#if data.leverage}
-        <div class="text-theme-muted line-clamp-1">
-          <strong class="text-theme-text font-semibold">Leverage:</strong>
-          {data.leverage}
-        </div>
-      {/if}
-      {#if data.dilemma}
-        <div class="text-theme-muted line-clamp-1">
-          <strong class="text-theme-text font-semibold">Dilemma:</strong>
-          {data.dilemma}
-        </div>
-      {/if}
-    </div>
-  {/if}
+{#snippet metadataRow(label: string, value: string)}
+  <div class="text-theme-text line-clamp-1">
+    <strong class="text-theme-text font-semibold">{label}:</strong>
+    {value}
+  </div>
+{/snippet}
 
+{#snippet metadataRows()}
+  <div class="space-y-1 my-2 text-nano border-t border-theme-border/30 pt-1.5">
+    {#if data.role}
+      {@render metadataRow("Role", data.role)}
+    {/if}
+    {#if data.wants}
+      {@render metadataRow("Wants", data.wants)}
+    {/if}
+    {#if data.secret && !effectiveIsGuest}
+      {@render metadataRow("Secret", data.secret)}
+    {/if}
+    {#if data.leverage && !effectiveIsGuest}
+      {@render metadataRow("Leverage", data.leverage)}
+    {/if}
+    {#if data.dilemma && !effectiveIsGuest}
+      {@render metadataRow("Dilemma", data.dilemma)}
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet footerActions()}
   <div
-    class="flex items-center justify-between gap-1 pt-1.5 mt-auto border-t border-theme-border/40"
+    class="flex flex-wrap items-center justify-between gap-1 pt-1.5 mt-auto border-t border-theme-border/40"
   >
-    {#if data.canLaunchDungeon || data.type === "location"}
+    {#if showHorizon}
+      {#if onExpandHorizon}
+        <button
+          type="button"
+          onclick={(e) => {
+            e.stopPropagation();
+            onExpandHorizon(data);
+          }}
+          class="inline-flex items-center gap-1 text-helper font-semibold text-theme-text underline decoration-theme-primary hover:decoration-2 transition-all"
+          title="Expand this Horizon sketch into full table prep"
+        >
+          <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
+          ></span>
+          Expand Horizon
+        </button>
+      {:else}
+        <span
+          class="inline-flex items-center gap-1 text-helper font-semibold text-theme-text"
+        >
+          <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
+          ></span>
+          Click to Expand
+        </span>
+      {/if}
+    {:else if data.canLaunchDungeon || data.type === "location"}
       <button
         type="button"
         onclick={(e) => {
@@ -254,4 +317,4 @@
       {data.entityId ? "View Entity" : "Create Entity"}
     </button>
   </div>
-</div>
+{/snippet}

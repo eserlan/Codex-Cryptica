@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import {
     SvelteFlow,
     Background,
@@ -45,7 +46,9 @@
   import { useCanvasDossier } from "./hooks/use-canvas-dossier.svelte";
   import { useDelveRoomSelection } from "./hooks/use-delve-room-selection.svelte";
   import { useAdventureNodeSelection } from "./hooks/use-adventure-node-selection.svelte";
+  import { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
   import { useEdgeAttributeEditor } from "./hooks/use-edge-attribute-editor.svelte";
+  import { focusCanvasNodeOrWorkspace } from "./hooks/adventure-canvas-focus";
 
   let { engine }: { engine: CanvasStore } = $props();
 
@@ -99,6 +102,27 @@
     logic,
     updateRoomData: roomSelection.saveRoomData,
   });
+  const adventureExpansion = useAdventureCanvasExpansion({
+    vault,
+    canvasRegistry,
+    logic,
+    getCanvas: () => source.canvas,
+  });
+  const adventureCanvasKey = $derived(
+    `${vault.activeVaultId ?? ""}:${vault.isGuest ? "guest" : "gm"}:${source.canvas?.id ?? source.canvasId ?? ""}`,
+  );
+  let observedExpansionScope = untrack(() => adventureCanvasKey);
+  $effect(() => {
+    const currentScope = adventureCanvasKey;
+    if (currentScope !== observedExpansionScope) {
+      observedExpansionScope = currentScope;
+      untrack(() => {
+        adventureExpansion.abort();
+        adventureSelection.close();
+      });
+    }
+  });
+  onDestroy(() => adventureExpansion.abort());
   const dossier = useCanvasDossier({
     logic,
     vault,
@@ -247,7 +271,12 @@
       onClearCategories={logic.clearCategoryFilters}
     />
 
-    <div class="absolute inset-0" bind:this={canvasExportElement}>
+    <div
+      class="absolute inset-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-text"
+      bind:this={canvasExportElement}
+      tabindex="-1"
+      data-canvas-workspace-root
+    >
       <SvelteFlow
         nodes={nodeActions.filteredNodes}
         bind:edges={logic.edges}
@@ -338,10 +367,15 @@
   <CanvasEditorPanels
     {logic}
     canvas={source.canvas}
+    canvasKey={adventureCanvasKey}
     {areaEnhancement}
     {roomSelection}
     {adventureSelection}
+    {adventureExpansion}
     {edgeEditor}
+    isGuest={!canEdit}
+    onAfterAdventureExpandClose={(nodeId) =>
+      focusCanvasNodeOrWorkspace(canvasExportElement, nodeId)}
   />
 </div>
 

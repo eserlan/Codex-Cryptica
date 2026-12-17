@@ -14,6 +14,12 @@ import {
 import { prepareMysteryGeneration } from "./mystery-generation-inputs.js";
 import { GeneratorEngineSpecialized } from "./generator-engine-specialized";
 import { LANGUAGE_GENERATION_CONFIG } from "./generator-ai-transport";
+import type {
+  AdventureExpandResult,
+  AdventureExpandTarget,
+  AdventureScenarioDocument,
+} from "generator-engine/adventure";
+import type { ExpandHorizonServiceOptions } from "./adventure-horizon-service";
 import type { GeneratorOutput } from "./generator-helpers";
 
 interface MysteryRunControls {
@@ -147,5 +153,13 @@ export class GeneratorEngineMystery extends GeneratorEngineSpecialized {
       labels: output.labels,
       status: "draft",
     };
+  }
+
+  expandAdventureHorizon(
+    doc: AdventureScenarioDocument,
+    target: AdventureExpandTarget,
+    options: ExpandHorizonServiceOptions = {},
+  ): Promise<AdventureExpandResult> {
+    return this.adventureHorizon.expandHorizonTarget(doc, target, options);
   }
 }

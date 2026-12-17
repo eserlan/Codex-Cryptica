@@ -540,4 +540,23 @@ describe("CanvasRegistryStore", () => {
       expect(result?.name).toBe("1 entity");
     });
   });
+
+  it("returns true on saveCanvas success and false when disk persistence fails", async () => {
+    await canvasRegistry.loadFromVault("test-vault");
+    await canvasRegistry.importCanvas({
+      id: "c-save-check",
+      title: "Save Check",
+      nodes: [],
+      edges: [],
+    });
+
+    expect(await canvasRegistry.saveCanvas("c-save-check")).toBe(true);
+    expect(canvasRegistry.status).toBe("idle");
+
+    vi.mocked(vaultIO.saveCanvasToDisk).mockRejectedValueOnce(
+      new Error("QuotaExceededError"),
+    );
+    expect(await canvasRegistry.saveCanvas("c-save-check")).toBe(false);
+    expect(canvasRegistry.status).toBe("error");
+  });
 });

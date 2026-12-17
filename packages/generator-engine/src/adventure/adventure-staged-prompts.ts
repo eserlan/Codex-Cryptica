@@ -12,6 +12,8 @@ import {
   buildPremiseAmbitionDirectives,
   isAssetCentricPremise,
 } from "./adventure-scale";
+import { buildHorizonModeDirective } from "./adventure-horizon-prompts";
+import type { AdventurePrepMode } from "./adventure-scenario-types";
 
 type Json = Record<string, unknown>;
 
@@ -114,13 +116,18 @@ export function castMessage(
   situation: Json,
   counts: CastCounts,
   profile: AdventureScaleProfile,
+  prepMode: AdventurePrepMode = "full",
 ): string {
+  const horizonBlock =
+    prepMode === "horizon" && profile.id !== "one-shot"
+      ? `\n${buildHorizonModeDirective(profile)}\n`
+      : "";
   return stageMessage(
     prompt,
     contextPrefix,
     "STAGE 2 OF 3: places, people and scenario graph.",
     situation,
-    `Write ${counts.locations} key locations (${profile.keyLocations.min}–${profile.keyLocations.max}) and ${counts.npcs} important NPCs or factions (${profile.npcs.min}–${profile.npcs.max}), anchored to the established situation.
+    `Write ${counts.locations} key locations (${profile.keyLocations.min}–${profile.keyLocations.max}) and ${counts.npcs} important NPCs or factions (${profile.npcs.min}–${profile.npcs.max}), anchored to the established situation.${horizonBlock}
 - Spatial Graph Rules:
   - At least ONE location must have "isEntry": true and "gatedBy": "" (an unlocked starting threshold).
   - Connect every location into a single reachable network via "connectsTo" (exact keyLocations names) with branching paths or a loop — never a lone dead-end chain.
@@ -169,14 +176,19 @@ export function consequencesMessage(
   established: Json,
   counts: ConsequenceCounts,
   profile: AdventureScaleProfile,
+  prepMode: AdventurePrepMode = "full",
 ): string {
+  const horizonNote =
+    prepMode === "horizon" && profile.id !== "one-shot"
+      ? `\n- Horizon Mode: assign "act" (1..${profile.acts.at(-1) ?? 3}) and "detailState": "detailed" (Act 1) or "horizon" (Acts 2+) with { "hook", "stakes" } on Act 2+ entries.\n`
+      : "";
   return stageMessage(
     prompt,
     contextPrefix,
     "STAGE 3 OF 3: playable consequences, escalation and climax crucible.",
     established,
     `Write ${counts.threats} threats, ${counts.discoveries} discoveries, ${counts.escalationBeats} escalationBeats, ${counts.climaxSetPieces} climaxSetPieces, ${counts.complications} complications, ${counts.rewards} rewards, ${counts.outcomes} possible outcomes and ${counts.hooks} hooks, using ONLY what is established above.
-${buildActFraming(profile)}
+${buildActFraming(profile)}${horizonNote}
 - Graph & Lock-Before-Key Rules:
   - Every entry must grow out of the established situation, places, people and assets. Do not introduce a new critical place, person or object now.
   - In "involves", list established names spelled exactly as above (leave out PCs).

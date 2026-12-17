@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { generateAdventureLocal } from "../public-adventure";
 import { generateAdventureGraphTopology } from "./adventure-graph-generator";
 import { validateAdventureGraph } from "./adventure-graph-validator";
 import type { PublicGeneratorOutput } from "../public-generator-types";
@@ -550,5 +551,83 @@ describe("semantic Adventure Canvas conversion (Phase 1)", () => {
     expect(warnings.some((w) => w.message.includes("Key-Behind-Lock"))).toBe(
       false,
     );
+  });
+
+  it("propagates Horizon sketches, detailState, and adventureScenario metadata onto Canvas and emits info diagnostic", () => {
+    const out = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "Short Arc (2-3 Sessions)",
+      prepMode: "horizon",
+    });
+    const canvasDoc = generateAdventureGraphTopology(out, { now: () => 99 });
+
+    expect(canvasDoc.metadata?.adventureScenario).toEqual(
+      out.adventureScenario,
+    );
+    const horizonNodes = canvasDoc.nodes.filter(
+      (n) => n.data.detailState === "horizon",
+    );
+    expect(horizonNodes.length).toBeGreaterThan(0);
+    for (const hn of horizonNodes) {
+      expect(hn.data.title).not.toContain("[Horizon");
+      expect(hn.data.horizon?.hook).toBeTruthy();
+      expect(hn.data.horizon?.stakes).toBeTruthy();
+    }
+
+    const warnings = validateAdventureGraph(canvasDoc);
+    expect(
+      warnings.some(
+        (w) => w.id === "info-horizon-unexpanded" && w.severity === "info",
+      ),
+    ).toBe(true);
+  });
+
+  it("never materializes indented Horizon Hook/Stakes/Gate sub-bullets as standalone Canvas nodes and strips GM prose from unexpanded Horizon nodes", () => {
+    const out = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "Campaign Arc (4+ Sessions)",
+      prepMode: "horizon",
+    });
+    const canvasDoc = generateAdventureGraphTopology(out, { now: () => 105 });
+    const horizonNodes = canvasDoc.nodes.filter(
+      (n) => n.data.detailState === "horizon",
+    );
+    expect(horizonNodes.length).toBeGreaterThan(0);
+
+    // No indented Hook / Stakes / Gate / Faction sub-bullet may become a standalone Canvas node
+    expect(
+      canvasDoc.nodes.some((n) =>
+        /^(hook|stakes|gate|faction):?$/i.test(n.data.title.trim()),
+      ),
+    ).toBe(false);
+
+    for (const hn of horizonNodes) {
+      expect(hn.data.description).toBeUndefined();
+      expect(hn.data.climaxSetPiece).toBeUndefined();
+      expect(hn.data.hazard).toBeUndefined();
+      expect(hn.data.leverage).toBeUndefined();
+      expect(hn.data.dilemma).toBeUndefined();
+      expect(hn.data.tactic).toBeUndefined();
+      expect(hn.data.secret).toBeUndefined();
+    }
+
+    // Even when Markdown sections contain indented Hook/Stakes/Gate bullets under Clues/Threats/Outcomes,
+    // only top-level column-0 bullets spawn nodes.
+    const withSubBullets: PublicGeneratorOutput = {
+      ...MOCK_ADVENTURE_OUTPUT,
+      content: `${MOCK_ADVENTURE_OUTPUT.content}
+- **[Horizon — Act 3] Vault Cipher**: Act 3 Horizon lead awaiting play expansion.
+  - **Hook:** LEAK-HOOK-CANARY
+  - **Stakes:** LEAK-STAKES-CANARY
+  - **Gate:** LEAK-GATE-CANARY`,
+      lore: `${MOCK_ADVENTURE_OUTPUT.lore ?? ""}`,
+    };
+    const subBulletDoc = generateAdventureGraphTopology(withSubBullets, {
+      now: () => 106,
+    });
+    const serialized = JSON.stringify(subBulletDoc.nodes);
+    expect(serialized).not.toContain("LEAK-HOOK-CANARY");
+    expect(serialized).not.toContain("LEAK-STAKES-CANARY");
+    expect(serialized).not.toContain("LEAK-GATE-CANARY");
   });
 });

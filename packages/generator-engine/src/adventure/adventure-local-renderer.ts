@@ -7,11 +7,18 @@
 
 import type { PublicGeneratorOutput } from "../public-generator-types";
 import type { AdventureScenarioGraph } from "./adventure-scenario-graph";
+import type {
+  AdventureHorizonSketch,
+  AdventureScenarioDocument,
+} from "./adventure-scenario-types";
 import { clampSentenceBoundary } from "./adventure-scale";
 
 export interface RenderedLocationInput {
   name: string;
   description: string;
+  act?: 1 | 2 | 3 | 4;
+  detailState?: "detailed" | "horizon";
+  horizon?: AdventureHorizonSketch;
   hazard?: string;
   connectsTo?: string[];
   gatedBy?: string;
@@ -24,6 +31,9 @@ export interface RenderedLocationInput {
 export interface RenderedNpcInput {
   name: string;
   role: string;
+  act?: 1 | 2 | 3 | 4;
+  detailState?: "detailed" | "horizon";
+  horizon?: AdventureHorizonSketch;
   agenda?: string;
   tactic?: string;
   operatesAt?: string;
@@ -47,6 +57,9 @@ export interface RenderedClimaxSetPiece {
   situation: string;
   dynamicElements: string;
   stakes: string;
+  act?: 1 | 2 | 3 | 4;
+  detailState?: "detailed" | "horizon";
+  horizon?: AdventureHorizonSketch;
 }
 
 export interface RenderAdventureDocumentInput {
@@ -70,13 +83,16 @@ export interface RenderAdventureDocumentInput {
   outcomes: string[];
   hooks: string[];
   adventureGraph?: AdventureScenarioGraph;
+  adventureScenario?: AdventureScenarioDocument;
+  playUpdates?: AdventureScenarioDocument["playUpdates"];
   status?: "active" | "draft";
   extraLabels?: string[];
 }
 
-function stripEmdashes(text: string): string {
+export function stripAdventureEmdashes(text: string): string {
   return text.replace(/\s*—\s*/g, ": ").trim();
 }
+const stripEmdashes = stripAdventureEmdashes;
 
 function formatList(items: string[]): string {
   return items
@@ -144,9 +160,34 @@ function formatFourBeatLocationCard(
   return bullets.length > 0 ? `${header}\n${bullets.join("\n")}` : header;
 }
 
+function formatHorizonSketchCard(
+  name: string,
+  act: 1 | 2 | 3 | 4 | undefined,
+  summaryText: string,
+  horizon: AdventureHorizonSketch | undefined,
+): string {
+  const actNum = act ?? 2;
+  const header = `**[Horizon — Act ${actNum}] ${stripEmdashes(name)}**: ${stripEmdashes(summaryText || `Act ${actNum} Horizon sketch awaiting play expansion.`)}`;
+  const bullets = pushLabeledBullets([
+    ["Hook", horizon?.hook],
+    ["Stakes", horizon?.stakes],
+    ["Gate", horizon?.gate],
+    ["Faction", horizon?.factionOwner],
+  ]);
+  return bullets.length > 0 ? `${header}\n${bullets.join("\n")}` : header;
+}
+
 function formatLocationCard(loc: RenderedLocationInput | string): string {
   if (typeof loc === "string") return stripEmdashes(loc);
   const name = stripEmdashes(loc.name || "");
+  if (loc.detailState === "horizon") {
+    return formatHorizonSketchCard(
+      name,
+      loc.act,
+      loc.description || `Act ${loc.act ?? 2} site awaiting play expansion.`,
+      loc.horizon,
+    );
+  }
   const desc = stripEmdashes(loc.description || "");
   const header = name && desc ? `**${name}**: ${desc}` : name || desc;
   const usesFourBeat = Boolean(
@@ -196,6 +237,14 @@ function formatNpcCard(npc: RenderedNpcInput | string): string {
   if (typeof npc === "string") return stripEmdashes(npc);
   const name = stripEmdashes(npc.name || "");
   const role = stripEmdashes(npc.role || "");
+  if (npc.detailState === "horizon") {
+    return formatHorizonSketchCard(
+      name,
+      npc.act,
+      role || `Act ${npc.act ?? 2} faction actor awaiting expansion.`,
+      npc.horizon,
+    );
+  }
   const header = name && role ? `**${name}**: ${role}` : name || role;
   const usesFourBeat = Boolean(
     npc.agenda || npc.tactic || npc.operatesAt || npc.opposes,
@@ -236,24 +285,35 @@ function formatEscalationBeats(
   );
 }
 
+export function formatSingleClimaxPiece(
+  p: RenderedClimaxSetPiece | string,
+): string {
+  if (typeof p === "string") return p;
+  const title = stripEmdashes(p.title || "Crucible");
+  const loc = p.location ? ` (${stripEmdashes(p.location)})` : "";
+  if (p.detailState === "horizon") {
+    const actNum = p.act ?? 3;
+    const header = `**[Horizon — Act ${actNum}] ${title}${loc}**: Awaiting Act ${actNum} play expansion.`;
+    const sub = pushLabeledBullets([
+      ["Hook", p.horizon?.hook],
+      ["Stakes", p.horizon?.stakes],
+    ]);
+    return sub.length ? `${header}\n${sub.join("\n")}` : header;
+  }
+  const parts = [
+    p.situation ? stripEmdashes(p.situation) : "",
+    p.dynamicElements
+      ? `Dynamic Element: ${stripEmdashes(p.dynamicElements)}`
+      : "",
+    p.stakes ? `Stakes: ${stripEmdashes(p.stakes)}` : "",
+  ].filter(Boolean);
+  return `**${title}${loc}**: ${parts.join(" ")}`;
+}
+
 function formatClimaxSetPieces(
   pieces: (RenderedClimaxSetPiece | string)[],
 ): string {
-  return formatList(
-    pieces.map((p) => {
-      if (typeof p === "string") return p;
-      const title = stripEmdashes(p.title || "Crucible");
-      const loc = p.location ? ` (${stripEmdashes(p.location)})` : "";
-      const parts = [
-        p.situation ? stripEmdashes(p.situation) : "",
-        p.dynamicElements
-          ? `Dynamic Element: ${stripEmdashes(p.dynamicElements)}`
-          : "",
-        p.stakes ? `Stakes: ${stripEmdashes(p.stakes)}` : "",
-      ].filter(Boolean);
-      return `**${title}${loc}**: ${parts.join(" ")}`;
-    }),
-  );
+  return formatList(pieces.map(formatSingleClimaxPiece));
 }
 
 function renderContentMarkdown(input: RenderAdventureDocumentInput): string {
@@ -295,6 +355,10 @@ function renderLoreMarkdown(input: RenderAdventureDocumentInput): string {
   const sec = (title: string, items: string[], trail = "\n") =>
     items.length > 0 ? `### ${title}\n${formatList(items)}${trail}` : "";
 
+  const playUpdateLines = (input.playUpdates ?? []).map(
+    (u) => `**${stripEmdashes(u.targetLabel)}**: ${stripEmdashes(u.summary)}`,
+  );
+
   return [
     truth ? `### Hidden Truth & Midpoint Turn\n${truth}\n` : "",
     input.escalationBeats?.length
@@ -303,6 +367,7 @@ function renderLoreMarkdown(input: RenderAdventureDocumentInput): string {
     input.climaxSetPieces?.length
       ? `### Climax Crucible\n${formatClimaxSetPieces(input.climaxSetPieces)}\n`
       : "",
+    sec("Play Updates & Table Choices", playUpdateLines),
     sec("Complications & Escalating Pressures", input.complications),
     sec("Rewards & Stakes", input.rewards),
     sec("Possible Outcomes", input.outcomes),
@@ -335,5 +400,8 @@ export function renderAdventureOutput(
     labels,
     status: input.status ?? "active",
     ...(input.adventureGraph ? { adventureGraph: input.adventureGraph } : {}),
+    ...(input.adventureScenario
+      ? { adventureScenario: input.adventureScenario }
+      : {}),
   };
 }

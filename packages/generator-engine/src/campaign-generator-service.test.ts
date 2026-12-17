@@ -2738,14 +2738,16 @@ describe("staged dungeon generation", () => {
 describe("staged adventure generation", () => {
   const location = (
     name: string,
-    extra: { isEntry?: boolean; connectsTo?: string[]; gatedBy?: string } = {},
+    extra: Partial<{
+      isEntry: boolean;
+      connectsTo: string[];
+    }> = {},
   ) => ({
     name,
     isEntry: extra.isEntry ?? false,
     connectsTo: extra.connectsTo ?? [],
-    gatedBy: extra.gatedBy ?? "",
     description: "Lamplit stone.",
-    hazard: "Slick steps overlook the flood channel.",
+    hazard: "Slick cobbles and press-gang ambushes.",
     role: "r",
     relation: "rel",
     leverage: "l",
@@ -2753,12 +2755,17 @@ describe("staged adventure generation", () => {
   });
   const npc = (
     name: string,
-    extra: { operatesAt?: string; opposes?: string; agenda?: string } = {},
+    extra: Partial<{
+      operatesAt: string;
+      opposes: string;
+      agenda: string;
+    }> = {},
   ) => ({
     name,
     operatesAt: extra.operatesAt ?? "Copper Market",
     opposes: extra.opposes ?? "Iko Brand",
-    agenda: extra.agenda ?? `Advance ${name}'s cause`,
+    agenda: extra.agenda ?? `Advance ${name}'s claim`,
+    tactic: "Bribes dockside lookouts.",
     role: "Fence",
     relation: "rel",
     goal: "Get paid",
@@ -2787,11 +2794,14 @@ describe("staged adventure generation", () => {
         title: "The Copper Ledger",
         summary: "A courier carries a ledger.",
         throughline: "A fence hid the ledger before sunset.",
-        coldOpen: "A bell rings as the courier bursts into the market.",
+        coldOpen:
+          "Rain hammers the Copper Market as a dying courier drops the ledger.",
         initialSituation: "The ledger is at the Copper Market.",
         primaryObjective: "Recover the ledger before sunset.",
-        hiddenTruth: "The magistrate's clerk hid the ledger.",
-        midpointTurn: "The courier is accused of the theft.",
+        hiddenTruth:
+          "Iko Brand hired Mara Venn to fake the theft before the audit.",
+        midpointTurn:
+          "The harbour watch seals Salt Stair, forcing a race before sunset.",
         assets: [
           { name: "Ledger", status: "essential", place: "Copper Market" },
         ],
@@ -2802,26 +2812,20 @@ describe("staged adventure generation", () => {
         keyLocations: [
           location("Copper Market", {
             isEntry: true,
-            connectsTo: ["Salt Stair", "Lantern Court"],
+            connectsTo: ["Salt Stair"],
           }),
           location("Salt Stair", { connectsTo: ["Copper Market"] }),
-          location("Lantern Court", { connectsTo: ["Copper Market"] }),
         ],
         npcs: [
           npc("Mara Venn", {
             operatesAt: "Copper Market",
             opposes: "Iko Brand",
-            agenda: "Free the courier",
+            agenda: "Sell the ledger to the highest bidder",
           }),
           npc("Iko Brand", {
             operatesAt: "Salt Stair",
-            opposes: "Sera Quill",
-            agenda: "Keep the ledger hidden",
-          }),
-          npc("Sera Quill", {
-            operatesAt: "Lantern Court",
             opposes: "Mara Venn",
-            agenda: "Sell the ledger to the magistrate",
+            agenda: "Burn the ledger before the audit",
           }),
         ],
       };
@@ -2829,32 +2833,44 @@ describe("staged adventure generation", () => {
     return {
       threats: [item("Rival Crew")],
       discoveries: [
-        { ...item("Coded Note"), opens: "Copper Market" },
-        { ...item("Torn Map"), opens: "Salt Stair" },
+        {
+          ...item("Coded Note"),
+          foundAt: ["Copper Market"],
+          opens: "Salt Stair",
+          involves: ["Copper Market", "Salt Stair"],
+        },
+        {
+          ...item("Torn Map"),
+          foundAt: ["Copper Market"],
+          opens: "Copper Market",
+          involves: ["Copper Market"],
+        },
       ],
-      complications: [item("Closing Bell"), item("Watch Patrol")],
       escalationBeats: [
         {
           phase: "Act I",
-          trigger: "The courier is spotted.",
-          consequence: "The rival crew closes in.",
-          involves: ["Mara Venn", "Copper Market"],
+          trigger: "Harbour bell tolls",
+          consequence: "Mara Venn shifts the ledger to Salt Stair.",
+          involves: ["Mara Venn", "Salt Stair"],
         },
         {
           phase: "Act II",
-          trigger: "The coded note is revealed.",
-          consequence: "The magistrate orders a search.",
-          involves: ["Iko Brand", "Salt Stair"],
+          trigger: "Watch cordon tightens",
+          consequence: "Iko Brand moves armed thugs onto the stairs.",
+          involves: ["Iko Brand", "Copper Market"],
         },
       ],
       climaxSetPieces: [
         {
-          title: "The Bell at Lantern Court",
-          location: "Lantern Court",
-          situation: "The factions converge as the watch arrives.",
-          involves: ["Sera Quill", "Lantern Court"],
+          title: "Showdown on Salt Stair",
+          location: "Salt Stair",
+          situation: "Both factions corner the couriers above the tide.",
+          dynamicElements: "Slick steps and swinging crane hooks.",
+          stakes: "Who walks away with the Copper Ledger.",
+          involves: ["Salt Stair", "Iko Brand"],
         },
       ],
+      complications: [item("Closing Bell"), item("Watch Patrol")],
       rewards: [
         {
           title: "Favour",
@@ -2874,9 +2890,17 @@ describe("staged adventure generation", () => {
     };
   };
   const adventureRun = (overrides: Partial<GeneratorRunRequest> = {}) =>
-    run("adventure", { useAI: true, themeId: "fantasy", ...overrides });
+    run("adventure", {
+      useAI: true,
+      themeId: "fantasy",
+      ...overrides,
+      options: {
+        scale: "One-Shot (Single Session)",
+        ...overrides.options,
+      },
+    });
 
-  it("falls back after unusable consequences and carries the request context", async () => {
+  it("builds the adventure in stages and carries the request context", async () => {
     const complete = vi.fn<AIGeneratorGateway["complete"]>(async (message) =>
       JSON.stringify(stageReply(message)),
     );
@@ -2889,20 +2913,17 @@ describe("staged adventure generation", () => {
     const generated = await svc.generateDraft(
       adventureRun({ instructions: "Keep it rainy." }),
     );
-    // The name pre-pass runs before the four staged adventure calls.
-    expect(complete).toHaveBeenCalledTimes(5);
+    expect(complete).toHaveBeenCalledTimes(4);
     expect(
-      complete.mock.calls
-        .slice(1)
-        .every(([message]) => message.includes("Keep it rainy.")),
+      complete.mock.calls.every(([message]) =>
+        message.includes("Keep it rainy."),
+      ),
     ).toBe(true);
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
-      expect.objectContaining({
-        outcome: "fell-back",
-        stoppedAt: "consequences",
-      }),
+      expect.objectContaining({ outcome: "staged", aiCalls: 4 }),
     );
-    expect(generated.title).toBeTruthy();
+    expect(generated.title).toBe("The Copper Ledger");
+    expect(generated.content).toContain("Copper Market");
   });
 
   it("falls back to the generic route when a stage is unusable", async () => {
@@ -2978,9 +2999,10 @@ describe("staged adventure generation", () => {
       events.push(e as never);
     }
     expect(completeStream).not.toHaveBeenCalled();
-    // The name pre-pass runs before the four staged adventure calls.
-    expect(complete).toHaveBeenCalledTimes(5);
-    expect(events.find((e) => e.type === "draft")?.draft?.title).toBeTruthy();
+    expect(complete).toHaveBeenCalledTimes(4);
+    expect(events.find((e) => e.type === "draft")?.draft?.title).toBe(
+      "The Copper Ledger",
+    );
   });
 });
 
