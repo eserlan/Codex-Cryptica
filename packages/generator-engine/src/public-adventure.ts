@@ -53,13 +53,13 @@ import {
 } from "./adventure/adventure-local-builder";
 import {
   renderAdventureOutput,
-  renderAdventureScenarioToOutput,
   type RenderAdventureDocumentInput,
   type RenderedClimaxSetPiece,
   type RenderedEscalationBeat,
   type RenderedLocationInput,
   type RenderedNpcInput,
 } from "./adventure/adventure-local-renderer";
+import { renderAdventureScenarioToOutput } from "./adventure/adventure-scenario-renderer";
 import {
   type AdventureScenarioGraph,
   analyzeScenarioGraph,

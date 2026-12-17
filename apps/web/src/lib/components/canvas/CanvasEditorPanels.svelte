@@ -21,6 +21,7 @@
     adventureExpansion = undefined,
     edgeEditor,
     isGuest = false,
+    onAfterAdventureExpandClose = undefined,
   }: {
     logic: CanvasLogic;
     canvas: Canvas | undefined;
@@ -31,6 +32,7 @@
     adventureExpansion?: ReturnType<typeof useAdventureCanvasExpansion>;
     edgeEditor: ReturnType<typeof useEdgeAttributeEditor>;
     isGuest?: boolean;
+    onAfterAdventureExpandClose?: (nodeId: string) => void;
   } = $props();
 </script>
 
@@ -70,5 +72,6 @@
     adventureExpansion?.clearExpansionError();
     adventureSelection.close();
   }}
+  onAfterExpandClose={onAfterAdventureExpandClose}
   onSave={adventureSelection.save}
 />

@@ -153,6 +153,7 @@ export interface AdventureScenarioDocument {
 
 export type AdventureExpandTarget =
   | { kind: "node"; nodeId: string }
+  | { kind: "climax"; climaxId: string }
   | { kind: "act"; act: 2 | 3 | 4 };
 
 export interface AdventureExpandResult {

@@ -191,10 +191,12 @@
     {data.title || "Untitled Node"}
   </h4>
 
-  {@render summarySection()}
+  {#if !(effectiveIsGuest && isHorizon)}
+    {@render summarySection()}
 
-  {#if data.role || data.wants || data.secret || data.leverage || data.dilemma}
-    {@render metadataRows()}
+    {#if data.role || data.wants || (!effectiveIsGuest && (data.secret || data.leverage || data.dilemma))}
+      {@render metadataRows()}
+    {/if}
   {/if}
 
   {@render footerActions()}
@@ -222,7 +224,7 @@
 {#snippet summarySection()}
   {#if showHorizon && data.horizon}
     <AdventureNodeHorizonPreview horizon={data.horizon} />
-  {:else if data.description || data.summary}
+  {:else if !(effectiveIsGuest && isHorizon) && (data.description || data.summary)}
     <p
       class="text-micro text-theme-muted line-clamp-3 leading-tight mb-2"
       title={data.description || data.summary}
@@ -250,10 +252,10 @@
     {#if data.secret && !effectiveIsGuest}
       {@render metadataRow("Secret", data.secret)}
     {/if}
-    {#if data.leverage}
+    {#if data.leverage && !effectiveIsGuest}
       {@render metadataRow("Leverage", data.leverage)}
     {/if}
-    {#if data.dilemma}
+    {#if data.dilemma && !effectiveIsGuest}
       {@render metadataRow("Dilemma", data.dilemma)}
     {/if}
   </div>

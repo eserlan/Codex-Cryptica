@@ -28,112 +28,27 @@ import {
   clampSentenceBoundary,
   resolveAdventureScaleProfile,
 } from "./adventure-scale";
+import type { AdventureScenarioGraph } from "./adventure-scenario-graph";
 import {
-  buildScenarioGraphFromStages,
-  type AdventureScenarioGraph,
-} from "./adventure-scenario-graph";
-import { buildScenarioDocumentFromStages } from "./adventure-scenario-doc";
+  LOCAL_AGENDAS,
+  LOCAL_HAZARDS,
+  buildLocalScenarioDocument,
+  deriveLocationName,
+  deriveNpcName,
+  pickUnusedSeed,
+} from "./adventure-local-stage-planner";
 import type {
   AdventurePrepMode,
   AdventureScenarioDocument,
 } from "./adventure-scenario-types";
 import {
   renderAdventureOutput,
-  renderAdventureScenarioToOutput,
   type RenderedClimaxSetPiece,
   type RenderedEscalationBeat,
   type RenderedLocationInput,
   type RenderedNpcInput,
 } from "./adventure-local-renderer";
-
-function pickUnused<T extends string>(
-  pool: readonly T[],
-  used: Set<string>,
-  rng: Rng,
-): T {
-  const remaining = pool.filter((item) => !used.has(item));
-  const picked = pickFrom(remaining.length > 0 ? remaining : pool, rng);
-  used.add(picked);
-  return picked;
-}
-
-function deriveSeededName(
-  rawSeed: string,
-  stopPattern: RegExp,
-  maxWords: number,
-  fallbackPrefix: string,
-  index: number,
-  used: Set<string>,
-): string {
-  const cleaned = rawSeed
-    .replace(/^(?:a|an|the)\s+/i, "")
-    .replace(stopPattern, "")
-    .trim();
-  const base = cleaned
-    .split(/\s+/)
-    .slice(0, maxWords)
-    .map((w) => (w.length > 0 ? w[0]!.toUpperCase() + w.slice(1) : w))
-    .join(" ");
-  const candidate = base || `${fallbackPrefix} ${index + 1}`;
-  if (!used.has(candidate.toLowerCase())) {
-    used.add(candidate.toLowerCase());
-    return candidate;
-  }
-  const numbered = `${candidate} ${index + 1}`;
-  used.add(numbered.toLowerCase());
-  return numbered;
-}
-
-const LOCATION_STOP_PATTERN =
-  /\s+(?:whose|where|that|which|straining|abandoned|built|corrupted|floating|crawling|buried|carved|perched|hidden)\b[\s\S]*$/i;
-const NPC_STOP_PATTERN = /\s+(?:who|whose|with|that|which)\b[\s\S]*$/i;
-
-function deriveLocationName(
-  rawSeed: string,
-  index: number,
-  used: Set<string>,
-): string {
-  return deriveSeededName(
-    rawSeed,
-    LOCATION_STOP_PATTERN,
-    4,
-    "Sector",
-    index,
-    used,
-  );
-}
-
-function deriveNpcName(
-  rawRole: string,
-  index: number,
-  used: Set<string>,
-): string {
-  return deriveSeededName(
-    rawRole,
-    NPC_STOP_PATTERN,
-    3,
-    "Faction Envoy",
-    index,
-    used,
-  );
-}
-
-const LOCAL_AGENDAS = [
-  "Seize decisive control before rivals mobilize",
-  "Bury the breach and silence witnesses",
-  "Exploit the crisis to redraw faction allegiances",
-  "Extract key leverage and abandon allies to the fallout",
-  "Force an irreversible public reckoning",
-  "Monopolize the contested threshold",
-] as const;
-
-const LOCAL_HAZARDS = [
-  "Unstable footing and shifting choke points force constant repositioning",
-  "Alert sentries and crossfire lanes punish loud approaches",
-  "Volatile environmental surges intensify every round spent lingering",
-  "Collapsing sightlines and rival lookouts turn retreats into ambushes",
-  "Escalating containment seals threaten to trap anyone left inside",
-] as const;
+import { renderAdventureScenarioToOutput } from "./adventure-scenario-renderer";
 
 export interface LocalAdventurePlan {
   title: string;
@@ -212,7 +127,7 @@ export function buildLocalAdventurePlan(
   const usedLocSeeds = new Set<string>();
   const usedLocNames = new Set<string>();
   const rawLocationSeeds = Array.from({ length: locCount }, () =>
-    pickUnused(locationPool, usedLocSeeds, rng),
+    pickUnusedSeed(locationPool, usedLocSeeds, rng),
   );
   const locationNames = rawLocationSeeds.map((seed, idx) =>
     deriveLocationName(seed, idx, usedLocNames),
@@ -267,7 +182,7 @@ export function buildLocalAdventurePlan(
   const usedNpcSeeds = new Set<string>();
   const usedNpcNames = new Set<string>();
   const rawNpcSeeds = Array.from({ length: npcCount }, () =>
-    pickUnused(npcPool, usedNpcSeeds, rng),
+    pickUnusedSeed(npcPool, usedNpcSeeds, rng),
   );
   const npcNames = rawNpcSeeds.map((seed, idx) =>
     deriveNpcName(seed, idx, usedNpcNames),
@@ -407,67 +322,25 @@ export function buildLocalAdventurePlan(
   );
 
   // 6. Build Scenario Graph & Scenario Document directly from structured stages
-  const finalAct = profile.acts.at(-1)!;
-  const stageLocations = keyLocations.map((l, idx) => ({
-    ...l,
-    isEntry: idx === 0,
-    act:
-      idx === 0
-        ? 1
-        : idx === crucibleIdx
-          ? finalAct
-          : profile.id === "campaign-arc" && idx >= Math.ceil(locCount / 2)
-            ? 3
-            : 2,
-  }));
-  const stageNpcs = npcs.map((n, idx) => ({
-    ...n,
-    act: idx === 0 ? 1 : profile.id === "campaign-arc" && idx >= 2 ? 3 : 2,
-  }));
-  const stageDiscoveries = discoveryObjects.map((d, idx) => ({
-    ...d,
-    act: idx === 0 ? 1 : 2,
-  }));
-  const stageThreats = threatObjects.map((t, idx) => ({
-    ...t,
-    act: idx === 0 ? 1 : 2,
-  }));
-  const graph = buildScenarioGraphFromStages(
-    { title },
-    { keyLocations: stageLocations, npcs: stageNpcs },
-    {
-      discoveries: stageDiscoveries,
-      threats: stageThreats,
-      climaxSetPieces,
-      outcomes: outcomeObjects,
-    },
-    profile,
-  );
-  const scenarioDocument = buildScenarioDocumentFromStages({
-    situation: {
-      title,
-      summary: premise,
-      throughline: premise,
-      coldOpen,
-      initialSituation: coldOpen,
-      primaryObjective,
-      hiddenTruth,
-      midpointTurn,
-    },
-    cast: { keyLocations: stageLocations, npcs: stageNpcs },
-    consequences: {
-      threats: stageThreats,
-      discoveries: stageDiscoveries,
-      escalationBeats,
-      climaxSetPieces,
-      complications,
-      rewards,
-      outcomes: outcomeObjects,
-      hooks,
-    },
+  const scenarioDocument = buildLocalScenarioDocument({
+    title,
+    premise,
+    coldOpen,
+    primaryObjective,
+    hiddenTruth,
+    midpointTurn,
+    keyLocations,
+    npcs,
+    threatObjects,
+    discoveryObjects,
+    escalationBeats,
+    climaxSetPieces,
+    complications,
+    rewards,
+    outcomeObjects,
+    hooks,
     options,
-    graph,
-    scaleProfile: profile,
+    profile,
   });
 
   return {

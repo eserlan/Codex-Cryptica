@@ -63,24 +63,48 @@ export function useAdventureCanvasExpansion({
 }: AdventureCanvasExpansionDeps) {
   let isExpandingNodeId = $state<string | null>(null);
   let expansionError = $state<string | null>(null);
+  let errorScopeKey = $state<string | null>(null);
   let warnings = $state<AdventureGraphValidationWarning[]>([]);
+  let warningsScopeKey = $state<string | null>(null);
   let activeController: AbortController | null = null;
   let requestToken = 0;
+
+  const currentScopeKey = () =>
+    `${vault.activeVaultId ?? ""}:${vault.isGuest ? "guest" : "gm"}:${getCanvas()?.id ?? ""}`;
+
+  function setScopedError(
+    message: string | null,
+    scopeKey = currentScopeKey(),
+  ) {
+    expansionError = message;
+    errorScopeKey = message === null ? null : scopeKey;
+  }
+
+  function setScopedWarnings(
+    nextWarnings: AdventureGraphValidationWarning[],
+    scopeKey = currentScopeKey(),
+  ) {
+    warnings = nextWarnings;
+    warningsScopeKey = scopeKey;
+  }
 
   function abort() {
     activeController?.abort();
     activeController = null;
     requestToken += 1;
     isExpandingNodeId = null;
+    setScopedError(null);
+    setScopedWarnings([]);
   }
 
   function clearExpansionError() {
-    expansionError = null;
+    setScopedError(null);
   }
 
   function applyPersistenceFailure(
     capturedCanvasId: string | undefined,
     capturedVaultId: string | null | undefined,
+    capturedScopeKey: string,
     persisted: {
       error?: string;
       restoredWarnings?: AdventureGraphValidationWarning[];
@@ -88,16 +112,20 @@ export function useAdventureCanvasExpansion({
   ): void {
     const isSameBoard =
       getCanvas()?.id === capturedCanvasId &&
-      isSameVaultScope(vault, capturedVaultId);
+      isSameVaultScope(vault, capturedVaultId) &&
+      currentScopeKey() === capturedScopeKey;
     if (!isSameBoard) return;
-    if (persisted.restoredWarnings) warnings = persisted.restoredWarnings;
-    if (persisted.error) expansionError = persisted.error;
+    if (persisted.restoredWarnings) {
+      setScopedWarnings(persisted.restoredWarnings, capturedScopeKey);
+    }
+    if (persisted.error) setScopedError(persisted.error, capturedScopeKey);
   }
 
   async function applyAndPersistExpansion(
     canvas: Canvas | undefined,
     capturedCanvasId: string | undefined,
     capturedVaultId: string | null | undefined,
+    capturedScopeKey: string,
     result: AdventureExpandResult,
     baseline: GraphBaseline,
     isCurrentRequest: () => boolean,
@@ -105,7 +133,8 @@ export function useAdventureCanvasExpansion({
     if (!isCurrentRequest()) return false;
     const preApplyNodes = logic.nodes;
     const preApplyEdges = logic.edges;
-    const preApplyWarnings = warnings;
+    const preApplyWarnings =
+      warningsScopeKey === capturedScopeKey ? warnings : [];
     const preApplyVaultCanvas = capturedCanvasId
       ? vault.canvases[capturedCanvasId]
       : undefined;
@@ -115,11 +144,13 @@ export function useAdventureCanvasExpansion({
 
     const rebased = rebaseExpandedFlowGraph(logic, result, baseline);
     if (!rebased.ok) {
-      expansionError =
-        "The target Horizon node was removed before expansion finished.";
+      setScopedError(
+        "The target Horizon node was removed before expansion finished.",
+        capturedScopeKey,
+      );
       return false;
     }
-    warnings = rebased.warnings;
+    setScopedWarnings(rebased.warnings, capturedScopeKey);
 
     const snapshot: ExpansionRollbackSnapshot = {
       nodes: preApplyNodes,
@@ -156,13 +187,19 @@ export function useAdventureCanvasExpansion({
       isCurrentRequest,
     );
     if (persisted.ok) return true;
-    applyPersistenceFailure(capturedCanvasId, capturedVaultId, persisted);
+    applyPersistenceFailure(
+      capturedCanvasId,
+      capturedVaultId,
+      capturedScopeKey,
+      persisted,
+    );
     return false;
   }
 
   function prepareHorizonTarget(
     canvas: Canvas | undefined,
     node: AdventureNode,
+    scopeKey: string,
   ): {
     scenarioDoc: AdventureScenarioDocument;
     targetScenarioNode: NonNullable<
@@ -177,26 +214,32 @@ export function useAdventureCanvasExpansion({
       );
       const targetScenarioNode = findExpandableHorizonNode(scenarioDoc, node);
       if (targetScenarioNode) return { scenarioDoc, targetScenarioNode };
-      expansionError = `"${node.data.title}" is already detailed or could not be matched to an expandable Horizon sketch.`;
+      setScopedError(
+        `"${node.data.title}" is already detailed or could not be matched to an expandable Horizon sketch.`,
+        scopeKey,
+      );
       return null;
     } catch (error) {
-      expansionError =
+      setScopedError(
         error instanceof Error
           ? error.message
-          : "Horizon expansion failed to prepare scenario data.";
+          : "Horizon expansion failed to prepare scenario data.",
+        scopeKey,
+      );
       return null;
     }
   }
 
   function canStartExpansion(node: AdventureNode, useAI: boolean): boolean {
     if (vault.isGuest) {
-      expansionError = "Guest sessions cannot expand Horizon nodes.";
+      setScopedError("Guest sessions cannot expand Horizon nodes.");
       return false;
     }
     if (isExpandingNodeId) return false;
     if (useAI && !isRemoteAiEnabled()) {
-      expansionError =
-        "AI expansion is unavailable while offline or when AI is disabled. Use Expand Locally instead.";
+      setScopedError(
+        "AI expansion is unavailable while offline or when AI is disabled. Use Expand Locally instead.",
+      );
       return false;
     }
     return Boolean(node.id);
@@ -212,11 +255,12 @@ export function useAdventureCanvasExpansion({
     const canvas = getCanvas();
     const capturedCanvasId = canvas?.id;
     const capturedVaultId = vault.activeVaultId;
-    const prepared = prepareHorizonTarget(canvas, node);
+    const capturedScopeKey = currentScopeKey();
+    const prepared = prepareHorizonTarget(canvas, node, capturedScopeKey);
     if (!prepared) return false;
 
     isExpandingNodeId = node.id;
-    expansionError = null;
+    setScopedError(null, capturedScopeKey);
     const baseline = captureGraphBaseline(canvas, logic, node.id);
     const token = ++requestToken;
     const controller = new AbortController();
@@ -225,7 +269,8 @@ export function useAdventureCanvasExpansion({
       token === requestToken &&
       !controller.signal.aborted &&
       getCanvas()?.id === capturedCanvasId &&
-      isSameVaultScope(vault, capturedVaultId);
+      isSameVaultScope(vault, capturedVaultId) &&
+      currentScopeKey() === capturedScopeKey;
 
     try {
       const result = await expandHorizon(
@@ -238,6 +283,7 @@ export function useAdventureCanvasExpansion({
         canvas,
         capturedCanvasId,
         capturedVaultId,
+        capturedScopeKey,
         result,
         baseline,
         isCurrentRequest,
@@ -247,12 +293,15 @@ export function useAdventureCanvasExpansion({
         !(error instanceof DOMException && error.name === "AbortError") &&
         token === requestToken &&
         getCanvas()?.id === capturedCanvasId &&
-        isSameVaultScope(vault, capturedVaultId)
+        isSameVaultScope(vault, capturedVaultId) &&
+        currentScopeKey() === capturedScopeKey
       ) {
-        expansionError =
+        setScopedError(
           error instanceof Error
             ? error.message
-            : "Horizon expansion failed. The node was not changed.";
+            : "Horizon expansion failed. The node was not changed.",
+          capturedScopeKey,
+        );
       }
       return false;
     } finally {
@@ -274,10 +323,10 @@ export function useAdventureCanvasExpansion({
       return isExpandingNodeId !== null;
     },
     get expansionError() {
-      return expansionError;
+      return errorScopeKey === currentScopeKey() ? expansionError : null;
     },
     get warnings() {
-      return warnings;
+      return warningsScopeKey === currentScopeKey() ? warnings : [];
     },
   };
 }

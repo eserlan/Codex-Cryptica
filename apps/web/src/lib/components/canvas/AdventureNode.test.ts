@@ -332,7 +332,15 @@ describe("AdventureNode Horizon styling & guest visibility", () => {
 
       guestSpy.mockReturnValue(true);
       await rerender({
-        data: { ...horizonData, secret: "Hidden guest secret" },
+        data: {
+          ...horizonData,
+          description: "Hidden guest horizon description",
+          role: "Hidden Horizon Role",
+          wants: "Hidden Horizon Wants",
+          leverage: "Hidden Horizon Leverage",
+          dilemma: "Hidden Horizon Dilemma",
+          secret: "Hidden guest secret",
+        },
         isGuest: true,
         onExpandHorizon,
       });
@@ -347,9 +355,89 @@ describe("AdventureNode Horizon styling & guest visibility", () => {
         screen.queryByText(/Rival syndicate steals the astrolabe/),
       ).toBeNull();
       expect(screen.queryByText(/Tide Key/)).toBeNull();
+      expect(screen.queryByText(/Hidden guest horizon description/)).toBeNull();
+      expect(screen.queryByText(/Hidden Horizon Role/)).toBeNull();
+      expect(screen.queryByText(/Hidden Horizon Wants/)).toBeNull();
+      expect(screen.queryByText(/Hidden Horizon Leverage/)).toBeNull();
+      expect(screen.queryByText(/Hidden Horizon Dilemma/)).toBeNull();
       expect(screen.queryByText(/Hidden guest secret/)).toBeNull();
     } finally {
       guestSpy.mockRestore();
+    }
+  });
+
+  it("restores focus to the expanded Canvas node or workspace container after Drawer expansion closes", async () => {
+    const workspaceRoot = document.createElement("div");
+    workspaceRoot.setAttribute("data-canvas-workspace-root", "");
+    workspaceRoot.tabIndex = -1;
+
+    const flowNode = document.createElement("div");
+    flowNode.className = "svelte-flow__node";
+    flowNode.setAttribute("data-id", "node-loc-2");
+    flowNode.tabIndex = 0;
+    workspaceRoot.appendChild(flowNode);
+    document.body.appendChild(workspaceRoot);
+
+    try {
+      const horizonNode: AdventureNodeType = {
+        id: "node-loc-2",
+        type: "location",
+        position: { x: 200, y: 200 },
+        data: {
+          title: "Sunken Signal Tower",
+          type: "location",
+          act: 2,
+          detailState: "horizon",
+          horizon: {
+            hook: "Lantern flashes from the flooded spire.",
+            stakes: "High tide seals the undercroft.",
+          },
+        },
+      };
+      const onExpandHorizon = vi.fn().mockResolvedValue(true);
+      let view: ReturnType<typeof render> | null = null;
+      const onClose = vi.fn(() => {
+        void view?.rerender({
+          node: null,
+          isOpen: false,
+          onClose,
+          onSave: vi.fn(),
+          onExpandHorizon,
+        });
+      });
+
+      view = render(AdventureNodeDrawer, {
+        props: {
+          node: horizonNode,
+          isOpen: true,
+          onClose,
+          onSave: vi.fn(),
+          onExpandHorizon,
+        },
+      });
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: /Expand Locally/i }),
+      );
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(document.activeElement).toBe(flowNode));
+
+      // If expanded node element is no longer mounted, focus falls back to workspace container
+      flowNode.remove();
+      await view.rerender({
+        node: horizonNode,
+        isOpen: true,
+        onClose,
+        onSave: vi.fn(),
+        onExpandHorizon,
+      });
+      await fireEvent.click(
+        screen.getByRole("button", { name: /Expand Locally/i }),
+      );
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(document.activeElement).toBe(workspaceRoot));
+    } finally {
+      workspaceRoot.remove();
     }
   });
 });

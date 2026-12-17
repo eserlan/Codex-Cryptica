@@ -48,6 +48,7 @@
   import { useAdventureNodeSelection } from "./hooks/use-adventure-node-selection.svelte";
   import { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
   import { useEdgeAttributeEditor } from "./hooks/use-edge-attribute-editor.svelte";
+  import { focusCanvasNodeOrWorkspace } from "./hooks/adventure-canvas-focus";
 
   let { engine }: { engine: CanvasStore } = $props();
 
@@ -108,7 +109,7 @@
     getCanvas: () => source.canvas,
   });
   const adventureCanvasKey = $derived(
-    `${vault.activeVaultId ?? ""}:${source.canvas?.id ?? source.canvasId ?? ""}`,
+    `${vault.activeVaultId ?? ""}:${vault.isGuest ? "guest" : "gm"}:${source.canvas?.id ?? source.canvasId ?? ""}`,
   );
   let observedExpansionScope = untrack(() => adventureCanvasKey);
   $effect(() => {
@@ -270,7 +271,12 @@
       onClearCategories={logic.clearCategoryFilters}
     />
 
-    <div class="absolute inset-0" bind:this={canvasExportElement}>
+    <div
+      class="absolute inset-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-text"
+      bind:this={canvasExportElement}
+      tabindex="-1"
+      data-canvas-workspace-root
+    >
       <SvelteFlow
         nodes={nodeActions.filteredNodes}
         bind:edges={logic.edges}
@@ -368,6 +374,8 @@
     {adventureExpansion}
     {edgeEditor}
     isGuest={!canEdit}
+    onAfterAdventureExpandClose={(nodeId) =>
+      focusCanvasNodeOrWorkspace(canvasExportElement, nodeId)}
   />
 </div>
 

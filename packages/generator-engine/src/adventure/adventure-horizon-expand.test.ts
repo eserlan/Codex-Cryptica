@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { generateAdventureLocal } from "../public-adventure";
 import { analyzeScenarioGraph } from "./adventure-scenario-analyzer";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
+import { generateAdventureGraphTopology } from "./adventure-graph-generator";
 import { expandAdventureHorizonTarget } from "./adventure-horizon-expand";
 import { synthesizeScenarioDocumentFromCanvas } from "./adventure-horizon-expand";
 
@@ -659,5 +660,323 @@ describe("Horizon Mode generation & progressive expansion", () => {
         label: "reveals",
       },
     ]);
+  });
+
+  it("projects all Canvas-editable node fields to scenario cards and prunes deleted node cards before rendering", () => {
+    const out = generateAdventureLocal(
+      {
+        genre: "Classic Fantasy",
+        scale: "Short Arc (2-3 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(91),
+    );
+    const topology = generateAdventureGraphTopology(out, { now: () => 500 });
+    const locToEdit = topology.nodes.find(
+      (n) => n.type === "location" && n.data.detailState === "detailed",
+    )!;
+    const npcToEdit = topology.nodes.find(
+      (n) => n.type === "npc" && n.data.detailState === "detailed",
+    )!;
+    const locToDelete = topology.nodes.find(
+      (n) => n.type === "location" && n.id !== locToEdit.id,
+    )!;
+    const deletedTitle = locToDelete.data.title;
+
+    const editedNodes = topology.nodes
+      .filter((n) => n.id !== locToDelete.id)
+      .map((n) => {
+        if (n.id === locToEdit.id) {
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              title: "Shattered Bell Quay",
+              description: "Revised waterfront bastion held by storm-pilots.",
+              role: "Primary Staging Ground",
+              relation: "Watched by harbour bells",
+              hazard: "Electrified floodwater",
+              leverage: "Bribe the sluice master",
+              dilemma: "Save the pilots or the archives",
+            },
+          };
+        }
+        if (n.id === npcToEdit.id) {
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              title: "Marshal Sorin",
+              description: "Disgraced harbour commander",
+              wants: "Reclaim the Admiralty seal",
+              relation: "Indebted to smugglers",
+              tactic: "Sounds false bells",
+              secret: "Burned the court martial writ",
+              leverage: "Letters from his estranged sister",
+              dilemma: "Protect his crew or his oath",
+            },
+          };
+        }
+        return n;
+      });
+    const survivingIds = new Set(editedNodes.map((n) => n.id));
+    const editedEdges = topology.edges.filter(
+      (e) => survivingIds.has(e.source) && survivingIds.has(e.target),
+    );
+
+    const synced = synthesizeScenarioDocumentFromCanvas(
+      editedNodes,
+      editedEdges,
+      { adventureScenario: out.adventureScenario },
+    );
+
+    const syncedLoc = synced.locations.find(
+      (l) => l.name === "Shattered Bell Quay",
+    )!;
+    expect(syncedLoc).toBeTruthy();
+    expect(syncedLoc.description).toBe(
+      "Revised waterfront bastion held by storm-pilots.",
+    );
+    expect(syncedLoc.role).toBe("Primary Staging Ground");
+    expect(syncedLoc.relation).toBe("Watched by harbour bells");
+    expect(syncedLoc.hazard).toBe("Electrified floodwater");
+    expect(syncedLoc.leverage).toBe("Bribe the sluice master");
+    expect(syncedLoc.dilemma).toBe("Save the pilots or the archives");
+    expect(synced.locations.some((l) => l.name === deletedTitle)).toBe(false);
+
+    const syncedNpc = synced.npcs.find((n) => n.name === "Marshal Sorin")!;
+    expect(syncedNpc).toBeTruthy();
+    expect(syncedNpc.role).toBe("Disgraced harbour commander");
+    expect(syncedNpc.goal).toBe("Reclaim the Admiralty seal");
+    expect(syncedNpc.agenda).toBe("Reclaim the Admiralty seal");
+    expect(syncedNpc.relation).toBe("Indebted to smugglers");
+    expect(syncedNpc.tactic).toBe("Sounds false bells");
+    expect(syncedNpc.secret).toBe("Burned the court martial writ");
+    expect(syncedNpc.leverage).toBe("Letters from his estranged sister");
+    expect(syncedNpc.dilemma).toBe("Protect his crew or his oath");
+  });
+
+  it("keeps unexpanded climax set-pieces expandable by climax target and final Act after all graph nodes are detailed", async () => {
+    const generated = generateAdventureLocal(
+      {
+        genre: "Classic Fantasy",
+        scale: "Short Arc (2-3 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(77),
+    );
+    let doc = generated.adventureScenario!;
+    expect(doc.climaxSetPieces.every((c) => c.detailState === "horizon")).toBe(
+      true,
+    );
+
+    // Expand every graph node individually without expanding the climax yet.
+    const nodeIds = doc.graph.nodes
+      .filter((n) => n.detailState === "horizon" && n.kind !== "outcome")
+      .map((n) => n.id);
+    for (const nodeId of nodeIds) {
+      const step = await expandAdventureHorizonTarget(doc, {
+        kind: "node",
+        nodeId,
+      });
+      doc = step.document;
+    }
+
+    // Climax must still be horizon and expandable via its own climax target or final Act.
+    const pendingClimaxes = doc.climaxSetPieces.filter(
+      (c) => c.detailState === "horizon",
+    );
+    expect(pendingClimaxes.length).toBeGreaterThanOrEqual(1);
+    const pendingClimax = pendingClimaxes[0]!;
+    expect(pendingClimax.act).toBeGreaterThanOrEqual(2);
+    const pendingClimaxAct = pendingClimax.act as 2 | 3 | 4;
+
+    const actResult = await expandAdventureHorizonTarget(doc, {
+      kind: "act",
+      act: pendingClimaxAct,
+    });
+    expect(actResult.expandedNodeIds).toEqual(
+      pendingClimaxes
+        .filter((c) => c.act === pendingClimaxAct)
+        .map((c) => c.id),
+    );
+    expect(
+      actResult.document.climaxSetPieces.every(
+        (c) => c.detailState === "detailed",
+      ),
+    ).toBe(true);
+    expect(actResult.warnings).toEqual([]);
+
+    // Now that nodes AND climaxes are detailed, re-running returns unchanged + warning.
+    const redundant = await expandAdventureHorizonTarget(actResult.document, {
+      kind: "climax",
+      climaxId: pendingClimax.id,
+    });
+    expect(redundant.expandedNodeIds).toEqual([]);
+    expect(redundant.warnings[0]).toMatch(/already detailed/i);
+
+    // Also test direct { kind: "climax" } expansion path from initial doc.
+    const initialClimax = generated.adventureScenario!.climaxSetPieces[0]!;
+    const directClimax = await expandAdventureHorizonTarget(
+      generated.adventureScenario!,
+      { kind: "climax", climaxId: initialClimax.id },
+      { partyChoices: "The party collapsed the harbour locks." },
+    );
+    expect(directClimax.expandedNodeIds).toEqual([initialClimax.id]);
+    const expandedCard = directClimax.document.climaxSetPieces.find(
+      (c) => c.id === initialClimax.id,
+    )!;
+    expect(expandedCard.detailState).toBe("detailed");
+    expect(expandedCard.situation.length).toBeGreaterThan(0);
+    expect(expandedCard.dynamicElements.length).toBeGreaterThan(0);
+    expect(expandedCard.stakes.length).toBeGreaterThan(0);
+  });
+
+  it("rejects incomplete AI climax patches and unresolved foundAt/opens/from/to/hook refs via repair and fallback", async () => {
+    const generated = generateAdventureLocal(
+      {
+        genre: "Classic Fantasy",
+        scale: "Short Arc (2-3 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(88),
+    );
+    const doc = generated.adventureScenario!;
+    const detailedLoc = doc.locations.find(
+      (l) => l.detailState === "detailed",
+    )!;
+    const act3Climax = doc.climaxSetPieces.find(
+      (c) => c.detailState === "horizon",
+    )!;
+    const horizonDisc = doc.discoveries.find(
+      (d) => d.detailState === "horizon",
+    )!;
+
+    // 1. Direct climax expansion omitting dynamicElements triggers repair, then valid repair succeeds.
+    const climaxComplete = vi
+      .fn()
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          expandedClimaxes: [
+            { id: act3Climax.id, situation: "Only situation provided" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          expandedClimaxes: [
+            {
+              id: act3Climax.id,
+              situation: "Bell tower floods as factions storm the spire.",
+              dynamicElements: "Rising tide closes escapes every two rounds.",
+              stakes: "Crown seal sinks or changes hands forever.",
+            },
+          ],
+        }),
+      );
+    const repairedClimax = await expandAdventureHorizonTarget(
+      doc,
+      { kind: "climax", climaxId: act3Climax.id },
+      { useAI: true, complete: climaxComplete },
+    );
+    expect(climaxComplete).toHaveBeenCalledTimes(2);
+    expect(repairedClimax.aiFallback).toBe(false);
+    expect(
+      repairedClimax.document.climaxSetPieces.find(
+        (c) => c.id === act3Climax.id,
+      )?.dynamicElements,
+    ).toContain("Rising tide");
+
+    // 2. Unresolved foundAt & opens on newDiscoveries triggers repair, and valid repair links edges.
+    const targetNode = doc.graph.nodes.find((n) => n.id === horizonDisc.id)!;
+    const badClueComplete = vi
+      .fn()
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          expandedDiscoveries: [
+            {
+              id: horizonDisc.id,
+              text: "Torn customs ledger",
+              foundAt: [detailedLoc.name],
+            },
+          ],
+          newDiscoveries: [
+            {
+              title: "Ghost Backup",
+              text: "Orphan backup clue",
+              foundAt: ["Phantom Wharf Nowhere"],
+              opens: "Phantom Gate Nowhere",
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          expandedDiscoveries: [
+            {
+              id: horizonDisc.id,
+              text: "Torn customs ledger",
+              foundAt: [detailedLoc.name],
+            },
+          ],
+          newDiscoveries: [
+            {
+              title: "Tide-Stained Manifest",
+              text: "Valid backup lead held at entry",
+              foundAt: [detailedLoc.name],
+              opens: doc.locations.at(-1)!.name,
+            },
+          ],
+        }),
+      );
+    const repairedRefs = await expandAdventureHorizonTarget(
+      doc,
+      { kind: "node", nodeId: targetNode.id },
+      { useAI: true, complete: badClueComplete },
+    );
+    expect(badClueComplete).toHaveBeenCalledTimes(2);
+    expect(repairedRefs.aiFallback).toBe(false);
+    expect(
+      repairedRefs.document.discoveries.some((d) => d.title === "Ghost Backup"),
+    ).toBe(false);
+    expect(
+      repairedRefs.document.discoveries.some(
+        (d) => d.title === "Tide-Stained Manifest",
+      ),
+    ).toBe(true);
+
+    // 3. Repeated invalid addEdges / updatedHorizonHooks falls back locally with warning and zero corrupt edges.
+    const invalidEdgeAndHook = vi.fn().mockResolvedValue(
+      JSON.stringify({
+        expandedDiscoveries: [
+          {
+            id: horizonDisc.id,
+            text: "Valid text",
+            foundAt: ["Unknown Place"],
+            opens: "Unknown Door",
+          },
+        ],
+        addEdges: [
+          { from: "ghost-src", to: detailedLoc.id, type: "leads_to" },
+          { from: detailedLoc.id, to: "ghost-dst", type: "leads_to" },
+          { from: detailedLoc.id, to: detailedLoc.id, type: "leads_to" },
+        ],
+        updatedHorizonHooks: [{ nodeId: "unknown-horizon-id", hook: "Bogus" }],
+      }),
+    );
+    const fallbackResult = await expandAdventureHorizonTarget(
+      doc,
+      { kind: "node", nodeId: targetNode.id },
+      { useAI: true, complete: invalidEdgeAndHook },
+    );
+    expect(invalidEdgeAndHook).toHaveBeenCalledTimes(2);
+    expect(fallbackResult.aiFallback).toBe(true);
+    expect(fallbackResult.warnings[0]).toMatch(/fell back to local tables/i);
+    expect(
+      fallbackResult.document.graph.edges.some(
+        (e) =>
+          e.from === "ghost-src" || e.to === "ghost-dst" || e.from === e.to,
+      ),
+    ).toBe(false);
   });
 });

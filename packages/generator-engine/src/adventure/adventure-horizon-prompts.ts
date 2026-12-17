@@ -95,13 +95,16 @@ function summarizeTargetsAndNeighbors(
   doc: AdventureScenarioDocument,
   target: AdventureExpandTarget,
 ): { targetIds: string[]; summary: string } {
-  const targetNodes = doc.graph.nodes.filter((n) =>
-    target.kind === "node"
-      ? n.id === target.nodeId && EXPANDABLE_HORIZON_KINDS.has(n.kind)
-      : n.act === target.act &&
-        n.detailState === "horizon" &&
-        EXPANDABLE_HORIZON_KINDS.has(n.kind),
-  );
+  const targetNodes =
+    target.kind === "climax"
+      ? []
+      : doc.graph.nodes.filter((n) =>
+          target.kind === "node"
+            ? n.id === target.nodeId && EXPANDABLE_HORIZON_KINDS.has(n.kind)
+            : n.act === target.act &&
+              n.detailState === "horizon" &&
+              EXPANDABLE_HORIZON_KINDS.has(n.kind),
+        );
   const targetIds = targetNodes.map((n) => n.id);
   const lines = targetNodes.map((n) => {
     const h = n.horizon;
@@ -114,28 +117,39 @@ function summarizeTargetsAndNeighbors(
   });
 
   const targetClimaxes =
-    target.kind === "act"
-      ? doc.climaxSetPieces.filter(
-          (c) => c.act === target.act && c.detailState === "horizon",
-        )
-      : [];
+    target.kind === "climax"
+      ? doc.climaxSetPieces.filter((c) => c.id === target.climaxId)
+      : target.kind === "act"
+        ? doc.climaxSetPieces.filter(
+            (c) => c.act === target.act && c.detailState === "horizon",
+          )
+        : [];
+  const targetClimaxIds = new Set(targetClimaxes.map((c) => c.id));
   for (const c of targetClimaxes) {
     lines.push(
       `- Climax "${c.id}" (Act ${c.act}, location: "${c.location}", title: "${c.title}"): Hook="${c.horizon?.hook ?? ""}", Stakes="${c.horizon?.stakes ?? ""}"`,
     );
   }
 
-  const remainingHorizon = doc.graph.nodes
-    .filter(
-      (n) =>
-        n.detailState === "horizon" &&
-        EXPANDABLE_HORIZON_KINDS.has(n.kind) &&
-        !targetIds.includes(n.id),
-    )
-    .map(
-      (n) =>
-        `- [Remaining Horizon ${n.id}] Act ${n.act} ${n.kind} "${n.title}": ${n.horizon?.hook ?? ""}`,
-    );
+  const remainingHorizon = [
+    ...doc.graph.nodes
+      .filter(
+        (n) =>
+          n.detailState === "horizon" &&
+          EXPANDABLE_HORIZON_KINDS.has(n.kind) &&
+          !targetIds.includes(n.id),
+      )
+      .map(
+        (n) =>
+          `- [Remaining Horizon ${n.id}] Act ${n.act} ${n.kind} "${n.title}": ${n.horizon?.hook ?? ""}`,
+      ),
+    ...doc.climaxSetPieces
+      .filter((c) => c.detailState === "horizon" && !targetClimaxIds.has(c.id))
+      .map(
+        (c) =>
+          `- [Remaining Horizon ${c.id}] Act ${c.act} climax "${c.title}": ${c.horizon?.hook ?? ""}`,
+      ),
+  ];
 
   return {
     targetIds,
@@ -223,7 +237,9 @@ export function buildHorizonRepairPrompt(
   const targetDesc =
     target.kind === "node"
       ? `node "${target.nodeId}"`
-      : `Act ${target.act} horizon nodes`;
+      : target.kind === "climax"
+        ? `climax "${target.climaxId}"`
+        : `Act ${target.act} horizon nodes`;
   return [
     `Your previous Horizon expansion JSON for ${targetDesc} in "${doc.title}" failed validation:`,
     ...errors.map((e) => `- ${e}`),

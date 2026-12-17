@@ -21,37 +21,30 @@ import {
 import {
   type AdventureGeneratorOptions,
   type AdventurePrompt,
-  type AdventureParseResult,
   parseAdventureResponseWithGraph,
   userSuppliedText,
 } from "./public-adventure";
 import { asArray, asRecord, asString } from "./llm-response-utils";
-import {
-  type AdventureParts,
-  adventureVocabulary,
-  applyConsistencyRevisions,
-  consistencyTask,
-  isConsistencyReviewReply,
-  readConsistencyReview,
-} from "./adventure-consistency";
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { type Rng, defaultRng } from "./random-utils";
 import { StagedProgress, type StagedProgressStep } from "./staged-progress";
 import {
   type CheckedDraft,
   type DraftCheck,
-  askModel,
-  readJsonObject,
   runCheckedStage,
   throwIfAborted,
 } from "./staged-runtime";
+import {
+  type StagedRunState,
+  finishStagedAdventure,
+} from "./adventure/adventure-staged-review";
 import {
   resolveAdventurePrepMode,
   resolveAdventureScaleProfile,
 } from "./adventure/adventure-scale";
 import { buildScenarioGraphFromStages } from "./adventure/adventure-scenario-graph";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
-import { renderAdventureScenarioToOutput } from "./adventure/adventure-local-renderer";
+import { renderAdventureScenarioToOutput } from "./adventure/adventure-scenario-renderer";
 import {
   type CastCounts,
   type ConsequenceCounts,
@@ -207,15 +200,9 @@ const PROGRESS_STEPS: ReadonlyArray<{ id: AdventureStageId; label: string }> = [
   { id: "review", label: "Consistency check" },
 ];
 
-interface RunState {
-  stats: AdventureStagedStats;
-  progress: StagedProgress<AdventureStageId>;
-  system: string;
-}
-
 function runStage(
   deps: AdventureStagedDeps,
-  run: RunState,
+  run: StagedRunState,
   id: AdventureStageId,
   system: string,
   message: string,
@@ -273,7 +260,7 @@ async function runStaged(
     scaleProfile.label,
     options.prepMode,
   );
-  const run: RunState = {
+  const run: StagedRunState = {
     stats,
     progress: new StagedProgress(PROGRESS_STEPS, deps.onProgress),
     system: prompt.systemInstruction,
@@ -368,7 +355,7 @@ async function runStaged(
   );
   if (!consequences) return stop("consequences");
 
-  return finishAdventure(
+  return finishStagedAdventure(
     deps,
     run,
     {
@@ -416,92 +403,4 @@ async function runStaged(
     `${prefix}${prompt.briefing}`,
     established,
   );
-}
-
-async function finishAdventure(
-  deps: AdventureStagedDeps,
-  run: RunState,
-  parts: AdventureParts,
-  assemble: (parts: AdventureParts) => AdventureParseResult,
-  briefing: string,
-  established: string[],
-): Promise<PublicGeneratorOutput | null> {
-  let final = assemble(parts);
-  if (final.rejected) {
-    run.progress.set("review", "skipped");
-    run.stats.stoppedAt = "assembly";
-    return null;
-  }
-  const revised = await checkConsistency(
-    deps,
-    run,
-    `${briefing}\n\n${consistencyTask(parts)}`,
-    parts,
-    established,
-  );
-  if (revised) {
-    const candidate = assemble(revised);
-    if (
-      !candidate.rejected &&
-      candidate.problems.every((p) => final.problems.includes(p))
-    ) {
-      final = candidate;
-    } else {
-      if (run.stats.consistency) run.stats.consistency.result = "kept-original";
-      run.progress.set("review", "done", "kept as written");
-    }
-  }
-  run.stats.remainingIssues = final.problems;
-  return final.output;
-}
-
-async function checkConsistency(
-  deps: AdventureStagedDeps,
-  run: RunState,
-  message: string,
-  parts: AdventureParts,
-  established: string[],
-): Promise<AdventureParts | null> {
-  run.progress.set("review", "active");
-  const reply = await askModel(
-    () => {
-      run.stats.aiCalls++;
-      return deps.complete(run.system, message);
-    },
-    (raw) => {
-      const parsed = readJsonObject(raw);
-      return parsed && isConsistencyReviewReply(parsed) ? parsed : null;
-    },
-    { signal: deps.signal, attempts: 2 },
-  );
-  if (!reply) {
-    run.stats.consistency = {
-      result: "unavailable",
-      flaggedChecks: 0,
-      appliedRevisions: 0,
-      droppedRevisions: 0,
-    };
-    run.progress.set("review", "skipped", "kept as written");
-    return null;
-  }
-  const review = readConsistencyReview(
-    reply,
-    parts,
-    adventureVocabulary(parts, established),
-  );
-  const applied = review.revisions.length;
-  run.stats.consistency = {
-    result: applied > 0 ? "revised" : "unchanged",
-    flaggedChecks: review.flagged.length,
-    appliedRevisions: applied,
-    droppedRevisions: review.dropped.length,
-  };
-  run.progress.set(
-    "review",
-    "done",
-    applied > 0 ? `${applied} fix${applied === 1 ? "" : "es"}` : undefined,
-  );
-  return applied > 0
-    ? applyConsistencyRevisions(parts, review.revisions)
-    : null;
 }

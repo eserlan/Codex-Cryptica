@@ -61,7 +61,7 @@ export interface ExpansionRollbackSnapshot {
 const SAVE_CONFLICT_ERROR =
   "Failed to save Horizon expansion because the Canvas changed during save. Your newer edits were kept.";
 
-function isSameValue(a: unknown, b: unknown): boolean {
+export function isSameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== typeof b || a === null || b === null) return false;
   if (typeof a !== "object") return false;

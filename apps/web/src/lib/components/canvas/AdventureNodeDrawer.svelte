@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { AdventureNode } from "generator-engine";
   import AdventureNodeHorizonSection from "./AdventureNodeHorizonSection.svelte";
+  import { focusCanvasNodeOrWorkspace } from "./hooks/adventure-canvas-focus";
 
   let {
     node,
@@ -13,6 +14,7 @@
     onClose,
     onSave,
     onExpandHorizon = undefined,
+    onAfterExpandClose = undefined,
   }: {
     node: AdventureNode | null;
     canvasKey?: string | null;
@@ -27,6 +29,7 @@
       partyChoices: string,
       useAI?: boolean,
     ) => Promise<boolean> | boolean;
+    onAfterExpandClose?: (nodeId: string) => void;
   } = $props();
 
   let title = $state("");
@@ -72,6 +75,13 @@
     const finalTitle =
       title.trim() ||
       `Untitled ${node.data.type.slice(0, 1).toUpperCase() + node.data.type.slice(1)}`;
+    const nextWants = wants || undefined;
+    const syncedAgenda =
+      node.data.type === "npc" &&
+      nextWants !== node.data.wants &&
+      (!node.data.agenda || node.data.agenda === node.data.wants)
+        ? nextWants
+        : node.data.agenda;
     const updated: AdventureNode = {
       ...node,
       data: {
@@ -82,18 +92,35 @@
         relation: relation || undefined,
         leverage: leverage || undefined,
         dilemma: dilemma || undefined,
-        wants: wants || undefined,
+        wants: nextWants,
+        ...(node.data.type === "npc" ? { agenda: syncedAgenda } : {}),
         secret: secret || undefined,
       },
     };
     onSave(updated);
     onClose();
   }
+  const TITLE_PLACEHOLDERS: Record<string, string> = {
+    clue: "e.g. Wax-Sealed Governor's Dispatch",
+    location: "e.g. High-Altitude Assay Office",
+    threat: "e.g. Syndicate Ambush Crew",
+    npc: "e.g. Bartholomew Crane",
+  };
+
   async function handleExpandHorizon(useAI = true) {
     if (!node || !onExpandHorizon || isGuest || isExpanding) return;
+    const expandedNodeId = node.id;
     const startedCanvasKey = canvasKey ?? null;
     const expanded = await onExpandHorizon(node, partyChoices, useAI);
-    if (expanded && (canvasKey ?? null) === startedCanvasKey) onClose();
+    if (expanded && (canvasKey ?? null) === startedCanvasKey) {
+      onClose();
+      await tick();
+      if (onAfterExpandClose) {
+        onAfterExpandClose(expandedNodeId);
+      } else {
+        focusCanvasNodeOrWorkspace(undefined, expandedNodeId);
+      }
+    }
   }
 </script>
 
@@ -104,27 +131,13 @@
     {@render drawerHeader(node)}
 
     <div class="space-y-3 flex-1 text-xs">
-      <div>
-        <label
-          for="adv-node-title"
-          class="block font-semibold text-theme-text mb-1">Title</label
-        >
-        <input
-          id="adv-node-title"
-          type="text"
-          bind:value={title}
-          placeholder={node.data.type === "clue"
-            ? "e.g. Wax-Sealed Governor's Dispatch"
-            : node.data.type === "location"
-              ? "e.g. High-Altitude Assay Office"
-              : node.data.type === "threat"
-                ? "e.g. Syndicate Ambush Crew"
-                : node.data.type === "npc"
-                  ? "e.g. Bartholomew Crane"
-                  : "e.g. Title..."}
-          class="w-full px-2.5 py-1.5 rounded-md border border-theme-border bg-theme-bg/60 text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
-        />
-      </div>
+      {@render textField(
+        "adv-node-title",
+        "Title",
+        title,
+        TITLE_PLACEHOLDERS[node.data.type] ?? "e.g. Title...",
+        (v) => (title = v),
+      )}
 
       <div>
         <label
@@ -141,82 +154,23 @@
         ></textarea>
       </div>
 
-      {#if node.data.type === "location"}
-        <div>
-          <label
-            for="adv-node-role"
-            class="block font-semibold text-theme-text mb-1"
-            >Role in Scenario</label
-          >
-          <input
-            id="adv-node-role"
-            type="text"
-            bind:value={role}
-            placeholder="Why this location exists in the scenario..."
-            class="w-full px-2.5 py-1.5 rounded-md border border-theme-border bg-theme-bg/60 text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
-          />
-        </div>
-      {/if}
+      {@render typedNodeFields(node.data.type)}
 
-      {#if node.data.type === "npc"}
-        <div>
-          <label
-            for="adv-node-wants"
-            class="block font-semibold text-theme-text mb-1">Wants / Goal</label
-          >
-          <input
-            id="adv-node-wants"
-            type="text"
-            bind:value={wants}
-            placeholder="Actionable goal..."
-            class="w-full px-2.5 py-1.5 rounded-md border border-theme-border bg-theme-bg/60 text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
-          />
-        </div>
+      {@render textField(
+        "adv-node-leverage",
+        "Player Leverage",
+        leverage,
+        "What players can discover, bargain with, or expose...",
+        (v) => (leverage = v),
+      )}
 
-        <div>
-          <label
-            for="adv-node-secret"
-            class="block font-semibold text-theme-text mb-1">Secret</label
-          >
-          <input
-            id="adv-node-secret"
-            type="text"
-            bind:value={secret}
-            placeholder="Hidden truth or secret..."
-            class="w-full px-2.5 py-1.5 rounded-md border border-theme-border bg-theme-bg/60 text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
-          />
-        </div>
-      {/if}
-
-      <div>
-        <label
-          for="adv-node-leverage"
-          class="block font-semibold text-theme-text mb-1"
-          >Player Leverage</label
-        >
-        <input
-          id="adv-node-leverage"
-          type="text"
-          bind:value={leverage}
-          placeholder="What players can discover, bargain with, or expose..."
-          class="w-full px-2.5 py-1.5 rounded-md border border-theme-border bg-theme-bg/60 text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
-        />
-      </div>
-
-      <div>
-        <label
-          for="adv-node-dilemma"
-          class="block font-semibold text-theme-text mb-1"
-          >Dilemma / Priority Conflict</label
-        >
-        <input
-          id="adv-node-dilemma"
-          type="text"
-          bind:value={dilemma}
-          placeholder="Meaningful choice between competing priorities..."
-          class="w-full px-2.5 py-1.5 rounded-md border border-theme-border bg-theme-bg/60 text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
-        />
-      </div>
+      {@render textField(
+        "adv-node-dilemma",
+        "Dilemma / Priority Conflict",
+        dilemma,
+        "Meaningful choice between competing priorities...",
+        (v) => (dilemma = v),
+      )}
 
       <AdventureNodeHorizonSection
         {node}
@@ -228,28 +182,81 @@
       />
     </div>
 
-    <div
-      class="flex items-center justify-end gap-2 border-t border-theme-border/50 pt-3"
-    >
-      <button
-        type="button"
-        onclick={onClose}
-        class="px-3 py-1.5 rounded-md border border-theme-border text-theme-muted hover:text-theme-text text-xs transition-colors"
-      >
-        Cancel
-      </button>
-      <button
-        type="button"
-        onclick={handleSave}
-        class="px-3.5 py-1.5 rounded-md bg-theme-primary text-theme-bg font-semibold text-xs hover:bg-theme-primary/90 transition-colors flex items-center gap-1.5"
-      >
-        <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
-        ></span>
-        {isNew ? "Materialize on Canvas" : "Save Changes"}
-      </button>
-    </div>
+    {@render drawerFooter()}
   </div>
 {/if}
+
+{#snippet textField(
+  id: string,
+  label: string,
+  value: string,
+  placeholder: string,
+  onChange: (value: string) => void,
+)}
+  <div>
+    <label for={id} class="block font-semibold text-theme-text mb-1"
+      >{label}</label
+    >
+    <input
+      {id}
+      type="text"
+      {value}
+      oninput={(e) => onChange(e.currentTarget.value)}
+      {placeholder}
+      class="w-full px-2.5 py-1.5 rounded-md border border-theme-border bg-theme-bg/60 text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
+    />
+  </div>
+{/snippet}
+
+{#snippet typedNodeFields(nodeType: string)}
+  {#if nodeType === "location"}
+    {@render textField(
+      "adv-node-role",
+      "Role in Scenario",
+      role,
+      "Why this location exists in the scenario...",
+      (v) => (role = v),
+    )}
+  {:else if nodeType === "npc"}
+    {@render textField(
+      "adv-node-wants",
+      "Wants / Goal",
+      wants,
+      "Actionable goal...",
+      (v) => (wants = v),
+    )}
+    {@render textField(
+      "adv-node-secret",
+      "Secret",
+      secret,
+      "Hidden truth or secret...",
+      (v) => (secret = v),
+    )}
+  {/if}
+{/snippet}
+
+{#snippet drawerFooter()}
+  <div
+    class="flex items-center justify-end gap-2 border-t border-theme-border/50 pt-3"
+  >
+    <button
+      type="button"
+      onclick={onClose}
+      class="px-3 py-1.5 rounded-md border border-theme-text/75 text-theme-text hover:bg-theme-surface text-xs transition-colors"
+    >
+      Cancel
+    </button>
+    <button
+      type="button"
+      onclick={handleSave}
+      class="px-3.5 py-1.5 rounded-md bg-theme-primary text-theme-on-primary font-semibold text-xs hover:ring-2 hover:ring-theme-primary/40 transition-shadow flex items-center gap-1.5"
+    >
+      <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
+      ></span>
+      {isNew ? "Materialize on Canvas" : "Save Changes"}
+    </button>
+  </div>
+{/snippet}
 
 {#snippet drawerHeader(current: AdventureNode)}
   <div

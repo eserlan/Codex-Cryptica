@@ -124,12 +124,20 @@ describe("Phase 2 Adventure Horizon cross-layer contract", () => {
     expect(serialized).not.toContain(
       actExpanded.document.lockedTruth.hiddenTruth,
     );
-    const remainingHorizonHook = actExpanded.document.graph.nodes.find(
-      (n) => n.detailState === "horizon" && n.horizon?.hook,
-    )?.horizon?.hook;
-    expect(remainingHorizonHook).toBeTruthy();
-    if (remainingHorizonHook) {
-      expect(serialized).not.toContain(remainingHorizonHook);
+    const remainingHorizonNodes = actExpanded.document.graph.nodes.filter(
+      (n) => n.detailState === "horizon",
+    );
+    expect(remainingHorizonNodes.length).toBeGreaterThan(0);
+    for (const hn of remainingHorizonNodes) {
+      expect(
+        exportedCanvas.nodes.some(
+          (n: { id: string }) => n.id === `node-${hn.id}` || n.id === hn.id,
+        ),
+      ).toBe(false);
+      if (hn.horizon?.hook) expect(serialized).not.toContain(hn.horizon.hook);
+      if (hn.horizon?.stakes)
+        expect(serialized).not.toContain(hn.horizon.stakes);
+      if (hn.horizon?.gate) expect(serialized).not.toContain(hn.horizon.gate);
     }
     expect(
       exportedCanvas.nodes.every(
@@ -142,5 +150,6 @@ describe("Phase 2 Adventure Horizon cross-layer contract", () => {
       ),
     ).toBe(true);
     expect(serialized).not.toContain("playUpdate");
+    expect(serialized).not.toContain("Stakes");
   });
 });

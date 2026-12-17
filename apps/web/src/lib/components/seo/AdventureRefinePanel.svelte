@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import {
     expandAdventureHorizonTarget,
     renderAdventureGmSheet,
     type AdventureExpandTarget,
-    type AdventureScenarioNode,
   } from "generator-engine/adventure";
   import { onlineStatus } from "#lib/stores/online.svelte.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
@@ -13,11 +12,19 @@
     type ClipboardService,
   } from "#lib/services/ClipboardService.js";
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
+  import type { AdventureHorizonRowItem } from "./AdventureHorizonRow.svelte";
   import AdventureRefineActs from "./AdventureRefineActs.svelte";
   import RefineNotice from "./RefineNotice.svelte";
 
   type GeneratorEngine =
     (typeof import("#lib/services/seo/generator-engine.js"))["generatorEngine"];
+
+  interface PendingFocusRequest {
+    fromScenario: unknown;
+    clickedIndex: number;
+    preferredMode: "primary" | "local";
+    triggerKind: "row" | "act";
+  }
 
   let {
     output,
@@ -48,23 +55,58 @@
         )
       : [],
   );
+  const horizonClimaxes = $derived(
+    scenario
+      ? scenario.climaxSetPieces.filter((c) => c.detailState === "horizon")
+      : [],
+  );
   const acts = $derived.by(() => {
-    const grouped = new Map<2 | 3 | 4, AdventureScenarioNode[]>();
+    const grouped = new Map<2 | 3 | 4, AdventureHorizonRowItem[]>();
+    const addItem = (act: 2 | 3 | 4, item: AdventureHorizonRowItem) => {
+      const list = grouped.get(act) ?? [];
+      list.push(item);
+      grouped.set(act, list);
+    };
     for (const node of horizonNodes) {
       if (node.act === 2 || node.act === 3 || node.act === 4) {
-        const list = grouped.get(node.act) ?? [];
-        list.push(node);
-        grouped.set(node.act, list);
+        addItem(node.act, {
+          id: node.id,
+          title: node.title,
+          act: node.act,
+          kindLabel: node.kind,
+          target: { kind: "node", nodeId: node.id },
+          horizon: node.horizon,
+        });
       }
+    }
+    for (const climax of horizonClimaxes) {
+      const actNum: 2 | 3 | 4 =
+        climax.act === 2 || climax.act === 3 || climax.act === 4
+          ? climax.act
+          : 3;
+      addItem(actNum, {
+        id: climax.id,
+        title: climax.title,
+        act: actNum,
+        kindLabel: "climax",
+        target: { kind: "climax", climaxId: climax.id },
+        horizon: climax.horizon,
+      });
     }
     return [...grouped.entries()].sort((a, b) => a[0] - b[0]);
   });
+  const horizonItems = $derived(acts.flatMap(([, items]) => items));
   const nextHorizonAct = $derived(acts[0]?.[0] ?? null);
 
   let partyChoices = $state("");
   let busyId = $state<string | null>(null);
   let warnings = $state<string[]>([]);
   let notice = $state<string | null>(null);
+  let pendingFocus = $state.raw<PendingFocusRequest | null>(null);
+  let panelEl = $state<HTMLElement | null>(null);
+  let actPrimaryBtnEl = $state<HTMLButtonElement | null>(null);
+  let actLocalBtnEl = $state<HTMLButtonElement | null>(null);
+  let allDetailedEl = $state<HTMLDivElement | null>(null);
   let requestToken = 0;
   let requestController: AbortController | null = null;
   let observedScenario: unknown = undefined;
@@ -74,6 +116,7 @@
     requestController = null;
     requestToken += 1;
     busyId = null;
+    pendingFocus = null;
     warnings = [];
     notice = null;
   }
@@ -87,6 +130,56 @@
     if (currentScenario === observedScenario) return;
     observedScenario = currentScenario;
     abortAndReset();
+  });
+
+  function resolveFirstRowButton(
+    itemId: string,
+    mode: "primary" | "local",
+  ): HTMLButtonElement | null {
+    if (!panelEl) return null;
+    const escapedId = itemId.replace(/["\\]/g, "\\$&");
+    return (
+      panelEl.querySelector<HTMLButtonElement>(
+        `button[data-horizon-item-id="${escapedId}"][data-horizon-mode="${mode}"]`,
+      ) ??
+      panelEl.querySelector<HTMLButtonElement>(
+        `button[data-horizon-item-id="${escapedId}"]`,
+      )
+    );
+  }
+
+  $effect(() => {
+    const req = pendingFocus;
+    const currentScenario = scenario;
+    const remaining = horizonItems;
+    const busy = busyId;
+    if (!req || busy !== null || currentScenario === req.fromScenario) return;
+    pendingFocus = null;
+    void tick().then(() => {
+      if (!panelEl || !panelEl.isConnected) return;
+      if (remaining.length === 0) {
+        allDetailedEl?.focus();
+        return;
+      }
+      if (req.triggerKind === "act") {
+        const actBtn =
+          req.preferredMode === "local" && actLocalBtnEl
+            ? actLocalBtnEl
+            : actPrimaryBtnEl;
+        if (actBtn) {
+          actBtn.focus();
+          return;
+        }
+      }
+      const nextIdx = Math.min(
+        Math.max(0, req.clickedIndex),
+        remaining.length - 1,
+      );
+      const nextItem = remaining[nextIdx];
+      if (nextItem) {
+        resolveFirstRowButton(nextItem.id, req.preferredMode)?.focus();
+      }
+    });
   });
 
   onDestroy(() => {
@@ -136,8 +229,11 @@
     const targetSummary =
       target.kind === "act"
         ? `Act ${target.act}`
-        : (startedFrom.graph.nodes.find((n) => n.id === target.nodeId)?.title ??
-          "node");
+        : target.kind === "climax"
+          ? (startedFrom.climaxSetPieces.find((c) => c.id === target.climaxId)
+              ?.title ?? "climax")
+          : (startedFrom.graph.nodes.find((n) => n.id === target.nodeId)
+              ?.title ?? "node");
     return aiFallback
       ? `Expanded ${targetSummary} using local tables. Locked truth is unchanged.`
       : `Expanded ${targetSummary}. Locked truth and earlier acts are unchanged.`;
@@ -147,9 +243,13 @@
     startedFrom: NonNullable<typeof scenario>,
     target: AdventureExpandTarget,
     result: NonNullable<Awaited<ReturnType<typeof executeExpansion>>>,
+    focusSnapshot: PendingFocusRequest,
   ): void {
     warnings = result.warnings;
     if (result.document === startedFrom) return;
+    busyId = null;
+    requestController = null;
+    pendingFocus = focusSnapshot;
     observedScenario = result.document;
     onReplace({
       ...output,
@@ -166,7 +266,28 @@
     preferAI = canUseAI,
   ) {
     if (!scenario || busyId) return;
-    busyId = target.kind === "act" ? `act-${target.act}` : target.nodeId;
+    const itemId =
+      target.kind === "act"
+        ? `act-${target.act}`
+        : target.kind === "climax"
+          ? target.climaxId
+          : target.nodeId;
+    const clickedIndex =
+      target.kind === "act"
+        ? 0
+        : Math.max(
+            0,
+            horizonItems.findIndex((item) => item.id === itemId),
+          );
+    const useAiForRun = preferAI && canUseAI;
+    const focusSnapshot: PendingFocusRequest = {
+      fromScenario: scenario,
+      clickedIndex,
+      preferredMode: useAiForRun ? "primary" : "local",
+      triggerKind: target.kind === "act" ? "act" : "row",
+    };
+
+    busyId = itemId;
     warnings = [];
     notice = null;
     const startedFrom = scenario;
@@ -179,10 +300,10 @@
         target,
         token,
         controller,
-        preferAI && canUseAI,
+        useAiForRun,
       );
       if (!result || !isCurrentRequest(token, startedFrom)) return;
-      applyExpansionResult(startedFrom, target, result);
+      applyExpansionResult(startedFrom, target, result, focusSnapshot);
     } catch {
       if (isCurrentRequest(token, startedFrom)) {
         notice = "That didn't work. Nothing was changed.";
@@ -207,12 +328,14 @@
   }
 
   const buttonClass =
-    "flex items-center gap-1.5 px-2.5 py-1.5 bg-theme-surface border border-theme-text/75 rounded-lg text-helper font-bold text-theme-text enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary enabled:hover:border-theme-primary transition-all cursor-pointer disabled:cursor-not-allowed";
+    "flex items-center gap-1.5 px-2.5 py-1.5 bg-theme-surface border border-theme-text/75 rounded-lg text-helper font-bold text-theme-text enabled:hover:bg-theme-primary enabled:hover:text-theme-on-primary enabled:hover:border-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text transition-all cursor-pointer disabled:cursor-not-allowed";
 </script>
 
 {#snippet actPrepControls(actNumber: 2 | 3 | 4)}
   <button
+    bind:this={actPrimaryBtnEl}
     type="button"
+    data-testid="horizon-prep-act-primary"
     class="flex items-center gap-1.5 px-3 py-1.5 bg-theme-primary text-theme-on-primary rounded-lg text-helper font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text transition-all cursor-pointer disabled:cursor-not-allowed"
     disabled={busyId !== null}
     onclick={() => runExpansion({ kind: "act", act: actNumber }, canUseAI)}
@@ -227,7 +350,9 @@
   </button>
   {#if canUseAI}
     <button
+      bind:this={actLocalBtnEl}
       type="button"
+      data-testid="horizon-prep-act-local"
       class={buttonClass}
       disabled={busyId !== null}
       onclick={() => runExpansion({ kind: "act", act: actNumber }, false)}
@@ -259,6 +384,7 @@
 
 {#if scenario}
   <section
+    bind:this={panelEl}
     class="mt-4 rounded-xl border border-theme-border/60 bg-theme-surface/40 p-4"
     aria-labelledby="adventure-horizon-heading"
     data-testid="adventure-refine-panel"
@@ -284,7 +410,7 @@
       </div>
     </div>
 
-    {#if horizonNodes.length > 0}
+    {#if horizonItems.length > 0}
       <p class="mt-1 text-helper text-theme-text leading-relaxed">
         Act I and the core mystery are locked. Expand individual Horizon
         sketches below or prep the entire next act as the party plays.
@@ -317,12 +443,14 @@
         {busyId}
         {canUseAI}
         {buttonClass}
-        onExpandNode={(nodeId, expandWithAI) =>
-          runExpansion({ kind: "node", nodeId }, expandWithAI)}
+        onExpandItem={runExpansion}
       />
     {:else}
       <div
-        class="mt-3 flex items-center gap-2 rounded-lg border border-theme-border/50 bg-theme-bg/40 px-3 py-2 text-xs text-theme-text"
+        bind:this={allDetailedEl}
+        tabindex="-1"
+        role="status"
+        class="mt-3 flex items-center gap-2 rounded-lg border border-theme-border/50 bg-theme-bg/40 px-3 py-2 text-xs text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
         data-testid="horizon-all-detailed"
       >
         <span

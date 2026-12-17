@@ -1,40 +1,42 @@
 <script lang="ts">
-  import type { AdventureScenarioNode } from "generator-engine/adventure";
-  import AdventureHorizonRow from "./AdventureHorizonRow.svelte";
+  import type { AdventureExpandTarget } from "generator-engine/adventure";
+  import AdventureHorizonRow, {
+    type AdventureHorizonRowItem,
+  } from "./AdventureHorizonRow.svelte";
 
   let {
     acts,
     busyId,
     canUseAI = false,
     buttonClass,
-    onExpandNode,
+    onExpandItem,
   }: {
-    acts: ReadonlyArray<readonly [2 | 3 | 4, AdventureScenarioNode[]]>;
+    acts: ReadonlyArray<readonly [2 | 3 | 4, AdventureHorizonRowItem[]]>;
     busyId: string | null;
     canUseAI?: boolean;
     buttonClass: string;
-    onExpandNode: (nodeId: string, useAI?: boolean) => void;
+    onExpandItem: (target: AdventureExpandTarget, useAI?: boolean) => void;
   } = $props();
 </script>
 
 <div class="mt-3 space-y-3">
-  {#each acts as [actNumber, nodes] (actNumber)}
+  {#each acts as [actNumber, items] (actNumber)}
     <div class="space-y-1.5 border-t border-theme-border/40 pt-2.5">
       <div class="flex items-center justify-between gap-2">
         <h3
           class="text-micro font-bold uppercase tracking-wider text-theme-text"
         >
-          Act {actNumber} Horizon ({nodes.length})
+          Act {actNumber} Horizon ({items.length})
         </h3>
       </div>
       <ul class="flex flex-col gap-1.5">
-        {#each nodes as node (node.id)}
+        {#each items as item (item.id)}
           <AdventureHorizonRow
-            {node}
+            {item}
             {busyId}
             {canUseAI}
             {buttonClass}
-            onExpand={onExpandNode}
+            onExpand={onExpandItem}
           />
         {/each}
       </ul>

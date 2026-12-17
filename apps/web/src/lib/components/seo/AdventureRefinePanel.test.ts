@@ -282,4 +282,144 @@ describe("AdventureRefinePanel", () => {
 
     unmount();
   });
+
+  it("keeps Horizon climax expandable after all graph nodes expand and moves keyboard focus deterministically", async () => {
+    let currentOutput = makeHorizonOutput();
+    const horizonNodes = currentOutput.adventureScenario!.graph.nodes.filter(
+      (n) => n.detailState === "horizon" && n.kind !== "outcome",
+    );
+    const pendingClimax = currentOutput.adventureScenario!.climaxSetPieces.find(
+      (c) => c.detailState === "horizon",
+    )!;
+    expect(horizonNodes.length).toBeGreaterThanOrEqual(2);
+    expect(pendingClimax).toBeTruthy();
+
+    let view: ReturnType<typeof render> | null = null;
+    const onReplace = vi.fn((next: GeneratorOutput) => {
+      currentOutput = next;
+      void view?.rerender({ output: currentOutput, useAI: false, onReplace });
+    });
+
+    view = render(AdventureRefinePanel, {
+      props: { output: currentOutput, useAI: false, onReplace },
+    });
+
+    // Click first Horizon row -> focus must move deterministically to the next remaining expand button
+    const secondItemBefore = currentOutput
+      .adventureScenario!.graph.nodes.filter(
+        (n) => n.detailState === "horizon" && n.kind !== "outcome",
+      )
+      .sort((a, b) => a.act - b.act)[1]!;
+    await fireEvent.click(
+      screen.getByRole("button", { name: `Expand ${horizonNodes[0]!.title}` }),
+    );
+    await waitFor(() => expect(onReplace).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(
+        (document.activeElement as HTMLElement | null)?.getAttribute(
+          "data-horizon-item-id",
+        ),
+      ).toBe(secondItemBefore.id),
+    );
+
+    // Finish expanding all remaining graph nodes -> climax must still remain expandable
+    while (
+      currentOutput.adventureScenario!.graph.nodes.some(
+        (n) => n.detailState === "horizon" && n.kind !== "outcome",
+      )
+    ) {
+      const nextNode = currentOutput.adventureScenario!.graph.nodes.find(
+        (n) => n.detailState === "horizon" && n.kind !== "outcome",
+      )!;
+      const callsBefore = onReplace.mock.calls.length;
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Expand ${nextNode.title}` }),
+      );
+      await waitFor(() =>
+        expect(onReplace).toHaveBeenCalledTimes(callsBefore + 1),
+      );
+    }
+
+    expect(screen.queryByTestId("horizon-all-detailed")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: `Expand ${pendingClimax.title}` }),
+    ).toBeTruthy();
+    expect(
+      screen.getByTestId("horizon-prep-act-primary").textContent,
+    ).toContain(`Act ${pendingClimax.act}`);
+
+    // Expand every remaining Horizon climax until All acts detailed appears & captures focus
+    while (
+      currentOutput.adventureScenario!.climaxSetPieces.some(
+        (c) => c.detailState === "horizon",
+      )
+    ) {
+      const nextClimax = currentOutput.adventureScenario!.climaxSetPieces.find(
+        (c) => c.detailState === "horizon",
+      )!;
+      const callsBeforeClimax = onReplace.mock.calls.length;
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Expand ${nextClimax.title}` }),
+      );
+      await waitFor(() =>
+        expect(onReplace).toHaveBeenCalledTimes(callsBeforeClimax + 1),
+      );
+    }
+    await waitFor(() =>
+      expect(
+        (document.activeElement as HTMLElement | null)?.getAttribute(
+          "data-testid",
+        ),
+      ).toBe("horizon-all-detailed"),
+    );
+    expect(
+      currentOutput.adventureScenario!.climaxSetPieces.every(
+        (c) => c.detailState === "detailed",
+      ),
+    ).toBe(true);
+  });
+
+  it("moves focus to the next act button or next local expand button when using Act or Expand Locally", async () => {
+    let currentOutput = makeHorizonOutput();
+    let view: ReturnType<typeof render> | null = null;
+    const onReplace = vi.fn((next: GeneratorOutput) => {
+      currentOutput = next;
+      void view?.rerender({ output: currentOutput, useAI: true, onReplace });
+    });
+
+    view = render(AdventureRefinePanel, {
+      props: { output: currentOutput, useAI: true, onReplace },
+    });
+
+    const firstRow = currentOutput.adventureScenario!.graph.nodes.find(
+      (n) => n.detailState === "horizon" && n.kind !== "outcome",
+    )!;
+    const secondRow = currentOutput
+      .adventureScenario!.graph.nodes.filter(
+        (n) => n.detailState === "horizon" && n.kind !== "outcome",
+      )
+      .sort((a, b) => a.act - b.act)[1]!;
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: `Expand ${firstRow.title} locally` }),
+    );
+    await waitFor(() => expect(onReplace).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      const focused = document.activeElement as HTMLElement | null;
+      expect(focused?.getAttribute("data-horizon-item-id")).toBe(secondRow.id);
+      expect(focused?.getAttribute("data-horizon-mode")).toBe("local");
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Prep Act 2 Locally/i }),
+    );
+    await waitFor(() => expect(onReplace).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        (document.activeElement as HTMLElement | null)?.getAttribute(
+          "data-testid",
+        ),
+      ).toBe("horizon-prep-act-local"),
+    );
+  });
 });

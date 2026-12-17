@@ -381,6 +381,164 @@ describe("GuestExporter", () => {
     );
   });
 
+  it("omits unrevealed Horizon nodes, Horizon hooks/stakes/gates, GM-only NPC leverage/wants, and hidden sourceEntityId from guest Canvas JSON", () => {
+    const HOOK_CANARY = "UNREVEALED-ACT2-HORIZON-HOOK-CANARY";
+    const STAKES_CANARY = "UNREVEALED-ACT3-HORIZON-STAKES-CANARY";
+    const GATE_CANARY = "UNREVEALED-ACT4-HORIZON-GATE-CANARY";
+    const CLIMAX_CANARY = "UNREVEALED-CLIMAX-HORIZON-CANARY";
+    const NPC_GM_CANARY = "DETAILED-NPC-LEVERAGE-SECRET-CANARY";
+
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      canvases: [
+        {
+          id: "adv-canvas-horizon-leak-check",
+          name: "Player Shared Board",
+          playerVisible: true,
+          nodes: [
+            {
+              id: "node-situation",
+              type: "situation",
+              data: {
+                title: "Harbour Siege",
+                type: "situation",
+                summary: "Public opening situation.",
+                hiddenTruth: "GM-HIDDEN-TRUTH-CANARY",
+              },
+            },
+            {
+              id: "node-npc-detailed",
+              type: "npc",
+              data: {
+                title: "Captain Meris",
+                type: "npc",
+                description: "Harbour quartermaster.",
+                role: "Quartermaster",
+                wants: `${NPC_GM_CANARY}-wants`,
+                agenda: `${NPC_GM_CANARY}-agenda`,
+                tactic: `${NPC_GM_CANARY}-tactic`,
+                leverage: `${NPC_GM_CANARY}-leverage`,
+                dilemma: `${NPC_GM_CANARY}-dilemma`,
+                secret: `${NPC_GM_CANARY}-secret`,
+                entityId: "entity-1",
+              },
+            },
+            {
+              id: "node-loc-act2",
+              type: "location",
+              data: {
+                title: "[Horizon - Act 2] Drowned Lighthouse",
+                type: "location",
+                description: `Description containing ${HOOK_CANARY}`,
+                role: "Act 2 Crux",
+                act: 2,
+                detailState: "horizon",
+                scenarioNodeId: "loc-act2",
+                horizon: {
+                  hook: HOOK_CANARY,
+                  stakes: STAKES_CANARY,
+                  gate: GATE_CANARY,
+                },
+              },
+            },
+            // Simulated legacy pre-fix stray node spawned without detailState="horizon"
+            {
+              id: "node-clue-stray-hook",
+              type: "clue",
+              data: {
+                title: "Hook",
+                type: "clue",
+                description: HOOK_CANARY,
+              },
+            },
+            {
+              id: "node-outcome-stray-climax",
+              type: "outcome",
+              data: {
+                title: "Stakes",
+                type: "outcome",
+                description: CLIMAX_CANARY,
+              },
+            },
+          ],
+          edges: [
+            {
+              id: "e-sit-npc",
+              source: "node-situation",
+              target: "node-npc-detailed",
+            },
+            {
+              id: "e-sit-horizon",
+              source: "node-situation",
+              target: "node-loc-act2",
+            },
+            {
+              id: "e-sit-stray",
+              source: "node-situation",
+              target: "node-clue-stray-hook",
+            },
+          ],
+          metadata: {
+            kind: "adventure",
+            sourceEntityId: "entity-2",
+            adventureScenario: {
+              version: 1,
+              graph: {
+                nodes: [
+                  {
+                    id: "loc-act2",
+                    detailState: "horizon",
+                    horizon: {
+                      hook: HOOK_CANARY,
+                      stakes: STAKES_CANARY,
+                      gate: GATE_CANARY,
+                    },
+                  },
+                ],
+                edges: [],
+              },
+              climaxSetPieces: [
+                {
+                  id: "climax-0",
+                  detailState: "horizon",
+                  horizon: { hook: CLIMAX_CANARY, stakes: STAKES_CANARY },
+                },
+              ],
+            },
+          },
+        } as any,
+      ],
+    });
+
+    const exported = bundle.canvases[0];
+    expect(exported.metadata?.sourceEntityId).toBeUndefined();
+    expect(exported.nodes.map((n: any) => n.id)).toEqual([
+      "node-situation",
+      "node-npc-detailed",
+    ]);
+    expect(exported.edges.map((e: any) => e.id)).toEqual(["e-sit-npc"]);
+
+    const exportedNpc = exported.nodes[1].data;
+    expect(exportedNpc.title).toBe("Captain Meris");
+    expect(exportedNpc.role).toBe("Quartermaster");
+    expect(exportedNpc.wants).toBeUndefined();
+    expect(exportedNpc.agenda).toBeUndefined();
+    expect(exportedNpc.tactic).toBeUndefined();
+    expect(exportedNpc.leverage).toBeUndefined();
+    expect(exportedNpc.dilemma).toBeUndefined();
+    expect(exportedNpc.secret).toBeUndefined();
+
+    const json = JSON.stringify(bundle);
+    const canvasJson = JSON.stringify(exported);
+    expect(json).not.toContain(HOOK_CANARY);
+    expect(json).not.toContain(STAKES_CANARY);
+    expect(json).not.toContain(GATE_CANARY);
+    expect(json).not.toContain(CLIMAX_CANARY);
+    expect(json).not.toContain(NPC_GM_CANARY);
+    expect(json).not.toContain("Drowned Lighthouse");
+    expect(canvasJson).not.toContain("entity-2");
+  });
+
   it("strips arbitrary private extension metadata on entities while keeping allowlisted coordinates and size", () => {
     const GM_CANARY = "GM-SECRET-ENTITY-METADATA-CANARY";
     const entityWithPrivateMeta: Entity = {

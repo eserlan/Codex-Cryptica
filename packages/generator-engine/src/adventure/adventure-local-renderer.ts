@@ -89,9 +89,10 @@ export interface RenderAdventureDocumentInput {
   extraLabels?: string[];
 }
 
-function stripEmdashes(text: string): string {
+export function stripAdventureEmdashes(text: string): string {
   return text.replace(/\s*—\s*/g, ": ").trim();
 }
+const stripEmdashes = stripAdventureEmdashes;
 
 function formatList(items: string[]): string {
   return items
@@ -284,7 +285,9 @@ function formatEscalationBeats(
   );
 }
 
-function formatSingleClimaxPiece(p: RenderedClimaxSetPiece | string): string {
+export function formatSingleClimaxPiece(
+  p: RenderedClimaxSetPiece | string,
+): string {
   if (typeof p === "string") return p;
   const title = stripEmdashes(p.title || "Crucible");
   const loc = p.location ? ` (${stripEmdashes(p.location)})` : "";
@@ -401,107 +404,4 @@ export function renderAdventureOutput(
       ? { adventureScenario: input.adventureScenario }
       : {}),
   };
-}
-
-function formatScenarioCardBullet(
-  title: string,
-  body: string,
-  detailState: "detailed" | "horizon",
-  act: 1 | 2 | 3 | 4,
-  horizon?: AdventureHorizonSketch,
-): string {
-  const prefix = detailState === "horizon" ? `[Horizon — Act ${act}] ` : "";
-  const cleanTitle = stripEmdashes(title);
-  const cleanBody = stripEmdashes(body);
-  const base = `**${prefix}${cleanTitle}**: ${cleanBody}`;
-  if (detailState !== "horizon" || !horizon) return base;
-  const sub = pushLabeledBullets([
-    ["Hook", horizon.hook],
-    ["Stakes", horizon.stakes],
-    ["Gate", horizon.gate],
-  ]);
-  return sub.length ? `${base}\n${sub.join("\n")}` : base;
-}
-
-/**
- * Canonical renderer from a structured AdventureScenarioDocument to PublicGeneratorOutput.
- * Shared across initial generation and every Phase 2 Horizon expansion.
- */
-export function renderAdventureScenarioToOutput(
-  doc: AdventureScenarioDocument,
-): PublicGeneratorOutput {
-  return renderAdventureOutput({
-    title: doc.title,
-    summary: doc.summary,
-    genre: doc.genre,
-    archetype: doc.archetype,
-    coldOpen: doc.lockedTruth.coldOpen,
-    initialSituation: doc.lockedTruth.initialSituation,
-    primaryObjective: doc.lockedTruth.primaryObjective,
-    hiddenTruth: doc.lockedTruth.hiddenTruth,
-    midpointTurn: doc.lockedTruth.midpointTurn,
-    keyLocations: doc.locations.map((l) => ({
-      name: l.name,
-      description:
-        l.detailState === "horizon"
-          ? `Act ${l.act} Horizon site awaiting play expansion.`
-          : l.description,
-      act: l.act,
-      detailState: l.detailState,
-      horizon: l.horizon,
-      hazard: l.hazard,
-      connectsTo: l.connectsTo,
-      gatedBy: l.gatedBy,
-      role: l.role,
-      relation: l.relation,
-      leverage: l.leverage,
-      dilemma: l.dilemma,
-    })),
-    npcs: doc.npcs.map((n) => ({
-      name: n.name,
-      role:
-        n.detailState === "horizon"
-          ? `${n.role} (Act ${n.act} Horizon)`
-          : n.role,
-      act: n.act,
-      detailState: n.detailState,
-      horizon: n.horizon,
-      agenda: n.agenda,
-      tactic: n.tactic,
-      operatesAt: n.operatesAt,
-      opposes: n.opposes,
-      relation: n.relation,
-      goal: n.goal,
-      secret: n.secret,
-      leverage: n.leverage,
-      dilemma: n.dilemma,
-    })),
-    threats: doc.threats.map((t) =>
-      formatScenarioCardBullet(
-        t.title,
-        t.escalates ? `${t.text} Escalates: ${t.escalates}` : t.text,
-        t.detailState,
-        t.act,
-        t.horizon,
-      ),
-    ),
-    discoveries: doc.discoveries.map((d) =>
-      formatScenarioCardBullet(
-        d.title,
-        d.text,
-        d.detailState,
-        d.act,
-        d.horizon,
-      ),
-    ),
-    escalationBeats: doc.escalationBeats,
-    climaxSetPieces: doc.climaxSetPieces,
-    complications: doc.complications,
-    rewards: doc.rewards,
-    outcomes: doc.outcomes,
-    hooks: doc.hooks,
-    playUpdates: doc.playUpdates,
-    adventureGraph: doc.graph,
-    adventureScenario: doc,
-  });
 }

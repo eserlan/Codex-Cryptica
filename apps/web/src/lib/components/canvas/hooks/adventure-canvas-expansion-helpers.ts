@@ -7,7 +7,7 @@ import {
   reconcileScenarioDocumentWithCanvas,
   synthesizeScenarioDocumentFromCanvas,
 } from "generator-engine/adventure/adventure-horizon-canvas";
-import { renderAdventureScenarioToOutput } from "generator-engine/adventure/adventure-local-renderer";
+import { renderAdventureScenarioToOutput } from "generator-engine/adventure/adventure-scenario-renderer";
 import type {
   AdventureEdge,
   AdventureGraphValidationWarning,
@@ -24,6 +24,7 @@ import {
   flowEdgeToCanvasEdge,
   flowNodesToCanvasNodes,
 } from "../canvas-workspace-helpers";
+import { isSameValue } from "./adventure-canvas-persistence";
 
 const ADVENTURE_NODE_TYPES = new Set([
   "situation",
@@ -37,12 +38,22 @@ const ADVENTURE_NODE_TYPES = new Set([
 
 const PRESERVABLE_CONCURRENT_DATA_KEYS = [
   "title",
+  "summary",
   "description",
   "role",
-  "wants",
-  "secret",
+  "relation",
+  "hazard",
   "leverage",
   "dilemma",
+  "agenda",
+  "wants",
+  "tactic",
+  "secret",
+  "gatedBy",
+  "coldOpen",
+  "hiddenTruth",
+  "midpointTurn",
+  "horizon",
 ] as const;
 
 export interface GraphBaseline {
@@ -171,19 +182,33 @@ function resolveTargetedLaidOutIds(
   return targeted;
 }
 
+function applyConcurrentFieldChange(
+  nextData: Record<string, unknown>,
+  liveData: Record<string, unknown>,
+  startedData: Record<string, unknown>,
+  key: string,
+): void {
+  if (isSameValue(liveData[key], startedData[key])) return;
+  if (liveData[key] === undefined) delete nextData[key];
+  else nextData[key] = liveData[key];
+}
+
 function applyConcurrentDataEdits(
   nextData: Record<string, unknown>,
   liveData: Record<string, unknown>,
   startedNode: Node | undefined,
 ): void {
-  if (liveData.entityId !== undefined) {
-    nextData.entityId = liveData.entityId;
+  if (!startedNode) {
+    if (liveData.entityId !== undefined) {
+      nextData.entityId = liveData.entityId;
+    }
+    return;
   }
-  if (!startedNode) return;
   const startedData = (startedNode.data ?? {}) as Record<string, unknown>;
+  applyConcurrentFieldChange(nextData, liveData, startedData, "entityId");
   for (const key of PRESERVABLE_CONCURRENT_DATA_KEYS) {
-    if (liveData[key] !== undefined && liveData[key] !== startedData[key]) {
-      nextData[key] = liveData[key];
+    if (Object.hasOwn(liveData, key)) {
+      applyConcurrentFieldChange(nextData, liveData, startedData, key);
     }
   }
 }
@@ -210,24 +235,37 @@ function mergeTargetedFlowNode(
   };
 }
 
-function mergeUnexpandedHorizonData(
+function mergeNonTargetFlowNode(
   liveNode: Node,
   startedNode: Node | undefined,
   laidOutNode: AdventureNode,
 ): Node {
   const liveData = (liveNode.data ?? {}) as Record<string, unknown>;
   const startedData = (startedNode?.data ?? {}) as Record<string, unknown>;
+  const nextData: Record<string, unknown> = { ...liveData };
+  let changed = false;
+
   if (
-    liveData.detailState !== "horizon" ||
-    !laidOutNode.data.horizon ||
-    JSON.stringify(liveData.horizon) !== JSON.stringify(startedData.horizon)
+    laidOutNode.data.agenda !== undefined &&
+    liveData.agenda === startedData.agenda &&
+    liveData.agenda !== laidOutNode.data.agenda
   ) {
-    return liveNode;
+    nextData.agenda = laidOutNode.data.agenda;
+    changed = true;
   }
-  return {
-    ...liveNode,
-    data: { ...liveData, horizon: laidOutNode.data.horizon },
-  };
+
+  if (
+    liveData.detailState === "horizon" &&
+    laidOutNode.data.horizon &&
+    JSON.stringify(liveData.horizon) === JSON.stringify(startedData.horizon) &&
+    JSON.stringify(liveData.horizon) !==
+      JSON.stringify(laidOutNode.data.horizon)
+  ) {
+    nextData.horizon = laidOutNode.data.horizon;
+    changed = true;
+  }
+
+  return changed ? { ...liveNode, data: nextData } : liveNode;
 }
 
 function rebaseSingleLiveNode(
@@ -249,7 +287,7 @@ function rebaseSingleLiveNode(
     targetedIds.has(laidOutMatch.id) || liveNode.id === baseline.targetNodeId;
   return isTarget
     ? mergeTargetedFlowNode(liveNode, startedNode, laidOutMatch)
-    : mergeUnexpandedHorizonData(liveNode, startedNode, laidOutMatch);
+    : mergeNonTargetFlowNode(liveNode, startedNode, laidOutMatch);
 }
 
 function collectAppendedEdges(

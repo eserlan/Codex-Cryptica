@@ -5,14 +5,17 @@
 import { type Rng, defaultRng, pickFrom } from "../random-utils";
 import {
   ADVENTURE_DISCOVERY_TYPES_BY_GENRE,
-  ADVENTURE_THREAT_TYPES_BY_GENRE,
   forAdventureGenre,
 } from "../public-adventure-constants";
 import { sameName } from "../adventure-name";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
 import { sanitizePartyChoices } from "./adventure-horizon-prompts";
-import { renderAdventureScenarioToOutput } from "./adventure-local-renderer";
+import { renderAdventureScenarioToOutput } from "./adventure-scenario-renderer";
 import { analyzeScenarioGraph } from "./adventure-scenario-analyzer";
+import {
+  expandClimaxCard,
+  expandLocalHorizonCards,
+} from "./adventure-horizon-card-expanders";
 import type { AdventureScenarioNode } from "./adventure-scenario-graph";
 import type {
   AdventureClimaxSetPiece,
@@ -20,11 +23,10 @@ import type {
   AdventureExpandResult,
   AdventureExpandTarget,
   AdventureHorizonSketch,
-  AdventureLocationCard,
-  AdventureNpcCard,
   AdventureScenarioDocument,
-  AdventureThreatCard,
 } from "./adventure-scenario-types";
+
+export { expandClimaxCard };
 
 const EXPANDABLE_HORIZON_KINDS = new Set<AdventureScenarioNode["kind"]>([
   "location",
@@ -44,140 +46,60 @@ export function isExpandableHorizonNode(
   );
 }
 
-export function resolveTargetNodes(
+export function resolveExpansionTargets(
   doc: AdventureScenarioDocument,
   target: AdventureExpandTarget,
-): { nodes: AdventureScenarioNode[]; warning?: string } {
+): {
+  nodes: AdventureScenarioNode[];
+  climaxes: AdventureClimaxSetPiece[];
+  warning?: string;
+} {
   if (target.kind === "node") {
     const found = doc.graph.nodes.find((n) => n.id === target.nodeId);
     if (!found || !isExpandableHorizonNode(found)) {
       return {
         nodes: [],
+        climaxes: [],
         warning: `Node "${target.nodeId}" is already detailed, unsupported for expansion, or no longer exists.`,
       };
     }
-    return { nodes: [found] };
+    return { nodes: [found], climaxes: [] };
+  }
+  if (target.kind === "climax") {
+    const climax = doc.climaxSetPieces.find(
+      (c) => c.id === target.climaxId && c.detailState === "horizon",
+    );
+    if (!climax) {
+      return {
+        nodes: [],
+        climaxes: [],
+        warning: `Climax "${target.climaxId}" is already detailed or no longer exists.`,
+      };
+    }
+    return { nodes: [], climaxes: [climax] };
   }
   const actNodes = doc.graph.nodes.filter(
     (n) => n.act === target.act && isExpandableHorizonNode(n),
   );
-  if (actNodes.length === 0) {
+  const actClimaxes = doc.climaxSetPieces.filter(
+    (c) => c.act === target.act && c.detailState === "horizon",
+  );
+  if (actNodes.length === 0 && actClimaxes.length === 0) {
     return {
       nodes: [],
-      warning: `All expandable nodes in Act ${target.act} are already detailed.`,
+      climaxes: [],
+      warning: `All expandable nodes and climax scenes in Act ${target.act} are already detailed.`,
     };
   }
-  return { nodes: actNodes };
+  return { nodes: actNodes, climaxes: actClimaxes };
 }
 
-function expandLocationCard(
-  loc: AdventureLocationCard,
-  crucibleName: string,
-  choices: string,
-): AdventureLocationCard {
-  const hook = loc.horizon?.hook ?? `Events escalate at ${loc.name}.`;
-  const stakes =
-    loc.horizon?.stakes ?? `Control of ${loc.name} shifts the arc.`;
-  const choiceNote = choices ? ` Adapted to table events: ${choices}.` : "";
-  return {
-    ...loc,
-    detailState: "detailed",
-    description: `${hook}${choiceNote}`.trim(),
-    hazard:
-      loc.hazard ||
-      `Escalating resistance and shifting hazards guard ${loc.name}.`,
-    leverage:
-      loc.leverage ||
-      `Exploit ${loc.horizon?.factionOwner ?? "local factions"} to secure leverage toward ${crucibleName}.`,
-    dilemma:
-      loc.dilemma ||
-      `${stakes} — press hard now or preserve allies for the next confrontation.`,
-    ...(choices ? { expandedFromPlayContext: choices } : {}),
-  };
-}
-
-function expandNpcCard(
-  npc: AdventureNpcCard,
-  choices: string,
-): AdventureNpcCard {
-  const hook =
-    npc.horizon?.hook ?? `${npc.name} forces an immediate confrontation.`;
-  const stakes =
-    npc.horizon?.stakes ?? `${npc.name}'s move reshapes faction alignments.`;
-  const choiceNote = choices ? ` Reacting to: ${choices}.` : "";
-  return {
-    ...npc,
-    detailState: "detailed",
-    tactic: npc.tactic || `${hook}${choiceNote}`.trim(),
-    secret:
-      npc.secret ||
-      `Quietly holds critical leverage tied to ${stakes.toLowerCase()}`,
-    leverage:
-      npc.leverage ||
-      `Exploit ${npc.name}'s conflict with ${npc.opposes || "rival powers"}.`,
-    dilemma:
-      npc.dilemma ||
-      `Cut a risky deal with ${npc.name} or expose them before they strike.`,
-    ...(choices ? { expandedFromPlayContext: choices } : {}),
-  };
-}
-
-function expandThreatCard(
-  threat: AdventureThreatCard,
-  genre: string,
-  choices: string,
-  rng: Rng,
-): AdventureThreatCard {
-  const flavor = pickFrom(
-    forAdventureGenre(ADVENTURE_THREAT_TYPES_BY_GENRE, genre),
-    rng,
-  );
-  const hook = threat.horizon?.hook ?? threat.text ?? flavor;
-  const stakes =
-    threat.horizon?.stakes ?? "Delay gives antagonists the upper hand.";
-  return {
-    ...threat,
-    detailState: "detailed",
-    text: `${hook}${choices ? ` (Shaped by: ${choices})` : ""}`,
-    escalates: threat.escalates || stakes,
-    ...(choices ? { expandedFromPlayContext: choices } : {}),
-  };
-}
-
-function expandDiscoveryCard(
-  disc: AdventureDiscoveryCard,
-  choices: string,
-): AdventureDiscoveryCard {
-  const hook = disc.horizon?.hook ?? disc.text;
-  const stakes =
-    disc.horizon?.stakes ?? `Opens ${disc.opens || "a decisive route"}.`;
-  return {
-    ...disc,
-    detailState: "detailed",
-    text: `${hook} (${stakes})${choices ? ` — Adapted: ${choices}` : ""}`,
-    ...(choices ? { expandedFromPlayContext: choices } : {}),
-  };
-}
-
-export function expandClimaxCard(
-  climax: AdventureClimaxSetPiece,
-  choices: string,
-): AdventureClimaxSetPiece {
-  const hook =
-    climax.horizon?.hook ||
-    `All surviving factions converge at ${climax.location || "the Crucible"}.`;
-  const stakes = climax.horizon?.stakes || "Decides the final fate of the arc.";
-  const choiceNote = choices ? ` Shaped by table events: ${choices}.` : "";
-  return {
-    ...climax,
-    detailState: "detailed",
-    situation: climax.situation || `${hook}${choiceNote}`.trim(),
-    dynamicElements:
-      climax.dynamicElements ||
-      `Escalating clock at ${climax.location || "the Crucible"} with rival objectives colliding each round.`,
-    stakes: climax.stakes || stakes,
-    ...(choices ? { expandedFromPlayContext: choices } : {}),
-  };
+export function resolveTargetNodes(
+  doc: AdventureScenarioDocument,
+  target: AdventureExpandTarget,
+): { nodes: AdventureScenarioNode[]; warning?: string } {
+  const { nodes, warning } = resolveExpansionTargets(doc, target);
+  return { nodes, ...(warning ? { warning } : {}) };
 }
 
 function addBackupClueIfNeeded(
@@ -279,38 +201,10 @@ export function syncCardHorizonSketches(doc: AdventureScenarioDocument): void {
   doc.discoveries = syncCardArrayHorizon(doc.discoveries, graphHorizonById);
 }
 
-function expandLocalHorizonCards(
-  nextDoc: AdventureScenarioDocument,
-  targetIdSet: ReadonlySet<string>,
-  choices: string,
-  rng: Rng,
-): void {
-  const crucibleName =
-    nextDoc.locations.find((l) => l.isCrucible || l.tier === "crucible")
-      ?.name ??
-    nextDoc.locations.at(-1)?.name ??
-    "the Crucible";
-
-  nextDoc.locations = nextDoc.locations.map((l) =>
-    targetIdSet.has(l.id) ? expandLocationCard(l, crucibleName, choices) : l,
-  );
-  nextDoc.npcs = nextDoc.npcs.map((n) =>
-    targetIdSet.has(n.id) ? expandNpcCard(n, choices) : n,
-  );
-  nextDoc.threats = nextDoc.threats.map((t) =>
-    targetIdSet.has(t.id)
-      ? expandThreatCard(t, nextDoc.genre, choices, rng)
-      : t,
-  );
-  nextDoc.discoveries = nextDoc.discoveries.map((d) =>
-    targetIdSet.has(d.id) ? expandDiscoveryCard(d, choices) : d,
-  );
-}
-
 function updateGraphAndClimaxLocal(
   nextDoc: AdventureScenarioDocument,
-  target: AdventureExpandTarget,
   targetIdSet: ReadonlySet<string>,
+  targetClimaxIdSet: ReadonlySet<string>,
   choices: string,
 ): void {
   nextDoc.graph.nodes = nextDoc.graph.nodes.map((node) => {
@@ -333,25 +227,21 @@ function updateGraphAndClimaxLocal(
     return node;
   });
 
-  if (target.kind === "act") {
-    nextDoc.climaxSetPieces = nextDoc.climaxSetPieces.map((c) =>
-      c.act === target.act && c.detailState === "horizon"
-        ? expandClimaxCard(c, choices)
-        : c,
-    );
-  } else if (choices) {
-    nextDoc.climaxSetPieces = nextDoc.climaxSetPieces.map((c) =>
-      c.detailState === "horizon" && c.horizon
-        ? {
-            ...c,
-            horizon: {
-              ...c.horizon,
-              hook: `${c.horizon.hook} (Shifted by: ${choices.slice(0, 120)})`,
-            },
-          }
-        : c,
-    );
-  }
+  nextDoc.climaxSetPieces = nextDoc.climaxSetPieces.map((c) => {
+    if (targetClimaxIdSet.has(c.id)) {
+      return expandClimaxCard(c, choices);
+    }
+    if (c.detailState === "horizon" && choices && c.horizon) {
+      return {
+        ...c,
+        horizon: {
+          ...c.horizon,
+          hook: `${c.horizon.hook} (Shifted by: ${choices.slice(0, 120)})`,
+        },
+      };
+    }
+    return c;
+  });
 }
 
 function ensureExpandedLocationConnections(
@@ -378,8 +268,12 @@ export function expandAdventureHorizonLocal(
   rng: Rng = defaultRng,
   now: () => number = Date.now,
 ): AdventureExpandResult {
-  const { nodes: targets, warning } = resolveTargetNodes(doc, target);
-  if (targets.length === 0) {
+  const {
+    nodes: targets,
+    climaxes,
+    warning,
+  } = resolveExpansionTargets(doc, target);
+  if (targets.length === 0 && climaxes.length === 0) {
     return {
       document: doc,
       output: renderAdventureScenarioToOutput(doc),
@@ -391,10 +285,11 @@ export function expandAdventureHorizonLocal(
 
   const choices = sanitizePartyChoices(partyChoices);
   const targetIdSet = new Set(targets.map((n) => n.id));
+  const targetClimaxIdSet = new Set(climaxes.map((c) => c.id));
   const nextDoc: AdventureScenarioDocument = structuredClone(doc);
 
   expandLocalHorizonCards(nextDoc, targetIdSet, choices, rng);
-  updateGraphAndClimaxLocal(nextDoc, target, targetIdSet, choices);
+  updateGraphAndClimaxLocal(nextDoc, targetIdSet, targetClimaxIdSet, choices);
   syncCardHorizonSketches(nextDoc);
   addBackupClueIfNeeded(nextDoc, choices, rng);
 
@@ -402,7 +297,9 @@ export function expandAdventureHorizonLocal(
     const label =
       target.kind === "act"
         ? `Act ${target.act} Expansion`
-        : targets.map((t) => t.title).join(", ");
+        : target.kind === "climax"
+          ? climaxes.map((c) => c.title).join(", ")
+          : targets.map((t) => t.title).join(", ");
     nextDoc.playUpdates.push({
       id: `play-update-${nextDoc.playUpdates.length + 1}`,
       targetLabel: label,
@@ -420,7 +317,7 @@ export function expandAdventureHorizonLocal(
   return {
     document: nextDoc,
     output: renderAdventureScenarioToOutput(nextDoc),
-    expandedNodeIds: [...targetIdSet],
+    expandedNodeIds: [...targetIdSet, ...targetClimaxIdSet],
     warnings,
     aiFallback: false,
   };
@@ -431,14 +328,20 @@ export function renderAdventureGmSheet(doc: AdventureScenarioDocument): string {
   const actLines = ([1, 2, 3, 4] as const)
     .map((act) => {
       const nodes = doc.graph.nodes.filter((n) => n.act === act);
-      if (nodes.length === 0) return "";
-      const entries = nodes
-        .map((n) =>
+      const climaxes = doc.climaxSetPieces.filter((c) => c.act === act);
+      if (nodes.length === 0 && climaxes.length === 0) return "";
+      const entries = [
+        ...nodes.map((n) =>
           n.detailState === "horizon"
             ? `- [Horizon] ${n.title} (${n.kind}): ${n.horizon?.hook ?? "Unexpanded"}`
             : `- [Detailed] ${n.title} (${n.kind})`,
-        )
-        .join("\n");
+        ),
+        ...climaxes.map((c) =>
+          c.detailState === "horizon"
+            ? `- [Horizon] ${c.title} (climax): ${c.horizon?.hook ?? "Unexpanded"}`
+            : `- [Detailed] ${c.title} (climax)`,
+        ),
+      ].join("\n");
       return `## Act ${act}\n${entries}`;
     })
     .filter(Boolean);

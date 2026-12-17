@@ -982,4 +982,151 @@ describe("useAdventureCanvasExpansion", () => {
     expect(vault.canvases[canvas.id!]).toBe(newerCanvas);
     expect(expansion.expansionError).toMatch(/changed during save|kept/i);
   });
+
+  it("preserves edited Canvas node prose across subsequent expansions and omits deleted Canvas nodes from the linked Note", async () => {
+    const { canvas } = setupHorizonCanvas();
+    const saveCanvas = vi.fn().mockResolvedValue(true);
+    const updateEntity = vi.fn().mockResolvedValue(true);
+    const logic = {
+      nodes: canvas.nodes.map(canvasNodeToFlowNode),
+      edges: canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      canvases: { [canvas.id!]: canvas },
+      entities: {
+        "entity-adv-1": { metadata: { coordinates: { x: 0, y: 0 } } },
+      },
+      saveCanvas,
+      updateEntity,
+    };
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: { [canvas.id!]: canvas } },
+      logic,
+      getCanvas: () => vault.canvases[canvas.id!],
+    });
+
+    // Edit detailed NPC fields and delete an extra location node before expanding
+    const editedNpc = logic.nodes.find((n) => n.type === "npc")!;
+    const detailedLocs = logic.nodes.filter((n) => n.type === "location");
+    const editedLoc = detailedLocs[0]!;
+    const deletedThreat = logic.nodes.find((n) => n.type === "threat")!;
+    const deletedThreatTitle = String(
+      (deletedThreat.data as Record<string, unknown>).title,
+    );
+
+    editedLoc.data = {
+      ...(editedLoc.data as Record<string, unknown>),
+      description: "CANVAS-LOC-DESC-CANARY",
+      relation: "CANVAS-LOC-REL-CANARY",
+      hazard: "CANVAS-LOC-HAZARD-CANARY",
+      leverage: "CANVAS-LOC-LEV-CANARY",
+    };
+    editedNpc.data = {
+      ...(editedNpc.data as Record<string, unknown>),
+      description: "CANVAS-NPC-ROLE-CANARY",
+      wants: "CANVAS-NPC-WANTS-CANARY",
+      secret: "CANVAS-NPC-SECRET-CANARY",
+    };
+    logic.nodes = logic.nodes.filter((n) => n.id !== deletedThreat.id);
+    logic.edges = logic.edges.filter(
+      (e) => e.source !== deletedThreat.id && e.target !== deletedThreat.id,
+    );
+
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    expect(
+      await expansion.expandNode(
+        {
+          id: horizonFlowNode.id,
+          type: horizonFlowNode.type as AdventureNode["type"],
+          position: horizonFlowNode.position,
+          data: horizonFlowNode.data as AdventureNode["data"],
+        },
+        "Held the gate.",
+        false,
+      ),
+    ).toBe(true);
+
+    // Canvas edited fields survive in live nodes, scenario metadata, AND linked Note lore
+    const postLoc = logic.nodes.find((n) => n.id === editedLoc.id)!;
+    expect((postLoc.data as Record<string, unknown>).description).toBe(
+      "CANVAS-LOC-DESC-CANARY",
+    );
+    const noteLore = String(updateEntity.mock.calls[0][1].lore);
+    expect(noteLore).toContain("CANVAS-LOC-DESC-CANARY");
+    expect(noteLore).toContain("CANVAS-LOC-HAZARD-CANARY");
+    expect(noteLore).toContain("CANVAS-LOC-LEV-CANARY");
+    expect(noteLore).toContain("CANVAS-NPC-ROLE-CANARY");
+    expect(noteLore).toContain("CANVAS-NPC-WANTS-CANARY");
+    expect(noteLore).toContain("CANVAS-NPC-SECRET-CANARY");
+    expect(noteLore).not.toContain(deletedThreatTitle);
+
+    const savedScenario = (
+      vault.canvases[canvas.id!].metadata as Record<string, unknown>
+    ).adventureScenario as { threats: Array<{ title: string }> };
+    expect(
+      savedScenario.threats.some((t) => t.title === deletedThreatTitle),
+    ).toBe(false);
+  });
+
+  it("scopes expansionError and warnings to active Vault and Canvas and clears them on abort()", async () => {
+    const { canvas: canvasA } = setupHorizonCanvas();
+    const { canvas: canvasB } = setupHorizonCanvas();
+    canvasB.id = "adv-canvas-2";
+    let activeCanvas = canvasA;
+
+    const logic = {
+      nodes: canvasA.nodes.map(canvasNodeToFlowNode),
+      edges: canvasA.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      activeVaultId: "vault-1",
+      isGuest: true,
+      canvases: {
+        [canvasA.id!]: canvasA,
+        [canvasB.id!]: canvasB,
+      },
+      saveCanvas: vi.fn().mockResolvedValue(true),
+    };
+
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: vault.canvases },
+      logic,
+      getCanvas: () => activeCanvas,
+    });
+
+    const horizonFlowNode = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const nodeArg: AdventureNode = {
+      id: horizonFlowNode.id,
+      type: horizonFlowNode.type as AdventureNode["type"],
+      position: horizonFlowNode.position,
+      data: horizonFlowNode.data as AdventureNode["data"],
+    };
+
+    // Guest failure sets expansionError scoped to vault-1 + guest + adv-canvas-1
+    expect(await expansion.expandNode(nodeArg, "", false)).toBe(false);
+    expect(expansion.expansionError).toMatch(/Guest sessions cannot expand/);
+
+    // Switching Canvas hides stale error immediately
+    activeCanvas = canvasB;
+    expect(expansion.expansionError).toBeNull();
+
+    // Switching Vault (even with matching Canvas A ID & guest state) hides stale error
+    activeCanvas = canvasA;
+    vault.activeVaultId = "vault-2";
+    expect(expansion.expansionError).toBeNull();
+
+    // Returning to vault-1 and calling abort() permanently clears scoped error & warnings
+    vault.activeVaultId = "vault-1";
+    expect(expansion.expansionError).toMatch(/Guest sessions cannot expand/);
+    expansion.abort();
+    expect(expansion.expansionError).toBeNull();
+    expect(expansion.warnings).toEqual([]);
+  });
 });

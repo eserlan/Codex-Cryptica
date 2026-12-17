@@ -6,7 +6,7 @@ export * from "./adventure-scale";
 export * from "./adventure-scenario-graph";
 export * from "./adventure-scenario-types";
 export { buildScenarioDocumentFromStages } from "./adventure-scenario-doc";
-export { renderAdventureScenarioToOutput } from "./adventure-local-renderer";
+export { renderAdventureScenarioToOutput } from "./adventure-scenario-renderer";
 export {
   expandAdventureHorizonLocal,
   renderAdventureGmSheet,
