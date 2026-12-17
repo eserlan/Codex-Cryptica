@@ -238,8 +238,18 @@ export const PORTRAIT_EXPRESSIONS: readonly PortraitAxisOption[] = [
 
 export const PORTRAIT_AGES: readonly PortraitAxisOption[] = [
   {
+    id: "child",
+    label: "Child",
+    prompt: "child",
+  },
+  {
+    id: "teen",
+    label: "Teen",
+    prompt: "teenager",
+  },
+  {
     id: "young",
-    label: "Young",
+    label: "Young adult",
     prompt: "young adult",
   },
   {
