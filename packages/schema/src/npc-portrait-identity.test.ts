@@ -584,6 +584,129 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     );
   });
 
+  it("includes unmistakable elven anatomy, ageless aging, sleek/woven hair, and medieval tailoring guidance for elf while keeping half-elf grounded", () => {
+    const elfMessages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "elf+scholar",
+      requiredPrimary: ["elf", "scholar"],
+      requiredDemographic: ["aged", "female"],
+      optionalCues: [],
+      composition: {
+        ...BASE_COMPOSITION,
+        age: "aged",
+        framing: "waist-up",
+      },
+    });
+    const elfSystem = elfMessages[0]?.content ?? "";
+    expect(elfSystem).toContain(
+      "long, finely tapered backward-swept ears clearly exposed (not buried under loose hair)",
+    );
+    expect(elfSystem).toContain("high sculpted cheekbones");
+    expect(elfSystem).toContain("narrow tapering chin");
+    expect(elfSystem).toContain("fine straight brows");
+    expect(elfSystem).toContain(
+      "slightly tilted/upswept almond-shaped luminous eyes (pale amber, slate-grey, sea-green, or silver-blue)",
+    );
+    expect(elfSystem).toContain(
+      "centuries-old, serene, and ageless with smooth, unweathered skin",
+    );
+    expect(elfSystem).toContain(
+      "knowing gaze, poised bearing, and silver-white hair rather than human wrinkles, deep nasolabial folds, or sun-weathered skin",
+    );
+    expect(elfSystem).toContain(
+      "straight, sleek, glossy, lustrous, or intricately woven/braided hair (even when silver or white) rather than loose/frizzy curls",
+    );
+    expect(elfSystem).toContain(
+      "deliberate, fine-woven, botanical or geometric medieval fantasy attire (fine-woven wool, muted silk, embroidered velvet, slender silver or brass leaf-motif clasps, sleeker high-collared lines) rather than coarse homespun peasant wool/linen",
+    );
+    expect(elfSystem).not.toMatch(/\byouthful\b/i);
+    expect(elfSystem).not.toMatch(
+      /\borc\b|\btusks?\b|\bgoliath\b|\baasimar\b|\btiefling\b|\bdragonborn\b/i,
+    );
+
+    const halfElfMessages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "half-elf+ranger",
+      requiredPrimary: ["half-elf", "ranger"],
+      requiredDemographic: ["adult", "male"],
+      optionalCues: [],
+      composition: {
+        ...BASE_COMPOSITION,
+        genderPresentation: "male",
+      },
+    });
+    const halfElfSystem = halfElfMessages[0]?.content ?? "";
+    expect(halfElfSystem).toContain(
+      "half-elf: subtly/moderately tapered ears and refined angular features blending human warmth with elven poise",
+    );
+    expect(halfElfSystem).not.toContain("centuries-old, serene, and ageless");
+
+    const agedElfProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "elf+scholar",
+      requiredPrimary: ["elf", "scholar"],
+      requiredDemographic: ["aged", "female"],
+      optionalCues: [],
+    };
+    const agedElfIdentity = makeIdentity({
+      apparentAge: "centuries-old, serene, and ageless",
+      physique: "lean, poised build",
+      presentation: "female",
+      faceMorphology:
+        "high sculpted cheekbones, narrow tapering chin, fine straight brows, slightly upswept almond-shaped luminous silver-blue eyes",
+      hairAndGrooming:
+        "lustrous silver-white hair intricately braided back from clearly exposed backward-swept tapered ears",
+      complexionAndMarks: "smooth, unweathered fair skin",
+      attireAndAccessories:
+        "high-collared muted silk and embroidered velvet robes fastened with slender silver leaf-motif clasps, carrying a parchment scroll",
+      speciesTraits:
+        "long, finely tapered backward-swept ears, luminous almond-shaped eyes, ageless elven poise",
+    });
+    const validAgedElf = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An aged female elf scholar of centuries-old, serene, and ageless bearing, lean poised build, long finely tapered backward-swept ears clearly exposed, high sculpted cheekbones, narrow tapering chin, fine straight brows, slightly upswept almond-shaped luminous silver-blue eyes, lustrous silver-white hair intricately braided back, smooth unweathered skin, wearing high-collared muted silk and embroidered velvet robes with slender silver leaf-motif clasps and holding a parchment scroll, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: agedElfIdentity,
+      },
+      agedElfProposal,
+      {
+        composition: {
+          ...BASE_COMPOSITION,
+          age: "aged",
+          framing: "waist-up",
+        },
+      },
+    );
+    expect(validAgedElf.ok).toBe(true);
+
+    const youthfulWordRejected = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An aged female elf scholar with youthful smooth skin, long finely tapered ears, silver-white braided hair, muted silk robes with silver leaf clasps, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: {
+          ...agedElfIdentity,
+          apparentAge: "ageless with a youthful appearance",
+        },
+      },
+      agedElfProposal,
+      {
+        composition: {
+          ...BASE_COMPOSITION,
+          age: "aged",
+          framing: "waist-up",
+        },
+      },
+    );
+    expect(youthfulWordRejected.ok).toBe(false);
+    if (!youthfulWordRejected.ok) {
+      expect(youthfulWordRejected.issues.join(" ")).toContain(
+        'conflicts with age axis "aged"',
+      );
+    }
+  });
+
   it("validates upgraded aasimar, goliath, orc, and half-orc payloads within prompt length and identity byte budgets", () => {
     const baseCtx = {
       composition: {
