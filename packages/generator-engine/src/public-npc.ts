@@ -330,11 +330,19 @@ function pickWeightedDemographic(
 function buildDemographicDirective(
   role: string,
   background: string,
+  campaignContext: string | undefined,
   rng: Rng,
 ): string {
-  // Campaign context describes the wider setting and may mention unrelated
-  // people or places. Only the NPC's own role and background constrain picks.
-  const sourceText = `${role} ${background}`;
+  // Campaign context describes the wider setting. Only consider a sentence
+  // that explicitly identifies the generated NPC, so unrelated setting cues
+  // cannot suppress variety.
+  const npcReferencePattern =
+    /\b(?:(?:the|this|our|your|generated)\s+)?NPC\b|\bNPC\s*:/i;
+  const npcContext = (campaignContext ?? "")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((sentence) => npcReferencePattern.test(sentence))
+    .join(" ");
+  const sourceText = `${role} ${background} ${npcContext}`;
   const parts: string[] = [];
   if (!GENDER_CUE_PATTERN.test(sourceText)) {
     parts.push(pickWeightedDemographic(PRESENTATION_BUCKETS, rng));
@@ -394,7 +402,12 @@ export function buildNpcPrompt(
   const moralityLabel = moralityAnchor?.label ?? alignment;
   const themeLine = theme ? `- Genre/Theme: ${theme}\n` : "";
   const ancestryLine = isHumanOnly ? "" : `- Ancestry/Race: ${race}\n`;
-  const demographicLine = buildDemographicDirective(role, background, rng);
+  const demographicLine = buildDemographicDirective(
+    role,
+    background,
+    campaignContext,
+    rng,
+  );
 
   const userMessage = `Generate an NPC. Variation seed: ${varianceSeed}.
 ${themeLine}${ancestryLine}- Background: ${background}

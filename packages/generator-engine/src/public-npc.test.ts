@@ -301,6 +301,33 @@ describe("buildNpcPrompt", () => {
     expect(genderRoleAgeBg.userMessage).not.toContain("- Demographic Focus");
   });
 
+  it("honors demographic cues when campaign context explicitly describes this NPC", () => {
+    const explicitContext = buildNpcPrompt(
+      {
+        role: "Scholar",
+        background: "Sage",
+        campaignContext: "The NPC is a 70-year-old woman.",
+      },
+      "",
+      seededRng(8),
+    );
+    expect(explicitContext.userMessage).not.toContain("- Demographic Focus");
+
+    const unrelatedContext = buildNpcPrompt(
+      {
+        role: "Scholar",
+        background: "Sage",
+        campaignContext:
+          "The old king is a 70-year-old woman. The NPC guards the archive.",
+      },
+      "",
+      seededRng(8),
+    );
+    expect(unrelatedContext.userMessage).toMatch(
+      /- Demographic Focus \(unless Campaign Context specifies otherwise\): (?:female|male|androgynous), (?:young adult|adult in their 30s-50s|older \/ elderly)/,
+    );
+  });
+
   it("does not suppress demographic focus on substring false-positives", () => {
     const { userMessage } = buildNpcPrompt(
       {
