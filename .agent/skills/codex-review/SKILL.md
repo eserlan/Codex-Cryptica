@@ -57,6 +57,11 @@ Run these sweeps on every review; they are where most second and third review ro
    on the schema is covered (e.g. `ScenarioItem.events` with `visibility === "player"`, not only
    `outcome.unresolvedConsequences`) and test that distinct candidates do not reuse the same
    primary `sourceRecordIds`.
+   **Renames and moves**: when a file, export, component or route moves or is renamed, search
+   the whole repository, tests and scripts included, for the old path and name (`git grep`).
+   Tests that read source files from disk break silently: after PR #6022 moved the header into
+   `LayoutHeader.svelte`, `chrome-shield.test.ts` still checked `+layout.svelte` and failed on
+   staging.
 3. **Model-output guards**: Check each parse/validation guard in the diff against
    [Model-Output Shape Guards](references/patterns.md#model-output-shape-guards-that-let-junk-through)
    (`null`/array/`{}`, `NaN`, unescaped `RegExp`, duplicate ids, missing maximum, graph
@@ -71,6 +76,9 @@ Run these sweeps on every review; they are where most second and third review ro
 4. **Heuristic checks**: Any regex over generated prose needs a counterexample table in its test
    (flagged and not-flagged, with unrelated clauses, lists and punctuation). See
    [Heuristic Prose Checks](references/patterns.md#heuristic-prose-checks-regex-validators).
+   When a regex, keyword list or rule table has gaps, work through the whole input space once
+   and report every gap in a single finding with the full counterexample table. Do not report
+   one missing case per round (PRs #6010 and #6024 each took several rounds this way).
 5. **Async and persistence**: For each await, ask what the user can change meanwhile (captured
    state written back, superseded request, double-click on a per-item button, map switch), what
    the real persistence adapter returns on failure (it may resolve `false`), and what earlier
@@ -102,6 +110,10 @@ Run these sweeps on every review; they are where most second and third review ro
    second-round findings are defects in the first round's fix or missed siblings in the same file.
    Automated fixer commits go through the same gates (sweep 0, tests, type-check) before they are
    pushed.
+   **A fix must not weaken the feature.** Before proposing or accepting a remediation, check
+   that ordinary input still gets the feature's behaviour. The PR #6016 fix matched
+   `they|them|their` anywhere in the campaign context, so any context mentioning "their"
+   switched off the random gender variety the PR added.
 
 For applicable sweeps, record the concrete case, the code path or check used, and the
 observed result in the review notes. For a UI change, include the worst rendered contrast
@@ -120,6 +132,7 @@ When executing a code review under this skill, strictly follow these constraints
 
 - **No Compliments or Filler**: Do not list things that are "correct," "good," or "well-done." Avoid general praise or introductory/concluding pleasantries.
 - **Attention Items Only**: List _only_ specific defects, gaps, bugs, potential runtime failures, style-guide violations, or security/performance issues that need attention or fixing.
+- **Severity Follows Likelihood**: A defect that only occurs with malformed or hand-edited model output, a hand-edited file, or a near-impossible collision (such as every one of 99 id suffixes already taken) is at most `low` severity. Report it, but do not rate it `medium` or `high`, and do not file it under `security-privacy` unless untrusted input can actually reach a sensitive sink.
 - **Concrete Code Proposals**: For every single issue identified, you must provide a concrete, exact code proposal (using diff blocks or clear replacements) that resolves the issue.
 
 ## Reference Patterns
