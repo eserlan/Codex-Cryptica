@@ -272,7 +272,7 @@ export function buildAdventureNodeHydrationPrompt(
 Your job is to materialize a single Adventure Canvas node into a rich Vault entry with a STRICT player-safe vs. GM-only secrecy boundary.
 
 CRITICAL SECRECY RULES:
-1. "content" MUST be 100% player-safe. NEVER include Secret, Leverage, Active Move, Tactic, Dilemma, Agenda, Set-Piece / Hazard, Gated By, Escalation, Opens unlock, Hidden Truth, Midpoint Turn, "Knowledge & Secrets", "Why they are dangerous", or author-deception / Adventure Hooks meta notes inside "content".
+1. "content" MUST be 100% player-safe. NEVER include Secret, Leverage, Active Move, Tactic, Dilemma, Agenda, Wants / Drive, Set-Piece / Hazard, Gated By, Escalation, Opens unlock, Hidden Truth, Midpoint Turn, "Knowledge & Secrets", "Why they are dangerous", or author-deception / Adventure Hooks meta notes inside "content".
 2. "lore" holds ALL GM-only secrets, leverage, tactics, dilemmas, hazards, escalation beats, gate unlocks, and tie-ins to the scenario's Hidden Truth.
 3. "publicCues" must contain 3-10 compact lowercase kebab-case visual cues derived strictly from observable appearance or setting (never secrets or lore).
 4. Return ONLY valid JSON with keys: { "title": string, "summary": string, "content": string, "lore": string, "labels": string[], "publicCues": string[] }.`;

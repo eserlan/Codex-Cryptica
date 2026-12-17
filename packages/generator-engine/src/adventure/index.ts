@@ -55,4 +55,5 @@ export {
   type ExistingVaultConnectionShape,
   type ExistingVaultEntityConnections,
   type PlannedVaultConnection,
+  type PlannedVaultConnectionAction,
 } from "./adventure-vault-connections";

@@ -21,14 +21,16 @@ import type {
 } from "./adventure-node-hydration-types";
 
 const FORBIDDEN_BULLET_PATTERN =
-  /^\s*-\s*\*\*(?:Knowledge\s*&\s*Secrets|Why\s+they\s+are\s+dangerous|GM\s+Interpretation|Author's\s+Central\s+Interpretation|Unlocks\s*\/\s*Opens|Secret|Leverage|Active\s*Move|Tactic|Dilemma|Agenda|Escalates|Opens|Gated\s*By|Hidden\s*Truth|Midpoint\s*Turn|Set-?Piece\s*\/\s*Hazard|Hazard)\*\*\s*:?.*$/gim;
+  /^\s*-\s*\*\*(?:Knowledge\s*&\s*Secrets|Why\s+they\s+are\s+dangerous|GM\s+Interpretation|Author's\s+Central\s+Interpretation|Unlocks\s*\/\s*Opens|Secret|Leverage|Active\s*Move|Tactic|Dilemma|Agenda|Wants(?:\s*\/\s*Drive)?|Drive|Escalates|Escalation(?:\s+Beats)?|Opens|Gated\s*By|Hidden\s*Truth|Scenario\s+Hidden\s*Truth|Midpoint\s*Turn(?:\s+Tie-?In)?|Set-?Piece\s*\/\s*Hazard|Hazard)\*\*\s*:?.*$/gim;
 
 const FORBIDDEN_HEADINGS = [
   "Why they are dangerous",
   "Knowledge & Secrets",
   "Secrets",
   "Hidden Truth",
+  "Scenario Hidden Truth",
   "Midpoint Turn",
+  "Midpoint Turn Tie-In",
   "Adventure Hooks",
   "Ground Truth for the GM",
   "At the Table Reference",
@@ -43,12 +45,17 @@ const FORBIDDEN_HEADINGS = [
   "GM Operational Notes",
   "GM Notes",
   "GM Interpretation",
+  "Wants / Drive",
+  "Wants",
+  "Escalation Beats",
   "Set-Piece / Hazard",
 ] as const;
 
 const FORBIDDEN_CONTENT_MARKERS = [
   "knowledge & secrets",
   "why they are dangerous",
+  "wants / drive",
+  "escalation beats",
   "author's central interpretation",
   "deliberate deception",
   "fatal misunderstanding",
@@ -57,7 +64,50 @@ const FORBIDDEN_CONTENT_MARKERS = [
 ] as const;
 
 const FORBIDDEN_CONTENT_LABEL_REGEX =
-  /(?:^|\n)(?:#{1,6}\s*(?:gm\b|secrets?\b|hidden truth|midpoint turn|tactics?\b|escalation\b|why they are dangerous|adventure hooks|ground truth|true nature|ultimate goal|fatal flaw|the villain's plan|set-?piece\s*\/\s*hazard)|-\s*\*\*(?:knowledge\s*&\s*secrets|secret|leverage|active\s*move|tactic|dilemma|agenda|escalates|opens|gated\s*by|hidden\s*truth|midpoint\s*turn|set-?piece\s*\/\s*hazard)\*\*)/i;
+  /(?:^|\n)(?:#{1,6}\s*(?:gm\b|secrets?\b|hidden truth|scenario hidden truth|midpoint turn(?:\s+tie-?in)?|tactics?\b|escalation(?:\s+beats)?\b|wants(?:\s*\/\s*drive)?\b|why they are dangerous|adventure hooks|ground truth|true nature|ultimate goal|fatal flaw|the villain's plan|set-?piece\s*\/\s*hazard)|-\s*\*\*(?:knowledge\s*&\s*secrets|secret|leverage|active\s*move|tactic|dilemma|agenda|wants(?:\s*\/\s*drive)?|drive|escalates|escalation(?:\s+beats)?|opens|gated\s*by|hidden\s*truth|scenario\s+hidden\s*truth|midpoint\s*turn(?:\s+tie-?in)?|set-?piece\s*\/\s*hazard)\*\*)/i;
+
+const COMMON_SHORT_STOPWORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "are",
+  "but",
+  "not",
+  "you",
+  "all",
+  "can",
+  "her",
+  "was",
+  "one",
+  "our",
+  "out",
+  "his",
+  "has",
+  "she",
+  "two",
+  "way",
+  "who",
+  "may",
+  "its",
+  "let",
+  "use",
+]);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesWholeTerm(
+  normalizedHaystack: string,
+  normalizedTerm: string,
+): boolean {
+  if (!normalizedHaystack || !normalizedTerm) return false;
+  const pattern = new RegExp(
+    `(?:^|[^a-z0-9])${escapeRegExp(normalizedTerm)}(?:$|[^a-z0-9])`,
+    "i",
+  );
+  return pattern.test(normalizedHaystack);
+}
 
 const DECEPTION_SENTENCE_PATTERN =
   /[^.\n]*(?:author's central interpretation|deliberate deception|fatal misunderstanding|flawed premise|objective truth)[^.\n]*\.?/gi;
@@ -210,17 +260,30 @@ export function collectSensitiveTerms(
   scenario?: { hiddenTruth?: string; midpointTurn?: string },
 ): string[] {
   const publicTitle = normalizeTextForComparison(node.data.title ?? "");
+  const publicSeedText = normalizeTextForComparison(
+    [
+      node.data.title,
+      node.data.role,
+      node.data.description,
+      node.data.summary,
+      node.data.relation,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
   const candidates = [
     node.data.secret,
     node.data.leverage,
     node.data.dilemma,
     node.data.agenda,
+    node.data.wants,
     node.data.tactic,
     node.data.hazard,
     node.data.gatedBy,
     node.data.climaxSetPiece,
     node.data.hiddenTruth,
     node.data.midpointTurn,
+    ...(node.data.escalationBeats ?? []),
     node.data.horizon?.hook,
     node.data.horizon?.stakes,
     node.data.horizon?.gate,
@@ -234,7 +297,14 @@ export function collectSensitiveTerms(
   for (const raw of candidates) {
     if (typeof raw !== "string") continue;
     const normalized = normalizeTextForComparison(raw);
-    if (normalized.length < 8 || normalized === publicTitle) continue;
+    if (normalized.length < 2 || normalized === publicTitle) continue;
+    if (
+      normalized.length < 8 &&
+      (COMMON_SHORT_STOPWORDS.has(normalized) ||
+        matchesWholeTerm(publicSeedText, normalized))
+    ) {
+      continue;
+    }
     if (seen.has(normalized)) continue;
     seen.add(normalized);
     terms.push(raw.trim());
@@ -267,7 +337,12 @@ export function findPlayerContentLeaks(
 
   for (const term of context.sensitiveTerms) {
     const normalizedTerm = normalizeTextForComparison(term);
-    if (normalizedTerm.length >= 8 && normalized.includes(normalizedTerm)) {
+    if (!normalizedTerm) continue;
+    const leaked =
+      normalizedTerm.length >= 8
+        ? normalized.includes(normalizedTerm)
+        : matchesWholeTerm(normalized, normalizedTerm);
+    if (leaked) {
       leaks.push(`Leaked GM-only field content: "${term.slice(0, 48)}"`);
     }
   }

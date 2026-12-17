@@ -353,6 +353,12 @@ export function finalizeHydratedDraft(input: {
     hiddenTruth: context.hiddenTruth,
   });
 
+  if (!sanitized.content.trim()) {
+    throw new Error(
+      "Player-safe hydrated content is empty after secrecy sanitation.",
+    );
+  }
+
   assertPlayerContentLeakFree(sanitized.content, context);
 
   const target = resolveVaultTargetForHydrationKind(

@@ -20,7 +20,10 @@ export interface ExistingVaultEntityConnections {
   connections?: readonly ExistingVaultConnectionShape[];
 }
 
+export type PlannedVaultConnectionAction = "create" | "hide";
+
 export interface PlannedVaultConnection {
+  action: PlannedVaultConnectionAction;
   edgeId: string;
   edgeType: AdventureEdgeType;
   sourceNodeId: string;
@@ -112,13 +115,45 @@ function readEntityFromLookup(
   return Object.hasOwn(record, entityId) ? record[entityId] : undefined;
 }
 
+function getSourceConnectionState(
+  sourceEntity: ExistingVaultEntityConnections,
+  connectionStateBySource: Map<string, Map<string, boolean>>,
+): Map<string, boolean> {
+  const cached = connectionStateBySource.get(sourceEntity.id);
+  if (cached) return cached;
+
+  const stateByKey = new Map<string, boolean>();
+  for (const conn of sourceEntity.connections ?? []) {
+    const key = buildVaultConnectionDedupeKey(
+      conn.target,
+      conn.type,
+      conn.label,
+    );
+    const isHidden = conn.hidden === true;
+    const prev = stateByKey.get(key);
+    // Preserve `false` (needs hiding) if any matching existing connection is still visible.
+    stateByKey.set(key, prev === undefined ? isHidden : prev && isHidden);
+  }
+  connectionStateBySource.set(sourceEntity.id, stateByKey);
+  return stateByKey;
+}
+
+function resolveConnectionAction(
+  existingHidden: boolean | undefined,
+  shouldHide: boolean,
+): PlannedVaultConnectionAction | null {
+  if (existingHidden === undefined) return "create";
+  if (shouldHide && !existingHidden) return "hide";
+  return null;
+}
+
 function planSingleEdgeConnection(
   edge: AdventureEdge,
   nodeById: ReadonlyMap<string, AdventureNode>,
   existingEntities:
     | ReadonlyMap<string, ExistingVaultEntityConnections>
     | Readonly<Record<string, ExistingVaultEntityConnections>>,
-  seenKeysBySource: Map<string, Set<string>>,
+  connectionStateBySource: Map<string, Map<string, boolean>>,
 ): PlannedVaultConnection | null {
   const sourceNode = nodeById.get(edge.source);
   const targetNode = nodeById.get(edge.target);
@@ -140,20 +175,18 @@ function planSingleEdgeConnection(
     mapped.type,
     mapped.label,
   );
+  const stateByKey = getSourceConnectionState(
+    sourceEntity,
+    connectionStateBySource,
+  );
+  const existingHidden = stateByKey.get(dedupeKey);
+  const action = resolveConnectionAction(existingHidden, mapped.hidden);
+  if (!action) return null;
 
-  let seenKeys = seenKeysBySource.get(sourceEntity.id);
-  if (!seenKeys) {
-    seenKeys = new Set(
-      (sourceEntity.connections ?? []).map((conn) =>
-        buildVaultConnectionDedupeKey(conn.target, conn.type, conn.label),
-      ),
-    );
-    seenKeysBySource.set(sourceEntity.id, seenKeys);
-  }
-  if (seenKeys.has(dedupeKey)) return null;
-  seenKeys.add(dedupeKey);
+  stateByKey.set(dedupeKey, mapped.hidden || existingHidden === true);
 
   return {
+    action,
     edgeId: edge.id,
     edgeType,
     sourceNodeId: sourceNode.id,
@@ -169,6 +202,8 @@ function planSingleEdgeConnection(
 /**
  * Computes deduplicated Vault connection operations across incident
  * AdventureEdges whose endpoints both resolve to existing Vault entities.
+ * Emits `action: "hide"` when a spoiler edge (`holds_clue`, `requires`) matches
+ * an existing connection whose `hidden` flag is not `true`.
  */
 export function planAdventureVaultConnections(
   nodes: readonly AdventureNode[],
@@ -179,7 +214,7 @@ export function planAdventureVaultConnections(
   options?: { focusNodeId?: string },
 ): PlannedVaultConnection[] {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
-  const seenKeysBySource = new Map<string, Set<string>>();
+  const connectionStateBySource = new Map<string, Map<string, boolean>>();
   const focusId = options?.focusNodeId;
 
   return edges
@@ -191,7 +226,7 @@ export function planAdventureVaultConnections(
         edge,
         nodeById,
         existingEntities,
-        seenKeysBySource,
+        connectionStateBySource,
       ),
     )
     .filter((planned): planned is PlannedVaultConnection => planned !== null);

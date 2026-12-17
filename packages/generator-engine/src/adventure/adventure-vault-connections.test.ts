@@ -117,6 +117,7 @@ describe("adventure-vault-connections", () => {
     expect(planned).toHaveLength(2);
     expect(planned).toEqual([
       {
+        action: "create",
         edgeId: "e1",
         edgeType: "holds_clue",
         sourceNodeId: "n-loc",
@@ -128,6 +129,7 @@ describe("adventure-vault-connections", () => {
         hidden: true,
       },
       {
+        action: "create",
         edgeId: "e2",
         edgeType: "requires",
         sourceNodeId: "n-clue",
@@ -153,5 +155,107 @@ describe("adventure-vault-connections", () => {
     expect(
       buildVaultConnectionDedupeKey("ent-npc", "RELATED_TO", " Leads To "),
     ).toBe("ent-npc::related_to::leads to");
+  });
+
+  it("emits action 'hide' for existing unhidden spoiler connections and skips already-hidden ones", () => {
+    const nodes: AdventureNode[] = [
+      makeNode("n-loc", "location", "Lantern Pier", "ent-loc"),
+      makeNode("n-clue", "clue", "Customs Ledger", "ent-clue"),
+    ];
+    const edges: AdventureEdge[] = [
+      { id: "e1", source: "n-loc", target: "n-clue", type: "holds_clue" },
+      { id: "e1-dup", source: "n-loc", target: "n-clue", type: "holds_clue" },
+      {
+        id: "e2",
+        source: "n-clue",
+        target: "n-loc",
+        type: "requires",
+        label: "Brass Key",
+      },
+    ];
+
+    const unhiddenEntities: Record<string, ExistingVaultEntityConnections> = {
+      "ent-loc": {
+        id: "ent-loc",
+        connections: [
+          { target: "ent-clue", type: "owns", label: "holds clue" },
+        ],
+      },
+      "ent-clue": {
+        id: "ent-clue",
+        connections: [
+          {
+            target: "ent-loc",
+            type: "related_to",
+            label: "requires: Brass Key",
+            hidden: false,
+          },
+        ],
+      },
+    };
+
+    const hideOps = planAdventureVaultConnections(
+      nodes,
+      edges,
+      unhiddenEntities,
+    );
+    expect(hideOps).toEqual([
+      {
+        action: "hide",
+        edgeId: "e1",
+        edgeType: "holds_clue",
+        sourceNodeId: "n-loc",
+        targetNodeId: "n-clue",
+        sourceEntityId: "ent-loc",
+        targetEntityId: "ent-clue",
+        type: "owns",
+        label: "holds clue",
+        hidden: true,
+      },
+      {
+        action: "hide",
+        edgeId: "e2",
+        edgeType: "requires",
+        sourceNodeId: "n-clue",
+        targetNodeId: "n-loc",
+        sourceEntityId: "ent-clue",
+        targetEntityId: "ent-loc",
+        type: "related_to",
+        label: "requires: Brass Key",
+        hidden: true,
+      },
+    ]);
+
+    const alreadyHiddenEntities: Record<
+      string,
+      ExistingVaultEntityConnections
+    > = {
+      "ent-loc": {
+        id: "ent-loc",
+        connections: [
+          {
+            target: "ent-clue",
+            type: "owns",
+            label: "holds clue",
+            hidden: true,
+          },
+        ],
+      },
+      "ent-clue": {
+        id: "ent-clue",
+        connections: [
+          {
+            target: "ent-loc",
+            type: "related_to",
+            label: "requires: Brass Key",
+            hidden: true,
+          },
+        ],
+      },
+    };
+
+    expect(
+      planAdventureVaultConnections(nodes, edges, alreadyHiddenEntities),
+    ).toEqual([]);
   });
 });

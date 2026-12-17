@@ -118,16 +118,23 @@ function localDraftFor(
   node: AdventureNode,
   nodes: AdventureNode[],
   edges: AdventureEdge[] = [],
-  genre = "Gothic Horror",
+  opts?: {
+    genre?: string;
+    themeId?: string;
+    hiddenTruth?: string;
+    artworkAssets?: typeof seedArtwork;
+  },
 ) {
   return planAdventureNodeHydrationLocal(
     collectNodeHydrationContext({
       node,
       nodes,
       edges,
-      genre,
-      hiddenTruth: CANARY_TRUTH,
+      genre: opts?.genre ?? "Gothic Horror",
+      themeId: opts?.themeId,
+      hiddenTruth: opts?.hiddenTruth ?? CANARY_TRUTH,
     }),
+    opts?.artworkAssets ? { artworkAssets: opts.artworkAssets } : undefined,
   );
 }
 
@@ -235,26 +242,12 @@ describe("adventure-node-hydration", () => {
       },
     };
 
-    const sitDraft = planAdventureNodeHydrationLocal(
-      collectNodeHydrationContext({
-        node: situationNode,
-        nodes: [situationNode],
-        edges: [],
-        genre: "Gothic Horror",
-      }),
-    );
+    const sitDraft = localDraftFor(situationNode, [situationNode]);
     expect(sitDraft.entityType).toBe("event");
     expect(sitDraft.content).not.toContain(CANARY_TRUTH);
     expect(sitDraft.lore).toContain(CANARY_TRUTH);
 
-    const outDraft = planAdventureNodeHydrationLocal(
-      collectNodeHydrationContext({
-        node: outcomeNode,
-        nodes: [outcomeNode],
-        edges: [],
-        genre: "Gothic Horror",
-      }),
-    );
+    const outDraft = localDraftFor(outcomeNode, [outcomeNode]);
     expect(outDraft.entityType).toBe("note");
     expect(outDraft.content).not.toContain(CANARY_SECRET);
     expect(outDraft.lore).toContain(CANARY_SECRET);
@@ -301,28 +294,18 @@ describe("adventure-node-hydration", () => {
       },
     };
 
-    const baseDraft = planAdventureNodeHydrationLocal(
-      collectNodeHydrationContext({
-        node: baseNode,
-        nodes: [baseNode],
-        edges: [],
-        genre: "Classic Fantasy",
-        themeId: "fantasy",
-        hiddenTruth: "Secret dragon werewolf",
-      }),
-      { artworkAssets: seedArtwork },
-    );
-    const poisonedDraft = planAdventureNodeHydrationLocal(
-      collectNodeHydrationContext({
-        node: poisonedNode,
-        nodes: [poisonedNode],
-        edges: [],
-        genre: "Classic Fantasy",
-        themeId: "fantasy",
-        hiddenTruth: "Secret cyberpunk neon dragon werewolf",
-      }),
-      { artworkAssets: seedArtwork },
-    );
+    const baseDraft = localDraftFor(baseNode, [baseNode], [], {
+      genre: "Classic Fantasy",
+      themeId: "fantasy",
+      hiddenTruth: "Secret dragon werewolf",
+      artworkAssets: seedArtwork,
+    });
+    const poisonedDraft = localDraftFor(poisonedNode, [poisonedNode], [], {
+      genre: "Classic Fantasy",
+      themeId: "fantasy",
+      hiddenTruth: "Secret cyberpunk neon dragon werewolf",
+      artworkAssets: seedArtwork,
+    });
 
     expect(baseDraft.illustrationId).toBeTruthy();
     expect(baseDraft.illustrationId).toBe(poisonedDraft.illustrationId);
@@ -337,40 +320,22 @@ describe("adventure-node-hydration", () => {
         description: "A creaking roadside tavern overlooking a misty swamp.",
       },
     };
-    const locationDraft = planAdventureNodeHydrationLocal(
-      collectNodeHydrationContext({
-        node: horrorLocation,
-        nodes: [horrorLocation],
-        edges: [],
-        genre: "Gothic Horror",
-        themeId: "horror",
-      }),
-      { artworkAssets: seedArtwork },
-    );
+    const locationDraft = localDraftFor(horrorLocation, [horrorLocation], [], {
+      themeId: "horror",
+      artworkAssets: seedArtwork,
+    });
     expect(locationDraft.illustrationId).toBeTruthy();
     expect(locationDraft.silhouette).toBeTruthy();
 
-    const factionDraft = planAdventureNodeHydrationLocal(
-      collectNodeHydrationContext({
-        node: nodes[2]!,
-        nodes,
-        edges: [],
-        genre: "Gothic Horror",
-      }),
-      { artworkAssets: seedArtwork },
-    );
+    const factionDraft = localDraftFor(nodes[2]!, nodes, [], {
+      artworkAssets: seedArtwork,
+    });
     expect(factionDraft.illustrationId).toBeUndefined();
     expect(factionDraft.silhouette).toBeTruthy();
 
-    const clueDraft = planAdventureNodeHydrationLocal(
-      collectNodeHydrationContext({
-        node: nodes[4]!,
-        nodes,
-        edges: [],
-        genre: "Gothic Horror",
-      }),
-      { artworkAssets: seedArtwork },
-    );
+    const clueDraft = localDraftFor(nodes[4]!, nodes, [], {
+      artworkAssets: seedArtwork,
+    });
     expect(clueDraft.illustrationId).toBeUndefined();
     expect(clueDraft.silhouette).toBeTruthy();
   });
@@ -458,21 +423,11 @@ describe("adventure-node-hydration", () => {
   });
 
   it("blocks unexpanded Horizon sketches unless allowHorizon is true", async () => {
-    const horizonNode: AdventureNode = {
-      id: "node-horizon-1",
-      type: "location",
-      position: { x: 0, y: 0 },
-      data: {
-        title: "Outer Reef Lighthouse",
-        type: "location",
-        detailState: "horizon",
-        act: 2,
-        horizon: {
-          hook: "Signal flares blink out at midnight",
-          stakes: "Supply ship runs aground",
-        },
-      },
-    };
+    const horizonNode = mkNode("node-horizon-1", "location", {
+      title: "Outer Reef Lighthouse",
+      horizon: { hook: "Signal flares blink out", stakes: "Ship runs aground" },
+    });
+    horizonNode.data.detailState = "horizon";
     expect(isAdventureNodeHydratable(horizonNode).ok).toBe(false);
     const ctx = collectNodeHydrationContext({
       node: horizonNode,
@@ -480,14 +435,59 @@ describe("adventure-node-hydration", () => {
       edges: [],
       genre: "Pirate",
     });
-
     await expect(hydrateAdventureNodeDraft(ctx)).rejects.toThrow(
       AdventureHorizonGuardError,
     );
-
     const allowed = await hydrateAdventureNodeDraft(ctx, {
       allowHorizon: true,
     });
     expect(allowed.entityType).toBe("location");
+  });
+
+  it("relocates Wants / Drive and rejects leaked wants or short exact secrets in AI responses", () => {
+    const npc = mkNode("n-wants", "npc", {
+      title: "Corvus Finch",
+      role: "Harbour Clerk",
+      description: "Keeps neat ledgers beside an uncrowned iron scale.",
+      wants: "Smuggle Crown",
+      secret: "Spy",
+    });
+    const ctx = collectNodeHydrationContext({
+      node: npc,
+      nodes: [npc],
+      edges: [],
+      genre: "Gothic Horror",
+    });
+
+    const sanitized = parseAdventureNodeHydrationResponse(
+      JSON.stringify({
+        title: "Corvus Finch",
+        summary: "Clerk at the sluice office.",
+        content:
+          "### At a Glance\n- **Public Face**: Works behind an uncrowned iron scale.\n- **Wants / Drive**: Bribe the night watch",
+        lore: "### GM Notes\n- **Secret**: Reports to the magistrate.",
+      }),
+      ctx,
+    );
+    expect(sanitized.aiFallback).toBe(false);
+    expect(sanitized.content).not.toContain("Wants / Drive");
+    expect(sanitized.lore).toContain("Bribe the night watch");
+
+    for (const leakedBody of [
+      "### Overview\nA neat clerk whose hidden aim is to Smuggle Crown.",
+      "### Overview\nEveryone suspects he is a Spy on the docks.",
+    ]) {
+      expect(() =>
+        parseAdventureNodeHydrationResponse(
+          JSON.stringify({
+            title: "Corvus Finch",
+            summary: "Clerk",
+            content: leakedBody,
+            lore: "### GM Notes\n- **Secret**: Spy",
+          }),
+          ctx,
+        ),
+      ).toThrow(/leak/i);
+    }
   });
 });
