@@ -17,6 +17,7 @@ import {
   captureGraphBaseline,
   findExpandableHorizonNode,
   rebaseExpandedFlowGraph,
+  reconcileFlowGraphToScenarioResult,
   resolveCanvasScenarioDoc,
 } from "./adventure-canvas-expansion-helpers";
 import {
@@ -77,18 +78,6 @@ export function useAdventureCanvasExpansion({
     expansionError = null;
   }
 
-  function captureSnapshot(
-    canvasId: string | undefined,
-  ): ExpansionRollbackSnapshot {
-    return {
-      nodes: logic.nodes,
-      edges: logic.edges,
-      warnings,
-      vaultCanvas: canvasId ? vault.canvases[canvasId] : undefined,
-      registryCanvas: canvasId ? canvasRegistry.canvases[canvasId] : undefined,
-    };
-  }
-
   function applyPersistenceFailure(
     capturedCanvasId: string | undefined,
     capturedVaultId: string | null | undefined,
@@ -114,7 +103,16 @@ export function useAdventureCanvasExpansion({
     isCurrentRequest: () => boolean,
   ): Promise<boolean> {
     if (!isCurrentRequest()) return false;
-    const snapshot = captureSnapshot(capturedCanvasId);
+    const preApplyNodes = logic.nodes;
+    const preApplyEdges = logic.edges;
+    const preApplyWarnings = warnings;
+    const preApplyVaultCanvas = capturedCanvasId
+      ? vault.canvases[capturedCanvasId]
+      : undefined;
+    const preApplyRegistryCanvas = capturedCanvasId
+      ? canvasRegistry.canvases[capturedCanvasId]
+      : undefined;
+
     const rebased = rebaseExpandedFlowGraph(logic, result, baseline);
     if (!rebased.ok) {
       expansionError =
@@ -123,13 +121,37 @@ export function useAdventureCanvasExpansion({
     }
     warnings = rebased.warnings;
 
+    const snapshot: ExpansionRollbackSnapshot = {
+      nodes: preApplyNodes,
+      edges: preApplyEdges,
+      warnings: preApplyWarnings,
+      vaultCanvas: preApplyVaultCanvas,
+      registryCanvas: preApplyRegistryCanvas,
+      addedNodeIds: rebased.addedNodeIds,
+      addedEdgeIds: rebased.addedEdgeIds,
+      changedNodeIds: rebased.changedNodeIds,
+      appliedNodesById: rebased.appliedNodesById,
+    };
+    const mergedResult = reconcileFlowGraphToScenarioResult(
+      result,
+      logic.nodes,
+      logic.edges,
+    );
+    const liveCanvas = getCanvas() ?? canvas;
+    const liveRevision = liveCanvas?.metadata?.graphRevision;
+    const nextRevision =
+      Math.max(
+        baseline.revision,
+        typeof liveRevision === "number" ? liveRevision : 0,
+      ) + 1;
+
     const persisted = await persistCanvasAndSourceEntity(
       { vault, canvasRegistry, logic, getCanvas },
-      canvas,
+      liveCanvas,
       capturedVaultId,
-      result,
+      mergedResult,
       clock.now(),
-      baseline.revision + 1,
+      nextRevision,
       snapshot,
       isCurrentRequest,
     );

@@ -3,7 +3,17 @@
  */
 
 import { z } from "zod";
-import type { AdventureEdge, AdventureNode } from "./adventure-graph-types";
+import { sameName } from "../adventure-name";
+import {
+  ADVENTURE_EDGE_TYPES,
+  ADVENTURE_EDGE_TYPE_SET,
+  ADVENTURE_NODE_TYPES,
+  ADVENTURE_NODE_TYPE_SET,
+  type AdventureEdge,
+  type AdventureEdgeType,
+  type AdventureNode,
+  type AdventureNodeType,
+} from "./adventure-graph-types";
 import type {
   AdventureScenarioEdge,
   AdventureScenarioGraph,
@@ -25,7 +35,7 @@ const HorizonSketchSchema = z
 const ScenarioGraphNodeSchema = z
   .object({
     id: z.string(),
-    kind: z.enum(["situation", "location", "npc", "clue", "threat", "outcome"]),
+    kind: z.enum(ADVENTURE_NODE_TYPES),
     title: z.string(),
     act: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
     tier: z.enum(["entry", "core", "crucible"]),
@@ -38,15 +48,7 @@ const ScenarioGraphEdgeSchema = z
   .object({
     from: z.string(),
     to: z.string(),
-    type: z.enum([
-      "leads_to",
-      "holds_clue",
-      "threatens",
-      "fears",
-      "opposes",
-      "resolves_to",
-      "requires",
-    ]),
+    type: z.enum(ADVENTURE_EDGE_TYPES),
     label: z.string().optional(),
   })
   .passthrough();
@@ -131,6 +133,201 @@ export function parseAdventureScenarioDocument(
     : null;
 }
 
+function resolveAdventureCanvasKind(
+  node: AdventureNode,
+): AdventureNodeType | null {
+  if (ADVENTURE_NODE_TYPE_SET.has(node.type)) {
+    return node.type;
+  }
+  const dataType = node.data?.type;
+  return typeof dataType === "string" && ADVENTURE_NODE_TYPE_SET.has(dataType)
+    ? (dataType as AdventureNodeType)
+    : null;
+}
+
+function buildScenarioNodeFromCanvas(
+  n: AdventureNode,
+  kind: AdventureNodeType,
+  id: string,
+): AdventureScenarioNode {
+  return {
+    id,
+    kind,
+    title: n.data.title || "Untitled",
+    act: n.data.act ?? (kind === "situation" ? 1 : 2),
+    tier: n.data.tier ?? (kind === "situation" ? "entry" : "core"),
+    detailState: n.data.detailState ?? "detailed",
+    ...(n.data.horizon ? { horizon: n.data.horizon } : {}),
+    ...(n.data.gatedBy ? { gatedBy: n.data.gatedBy } : {}),
+    ...(n.data.agenda ? { agenda: n.data.agenda } : {}),
+  };
+}
+
+function findMatchingScenarioNode(
+  existingNodes: readonly AdventureScenarioNode[],
+  canvasNode: AdventureNode,
+  kind: AdventureNodeType,
+  usedIds: ReadonlySet<string>,
+): AdventureScenarioNode | undefined {
+  const strippedId = canvasNode.id.replace(/^node-/, "");
+  return (
+    existingNodes.find(
+      (gn) => !usedIds.has(gn.id) && gn.id === canvasNode.id,
+    ) ??
+    existingNodes.find((gn) => !usedIds.has(gn.id) && gn.id === strippedId) ??
+    existingNodes.find(
+      (gn) =>
+        !usedIds.has(gn.id) &&
+        gn.kind === kind &&
+        sameName(gn.title, canvasNode.data?.title ?? ""),
+    )
+  );
+}
+
+function reconcileScenarioNodes(
+  existingNodes: readonly AdventureScenarioNode[],
+  canvasNodes: readonly AdventureNode[],
+): {
+  reconciledNodes: AdventureScenarioNode[];
+  canvasIdToScenarioId: Map<string, string>;
+} {
+  const usedIds = new Set<string>();
+  const reconciledNodes: AdventureScenarioNode[] = [];
+  const canvasIdToScenarioId = new Map<string, string>();
+
+  for (const cn of canvasNodes) {
+    const kind = resolveAdventureCanvasKind(cn);
+    if (!kind) continue;
+    const match = findMatchingScenarioNode(existingNodes, cn, kind, usedIds);
+    if (match) {
+      usedIds.add(match.id);
+      canvasIdToScenarioId.set(cn.id, match.id);
+      const horizon = cn.data?.horizon ?? match.horizon;
+      reconciledNodes.push({
+        ...match,
+        title: cn.data?.title || match.title,
+        detailState: cn.data?.detailState ?? match.detailState,
+        ...(horizon ? { horizon } : {}),
+      });
+    } else {
+      const scenarioId = cn.id;
+      usedIds.add(scenarioId);
+      canvasIdToScenarioId.set(cn.id, scenarioId);
+      reconciledNodes.push(buildScenarioNodeFromCanvas(cn, kind, scenarioId));
+    }
+  }
+
+  return { reconciledNodes, canvasIdToScenarioId };
+}
+
+function resolveCanvasEdgeType(
+  edge: AdventureEdge,
+  from: string,
+  to: string,
+  existingEdges: readonly AdventureScenarioEdge[],
+): AdventureEdgeType {
+  if (edge.type && ADVENTURE_EDGE_TYPE_SET.has(edge.type)) {
+    return edge.type;
+  }
+  const existingMatch = existingEdges.find(
+    (se) =>
+      se.from === from &&
+      se.to === to &&
+      (!edge.label || se.label === edge.label),
+  );
+  if (existingMatch) return existingMatch.type;
+  const labelAsType = (edge.label ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "_");
+  if (ADVENTURE_EDGE_TYPE_SET.has(labelAsType)) {
+    return labelAsType as AdventureEdgeType;
+  }
+  return "leads_to";
+}
+
+function reconcileScenarioEdges(
+  existingEdges: readonly AdventureScenarioEdge[],
+  canvasEdges: readonly AdventureEdge[],
+  canvasIdToScenarioId: ReadonlyMap<string, string>,
+): AdventureScenarioEdge[] {
+  const seen = new Set<string>();
+  const reconciled: AdventureScenarioEdge[] = [];
+  for (const ce of canvasEdges) {
+    const from = canvasIdToScenarioId.get(ce.source);
+    const to = canvasIdToScenarioId.get(ce.target);
+    if (!from || !to) continue;
+    const type = resolveCanvasEdgeType(ce, from, to, existingEdges);
+    const label = ce.label?.trim() || undefined;
+    const key = `${from}|${to}|${type}|${label ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    reconciled.push({ from, to, type, ...(label ? { label } : {}) });
+  }
+  return reconciled;
+}
+
+function syncCardsFromReconciledNodes<
+  T extends { id: string; detailState: string; horizon?: unknown },
+>(
+  cards: readonly T[],
+  byId: ReadonlyMap<string, AdventureScenarioNode>,
+  titleKey: "name" | "title",
+): T[] {
+  return cards.map((card) => {
+    const gn = byId.get(card.id);
+    if (!gn) return card;
+    return {
+      ...card,
+      [titleKey]: gn.title,
+      detailState: gn.detailState,
+      ...(gn.horizon ? { horizon: gn.horizon } : {}),
+    };
+  });
+}
+
+/**
+ * Reconcile an AdventureScenarioDocument against the live Canvas nodes and
+ * edges so node edits, additions, deletions, and edge removals stay synchronized.
+ */
+export function reconcileScenarioDocumentWithCanvas(
+  doc: AdventureScenarioDocument,
+  nodes: readonly AdventureNode[],
+  edges: readonly AdventureEdge[],
+): AdventureScenarioDocument {
+  const cloned: AdventureScenarioDocument = structuredClone(doc);
+  if (nodes.length === 0) return cloned;
+
+  const { reconciledNodes, canvasIdToScenarioId } = reconcileScenarioNodes(
+    cloned.graph.nodes,
+    nodes,
+  );
+  if (reconciledNodes.length === 0) return cloned;
+
+  const byId = new Map(reconciledNodes.map((n) => [n.id, n]));
+  cloned.graph = {
+    nodes: reconciledNodes,
+    edges: reconcileScenarioEdges(
+      cloned.graph.edges,
+      edges,
+      canvasIdToScenarioId,
+    ),
+  };
+  cloned.locations = syncCardsFromReconciledNodes(
+    cloned.locations,
+    byId,
+    "name",
+  );
+  cloned.npcs = syncCardsFromReconciledNodes(cloned.npcs, byId, "name");
+  cloned.threats = syncCardsFromReconciledNodes(cloned.threats, byId, "title");
+  cloned.discoveries = syncCardsFromReconciledNodes(
+    cloned.discoveries,
+    byId,
+    "title",
+  );
+  return cloned;
+}
+
 /**
  * Synthesize or sync an AdventureScenarioDocument from Canvas nodes/edges/metadata.
  */
@@ -141,39 +338,17 @@ export function synthesizeScenarioDocumentFromCanvas(
 ): AdventureScenarioDocument {
   const existing = parseAdventureScenarioDocument(metadata?.adventureScenario);
   if (existing) {
-    const cloned: AdventureScenarioDocument = structuredClone(existing);
-    const canvasById = new Map(
-      nodes.map((n) => [n.id.replace(/^node-/, ""), n]),
-    );
-    cloned.graph.nodes = cloned.graph.nodes.map((gn) => {
-      const cn = canvasById.get(gn.id) ?? nodes.find((n) => n.id === gn.id);
-      if (!cn) return gn;
-      return {
-        ...gn,
-        title: cn.data.title || gn.title,
-        detailState: cn.data.detailState ?? gn.detailState,
-        ...(cn.data.horizon ? { horizon: cn.data.horizon } : {}),
-      };
-    });
-    return cloned;
+    return reconcileScenarioDocumentWithCanvas(existing, nodes, edges);
   }
 
   const sitNode = nodes.find((n) => n.type === "situation");
-  const scenarioNodes: AdventureScenarioNode[] = nodes.map((n) => ({
-    id: n.id,
-    kind: n.type,
-    title: n.data.title || "Untitled",
-    act: n.data.act ?? (n.type === "situation" ? 1 : 2),
-    tier: n.data.tier ?? (n.type === "situation" ? "entry" : "core"),
-    detailState: n.data.detailState ?? "detailed",
-    ...(n.data.horizon ? { horizon: n.data.horizon } : {}),
-    ...(n.data.gatedBy ? { gatedBy: n.data.gatedBy } : {}),
-    ...(n.data.agenda ? { agenda: n.data.agenda } : {}),
-  }));
+  const scenarioNodes: AdventureScenarioNode[] = nodes.map((n) =>
+    buildScenarioNodeFromCanvas(n, n.type, n.id),
+  );
   const scenarioEdges: AdventureScenarioEdge[] = edges.map((e) => ({
     from: e.source,
     to: e.target,
-    type: e.type ?? "leads_to",
+    type: resolveCanvasEdgeType(e, e.source, e.target, []),
     ...(e.label ? { label: e.label } : {}),
   }));
   const graph: AdventureScenarioGraph = {

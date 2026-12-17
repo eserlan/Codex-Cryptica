@@ -52,6 +52,78 @@ export interface ExpansionRollbackSnapshot {
   warnings: AdventureGraphValidationWarning[];
   vaultCanvas: Canvas | undefined;
   registryCanvas: Canvas | undefined;
+  addedNodeIds: ReadonlySet<string>;
+  addedEdgeIds: ReadonlySet<string>;
+  changedNodeIds: ReadonlySet<string>;
+  appliedNodesById: ReadonlyMap<string, Node>;
+}
+
+const SAVE_CONFLICT_ERROR =
+  "Failed to save Horizon expansion because the Canvas changed during save. Your newer edits were kept.";
+
+function isSameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (typeof a !== "object") return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function rollbackSingleNode(
+  liveNode: Node,
+  prevNode: Node | undefined,
+  appliedNode: Node | undefined,
+): Node {
+  if (!prevNode || !appliedNode) return liveNode;
+  const liveData = (liveNode.data ?? {}) as Record<string, unknown>;
+  const prevData = (prevNode.data ?? {}) as Record<string, unknown>;
+  const appliedData = (appliedNode.data ?? {}) as Record<string, unknown>;
+  const nextData: Record<string, unknown> = { ...liveData };
+  const keys = new Set([...Object.keys(prevData), ...Object.keys(appliedData)]);
+
+  for (const key of keys) {
+    if (isSameValue(appliedData[key], prevData[key])) continue;
+    if (!isSameValue(liveData[key], appliedData[key])) continue;
+    if (prevData[key] === undefined) {
+      delete nextData[key];
+    } else {
+      nextData[key] = prevData[key];
+    }
+  }
+  return { ...liveNode, data: nextData };
+}
+
+function isCanvasRevisionCurrent(
+  deps: PersistenceDeps,
+  canvasId: string,
+  expectedRevision: number,
+): boolean {
+  const vaultRev = deps.vault.canvases[canvasId]?.metadata?.graphRevision;
+  if (vaultRev !== expectedRevision) return false;
+  const liveCanvas = deps.getCanvas();
+  if (liveCanvas?.id === canvasId) {
+    return liveCanvas.metadata?.graphRevision === expectedRevision;
+  }
+  return true;
+}
+
+function restoreRegistryCanvas(
+  store: Record<string, Canvas>,
+  canvasId: string,
+  prior: Canvas | undefined,
+  logic: { nodes: Node[]; edges: Edge[] },
+  preserveLogicGraph: boolean,
+): void {
+  if (!prior) {
+    delete store[canvasId];
+    return;
+  }
+  store[canvasId] = preserveLogicGraph
+    ? {
+        ...prior,
+        nodes: flowNodesToCanvasNodes(logic.nodes),
+        edges: logic.edges.map((e) => flowEdgeToCanvasEdge(e)),
+      }
+    : prior;
 }
 
 type PersistenceDeps = Pick<
@@ -70,26 +142,60 @@ function restoreExpansionSnapshot(
   deps: PersistenceDeps,
   canvasId: string,
   capturedVaultId: string | null | undefined,
+  expectedRevision: number,
   snapshot: ExpansionRollbackSnapshot,
-): AdventureGraphValidationWarning[] {
+): {
+  conflict: boolean;
+  restoredWarnings?: AdventureGraphValidationWarning[];
+} {
   if (!isSameVaultScope(deps.vault, capturedVaultId)) {
-    return snapshot.warnings;
+    return { conflict: false, restoredWarnings: snapshot.warnings };
   }
+  if (!isCanvasRevisionCurrent(deps, canvasId, expectedRevision)) {
+    return { conflict: true };
+  }
+
+  let preserveLogicGraph = false;
   if (deps.getCanvas()?.id === canvasId) {
-    deps.logic.nodes = snapshot.nodes;
-    deps.logic.edges = snapshot.edges;
+    const prevById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+    const rolledBackNodes = deps.logic.nodes
+      .filter((n) => !snapshot.addedNodeIds.has(n.id))
+      .map((n) =>
+        snapshot.changedNodeIds.has(n.id)
+          ? rollbackSingleNode(
+              n,
+              prevById.get(n.id),
+              snapshot.appliedNodesById.get(n.id),
+            )
+          : n,
+      );
+    const rolledBackEdges = deps.logic.edges.filter(
+      (e) => !snapshot.addedEdgeIds.has(e.id),
+    );
+    preserveLogicGraph =
+      rolledBackNodes.length !== snapshot.nodes.length ||
+      rolledBackEdges.length !== snapshot.edges.length ||
+      rolledBackNodes.some((n, i) => !isSameValue(n, snapshot.nodes[i])) ||
+      rolledBackEdges.some((e, i) => !isSameValue(e, snapshot.edges[i]));
+    deps.logic.nodes = preserveLogicGraph ? rolledBackNodes : snapshot.nodes;
+    deps.logic.edges = preserveLogicGraph ? rolledBackEdges : snapshot.edges;
   }
-  if (snapshot.vaultCanvas) {
-    deps.vault.canvases[canvasId] = snapshot.vaultCanvas;
-  } else {
-    delete deps.vault.canvases[canvasId];
-  }
-  if (snapshot.registryCanvas) {
-    deps.canvasRegistry.canvases[canvasId] = snapshot.registryCanvas;
-  } else {
-    delete deps.canvasRegistry.canvases[canvasId];
-  }
-  return snapshot.warnings;
+
+  restoreRegistryCanvas(
+    deps.vault.canvases,
+    canvasId,
+    snapshot.vaultCanvas,
+    deps.logic,
+    preserveLogicGraph,
+  );
+  restoreRegistryCanvas(
+    deps.canvasRegistry.canvases,
+    canvasId,
+    snapshot.registryCanvas,
+    deps.logic,
+    preserveLogicGraph,
+  );
+  return { conflict: false, restoredWarnings: snapshot.warnings };
 }
 
 function buildUpdatedCanvas(
@@ -116,6 +222,7 @@ async function saveCanvasWithRollback(
   deps: PersistenceDeps,
   canvasId: string,
   capturedVaultId: string | null | undefined,
+  expectedRevision: number,
   updatedCanvas: Canvas,
   snapshot: ExpansionRollbackSnapshot,
 ): Promise<
@@ -146,16 +253,21 @@ async function saveCanvasWithRollback(
   }
   if (canvasSaved) return { ok: true };
 
+  const rollback = restoreExpansionSnapshot(
+    deps,
+    canvasId,
+    capturedVaultId,
+    expectedRevision,
+    snapshot,
+  );
+  if (rollback.conflict) {
+    return { ok: false, error: SAVE_CONFLICT_ERROR };
+  }
   return {
     ok: false,
     error:
       "Failed to save Canvas changes. The Canvas and linked Note were not updated.",
-    restoredWarnings: restoreExpansionSnapshot(
-      deps,
-      canvasId,
-      capturedVaultId,
-      snapshot,
-    ),
+    restoredWarnings: rollback.restoredWarnings,
   };
 }
 
@@ -251,6 +363,7 @@ export async function persistCanvasAndSourceEntity(
     deps,
     canvas.id,
     capturedVaultId,
+    nextRevision,
     updatedCanvas,
     snapshot,
   );

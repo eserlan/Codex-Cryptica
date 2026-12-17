@@ -113,7 +113,7 @@
         type="button"
         onclick={() => expand(true)}
         disabled={isExpanding || !canUseAI}
-        class="flex-1 justify-center px-3 py-1.5 rounded-md bg-theme-primary text-theme-on-primary font-semibold text-xs hover:brightness-110 transition-all flex items-center gap-1.5 disabled:cursor-not-allowed"
+        class="flex-1 justify-center px-3 py-1.5 rounded-md bg-theme-primary text-theme-on-primary font-semibold text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text transition-all flex items-center gap-1.5 disabled:cursor-not-allowed"
       >
         <span
           class={isExpanding

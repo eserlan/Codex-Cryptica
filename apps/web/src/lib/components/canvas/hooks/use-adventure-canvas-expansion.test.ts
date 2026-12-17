@@ -513,9 +513,10 @@ describe("useAdventureCanvasExpansion", () => {
     expect(logic.nodes).toEqual([secondSentinelNode]);
   });
 
-  it("preserves concurrent Canvas edits, moved positions, added nodes, and deleted edges while expansion is pending", async () => {
+  it("preserves concurrent Canvas edits, moved positions, added nodes, and deleted edges across consecutive expansions and Note sync", async () => {
     const { output, canvas } = setupHorizonCanvas();
     const saveCanvas = vi.fn().mockResolvedValue(true);
+    const updateEntity = vi.fn().mockResolvedValue(true);
     const logic = {
       nodes: canvas.nodes.map(canvasNodeToFlowNode),
       edges: canvas.edges.map(canvasEdgeToFlowEdge),
@@ -523,7 +524,11 @@ describe("useAdventureCanvasExpansion", () => {
     const vault = {
       isGuest: false,
       canvases: { [canvas.id!]: canvas },
+      entities: {
+        "entity-adv-1": { metadata: { coordinates: { x: 0, y: 0 } } },
+      },
       saveCanvas,
+      updateEntity,
     };
 
     let finishExpand!: (val: unknown) => void;
@@ -532,10 +537,14 @@ describe("useAdventureCanvasExpansion", () => {
       canvasRegistry: { canvases: { [canvas.id!]: canvas } },
       logic,
       getCanvas: () => vault.canvases[canvas.id!],
-      expandHorizon: () =>
-        new Promise((resolve) => {
+      expandHorizon: (doc, target, options) => {
+        if (finishExpand) {
+          return expandAdventureHorizonTarget(doc, target, options);
+        }
+        return new Promise((resolve) => {
           finishExpand = resolve;
-        }) as never,
+        }) as never;
+      },
     });
 
     const targetFlowNode = logic.nodes.find(
@@ -558,7 +567,7 @@ describe("useAdventureCanvasExpansion", () => {
 
     await vi.waitFor(() => expect(finishExpand).toBeDefined());
 
-    // Simulate concurrent user edits while AI request is in flight:
+    // Simulate concurrent user edits while expansion #1 is in flight:
     otherNode.position = { x: 999, y: 888 };
     otherNode.data = {
       ...(otherNode.data as Record<string, unknown>),
@@ -614,6 +623,45 @@ describe("useAdventureCanvasExpansion", () => {
     expect(logic.nodes.some((n) => n.id === "concurrent-adv-node")).toBe(true);
     expect(logic.edges.some((e) => e.id === "concurrent-edge")).toBe(true);
     expect(logic.edges.some((e) => e.id === deletedEdge.id)).toBe(false);
+
+    // Canvas and linked Note both share the exact reconciled scenario document (no deletedEdge)
+    const savedScenario1 = vault.canvases[canvas.id!].metadata
+      ?.adventureScenario as typeof output.adventureScenario;
+    const noteScenario1 = (
+      updateEntity.mock.calls[0][1].metadata as Record<string, unknown>
+    ).adventureScenario as typeof output.adventureScenario;
+    expect(savedScenario1).toEqual(noteScenario1);
+
+    // Second expansion must NOT resurrect the deleted edge or drop concurrent additions
+    const secondHorizonNode = logic.nodes.find(
+      (n) =>
+        n.id !== targetFlowNode.id &&
+        (n.data as AdventureNode["data"]).detailState === "horizon" &&
+        n.type !== "outcome",
+    )!;
+    expect(secondHorizonNode).toBeDefined();
+    const okSecond = await expansion.expandNode(
+      {
+        id: secondHorizonNode.id,
+        type: secondHorizonNode.type as AdventureNode["type"],
+        position: secondHorizonNode.position,
+        data: secondHorizonNode.data as AdventureNode["data"],
+      },
+      "Spotted the smuggler cove.",
+      false,
+    );
+    expect(okSecond).toBe(true);
+    expect(
+      logic.edges.some(
+        (e) =>
+          e.id === deletedEdge.id ||
+          (e.source === deletedEdge.source &&
+            e.target === deletedEdge.target &&
+            String(e.label ?? "") === String(deletedEdge.label ?? "")),
+      ),
+    ).toBe(false);
+    expect(logic.nodes.some((n) => n.id === "concurrent-adv-node")).toBe(true);
+    expect(logic.edges.some((e) => e.id === "concurrent-edge")).toBe(true);
   });
 
   it("passes explicitVaultId, treats updateEntity returning false as partial failure, and isolates Vault switches", async () => {
@@ -807,5 +855,131 @@ describe("useAdventureCanvasExpansion", () => {
 
     expect(ok).toBe(true);
     expect(expansion.expansionError).toBeNull();
+  });
+
+  it("rolls back only expansion-owned changes on same-revision save failure, and preserves newer state on revision conflict", async () => {
+    const { canvas } = setupHorizonCanvas();
+    let resolveSave!: (ok: boolean) => void;
+    const saveCanvas = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    const logic = {
+      nodes: canvas.nodes.map(canvasNodeToFlowNode),
+      edges: canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const vault = {
+      isGuest: false,
+      canvases: { [canvas.id!]: canvas },
+      saveCanvas,
+    };
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: { [canvas.id!]: canvas } },
+      logic,
+      getCanvas: () => vault.canvases[canvas.id!],
+    });
+    const target = logic.nodes.find(
+      (n) => (n.data as AdventureNode["data"]).detailState === "horizon",
+    )!;
+    const otherNode = logic.nodes.find((n) => n.id !== target.id)!;
+
+    // 1) Matching revision during failed save: roll back target node, preserve concurrent user edits
+    const pendingFail = expansion.expandNode(
+      {
+        id: target.id,
+        type: target.type as AdventureNode["type"],
+        position: target.position,
+        data: target.data as AdventureNode["data"],
+      },
+      "Paid the ferryman.",
+      false,
+    );
+    await vi.waitFor(() => expect(saveCanvas).toHaveBeenCalledTimes(1));
+
+    logic.nodes = [
+      ...logic.nodes.map((n) =>
+        n.id === otherNode.id
+          ? {
+              ...n,
+              position: { x: 777, y: 333 },
+              data: {
+                ...(n.data as Record<string, unknown>),
+                description: "Edited during save",
+              },
+            }
+          : n,
+      ),
+      {
+        id: "during-save-user-node",
+        type: "clue",
+        position: { x: 120, y: 120 },
+        data: { title: "During Save Clue", type: "clue" },
+      } as never,
+    ];
+    logic.edges = [
+      ...logic.edges,
+      {
+        id: "during-save-user-edge",
+        source: otherNode.id,
+        target: "during-save-user-node",
+        type: "smoothstep",
+      } as never,
+    ];
+
+    resolveSave(false);
+    expect(await pendingFail).toBe(false);
+    const rolledBackTarget = logic.nodes.find((n) => n.id === target.id)!;
+    expect((rolledBackTarget.data as AdventureNode["data"]).detailState).toBe(
+      "horizon",
+    );
+    expect(logic.nodes.some((n) => n.id === "during-save-user-node")).toBe(
+      true,
+    );
+    expect(logic.edges.some((e) => e.id === "during-save-user-edge")).toBe(
+      true,
+    );
+    const survivedOther = logic.nodes.find((n) => n.id === otherNode.id)!;
+    expect(survivedOther.position).toEqual({ x: 777, y: 333 });
+    expect((survivedOther.data as Record<string, unknown>).description).toBe(
+      "Edited during save",
+    );
+
+    // 2) Concurrent revision bump during failed save: preserve newer Canvas state completely & surface conflict
+    let resolveSave2!: (ok: boolean) => void;
+    saveCanvas.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSave2 = resolve;
+        }),
+    );
+    const pendingConflict = expansion.expandNode(
+      {
+        id: target.id,
+        type: target.type as AdventureNode["type"],
+        position: target.position,
+        data: target.data as AdventureNode["data"],
+      },
+      "Second attempt.",
+      false,
+    );
+    await vi.waitFor(() => expect(saveCanvas).toHaveBeenCalledTimes(2));
+
+    const newerCanvas: Canvas = {
+      ...vault.canvases[canvas.id!],
+      name: "Newer Concurrent Revision",
+      metadata: {
+        ...(vault.canvases[canvas.id!].metadata ?? {}),
+        graphRevision: 99,
+      },
+    };
+    vault.canvases[canvas.id!] = newerCanvas;
+
+    resolveSave2(false);
+    expect(await pendingConflict).toBe(false);
+    expect(vault.canvases[canvas.id!]).toBe(newerCanvas);
+    expect(expansion.expansionError).toMatch(/changed during save|kept/i);
   });
 });

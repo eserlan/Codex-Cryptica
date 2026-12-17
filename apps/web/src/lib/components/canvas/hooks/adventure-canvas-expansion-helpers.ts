@@ -4,9 +4,10 @@ import { AdventureFlowLayout } from "generator-engine/adventure/adventure-flow-l
 import { generateAdventureGraphTopology } from "generator-engine/adventure/adventure-graph-generator";
 import { validateAdventureGraph } from "generator-engine/adventure/adventure-graph-validator";
 import {
-  parseAdventureScenarioDocument,
+  reconcileScenarioDocumentWithCanvas,
   synthesizeScenarioDocumentFromCanvas,
 } from "generator-engine/adventure/adventure-horizon-canvas";
+import { renderAdventureScenarioToOutput } from "generator-engine/adventure/adventure-local-renderer";
 import type {
   AdventureEdge,
   AdventureGraphValidationWarning,
@@ -51,15 +52,20 @@ export interface GraphBaseline {
   targetNodeId: string;
 }
 
+export interface RebaseExpansionOutcome {
+  ok: true;
+  warnings: AdventureGraphValidationWarning[];
+  addedNodeIds: Set<string>;
+  addedEdgeIds: Set<string>;
+  changedNodeIds: Set<string>;
+  appliedNodesById: Map<string, Node>;
+}
+
 export function resolveCanvasScenarioDoc(
   canvas: Canvas | undefined,
   nodes: Node[],
   edges: Edge[],
 ): AdventureScenarioDocument {
-  const existing = parseAdventureScenarioDocument(
-    canvas?.metadata?.adventureScenario,
-  );
-  if (existing) return existing;
   const canvasNodes = flowNodesToCanvasNodes(nodes);
   const canvasEdges = edges.map((e) => flowEdgeToCanvasEdge(e));
   return synthesizeScenarioDocumentFromCanvas(
@@ -73,6 +79,35 @@ export function resolveCanvasScenarioDoc(
     })),
     canvas?.metadata,
   );
+}
+
+/**
+ * Reconcile an expansion result against the final rebased Flow graph so the
+ * saved Canvas metadata and linked Vault Note derive from one unified document.
+ */
+export function reconcileFlowGraphToScenarioResult(
+  result: AdventureExpandResult,
+  nodes: Node[],
+  edges: Edge[],
+): AdventureExpandResult {
+  const canvasNodes = flowNodesToCanvasNodes(nodes);
+  const canvasEdges = edges.map((e) => flowEdgeToCanvasEdge(e));
+  const mergedDoc = reconcileScenarioDocumentWithCanvas(
+    result.document,
+    canvasNodes as unknown as AdventureNode[],
+    canvasEdges.map((e) => ({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      type: e.type as AdventureEdge["type"],
+      label: e.label,
+    })),
+  );
+  return {
+    ...result,
+    document: mergedDoc,
+    output: renderAdventureScenarioToOutput(mergedDoc),
+  };
 }
 
 export function findExpandableHorizonNode(
@@ -254,7 +289,7 @@ export function rebaseExpandedFlowGraph(
   logic: { nodes: Node[]; edges: Edge[] },
   result: AdventureExpandResult,
   baseline: GraphBaseline,
-): { ok: true; warnings: AdventureGraphValidationWarning[] } | { ok: false } {
+): RebaseExpansionOutcome | { ok: false } {
   const liveById = new Map(logic.nodes.map((n) => [n.id, n]));
   if (!liveById.has(baseline.targetNodeId)) {
     return { ok: false };
@@ -274,21 +309,26 @@ export function rebaseExpandedFlowGraph(
     laidOut.nodes.map((n) => [n.data.title.toLowerCase(), n]),
   );
 
-  const mergedNodes: Node[] = logic.nodes.map((liveNode) =>
-    rebaseSingleLiveNode(
+  const changedNodeIds = new Set<string>();
+  const addedNodeIds = new Set<string>();
+  const mergedNodes: Node[] = logic.nodes.map((liveNode) => {
+    const nextNode = rebaseSingleLiveNode(
       liveNode,
       laidOutById,
       laidOutByTitle,
       targetedIds,
       baseline,
-    ),
-  );
+    );
+    if (nextNode !== liveNode) changedNodeIds.add(liveNode.id);
+    return nextNode;
+  });
 
   for (const laidOutNode of laidOut.nodes) {
     if (
       !liveById.has(laidOutNode.id) &&
       !baseline.nodesById.has(laidOutNode.id)
     ) {
+      addedNodeIds.add(laidOutNode.id);
       mergedNodes.push(
         canvasNodeToFlowNode(
           laidOutNode as unknown as Parameters<typeof canvasNodeToFlowNode>[0],
@@ -304,8 +344,21 @@ export function rebaseExpandedFlowGraph(
     mergedNodeIds,
     baseline.edgeKeys,
   );
+  const addedEdgeIds = new Set(appendedEdges.map((e) => e.id));
+  const appliedNodesById = new Map(
+    mergedNodes
+      .filter((n) => changedNodeIds.has(n.id))
+      .map((n) => [n.id, structuredClone(n)]),
+  );
 
   logic.nodes = mergedNodes;
   logic.edges = [...logic.edges, ...appendedEdges];
-  return { ok: true, warnings: validationWarnings };
+  return {
+    ok: true,
+    warnings: validationWarnings,
+    addedNodeIds,
+    addedEdgeIds,
+    changedNodeIds,
+    appliedNodesById,
+  };
 }

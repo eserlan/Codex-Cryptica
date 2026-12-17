@@ -39,8 +39,10 @@
   const availableTones = $derived(
     forAdventureGenre(adventureConfig.tonesByGenre, theme),
   );
-  const supportsHorizonMode = $derived(
-    resolveAdventureScaleProfile(scale).id !== "one-shot",
+  const scaleProfile = $derived(resolveAdventureScaleProfile(scale));
+  const supportsHorizonMode = $derived(scaleProfile.id !== "one-shot");
+  const horizonActsLabel = $derived(
+    scaleProfile.acts.includes(4) ? "Acts II–IV" : "Acts II–III",
   );
 
   const knownArchetypes = adventureConfig.archetypes;
@@ -124,8 +126,8 @@
         Prep Act I Only (Expand Later)
       </span>
       <span class="text-micro text-theme-text leading-relaxed">
-        Detailed Act I plus Horizon sketches for Acts II–IV you can expand as
-        the party acts.
+        Detailed Act I plus Horizon sketches for {horizonActsLabel} you can expand
+        as the party acts.
       </span>
     </span>
   </label>

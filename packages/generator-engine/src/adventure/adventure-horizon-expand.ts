@@ -24,7 +24,10 @@ import {
 } from "./adventure-horizon-local";
 import { renderAdventureScenarioToOutput } from "./adventure-local-renderer";
 import { analyzeScenarioGraph } from "./adventure-scenario-analyzer";
-import type { AdventureEdgeType } from "./adventure-graph-types";
+import {
+  ADVENTURE_EDGE_TYPE_SET,
+  type AdventureEdgeType,
+} from "./adventure-graph-types";
 import type { AdventureScenarioNode } from "./adventure-scenario-graph";
 export { synthesizeScenarioDocumentFromCanvas } from "./adventure-horizon-canvas";
 import type {
@@ -323,16 +326,22 @@ function patchClimaxCard(
 function applyRequestedEdges(
   nextDoc: AdventureScenarioDocument,
   rawEdges: unknown,
+  errors: string[],
 ): void {
   const nodeIds = new Set(nextDoc.graph.nodes.map((n) => n.id));
   for (const rawEdge of asArray(rawEdges).map(asRecord)) {
     const from = text(rawEdge.from);
     const to = text(rawEdge.to);
     if (!nodeIds.has(from) || !nodeIds.has(to)) continue;
+    const edgeType = text(rawEdge.type) || "leads_to";
+    if (!ADVENTURE_EDGE_TYPE_SET.has(edgeType)) {
+      errors.push(`Unsupported edge type "${edgeType}" in addEdges.`);
+      continue;
+    }
     nextDoc.graph.edges.push({
       from,
       to,
-      type: (text(rawEdge.type) || "leads_to") as AdventureEdgeType,
+      type: edgeType as AdventureEdgeType,
       ...(text(rawEdge.label) ? { label: text(rawEdge.label) } : {}),
     });
   }
@@ -436,7 +445,7 @@ function applyAiExpansionPatch(
     choices,
     collectedNewNames,
   );
-  applyRequestedEdges(nextDoc, parsed.addEdges);
+  applyRequestedEdges(nextDoc, parsed.addEdges, errors);
 
   const hookUpdates = new Map(
     asArray(parsed.updatedHorizonHooks)

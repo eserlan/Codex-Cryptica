@@ -20,6 +20,7 @@ describe("AdventureFormFields Horizon mode toggle", () => {
       /Prep Act I Only \(Expand Later\)/i,
     ) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
+    expect(screen.getByText(/Acts II–III/i)).toBeTruthy();
     await fireEvent.click(toggle);
     expect(toggle.checked).toBe(true);
 
@@ -27,6 +28,7 @@ describe("AdventureFormFields Horizon mode toggle", () => {
     expect(
       screen.getByLabelText(/Prep Act I Only \(Expand Later\)/i),
     ).toBeTruthy();
+    expect(screen.getByText(/Acts II–IV/i)).toBeTruthy();
   });
 
   it("hides the toggle and forces prepMode back to full when One-Shot scale is active", async () => {

@@ -11,22 +11,36 @@
 
 import type { AdventureHorizonSketch } from "./adventure-scenario-types";
 
-export type AdventureNodeType =
-  | "situation"
-  | "location"
-  | "npc"
-  | "clue"
-  | "threat"
-  | "outcome";
+export const ADVENTURE_NODE_TYPES = [
+  "situation",
+  "location",
+  "npc",
+  "clue",
+  "threat",
+  "outcome",
+] as const;
 
-export type AdventureEdgeType =
-  | "leads_to"
-  | "holds_clue"
-  | "threatens"
-  | "fears"
-  | "opposes"
-  | "resolves_to"
-  | "requires";
+export type AdventureNodeType = (typeof ADVENTURE_NODE_TYPES)[number];
+
+export const ADVENTURE_NODE_TYPE_SET: ReadonlySet<string> = new Set(
+  ADVENTURE_NODE_TYPES,
+);
+
+export const ADVENTURE_EDGE_TYPES = [
+  "leads_to",
+  "holds_clue",
+  "threatens",
+  "fears",
+  "opposes",
+  "resolves_to",
+  "requires",
+] as const;
+
+export type AdventureEdgeType = (typeof ADVENTURE_EDGE_TYPES)[number];
+
+export const ADVENTURE_EDGE_TYPE_SET: ReadonlySet<string> = new Set(
+  ADVENTURE_EDGE_TYPES,
+);
 
 export interface AdventureNodePosition {
   x: number;

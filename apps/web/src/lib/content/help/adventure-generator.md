@@ -24,7 +24,7 @@ For **Short Arc** and **Campaign Arc** adventures, you can enable **Prep Act I O
 
 1. **Locks global truth:** Sets the title, throughline, cold open, initial situation, objective, hidden truth, midpoint turn, and at least three faction agendas upfront.
 2. **Details Act I in full:** Writes complete four-beat cards (situation, hazard/tactic, leverage, and dilemma) for every opening location, NPC, clue, and threat.
-3. **Sketches Acts II–IV on the horizon:** Creates lightweight Horizon cards showing each node's **hook**, **stakes**, optional **gate**, and owning **faction** without inventing rigid later prose too early.
+3. **Sketches later acts on the horizon (Acts II–III for Short Arc, Acts II–IV for Campaign Arc):** Creates lightweight Horizon cards showing each node's **hook**, **stakes**, optional **gate**, and owning **faction** without inventing rigid later prose too early.
 
 One-Shot scenarios stay in full-prep mode so everything needed for the night is ready upfront.
 

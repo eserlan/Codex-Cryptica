@@ -1537,7 +1537,7 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
       {
         question: "Can I prep just Act I now and detail later acts after play?",
         answer:
-          "Yes. For Short Arc and Campaign Arc adventures, turn on Prep Act I Only (Expand Later) to lock the core mystery and detail Act I while leaving Acts II–IV as Horizon sketches you can expand node by node or act by act as the party makes choices.",
+          "Yes. For Short Arc and Campaign Arc adventures, turn on Prep Act I Only (Expand Later) to lock the core mystery and detail Act I while leaving later acts (Acts II–III for Short Arc, Acts II–IV for Campaign Arc) as Horizon sketches you can expand node by node or act by act as the party makes choices.",
       },
       {
         question: "Does it work without an account?",

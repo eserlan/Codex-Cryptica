@@ -213,7 +213,7 @@
 {#snippet actPrepControls(actNumber: 2 | 3 | 4)}
   <button
     type="button"
-    class="flex items-center gap-1.5 px-3 py-1.5 bg-theme-primary text-theme-on-primary rounded-lg text-helper font-bold hover:brightness-110 transition-all cursor-pointer disabled:cursor-not-allowed"
+    class="flex items-center gap-1.5 px-3 py-1.5 bg-theme-primary text-theme-on-primary rounded-lg text-helper font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text transition-all cursor-pointer disabled:cursor-not-allowed"
     disabled={busyId !== null}
     onclick={() => runExpansion({ kind: "act", act: actNumber }, canUseAI)}
   >

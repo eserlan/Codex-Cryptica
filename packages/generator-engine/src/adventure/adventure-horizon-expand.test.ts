@@ -551,4 +551,113 @@ describe("Horizon Mode generation & progressive expansion", () => {
       "Tide-watchers barricade the spire after the sluice breach.",
     );
   });
+
+  it("rejects unknown addEdges types in AI patches and syncs live Canvas edge removals/additions during synthesis", async () => {
+    const out = generateAdventureLocal(
+      {
+        genre: "Classic Fantasy",
+        scale: "Short Arc (2-3 Sessions)",
+        prepMode: "horizon",
+      },
+      seededRng(81),
+    );
+    const doc = out.adventureScenario!;
+    const loc = doc.graph.nodes.find(
+      (n) => n.detailState === "horizon" && n.kind === "location",
+    )!;
+    const other = doc.graph.nodes.find((n) => n.id !== loc.id)!;
+
+    const badEdgePayload = JSON.stringify({
+      expandedLocations: [
+        {
+          id: loc.id,
+          name: loc.title,
+          description: "Detailed site.",
+          hazard: "Broken bridge.",
+          leverage: "Iron chain.",
+          dilemma: "Cross fast or repair.",
+        },
+      ],
+      addEdges: [
+        {
+          from: loc.id,
+          to: other.id,
+          type: "teleports_to",
+          label: "bad portal edge",
+        },
+      ],
+    });
+    const complete = vi.fn().mockResolvedValue(badEdgePayload);
+
+    const res = await expandAdventureHorizonTarget(
+      doc,
+      { kind: "node", nodeId: loc.id },
+      { useAI: true, complete, rng: seededRng(82) },
+    );
+
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(res.aiFallback).toBe(true);
+    expect(res.warnings[0]).toContain("teleports_to");
+    expect(
+      res.document.graph.edges.some(
+        (e) => (e.type as string) === "teleports_to",
+      ),
+    ).toBe(false);
+
+    // Reconcile existing scenario doc against live Canvas: deleted edges removed, new Canvas node/edge kept
+    const synced = synthesizeScenarioDocumentFromCanvas(
+      [
+        {
+          id: "node-situation",
+          type: "situation",
+          position: { x: 0, y: 0 },
+          data: {
+            title: doc.graph.nodes.find((n) => n.kind === "situation")!.title,
+            type: "situation",
+            detailState: "detailed",
+          },
+        },
+        {
+          id: `node-${loc.id}`,
+          type: "location",
+          position: { x: 0, y: 200 },
+          data: {
+            title: loc.title,
+            type: "location",
+            detailState: "horizon",
+            horizon: loc.horizon,
+          },
+        },
+        {
+          id: "custom-clue-1",
+          type: "clue",
+          position: { x: 200, y: 200 },
+          data: {
+            title: "Salt-Stained Wax",
+            type: "clue",
+            detailState: "detailed",
+          },
+        },
+      ],
+      [
+        {
+          id: "e-custom",
+          source: `node-${loc.id}`,
+          target: "custom-clue-1",
+          type: "smoothstep" as never,
+          label: "reveals",
+        },
+      ],
+      { adventureScenario: doc },
+    );
+    expect(synced.graph.nodes.some((n) => n.id === "custom-clue-1")).toBe(true);
+    expect(synced.graph.edges).toEqual([
+      {
+        from: loc.id,
+        to: "custom-clue-1",
+        type: "leads_to",
+        label: "reveals",
+      },
+    ]);
+  });
 });
