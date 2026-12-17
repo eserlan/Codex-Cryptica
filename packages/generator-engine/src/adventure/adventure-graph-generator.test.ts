@@ -132,4 +132,311 @@ describe("validateAdventureGraph", () => {
     const warnings = validateAdventureGraph(doc);
     expect(warnings.some((w) => w.message.includes("Orphan Node"))).toBe(true);
   });
+
+  it("detects unreachable outcomes, requires key-behind-lock cycles, and cut-vertex location bottlenecks", () => {
+    const fakeClock = { now: () => 1234567890 };
+    const doc = generateAdventureGraphTopology(
+      MOCK_ADVENTURE_OUTPUT,
+      fakeClock,
+    );
+
+    // 1. Disconnected outcome attached only to an isolated island
+    doc.nodes.push(
+      {
+        id: "node-loc-island",
+        type: "location",
+        position: { x: 0, y: 0 },
+        data: { title: "Isolated Island", type: "location" },
+      },
+      {
+        id: "node-outcome-island",
+        type: "outcome",
+        position: { x: 0, y: 0 },
+        data: { title: "Unreachable Ending", type: "outcome" },
+      },
+    );
+    doc.edges.push({
+      id: "edge-island-outcome",
+      source: "node-loc-island",
+      target: "node-outcome-island",
+      type: "resolves_to",
+    });
+
+    // 2. Key-behind-lock cycle on requires edge: loc-1 holds clue-0 AND requires clue-0
+    const loc1 = doc.nodes.find((n) => n.id === "node-loc-1")!;
+    const clue0 = doc.nodes.find((n) => n.id === "node-clue-0")!;
+    doc.edges = doc.edges.filter((e) => e.target !== clue0.id);
+    doc.edges.push(
+      {
+        id: "edge-lock-holds",
+        source: loc1.id,
+        target: clue0.id,
+        type: "holds_clue",
+      },
+      {
+        id: "edge-lock-requires",
+        source: loc1.id,
+        target: clue0.id,
+        type: "requires",
+      },
+    );
+
+    const warnings = validateAdventureGraph(doc);
+    expect(
+      warnings.some(
+        (w) =>
+          w.nodeId === "node-outcome-island" &&
+          w.message.includes("Unreachable Outcome"),
+      ),
+    ).toBe(true);
+    expect(warnings.some((w) => w.message.includes("Key-Behind-Lock"))).toBe(
+      true,
+    );
+
+    // 3. Cut-vertex bottleneck: situation -> loc-0 -> loc-1 -> outcome-0 (with no bypass)
+    const chainDoc = {
+      ...doc,
+      nodes: [
+        doc.nodes.find((n) => n.type === "situation")!,
+        { ...doc.nodes.find((n) => n.id === "node-loc-0")! },
+        { ...loc1 },
+        { ...doc.nodes.find((n) => n.id === "node-outcome-0")! },
+      ],
+      edges: [
+        {
+          id: "e1",
+          source: "node-situation",
+          target: "node-loc-0",
+          type: "leads_to" as const,
+        },
+        {
+          id: "e2",
+          source: "node-loc-0",
+          target: "node-loc-1",
+          type: "leads_to" as const,
+        },
+        {
+          id: "e3",
+          source: "node-loc-1",
+          target: "node-outcome-0",
+          type: "resolves_to" as const,
+        },
+      ],
+    };
+    const chainWarnings = validateAdventureGraph(chainDoc);
+    expect(
+      chainWarnings.some(
+        (w) =>
+          w.id.startsWith("warn-bottleneck-") &&
+          w.message.includes("The Weeping Salt-Bazaar"),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("semantic Adventure Canvas conversion (Phase 1)", () => {
+  it("renders output.adventureGraph edges semantically instead of modulo wiring", () => {
+    const output: PublicGeneratorOutput = {
+      type: "note",
+      kind: "adventure",
+      title: "Sky-Dock Fracture",
+      summary: "A broken sky-dock threatens the upper spire.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Cables snap across Sky-Dock Seven.",
+        "## Primary Objective & Pressure",
+        "Reach Spire Core before midnight.",
+        "## Key Locations",
+        "- **Sky-Dock Seven**: Swaying iron pier.\n  - **Set-Piece / Hazard:** Gale crosswinds.\n  - **Connections:** Spire Core\n  - **Leverage:** Winch controls.\n  - **Dilemma:** Save crew or hold the cable.",
+        "- **Spire Core**: Glass apex chamber.\n  - **Set-Piece / Hazard:** Arcing coils.\n  - **Connections:** Sky-Dock Seven (Gated by: Core Cipher)\n  - **Leverage:** Stabilizer prism.\n  - **Dilemma:** Shatter prism or cede control.",
+        "## Important NPCs & Factions",
+        "- **Captain Vex**: Dock warden\n  - **Drive & Faction:** Hold the pier | Operates at Sky-Dock Seven | Opposes Guild Envoy Orin\n  - **Active Move:** Cuts the outer mooring lines.\n  - **Secret & Leverage:** Stole the Core Cipher.\n  - **Dilemma:** Expose Vex or strike a deal.",
+        "- **Guild Envoy Orin**: Sky-guild negotiator\n  - **Drive & Faction:** Seize Spire Core | Operates at Spire Core | Opposes Captain Vex\n  - **Active Move:** Marches guards up the stair.\n  - **Secret & Leverage:** Forged the quarantine order.\n  - **Dilemma:** Back Orin or warn the dock.",
+        "## Threats & Antagonists",
+        "- **Boarding Skiffs**: Corsairs sweep Sky-Dock Seven.",
+        "## Clues, Secrets & Discoveries",
+        "- **Core Cipher**: Found at Sky-Dock Seven, opens Spire Core.",
+      ].join("\n\n"),
+      lore: [
+        "### Hidden Truth & Midpoint Turn",
+        "Vex and Orin staged the fracture together.\n\n**Midpoint Turn:** The tether snaps.",
+        "### Escalation & Act Beats",
+        "- **Beat 1**: Alarm -> Pier seals.",
+        "### Climax Crucible",
+        "- **Apex Standoff (Spire Core)**: Both sides clash. Dynamic Element: Lightning arcs. Stakes: Power grid.",
+        "### Possible Outcomes",
+        "- **Spire Saved**: The prism holds.",
+      ].join("\n\n"),
+      labels: ["adventure"],
+      status: "active",
+      adventureGraph: {
+        nodes: [
+          {
+            id: "situation",
+            kind: "situation",
+            title: "Sky-Dock Fracture",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+          },
+          {
+            id: "loc-0",
+            kind: "location",
+            title: "Sky-Dock Seven",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+            isEntry: true,
+          },
+          {
+            id: "loc-1",
+            kind: "location",
+            title: "Spire Core",
+            act: 3,
+            tier: "crucible",
+            detailState: "detailed",
+            gatedBy: "Core Cipher",
+            isCrucible: true,
+          },
+          {
+            id: "npc-0",
+            kind: "npc",
+            title: "Captain Vex",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+            agenda: "Hold the pier",
+          },
+          {
+            id: "npc-1",
+            kind: "npc",
+            title: "Guild Envoy Orin",
+            act: 3,
+            tier: "core",
+            detailState: "detailed",
+            agenda: "Seize Spire Core",
+          },
+          {
+            id: "clue-0",
+            kind: "clue",
+            title: "Core Cipher",
+            act: 2,
+            tier: "core",
+            detailState: "detailed",
+          },
+          {
+            id: "threat-0",
+            kind: "threat",
+            title: "Boarding Skiffs",
+            act: 2,
+            tier: "core",
+            detailState: "detailed",
+          },
+          {
+            id: "outcome-0",
+            kind: "outcome",
+            title: "Spire Saved",
+            act: 3,
+            tier: "crucible",
+            detailState: "detailed",
+          },
+        ],
+        edges: [
+          {
+            from: "situation",
+            to: "loc-0",
+            type: "leads_to",
+            label: "starts at",
+          },
+          {
+            from: "loc-0",
+            to: "loc-1",
+            type: "leads_to",
+            label: "connects to",
+          },
+          {
+            from: "loc-0",
+            to: "npc-0",
+            type: "leads_to",
+            label: "operates at",
+          },
+          {
+            from: "loc-1",
+            to: "npc-1",
+            type: "leads_to",
+            label: "operates at",
+          },
+          { from: "npc-0", to: "npc-1", type: "opposes", label: "opposes" },
+          {
+            from: "loc-0",
+            to: "clue-0",
+            type: "holds_clue",
+            label: "holds clue",
+          },
+          { from: "loc-1", to: "clue-0", type: "requires", label: "requires" },
+          { from: "clue-0", to: "loc-1", type: "leads_to", label: "opens" },
+          {
+            from: "situation",
+            to: "threat-0",
+            type: "threatens",
+            label: "threatens",
+          },
+          {
+            from: "loc-1",
+            to: "outcome-0",
+            type: "resolves_to",
+            label: "resolves to",
+          },
+        ],
+      },
+    };
+
+    const doc = generateAdventureGraphTopology(output, { now: () => 42 });
+    const sit = doc.nodes.find((n) => n.type === "situation")!;
+    const dock = doc.nodes.find((n) => n.data.title === "Sky-Dock Seven")!;
+    const spire = doc.nodes.find((n) => n.data.title === "Spire Core")!;
+    const vex = doc.nodes.find((n) => n.data.title === "Captain Vex")!;
+    const orin = doc.nodes.find((n) => n.data.title === "Guild Envoy Orin")!;
+    const clue = doc.nodes.find((n) => n.type === "clue")!;
+
+    expect(sit.data.coldOpen).toContain("Cables snap across Sky-Dock Seven.");
+    expect(sit.data.hiddenTruth).toContain("staged the fracture");
+    expect(dock.data.hazard).toBe("Gale crosswinds.");
+    expect(dock.data.tier).toBe("entry");
+    expect(spire.data.tier).toBe("crucible");
+    expect(spire.data.detailState).toBe("detailed");
+    expect(vex.data.tactic).toContain("Cuts the outer mooring lines.");
+    expect(vex.data.agenda).toBe("Hold the pier");
+
+    // Verify semantic edges (not modulo!)
+    expect(
+      doc.edges.some(
+        (e) =>
+          e.source === vex.id && e.target === orin.id && e.type === "opposes",
+      ),
+    ).toBe(true);
+    expect(
+      doc.edges.some(
+        (e) =>
+          e.source === spire.id &&
+          e.target === clue.id &&
+          e.type === "requires",
+      ),
+    ).toBe(true);
+    expect(
+      doc.edges.some(
+        (e) =>
+          e.source === dock.id &&
+          e.target === spire.id &&
+          e.type === "leads_to",
+      ),
+    ).toBe(true);
+    // Situation should ONLY connect to entry dock, not directly to gated spire
+    expect(
+      doc.edges.some(
+        (e) =>
+          e.source === sit.id && e.target === spire.id && e.type === "leads_to",
+      ),
+    ).toBe(false);
+  });
 });

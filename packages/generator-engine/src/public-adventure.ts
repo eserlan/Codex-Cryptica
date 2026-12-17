@@ -20,30 +20,14 @@ import { withPublicCreativeCue } from "./public-creative-diversity";
 
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
-import { bannedNamesIn } from "./naming-policy";
-import {
-  type Rng,
-  defaultRng,
-  pickFrom,
-  pickRandomItems,
-} from "./random-utils";
+import { collectBannedOrReusedNameProblems } from "./adventure-name";
+import { type Rng, defaultRng } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
 import { themeIdToLabel } from "./public-faction-constants";
 import {
   adventureConfig,
   forAdventureGenre,
   forAdventureGenreTables,
-  ADVENTURE_SAMPLE_TITLES_BY_GENRE,
-  ADVENTURE_INCITING_ACTORS_BY_GENRE,
-  ADVENTURE_OBJECTIVE_TYPES_BY_GENRE,
-  ADVENTURE_LOCATION_TYPES_BY_GENRE,
-  ADVENTURE_NPC_ROLES_BY_GENRE,
-  ADVENTURE_THREAT_TYPES_BY_GENRE,
-  ADVENTURE_DISCOVERY_TYPES_BY_GENRE,
-  ADVENTURE_COMPLICATION_TYPES_BY_GENRE,
-  ADVENTURE_REWARD_TYPES_BY_GENRE,
-  ADVENTURE_OUTCOME_TYPES_BY_GENRE,
-  PRESSURE_TYPES,
 } from "./public-adventure-constants";
 import {
   avoidNamesExcludingContext,
@@ -51,6 +35,30 @@ import {
   formatCampaignContextBlock,
   statesDeadline,
 } from "./campaign-context";
+import {
+  type AdventureScaleId,
+  buildActFraming,
+  buildPremiseAmbitionDirectives,
+  isAssetCentricPremise,
+  resolveAdventureScaleProfile,
+} from "./adventure/adventure-scale";
+import {
+  type LocalAdventurePlan,
+  buildLocalAdventurePlan,
+  renderLocalAdventurePlan,
+} from "./adventure/adventure-local-builder";
+import {
+  renderAdventureOutput,
+  type RenderAdventureDocumentInput,
+  type RenderedClimaxSetPiece,
+  type RenderedEscalationBeat,
+  type RenderedLocationInput,
+  type RenderedNpcInput,
+} from "./adventure/adventure-local-renderer";
+import {
+  buildScenarioGraphFromMarkdown,
+  buildScenarioGraphFromStages,
+} from "./adventure/adventure-scenario-graph";
 
 export { adventureConfig, forAdventureGenre };
 
@@ -77,6 +85,7 @@ export interface ResolvedAdventure {
   genre: string;
   archetype: string;
   scale: string;
+  scaleId?: AdventureScaleId;
   tone: string;
   title: string;
   premise: string;
@@ -93,6 +102,7 @@ export interface ResolvedAdventure {
   rewards: string[];
   outcomes: string[];
   hooks: string[];
+  localPlan?: LocalAdventurePlan;
 }
 
 export interface AdventurePrompt {
@@ -104,31 +114,6 @@ export interface AdventurePrompt {
    */
   briefing: string;
   resolved: ResolvedAdventure;
-}
-
-/** Pick an item from a pool, avoiding anything already in `used` when possible. */
-function pickUnused<T extends string>(
-  pool: readonly T[],
-  used: Set<string>,
-  rng: Rng,
-): T {
-  const remaining = pool.filter((f) => !used.has(f));
-  const picked = pickFrom(remaining.length > 0 ? remaining : pool, rng);
-  used.add(picked);
-  return picked;
-}
-
-/** Render discrete entries as a markdown list. */
-function formatList(items: string[]): string {
-  return items
-    .map((i) => {
-      const clean = i.trim();
-      if (/^-\s*-/.test(clean)) {
-        return clean.replace(/^-\s*-+/, "-").trim();
-      }
-      return clean.startsWith("- ") ? clean : `- ${clean}`;
-    })
-    .join("\n");
 }
 
 /**
@@ -147,14 +132,23 @@ function narrativeText(value: unknown): string {
 }
 
 /**
- * Coerce a list-shaped field, accepting either an array or a prose blob.
- * Mirrors the dungeon generator's narrativeList() helper.
+ * Coerce a list-shaped field, accepting strings or `{ title, text }` objects.
  */
 function narrativeList(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value
-      .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-      .map((v) => v.trim());
+      .map((v) => {
+        if (typeof v === "string") return v.trim();
+        if (v && typeof v === "object") {
+          const obj = v as Record<string, unknown>;
+          const t = typeof obj.title === "string" ? obj.title.trim() : "";
+          const body = typeof obj.text === "string" ? obj.text.trim() : "";
+          if (t && body) return `**${t.replace(/\*\*/g, "")}**: ${body}`;
+          return t || body;
+        }
+        return "";
+      })
+      .filter((v) => v.length > 0);
   }
   const text = narrativeText(value);
   return text ? [text] : [];
@@ -167,117 +161,57 @@ function resolveAdventure(
   const themeId = options.themeId || "fantasy";
   const genre = options.genre || themeIdToLabel[themeId] || "Classic Fantasy";
 
-  const tables = forAdventureGenreTables(genre);
-
   const archetype =
     options.archetype ||
-    pickFrom(forAdventureGenre(adventureConfig.archetypesByGenre, genre), rng);
-  const scale = options.scale || pickFrom(adventureConfig.scales, rng);
+    forAdventureGenre(adventureConfig.archetypesByGenre, genre)[
+      Math.floor(
+        rng() *
+          forAdventureGenre(adventureConfig.archetypesByGenre, genre).length,
+      )
+    ] ||
+    "Investigation & Mystery";
+  const scale =
+    options.scale ||
+    adventureConfig.scales[Math.floor(rng() * adventureConfig.scales.length)] ||
+    adventureConfig.scales[0]!;
   const tone =
     options.tone ||
-    pickFrom(forAdventureGenre(adventureConfig.tonesByGenre, genre), rng);
+    forAdventureGenre(adventureConfig.tonesByGenre, genre)[
+      Math.floor(
+        rng() * forAdventureGenre(adventureConfig.tonesByGenre, genre).length,
+      )
+    ] ||
+    "Heroic & High Stakes";
 
-  const title = pickFrom(
-    forAdventureGenre(ADVENTURE_SAMPLE_TITLES_BY_GENRE, genre),
+  const profile = resolveAdventureScaleProfile(scale);
+  const localPlan = buildLocalAdventurePlan(
+    { genre, archetype, scale: profile.label, tone, seed: options.seed },
     rng,
   );
-  const premise = `${title} — A ${tone.toLowerCase()} ${archetype.toLowerCase()} adventure (${scale.toLowerCase()}).`;
-
-  const incitingActor = pickFrom(
-    forAdventureGenre(ADVENTURE_INCITING_ACTORS_BY_GENRE, genre),
-    rng,
-  );
-  const objectiveType = pickFrom(
-    forAdventureGenre(ADVENTURE_OBJECTIVE_TYPES_BY_GENRE, genre),
-    rng,
-  );
-  const primaryPressure = pickFrom(PRESSURE_TYPES, rng);
-  const secondaryPressure =
-    rng() > 0.35 || scale.includes("Arc")
-      ? pickFrom(
-          PRESSURE_TYPES.filter((p) => p !== primaryPressure),
-          rng,
-        )
-      : undefined;
-
-  const pressure = secondaryPressure
-    ? `${primaryPressure} coupled with ${secondaryPressure}`
-    : primaryPressure;
-
-  const seedText = options.seed?.trim();
-  const initialSituation = seedText
-    ? `${seedText.replace(/[.!?]+$/, "")}. ${objectiveType}.`
-    : `${incitingActor.charAt(0).toUpperCase() + incitingActor.slice(1)} has set events in motion. ${objectiveType}.`;
-  const primaryObjective = secondaryPressure
-    ? `${objectiveType} — driven by ${primaryPressure} and complicated by ${secondaryPressure}.`
-    : `${objectiveType} — driven by ${primaryPressure}.`;
-
-  const usedLocations = new Set<string>();
-  const locationPool = forAdventureGenre(
-    ADVENTURE_LOCATION_TYPES_BY_GENRE,
-    genre,
-  );
-  const keyLocations = [
-    pickUnused(locationPool, usedLocations, rng),
-    pickUnused(locationPool, usedLocations, rng),
-    ...(scale.includes("Campaign")
-      ? [pickUnused(locationPool, usedLocations, rng)]
-      : []),
-  ];
-
-  const npcRoles = pickRandomItems(
-    forAdventureGenre(ADVENTURE_NPC_ROLES_BY_GENRE, genre),
-    scale.includes("One-Shot") ? 2 : 3,
-    rng,
-  );
-  const threats = pickRandomItems(
-    forAdventureGenre(ADVENTURE_THREAT_TYPES_BY_GENRE, genre),
-    2,
-    rng,
-  );
-  const discoveries = pickRandomItems(
-    forAdventureGenre(ADVENTURE_DISCOVERY_TYPES_BY_GENRE, genre),
-    scale.includes("One-Shot") ? 2 : 3,
-    rng,
-  );
-  const complications = pickRandomItems(
-    forAdventureGenre(ADVENTURE_COMPLICATION_TYPES_BY_GENRE, genre),
-    2 + Math.floor(rng() * 2),
-    rng,
-  );
-  const rewards = pickRandomItems(
-    forAdventureGenre(ADVENTURE_REWARD_TYPES_BY_GENRE, genre),
-    2,
-    rng,
-  );
-  const outcomes = pickRandomItems(
-    forAdventureGenre(ADVENTURE_OUTCOME_TYPES_BY_GENRE, genre),
-    scale.includes("One-Shot") ? 2 : 3,
-    rng,
-  );
-  const hooks = pickRandomItems(tables.hooks, 2 + Math.floor(rng() * 2), rng);
 
   return {
     themeId,
     genre,
     archetype,
-    scale,
+    scale: profile.label,
+    scaleId: profile.id,
     tone,
-    title,
-    premise,
-    initialSituation,
-    primaryObjective,
-    pressure,
-    primaryPressure,
-    secondaryPressure,
-    keyLocations,
-    npcRoles,
-    threats,
-    discoveries,
-    complications,
-    rewards,
-    outcomes,
-    hooks,
+    title: localPlan.title,
+    premise: localPlan.premise,
+    initialSituation: localPlan.initialSituation,
+    primaryObjective: localPlan.primaryObjective,
+    pressure: localPlan.pressure,
+    primaryPressure: localPlan.primaryPressure,
+    secondaryPressure: localPlan.secondaryPressure,
+    keyLocations: localPlan.keyLocationSummaries,
+    npcRoles: localPlan.npcSummaries,
+    threats: localPlan.threats,
+    discoveries: localPlan.discoveries,
+    complications: localPlan.complications,
+    rewards: localPlan.rewards,
+    outcomes: localPlan.outcomes,
+    hooks: localPlan.hooks,
+    localPlan,
   };
 }
 
@@ -290,54 +224,31 @@ function resolveAdventure(
 function renderResolvedAdventure(
   adventure: ResolvedAdventure,
 ): PublicGeneratorOutput {
-  const content = [
-    `## Initial Situation`,
-    adventure.initialSituation,
-    ``,
-    `## Primary Objective & Pressure`,
-    adventure.primaryObjective,
-    ``,
-    `## Key Locations`,
-    formatList(adventure.keyLocations),
-    ``,
-    `## Important NPCs & Factions`,
-    formatList(adventure.npcRoles),
-    ``,
-    `## Threats & Antagonists`,
-    formatList(adventure.threats),
-    ``,
-    `## Clues, Secrets & Discoveries`,
-    formatList(adventure.discoveries),
-  ].join("\n");
-
-  const lore = [
-    `### Complications & Escalating Pressures`,
-    formatList(adventure.complications),
-    ``,
-    `### Rewards & Stakes`,
-    formatList(adventure.rewards),
-    ``,
-    `### Possible Outcomes`,
-    formatList(adventure.outcomes),
-    ``,
-    `### Adventure Hooks`,
-    formatList(adventure.hooks),
-  ].join("\n");
-
-  return {
-    type: "note",
-    kind: "adventure",
+  if (adventure.localPlan) {
+    return renderLocalAdventurePlan(adventure.localPlan, {
+      genre: adventure.genre,
+      archetype: adventure.archetype,
+    });
+  }
+  const output = renderAdventureOutput({
     title: adventure.title,
     summary: adventure.premise,
-    content,
-    lore,
-    labels: [
-      "adventure",
-      "event",
-      adventure.genre.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      adventure.archetype.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-    ],
-    status: "active",
+    genre: adventure.genre,
+    archetype: adventure.archetype,
+    initialSituation: adventure.initialSituation,
+    primaryObjective: adventure.primaryObjective,
+    keyLocations: adventure.keyLocations,
+    npcs: adventure.npcRoles,
+    threats: adventure.threats,
+    discoveries: adventure.discoveries,
+    complications: adventure.complications,
+    rewards: adventure.rewards,
+    outcomes: adventure.outcomes,
+    hooks: adventure.hooks,
+  });
+  return {
+    ...output,
+    adventureGraph: buildScenarioGraphFromMarkdown(output),
   };
 }
 
@@ -454,12 +365,27 @@ function formatAdventureSeeds(
   adventure: ResolvedAdventure,
   avoidNames: string[] = [],
   pressureComesFromSeed = false,
+  seedText?: string,
 ): string {
+  const profile = resolveAdventureScaleProfile(adventure.scale);
+  const assetCentric = isAssetCentricPremise(adventure.archetype, seedText);
+
   return [
     `Creative seeds — starting points to interpret. Write your own prose from these;`,
     `do NOT quote them back or treat them as finished text.`,
     `- Archetype: ${adventure.archetype}`,
     `- Tone: ${adventure.tone}`,
+    `- ${buildPremiseAmbitionDirectives(profile, {
+      genre: adventure.genre,
+      archetype: adventure.archetype,
+      seed: seedText,
+    })}`,
+    `- ${buildActFraming(profile)}`,
+    `- Premise Mode: ${
+      assetCentric
+        ? "Asset-centric custody stakes (track Essential/Expendable/Optional/Secretly Critical assets)."
+        : "Non-asset dramatic premise (do NOT force split-MacGuffin cargo fetch quests unless the seed demands it)."
+    }`,
     // A randomly drawn pressure would contradict the deadline the user's own
     // situation already states — and some draws say so outright ("No immediate
     // deadline..."). The given situation wins.
@@ -476,18 +402,20 @@ function formatAdventureSeeds(
               ]
             : []),
         ]),
-    `- 2-3 key locations (seed types): ${adventure.keyLocations.join(", ")}`,
+    `- ${profile.keyLocations.min}-${profile.keyLocations.max} key locations (seed types): ${adventure.keyLocations.join(", ")}`,
     ``,
-    `Structure — fixed. Honour these exactly.`,
-    `- EXACTLY one clear initial situation (who, what, why now).`,
-    `- EXACTLY one primary objective with a clear pressure source.`,
-    `- 2-3 key locations, named and briefly described.`,
-    `- 2-3 important NPCs or factions, each with a goal.`,
-    `- 1-2 threats or antagonists.`,
-    `- 2-3 clues, secrets, or discoveries.`,
-    `- 2-3 complications or escalating pressures.`,
-    `- 2-3 possible outcomes (non-linear resolutions, not a prescribed sequence).`,
-    `- 2-3 adventure hooks.`,
+    `Structure — fixed. Honour these exactly for ${profile.label}.`,
+    `- EXACTLY one in-medias-res Cold Open + Initial Situation (<= 550 chars total).`,
+    `- EXACTLY one primary objective with a clear pressure source (<= 550 chars).`,
+    `- ${profile.keyLocations.min}-${profile.keyLocations.max} key locations with explicit connectsTo routes (at least 1 unlocked entry, >= 2 converging paths into the Crucible).`,
+    `- ${profile.npcs.min}-${profile.npcs.max} important NPCs or factions with at least ${profile.minDistinctAgendas} distinct agendas and opposing links.`,
+    `- ${profile.threats.min}-${profile.threats.max} threats or antagonists.`,
+    `- ${profile.discoveries.min}-${profile.discoveries.max} clues, secrets, or discoveries (any unlocking clue must be reachable BEFORE the gate it opens).`,
+    `- ${profile.escalationBeats.min}-${profile.escalationBeats.max} escalation beats across the adventure's acts.`,
+    `- ${profile.climaxSetPieces.target} climax crucible set-piece(s).`,
+    `- ${profile.complications.min}-${profile.complications.max} complications or escalating pressures.`,
+    `- ${profile.outcomes.min}-${profile.outcomes.max} possible outcomes (non-linear world end-states).`,
+    `- ${profile.hooks.min}-${profile.hooks.max} adventure hooks.`,
     ...(avoidNames.length > 0
       ? [
           ``,
@@ -505,12 +433,13 @@ export function buildAdventurePrompt(
   options: AdventureGeneratorOptions,
   rng: Rng = defaultRng,
 ): AdventurePrompt {
-  const adventure = resolveAdventure(options);
+  const adventure = resolveAdventure(options, rng);
+  const profile = resolveAdventureScaleProfile(adventure.scale);
   const genreHint = forAdventureGenreTables(adventure.genre).hint;
 
   const systemInstruction = `You are a master worldbuilder and TTRPG adventure designer. You write original ${adventure.genre} adventure concepts that a GM can run at the table.
 
-You will be given creative seeds and a fixed structure. The seeds are raw material — interpret them, build on them, and write your own prose. Do not quote them back. The structure (one initial situation, one primary objective, specific numbers of locations, NPCs, threats, discoveries, complications, outcomes, hooks) is fixed and must be honoured precisely.
+You will be given creative seeds and a fixed structure. The seeds are raw material — interpret them, build on them, and write your own prose. Do not quote them back. The structure (one initial situation, one primary objective, scale-matched counts of locations, NPCs, threats, discoveries, escalation beats, climax crucible, complications, outcomes, hooks) is fixed and must be honoured precisely.
 
 A "GIVEN SITUATION" block, when one is present, is the exception to that licence: it is user-supplied fact, not raw material. Its named people, places, and organisations must survive into the adventure exactly as written, and any deadline it states is the adventure's pressure. Follow the instructions inside that block over any general guidance here that conflicts with them.
 
@@ -519,33 +448,26 @@ Everything else is yours to invent: the adventure's title, specific names for lo
 Write the "throughline" field first and let it govern everything else. It is ONE sentence covering who set events in motion, what is at stake, and how that leads to the initial situation, primary objective, and outcomes. Every later field must be consistent with it.
 
 Critical Structural Guidelines for Playability & Global Causal Coherence:
-1. SCENARIO-PATH GLOBAL CONSISTENCY PASS (The Primary Rule): After generating all elements, perform a scenario-path consistency pass. Trace where the objective physically is, how the players can reach it, which locations provide prerequisites or alternate routes, and how they escape. Every required transition between locations must be explicit. If two locations claim the same narrative function, reconcile them. Any essential place mentioned in another element — especially the objective location, climax, or target — MUST exist explicitly as its own key location card.
+1. SCENARIO-PATH GLOBAL CONSISTENCY PASS (The Primary Rule): After generating all elements, perform a scenario-path consistency pass. Trace where the objective physically is, how the players can reach it, which locations provide prerequisites or alternate routes, and how they escape. Every required transition between locations must be explicit in connectsTo. Lock-before-key invariant: any gated location L must have its unlocking clue or ally reachable without entering L first. Any essential place mentioned in another element — especially the objective location, climax, or target — MUST exist explicitly as its own key location card.
 2. PRIORITISE CAUSAL COHERENCE OVER IDEA CONFETTI: Every major element (locations, NPCs, threats, clues, complications, rewards) must EARN its place through causal relationships. Prefer fewer, deeply interconnected ideas over many unrelated clever details. Avoid isolated flavour details that do not affect play.
-3. THE 4-POINT FILTER (Role, Relation, Leverage, Consequence):
-   - Role: why it exists in this adventure.
-   - Relation: what other adventure elements (NPCs, locations, objectives) it connects to.
-   - Leverage: what the players can do with, to, or because of it.
-   - Consequence: what changes if players engage with, expose, or fail against it.
+3. IN-MEDIAS-RES COLD OPEN & 4-BEAT TABLE CRAFT: Open with a vivid, playable Cold Open scene (no third-person executive summaries). Give every Location a concrete Set-Piece / Hazard, Connections, Leverage, and Dilemma; give every NPC/Faction a Drive & Faction, Active Move, Secret & Leverage, and Dilemma.
 4. LEGITIMATE DILEMMAS BETWEEN COMPETING PRIORITIES: Prefer dilemmas between two legitimate priorities, costs, risks, or opportunities (e.g. save time vs. preserve secret, help oppressed locals vs. secure patron payout, save the artifact vs. save an innocent life). Avoid manufacturing dilemmas by making one option gratuitously cruel or merely offering two tactical methods for solving the same obstacle.
 5. ACTIONABLE CLUES & SECRETS: Clues and secrets MUST change the players' available actions, understanding of a decision, or consequences. Do not include revelations solely for flavour.
-6. SITUATION NETWORK, NOT A PLOT SEQUENCE: Provide multiple viable routes to make progress. No single clue, NPC, or location should accidentally become an unintended single point of failure / lone bottleneck.
+6. SITUATION NETWORK, NOT A PLOT SEQUENCE: Provide multiple viable routes to make progress. At least two distinct routes or clue unlocks must converge on the Climax Crucible so no single point of failure creates a chokepoint softlock.
 7. TITLE & ENVIRONMENT CONSISTENCY: Ensure the title matches the environment and premise (e.g. do not call an adventure 'The Drowned Heir' if it takes place in a frozen mountain pass with no water, unless the prose explicitly justifies the title).
 8. DYNAMIC PRESSURE & STAKES (Primary + Secondary Pressure):
    - Pressure answers 'What makes inaction, delay, or a bad choice costly?' using clear pressure sources (e.g. Countdown/Deadline, Rival Race, Dwindling Resource, Active Pursuit/Hunt, Cover-Up/Evidence Decay, Escalating Crisis, Institutional Crackdown, Fragile Relationship, Opportunity Window, Accumulating Consequences).
    - Deadlines and countdown clocks are NOT mandatory. Pursuits, evidence decay, fragile relationships, or accumulating consequences provide urgency without artificial clocks.
-   - When a secondary pressure is specified in the seeds, it MUST interact directly with the primary pressure (e.g. Deadline + Rival Race, Institutional Crackdown + Cover-Up, Escalating Crisis + Dwindling Resource, Fragile Relationship + Opportunity Window).
-   - Names and titles must remain consistent throughout.
+   - When a secondary pressure is specified in the seeds, it MUST interact directly with the primary pressure.
    - Complications should introduce new decisions, costs, or relationships rather than merely increasing numeric difficulty.
    - Outcomes must describe distinct WORLD END-STATES (permanent consequences), not player tactics or mid-scene events.
-9. ANTAGONIST & FACTION DIVERSITY: Invent original, distinct antagonists and factions tailored to the scenario (e.g. mining cartels, corrupt land speculators, rogue officers, cultists, smuggling rings, merchant cartels, cattle barons, or outlaw bands). Do not default to repetitive tropes like a generic "Rail Syndicate" unless explicitly requested by the user prompt.
-10. CLUE & DISCOVERY DIVERSITY: Vary clue and item types across scenarios. Avoid defaulting to generic "ledgers" or "account books". Use tangible, genre-appropriate items (e.g. cipher wheels, wax-sealed dispatches, forged land deeds, blackmail photographs, broken signet rings, smuggler charts, audio cylinders, or contraband manifests).
+9. ANTAGONIST & FACTION DIVERSITY: Invent original, distinct antagonists and factions tailored to the scenario in a multi-sided powderkeg (${profile.minDistinctAgendas}+ distinct agendas with active moves and opposes links).
+10. CLUE & DISCOVERY DIVERSITY: Vary clue and item types across scenarios. Avoid defaulting to mundane accounting ledgers unless the user's seed asks for one.
 11. MULTI-ASSET CLASSIFICATION & PRESERVATION DILEMMAS:
-   - When an adventure involves transporting, protecting, recovering, or managing multiple assets or objectives (e.g. convoy cargo, pack mules, assay maps, mercury crates, hostages, relics, VIPs, or supply caches), explicitly distinguish which assets are **Essential** (mission critical), **Expendable** (can be sacrificed to buy time or solve obstacles), **Optional** (bonus payout/leverage), or **Secretly Critical** (holds far greater hidden importance or revelation than first appears).
+   - When an adventure is asset-centric and involves transporting, protecting, recovering, or managing multiple assets or objectives (e.g. convoy cargo, hostages, relics, VIPs, or supply caches), explicitly distinguish which assets are **Essential** (mission critical), **Expendable** (can be sacrificed to buy time or solve obstacles), **Optional** (bonus payout/leverage), or **Secretly Critical** (holds far greater hidden importance or revelation than first appears).
    - Construct key dilemmas, complications, and world outcomes directly around what the players choose to preserve, trade, or sacrifice during the scenario.
 12. CONSISTENT OBJECTIVE ASSET TRACKING & SPLIT ASSET ALLOCATION:
-   - Track objective assets consistently across the entire adventure document.
-   - If cargo, evidence, assay maps, mercury crates, prisoners, or key items are divided between different locations, NPCs, or factions, establish that divided state explicitly in initialSituation (e.g. "The genuine land treaty has been split into three signed notarized sheets: one held at the Assay Office, one seized by Barnaby Gault, and one hidden at the Saloon").
-   - Success conditions in primaryObjective, keyLocations, and outcomes MUST explicitly reflect what assets/components must actually be recovered, secured, or re-assembled, and where each piece currently resides.
+   - Only when the scenario involves physical custody or split assets, track them consistently across initialSituation, primaryObjective, keyLocations, and outcomes. Do NOT invent split-item fetch quests for mysteries, rebellions, sieges, or diplomatic crises without custody stakes.
 
 Return ONLY a single valid JSON object matching the requested schema. ${NAME_BAN_PROMPT}`;
 
@@ -567,6 +489,7 @@ ${formatAdventureSeeds(
     userSuppliedText(options),
   ),
   Boolean(options.seed?.trim() && statesDeadline(options.seed)),
+  options.seed,
 )}`;
 
   const briefing = withPublicCreativeCue(briefingText, "event", rng);
@@ -578,35 +501,49 @@ Required JSON schema:
   "title": "Evocative, specific title for this adventure.",
   "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
   "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective. Write this before the fields below and keep them all consistent with it.",
-  "initialSituation": "2-3 sentences: what is happening right now, who set it in motion, why does it demand action immediately, explicitly what role the PCs play, and if objective assets (cargo, evidence, prisoners, relics) are divided across locations or factions, establish that initial allocation explicitly here.",
-  "primaryObjective": "One clear objective with explicit success conditions (what assets/components must actually be recovered/secured) and a trackable pressure/deadline (e.g. 'Dawn: Tax-Dragons arrive') that makes inaction costly.",
+  "coldOpen": "2 sentences in-medias-res Cold Open putting the party in the middle of immediate tension (<= 550 chars combined with initialSituation).",
+  "initialSituation": "1-2 sentences establishing who set events in motion, why action is urgent now, and the party's stake.",
+  "primaryObjective": "One clear objective with explicit success conditions and the pressure/deadline that makes inaction costly (<= 550 chars).",
+  "hiddenTruth": "GM-only truth beneath the surface crisis that reframes who is behind events.",
+  "midpointTurn": "What flips or escalates irreversibly once the party commits past the opening act.",
   "keyLocations": [
     {
       "name": "Specific location name",
-      "description": "2 sentences: physical description and atmosphere.",
-      "role": "Why it exists in this scenario",
-      "relation": "Which NPC, threat, or clue connects to this location",
-      "leverage": "What players can discover, leverage, or achieve here to make progress",
+      "isEntry": true,
+      "connectsTo": ["Connected location name"],
+      "gatedBy": "Optional lock/prerequisite name if gated, or empty string",
+      "description": "1-2 vivid active-scene sentences.",
+      "hazard": "Interactive set-piece or environmental hazard at this site",
+      "leverage": "What players can discover, leverage, or seize here",
       "dilemma": "Meaningful choice between competing priorities this location forces on players"
     }
   ],
   "npcs": [
     {
       "name": "NPC or faction name",
-      "role": "Their role in the situation",
-      "relation": "How they connect to another NPC, faction, or the objective",
+      "operatesAt": "Exact keyLocations name where they operate",
+      "opposes": "Exact name of another NPC/faction they oppose",
+      "role": "Their role and telling visual/behavioural detail",
+      "agenda": "Their distinct faction/personal agenda",
+      "tactic": "Active move they are making right now",
       "goal": "What they want — specific and actionable",
-      "secret": "What they are hiding or what the party doesn't know about them yet",
+      "secret": "What they are hiding",
       "leverage": "What players can bargain with, expose, or use against them",
       "dilemma": "Meaningful choice between competing priorities this NPC forces on players"
     }
   ],
-  "threats": ["Format as '- **Evocative Threat Title**: 1-2 sentences describing who or what opposes the party, aligned with the main ticking clock'"],
-  "discoveries": ["Format as '- **Evocative Clue Title**: 1-2 sentences describing an actionable revelation that solves an obstacle or opens an alternative pathway'"],
-  "complications": ["Format as '- **Evocative Complication Title**: 1-2 sentences describing new decisions, costs, or shifting relationships that escalate the pressure'"],
-  "rewards": ["Format as '- **Evocative Reward Title**: 1 sentence describing what players can gain — specific and proportionate to the stakes'"],
-  "outcomes": ["Format as '- **Evocative Outcome Title**: 2-3 sentences describing a genuinely different WORLD END-STATE (permanent world consequences after the adventure ends)'"],
-  "hooks": ["Format as '- **Evocative Hook Title**: 1-2 sentences describing a specific reason a particular party would engage with this adventure'"]
+  "threats": ["Format as '- **Evocative Threat Title**: 1-2 sentences describing who or what opposes the party'"],
+  "discoveries": ["Format as '- **Evocative Clue Title**: 1-2 sentences describing an actionable revelation, where it is found, and what it opens'"],
+  "escalationBeats": [
+    { "phase": "Act / Beat label", "trigger": "What triggers escalation", "consequence": "How the situation worsens or shifts" }
+  ],
+  "climaxSetPieces": [
+    { "title": "Crucible set-piece title", "location": "Exact keyLocations name", "situation": "What erupts here", "dynamicElements": "Interactive terrain/timers", "stakes": "What is decided" }
+  ],
+  "complications": ["Format as '- **Evocative Complication Title**: 1-2 sentences describing new decisions, costs, or shifting relationships'"],
+  "rewards": ["Format as '- **Evocative Reward Title**: 1 sentence proportionate to the stakes'"],
+  "outcomes": ["Format as '- **Evocative Outcome Title**: 2-3 sentences describing a genuinely different WORLD END-STATE'"],
+  "hooks": ["Format as '- **Evocative Hook Title**: 1-2 sentences describing why a party engages'"]
 }`;
 
   return {
@@ -688,6 +625,595 @@ export function buildAdventureRetryMessage(
   ].join("\n");
 }
 
+function parseLocationInputs(
+  rawLocations: unknown[],
+  fallback: string[],
+): (RenderedLocationInput | string)[] {
+  const mapped = rawLocations
+    .map((loc): RenderedLocationInput | string => {
+      if (typeof loc === "string") return loc.trim();
+      if (!loc || typeof loc !== "object") return "";
+      const l = loc as Record<string, unknown>;
+      const connectsTo = Array.isArray(l.connectsTo)
+        ? l.connectsTo
+            .filter((c): c is string => typeof c === "string")
+            .map((c) => c.trim())
+            .filter(Boolean)
+        : undefined;
+      return {
+        name: narrativeText(l.name),
+        description: narrativeText(l.description),
+        hazard: narrativeText(l.hazard) || undefined,
+        connectsTo,
+        gatedBy: narrativeText(l.gatedBy) || undefined,
+        role: narrativeText(l.role || l.roleInScenario) || undefined,
+        relation: narrativeText(l.relation) || undefined,
+        leverage: narrativeText(l.leverage) || undefined,
+        dilemma: narrativeText(l.dilemma) || undefined,
+      };
+    })
+    .filter((x) =>
+      typeof x === "string" ? Boolean(x) : Boolean(x.name || x.description),
+    );
+  return mapped.length > 0 ? mapped : fallback;
+}
+
+function parseNpcInputs(
+  rawNpcs: unknown[],
+  fallback: string[],
+): (RenderedNpcInput | string)[] {
+  const mapped = rawNpcs
+    .map((npc): RenderedNpcInput | string => {
+      if (typeof npc === "string") return npc.trim();
+      if (!npc || typeof npc !== "object") return "";
+      const n = npc as Record<string, unknown>;
+      return {
+        name: narrativeText(n.name),
+        role: narrativeText(n.role),
+        agenda: narrativeText(n.agenda) || undefined,
+        tactic: narrativeText(n.tactic) || undefined,
+        operatesAt: narrativeText(n.operatesAt) || undefined,
+        opposes: narrativeText(n.opposes) || undefined,
+        relation: narrativeText(n.relationship || n.relation) || undefined,
+        goal: narrativeText(n.goal) || undefined,
+        secret: narrativeText(n.secret) || undefined,
+        leverage: narrativeText(n.leverage) || undefined,
+        dilemma: narrativeText(n.dilemma) || undefined,
+      };
+    })
+    .filter((x) =>
+      typeof x === "string" ? Boolean(x) : Boolean(x.name || x.role),
+    );
+  return mapped.length > 0 ? mapped : fallback;
+}
+
+function parseEscalationInputs(
+  raw: unknown,
+): (RenderedEscalationBeat | string)[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((b): RenderedEscalationBeat | string => {
+      if (typeof b === "string") return b.trim();
+      if (!b || typeof b !== "object") return "";
+      const r = b as Record<string, unknown>;
+      return {
+        phase: narrativeText(r.phase) || "Beat",
+        trigger: narrativeText(r.trigger),
+        consequence: narrativeText(r.consequence),
+      };
+    })
+    .filter(Boolean);
+}
+
+function parseClimaxInputs(raw: unknown): (RenderedClimaxSetPiece | string)[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((c): RenderedClimaxSetPiece | string => {
+      if (typeof c === "string") return c.trim();
+      if (!c || typeof c !== "object") return "";
+      const r = c as Record<string, unknown>;
+      return {
+        title: narrativeText(r.title) || "Climax Crucible",
+        location: narrativeText(r.location),
+        situation: narrativeText(r.situation),
+        dynamicElements: narrativeText(r.dynamicElements),
+        stakes: narrativeText(r.stakes),
+      };
+    })
+    .filter(Boolean);
+}
+
+function hasStructuredLinks(
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+): boolean {
+  return (
+    rawLocations.some(
+      (l) =>
+        l &&
+        typeof l === "object" &&
+        (Array.isArray((l as Record<string, unknown>).connectsTo) ||
+          typeof (l as Record<string, unknown>).isEntry === "boolean" ||
+          typeof (l as Record<string, unknown>).gatedBy === "string"),
+    ) ||
+    rawNpcs.some(
+      (n) =>
+        n &&
+        typeof n === "object" &&
+        (typeof (n as Record<string, unknown>).operatesAt === "string" ||
+          typeof (n as Record<string, unknown>).opposes === "string"),
+    )
+  );
+}
+
+const ENVIRONMENT_DOMAIN_RULES = [
+  {
+    domain: "aquatic/flooding",
+    titleKeywords: [
+      "drowned",
+      "sunken",
+      "submerged",
+      "underwater",
+      "flooded",
+      "maritime",
+    ],
+    contextKeywords: [
+      "water",
+      "flood",
+      "river",
+      "sea",
+      "ocean",
+      "lake",
+      "drown",
+      "belfry",
+      "mere",
+      "rain",
+      "swamp",
+      "marsh",
+      "tide",
+      "ship",
+      "harbor",
+      "coastal",
+      "stream",
+    ],
+  },
+  {
+    domain: "mountain/alpine",
+    titleKeywords: [
+      "mountain",
+      "alpine",
+      "summit",
+      "peak",
+      "crag",
+      "cliff",
+      "glacier",
+      "pass",
+    ],
+    contextKeywords: [
+      "mountain",
+      "peak",
+      "crag",
+      "cliff",
+      "pass",
+      "glacier",
+      "altitude",
+      "gorge",
+      "ravine",
+      "granite",
+      "rock",
+      "slope",
+      "switchback",
+    ],
+  },
+  {
+    domain: "forest/wilds",
+    titleKeywords: [
+      "forest",
+      "jungle",
+      "sylvan",
+      "grove",
+      "thicket",
+      "canopy",
+      "timber",
+    ],
+    contextKeywords: [
+      "forest",
+      "tree",
+      "wood",
+      "jungle",
+      "grove",
+      "thicket",
+      "canopy",
+      "timber",
+      "leaf",
+      "bough",
+      "root",
+      "foliage",
+      "sylvan",
+    ],
+  },
+  {
+    domain: "desert/arid",
+    titleKeywords: ["desert", "dune", "arid", "wasteland", "sand"],
+    contextKeywords: [
+      "desert",
+      "sand",
+      "dune",
+      "arid",
+      "waste",
+      "heat",
+      "oasis",
+      "cactus",
+      "dust",
+      "barren",
+      "sun-baked",
+    ],
+  },
+  {
+    domain: "urban/city",
+    titleKeywords: [
+      "city",
+      "urban",
+      "metropolis",
+      "spire",
+      "borough",
+      "district",
+    ],
+    contextKeywords: [
+      "city",
+      "street",
+      "alley",
+      "market",
+      "plaza",
+      "court",
+      "building",
+      "inn",
+      "tavern",
+      "capital",
+      "urban",
+      "borough",
+      "district",
+      "tenement",
+    ],
+  },
+  {
+    domain: "subterranean/cavern",
+    titleKeywords: [
+      "subterranean",
+      "underdark",
+      "cavern",
+      "catacomb",
+      "chasm",
+      "tomb",
+      "vault",
+    ],
+    contextKeywords: [
+      "cave",
+      "cavern",
+      "subterranean",
+      "underground",
+      "tomb",
+      "catacomb",
+      "chasm",
+      "tunnel",
+      "shaft",
+      "mine",
+      "abyss",
+      "depths",
+    ],
+  },
+  {
+    domain: "arctic/frost",
+    titleKeywords: ["frost", "frozen", "arctic", "ice", "blizzard"],
+    contextKeywords: [
+      "frost",
+      "ice",
+      "snow",
+      "frozen",
+      "blizzard",
+      "winter",
+      "chill",
+      "glacier",
+      "rime",
+      "cold",
+      "freezing",
+    ],
+  },
+] as const;
+
+const DESTINATION_KEYWORDS = [
+  "hermitage",
+  "sanctuary",
+  "tomb",
+  "vault",
+  "shrine",
+  "bastion",
+  "fortress",
+  "citadel",
+  "parish",
+  "temple",
+  "ruins",
+  "court",
+  "haven",
+  "catacombs",
+  "monastery",
+  "keep",
+  "garrison",
+  "chamber",
+] as const;
+
+const REQUIRED_PARSED_FIELDS = [
+  "throughline",
+  "initialSituation",
+  "primaryObjective",
+  "keyLocations",
+  "threats",
+  "discoveries",
+  "complications",
+  "outcomes",
+  "hooks",
+] as const;
+
+const PARSED_LIST_FIELDS = new Set<string>([
+  "keyLocations",
+  "threats",
+  "discoveries",
+  "complications",
+  "outcomes",
+  "hooks",
+  "npcs",
+  "rewards",
+]);
+
+function collectNameProblems(
+  title: string,
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+  options: AdventureGeneratorOptions,
+): string[] {
+  const nameOf = (entry: unknown) =>
+    entry && typeof entry === "object"
+      ? narrativeText((entry as Record<string, unknown>).name)
+      : "";
+  const nameValues = [
+    title,
+    ...rawNpcs.map(nameOf),
+    ...rawLocations.map(nameOf),
+  ].filter(Boolean);
+
+  return collectBannedOrReusedNameProblems(
+    nameValues,
+    avoidNamesExcludingContext(
+      options.avoidNames ?? [],
+      userSuppliedText(options),
+    ),
+  );
+}
+
+function collectDomainAndDilemmaProblems(
+  parsed: Record<string, unknown>,
+  title: string,
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+): string[] {
+  const problems: string[] = [];
+  const titleLower = title.toLowerCase();
+  const fullTextLower = JSON.stringify(parsed).toLowerCase();
+  for (const rule of ENVIRONMENT_DOMAIN_RULES) {
+    if (
+      rule.titleKeywords.some((term) => titleLower.includes(term)) &&
+      !rule.contextKeywords.some((term) => fullTextLower.includes(term))
+    ) {
+      problems.push(
+        `Title '${title}' references ${rule.domain} keywords but the adventure context has no corresponding ${rule.domain} elements.`,
+      );
+    }
+  }
+
+  const missingDilemmas = [...rawLocations, ...rawNpcs].some(
+    (entry) =>
+      entry &&
+      typeof entry === "object" &&
+      !narrativeText((entry as Record<string, unknown>).dilemma),
+  );
+  if (missingDilemmas) {
+    problems.push(
+      "keyLocations and npcs must each include a 'dilemma' field detailing a choice between competing priorities.",
+    );
+  }
+  return problems;
+}
+
+function collectClockAndDestinationProblems(
+  parsed: Record<string, unknown>,
+  rawLocations: unknown[],
+): string[] {
+  const problems: string[] = [];
+  const summaryObjText =
+    `${parsed.summary ?? ""} ${parsed.primaryObjective ?? ""}`.toLowerCase();
+  if (CLOCK_TERMS.some((term) => summaryObjText.includes(term))) {
+    const threatsCompText =
+      `${JSON.stringify(parsed.threats ?? "")} ${JSON.stringify(parsed.complications ?? "")}`.toLowerCase();
+    if (!CLOCK_TERMS.some((term) => threatsCompText.includes(term))) {
+      problems.push(
+        "Primary objective deadline/clock must be integrated into threats or complications.",
+      );
+    }
+  }
+
+  const objectiveText =
+    `${parsed.primaryObjective ?? ""} ${parsed.throughline ?? ""}`.toLowerCase();
+  const mentionedDestinations = DESTINATION_KEYWORDS.filter((term) =>
+    objectiveText.includes(term),
+  );
+  if (mentionedDestinations.length > 0) {
+    const locationNamesText = rawLocations
+      .map((loc) =>
+        typeof loc === "string"
+          ? loc
+          : loc && typeof loc === "object"
+            ? narrativeText((loc as Record<string, unknown>).name)
+            : "",
+      )
+      .join(" ")
+      .toLowerCase();
+    if (
+      !mentionedDestinations.some((term) => locationNamesText.includes(term))
+    ) {
+      problems.push(
+        `The primary objective destination site ('${mentionedDestinations.join(", ")}') must be included as an explicit keyLocations card.`,
+      );
+    }
+  }
+  return problems;
+}
+
+function collectResponseProblems(
+  parsed: Record<string, unknown>,
+  title: string,
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+  options: AdventureGeneratorOptions,
+): string[] {
+  const omitted = REQUIRED_PARSED_FIELDS.filter((k) =>
+    PARSED_LIST_FIELDS.has(k)
+      ? narrativeList(parsed[k]).length === 0
+      : !narrativeText(parsed[k]),
+  );
+  return [
+    ...(omitted.length > 0
+      ? [`missing required fields: ${omitted.join(", ")}`]
+      : []),
+    ...collectNameProblems(title, rawLocations, rawNpcs, options),
+    ...seedFidelityProblems(
+      options.seed,
+      JSON.stringify(parsed),
+      `${parsed.summary ?? ""} ${parsed.primaryObjective ?? ""}`,
+    ),
+    ...collectDomainAndDilemmaProblems(parsed, title, rawLocations, rawNpcs),
+    ...collectClockAndDestinationProblems(parsed, rawLocations),
+  ];
+}
+
+function readStrField(value: unknown, fallback = ""): string {
+  return narrativeText(value) || fallback;
+}
+
+function readListField(value: unknown, fallback: readonly string[]): string[] {
+  const parsedList = narrativeList(value);
+  return parsedList.length > 0 ? parsedList : [...fallback];
+}
+
+function readListSectionFields(
+  parsed: Record<string, unknown>,
+  fallback: Partial<ResolvedAdventure>,
+) {
+  return {
+    threats: readListField(parsed.threats, fallback.threats ?? []),
+    discoveries: readListField(parsed.discoveries, fallback.discoveries ?? []),
+    complications: readListField(
+      parsed.complications,
+      fallback.complications ?? [],
+    ),
+    rewards: readListField(parsed.rewards, fallback.rewards ?? []),
+    outcomes: readListField(parsed.outcomes, fallback.outcomes ?? []),
+    hooks: readListField(parsed.hooks, fallback.hooks ?? []),
+  };
+}
+
+function buildRenderableInput(
+  parsed: Record<string, unknown>,
+  title: string,
+  summary: string,
+  genre: string,
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+  fallback: Partial<ResolvedAdventure>,
+): RenderAdventureDocumentInput {
+  return {
+    title,
+    summary,
+    genre,
+    coldOpen: readStrField(parsed.coldOpen) || undefined,
+    initialSituation: readStrField(
+      parsed.initialSituation,
+      fallback.initialSituation ?? "",
+    ),
+    primaryObjective: readStrField(
+      parsed.primaryObjective,
+      fallback.primaryObjective ?? "",
+    ),
+    hiddenTruth: readStrField(parsed.hiddenTruth) || undefined,
+    midpointTurn: readStrField(parsed.midpointTurn) || undefined,
+    keyLocations: parseLocationInputs(
+      rawLocations,
+      fallback.keyLocations ?? [],
+    ),
+    npcs: parseNpcInputs(rawNpcs, fallback.npcRoles ?? []),
+    escalationBeats: parseEscalationInputs(parsed.escalationBeats),
+    climaxSetPieces: parseClimaxInputs(parsed.climaxSetPieces),
+    ...readListSectionFields(parsed, fallback),
+  };
+}
+
+function resolveScenarioGraph(
+  parsed: Record<string, unknown>,
+  baseOutput: PublicGeneratorOutput,
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+  scaleId: AdventureGeneratorOptions["scale"],
+) {
+  if (!hasStructuredLinks(rawLocations, rawNpcs)) {
+    return buildScenarioGraphFromMarkdown(baseOutput);
+  }
+  const scaleProfile = resolveAdventureScaleProfile(scaleId);
+  return buildScenarioGraphFromStages(
+    parsed,
+    { keyLocations: parsed.keyLocations, npcs: parsed.npcs },
+    {
+      discoveries: parsed.discoveries,
+      threats: parsed.threats,
+      climaxSetPieces: parsed.climaxSetPieces,
+      outcomes: parsed.outcomes,
+    },
+    scaleProfile,
+  );
+}
+
+function buildParsedAdventureOutput(
+  parsed: Record<string, unknown>,
+  title: string,
+  summary: string,
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+  options: AdventureGeneratorOptions,
+  foundation?: ResolvedAdventure,
+): PublicGeneratorOutput {
+  const themeId = options.themeId || "fantasy";
+  const genre = options.genre || themeIdToLabel[themeId] || "Classic Fantasy";
+  const input = buildRenderableInput(
+    parsed,
+    title,
+    summary,
+    genre,
+    rawLocations,
+    rawNpcs,
+    foundation ?? {},
+  );
+  const baseOutput = renderAdventureOutput(input);
+  const adventureGraph = resolveScenarioGraph(
+    parsed,
+    baseOutput,
+    rawLocations,
+    rawNpcs,
+    options.scale ?? foundation?.scale,
+  );
+  return {
+    ...baseOutput,
+    adventureGraph,
+  };
+}
+
 /**
  * Parse an AI JSON response for an Adventure concept, falling back to local generator on error.
  */
@@ -699,381 +1225,23 @@ export function parseAdventureResponseDetailed(
 ): AdventureParseResult {
   try {
     const parsed = parseFencedJson<Record<string, unknown>>(rawText);
-
-    const title =
-      typeof parsed.title === "string" && parsed.title.trim()
-        ? parsed.title.trim()
-        : "An Untitled Adventure";
-
-    const summary =
-      typeof parsed.summary === "string" && parsed.summary.trim()
-        ? parsed.summary.trim()
-        : "A campaign-ready adventure concept.";
-
-    const str = (v: unknown, fallback = "") => narrativeText(v) || fallback;
-    const list = (v: unknown, fallback: string[] = []) => {
-      const parsedList = narrativeList(v);
-      return parsedList.length > 0 ? parsedList : fallback;
-    };
-
-    // Check which narrative fields the model supplied.
-    const omitted = (
-      [
-        "throughline",
-        "initialSituation",
-        "primaryObjective",
-        "keyLocations",
-        "threats",
-        "discoveries",
-        "complications",
-        "outcomes",
-        "hooks",
-      ] as const
-    ).filter((k) => {
-      const listFields = [
-        "keyLocations",
-        "threats",
-        "discoveries",
-        "complications",
-        "outcomes",
-        "hooks",
-        "npcs",
-        "rewards",
-      ] as const;
-      if ((listFields as readonly string[]).includes(k)) {
-        return narrativeList(parsed[k]).length === 0;
-      }
-      return !narrativeText(parsed[k]);
-    });
-
-    const problems: string[] = [];
-    if (omitted.length > 0) {
-      problems.push(`missing required fields: ${omitted.join(", ")}`);
-    }
-
-    // Name fields to check for clichés.
-    const nameValues = [title];
+    const title = readStrField(parsed.title, "An Untitled Adventure");
+    const summary = readStrField(
+      parsed.summary,
+      "A campaign-ready adventure concept.",
+    );
     const rawNpcs = Array.isArray(parsed.npcs) ? parsed.npcs : [];
-    for (const npc of rawNpcs) {
-      if (npc && typeof npc === "object" && typeof npc.name === "string") {
-        nameValues.push(npc.name);
-      }
-    }
     const rawLocations = Array.isArray(parsed.keyLocations)
       ? parsed.keyLocations
       : [];
-    for (const loc of rawLocations) {
-      if (loc && typeof loc === "object" && typeof loc.name === "string") {
-        nameValues.push(loc.name);
-      }
-    }
-
-    const banned = bannedNamesIn(nameValues);
-    if (banned.length > 0) {
-      problems.push(`uses banned cliché names: ${banned.join(", ")}`);
-    }
-    const reused = bannedNamesIn(
-      nameValues,
-      avoidNamesExcludingContext(
-        options.avoidNames ?? [],
-        userSuppliedText(options),
-      ),
-    ).filter((n) => !banned.includes(n));
-    if (reused.length > 0) {
-      problems.push(
-        `reuses names already used elsewhere in this session: ${reused.join(", ")}`,
-      );
-    }
-
-    // 0. Seed fidelity: a user-supplied seed is binding.
-    problems.push(
-      ...seedFidelityProblems(
-        options.seed,
-        JSON.stringify(parsed),
-        `${parsed.summary ?? ""} ${parsed.primaryObjective ?? ""}`,
-      ),
+    const problems = collectResponseProblems(
+      parsed,
+      title,
+      rawLocations,
+      rawNpcs,
+      options,
     );
 
-    // 1. Programmatic Title vs. Environment Coherence Validation (Multi-Domain)
-    const titleLower = title.toLowerCase();
-    const fullTextLower = JSON.stringify(parsed).toLowerCase();
-    const environmentDomainRules = [
-      {
-        domain: "aquatic/flooding",
-        titleKeywords: [
-          "drowned",
-          "sunken",
-          "submerged",
-          "underwater",
-          "flooded",
-          "maritime",
-        ],
-        contextKeywords: [
-          "water",
-          "flood",
-          "river",
-          "sea",
-          "ocean",
-          "lake",
-          "drown",
-          "belfry",
-          "mere",
-          "rain",
-          "swamp",
-          "marsh",
-          "tide",
-          "ship",
-          "harbor",
-          "coastal",
-          "stream",
-        ],
-      },
-      {
-        domain: "mountain/alpine",
-        titleKeywords: [
-          "mountain",
-          "alpine",
-          "summit",
-          "peak",
-          "crag",
-          "cliff",
-          "glacier",
-          "pass",
-        ],
-        contextKeywords: [
-          "mountain",
-          "peak",
-          "crag",
-          "cliff",
-          "pass",
-          "glacier",
-          "altitude",
-          "gorge",
-          "ravine",
-          "granite",
-          "rock",
-          "slope",
-          "switchback",
-        ],
-      },
-      {
-        domain: "forest/wilds",
-        titleKeywords: [
-          "forest",
-          "jungle",
-          "sylvan",
-          "grove",
-          "thicket",
-          "canopy",
-          "timber",
-        ],
-        contextKeywords: [
-          "forest",
-          "tree",
-          "wood",
-          "jungle",
-          "grove",
-          "thicket",
-          "canopy",
-          "timber",
-          "leaf",
-          "bough",
-          "root",
-          "foliage",
-          "sylvan",
-        ],
-      },
-      {
-        domain: "desert/arid",
-        titleKeywords: ["desert", "dune", "arid", "wasteland", "sand"],
-        contextKeywords: [
-          "desert",
-          "sand",
-          "dune",
-          "arid",
-          "waste",
-          "heat",
-          "oasis",
-          "cactus",
-          "dust",
-          "barren",
-          "sun-baked",
-        ],
-      },
-      {
-        domain: "urban/city",
-        titleKeywords: [
-          "city",
-          "urban",
-          "metropolis",
-          "spire",
-          "borough",
-          "district",
-        ],
-        contextKeywords: [
-          "city",
-          "street",
-          "alley",
-          "market",
-          "plaza",
-          "court",
-          "building",
-          "inn",
-          "tavern",
-          "capital",
-          "urban",
-          "borough",
-          "district",
-          "tenement",
-        ],
-      },
-      {
-        domain: "subterranean/cavern",
-        titleKeywords: [
-          "subterranean",
-          "underdark",
-          "cavern",
-          "catacomb",
-          "chasm",
-          "tomb",
-          "vault",
-        ],
-        contextKeywords: [
-          "cave",
-          "cavern",
-          "subterranean",
-          "underground",
-          "tomb",
-          "catacomb",
-          "chasm",
-          "tunnel",
-          "shaft",
-          "mine",
-          "abyss",
-          "depths",
-        ],
-      },
-      {
-        domain: "arctic/frost",
-        titleKeywords: ["frost", "frozen", "arctic", "ice", "blizzard"],
-        contextKeywords: [
-          "frost",
-          "ice",
-          "snow",
-          "frozen",
-          "blizzard",
-          "winter",
-          "chill",
-          "glacier",
-          "rime",
-          "cold",
-          "freezing",
-        ],
-      },
-    ];
-
-    for (const rule of environmentDomainRules) {
-      const matchesTitle = rule.titleKeywords.some((term) =>
-        titleLower.includes(term),
-      );
-      if (matchesTitle) {
-        const matchesContext = rule.contextKeywords.some((term) =>
-          fullTextLower.includes(term),
-        );
-        if (!matchesContext) {
-          problems.push(
-            `Title '${title}' references ${rule.domain} keywords but the adventure context has no corresponding ${rule.domain} elements.`,
-          );
-        }
-      }
-    }
-
-    // 2. Programmatic Dilemma Presence Validation (Locations & NPCs)
-    let missingDilemmas = 0;
-    for (const loc of rawLocations) {
-      if (loc && typeof loc === "object") {
-        const d = (loc as Record<string, unknown>).dilemma;
-        if (typeof d !== "string" || !d.trim()) missingDilemmas++;
-      }
-    }
-    for (const npc of rawNpcs) {
-      if (npc && typeof npc === "object") {
-        const d = (npc as Record<string, unknown>).dilemma;
-        if (typeof d !== "string" || !d.trim()) missingDilemmas++;
-      }
-    }
-    if (missingDilemmas > 0) {
-      problems.push(
-        "keyLocations and npcs must each include a 'dilemma' field detailing a choice between competing priorities.",
-      );
-    }
-
-    // 3. Programmatic Ticking Clock Integration Validation
-    const summaryObjText =
-      `${parsed.summary ?? ""} ${parsed.primaryObjective ?? ""}`.toLowerCase();
-    const hasClockInObjective = CLOCK_TERMS.some((term) =>
-      summaryObjText.includes(term),
-    );
-    if (hasClockInObjective) {
-      const threatsCompText =
-        `${JSON.stringify(parsed.threats ?? "")} ${JSON.stringify(parsed.complications ?? "")}`.toLowerCase();
-      const integratesClock = CLOCK_TERMS.some((term) =>
-        threatsCompText.includes(term),
-      );
-      if (!integratesClock) {
-        problems.push(
-          "Primary objective deadline/clock must be integrated into threats or complications.",
-        );
-      }
-    }
-
-    // 4. Programmatic Destination Site Representation Validation
-    const objectiveText =
-      `${parsed.primaryObjective ?? ""} ${parsed.throughline ?? ""}`.toLowerCase();
-    const destinationKeywords = [
-      "hermitage",
-      "sanctuary",
-      "tomb",
-      "vault",
-      "shrine",
-      "bastion",
-      "fortress",
-      "citadel",
-      "parish",
-      "temple",
-      "ruins",
-      "court",
-      "haven",
-      "catacombs",
-      "monastery",
-      "keep",
-      "garrison",
-      "chamber",
-    ];
-    const mentionedDestinations = destinationKeywords.filter((term) =>
-      objectiveText.includes(term),
-    );
-    if (mentionedDestinations.length > 0) {
-      const locationNamesText = rawLocations
-        .map((loc) => {
-          if (typeof loc === "string") return loc;
-          if (loc && typeof loc === "object" && typeof loc.name === "string")
-            return loc.name;
-          return "";
-        })
-        .join(" ")
-        .toLowerCase();
-      const isRepresentedInLocations = mentionedDestinations.some((term) =>
-        locationNamesText.includes(term),
-      );
-      if (!isRepresentedInLocations) {
-        problems.push(
-          `The primary objective destination site ('${mentionedDestinations.join(", ")}') must be included as an explicit keyLocations card.`,
-        );
-      }
-    }
-
-    // Structural violations cause rejection.
     const structural = problems.filter(
       (p) => p.startsWith("uses banned") || p.startsWith("reuses names"),
     );
@@ -1085,193 +1253,16 @@ export function parseAdventureResponseDetailed(
       };
     }
 
-    const initialSituation = str(
-      parsed.initialSituation,
-      foundation?.initialSituation ?? "",
-    );
-    const primaryObjective = str(
-      parsed.primaryObjective,
-      foundation?.primaryObjective ?? "",
-    );
-
-    // keyLocations formatted as structured sub-bullets without emdashes
-    const keyLocations: string[] = (() => {
-      const rawLocs = Array.isArray(parsed.keyLocations)
-        ? parsed.keyLocations
-        : [];
-      const mapped = rawLocs
-        .map((loc: unknown) => {
-          if (typeof loc === "string")
-            return loc.replace(/\s*—\s*/g, ": ").trim();
-          if (loc && typeof loc === "object") {
-            const l = loc as Record<string, unknown>;
-            const name =
-              typeof l.name === "string"
-                ? l.name.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const desc =
-              typeof l.description === "string"
-                ? l.description.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const role =
-              typeof l.role === "string"
-                ? l.role.replace(/\s*—\s*/g, ": ").trim()
-                : typeof l.roleInScenario === "string"
-                  ? l.roleInScenario.replace(/\s*—\s*/g, ": ").trim()
-                  : "";
-            const relation =
-              typeof l.relation === "string"
-                ? l.relation.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const leverage =
-              typeof l.leverage === "string"
-                ? l.leverage.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const dilemma =
-              typeof l.dilemma === "string"
-                ? l.dilemma.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-
-            const subBullets: string[] = [];
-            if (role) subBullets.push(`  - **Role:** ${role}`);
-            if (relation) subBullets.push(`  - **Relation:** ${relation}`);
-            if (leverage) subBullets.push(`  - **Leverage:** ${leverage}`);
-            if (dilemma) subBullets.push(`  - **Dilemma:** ${dilemma}`);
-
-            const header = name && desc ? `**${name}**: ${desc}` : name || desc;
-            return subBullets.length > 0
-              ? `${header}\n${subBullets.join("\n")}`
-              : header;
-          }
-          return "";
-        })
-        .filter(Boolean);
-      return mapped.length > 0 ? mapped : (foundation?.keyLocations ?? []);
-    })();
-
-    // npcs formatted as structured sub-bullets without emdashes
-    const npcLines: string[] = (() => {
-      const rawNpcList = Array.isArray(parsed.npcs) ? parsed.npcs : [];
-      const mapped = rawNpcList
-        .map((npc: unknown) => {
-          if (typeof npc === "string")
-            return npc.replace(/\s*—\s*/g, ": ").trim();
-          if (npc && typeof npc === "object") {
-            const n = npc as Record<string, unknown>;
-            const name =
-              typeof n.name === "string"
-                ? n.name.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const role =
-              typeof n.role === "string"
-                ? n.role.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const goal =
-              typeof n.goal === "string"
-                ? n.goal.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const secret =
-              typeof n.secret === "string"
-                ? n.secret.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const relation =
-              typeof n.relationship === "string"
-                ? n.relationship.replace(/\s*—\s*/g, ": ").trim()
-                : typeof n.relation === "string"
-                  ? n.relation.replace(/\s*—\s*/g, ": ").trim()
-                  : "";
-            const leverage =
-              typeof n.leverage === "string"
-                ? n.leverage.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-            const dilemma =
-              typeof n.dilemma === "string"
-                ? n.dilemma.replace(/\s*—\s*/g, ": ").trim()
-                : "";
-
-            const subBullets: string[] = [];
-            if (relation) subBullets.push(`  - **Relation:** ${relation}`);
-            if (goal)
-              subBullets.push(
-                `  - **Wants:** ${goal.endsWith(".") ? goal : goal + "."}`,
-              );
-            if (secret) subBullets.push(`  - **Secret:** ${secret}`);
-            if (leverage) subBullets.push(`  - **Leverage:** ${leverage}`);
-            if (dilemma) subBullets.push(`  - **Dilemma:** ${dilemma}`);
-
-            const header = name && role ? `**${name}**: ${role}` : name || role;
-            return subBullets.length > 0
-              ? `${header}\n${subBullets.join("\n")}`
-              : header;
-          }
-          return "";
-        })
-        .filter(Boolean);
-      return mapped.length > 0 ? mapped : (foundation?.npcRoles ?? []);
-    })();
-
-    const threats = list(parsed.threats, foundation?.threats ?? []);
-    const discoveries = list(parsed.discoveries, foundation?.discoveries ?? []);
-    const complications = list(
-      parsed.complications,
-      foundation?.complications ?? [],
-    );
-    const rewards = list(parsed.rewards, foundation?.rewards ?? []);
-    const outcomes = list(parsed.outcomes, foundation?.outcomes ?? []);
-    const hooks = list(parsed.hooks, foundation?.hooks ?? []);
-
-    const themeId = options.themeId || "fantasy";
-    const genre = options.genre || themeIdToLabel[themeId] || "Classic Fantasy";
-
-    const content = [
-      `## Initial Situation`,
-      initialSituation,
-      ``,
-      `## Primary Objective & Pressure`,
-      primaryObjective,
-      ``,
-      keyLocations.length
-        ? `## Key Locations\n${formatList(keyLocations)}\n`
-        : "",
-      npcLines.length
-        ? `## Important NPCs & Factions\n${formatList(npcLines)}\n`
-        : "",
-      threats.length
-        ? `## Threats & Antagonists\n${formatList(threats)}\n`
-        : "",
-      discoveries.length
-        ? `## Clues, Secrets & Discoveries\n${formatList(discoveries)}`
-        : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const lore = [
-      complications.length
-        ? `### Complications & Escalating Pressures\n${formatList(complications)}\n`
-        : "",
-      rewards.length ? `### Rewards & Stakes\n${formatList(rewards)}\n` : "",
-      outcomes.length ? `### Possible Outcomes\n${formatList(outcomes)}\n` : "",
-      hooks.length ? `### Adventure Hooks\n${formatList(hooks)}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
-
     return {
-      output: {
-        type: "note",
-        kind: "adventure",
+      output: buildParsedAdventureOutput(
+        parsed,
         title,
         summary,
-        content,
-        lore,
-        labels: [
-          "adventure",
-          "event",
-          genre.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-        ],
-        status: "active",
-      },
+        rawLocations,
+        rawNpcs,
+        options,
+        foundation,
+      ),
       problems,
       rejected: false,
     };

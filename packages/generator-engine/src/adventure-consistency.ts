@@ -38,13 +38,16 @@ export type ConsistencyCheckId = (typeof CONSISTENCY_CHECKS)[number];
 /** Most revisions kept from one check, so it cannot rewrite the adventure. */
 export const MAX_REVISIONS = 6;
 /** Longest revised text kept. */
-export const MAX_REVISION_LENGTH = 700;
+export const MAX_REVISION_LENGTH = 900;
 
 const SITUATION_TARGETS = [
   "summary",
   "throughline",
+  "coldOpen",
   "initialSituation",
   "primaryObjective",
+  "hiddenTruth",
+  "midpointTurn",
 ] as const;
 
 const CONSEQUENCE_TARGETS = [
@@ -54,11 +57,36 @@ const CONSEQUENCE_TARGETS = [
   "rewards",
   "outcomes",
   "hooks",
+  "escalationBeats",
+  "climaxSetPieces",
 ] as const;
 
+const CONSEQUENCE_SUBFIELDS: Partial<
+  Record<(typeof CONSEQUENCE_TARGETS)[number], readonly string[]>
+> = {
+  escalationBeats: ["trigger", "consequence"],
+  climaxSetPieces: ["situation", "dynamicElements", "stakes"],
+};
+
 const CAST_TARGETS: Record<"keyLocations" | "npcs", readonly string[]> = {
-  keyLocations: ["description", "role", "relation", "leverage", "dilemma"],
-  npcs: ["role", "relation", "goal", "secret", "leverage", "dilemma"],
+  keyLocations: [
+    "description",
+    "hazard",
+    "role",
+    "relation",
+    "leverage",
+    "dilemma",
+  ],
+  npcs: [
+    "role",
+    "agenda",
+    "tactic",
+    "relation",
+    "goal",
+    "secret",
+    "leverage",
+    "dilemma",
+  ],
 };
 
 /** The three stage outputs the check reads and may revise. */
@@ -88,7 +116,7 @@ const text = (v: unknown): string => asString(v).trim();
 /** Where a target string points, or `null` when it is not revisable. */
 type Slot =
   | { part: "situation"; field: string }
-  | { part: "consequences"; list: string; index: number }
+  | { part: "consequences"; list: string; index: number; field: string }
   | {
       part: "cast";
       list: "keyLocations" | "npcs";
@@ -96,16 +124,31 @@ type Slot =
       field: string;
     };
 
-function parseTarget(target: string): Slot | null {
-  if ((SITUATION_TARGETS as readonly string[]).includes(target)) {
-    return { part: "situation", field: target };
-  }
-  const item = target.match(/^([a-zA-Z]+)\[(\d+)\](?:\.([a-zA-Z]+))?$/);
-  if (!item) return null;
-  const [, list, rawIndex, field] = item;
-  const index = Number(rawIndex);
-  if ((CONSEQUENCE_TARGETS as readonly string[]).includes(list) && !field) {
-    return { part: "consequences", list, index };
+function defaultConsequenceField(list: string): string {
+  if (list === "escalationBeats") return "consequence";
+  if (list === "climaxSetPieces") return "situation";
+  return "text";
+}
+
+function parseListSlot(
+  list: string,
+  index: number,
+  field: string | undefined,
+): Slot | null {
+  if ((CONSEQUENCE_TARGETS as readonly string[]).includes(list)) {
+    if (!field) {
+      return {
+        part: "consequences",
+        list,
+        index,
+        field: defaultConsequenceField(list),
+      };
+    }
+    const allowed =
+      CONSEQUENCE_SUBFIELDS[list as (typeof CONSEQUENCE_TARGETS)[number]];
+    return allowed && allowed.includes(field)
+      ? { part: "consequences", list, index, field }
+      : null;
   }
   if (
     (list === "keyLocations" || list === "npcs") &&
@@ -117,6 +160,15 @@ function parseTarget(target: string): Slot | null {
   return null;
 }
 
+function parseTarget(target: string): Slot | null {
+  if ((SITUATION_TARGETS as readonly string[]).includes(target)) {
+    return { part: "situation", field: target };
+  }
+  const item = target.match(/^([a-zA-Z]+)\[(\d+)\](?:\.([a-zA-Z]+))?$/);
+  if (!item) return null;
+  return parseListSlot(item[1]!, Number(item[2]), item[3]);
+}
+
 /** The current text at a slot, or `null` when the slot does not exist. */
 function readSlot(parts: AdventureParts, slot: Slot): string | null {
   if (slot.part === "situation") return text(parts.situation[slot.field]);
@@ -124,7 +176,7 @@ function readSlot(parts: AdventureParts, slot: Slot): string | null {
   const entries = asArray(source[slot.list]);
   if (slot.index >= entries.length) return null;
   const entry = asRecord(entries[slot.index]);
-  return text(slot.part === "cast" ? entry[slot.field] : entry.text);
+  return text(entry[slot.field]);
 }
 
 /** Proper nouns the adventure already uses; a revision may only use these. */
@@ -155,7 +207,7 @@ const SENTENCE_OPENERS =
   /^(?:after|as|because|before|if|meanwhile|once|when|while) /;
 
 function normalizeProperNoun(name: string): string {
-  return normName(name).replace(SENTENCE_OPENERS, "");
+  return normName(name.replace(/['’]s\b/gi, "")).replace(SENTENCE_OPENERS, "");
 }
 
 /** Whether a parsed model reply has the complete consistency-review shape. */
@@ -278,7 +330,7 @@ export function applyConsistencyRevisions(
     const source = slot.part === "cast" ? next.cast : next.consequences;
     const entries = asArray(source[slot.list]);
     const entry = { ...asRecord(entries[slot.index]) };
-    entry[slot.part === "cast" ? slot.field : "text"] = revised;
+    entry[slot.field] = revised;
     entries[slot.index] = entry;
     source[slot.list] = entries;
   }
@@ -299,11 +351,11 @@ Read it as the GM who has to run it, and test five things:
 4. timeline: Can the primary objective plausibly be achieved within its deadline or pressure?
 5. agency: Do the discoveries, leverage and dilemmas give the players enough information to make the crucial choices and to find more than one solution?
 
-Only revise material with an identifiable contradiction. Do not rewrite sections that work, do not add new places, people, objects or history, and do not rename anything. Each revision replaces the whole text of one field and must fix a check you marked as failing.
+Only revise material with an identifiable contradiction. Do not rewrite sections that work, do not add new places, people, objects or history, and do not rename or alter graph links (connectsTo, gatedBy, operatesAt, opposes, foundAt, opens, involves, location). Each revision replaces the whole text of one field and must fix a check you marked as failing.
 
 Revisable targets:
 - ${SITUATION_TARGETS.join(", ")}
-- ${CONSEQUENCE_TARGETS.map((l) => `${l}[i]`).join(", ")} (the entry's text)
+- ${CONSEQUENCE_TARGETS.map((l) => `${l}[i]`).join(", ")} (plus escalationBeats[i].trigger|consequence, climaxSetPieces[i].situation|dynamicElements|stakes)
 - keyLocations[i].${CAST_TARGETS.keyLocations.join("|")}
 - npcs[i].${CAST_TARGETS.npcs.join("|")}
 

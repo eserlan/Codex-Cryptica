@@ -1,0 +1,408 @@
+import { describe, expect, it } from "vitest";
+import { resolveAdventureScaleProfile } from "./adventure-scale";
+import {
+  analyzeScenarioGraph,
+  buildScenarioGraphFromMarkdown,
+  buildScenarioGraphFromStages,
+  type AdventureScenarioGraph,
+} from "./adventure-scenario-graph";
+import type { PublicGeneratorOutput } from "../public-generator-types";
+
+describe("analyzeScenarioGraph", () => {
+  it("passes a branching multi-path graph with lock-before-key satisfied and 3-actor opposition web", () => {
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const graph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "The Sundering of Bellwatch",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Ash Pier",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "loc-1",
+          kind: "location",
+          title: "Sunken Observatory",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-2",
+          kind: "location",
+          title: "Glass Foundry",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-3",
+          kind: "location",
+          title: "Vault of Tides",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+          gatedBy: "Tide-Gate Cipher",
+          isCrucible: true,
+        },
+        {
+          id: "npc-0",
+          kind: "npc",
+          title: "Captain Vael",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          agenda: "Seize the vault",
+        },
+        {
+          id: "npc-1",
+          kind: "npc",
+          title: "Magister Orla",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+          agenda: "Seal the breach",
+        },
+        {
+          id: "npc-2",
+          kind: "npc",
+          title: "Broker Tovin",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+          agenda: "Auction the cipher",
+        },
+        {
+          id: "clue-0",
+          kind: "clue",
+          title: "Tide-Gate Cipher",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "outcome-0",
+          kind: "outcome",
+          title: "The Breach Is Sealed",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "loc-1", type: "leads_to" },
+        { from: "loc-0", to: "loc-2", type: "leads_to" },
+        { from: "loc-1", to: "loc-3", type: "leads_to" },
+        { from: "loc-2", to: "loc-3", type: "leads_to" },
+        { from: "loc-1", to: "clue-0", type: "holds_clue" },
+        { from: "loc-3", to: "clue-0", type: "requires" },
+        { from: "clue-0", to: "loc-3", type: "leads_to" },
+        { from: "loc-0", to: "npc-0", type: "leads_to" },
+        { from: "loc-1", to: "npc-1", type: "leads_to" },
+        { from: "loc-2", to: "npc-2", type: "leads_to" },
+        { from: "npc-0", to: "npc-1", type: "opposes" },
+        { from: "npc-1", to: "npc-2", type: "opposes" },
+        { from: "loc-3", to: "outcome-0", type: "resolves_to" },
+      ],
+    };
+
+    const analysis = analyzeScenarioGraph(graph, shortArc);
+    expect(analysis.hard).toEqual([]);
+    expect(analysis.soft).toEqual([]);
+    expect(analysis.unreachableNodeIds).toEqual([]);
+    expect(analysis.softlockCycles).toEqual([]);
+    expect(analysis.hasOppositionTriangleOrChain).toBe(true);
+    expect(analysis.distinctAgendas).toHaveLength(3);
+  });
+
+  it("rejects graphs where all entry locations are gated", () => {
+    const graph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "Locked Gate",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Sealed Keep",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+          gatedBy: "Silver Signet",
+        },
+      ],
+      edges: [{ from: "situation", to: "loc-0", type: "leads_to" }],
+    };
+
+    const analysis = analyzeScenarioGraph(graph);
+    expect(analysis.hard.some((h) => /entry/i.test(h))).toBe(true);
+  });
+
+  it("detects G \\ {L} lock-before-key softlock when key clue is inside gated location", () => {
+    const graph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "Softlock Test",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Harbour Pier",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "loc-1",
+          kind: "location",
+          title: "Inner Vault",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+          gatedBy: "Vault Key",
+          isCrucible: true,
+        },
+        {
+          id: "clue-0",
+          kind: "clue",
+          title: "Vault Key",
+          act: 3,
+          tier: "core",
+          detailState: "detailed",
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "loc-1", type: "leads_to" },
+        // Key clue is stored INSIDE the vault that requires it!
+        { from: "loc-1", to: "clue-0", type: "holds_clue" },
+        { from: "loc-1", to: "clue-0", type: "requires" },
+      ],
+    };
+
+    const analysis = analyzeScenarioGraph(graph);
+    expect(analysis.softlockCycles.length).toBeGreaterThan(0);
+    expect(analysis.hard.some((h) => /softlock|key-behind-lock/i.test(h))).toBe(
+      true,
+    );
+  });
+
+  it("flags single-path Crucible bottlenecks and insufficient faction opposition in Short Arc", () => {
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const graph: AdventureScenarioGraph = {
+      nodes: [
+        {
+          id: "situation",
+          kind: "situation",
+          title: "Linear Chain",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-0",
+          kind: "location",
+          title: "Outer Gate",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          isEntry: true,
+        },
+        {
+          id: "loc-1",
+          kind: "location",
+          title: "Narrow Bridge",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+        },
+        {
+          id: "loc-2",
+          kind: "location",
+          title: "Sanctum Heart",
+          act: 3,
+          tier: "crucible",
+          detailState: "detailed",
+          isCrucible: true,
+        },
+        {
+          id: "npc-0",
+          kind: "npc",
+          title: "Warden A",
+          act: 1,
+          tier: "entry",
+          detailState: "detailed",
+          agenda: "Hold gate",
+        },
+        {
+          id: "npc-1",
+          kind: "npc",
+          title: "Warden B",
+          act: 2,
+          tier: "core",
+          detailState: "detailed",
+          agenda: "Hold gate",
+        },
+      ],
+      edges: [
+        { from: "situation", to: "loc-0", type: "leads_to" },
+        { from: "loc-0", to: "loc-1", type: "leads_to" },
+        { from: "loc-1", to: "loc-2", type: "leads_to" },
+        { from: "loc-0", to: "npc-0", type: "leads_to" },
+        { from: "loc-1", to: "npc-1", type: "leads_to" },
+      ],
+    };
+
+    const analysis = analyzeScenarioGraph(graph, shortArc);
+    expect(
+      analysis.soft.some((s) => s.includes('opening "Sanctum Heart"')),
+    ).toBe(true);
+    expect(analysis.chokepointLocationIds).toContain("loc-1");
+    expect(analysis.hasOppositionTriangleOrChain).toBe(false);
+    expect(analysis.soft.some((s) => /agenda|oppos/i.test(s))).toBe(true);
+  });
+});
+
+describe("buildScenarioGraphFromStages & Phase 2 metadata", () => {
+  it("preserves act, tier, and detailState metadata on built nodes", () => {
+    const campaign = resolveAdventureScaleProfile(
+      "Campaign Arc (4-6 Sessions)",
+    );
+    const graph = buildScenarioGraphFromStages(
+      { title: "Skyfall Compact" },
+      {
+        keyLocations: [
+          {
+            name: "Dock Seven",
+            isEntry: true,
+            connectsTo: ["Cloud Bastion"],
+          },
+          {
+            name: "Cloud Bastion",
+            act: 4,
+            connectsTo: [],
+          },
+        ],
+        npcs: [
+          {
+            name: "Admiral Kess",
+            operatesAt: "Dock Seven",
+            opposes: "Broker Vane",
+            agenda: "Lock down the skyway",
+          },
+          {
+            name: "Broker Vane",
+            operatesAt: "Cloud Bastion",
+            opposes: "Admiral Kess",
+            agenda: "Sell the fleet codes",
+          },
+        ],
+      },
+      {
+        discoveries: [
+          {
+            title: "Encrypted Signal",
+            foundAt: ["Dock Seven"],
+            opens: "Cloud Bastion",
+          },
+        ],
+        climaxSetPieces: [
+          { title: "Storm Spire Duel", location: "Cloud Bastion" },
+        ],
+        outcomes: [{ title: "Skyway Freed", involves: ["Cloud Bastion"] }],
+      },
+      campaign,
+    );
+
+    const dock = graph.nodes.find((n) => n.title === "Dock Seven");
+    const bastion = graph.nodes.find((n) => n.title === "Cloud Bastion");
+    expect(dock).toMatchObject({
+      act: 1,
+      tier: "entry",
+      detailState: "detailed",
+    });
+    expect(bastion).toMatchObject({
+      act: 4,
+      tier: "crucible",
+      detailState: "detailed",
+    });
+    expect(
+      graph.edges.some(
+        (e) => e.type === "opposes" && e.from === "npc-0" && e.to === "npc-1",
+      ),
+    ).toBe(true);
+  });
+
+  it("infers semantic edges from legacy Markdown without adventureGraph", () => {
+    const legacy: PublicGeneratorOutput = {
+      type: "note",
+      kind: "adventure",
+      title: "The Salt-Toll Affidavit",
+      content: `## Initial Situation
+Curfew falls over The Weeping Salt-Bazaar.
+
+## Key Locations
+- **The Weeping Salt-Bazaar**: A tiered marketplace.
+  - **Connections:** Leads to The Sunken Wharf.
+- **The Sunken Wharf**: A flooded dock.
+
+## Important NPCs & Factions
+- **Magistrate Varos**: Chief inquisitor
+  - **Relation:** Hunts smugglers at The Sunken Wharf.
+
+## Threats & Antagonists
+- Inquisitors patrol The Weeping Salt-Bazaar.
+
+## Clues, Secrets & Discoveries
+- A manifest at The Sunken Wharf opens a path past the guard.`,
+      lore: `### Possible Outcomes
+- The affidavit is delivered from The Sunken Wharf.`,
+      labels: ["adventure"],
+      status: "active",
+    };
+
+    const graph = buildScenarioGraphFromMarkdown(legacy);
+    const wharf = graph.nodes.find((n) => n.title === "The Sunken Wharf");
+    const varos = graph.nodes.find((n) => n.title === "Magistrate Varos");
+    const clue = graph.nodes.find((n) => n.kind === "clue");
+    expect(wharf).toBeDefined();
+    expect(varos).toBeDefined();
+    expect(clue).toBeDefined();
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.from === wharf!.id && e.to === varos!.id && e.type === "leads_to",
+      ),
+    ).toBe(true);
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.from === wharf!.id && e.to === clue!.id && e.type === "holds_clue",
+      ),
+    ).toBe(true);
+  });
+});

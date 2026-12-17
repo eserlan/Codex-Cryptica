@@ -1,4 +1,7 @@
-import type { AdventureCanvasDocument } from "./adventure-graph-types";
+import type {
+  AdventureCanvasDocument,
+  AdventureNodeData,
+} from "./adventure-graph-types";
 import { calculateGraphLevels } from "../graph-flow-layout";
 
 export interface AdventureLayoutOptions {
@@ -6,6 +9,34 @@ export interface AdventureLayoutOptions {
   cardMinHeight?: number;
   gapX?: number;
   gapY?: number;
+}
+
+const HEIGHT_FIELDS: ReadonlyArray<keyof AdventureNodeData> = [
+  "hazard",
+  "agenda",
+  "tactic",
+  "role",
+  "wants",
+  "secret",
+  "leverage",
+  "dilemma",
+  "hiddenTruth",
+  "climaxSetPiece",
+];
+
+function estimateNodeHeight(
+  data: AdventureNodeData | undefined,
+  baseHeight: number,
+): number {
+  if (!data) return baseHeight;
+  let height = baseHeight;
+  if (data.description || data.summary) height += 40;
+  if (data.coldOpen) height += 24;
+  for (const field of HEIGHT_FIELDS) {
+    if (data[field]) height += 20;
+  }
+  if (data.escalationBeats?.length) height += 20;
+  return height;
 }
 
 export class AdventureFlowLayout {
@@ -39,6 +70,8 @@ export class AdventureFlowLayout {
       nodes: clonedDoc.nodes,
       edges: clonedDoc.edges,
       isRoot: (node) => node.type === "situation",
+      includeEdge: (edge) =>
+        edge.type !== "requires" && edge.type !== "opposes",
       minimumLevel: (node) => typeRanks[node.type] ?? 1,
       disconnectedLevel: (node) => typeRanks[node.type] ?? 1,
     });
@@ -62,17 +95,7 @@ export class AdventureFlowLayout {
       levelNodes.forEach((node, idx) => {
         const x = startX + idx * (this.cardWidth + this.gapX);
         node.position = { x, y: currentY };
-
-        // Estimate height based on data complexity
-        let estHeight = this.cardMinHeight;
-        if (node.data) {
-          if (node.data.description || node.data.summary) estHeight += 40;
-          if (node.data.role) estHeight += 20;
-          if (node.data.wants) estHeight += 20;
-          if (node.data.secret) estHeight += 20;
-          if (node.data.leverage) estHeight += 20;
-          if (node.data.dilemma) estHeight += 20;
-        }
+        const estHeight = estimateNodeHeight(node.data, this.cardMinHeight);
         if (estHeight > maxLevelHeight) {
           maxLevelHeight = estHeight;
         }

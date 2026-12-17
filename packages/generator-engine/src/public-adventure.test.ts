@@ -7,6 +7,8 @@ import {
   adventureConfig,
   generateAdventureLocal,
 } from "./public-adventure";
+import { analyzeScenarioGraph } from "./adventure/adventure-scenario-graph";
+import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import {
   getGenerator,
   isSupportedGenerator,
@@ -801,5 +803,111 @@ describe("campaign context", () => {
       "[HIGHEST PRIORITY — Campaign context",
     );
     expect(prompt.userMessage).toContain("GIVEN SITUATION");
+  });
+});
+
+describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
+  it("builds graph-first local adventures with valid invariants across all three scales", () => {
+    for (const scale of adventureConfig.scales) {
+      const profile = resolveAdventureScaleProfile(scale);
+      const out = generateAdventureLocal(
+        { genre: "Sci-Fi", scale },
+        seededRng(17),
+      );
+      expect(out.content).toContain("**Cold Open:**");
+      expect(out.content).toContain("**Set-Piece / Hazard:**");
+      expect(out.content).toContain("**Drive & Faction:**");
+      expect(out.content).toContain("**Active Move:**");
+      expect(out.lore).toContain("### Hidden Truth & Midpoint Turn");
+      expect(out.lore).toContain("### Escalation & Act Beats");
+      expect(out.lore).toContain("### Climax Crucible");
+      expect(out.adventureGraph).toBeDefined();
+
+      const locations = out.adventureGraph!.nodes.filter(
+        (n) => n.kind === "location",
+      );
+      const npcs = out.adventureGraph!.nodes.filter((n) => n.kind === "npc");
+      expect(locations).toHaveLength(profile.keyLocations.target);
+      expect(npcs).toHaveLength(profile.npcs.target);
+
+      const analysis = analyzeScenarioGraph(out.adventureGraph!, profile);
+      expect(analysis.hard).toEqual([]);
+      expect(analysis.softlockCycles).toEqual([]);
+    }
+  });
+
+  it("steers non-asset archetypes away from split-MacGuffin prompts and includes scale ambition", () => {
+    const prompt = buildAdventurePrompt({
+      genre: "Fantasy",
+      archetype: "Rebellion & Uprising",
+      scale: "Campaign Arc (4-6 Sessions)",
+    });
+    expect(prompt.userMessage).toContain("World-Tilting Epic Arc");
+    expect(prompt.userMessage).toContain("Non-asset dramatic premise");
+    expect(prompt.userMessage).toContain("coldOpen");
+    expect(prompt.userMessage).toContain("climaxSetPieces");
+  });
+
+  it("attaches adventureGraph to parsed legacy and Phase 1 AI responses", () => {
+    const legacy = parseAdventureResponseDetailed(VALID_AI_RESPONSE, {
+      genre: "Fantasy",
+    });
+    expect(legacy.rejected).toBe(false);
+    expect(legacy.output.adventureGraph).toBeDefined();
+    expect(legacy.output.adventureGraph!.nodes.length).toBeGreaterThan(0);
+
+    const modern = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        coldOpen: "Ash rains across the courtyard as the bell tolls twice.",
+        hiddenTruth: "The magistrate ordered the courier killed.",
+        midpointTurn: "The second faction burns the safehouse.",
+        keyLocations: [
+          {
+            name: "Courier's Lodging",
+            isEntry: true,
+            connectsTo: ["Magistrate's Court"],
+            description: "Smoke curls above a cooperage.",
+            hazard: "Collapsing loft stairs.",
+            leverage: "Bribe the cooper.",
+            dilemma: "Save the cooper or chase the assassin.",
+          },
+          {
+            name: "Magistrate's Court",
+            connectsTo: [],
+            description: "A fortified hall.",
+            hazard: "Locked portcullis.",
+            leverage: "Sewer grate key.",
+            dilemma: "Storm the doors or sneak below.",
+          },
+        ],
+        escalationBeats: [
+          {
+            phase: "Beat 1",
+            trigger: "Alarm sounds",
+            consequence: "Gates lock.",
+          },
+        ],
+        climaxSetPieces: [
+          {
+            title: "Trial Chamber Standoff",
+            location: "Magistrate's Court",
+            situation: "Both factions confront the party.",
+            dynamicElements: "Burning gallery.",
+            stakes: "Control of the city council.",
+          },
+        ],
+      }),
+      { genre: "Fantasy" },
+    );
+    expect(modern.rejected).toBe(false);
+    expect(modern.output.content).toContain("**Cold Open:**");
+    expect(modern.output.lore).toContain("### Hidden Truth & Midpoint Turn");
+    expect(modern.output.lore).toContain("### Climax Crucible");
+    expect(
+      modern.output.adventureGraph!.nodes.some(
+        (n) => n.title === "Magistrate's Court" && n.tier === "crucible",
+      ),
+    ).toBe(true);
   });
 });

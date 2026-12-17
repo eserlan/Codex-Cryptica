@@ -1,28 +1,17 @@
 /**
- * Staged Adventure Idea generation (#4135). Instead of one call that writes
- * the whole concept at once, the adventure is written in dependency order,
- * each stage seeing only the validated output of the stages before it:
+ * Staged Adventure Idea generation (#4135 + Phase 1 Graph-First Pipeline).
  *
- * 1. Situation: title, throughline, initial situation, the primary objective
- *    and where each objective asset is right now. A given situation and its
- *    deadline are binding.
- * 2. Places and people: the key locations and NPCs or factions, anchored to
- *    the situation. Every asset's place and holder must get its own card.
- * 3. Consequences: threats, discoveries, complications, rewards, outcomes and
- *    hooks, built only from what stages 1 and 2 established.
- * 4. Consistency check: the whole adventure is read back against antagonist
- *    logic, causality, resolution, timeline and player agency, and only text
- *    with an identified contradiction is revised (adventure-consistency.ts).
- *    It never fails the run: an unusable check keeps the adventure as written.
+ * Orchestrates Stages 1–4 in dependency order using `adventure-staged-prompts.ts`,
+ * `adventure-staged-checks.ts`, `adventure-scale.ts`, and `adventure-scenario-graph.ts`:
  *
- * Earlier stages are locked by construction: later stages return only their
- * own fields, so a retry cannot rename the objective or the cast. The result
- * goes through the one-pass parser, so rendering and the Adventure Canvas
- * converter see the same shape as before.
- *
- * An unusable stage resolves `null` and the caller runs the existing one-pass
- * route, which has its own local fallback. An abort throws; nothing partial
- * is returned.
+ * 1. Situation: coldOpen, title, throughline, initialSituation, primaryObjective,
+ *    hiddenTruth, midpointTurn, and conditional assets (`[]` for non-asset premises).
+ * 2. Cast & Graph: scale-matched keyLocations (with connectsTo, isEntry, gatedBy)
+ *    and NPCs/factions (with operatesAt, opposes, agenda, tactic).
+ * 3. Consequences & Crucible: threats, discoveries (foundAt/opens), escalationBeats,
+ *    climaxSetPieces, complications, rewards, outcomes, hooks — verified against
+ *    reachability, G \ {L} lock-before-key acyclicity, and Crucible redundancy.
+ * 4. Consistency check: refines prose while keeping graph links locked.
  */
 
 import {
@@ -33,7 +22,6 @@ import {
   type AdventureGeneratorOptions,
   type AdventurePrompt,
   parseAdventureResponseDetailed,
-  seedFidelityProblems,
   userSuppliedText,
 } from "./public-adventure";
 import { asArray, asRecord, asString } from "./llm-response-utils";
@@ -45,8 +33,6 @@ import {
   isConsistencyReviewReply,
   readConsistencyReview,
 } from "./adventure-consistency";
-import { normName, sameName } from "./adventure-name";
-import { bannedNamesIn } from "./naming-policy";
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { type Rng, defaultRng } from "./random-utils";
 import { StagedProgress, type StagedProgressStep } from "./staged-progress";
@@ -58,8 +44,31 @@ import {
   runCheckedStage,
   throwIfAborted,
 } from "./staged-runtime";
+import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
+import { buildScenarioGraphFromStages } from "./adventure/adventure-scenario-graph";
+import {
+  type CastCounts,
+  type ConsequenceCounts,
+  castMessage,
+  consequencesMessage,
+  situationMessage,
+} from "./adventure/adventure-staged-prompts";
+import {
+  assetsOf,
+  checkCast,
+  checkConsequences,
+  checkSituation,
+  distinctNames,
+} from "./adventure/adventure-staged-checks";
 
 export { sameName } from "./adventure-name";
+export {
+  checkSituation,
+  checkCast,
+  checkConsequences,
+  type CastCounts,
+  type ConsequenceCounts,
+};
 
 export type AdventureStageId = "situation" | "cast" | "consequences" | "review";
 
@@ -95,11 +104,6 @@ export interface AdventureStagedStats {
 }
 
 export interface AdventureConsistencyStats {
-  /**
-   * "revised": fixes were applied. "unchanged": nothing needed fixing, or no
-   * fix was valid. "kept-original": the fixes added a problem the
-   * one-pass checks had not reported, so the original was kept. "unavailable": the check gave no usable reply.
-   */
   result: "revised" | "unchanged" | "kept-original" | "unavailable";
   flaggedChecks: number;
   appliedRevisions: number;
@@ -127,386 +131,6 @@ export interface AdventureStagedResult {
 type Json = Record<string, unknown>;
 
 const text = (v: unknown): string => asString(v).trim();
-const texts = (v: unknown): string[] =>
-  asArray(v)
-    .map(text)
-    .filter((s) => s.length > 0);
-
-// ---------------------------------------------------------------------------
-// Names
-// ---------------------------------------------------------------------------
-
-const isKnown = (name: string, known: readonly string[]) =>
-  known.some((k) => sameName(name, k));
-
-function nameProblems(names: string[], avoid: string[]): string[] {
-  const problems: string[] = [];
-  const banned = bannedNamesIn(names);
-  if (banned.length > 0) {
-    problems.push(`uses banned cliché names: ${banned.join(", ")}`);
-  }
-  const reused = bannedNamesIn(names, avoid).filter((n) => !banned.includes(n));
-  if (reused.length > 0) {
-    problems.push(
-      `reuses names already used elsewhere in this session: ${reused.join(", ")}`,
-    );
-  }
-  return problems;
-}
-
-// ---------------------------------------------------------------------------
-// Validation (pure)
-// ---------------------------------------------------------------------------
-
-const SITUATION_FIELDS = [
-  "title",
-  "summary",
-  "throughline",
-  "initialSituation",
-  "primaryObjective",
-] as const;
-
-const ASSET_STATUSES = [
-  "essential",
-  "expendable",
-  "optional",
-  "secretly critical",
-];
-
-interface Asset {
-  name: string;
-  status: string;
-  place: string;
-  heldBy: string;
-}
-
-function assetsOf(situation: Json): Asset[] {
-  return asArray(situation.assets).map((a) => {
-    const r = asRecord(a);
-    return {
-      name: text(r.name),
-      status: text(r.status).toLowerCase(),
-      place: text(r.place),
-      heldBy: text(r.heldBy),
-    };
-  });
-}
-
-/** Distinct names, keeping the first spelling of each. */
-function distinctNames(names: string[]): string[] {
-  const out: string[] = [];
-  for (const n of names) if (n && !isKnown(n, out)) out.push(n);
-  return out;
-}
-
-/** Stage 1: the situation contract. */
-export function checkSituation(
-  d: Json,
-  options: AdventureGeneratorOptions,
-  avoid: string[],
-): DraftCheck {
-  const hard: string[] = [];
-  const soft: string[] = [];
-  const missing = SITUATION_FIELDS.filter((f) => !text(d[f]));
-  if (missing.length > 0) {
-    hard.push(`missing required fields: ${missing.join(", ")}`);
-  }
-  const assets = assetsOf(d);
-  assets.forEach((a, i) => {
-    if (!a.name || !a.place) {
-      hard.push(
-        `assets[${i}] needs a "name" and the "place" it is in right now`,
-      );
-    }
-    if (a.status && !ASSET_STATUSES.includes(a.status)) {
-      soft.push(
-        `assets[${i}] status "${a.status}" should be one of: ${ASSET_STATUSES.join(", ")}`,
-      );
-    }
-  });
-  if (distinctNames(assets.map((a) => a.place)).length > 3) {
-    hard.push(
-      "objective assets are spread over more than 3 places; use at most 3",
-    );
-  }
-  if (distinctNames(assets.map((a) => a.heldBy)).length > 3) {
-    hard.push("objective assets have more than 3 holders; use at most 3");
-  }
-  hard.push(...nameProblems([text(d.title)], avoid));
-  hard.push(
-    ...seedFidelityProblems(
-      options.seed,
-      JSON.stringify(d),
-      `${text(d.summary)} ${text(d.primaryObjective)}`,
-    ),
-  );
-  return { hard, soft };
-}
-
-/** How many locations and NPCs stage 2 is asked for. */
-export interface CastCounts {
-  locations: number;
-  npcs: number;
-}
-
-/** Stage 2: places and people, anchored to the situation's assets. */
-export function checkCast(
-  d: Json,
-  situation: Json,
-  avoid: string[],
-): DraftCheck {
-  const hard: string[] = [];
-  const soft: string[] = [];
-  const locations = asArray(d.keyLocations).map(asRecord);
-  const npcs = asArray(d.npcs).map(asRecord);
-
-  // The prompt asks for the drawn count; anything in range is accepted, so a
-  // near miss does not cost a retry.
-  for (const [label, n] of [
-    ["keyLocations", locations.length],
-    ["npcs", npcs.length],
-  ] as const) {
-    if (n < 2 || n > 3) hard.push(`write 2-3 ${label} (got ${n})`);
-  }
-
-  const incomplete = (
-    list: Json[],
-    label: string,
-    fields: readonly string[],
-  ) => {
-    list.forEach((item, i) => {
-      const gaps = fields.filter((f) => !text(item[f]));
-      if (gaps.length > 0) {
-        hard.push(`${label}[${i}] is missing: ${gaps.join(", ")}`);
-      }
-    });
-  };
-  incomplete(locations, "keyLocations", ["name", "description", "dilemma"]);
-  incomplete(npcs, "npcs", ["name", "role", "goal", "dilemma"]);
-
-  const locationNames = locations.map((l) => text(l.name)).filter(Boolean);
-  const npcNames = npcs.map((n) => text(n.name)).filter(Boolean);
-  const all = [...locationNames, ...npcNames];
-  // Exact names only: a faction named after its base ("Weir Mill Guild")
-  // is not a duplicate of the place ("Weir Mill").
-  const duplicates = all.filter(
-    (n, i) => all.findIndex((m) => normName(m) === normName(n)) !== i,
-  );
-  if (duplicates.length > 0) {
-    hard.push(
-      `each name must be distinct: ${[...new Set(duplicates)].join(", ")}`,
-    );
-  }
-
-  for (const asset of assetsOf(situation)) {
-    if (asset.place && !isKnown(asset.place, locationNames)) {
-      hard.push(
-        `"${asset.name}" is at "${asset.place}", which needs its own keyLocations card with that name`,
-      );
-    }
-    // A holder can be a person or a faction, and a faction may be written as
-    // a place it controls.
-    if (asset.heldBy && !isKnown(asset.heldBy, all)) {
-      hard.push(
-        `"${asset.name}" is held by "${asset.heldBy}", who needs their own npcs entry with that name`,
-      );
-    }
-  }
-  hard.push(...nameProblems(all, avoid));
-  return { hard, soft };
-}
-
-/** Each consequence list and its allowed range. Every entry must be grounded. */
-const CONSEQUENCE_LISTS = {
-  threats: { min: 1, max: 2 },
-  discoveries: { min: 2, max: 3 },
-  complications: { min: 2, max: 3 },
-  rewards: { min: 1, max: 3 },
-  outcomes: { min: 2, max: 3 },
-  hooks: { min: 2, max: 3 },
-} as const;
-
-type ConsequenceList = keyof typeof CONSEQUENCE_LISTS;
-
-export type ConsequenceCounts = Record<ConsequenceList, number>;
-
-const isConsequenceProblem = (problem: string) =>
-  problem.startsWith("Primary objective deadline/clock");
-
-/** Stage 3: consequences built only from what stages 1 and 2 established. */
-export function checkConsequences(
-  d: Json,
-  established: string[],
-  assembled: () => string[],
-): DraftCheck {
-  const hard: string[] = [];
-  const soft: string[] = [];
-  for (const [list, rule] of Object.entries(CONSEQUENCE_LISTS) as [
-    ConsequenceList,
-    (typeof CONSEQUENCE_LISTS)[ConsequenceList],
-  ][]) {
-    const entries = asArray(d[list]).map(asRecord);
-    if (entries.length < rule.min) {
-      hard.push(`write at least ${rule.min} ${list} (got ${entries.length})`);
-    } else if (entries.length > rule.max) {
-      soft.push(`write at most ${rule.max} ${list} (got ${entries.length})`);
-    }
-    entries.forEach((entry, i) => {
-      if (!text(entry.title) || !text(entry.text)) {
-        hard.push(`${list}[${i}] needs a "title" and a "text"`);
-      }
-      const involves = texts(entry.involves);
-      if (involves.length === 0) {
-        hard.push(
-          `${list}[${i}] should list in "involves" the established names it depends on`,
-        );
-      }
-      const unknown = involves.filter((n) => !isKnown(n, established));
-      if (unknown.length > 0) {
-        hard.push(
-          `${list}[${i}] involves ${unknown.map((n) => `"${n}"`).join(", ")}, which earlier stages never established; use only established places, people and assets`,
-        );
-      }
-    });
-  }
-  asArray(d.discoveries)
-    .map(asRecord)
-    .forEach((entry, i) => {
-      const opens = text(entry.opens);
-      if (!opens) {
-        hard.push(
-          `discoveries[${i}] needs "opens": the established place, person or route it opens up, or the decision it changes`,
-        );
-      } else if (!established.some((n) => isKnown(n, [opens]))) {
-        soft.push(
-          `discoveries[${i}] "opens" should name the established place, person or asset it leads to`,
-        );
-      }
-    });
-  if (hard.length > 0) return { hard, soft };
-
-  // Of the one-pass checks over the assembled document, only clock
-  // integration is this stage's to fix. The rest concern stages 1 and 2,
-  // which are locked by now, and are reported as remaining issues instead.
-  soft.push(...assembled().filter(isConsequenceProblem));
-  return { hard, soft };
-}
-
-// ---------------------------------------------------------------------------
-// Prompts
-// ---------------------------------------------------------------------------
-
-function stageMessage(
-  prompt: AdventurePrompt,
-  contextPrefix: string,
-  stage: string,
-  established: Json | null,
-  task: string,
-  schema: string,
-): string {
-  return `${contextPrefix}${prompt.briefing}
-
-${stage}
-${
-  established
-    ? `
-Established in earlier stages. This is fixed: use these names exactly, and do not change, rename or contradict any of it:
-${JSON.stringify(established, null, 2)}
-`
-    : ""
-}
-${task}
-
-Return ONLY a JSON object with exactly these fields, and no others:
-${schema}`;
-}
-
-function situationMessage(
-  prompt: AdventurePrompt,
-  contextPrefix: string,
-): string {
-  return stageMessage(
-    prompt,
-    contextPrefix,
-    "STAGE 1 OF 3: the situation.",
-    null,
-    `Write the situation that the rest of the adventure must build on. Later stages add places, people and consequences; here, establish only:
-- the title and a ONE-sentence throughline that governs everything else;
-- the initial situation: what is happening right now, who set it in motion, why it demands action now, and what role the player characters play;
-- ONE primary objective with explicit success conditions and the pressure that makes delay costly. Use a clock only when the pressure really is time; social, political or resource pressure needs none;
-- every objective asset (cargo, evidence, prisoners, relics, people to protect) with the named place it is in right now and who holds it, if anyone. Keep them to at most 3 places and 3 holders. If assets are split, say so in initialSituation too.`,
-    `{
-  "title": "Evocative, specific title for this adventure.",
-  "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
-  "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective.",
-  "initialSituation": "2-3 sentences, as described above.",
-  "primaryObjective": "One clear objective with explicit success conditions and the pressure that makes inaction costly.",
-  "assets": [
-    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now", "heldBy": "the named person or faction holding it, or empty" }
-  ]
-}`,
-  );
-}
-
-function castMessage(
-  prompt: AdventurePrompt,
-  contextPrefix: string,
-  situation: Json,
-  counts: CastCounts,
-): string {
-  return stageMessage(
-    prompt,
-    contextPrefix,
-    "STAGE 2 OF 3: places and people.",
-    situation,
-    `Write exactly ${counts.locations} key locations and exactly ${counts.npcs} important NPCs or factions, anchored to the established situation.
-- Every asset's "place" must be one of the key locations, using that exact name.
-- Every asset's "heldBy" must be one of the NPCs or factions, using that exact name.
-- Each one needs a role in this situation, a relation to another established element, leverage the players can use, and a dilemma between two legitimate priorities.
-- Do not write threats, clues, complications or outcomes yet.`,
-    `{
-  "keyLocations": [
-    { "name": "", "description": "2 sentences: physical description and atmosphere.", "role": "", "relation": "", "leverage": "", "dilemma": "" }
-  ],
-  "npcs": [
-    { "name": "", "role": "", "relation": "", "goal": "What they want, specific and actionable", "secret": "", "leverage": "", "dilemma": "" }
-  ]
-}`,
-  );
-}
-
-function consequencesMessage(
-  prompt: AdventurePrompt,
-  contextPrefix: string,
-  established: Json,
-  counts: ConsequenceCounts,
-): string {
-  return stageMessage(
-    prompt,
-    contextPrefix,
-    "STAGE 3 OF 3: playable consequences.",
-    established,
-    `Write ${counts.threats} threats, ${counts.discoveries} discoveries, ${counts.complications} complications, ${counts.rewards} rewards, ${counts.outcomes} possible outcomes and ${counts.hooks} hooks, using only what is established above.
-- Every entry must grow out of the established situation, places, people and assets. Do not introduce a new critical place, person or object now.
-- In "involves", list the established names the entry depends on, spelled exactly as above. Leave out the player characters.
-- Each discovery's "opens" names the established place, person or route it opens up, or the decision it changes.
-- If the primary objective carries a clock, the threats or complications must use it.
-- Complications add decisions, costs or shifted relationships, not just difficulty.
-- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.`,
-    `{
-  "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party", "involves": [""] }],
-  "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "opens": "", "involves": [""] }],
-  "complications": [{ "title": "", "text": "1-2 sentences", "involves": [""] }],
-  "rewards": [{ "title": "", "text": "1 sentence, proportionate to the stakes", "involves": [""] }],
-  "outcomes": [{ "title": "", "text": "2-3 sentences: a different world end-state", "involves": [""] }],
-  "hooks": [{ "title": "", "text": "1-2 sentences: why a particular party would engage", "involves": [""] }]
-}`,
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Assembly
-// ---------------------------------------------------------------------------
 
 /** A consequence entry in the one-pass list format: "**Title**: text". */
 function entryLines(v: unknown): string[] {
@@ -530,12 +154,21 @@ export function assembleAdventure(
     title: text(situation.title),
     summary: text(situation.summary),
     throughline: text(situation.throughline),
+    ...(text(situation.coldOpen) ? { coldOpen: text(situation.coldOpen) } : {}),
     initialSituation: text(situation.initialSituation),
     primaryObjective: text(situation.primaryObjective),
+    ...(text(situation.hiddenTruth)
+      ? { hiddenTruth: text(situation.hiddenTruth) }
+      : {}),
+    ...(text(situation.midpointTurn)
+      ? { midpointTurn: text(situation.midpointTurn) }
+      : {}),
     keyLocations: asArray(cast.keyLocations),
     npcs: asArray(cast.npcs),
     threats: entryLines(consequences.threats),
     discoveries: entryLines(consequences.discoveries),
+    escalationBeats: asArray(consequences.escalationBeats),
+    climaxSetPieces: asArray(consequences.climaxSetPieces),
     complications: entryLines(consequences.complications),
     rewards: entryLines(consequences.rewards),
     outcomes: entryLines(consequences.outcomes),
@@ -561,10 +194,6 @@ function establishedNames(
   ]);
 }
 
-// ---------------------------------------------------------------------------
-// Runner
-// ---------------------------------------------------------------------------
-
 const PROGRESS_STEPS: ReadonlyArray<{ id: AdventureStageId; label: string }> = [
   { id: "situation", label: "Situation, objective and stakes" },
   { id: "cast", label: "Places, people and factions" },
@@ -575,7 +204,6 @@ const PROGRESS_STEPS: ReadonlyArray<{ id: AdventureStageId; label: string }> = [
 interface RunState {
   stats: AdventureStagedStats;
   progress: StagedProgress<AdventureStageId>;
-  /** The system instruction every call uses. */
   system: string;
 }
 
@@ -595,7 +223,8 @@ function runStage(
   );
 }
 
-const clampCount = (n: number) => Math.min(3, Math.max(2, n));
+const clampRange = (n: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, n));
 
 /**
  * Run the staged route. Resolves `null` when a stage is unusable or the
@@ -631,6 +260,9 @@ async function runStaged(
   const rng = deps.rng ?? defaultRng;
   const prefix = deps.contextPrefix ? `${deps.contextPrefix}\n\n` : "";
   const resolved = prompt.resolved;
+  const scaleProfile = resolveAdventureScaleProfile(
+    options.scale ?? resolved.scale,
+  );
   const run: RunState = {
     stats,
     progress: new StagedProgress(PROGRESS_STEPS, deps.onProgress),
@@ -652,40 +284,48 @@ async function runStaged(
     run,
     "situation",
     system,
-    situationMessage(prompt, prefix),
-    (d) => checkSituation(d, options, avoid),
+    situationMessage(prompt, prefix, options, scaleProfile),
+    (d) => checkSituation(d, options, avoid, scaleProfile),
   );
   if (!situation) return stop("situation");
   const contract = situation.data;
 
   const assets = assetsOf(contract);
   const counts: CastCounts = {
-    locations: clampCount(
+    locations: clampRange(
       Math.max(
-        resolved.keyLocations.length,
+        scaleProfile.keyLocations.target,
         distinctNames(assets.map((a) => a.place)).length,
       ),
+      scaleProfile.keyLocations.min,
+      scaleProfile.keyLocations.max,
     ),
-    npcs: clampCount(resolved.npcRoles.length),
+    npcs: clampRange(
+      scaleProfile.npcs.target,
+      scaleProfile.npcs.min,
+      scaleProfile.npcs.max,
+    ),
   };
   const cast = await runStage(
     deps,
     run,
     "cast",
     system,
-    castMessage(prompt, prefix, contract, counts),
-    (d) => checkCast(d, contract, avoid),
+    castMessage(prompt, prefix, contract, counts, scaleProfile),
+    (d) => checkCast(d, contract, avoid, scaleProfile),
   );
   if (!cast) return stop("cast");
 
   const established = establishedNames(contract, cast.data, options);
   const consequenceCounts: ConsequenceCounts = {
-    threats: Math.min(2, Math.max(1, resolved.threats.length)),
-    discoveries: clampCount(resolved.discoveries.length),
-    complications: clampCount(resolved.complications.length),
-    rewards: Math.min(3, Math.max(1, resolved.rewards.length)),
-    outcomes: clampCount(resolved.outcomes.length),
-    hooks: clampCount(resolved.hooks.length),
+    threats: scaleProfile.threats.target,
+    discoveries: scaleProfile.discoveries.target,
+    complications: scaleProfile.complications.target,
+    rewards: scaleProfile.rewards.target,
+    outcomes: scaleProfile.outcomes.target,
+    hooks: scaleProfile.hooks.target,
+    escalationBeats: scaleProfile.escalationBeats.target,
+    climaxSetPieces: scaleProfile.climaxSetPieces.target,
   };
   const consequences = await runStage(
     deps,
@@ -697,6 +337,7 @@ async function runStaged(
       prefix,
       { ...contract, ...cast.data },
       consequenceCounts,
+      scaleProfile,
     ),
     (d) =>
       checkConsequences(
@@ -709,6 +350,8 @@ async function runStaged(
             rng,
             resolved,
           ).problems,
+        scaleProfile,
+        { situation: contract, cast: cast.data },
       ),
   );
   if (!consequences) return stop("consequences");
@@ -721,24 +364,30 @@ async function runStaged(
       cast: cast.data,
       consequences: consequences.data,
     },
-    (parts) =>
-      parseAdventureResponseDetailed(
+    (parts) => {
+      const parsed = parseAdventureResponseDetailed(
         JSON.stringify(
           assembleAdventure(parts.situation, parts.cast, parts.consequences),
         ),
         options,
         rng,
         resolved,
-      ),
+      );
+      if (!parsed.rejected) {
+        parsed.output.adventureGraph = buildScenarioGraphFromStages(
+          parts.situation,
+          parts.cast,
+          parts.consequences,
+          scaleProfile,
+        );
+      }
+      return parsed;
+    },
     `${prefix}${prompt.briefing}`,
     established,
   );
 }
 
-/**
- * Assemble the three stages, run the consistency check over the result and
- * keep its fixes only when they add no new problem to the adventure.
- */
 async function finishAdventure(
   deps: AdventureStagedDeps,
   run: RunState,
@@ -764,8 +413,6 @@ async function finishAdventure(
   );
   if (revised) {
     const candidate = assemble(revised);
-    // A fix that adds any problem the one-pass checks did not already
-    // report (a dropped seed deadline, a banned name) is not a fix.
     if (
       !candidate.rejected &&
       candidate.problems.every((p) => final.problems.includes(p))
@@ -780,11 +427,6 @@ async function finishAdventure(
   return final.output;
 }
 
-/**
- * The final consistency check: one call over the whole adventure. Resolves
- * the revised parts, or `null` when nothing changes. Never fails the run; an
- * unusable reply keeps the adventure as written. Cancellation propagates.
- */
 async function checkConsistency(
   deps: AdventureStagedDeps,
   run: RunState,
@@ -802,8 +444,6 @@ async function checkConsistency(
       const parsed = readJsonObject(raw);
       return parsed && isConsistencyReviewReply(parsed) ? parsed : null;
     },
-    // Retry once, like the writing stages, so one transient failure does
-    // not skip the check.
     { signal: deps.signal, attempts: 2 },
   );
   if (!reply) {

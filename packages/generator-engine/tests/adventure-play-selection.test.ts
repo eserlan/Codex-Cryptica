@@ -266,4 +266,48 @@ describe("selectAdventureForPlay", () => {
     expect(calls).toBe(1);
     expect(selected.origin.manualId).toBe("mocked-uuid-42");
   });
+
+  it("extracts only top-level location bullets so indented GM sub-bullets never leak to players", () => {
+    const draft = {
+      title: "The Spire of Glass",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Sirens wail as the sky-dock fractures.",
+        "## Primary Objective & Pressure",
+        "Reach the Spire Core before the tether snaps at midnight.",
+        "## Key Locations",
+        "- **Sky-Dock Seven**: A swaying iron pier above the clouds.\n  - **Set-Piece / Hazard:** Crosswinds sweep the catwalk.\n  - **Connections:** Leads to Spire Core.\n  - **Leverage:** Bribe the winch master for the emergency cable.\n  - **Dilemma:** Save the trapped crew or cut the line to slow pursuit.",
+        "- **Spire Core**: A humming glass chamber at the tower apex.\n  - **Set-Piece / Hazard:** Arcing lightning coils.\n  - **Connections:** Reached from Sky-Dock Seven.\n  - **Leverage:** Overload the stabilizing prism.\n  - **Dilemma:** Shatter the prism or let the city lose power.",
+        "## Important NPCs & Factions",
+        "- **Captain Vex**: Harbour warden\n  - **Secret & Leverage:** Sold the access codes.",
+        "## Threats & Antagonists",
+        "- **Sky-Corsairs**: Boarding skiffs closing fast.",
+      ].join("\n\n"),
+      lore: [
+        "### Hidden Truth & Midpoint Turn",
+        "The warden sabotaged the tether himself to cover a missing shipment.",
+        "### Climax Crucible",
+        "At the Spire Core, the tether snaps mid-negotiation unless anchored.",
+        "### Complications & Escalating Pressures",
+        "- Fog rolls across the lower decks.",
+        "### Possible Outcomes",
+        "- The Spire holds and the warden is exposed.",
+      ].join("\n\n"),
+    };
+
+    const selected = selectAdventureForPlay(draft, undefined, "clean-id");
+
+    expect(selected.playerVisible.startingLocations).toEqual([
+      "**Sky-Dock Seven**: A swaying iron pier above the clouds.",
+      "**Spire Core**: A humming glass chamber at the tower apex.",
+    ]);
+    const joinedLocations = selected.playerVisible.startingLocations.join("\n");
+    expect(joinedLocations).not.toContain("Leverage:");
+    expect(joinedLocations).not.toContain("Dilemma:");
+    expect(joinedLocations).not.toContain("Set-Piece / Hazard:");
+    expect(joinedLocations).not.toContain("Connections:");
+    expect(selected.gmOnly.truth).toContain("Hidden Truth & Midpoint Turn");
+    expect(selected.gmOnly.truth).toContain("sabotaged the tether himself");
+    expect(selected.gmOnly.ifInvestigated).toContain("Climax Crucible");
+  });
 });

@@ -67,21 +67,34 @@ function findSection(
   return undefined;
 }
 
-function extractItemsOrLines(body: string | undefined): string[] {
+function extractLines(
+  body: string | undefined,
+  topLevelOnly: boolean,
+): string[] {
   if (!body) return [];
-  const bulletLines = body
-    .split("\n")
-    .map((line) => line.trim())
+  const normalized = body.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  const bulletLines = (topLevelOnly ? lines : lines.map((line) => line.trim()))
     .filter((line) => /^[-*]\s+/.test(line))
     .map((line) => line.replace(/^[-*]\s+/, "").trim())
     .filter(Boolean);
 
   if (bulletLines.length > 0) return bulletLines;
 
-  return body
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  return lines.map((line) => line.trim()).filter(Boolean);
+}
+
+/**
+ * Extract only top-level markdown bullets (zero leading indentation) so
+ * indented GM sub-bullets (`  - **Leverage:**`, `  - **Dilemma:**`, etc.)
+ * never leak into player-visible location lists.
+ */
+function extractTopLevelBullets(body: string | undefined): string[] {
+  return extractLines(body, true);
+}
+
+function extractItemsOrLines(body: string | undefined): string[] {
+  return extractLines(body, false);
 }
 
 export function selectAdventureForPlay(
@@ -124,6 +137,12 @@ export function selectAdventureForPlay(
     "secrets",
     "discoveries",
   ]);
+  const hiddenTruthSection =
+    findSection(loreSections, ["hidden truth", "midpoint turn"]) ??
+    findSection(contentSections, ["hidden truth", "midpoint turn"]);
+  const climaxSection =
+    findSection(loreSections, ["climax crucible", "climax"]) ??
+    findSection(contentSections, ["climax crucible", "climax"]);
   const complications = findSection(loreSections, ["complications"]);
   const rewards = findSection(loreSections, ["rewards", "stakes"]);
   const outcomes = findSection(loreSections, ["outcomes"]);
@@ -136,12 +155,15 @@ export function selectAdventureForPlay(
     "key locations",
     "locations",
   ]);
-  const startingLocations = extractItemsOrLines(keyLocationsBody);
+  const startingLocations = extractTopLevelBullets(keyLocationsBody);
 
   const npcsBody = findSection(contentSections, ["npcs", "factions"]);
   const npcsAndFactions = extractItemsOrLines(npcsBody);
 
   const truthParts = [
+    hiddenTruthSection
+      ? `Hidden Truth & Midpoint Turn: ${hiddenTruthSection}`
+      : "",
     `Threats: ${threats}`,
     discoveries ? `Discoveries: ${discoveries}` : "",
     complications ? `Complications: ${complications}` : "",
@@ -150,6 +172,7 @@ export function selectAdventureForPlay(
 
   const investigatedParts = [
     `Possible Outcomes: ${outcomes}`,
+    climaxSection ? `Climax Crucible: ${climaxSection}` : "",
     rewards ? `Rewards & Stakes: ${rewards}` : "",
   ].filter(Boolean);
   const ifInvestigated = clampText(investigatedParts.join("\n\n"), 600);

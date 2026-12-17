@@ -342,3 +342,199 @@ describe("consistencyTask", () => {
     expect(task).toContain("Recover the assay before the audit at dawn.");
   });
 });
+
+describe("Phase 1 consistency targets and graph-link locking", () => {
+  const PHASE1_PARTS: AdventureParts = {
+    situation: {
+      ...PARTS.situation,
+      coldOpen: "Ash falls over the Weir Mill as alarm bells ring.",
+      hiddenTruth: "Oren Pell forged the assay himself.",
+      midpointTurn: "The ferry folk blockade the ford.",
+    },
+    cast: {
+      keyLocations: [
+        {
+          name: "Weir Mill",
+          isEntry: true,
+          connectsTo: ["Lantern Toll-House"],
+          gatedBy: "",
+          description: "Wet stone.",
+          hazard: "Slick millrace catwalks.",
+          dilemma: "Speed or stealth.",
+        },
+      ],
+      npcs: [
+        {
+          name: "Oren Pell",
+          operatesAt: "Weir Mill",
+          opposes: "Mira Tallow",
+          role: "Guildmaster",
+          agenda: "Hold the ford toll",
+          tactic: "Bribes the watch captain",
+          goal: "Keep the toll",
+        },
+      ],
+    },
+    consequences: {
+      ...PARTS.consequences,
+      escalationBeats: [
+        {
+          phase: "Act I",
+          trigger: "Bell tolls",
+          consequence: "Gates lock.",
+          involves: ["Weir Mill"],
+        },
+      ],
+      climaxSetPieces: [
+        {
+          title: "Sluice Gate Standoff",
+          location: "Weir Mill",
+          situation: "Water surges through the mill.",
+          dynamicElements: "Rising floodwater.",
+          stakes: "Who holds the assay.",
+          involves: ["Weir Mill", "Oren Pell"],
+        },
+      ],
+    },
+  };
+
+  const PHASE1_VOCAB = adventureVocabulary(PHASE1_PARTS);
+
+  it("bumps MAX_REVISION_LENGTH to 900", () => {
+    expect(MAX_REVISION_LENGTH).toBe(900);
+  });
+
+  it("accepts revisions to new Phase 1 prose fields and rejects graph-link fields", () => {
+    const r = readConsistencyReview(
+      {
+        checks: failing("antagonist", "causality", "agency"),
+        revisions: [
+          {
+            fixes: "agency",
+            target: "coldOpen",
+            text: "Smoke pours from Weir Mill as bells ring.",
+          },
+          {
+            fixes: "causality",
+            target: "hiddenTruth",
+            text: "Oren Pell burned the original deed.",
+          },
+          {
+            fixes: "causality",
+            target: "midpointTurn",
+            text: "The toll-house floods at dusk.",
+          },
+          {
+            fixes: "agency",
+            target: "keyLocations[0].hazard",
+            text: "Rotting sluice planks buckle underfoot.",
+          },
+          {
+            fixes: "antagonist",
+            target: "npcs[0].agenda",
+            text: "Monopolize every crossing on the ford.",
+          },
+          {
+            fixes: "antagonist",
+            target: "npcs[0].tactic",
+            text: "Deploys armed ferrymen to Weir Mill.",
+          },
+          {
+            fixes: "causality",
+            target: "escalationBeats[0]",
+            text: "The millrace floods before dawn.",
+          },
+          {
+            fixes: "agency",
+            target: "climaxSetPieces[0]",
+            text: "Oren Pell corners the party above the sluice.",
+          },
+          // Locked graph topology fields must be dropped
+          {
+            fixes: "causality",
+            target: "keyLocations[0].connectsTo",
+            text: "Nowhere",
+          },
+          {
+            fixes: "causality",
+            target: "keyLocations[0].gatedBy",
+            text: "New Lock",
+          },
+          {
+            fixes: "antagonist",
+            target: "npcs[0].operatesAt",
+            text: "Elsewhere",
+          },
+          { fixes: "antagonist", target: "npcs[0].opposes", text: "Nobody" },
+          {
+            fixes: "agency",
+            target: "climaxSetPieces[0].location",
+            text: "Other Place",
+          },
+        ],
+      },
+      PHASE1_PARTS,
+      PHASE1_VOCAB,
+    );
+
+    expect(r.revisions.map((x) => x.target)).toEqual([
+      "coldOpen",
+      "hiddenTruth",
+      "midpointTurn",
+      "keyLocations[0].hazard",
+      "npcs[0].agenda",
+      "npcs[0].tactic",
+    ]);
+    expect(
+      r.dropped.some((d) => d.includes("keyLocations[0].connectsTo")),
+    ).toBe(true);
+    expect(r.dropped.some((d) => d.includes("npcs[0].opposes"))).toBe(true);
+    expect(
+      r.dropped.some((d) => d.includes("climaxSetPieces[0].location")),
+    ).toBe(true);
+
+    const applied = applyConsistencyRevisions(PHASE1_PARTS, r.revisions);
+    expect(applied.situation.coldOpen).toBe(
+      "Smoke pours from Weir Mill as bells ring.",
+    );
+    expect((applied.cast.npcs as Record<string, unknown>[])[0].tactic).toBe(
+      "Deploys armed ferrymen to Weir Mill.",
+    );
+
+    const beatCheck = readConsistencyReview(
+      {
+        checks: failing("causality", "agency"),
+        revisions: [
+          {
+            fixes: "causality",
+            target: "escalationBeats[0]",
+            text: "The millrace floods before dawn.",
+          },
+          {
+            fixes: "agency",
+            target: "climaxSetPieces[0]",
+            text: "Oren Pell corners the party above the sluice.",
+          },
+        ],
+      },
+      PHASE1_PARTS,
+      PHASE1_VOCAB,
+    );
+    expect(beatCheck.revisions.map((x) => x.target)).toEqual([
+      "escalationBeats[0]",
+      "climaxSetPieces[0]",
+    ]);
+    const beatApplied = applyConsistencyRevisions(
+      PHASE1_PARTS,
+      beatCheck.revisions,
+    );
+    expect(
+      (beatApplied.consequences.escalationBeats as Record<string, unknown>[])[0]
+        .consequence,
+    ).toBe("The millrace floods before dawn.");
+    expect(
+      (beatApplied.consequences.climaxSetPieces as Record<string, unknown>[])[0]
+        .situation,
+    ).toBe("Oren Pell corners the party above the sluice.");
+  });
+});

@@ -42,6 +42,18 @@ export interface AdventureNodeData {
   dilemma?: string;
   wants?: string;
   secret?: string;
+  act?: 1 | 2 | 3 | 4;
+  tier?: "entry" | "core" | "crucible";
+  detailState?: "detailed" | "horizon";
+  hazard?: string;
+  agenda?: string;
+  tactic?: string;
+  coldOpen?: string;
+  hiddenTruth?: string;
+  midpointTurn?: string;
+  escalationBeats?: string[];
+  climaxSetPiece?: string;
+  gatedBy?: string;
   /** Optional linked Codex Cryptica vault entity ID. */
   entityId?: string;
   /** Optional linked vault entity category (e.g. 'location', 'concept', 'character', 'faction'). */

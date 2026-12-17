@@ -18,8 +18,12 @@ function adventureResponse(title: string) {
     title,
     summary: "A courier carries evidence that could change the city.",
     throughline: "Find the courier before the factions do.",
+    coldOpen:
+      "Rain lashes the Copper Market as a courier vanishes into the alley.",
     initialSituation: "A courier has vanished near the old market.",
     primaryObjective: "Find the courier before sunset.",
+    hiddenTruth: "The magistrate ordered the courier intercepted.",
+    midpointTurn: "Rival agents seal the market gates.",
     keyLocations: [
       "The crowded Copper Market, where the courier was last seen.",
       {
@@ -326,17 +330,28 @@ describe("generator engine modules", () => {
   });
 
   describe("staged adventure generation", () => {
-    const location = (name: string) => ({
+    const location = (
+      name: string,
+      extra: { isEntry?: boolean; connectsTo?: string[] } = {},
+    ) => ({
       name,
+      isEntry: extra.isEntry ?? false,
+      connectsTo: extra.connectsTo ?? [],
+      gatedBy: "",
       description: "Lamplit stone.",
+      hazard: "Slick cobblestones above the canal.",
       role: "r",
       relation: "rel",
       leverage: "l",
       dilemma: "Speed or stealth.",
     });
-    const npc = (name: string) => ({
+    const npc = (name: string, operatesAt: string, opposes: string) => ({
       name,
+      operatesAt,
+      opposes,
       role: "Fence",
+      agenda: `Agenda of ${name}`,
+      tactic: "Bribes dock watchmen.",
       relation: "rel",
       goal: "Get paid",
       secret: "s",
@@ -365,34 +380,170 @@ describe("generator engine modules", () => {
           title: "The Copper Ledger",
           summary: "A courier carries a ledger.",
           throughline: "A fence hid the ledger before sunset.",
+          coldOpen: "Lanterns flare at Copper Market as bells sound.",
           initialSituation: "The ledger is at the Copper Market.",
           primaryObjective: "Recover the ledger before sunset.",
+          hiddenTruth: "Iko Brand sold the route to both sides.",
+          midpointTurn: "The harbor gates lock early.",
           assets: [
             { name: "Ledger", status: "essential", place: "Copper Market" },
           ],
         };
       }
+      const isCampaign = message.includes("Campaign Arc");
       if (message.includes("STAGE 2 OF 3")) {
+        if (isCampaign) {
+          return {
+            keyLocations: [
+              location("Copper Market", {
+                isEntry: true,
+                connectsTo: ["Salt Stair", "Bell Wharf"],
+              }),
+              location("Salt Stair", {
+                connectsTo: ["Bell Wharf", "Iron Vault"],
+              }),
+              location("Bell Wharf", { connectsTo: ["Iron Vault"] }),
+              location("Iron Vault", { connectsTo: [] }),
+            ],
+            npcs: [
+              npc("Mara Venn", "Copper Market", "Iko Brand"),
+              npc("Iko Brand", "Salt Stair", "Tamsin Rook"),
+              npc("Tamsin Rook", "Bell Wharf", "Corvus Pike"),
+              npc("Corvus Pike", "Iron Vault", "Sera Holt"),
+              npc("Sera Holt", "Copper Market", "Mara Venn"),
+            ],
+          };
+        }
         return {
-          keyLocations: [location("Copper Market"), location("Salt Stair")],
-          npcs: [npc("Mara Venn"), npc("Iko Brand")],
+          keyLocations: [
+            location("Copper Market", {
+              isEntry: true,
+              connectsTo: ["Salt Stair", "Bell Wharf"],
+            }),
+            location("Salt Stair", { connectsTo: ["Bell Wharf"] }),
+            location("Bell Wharf", { connectsTo: [] }),
+          ],
+          npcs: [
+            npc("Mara Venn", "Copper Market", "Iko Brand"),
+            npc("Iko Brand", "Salt Stair", "Tamsin Rook"),
+            npc("Tamsin Rook", "Bell Wharf", "Mara Venn"),
+          ],
         };
       }
+      const targetSite = isCampaign ? "Iron Vault" : "Bell Wharf";
+      const discoveries = [
+        {
+          ...item("Coded Note"),
+          foundAt: ["Copper Market"],
+          opens: targetSite,
+        },
+        { ...item("Torn Map"), foundAt: ["Salt Stair"], opens: targetSite },
+        {
+          ...item("Dock Seal"),
+          foundAt: ["Copper Market"],
+          opens: "Bell Wharf",
+        },
+        ...(isCampaign
+          ? [
+              {
+                ...item("Bell Cipher"),
+                foundAt: ["Bell Wharf"],
+                opens: targetSite,
+              },
+            ]
+          : []),
+      ];
       return {
-        threats: [item("Rival Crew")],
-        discoveries: [
-          { ...item("Coded Note"), opens: "Copper Market" },
-          { ...item("Torn Map"), opens: "Salt Stair" },
+        threats: [
+          item("Rival Crew"),
+          item("Watch Sweep"),
+          ...(isCampaign ? [item("Harbour Seal")] : []),
         ],
-        complications: [item("Closing Bell"), item("Watch Patrol")],
+        discoveries,
+        escalationBeats: [
+          {
+            phase: "Act I",
+            trigger: "Bell rings",
+            consequence: "Gates close.",
+            involves: ["Mara Venn"],
+          },
+          {
+            phase: "Act II",
+            trigger: "Patrol sweep",
+            consequence: "Docks lock.",
+            involves: ["Iko Brand"],
+          },
+          {
+            phase: "Act III",
+            trigger: "Tide turns",
+            consequence: "Vault floods.",
+            involves: ["Tamsin Rook"],
+          },
+          ...(isCampaign
+            ? [
+                {
+                  phase: "Act IV",
+                  trigger: "Signal flare",
+                  consequence: "Showdown begins.",
+                  involves: ["Mara Venn"],
+                },
+              ]
+            : []),
+        ],
+        climaxSetPieces: [
+          {
+            title: "Crucible Showdown",
+            location: targetSite,
+            situation: "Rivals converge at the threshold.",
+            dynamicElements: "Flooding stairs.",
+            stakes: "Control of the ledger.",
+            involves: ["Mara Venn", targetSite],
+          },
+          ...(isCampaign
+            ? [
+                {
+                  title: "Wharf Ambush",
+                  location: "Bell Wharf",
+                  situation: "Guards seal the dock.",
+                  dynamicElements: "Burning barges.",
+                  stakes: "Escape route.",
+                  involves: ["Tamsin Rook", "Bell Wharf"],
+                },
+              ]
+            : []),
+        ],
+        complications: [
+          item("Closing Bell"),
+          item("Watch Patrol"),
+          ...(isCampaign ? [item("Tide Surge")] : []),
+        ],
         rewards: [
           {
             title: "Favour",
             text: "The magistrate owes you.",
             involves: ["Mara Venn"],
           },
+          {
+            title: "Pardon",
+            text: "Safe passage guaranteed.",
+            involves: ["Iko Brand"],
+          },
+          ...(isCampaign
+            ? [
+                {
+                  title: "Charter",
+                  text: "Dock rights.",
+                  involves: ["Tamsin Rook"],
+                },
+              ]
+            : []),
         ],
-        outcomes: [item("Ledger Exposed"), item("Ledger Burned")],
+        outcomes: [
+          item("Ledger Exposed"),
+          item("Ledger Burned"),
+          item("Council Split"),
+          ...(isCampaign ? [item("Harbour Rebuilt")] : []),
+        ],
         hooks: [
           { title: "Plea", text: "Mara begs.", involves: ["Mara Venn"] },
           {
@@ -400,6 +551,15 @@ describe("generator engine modules", () => {
             text: "A reward is posted.",
             involves: ["Iko Brand"],
           },
+          ...(isCampaign
+            ? [
+                {
+                  title: "Debt",
+                  text: "A favour comes due.",
+                  involves: ["Tamsin Rook"],
+                },
+              ]
+            : []),
         ],
       };
     }

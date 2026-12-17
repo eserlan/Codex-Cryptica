@@ -1,0 +1,199 @@
+/**
+ * Graph-First Stage 1–3 Prompt Builders for Adventure Generation (Phase 1).
+ */
+
+import type {
+  AdventureGeneratorOptions,
+  AdventurePrompt,
+} from "../public-adventure";
+import {
+  type AdventureScaleProfile,
+  buildActFraming,
+  buildPremiseAmbitionDirectives,
+  isAssetCentricPremise,
+} from "./adventure-scale";
+
+type Json = Record<string, unknown>;
+
+export interface CastCounts {
+  locations: number;
+  npcs: number;
+}
+
+export interface ConsequenceCounts {
+  threats: number;
+  discoveries: number;
+  complications: number;
+  rewards: number;
+  outcomes: number;
+  hooks: number;
+  escalationBeats: number;
+  climaxSetPieces: number;
+}
+
+function stageMessage(
+  prompt: AdventurePrompt,
+  contextPrefix: string,
+  stage: string,
+  established: Json | null,
+  task: string,
+  schema: string,
+): string {
+  return `${contextPrefix}${prompt.briefing}
+
+${stage}
+${
+  established
+    ? `
+Established in earlier stages. This is fixed: use these names exactly, and do not change, rename or contradict any of it:
+${JSON.stringify(established, null, 2)}
+`
+    : ""
+}
+${task}
+
+Return ONLY a JSON object with exactly these fields, and no others:
+${schema}`;
+}
+
+export function situationMessage(
+  prompt: AdventurePrompt,
+  contextPrefix: string,
+  options: AdventureGeneratorOptions,
+  profile: AdventureScaleProfile,
+): string {
+  const assetCentric = isAssetCentricPremise(
+    options.archetype ?? prompt.resolved.archetype,
+    options.seed,
+  );
+  const ambition = buildPremiseAmbitionDirectives(profile, {
+    genre: prompt.resolved.genre,
+    archetype: prompt.resolved.archetype,
+    seed: options.seed,
+  });
+
+  const assetGuidance = assetCentric
+    ? `- Every objective asset (cargo, evidence, prisoners, relics, VIPs) with the named place it is in right now and who holds it, if anyone. Keep them to at most ${profile.maxAssetPlaces} places and ${profile.maxAssetHolders} holders. If assets are split, state that allocation explicitly in initialSituation.`
+    : `- This premise is NOT a split-MacGuffin fetch quest: return "assets": [] unless the user's GIVEN SITUATION explicitly introduces physical custody items or captives to recover.`;
+
+  return stageMessage(
+    prompt,
+    contextPrefix,
+    "STAGE 1 OF 3: the situation.",
+    null,
+    `Write the situation that the rest of the adventure must build on.
+${ambition}
+
+Establish only:
+- the title and a ONE-sentence throughline that governs everything else;
+- "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary;
+- "initialSituation": who set events in motion, why inaction is fatal right now, and the party's stake;
+- ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars);
+- "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events;
+- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act;
+${assetGuidance}`,
+    `{
+  "title": "Evocative, specific title for this adventure.",
+  "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
+  "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective.",
+  "coldOpen": "2 vivid in-medias-res sentences putting the party straight into immediate tension.",
+  "initialSituation": "1-2 sentences establishing the inciting crisis and PC stake.",
+  "primaryObjective": "One clear objective with explicit success conditions and the pressure that makes inaction costly.",
+  "hiddenTruth": "The GM-only underlying truth beneath the crisis.",
+  "midpointTurn": "The irreversible escalation or reversal at the midpoint.",
+  "assets": [
+    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now", "heldBy": "the named person or faction holding it, or empty" }
+  ]
+}`,
+  );
+}
+
+export function castMessage(
+  prompt: AdventurePrompt,
+  contextPrefix: string,
+  situation: Json,
+  counts: CastCounts,
+  profile: AdventureScaleProfile,
+): string {
+  return stageMessage(
+    prompt,
+    contextPrefix,
+    "STAGE 2 OF 3: places, people and scenario graph.",
+    situation,
+    `Write ${counts.locations} key locations (${profile.keyLocations.min}–${profile.keyLocations.max}) and ${counts.npcs} important NPCs or factions (${profile.npcs.min}–${profile.npcs.max}), anchored to the established situation.
+- Spatial Graph Rules:
+  - At least ONE location must have "isEntry": true and "gatedBy": "" (an unlocked starting threshold).
+  - Connect every location into a single reachable network via "connectsTo" (exact keyLocations names) with branching paths or a loop — never a lone dead-end chain.
+  - If a location is locked/gated, name the lock in "gatedBy" (and Stage 3 will place the unlocking clue BEFORE it).
+- Faction Powderkeg Rules:
+  - Every NPC/faction's "operatesAt" MUST match an exact keyLocations name.
+  - Every NPC/faction's "opposes" MUST match another NPC/faction's exact name, forming at least ${profile.minDistinctAgendas} distinct agendas${profile.id !== "one-shot" ? " and a connected 3-actor opposition web" : ""}.
+- Asset Custody (if Stage 1 assets is non-empty):
+  - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name.
+- Table Craft: give every location an interactive "hazard", "leverage", and legitimate "dilemma"; give every NPC an active "tactic", "secret", "leverage", and legitimate "dilemma".`,
+    `{
+  "keyLocations": [
+    {
+      "name": "",
+      "act": 1,
+      "isEntry": true,
+      "connectsTo": ["Connected location name"],
+      "gatedBy": "",
+      "description": "1-2 vivid active-scene sentences.",
+      "hazard": "Interactive set-piece or environmental hazard.",
+      "leverage": "",
+      "dilemma": ""
+    }
+  ],
+  "npcs": [
+    {
+      "name": "",
+      "operatesAt": "Exact keyLocations name",
+      "opposes": "Exact name of another npcs entry",
+      "role": "Role + telling visual or behavioural detail",
+      "agenda": "Distinct personal or faction agenda",
+      "goal": "What they want right now, specific and actionable",
+      "tactic": "Active move they are making right now",
+      "secret": "",
+      "leverage": "",
+      "dilemma": ""
+    }
+  ]
+}`,
+  );
+}
+
+export function consequencesMessage(
+  prompt: AdventurePrompt,
+  contextPrefix: string,
+  established: Json,
+  counts: ConsequenceCounts,
+  profile: AdventureScaleProfile,
+): string {
+  return stageMessage(
+    prompt,
+    contextPrefix,
+    "STAGE 3 OF 3: playable consequences, escalation and climax crucible.",
+    established,
+    `Write ${counts.threats} threats, ${counts.discoveries} discoveries, ${counts.escalationBeats} escalationBeats, ${counts.climaxSetPieces} climaxSetPieces, ${counts.complications} complications, ${counts.rewards} rewards, ${counts.outcomes} possible outcomes and ${counts.hooks} hooks, using ONLY what is established above.
+${buildActFraming(profile)}
+- Graph & Lock-Before-Key Rules:
+  - Every entry must grow out of the established situation, places, people and assets. Do not introduce a new critical place, person or object now.
+  - In "involves", list established names spelled exactly as above (leave out PCs).
+  - Each discovery's "foundAt" MUST list exact established location/NPC names where it is found, and "opens" MUST name the established location, person, or decision it unlocks. If a location has "gatedBy", at least one discovery opening it MUST have "foundAt" reachable BEFORE entering that gated location (zero key-behind-lock softlocks!).
+  - Each climaxSetPieces[i].location MUST match an exact keyLocations name, with at least 2 distinct routes or clue unlocks converging on it when there are 3+ locations.
+- If the primary objective carries a clock, threats or complications must use it.
+- Complications add decisions, costs or shifted relationships, not just difficulty.
+- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.`,
+    `{
+  "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party", "escalates": "How this worsens if unchecked", "involves": [""] }],
+  "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "involves": [""] }],
+  "escalationBeats": [{ "phase": "Act / Beat label", "trigger": "What triggers this shift", "consequence": "How the situation escalates", "involves": [""] }],
+  "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],
+  "complications": [{ "title": "", "text": "1-2 sentences", "involves": [""] }],
+  "rewards": [{ "title": "", "text": "1 sentence, proportionate to the stakes", "involves": [""] }],
+  "outcomes": [{ "title": "", "text": "2-3 sentences: a different world end-state", "involves": [""] }],
+  "hooks": [{ "title": "", "text": "1-2 sentences: why a particular party would engage", "involves": [""] }]
+}`,
+  );
+}

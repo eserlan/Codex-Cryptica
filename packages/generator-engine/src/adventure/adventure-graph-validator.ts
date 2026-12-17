@@ -1,17 +1,172 @@
 /**
- * Adventure Canvas Graph Validator Engine.
+ * Adventure Canvas Graph Validator Engine (Phase 1 Graph-Theoretic Checks).
  *
  * Computes contextual, non-blocking validation warnings for the Adventure
- * Canvas Spatial Graph Builder (#1881).
- *
- * Warnings help GMs reason about scenario robustness (orphan nodes, unreachable
- * outcomes, single bottlenecks, unlinked clues) without blocking freeform editing.
+ * Canvas Spatial Graph Builder (#1881):
+ * - Orphan nodes & unlinked clues
+ * - BFS unreachable outcomes from `situation`
+ * - Key-behind-lock cycles on `requires` edges
+ * - Cut-vertex location bottlenecks
  */
 
 import type {
   AdventureCanvasDocument,
+  AdventureEdge,
+  AdventureEdgeType,
   AdventureGraphValidationWarning,
+  AdventureNode,
 } from "./adventure-graph-types";
+
+const PROGRESSION_EDGES = new Set<AdventureEdgeType | undefined>([
+  undefined,
+  "leads_to",
+  "holds_clue",
+  "resolves_to",
+]);
+
+function bfsReachable(
+  startId: string,
+  edges: readonly AdventureEdge[],
+  skipNodeId?: string,
+): Set<string> {
+  const visited = new Set<string>();
+  if (startId === skipNodeId) return visited;
+  visited.add(startId);
+  const queue = [startId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const edge of edges) {
+      if (
+        edge.source === cur &&
+        PROGRESSION_EDGES.has(edge.type) &&
+        edge.target !== skipNodeId &&
+        !visited.has(edge.target)
+      ) {
+        visited.add(edge.target);
+        queue.push(edge.target);
+      }
+    }
+  }
+  return visited;
+}
+
+function checkSingleNodeWarnings(
+  node: AdventureNode,
+  inCount: number,
+  outCount: number,
+  reachableFromSit: Set<string> | null,
+): AdventureGraphValidationWarning[] {
+  const out: AdventureGraphValidationWarning[] = [];
+  if (inCount === 0 && outCount === 0) {
+    out.push({
+      id: `warn-orphan-${node.id}`,
+      nodeId: node.id,
+      severity: "warning",
+      message: `Orphan Node: '${node.data.title}' has no connected edges in the scenario graph.`,
+    });
+  }
+  const unreachable =
+    inCount === 0 ||
+    (reachableFromSit !== null && !reachableFromSit.has(node.id));
+  if (node.type === "outcome" && unreachable) {
+    out.push({
+      id: `warn-unreachable-outcome-${node.id}`,
+      nodeId: node.id,
+      severity: "warning",
+      message: `Unreachable Outcome: '${node.data.title}' has no reachable path from the starting situation.`,
+    });
+  }
+  if (node.type === "clue" && inCount === 0 && outCount === 0) {
+    out.push({
+      id: `warn-unlinked-clue-${node.id}`,
+      nodeId: node.id,
+      severity: "info",
+      message: `Unlinked Clue: '${node.data.title}' is not connected to a location or NPC.`,
+    });
+  }
+  return out;
+}
+
+function collectNodeWarnings(
+  nodes: readonly AdventureNode[],
+  incomingEdges: Map<string, string[]>,
+  outgoingEdges: Map<string, string[]>,
+  reachableFromSit: Set<string> | null,
+): AdventureGraphValidationWarning[] {
+  return nodes.flatMap((node) =>
+    checkSingleNodeWarnings(
+      node,
+      (incomingEdges.get(node.id) ?? []).length,
+      (outgoingEdges.get(node.id) ?? []).length,
+      reachableFromSit,
+    ),
+  );
+}
+
+function collectKeyBehindLockWarnings(
+  situationId: string | undefined,
+  edges: readonly AdventureEdge[],
+  nodeById: Map<string, AdventureNode>,
+): AdventureGraphValidationWarning[] {
+  if (!situationId) return [];
+  const warnings: AdventureGraphValidationWarning[] = [];
+  for (const edge of edges) {
+    if (edge.type !== "requires") continue;
+    const lockedNode = nodeById.get(edge.source);
+    const keyNode = nodeById.get(edge.target);
+    if (!lockedNode || !keyNode) continue;
+    const reachableWithoutLock = bfsReachable(
+      situationId,
+      edges,
+      lockedNode.id,
+    );
+    if (!reachableWithoutLock.has(keyNode.id)) {
+      warnings.push({
+        id: `warn-key-behind-lock-${edge.id}`,
+        nodeId: lockedNode.id,
+        edgeId: edge.id,
+        severity: "warning",
+        message: `Key-Behind-Lock Softlock: '${lockedNode.data.title}' requires '${keyNode.data.title}', which cannot be reached without entering '${lockedNode.data.title}'.`,
+      });
+    }
+  }
+  return warnings;
+}
+
+function collectBottleneckWarnings(
+  nodes: readonly AdventureNode[],
+  edges: readonly AdventureEdge[],
+  situationId: string | undefined,
+): AdventureGraphValidationWarning[] {
+  const locationNodes = nodes.filter((n) => n.type === "location");
+  const outcomeNodes = nodes.filter((n) => n.type === "outcome");
+  if (outcomeNodes.length === 0 || locationNodes.length === 0) return [];
+  if (locationNodes.length === 1) {
+    const singleLoc = locationNodes[0];
+    return [
+      {
+        id: `warn-bottleneck-${singleLoc.id}`,
+        nodeId: singleLoc.id,
+        severity: "info",
+        message: `Single Bottleneck: '${singleLoc.data.title}' is the only location connecting the situation to outcomes. Consider adding an alternate route.`,
+      },
+    ];
+  }
+  if (!situationId) return [];
+  const warnings: AdventureGraphValidationWarning[] = [];
+  for (const loc of locationNodes) {
+    const reachableWithoutLoc = bfsReachable(situationId, edges, loc.id);
+    if (!outcomeNodes.some((o) => reachableWithoutLoc.has(o.id))) {
+      warnings.push({
+        id: `warn-bottleneck-${loc.id}`,
+        nodeId: loc.id,
+        severity: "info",
+        message: `Cut-Vertex Bottleneck: '${loc.data.title}' is a single point of failure separating the situation from all outcomes. Consider adding an alternate route.`,
+      });
+    }
+  }
+  return warnings;
+}
 
 /**
  * Validate an AdventureCanvasDocument and return non-blocking graph warnings.
@@ -19,66 +174,31 @@ import type {
 export function validateAdventureGraph(
   document: AdventureCanvasDocument,
 ): AdventureGraphValidationWarning[] {
-  const warnings: AdventureGraphValidationWarning[] = [];
   const { nodes, edges } = document;
-
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const incomingEdges = new Map<string, string[]>();
   const outgoingEdges = new Map<string, string[]>();
 
   for (const edge of edges) {
     if (!incomingEdges.has(edge.target)) incomingEdges.set(edge.target, []);
     incomingEdges.get(edge.target)!.push(edge.source);
-
     if (!outgoingEdges.has(edge.source)) outgoingEdges.set(edge.source, []);
     outgoingEdges.get(edge.source)!.push(edge.target);
   }
 
-  for (const node of nodes) {
-    const inCount = (incomingEdges.get(node.id) ?? []).length;
-    const outCount = (outgoingEdges.get(node.id) ?? []).length;
+  const situationNode = nodes.find((n) => n.type === "situation");
+  const reachableFromSit = situationNode
+    ? bfsReachable(situationNode.id, edges)
+    : null;
 
-    // 1. Orphan Node Warning (No connections)
-    if (inCount === 0 && outCount === 0) {
-      warnings.push({
-        id: `warn-orphan-${node.id}`,
-        nodeId: node.id,
-        severity: "warning",
-        message: `Orphan Node: '${node.data.title}' has no connected edges in the scenario graph.`,
-      });
-    }
-
-    // 2. Unreachable Outcome Warning
-    if (node.type === "outcome" && inCount === 0) {
-      warnings.push({
-        id: `warn-unreachable-outcome-${node.id}`,
-        nodeId: node.id,
-        severity: "warning",
-        message: `Unreachable Outcome: '${node.data.title}' has no incoming path from a location or NPC.`,
-      });
-    }
-
-    // 3. Unlinked Clue Warning
-    if (node.type === "clue" && inCount === 0 && outCount === 0) {
-      warnings.push({
-        id: `warn-unlinked-clue-${node.id}`,
-        nodeId: node.id,
-        severity: "info",
-        message: `Unlinked Clue: '${node.data.title}' is not connected to a location or NPC.`,
-      });
-    }
-  }
-
-  // 4. Single Mandatory Bottleneck Check
-  const locationNodes = nodes.filter((n) => n.type === "location");
-  if (locationNodes.length === 1 && nodes.some((n) => n.type === "outcome")) {
-    const singleLoc = locationNodes[0];
-    warnings.push({
-      id: `warn-bottleneck-${singleLoc.id}`,
-      nodeId: singleLoc.id,
-      severity: "info",
-      message: `Single Bottleneck: '${singleLoc.data.title}' is the only location connecting the situation to outcomes. Consider adding an alternate route.`,
-    });
-  }
-
-  return warnings;
+  return [
+    ...collectNodeWarnings(
+      nodes,
+      incomingEdges,
+      outgoingEdges,
+      reachableFromSit,
+    ),
+    ...collectKeyBehindLockWarnings(situationNode?.id, edges, nodeById),
+    ...collectBottleneckWarnings(nodes, edges, situationNode?.id),
+  ];
 }
