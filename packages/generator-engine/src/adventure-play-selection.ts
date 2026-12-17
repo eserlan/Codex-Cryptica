@@ -48,7 +48,10 @@ function parseMarkdownSections(markdown: string): Map<string, string> {
     const name = match[1]!.trim().toLowerCase();
     const start = match.index! + match[0].length;
     const end = matches[i + 1]?.index ?? normalized.length;
-    const body = normalized.slice(start, end).trim();
+    const body = normalized
+      .slice(start, end)
+      .replace(/^(?:[ \t]*\n)+/, "")
+      .trimEnd();
     sections.set(name, body);
   }
 
@@ -79,7 +82,7 @@ function extractLines(
     .map((line) => line.replace(/^[-*]\s+/, "").trim())
     .filter(Boolean);
 
-  if (bulletLines.length > 0) return bulletLines;
+  if (bulletLines.length > 0 || topLevelOnly) return bulletLines;
 
   return lines.map((line) => line.trim()).filter(Boolean);
 }
@@ -162,18 +165,18 @@ export function selectAdventureForPlay(
 
   const truthParts = [
     hiddenTruthSection
-      ? `Hidden Truth & Midpoint Turn: ${hiddenTruthSection}`
+      ? `Hidden Truth & Midpoint Turn: ${hiddenTruthSection.trim()}`
       : "",
-    `Threats: ${threats}`,
-    discoveries ? `Discoveries: ${discoveries}` : "",
-    complications ? `Complications: ${complications}` : "",
+    `Threats: ${threats.trim()}`,
+    discoveries ? `Discoveries: ${discoveries.trim()}` : "",
+    complications ? `Complications: ${complications.trim()}` : "",
   ].filter(Boolean);
   const truth = clampText(truthParts.join("\n\n"), 600);
 
   const investigatedParts = [
-    `Possible Outcomes: ${outcomes}`,
-    climaxSection ? `Climax Crucible: ${climaxSection}` : "",
-    rewards ? `Rewards & Stakes: ${rewards}` : "",
+    `Possible Outcomes: ${outcomes.trim()}`,
+    climaxSection ? `Climax Crucible: ${climaxSection.trim()}` : "",
+    rewards ? `Rewards & Stakes: ${rewards.trim()}` : "",
   ].filter(Boolean);
   const ifInvestigated = clampText(investigatedParts.join("\n\n"), 600);
 

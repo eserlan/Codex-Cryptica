@@ -310,4 +310,26 @@ describe("selectAdventureForPlay", () => {
     expect(selected.gmOnly.truth).toContain("sabotaged the tether himself");
     expect(selected.gmOnly.ifInvestigated).toContain("Climax Crucible");
   });
+
+  it("returns an empty startingLocations list when Key Locations contains only indented GM sub-bullets", () => {
+    const draft = {
+      title: "Indented Only",
+      content: [
+        "## Initial Situation",
+        "Rain lashes the dock.",
+        "## Primary Objective & Pressure",
+        "Escape before the tide rises.",
+        "## Key Locations",
+        "  - **Set-Piece / Hazard:** Electrified floodwater.\n  - **Leverage:** Bribe the night clerk.\n  - **Dilemma:** Leave the witness behind.",
+        "## Threats & Antagonists",
+        "- Harbour patrol.",
+      ].join("\n\n"),
+      lore: ["### Possible Outcomes", "- Safe passage out of the bay."].join(
+        "\n\n",
+      ),
+    };
+
+    const selected = selectAdventureForPlay(draft, undefined, "indented-only");
+    expect(selected.playerVisible.startingLocations).toEqual([]);
+  });
 });
