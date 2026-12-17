@@ -21,6 +21,7 @@ import {
   extractPlayerVisibleVisualCues,
   resolveAdventureNodeArtwork,
   sanitizeHydratedContentAndLore,
+  sanitizeHydratedLabels,
 } from "./adventure-node-hydration-secrecy";
 import type {
   AdventureNodeHydrationContext,
@@ -360,6 +361,12 @@ export function finalizeHydratedDraft(input: {
   }
 
   assertPlayerContentLeakFree(sanitized.content, context);
+  assertPlayerContentLeakFree(title, context);
+  assertPlayerContentLeakFree(summary, context);
+  if (labels.length > 0) {
+    assertPlayerContentLeakFree(labels.join("\n"), context);
+  }
+  const safeLabels = sanitizeHydratedLabels([...labels, "adventure-canvas"]);
 
   const target = resolveVaultTargetForHydrationKind(
     context.node.type,
@@ -380,7 +387,7 @@ export function finalizeHydratedDraft(input: {
     entityType: target.entityType,
     entityKind: target.kind,
     title,
-    labels,
+    labels: safeLabels,
     content: sanitized.content,
     publicCues,
     genre: genreLabel,
@@ -388,6 +395,9 @@ export function finalizeHydratedDraft(input: {
     assets: options?.artworkAssets,
     aliases: options?.artworkAliases,
   });
+  if (artwork.publicCues.length > 0) {
+    assertPlayerContentLeakFree(artwork.publicCues.join(" "), context);
+  }
 
   const visibility =
     options?.visibilityOverride ??
@@ -404,7 +414,7 @@ export function finalizeHydratedDraft(input: {
     summary,
     content: sanitized.content,
     lore: sanitized.lore,
-    labels: [...new Set([...labels, "adventure-canvas"])],
+    labels: safeLabels,
     publicCues: artwork.publicCues,
     ...(artwork.illustrationId
       ? { illustrationId: artwork.illustrationId }

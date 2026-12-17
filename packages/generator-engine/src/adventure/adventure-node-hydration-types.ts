@@ -86,7 +86,6 @@ export type AdventureHydrationModelCompleter = (
 export interface HydrateAdventureNodeOptions {
   useAI?: boolean;
   aiDisabled?: boolean;
-  allowHorizon?: boolean;
   hydrationKindOverride?: AdventureHydrationKind;
   visibilityOverride?: "visible" | "hidden";
   complete?: AdventureHydrationModelCompleter;

@@ -29,6 +29,7 @@ export {
   findPlayerContentLeaks,
   resolveAdventureNodeArtwork,
   sanitizeHydratedContentAndLore,
+  sanitizeHydratedLabels,
   splitTomeToPlayerHandout,
   stripForbiddenNpcTableCardSecrets,
 } from "./adventure-node-hydration-secrecy";

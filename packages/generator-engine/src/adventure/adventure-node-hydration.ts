@@ -174,6 +174,15 @@ export function collectNodeHydrationContext(params: {
 
   const hiddenTruth = params.hiddenTruth ?? node.data.hiddenTruth;
   const midpointTurn = params.midpointTurn ?? node.data.midpointTurn;
+  const publicNeighborTitles = new Set(
+    neighbors
+      .filter((n) => n.relation !== "requires" && n.relation !== "holds_clue")
+      .map((n) => n.title.trim().toLowerCase()),
+  );
+  const hiddenNeighborTitles = neighbors
+    .filter((n) => n.relation === "requires" || n.relation === "holds_clue")
+    .map((n) => n.title)
+    .filter((title) => !publicNeighborTitles.has(title.trim().toLowerCase()));
 
   return {
     node,
@@ -190,7 +199,11 @@ export function collectNodeHydrationContext(params: {
     ...(hiddenTruth ? { hiddenTruth } : {}),
     ...(midpointTurn ? { midpointTurn } : {}),
     neighbors,
-    sensitiveTerms: collectSensitiveTerms(node, { hiddenTruth, midpointTurn }),
+    sensitiveTerms: collectSensitiveTerms(node, {
+      hiddenTruth,
+      midpointTurn,
+      hiddenNeighborTitles,
+    }),
   };
 }
 
@@ -250,6 +263,58 @@ const SPECIALIST_GUIDANCE_BUILDERS: Record<
     ).userMessage,
 };
 
+function formatPromptNeighbor(
+  n: AdventureNodeHydrationContext["neighbors"][number],
+) {
+  const roleSuffix = n.role ? `, ${n.role}` : "";
+  return `- [${n.direction} ${n.relation}] ${n.title} (${n.type}${roleSuffix})`;
+}
+
+function buildPromptNeighborSections(
+  neighbors: readonly AdventureNodeHydrationContext["neighbors"][number][],
+): { neighborLines: string; hiddenNeighborLines: string } {
+  const publicNeighbors: AdventureNodeHydrationContext["neighbors"][number][] =
+    [];
+  const hiddenNeighbors: AdventureNodeHydrationContext["neighbors"][number][] =
+    [];
+  for (const n of neighbors) {
+    if (n.relation === "requires" || n.relation === "holds_clue") {
+      hiddenNeighbors.push(n);
+    } else {
+      publicNeighbors.push(n);
+    }
+  }
+  return {
+    neighborLines: publicNeighbors.length
+      ? publicNeighbors.map(formatPromptNeighbor).join("\n")
+      : "- None",
+    hiddenNeighborLines: hiddenNeighbors.length
+      ? hiddenNeighbors.map(formatPromptNeighbor).join("\n")
+      : "- None",
+  };
+}
+
+function buildPromptGmSeedBlock(
+  context: AdventureNodeHydrationContext,
+  hiddenNeighborLines: string,
+): string {
+  const d = context.node.data;
+  const wantsLine = [d.agenda, d.wants].filter(Boolean).join(" | ") || "None";
+  return [
+    `- Secret: ${d.secret ?? "None"}`,
+    `- Leverage: ${d.leverage ?? "None"}`,
+    `- Active Move / Tactic: ${d.tactic ?? "None"}`,
+    `- Dilemma: ${d.dilemma ?? "None"}`,
+    `- Agenda / Wants: ${wantsLine}`,
+    `- Hazard / Set-Piece: ${d.hazard ?? "None"}`,
+    `- Gated By: ${d.gatedBy ?? "None"}`,
+    `- Climax Set-Piece: ${d.climaxSetPiece ?? "None"}`,
+    `- Scenario Hidden Truth: ${context.hiddenTruth ?? "None"}`,
+    `- Midpoint Turn: ${context.midpointTurn ?? "None"}`,
+    `- Hidden Connections (clue-holders & prerequisites):\n${hiddenNeighborLines}`,
+  ].join("\n");
+}
+
 /**
  * Builds the secrecy-enforced AI prompt for hydrating one AdventureNode.
  */
@@ -277,14 +342,10 @@ CRITICAL SECRECY RULES:
 3. "publicCues" must contain 3-10 compact lowercase kebab-case visual cues derived strictly from observable appearance or setting (never secrets or lore).
 4. Return ONLY valid JSON with keys: { "title": string, "summary": string, "content": string, "lore": string, "labels": string[], "publicCues": string[] }.`;
 
-  const neighborLines = context.neighbors.length
-    ? context.neighbors
-        .map(
-          (n) =>
-            `- [${n.direction} ${n.relation}] ${n.title} (${n.type}${n.role ? `, ${n.role}` : ""})`,
-        )
-        .join("\n")
-    : "- None";
+  const { neighborLines, hiddenNeighborLines } = buildPromptNeighborSections(
+    context.neighbors,
+  );
+  const gmSeedBlock = buildPromptGmSeedBlock(context, hiddenNeighborLines);
 
   const userMessage = `Hydrate this Adventure Canvas node as specialist kind "${context.hydrationKind}" (${genreLabel}).
 
@@ -295,19 +356,10 @@ PLAYER-VISIBLE NODE SEED:
 - Public Summary / Description: ${d.description ?? d.summary ?? "None"}
 - Relation: ${d.relation ?? "None"}
 
-GM-ONLY OPERATIONAL SEED (place ONLY in "lore", NEVER in "content"):
-- Secret: ${d.secret ?? "None"}
-- Leverage: ${d.leverage ?? "None"}
-- Active Move / Tactic: ${d.tactic ?? "None"}
-- Dilemma: ${d.dilemma ?? "None"}
-- Agenda / Wants: ${[d.agenda, d.wants].filter(Boolean).join(" | ") || "None"}
-- Hazard / Set-Piece: ${d.hazard ?? "None"}
-- Gated By: ${d.gatedBy ?? "None"}
-- Climax Set-Piece: ${d.climaxSetPiece ?? "None"}
-- Scenario Hidden Truth: ${context.hiddenTruth ?? "None"}
-- Midpoint Turn: ${context.midpointTurn ?? "None"}
+GM-ONLY OPERATIONAL SEED (place ONLY in "lore", NEVER in "content", "title", "summary", "labels", or "publicCues"):
+${gmSeedBlock}
 
-INCIDENT GRAPH NEIGHBOURS:
+INCIDENT GRAPH NEIGHBOURS (publicly observable links):
 ${neighborLines}
 
 SPECIALIST CRAFT GUIDANCE (adapt cleanly into the JSON schema above, respecting the secrecy rules):
@@ -386,7 +438,7 @@ export async function hydrateAdventureNodeDraft(
 ): Promise<HydratedAdventureEntityDraft> {
   throwIfAborted(options?.signal);
 
-  if (context.node.data.detailState === "horizon" && !options?.allowHorizon) {
+  if (context.node.data.detailState === "horizon") {
     throw new AdventureHorizonGuardError();
   }
 

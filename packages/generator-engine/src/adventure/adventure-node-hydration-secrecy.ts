@@ -23,75 +23,52 @@ import type {
 const FORBIDDEN_BULLET_PATTERN =
   /^\s*-\s*\*\*(?:Knowledge\s*&\s*Secrets|Why\s+they\s+are\s+dangerous|GM\s+Interpretation|Author's\s+Central\s+Interpretation|Unlocks\s*\/\s*Opens|Secret|Leverage|Active\s*Move|Tactic|Dilemma|Agenda|Wants(?:\s*\/\s*Drive)?|Drive|Escalates|Escalation(?:\s+Beats)?|Opens|Gated\s*By|Hidden\s*Truth|Scenario\s+Hidden\s*Truth|Midpoint\s*Turn(?:\s+Tie-?In)?|Set-?Piece\s*\/\s*Hazard|Hazard)\*\*\s*:?.*$/gim;
 
-const FORBIDDEN_HEADINGS = [
-  "Why they are dangerous",
-  "Knowledge & Secrets",
-  "Secrets",
-  "Hidden Truth",
-  "Scenario Hidden Truth",
-  "Midpoint Turn",
-  "Midpoint Turn Tie-In",
-  "Adventure Hooks",
-  "Ground Truth for the GM",
-  "At the Table Reference",
-  "True Nature",
-  "Ultimate Goal",
-  "Fatal Flaw",
-  "The Villain's Plan",
-  "Tactical Notes",
-  "Hidden Abilities & Surprises",
-  "Secret Weaknesses",
-  "True Origin & Hidden Ecology",
-  "GM Operational Notes",
-  "GM Notes",
-  "GM Interpretation",
-  "Wants / Drive",
-  "Wants",
-  "Escalation Beats",
-  "Set-Piece / Hazard",
-] as const;
+const FORBIDDEN_HEADINGS = (
+  "Why they are dangerous|Knowledge & Secrets|Secrets|Hidden Truth|Scenario Hidden Truth|" +
+  "Midpoint Turn|Midpoint Turn Tie-In|Adventure Hooks|Ground Truth for the GM|At the Table Reference|" +
+  "True Nature|Ultimate Goal|Fatal Flaw|The Villain's Plan|Tactical Notes|Hidden Abilities & Surprises|" +
+  "Secret Weaknesses|True Origin & Hidden Ecology|GM Operational Notes|GM Notes|GM Interpretation|" +
+  "Wants / Drive|Wants|Escalation Beats|Set-Piece / Hazard"
+).split("|");
 
-const FORBIDDEN_CONTENT_MARKERS = [
-  "knowledge & secrets",
-  "why they are dangerous",
-  "wants / drive",
-  "escalation beats",
-  "author's central interpretation",
-  "deliberate deception",
-  "fatal misunderstanding",
-  "hiddentruth",
-  "midpointturn",
-] as const;
+const FORBIDDEN_CONTENT_MARKERS = (
+  "knowledge & secrets|why they are dangerous|wants / drive|escalation beats|" +
+  "author's central interpretation|deliberate deception|fatal misunderstanding|hiddentruth|midpointturn"
+).split("|");
 
 const FORBIDDEN_CONTENT_LABEL_REGEX =
   /(?:^|\n)(?:#{1,6}\s*(?:gm\b|secrets?\b|hidden truth|scenario hidden truth|midpoint turn(?:\s+tie-?in)?|tactics?\b|escalation(?:\s+beats)?\b|wants(?:\s*\/\s*drive)?\b|why they are dangerous|adventure hooks|ground truth|true nature|ultimate goal|fatal flaw|the villain's plan|set-?piece\s*\/\s*hazard)|-\s*\*\*(?:knowledge\s*&\s*secrets|secret|leverage|active\s*move|tactic|dilemma|agenda|wants(?:\s*\/\s*drive)?|drive|escalates|escalation(?:\s+beats)?|opens|gated\s*by|hidden\s*truth|scenario\s+hidden\s*truth|midpoint\s*turn(?:\s+tie-?in)?|set-?piece\s*\/\s*hazard)\*\*)/i;
 
-const COMMON_SHORT_STOPWORDS = new Set([
-  "the",
-  "and",
-  "for",
-  "are",
-  "but",
-  "not",
-  "you",
-  "all",
-  "can",
-  "her",
-  "was",
-  "one",
-  "our",
-  "out",
-  "his",
-  "has",
-  "she",
-  "two",
-  "way",
-  "who",
-  "may",
-  "its",
-  "let",
-  "use",
-]);
+const COMMON_SHORT_STOPWORDS = new Set(
+  "the and for are but not you all can her was one our out his has she two way who may its let use".split(
+    " ",
+  ),
+);
+
+const RESERVED_VISIBILITY_LABELS = new Set(
+  "hidden revealed visible gm-only gm_only private secret draft report".split(
+    " ",
+  ),
+);
+
+/**
+ * Removes reserved visibility/secrecy control labels (e.g. `hidden`,
+ * `gm-only`, `revealed`) from hydrated player-facing entity labels.
+ */
+export function sanitizeHydratedLabels(labels: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const raw of labels) {
+    const trimmed = raw.trim();
+    const lower = trimmed.toLowerCase();
+    if (!trimmed || RESERVED_VISIBILITY_LABELS.has(lower) || seen.has(lower)) {
+      continue;
+    }
+    seen.add(lower);
+    cleaned.push(trimmed);
+  }
+  return cleaned;
+}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -257,7 +234,11 @@ export function sanitizeHydratedContentAndLore(
  */
 export function collectSensitiveTerms(
   node: AdventureNode,
-  scenario?: { hiddenTruth?: string; midpointTurn?: string },
+  scenario?: {
+    hiddenTruth?: string;
+    midpointTurn?: string;
+    hiddenNeighborTitles?: readonly string[];
+  },
 ): string[] {
   const publicTitle = normalizeTextForComparison(node.data.title ?? "");
   const publicSeedText = normalizeTextForComparison(
@@ -284,6 +265,7 @@ export function collectSensitiveTerms(
     node.data.hiddenTruth,
     node.data.midpointTurn,
     ...(node.data.escalationBeats ?? []),
+    ...(scenario?.hiddenNeighborTitles ?? []),
     node.data.horizon?.hook,
     node.data.horizon?.stakes,
     node.data.horizon?.gate,
