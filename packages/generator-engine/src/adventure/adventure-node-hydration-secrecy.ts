@@ -20,24 +20,70 @@ import type {
   HydratedVaultEntityType,
 } from "./adventure-node-hydration-types";
 
-const FORBIDDEN_BULLET_PATTERN =
-  /^\s*-\s*\*\*(?:Knowledge\s*&\s*Secrets|Why\s+they\s+are\s+dangerous|GM\s+Interpretation|Author's\s+Central\s+Interpretation|Unlocks\s*\/\s*Opens|Secret|Leverage|Active\s*Move|Tactic|Dilemma|Agenda|Wants(?:\s*\/\s*Drive)?|Drive|Escalates|Escalation(?:\s+Beats)?|Opens|Gated\s*By|Hidden\s*Truth|Scenario\s+Hidden\s*Truth|Midpoint\s*Turn(?:\s+Tie-?In)?|Set-?Piece\s*\/\s*Hazard|Hazard)\*\*\s*:?.*$/gim;
-
-const FORBIDDEN_HEADINGS = (
-  "Why they are dangerous|Knowledge & Secrets|Secrets|Hidden Truth|Scenario Hidden Truth|" +
-  "Midpoint Turn|Midpoint Turn Tie-In|Adventure Hooks|Ground Truth for the GM|At the Table Reference|" +
-  "True Nature|Ultimate Goal|Fatal Flaw|The Villain's Plan|Tactical Notes|Hidden Abilities & Surprises|" +
-  "Secret Weaknesses|True Origin & Hidden Ecology|GM Operational Notes|GM Notes|GM Interpretation|" +
-  "Wants / Drive|Wants|Escalation Beats|Set-Piece / Hazard"
+const GM_OPERATIONAL_LABELS = (
+  "Knowledge\\s*&\\s*Secrets|Why\\s+they\\s+are\\s+dangerous|Author's\\s+Central\\s+Interpretation|" +
+  "GM\\s+Operational\\s+Notes|GM\\s+Interpretation|GM\\s+Notes|GM\\s+Advice|GM\\s+Reference|" +
+  "Scenario\\s+Hidden\\s*Truths?|Tie\\s+to\\s+Hidden\\s+Truth|Hidden\\s*Truths?|" +
+  "Midpoint\\s*Turns?(?:\\s+Tie-?Ins?)?|Unlocks\\s*\\/\\s*Opens|Gated\\s*By|" +
+  "Set-?Piece\\s*\\/\\s*Hazard|Climax\\s+Set-?Piece|Escalation(?:\\s+Beats)?|Escalates|" +
+  "Secret\\s*&\\s*Leverage|Secret\\s+Leverage|Secret\\s+Weaknesses|Secrets?|" +
+  "Leverage(?:\\s*&\\s*Price)?|Active\\s*Move|Tactical\\s+Notes|Tactics?|" +
+  "Dilemmas?|Agendas?|Wants(?:\\s*\\/\\s*Drive)?|Graph\\s+Neighbou?rs|Hazards?|Drive|Opens|GM"
 ).split("|");
+
+const GM_SECTION_ONLY_HEADINGS = (
+  "GM|Adventure\\s+Hooks|Adventure\\s*&\\s*Encounter\\s+Hooks|Ground\\s+Truth(?:\\s+for\\s+the\\s+GM)?|" +
+  "At\\s+the\\s+Table\\s+Reference|True\\s+Nature|Ultimate\\s+Goal|Fatal\\s+Flaw|The\\s+Villain's\\s+Plan|" +
+  "Hidden\\s+Abilities\\s*&\\s*Surprises|True\\s+Origin\\s*&\\s*Hidden\\s+Ecology|Truth\\s+Behind\\s+Rumours|" +
+  "Secret\\s+Motives\\s*&\\s*Hidden\\s+Society|Immediate\\s+Hook"
+).split("|");
+
+const GM_LABEL_ALT = GM_OPERATIONAL_LABELS.join("|");
+
+const HEADING_LABEL_ALT = [
+  ...GM_OPERATIONAL_LABELS.filter((label) => label !== "GM").map((label) =>
+    label === "Drive" ? String.raw`Drive(?=\s*(?:$|\*\*|:|[—–-]))` : label,
+  ),
+  ...GM_SECTION_ONLY_HEADINGS,
+].join("|");
+
+// Matches Markdown headings (# .. ######) starting with any forbidden GM heading.
+const FORBIDDEN_HEADING_LINE_PATTERN = new RegExp(
+  String.raw`^\s*(#{1,6})\s+(?:\*\*\s*)?(?:${HEADING_LABEL_ALT})\b[^\n]*$`,
+  "i",
+);
+
+// Matches unordered list (-/*/+) items, ordered list (1./1)) items, or explicit
+// label lines (Label:, **Label**:, **Label:**, **Label** —) for GM-only labels.
+const FORBIDDEN_LINE_START_PREFIX = String.raw`^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?`;
+const FORBIDDEN_LINE_LABEL_BODY = String.raw`(?:\*\*(?:${GM_LABEL_ALT}):\*\*\s*.*|\*\*(?:${GM_LABEL_ALT})\*\*(?:\s*[:—–-].*|\s*$)|(?:${GM_LABEL_ALT})\s*:.*)`;
+const FORBIDDEN_LINE_PATTERN = new RegExp(
+  `${FORBIDDEN_LINE_START_PREFIX}${FORBIDDEN_LINE_LABEL_BODY}$`,
+  "i",
+);
+
+// Matches inline bold GM labels even mid-paragraph (e.g. "... **Leverage**: ...").
+const FORBIDDEN_INLINE_BOLD_LABEL_SOURCE = String.raw`(?:\*\*(?:${GM_LABEL_ALT}):\*\*|\*\*(?:${GM_LABEL_ALT})\*\*\s*[:—–-])`;
+
+const ADVENTURE_HOOKS_HEADING_PATTERN =
+  /^\s*(#{1,6})\s+(?:\*\*\s*)?Adventure\s+(?:&\s+Encounter\s+)?Hooks\b[^\n]*$/i;
 
 const FORBIDDEN_CONTENT_MARKERS = (
   "knowledge & secrets|why they are dangerous|wants / drive|escalation beats|" +
-  "author's central interpretation|deliberate deception|fatal misunderstanding|hiddentruth|midpointturn"
+  "author's central interpretation|deliberate deception|fatal misunderstanding|" +
+  "hiddentruth|hidden_truth|midpointturn|midpoint_turn|gatedby|gated_by|" +
+  "climaxsetpiece|climax_set_piece|scenario hidden truth|midpoint turn tie-in|" +
+  "gm operational notes|gm interpretation|ground truth for the gm|unlocks / opens"
 ).split("|");
 
-const FORBIDDEN_CONTENT_LABEL_REGEX =
-  /(?:^|\n)(?:#{1,6}\s*(?:gm\b|secrets?\b|hidden truth|scenario hidden truth|midpoint turn(?:\s+tie-?in)?|tactics?\b|escalation(?:\s+beats)?\b|wants(?:\s*\/\s*drive)?\b|why they are dangerous|adventure hooks|ground truth|true nature|ultimate goal|fatal flaw|the villain's plan|set-?piece\s*\/\s*hazard)|-\s*\*\*(?:knowledge\s*&\s*secrets|secret|leverage|active\s*move|tactic|dilemma|agenda|wants(?:\s*\/\s*drive)?|drive|escalates|escalation(?:\s+beats)?|opens|gated\s*by|hidden\s*truth|scenario\s+hidden\s*truth|midpoint\s*turn(?:\s+tie-?in)?|set-?piece\s*\/\s*hazard)\*\*)/i;
+const FORBIDDEN_CONTENT_LABEL_REGEX = new RegExp(
+  [
+    String.raw`(?:^|\n)\s*#{1,6}\s+(?:\*\*\s*)?(?:${HEADING_LABEL_ALT})\b`,
+    String.raw`(?:^|\n)\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?${FORBIDDEN_LINE_LABEL_BODY}`,
+    FORBIDDEN_INLINE_BOLD_LABEL_SOURCE,
+  ].join("|"),
+  "im",
+);
 
 const COMMON_SHORT_STOPWORDS = new Set(
   "the and for are but not you all can her was one our out his has she two way who may its let use".split(
@@ -107,43 +153,107 @@ function appendUniqueLoreBlock(
   return base ? `${base}\n\n${block}` : block;
 }
 
-function stripMarkdownSection(
+function flushRelocatedSection(
+  relocated: string[],
+  sectionLines: string[],
+): void {
+  const sectionText = sectionLines.join("\n").trim();
+  if (sectionText) relocated.push(sectionText);
+}
+
+function stripMarkdownSectionsByLinePattern(
   markdown: string,
-  headingTitle: string,
-): { cleaned: string; extracted: string | null } {
-  const escaped = headingTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(
-    `(?:^|\\n)#{2,4}\\s+${escaped}\\b[^\\n]*\\n([\\s\\S]*?)(?=\\n#{1,4}\\s|$)`,
-    "i",
-  );
-  const match = pattern.exec(markdown);
-  if (!match) return { cleaned: markdown, extracted: null };
-  const extracted = match[0].trim();
-  const cleaned = (
-    markdown.slice(0, match.index) +
-    "\n" +
-    markdown.slice(match.index + match[0].length)
-  )
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  return { cleaned, extracted };
+  headingPattern: RegExp,
+): { cleaned: string; relocated: string[] } {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const kept: string[] = [];
+  const relocated: string[] = [];
+  let skipUntilLevel = 0;
+  let currentSection: string[] = [];
+
+  for (const line of lines) {
+    const anyHeading = /^\s*(#{1,6})\s+/.exec(line);
+    if (
+      skipUntilLevel > 0 &&
+      !(anyHeading && anyHeading[1]!.length <= skipUntilLevel)
+    ) {
+      currentSection.push(line);
+      continue;
+    }
+    if (skipUntilLevel > 0) {
+      flushRelocatedSection(relocated, currentSection);
+      currentSection = [];
+      skipUntilLevel = 0;
+    }
+
+    const forbiddenHeading = headingPattern.exec(line);
+    if (forbiddenHeading) {
+      skipUntilLevel = forbiddenHeading[1]!.length;
+      currentSection = [line];
+      continue;
+    }
+
+    kept.push(line);
+  }
+
+  if (skipUntilLevel > 0) {
+    flushRelocatedSection(relocated, currentSection);
+  }
+
+  return {
+    cleaned: kept
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim(),
+    relocated,
+  };
+}
+
+function leadingWhitespaceCount(line: string): number {
+  const match = /^\s*/.exec(line);
+  return match ? match[0].length : 0;
 }
 
 /**
- * Removes forbidden GM-only bullets (`Knowledge & Secrets`, `Secret`, `Leverage`,
- * `Active Move`, `Dilemma`, etc.) from player-facing `content` and relocates them
- * into `lore`.
+ * Removes forbidden GM-only operational lines (`Knowledge & Secrets`, `Secret`,
+ * `Leverage`, `Hidden Truth`, `Midpoint Turn`, `Dilemma`, `Agenda`, `Tactic`,
+ * etc.) across unordered lists, ordered lists, and explicit label lines,
+ * relocating them into `lore`.
  */
 export function stripForbiddenNpcTableCardSecrets(
   content: string,
   lore: string,
 ): { content: string; lore: string } {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const kept: string[] = [];
   const relocated: string[] = [];
-  const cleanedContent = content
-    .replace(FORBIDDEN_BULLET_PATTERN, (line) => {
-      relocated.push(line.trim());
-      return "";
-    })
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!FORBIDDEN_LINE_PATTERN.test(line)) {
+      kept.push(line);
+      continue;
+    }
+
+    const baseIndent = leadingWhitespaceCount(line);
+    const block: string[] = [line.trim()];
+    while (i + 1 < lines.length) {
+      const next = lines[i + 1]!;
+      if (
+        !next.trim() ||
+        /^\s*#{1,6}\s+/.test(next) ||
+        leadingWhitespaceCount(next) <= baseIndent
+      ) {
+        break;
+      }
+      block.push(next.trimEnd());
+      i++;
+    }
+    relocated.push(block.join("\n").trim());
+  }
+
+  const cleanedContent = kept
+    .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
@@ -174,9 +284,12 @@ export function splitTomeToPlayerHandout(
     return "";
   });
 
-  const hooksSplit = stripMarkdownSection(working, "Adventure Hooks");
+  const hooksSplit = stripMarkdownSectionsByLinePattern(
+    working,
+    ADVENTURE_HOOKS_HEADING_PATTERN,
+  );
   working = hooksSplit.cleaned;
-  if (hooksSplit.extracted) relocated.push(hooksSplit.extracted);
+  relocated.push(...hooksSplit.relocated);
 
   if (nodeContext?.opens && !lore.includes(nodeContext.opens)) {
     relocated.push(`- **Unlocks / Opens**: ${nodeContext.opens}`);
@@ -193,8 +306,9 @@ export function splitTomeToPlayerHandout(
 
 /**
  * General secrecy pass across all hydrated entity drafts: strips any GM-only
- * headings (e.g. `Why they are dangerous`, `Knowledge & Secrets`, `Tactical Notes`)
- * and GM operational bullets from `content` and relocates them into `lore`.
+ * headings (`#`..`######`, e.g. `Why they are dangerous`, `Leverage`,
+ * `Hidden Truth`, `Tactical Notes`) and GM operational bullets/lists/explicit
+ * label lines from `content` and relocates them into `lore`.
  */
 export function sanitizeHydratedContentAndLore(
   content: string,
@@ -203,34 +317,44 @@ export function sanitizeHydratedContentAndLore(
 ): { content: string; lore: string } {
   const normalizedContent = content.replace(/\r\n/g, "\n");
   const normalizedLore = lore.replace(/\r\n/g, "\n");
-  const bulletPass = stripForbiddenNpcTableCardSecrets(
+  const headingPass = stripMarkdownSectionsByLinePattern(
     normalizedContent,
+    FORBIDDEN_HEADING_LINE_PATTERN,
+  );
+  const bulletPass = stripForbiddenNpcTableCardSecrets(
+    headingPass.cleaned,
     normalizedLore,
   );
-  let workingContent = bulletPass.content;
-  const relocatedSections: string[] = [];
-
-  for (const heading of FORBIDDEN_HEADINGS) {
-    const stripped = stripMarkdownSection(workingContent, heading);
-    workingContent = stripped.cleaned;
-    if (stripped.extracted) {
-      relocatedSections.push(stripped.extracted);
-    }
-  }
 
   let nextLore = bulletPass.lore;
-  for (const section of relocatedSections) {
+  for (const section of headingPass.relocated) {
     if (!nextLore.includes(section)) {
       nextLore = nextLore ? `${nextLore}\n\n${section}` : section;
     }
   }
 
-  return splitTomeToPlayerHandout(workingContent, nextLore, options);
+  return splitTomeToPlayerHandout(bulletPass.content, nextLore, options);
+}
+
+function isShortOrExemptSeedTerm(
+  normalized: string,
+  publicNodeSeedText: string,
+  allowAnyLengthSeedExemption: boolean,
+): boolean {
+  if (normalized.length < 8 && COMMON_SHORT_STOPWORDS.has(normalized)) {
+    return true;
+  }
+  if (!allowAnyLengthSeedExemption && normalized.length >= 8) {
+    return false;
+  }
+  return matchesWholeTerm(publicNodeSeedText, normalized);
 }
 
 /**
  * Collects sensitive GM-only phrases from the node and locked scenario truth.
- * Excludes short generic words or the node's own public title.
+ * Excludes short generic words, the node's own public title, and hidden-edge
+ * neighbour titles that already appear verbatim in the node's own public seed
+ * prose (such as a Clue's `(found at <Location>, ...)`).
  */
 export function collectSensitiveTerms(
   node: AdventureNode,
@@ -241,18 +365,18 @@ export function collectSensitiveTerms(
   },
 ): string[] {
   const publicTitle = normalizeTextForComparison(node.data.title ?? "");
-  const publicSeedText = normalizeTextForComparison(
+  const publicNodeSeedText = normalizeTextForComparison(
     [
       node.data.title,
       node.data.role,
       node.data.description,
       node.data.summary,
-      node.data.relation,
+      node.data.coldOpen,
     ]
       .filter(Boolean)
       .join(" "),
   );
-  const candidates = [
+  const explicitGmCandidates = [
     node.data.secret,
     node.data.leverage,
     node.data.dilemma,
@@ -265,7 +389,6 @@ export function collectSensitiveTerms(
     node.data.hiddenTruth,
     node.data.midpointTurn,
     ...(node.data.escalationBeats ?? []),
-    ...(scenario?.hiddenNeighborTitles ?? []),
     node.data.horizon?.hook,
     node.data.horizon?.stakes,
     node.data.horizon?.gate,
@@ -276,21 +399,35 @@ export function collectSensitiveTerms(
 
   const seen = new Set<string>();
   const terms: string[] = [];
-  for (const raw of candidates) {
-    if (typeof raw !== "string") continue;
+
+  const pushCandidate = (
+    raw: unknown,
+    allowAnyLengthSeedExemption: boolean,
+  ) => {
+    if (typeof raw !== "string") return;
     const normalized = normalizeTextForComparison(raw);
-    if (normalized.length < 2 || normalized === publicTitle) continue;
+    if (normalized.length < 2 || normalized === publicTitle) return;
     if (
-      normalized.length < 8 &&
-      (COMMON_SHORT_STOPWORDS.has(normalized) ||
-        matchesWholeTerm(publicSeedText, normalized))
+      isShortOrExemptSeedTerm(
+        normalized,
+        publicNodeSeedText,
+        allowAnyLengthSeedExemption,
+      )
     ) {
-      continue;
+      return;
     }
-    if (seen.has(normalized)) continue;
+    if (seen.has(normalized)) return;
     seen.add(normalized);
     terms.push(raw.trim());
+  };
+
+  for (const raw of explicitGmCandidates) {
+    pushCandidate(raw, false);
   }
+  for (const raw of scenario?.hiddenNeighborTitles ?? []) {
+    pushCandidate(raw, true);
+  }
+
   return terms;
 }
 

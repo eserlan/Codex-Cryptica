@@ -26,7 +26,10 @@ import {
   planAdventureNodeHydrationLocal,
   resolveGenreLabel,
 } from "./adventure-node-hydration-fallback";
-import { collectSensitiveTerms } from "./adventure-node-hydration-secrecy";
+import {
+  collectSensitiveTerms,
+  findPlayerContentLeaks,
+} from "./adventure-node-hydration-secrecy";
 import type {
   AdventureHydrationNeighborContext,
   AdventureNodeHydrationContext,
@@ -129,6 +132,20 @@ export function inferAdventureHydrationKind(
   }
 }
 
+function buildNeighborOptionalFields(
+  edge: AdventureEdge,
+  other: AdventureNode,
+): Pick<
+  AdventureHydrationNeighborContext,
+  "edgeLabel" | "role" | "detailState"
+> {
+  return {
+    ...(edge.label ? { edgeLabel: edge.label } : {}),
+    ...(other.data.role ? { role: other.data.role } : {}),
+    ...(other.data.detailState ? { detailState: other.data.detailState } : {}),
+  };
+}
+
 function toNeighborContext(
   edge: AdventureEdge,
   nodeId: string,
@@ -143,10 +160,8 @@ function toNeighborContext(
     title: other.data.title,
     type: other.type,
     relation: edge.type ?? "leads_to",
-    ...(edge.label ? { edgeLabel: edge.label } : {}),
     direction: isOutgoing ? "outgoing" : "incoming",
-    ...(other.data.role ? { role: other.data.role } : {}),
-    ...(other.data.detailState ? { detailState: other.data.detailState } : {}),
+    ...buildNeighborOptionalFields(edge, other),
   };
 }
 
@@ -299,20 +314,45 @@ function buildPromptGmSeedBlock(
   hiddenNeighborLines: string,
 ): string {
   const d = context.node.data;
-  const wantsLine = [d.agenda, d.wants].filter(Boolean).join(" | ") || "None";
-  return [
-    `- Secret: ${d.secret ?? "None"}`,
-    `- Leverage: ${d.leverage ?? "None"}`,
-    `- Active Move / Tactic: ${d.tactic ?? "None"}`,
-    `- Dilemma: ${d.dilemma ?? "None"}`,
-    `- Agenda / Wants: ${wantsLine}`,
-    `- Hazard / Set-Piece: ${d.hazard ?? "None"}`,
-    `- Gated By: ${d.gatedBy ?? "None"}`,
-    `- Climax Set-Piece: ${d.climaxSetPiece ?? "None"}`,
-    `- Scenario Hidden Truth: ${context.hiddenTruth ?? "None"}`,
-    `- Midpoint Turn: ${context.midpointTurn ?? "None"}`,
+  const wantsLine =
+    [d.agenda, d.wants].filter(Boolean).join(" | ") || undefined;
+  const fields: ReadonlyArray<readonly [string, string | undefined]> = [
+    ["Secret", d.secret],
+    ["Leverage", d.leverage],
+    ["Active Move / Tactic", d.tactic],
+    ["Dilemma", d.dilemma],
+    ["Agenda / Wants", wantsLine],
+    ["Hazard / Set-Piece", d.hazard],
+    ["Gated By", d.gatedBy],
+    ["Climax Set-Piece", d.climaxSetPiece],
+    ["Scenario Hidden Truth", context.hiddenTruth],
+    ["Midpoint Turn", context.midpointTurn],
+  ];
+  const lines = fields.map(
+    ([label, value]) => `- ${label}: ${value ?? "None"}`,
+  );
+  lines.push(
     `- Hidden Connections (clue-holders & prerequisites):\n${hiddenNeighborLines}`,
-  ].join("\n");
+  );
+  return lines.join("\n");
+}
+
+function buildSafePublicRelation(
+  context: AdventureNodeHydrationContext,
+): string | undefined {
+  const raw = context.node.data.relation?.trim();
+  if (!raw) return undefined;
+  const withoutGate = raw.replace(/\s*\(\s*Gated\s+by\s*:[^)]*\)/gi, "").trim();
+  if (!withoutGate) return undefined;
+  const safeSegments = withoutGate
+    .split("|")
+    .map((segment) => segment.trim())
+    .filter(
+      (segment) =>
+        segment.length > 0 &&
+        findPlayerContentLeaks(segment, context).length === 0,
+    );
+  return safeSegments.length > 0 ? safeSegments.join(" | ") : undefined;
 }
 
 /**
@@ -332,6 +372,7 @@ export function buildAdventureNodeHydrationPrompt(
     context.hydrationKind
   ](titleHint, genreLabel, safeContext, rng);
   const d = context.node.data;
+  const safeRelation = buildSafePublicRelation(context);
 
   const systemInstruction = `You are a Codex Cryptica TTRPG Adventure Node Hydration specialist writing in British English.
 Your job is to materialize a single Adventure Canvas node into a rich Vault entry with a STRICT player-safe vs. GM-only secrecy boundary.
@@ -354,7 +395,7 @@ PLAYER-VISIBLE NODE SEED:
 - Node Type: ${context.node.type}
 - Role: ${d.role ?? "Unspecified"}
 - Public Summary / Description: ${d.description ?? d.summary ?? "None"}
-- Relation: ${d.relation ?? "None"}
+- Relation: ${safeRelation ?? "None"}
 
 GM-ONLY OPERATIONAL SEED (place ONLY in "lore", NEVER in "content", "title", "summary", "labels", or "publicCues"):
 ${gmSeedBlock}
@@ -368,6 +409,35 @@ ${specialistGuidance.slice(0, 2200)}`;
   return { systemInstruction, userMessage, context };
 }
 
+function readOptionalTrimmedString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function readTrimmedWithFallback(
+  primary: unknown,
+  secondary: unknown,
+  fallback: string,
+): string {
+  return (
+    readOptionalTrimmedString(primary) ??
+    readOptionalTrimmedString(secondary) ??
+    fallback
+  );
+}
+
+function readHydrationLabels(
+  value: unknown,
+  hydrationKind: AdventureNodeHydrationContext["hydrationKind"],
+): string[] {
+  if (!Array.isArray(value)) return ["adventure-canvas", hydrationKind];
+  return value.filter(
+    (item): item is string =>
+      typeof item === "string" && item.trim().length > 0,
+  );
+}
+
 function parseRawHydrationPayload(
   rawText: string,
   context: AdventureNodeHydrationContext,
@@ -377,29 +447,25 @@ function parseRawHydrationPayload(
     throw new Error("Hydration response must be a JSON object.");
   }
 
-  const rawContent =
-    typeof data.content === "string" ? data.content.trim() : "";
-  const rawLore = typeof data.lore === "string" ? data.lore.trim() : "";
+  const rawContent = readOptionalTrimmedString(data.content);
+  const rawLore = readOptionalTrimmedString(data.lore);
   if (!rawContent || !rawLore) {
     throw new Error(
       "Hydration response must include non-empty content and lore.",
     );
   }
 
-  const title =
-    typeof data.title === "string" && data.title.trim()
-      ? data.title.trim()
-      : context.node.data.title.trim() || "Untitled Entry";
-  const summary =
-    typeof data.summary === "string" && data.summary.trim()
-      ? data.summary.trim()
-      : context.node.data.summary?.trim() || `${title}.`;
-  const labels = Array.isArray(data.labels)
-    ? data.labels.filter(
-        (item): item is string =>
-          typeof item === "string" && item.trim().length > 0,
-      )
-    : ["adventure-canvas", context.hydrationKind];
+  const title = readTrimmedWithFallback(
+    data.title,
+    context.node.data.title,
+    "Untitled Entry",
+  );
+  const summary = readTrimmedWithFallback(
+    data.summary,
+    context.node.data.summary,
+    `${title}.`,
+  );
+  const labels = readHydrationLabels(data.labels, context.hydrationKind);
   const extraCues = Array.isArray(data.publicCues)
     ? data.publicCues.filter((item): item is string => typeof item === "string")
     : [];

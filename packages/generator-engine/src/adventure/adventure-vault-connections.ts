@@ -147,6 +147,21 @@ function resolveConnectionAction(
   return null;
 }
 
+function readBoundNodeEntity(
+  nodeById: ReadonlyMap<string, AdventureNode>,
+  nodeId: string,
+  existingEntities:
+    | ReadonlyMap<string, ExistingVaultEntityConnections>
+    | Readonly<Record<string, ExistingVaultEntityConnections>>,
+) {
+  const node = nodeById.get(nodeId);
+  const entityId = node?.data.entityId?.trim();
+  if (!node || !entityId) return null;
+  const entity = readEntityFromLookup(existingEntities, entityId);
+  if (!entity) return null;
+  return { node, entityId, entity };
+}
+
 function planSingleEdgeConnection(
   edge: AdventureEdge,
   nodeById: ReadonlyMap<string, AdventureNode>,
@@ -155,28 +170,20 @@ function planSingleEdgeConnection(
     | Readonly<Record<string, ExistingVaultEntityConnections>>,
   connectionStateBySource: Map<string, Map<string, boolean>>,
 ): PlannedVaultConnection | null {
-  const sourceNode = nodeById.get(edge.source);
-  const targetNode = nodeById.get(edge.target);
-  const sourceEntityId = sourceNode?.data.entityId?.trim();
-  const targetEntityId = targetNode?.data.entityId?.trim();
-  if (!sourceNode || !targetNode || !sourceEntityId || !targetEntityId) {
-    return null;
-  }
-  if (sourceEntityId === targetEntityId) return null;
-
-  const sourceEntity = readEntityFromLookup(existingEntities, sourceEntityId);
-  const targetEntity = readEntityFromLookup(existingEntities, targetEntityId);
-  if (!sourceEntity || !targetEntity) return null;
+  const source = readBoundNodeEntity(nodeById, edge.source, existingEntities);
+  const target = readBoundNodeEntity(nodeById, edge.target, existingEntities);
+  if (!source || !target) return null;
+  if (source.entityId === target.entityId) return null;
 
   const edgeType: AdventureEdgeType = edge.type ?? "leads_to";
   const mapped = mapAdventureEdgeToVaultConnection(edgeType, edge.label);
   const dedupeKey = buildVaultConnectionDedupeKey(
-    targetEntityId,
+    target.entityId,
     mapped.type,
     mapped.label,
   );
   const stateByKey = getSourceConnectionState(
-    sourceEntity,
+    source.entity,
     connectionStateBySource,
   );
   const existingHidden = stateByKey.get(dedupeKey);
@@ -189,10 +196,10 @@ function planSingleEdgeConnection(
     action,
     edgeId: edge.id,
     edgeType,
-    sourceNodeId: sourceNode.id,
-    targetNodeId: targetNode.id,
-    sourceEntityId,
-    targetEntityId,
+    sourceNodeId: source.node.id,
+    targetNodeId: target.node.id,
+    sourceEntityId: source.entityId,
+    targetEntityId: target.entityId,
     type: mapped.type,
     label: mapped.label,
     hidden: mapped.hidden,
