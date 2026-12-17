@@ -164,6 +164,30 @@ function resolvePhysiquePool(
   return PORTRAIT_PHYSIQUES;
 }
 
+function applyLockedAxis(
+  pool: readonly PortraitAxisOption[],
+  lockedId: string | undefined,
+): readonly PortraitAxisOption[] {
+  if (!lockedId) return pool;
+  const matched = pool.filter((item) => item.id === lockedId);
+  return matched.length > 0 ? matched : pool;
+}
+
+function resolveAgePool(
+  explicit: ExplicitPortraitConstraints,
+  lockedAgeId: string | undefined,
+): readonly PortraitAxisOption[] {
+  if (explicit.age) {
+    return PORTRAIT_AGES.filter((item) => item.id === explicit.age);
+  }
+  const selectableAges = PORTRAIT_AGES.filter(
+    (item) =>
+      (item.id !== "child" || lockedAgeId === "child") &&
+      (item.id !== "teen" || lockedAgeId === "teen"),
+  );
+  return applyLockedAxis(selectableAges, lockedAgeId);
+}
+
 function resolveLightingPool(
   explicit: ExplicitPortraitConstraints,
 ): readonly PortraitLightingOption[] {
@@ -408,29 +432,19 @@ export function planNpcPortraitComposition(
     variantIndex,
   );
 
-  const baseAgePool = explicit.age
-    ? PORTRAIT_AGES.filter((item) => item.id === explicit.age)
-    : PORTRAIT_AGES;
-  const lockedAge = options.lockedAxes?.age
-    ? baseAgePool.filter((item) => item.id === options.lockedAxes?.age)
-    : [];
-  const agePool = lockedAge.length > 0 ? lockedAge : baseAgePool;
   const age = rankAndPick(
-    agePool,
+    resolveAgePool(explicit, options.lockedAxes?.age),
     (candidate) => coverage.ageCounts[candidate.id] ?? 0,
     seed,
     "age",
     variantIndex,
   );
 
-  const basePhysiquePool = resolvePhysiquePool(explicit);
-  const lockedPhysique = options.lockedAxes?.physique
-    ? basePhysiquePool.filter(
-        (item) => item.id === options.lockedAxes?.physique,
-      )
-    : [];
   const physique = rankAndPick(
-    lockedPhysique.length > 0 ? lockedPhysique : basePhysiquePool,
+    applyLockedAxis(
+      resolvePhysiquePool(explicit),
+      options.lockedAxes?.physique,
+    ),
     (candidate) => coverage.physiqueCounts[candidate.id] ?? 0,
     seed,
     "physique",
@@ -442,14 +456,8 @@ export function planNpcPortraitComposition(
         (item) => item.id === explicit.genderPresentation,
       )
     : PORTRAIT_GENDER_PRESENTATIONS;
-  const lockedGender = options.lockedAxes?.genderPresentation
-    ? baseGenderPool.filter(
-        (item) => item.id === options.lockedAxes?.genderPresentation,
-      )
-    : [];
-  const genderPool = lockedGender.length > 0 ? lockedGender : baseGenderPool;
   const genderPresentation = rankAndPick(
-    genderPool,
+    applyLockedAxis(baseGenderPool, options.lockedAxes?.genderPresentation),
     (candidate) => coverage.genderPresentationCounts[candidate.id] ?? 0,
     seed,
     "genderPresentation",
@@ -496,7 +504,7 @@ export function planNpcPortraitComposition(
 }
 
 const SUBJECT_AGE_WORD_RE =
-  /\b(young|adult|aged|elder|elderly|middle[- ]aged)\b/i;
+  /\b(child|kid|teen|teenager|adolescent|youth|young|adult|aged|elder|elderly|senior|middle[- ]aged)\b/i;
 const SUBJECT_GENDER_WORD_RE =
   /\b(female|male|androgynous|woman|man|non[- ]?binary)\b/i;
 

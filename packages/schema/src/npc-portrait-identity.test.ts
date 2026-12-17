@@ -584,6 +584,129 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     );
   });
 
+  it("includes unmistakable elven anatomy, ageless aging, sleek/woven hair, and medieval tailoring guidance for elf while keeping half-elf grounded", () => {
+    const elfMessages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "elf+scholar",
+      requiredPrimary: ["elf", "scholar"],
+      requiredDemographic: ["aged", "female"],
+      optionalCues: [],
+      composition: {
+        ...BASE_COMPOSITION,
+        age: "aged",
+        framing: "waist-up",
+      },
+    });
+    const elfSystem = elfMessages[0]?.content ?? "";
+    expect(elfSystem).toContain(
+      "long, finely tapered backward-swept ears clearly exposed (not buried under loose hair)",
+    );
+    expect(elfSystem).toContain("high sculpted cheekbones");
+    expect(elfSystem).toContain("narrow tapering chin");
+    expect(elfSystem).toContain("fine straight brows");
+    expect(elfSystem).toContain(
+      "slightly tilted/upswept almond-shaped luminous eyes (pale amber, slate-grey, sea-green, or silver-blue)",
+    );
+    expect(elfSystem).toContain(
+      "centuries-old, serene, and ageless with smooth, unweathered skin",
+    );
+    expect(elfSystem).toContain(
+      "knowing gaze, poised bearing, and silver-white hair rather than human wrinkles, deep nasolabial folds, or sun-weathered skin",
+    );
+    expect(elfSystem).toContain(
+      "straight, sleek, glossy, lustrous, or intricately woven/braided hair (even when silver or white) rather than loose/frizzy curls",
+    );
+    expect(elfSystem).toContain(
+      "deliberate, fine-woven, botanical or geometric medieval fantasy attire (fine-woven wool, muted silk, embroidered velvet, slender silver or brass leaf-motif clasps, sleeker high-collared lines) rather than coarse homespun peasant wool/linen",
+    );
+    expect(elfSystem).not.toMatch(/\byouthful\b/i);
+    expect(elfSystem).not.toMatch(
+      /\borc\b|\btusks?\b|\bgoliath\b|\baasimar\b|\btiefling\b|\bdragonborn\b/i,
+    );
+
+    const halfElfMessages = buildNpcVisualIdentityMessages({
+      genre: "fantasy",
+      archetype: "half-elf+ranger",
+      requiredPrimary: ["half-elf", "ranger"],
+      requiredDemographic: ["adult", "male"],
+      optionalCues: [],
+      composition: {
+        ...BASE_COMPOSITION,
+        genderPresentation: "male",
+      },
+    });
+    const halfElfSystem = halfElfMessages[0]?.content ?? "";
+    expect(halfElfSystem).toContain(
+      "half-elf: subtly/moderately tapered ears and refined angular features blending human warmth with elven poise",
+    );
+    expect(halfElfSystem).not.toContain("centuries-old, serene, and ageless");
+
+    const agedElfProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "elf+scholar",
+      requiredPrimary: ["elf", "scholar"],
+      requiredDemographic: ["aged", "female"],
+      optionalCues: [],
+    };
+    const agedElfIdentity = makeIdentity({
+      apparentAge: "centuries-old, serene, and ageless",
+      physique: "lean, poised build",
+      presentation: "female",
+      faceMorphology:
+        "high sculpted cheekbones, narrow tapering chin, fine straight brows, slightly upswept almond-shaped luminous silver-blue eyes",
+      hairAndGrooming:
+        "lustrous silver-white hair intricately braided back from clearly exposed backward-swept tapered ears",
+      complexionAndMarks: "smooth, unweathered fair skin",
+      attireAndAccessories:
+        "high-collared muted silk and embroidered velvet robes fastened with slender silver leaf-motif clasps, carrying a parchment scroll",
+      speciesTraits:
+        "long, finely tapered backward-swept ears, luminous almond-shaped eyes, ageless elven poise",
+    });
+    const validAgedElf = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An aged female elf scholar of centuries-old, serene, and ageless bearing, lean poised build, long finely tapered backward-swept ears clearly exposed, high sculpted cheekbones, narrow tapering chin, fine straight brows, slightly upswept almond-shaped luminous silver-blue eyes, lustrous silver-white hair intricately braided back, smooth unweathered skin, wearing high-collared muted silk and embroidered velvet robes with slender silver leaf-motif clasps and holding a parchment scroll, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: agedElfIdentity,
+      },
+      agedElfProposal,
+      {
+        composition: {
+          ...BASE_COMPOSITION,
+          age: "aged",
+          framing: "waist-up",
+        },
+      },
+    );
+    expect(validAgedElf.ok).toBe(true);
+
+    const youthfulWordRejected = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An aged female elf scholar with youthful smooth skin, long finely tapered ears, silver-white braided hair, muted silk robes with silver leaf clasps, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: {
+          ...agedElfIdentity,
+          apparentAge: "ageless with a youthful appearance",
+        },
+      },
+      agedElfProposal,
+      {
+        composition: {
+          ...BASE_COMPOSITION,
+          age: "aged",
+          framing: "waist-up",
+        },
+      },
+    );
+    expect(youthfulWordRejected.ok).toBe(false);
+    if (!youthfulWordRejected.ok) {
+      expect(youthfulWordRejected.issues.join(" ")).toContain(
+        'conflicts with age axis "aged"',
+      );
+    }
+  });
+
   it("validates upgraded aasimar, goliath, orc, and half-orc payloads within prompt length and identity byte budgets", () => {
     const baseCtx = {
       composition: {
@@ -753,6 +876,75 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
       },
     );
     expect(halfOrcRes.ok).toBe(true);
+
+    const systemPrompt =
+      buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+        composition: { ...BASE_COMPOSITION, ...baseCtx.composition },
+      })[0]?.content ?? "";
+    expect(systemPrompt).toContain("under 1,400 bytes");
+    expect(systemPrompt).toContain("under 220 chars");
+
+    // Rich ~180-char multi-signal speciesTraits passes validateNpcPortraitEnrichment cleanly
+    const richOrcSpeciesTraits =
+      "clearly protruding ivory lower tusks curving over lower lip, heavy overhanging brow ridge, broad flattened nasal bridge, matte sage-green skin, and broad ruggedly flared ears";
+    expect(richOrcSpeciesTraits.length).toBeGreaterThan(170);
+    expect(richOrcSpeciesTraits.length).toBeLessThanOrEqual(240);
+    const richOrcRes = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male orc warrior in his thirties, broad, stocky frame, clearly protruding ivory lower tusks curving over his lower lip, thick overhanging brow ridge, broad flattened nasal bridge, matte sage-green skin, and broad ruggedly flared ears, wearing riveted leather brigandine over chainmail, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: makeIdentity({
+          apparentAge: "mid thirties",
+          physique: "heavy-muscled, broad-stocky build",
+          presentation: "male",
+          faceMorphology:
+            "heavy-boned brow ridge, broad flattened nasal bridge, wide jutting square jaw",
+          hairAndGrooming: "coarse black topknot braided with iron rings",
+          complexionAndMarks: "matte sage-green skin with weathered scars",
+          attireAndAccessories:
+            "riveted boiled-leather brigandine over chainmail hauberk and war-belt",
+          speciesTraits: richOrcSpeciesTraits,
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(richOrcRes.ok).toBe(true);
+
+    // Negative check: speciesTraits > 240 chars still fails validateNpcPortraitEnrichment
+    const overSpeciesTraits = validateNpcPortraitEnrichment(
+      {
+        prompt: validPromptFor(
+          "An adult male orc warrior in his thirties, broad, stocky frame, clearly protruding ivory lower tusks, thick brow ridge, matte sage-green skin, leather brigandine, waist-up framing, eye-level angle, warm ambient light",
+        ),
+        identity: makeIdentity({
+          presentation: "male",
+          physique: "broad, stocky build",
+          speciesTraits: `ivory lower tusks, ${"x".repeat(230)}`,
+        }),
+      },
+      {
+        genre: "fantasy",
+        archetype: "orc+warrior",
+        requiredPrimary: ["orc", "warrior"],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+      },
+      baseCtx,
+    );
+    expect(overSpeciesTraits.ok).toBe(false);
 
     // Negative check: prompt exceeding max char contract fails validation
     const tooLongPrompt = validPromptFor(
@@ -1657,6 +1849,288 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
         },
       );
       expect(allowed.ok).toBe(true);
+    }
+  });
+
+  it("injects divine domain visual guidance for divine roles and domain cues", () => {
+    for (const role of ["cleric", "priest", "paladin", "cultist"] as const) {
+      const messages = buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: role,
+        requiredPrimary: [role],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: [],
+        composition: BASE_COMPOSITION,
+      });
+      const systemPrompt = messages[0]?.content ?? "";
+      expect(systemPrompt).toContain("Divine domain visual language");
+      for (const domain of [
+        "sun:",
+        "death:",
+        "life:",
+        "nature:",
+        "tyranny:",
+        "war:",
+        "tempest:",
+        "trickery:",
+      ]) {
+        expect(systemPrompt).toContain(domain);
+      }
+      expect(systemPrompt).not.toContain("Arcane school visual language");
+    }
+
+    const sunClericSystem =
+      buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: "cleric",
+        requiredPrimary: ["cleric"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: ["sun-domain", "sunburst-medallion"],
+        composition: BASE_COMPOSITION,
+      })[0]?.content ?? "";
+    expect(sunClericSystem).toContain("Divine domain visual language");
+    expect(sunClericSystem).toContain("sunburst bronze or gold medallion");
+    expect(sunClericSystem).not.toContain("death:");
+    expect(sunClericSystem).not.toContain("Arcane school visual language");
+  });
+
+  it("injects arcane school visual guidance for arcane roles and school cues", () => {
+    for (const role of ["wizard", "mage", "sorcerer", "warlock"] as const) {
+      const messages = buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: role,
+        requiredPrimary: [role],
+        requiredDemographic: ["adult", "male"],
+        optionalCues: [],
+        composition: BASE_COMPOSITION,
+      });
+      const systemPrompt = messages[0]?.content ?? "";
+      expect(systemPrompt).toContain("Arcane school visual language");
+      for (const school of [
+        "necromancy:",
+        "evocation:",
+        "divination:",
+        "illusion:",
+        "abjuration:",
+        "conjuration:",
+        "transmutation:",
+        "enchantment:",
+      ]) {
+        expect(systemPrompt).toContain(school);
+      }
+      expect(systemPrompt).not.toContain("Divine domain visual language");
+    }
+
+    const necromancerSystem =
+      buildNpcVisualIdentityMessages({
+        genre: "fantasy",
+        archetype: "scholar",
+        requiredPrimary: ["scholar"],
+        requiredDemographic: ["adult", "female"],
+        optionalCues: ["necromancy", "bone-tome"],
+        composition: BASE_COMPOSITION,
+      })[0]?.content ?? "";
+    expect(necromancerSystem).toContain("Arcane school visual language");
+    expect(necromancerSystem).toContain("bone-bound tome");
+    expect(necromancerSystem).not.toContain("evocation:");
+    expect(necromancerSystem).not.toContain("Divine domain visual language");
+  });
+
+  it("omits divine domain and arcane school guidance for unrelated roles", () => {
+    for (const [role, optionalCues] of [
+      ["smith", ["bearded", "hammer"]],
+      ["guard", ["halberd", "scarred"]],
+      ["fighter", ["lantern"]],
+    ] as const) {
+      const systemPrompt =
+        buildNpcVisualIdentityMessages({
+          genre: "fantasy",
+          archetype: "cleric",
+          requiredPrimary: [role],
+          requiredDemographic: ["adult", "male"],
+          optionalCues: [...optionalCues],
+          composition: BASE_COMPOSITION,
+        })[0]?.content ?? "";
+      expect(systemPrompt).not.toContain("Divine domain visual language");
+      expect(systemPrompt).not.toContain("Arcane school visual language");
+    }
+  });
+
+  it("validates child age axis and rejects conflicting adult or elder descriptors", () => {
+    const childProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "urchin",
+      requiredPrimary: ["urchin"],
+      requiredDemographic: ["female", "child"],
+      optionalCues: [],
+    };
+    const childComposition = {
+      ...BASE_COMPOSITION,
+      age: "child" as const,
+      framing: "three-quarter" as const,
+    };
+
+    for (const [apparentAge, promptBody] of [
+      [
+        "9-year-old child",
+        "A 9-year-old female child urchin in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged 9",
+        "A female child urchin aged 9 in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged nine",
+        "A female child urchin aged nine in a patched wool tunic beside old stone steps, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      expect(
+        validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(promptBody),
+            identity: makeIdentity({
+              apparentAge,
+              attireAndAccessories:
+                "patched wool tunic and worn leather satchel",
+            }),
+          },
+          childProposal,
+          { composition: childComposition },
+        ).ok,
+      ).toBe(true);
+    }
+
+    for (const conflictTerm of [
+      "adult",
+      "middle-aged",
+      "elder",
+      "elderly",
+      "aged",
+      "aged face",
+      "aged 16",
+      "aged 70",
+      "twenties",
+      "20s",
+      "thirties",
+      "30s",
+      "forties",
+      "40s",
+      "fifties",
+      "50s",
+      "sixties",
+      "60s",
+      "seventies",
+      "70s",
+      "eighties",
+      "80s",
+      "geriatric",
+    ]) {
+      const res = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(
+            `A female urchin in a patched wool tunic (${conflictTerm}), lean wiry build, three-quarter framing, eye-level angle`,
+          ),
+          identity: makeIdentity({
+            apparentAge: conflictTerm,
+            attireAndAccessories: "patched wool tunic and worn leather satchel",
+          }),
+        },
+        childProposal,
+        { composition: childComposition },
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.issues.join(" ")).toContain('age axis "child"');
+      }
+    }
+  });
+
+  it("validates teen age axis and rejects conflicting child, middle-aged, or elder descriptors", () => {
+    const teenProposal: PortraitProposalLike = {
+      genre: "fantasy",
+      archetype: "courier",
+      requiredPrimary: ["courier"],
+      requiredDemographic: ["male", "teen"],
+      optionalCues: [],
+    };
+    const teenComposition = {
+      ...BASE_COMPOSITION,
+      age: "teen" as const,
+      genderPresentation: "male" as const,
+      framing: "three-quarter" as const,
+    };
+
+    for (const [apparentAge, promptBody] of [
+      [
+        "16-year-old teenager",
+        "A 16-year-old male teenager working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged 16",
+        "A male teenager aged 16 working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+      [
+        "aged sixteen",
+        "A male teenager aged sixteen working as a courier in a leather cloak, lean wiry build, three-quarter framing, eye-level angle",
+      ],
+    ] as const) {
+      expect(
+        validateNpcPortraitEnrichment(
+          {
+            prompt: validPromptFor(promptBody),
+            identity: makeIdentity({
+              apparentAge,
+              presentation: "male",
+              attireAndAccessories: "weathered leather cloak and messenger bag",
+            }),
+          },
+          teenProposal,
+          { composition: teenComposition },
+        ).ok,
+      ).toBe(true);
+    }
+
+    for (const conflictTerm of [
+      "child",
+      "middle-aged",
+      "elder",
+      "elderly",
+      "aged",
+      "aged face",
+      "aged 9",
+      "aged 35",
+      "thirties",
+      "30s",
+      "forties",
+      "40s",
+      "fifties",
+      "50s",
+      "sixties",
+      "60s",
+      "seventies",
+      "70s",
+      "eighties",
+      "80s",
+      "geriatric",
+    ]) {
+      const res = validateNpcPortraitEnrichment(
+        {
+          prompt: validPromptFor(
+            `A male courier in a leather cloak (${conflictTerm}), lean wiry build, three-quarter framing, eye-level angle`,
+          ),
+          identity: makeIdentity({
+            apparentAge: conflictTerm,
+            presentation: "male",
+            attireAndAccessories: "weathered leather cloak and messenger bag",
+          }),
+        },
+        teenProposal,
+        { composition: teenComposition },
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.issues.join(" ")).toContain('age axis "teen"');
+      }
     }
   });
 });
