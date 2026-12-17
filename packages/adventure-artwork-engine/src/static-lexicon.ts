@@ -176,14 +176,19 @@ export const ARTWORK_ALIASES: ReadonlyMap<string, string> = new Map([
   ["nonbinary", "androgynous"],
   ["non-binary", "androgynous"],
   ["kid", "child"],
-  ["youth", "young"],
+  ["youth", "teen"],
   ["teenager", "teen"],
   ["adolescent", "teen"],
+  ["young-adult", "young"],
+  ["young adult", "young"],
+  // Catalogue demographic matching cohorts group middle-aged adults under "adult";
+  // portrait composition resolves "middle-aged" separately via PORTRAIT_AGES.
   ["middle-aged", "adult"],
   ["middleaged", "adult"],
   ["elderly", "aged"],
   ["old", "aged"],
   ["ancient", "aged"],
+  ["senior", "aged"],
 
   // Generator creature category aliases (for open cue normalization)
   ["natural beast", "beast"],

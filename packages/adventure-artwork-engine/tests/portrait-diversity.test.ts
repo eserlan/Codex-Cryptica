@@ -9,6 +9,7 @@ import {
   isNpcDemographicCue,
   normalizeArtworkCue,
 } from "../src/cues";
+import { projectPersonVisualCues } from "../src/person-visual-cues";
 import {
   PORTRAIT_AGES,
   PORTRAIT_CAMERA_ANGLES,
@@ -667,5 +668,26 @@ describe("portrait diversity engine", () => {
     expect(normalizeArtworkCue("teen")).toBe("teen");
     expect(normalizeArtworkCue("teenager")).toBe("teen");
     expect(normalizeArtworkCue("adolescent")).toBe("teen");
+    expect(normalizeArtworkCue("youth")).toBe("teen");
+    expect(normalizeArtworkCue("young-adult")).toBe("young");
+    expect(normalizeArtworkCue("young adult")).toBe("young");
+    expect(normalizeArtworkCue("senior")).toBe("aged");
+    expect(
+      projectPersonVisualCues({ structuredCues: ["kid"] }).demographicCues,
+    ).toEqual(["child"]);
+    expect(
+      projectPersonVisualCues({ structuredCues: ["youth"] }).demographicCues,
+    ).toEqual(["teen"]);
+    expect(
+      projectPersonVisualCues({ structuredCues: ["young-adult"] })
+        .demographicCues,
+    ).toEqual(["young"]);
+    expect(
+      projectPersonVisualCues({ structuredCues: ["senior"] }).demographicCues,
+    ).toEqual(["aged"]);
+    expect(
+      projectPersonVisualCues({ structuredCues: ["middle-aged"] })
+        .demographicCues,
+    ).toEqual(["adult"]);
   });
 });
