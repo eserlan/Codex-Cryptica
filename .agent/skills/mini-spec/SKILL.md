@@ -12,7 +12,7 @@ Produce an all-in-one, consolidated **Spec + Plan + Tasks** document for focused
 ## When to Use
 
 - **Use `mini-spec` when**: Working on single-feature slices, UI additions, isolated refactors, bug fixes, or changes that touch 1–5 files and do not require full `.specify/` multi-document scaffolding.
-- **PR Slice Budget (`<= 15–20` files, max 1 UI/persistence surface per PR)**: When a feature spans pure domain/engine packages + UI + multi-store persistence/export (or would exceed ~20 non-mechanical files), Section 3 (`Tasks & Execution Sequence`) MUST divide delivery into ordered, independently mergeable **PR Slices** (`PR 1: Pure Engine / Contract`, `PR 2: Primary UI`, `PR 3: Secondary Surface / Persistence`) rather than a single 40+ file PR.
+- **PR Slice Budget (`<= 15–20` non-mechanical files, max 1 UI/persistence surface per PR)**: When a feature spans pure domain/engine packages + UI + multi-store persistence/export, or would exceed 20 non-mechanical files, Section 3 (`Tasks & Execution Sequence`) MUST divide delivery into ordered, independently mergeable **PR Slices** (`PR 1: Pure Engine / Contract`, `PR 2: Primary UI`, `PR 3: Secondary Surface / Persistence`), each `<= 15–20` non-mechanical files, rather than a single large PR.
 - **Use full Spec Kit when**: Building massive multi-package epic features that require separate `research.md`, formal `contracts/`, multi-phase milestones, and full issue-tracking decomposition.
 
 ---
@@ -41,4 +41,4 @@ Produce an all-in-one, consolidated **Spec + Plan + Tasks** document for focused
 5. **Dependency Injection**: Use constructor-based DI for services and stores.
 6. **Language & Prose**: British English spelling (`behaviour`, `colour`, `organise`). Keep prose clear, direct, and free of AI marketing fluff.
 7. **Bounded Responsibility (Constitution XIV)**: Maintain bounded file sizes. Avoid expanding files beyond 500 lines; decompose when approaching review triggers.
-8. **PR Slice Budget (`<= 15–20` files, max 1 UI/persistence surface per PR)**: Never plan a 40+ file PR across engine + UI + multi-store persistence/export. When a feature spans pure domain/engine packages + UI + multi-store persistence/export (or would exceed ~20 non-mechanical files), Section 3 (`Tasks & Execution Sequence`) MUST split delivery into ordered, independently mergeable **PR Slices** (`PR 1: Pure Engine / Contract`, `PR 2: Primary UI`, `PR 3: Secondary Surface / Persistence`).
+8. **PR Slice Budget (`<= 15–20` non-mechanical files, max 1 UI/persistence surface per PR)**: Never plan a PR exceeding 20 non-mechanical files or crossing engine + UI + multi-store persistence/export. When a feature exceeds 20 non-mechanical files or crosses those layers, Section 3 (`Tasks & Execution Sequence`) MUST split delivery into ordered, independently mergeable **PR Slices** (`PR 1: Pure Engine / Contract`, `PR 2: Primary UI`, `PR 3: Secondary Surface / Persistence`), each `<= 15–20` non-mechanical files.
