@@ -1,0 +1,493 @@
+import { describe, expect, it, vi } from "vitest";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import type { AdventureEdge, AdventureNode } from "./adventure-graph-types";
+import {
+  AdventureHorizonGuardError,
+  buildAdventureNodeHydrationPrompt,
+  collectNodeHydrationContext,
+  hydrateAdventureNodeDraft,
+  inferAdventureHydrationKind,
+  isAdventureNodeHydratable,
+  parseAdventureNodeHydrationResponse,
+  planAdventureNodeHydrationLocal,
+  splitTomeToPlayerHandout,
+  stripForbiddenNpcTableCardSecrets,
+} from "./index";
+
+const CANARY_SECRET = "CANARY-SECRET-FORGED-CHARTER-991";
+const CANARY_LEVERAGE = "CANARY-LEVERAGE-STOLEN-SIGNET-882";
+const CANARY_TACTIC = "CANARY-TACTIC-FLOOD-THE-SLUICE-773";
+const CANARY_DILEMMA = "CANARY-DILEMMA-SPARE-THE-WITNESS-664";
+const CANARY_HAZARD = "CANARY-HAZARD-COLLAPSING-PIER-555";
+const CANARY_GATED = "CANARY-GATED-TIDE-CIPHER-446";
+const CANARY_TRUTH = "CANARY-HIDDEN-TRUTH-HARBOURMASTER-IS-TRAITOR-337";
+const CANARY_MIDPOINT = "CANARY-MIDPOINT-SIREN-FLOODS-LOWER-WARD-228";
+
+const POS = { x: 0, y: 0 };
+
+function mkNode(
+  id: string,
+  type: AdventureNode["type"],
+  data: Partial<AdventureNode["data"]> & { title: string },
+): AdventureNode {
+  return {
+    id,
+    type,
+    position: POS,
+    data: { ...data, type, detailState: "detailed", act: 1 },
+  };
+}
+
+function makeDetailedNodes(): AdventureNode[] {
+  return [
+    mkNode("node-loc-0", "location", {
+      title: "Drowned Lantern Pier",
+      description:
+        "A timber wharf ringed by green storm-lanterns and slick pilings.",
+      hazard: CANARY_HAZARD,
+      leverage: CANARY_LEVERAGE,
+      dilemma: CANARY_DILEMMA,
+      gatedBy: CANARY_GATED,
+      canLaunchDungeon: true,
+    }),
+    mkNode("node-npc-0", "npc", {
+      title: "Warden Maren Vale",
+      role: "Harbour Inspector",
+      description: "Wears an oilskin coat and carries a brass barometer.",
+      agenda: "Keep the northern lock sealed until dawn.",
+      tactic: CANARY_TACTIC,
+      secret: CANARY_SECRET,
+      leverage: CANARY_LEVERAGE,
+      dilemma: CANARY_DILEMMA,
+    }),
+    mkNode("node-npc-1", "npc", {
+      title: "The Salt-Veil Syndicate",
+      role: "Smuggling Guild",
+      description: "A dockside syndicate operating masked barges through fog.",
+      secret: CANARY_SECRET,
+      leverage: CANARY_LEVERAGE,
+      dilemma: CANARY_DILEMMA,
+    }),
+    mkNode("node-clue-0", "clue", {
+      title: "Salt-Stained Customs Ledger",
+      description:
+        "A soaked ledger listing unrecorded midnight barge manifests.",
+      secret: CANARY_SECRET,
+    }),
+    mkNode("node-clue-1", "clue", {
+      title: "Corroded Brass Signet Key",
+      description: "A heavy three-warded key stamped with a sea-urchin crest.",
+    }),
+    mkNode("node-threat-0", "threat", {
+      title: "Lord Cassian Thorne",
+      role: "Port Magistrate",
+      description:
+        "Commands the customs cutters from an ivory-trimmed gallery.",
+      secret: CANARY_SECRET,
+      tactic: CANARY_TACTIC,
+    }),
+    mkNode("node-threat-1", "threat", {
+      title: "Silt-Bound Mire Drake",
+      description: "An armoured amphibious beast lurking beneath the pilings.",
+      secret: CANARY_SECRET,
+    }),
+  ];
+}
+
+function makeEdges(): AdventureEdge[] {
+  return [
+    {
+      id: "e1",
+      source: "node-loc-0",
+      target: "node-clue-0",
+      type: "holds_clue",
+    },
+    { id: "e2", source: "node-loc-0", target: "node-npc-0", type: "leads_to" },
+    { id: "e3", source: "node-npc-0", target: "node-npc-1", type: "opposes" },
+    {
+      id: "e4",
+      source: "node-threat-0",
+      target: "node-loc-0",
+      type: "threatens",
+    },
+    { id: "e5", source: "node-clue-0", target: "node-loc-0", type: "requires" },
+  ];
+}
+
+function localDraftFor(
+  node: AdventureNode,
+  nodes: AdventureNode[],
+  edges: AdventureEdge[] = [],
+  genre = "Gothic Horror",
+) {
+  return planAdventureNodeHydrationLocal(
+    collectNodeHydrationContext({
+      node,
+      nodes,
+      edges,
+      genre,
+      hiddenTruth: CANARY_TRUTH,
+    }),
+  );
+}
+
+describe("adventure-node-hydration", () => {
+  it("classifies specialist kinds accurately and honours overrides", () => {
+    const nodes = makeDetailedNodes();
+    expect(inferAdventureHydrationKind(nodes[0]!)).toBe("location");
+    expect(inferAdventureHydrationKind(nodes[1]!)).toBe("character");
+    expect(inferAdventureHydrationKind(nodes[2]!)).toBe("faction");
+    expect(inferAdventureHydrationKind(nodes[3]!)).toBe("note");
+    expect(inferAdventureHydrationKind(nodes[4]!)).toBe("item");
+    expect(inferAdventureHydrationKind(nodes[5]!)).toBe("villain");
+    expect(inferAdventureHydrationKind(nodes[6]!)).toBe("creature");
+
+    expect(inferAdventureHydrationKind(nodes[1]!, "faction")).toBe("faction");
+    expect(inferAdventureHydrationKind(nodes[3]!, "item")).toBe("item");
+  });
+
+  it("splits player-safe content from GM lore across every specialist kind offline", () => {
+    const nodes = makeDetailedNodes();
+    const edges = makeEdges();
+    const forbiddenInContent = [
+      CANARY_SECRET,
+      CANARY_LEVERAGE,
+      CANARY_TACTIC,
+      CANARY_DILEMMA,
+      CANARY_HAZARD,
+      CANARY_GATED,
+      CANARY_TRUTH,
+      CANARY_MIDPOINT,
+      "Knowledge & Secrets",
+      "Why they are dangerous",
+      "Adventure Hooks",
+      "author's central interpretation",
+      "deliberate deception",
+    ];
+
+    for (const node of nodes) {
+      const ctx = collectNodeHydrationContext({
+        node,
+        nodes,
+        edges,
+        genre: "Gothic Horror",
+        themeId: "horror",
+        hiddenTruth: CANARY_TRUTH,
+        midpointTurn: CANARY_MIDPOINT,
+      });
+      const draft = planAdventureNodeHydrationLocal(ctx, {
+        artworkAssets: seedArtwork,
+      });
+
+      expect(draft.aiFallback).toBe(true);
+      expect(draft.content.length).toBeGreaterThan(20);
+      expect(draft.lore).toContain(CANARY_TRUTH);
+      expect(draft.silhouette).toBeTruthy();
+
+      for (const forbidden of forbiddenInContent) {
+        expect(draft.content).not.toContain(forbidden);
+      }
+    }
+
+    const npcDraft = localDraftFor(nodes[1]!, nodes, edges);
+    expect(npcDraft.entityType).toBe("character");
+    expect(npcDraft.visibility).toBe("visible");
+    expect(npcDraft.lore).toContain("Knowledge & Secrets");
+    expect(npcDraft.lore).toContain(CANARY_SECRET);
+
+    const factionDraft = localDraftFor(nodes[2]!, nodes, edges);
+    expect(factionDraft.entityType).toBe("faction");
+    expect(factionDraft.lore).toContain("Why they are dangerous");
+
+    const clueDraft = localDraftFor(nodes[3]!, nodes, edges);
+    expect(clueDraft.entityType).toBe("note");
+    expect(clueDraft.kind).toBe("clue-handout");
+    expect(clueDraft.visibility).toBe("hidden");
+
+    const locationDraft = localDraftFor(nodes[0]!, nodes, edges);
+    expect(locationDraft.entityType).toBe("location");
+    expect(locationDraft.kind).toBe("dungeon");
+    expect(locationDraft.lore).toContain(CANARY_HAZARD);
+  });
+
+  it("handles legacy situation and outcome nodes without invalid categories or secret leaks", () => {
+    const situationNode: AdventureNode = {
+      id: "node-sit",
+      type: "situation",
+      position: { x: 0, y: 0 },
+      data: {
+        title: "Flooded Quay Cold Open",
+        type: "situation",
+        summary: "Bell buoys clang through crimson fog.",
+        hiddenTruth: CANARY_TRUTH,
+        escalationBeats: ["Act II: Locks fail"],
+      },
+    };
+    const outcomeNode: AdventureNode = {
+      id: "node-out",
+      type: "outcome",
+      position: { x: 0, y: 0 },
+      data: {
+        title: "Harbour Saved",
+        type: "outcome",
+        description: "The sluice holds until high tide.",
+        secret: CANARY_SECRET,
+      },
+    };
+
+    const sitDraft = planAdventureNodeHydrationLocal(
+      collectNodeHydrationContext({
+        node: situationNode,
+        nodes: [situationNode],
+        edges: [],
+        genre: "Gothic Horror",
+      }),
+    );
+    expect(sitDraft.entityType).toBe("event");
+    expect(sitDraft.content).not.toContain(CANARY_TRUTH);
+    expect(sitDraft.lore).toContain(CANARY_TRUTH);
+
+    const outDraft = planAdventureNodeHydrationLocal(
+      collectNodeHydrationContext({
+        node: outcomeNode,
+        nodes: [outcomeNode],
+        edges: [],
+        genre: "Gothic Horror",
+      }),
+    );
+    expect(outDraft.entityType).toBe("note");
+    expect(outDraft.content).not.toContain(CANARY_SECRET);
+    expect(outDraft.lore).toContain(CANARY_SECRET);
+  });
+
+  it("relocates NPC Knowledge & Secrets and Tome deception/hooks via secrecy helpers", () => {
+    const npcSplit = stripForbiddenNpcTableCardSecrets(
+      "### The Six Elements\n- **Immediate Want**: Lantern oil\n- **Knowledge & Secrets**: Hides forged pass",
+      "### At a Glance\n- **Role**: Guard",
+    );
+    expect(npcSplit.content).not.toContain("Knowledge & Secrets");
+    expect(npcSplit.lore).toContain("Hides forged pass");
+
+    const tomeSplit = splitTomeToPlayerHandout(
+      "### Contents & Revelations\nFaded tidal chart.\n\nThe author's central interpretation is compromised by deliberate deception.\n\n### Adventure Hooks\n1. Raid the vault.",
+      "",
+      { opens: "Sunken Cistern", hiddenTruth: CANARY_TRUTH },
+    );
+    expect(tomeSplit.content).toContain("Faded tidal chart.");
+    expect(tomeSplit.content).not.toContain("deliberate deception");
+    expect(tomeSplit.content).not.toContain("Adventure Hooks");
+    expect(tomeSplit.lore).toContain("Sunken Cistern");
+    expect(tomeSplit.lore).toContain(CANARY_TRUTH);
+  });
+
+  it("resolves R2 artwork and silhouettes strictly from player-visible cues", () => {
+    const nodes = makeDetailedNodes();
+    const baseNode: AdventureNode = {
+      ...nodes[1]!,
+      data: {
+        ...nodes[1]!.data,
+        role: "Harbour Guard",
+        description:
+          "A watchful merchant-quarter guard in a salt-stained cloak.",
+      },
+    };
+    const poisonedNode: AdventureNode = {
+      ...baseNode,
+      data: {
+        ...baseNode.data,
+        secret: "Actually a cyberpunk neon dragon werewolf spaceship lich",
+        leverage: "Cyberpunk neon dragon secret leverage",
+        dilemma: "Cyberpunk neon spaceship dilemma",
+      },
+    };
+
+    const baseDraft = planAdventureNodeHydrationLocal(
+      collectNodeHydrationContext({
+        node: baseNode,
+        nodes: [baseNode],
+        edges: [],
+        genre: "Classic Fantasy",
+        themeId: "fantasy",
+        hiddenTruth: "Secret dragon werewolf",
+      }),
+      { artworkAssets: seedArtwork },
+    );
+    const poisonedDraft = planAdventureNodeHydrationLocal(
+      collectNodeHydrationContext({
+        node: poisonedNode,
+        nodes: [poisonedNode],
+        edges: [],
+        genre: "Classic Fantasy",
+        themeId: "fantasy",
+        hiddenTruth: "Secret cyberpunk neon dragon werewolf",
+      }),
+      { artworkAssets: seedArtwork },
+    );
+
+    expect(baseDraft.illustrationId).toBeTruthy();
+    expect(baseDraft.illustrationId).toBe(poisonedDraft.illustrationId);
+    expect(baseDraft.silhouette).toBe(poisonedDraft.silhouette);
+    expect(baseDraft.publicCues).toEqual(poisonedDraft.publicCues);
+
+    const horrorLocation: AdventureNode = {
+      ...nodes[0]!,
+      data: {
+        ...nodes[0]!.data,
+        title: "Old Lantern Tavern",
+        description: "A creaking roadside tavern overlooking a misty swamp.",
+      },
+    };
+    const locationDraft = planAdventureNodeHydrationLocal(
+      collectNodeHydrationContext({
+        node: horrorLocation,
+        nodes: [horrorLocation],
+        edges: [],
+        genre: "Gothic Horror",
+        themeId: "horror",
+      }),
+      { artworkAssets: seedArtwork },
+    );
+    expect(locationDraft.illustrationId).toBeTruthy();
+    expect(locationDraft.silhouette).toBeTruthy();
+
+    const factionDraft = planAdventureNodeHydrationLocal(
+      collectNodeHydrationContext({
+        node: nodes[2]!,
+        nodes,
+        edges: [],
+        genre: "Gothic Horror",
+      }),
+      { artworkAssets: seedArtwork },
+    );
+    expect(factionDraft.illustrationId).toBeUndefined();
+    expect(factionDraft.silhouette).toBeTruthy();
+
+    const clueDraft = planAdventureNodeHydrationLocal(
+      collectNodeHydrationContext({
+        node: nodes[4]!,
+        nodes,
+        edges: [],
+        genre: "Gothic Horror",
+      }),
+      { artworkAssets: seedArtwork },
+    );
+    expect(clueDraft.illustrationId).toBeUndefined();
+    expect(clueDraft.silhouette).toBeTruthy();
+  });
+
+  it("supports AI hydration, rejects malformed or leaking AI responses, and respects AbortSignal", async () => {
+    const nodes = makeDetailedNodes();
+    const edges = makeEdges();
+    const ctx = collectNodeHydrationContext({
+      node: nodes[1]!,
+      nodes,
+      edges,
+      genre: "Cyberpunk / Corporate",
+      themeId: "cyberpunk",
+      hiddenTruth: CANARY_TRUTH,
+    });
+
+    const prompt = buildAdventureNodeHydrationPrompt(ctx);
+    expect(prompt.userMessage).toContain("Cyberpunk / Corporate");
+    expect(prompt.userMessage).toContain("The Salt-Veil Syndicate");
+
+    const cleanDraft = await hydrateAdventureNodeDraft(ctx, {
+      useAI: true,
+      artworkAssets: seedArtwork,
+      complete: async () =>
+        JSON.stringify({
+          title: "Warden Maren Vale",
+          summary: "Oilskin-clad inspector watching the outer lock.",
+          content:
+            "### The Six Elements\n- **Immediate Want**: Needs an escort to inspect the lower lock.\n- **Why they are dangerous**: Quietly armed with a flare pistol.",
+          lore: "### GM Notes\n- **Secret**: Keeps duplicate lock keys.",
+          labels: ["npc", "harbour"],
+          publicCues: ["harbour", "inspector", "coat"],
+        }),
+    });
+    expect(cleanDraft.aiFallback).toBe(false);
+    expect(cleanDraft.content).not.toContain("Why they are dangerous");
+    expect(cleanDraft.lore).toContain("Why they are dangerous");
+
+    const fallbackFromLeak = await hydrateAdventureNodeDraft(ctx, {
+      useAI: true,
+      complete: async () =>
+        JSON.stringify({
+          title: "Warden Maren Vale",
+          summary: "Inspector",
+          content: `Player sees ${CANARY_SECRET}`,
+          lore: "GM note",
+        }),
+    });
+    expect(fallbackFromLeak.aiFallback).toBe(true);
+    expect(fallbackFromLeak.content).not.toContain(CANARY_SECRET);
+    expect(fallbackFromLeak.warnings[0]).toContain(
+      "offline deterministic hydration",
+    );
+
+    for (const badPayload of [
+      "null",
+      "[]",
+      "{}",
+      '{"content":"only"}',
+      "not json",
+    ]) {
+      expect(() =>
+        parseAdventureNodeHydrationResponse(badPayload, ctx),
+      ).toThrow();
+    }
+
+    const aiDisabledSpy = vi.fn(async () => "{}");
+    const disabledDraft = await hydrateAdventureNodeDraft(ctx, {
+      useAI: true,
+      aiDisabled: true,
+      complete: aiDisabledSpy,
+    });
+    expect(aiDisabledSpy).not.toHaveBeenCalled();
+    expect(disabledDraft.aiFallback).toBe(true);
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      hydrateAdventureNodeDraft(ctx, {
+        useAI: true,
+        signal: controller.signal,
+        complete: async () => "{}",
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("blocks unexpanded Horizon sketches unless allowHorizon is true", async () => {
+    const horizonNode: AdventureNode = {
+      id: "node-horizon-1",
+      type: "location",
+      position: { x: 0, y: 0 },
+      data: {
+        title: "Outer Reef Lighthouse",
+        type: "location",
+        detailState: "horizon",
+        act: 2,
+        horizon: {
+          hook: "Signal flares blink out at midnight",
+          stakes: "Supply ship runs aground",
+        },
+      },
+    };
+    expect(isAdventureNodeHydratable(horizonNode).ok).toBe(false);
+    const ctx = collectNodeHydrationContext({
+      node: horizonNode,
+      nodes: [horizonNode],
+      edges: [],
+      genre: "Pirate",
+    });
+
+    await expect(hydrateAdventureNodeDraft(ctx)).rejects.toThrow(
+      AdventureHorizonGuardError,
+    );
+
+    const allowed = await hydrateAdventureNodeDraft(ctx, {
+      allowHorizon: true,
+    });
+    expect(allowed.entityType).toBe("location");
+  });
+});

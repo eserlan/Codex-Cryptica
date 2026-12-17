@@ -99,7 +99,10 @@ export class GuestExporter {
   ): GuestRelationship[] {
     return (entity.connections ?? [])
       .filter(
-        (conn) => Boolean(conn.target) && includedEntityIds.has(conn.target),
+        (conn) =>
+          !conn.hidden &&
+          Boolean(conn.target) &&
+          includedEntityIds.has(conn.target),
       )
       .map((conn) => GuestExporter.toGuestRelationship(entity.id, conn));
   }

@@ -42,6 +42,18 @@ export const ADVENTURE_EDGE_TYPE_SET: ReadonlySet<string> = new Set(
   ADVENTURE_EDGE_TYPES,
 );
 
+export const ADVENTURE_HYDRATION_KINDS = [
+  "character",
+  "faction",
+  "creature",
+  "villain",
+  "item",
+  "note",
+  "location",
+] as const;
+
+export type AdventureHydrationKind = (typeof ADVENTURE_HYDRATION_KINDS)[number];
+
 export interface AdventureNodePosition {
   x: number;
   y: number;
@@ -76,6 +88,12 @@ export interface AdventureNodeData {
   entityId?: string;
   /** Optional linked vault entity category (e.g. 'location', 'concept', 'character', 'faction'). */
   entityCategory?: string;
+  /** Optional GM override for specialist entity hydration kind. */
+  hydrationKindOverride?: AdventureHydrationKind;
+  /** Epoch ms timestamp when this node was last hydrated into the Vault. */
+  hydratedAt?: number;
+  /** Persisted player visibility preference chosen prior to hydration. */
+  hydratedVisibility?: "visible" | "hidden";
   /** Flags whether this location can launch the Dungeon Structural Builder. */
   canLaunchDungeon?: boolean;
 }

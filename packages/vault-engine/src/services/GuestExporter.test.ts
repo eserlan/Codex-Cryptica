@@ -840,4 +840,84 @@ describe("GuestExporter", () => {
       expect(bundle.entities.map((e) => e.id)).toEqual([]);
     });
   });
+
+  it("strips conn.hidden === true connections from relationships and exported entities even when both endpoints are visible", () => {
+    const visibleLocation: Entity = {
+      id: "loc-harbour",
+      type: "location",
+      title: "Sunken Lighthouse",
+      status: "active",
+      labels: [],
+      aliases: [],
+      content: "A windswept beacon over dark shoals.",
+      connections: [
+        {
+          target: "clue-cipher",
+          type: "owns",
+          strength: 1,
+          label: "holds clue: Tide Cipher",
+          hidden: true,
+        },
+        {
+          target: "loc-vault",
+          type: "related_to",
+          strength: 1,
+          label: "requires: Brass Key",
+          hidden: true,
+        },
+        {
+          target: "loc-vault",
+          type: "related_to",
+          strength: 1,
+          label: "leads to",
+          hidden: false,
+        },
+      ],
+    };
+    const visibleClue: Entity = {
+      id: "clue-cipher",
+      type: "item",
+      title: "Tide Cipher",
+      status: "active",
+      labels: [],
+      aliases: [],
+      content: "A salt-stained brass astrolabe.",
+      connections: [],
+    };
+    const visibleVault: Entity = {
+      id: "loc-vault",
+      type: "location",
+      title: "Tidal Vault",
+      status: "active",
+      labels: [],
+      aliases: [],
+      content: "A stone cistern below the lighthouse.",
+      connections: [],
+    };
+
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      entities: [visibleLocation, visibleClue, visibleVault],
+    });
+
+    expect(bundle.relationships).toHaveLength(1);
+    expect(bundle.relationships[0]).toMatchObject({
+      sourceId: "loc-harbour",
+      targetId: "loc-vault",
+      label: "leads to",
+    });
+
+    const exportedLoc = bundle.entities.find((e) => e.id === "loc-harbour")!;
+    expect(exportedLoc.connections).toEqual([
+      {
+        target: "loc-vault",
+        type: "related_to",
+        strength: 1,
+        label: "leads to",
+        hidden: false,
+      },
+    ]);
+    expect(JSON.stringify(bundle)).not.toContain("holds clue: Tide Cipher");
+    expect(JSON.stringify(bundle)).not.toContain("requires: Brass Key");
+  });
 });

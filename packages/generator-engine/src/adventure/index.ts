@@ -21,3 +21,38 @@ export {
 } from "./adventure-horizon-canvas";
 export { ADVENTURE_GENRE_TABLES, byGenre } from "./genres";
 export type { AdventureGenreTables } from "./genre-types";
+export * from "./adventure-node-hydration-types";
+export {
+  assertPlayerContentLeakFree,
+  collectSensitiveTerms,
+  extractPlayerVisibleVisualCues,
+  findPlayerContentLeaks,
+  resolveAdventureNodeArtwork,
+  sanitizeHydratedContentAndLore,
+  splitTomeToPlayerHandout,
+  stripForbiddenNpcTableCardSecrets,
+} from "./adventure-node-hydration-secrecy";
+export {
+  buildSafePlayerCampaignContext,
+  createSeededRng,
+  planAdventureNodeHydrationLocal,
+  resolveGenreLabel,
+  resolveVaultTargetForHydrationKind,
+} from "./adventure-node-hydration-fallback";
+export {
+  AdventureHorizonGuardError,
+  buildAdventureNodeHydrationPrompt,
+  collectNodeHydrationContext,
+  hydrateAdventureNodeDraft,
+  inferAdventureHydrationKind,
+  isAdventureNodeHydratable,
+  parseAdventureNodeHydrationResponse,
+} from "./adventure-node-hydration";
+export {
+  buildVaultConnectionDedupeKey,
+  mapAdventureEdgeToVaultConnection,
+  planAdventureVaultConnections,
+  type ExistingVaultConnectionShape,
+  type ExistingVaultEntityConnections,
+  type PlannedVaultConnection,
+} from "./adventure-vault-connections";
