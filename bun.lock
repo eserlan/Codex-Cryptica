@@ -445,6 +445,7 @@
       "name": "generator-engine",
       "version": "0.0.0",
       "dependencies": {
+        "@codex/adventure-artwork-engine": "workspace:*",
         "@codex/oracle-engine": "workspace:*",
         "@codex/runtime": "workspace:*",
         "@codex/stat-sheet-engine": "workspace:*",
@@ -452,7 +453,6 @@
         "zod": "^4.6.7",
       },
       "devDependencies": {
-        "@codex/adventure-artwork-engine": "workspace:*",
         "@vitest/coverage-v8": "^5.1.1",
         "typescript": "^6.0.3",
         "vitest": "^5.1.1",
