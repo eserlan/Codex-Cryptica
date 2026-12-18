@@ -50,6 +50,7 @@
   import { useAdventureNodeSelection } from "./hooks/use-adventure-node-selection.svelte";
   import { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
   import { useAdventureNodeHydration } from "./hooks/use-adventure-node-hydration.svelte";
+  import { useAdventurePlayState } from "./hooks/use-adventure-play-state.svelte";
   import { setAdventureCanvasActions } from "./hooks/adventure-canvas-context";
   import { useAdventureCanvasPackage } from "./hooks/use-adventure-canvas-package.svelte";
   import { useEdgeAttributeEditor } from "./hooks/use-edge-attribute-editor.svelte";
@@ -99,7 +100,15 @@
   });
 
   const roomSelection = useDelveRoomSelection(logic);
-  const adventureSelection = useAdventureNodeSelection(logic);
+  const adventurePlayState = useAdventurePlayState({
+    vault,
+    canvasRegistry,
+    logic,
+    getCanvas: () => source.canvas,
+  });
+  const adventureSelection = useAdventureNodeSelection(logic, {
+    onNodeSaved: () => adventurePlayState.syncScenarioFromNodes(),
+  });
   const edgeEditor = useEdgeAttributeEditor(logic);
   const areaEnhancement = useCanvasAreaEnhancement({
     vault,
@@ -157,6 +166,7 @@
     vault,
     getCanvas: () => source.canvas,
     isExporting: () => dossier.isExporting,
+    setAdventurePlayState: adventurePlayState.setNodePlayState,
   });
   const { handleAutoArrange } = useCanvasLifecycle({
     logic,

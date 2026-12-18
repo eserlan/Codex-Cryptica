@@ -23,6 +23,8 @@ export function useCanvasNodeActions(deps: {
   vault: typeof VaultStore;
   getCanvas: () => Canvas | undefined;
   isExporting: () => boolean;
+  /** Persists an Adventure node's play state (GM canvases only). */
+  setAdventurePlayState?: (nodeId: string, next: string) => unknown;
 }) {
   const { logic, getEngine, vault, getCanvas, isExporting } = deps;
 
@@ -88,6 +90,10 @@ export function useCanvasNodeActions(deps: {
       isExporting: isExporting(),
       showImageLabels,
       updateNodeData,
+      onAdventurePlayStateChange:
+        deps.setAdventurePlayState && !vault.isGuest
+          ? (nodeId, next) => void deps.setAdventurePlayState?.(nodeId, next)
+          : undefined,
     }),
   );
 

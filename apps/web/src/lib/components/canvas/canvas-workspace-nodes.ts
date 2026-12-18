@@ -11,18 +11,31 @@ type PresentedCanvasNode = CanvasWorkspaceNode & {
   zIndex: number;
 };
 
+const ADVENTURE_NODE_TYPES = new Set([
+  "adventureNode",
+  "situation",
+  "location",
+  "npc",
+  "clue",
+  "threat",
+  "outcome",
+]);
+
 export function presentCanvasNodes({
   nodes,
   activeCategories,
   isExporting,
   showImageLabels,
   updateNodeData,
+  onAdventurePlayStateChange,
 }: {
   nodes: CanvasWorkspaceNode[];
   activeCategories: Set<string>;
   isExporting: boolean;
   showImageLabels: boolean;
   updateNodeData: (nodeId: string, updates: Record<string, unknown>) => void;
+  /** Editable (GM) canvases only; omitted for guests and while exporting. */
+  onAdventurePlayStateChange?: (nodeId: string, next: string) => void;
 }): PresentedCanvasNode[] {
   const visibleNodes =
     isExporting || activeCategories.size === 0
@@ -67,6 +80,21 @@ export function presentCanvasNodes({
           showImageLabels,
           onUpdateEntityNode: (updates: Record<string, unknown>) =>
             updateNodeData(node.id, updates),
+        },
+      };
+    }
+
+    if (
+      onAdventurePlayStateChange &&
+      !isExporting &&
+      ADVENTURE_NODE_TYPES.has(node.type ?? "")
+    ) {
+      return {
+        ...withPresentation,
+        data: {
+          ...node.data,
+          onPlayStateChange: (next: string) =>
+            onAdventurePlayStateChange(node.id, next),
         },
       };
     }
