@@ -11,11 +11,14 @@ import {
 } from "@codex/adventure-artwork-engine";
 import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
 import type {
+  AdventureEdgeType,
   AdventureHydrationKind,
   AdventureNode,
+  AdventureNodeType,
 } from "./adventure-graph-types";
 import type {
   AdventureHydrationArtworkResult,
+  AdventureHydrationNeighborContext,
   AdventureNodeHydrationContext,
   HydratedVaultEntityType,
 } from "./adventure-node-hydration-types";
@@ -116,6 +119,126 @@ const RESERVED_VISIBILITY_LABELS = new Set(
     " ",
   ),
 );
+
+const MIN_PUBLIC_CUES = 3;
+const MAX_PUBLIC_CUES = 10;
+
+const SAFE_FALLBACK_CUES_BY_NODE_TYPE: Record<
+  AdventureNodeType,
+  readonly string[]
+> = {
+  npc: ["character", "traveller", "portrait", "silhouette"],
+  location: ["landmark", "setting", "architecture", "atmosphere"],
+  threat: ["adversary", "menace", "encounter", "shadow"],
+  clue: ["relic", "evidence", "artefact", "detail"],
+  situation: ["scene", "opening", "setting", "moment"],
+  outcome: ["aftermath", "resolution", "turning-point", "scene"],
+};
+
+const UNIVERSAL_SAFE_BACKUP_CUES = [
+  "scene",
+  "adventure",
+  "setting",
+  "detail",
+  "story",
+  "chronicle",
+  "motif",
+  "record",
+] as const;
+
+const HIDDEN_HYDRATION_KINDS: ReadonlySet<AdventureHydrationKind> = new Set([
+  "villain",
+  "creature",
+  "item",
+  "note",
+]);
+
+/**
+ * Resolves whether an Adventure edge type itself is confidential (`requires` or `holds_clue`).
+ */
+export function isConfidentialAdventureEdge(
+  relation: AdventureEdgeType,
+): boolean {
+  return relation === "requires" || relation === "holds_clue";
+}
+
+/**
+ * Default player visibility for an Adventure node type (and optional kind override).
+ */
+export function resolveAdventureNodeDefaultVisibility(
+  nodeType: AdventureNodeType,
+  hydrationKindOverride?: AdventureHydrationKind,
+): "visible" | "hidden" {
+  if (nodeType === "situation") return "visible";
+  if (nodeType === "outcome") return "hidden";
+  if (hydrationKindOverride) {
+    return HIDDEN_HYDRATION_KINDS.has(hydrationKindOverride)
+      ? "hidden"
+      : "visible";
+  }
+  return nodeType === "clue" || nodeType === "threat" ? "hidden" : "visible";
+}
+
+/**
+ * Resolves a node's effective visibility (`horizon` sketches are treated as hidden).
+ */
+export function resolveAdventureNodeEffectiveVisibility(
+  node: Pick<AdventureNode, "type"> & {
+    data: Pick<
+      AdventureNode["data"],
+      "hydratedVisibility" | "detailState" | "hydrationKindOverride"
+    >;
+  },
+): "visible" | "hidden" {
+  if (node.data.detailState === "horizon") return "hidden";
+  return (
+    node.data.hydratedVisibility ??
+    resolveAdventureNodeDefaultVisibility(
+      node.type,
+      node.data.hydrationKindOverride,
+    )
+  );
+}
+
+/**
+ * Determines whether an incident neighbour is safe to expose in player-facing context.
+ */
+export function isNeighborPlayerVisible(
+  neighbor: Pick<
+    AdventureHydrationNeighborContext,
+    "type" | "relation" | "detailState" | "visibility" | "playerVisible"
+  >,
+): boolean {
+  if (typeof neighbor.playerVisible === "boolean") {
+    return neighbor.playerVisible;
+  }
+  if (isConfidentialAdventureEdge(neighbor.relation)) return false;
+  if (neighbor.detailState === "horizon") return false;
+  const visibility =
+    neighbor.visibility ?? resolveAdventureNodeDefaultVisibility(neighbor.type);
+  return visibility === "visible";
+}
+
+/**
+ * Shared player-visible graph projection splitting incident neighbours into public vs. hidden sets.
+ */
+export function partitionAdventureNeighborsByPlayerVisibility(
+  neighbors: readonly AdventureHydrationNeighborContext[],
+): {
+  publicNeighbors: AdventureHydrationNeighborContext[];
+  hiddenNeighbors: AdventureHydrationNeighborContext[];
+} {
+  const publicNeighbors: AdventureHydrationNeighborContext[] = [];
+  const hiddenNeighbors: AdventureHydrationNeighborContext[] = [];
+  for (const neighbor of neighbors) {
+    if (isNeighborPlayerVisible(neighbor)) {
+      publicNeighbors.push(neighbor);
+    } else {
+      hiddenNeighbors.push(neighbor);
+    }
+  }
+  return { publicNeighbors, hiddenNeighbors };
+}
 
 /**
  * Removes reserved visibility/secrecy control labels (e.g. `hidden`,
@@ -732,13 +855,26 @@ function collectPublicSeedTokens(
   return new Set(fields.flatMap(extractCueTokens));
 }
 
+export function collectHiddenNeighborTitles(
+  neighbors: readonly AdventureHydrationNeighborContext[],
+): string[] {
+  const { publicNeighbors, hiddenNeighbors } =
+    partitionAdventureNeighborsByPlayerVisibility(neighbors);
+  const publicTitleSet = new Set(
+    publicNeighbors.map((n) => n.title.trim().toLowerCase()),
+  );
+  return hiddenNeighbors
+    .map((n) => n.title)
+    .filter((title) => !publicTitleSet.has(title.trim().toLowerCase()));
+}
+
 function collectCueSensitiveTerms(
   node: AdventureNode,
   gmContext?: CueContextFilterInput,
 ): string[] {
-  const hiddenNeighborTitles = (gmContext?.neighbors ?? [])
-    .filter((n) => n.relation === "requires" || n.relation === "holds_clue")
-    .map((n) => n.title);
+  const hiddenNeighborTitles = collectHiddenNeighborTitles(
+    gmContext?.neighbors ?? [],
+  );
   return [
     ...new Set([
       ...collectSensitiveTerms(node, {
@@ -806,9 +942,47 @@ export function assertPlayerCuesLeakFree(
   }
 }
 
+function enforceVisualCueBounds(
+  filteredCues: readonly string[],
+  nodeType: AdventureNodeType,
+  filter: CueSecrecyFilter,
+): string[] {
+  const bounded: string[] = [];
+  const seen = new Set<string>();
+  const tryPush = (cue: string) => {
+    if (bounded.length >= MAX_PUBLIC_CUES || seen.has(cue)) return;
+    if (
+      isCueSecretLeak(cue, filter) ||
+      findPlayerContentLeaks(cue, { sensitiveTerms: filter.sensitiveTerms })
+        .length > 0
+    ) {
+      return;
+    }
+    seen.add(cue);
+    bounded.push(cue);
+  };
+
+  for (const cue of filteredCues) {
+    tryPush(cue);
+  }
+  if (bounded.length >= MIN_PUBLIC_CUES) {
+    return bounded;
+  }
+
+  for (const candidate of [
+    ...SAFE_FALLBACK_CUES_BY_NODE_TYPE[nodeType],
+    ...UNIVERSAL_SAFE_BACKUP_CUES,
+  ]) {
+    if (bounded.length >= MIN_PUBLIC_CUES) break;
+    tryPush(candidate);
+  }
+  return bounded;
+}
+
 /**
- * Extracts strictly player-visible visual cues from an AdventureNode and genre,
- * filtering against full scenario/node secret context before artwork selection.
+ * Extracts strictly player-visible visual cues (3-10 bounded) from an
+ * AdventureNode and genre, filtering against full scenario/node secret context
+ * before artwork selection.
  */
 export function extractPlayerVisibleVisualCues(
   node: AdventureNode,
@@ -849,15 +1023,10 @@ export function extractPlayerVisibleVisualCues(
     title: node.data.title,
     generatedText: [node.data.summary, node.data.description],
     allowSpaceToKebab: true,
-    limit: 12,
+    limit: MAX_PUBLIC_CUES,
   });
 
-  return cues.filter(
-    (cue) =>
-      !isCueSecretLeak(cue, filter) &&
-      findPlayerContentLeaks(cue, { sensitiveTerms: filter.sensitiveTerms })
-        .length === 0,
-  );
+  return enforceVisualCueBounds(cues, node.type, filter);
 }
 
 function artworkSubjectTypeForHydrationKind(

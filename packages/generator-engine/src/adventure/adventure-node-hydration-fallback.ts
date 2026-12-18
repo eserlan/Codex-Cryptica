@@ -20,6 +20,8 @@ import {
   assertPlayerContentLeakFree,
   assertPlayerCuesLeakFree,
   extractPlayerVisibleVisualCues,
+  isConfidentialAdventureEdge,
+  partitionAdventureNeighborsByPlayerVisibility,
   resolveAdventureNodeArtwork,
   sanitizeHydratedContentAndLore,
   sanitizeHydratedLabels,
@@ -101,8 +103,10 @@ export function buildSafePlayerCampaignContext(
   if (context.scenarioTitle) parts.push(`Scenario: ${context.scenarioTitle}.`);
   const lead = context.node.data.description ?? context.node.data.summary;
   if (lead) parts.push(lead);
-  const publicLinks = context.neighbors
-    .filter((n) => n.relation !== "requires" && n.relation !== "holds_clue")
+  const { publicNeighbors } = partitionAdventureNeighborsByPlayerVisibility(
+    context.neighbors,
+  );
+  const publicLinks = publicNeighbors
     .map((n) => `${n.title} (${n.relation.replace(/_/g, " ")})`)
     .slice(0, 4);
   if (publicLinks.length > 0) {
@@ -116,7 +120,7 @@ function buildGmOperationalLore(
 ): string {
   const d = context.node.data;
   const opensEdges = context.neighbors
-    .filter((n) => n.relation === "requires" || n.relation === "holds_clue")
+    .filter((n) => isConfidentialAdventureEdge(n.relation))
     .map((n) => `${n.title} (${n.relation})`)
     .join("; ");
   const neighborLines = context.neighbors

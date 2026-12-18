@@ -32,6 +32,8 @@ export interface AdventureHydrationNeighborContext {
   direction: "incoming" | "outgoing";
   role?: string;
   detailState?: "detailed" | "horizon";
+  visibility?: "visible" | "hidden";
+  playerVisible?: boolean;
 }
 
 export interface AdventureNodeHydrationContext {

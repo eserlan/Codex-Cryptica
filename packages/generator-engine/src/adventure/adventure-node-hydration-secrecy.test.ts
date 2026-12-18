@@ -4,6 +4,7 @@ import { generateAdventureLocal } from "../public-adventure";
 import type { AdventureNode } from "./adventure-graph-types";
 import {
   buildAdventureNodeHydrationPrompt,
+  buildSafePlayerCampaignContext,
   collectNodeHydrationContext,
   createSeededRng,
   extractPlayerVisibleVisualCues,
@@ -26,7 +27,7 @@ function mkNode(
     id,
     type,
     position: POS,
-    data: { ...data, type, detailState: "detailed", act: 1 },
+    data: { detailState: "detailed", act: 1, ...data, type },
   };
 }
 
@@ -569,5 +570,135 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
         opaqueCtx,
       ),
     ).toThrow(/leak/i);
+  });
+
+  it("excludes default-hidden threats, clues, and explicitly hidden neighbors on public edges across prompt, fallback, and leak guards", () => {
+    const tavern = mkNode("n-tavern", "location", {
+      title: "Old Lantern Wharf",
+      description: "Timber wharf overlooking the grey outer channel.",
+    });
+    const hiddenThreat = mkNode("n-hidden-threat", "threat", {
+      title: "Sunken Leviathan Cult",
+    });
+    const hiddenClue = mkNode("n-hidden-clue", "clue", {
+      title: "Crimson Salt Cypher",
+    });
+    const explicitlyHiddenNpc = mkNode("n-explicit-hidden-npc", "npc", {
+      title: "Spymaster Orlov Krell",
+      hydratedVisibility: "hidden",
+    });
+    const horizonNpc = mkNode("n-horizon-npc", "npc", {
+      title: "Archduke Horizon Envoy",
+      detailState: "horizon",
+    });
+    const visibleNpc = mkNode("n-visible-npc", "npc", {
+      title: "Dockmaster Brenna",
+    });
+    const explicitVisibleThreat = mkNode("n-visible-threat", "threat", {
+      title: "Crimson Kraken Sightings",
+      hydratedVisibility: "visible",
+    });
+
+    const nodes = [
+      tavern,
+      hiddenThreat,
+      hiddenClue,
+      explicitlyHiddenNpc,
+      horizonNpc,
+      visibleNpc,
+      explicitVisibleThreat,
+    ];
+    const edges = [
+      {
+        id: "e-threatens",
+        source: hiddenThreat.id,
+        target: tavern.id,
+        type: "threatens" as const,
+      },
+      {
+        id: "e-leads-clue",
+        source: tavern.id,
+        target: hiddenClue.id,
+        type: "leads_to" as const,
+      },
+      {
+        id: "e-opposes-hidden",
+        source: explicitlyHiddenNpc.id,
+        target: tavern.id,
+        type: "opposes" as const,
+      },
+      {
+        id: "e-leads-horizon",
+        source: tavern.id,
+        target: horizonNpc.id,
+        type: "leads_to" as const,
+      },
+      {
+        id: "e-leads-visible",
+        source: tavern.id,
+        target: visibleNpc.id,
+        type: "leads_to" as const,
+      },
+      {
+        id: "e-threatens-visible",
+        source: explicitVisibleThreat.id,
+        target: tavern.id,
+        type: "threatens" as const,
+      },
+    ];
+
+    const ctx = collectNodeHydrationContext({
+      node: tavern,
+      nodes,
+      edges,
+      genre: "Gothic Horror",
+    });
+    const prompt = buildAdventureNodeHydrationPrompt(ctx);
+    const fullPrompt = `${prompt.systemInstruction}\n${prompt.userMessage}`;
+    const safeCampaignCtx = buildSafePlayerCampaignContext(ctx);
+    const localDraft = planAdventureNodeHydrationLocal(ctx, {
+      artworkAssets: seedArtwork,
+    });
+
+    for (const hiddenTitle of [
+      "Sunken Leviathan Cult",
+      "Crimson Salt Cypher",
+      "Spymaster Orlov Krell",
+      "Archduke Horizon Envoy",
+    ]) {
+      expect(fullPrompt).not.toContain(hiddenTitle);
+      expect(safeCampaignCtx).not.toContain(hiddenTitle);
+      expect(localDraft.content).not.toContain(hiddenTitle);
+      expect(ctx.sensitiveTerms).toContain(hiddenTitle);
+      expect(() =>
+        parseAdventureNodeHydrationResponse(
+          JSON.stringify({
+            title: "Old Lantern Wharf",
+            summary: "Harbour wharf.",
+            content: `### Overview\nRumours speak of ${hiddenTitle} nearby.`,
+            lore: "### GM Notes\nBase note.",
+          }),
+          ctx,
+        ),
+      ).toThrow(/leak/i);
+    }
+
+    expect(fullPrompt).toContain("Dockmaster Brenna");
+    expect(fullPrompt).toContain("Crimson Kraken Sightings");
+    expect(safeCampaignCtx).toContain("Dockmaster Brenna");
+    expect(safeCampaignCtx).toContain("Crimson Kraken Sightings");
+
+    const filteredNeighborCues = extractPlayerVisibleVisualCues(
+      ctx.node,
+      "Gothic Horror",
+      "horror",
+      ["wharf", "leviathan", "orlov", "cypher"],
+      ctx,
+    );
+    expect(filteredNeighborCues.length).toBeGreaterThanOrEqual(3);
+    expect(filteredNeighborCues.length).toBeLessThanOrEqual(10);
+    for (const secretCue of ["leviathan", "orlov", "cypher"]) {
+      expect(filteredNeighborCues).not.toContain(secretCue);
+    }
   });
 });

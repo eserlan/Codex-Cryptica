@@ -554,4 +554,84 @@ describe("adventure-node-hydration", () => {
       expect(draft.content).not.toContain("flooded archive");
     }
   });
+
+  it("enforces 3-10 bounded publicCues across empty, under-minimum, and over-limit responses", async () => {
+    const terseNode = mkNode("n-terse-cue", "clue", {
+      title: "Seal",
+    });
+    const terseCtx = collectNodeHydrationContext({
+      node: terseNode,
+      nodes: [terseNode],
+      edges: [],
+      genre: "",
+    });
+
+    const emptyCueDraft = parseAdventureNodeHydrationResponse(
+      JSON.stringify({
+        title: "Seal",
+        summary: "A plain wax impression.",
+        content: "### Physical Form\nStamped wax mark.",
+        lore: "### GM Notes\nFound under the lintel.",
+        publicCues: [],
+      }),
+      terseCtx,
+    );
+    expect(emptyCueDraft.publicCues.length).toBeGreaterThanOrEqual(3);
+    expect(emptyCueDraft.publicCues.length).toBeLessThanOrEqual(10);
+
+    const underMinDraft = await hydrateAdventureNodeDraft(terseCtx, {
+      useAI: true,
+      complete: async () =>
+        JSON.stringify({
+          title: "Seal",
+          summary: "A plain wax impression.",
+          content: "### Physical Form\nStamped wax mark.",
+          lore: "### GM Notes\nFound under the lintel.",
+          publicCues: ["brass", "123", "!!!"],
+        }),
+    });
+    expect(underMinDraft.publicCues.length).toBeGreaterThanOrEqual(3);
+    expect(underMinDraft.publicCues.length).toBeLessThanOrEqual(10);
+
+    const overLimitCues = [
+      "lantern",
+      "oilskin",
+      "harbour",
+      "barometer",
+      "pier",
+      "rope",
+      "anchor",
+      "brass",
+      "fog",
+      "stone",
+      "slate",
+      "timber",
+      "bell",
+      "chain",
+    ];
+    const richNode = mkNode("n-rich-cue", "npc", {
+      title: "Warden Maren",
+      role: "Harbour Watchman",
+      description: "Carries a brass storm-lantern along the sea wall.",
+    });
+    const richCtx = collectNodeHydrationContext({
+      node: richNode,
+      nodes: [richNode],
+      edges: [],
+      genre: "Gothic Horror",
+      themeId: "horror",
+    });
+    const overLimitDraft = parseAdventureNodeHydrationResponse(
+      JSON.stringify({
+        title: "Warden Maren",
+        summary: "Watchman on the sea wall.",
+        content: "### At a Glance\nPatrols the pier at dusk.",
+        lore: "### GM Notes\nHolds the gate ledger.",
+        publicCues: overLimitCues,
+      }),
+      richCtx,
+      { artworkAssets: seedArtwork },
+    );
+    expect(overLimitDraft.publicCues.length).toBe(10);
+  });
 });

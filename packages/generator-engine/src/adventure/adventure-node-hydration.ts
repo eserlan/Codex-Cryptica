@@ -27,8 +27,12 @@ import {
   resolveGenreLabel,
 } from "./adventure-node-hydration-fallback";
 import {
+  collectHiddenNeighborTitles,
   collectSensitiveTerms,
   findPlayerContentLeaks,
+  isConfidentialAdventureEdge,
+  partitionAdventureNeighborsByPlayerVisibility,
+  resolveAdventureNodeEffectiveVisibility,
 } from "./adventure-node-hydration-secrecy";
 import type {
   AdventureHydrationNeighborContext,
@@ -155,12 +159,18 @@ function toNeighborContext(
   const isOutgoing = edge.source === nodeId;
   const other = nodeById.get(isOutgoing ? edge.target : edge.source);
   if (!other) return null;
+  const relation = edge.type ?? "leads_to";
+  const visibility = resolveAdventureNodeEffectiveVisibility(other);
+  const playerVisible =
+    !isConfidentialAdventureEdge(relation) && visibility === "visible";
   return {
     nodeId: other.id,
     title: other.data.title,
     type: other.type,
-    relation: edge.type ?? "leads_to",
+    relation,
     direction: isOutgoing ? "outgoing" : "incoming",
+    visibility,
+    playerVisible,
     ...buildNeighborOptionalFields(edge, other),
   };
 }
@@ -189,15 +199,7 @@ export function collectNodeHydrationContext(params: {
 
   const hiddenTruth = params.hiddenTruth ?? node.data.hiddenTruth;
   const midpointTurn = params.midpointTurn ?? node.data.midpointTurn;
-  const publicNeighborTitles = new Set(
-    neighbors
-      .filter((n) => n.relation !== "requires" && n.relation !== "holds_clue")
-      .map((n) => n.title.trim().toLowerCase()),
-  );
-  const hiddenNeighborTitles = neighbors
-    .filter((n) => n.relation === "requires" || n.relation === "holds_clue")
-    .map((n) => n.title)
-    .filter((title) => !publicNeighborTitles.has(title.trim().toLowerCase()));
+  const hiddenNeighborTitles = collectHiddenNeighborTitles(neighbors);
 
   return {
     node,
@@ -288,9 +290,8 @@ function formatPromptNeighbor(
 function buildPublicNeighborLines(
   neighbors: readonly AdventureNodeHydrationContext["neighbors"][number][],
 ): string {
-  const publicNeighbors = neighbors.filter(
-    (n) => n.relation !== "requires" && n.relation !== "holds_clue",
-  );
+  const { publicNeighbors } =
+    partitionAdventureNeighborsByPlayerVisibility(neighbors);
   return publicNeighbors.length
     ? publicNeighbors.map(formatPromptNeighbor).join("\n")
     : "- None";
