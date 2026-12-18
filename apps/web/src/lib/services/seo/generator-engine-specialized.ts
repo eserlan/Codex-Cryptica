@@ -296,7 +296,12 @@ export class GeneratorEngineSpecialized extends GeneratorEngineWorldbuilding {
 
   /** Alien race generation delegates to the shared offline-first generator package. */
   async generateAlienRace(
-    options: AlienRaceGeneratorOptions & { useAI?: boolean } = {},
+    options: AlienRaceGeneratorOptions & {
+      useAI?: boolean;
+      onProgress?: (steps: OneShotProgressStep[]) => void;
+      signal?: AbortSignal;
+      staged?: boolean;
+    } = {},
   ): Promise<GeneratorOutput> {
     return this.worldGeneration.generateAlienRace(options);
   }

@@ -16,6 +16,7 @@ import { AdventureHorizonService } from "./adventure-horizon-service";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 
 import type { GeneratorOutput } from "./generator-helpers";
+import { IS_STAGING } from "../../config";
 
 export class GeneratorEngineBase {
   protected transport: GeneratorAITransport;
@@ -45,6 +46,8 @@ export class GeneratorEngineBase {
       summarizeResolvedInputs,
       formatRecentInputsNote,
       isAIAllowed: () => !discoveryPolicyStore.aiDisabled,
+      // Staged-generation diagnostics are for people testing the app.
+      showStagedReasons: import.meta.env.DEV || IS_STAGING,
     };
   }
 

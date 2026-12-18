@@ -56,3 +56,29 @@ export const ALIEN_RACE_STYLE_RULE =
 /** Table detail, and a stated channel for anything known about outsiders. */
 export const ALIEN_RACE_TABLE_RULE =
   "Give a GM something to describe at the table: across the content, include a few concrete details a GM can describe — a sound, a smell, a texture, an object, a gesture or a custom a visitor would notice. Keep knowledge consistent: anything the species is said to know about outsiders, or outsiders about them, must have a stated way of knowing it (a broadcast, a wreck, a trader, a prior meeting) — a people who have never met another species cannot already know its laws or claims.";
+
+/** Mode guidance; grounded mode keeps any exotic trait the user asked for. */
+export function alienRaceModeGuidance(
+  freeform: boolean,
+  explicitExotic: readonly string[],
+): string {
+  if (freeform) {
+    return "Generation mode is Freeform / Fantastic: exotic life is permitted — crystalline organisms, colonial swarm minds, plasma structures, self-replicating machine lineages, life with no planetary origin. Exotic does not mean arbitrary: whatever you choose still has to obey its own internal logic consistently, and its strangeness must produce the same concrete downstream consequences a biological trait would.";
+  }
+  return explicitExotic.length > 0
+    ? `Generation mode is Grounded / Evolutionary, with one deliberate exception: the user explicitly asked for ${explicitExotic.join(" and ")}, which you must keep. Treat that as the single non-standard element and build everything else around it as plausibly as possible — the rest of the species should still be clearly shaped by selection pressure from its environment, and the exception itself must obey a consistent internal logic with the same concrete downstream consequences an ordinary biological trait would have. Do not add further exotic traits beyond the one asked for.${GROUNDED_RIGOUR_RULE}`
+    : `Generation mode is Grounded / Evolutionary: the species must be biologically plausible and clearly shaped by selection pressure from its environment. No crystalline, plasma, energy-based or machine life. Every trait should have an evolutionary reason a xenobiologist could argue for.${GROUNDED_RIGOUR_RULE}`;
+}
+
+/** Genre guidance; Space Opera is the default. */
+export function alienRaceGenreGuidance(genre: string): string {
+  return genre.toLowerCase() === "cosmic horror"
+    ? "For Cosmic Horror, the species' alienness should be genuinely unsettling rather than merely exotic — what makes them frightening is that their priorities are coherent and simply not ours. Avoid making them evil; make them indifferent in a way that has consequences."
+    : genre.toLowerCase() === "hard sci-fi"
+      ? "For Hard Sci-Fi, keep biology, biochemistry and technology extrapolated from real principles — no unexplained psionics, no biology that violates thermodynamics for convenience."
+      : genre.toLowerCase() === "cyberpunk"
+        ? "For Cyberpunk, foreground who profits from this species — their labour, their biology, their homeworld's resources — and what augmentation or dependency that has created."
+        : genre.toLowerCase() === "post-apocalyptic"
+          ? "For Post-Apocalyptic, the species is living after something ended: their technology should be salvaged or inherited rather than understood, and their culture organised around what was lost."
+          : "For Space Opera, the species should slot into a populated interstellar setting — give them a clear niche, a reputation, and a stake in someone else's politics.";
+}
