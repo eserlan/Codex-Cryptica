@@ -153,29 +153,41 @@ function sectionProblems(
     .map((name) => `"${name}" is missing or too short`);
 }
 
+type MarkdownFence = { marker: "`" | "~"; length: number };
+
+function updateMarkdownFence(
+  line: string,
+  fence: MarkdownFence | undefined,
+): { matched: boolean; fence: MarkdownFence | undefined } {
+  const match = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+  if (!match) return { matched: false, fence };
+
+  const marker = match[1]![0] as MarkdownFence["marker"];
+  const rest = match[2]!;
+  if (fence) {
+    const closesFence =
+      marker === fence.marker &&
+      match[1]!.length >= fence.length &&
+      !rest.trim();
+    return { matched: true, fence: closesFence ? undefined : fence };
+  }
+
+  // CommonMark forbids backticks in a backtick fence's info string.
+  const opensFence = marker !== "`" || !rest.includes("`");
+  return {
+    matched: true,
+    fence: opensFence ? { marker, length: match[1]!.length } : undefined,
+  };
+}
+
 function adventureHookCount(body: string): number {
-  let fence: { marker: "`" | "~"; length: number } | undefined;
+  let fence: MarkdownFence | undefined;
   let count = 0;
   for (const line of body.split(/\r?\n/)) {
-    const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1]![0] as "`" | "~";
-      const rest = fenceMatch[2]!;
-      if (!fence) {
-        // CommonMark forbids backticks in a backtick fence's info string.
-        if (marker !== "`" || !rest.includes("`")) {
-          fence = { marker, length: fenceMatch[1]!.length };
-        }
-      } else if (
-        marker === fence.marker &&
-        fenceMatch[1]!.length >= fence.length &&
-        !rest.trim()
-      ) {
-        fence = undefined;
-      }
-      continue;
-    }
-    if (!fence && /^ {0,3}(?:[-*+]\s+|\d+[.)]\s+)/.test(line)) count++;
+    const state = updateMarkdownFence(line, fence);
+    fence = state.fence;
+    if (state.matched || fence) continue;
+    if (/^ {0,3}(?:[-*+]\s+|\d+[.)]\s+)/.test(line)) count++;
   }
   return count;
 }
