@@ -54,16 +54,33 @@ const FORBIDDEN_HEADING_LINE_PATTERN = new RegExp(
 );
 
 // Matches unordered list (-/*/+) items, ordered list (1./1)) items, or explicit
-// label lines (Label:, **Label**:, **Label:**, **Label** —) for GM-only labels.
+// label lines (Label:, **Label**:, **Label:**, Label —) for GM-only labels.
 const FORBIDDEN_LINE_START_PREFIX = String.raw`^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?`;
-const FORBIDDEN_LINE_LABEL_BODY = String.raw`(?:\*\*(?:${GM_LABEL_ALT}):\*\*\s*.*|\*\*(?:${GM_LABEL_ALT})\*\*(?:\s*[:—–-].*|\s*$)|(?:${GM_LABEL_ALT})\s*:.*)`;
+const FORBIDDEN_LINE_LABEL_BODY = String.raw`(?:\*\*(?:${GM_LABEL_ALT}):\*\*\s*.*|\*\*(?:${GM_LABEL_ALT})\*\*(?:\s*[:—–-].*|\s*$)|(?:${GM_LABEL_ALT})\s*(?::.*|[—–]\s*.*|-\s+.*))`;
 const FORBIDDEN_LINE_PATTERN = new RegExp(
   `${FORBIDDEN_LINE_START_PREFIX}${FORBIDDEN_LINE_LABEL_BODY}$`,
   "i",
 );
 
-// Matches inline bold GM labels even mid-paragraph (e.g. "... **Leverage**: ...").
-const FORBIDDEN_INLINE_BOLD_LABEL_SOURCE = String.raw`(?:\*\*(?:${GM_LABEL_ALT}):\*\*|\*\*(?:${GM_LABEL_ALT})\*\*\s*[:—–-])`;
+// Matches inline formatted GM labels even mid-paragraph (**, __, *, _, `...`).
+const FORBIDDEN_INLINE_FORMATTED_LABEL_REGEX = new RegExp(
+  [
+    String.raw`\*\*\s*(?:${GM_LABEL_ALT})(?:\s*:\*\*|\*\*\s*[:—–-])`,
+    String.raw`__\s*(?:${GM_LABEL_ALT})(?:\s*:__|__\s*[:—–-])`,
+    String.raw`\*\s*(?:${GM_LABEL_ALT})(?:\s*:\*|\*\s*[:—–-])`,
+    String.raw`_\s*(?:${GM_LABEL_ALT})(?:\s*:_|_\s*[:—–-])`,
+    String.raw`\`\s*(?:${GM_LABEL_ALT})(?:\s*:\`|\`\s*[:—–-])`,
+  ].join("|"),
+  "i",
+);
+
+const FORBIDDEN_INLINE_HTML_LABEL_REGEX = new RegExp(
+  String.raw`<(?:b|strong|em|i|code|span|mark)\b[^>]*>\s*(?:${GM_LABEL_ALT})\s*(?::\s*</(?:b|strong|em|i|code|span|mark)>|</(?:b|strong|em|i|code|span|mark)>\s*(?::|[—–]|-\s))`,
+  "i",
+);
+
+const INLINE_HTML_WRAPPER_TAG_REGEX =
+  /<\/?(?:b|strong|em|i|u|s|del|ins|code|mark|small|sub|sup|span|a)\b[^>]*>/gi;
 
 const ADVENTURE_HOOKS_HEADING_PATTERN =
   /^\s*(#{1,6})\s+(?:\*\*\s*)?Adventure\s+(?:&\s+Encounter\s+)?Hooks\b[^\n]*$/i;
@@ -80,7 +97,6 @@ const FORBIDDEN_CONTENT_LABEL_REGEX = new RegExp(
   [
     String.raw`(?:^|\n)\s*#{1,6}\s+(?:\*\*\s*)?(?:${HEADING_LABEL_ALT})\b`,
     String.raw`(?:^|\n)\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?${FORBIDDEN_LINE_LABEL_BODY}`,
-    FORBIDDEN_INLINE_BOLD_LABEL_SOURCE,
   ].join("|"),
   "im",
 );
@@ -135,8 +151,81 @@ function matchesWholeTerm(
 const DECEPTION_SENTENCE_PATTERN =
   /[^.\n]*(?:author's central interpretation|deliberate deception|fatal misunderstanding|flawed premise|objective truth)[^.\n]*\.?/gi;
 
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+function decodeCodePoint(raw: string, radix: number, fallback: string): string {
+  const codePoint = Number.parseInt(raw, radix);
+  return codePoint > 0 && codePoint <= 0x10ffff
+    ? String.fromCodePoint(codePoint)
+    : fallback;
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(
+      /&(nbsp|amp|lt|gt|quot|apos);/gi,
+      (_match, name: string) => NAMED_HTML_ENTITIES[name.toLowerCase()] ?? " ",
+    )
+    .replace(/&#(\d+);/g, (match, dec: string) =>
+      decodeCodePoint(dec, 10, match),
+    )
+    .replace(/&#x([0-9a-f]+);/gi, (match, hex: string) =>
+      decodeCodePoint(hex, 16, match),
+    );
+}
+
+function htmlHeadingToMarkdown(level: string, inner: string): string {
+  const hashes = "#".repeat(Number(level));
+  return `\n${hashes} ${inner.replace(/\s+/g, " ").trim()}\n`;
+}
+
+function stripHtmlWrappers(text: string): string {
+  return text
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lvl, inner) =>
+      htmlHeadingToMarkdown(lvl, inner),
+    )
+    .replace(
+      /<\/?(?:p|div|li|ul|ol|blockquote|section|article|header|footer|aside|table|tr|td|th|pre|hr|h[1-6]|br)\b[^>]*\/?>/gi,
+      "\n",
+    )
+    .replace(/<\/?[a-z][a-z0-9-]*\b[^>]*\/?>/gi, "");
+}
+
+function stripMarkdownInlineSyntax(text: string): string {
+  return text
+    .replace(/\r\n/g, "\n")
+    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "")
+    .replace(/^\s*(?:`{3,}|~{3,})[^\n]*$/gm, "")
+    .replace(/\\([\\`*_{}[\]()#+\-.!:>~|])/g, "$1")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!?\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    .replace(/\*\*|__|~~|==|`/g, "")
+    .replace(/(^|[^\s])\*|\*([^\s]|$)/g, "$1$2")
+    .replace(/(^|[^a-z0-9])_+/gi, "$1")
+    .replace(/_+(?=[^a-z0-9]|$)/gi, "");
+}
+
+function stripMarkdownAndHtml(text: string): string {
+  const decoded = decodeHtmlEntities(text);
+  const htmlNormalized = stripHtmlWrappers(decoded);
+  return stripMarkdownInlineSyntax(htmlNormalized);
+}
+
 function normalizeTextForComparison(text: string): string {
-  return text.replace(/\s+/g, " ").trim().toLowerCase();
+  return stripMarkdownAndHtml(text)
+    .replace(/^\s*(?:>\s*)+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 }
 
 function appendUniqueLoreBlock(
@@ -159,6 +248,18 @@ function flushRelocatedSection(
 ): void {
   const sectionText = sectionLines.join("\n").trim();
   if (sectionText) relocated.push(sectionText);
+}
+
+function matchForbiddenHeadingLine(
+  line: string,
+  headingPattern: RegExp,
+): RegExpExecArray | null {
+  const direct = headingPattern.exec(line);
+  if (direct) return direct;
+  const leadingHeading = /^(\s*#{1,6}\s+)(.*)$/.exec(line);
+  if (!leadingHeading) return null;
+  const normalizedHeading = `${leadingHeading[1]}${stripMarkdownAndHtml(leadingHeading[2]!)}`;
+  return headingPattern.exec(normalizedHeading);
 }
 
 function stripMarkdownSectionsByLinePattern(
@@ -186,7 +287,7 @@ function stripMarkdownSectionsByLinePattern(
       skipUntilLevel = 0;
     }
 
-    const forbiddenHeading = headingPattern.exec(line);
+    const forbiddenHeading = matchForbiddenHeadingLine(line, headingPattern);
     if (forbiddenHeading) {
       skipUntilLevel = forbiddenHeading[1]!.length;
       currentSection = [line];
@@ -214,6 +315,14 @@ function leadingWhitespaceCount(line: string): number {
   return match ? match[0].length : 0;
 }
 
+function isForbiddenOperationalLine(line: string): boolean {
+  if (FORBIDDEN_LINE_PATTERN.test(line)) return true;
+  const plainLine = stripMarkdownAndHtml(line);
+  return plainLine
+    .split("\n")
+    .some((part) => FORBIDDEN_LINE_PATTERN.test(part.trim()));
+}
+
 /**
  * Removes forbidden GM-only operational lines (`Knowledge & Secrets`, `Secret`,
  * `Leverage`, `Hidden Truth`, `Midpoint Turn`, `Dilemma`, `Agenda`, `Tactic`,
@@ -230,7 +339,7 @@ export function stripForbiddenNpcTableCardSecrets(
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (!FORBIDDEN_LINE_PATTERN.test(line)) {
+    if (!isForbiddenOperationalLine(line)) {
       kept.push(line);
       continue;
     }
@@ -431,6 +540,21 @@ export function collectSensitiveTerms(
   return terms;
 }
 
+function hasForbiddenContentLabel(content: string): boolean {
+  const decoded = decodeHtmlEntities(content);
+  if (
+    FORBIDDEN_CONTENT_LABEL_REGEX.test(content) ||
+    FORBIDDEN_CONTENT_LABEL_REGEX.test(stripMarkdownAndHtml(content))
+  ) {
+    return true;
+  }
+  const withoutInlineTags = decoded.replace(INLINE_HTML_WRAPPER_TAG_REGEX, "");
+  return (
+    FORBIDDEN_INLINE_FORMATTED_LABEL_REGEX.test(withoutInlineTags) ||
+    FORBIDDEN_INLINE_HTML_LABEL_REGEX.test(decoded)
+  );
+}
+
 /**
  * Returns a list of leak findings if `content` contains GM-only markers or
  * verbatim sensitive terms from the scenario / node.
@@ -448,7 +572,7 @@ export function findPlayerContentLeaks(
     }
   }
 
-  if (FORBIDDEN_CONTENT_LABEL_REGEX.test(content)) {
+  if (hasForbiddenContentLabel(content)) {
     leaks.push(
       "Forbidden GM operational heading or bullet label in player content",
     );

@@ -146,6 +146,41 @@ const GM_LABEL_CASES: readonly GmLabelCase[] = [
     snippet: "Climax Set-Piece: CANARY_CLIMAX_LINE",
     expectedInLore: "CANARY_CLIMAX_LINE",
   },
+  {
+    name: "backtick-wrapped Secret line with bold payload",
+    snippet: "`Secret: **CANARY_BT_BOLD_SECRET**`",
+    expectedInLore: "CANARY_BT_BOLD_SECRET",
+  },
+  {
+    name: "HTML bold Leverage line",
+    snippet: "<b>Leverage</b>: CANARY_HTML_BOLD_LEVERAGE",
+    expectedInLore: "CANARY_HTML_BOLD_LEVERAGE",
+  },
+  {
+    name: "ordered list with span-wrapped Dilemma",
+    snippet: "1. <span>**Dilemma**</span>: CANARY_SPAN_DILEMMA",
+    expectedInLore: "CANARY_SPAN_DILEMMA",
+  },
+  {
+    name: "backtick-wrapped heading Hidden Truth",
+    snippet: "### `Hidden Truth`\nCANARY_BT_HEADING",
+    expectedInLore: "CANARY_BT_HEADING",
+  },
+  {
+    name: "italicized h4 Agenda",
+    snippet: "#### _Agenda_\nCANARY_ITALIC_H4",
+    expectedInLore: "CANARY_ITALIC_H4",
+  },
+  {
+    name: "blockquote HTML Secret em-dash",
+    snippet: "> <strong>Secret</strong> — CANARY_QUOTE_HTML_SECRET",
+    expectedInLore: "CANARY_QUOTE_HTML_SECRET",
+  },
+  {
+    name: "HTML numeric entity Secret line",
+    snippet: "&#83;ecret: CANARY_HTML_ENTITY_SECRET",
+    expectedInLore: "CANARY_HTML_ENTITY_SECRET",
+  },
 ];
 
 function createMarenContext() {
@@ -224,10 +259,67 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
     expect(inlineFallback.content).not.toContain("CANARY_INLINE_LEV");
   });
 
+  it("rejects formatting-altered secrets, HTML wrappers, and inline-code labels while falling back cleanly", async () => {
+    const npc = mkNode("n-format-bypass", "npc", {
+      title: "Maren Holt",
+      role: "Pier Inspector",
+      description: "Watches incoming barges in a salt-stained coat.",
+      secret: "She forged the harbor charter for Captain Vance.",
+      leverage: "Stolen iron signet key",
+    });
+    const ctx = collectNodeHydrationContext({
+      node: npc,
+      nodes: [npc],
+      edges: [],
+      genre: "Gothic Horror",
+    });
+
+    // Inline-code GM label + formatting-altered source secret flags both leaks cleanly.
+    const combinedLeak =
+      "`Secret: She **forged** the harbor charter for Captain Vance.`";
+    expect(
+      findPlayerContentLeaks(combinedLeak, ctx).length,
+    ).toBeGreaterThanOrEqual(2);
+
+    const bypassContents = [
+      "### Public Face\nCalm customs clerk.\n\nShe **forged** the *harbor* [charter](https://example.test) for Captain `Vance`.",
+      "### Public Face\nCalm customs clerk.\n\nShe <span>for</span><b>ged</b> the harbor charter for Captain Vance.",
+      "### Public Face\nCalm clerk. `Leverage:` Stolen _iron_ signet key.",
+      "### Public Face\nCalm clerk. <b>Leverage</b>: quiet dock rumor.",
+      "### Public Face\nCalm clerk. **<span>Agenda</span>**: flood the dock.",
+      "### Public Face\nCalm clerk.\n\n<h3>Secret</h3>\nBurned the logbook.",
+    ];
+
+    for (const content of bypassContents) {
+      expect(findPlayerContentLeaks(content, ctx).length).toBeGreaterThan(0);
+
+      const payload = JSON.stringify({
+        title: "Maren Holt",
+        summary: "Pier Inspector.",
+        content,
+        lore: "### GM Notes\nBase note.",
+      });
+      expect(() => parseAdventureNodeHydrationResponse(payload, ctx)).toThrow(
+        /leak/i,
+      );
+
+      const draft = await hydrateAdventureNodeDraft(ctx, {
+        useAI: true,
+        complete: async () => payload,
+      });
+      expect(draft.aiFallback).toBe(true);
+      expect(draft.content).not.toContain("forged");
+      expect(draft.content).not.toContain("signet key");
+    }
+  });
+
   it("preserves benign player-facing prose and headings", () => {
     const ctx = createMarenContext();
     const safeProseCases = [
       "Secret passages run beneath the old pier.",
+      "`Secret` passages run beneath the old pier.",
+      "**Secret** doors open below the lighthouse.",
+      "<span>Leverage</span> against the rusted gate.",
       "An iron crowbar provides leverage against the rusted gate.",
       "1. Secret doors line the cellar corridor.",
       "1. Drive the cart past the tollgate before dawn.",
