@@ -305,6 +305,64 @@ describe("Public share page (/share/[shareId])", () => {
     },
   );
 
+  it("gives Morgwen's share the winter villain skin and no other share", async () => {
+    getShareMock.mockResolvedValue({
+      shareId: "bbeg-generator-morgwen-the-unmaking-d9145a",
+      generatorId: "bbeg-generator",
+      title: "Morgwen, the Unmaking",
+      createdAt: "2026-12-18T12:00:00Z",
+      content: "A winter demon.",
+      metadata: {
+        description: "A winter demon.",
+        theme: "Classic Fantasy",
+        labels: ["villain"],
+        generatorPath: "/generators/bbeg-generator",
+      },
+    });
+
+    render(Page, {
+      props: {
+        data: { shareId: "bbeg-generator-morgwen-the-unmaking-d9145a" },
+      },
+    });
+    await screen.findByRole("heading", { name: "Morgwen, the Unmaking" });
+
+    expect(document.querySelector("main")?.className).toContain(
+      "winter-villain-share",
+    );
+    expect(
+      screen.getByText("Winter villain · Naughty-list edition"),
+    ).toBeTruthy();
+  });
+
+  it("does not apply the winter villain skin to other shares", async () => {
+    getShareMock.mockResolvedValue({
+      shareId: "bbeg-generator-other-villain-a1b2c3",
+      generatorId: "bbeg-generator",
+      title: "Other Villain",
+      createdAt: "2026-12-18T12:00:00Z",
+      content: "A summer demon.",
+      metadata: {
+        description: "A summer demon.",
+        theme: "Classic Fantasy",
+        labels: ["villain"],
+        generatorPath: "/generators/bbeg-generator",
+      },
+    });
+
+    render(Page, {
+      props: { data: { shareId: "bbeg-generator-other-villain-a1b2c3" } },
+    });
+    await screen.findByRole("heading", { name: "Other Villain" });
+
+    expect(document.querySelector("main")?.className).not.toContain(
+      "winter-villain-share",
+    );
+    expect(
+      screen.queryByText("Winter villain · Naughty-list edition"),
+    ).toBeNull();
+  });
+
   it("lets the share owner toggle public visibility when management token exists and hides controls otherwise", async () => {
     hasManagementTokenMock.mockReturnValue(true);
     getShareMock.mockResolvedValue({
