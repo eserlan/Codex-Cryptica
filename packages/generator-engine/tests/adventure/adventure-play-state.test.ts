@@ -326,6 +326,32 @@ describe("adventure-play-state", () => {
       expect(lines[0]).toContain("Lead Archive Number 1");
     });
 
+    it("handles large 10,000-node canvases in linear time within 1100 chars", () => {
+      const largeNodes = Array.from({ length: 10_000 }, (_, i) => ({
+        id: `bulk-${i}`,
+        type: "clue" as const,
+        data: {
+          title: `Bulk Clue ${i + 1}`,
+          type: "clue" as const,
+          act: 1 as const,
+          playState: "active" as const,
+          outcomeNote: `Trace ${i + 1}`,
+        },
+      }));
+      const start = performance.now();
+      const brief = synthesizeCanvasPlayStateBrief({ nodes: largeNodes });
+      const elapsedMs = performance.now() - start;
+
+      expect(elapsedMs).toBeLessThan(500);
+      expect(brief.length).toBeLessThanOrEqual(MAX_CANVAS_BRIEF_CHARS);
+      const lines = brief.split("\n");
+      const keptCount = lines.length - 1;
+      expect(keptCount).toBeGreaterThan(0);
+      expect(lines[keptCount]).toBe(
+        `(+${10_000 - keptCount} more canvas updates)`,
+      );
+    });
+
     it("still stays under 1100 chars when the first line alone is huge", () => {
       const brief = synthesizeCanvasPlayStateBrief({
         nodes: [

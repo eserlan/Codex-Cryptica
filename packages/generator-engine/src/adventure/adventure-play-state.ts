@@ -166,19 +166,33 @@ function formatBriefLine(
   return `${prefix}: ${title} (${act ? `${kind}, Act ${act}` : kind})${note ? ` — ${note}` : ""}`;
 }
 
+function formatMoreSuffix(omittedCount: number): string {
+  return `(+${omittedCount} more canvas updates)`;
+}
+
 function clampBrief(lines: readonly string[]): string {
-  const joined = lines.join("\n");
-  if (joined.length <= MAX_CANVAS_BRIEF_CHARS) return joined;
-  if (lines.length === 1)
-    return `${lines[0].slice(0, MAX_CANVAS_BRIEF_CHARS - 3).trimEnd()}...`;
-  for (let keep = lines.length - 1; keep >= 1; keep--) {
-    const candidate = [
-      ...lines.slice(0, keep),
-      `(+${lines.length - keep} more canvas updates)`,
-    ].join("\n");
-    if (candidate.length <= MAX_CANVAS_BRIEF_CHARS) return candidate;
+  let totalLen = lines.length > 0 ? lines.length - 1 : 0;
+  for (const line of lines) {
+    totalLen += line.length;
+    if (totalLen > MAX_CANVAS_BRIEF_CHARS) break;
   }
-  const suffix = `(+${lines.length - 1} more canvas updates)`;
+  if (totalLen <= MAX_CANVAS_BRIEF_CHARS) return lines.join("\n");
+  if (lines.length === 1) {
+    return `${lines[0].slice(0, MAX_CANVAS_BRIEF_CHARS - 3).trimEnd()}...`;
+  }
+  let keep = 0;
+  let prefixLen = 0;
+  for (let i = 0; i < lines.length - 1; i++) {
+    const nextPrefixLen = prefixLen + (i > 0 ? 1 : 0) + lines[i].length;
+    const suffix = formatMoreSuffix(lines.length - (i + 1));
+    if (nextPrefixLen + 1 + suffix.length > MAX_CANVAS_BRIEF_CHARS) break;
+    prefixLen = nextPrefixLen;
+    keep = i + 1;
+  }
+  if (keep > 0) {
+    return `${lines.slice(0, keep).join("\n")}\n${formatMoreSuffix(lines.length - keep)}`;
+  }
+  const suffix = formatMoreSuffix(lines.length - 1);
   const budget = Math.max(0, MAX_CANVAS_BRIEF_CHARS - suffix.length - 4);
   return `${lines[0].slice(0, budget).trimEnd()}...\n${suffix}`;
 }
