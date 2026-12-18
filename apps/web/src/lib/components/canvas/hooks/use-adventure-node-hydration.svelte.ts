@@ -13,11 +13,14 @@ import type {
 } from "generator-engine/adventure";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+import { pickHydrationLinkFields } from "#lib/services/adventure/adventure-node-hydration-contracts.js";
 import { computeAdventureScopeKey } from "./adventure-canvas-context";
 import {
+  describeBatchResult,
+  summarizeActOne,
+} from "./adventure-node-hydration-hook-helpers";
+import {
   AdventureNodeHydrationService,
-  isActOneHydratableNode,
-  toAdventureNode,
   type HydrateCanvasNodeParams,
   type HydrateCanvasNodeResult,
   type HydrationVaultPort,
@@ -130,17 +133,21 @@ export function useAdventureNodeHydration({
     errorScopeKey = null;
   }
 
+  /**
+   * Cancels in-flight work. Node and batch reservations are released by each
+   * operation's own `finally` once its async work has unwound, so a new run
+   * cannot start on top of one that is still finishing a Vault write.
+   */
   function abort() {
     for (const controller of activeControllers) {
       controller.abort();
     }
     activeControllers.clear();
     requestToken += 1;
-    hydratingNodeIds = new Set();
-    isBatchRunning = false;
-    batchProgress = null;
     clearStatus();
   }
+
+  const liveGraph = () => ({ nodes: logic.nodes, edges: logic.edges });
 
   function applyNodeDataPatch(
     nodeId: string,
@@ -155,41 +162,19 @@ export function useAdventureNodeHydration({
     return hydratingNodeIds.has(nodeId);
   }
 
-  const actOneSummary = $derived.by(() => {
-    if (vault.isGuest) return { totalCount: 0, remainingCount: 0 };
-    const entities = vault.entities ?? {};
-    const adventureNodes = logic.nodes
-      .map(toAdventureNode)
-      .filter(
-        (n): n is NonNullable<ReturnType<typeof toAdventureNode>> => n !== null,
-      )
-      .filter(
-        (n) =>
-          (n.type === "location" ||
-            n.type === "npc" ||
-            n.type === "clue" ||
-            n.type === "threat") &&
-          n.data.detailState !== "horizon" &&
-          (n.data.act === undefined || n.data.act === 1),
-      );
-    const remainingCount = adventureNodes.filter((n) =>
-      isActOneHydratableNode(n, entities),
-    ).length;
-    return {
-      totalCount: adventureNodes.length,
-      remainingCount,
-    };
-  });
+  const actOneSummary = $derived(
+    summarizeActOne(logic.nodes, vault.entities ?? {}, Boolean(vault.isGuest)),
+  );
 
   function makeNodePersistCallback(
     capturedVaultId: string | null,
     canvasId: string,
   ) {
-    return (persistedId: string, nextData: AdventureNodeData) => {
+    return (persistedId: string, linkPatch: Partial<AdventureNodeData>) => {
       const sameScope =
         (vault.activeVaultId ?? null) === capturedVaultId &&
         getCanvas()?.id === canvasId;
-      if (sameScope) applyNodeDataPatch(persistedId, nextData);
+      if (sameScope) applyNodeDataPatch(persistedId, linkPatch);
     };
   }
 
@@ -253,8 +238,12 @@ export function useAdventureNodeHydration({
     result: Extract<HydrateCanvasNodeResult, { ok: true }>,
     openOnComplete: boolean | undefined,
   ): string {
+    // Only the link fields: never overwrite edits made while hydration ran.
     if (result.updatedNodeData)
-      applyNodeDataPatch(nodeId, result.updatedNodeData);
+      applyNodeDataPatch(
+        nodeId,
+        pickHydrationLinkFields(result.updatedNodeData),
+      );
     if (result.aiFallback && result.warnings.length > 0) {
       setScopedNotice(result.warnings[0], scopeKey);
     } else if (result.clearedStaleEntityId) {
@@ -294,6 +283,7 @@ export function useAdventureNodeHydration({
         hydrationKindOverride: options.hydrationKindOverride,
         visibilityOverride: options.visibilityOverride,
         signal: req.controller.signal,
+        getLiveGraph: liveGraph,
         onNodeDataPersisted: makeNodePersistCallback(
           req.capturedVaultId,
           prepared.canvasId,
@@ -350,43 +340,19 @@ export function useAdventureNodeHydration({
     });
   }
 
-  function reportAbortedBatch(
-    scopeKey: string,
-    result: MaterializeActOneResult,
-  ): MaterializeActOneResult {
-    if (currentScopeKey() !== scopeKey) return result;
-    const count = result.hydratedCount;
-    const suffix = count === 1 ? "entry" : "entries";
-    const msg =
-      count > 0
-        ? `Cancelled after materializing ${count} Act I ${suffix}.`
-        : "Cancelled Act I materialization.";
-    setScopedNotice(msg, scopeKey);
-    return result;
-  }
-
   function applyBatchResult(
     scopeKey: string,
     result: MaterializeActOneResult,
   ): MaterializeActOneResult {
-    if (result.aborted) return reportAbortedBatch(scopeKey, result);
-    if (!result.ok && result.error) {
-      setScopedError(result.error, scopeKey);
-      notify(result.error, "error");
-      return result;
+    const outcome = describeBatchResult(result);
+    if (outcome.level === "error") {
+      setScopedError(outcome.message, scopeKey);
+      notify(outcome.message, "error");
+    } else if (outcome.level === "success") {
+      notify(outcome.message, "success");
+    } else if (!result.aborted || currentScopeKey() === scopeKey) {
+      setScopedNotice(outcome.message, scopeKey);
     }
-    if (result.hydratedCount > 0) {
-      const suffix = result.hydratedCount === 1 ? "entry" : "entries";
-      notify(
-        `Materialized ${result.hydratedCount} Act I ${suffix} to Vault`,
-        "success",
-      );
-      return result;
-    }
-    setScopedNotice(
-      "All detailed Act I elements are already in your Vault.",
-      scopeKey,
-    );
     return result;
   }
 
@@ -420,6 +386,7 @@ export function useAdventureNodeHydration({
         canvas: getCanvas(),
         useAI: options.useAI ?? false,
         signal: req.controller.signal,
+        getLiveGraph: liveGraph,
         onProgress: (progress) => {
           if (req.isCurrentRequest()) batchProgress = { ...progress };
         },
@@ -439,10 +406,8 @@ export function useAdventureNodeHydration({
       );
     } finally {
       activeControllers.delete(req.controller);
-      if (req.token === requestToken) {
-        isBatchRunning = false;
-        batchProgress = null;
-      }
+      isBatchRunning = false;
+      batchProgress = null;
     }
   }
 

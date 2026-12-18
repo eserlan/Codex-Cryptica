@@ -39,6 +39,12 @@ export interface ResolveHydratedNodeArtworkInput {
   themeId?: string;
 }
 
+const SEED_CATALOGUE: LoadedAdventureArtworkCatalogue = Object.freeze({
+  assets: seedArtwork,
+  aliases: {},
+  usedSeedFallback: true,
+});
+
 /**
  * Loads catalogue assets (falling back offline to bundled `seedArtwork`) and
  * matches strictly player-safe cues onto an `illustrationId` and `silhouette`.
@@ -48,7 +54,14 @@ export class AdventureNodeArtworkResolver {
     private readonly catalogue: AdventureNodeArtworkCatalogue = defaultArtworkCatalogue,
   ) {}
 
-  async loadCatalogue(): Promise<LoadedAdventureArtworkCatalogue> {
+  /**
+   * `localOnly` (on-device hydration) uses the bundled seed set and never
+   * contacts the catalogue endpoint.
+   */
+  async loadCatalogue(
+    options: { localOnly?: boolean } = {},
+  ): Promise<LoadedAdventureArtworkCatalogue> {
+    if (options.localOnly) return SEED_CATALOGUE;
     try {
       const assets = await this.catalogue.get();
       if (assets && assets.length > 0) {
@@ -58,7 +71,7 @@ export class AdventureNodeArtworkResolver {
     } catch {
       // Offline or failed catalogue requests fall back to bundled seedArtwork.
     }
-    return { assets: seedArtwork, aliases: {}, usedSeedFallback: true };
+    return SEED_CATALOGUE;
   }
 
   async resolveArtwork(

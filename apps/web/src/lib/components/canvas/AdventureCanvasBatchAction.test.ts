@@ -52,7 +52,7 @@ describe("AdventureCanvasBatchAction Component (#6026)", () => {
     ).toContain("Materialize Act I (3)");
     expect(
       screen.getByTestId("canvas-materialize-ai-disclosure").textContent,
-    ).toContain("GM secrets");
+    ).toContain("secrets and locked truth stay on your device");
     const startBtn = screen.getByTestId("canvas-materialize-act1");
     expect(startBtn.textContent).toContain("With AI");
     await fireEvent.click(startBtn);
@@ -334,6 +334,12 @@ describe("AdventureNodeDrawer Vault Hydration controls (#6026)", () => {
         }),
       }),
     );
+    // Save closes through the same focus-restoring path as Cancel and Escape.
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+      expect(onAfterExpandClose).toHaveBeenCalledWith("node-clue-1");
+    });
+    onAfterExpandClose.mockClear();
 
     // Stale entity warning + Re-Hydrate CTA
     await rerender({

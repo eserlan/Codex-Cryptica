@@ -164,7 +164,7 @@
     const updated = buildUpdatedNode();
     if (!updated) return;
     onSave(updated);
-    onClose();
+    void closeAndRestoreFocus();
   }
 
   async function finishClosedDrawerFocus(closedNodeId: string) {

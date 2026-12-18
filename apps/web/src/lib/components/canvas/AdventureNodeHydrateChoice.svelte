@@ -27,10 +27,12 @@
   class="rounded-md border border-theme-text/75 bg-theme-bg px-2.5 py-1.5 text-xs text-theme-text leading-relaxed"
   data-testid="hydration-ai-disclosure"
 >
-  <strong>What leaves your device:</strong> Hydrate with AI sends this node, its
-  connected nodes and the scenario's canon (including locked truth and GM
-  secrets) to the configured AI model. Choose
-  <strong>Hydrate Locally</strong> to build the entry on-device from the node as written.
+  <strong>What leaves your device:</strong> Hydrate with AI sends this node's
+  title, type, role and description, the scenario title, and the names of its
+  player-visible connected nodes to the configured AI model. Secrets, leverage
+  and the scenario's locked truth stay on your device. Choose
+  <strong>Hydrate Locally</strong> to build the entry on-device without contacting
+  the AI model or the online artwork catalogue.
 </p>
 {#if !canUseAI}
   <p class="text-xs text-theme-text" data-testid="hydration-ai-unavailable">

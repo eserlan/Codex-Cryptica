@@ -10,7 +10,7 @@ import {
   ADVENTURE_EDGE_TYPE_SET,
   ADVENTURE_NODE_TYPE_SET,
   hydrateAdventureNodeDraft,
-  planAdventureVaultConnections,
+  isAdventureNodeHydratable,
   type AdventureEdge,
   type AdventureEdgeType,
   type AdventureHydrationKind,
@@ -18,21 +18,64 @@ import {
   type AdventureNodeData,
   type AdventureNodeHydrationContext,
   type AdventureNodeType,
-  type ExistingVaultEntityConnections,
   type HydrateAdventureNodeOptions,
   type HydratedAdventureEntityDraft,
-  type PlannedVaultConnection,
 } from "generator-engine/adventure";
-import { throwIfAborted } from "generator-engine/staged-runtime";
 import { onlineStatus } from "#lib/stores/online.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import type { LocalEntity } from "#lib/stores/vault/types.js";
-import type { Clock } from "#lib/utils/runtime-deps.js";
 import {
   flowEdgeToCanvasEdge,
   flowNodeToCanvasNode,
 } from "#lib/components/canvas/canvas-workspace-helpers.js";
-import type { AdventureNodeArtworkResolver } from "./adventure-node-artwork";
+import type {
+  CanvasLikeNode,
+  HydrateCanvasNodeResult,
+  HydrationLinkPatch,
+  HydrationVaultPort,
+  MaterializeActOneResult,
+} from "./adventure-node-hydration-contracts";
+
+export type HydrationFailure = Extract<HydrateCanvasNodeResult, { ok: false }>;
+
+export const hydrationFailure = (
+  reason: HydrationFailure["reason"],
+  error: string,
+): HydrationFailure => ({ ok: false, reason, error });
+
+/** Finds the node to hydrate and checks it is detailed enough to hydrate. */
+export function findHydrationTarget(
+  nodes: readonly CanvasLikeNode[],
+  nodeId: string,
+):
+  | { ok: true; advNodes: AdventureNode[]; targetNode: AdventureNode }
+  | { ok: false; failure: HydrationFailure } {
+  const advNodes = nodes
+    .map(toAdventureNode)
+    .filter((n): n is AdventureNode => n !== null);
+  const targetNode = advNodes.find((n) => n.id === nodeId);
+  if (!targetNode) {
+    return {
+      ok: false,
+      failure: hydrationFailure(
+        "not_found",
+        "Adventure node was not found on this canvas.",
+      ),
+    };
+  }
+  const guard = isAdventureNodeHydratable(targetNode);
+  if (!guard.ok) {
+    return {
+      ok: false,
+      failure: hydrationFailure(
+        "horizon",
+        guard.reason ??
+          "Expand this Horizon sketch before materializing it to your Vault.",
+      ),
+    };
+  }
+  return { ok: true, advNodes, targetNode };
+}
 
 const ACT_ONE_NODE_ORDER: Readonly<Record<string, number>> = {
   location: 0,
@@ -47,127 +90,6 @@ const HYDRATABLE_BATCH_TYPES = new Set<AdventureNodeType>([
   "clue",
   "threat",
 ]);
-
-export interface CanvasLikeNode {
-  id: string;
-  type?: string;
-  position?: { x: number; y: number };
-  width?: number;
-  height?: number;
-  parentId?: string;
-  extent?: unknown;
-  style?: unknown;
-  data?: unknown;
-}
-
-export interface HydrationVaultPort {
-  readonly isGuest?: boolean;
-  readonly activeVaultId?: string | null;
-  readonly entities?: Record<string, LocalEntity | Entity | undefined>;
-  readonly canvases?: Record<string, Canvas>;
-  createEntity?: (
-    type: Entity["type"],
-    title: string,
-    initialData?: Partial<Entity>,
-  ) => Promise<string>;
-  saveCanvas?: (
-    canvasId: string,
-    options?: { explicitVaultId?: string },
-  ) => Promise<boolean | void>;
-  /** Used to roll back an entity whose Canvas link could not be saved. */
-  deleteEntity?: (entityId: string) => Promise<unknown>;
-  addConnection?: (
-    sourceId: string,
-    targetId: string,
-    type: string,
-    label?: string,
-    strength?: number,
-  ) => Promise<boolean>;
-  setConnectionHidden?: (
-    sourceId: string,
-    targetId: string,
-    type: string,
-    hidden: boolean,
-  ) => Promise<boolean>;
-}
-
-export interface AdventureNodeHydrationDependencies {
-  vault?: HydrationVaultPort;
-  canvasRegistry?: { readonly canvases?: Record<string, Canvas> };
-  artworkResolver?: Pick<AdventureNodeArtworkResolver, "loadCatalogue">;
-  hydrateDraft?: (
-    context: AdventureNodeHydrationContext,
-    options: HydrateAdventureNodeOptions,
-  ) => Promise<HydratedAdventureEntityDraft>;
-  isAIAllowed?: () => boolean;
-  getThemeId?: () => string | undefined;
-  clock?: Clock;
-}
-
-export interface HydrateCanvasNodeParams {
-  canvasId: string;
-  nodeId: string;
-  nodes?: readonly CanvasLikeNode[];
-  edges?: readonly (Edge | CanvasEdge)[];
-  canvas?: Canvas;
-  useAI?: boolean;
-  hydrationKindOverride?: AdventureHydrationKind;
-  visibilityOverride?: "visible" | "hidden";
-  signal?: AbortSignal;
-  onNodeDataPersisted?: (nodeId: string, nextData: AdventureNodeData) => void;
-}
-
-export type HydrateCanvasNodeResult =
-  | {
-      ok: true;
-      entityId: string;
-      title: string;
-      entityType: Entity["type"];
-      reusedExisting: boolean;
-      clearedStaleEntityId: boolean;
-      aiFallback: boolean;
-      warnings: string[];
-      createdConnections: PlannedVaultConnection[];
-      updatedNodeData: AdventureNodeData;
-    }
-  | {
-      ok: false;
-      reason:
-        | "guest"
-        | "horizon"
-        | "not_found"
-        | "vault_changed"
-        | "save_failed";
-      error: string;
-    };
-
-export interface MaterializeActOneParams {
-  canvasId: string;
-  nodes?: readonly CanvasLikeNode[];
-  edges?: readonly (Edge | CanvasEdge)[];
-  canvas?: Canvas;
-  useAI?: boolean;
-  signal?: AbortSignal;
-  onProgress?: (progress: {
-    done: number;
-    total: number;
-    currentTitle: string;
-    nodeId: string;
-  }) => void;
-  onNodeDataPersisted?: (nodeId: string, nextData: AdventureNodeData) => void;
-}
-
-export interface MaterializeActOneResult {
-  ok: boolean;
-  aborted: boolean;
-  hydratedCount: number;
-  skippedCount: number;
-  totalCount: number;
-  createdEntityIds: string[];
-  createdConnections: PlannedVaultConnection[];
-  warnings: string[];
-  error?: string;
-}
 
 export function isAbortError(error: unknown, signal?: AbortSignal): boolean {
   return (
@@ -403,55 +325,13 @@ export async function createVaultEntityFromDraft(
   }
 }
 
-async function applySingleVaultConnection(
-  vaultPort: HydrationVaultPort,
-  conn: PlannedVaultConnection,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  try {
-    if (conn.action === "hide") {
-      if (!vaultPort.setConnectionHidden) return false;
-      const hidden = await vaultPort.setConnectionHidden(
-        conn.sourceEntityId,
-        conn.targetEntityId,
-        conn.type,
-        true,
-      );
-      return hidden !== false;
-    }
-    if (!vaultPort.addConnection) return false;
-    const added = await vaultPort.addConnection(
-      conn.sourceEntityId,
-      conn.targetEntityId,
-      conn.type,
-      conn.label,
-    );
-    if (added === false) return false;
-    if (conn.hidden && vaultPort.setConnectionHidden) {
-      await vaultPort.setConnectionHidden(
-        conn.sourceEntityId,
-        conn.targetEntityId,
-        conn.type,
-        true,
-      );
-    }
-    return true;
-  } catch (error) {
-    if (isAbortError(error, signal)) throw error;
-    console.warn("[AdventureHydration] Failed to wire connection:", error);
-    return false;
-  }
-}
-
-export function buildHydratedNodeData(params: {
-  nodeData: AdventureNodeData;
+export function buildHydrationLinkPatch(params: {
   entityId: string;
   draft: HydratedAdventureEntityDraft;
   nowMs: number;
-  hydrationKindOverride?: HydrateCanvasNodeParams["hydrationKindOverride"];
-}): AdventureNodeData {
+  hydrationKindOverride?: AdventureHydrationKind;
+}): HydrationLinkPatch {
   return {
-    ...params.nodeData,
     entityId: params.entityId,
     entityCategory: params.draft.entityType,
     hydratedAt: params.nowMs,
@@ -460,49 +340,4 @@ export function buildHydratedNodeData(params: {
       ? { hydrationKindOverride: params.hydrationKindOverride }
       : {}),
   };
-}
-
-export async function applyPlannedVaultConnections(params: {
-  vaultPort: HydrationVaultPort;
-  rawNodes: readonly CanvasLikeNode[];
-  rawEdges: readonly (Edge | CanvasEdge)[];
-  focusNodeId?: string;
-  signal?: AbortSignal;
-  isSameVault: () => boolean;
-}): Promise<PlannedVaultConnection[]> {
-  throwIfAborted(params.signal);
-  if (
-    params.vaultPort.isGuest ||
-    (!params.vaultPort.addConnection && !params.vaultPort.setConnectionHidden)
-  ) {
-    return [];
-  }
-  if (!params.isSameVault()) return [];
-
-  const advNodes = params.rawNodes
-    .map(toAdventureNode)
-    .filter((n): n is AdventureNode => n !== null);
-  const advEdges = params.rawEdges.map(toAdventureEdge);
-  const entities = (params.vaultPort.entities ?? {}) as Record<
-    string,
-    ExistingVaultEntityConnections
-  >;
-  const planned = planAdventureVaultConnections(
-    advNodes,
-    advEdges,
-    entities,
-    params.focusNodeId ? { focusNodeId: params.focusNodeId } : undefined,
-  );
-
-  const applied: PlannedVaultConnection[] = [];
-  for (const conn of planned) {
-    throwIfAborted(params.signal);
-    if (!params.isSameVault()) break;
-    if (
-      await applySingleVaultConnection(params.vaultPort, conn, params.signal)
-    ) {
-      applied.push(conn);
-    }
-  }
-  return applied;
 }

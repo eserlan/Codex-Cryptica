@@ -1,5 +1,7 @@
 /**
  * Web Vault & Canvas Hydration Service for Adventure Canvas Nodes (#6026).
+ * Single-node hydration lives here; Canvas link persistence, connection
+ * wiring and the Act I batch are delegated to their own modules.
  */
 
 import type { Canvas, CanvasEdge } from "@codex/canvas-engine";
@@ -7,9 +9,7 @@ import type { Edge } from "@xyflow/svelte";
 import type { Entity } from "schema";
 import {
   collectNodeHydrationContext,
-  isAdventureNodeHydratable,
   type AdventureNode,
-  type AdventureNodeData,
   type HydratedAdventureEntityDraft,
   type PlannedVaultConnection,
 } from "generator-engine/adventure";
@@ -23,28 +23,34 @@ import {
   adventureNodeArtworkResolver,
   type LoadedAdventureArtworkCatalogue,
 } from "./adventure-node-artwork";
+import { materializeActOneBatch } from "./adventure-node-hydration-batch";
+import { applyPlannedVaultConnections } from "./adventure-node-hydration-connections";
 import {
-  applyPlannedVaultConnections,
-  buildBatchResult,
-  buildHydratedNodeData,
-  buildUpdatedCanvasSnapshot,
-  collectActOneTargets,
-  createVaultEntityFromDraft,
-  defaultHydrateDraft,
-  defaultIsAIAllowed,
-  extractScenarioMetadata,
-  isAbortError,
-  isActOneHydratableNode,
-  toAdventureEdge,
-  toAdventureNode,
+  hydrationSourceFingerprint,
   type AdventureNodeHydrationDependencies,
   type CanvasLikeNode,
   type HydrateCanvasNodeParams,
   type HydrateCanvasNodeResult,
   type HydrationVaultPort,
+  type LiveCanvasGraph,
   type MaterializeActOneParams,
   type MaterializeActOneResult,
+} from "./adventure-node-hydration-contracts";
+import {
+  buildHydrationLinkPatch,
+  createVaultEntityFromDraft,
+  defaultHydrateDraft,
+  defaultIsAIAllowed,
+  extractScenarioMetadata,
+  findHydrationTarget,
+  hydrationFailure,
+  type HydrationFailure,
+  isAbortError,
+  isActOneHydratableNode,
+  toAdventureEdge,
+  toAdventureNode,
 } from "./adventure-node-hydration-helpers";
+import { HydrationLinkWriter } from "./adventure-node-hydration-link-writer";
 
 export {
   isActOneHydratableNode,
@@ -58,12 +64,7 @@ export {
   type MaterializeActOneResult,
 };
 
-const fail = <
-  R extends Extract<HydrateCanvasNodeResult, { ok: false }>["reason"],
->(
-  reason: R,
-  error: string,
-) => ({ ok: false as const, reason, error });
+const fail = hydrationFailure;
 
 interface ResolvedTargetContext {
   canvasId: string;
@@ -75,16 +76,13 @@ interface ResolvedTargetContext {
   targetNode: AdventureNode;
 }
 
-type BatchLoopParams = MaterializeActOneParams & {
-  workingNodes: CanvasLikeNode[];
-  workingEdges: readonly (Edge | CanvasEdge)[];
-  targets: AdventureNode[];
-  catalogue: LoadedAdventureArtworkCatalogue;
-};
+interface CreatedEntity {
+  entityId: string;
+  draft: HydratedAdventureEntityDraft;
+}
 
 export class AdventureNodeHydrationService {
   private readonly vaultPort: HydrationVaultPort;
-  private readonly registryPort: { readonly canvases?: Record<string, Canvas> };
   private readonly artworkResolver: Pick<
     AdventureNodeArtworkResolver,
     "loadCatalogue"
@@ -95,85 +93,43 @@ export class AdventureNodeHydrationService {
   private readonly isAIAllowedFn: () => boolean;
   private readonly getThemeIdFn: () => string | undefined;
   private readonly clock: Clock;
+  private readonly links: HydrationLinkWriter;
 
   constructor(deps: AdventureNodeHydrationDependencies = {}) {
     this.vaultPort = deps.vault ?? vault;
-    this.registryPort = deps.canvasRegistry ?? canvasRegistry;
     this.artworkResolver = deps.artworkResolver ?? adventureNodeArtworkResolver;
     this.hydrateDraftFn = deps.hydrateDraft ?? defaultHydrateDraft;
     this.isAIAllowedFn = deps.isAIAllowed ?? defaultIsAIAllowed;
     this.getThemeIdFn = deps.getThemeId ?? (() => themeStore.worldThemeId);
     this.clock = deps.clock ?? systemClock;
-  }
-
-  private resolveCanvas(canvasId: string, provided?: Canvas) {
-    return (
-      provided ??
-      this.vaultPort.canvases?.[canvasId] ??
-      this.registryPort.canvases?.[canvasId]
+    this.links = new HydrationLinkWriter(
+      this.vaultPort,
+      deps.canvasRegistry ?? canvasRegistry,
+      this.clock,
     );
   }
 
-  private isSameVault(capturedVaultId: string | null | undefined): boolean {
-    return (this.vaultPort.activeVaultId ?? null) === (capturedVaultId ?? null);
+  /** AI runs only when asked for and allowed; otherwise all work is local. */
+  private isAIEffective(useAI: boolean | undefined): boolean {
+    return Boolean(useAI) && this.isAIAllowedFn();
   }
 
-  /** Writes a Canvas snapshot to both stores and returns an undo for it. */
-  private swapCanvasSnapshot(canvasId: string, next: Canvas): () => void {
-    const stores = [this.vaultPort.canvases, this.registryPort.canvases].filter(
-      (store): store is Record<string, Canvas> => Boolean(store),
-    );
-    const previous = stores.map((store) => store[canvasId]);
-    for (const store of stores) store[canvasId] = next;
-    return () => {
-      stores.forEach((store, i) => {
-        if (previous[i]) store[canvasId] = previous[i];
-      });
+  private loadCatalogue(localOnly: boolean) {
+    return this.artworkResolver.loadCatalogue({ localOnly });
+  }
+
+  private loadGraph(
+    params: Pick<
+      HydrateCanvasNodeParams,
+      "canvasId" | "canvas" | "nodes" | "edges"
+    >,
+  ): LiveCanvasGraph & { canvas: Canvas | undefined } {
+    const canvas = this.links.resolveCanvas(params.canvasId, params.canvas);
+    return {
+      canvas,
+      nodes: params.nodes ?? canvas?.nodes ?? [],
+      edges: params.edges ?? canvas?.edges ?? [],
     };
-  }
-
-  private async saveCanvasSnapshot(
-    canvasId: string,
-    capturedVaultId: string | null,
-  ): Promise<boolean> {
-    if (!this.vaultPort.saveCanvas) return true;
-    try {
-      const saved = await this.vaultPort.saveCanvas(
-        canvasId,
-        capturedVaultId ? { explicitVaultId: capturedVaultId } : undefined,
-      );
-      return saved !== false;
-    } catch {
-      return false;
-    }
-  }
-
-  private async persistNodeUpdate(
-    ctx: Pick<
-      ResolvedTargetContext,
-      "canvasId" | "capturedVaultId" | "canvas" | "rawNodes" | "rawEdges"
-    > & { nodeId: string; nextData: AdventureNodeData },
-  ): Promise<{ ok: boolean; updatedRawNodes: CanvasLikeNode[] }> {
-    const updatedRawNodes = ctx.rawNodes.map((n) =>
-      n.id === ctx.nodeId ? { ...n, data: ctx.nextData } : n,
-    );
-    if (!ctx.canvasId) return { ok: true, updatedRawNodes };
-    if (!this.isSameVault(ctx.capturedVaultId))
-      return { ok: false, updatedRawNodes };
-
-    const undo = this.swapCanvasSnapshot(
-      ctx.canvasId,
-      buildUpdatedCanvasSnapshot({
-        canvasId: ctx.canvasId,
-        baseCanvas: this.resolveCanvas(ctx.canvasId, ctx.canvas),
-        updatedRawNodes,
-        rawEdges: ctx.rawEdges,
-        nowMs: this.clock.now(),
-      }),
-    );
-    const ok = await this.saveCanvasSnapshot(ctx.canvasId, ctx.capturedVaultId);
-    if (!ok) undo();
-    return { ok, updatedRawNodes };
   }
 
   async wireConnections(params: {
@@ -185,26 +141,25 @@ export class AdventureNodeHydrationService {
     signal?: AbortSignal;
     capturedVaultId?: string | null;
   }): Promise<PlannedVaultConnection[]> {
-    const canvas = this.resolveCanvas(params.canvasId, params.canvas);
+    const graph = this.loadGraph(params);
     const capturedVaultId =
       params.capturedVaultId ?? this.vaultPort.activeVaultId ?? null;
     return applyPlannedVaultConnections({
       vaultPort: this.vaultPort,
-      rawNodes: params.nodes ?? canvas?.nodes ?? [],
-      rawEdges: params.edges ?? canvas?.edges ?? [],
+      rawNodes: graph.nodes,
+      rawEdges: graph.edges,
       focusNodeId: params.focusNodeId,
       signal: params.signal,
-      isSameVault: () => this.isSameVault(capturedVaultId),
+      isSameVault: () => this.links.isSameVault(capturedVaultId),
     });
   }
 
   private async resolveDraftAndCreateEntity(
     ctx: ResolvedTargetContext,
-    params: Pick<
-      HydrateCanvasNodeParams,
-      "hydrationKindOverride" | "visibilityOverride" | "useAI" | "signal"
-    > & { preloadedCatalogue?: LoadedAdventureArtworkCatalogue },
-  ) {
+    params: HydrateCanvasNodeParams & {
+      preloadedCatalogue?: LoadedAdventureArtworkCatalogue;
+    },
+  ): Promise<({ ok: true } & CreatedEntity) | HydrationFailure> {
     const context = collectNodeHydrationContext({
       node: ctx.targetNode,
       nodes: ctx.advNodes,
@@ -212,19 +167,19 @@ export class AdventureNodeHydrationService {
       ...extractScenarioMetadata(ctx.canvas, this.getThemeIdFn()),
       hydrationKindOverride: params.hydrationKindOverride,
     });
+    const useAI = this.isAIEffective(params.useAI);
     const catalogue =
-      params.preloadedCatalogue ?? (await this.artworkResolver.loadCatalogue());
+      params.preloadedCatalogue ?? (await this.loadCatalogue(!useAI));
     throwIfAborted(params.signal);
-    if (!this.isSameVault(ctx.capturedVaultId))
+    if (!this.links.isSameVault(ctx.capturedVaultId))
       return fail(
         "vault_changed",
         "Active Vault changed before hydration could finish.",
       );
 
-    const aiAllowed = this.isAIAllowedFn();
     const draft = await this.hydrateDraftFn(context, {
-      useAI: Boolean(params.useAI ?? true) && aiAllowed,
-      aiDisabled: !aiAllowed,
+      useAI,
+      aiDisabled: !this.isAIAllowedFn(),
       hydrationKindOverride: params.hydrationKindOverride,
       visibilityOverride: params.visibilityOverride,
       signal: params.signal,
@@ -232,7 +187,7 @@ export class AdventureNodeHydrationService {
       artworkAliases: catalogue.aliases,
     });
     throwIfAborted(params.signal);
-    if (!this.isSameVault(ctx.capturedVaultId))
+    if (!this.links.isSameVault(ctx.capturedVaultId))
       return fail(
         "vault_changed",
         "Active Vault changed before entity creation.",
@@ -242,9 +197,14 @@ export class AdventureNodeHydrationService {
       draft,
       params.signal,
     );
-    return created.ok
-      ? { ok: true as const, entityId: created.entityId, draft }
-      : created;
+    if (!created.ok) return created;
+    // Entity creation cannot be interrupted, so a cancel that arrived while
+    // it ran is honoured here, before the item is linked or counted.
+    if (params.signal?.aborted) {
+      await this.links.rollBackEntity(ctx.capturedVaultId, created.entityId);
+      throwIfAborted(params.signal);
+    }
+    return { ok: true, entityId: created.entityId, draft };
   }
 
   private async reuseLinkedEntity(
@@ -279,113 +239,74 @@ export class AdventureNodeHydrationService {
   }
 
   /**
-   * The entity exists but its Canvas link was not saved. Delete it so a retry
-   * starts clean instead of creating a duplicate the node never points to.
-   */
-  private async rollBackUnlinkedEntity(
-    capturedVaultId: string | null,
-    params: { entityId: string; draft: HydratedAdventureEntityDraft },
-  ): Promise<HydrateCanvasNodeResult> {
-    let removed = false;
-    try {
-      // Never delete by ID in a different Vault than the one it was created in.
-      if (this.vaultPort.deleteEntity && this.isSameVault(capturedVaultId)) {
-        await this.vaultPort.deleteEntity(params.entityId);
-        removed = true;
-      }
-    } catch {
-      removed = false;
-    }
-    return fail(
-      "save_failed",
-      removed
-        ? `Saving the Canvas link for "${params.draft.title}" failed, so the new Vault entry was removed. Try again.`
-        : `Created "${params.draft.title}", but saving its link on the Canvas failed. Remove the unlinked Vault entry before trying again.`,
-    );
-  }
-
-  /**
-   * Once the entity and its link are saved the item is committed: connection
-   * wiring is best-effort, and a cancel that lands here stops wiring without
-   * un-counting the committed item.
+   * Once the link is saved the item is committed: connection wiring is
+   * best-effort, and a cancel here stops wiring without un-counting it.
    */
   private async wireCommittedNode(
     ctx: ResolvedTargetContext,
-    params: Pick<HydrateCanvasNodeParams, "signal">,
-    persisted: { updatedRawNodes: CanvasLikeNode[] },
+    graph: LiveCanvasGraph,
+    signal?: AbortSignal,
   ): Promise<PlannedVaultConnection[]> {
     try {
       return await this.wireConnections({
         canvasId: ctx.canvasId,
-        nodes: persisted.updatedRawNodes,
-        edges: ctx.rawEdges,
-        canvas: this.resolveCanvas(ctx.canvasId, ctx.canvas),
+        nodes: graph.nodes,
+        edges: graph.edges,
         focusNodeId: ctx.targetNode.id,
-        signal: params.signal,
+        signal,
         capturedVaultId: ctx.capturedVaultId,
       });
     } catch (error) {
-      if (isAbortError(error, params.signal)) return [];
+      if (isAbortError(error, signal)) return [];
       throw error;
     }
   }
 
   private async finalizeHydratedNode(
     ctx: ResolvedTargetContext,
-    params: Pick<
-      HydrateCanvasNodeParams,
-      "hydrationKindOverride" | "signal" | "onNodeDataPersisted"
-    > & {
-      entityId: string;
-      draft: HydratedAdventureEntityDraft;
-      clearedStaleEntityId: boolean;
-    },
+    params: HydrateCanvasNodeParams,
+    created: CreatedEntity,
+    clearedStaleEntityId: boolean,
   ): Promise<HydrateCanvasNodeResult> {
-    const updatedNodeData = buildHydratedNodeData({
-      nodeData: ctx.targetNode.data,
-      entityId: params.entityId,
-      draft: params.draft,
+    const linkPatch = buildHydrationLinkPatch({
+      entityId: created.entityId,
+      draft: created.draft,
       nowMs: this.clock.now(),
       hydrationKindOverride: params.hydrationKindOverride,
     });
-    const persisted = await this.persistNodeUpdate({
-      ...ctx,
+    const persisted = await this.links.persistLink({
+      canvasId: ctx.canvasId,
+      capturedVaultId: ctx.capturedVaultId,
       nodeId: ctx.targetNode.id,
-      nextData: updatedNodeData,
+      linkPatch,
+      sourceFingerprint: hydrationSourceFingerprint(ctx.targetNode.data),
+      fallbackGraph: { nodes: ctx.rawNodes, edges: ctx.rawEdges },
+      getLiveGraph: params.getLiveGraph,
     });
-    if (!persisted.ok)
-      return this.rollBackUnlinkedEntity(ctx.capturedVaultId, params);
-    params.onNodeDataPersisted?.(ctx.targetNode.id, updatedNodeData);
+    if (persisted.status !== "saved")
+      return this.links.rollBackUnlinked(ctx.capturedVaultId, {
+        reason: persisted.status,
+        entityId: created.entityId,
+        entryTitle: created.draft.title,
+        nodeTitle: ctx.targetNode.data.title,
+      });
+    params.onNodeDataPersisted?.(ctx.targetNode.id, linkPatch);
     const createdConnections = await this.wireCommittedNode(
       ctx,
-      params,
-      persisted,
+      persisted.graph,
+      params.signal,
     );
     return {
       ok: true,
-      entityId: params.entityId,
-      title: params.draft.title,
-      entityType: params.draft.entityType,
+      entityId: created.entityId,
+      title: created.draft.title,
+      entityType: created.draft.entityType,
       reusedExisting: false,
-      clearedStaleEntityId: params.clearedStaleEntityId,
-      aiFallback: params.draft.aiFallback,
-      warnings: params.draft.warnings,
+      clearedStaleEntityId,
+      aiFallback: created.draft.aiFallback,
+      warnings: created.draft.warnings,
       createdConnections,
-      updatedNodeData,
-    };
-  }
-
-  private loadCanvasContext(
-    params: Pick<
-      HydrateCanvasNodeParams,
-      "canvasId" | "canvas" | "nodes" | "edges"
-    >,
-  ) {
-    const canvas = this.resolveCanvas(params.canvasId, params.canvas);
-    return {
-      canvas,
-      rawNodes: params.nodes ?? canvas?.nodes ?? [],
-      rawEdges: params.edges ?? canvas?.edges ?? [],
+      updatedNodeData: persisted.nodeData as AdventureNode["data"],
     };
   }
 
@@ -394,40 +315,19 @@ export class AdventureNodeHydrationService {
   ):
     | { ok: true; ctx: ResolvedTargetContext }
     | { ok: false; failure: HydrateCanvasNodeResult } {
-    const { canvas, rawNodes, rawEdges } = this.loadCanvasContext(params);
-    const advNodes = rawNodes
-      .map(toAdventureNode)
-      .filter((n): n is AdventureNode => n !== null);
-    const targetNode = advNodes.find((n) => n.id === params.nodeId);
-    if (!targetNode)
-      return {
-        ok: false,
-        failure: fail(
-          "not_found",
-          "Adventure node was not found on this canvas.",
-        ),
-      };
-    const guard = isAdventureNodeHydratable(targetNode);
-    if (!guard.ok) {
-      return {
-        ok: false,
-        failure: fail(
-          "horizon",
-          guard.reason ??
-            "Expand this Horizon sketch before materializing it to your Vault.",
-        ),
-      };
-    }
+    const graph = this.loadGraph(params);
+    const found = findHydrationTarget(graph.nodes, params.nodeId);
+    if (!found.ok) return found;
     return {
       ok: true,
       ctx: {
         canvasId: params.canvasId,
         capturedVaultId: this.vaultPort.activeVaultId ?? null,
-        canvas,
-        rawNodes,
-        rawEdges,
-        advNodes,
-        targetNode,
+        canvas: graph.canvas,
+        rawNodes: graph.nodes,
+        rawEdges: graph.edges,
+        advNodes: found.advNodes,
+        targetNode: found.targetNode,
       },
     };
   }
@@ -463,155 +363,23 @@ export class AdventureNodeHydrationService {
       preloadedCatalogue,
     });
     if (!created.ok) return created;
-    return this.finalizeHydratedNode(ctx, {
-      ...params,
-      ...created,
-      clearedStaleEntityId: Boolean(existingId),
-    });
+    return this.finalizeHydratedNode(ctx, params, created, Boolean(existingId));
   }
 
-  private async hydrateActOneStep(
-    params: BatchLoopParams & { target: AdventureNode },
-  ) {
-    let nextNodes = params.workingNodes;
-    try {
-      const result = await this.hydrateNode(
-        {
-          canvasId: params.canvasId,
-          nodeId: params.target.id,
-          nodes: nextNodes,
-          edges: params.workingEdges,
-          canvas: this.resolveCanvas(params.canvasId, params.canvas),
-          useAI: params.useAI,
-          signal: params.signal,
-          onNodeDataPersisted: (id, nextData) => {
-            nextNodes = nextNodes.map((n) =>
-              n.id === id ? { ...n, data: nextData } : n,
-            );
-            params.onNodeDataPersisted?.(id, nextData);
-          },
-        },
-        params.catalogue,
-      );
-      return { ok: true as const, result, nextNodes };
-    } catch (error) {
-      if (isAbortError(error, params.signal)) {
-        return { ok: false as const, aborted: true as const };
-      }
-      throw error;
-    }
-  }
-
-  async materializeActOne(
+  materializeActOne(
     params: MaterializeActOneParams,
   ): Promise<MaterializeActOneResult> {
-    throwIfAborted(params.signal);
-    if (this.vaultPort.isGuest) {
-      return buildBatchResult({
-        ok: false,
-        error: "Guest sessions cannot materialize entities into the Vault.",
-      });
-    }
-
-    const { canvas, rawNodes, rawEdges } = this.loadCanvasContext(params);
-    const targets = collectActOneTargets(
-      rawNodes,
-      this.vaultPort.entities ?? {},
+    return materializeActOneBatch(
+      {
+        isGuest: Boolean(this.vaultPort.isGuest),
+        entities: this.vaultPort.entities ?? {},
+        loadGraph: (p) => this.loadGraph(p),
+        loadCatalogue: (localOnly) => this.loadCatalogue(localOnly),
+        isAIEffective: (useAI) => this.isAIEffective(useAI),
+        hydrateNode: (p, catalogue) => this.hydrateNode(p, catalogue),
+      },
+      params,
     );
-    if (targets.length === 0) return buildBatchResult();
-
-    const catalogue = await this.artworkResolver.loadCatalogue();
-    throwIfAborted(params.signal);
-
-    return this.runActOneLoop({
-      ...params,
-      canvas,
-      workingNodes: [...rawNodes],
-      workingEdges: [...rawEdges],
-      targets,
-      catalogue,
-    });
-  }
-
-  private recordActOneStepOutcome(
-    result: HydrateCanvasNodeResult,
-    acc: {
-      totalCount: number;
-      createdEntityIds: string[];
-      createdConnections: PlannedVaultConnection[];
-      warnings: string[];
-      skippedCount: number;
-    },
-  ): MaterializeActOneResult | null {
-    if (!result.ok) {
-      if (result.reason === "vault_changed") {
-        return buildBatchResult({
-          ...acc,
-          ok: false,
-          hydratedCount: acc.createdEntityIds.length,
-          error: result.error,
-        });
-      }
-      acc.warnings.push(result.error);
-      acc.skippedCount += 1;
-      return null;
-    }
-    if (!result.reusedExisting) acc.createdEntityIds.push(result.entityId);
-    acc.createdConnections.push(...result.createdConnections);
-    acc.warnings.push(...result.warnings);
-    return null;
-  }
-
-  private async runActOneLoop(
-    params: BatchLoopParams,
-  ): Promise<MaterializeActOneResult> {
-    let workingNodes = params.workingNodes;
-    const acc = {
-      totalCount: params.targets.length,
-      createdEntityIds: [] as string[],
-      createdConnections: [] as PlannedVaultConnection[],
-      warnings: [] as string[],
-      skippedCount: 0,
-    };
-    const abortBatch = () =>
-      buildBatchResult({
-        ...acc,
-        ok: false,
-        aborted: true,
-        hydratedCount: acc.createdEntityIds.length,
-      });
-
-    for (let index = 0; index < params.targets.length; index++) {
-      const target = params.targets[index];
-      if (params.signal?.aborted) return abortBatch();
-      params.onProgress?.({
-        done: index,
-        total: params.targets.length,
-        currentTitle: target.data.title || "Untitled Node",
-        nodeId: target.id,
-      });
-
-      const step = await this.hydrateActOneStep({
-        ...params,
-        target,
-        workingNodes,
-      });
-      if (!step.ok) return abortBatch();
-      workingNodes = step.nextNodes;
-      const abortedByVault = this.recordActOneStepOutcome(step.result, acc);
-      if (abortedByVault) return abortedByVault;
-    }
-
-    params.onProgress?.({
-      done: params.targets.length,
-      total: params.targets.length,
-      currentTitle: "",
-      nodeId: "",
-    });
-    return buildBatchResult({
-      ...acc,
-      hydratedCount: acc.createdEntityIds.length,
-    });
   }
 }
 

@@ -17,7 +17,7 @@ import {
 import type { LocalEntity } from "#lib/stores/vault/types.js";
 import { AdventureNodeArtworkResolver } from "./adventure-node-artwork.js";
 import { AdventureNodeHydrationService } from "./adventure-node-hydration-service.js";
-import type { HydrationVaultPort } from "./adventure-node-hydration-helpers.js";
+import type { HydrationVaultPort } from "./adventure-node-hydration-contracts.js";
 
 function createRealEntitiesVaultPort(
   initialCanvases: Record<string, Canvas>,

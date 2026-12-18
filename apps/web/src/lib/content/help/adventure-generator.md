@@ -65,8 +65,8 @@ Hydrating turns a detailed Adventure Canvas node into a full Vault entry (such a
 
 - **One node:** open the node and use the Vault Hydration section. Pick the entry **kind** and its **visibility**: _GM-Only (Hidden)_ keeps it out of player views and guest shares, _Player-Visible_ makes it player-facing. Secrets and leverage always go to the GM-only lore, never to the player-facing text.
 - **Act I in one go:** use **Materialize Act I** on the canvas to hydrate every Act I node that is not yet in your Vault. You can cancel at any time; entries already saved stay saved and linked.
-- **With AI or locally:** _Hydrate with AI_ sends the node, its connected nodes and the scenario's canon (including locked truth and GM secrets) to the configured AI model to write a richer entry. _Hydrate Locally_ builds the entry on your device from the node as written, and is the only option offline or when AI is turned off. The quick hydrate button on a canvas card always works locally.
-- If the link to a new entry cannot be saved, the entry is removed again so a retry does not leave duplicates. A node whose Vault entry was deleted shows a warning and can be hydrated again.
+- **With AI or locally:** _Hydrate with AI_ sends the node's title, type, role and description, the scenario title, and the names of its player-visible connected nodes to the configured AI model to write a richer entry. Secrets, leverage and the scenario's locked truth are never sent. _Hydrate Locally_ builds the entry on your device from the node as written, without contacting the AI model or the online artwork catalogue, and is the only option offline or when AI is turned off. The quick hydrate button on a canvas card always works locally.
+- If the link to a new entry cannot be saved, or you edit the node while it is being hydrated, the new entry is removed again so a retry does not leave duplicates. A node whose Vault entry was deleted shows a warning and can be hydrated again.
 
 ### Exporting Adventure JSON v1 & Playing Full Modules
 

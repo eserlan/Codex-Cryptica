@@ -5,7 +5,7 @@ import type { AdventureNode } from "generator-engine";
 import { useAdventureNodeHydration } from "./use-adventure-node-hydration.svelte.js";
 import { preserveHydratedNodeLinks } from "./adventure-canvas-expansion-helpers.js";
 import { useAdventureCanvasExpansion } from "./use-adventure-canvas-expansion.svelte.js";
-import type { HydrationVaultPort } from "#lib/services/adventure/adventure-node-hydration-helpers.js";
+import type { HydrationVaultPort } from "#lib/services/adventure/adventure-node-hydration-contracts.js";
 
 function makeNode(
   id: string,
@@ -330,6 +330,96 @@ describe("useAdventureNodeHydration (#6026)", () => {
     hook.abort();
     resolvers.get("npc-2")!(okResult("npc-2"));
     expect(await aborted).toBeNull();
+  });
+
+  it("keeps node and batch reservations after cancel until the cancelled work unwinds", async () => {
+    const npc = makeNode("npc-1", { type: "npc", title: "Gaoler" });
+    const harness = createMockHarness([npc]);
+    let finishNode!: () => void;
+    let finishBatch!: () => void;
+    const service = {
+      hydrateNode: vi.fn(
+        () =>
+          new Promise((_resolve, reject) => {
+            finishNode = () =>
+              reject(new DOMException("Aborted", "AbortError"));
+          }),
+      ),
+      materializeActOne: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finishBatch = () =>
+              resolve({
+                ok: false,
+                aborted: true,
+                hydratedCount: 0,
+                skippedCount: 0,
+                totalCount: 1,
+                createdEntityIds: [],
+                createdConnections: [],
+                warnings: [],
+              });
+          }),
+      ),
+      wireConnections: vi.fn(async () => []),
+    };
+    const hook = useAdventureNodeHydration({
+      vault: harness.vault,
+      canvasRegistry: { canvases: harness.canvases },
+      logic: harness.logic,
+      getCanvas: () => harness.canvas,
+      openEntity: vi.fn(),
+      notify: vi.fn(),
+      service: service as any,
+    });
+
+    const first = hook.hydrateNode("npc-1", { openOnComplete: false });
+    hook.abort();
+    expect(hook.isHydratingNode("npc-1")).toBe(true);
+    // A retry on the same node is refused while the cancelled run unwinds.
+    expect(await hook.hydrateNode("npc-1")).toBeNull();
+    expect(service.hydrateNode).toHaveBeenCalledTimes(1);
+    finishNode();
+    expect(await first).toBeNull();
+    expect(hook.isHydratingNode("npc-1")).toBe(false);
+
+    const batch = hook.materializeActOne({ useAI: false });
+    hook.abort();
+    expect(hook.isBatchRunning).toBe(true);
+    expect(await hook.materializeActOne({ useAI: false })).toBeNull();
+    expect(service.materializeActOne).toHaveBeenCalledTimes(1);
+    finishBatch();
+    await batch;
+    expect(hook.isBatchRunning).toBe(false);
+  });
+
+  it("does not share one Vault link between nodes with the same title", () => {
+    const linked = (id: string, type: "npc" | "location", entityId: string) =>
+      makeNode(id, { type, title: "Guard", entityId });
+    // Two vanished "Guard" NPCs: ambiguous, so neither new node inherits.
+    const ambiguous = preserveHydratedNodeLinks(
+      [linked("old-1", "npc", "ent-1"), linked("old-2", "npc", "ent-2")],
+      [
+        makeNode("new-1", { type: "npc", title: "Guard" }),
+        makeNode("new-2", { type: "npc", title: "Guard" }),
+      ],
+    );
+    expect(ambiguous.map((n) => (n.data as any).entityId)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    // Same title but a different node type never matches.
+    const crossType = preserveHydratedNodeLinks(
+      [linked("old-3", "npc", "ent-3")],
+      [makeNode("new-3", { type: "location", title: "Guard" })],
+    );
+    expect((crossType[0].data as any).entityId).toBeUndefined();
+    // One vanished and one new node of the same type and title still match.
+    const unique = preserveHydratedNodeLinks(
+      [linked("old-4", "npc", "ent-4")],
+      [makeNode("new-4", { type: "npc", title: "guard " })],
+    );
+    expect((unique[0].data as any).entityId).toBe("ent-4");
   });
 
   it("ignores stale hydration completions when activeVaultId switches mid-flight", async () => {

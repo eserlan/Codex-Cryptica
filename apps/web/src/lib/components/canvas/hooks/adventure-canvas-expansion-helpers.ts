@@ -345,34 +345,54 @@ function mergeHydrationLinkData(prev: Node, nextNode: Node): Node {
   return changed ? { ...nextNode, data: patched } : nextNode;
 }
 
+function titleMatchKey(node: Node): string {
+  const data = (node.data ?? {}) as Record<string, unknown>;
+  const title = String(data.title ?? "")
+    .trim()
+    .toLowerCase();
+  if (!title) return "";
+  return `${String(data.type ?? node.type ?? "")}::${title}`;
+}
+
+/** Nodes keyed by type + title, keeping only keys that occur exactly once. */
+function uniqueByTitleKey(nodes: readonly Node[]): Map<string, Node> {
+  const seen = new Map<string, Node | null>();
+  for (const node of nodes) {
+    const key = titleMatchKey(node);
+    if (key) seen.set(key, seen.has(key) ? null : node);
+  }
+  const unique = new Map<string, Node>();
+  for (const [key, node] of seen) if (node) unique.set(key, node);
+  return unique;
+}
+
 /**
  * Preserves Vault hydration links (`entityId`, `entityCategory`, overrides)
- * across Horizon graph re-layouts by matching node ID or normalized title.
+ * across Horizon graph re-layouts. Nodes match by ID; a node whose ID changed
+ * matches by type + title only when exactly one vanished previous node and
+ * one new node share it. Ambiguous links are left unset, never shared.
  */
 export function preserveHydratedNodeLinks(
   previousNodes: readonly Node[],
   nextNodes: Node[],
 ): Node[] {
   const prevById = new Map(previousNodes.map((n) => [n.id, n]));
-  const prevByTitle = new Map<string, Node>();
-  for (const prev of previousNodes) {
-    const title = String(
-      (prev.data as Record<string, unknown> | undefined)?.title ?? "",
-    )
-      .trim()
-      .toLowerCase();
-    if (title && !prevByTitle.has(title)) {
-      prevByTitle.set(title, prev);
-    }
-  }
+  const nextIds = new Set(nextNodes.map((n) => n.id));
+  const vanishedByKey = uniqueByTitleKey(
+    previousNodes.filter((n) => !nextIds.has(n.id)),
+  );
+  const newByKey = uniqueByTitleKey(
+    nextNodes.filter((n) => !prevById.has(n.id)),
+  );
 
   return nextNodes.map((nextNode) => {
-    const nextData = (nextNode.data ?? {}) as Record<string, unknown>;
-    const title = String(nextData.title ?? "")
-      .trim()
-      .toLowerCase();
+    const byId = prevById.get(nextNode.id);
+    if (byId) return mergeHydrationLinkData(byId, nextNode);
+    const key = titleMatchKey(nextNode);
     const prev =
-      prevById.get(nextNode.id) ?? (title ? prevByTitle.get(title) : undefined);
+      key && newByKey.get(key) === nextNode
+        ? vanishedByKey.get(key)
+        : undefined;
     return prev ? mergeHydrationLinkData(prev, nextNode) : nextNode;
   });
 }
