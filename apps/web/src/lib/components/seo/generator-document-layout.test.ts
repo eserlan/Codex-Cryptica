@@ -927,3 +927,35 @@ describe("section uniqueness invariant (#2768)", () => {
     expect(layout.lore).not.toContain("### Key Zones");
   });
 });
+
+describe("document assembly whitespace compatibility", () => {
+  const data = {
+    type: "note" as const,
+    title: "Test",
+    status: "active" as const,
+    content: "  Plain text  ",
+    labels: ["npc-generator"],
+  };
+
+  it("trims headingless content when structured lore is routed", () => {
+    expect(
+      getGeneratorDocumentLayout({
+        ...data,
+        lore: "### At a Glance\nReference",
+      }).content,
+    ).toBe("Plain text");
+  });
+
+  it("preserves content whitespace when lore has no sections or no rule", () => {
+    expect(
+      getGeneratorDocumentLayout({ ...data, lore: "  Plain notes  " }),
+    ).toEqual({ content: "  Plain text  ", lore: "  Plain notes  " });
+    expect(
+      getGeneratorDocumentLayout({
+        ...data,
+        labels: [],
+        lore: "### History\nPast",
+      }).content,
+    ).toBe("  Plain text  ");
+  });
+});
