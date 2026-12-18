@@ -69,6 +69,12 @@ Track what happened at the table directly on Adventure Canvas:
 - **Kept through expansion:** Expanding a Horizon node keeps every status and outcome note already on the canvas, along with any Vault links.
 - **Guests:** Guests cannot change statuses or see outcome notes. Shared guest canvases leave out statuses and notes altogether.
 
+### Escalation Clock & Prep Next Act on Canvas
+
+When the scenario has escalation beats, the canvas toolbar shows the clock (for example **Escalation 2/4**) with **−** and **+** buttons and the current beat. Each step saves straight away on your device. **Prep Next Act (Act N)** opens a small panel that expands every remaining Horizon node in the earliest unexpanded act, with AI or locally. Your node statuses, outcome notes and the clock step are kept through the expansion. If AI fails, Codex falls back to local tables and keeps your text.
+
+Both this panel and a Horizon node's drawer pre-fill **What happened so far / Party choices** from the canvas: the clock step, burned, resolved and active nodes, and their outcome notes. Burned leads are listed as `Burned:`, which prompts a backup clue route. Once you type in the field, canvas changes no longer overwrite your text; select **Refresh from Canvas state** to replace it with the current summary. Guests see neither the clock, its beats nor Prep Next Act.
+
 ### Hydrating Adventure Nodes into Your Vault
 
 Hydrating turns a detailed Adventure Canvas node into a full Vault entry (such as a character, faction, villain, creature, location, item or handout) and links the node to it. Sketched Horizon nodes must be expanded first.

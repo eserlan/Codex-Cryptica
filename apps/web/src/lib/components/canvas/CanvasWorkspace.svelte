@@ -25,6 +25,7 @@
   import CanvasAutoPopulationStatus from "./CanvasAutoPopulationStatus.svelte";
   import CanvasContextMenuHost from "./CanvasContextMenuHost.svelte";
   import CanvasEditorPanels from "./CanvasEditorPanels.svelte";
+  import AdventureCanvasPlayHud from "./AdventureCanvasPlayHud.svelte";
   import { nodeTypes, edgeTypes } from "./canvas-flow-registry";
   import { when } from "./canvas-guard";
   import "./canvas-workspace.css";
@@ -51,6 +52,7 @@
   import { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
   import { useAdventureNodeHydration } from "./hooks/use-adventure-node-hydration.svelte";
   import { useAdventurePlayState } from "./hooks/use-adventure-play-state.svelte";
+  import { useAdventureEscalationClock } from "./hooks/use-adventure-escalation-clock.svelte";
   import { setAdventureCanvasActions } from "./hooks/adventure-canvas-context";
   import { useAdventureCanvasPackage } from "./hooks/use-adventure-canvas-package.svelte";
   import { useEdgeAttributeEditor } from "./hooks/use-edge-attribute-editor.svelte";
@@ -122,10 +124,17 @@
     logic,
     getCanvas: () => source.canvas,
   });
+  const escalationClock = useAdventureEscalationClock({
+    vault,
+    canvasRegistry,
+    logic,
+    getCanvas: () => source.canvas,
+  });
   setAdventureCanvasActions({
     viewOrHydrateNode: (nodeId, nodeData, options) =>
       adventureHydration.viewOrHydrateNode(nodeId, nodeData, options),
     isHydratingNode: (nodeId) => adventureHydration.isHydratingNode(nodeId),
+    getCanvasPlayBrief: () => escalationClock.synthesizedBrief,
   });
   const adventureExpansion = useAdventureCanvasExpansion({
     vault,
@@ -202,6 +211,7 @@
     canGenerateCanvasReport(source.canvas, logic.nodes),
   );
   const canEdit = $derived(!vault.isGuest);
+  const showPlayHud = $derived(source.isAdventureCanvas && canEdit);
   const adventureBatchProps = $derived(
     source.isAdventureCanvas && canEdit
       ? {
@@ -337,7 +347,14 @@
       onToggleCategory={logic.toggleCategoryFilter}
       onClearCategories={logic.clearCategoryFilters}
       adventureBatch={adventureBatchProps}
+      extraHudContent={when(showPlayHud, playHud)}
     />
+    {#snippet playHud()}
+      <AdventureCanvasPlayHud
+        clock={escalationClock}
+        expansion={adventureExpansion}
+      />
+    {/snippet}
 
     <div
       class="absolute inset-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-text"

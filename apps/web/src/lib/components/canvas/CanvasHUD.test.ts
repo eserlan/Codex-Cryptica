@@ -2,6 +2,7 @@
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createRawSnippet } from "svelte";
 
 const { openZenMode } = vi.hoisted(() => ({
   openZenMode: vi.fn(),
@@ -446,5 +447,27 @@ describe("CanvasHUD generate report button", () => {
     expect(
       screen.queryByRole("menu", { name: "Adventure element types" }),
     ).toBeNull();
+  });
+
+  it("renders the optional extra HUD content only when provided", () => {
+    const baseProps = {
+      canvasName: "Adventure",
+      activeCategories: new Set<string>(),
+      onToggleCategory: vi.fn(),
+      onClearCategories: vi.fn(),
+    };
+    const { unmount } = render(CanvasHUD, { props: baseProps });
+    expect(screen.queryByTestId("extra-hud")).toBeNull();
+    unmount();
+
+    render(CanvasHUD, {
+      props: {
+        ...baseProps,
+        extraHudContent: createRawSnippet(() => ({
+          render: () => `<div data-testid="extra-hud">Escalation 1/3</div>`,
+        })),
+      },
+    });
+    expect(screen.getByTestId("extra-hud").textContent).toBe("Escalation 1/3");
   });
 });
