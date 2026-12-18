@@ -26,6 +26,11 @@ import {
 } from "./adventure-scenario-graph";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
+import {
+  holderName,
+  opensIsDecision,
+  stage3RouteProblem,
+} from "./adventure-staged-route-hints";
 
 type Json = Record<string, unknown>;
 
@@ -75,9 +80,20 @@ export function assetsOf(situation: Json): AdventureAsset[] {
       name: text(r.name),
       status: text(r.status).toLowerCase(),
       place: text(r.place),
-      heldBy: text(r.heldBy),
+      heldBy: holderName(text(r.heldBy)),
     };
   });
+}
+
+/** Return a prompt-safe copy of a situation with no-holder sentinels cleared. */
+export function normalizeAssetHolders(situation: Json): Json {
+  return {
+    ...situation,
+    assets: asArray(situation.assets).map((asset) => {
+      const record = asRecord(asset);
+      return { ...record, heldBy: holderName(text(record.heldBy)) };
+    }),
+  };
 }
 
 /** Stage 1: the situation contract (scale-aware asset limits & craft prompts). */
@@ -477,7 +493,10 @@ function checkDiscoveriesAndSetPieces(
         hard.push(
           `discoveries[${i}] needs "opens": the established place, person or route it opens up, or the decision it changes`,
         );
-      } else if (!established.some((n) => isKnownName(n, [opens]))) {
+      } else if (
+        !opensIsDecision(opens) &&
+        !established.some((n) => isKnownName(n, [opens]))
+      ) {
         soft.push(
           `discoveries[${i}] "opens" should name the established place, person or asset it leads to`,
         );
@@ -572,7 +591,7 @@ export function checkConsequences(
       scaleProfile,
     );
     const analysis = analyzeScenarioGraph(graph, scaleProfile);
-    hard.push(...analysis.hard);
+    hard.push(...analysis.hard.map(stage3RouteProblem));
     soft.push(...analysis.soft);
     if (hard.length > 0) return { hard, soft };
   }

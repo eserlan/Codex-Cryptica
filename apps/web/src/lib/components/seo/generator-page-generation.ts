@@ -63,6 +63,8 @@ export const NON_STREAMABLE_SLUGS: readonly ValidSlug[] = [
   "magic-system",
   // Partial previews cannot be checked for leaked GM-only hiddenTruth.
   "holiday",
+  // Staged: each stage's reply is one JSON fragment, not a growing draft.
+  "alien-race",
 ] as const;
 
 export function isStreamableSlug(slug: ValidSlug): boolean {
@@ -82,6 +84,7 @@ const STAGED_SLUGS: readonly ValidSlug[] = [
   "tome",
   "bbeg-generator",
   "mystery-investigation",
+  "alien-race",
 ] as const;
 
 export function showsStagedProgress(slug: ValidSlug): boolean {
@@ -430,12 +433,16 @@ export function createGeneratorHandlers(
         useAI,
         avoidNames: collectSessionNames(ctx.getSessionEntities() as never[]),
       } as never),
-    "alien-race": (useAI) =>
-      engine.generateAlienRace({
+    "alien-race": (useAI) => {
+      ctx.onOneShotProgress?.(null);
+      return engine.generateAlienRace({
         ...(ctx.alienRace as object),
         useAI,
         avoidNames: collectSessionNames(ctx.getSessionEntities() as never[]),
-      } as never),
+        onProgress: ctx.onOneShotProgress,
+        signal: ctx.oneShotRuns?.start(),
+      } as never);
+    },
     creature: (useAI) =>
       engine.generateCreature({
         ...(ctx.creature as object),

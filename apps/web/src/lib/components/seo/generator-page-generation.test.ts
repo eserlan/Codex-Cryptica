@@ -250,11 +250,12 @@ describe("generator-page-generation", () => {
       expect(isStreamableSlug("settlement" as ValidSlug)).toBe(true);
     });
 
-    it("exposes exactly fourteen non-streamable slugs", () => {
-      expect(NON_STREAMABLE_SLUGS).toHaveLength(14);
+    it("exposes exactly fifteen non-streamable slugs", () => {
+      expect(NON_STREAMABLE_SLUGS).toHaveLength(15);
       expect([...NON_STREAMABLE_SLUGS].sort()).toEqual(
         [
           "adventure-generator",
+          "alien-race",
           "adventure-idea-generator",
           "bbeg-generator",
           "business",
@@ -330,6 +331,7 @@ describe("generator-page-generation", () => {
     it.each([
       "adventure-generator",
       "adventure-idea-generator",
+      "alien-race",
       "bbeg-generator",
       "council-vote",
       "dungeon-generator",
@@ -619,6 +621,31 @@ describe("generator-page-generation", () => {
           useAI: true,
           heistType: "Theft",
           onProgress: onOneShotProgress,
+        }),
+      );
+    });
+
+    it("passes alien race progress and a signal through and resets progress at the start", async () => {
+      const engine = makeFakeEngine();
+      engine.generateAlienRace = vi.fn().mockResolvedValue({ title: "x" });
+      const onOneShotProgress = vi.fn();
+      const handlers = createGeneratorHandlers(
+        makeCtx({
+          engine,
+          onOneShotProgress,
+          oneShotRuns: createOneShotRunControl(),
+        }),
+      );
+
+      await handlers["alien-race"](true);
+
+      expect(onOneShotProgress).toHaveBeenCalledWith(null);
+      expect(engine.generateAlienRace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          useAI: true,
+          genre: "Sci-Fi",
+          onProgress: onOneShotProgress,
+          signal: expect.any(AbortSignal),
         }),
       );
     });

@@ -58,6 +58,7 @@ import {
   checkConsequences,
   checkSituation,
   distinctNames,
+  normalizeAssetHolders,
 } from "./adventure/adventure-staged-checks";
 
 export { sameName } from "./adventure-name";
@@ -285,7 +286,7 @@ async function runStaged(
     (d) => checkSituation(d, options, avoid, scaleProfile),
   );
   if (!situation) return stop("situation");
-  const contract = situation.data;
+  const contract = normalizeAssetHolders(situation.data);
 
   const assets = assetsOf(contract);
   const counts: CastCounts = {

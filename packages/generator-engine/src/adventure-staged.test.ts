@@ -333,6 +333,20 @@ describe("generateAdventureStaged", () => {
     expect(sent[2].message).toContain("Recover both halves of the assay");
   });
 
+  it("clears no-holder sentinels from the established Stage 2 situation", async () => {
+    const situation = {
+      ...SITUATION,
+      assets: (SITUATION.assets as Json[]).map((asset, index) => ({
+        ...asset,
+        heldBy: index === 0 ? "no one; trapped behind the breach" : "",
+      })),
+    };
+    const { sent } = await run(fakeModel({ 1: [situation] }));
+    const stage2 = lastOf(sent, 2).message;
+    expect(stage2).toContain('"heldBy": ""');
+    expect(stage2).not.toContain("no one; trapped behind the breach");
+  });
+
   it("keeps the stage-1 objective when a later stage tries to change it", async () => {
     const { result } = await run(
       fakeModel({
@@ -1392,6 +1406,107 @@ describe("Phase 1 graph-first staged validation", () => {
       outcome: "fell-back",
       stoppedAt: "consequences",
     });
-    expect(lastOf(sent, 3).message).toMatch(/chokepoint|independent route/i);
+    expect(lastOf(sent, 3).message).toMatch(
+      /passes through|independent way in/i,
+    );
+  });
+});
+
+describe("staged fallbacks seen in live runs", () => {
+  const established = [
+    "Weir Mill",
+    "Lantern Toll-House",
+    "Ferry Causeway",
+    "Oren Pell",
+    "Mira Tallow",
+    "Sera Rook",
+  ];
+  const withOpens = (opens: string): Json => ({
+    ...CONSEQUENCES,
+    discoveries: [{ ...entry("Ledger", ["Weir Mill"]), opens }],
+  });
+  const opensWarning = (soft: string[]) =>
+    soft.filter((s) => s.includes('"opens" should name'));
+
+  it("accepts a discovery that opens a decision", () => {
+    const result = checkConsequences(
+      withOpens("Decision to flee through the dry culvert"),
+      established,
+      () => [],
+    );
+    expect(opensWarning(result.soft)).toEqual([]);
+  });
+
+  it("still flags a place-like opens that names nothing established", () => {
+    const result = checkConsequences(
+      withOpens("The dry culvert"),
+      established,
+      () => [],
+    );
+    expect(opensWarning(result.soft)).toHaveLength(1);
+  });
+
+  it("does not ask for an NPC called 'no one' when an asset has no holder", () => {
+    const situation = {
+      ...SITUATION,
+      assets: (SITUATION.assets as Json[]).map((a) => ({
+        ...a,
+        heldBy: "no one; trapped behind the breach",
+      })),
+    };
+    const result = checkCast(CAST, situation, []);
+    expect(result.hard.filter((h) => h.includes("held by"))).toEqual([]);
+  });
+
+  it("still asks for a named holder that is missing from the cast", () => {
+    const situation = {
+      ...SITUATION,
+      assets: (SITUATION.assets as Json[]).map((a) => ({
+        ...a,
+        heldBy: "the Unknown Hand",
+      })),
+    };
+    const result = checkCast(CAST, situation, []);
+    expect(result.hard.some((h) => h.includes('"the Unknown Hand"'))).toBe(
+      true,
+    );
+  });
+
+  it("tells Stage 3 up front that a discovery is a route", async () => {
+    const { sent } = await run(fakeModel());
+    expect(lastOf(sent, 3).message).toContain(
+      "A discovery is a route: the party travels from where it is found",
+    );
+  });
+
+  it("tells Stage 3 how to add a second route to the climax", async () => {
+    // A chain: Toll-House → Causeway → Mill, with every clue at the Causeway.
+    const chain = {
+      ...CAST,
+      keyLocations: [
+        location("Lantern Toll-House", {
+          isEntry: true,
+          connectsTo: ["Ferry Causeway"],
+        }),
+        location("Ferry Causeway", { connectsTo: ["Weir Mill"] }),
+        location("Weir Mill", { gatedBy: "Sluice Key" }),
+      ],
+    };
+    const oneWayIn = {
+      ...CONSEQUENCES,
+      discoveries: (CONSEQUENCES.discoveries as Json[]).map((d) => ({
+        ...d,
+        foundAt: ["Ferry Causeway"],
+      })),
+    };
+    const { result, sent } = await run(
+      fakeModel({ 2: [chain], 3: [oneWayIn] }),
+    );
+    expect(result).not.toBeNull();
+    const retry = lastOf(sent, 3).message;
+    expect(retry).toContain(
+      'The climax location "Weir Mill" has only one independent way in',
+    );
+    expect(retry).not.toContain("relies on a single independent route");
   });
 });
