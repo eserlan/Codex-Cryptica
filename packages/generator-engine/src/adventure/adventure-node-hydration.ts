@@ -285,56 +285,15 @@ function formatPromptNeighbor(
   return `- [${n.direction} ${n.relation}] ${n.title} (${n.type}${roleSuffix})`;
 }
 
-function buildPromptNeighborSections(
+function buildPublicNeighborLines(
   neighbors: readonly AdventureNodeHydrationContext["neighbors"][number][],
-): { neighborLines: string; hiddenNeighborLines: string } {
-  const publicNeighbors: AdventureNodeHydrationContext["neighbors"][number][] =
-    [];
-  const hiddenNeighbors: AdventureNodeHydrationContext["neighbors"][number][] =
-    [];
-  for (const n of neighbors) {
-    if (n.relation === "requires" || n.relation === "holds_clue") {
-      hiddenNeighbors.push(n);
-    } else {
-      publicNeighbors.push(n);
-    }
-  }
-  return {
-    neighborLines: publicNeighbors.length
-      ? publicNeighbors.map(formatPromptNeighbor).join("\n")
-      : "- None",
-    hiddenNeighborLines: hiddenNeighbors.length
-      ? hiddenNeighbors.map(formatPromptNeighbor).join("\n")
-      : "- None",
-  };
-}
-
-function buildPromptGmSeedBlock(
-  context: AdventureNodeHydrationContext,
-  hiddenNeighborLines: string,
 ): string {
-  const d = context.node.data;
-  const wantsLine =
-    [d.agenda, d.wants].filter(Boolean).join(" | ") || undefined;
-  const fields: ReadonlyArray<readonly [string, string | undefined]> = [
-    ["Secret", d.secret],
-    ["Leverage", d.leverage],
-    ["Active Move / Tactic", d.tactic],
-    ["Dilemma", d.dilemma],
-    ["Agenda / Wants", wantsLine],
-    ["Hazard / Set-Piece", d.hazard],
-    ["Gated By", d.gatedBy],
-    ["Climax Set-Piece", d.climaxSetPiece],
-    ["Scenario Hidden Truth", context.hiddenTruth],
-    ["Midpoint Turn", context.midpointTurn],
-  ];
-  const lines = fields.map(
-    ([label, value]) => `- ${label}: ${value ?? "None"}`,
+  const publicNeighbors = neighbors.filter(
+    (n) => n.relation !== "requires" && n.relation !== "holds_clue",
   );
-  lines.push(
-    `- Hidden Connections (clue-holders & prerequisites):\n${hiddenNeighborLines}`,
-  );
-  return lines.join("\n");
+  return publicNeighbors.length
+    ? publicNeighbors.map(formatPromptNeighbor).join("\n")
+    : "- None";
 }
 
 function buildSafePublicRelation(
@@ -356,7 +315,9 @@ function buildSafePublicRelation(
 }
 
 /**
- * Builds the secrecy-enforced AI prompt for hydrating one AdventureNode.
+ * Builds the player-safe AI prompt for hydrating one AdventureNode. Excludes
+ * all GM-only fields and hidden edges (`requires`, `holds_clue`) so player
+ * `content` and `publicCues` cannot be derived from GM secrets.
  */
 export function buildAdventureNodeHydrationPrompt(
   context: AdventureNodeHydrationContext,
@@ -375,18 +336,15 @@ export function buildAdventureNodeHydrationPrompt(
   const safeRelation = buildSafePublicRelation(context);
 
   const systemInstruction = `You are a Codex Cryptica TTRPG Adventure Node Hydration specialist writing in British English.
-Your job is to materialize a single Adventure Canvas node into a rich Vault entry with a STRICT player-safe vs. GM-only secrecy boundary.
+Your job is to materialize the player-facing side of a single Adventure Canvas node into a rich Vault entry.
 
 CRITICAL SECRECY RULES:
-1. "content" MUST be 100% player-safe. NEVER include Secret, Leverage, Active Move, Tactic, Dilemma, Agenda, Wants / Drive, Set-Piece / Hazard, Gated By, Escalation, Opens unlock, Hidden Truth, Midpoint Turn, "Knowledge & Secrets", "Why they are dangerous", or author-deception / Adventure Hooks meta notes inside "content".
-2. "lore" holds ALL GM-only secrets, leverage, tactics, dilemmas, hazards, escalation beats, gate unlocks, and tie-ins to the scenario's Hidden Truth.
-3. "publicCues" must contain 3-10 compact lowercase kebab-case visual cues derived strictly from observable appearance or setting (never secrets or lore).
+1. "content" MUST be 100% player-safe. NEVER include Secret, Leverage, Active Move, Tactic, Dilemma, Agenda, Wants / Drive, Set-Piece / Hazard, Gated By, Escalation, Opens unlock, Hidden Truth, Midpoint Turn, "Knowledge & Secrets", "Why they are dangerous", HTML comments, or author-deception / Adventure Hooks meta notes inside "content".
+2. "lore" holds GM-only hooks or danger notes (authored GM secrets and escalation beats are merged deterministically after generation).
+3. "publicCues" must contain 3-10 compact lowercase kebab-case visual cues derived strictly from observable appearance or setting.
 4. Return ONLY valid JSON with keys: { "title": string, "summary": string, "content": string, "lore": string, "labels": string[], "publicCues": string[] }.`;
 
-  const { neighborLines, hiddenNeighborLines } = buildPromptNeighborSections(
-    context.neighbors,
-  );
-  const gmSeedBlock = buildPromptGmSeedBlock(context, hiddenNeighborLines);
+  const neighborLines = buildPublicNeighborLines(context.neighbors);
 
   const userMessage = `Hydrate this Adventure Canvas node as specialist kind "${context.hydrationKind}" (${genreLabel}).
 
@@ -396,9 +354,6 @@ PLAYER-VISIBLE NODE SEED:
 - Role: ${d.role ?? "Unspecified"}
 - Public Summary / Description: ${d.description ?? d.summary ?? "None"}
 - Relation: ${safeRelation ?? "None"}
-
-GM-ONLY OPERATIONAL SEED (place ONLY in "lore", NEVER in "content", "title", "summary", "labels", or "publicCues"):
-${gmSeedBlock}
 
 INCIDENT GRAPH NEIGHBOURS (publicly observable links):
 ${neighborLines}

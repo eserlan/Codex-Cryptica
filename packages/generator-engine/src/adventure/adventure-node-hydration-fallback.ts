@@ -18,6 +18,7 @@ import {
 import type { AdventureHydrationKind } from "./adventure-graph-types";
 import {
   assertPlayerContentLeakFree,
+  assertPlayerCuesLeakFree,
   extractPlayerVisibleVisualCues,
   resolveAdventureNodeArtwork,
   sanitizeHydratedContentAndLore,
@@ -148,6 +149,45 @@ function buildGmOperationalLore(
   return lines.length > 0
     ? `### Adventure Canvas GM Reference\n${lines.join("\n")}`
     : "";
+}
+
+function appendMissingEscalationBeatsLore(
+  lore: string,
+  escalationBeats: readonly string[] | undefined,
+): string {
+  const cleanBeats = (escalationBeats ?? [])
+    .map((beat) => beat.trim())
+    .filter(Boolean);
+  if (cleanBeats.length === 0) return lore.trim();
+
+  const lowerLore = lore.toLowerCase();
+  const missing = cleanBeats.filter(
+    (beat) => !lowerLore.includes(beat.toLowerCase()),
+  );
+  if (missing.length === 0) return lore.trim();
+
+  const base = lore.trim();
+  const heading = base.includes("### Escalation Beats")
+    ? ""
+    : "### Escalation Beats\n";
+  const block = `${heading}${missing.map((beat) => `- ${beat}`).join("\n")}`;
+  return base ? `${base}\n\n${block}` : block;
+}
+
+function mergeOperationalAndEscalationLore(
+  lore: string,
+  context: AdventureNodeHydrationContext,
+): string {
+  const base = lore.trim();
+  const refBlock = buildGmOperationalLore(context);
+  const withRef =
+    refBlock && !base.includes("### Adventure Canvas GM Reference")
+      ? [base, refBlock].filter(Boolean).join("\n\n")
+      : base;
+  return appendMissingEscalationBeatsLore(
+    withRef,
+    context.node.data.escalationBeats,
+  );
 }
 
 export function resolveVaultTargetForHydrationKind(
@@ -366,6 +406,7 @@ export function finalizeHydratedDraft(input: {
   if (labels.length > 0) {
     assertPlayerContentLeakFree(labels.join("\n"), context);
   }
+  assertPlayerCuesLeakFree(input.extraCues, context);
   const safeLabels = sanitizeHydratedLabels([...labels, "adventure-canvas"]);
 
   const target = resolveVaultTargetForHydrationKind(
@@ -381,7 +422,11 @@ export function finalizeHydratedDraft(input: {
     genreLabel,
     context.themeId,
     input.extraCues,
+    context,
   );
+  if (publicCues.length > 0) {
+    assertPlayerContentLeakFree(publicCues.join(" "), context);
+  }
   const artwork = resolveAdventureNodeArtwork({
     hydrationKind: context.hydrationKind,
     entityType: target.entityType,
@@ -395,10 +440,8 @@ export function finalizeHydratedDraft(input: {
     assets: options?.artworkAssets,
     aliases: options?.artworkAliases,
   });
-  if (artwork.publicCues.length > 0) {
-    assertPlayerContentLeakFree(artwork.publicCues.join(" "), context);
-  }
 
+  const finalLore = mergeOperationalAndEscalationLore(sanitized.lore, context);
   const visibility =
     options?.visibilityOverride ??
     context.node.data.hydratedVisibility ??
@@ -413,7 +456,7 @@ export function finalizeHydratedDraft(input: {
     title,
     summary,
     content: sanitized.content,
-    lore: sanitized.lore,
+    lore: finalLore,
     labels: safeLabels,
     publicCues: artwork.publicCues,
     ...(artwork.illustrationId
@@ -455,16 +498,12 @@ export function planAdventureNodeHydrationLocal(
           rng,
         );
 
-  const combinedLore = [built.lore, buildGmOperationalLore(context)]
-    .filter(Boolean)
-    .join("\n\n");
-
   return finalizeHydratedDraft({
     context,
     title,
     summary: built.summary,
     rawContent: built.content,
-    rawLore: combinedLore,
+    rawLore: built.lore,
     labels: built.labels,
     aiFallback: true,
     options,

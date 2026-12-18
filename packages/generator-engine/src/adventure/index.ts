@@ -24,6 +24,7 @@ export type { AdventureGenreTables } from "./genre-types";
 export * from "./adventure-node-hydration-types";
 export {
   assertPlayerContentLeakFree,
+  assertPlayerCuesLeakFree,
   collectSensitiveTerms,
   extractPlayerVisibleVisualCues,
   findPlayerContentLeaks,
@@ -32,6 +33,7 @@ export {
   sanitizeHydratedLabels,
   splitTomeToPlayerHandout,
   stripForbiddenNpcTableCardSecrets,
+  type CueContextFilterInput,
 } from "./adventure-node-hydration-secrecy";
 export {
   buildSafePlayerCampaignContext,

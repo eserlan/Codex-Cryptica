@@ -82,6 +82,10 @@ const FORBIDDEN_INLINE_HTML_LABEL_REGEX = new RegExp(
 const INLINE_HTML_WRAPPER_TAG_REGEX =
   /<\/?(?:b|strong|em|i|u|s|del|ins|code|mark|small|sub|sup|span|a)\b[^>]*>/gi;
 
+const HTML_COMMENT_REGEX = /<!--([\s\S]*?)(?:-->|$)/g;
+const STANDALONE_HTML_COMMENT_LINE_REGEX =
+  /^[ \t]*<!--([\s\S]*?)(?:-->|$)[ \t]*$/gm;
+
 const ADVENTURE_HOOKS_HEADING_PATTERN =
   /^\s*(#{1,6})\s+(?:\*\*\s*)?Adventure\s+(?:&\s+Encounter\s+)?Hooks\b[^\n]*$/i;
 
@@ -188,19 +192,67 @@ function htmlHeadingToMarkdown(level: string, inner: string): string {
 
 function stripHtmlWrappers(text: string): string {
   return text
-    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
     .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lvl, inner) =>
       htmlHeadingToMarkdown(lvl, inner),
     )
     .replace(
-      /<\/?(?:p|div|li|ul|ol|blockquote|section|article|header|footer|aside|table|tr|td|th|pre|hr|h[1-6]|br)\b[^>]*\/?>/gi,
+      /<\/?(?:p|div|li|ul|ol|blockquote|section|article|header|footer|aside|table|tr|td|th|pre|hr|details|summary|figure|figcaption|dl|dt|dd|main|nav|template|script|style|h[1-6]|br)\b[^>]*\/?>/gi,
       "\n",
     )
     .replace(/<\/?[a-z][a-z0-9-]*\b[^>]*\/?>/gi, "");
 }
 
+function stripAndCollectHtmlComments(text: string): {
+  cleaned: string;
+  relocated: string[];
+} {
+  const relocated: string[] = [];
+  const collectComment = (_match: string, inner: string) => {
+    const trimmed = inner.trim();
+    if (trimmed) relocated.push(trimmed);
+    return "";
+  };
+  const afterStandalone = text.replace(
+    STANDALONE_HTML_COMMENT_LINE_REGEX,
+    collectComment,
+  );
+  const cleaned = afterStandalone
+    .replace(HTML_COMMENT_REGEX, collectComment)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/(\S)[ \t]{2,}/g, "$1 ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return { cleaned, relocated };
+}
+
+function unwrapHtmlCommentsForScan(text: string): string {
+  return text.replace(HTML_COMMENT_REGEX, (_match, inner: string) =>
+    inner.trim() ? ` ${inner} ` : " ",
+  );
+}
+
+function extractHiddenAttributeAndUrlText(decoded: string): string {
+  const parts: string[] = [];
+  for (const match of decoded.matchAll(
+    /=\s*(?:"([^"]*)"|'([^']*)')|!?\[[^\]]*\]\(([^)]*)\)|^\s*\[[^\]]+\]:\s*(.+)$|^\s*(?:`{3,}|~{3,})([^\n]+)$/gm,
+  )) {
+    const value = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5];
+    const trimmed = value?.trim();
+    if (trimmed) {
+      parts.push(trimmed);
+      const spaced = trimmed.replace(/[-_/]+/g, " ").trim();
+      if (spaced !== trimmed) parts.push(spaced);
+    }
+  }
+  return parts.join(" ");
+}
+
 function stripMarkdownInlineSyntax(text: string): string {
   return text
+    .normalize("NFKC")
+    .replace(/[\u2018\u2019\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E]/g, '"')
     .replace(/\r\n/g, "\n")
     .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "")
     .replace(/^\s*(?:`{3,}|~{3,})[^\n]*$/gm, "")
@@ -223,6 +275,7 @@ function stripMarkdownAndHtml(text: string): string {
 function normalizeTextForComparison(text: string): string {
   return stripMarkdownAndHtml(text)
     .replace(/^\s*(?:>\s*)+/gm, "")
+    .replace(/[.,;:!?]+(?=\s|$)/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
@@ -426,8 +479,9 @@ export function sanitizeHydratedContentAndLore(
 ): { content: string; lore: string } {
   const normalizedContent = content.replace(/\r\n/g, "\n");
   const normalizedLore = lore.replace(/\r\n/g, "\n");
+  const commentPass = stripAndCollectHtmlComments(normalizedContent);
   const headingPass = stripMarkdownSectionsByLinePattern(
-    normalizedContent,
+    commentPass.cleaned,
     FORBIDDEN_HEADING_LINE_PATTERN,
   );
   const bulletPass = stripForbiddenNpcTableCardSecrets(
@@ -435,7 +489,11 @@ export function sanitizeHydratedContentAndLore(
     normalizedLore,
   );
 
-  let nextLore = bulletPass.lore;
+  let nextLore = appendUniqueLoreBlock(
+    bulletPass.lore,
+    "### Relocated GM Operational Notes",
+    commentPass.relocated,
+  );
   for (const section of headingPass.relocated) {
     if (!nextLore.includes(section)) {
       nextLore = nextLore ? `${nextLore}\n\n${section}` : section;
@@ -555,24 +613,46 @@ function hasForbiddenContentLabel(content: string): boolean {
   );
 }
 
+function isNormalizedTermLeaked(
+  normalizedViews: readonly string[],
+  normalizedTerm: string,
+): boolean {
+  return normalizedViews.some((view) =>
+    normalizedTerm.length >= 8
+      ? view.includes(normalizedTerm)
+      : matchesWholeTerm(view, normalizedTerm),
+  );
+}
+
 /**
- * Returns a list of leak findings if `content` contains GM-only markers or
- * verbatim sensitive terms from the scenario / node.
+ * Returns a list of leak findings if `content` contains GM-only markers,
+ * unstripped HTML comments, hidden attributes/links, or verbatim sensitive terms.
  */
 export function findPlayerContentLeaks(
   content: string,
   context: Pick<AdventureNodeHydrationContext, "sensitiveTerms">,
 ): string[] {
   const leaks: string[] = [];
-  const normalized = normalizeTextForComparison(content);
+  if (HTML_COMMENT_REGEX.test(content)) {
+    HTML_COMMENT_REGEX.lastIndex = 0;
+    leaks.push("HTML comment in player content");
+  }
+
+  const decoded = decodeHtmlEntities(content);
+  const rawViews = [
+    content,
+    unwrapHtmlCommentsForScan(content),
+    extractHiddenAttributeAndUrlText(decoded),
+  ].filter((view) => view.trim().length > 0);
+  const normalizedViews = rawViews.map(normalizeTextForComparison);
 
   for (const marker of FORBIDDEN_CONTENT_MARKERS) {
-    if (normalized.includes(marker)) {
+    if (normalizedViews.some((view) => view.includes(marker))) {
       leaks.push(`Forbidden player-content marker: "${marker}"`);
     }
   }
 
-  if (hasForbiddenContentLabel(content)) {
+  if (rawViews.some(hasForbiddenContentLabel)) {
     leaks.push(
       "Forbidden GM operational heading or bullet label in player content",
     );
@@ -581,11 +661,7 @@ export function findPlayerContentLeaks(
   for (const term of context.sensitiveTerms) {
     const normalizedTerm = normalizeTextForComparison(term);
     if (!normalizedTerm) continue;
-    const leaked =
-      normalizedTerm.length >= 8
-        ? normalized.includes(normalizedTerm)
-        : matchesWholeTerm(normalized, normalizedTerm);
-    if (leaked) {
+    if (isNormalizedTermLeaked(normalizedViews, normalizedTerm)) {
       leaks.push(`Leaked GM-only field content: "${term.slice(0, 48)}"`);
     }
   }
@@ -606,16 +682,140 @@ export function assertPlayerContentLeakFree(
   }
 }
 
+const CUE_STOPWORDS = new Set(
+  (
+    "the and for are but not you all can her was one our out his has she two way who may its let use " +
+    "with from into that this under over above below near inside within without through across " +
+    "against between among behind around during before after until while where when which whose what " +
+    "they them their there these those have been will would could should only even still also very " +
+    "more most some such each every many much"
+  ).split(" "),
+);
+
+export interface CueContextFilterInput {
+  genre?: string;
+  themeId?: string;
+  hiddenTruth?: string;
+  midpointTurn?: string;
+  sensitiveTerms?: readonly string[];
+  neighbors?: AdventureNodeHydrationContext["neighbors"];
+}
+
+interface CueSecrecyFilter {
+  sensitiveTerms: readonly string[];
+  secretPhrases: readonly string[];
+  nonPublicSecretTokens: ReadonlySet<string>;
+}
+
+function extractCueTokens(text: string): string[] {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 3 && !CUE_STOPWORDS.has(token));
+}
+
+function collectPublicSeedTokens(
+  node: AdventureNode,
+  gmContext?: CueContextFilterInput,
+): Set<string> {
+  const fields = [
+    node.data.title,
+    node.data.role,
+    node.data.description,
+    node.data.summary,
+    node.data.coldOpen,
+    gmContext?.genre,
+    gmContext?.themeId,
+    node.type,
+  ].filter((value): value is string => typeof value === "string");
+  return new Set(fields.flatMap(extractCueTokens));
+}
+
+function collectCueSensitiveTerms(
+  node: AdventureNode,
+  gmContext?: CueContextFilterInput,
+): string[] {
+  const hiddenNeighborTitles = (gmContext?.neighbors ?? [])
+    .filter((n) => n.relation === "requires" || n.relation === "holds_clue")
+    .map((n) => n.title);
+  return [
+    ...new Set([
+      ...collectSensitiveTerms(node, {
+        hiddenTruth: gmContext?.hiddenTruth,
+        midpointTurn: gmContext?.midpointTurn,
+        hiddenNeighborTitles,
+      }),
+      ...(gmContext?.sensitiveTerms ?? []),
+    ]),
+  ];
+}
+
+function buildCueSecrecyFilter(
+  node: AdventureNode,
+  gmContext?: CueContextFilterInput,
+): CueSecrecyFilter {
+  const publicSeedTokens = collectPublicSeedTokens(node, gmContext);
+  const sensitiveTerms = collectCueSensitiveTerms(node, gmContext);
+  const secretPhrases = sensitiveTerms
+    .map(normalizeTextForComparison)
+    .filter((phrase) => phrase.length >= 3);
+  const nonPublicSecretTokens = new Set(
+    sensitiveTerms
+      .flatMap(extractCueTokens)
+      .filter((token) => !publicSeedTokens.has(token)),
+  );
+  return { sensitiveTerms, secretPhrases, nonPublicSecretTokens };
+}
+
+function isCueSecretLeak(cue: string, filter: CueSecrecyFilter): boolean {
+  const spacedCue = normalizeTextForComparison(cue.replace(/[-_]+/g, " "));
+  if (!spacedCue) return false;
+  const tokens = extractCueTokens(spacedCue);
+  if (tokens.some((token) => filter.nonPublicSecretTokens.has(token))) {
+    return true;
+  }
+  if (
+    tokens.length >= 2 &&
+    filter.secretPhrases.some((phrase) => matchesWholeTerm(phrase, spacedCue))
+  ) {
+    return true;
+  }
+  return filter.secretPhrases.some(
+    (phrase) => phrase.length >= 3 && matchesWholeTerm(spacedCue, phrase),
+  );
+}
+
+/**
+ * Throws if AI-returned `publicCues` include GM-only secrets or component tokens
+ * of non-public GM truth.
+ */
+export function assertPlayerCuesLeakFree(
+  cues: readonly string[] | undefined,
+  context: AdventureNodeHydrationContext,
+): void {
+  if (!cues || cues.length === 0) return;
+  const filter = buildCueSecrecyFilter(context.node, context);
+  for (const cue of cues) {
+    assertPlayerContentLeakFree(cue, context);
+    if (isCueSecretLeak(cue, filter)) {
+      throw new Error(
+        `Player content leak detected: GM-derived visual cue "${cue.slice(0, 32)}"`,
+      );
+    }
+  }
+}
+
 /**
  * Extracts strictly player-visible visual cues from an AdventureNode and genre,
- * explicitly excluding `secret`, `leverage`, `dilemma`, `agenda`, `tactic`,
- * `hazard`, `gatedBy`, `hiddenTruth`, `midpointTurn`, and `lore`.
+ * filtering against full scenario/node secret context before artwork selection.
  */
 export function extractPlayerVisibleVisualCues(
   node: AdventureNode,
   genre: string,
   themeId?: string,
   extraCues: readonly string[] = [],
+  gmContext?: CueContextFilterInput,
 ): string[] {
   const subjectType: "npc" | "monster" | "location" =
     node.type === "location"
@@ -624,32 +824,25 @@ export function extractPlayerVisibleVisualCues(
         ? "monster"
         : "npc";
 
-  const sensitiveSet = new Set(
-    collectSensitiveTerms(node).map((term) => normalizeTextForComparison(term)),
-  );
+  const filter = buildCueSecrecyFilter(node, {
+    ...gmContext,
+    genre,
+    themeId,
+  });
   const publicWordTokens = [
     node.data.role,
     node.data.description,
     node.data.summary,
   ]
     .filter((value): value is string => typeof value === "string")
-    .flatMap((text) =>
-      text
-        .toLowerCase()
-        .replace(/[^a-z0-9\s-]/g, " ")
-        .split(/[\s-]+/)
-        .filter((word) => word.length >= 3 && word.length <= 28),
-    );
+    .flatMap(extractCueTokens)
+    .filter((word) => word.length <= 28);
   const safeExtraCues = [...extraCues, ...publicWordTokens].filter((cue) => {
     const norm = normalizeTextForComparison(cue);
-    if (!norm) return false;
-    for (const secret of sensitiveSet) {
-      if (secret.includes(norm) && norm.length >= 5) return false;
-    }
-    return true;
+    return norm.length > 0 && !isCueSecretLeak(cue, filter);
   });
 
-  return sanitizePublicGeneratorCues({
+  const cues = sanitizePublicGeneratorCues({
     type: subjectType,
     curatedFields: [genre, themeId, node.type],
     visualCues: safeExtraCues,
@@ -658,6 +851,13 @@ export function extractPlayerVisibleVisualCues(
     allowSpaceToKebab: true,
     limit: 12,
   });
+
+  return cues.filter(
+    (cue) =>
+      !isCueSecretLeak(cue, filter) &&
+      findPlayerContentLeaks(cue, { sensitiveTerms: filter.sensitiveTerms })
+        .length === 0,
+  );
 }
 
 function artworkSubjectTypeForHydrationKind(

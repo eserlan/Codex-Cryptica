@@ -6,6 +6,7 @@ import {
   buildAdventureNodeHydrationPrompt,
   collectNodeHydrationContext,
   createSeededRng,
+  extractPlayerVisibleVisualCues,
   findPlayerContentLeaks,
   generateAdventureGraphTopology,
   hydrateAdventureNodeDraft,
@@ -180,6 +181,11 @@ const GM_LABEL_CASES: readonly GmLabelCase[] = [
     name: "HTML numeric entity Secret line",
     snippet: "&#83;ecret: CANARY_HTML_ENTITY_SECRET",
     expectedInLore: "CANARY_HTML_ENTITY_SECRET",
+  },
+  {
+    name: "HTML comment Secret line",
+    snippet: "<!-- Secret: CANARY_HTML_COMMENT_SECRET -->",
+    expectedInLore: "CANARY_HTML_COMMENT_SECRET",
   },
 ];
 
@@ -417,11 +423,116 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
         midpointTurn,
       });
       const prompt = buildAdventureNodeHydrationPrompt(npcCtx);
-      const playerSeedSection = prompt.userMessage.split(
-        "GM-ONLY OPERATIONAL SEED",
-      )[0];
-      expect(playerSeedSection).not.toContain(genNpc.data.wants);
+      const fullPrompt = `${prompt.systemInstruction}\n${prompt.userMessage}`;
+      expect(fullPrompt).not.toContain(genNpc.data.wants);
+      if (hiddenTruth) expect(fullPrompt).not.toContain(hiddenTruth);
+      if (midpointTurn) expect(fullPrompt).not.toContain(midpointTurn);
     }
+  });
+
+  it("relocates HTML comments, rejects hidden links/attributes/split comments, and blocks hiddenTruth component cues before artwork selection", async () => {
+    const npc = mkNode("n-comment-cue", "npc", {
+      title: "Sister Elara",
+      role: "Cathedral Archivist",
+      description: "Catalogues stone tablets in a lantern-lit study.",
+      secret: "She forged the harbor charter for Captain Vance.",
+    });
+    const ctx = collectNodeHydrationContext({
+      node: npc,
+      nodes: [npc],
+      edges: [],
+      genre: "Classic Fantasy",
+      themeId: "fantasy",
+      hiddenTruth:
+        "The magistrate smuggles obsidian serpent idols beneath the cloister.",
+      midpointTurn: "Bell chimes expose the smuggler sluice.",
+    });
+
+    const commentedRaw =
+      "### Public Face\nQuiet archivist.\n\n<!-- The magistrate smuggles obsidian serpent idols beneath the cloister. -->";
+    expect(findPlayerContentLeaks(commentedRaw, ctx).length).toBeGreaterThan(0);
+
+    const sanitized = sanitizeHydratedContentAndLore(commentedRaw, "");
+    expect(sanitized.content).not.toContain("<!--");
+    expect(sanitized.content).not.toContain("obsidian serpent");
+    expect(sanitized.lore).toContain("obsidian serpent idols");
+    expect(findPlayerContentLeaks(sanitized.content, ctx)).toEqual([]);
+
+    const parsedCommented = parseAdventureNodeHydrationResponse(
+      JSON.stringify({
+        title: "Sister Elara",
+        summary: "Archivist at the lantern study.",
+        content: commentedRaw,
+        lore: "### GM Notes\nBase note.",
+      }),
+      ctx,
+    );
+    expect(parsedCommented.content).not.toContain("<!--");
+    expect(parsedCommented.content).not.toContain("obsidian serpent");
+    expect(parsedCommented.lore).toContain("obsidian serpent idols");
+
+    const hiddenBypassPayloads = [
+      "### Public Face\nQuiet archivist.\nShe for<!-- noise -->ged the harbor charter for Captain Vance!",
+      "### Public Face\nQuiet archivist [note](https://example.test/she-forged-the-harbor-charter-for-captain-vance).",
+      '### Public Face\nQuiet archivist <span title="She forged the harbor charter for Captain Vance">helper</span>.',
+      "```Secret: She forged the harbor charter for Captain Vance\nQuiet archivist\n```",
+    ];
+    for (const content of hiddenBypassPayloads) {
+      expect(findPlayerContentLeaks(content, ctx).length).toBeGreaterThan(0);
+      expect(() =>
+        parseAdventureNodeHydrationResponse(
+          JSON.stringify({
+            title: "Sister Elara",
+            summary: "Archivist.",
+            content,
+            lore: "### GM Notes\nBase note.",
+          }),
+          ctx,
+        ),
+      ).toThrow(/leak/i);
+    }
+
+    const filteredCues = extractPlayerVisibleVisualCues(
+      ctx.node,
+      "Classic Fantasy",
+      "fantasy",
+      ["archivist", "obsidian-serpent", "serpent", "idols", "smuggles"],
+      ctx,
+    );
+    expect(filteredCues).toContain("archivist");
+    for (const forbiddenCue of [
+      "obsidian-serpent",
+      "obsidian",
+      "serpent",
+      "idols",
+      "smuggles",
+    ]) {
+      expect(filteredCues).not.toContain(forbiddenCue);
+    }
+
+    const cuePoisonPayload = JSON.stringify({
+      title: "Sister Elara",
+      summary: "Archivist at the lantern study.",
+      content:
+        "### Public Face\nQuietly catalogues stone tablets by lanternlight.",
+      lore: "### GM Notes\nBase note.",
+      publicCues: ["archivist", "obsidian-serpent", "smuggles"],
+    });
+    expect(() =>
+      parseAdventureNodeHydrationResponse(cuePoisonPayload, ctx, {
+        artworkAssets: seedArtwork,
+      }),
+    ).toThrow(/leak/i);
+
+    const cueFallback = await hydrateAdventureNodeDraft(ctx, {
+      useAI: true,
+      artworkAssets: seedArtwork,
+      complete: async () => cuePoisonPayload,
+    });
+    expect(cueFallback.aiFallback).toBe(true);
+    expect(cueFallback.publicCues.join(" ")).not.toMatch(
+      /obsidian|serpent|idols|smuggles/i,
+    );
   });
 
   it("still rejects opaque Clue drafts that leak an unmentioned hidden holder", () => {

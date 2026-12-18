@@ -236,6 +236,8 @@ describe("adventure-node-hydration", () => {
     expect(sitDraft.entityType).toBe("event");
     expect(sitDraft.content).not.toContain(CANARY_TRUTH);
     expect(sitDraft.lore).toContain(CANARY_TRUTH);
+    expect(sitDraft.lore).toContain("Act II: Locks fail");
+    expect(sitDraft.lore.match(/Act II: Locks fail/g)?.length ?? 0).toBe(1);
 
     const outDraft = localDraftFor(outcomeNode, [outcomeNode]);
     expect(outDraft.entityType).toBe("note");
@@ -490,6 +492,66 @@ describe("adventure-node-hydration", () => {
           ctx,
         ),
       ).toThrow(/leak/i);
+    }
+  });
+
+  it("preserves exact escalationBeats in lore across both AI and offline specialist hydration", async () => {
+    const villainNode = mkNode("n-villain-beats", "threat", {
+      title: "Lord Cassian Thorne",
+      role: "Port Magistrate",
+      description: "Commands the customs cutters from an ivory gallery.",
+      secret: CANARY_SECRET,
+      tactic: CANARY_TACTIC,
+      escalationBeats: [
+        "Act II: Customs cutters blockade the inner harbour",
+        "Act III: Tide-locks open onto the flooded archive",
+      ],
+    });
+    const ctx = collectNodeHydrationContext({
+      node: villainNode,
+      nodes: [villainNode],
+      edges: [],
+      genre: "Gothic Horror",
+      hiddenTruth: CANARY_TRUTH,
+      midpointTurn: CANARY_MIDPOINT,
+    });
+
+    const prompt = buildAdventureNodeHydrationPrompt(ctx);
+    const fullPrompt = `${prompt.systemInstruction}\n${prompt.userMessage}`;
+    for (const beat of villainNode.data.escalationBeats!) {
+      expect(fullPrompt).not.toContain(beat);
+    }
+    expect(fullPrompt).not.toContain(CANARY_SECRET);
+    expect(fullPrompt).not.toContain(CANARY_TRUTH);
+
+    const localDraft = planAdventureNodeHydrationLocal(ctx, {
+      artworkAssets: seedArtwork,
+    });
+    const aiDraft = await hydrateAdventureNodeDraft(ctx, {
+      useAI: true,
+      artworkAssets: seedArtwork,
+      complete: async () =>
+        JSON.stringify({
+          title: "Lord Cassian Thorne",
+          summary: "Magistrate commanding the ivory-trimmed customs gallery.",
+          content:
+            "### Reputation & Presence\nRules the customs fleet with crisp punctuality.",
+          lore: "### GM Notes\nWatches the outer beacon.",
+          labels: ["villain"],
+          publicCues: ["magistrate", "harbour"],
+        }),
+    });
+
+    for (const draft of [localDraft, aiDraft]) {
+      expect(draft.lore).toContain(
+        "Act II: Customs cutters blockade the inner harbour",
+      );
+      expect(draft.lore).toContain(
+        "Act III: Tide-locks open onto the flooded archive",
+      );
+      expect(draft.lore).toContain(CANARY_SECRET);
+      expect(draft.content).not.toContain("Customs cutters blockade");
+      expect(draft.content).not.toContain("flooded archive");
     }
   });
 });
