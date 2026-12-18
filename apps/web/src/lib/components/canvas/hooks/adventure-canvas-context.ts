@@ -21,6 +21,8 @@ export interface AdventureCanvasActions {
   ) => Promise<string | null>;
   isHydratingNode: (nodeId: string) => boolean;
   expandHorizonNode?: (node: AdventureNode) => Promise<boolean> | boolean;
+  /** Current Canvas play-state brief used to pre-fill party choices (#6028). */
+  getCanvasPlayBrief?: () => string;
 }
 
 const ADVENTURE_CANVAS_ACTIONS_KEY = Symbol("adventure-canvas-actions");

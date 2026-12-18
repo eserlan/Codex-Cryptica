@@ -1,5 +1,4 @@
 import type { Canvas } from "@codex/canvas-engine";
-import { expandAdventureHorizonTarget } from "generator-engine/adventure/adventure-horizon-expand";
 import type {
   AdventureGraphValidationWarning,
   AdventureNode,
@@ -13,6 +12,11 @@ import { onlineStatus } from "#lib/stores/online.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 import { computeAdventureScopeKey } from "./adventure-canvas-context";
+import {
+  defaultExpandHorizon,
+  findNextHorizonAct,
+  isAbortError,
+} from "./adventure-canvas-expansion-runtime";
 import {
   type GraphBaseline,
   captureGraphBaseline,
@@ -29,23 +33,6 @@ import {
 } from "./adventure-canvas-persistence";
 
 export type { AdventureCanvasExpansionDeps };
-
-async function defaultExpandHorizon(
-  doc: AdventureScenarioDocument,
-  target: AdventureExpandTarget,
-  options: { useAI?: boolean; partyChoices?: string; signal?: AbortSignal },
-): Promise<AdventureExpandResult> {
-  if (!options.useAI) {
-    return expandAdventureHorizonTarget(doc, target, {
-      useAI: false,
-      partyChoices: options.partyChoices,
-      signal: options.signal,
-    });
-  }
-  const { generatorEngine } =
-    await import("#lib/services/seo/generator-engine.js");
-  return generatorEngine.expandAdventureHorizon(doc, target, options);
-}
 
 function isRemoteAiEnabled(): boolean {
   const navigatorOnline = typeof navigator === "undefined" || navigator.onLine;
@@ -211,29 +198,12 @@ export function useAdventureCanvasExpansion({
     return false;
   }
 
-  function prepareHorizonTarget(
+  function tryResolveScenarioDoc(
     canvas: Canvas | undefined,
-    node: AdventureNode,
     scopeKey: string,
-  ): {
-    scenarioDoc: AdventureScenarioDocument;
-    targetScenarioNode: NonNullable<
-      ReturnType<typeof findExpandableHorizonNode>
-    >;
-  } | null {
+  ): AdventureScenarioDocument | null {
     try {
-      const scenarioDoc = resolveCanvasScenarioDoc(
-        canvas,
-        logic.nodes,
-        logic.edges,
-      );
-      const targetScenarioNode = findExpandableHorizonNode(scenarioDoc, node);
-      if (targetScenarioNode) return { scenarioDoc, targetScenarioNode };
-      setScopedError(
-        `"${node.data.title}" is already detailed or could not be matched to an expandable Horizon sketch.`,
-        scopeKey,
-      );
-      return null;
+      return resolveCanvasScenarioDoc(canvas, logic.nodes, logic.edges);
     } catch (error) {
       setScopedError(
         error instanceof Error
@@ -245,7 +215,28 @@ export function useAdventureCanvasExpansion({
     }
   }
 
-  function canStartExpansion(node: AdventureNode, useAI: boolean): boolean {
+  function prepareHorizonTarget(
+    canvas: Canvas | undefined,
+    node: AdventureNode,
+    scopeKey: string,
+  ): {
+    scenarioDoc: AdventureScenarioDocument;
+    targetScenarioNode: NonNullable<
+      ReturnType<typeof findExpandableHorizonNode>
+    >;
+  } | null {
+    const scenarioDoc = tryResolveScenarioDoc(canvas, scopeKey);
+    if (!scenarioDoc) return null;
+    const targetScenarioNode = findExpandableHorizonNode(scenarioDoc, node);
+    if (targetScenarioNode) return { scenarioDoc, targetScenarioNode };
+    setScopedError(
+      `"${node.data.title}" is already detailed or could not be matched to an expandable Horizon sketch.`,
+      scopeKey,
+    );
+    return null;
+  }
+
+  function canStartExpansion(targetId: string, useAI: boolean): boolean {
     if (vault.isGuest) {
       setScopedError("Guest sessions cannot expand Horizon nodes.");
       return false;
@@ -257,42 +248,56 @@ export function useAdventureCanvasExpansion({
       );
       return false;
     }
-    return Boolean(node.id);
+    return Boolean(targetId);
   }
 
-  async function expandNode(
-    node: AdventureNode,
-    partyChoices = "",
-    useAI = true,
+  async function runExpansion(
+    canvas: Canvas | undefined,
+    scenarioDoc: AdventureScenarioDocument,
+    target: AdventureExpandTarget,
+    anchorNodeId: string,
+    busyId: string,
+    options: {
+      partyChoices: string;
+      useAI: boolean;
+      fallbackToLocal?: boolean;
+    },
   ): Promise<boolean> {
-    if (!canStartExpansion(node, useAI)) return false;
-
-    const canvas = getCanvas();
     const capturedCanvasId = canvas?.id;
     const capturedVaultId = vault.activeVaultId;
     const capturedScopeKey = currentScopeKey();
-    const prepared = prepareHorizonTarget(canvas, node, capturedScopeKey);
-    if (!prepared) return false;
-
-    isExpandingNodeId = node.id;
+    isExpandingNodeId = busyId;
     setScopedError(null, capturedScopeKey);
-    const baseline = captureGraphBaseline(canvas, logic, node.id);
+    const baseline = captureGraphBaseline(canvas, logic, anchorNodeId);
     const token = ++requestToken;
     const controller = new AbortController();
     activeController = controller;
-    const isCurrentRequest = () =>
+    const isSameScope = () =>
       token === requestToken &&
-      !controller.signal.aborted &&
       getCanvas()?.id === capturedCanvasId &&
       isSameVaultScope(vault, capturedVaultId) &&
       currentScopeKey() === capturedScopeKey;
+    const isCurrentRequest = () => !controller.signal.aborted && isSameScope();
+    const run = (useAI: boolean) =>
+      expandHorizon(scenarioDoc, target, {
+        useAI,
+        partyChoices: options.partyChoices,
+        signal: controller.signal,
+      });
 
     try {
-      const result = await expandHorizon(
-        prepared.scenarioDoc,
-        { kind: "node", nodeId: prepared.targetScenarioNode.id },
-        { useAI, partyChoices, signal: controller.signal },
-      );
+      let result: AdventureExpandResult;
+      try {
+        result = await run(options.useAI);
+      } catch (error) {
+        // Prep Next Act keeps the GM's brief: a failed AI call (not a cancel)
+        // falls back to the deterministic local tables with the same text.
+        if (!options.useAI || !options.fallbackToLocal || isAbortError(error)) {
+          throw error;
+        }
+        if (!isCurrentRequest()) return false;
+        result = await run(false);
+      }
       if (!isCurrentRequest()) return false;
       return await applyAndPersistExpansion(
         canvas,
@@ -304,13 +309,7 @@ export function useAdventureCanvasExpansion({
         isCurrentRequest,
       );
     } catch (error) {
-      if (
-        !(error instanceof DOMException && error.name === "AbortError") &&
-        token === requestToken &&
-        getCanvas()?.id === capturedCanvasId &&
-        isSameVaultScope(vault, capturedVaultId) &&
-        currentScopeKey() === capturedScopeKey
-      ) {
+      if (!isAbortError(error) && isSameScope()) {
         setScopedError(
           error instanceof Error
             ? error.message
@@ -327,8 +326,52 @@ export function useAdventureCanvasExpansion({
     }
   }
 
+  async function expandNode(
+    node: AdventureNode,
+    partyChoices = "",
+    useAI = true,
+  ): Promise<boolean> {
+    if (!canStartExpansion(node.id, useAI)) return false;
+    const canvas = getCanvas();
+    const prepared = prepareHorizonTarget(canvas, node, currentScopeKey());
+    if (!prepared) return false;
+    return runExpansion(
+      canvas,
+      prepared.scenarioDoc,
+      { kind: "node", nodeId: prepared.targetScenarioNode.id },
+      node.id,
+      node.id,
+      { partyChoices, useAI },
+    );
+  }
+
+  /** Expand every remaining Horizon node in the earliest unexpanded Act. */
+  async function expandNextAct(
+    partyChoices = "",
+    useAI = true,
+  ): Promise<boolean> {
+    if (!canStartExpansion("next-act", useAI)) return false;
+    const next = findNextHorizonAct(logic.nodes);
+    if (!next) {
+      setScopedError("Every Act on this Canvas is already detailed.");
+      return false;
+    }
+    const canvas = getCanvas();
+    const scenarioDoc = tryResolveScenarioDoc(canvas, currentScopeKey());
+    if (!scenarioDoc) return false;
+    return runExpansion(
+      canvas,
+      scenarioDoc,
+      { kind: "act", act: next.act },
+      next.anchorNodeId,
+      `act:${next.act}`,
+      { partyChoices, useAI, fallbackToLocal: true },
+    );
+  }
+
   return {
     expandNode,
+    expandNextAct,
     abort,
     clearExpansionError,
     get isExpandingNodeId() {

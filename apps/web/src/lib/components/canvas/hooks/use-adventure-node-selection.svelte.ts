@@ -1,7 +1,13 @@
 import type { AdventureNode as AdventureNodeGraph } from "generator-engine";
 import type { CanvasLogic } from "./canvas-logic-type";
 
-export function useAdventureNodeSelection(logic: CanvasLogic) {
+export function useAdventureNodeSelection(
+  logic: CanvasLogic,
+  options: {
+    /** Runs after an existing node is edited, before the immediate save. */
+    onNodeSaved?: () => void;
+  } = {},
+) {
   let selectedId = $state<string | null>(null);
 
   const selectedNode = $derived.by(() => {
@@ -46,7 +52,12 @@ export function useAdventureNodeSelection(logic: CanvasLogic) {
           ? { ...n, data: { ...(n.data as any), ...updatedNode.data } }
           : n,
       );
-      logic.flushSave();
+      if (options.onNodeSaved) {
+        options.onNodeSaved();
+        logic.saveNow();
+      } else {
+        logic.flushSave();
+      }
     }
     selectedId = null;
   }

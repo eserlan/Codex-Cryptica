@@ -105,6 +105,13 @@ The following high-impact candidate specifications target performance, scaling, 
 
 ## 🏛️ Historical Roadmap & Release Timeline
 
+### v0.39.0 — The Adventure Canvas & Alien Worlds Update (2026-12-18)
+
+- **Highlights**: Adventure Canvas live play state (status pills cycling Undiscovered → Active → Resolved → Burned, outcome notes, guest redaction) with an escalation clock and Prep Next Act expansion that preserves play state; alien race artwork via creature-style visual cues, a monster artwork subject, and vault portrait matching by body plan and homeworld; highlighted links in shared generator results.
+- **Associated Specifications**:
+  - Adventure Canvas play state & escalation (`#6028`, `specs/6028-adventure-canvas-play-state/`)
+  - Alien race visual cues (`#6062`, `specs/alien-race-visual-cues/mini-spec.md`)
+
 ### v0.38.0 — The Story, Graph & Craft Update (2026-12-08)
 
 - **Highlights**: Major visual quality, IA, and usability wave across the entire app (clean cold welcome & above-the-fold CTAs, compact icon-only Guided Mode core rail, slim Campaign Home with Resume Active Play & Open Threads, Entity Side Panel & mobile tab clipping fixes, raw wikilink & copy cleanup, Canvas/Map/Timeline empty states, and refined Table completeness audit); large-scale graph legibility (default edge-label culling, mid-zoom node-label collision culling, focus/dim contrast, fast Fit, F/G shortcuts); immersive AI GM presentation (narrative-first typography, widescreen location cards & portrait-aspect NPC/monster cards, scene dividers, 390px one-tap play bar, resume summary, and Promote to Vault in wrap-up); task-oriented `/explore` with `/tools` vs `/generators` separation, contextual post-import next actions, and mobile generator quick-roll CTA; Lore Oracle topic-anchor follow-ups & read-only adventure context; and operator admin console with artwork curation.

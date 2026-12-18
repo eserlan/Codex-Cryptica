@@ -8,6 +8,7 @@ import {
   synthesizeScenarioDocumentFromCanvas,
 } from "generator-engine/adventure/adventure-horizon-canvas";
 import { renderAdventureScenarioToOutput } from "generator-engine/adventure/adventure-scenario-renderer";
+import { preserveCanvasPlayStateOnNodes } from "generator-engine/adventure/adventure-play-state";
 import type {
   AdventureEdge,
   AdventureGraphValidationWarning,
@@ -449,7 +450,13 @@ export function rebaseExpandedFlowGraph(
     }
   }
 
-  const preservedNodes = preserveHydratedNodeLinks(logic.nodes, mergedNodes);
+  const preservedNodes = preserveCanvasPlayStateOnNodes(
+    preserveHydratedNodeLinks(
+      logic.nodes,
+      mergedNodes,
+    ) as unknown as AdventureNode[],
+    logic.nodes as unknown as AdventureNode[],
+  ) as unknown as Node[];
   const mergedNodeIds = new Set(preservedNodes.map((n) => n.id));
   const appendedEdges = collectAppendedEdges(
     laidOut.edges,
