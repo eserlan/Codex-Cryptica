@@ -2,7 +2,18 @@
 id: adventure-generator
 title: Adventure Generator & Horizon Prep
 description: Prepare one-shots, short arcs, and multi-session campaigns upfront or act by act with progressive Horizon expansion.
-tags: [generator, adventure, horizon, campaign, one-shot, canvas, prep]
+tags:
+  [
+    generator,
+    adventure,
+    horizon,
+    campaign,
+    one-shot,
+    canvas,
+    prep,
+    hydrate,
+    vault,
+  ]
 rank: 22
 ---
 
@@ -47,6 +58,15 @@ Opening an adventure in **Adventure Canvas** preserves Horizon metadata alongsid
 - Click any Horizon node to view its sketch in the inspector drawer, enter optional **What happened so far / Party choices**, and choose **Expand on Canvas**.
 - Canvas updates its layout and graph checks automatically, saves the updated canvas locally, and syncs the updated GM lore back to the linked Vault Note when one exists.
 - Guest vault views remain read-only; Horizon expansion controls are hidden for guests.
+
+### Hydrating Adventure Nodes into Your Vault
+
+Hydrating turns a detailed Adventure Canvas node into a full Vault entry (such as a character, faction, villain, creature, location, item or handout) and links the node to it. Sketched Horizon nodes must be expanded first.
+
+- **One node:** open the node and use the Vault Hydration section. Pick the entry **kind** and its **visibility**: _GM-Only (Hidden)_ keeps it out of player views and guest shares, _Player-Visible_ makes it player-facing. Secrets and leverage always go to the GM-only lore, never to the player-facing text.
+- **Act I in one go:** use **Materialize Act I** on the canvas to hydrate every Act I node that is not yet in your Vault. You can cancel at any time; entries already saved stay saved and linked.
+- **With AI or locally:** _Hydrate with AI_ sends the node, its connected nodes and the scenario's canon (including locked truth and GM secrets) to the configured AI model to write a richer entry. _Hydrate Locally_ builds the entry on your device from the node as written, and is the only option offline or when AI is turned off. The quick hydrate button on a canvas card always works locally.
+- If the link to a new entry cannot be saved, the entry is removed again so a retry does not leave duplicates. A node whose Vault entry was deleted shows a warning and can be hydrated again.
 
 ### Exporting Adventure JSON v1 & Playing Full Modules
 

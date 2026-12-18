@@ -397,7 +397,7 @@
       ? "Expand this Horizon sketch before hydrating to Vault"
       : hasLinkedEntity
         ? "Open linked Vault entry"
-        : "Materialize this node into a Vault entry"}
+        : "Build a Vault entry on this device. Open the node to hydrate with AI."}
     data-testid="adventure-node-hydrate-btn"
   >
     {#if isHydrating}

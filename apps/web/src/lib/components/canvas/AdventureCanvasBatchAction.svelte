@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onlineStatus } from "#lib/stores/online.svelte.js";
+  import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
   import type { BatchHydrationProgress } from "./hooks/use-adventure-node-hydration.svelte";
 
   export interface AdventureBatchActionProps {
@@ -8,7 +10,7 @@
     progress?: BatchHydrationProgress | null;
     lastError?: string | null;
     lastNotice?: string | null;
-    onMaterialize: () => void | Promise<unknown>;
+    onMaterialize: (useAI: boolean) => void | Promise<unknown>;
     onCancel: () => void;
     onDismissStatus?: () => void;
   }
@@ -27,6 +29,11 @@
 
   const shouldRender = $derived(
     totalCount > 0 || isRunning || Boolean(lastError) || Boolean(lastNotice),
+  );
+  const canUseAI = $derived(
+    onlineStatus.current &&
+      (typeof navigator === "undefined" || navigator.onLine) &&
+      !discoveryPolicyStore.aiDisabled,
   );
   const progressLabel = $derived.by(() => {
     if (!progress) return "Hydrating Act I...";
@@ -63,20 +70,46 @@
         </button>
       </div>
     {:else if remainingCount > 0}
-      <button
-        type="button"
-        onclick={() => {
-          void onMaterialize();
-        }}
-        class="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-3 py-1.5 text-xs font-semibold text-theme-on-primary shadow-sm hover:ring-2 hover:ring-theme-primary/40 transition-shadow"
-        data-testid="canvas-materialize-act1"
+      <p
+        class="px-1 text-xs text-theme-text leading-snug"
+        data-testid="canvas-materialize-ai-disclosure"
       >
-        <span
-          class="icon-[lucide--sparkles] h-3.5 w-3.5 shrink-0"
-          aria-hidden="true"
-        ></span>
-        <span>Materialize Act I to Vault ({remainingCount})</span>
-      </button>
+        Materialize Act I ({remainingCount}).
+        <strong>With AI</strong> sends these nodes and the scenario's canon
+        (including GM secrets) to the configured AI model;
+        <strong>Locally</strong> keeps everything on-device.
+      </p>
+      <div class="flex gap-1.5">
+        <button
+          type="button"
+          disabled={!canUseAI}
+          onclick={() => {
+            if (canUseAI) void onMaterialize(true);
+          }}
+          class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-3 py-1.5 text-xs font-semibold text-theme-on-primary shadow-sm hover:ring-2 hover:ring-theme-primary/40 transition-shadow disabled:cursor-not-allowed"
+          data-testid="canvas-materialize-act1"
+        >
+          <span
+            class="icon-[lucide--sparkles] h-3.5 w-3.5 shrink-0"
+            aria-hidden="true"
+          ></span>
+          <span>With AI</span>
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            void onMaterialize(false);
+          }}
+          class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-theme-text/75 bg-theme-surface px-3 py-1.5 text-xs font-semibold text-theme-text hover:bg-theme-surface-hover transition-colors"
+          data-testid="canvas-materialize-act1-local"
+        >
+          <span
+            class="icon-[lucide--book-open] h-3.5 w-3.5 shrink-0"
+            aria-hidden="true"
+          ></span>
+          <span>Locally</span>
+        </button>
+      </div>
     {:else if totalCount > 0}
       <div
         class="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold text-theme-text"

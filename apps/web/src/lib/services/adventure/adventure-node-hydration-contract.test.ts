@@ -19,7 +19,10 @@ import { AdventureNodeArtworkResolver } from "./adventure-node-artwork.js";
 import { AdventureNodeHydrationService } from "./adventure-node-hydration-service.js";
 import type { HydrationVaultPort } from "./adventure-node-hydration-helpers.js";
 
-function createRealEntitiesVaultPort(initialCanvases: Record<string, Canvas>) {
+function createRealEntitiesVaultPort(
+  initialCanvases: Record<string, Canvas>,
+  hooks: { onSaveCanvas?: (canvasId: string) => Promise<boolean> } = {},
+) {
   let entities: Record<string, LocalEntity> = {};
   const canvases: Record<string, Canvas> = { ...initialCanvases };
   let guest = false;
@@ -66,7 +69,11 @@ function createRealEntitiesVaultPort(initialCanvases: Record<string, Canvas>) {
     },
     async saveCanvas(canvasId: string) {
       saveCanvasCalls.push(canvasId);
-      return true;
+      return hooks.onSaveCanvas ? hooks.onSaveCanvas(canvasId) : true;
+    },
+    async deleteEntity(entityId: string) {
+      const { [entityId]: _removed, ...rest } = entities;
+      entities = rest;
     },
     async addConnection(sourceId, targetId, type, label, strength) {
       const result = addVaultConnectionRecord(
@@ -493,4 +500,122 @@ describe("AdventureNodeHydrationService cross-layer secrecy & connection contrac
     expect(guestBatch.ok).toBe(false);
     expect(guestBatch.error).toMatch(/guest/i);
   });
+
+  it("rolls back the new Vault entry and the Canvas snapshot when saving the link fails", async () => {
+    const canvasId = "adv-rollback-canvas";
+    const canvas = makeTwoNpcCanvas(canvasId);
+    const vaultPort = createRealEntitiesVaultPort(
+      { [canvasId]: canvas },
+      { onSaveCanvas: async () => false },
+    );
+    const registryPort = { canvases: { [canvasId]: canvas } };
+    const service = makeLocalService(vaultPort, registryPort);
+
+    const res = await service.hydrateNode({
+      canvasId,
+      nodeId: "npc-a",
+      useAI: false,
+    });
+    if (res.ok) throw new Error("expected a failed hydration");
+    expect(res.reason).toBe("save_failed");
+    expect(res.error).toMatch(/was removed/);
+    expect(Object.keys(vaultPort.getEntities())).toHaveLength(0);
+    expect(vaultPort.canvases![canvasId]).toBe(canvas);
+    expect(registryPort.canvases[canvasId]).toBe(canvas);
+  });
+
+  it("never deletes by id in another Vault when the link save fails after a Vault switch", async () => {
+    const canvasId = "adv-switch-canvas";
+    const canvas = makeTwoNpcCanvas(canvasId);
+    const port: ReturnType<typeof createRealEntitiesVaultPort> =
+      createRealEntitiesVaultPort(
+        { [canvasId]: canvas },
+        {
+          onSaveCanvas: async () => {
+            port.setActiveVaultId("vault-other");
+            return false;
+          },
+        },
+      );
+    const service = makeLocalService(port, {
+      canvases: { [canvasId]: canvas },
+    });
+
+    const res = await service.hydrateNode({
+      canvasId,
+      nodeId: "npc-a",
+      useAI: false,
+    });
+    if (res.ok) throw new Error("expected a failed hydration");
+    expect(res.error).toMatch(/Remove the unlinked Vault entry/);
+    expect(Object.keys(port.getEntities())).toHaveLength(1);
+  });
+
+  it("counts an item as committed when the batch is cancelled after its link is saved", async () => {
+    const canvasId = "adv-cancel-canvas";
+    const canvas = makeTwoNpcCanvas(canvasId);
+    const controller = new AbortController();
+    const vaultPort = createRealEntitiesVaultPort(
+      { [canvasId]: canvas },
+      {
+        onSaveCanvas: async () => {
+          controller.abort();
+          return true;
+        },
+      },
+    );
+    const service = makeLocalService(vaultPort, {
+      canvases: { [canvasId]: canvas },
+    });
+
+    const result = await service.materializeActOne({
+      canvasId,
+      useAI: false,
+      signal: controller.signal,
+    });
+    expect(result.aborted).toBe(true);
+    expect(result.hydratedCount).toBe(1);
+    expect(result.createdEntityIds).toHaveLength(1);
+    expect(Object.keys(vaultPort.getEntities())).toEqual(
+      result.createdEntityIds,
+    );
+  });
 });
+
+function makeTwoNpcCanvas(id: string): Canvas {
+  const npc = (nodeId: string, title: string, x: number) => ({
+    id: nodeId,
+    type: "adventure",
+    position: { x, y: 0 },
+    data: {
+      type: "npc",
+      title,
+      description: `${title} keeps watch.`,
+      act: 1,
+      detailState: "detailed",
+    },
+  });
+  return {
+    id,
+    name: "Rollback Canvas",
+    createdAt: 1,
+    updatedAt: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [npc("npc-a", "Warden Ilsa", 0), npc("npc-b", "Ferryman Oro", 200)],
+    edges: [],
+  } as Canvas;
+}
+
+function makeLocalService(
+  vaultPort: HydrationVaultPort,
+  registryPort: { canvases: Record<string, Canvas> },
+) {
+  return new AdventureNodeHydrationService({
+    vault: vaultPort,
+    canvasRegistry: registryPort,
+    artworkResolver: new AdventureNodeArtworkResolver({
+      get: async () => [],
+    }),
+    isAIAllowed: () => false,
+  });
+}

@@ -194,7 +194,7 @@
     void closeAndRestoreFocus();
   }
 
-  async function handleHydrateAction() {
+  async function handleHydrateAction(useAI = false) {
     if (!node || isGuest) return;
     const existingId = node.data.entityId?.trim();
     if (existingId && linkedEntityExists !== false && onOpenHydratedEntity) {
@@ -208,7 +208,7 @@
     await onHydrateNode(updated, {
       hydrationKindOverride: patch.hydrationKindOverride,
       visibilityOverride: patch.hydratedVisibility,
-      useAI: true,
+      useAI,
       nodeDataPatch: updated.data,
     });
   }
@@ -295,7 +295,7 @@
           {linkedEntityExists}
           hasHydrateHandler={Boolean(onHydrateNode)}
           hasOpenHandler={Boolean(onOpenHydratedEntity)}
-          onAction={() => void handleHydrateAction()}
+          onAction={(useAI) => void handleHydrateAction(useAI)}
         />
       {/if}
 

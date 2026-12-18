@@ -74,6 +74,8 @@ export interface HydrationVaultPort {
     canvasId: string,
     options?: { explicitVaultId?: string },
   ) => Promise<boolean | void>;
+  /** Used to roll back an entity whose Canvas link could not be saved. */
+  deleteEntity?: (entityId: string) => Promise<unknown>;
   addConnection?: (
     sourceId: string,
     targetId: string,

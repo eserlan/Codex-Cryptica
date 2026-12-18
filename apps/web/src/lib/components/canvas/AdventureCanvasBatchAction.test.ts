@@ -47,10 +47,19 @@ describe("AdventureCanvasBatchAction Component (#6026)", () => {
       },
     });
 
+    expect(
+      screen.getByTestId("canvas-materialize-ai-disclosure").textContent,
+    ).toContain("Materialize Act I (3)");
+    expect(
+      screen.getByTestId("canvas-materialize-ai-disclosure").textContent,
+    ).toContain("GM secrets");
     const startBtn = screen.getByTestId("canvas-materialize-act1");
-    expect(startBtn.textContent).toContain("Materialize Act I to Vault (3)");
+    expect(startBtn.textContent).toContain("With AI");
     await fireEvent.click(startBtn);
     expect(onMaterialize).toHaveBeenCalledTimes(1);
+    expect(onMaterialize).toHaveBeenLastCalledWith(true);
+    await fireEvent.click(screen.getByTestId("canvas-materialize-act1-local"));
+    expect(onMaterialize).toHaveBeenLastCalledWith(false);
 
     await rerender({
       totalCount: 4,
@@ -223,6 +232,35 @@ describe("AdventureNode hydration & dungeon flow (#6026)", () => {
   });
 });
 
+describe("AdventureCanvasBatchAction AI gating (#6047)", () => {
+  it("disables the AI batch while AI is off but keeps local materialize", async () => {
+    const onMaterialize = vi.fn();
+    discoveryPolicyStore.aiDisabled = true;
+    try {
+      render(AdventureCanvasBatchAction, {
+        props: {
+          totalCount: 2,
+          remainingCount: 2,
+          onMaterialize,
+          onCancel: vi.fn(),
+        },
+      });
+      const aiBtn = screen.getByTestId(
+        "canvas-materialize-act1",
+      ) as HTMLButtonElement;
+      expect(aiBtn.disabled).toBe(true);
+      await fireEvent.click(aiBtn);
+      expect(onMaterialize).not.toHaveBeenCalled();
+      await fireEvent.click(
+        screen.getByTestId("canvas-materialize-act1-local"),
+      );
+      expect(onMaterialize).toHaveBeenCalledWith(false);
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+    }
+  });
+});
+
 describe("AdventureNodeDrawer Vault Hydration controls (#6026)", () => {
   it("renders kind/visibility overrides, persists them, surfaces errors, and restores focus on Escape", async () => {
     const onSave = vi.fn();
@@ -260,6 +298,9 @@ describe("AdventureNodeDrawer Vault Hydration controls (#6026)", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "Offline warning check",
     );
+    expect(screen.getByTestId("hydration-ai-disclosure").textContent).toContain(
+      "What leaves your device",
+    );
 
     await fireEvent.click(screen.getByTestId("hydration-kind-option-item"));
     await fireEvent.click(
@@ -274,7 +315,14 @@ describe("AdventureNodeDrawer Vault Hydration controls (#6026)", () => {
       expect.objectContaining({
         hydrationKindOverride: "item",
         visibilityOverride: "visible",
+        useAI: true,
       }),
+    );
+
+    await fireEvent.click(screen.getByTestId("drawer-hydrate-local-btn"));
+    expect(onHydrateNode).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "node-clue-1" }),
+      expect.objectContaining({ useAI: false }),
     );
 
     await fireEvent.click(screen.getByText("Save Changes"));
@@ -303,7 +351,7 @@ describe("AdventureNodeDrawer Vault Hydration controls (#6026)", () => {
     });
     expect(screen.getByTestId("hydration-stale-warning")).toBeTruthy();
     expect(screen.getByTestId("drawer-hydrate-btn").textContent).toContain(
-      "Re-Hydrate to Vault",
+      "Re-Hydrate with AI",
     );
 
     await fireEvent.keyDown(window, { key: "Escape" });

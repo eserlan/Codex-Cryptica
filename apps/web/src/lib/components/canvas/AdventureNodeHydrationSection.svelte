@@ -4,6 +4,7 @@
     isAdventureNodeHydratable,
     type AdventureHydrationKind,
   } from "generator-engine/adventure";
+  import AdventureNodeHydrateChoice from "./AdventureNodeHydrateChoice.svelte";
 
   const HYDRATION_KIND_OPTIONS: Readonly<
     Record<string, readonly { value: AdventureHydrationKind; label: string }[]>
@@ -51,7 +52,7 @@
     linkedEntityExists?: boolean;
     hasHydrateHandler?: boolean;
     hasOpenHandler?: boolean;
-    onAction: () => void;
+    onAction: (useAI: boolean) => void;
   } = $props();
 
   const kindOptions = $derived(HYDRATION_KIND_OPTIONS[node.data.type]);
@@ -71,6 +72,7 @@
       ? !hasOpenHandler
       : !hydratable.ok || isHydrating || !hasHydrateHandler,
   );
+  const showHydrateChoice = $derived(!isLinked && hydratable.ok);
 </script>
 
 <section
@@ -159,35 +161,26 @@
     </div>
   {/if}
 
-  <button
-    type="button"
-    disabled={isActionDisabled}
-    onclick={onAction}
-    class="w-full inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-shadow {isActionDisabled
-      ? 'border border-theme-text/75 bg-theme-surface text-theme-text cursor-not-allowed'
-      : 'bg-theme-primary text-theme-on-primary hover:ring-2 hover:ring-theme-primary/40'}"
-    data-testid="drawer-hydrate-btn"
-  >
-    {#if isHydrating}
-      <span
-        class="icon-[lucide--loader-2] h-3.5 w-3.5 animate-spin"
-        aria-hidden="true"
-      ></span>
-      Hydrating to Vault...
-    {:else if isLinked}
+  {#if showHydrateChoice}
+    <AdventureNodeHydrateChoice
+      disabled={isActionDisabled}
+      {isHydrating}
+      {isStaleLink}
+      {onAction}
+    />
+  {:else if isLinked}
+    <button
+      type="button"
+      disabled={!hasOpenHandler}
+      onclick={() => onAction(false)}
+      class="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-theme-primary px-3 py-1.5 text-xs font-semibold text-theme-on-primary transition-shadow hover:ring-2 hover:ring-theme-primary/40 disabled:cursor-not-allowed"
+      data-testid="drawer-hydrate-btn"
+    >
       <span class="icon-[lucide--external-link] h-3.5 w-3.5" aria-hidden="true"
       ></span>
       Open Vault Entry
-    {:else if isStaleLink}
-      <span class="icon-[lucide--refresh-cw] h-3.5 w-3.5" aria-hidden="true"
-      ></span>
-      Re-Hydrate to Vault
-    {:else}
-      <span class="icon-[lucide--sparkles] h-3.5 w-3.5" aria-hidden="true"
-      ></span>
-      Hydrate to Vault
-    {/if}
-  </button>
+    </button>
+  {/if}
 </section>
 
 {#snippet optionToggleGroup(

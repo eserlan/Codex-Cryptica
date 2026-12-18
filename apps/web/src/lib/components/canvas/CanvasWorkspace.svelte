@@ -201,7 +201,8 @@
           progress: adventureHydration.batchProgress,
           lastError: adventureHydration.lastError,
           lastNotice: adventureHydration.lastNotice,
-          onMaterialize: () => adventureHydration.materializeActOne(),
+          onMaterialize: (useAI: boolean) =>
+            adventureHydration.materializeActOne({ useAI }),
           onCancel: () => adventureHydration.abort(),
           onDismissStatus: () => adventureHydration.clearStatus(),
         }

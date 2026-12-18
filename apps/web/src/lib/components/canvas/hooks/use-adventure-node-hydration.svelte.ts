@@ -89,9 +89,15 @@ export function useAdventureNodeHydration({
 
   const currentScopeKey = () => computeAdventureScopeKey(vault, getCanvas);
 
+  /**
+   * `requestToken` is an abort epoch, not a "latest request wins" counter:
+   * starting hydration for one node must not invalidate a still-running
+   * request for another node. Only `abort()` (or a vault/scope change)
+   * makes an in-flight request stale.
+   */
   function beginRequest(scopeKey: string) {
     const capturedVaultId = vault.activeVaultId ?? null;
-    const token = ++requestToken;
+    const token = requestToken;
     const controller = new AbortController();
     activeControllers.add(controller);
     const isCurrentRequest = () =>
@@ -284,7 +290,7 @@ export function useAdventureNodeHydration({
         nodes: logic.nodes,
         edges: logic.edges,
         canvas: prepared.canvas,
-        useAI: options.useAI ?? true,
+        useAI: options.useAI ?? false,
         hydrationKindOverride: options.hydrationKindOverride,
         visibilityOverride: options.visibilityOverride,
         signal: req.controller.signal,
@@ -336,8 +342,11 @@ export function useAdventureNodeHydration({
       await wireHydratedConnections();
       return openExistingLinkedEntity(existingId, options.openOnComplete);
     }
+    // The canvas card shortcut has no room for an AI disclosure, so it
+    // hydrates on-device; AI hydration is offered in the node drawer.
     return hydrateNode(nodeId, {
       openOnComplete: options.openOnComplete ?? true,
+      useAI: false,
     });
   }
 
@@ -409,7 +418,7 @@ export function useAdventureNodeHydration({
         nodes: logic.nodes,
         edges: logic.edges,
         canvas: getCanvas(),
-        useAI: options.useAI ?? true,
+        useAI: options.useAI ?? false,
         signal: req.controller.signal,
         onProgress: (progress) => {
           if (req.isCurrentRequest()) batchProgress = { ...progress };

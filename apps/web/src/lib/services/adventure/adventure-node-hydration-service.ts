@@ -118,6 +118,36 @@ export class AdventureNodeHydrationService {
     return (this.vaultPort.activeVaultId ?? null) === (capturedVaultId ?? null);
   }
 
+  /** Writes a Canvas snapshot to both stores and returns an undo for it. */
+  private swapCanvasSnapshot(canvasId: string, next: Canvas): () => void {
+    const stores = [this.vaultPort.canvases, this.registryPort.canvases].filter(
+      (store): store is Record<string, Canvas> => Boolean(store),
+    );
+    const previous = stores.map((store) => store[canvasId]);
+    for (const store of stores) store[canvasId] = next;
+    return () => {
+      stores.forEach((store, i) => {
+        if (previous[i]) store[canvasId] = previous[i];
+      });
+    };
+  }
+
+  private async saveCanvasSnapshot(
+    canvasId: string,
+    capturedVaultId: string | null,
+  ): Promise<boolean> {
+    if (!this.vaultPort.saveCanvas) return true;
+    try {
+      const saved = await this.vaultPort.saveCanvas(
+        canvasId,
+        capturedVaultId ? { explicitVaultId: capturedVaultId } : undefined,
+      );
+      return saved !== false;
+    } catch {
+      return false;
+    }
+  }
+
   private async persistNodeUpdate(
     ctx: Pick<
       ResolvedTargetContext,
@@ -131,30 +161,19 @@ export class AdventureNodeHydrationService {
     if (!this.isSameVault(ctx.capturedVaultId))
       return { ok: false, updatedRawNodes };
 
-    const updatedCanvas = buildUpdatedCanvasSnapshot({
-      canvasId: ctx.canvasId,
-      baseCanvas: this.resolveCanvas(ctx.canvasId, ctx.canvas),
-      updatedRawNodes,
-      rawEdges: ctx.rawEdges,
-      nowMs: this.clock.now(),
-    });
-    if (this.vaultPort.canvases)
-      this.vaultPort.canvases[ctx.canvasId] = updatedCanvas;
-    if (this.registryPort.canvases)
-      this.registryPort.canvases[ctx.canvasId] = updatedCanvas;
-    if (!this.vaultPort.saveCanvas) return { ok: true, updatedRawNodes };
-
-    try {
-      const saved = await this.vaultPort.saveCanvas(
-        ctx.canvasId,
-        ctx.capturedVaultId
-          ? { explicitVaultId: ctx.capturedVaultId }
-          : undefined,
-      );
-      return { ok: saved !== false, updatedRawNodes };
-    } catch {
-      return { ok: false, updatedRawNodes };
-    }
+    const undo = this.swapCanvasSnapshot(
+      ctx.canvasId,
+      buildUpdatedCanvasSnapshot({
+        canvasId: ctx.canvasId,
+        baseCanvas: this.resolveCanvas(ctx.canvasId, ctx.canvas),
+        updatedRawNodes,
+        rawEdges: ctx.rawEdges,
+        nowMs: this.clock.now(),
+      }),
+    );
+    const ok = await this.saveCanvasSnapshot(ctx.canvasId, ctx.capturedVaultId);
+    if (!ok) undo();
+    return { ok, updatedRawNodes };
   }
 
   async wireConnections(params: {
@@ -259,6 +278,58 @@ export class AdventureNodeHydrationService {
     };
   }
 
+  /**
+   * The entity exists but its Canvas link was not saved. Delete it so a retry
+   * starts clean instead of creating a duplicate the node never points to.
+   */
+  private async rollBackUnlinkedEntity(
+    capturedVaultId: string | null,
+    params: { entityId: string; draft: HydratedAdventureEntityDraft },
+  ): Promise<HydrateCanvasNodeResult> {
+    let removed = false;
+    try {
+      // Never delete by ID in a different Vault than the one it was created in.
+      if (this.vaultPort.deleteEntity && this.isSameVault(capturedVaultId)) {
+        await this.vaultPort.deleteEntity(params.entityId);
+        removed = true;
+      }
+    } catch {
+      removed = false;
+    }
+    return fail(
+      "save_failed",
+      removed
+        ? `Saving the Canvas link for "${params.draft.title}" failed, so the new Vault entry was removed. Try again.`
+        : `Created "${params.draft.title}", but saving its link on the Canvas failed. Remove the unlinked Vault entry before trying again.`,
+    );
+  }
+
+  /**
+   * Once the entity and its link are saved the item is committed: connection
+   * wiring is best-effort, and a cancel that lands here stops wiring without
+   * un-counting the committed item.
+   */
+  private async wireCommittedNode(
+    ctx: ResolvedTargetContext,
+    params: Pick<HydrateCanvasNodeParams, "signal">,
+    persisted: { updatedRawNodes: CanvasLikeNode[] },
+  ): Promise<PlannedVaultConnection[]> {
+    try {
+      return await this.wireConnections({
+        canvasId: ctx.canvasId,
+        nodes: persisted.updatedRawNodes,
+        edges: ctx.rawEdges,
+        canvas: this.resolveCanvas(ctx.canvasId, ctx.canvas),
+        focusNodeId: ctx.targetNode.id,
+        signal: params.signal,
+        capturedVaultId: ctx.capturedVaultId,
+      });
+    } catch (error) {
+      if (isAbortError(error, params.signal)) return [];
+      throw error;
+    }
+  }
+
   private async finalizeHydratedNode(
     ctx: ResolvedTargetContext,
     params: Pick<
@@ -283,20 +354,13 @@ export class AdventureNodeHydrationService {
       nextData: updatedNodeData,
     });
     if (!persisted.ok)
-      return fail(
-        "save_failed",
-        `Created "${params.draft.title}", but saving its link on the Canvas failed.`,
-      );
+      return this.rollBackUnlinkedEntity(ctx.capturedVaultId, params);
     params.onNodeDataPersisted?.(ctx.targetNode.id, updatedNodeData);
-    const createdConnections = await this.wireConnections({
-      canvasId: ctx.canvasId,
-      nodes: persisted.updatedRawNodes,
-      edges: ctx.rawEdges,
-      canvas: this.resolveCanvas(ctx.canvasId, ctx.canvas),
-      focusNodeId: ctx.targetNode.id,
-      signal: params.signal,
-      capturedVaultId: ctx.capturedVaultId,
-    });
+    const createdConnections = await this.wireCommittedNode(
+      ctx,
+      params,
+      persisted,
+    );
     return {
       ok: true,
       entityId: params.entityId,

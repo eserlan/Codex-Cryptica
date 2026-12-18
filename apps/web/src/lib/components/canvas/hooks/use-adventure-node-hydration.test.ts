@@ -273,6 +273,65 @@ describe("useAdventureNodeHydration (#6026)", () => {
     expect((harness.logic.nodes[1].data as any).entityId).toBeUndefined();
   });
 
+  it("applies both results when two single-node hydrations overlap, and drops them after abort", async () => {
+    const npc = makeNode("npc-1", { type: "npc", title: "Warden" });
+    const loc = makeNode("loc-1", { type: "location", title: "Gatehouse" });
+    const harness = createMockHarness([npc, loc]);
+    const resolvers = new Map<string, (val: any) => void>();
+    const okResult = (nodeId: string) => ({
+      ok: true,
+      entityId: `ent-${nodeId}`,
+      title: nodeId,
+      entityType: "character",
+      reusedExisting: false,
+      clearedStaleEntityId: false,
+      aiFallback: false,
+      warnings: [],
+      createdConnections: [],
+      updatedNodeData: {
+        ...(harness.logic.nodes.find((n) => n.id === nodeId)!.data as any),
+        entityId: `ent-${nodeId}`,
+      },
+    });
+    const service = {
+      hydrateNode: vi.fn(
+        ({ nodeId }: { nodeId: string }) =>
+          new Promise((resolve) => {
+            resolvers.set(nodeId, resolve);
+          }),
+      ),
+      materializeActOne: vi.fn(),
+      wireConnections: vi.fn(async () => []),
+    };
+    const hook = useAdventureNodeHydration({
+      vault: harness.vault,
+      canvasRegistry: { canvases: harness.canvases },
+      logic: harness.logic,
+      getCanvas: () => harness.canvas,
+      openEntity: vi.fn(),
+      notify: vi.fn(),
+      service: service as any,
+    });
+
+    const first = hook.hydrateNode("npc-1", { openOnComplete: false });
+    const second = hook.hydrateNode("loc-1", { openOnComplete: false });
+    // The second start must not invalidate the first, whichever settles first.
+    resolvers.get("loc-1")!(okResult("loc-1"));
+    resolvers.get("npc-1")!(okResult("npc-1"));
+    expect(await second).toBe("ent-loc-1");
+    expect(await first).toBe("ent-npc-1");
+    expect(service.hydrateNode).toHaveBeenLastCalledWith(
+      expect.objectContaining({ useAI: false }),
+    );
+
+    // An explicit abort still makes in-flight results stale.
+    harness.logic.nodes = [makeNode("npc-2", { type: "npc", title: "Envoy" })];
+    const aborted = hook.hydrateNode("npc-2", { openOnComplete: false });
+    hook.abort();
+    resolvers.get("npc-2")!(okResult("npc-2"));
+    expect(await aborted).toBeNull();
+  });
+
   it("ignores stale hydration completions when activeVaultId switches mid-flight", async () => {
     const npc = makeNode("npc-1", { type: "npc", title: "Quartermaster" });
     const harness = createMockHarness([npc]);
