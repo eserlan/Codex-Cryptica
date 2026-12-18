@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.39.0",
+    "title": "The Adventure Canvas & Alien Worlds Update",
+    "date": "2026-12-18",
+    "type": "minor",
+    "highlights": [
+      "Adventure Canvas Play State: Mark every adventure card as Undiscovered, Active, Resolved or Burned, and add a short outcome note so you can see at a glance what happened at the table.",
+      "Escalation Clock & Prep Next Act: Track rising pressure on the canvas and expand the next act in one step, with your statuses, notes and clock kept safe throughout.",
+      "Alien Species Artwork: Generated alien races now come with matching illustrations or silhouettes, and a species saved to your vault can receive a portrait that fits its body and homeworld.",
+      "Clearer Shared Results: Links inside shared generator results are now highlighted, so the connections in a shared world are easy to spot and follow."
+    ]
+  },
+  {
     "version": "0.38.0",
     "title": "The Story, Graph & Craft Update",
     "date": "2026-12-08",
