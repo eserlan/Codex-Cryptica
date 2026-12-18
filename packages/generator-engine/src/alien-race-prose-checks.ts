@@ -293,7 +293,8 @@ function checkNamingExamples(sections: Section[]): AlienRaceProseFinding[] {
   ];
 }
 
-function escapeRegExp(text: string): string {
+/** Escape text for use inside a RegExp. */
+export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

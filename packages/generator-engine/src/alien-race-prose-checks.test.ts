@@ -67,7 +67,6 @@ describe("checkAlienRaceProse", () => {
       detail: 'Missing "## Adventure Hooks"',
     });
   });
-
   it("names the section a finding belongs to", () => {
     const findings = checkAlienRaceProse({
       ...QIRRU_CORRECTED,

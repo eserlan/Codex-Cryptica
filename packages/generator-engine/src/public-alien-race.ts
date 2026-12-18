@@ -46,10 +46,11 @@ import {
   NO_MONOCULTURE_RULE,
   ALIEN_RACE_SYSTEM_INSTRUCTION,
   ALIEN_RACE_OUTPUT_CONTRACT,
-  GROUNDED_RIGOUR_RULE,
   alienRaceConsistencyPass,
   ALIEN_RACE_STYLE_RULE,
   ALIEN_RACE_TABLE_RULE,
+  alienRaceModeGuidance,
+  alienRaceGenreGuidance,
 } from "./public-alien-race-rules";
 import {
   avoidNamesExcludingContext,
@@ -434,13 +435,22 @@ export function generateAlienRaceLocal(
   };
 }
 
-/** Build the dedicated AI brief; campaign context is prepended by the registry. */
-export function buildAlienRacePrompt(
+/** The parts of the brief every alien-race prompt shares, one-pass or staged. */
+export interface AlienRaceBrief {
+  genre: string;
+  freeform: boolean;
+  /** Parameters, campaign context, mode and genre guidance. */
+  opening: string;
+  /** Name bans, including campaign-specific ones. */
+  nameRule: string;
+}
+
+export function buildAlienRaceBrief(
   options: AlienRaceGeneratorOptions = {},
-  rng: Rng = defaultRng,
-): AlienRacePrompt {
+): AlienRaceBrief {
   const genre = options.genre?.trim() || "science-fiction";
   const generationMode = options.generationMode?.trim() || GROUNDED_MODE;
+  const freeform = isFreeform(generationMode);
   // Unset options are listed as an explicit "your choice" rather than being
   // dropped, so the brief always shows the model the full parameter set.
   const UNSET = "your choice";
@@ -461,12 +471,33 @@ export function buildAlienRacePrompt(
     ? ` Also do not use these campaign-specific names: ${extraAvoidedNames.join(", ")}.`
     : "";
 
-  // A user can reach an exotic trait in Grounded mode by choosing it
-  // explicitly (the selects accept custom values, and the in-app registry
-  // offers every trait regardless of mode). Blanket-forbidding exotic life in
-  // that case would contradict the request line directly above it, so the
-  // prohibition carves out whatever they actually asked for.
-  const explicitExotic = [
+  return {
+    genre,
+    freeform,
+    opening: `Create a ${genre} alien species from these starting parameters:
+- Home environment: ${homeEnvironment}
+- Body plan: ${bodyPlan}
+- Psychology: ${psychology}
+- Social organisation: ${socialOrganisation}
+- Technology level: ${technologyLevel}
+- Relationship to other species: ${relationToOutsiders}
+${formatCampaignContextBlock(options.campaignContext)}
+
+${alienRaceModeGuidance(freeform, explicitExoticChoices(options))}
+
+${alienRaceGenreGuidance(genre)}`,
+    nameRule: `${NAME_BAN_PROMPT}${nameRestrictions}`,
+  };
+}
+
+/**
+ * A user can reach an exotic trait in Grounded mode by choosing it explicitly
+ * (the selects accept custom values, and the in-app registry offers every
+ * trait regardless of mode). Blanket-forbidding exotic life in that case would
+ * contradict the request, so the prohibition carves out what they asked for.
+ */
+function explicitExoticChoices(options: AlienRaceGeneratorOptions): string[] {
+  return [
     BODY_PLANS.find(
       (b) =>
         b.exotic &&
@@ -478,44 +509,18 @@ export function buildAlienRacePrompt(
         e.name.toLowerCase() === options.homeEnvironment?.trim().toLowerCase(),
     )?.name,
   ].filter((name): name is string => !!name);
+}
 
-  // Applies to both grounded variants: the plausibility bar is about internal
-  // consistency and avoiding howlers, not about writing a physics lecture.
-
-  const groundedGuidance = explicitExotic.length
-    ? `Generation mode is Grounded / Evolutionary, with one deliberate exception: the user explicitly asked for ${explicitExotic.join(" and ")}, which you must keep. Treat that as the single non-standard element and build everything else around it as plausibly as possible — the rest of the species should still be clearly shaped by selection pressure from its environment, and the exception itself must obey a consistent internal logic with the same concrete downstream consequences an ordinary biological trait would have. Do not add further exotic traits beyond the one asked for.${GROUNDED_RIGOUR_RULE}`
-    : `Generation mode is Grounded / Evolutionary: the species must be biologically plausible and clearly shaped by selection pressure from its environment. No crystalline, plasma, energy-based or machine life. Every trait should have an evolutionary reason a xenobiologist could argue for.${GROUNDED_RIGOUR_RULE}`;
-
-  const modeGuidance = isFreeform(generationMode)
-    ? "Generation mode is Freeform / Fantastic: exotic life is permitted — crystalline organisms, colonial swarm minds, plasma structures, self-replicating machine lineages, life with no planetary origin. Exotic does not mean arbitrary: whatever you choose still has to obey its own internal logic consistently, and its strangeness must produce the same concrete downstream consequences a biological trait would."
-    : groundedGuidance;
-
-  const genreGuidance =
-    genre.toLowerCase() === "cosmic horror"
-      ? "For Cosmic Horror, the species' alienness should be genuinely unsettling rather than merely exotic — what makes them frightening is that their priorities are coherent and simply not ours. Avoid making them evil; make them indifferent in a way that has consequences."
-      : genre.toLowerCase() === "hard sci-fi"
-        ? "For Hard Sci-Fi, keep biology, biochemistry and technology extrapolated from real principles — no unexplained psionics, no biology that violates thermodynamics for convenience."
-        : genre.toLowerCase() === "cyberpunk"
-          ? "For Cyberpunk, foreground who profits from this species — their labour, their biology, their homeworld's resources — and what augmentation or dependency that has created."
-          : genre.toLowerCase() === "post-apocalyptic"
-            ? "For Post-Apocalyptic, the species is living after something ended: their technology should be salvaged or inherited rather than understood, and their culture organised around what was lost."
-            : "For Space Opera, the species should slot into a populated interstellar setting — give them a clear niche, a reputation, and a stake in someone else's politics.";
-
+/** Build the dedicated AI brief; campaign context is prepended by the registry. */
+export function buildAlienRacePrompt(
+  options: AlienRaceGeneratorOptions = {},
+  rng: Rng = defaultRng,
+): AlienRacePrompt {
+  const brief = buildAlienRaceBrief(options);
   return {
     systemInstruction: ALIEN_RACE_SYSTEM_INSTRUCTION,
     userMessage: withPublicCreativeCue(
-      `Create a ${genre} alien species from these starting parameters:
-- Home environment: ${homeEnvironment}
-- Body plan: ${bodyPlan}
-- Psychology: ${psychology}
-- Social organisation: ${socialOrganisation}
-- Technology level: ${technologyLevel}
-- Relationship to other species: ${relationToOutsiders}
-${formatCampaignContextBlock(options.campaignContext)}
-
-${modeGuidance}
-
-${genreGuidance}
+      `${brief.opening}
 
 ${ALIEN_RACE_OUTPUT_CONTRACT}
 
@@ -535,9 +540,9 @@ ${ALIEN_RACE_STYLE_RULE}
 
 ${ALIEN_RACE_TABLE_RULE}
 
-${NAME_BAN_PROMPT}${nameRestrictions}
+${brief.nameRule}
 
-${alienRaceConsistencyPass(isFreeform(generationMode))}`,
+${alienRaceConsistencyPass(brief.freeform)}`,
       "creature",
       rng,
     ),

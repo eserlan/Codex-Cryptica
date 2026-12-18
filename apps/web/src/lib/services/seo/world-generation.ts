@@ -5,6 +5,8 @@ import {
   parseAlienRaceResponse,
   type AlienRaceGeneratorOptions,
 } from "generator-engine/public-alien-race";
+import { generateAlienRaceStaged } from "generator-engine/alien-race-staged";
+import type { StagedProgressStep } from "generator-engine/staged-progress";
 import {
   buildConstellationPrompt,
   buildNightSkyPrompt,
@@ -38,16 +40,25 @@ type RunWithAIFallback = (
   useAI: boolean | undefined,
   aiAttempt: () => Promise<GeneratorOutput>,
   local: () => GeneratorOutput,
+  signal?: AbortSignal,
 ) => Promise<GeneratorOutput>;
 
 export interface WorldGenerationDependencies {
   runWithAIFallback: RunWithAIFallback;
-  runModel: (systemInstruction: string, userMessage: string) => Promise<string>;
+  runModel: (
+    systemInstruction: string,
+    userMessage: string,
+    generationConfig?: undefined,
+    emitPreview?: boolean,
+    signal?: AbortSignal,
+  ) => Promise<string>;
   getSessionContext: () => string;
   recentInputs: (generatorId: string) => string[];
   recordInputs: (generatorId: string, summary: string) => void;
   summarizeResolvedInputs: (resolved: object) => string;
   formatRecentInputsNote: (recentInputs: readonly string[]) => string;
+  /** Show why a staged stage gave up (dev and staging only). */
+  showStagedReasons?: boolean;
 }
 
 /** Owns the related world, astronomy, and creature generation workflows. */
@@ -152,29 +163,83 @@ export class WorldGenerationService {
   }
 
   async generateAlienRace(
-    options: AlienRaceGeneratorOptions & { useAI?: boolean } = {},
+    options: AlienRaceGeneratorOptions & {
+      useAI?: boolean;
+      onProgress?: (steps: StagedProgressStep[]) => void;
+      signal?: AbortSignal;
+      /** `false` forces the one-pass route (baseline, tests). */
+      staged?: boolean;
+    } = {},
   ): Promise<GeneratorOutput> {
-    const { useAI, ...alienRaceOptions } = options;
+    const {
+      useAI,
+      onProgress,
+      signal,
+      staged = true,
+      ...alienRaceOptions
+    } = options;
+    const avoidNames = [
+      ...BANNED_NAMES,
+      ...(alienRaceOptions.avoidNames ?? []),
+    ];
     return this.dependencies.runWithAIFallback(
       useAI,
       async () => {
+        if (staged) {
+          // The staged route adds the shared banned names itself; passing
+          // them here would list them in every prompt as campaign names.
+          const stagedResult = await this.tryStagedAlienRace(
+            alienRaceOptions,
+            onProgress,
+            signal,
+          );
+          if (stagedResult) return stagedResult;
+        }
         const { systemInstruction, userMessage } =
           buildAlienRacePrompt(alienRaceOptions);
         const text = await this.dependencies.runModel(
           systemInstruction,
           userMessage,
+          undefined,
+          true,
+          signal,
         );
-        return parseAlienRaceResponse(text, [
-          ...BANNED_NAMES,
-          ...(alienRaceOptions.avoidNames ?? []),
-        ]) as GeneratorOutput;
+        return parseAlienRaceResponse(text, avoidNames) as GeneratorOutput;
       },
       () =>
         generateAlienRaceLocal({
           ...alienRaceOptions,
-          avoidNames: [...BANNED_NAMES, ...(alienRaceOptions.avoidNames ?? [])],
+          avoidNames,
         }) as GeneratorOutput,
+      signal,
     );
+  }
+
+  /** The staged route, or null to fall back to one pass. Rethrows cancellation. */
+  private async tryStagedAlienRace(
+    options: AlienRaceGeneratorOptions,
+    onProgress: ((steps: StagedProgressStep[]) => void) | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<GeneratorOutput | null> {
+    try {
+      return (await generateAlienRaceStaged(options, {
+        signal,
+        onProgress,
+        showReasons: this.dependencies.showStagedReasons,
+        complete: (instruction, message) =>
+          this.dependencies.runModel(
+            instruction,
+            message,
+            undefined,
+            true,
+            signal,
+          ),
+      })) as GeneratorOutput | null;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
+      return null;
+    }
   }
 
   async generateCreature(

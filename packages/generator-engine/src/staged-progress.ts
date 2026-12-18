@@ -42,6 +42,10 @@ export type StagedStepId =
   | "organisation"
   | "plan"
   | "ending"
+  // Alien race stages (alien-race-staged.ts); reuses "coherence".
+  | "alien-biology"
+  | "alien-society"
+  | "alien-play"
   | "mystery-foundation"
   | "mystery-cast"
   | "mystery-clues"
