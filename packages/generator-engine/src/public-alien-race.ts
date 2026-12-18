@@ -552,12 +552,22 @@ Before returning, run a consistency pass: confirm the body plan you described in
 }
 
 /** Alien cues below the 6-cue prompt minimum are omitted, not matched on. */
-function alienVisualCuesField(raw: unknown): {
+function alienVisualCuesField(
+  raw: unknown,
+  title: string,
+): {
   visualCues?: string[];
 } {
-  return parseCreatureVisualCues(raw).length >= 6
-    ? creatureVisualCuesField(raw)
-    : {};
+  const titleTokens = new Set(
+    title
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter(Boolean),
+  );
+  const cues = parseCreatureVisualCues(raw).filter(
+    (cue) => !cue.split("-").some((token) => titleTokens.has(token)),
+  );
+  return cues.length >= 6 ? { visualCues: cues } : {};
 }
 
 /** Parse an AI alien race draft into the public generator output contract. */
@@ -609,7 +619,7 @@ export function parseAlienRaceResponse(
     content: sanitizeText(data.content.trim()),
     lore: sanitizeText(data.lore.trim()),
     labels,
-    ...alienVisualCuesField(data.visualCues),
+    ...alienVisualCuesField(data.visualCues, data.title.trim()),
     status: "active",
   };
 }

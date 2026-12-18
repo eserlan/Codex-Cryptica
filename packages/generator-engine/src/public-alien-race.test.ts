@@ -703,6 +703,27 @@ describe("public-alien-race", () => {
       expect(six.visualCues).toHaveLength(6);
     });
 
+    it("drops cues that repeat the species name, even when the name is a valid cue", () => {
+      const result = parseAlienRaceResponse(
+        JSON.stringify({
+          title: "marrowbright",
+          content: "## Overview\nThey are six-limbed.",
+          lore: "## Weaknesses & Constraints\n- Fragile forward limbs.",
+          visualCues: [
+            "marrowbright",
+            "six-limbs-total",
+            "four-load-bearing-legs",
+            "two-manipulator-arms",
+            "ocean-world",
+            "chemical-pheromonal",
+            "hard-sci-fi",
+          ],
+        }),
+      );
+      expect(result.visualCues).not.toContain("marrowbright");
+      expect(result.visualCues).toHaveLength(6);
+    });
+
     it("omits visualCues when every cue is invalid, without failing the parse", () => {
       const result = parseAlienRaceResponse(
         JSON.stringify({
