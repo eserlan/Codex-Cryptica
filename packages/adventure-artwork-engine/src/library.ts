@@ -154,6 +154,9 @@ export function selectIllustration(
       "region",
       "social-hub",
       "ship",
+      // An adventure's cover shows its defining place (#6072).
+      "adventure",
+      "adventure-idea",
     ].includes(type)
   )
     return null;

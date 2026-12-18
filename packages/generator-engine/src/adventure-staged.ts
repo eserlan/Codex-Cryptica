@@ -45,6 +45,7 @@ import {
 import { buildScenarioGraphFromStages } from "./adventure/adventure-scenario-graph";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
 import { renderAdventureScenarioToOutput } from "./adventure/adventure-scenario-renderer";
+import { adventureCoverFields } from "./adventure/adventure-cover";
 import {
   type CastCounts,
   type ConsequenceCounts,
@@ -390,14 +391,16 @@ async function runStaged(
           scaleProfile,
         });
         const rendered = renderAdventureScenarioToOutput(doc);
-        parsed.output =
-          prepMode === "horizon"
+        parsed.output = {
+          ...(prepMode === "horizon"
             ? rendered
             : {
                 ...parsed.output,
                 adventureGraph: doc.graph,
                 adventureScenario: doc,
-              };
+              }),
+          ...adventureCoverFields(parts.cast, parts.consequences, established),
+        };
       }
       return parsed;
     },

@@ -137,7 +137,8 @@ export function castMessage(
   - Every NPC/faction's "opposes" MUST match another NPC/faction's exact name, forming at least ${profile.minDistinctAgendas} distinct agendas${profile.id !== "one-shot" ? " and a connected 3-actor opposition web" : ""}.
 - Asset Custody (if Stage 1 assets is non-empty):
   - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name.
-- Table Craft: give every location an interactive "hazard", "leverage", and legitimate "dilemma"; give every NPC an active "tactic", "secret", "leverage", and legitimate "dilemma".`,
+- Table Craft: give every location an interactive "hazard", "leverage", and legitimate "dilemma"; give every NPC an active "tactic", "secret", "leverage", and legitimate "dilemma".
+- Visual Cues: each location's "visualCues" describe only what the place looks like (terrain, architecture, light, weather) and never name a person or place.`,
     `{
   "keyLocations": [
     {
@@ -149,7 +150,8 @@ export function castMessage(
       "description": "1-2 vivid active-scene sentences.",
       "hazard": "Interactive set-piece or environmental hazard.",
       "leverage": "",
-      "dilemma": ""
+      "dilemma": "",
+      "visualCues": ["3-5 short visual phrases: terrain, architecture, light, weather"]
     }
   ],
   "npcs": [
