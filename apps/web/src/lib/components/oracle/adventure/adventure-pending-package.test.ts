@@ -242,4 +242,123 @@ describe("createAdventurePendingPackageController", () => {
     expect(draft.fromPackage).not.toHaveBeenCalled();
     expect(controller.notice).toBeNull();
   });
+
+  it("completes archiveAndStartModule when end() archives the session and sets manager.readOnly = true before close()", async () => {
+    let currentSession: any = {
+      id: "session-1",
+      vaultId: "vault-a",
+      status: "active",
+    };
+    const manager = {
+      get session() {
+        return currentSession;
+      },
+      readOnly: false,
+      end: vi.fn(async () => {
+        currentSession = {
+          id: "session-1",
+          vaultId: "vault-a",
+          status: "archived",
+        };
+        manager.readOnly = true;
+      }),
+      close: vi.fn(async () => {
+        currentSession = null;
+        manager.readOnly = false;
+      }),
+    };
+
+    const pkg = makePackage("pkg-archived", "Harbour Bell");
+    const hash = "c".repeat(64);
+    const draft = { fromPackage: vi.fn() };
+    const refreshLibrary = vi.fn(async () => {});
+    const service = {
+      peek: vi.fn(() => ({ pkg })),
+      clear: vi.fn(),
+      consumeAndSaveToVault: vi.fn(async () => ({
+        status: "saved" as const,
+        package: pkg,
+        hash,
+        readyOnly: true,
+      })),
+    };
+
+    const controller = createAdventurePendingPackageController({
+      getManager: () => manager,
+      getVaultId: () => "vault-a",
+      isGuest: () => false,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+      refreshLibrary,
+      draft,
+      notify: vi.fn(),
+      service: service as any,
+    });
+
+    await controller.checkAndConsume();
+    expect(controller.notice?.kind).toBe("active-conflict");
+
+    await controller.archiveAndStartModule();
+
+    expect(manager.end).toHaveBeenCalledTimes(1);
+    expect(manager.close).toHaveBeenCalledTimes(1);
+    expect(refreshLibrary).toHaveBeenCalledTimes(2);
+    expect(controller.notice).toBeNull();
+    expect(controller.conflictError).toBeNull();
+    expect(draft.fromPackage).toHaveBeenCalledWith(pkg, hash, "scene-opening");
+  });
+
+  it("surfaces conflictError if close() rejects after end() set readOnly = true", async () => {
+    let currentSession: any = {
+      id: "session-1",
+      vaultId: "vault-a",
+      status: "active",
+    };
+    const manager = {
+      get session() {
+        return currentSession;
+      },
+      readOnly: false,
+      end: vi.fn(async () => {
+        currentSession = {
+          id: "session-1",
+          vaultId: "vault-a",
+          status: "archived",
+        };
+        manager.readOnly = true;
+      }),
+      close: vi.fn(async () => {
+        throw new Error("lease release failed");
+      }),
+    };
+
+    const pkg = makePackage("pkg-fail-close", "Broken Bell");
+    const draft = { fromPackage: vi.fn() };
+    const controller = createAdventurePendingPackageController({
+      getManager: () => manager,
+      getVaultId: () => "vault-a",
+      isGuest: () => false,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+      refreshLibrary: vi.fn(async () => {}),
+      draft,
+      notify: vi.fn(),
+      service: {
+        peek: vi.fn(() => ({ pkg })),
+        clear: vi.fn(),
+        consumeAndSaveToVault: vi.fn(async () => ({
+          status: "saved" as const,
+          package: pkg,
+          hash: "d".repeat(64),
+          readyOnly: true,
+        })),
+      } as any,
+    });
+
+    await controller.checkAndConsume();
+    await controller.archiveAndStartModule();
+
+    expect(controller.conflictError).toContain("could not be archived");
+    expect(draft.fromPackage).not.toHaveBeenCalled();
+  });
 });

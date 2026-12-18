@@ -57,6 +57,7 @@ export function buildCanvasCompileInput(
   return {
     title,
     name: title,
+    isLiveSnapshot: isHydrated,
     metadata,
     nodes: convertedNodes.map((node) => ({
       id: node.id,

@@ -9,7 +9,10 @@ import type { NameIndex, ScopedIdAllocator } from "./id-allocator";
 import type { CompiledScenesResult } from "./map-scenes";
 import type { WorldCompilationResult } from "./map-world";
 import type { CompilableAdventureScenarioDocument } from "./types";
-import { formatClimaxSetPieceText } from "./unresolved-helpers";
+import {
+  formatClimaxSetPieceText,
+  resolveDeclaredTargets,
+} from "./unresolved-helpers";
 
 export function dedupeIds(ids: readonly (string | undefined)[]): string[] {
   return [...new Set(ids.filter((id): id is string => Boolean(id)))];
@@ -31,9 +34,26 @@ function resolveClueReveals(
 
 function resolveCluePlacement(
   disc: CompilableAdventureScenarioDocument["discoveries"][number],
+  clueId: string,
   scenes: CompiledScenesResult,
+  alloc: ScopedIdAllocator,
   nameIndex: NameIndex,
+  unresolved: AdventureJsonUnresolved[],
 ) {
+  resolveDeclaredTargets(disc.foundAt, {
+    ownerId: clueId,
+    context: `clues[${clueId}].foundAt`,
+    nameIndex,
+    alloc,
+    unresolved,
+  });
+  resolveDeclaredTargets(disc.involves, {
+    ownerId: clueId,
+    context: `clues[${clueId}].involves`,
+    nameIndex,
+    alloc,
+    unresolved,
+  });
   const placedLocationId = disc.foundAt
     .map((f) => nameIndex.resolveLocationId(f))
     .find(Boolean);
@@ -54,20 +74,13 @@ function resolveClueLeadTarget(
   nameIndex: NameIndex,
   unresolved: AdventureJsonUnresolved[],
 ): string | undefined {
-  const opens = disc.opens.trim();
-  if (!opens) return undefined;
-  const leadTargetId = nameIndex.resolveAnyEntityId(opens, clueId);
-  if (!leadTargetId) {
-    unresolved.push({
-      id: alloc.allocate("unresolved", `clue-lead-${clueId}`),
-      code: "UNRESOLVED_LINK_TARGET",
-      message: `Clue "${disc.title}" opens "${disc.opens}" which could not be resolved.`,
-      relatedEntityId: clueId,
-      context: `clues[${clueId}].leadTargetId`,
-      epistemicStatus: "unresolved",
-    });
-  }
-  return leadTargetId;
+  return resolveDeclaredTargets(disc.opens.trim() ? [disc.opens] : [], {
+    ownerId: clueId,
+    context: `clues[${clueId}].leadTargetId`,
+    nameIndex,
+    alloc,
+    unresolved,
+  })[0];
 }
 
 function recordHorizonClue(
@@ -100,7 +113,7 @@ function compileSingleClue(
 ): AdventureJsonClue {
   const id = alloc.allocate("clue", disc.title);
   const { placedLocationId, placedActorId, placedSceneId } =
-    resolveCluePlacement(disc, scenes, nameIndex);
+    resolveCluePlacement(disc, id, scenes, alloc, nameIndex, unresolved);
   const leadTargetId = resolveClueLeadTarget(
     disc,
     id,
@@ -256,6 +269,13 @@ function compileSingleThreat(
   worldSecrets: AdventureJsonSecret[],
 ): AdventureJsonEncounter {
   const id = alloc.allocate("enc", threat.title);
+  resolveDeclaredTargets(threat.involves, {
+    ownerId: id,
+    context: `encounters[${id}].involves`,
+    nameIndex,
+    alloc,
+    unresolved,
+  });
   const actorIds = dedupeIds(
     threat.involves.map((item) => nameIndex.resolveActorId(item)),
   );
@@ -316,11 +336,29 @@ function compileClimaxEncounter(
   scenes: CompiledScenesResult,
   alloc: ScopedIdAllocator,
   nameIndex: NameIndex,
+  unresolved: AdventureJsonUnresolved[],
 ): AdventureJsonEncounter {
   const id = alloc.allocate("enc", `climax-${piece.title}`);
   const isHorizon = piece.detailState === "horizon";
   const sceneId = scenes.climaxSceneByPieceId.get(piece.id);
-  const locationId = nameIndex.resolveLocationId(piece.location);
+  const [locationId] = resolveDeclaredTargets(
+    piece.location.trim() ? [piece.location] : [],
+    {
+      ownerId: id,
+      context: `encounters[${id}].locationId`,
+      nameIndex,
+      alloc,
+      unresolved,
+      resolver: (raw, selfId) => nameIndex.resolveLocationId(raw, selfId),
+    },
+  );
+  resolveDeclaredTargets(piece.involves, {
+    ownerId: id,
+    context: `encounters[${id}].involves`,
+    nameIndex,
+    alloc,
+    unresolved,
+  });
   const actorIds = dedupeIds(
     (piece.involves ?? []).map((item) => nameIndex.resolveActorId(item)),
   );
@@ -362,7 +400,7 @@ export function compileEncounters(
     ),
   );
   const climaxes = scenario.climaxSetPieces.map((piece) =>
-    compileClimaxEncounter(piece, world, scenes, alloc, nameIndex),
+    compileClimaxEncounter(piece, world, scenes, alloc, nameIndex, unresolved),
   );
   return [...threats, ...climaxes];
 }

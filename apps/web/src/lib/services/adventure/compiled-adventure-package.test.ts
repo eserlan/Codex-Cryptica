@@ -15,7 +15,6 @@ describe("compiled-adventure-package", () => {
       archetype: "Investigation & Mystery",
       scale: "One-Shot (Single Session)",
       tone: "Tense",
-      focus: "Sunken Bell Tower",
     });
 
     const compiled = await compileAdventureForExport(generated);

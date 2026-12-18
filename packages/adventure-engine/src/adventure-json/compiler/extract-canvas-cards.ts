@@ -108,7 +108,7 @@ function resolveLocationConnects(
   );
   const dataLocs = strArray(data.connectsTo);
   if (edgeLocs.length > 0) return dedupeStrings([...edgeLocs, ...dataLocs]);
-  if (dataLocs.length > 0) return dataLocs;
+  if (dataLocs.length > 0 || ctx.authoritativeEdges) return dataLocs;
   return [...(base?.connectsTo ?? [])];
 }
 
@@ -215,7 +215,7 @@ export function buildNpcCardFromCanvas(
     firstNonEmpty(
       collectIncidentTitles(ctx, scenarioId, LEAD_EDGES, LOC_KINDS, "both")[0],
       str(d.operatesAt),
-      b.operatesAt,
+      ctx.authoritativeEdges ? undefined : b.operatesAt,
     ) || undefined;
   const opposes =
     firstNonEmpty(
@@ -227,7 +227,7 @@ export function buildNpcCardFromCanvas(
         "outgoing",
       )[0],
       str(d.opposes),
-      b.opposes,
+      ctx.authoritativeEdges ? undefined : b.opposes,
     ) || undefined;
   const opt = assignOptionalStrings(
     d,
@@ -355,7 +355,7 @@ export function buildThreatCardFromCanvas(
     involves: dedupeStrings([
       ...edgeInvolves,
       ...strArray(d.involves),
-      ...(b.involves ?? []),
+      ...(ctx.authoritativeEdges ? [] : (b.involves ?? [])),
     ]),
     ...omitUndefined({ escalates }),
   };
@@ -400,7 +400,11 @@ function resolveDiscoveryFoundAt(
     "both",
   );
   const dataFoundAt = strArray(d.foundAt);
-  if (edgeFoundAt.length > 0 || dataFoundAt.length > 0) {
+  if (
+    ctx.authoritativeEdges ||
+    edgeFoundAt.length > 0 ||
+    dataFoundAt.length > 0
+  ) {
     return dedupeStrings([...edgeFoundAt, ...dataFoundAt]);
   }
   return [...(baseFoundAt ?? [])];
@@ -431,12 +435,12 @@ export function buildDiscoveryCardFromCanvas(
     opens: firstNonEmpty(
       findClueOpensTitle(ctx, scenarioId),
       str(d.opens),
-      b.opens,
+      ctx.authoritativeEdges ? undefined : b.opens,
     ),
     involves: dedupeStrings([
       ...npcNeighbors,
       ...strArray(d.involves),
-      ...(b.involves ?? []),
+      ...(ctx.authoritativeEdges ? [] : (b.involves ?? [])),
     ]),
   };
 }

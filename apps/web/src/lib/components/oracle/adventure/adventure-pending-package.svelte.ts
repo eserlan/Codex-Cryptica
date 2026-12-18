@@ -91,6 +91,7 @@ export function createAdventurePendingPackageController(
     originEpoch: number,
     originVaultId: string,
     originManager?: ManagedAdventure,
+    allowReadOnly = false,
   ): boolean {
     if (
       epoch !== originEpoch ||
@@ -101,7 +102,11 @@ export function createAdventurePendingPackageController(
     }
     if (!originManager) return false;
     const current = deps.getManager();
-    return !current || current !== originManager || current.readOnly;
+    return (
+      !current ||
+      current !== originManager ||
+      (!allowReadOnly && current.readOnly)
+    );
   }
 
   async function applySavedPackage(
@@ -199,8 +204,10 @@ export function createAdventurePendingPackageController(
     originSessionVaultId: string,
   ): Promise<boolean> {
     await originManager.end();
+    // Real AdventureLifecycleManager.end() sets readOnly = true and session.status = "archived"
+    // before close() resets both; allowReadOnly preserves Vault/manager/session guards here.
     if (
-      isVaultScopeStale(originEpoch, originVaultId, originManager) ||
+      isVaultScopeStale(originEpoch, originVaultId, originManager, true) ||
       hasSessionChanged(
         originManager,
         originSessionId,
@@ -276,6 +283,7 @@ export function createAdventurePendingPackageController(
           origin.originEpoch,
           origin.originVaultId,
           origin.originManager,
+          true,
         )
       ) {
         conflictError =

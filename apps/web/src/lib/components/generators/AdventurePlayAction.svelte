@@ -134,6 +134,7 @@
       class={buttonClass}
       data-testid="save-play-full-module"
       disabled={disabled || busyAction !== null || aiDisabled}
+      aria-busy={busyAction === "full"}
       onclick={() => void startFullModule()}
     >
       {#if showIcon}
@@ -146,22 +147,22 @@
 
 {#snippet selectedAdventureCard(selected: SelectedAdventureForPlay)}
   <div
-    class="flex flex-col gap-3 rounded-lg border border-chrome-muted bg-chrome-surface/50 p-3 sm:flex-row sm:items-center sm:justify-between"
+    class="flex flex-col gap-3 rounded-lg border border-chrome-muted bg-chrome-surface p-3 sm:flex-row sm:items-center sm:justify-between"
   >
     <div class="min-w-0 space-y-1">
       <p class="text-sm font-semibold text-chrome-text">
         {selected.playerVisible.title}
       </p>
-      <p class="text-xs text-chrome-muted line-clamp-2">
-        <span class="font-medium text-chrome-text">Situation:</span>
+      <p class="text-xs text-chrome-text line-clamp-2">
+        <span class="font-semibold text-chrome-text">Situation:</span>
         {selected.playerVisible.openingSituation}
       </p>
-      <p class="text-xs text-chrome-muted line-clamp-2">
-        <span class="font-medium text-chrome-text">Objective:</span>
+      <p class="text-xs text-chrome-text line-clamp-2">
+        <span class="font-semibold text-chrome-text">Objective:</span>
         {selected.playerVisible.primaryObjective}
       </p>
       {#if selected.playerVisible.startingLocations.length > 0}
-        <p class="text-micro text-chrome-muted">
+        <p class="text-xs text-chrome-text">
           {selected.playerVisible.startingLocations.length} starting {selected
             .playerVisible.startingLocations.length === 1
             ? "location"
@@ -173,14 +174,15 @@
     {#if !isGuest}
       <div class="flex shrink-0 flex-wrap items-center gap-2">
         {@render fullModuleButton(
-          "inline-flex items-center gap-1.5 rounded-lg border border-chrome-accent bg-chrome-accent/15 px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/25 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-chrome-muted disabled:border-chrome-muted",
+          "inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-chrome-accent bg-chrome-accent/15 px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/25 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-chrome-muted disabled:border-chrome-muted",
           true,
         )}
         <button
           type="button"
-          class="shrink-0 rounded-lg border border-chrome-muted px-3.5 py-2 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:cursor-not-allowed disabled:text-chrome-muted"
+          class="inline-flex min-h-10 shrink-0 items-center rounded-lg border border-chrome-muted px-3.5 py-2 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:cursor-not-allowed disabled:text-chrome-muted"
           data-testid="play-generated-adventure"
           disabled={disabled || busyAction !== null || aiDisabled}
+          aria-busy={busyAction === "quick"}
           onclick={() => void startQuickPlay()}
         >
           {busyAction === "quick"
@@ -209,9 +211,10 @@
     </div>
     <button
       type="button"
-      class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-chrome-muted px-3 py-1.5 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:cursor-not-allowed disabled:text-chrome-muted"
+      class="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-chrome-muted px-3 py-1.5 text-xs font-semibold text-chrome-text hover:border-chrome-accent disabled:cursor-not-allowed disabled:text-chrome-muted"
       data-testid="export-adventure-v1-json"
       disabled={disabled || busyAction !== null}
+      aria-busy={busyAction === "export"}
       onclick={() => void exportJson()}
     >
       <span
@@ -247,7 +250,7 @@
       regenerate the draft.
     </p>
     {@render fullModuleButton(
-      "inline-flex items-center gap-1.5 rounded-lg border border-chrome-accent px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/10 disabled:cursor-not-allowed disabled:text-chrome-muted disabled:border-chrome-muted",
+      "inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-chrome-accent px-3.5 py-2 text-xs font-semibold text-chrome-text hover:bg-chrome-accent/10 disabled:cursor-not-allowed disabled:text-chrome-muted disabled:border-chrome-muted",
       false,
     )}
   {/if}

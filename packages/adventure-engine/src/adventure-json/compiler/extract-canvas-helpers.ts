@@ -154,6 +154,7 @@ export interface CanvasEdgeContext {
   edges: readonly CompilableAdventureEdge[];
   kindById: ReadonlyMap<string, string>;
   titleById: ReadonlyMap<string, string>;
+  authoritativeEdges?: boolean;
 }
 
 export function dedupeStrings(

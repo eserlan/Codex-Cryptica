@@ -223,6 +223,7 @@ function overlayOutcomes(
     scenarioId: string;
     node: CompilableCanvasNode;
   }>,
+  authoritative: boolean,
 ): string[] {
   const matchedByHeading = new Map<string, CompilableCanvasNode>();
   for (const cn of matchedById.values()) {
@@ -230,11 +231,16 @@ function overlayOutcomes(
     const key = normalizeLookupName(canvasNodeTitle(cn));
     if (key) matchedByHeading.set(key, cn);
   }
-  const next = baseOutcomes.map((existing, idx) => {
+  const next: string[] = [];
+  baseOutcomes.forEach((existing, idx) => {
     const cn =
       matchedById.get(`outcome-${idx}`) ??
       matchedByHeading.get(outcomeHeadingKey(existing));
-    return cn ? formatCanvasOutcome(cn) : existing;
+    if (cn) {
+      next.push(formatCanvasOutcome(cn));
+    } else if (!authoritative) {
+      next.push(existing);
+    }
   });
   for (const { node } of addedOutcomes) {
     const formatted = formatCanvasOutcome(node);
@@ -248,6 +254,7 @@ function buildEdgeContext(
   graphNodes: readonly CompilableAdventureNode[],
   graphEdges: readonly CompilableAdventureEdge[],
   matched: ReadonlyMap<string, CompilableCanvasNode>,
+  authoritative: boolean,
 ): CanvasEdgeContext {
   const kindById = new Map<string, string>();
   const titleById = new Map<string, string>();
@@ -255,18 +262,25 @@ function buildEdgeContext(
     kindById.set(gn.id, gn.kind);
     titleById.set(gn.id, gn.title);
   }
-  const register = (id: string, kind: string, fallbackTitle: string) => {
-    if (!kindById.has(id)) kindById.set(id, kind);
-    const cn = matched.get(id);
-    if (!titleById.has(id)) {
-      titleById.set(id, cn ? canvasNodeTitle(cn) : fallbackTitle);
-    }
+  if (!authoritative) {
+    const register = (id: string, kind: string, fallbackTitle: string) => {
+      if (!kindById.has(id)) kindById.set(id, kind);
+      const cn = matched.get(id);
+      if (!titleById.has(id)) {
+        titleById.set(id, cn ? canvasNodeTitle(cn) : fallbackTitle);
+      }
+    };
+    base.locations.forEach((l) => register(l.id, "location", l.name));
+    base.npcs.forEach((n) => register(n.id, "npc", n.name));
+    base.threats.forEach((t) => register(t.id, "threat", t.title));
+    base.discoveries.forEach((c) => register(c.id, "clue", c.title));
+  }
+  return {
+    edges: graphEdges,
+    kindById,
+    titleById,
+    ...(authoritative ? { authoritativeEdges: true } : {}),
   };
-  base.locations.forEach((l) => register(l.id, "location", l.name));
-  base.npcs.forEach((n) => register(n.id, "npc", n.name));
-  base.threats.forEach((t) => register(t.id, "threat", t.title));
-  base.discoveries.forEach((c) => register(c.id, "clue", c.title));
-  return { edges: graphEdges, kindById, titleById };
 }
 
 function buildMergedGraphNodes(
@@ -276,9 +290,13 @@ function buildMergedGraphNodes(
     string,
     Array<{ scenarioId: string; node: CompilableCanvasNode }>
   >,
+  authoritative: boolean,
 ): CompilableAdventureNode[] {
-  const seenIds = new Set(baseNodes.map((gn) => gn.id));
-  const out = baseNodes.map((gn) => {
+  const keptBaseNodes = authoritative
+    ? baseNodes.filter((gn) => matched.has(gn.id))
+    : baseNodes;
+  const seenIds = new Set(keptBaseNodes.map((gn) => gn.id));
+  const out = keptBaseNodes.map((gn) => {
     const cn = matched.get(gn.id);
     return cn ? toGraphNode(cn, gn.id, gn.kind, gn) : gn;
   });
@@ -297,7 +315,9 @@ function mapOverlayEdges(
   canvas: CompilableCanvasInput,
   idMap: ReadonlyMap<string, string>,
 ): CompilableAdventureEdge[] {
-  if (canvas.edges.length === 0) return [...baseEdges];
+  if (canvas.edges.length === 0) {
+    return canvas.isLiveSnapshot ? [] : [...baseEdges];
+  }
   const resolve = (rawId: string) =>
     idMap.get(rawId) ??
     idMap.get(stripNodePrefix(rawId)) ??
@@ -324,15 +344,36 @@ function hasHorizonInScenario(
   );
 }
 
+function filterAuthoritativeClimaxes(
+  baseClimaxes: CompilableAdventureScenarioDocument["climaxSetPieces"],
+  locations: readonly CompilableAdventureScenarioDocument["locations"][number][],
+  authoritative: boolean,
+): CompilableAdventureScenarioDocument["climaxSetPieces"] {
+  if (!authoritative) return baseClimaxes;
+  if (locations.length === 0) return [];
+  const survivingNames = new Set(
+    locations.map((l) => normalizeLookupName(l.name)),
+  );
+  const survivingIds = new Set(locations.map((l) => l.id));
+  return baseClimaxes.filter((piece) => {
+    const loc = piece.location.trim();
+    if (!loc) return true;
+    return (
+      survivingIds.has(loc) || survivingNames.has(normalizeLookupName(loc))
+    );
+  });
+}
+
 /** Merges all supported Canvas node kinds, edits, additions, and edges into a scenario. */
 export function overlayScenarioFromCanvas(
   base: CompilableAdventureScenarioDocument,
   canvas: CompilableCanvasInput,
 ): CompilableAdventureScenarioDocument {
+  const authoritative = canvas.isLiveSnapshot === true;
   const advNodes = canvas.nodes.filter((n) =>
     CANVAS_NODE_KINDS.has(canvasNodeType(n)),
   );
-  if (advNodes.length === 0) return base;
+  if (!authoritative && advNodes.length === 0) return base;
 
   const { canvasByScenarioId, canvasIdToScenarioId, newByKind } =
     matchCanvasNodes(base, advNodes);
@@ -345,19 +386,36 @@ export function overlayScenarioFromCanvas(
     base.graph.nodes,
     canvasByScenarioId,
     newByKind,
+    authoritative,
   );
   const ctx = buildEdgeContext(
     base,
     graphNodes,
     graphEdges,
     canvasByScenarioId,
+    authoritative,
   );
 
+  const overlayExisting = <T extends { id: string }>(
+    items: readonly T[],
+    build: (item: T, cn: CompilableCanvasNode, idx: number) => T,
+  ): T[] => {
+    const out: T[] = [];
+    items.forEach((item, idx) => {
+      const cn = canvasByScenarioId.get(item.id);
+      if (cn) {
+        out.push(build(item, cn, idx));
+      } else if (!authoritative) {
+        out.push(item);
+      }
+    });
+    return out;
+  };
+
   const locations = [
-    ...base.locations.map((loc, idx) => {
-      const cn = canvasByScenarioId.get(loc.id);
-      return cn ? buildLocationCardFromCanvas(cn, loc.id, ctx, loc, idx) : loc;
-    }),
+    ...overlayExisting(base.locations, (loc, cn, idx) =>
+      buildLocationCardFromCanvas(cn, loc.id, ctx, loc, idx),
+    ),
     ...(newByKind.get("location") ?? []).map(({ scenarioId, node }, idx) =>
       buildLocationCardFromCanvas(
         node,
@@ -369,34 +427,34 @@ export function overlayScenarioFromCanvas(
     ),
   ];
   const npcs = [
-    ...base.npcs.map((npc) => {
-      const cn = canvasByScenarioId.get(npc.id);
-      return cn ? buildNpcCardFromCanvas(cn, npc.id, ctx, npc) : npc;
-    }),
+    ...overlayExisting(base.npcs, (npc, cn) =>
+      buildNpcCardFromCanvas(cn, npc.id, ctx, npc),
+    ),
     ...(newByKind.get("npc") ?? []).map(({ scenarioId, node }) =>
       buildNpcCardFromCanvas(node, scenarioId, ctx),
     ),
   ];
   const threats = [
-    ...base.threats.map((threat) => {
-      const cn = canvasByScenarioId.get(threat.id);
-      return cn
-        ? buildThreatCardFromCanvas(cn, threat.id, ctx, threat)
-        : threat;
-    }),
+    ...overlayExisting(base.threats, (threat, cn) =>
+      buildThreatCardFromCanvas(cn, threat.id, ctx, threat),
+    ),
     ...(newByKind.get("threat") ?? []).map(({ scenarioId, node }) =>
       buildThreatCardFromCanvas(node, scenarioId, ctx),
     ),
   ];
   const discoveries = [
-    ...base.discoveries.map((disc) => {
-      const cn = canvasByScenarioId.get(disc.id);
-      return cn ? buildDiscoveryCardFromCanvas(cn, disc.id, ctx, disc) : disc;
-    }),
+    ...overlayExisting(base.discoveries, (disc, cn) =>
+      buildDiscoveryCardFromCanvas(cn, disc.id, ctx, disc),
+    ),
     ...(newByKind.get("clue") ?? []).map(({ scenarioId, node }) =>
       buildDiscoveryCardFromCanvas(node, scenarioId, ctx),
     ),
   ];
+  const climaxSetPieces = filterAuthoritativeClimaxes(
+    base.climaxSetPieces,
+    locations,
+    authoritative,
+  );
   const sitNode =
     canvasByScenarioId.get(
       graphNodes.find((gn) => gn.kind === "situation")?.id ?? "situation",
@@ -410,7 +468,7 @@ export function overlayScenarioFromCanvas(
       npcs,
       threats,
       discoveries,
-      base.climaxSetPieces,
+      climaxSetPieces,
     ])
       ? "horizon"
       : "full",
@@ -418,10 +476,12 @@ export function overlayScenarioFromCanvas(
     npcs,
     threats,
     discoveries,
+    climaxSetPieces,
     outcomes: overlayOutcomes(
       base.outcomes,
       canvasByScenarioId,
       newByKind.get("outcome") ?? [],
+      authoritative,
     ),
     graph: { nodes: graphNodes, edges: graphEdges },
   };

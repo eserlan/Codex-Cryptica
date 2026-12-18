@@ -319,4 +319,153 @@ describe("useAdventureCanvasPackage", () => {
     expect(fallbackClue).toBeDefined();
     expect(fallbackClue?.leadTargetId).toBe("loc-outer-jetty");
   });
+
+  it("drops removed nodes and edges from embedded metadata.adventureScenario when hydrated", async () => {
+    const { canvas, nodes } = makeAdventureCanvas();
+    const embeddedScenario = {
+      title: "Breakwater Sabotage",
+      summary: "Harbour tensions rise.",
+      throughline: "Harbour tensions rise.",
+      scale: "One-Shot",
+      prepMode: "full",
+      lockedTruth: {
+        coldOpen: "Lanterns rock on the flooded pier.",
+        initialSituation: "Smugglers guard the outer jetty.",
+        primaryObjective: "Recover the harbor manifest.",
+        hiddenTruth: "The magistrate sold the tide keys.",
+        midpointTurn: "The sluice alarm sounds.",
+        assets: [],
+      },
+      locations: [
+        {
+          id: "loc-1",
+          name: "Outer Jetty",
+          act: 1,
+          detailState: "detailed",
+          isEntry: true,
+          connectsTo: ["Inner Vault"],
+          description: "Timber pilings lashed by cold spray.",
+        },
+        {
+          id: "loc-removed",
+          name: "Inner Vault",
+          act: 2,
+          detailState: "detailed",
+          connectsTo: [],
+          description: "A flooded stone storeroom.",
+        },
+      ],
+      npcs: [
+        {
+          id: "npc-removed",
+          name: "Dockmaster Pike",
+          act: 2,
+          detailState: "detailed",
+          role: "Corrupt Warden",
+        },
+      ],
+      discoveries: [],
+      threats: [],
+      climaxSetPieces: [
+        {
+          id: "climax-1",
+          title: "Vault Flood",
+          act: 2,
+          detailState: "detailed",
+          location: "Inner Vault",
+          situation: "Water pours through cracked sluices.",
+          stakes: "The manifest washes out to sea.",
+        },
+      ],
+      escalationBeats: [],
+      complications: [],
+      rewards: [],
+      outcomes: ["Vault Saved: The sluice holds until dawn."],
+      hooks: [],
+      playUpdates: [],
+      graph: {
+        nodes: [
+          {
+            id: "situation",
+            kind: "situation",
+            title: "Breakwater Sabotage",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+          },
+          {
+            id: "loc-1",
+            kind: "location",
+            title: "Outer Jetty",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+          },
+          {
+            id: "loc-removed",
+            kind: "location",
+            title: "Inner Vault",
+            act: 2,
+            tier: "core",
+            detailState: "detailed",
+          },
+          {
+            id: "npc-removed",
+            kind: "npc",
+            title: "Dockmaster Pike",
+            act: 2,
+            tier: "core",
+            detailState: "detailed",
+          },
+        ],
+        edges: [
+          { from: "situation", to: "loc-1", type: "leads_to" },
+          { from: "loc-1", to: "loc-removed", type: "leads_to" },
+        ],
+      },
+    };
+    const canvasWithEmbedded = {
+      ...canvas,
+      metadata: {
+        kind: "adventure",
+        adventureScenario: embeddedScenario,
+      },
+    } as unknown as Canvas;
+
+    const exportFile = vi.fn((compiled) => ({
+      filename: `${compiled.package.id}.adventure.v1.json`,
+    }));
+
+    const controller = useAdventureCanvasPackage({
+      getCanvas: () => canvasWithEmbedded,
+      getSourceEntity: () => undefined,
+      getNodes: () => nodes, // Omits loc-removed and npc-removed
+      getEdges: () => [], // Deleted leads_to edge
+      isHydrated: () => true,
+      vault: {
+        activeVaultId: "vault-owner",
+        isGuest: false,
+        getSpecificVaultHandle: vi.fn(),
+      },
+      navigate: vi.fn(),
+      exportFile,
+    });
+
+    await controller.exportJson();
+    expect(exportFile).toHaveBeenCalledTimes(1);
+    const compiledPkg = exportFile.mock.calls[0]![0].package;
+    expect(
+      compiledPkg.locations.some(
+        (loc: { name: string }) => loc.name === "Inner Vault",
+      ),
+    ).toBe(false);
+    expect(
+      compiledPkg.actors.some(
+        (actor: { name: string }) => actor.name === "Dockmaster Pike",
+      ),
+    ).toBe(false);
+    expect(compiledPkg.endings).toEqual([]);
+    expect(compiledPkg.scenes).toHaveLength(2);
+    expect(compiledPkg.locations[0]?.connectedLocationIds).toBeUndefined();
+  });
 });

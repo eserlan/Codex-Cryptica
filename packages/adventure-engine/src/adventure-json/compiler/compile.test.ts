@@ -970,4 +970,155 @@ describe("compileAdventureToJsonV1", () => {
     expect(allocated.size).toBe(10_000);
     expect(elapsedMs).toBeLessThan(200);
   });
+
+  it("applies authoritative live Canvas deletions (including empty nodes/edges) without resurrecting base records", async () => {
+    const scenario = makeFullScenario();
+    const keepSit = scenario.graph.nodes.find((n) => n.kind === "situation")!;
+    const keepLoc = scenario.locations[0]!;
+    const partialLiveCanvas: CompilableCanvasInput = {
+      name: scenario.title,
+      isLiveSnapshot: true,
+      metadata: { adventureScenario: scenario },
+      nodes: [
+        {
+          id: "node-situation",
+          type: "situation",
+          data: { title: keepSit.title },
+        },
+        {
+          id: `node-${keepLoc.id}`,
+          type: "location",
+          data: {
+            title: keepLoc.name,
+            description: keepLoc.description,
+            isEntry: true,
+          },
+        },
+      ],
+      edges: [],
+    };
+
+    const partialResult = await compileAdventureToJsonV1({
+      canvas: partialLiveCanvas,
+    });
+    expect(partialResult.ok).toBe(true);
+    if (!partialResult.ok) return;
+
+    expect(partialResult.package.locations.map((l) => l.name)).toEqual([
+      keepLoc.name,
+    ]);
+    expect(
+      partialResult.package.locations[0]?.connectedLocationIds,
+    ).toBeUndefined();
+    expect(partialResult.package.actors).toEqual([]);
+    expect(partialResult.package.clues).toEqual([]);
+    expect(partialResult.package.encounters).toEqual([]);
+    expect(partialResult.package.endings).toEqual([]);
+
+    const clearedLiveCanvas: CompilableCanvasInput = {
+      name: scenario.title,
+      isLiveSnapshot: true,
+      metadata: { adventureScenario: scenario },
+      nodes: [],
+      edges: [],
+    };
+    const clearedResult = await compileAdventureToJsonV1({
+      canvas: clearedLiveCanvas,
+    });
+    expect(clearedResult.ok).toBe(true);
+    if (!clearedResult.ok) return;
+
+    expect(clearedResult.package.locations).toEqual([]);
+    expect(clearedResult.package.actors).toEqual([]);
+    expect(clearedResult.package.clues).toEqual([]);
+    expect(clearedResult.package.encounters).toEqual([]);
+    expect(clearedResult.package.endings).toEqual([]);
+    expect(clearedResult.package.scenes).toHaveLength(1);
+  });
+
+  it("records UNRESOLVED_LINK_TARGET for missing clue, threat, climax, and escalation targets while preserving resolved ones", async () => {
+    const scenario = makeFullScenario();
+    const validLoc = scenario.locations[1]!.name;
+    const validNpc = scenario.npcs[0]!.name;
+
+    scenario.discoveries.push({
+      id: "clue-partial-missing",
+      title: "Cracked Cipher Ledger",
+      act: 1,
+      detailState: "detailed",
+      text: "Lists hidden harbour bribes.",
+      foundAt: [validLoc, "Ghost Watchtower"],
+      opens: validLoc,
+      involves: [validNpc, "Phantom Clerk"],
+    });
+    scenario.threats.push({
+      id: "threat-partial-missing",
+      title: "Dockside Ambush",
+      act: 1,
+      detailState: "detailed",
+      text: "Crossbowmen wait on the catwalk.",
+      involves: [validNpc, "Deleted Assassin"],
+    });
+    scenario.climaxSetPieces = [
+      {
+        id: "climax-missing-target",
+        title: "Breakwater Reckoning",
+        act: 3,
+        detailState: "detailed",
+        location: "Sunken Nonexistent Citadel",
+        situation: "Water pours across the seawall.",
+        dynamicElements: "Broken sluice chains swing across the arch.",
+        stakes: "The entire harbour collapses if the seal breaks.",
+        involves: [validNpc, "Missing Commodore"],
+      },
+    ];
+    scenario.escalationBeats.push({
+      phase: "Act 2",
+      trigger: "The tide bell strikes midnight.",
+      consequence: "Conspirators burn the quay.",
+      involves: [validNpc, "Forgotten Smuggler"],
+    });
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const clue = compiled.package.clues.find(
+      (c) => c.text === "Cracked Cipher Ledger",
+    )!;
+    expect(clue.placedLocationId).toBeDefined();
+    expect(clue.placedActorId).toBeDefined();
+    expect(clue.placedSceneId).not.toBe(compiled.package.scenes[0]?.id);
+
+    const threatEnc = compiled.package.encounters.find(
+      (e) => e.title === "Dockside Ambush",
+    )!;
+    expect(threatEnc.actorIds?.length).toBe(1);
+
+    const climaxEnc = compiled.package.encounters.find(
+      (e) => e.title === "Breakwater Reckoning",
+    )!;
+    expect(climaxEnc.locationId).toBeUndefined();
+    expect(climaxEnc.actorIds?.length).toBe(1);
+
+    const escalationSecret = compiled.package.secrets.find((s) =>
+      s.text.includes("The tide bell strikes midnight."),
+    )!;
+    expect(escalationSecret.relatedEntityIds.length).toBeGreaterThanOrEqual(2);
+
+    const linkNotices = compiled.package.unresolved.filter(
+      (u) => u.code === "UNRESOLVED_LINK_TARGET",
+    );
+    const messages = linkNotices.map((u) => u.message);
+    for (const missing of [
+      "Ghost Watchtower",
+      "Phantom Clerk",
+      "Deleted Assassin",
+      "Sunken Nonexistent Citadel",
+      "Missing Commodore",
+      "Forgotten Smuggler",
+    ]) {
+      expect(messages.some((m) => m.includes(missing))).toBe(true);
+    }
+  });
 });

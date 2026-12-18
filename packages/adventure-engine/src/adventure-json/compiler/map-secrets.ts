@@ -2,15 +2,14 @@ import type {
   AdventureJsonEnding,
   AdventureJsonRumour,
   AdventureJsonSecret,
+  AdventureJsonUnresolved,
 } from "../schema";
 import type { NameIndex, ScopedIdAllocator } from "./id-allocator";
+import { dedupeIds } from "./map-encounters";
 import type { CompiledScenesResult } from "./map-scenes";
 import type { WorldCompilationResult } from "./map-world";
 import type { CompilableAdventureScenarioDocument } from "./types";
-
-function dedupeIds(ids: readonly (string | undefined)[]): string[] {
-  return [...new Set(ids.filter((id): id is string => Boolean(id)))];
-}
+import { resolveDeclaredTargets } from "./unresolved-helpers";
 
 /** Compile hooks, outcomes, and prioritised GM secrets. */
 export function compileRumoursEndingsSecrets(
@@ -20,6 +19,7 @@ export function compileRumoursEndingsSecrets(
   alloc: ScopedIdAllocator,
   nameIndex: NameIndex,
   worldSecrets: AdventureJsonSecret[],
+  unresolved: AdventureJsonUnresolved[],
 ): {
   rumours: AdventureJsonRumour[];
   endings: AdventureJsonEnding[];
@@ -69,14 +69,14 @@ export function compileRumoursEndingsSecrets(
     });
 
   const secrets: AdventureJsonSecret[] = [];
-  const pushSecret = (
-    slug: string,
+  const pushSecretWithId = (
+    id: string,
     text: string,
     relatedEntityIds: string[],
   ) => {
     if (!text.trim()) return;
     secrets.push({
-      id: alloc.allocate("secret", slug),
+      id,
       text: text.trim(),
       relatedEntityIds: dedupeIds(
         relatedEntityIds.length > 0
@@ -86,6 +86,14 @@ export function compileRumoursEndingsSecrets(
       visibility: "gm-only",
       epistemicStatus: "explicit",
     });
+  };
+  const pushSecret = (
+    slug: string,
+    text: string,
+    relatedEntityIds: string[],
+  ) => {
+    if (!text.trim()) return;
+    pushSecretWithId(alloc.allocate("secret", slug), text, relatedEntityIds);
   };
 
   pushSecret("hidden-truth", scenario.lockedTruth.hiddenTruth, [
@@ -98,14 +106,16 @@ export function compileRumoursEndingsSecrets(
   ]);
   secrets.push(...worldSecrets);
   scenario.escalationBeats.forEach((beat, idx) => {
-    const related = (beat.involves ?? []).map((name) =>
-      nameIndex.resolveAnyEntityId(name),
-    );
-    pushSecret(
-      `escalation-${idx + 1}`,
-      `Escalation (${beat.phase}): Trigger — ${beat.trigger}. Consequence — ${beat.consequence}`,
-      dedupeIds([scenes.openingSceneId, ...related]),
-    );
+    const text = `Escalation (${beat.phase}): Trigger — ${beat.trigger}. Consequence — ${beat.consequence}`;
+    const secretId = alloc.allocate("secret", `escalation-${idx + 1}`);
+    const related = resolveDeclaredTargets(beat.involves, {
+      ownerId: secretId,
+      context: `secrets[${secretId}].relatedEntityIds`,
+      nameIndex,
+      alloc,
+      unresolved,
+    });
+    pushSecretWithId(secretId, text, [scenes.openingSceneId, ...related]);
   });
   scenario.complications.forEach((comp, idx) =>
     pushSecret(`complication-${idx + 1}`, comp, [scenes.openingSceneId]),

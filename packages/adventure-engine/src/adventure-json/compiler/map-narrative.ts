@@ -77,6 +77,7 @@ export function compileNarrativeCollections(
     alloc,
     nameIndex,
     worldSecrets,
+    unresolved,
   );
 
   return {

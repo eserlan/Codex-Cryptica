@@ -73,16 +73,24 @@ describe("AdventurePlayAction", () => {
     );
   });
 
-  it("disables play button and shows message when AI is disabled", () => {
+  it("disables play buttons while keeping Export .v1.json enabled when AI is disabled", () => {
     render(AdventurePlayAction, {
       draft: sampleDraft,
       aiDisabled: true,
       onplay: vi.fn(),
+      onplayfullmodule: vi.fn(),
     });
 
     expect(screen.getByTestId("adventure-play-ai-disabled")).toBeTruthy();
     const button = screen.getByTestId("play-generated-adventure");
     expect(button.getAttribute("disabled")).not.toBeNull();
+    const fullButton = screen.getByTestId("save-play-full-module");
+    expect(fullButton.getAttribute("disabled")).not.toBeNull();
+    const exportButton = screen.getByTestId("export-adventure-v1-json");
+    expect(exportButton.getAttribute("disabled")).toBeNull();
+    const locationCount = screen.getByText("2 starting locations");
+    expect(locationCount.className).toContain("text-xs");
+    expect(locationCount.className).not.toContain("text-micro");
   });
 
   it("handles malformed draft gracefully", () => {

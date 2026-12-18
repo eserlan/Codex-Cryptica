@@ -202,6 +202,8 @@ export interface CompilableCanvasEdge {
 export interface CompilableCanvasInput {
   name?: string;
   title?: string;
+  /** True when `nodes` and `edges` reflect the authoritative live Canvas snapshot. */
+  isLiveSnapshot?: boolean;
   nodes: readonly CompilableCanvasNode[];
   edges: readonly CompilableCanvasEdge[];
   metadata?: Record<string, unknown>;

@@ -1,5 +1,5 @@
 import type { AdventureJsonUnresolved } from "../schema";
-import type { ScopedIdAllocator } from "./id-allocator";
+import type { NameIndex, ScopedIdAllocator } from "./id-allocator";
 import type { CompilableAdventureScenarioDocument } from "./types";
 
 /** Format climax set-piece prose uniformly for climax scenes and encounters. */
@@ -56,4 +56,50 @@ export function pushUnresolvedLink(
     context,
     epistemicStatus: "unresolved",
   });
+}
+
+export interface DeclaredTargetResolutionOptions {
+  ownerId: string;
+  context: string;
+  nameIndex: NameIndex;
+  alloc: ScopedIdAllocator;
+  unresolved: AdventureJsonUnresolved[];
+  resolver?: (raw: string, selfId?: string) => string | undefined;
+}
+
+/**
+ * Resolve every declared reference through `NameIndex`, recording
+ * `UNRESOLVED_LINK_TARGET` for any unmatched target while retaining valid IDs.
+ */
+export function resolveDeclaredTargets(
+  targets: readonly string[] | undefined,
+  opts: DeclaredTargetResolutionOptions,
+): string[] {
+  if (!targets || targets.length === 0) return [];
+  const resolve =
+    opts.resolver ??
+    ((raw: string, selfId?: string) =>
+      opts.nameIndex.resolveAnyEntityId(raw, selfId));
+  const resolved: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of targets) {
+    const label = raw.trim();
+    if (!label) continue;
+    const hit = resolve(label, opts.ownerId);
+    if (hit) {
+      if (!seen.has(hit)) {
+        seen.add(hit);
+        resolved.push(hit);
+      }
+      continue;
+    }
+    pushUnresolvedLink(
+      opts.unresolved,
+      opts.alloc,
+      opts.ownerId,
+      label,
+      opts.context,
+    );
+  }
+  return resolved;
 }
