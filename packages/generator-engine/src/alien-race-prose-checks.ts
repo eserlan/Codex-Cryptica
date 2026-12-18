@@ -191,15 +191,20 @@ function words(text: string): string[] {
   );
 }
 
-function checkSections(sections: Section[]): AlienRaceProseFinding[] {
-  const present = new Set(sections.map((s) => s.name));
-  return [...ALIEN_RACE_CONTENT_SECTIONS, ...ALIEN_RACE_LORE_SECTIONS]
-    .filter((name) => !present.has(name))
-    .map((name) => ({
-      kind: "missing-section" as const,
-      section: name,
-      detail: `Missing "## ${name}"`,
-    }));
+function checkSections(
+  contentSections: Section[],
+  loreSections: Section[],
+): AlienRaceProseFinding[] {
+  const contentPresent = new Set(contentSections.map((s) => s.name));
+  const lorePresent = new Set(loreSections.map((s) => s.name));
+  return [
+    ...ALIEN_RACE_CONTENT_SECTIONS.filter((name) => !contentPresent.has(name)),
+    ...ALIEN_RACE_LORE_SECTIONS.filter((name) => !lorePresent.has(name)),
+  ].map((name) => ({
+    kind: "missing-section" as const,
+    section: name,
+    detail: `Missing "## ${name}"`,
+  }));
 }
 
 function checkSpelling(sections: Section[]): AlienRaceProseFinding[] {
@@ -344,13 +349,12 @@ export function checkAlienRaceProse(draft: {
   content: string;
   lore: string;
 }): AlienRaceProseFinding[] {
-  const sections = [
-    ...splitSections(draft.content),
-    ...splitSections(draft.lore),
-  ];
+  const contentSections = splitSections(draft.content);
+  const loreSections = splitSections(draft.lore);
+  const sections = [...contentSections, ...loreSections];
   const text = sections.map((s) => s.body).join("\n\n");
   return [
-    ...checkSections(sections),
+    ...checkSections(contentSections, loreSections),
     ...checkSpelling(sections),
     ...checkHedging(text),
     ...checkRuleEchoes(sections),

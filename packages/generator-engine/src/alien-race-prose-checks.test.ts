@@ -44,6 +44,30 @@ describe("checkAlienRaceProse", () => {
     ]);
   });
 
+  it("requires content headings in content and lore headings in lore", () => {
+    const misplacedInLore = checkAlienRaceProse({
+      ...QIRRU_CORRECTED,
+      content: QIRRU_CORRECTED.content.replace("## Overview\n", ""),
+      lore: `${QIRRU_CORRECTED.lore}\n\n## Overview\nMisplaced overview.`,
+    });
+    expect(misplacedInLore).toContainEqual({
+      kind: "missing-section",
+      section: "Overview",
+      detail: 'Missing "## Overview"',
+    });
+
+    const misplacedInContent = checkAlienRaceProse({
+      ...QIRRU_CORRECTED,
+      content: `${QIRRU_CORRECTED.content}\n\n## Adventure Hooks\nMisplaced hooks.`,
+      lore: QIRRU_CORRECTED.lore.replace("## Adventure Hooks\n", ""),
+    });
+    expect(misplacedInContent).toContainEqual({
+      kind: "missing-section",
+      section: "Adventure Hooks",
+      detail: 'Missing "## Adventure Hooks"',
+    });
+  });
+
   it("names the section a finding belongs to", () => {
     const findings = checkAlienRaceProse({
       ...QIRRU_CORRECTED,
