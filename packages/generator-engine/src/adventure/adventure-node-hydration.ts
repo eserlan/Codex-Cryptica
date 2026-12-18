@@ -26,6 +26,7 @@ import {
   collectHiddenNeighborTitles,
   isNeighborPlayerVisible,
   resolveAdventureNodeEffectiveVisibility,
+  isHydrationKindAllowedForNodeType,
 } from "./adventure-node-hydration-visibility";
 
 const VALID_HYDRATION_KIND_SET: ReadonlySet<string> = new Set(
@@ -84,7 +85,11 @@ export function inferAdventureHydrationKind(
   override?: AdventureHydrationKind,
 ): AdventureHydrationKind {
   const candidate = override ?? node.data.hydrationKindOverride;
-  if (candidate && VALID_HYDRATION_KIND_SET.has(candidate)) {
+  if (
+    candidate &&
+    VALID_HYDRATION_KIND_SET.has(candidate) &&
+    isHydrationKindAllowedForNodeType(node.type, candidate)
+  ) {
     return candidate;
   }
 
@@ -223,10 +228,11 @@ export async function hydrateAdventureNodeDraft(
     throw new AdventureHorizonGuardError();
   }
 
+  const kindOverride = options?.hydrationKindOverride;
   const effectiveContext: AdventureNodeHydrationContext =
-    options?.hydrationKindOverride &&
-    options.hydrationKindOverride !== context.hydrationKind
-      ? { ...context, hydrationKind: options.hydrationKindOverride }
+    isHydrationKindAllowedForNodeType(context.node.type, kindOverride) &&
+    kindOverride !== context.hydrationKind
+      ? { ...context, hydrationKind: kindOverride }
       : context;
 
   if (options?.useAI && !options.aiDisabled && options.complete) {

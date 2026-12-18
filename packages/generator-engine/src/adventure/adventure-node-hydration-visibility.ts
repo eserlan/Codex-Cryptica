@@ -17,6 +17,32 @@ const RESERVED_VISIBILITY_LABELS = new Set(
   ),
 );
 
+/** Hydration kinds each Adventure node type may legitimately materialize as. */
+const ALLOWED_HYDRATION_KINDS_BY_NODE_TYPE: Readonly<
+  Record<AdventureNodeType, ReadonlySet<AdventureHydrationKind>>
+> = {
+  situation: new Set(["note"]),
+  outcome: new Set(["note"]),
+  location: new Set(["location"]),
+  npc: new Set(["character", "faction"]),
+  threat: new Set(["villain", "creature"]),
+  clue: new Set(["item", "note"]),
+};
+
+/**
+ * Whether a hydration kind is compatible with a node type. Incompatible pairs
+ * (e.g. a clue hydrated as a character) are ignored so secrecy defaults hold.
+ */
+export function isHydrationKindAllowedForNodeType(
+  nodeType: AdventureNodeType,
+  kind: AdventureHydrationKind | undefined,
+): kind is AdventureHydrationKind {
+  return (
+    kind !== undefined &&
+    ALLOWED_HYDRATION_KINDS_BY_NODE_TYPE[nodeType].has(kind)
+  );
+}
+
 const HIDDEN_HYDRATION_KINDS: ReadonlySet<AdventureHydrationKind> = new Set([
   "villain",
   "creature",
@@ -42,7 +68,7 @@ export function resolveAdventureNodeDefaultVisibility(
 ): "visible" | "hidden" {
   if (nodeType === "situation") return "visible";
   if (nodeType === "outcome") return "hidden";
-  if (hydrationKindOverride) {
+  if (isHydrationKindAllowedForNodeType(nodeType, hydrationKindOverride)) {
     return HIDDEN_HYDRATION_KINDS.has(hydrationKindOverride)
       ? "hidden"
       : "visible";
