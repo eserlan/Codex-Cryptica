@@ -621,6 +621,59 @@ describe("public-alien-race", () => {
     });
   });
 
+  describe("prose rules (#6068)", () => {
+    const { systemInstruction, userMessage } = buildAlienRacePrompt(
+      {},
+      seededRng(1),
+    );
+    const [rules, consistencyPass] = userMessage.split(
+      "Before returning, run a consistency pass:",
+    ) as [string, string];
+
+    it("asks for British English in the instruction and the brief", () => {
+      expect(systemInstruction).toContain("British English");
+      expect(rules).toContain("British English");
+      expect(consistencyPass).toMatch(/British spelling/);
+    });
+
+    it("asks for each limit once and no sentences that echo the rules", () => {
+      expect(rules).toMatch(/State each exception or limit once/);
+      expect(rules).toMatch(/never write sentences that announce/i);
+      expect(consistencyPass).toMatch(/each limit is stated once/);
+      expect(consistencyPass).toMatch(/no sentence announces a rule/);
+    });
+
+    it("shows the reasoning instead of labelling it", () => {
+      expect(rules).not.toContain("and be stated as such");
+      expect(rules).not.toContain("with defensible reasoning");
+      expect(rules).toContain("let the history show it");
+    });
+
+    it("asks for example names, table detail and a known channel for outside news", () => {
+      expect(rules).toMatch(/3-5 example names/);
+      expect(rules).toMatch(/full introduction/);
+      expect(rules).toMatch(/concrete details a GM can describe/);
+      expect(rules).toMatch(/must have a stated way of knowing it/);
+      expect(consistencyPass).toMatch(/at least three example names/);
+      expect(consistencyPass).toMatch(/how they know it/);
+    });
+
+    it("requires the body plan in a social concept, not only in tools", () => {
+      expect(rules).toMatch(
+        /six limbs must change their tools or architecture and at least one social concept/,
+      );
+    });
+
+    it("keeps the grounded physical check out of freeform mode", () => {
+      const freeform = buildAlienRacePrompt(
+        { generationMode: FREEFORM_MODE },
+        seededRng(1),
+      ).userMessage;
+      expect(freeform).not.toContain("confirm the physical picture holds");
+      expect(userMessage).toContain("confirm the physical picture holds");
+    });
+  });
+
   describe("parseAlienRaceResponse", () => {
     const valid = JSON.stringify({
       title: "Ith'vareen",

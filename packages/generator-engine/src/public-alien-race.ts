@@ -38,6 +38,20 @@ import { defaultRng, pickFrom, type Rng } from "./random-utils";
 import { withPublicCreativeCue } from "./public-creative-diversity";
 import { BANNED_NAMES, NAME_BAN_PROMPT } from "./public-npc-constants";
 import {
+  CORE_CONCEPT_RULE,
+  CONCEPT_LIMITS_RULE,
+  CONSEQUENCE_RULE,
+  BIOLOGY_SHAPES_RULE,
+  VARY_TEMPLATE_RULE,
+  NO_MONOCULTURE_RULE,
+  ALIEN_RACE_SYSTEM_INSTRUCTION,
+  ALIEN_RACE_OUTPUT_CONTRACT,
+  GROUNDED_RIGOUR_RULE,
+  alienRaceConsistencyPass,
+  ALIEN_RACE_STYLE_RULE,
+  ALIEN_RACE_TABLE_RULE,
+} from "./public-alien-race-rules";
+import {
   avoidNamesExcludingContext,
   formatCampaignContextBlock,
 } from "./campaign-context";
@@ -467,12 +481,10 @@ export function buildAlienRacePrompt(
 
   // Applies to both grounded variants: the plausibility bar is about internal
   // consistency and avoiding howlers, not about writing a physics lecture.
-  const groundedRigour =
-    ' Keep the physical picture internally consistent: environment, gravity, atmosphere, biology, senses and locomotion must all agree with one another. High gravity implies short, heavily reinforced bodies and a real cost to flight; a thin or exotic atmosphere constrains what respiration, sound and fire can do; a sense only works if its medium exists there — no sight in perpetual darkness, no air-borne scent or sound in vacuum, no unexplained echolocation in a vacuum or awareness with no organ behind it. Avoid obvious scientific mistakes (a species that "evolved to be perfect", eyes on a world with no light, warm-blooded metabolism with no food chain to support it) and avoid unjustified absolutes ("they are immune to all disease", "they never sleep", "they cannot lie", "they always tell the truth") unless you state the mechanism that makes it true and the cost it carries. Prefer "almost always, except…" to "always".';
 
   const groundedGuidance = explicitExotic.length
-    ? `Generation mode is Grounded / Evolutionary, with one deliberate exception: the user explicitly asked for ${explicitExotic.join(" and ")}, which you must keep. Treat that as the single non-standard element and build everything else around it as plausibly as possible — the rest of the species should still be clearly shaped by selection pressure from its environment, and the exception itself must obey a consistent internal logic with the same concrete downstream consequences an ordinary biological trait would have. Do not add further exotic traits beyond the one asked for.${groundedRigour}`
-    : `Generation mode is Grounded / Evolutionary: the species must be biologically plausible and clearly shaped by selection pressure from its environment. No crystalline, plasma, energy-based or machine life. Every trait should have an evolutionary reason a xenobiologist could argue for.${groundedRigour}`;
+    ? `Generation mode is Grounded / Evolutionary, with one deliberate exception: the user explicitly asked for ${explicitExotic.join(" and ")}, which you must keep. Treat that as the single non-standard element and build everything else around it as plausibly as possible — the rest of the species should still be clearly shaped by selection pressure from its environment, and the exception itself must obey a consistent internal logic with the same concrete downstream consequences an ordinary biological trait would have. Do not add further exotic traits beyond the one asked for.${GROUNDED_RIGOUR_RULE}`
+    : `Generation mode is Grounded / Evolutionary: the species must be biologically plausible and clearly shaped by selection pressure from its environment. No crystalline, plasma, energy-based or machine life. Every trait should have an evolutionary reason a xenobiologist could argue for.${GROUNDED_RIGOUR_RULE}`;
 
   const modeGuidance = isFreeform(generationMode)
     ? "Generation mode is Freeform / Fantastic: exotic life is permitted — crystalline organisms, colonial swarm minds, plasma structures, self-replicating machine lineages, life with no planetary origin. Exotic does not mean arbitrary: whatever you choose still has to obey its own internal logic consistently, and its strangeness must produce the same concrete downstream consequences a biological trait would."
@@ -490,8 +502,7 @@ export function buildAlienRacePrompt(
             : "For Space Opera, the species should slot into a populated interstellar setting — give them a clear niche, a reputation, and a stake in someone else's politics.";
 
   return {
-    systemInstruction:
-      "You are a xenobiologist and worldbuilder designing a coherent alien species for a tabletop RPG campaign. Build the species around one strong Core Alien Concept, and hold to one defining constraint: consequence. Every biological and environmental trait you establish must visibly change something else about the species — a trait that changes nothing is decoration, not biology. Never write a species that is humans with unusual appearances, and never write one that agrees with itself about everything. Return only one valid JSON object.",
+    systemInstruction: ALIEN_RACE_SYSTEM_INSTRUCTION,
     userMessage: withPublicCreativeCue(
       `Create a ${genre} alien species from these starting parameters:
 - Home environment: ${homeEnvironment}
@@ -506,45 +517,27 @@ ${modeGuidance}
 
 ${genreGuidance}
 
-Return JSON with "title", "summary", "labels", "connections", a markdown "content" field, a markdown "lore" field, and "visualCues": 6-16 compact lowercase kebab-case cues (each <= 64 chars, <= 6 words, counts spelled as words, defining anatomy first) derived strictly from the final player-visible "## Overview", "## Homeworld & Environment", "## Biology & Lifecycle" and "## Senses, Communication & Psychology" sections — never from "lore" (weaknesses, naming conventions, archetypes or adventure hooks), never inventing anatomy the visible text does not state, with no proper names or digits. "title" is the species' own name for itself. "summary" must describe the species as a whole in one sentence, leading with what makes them genuinely non-human rather than what they look like.
+${ALIEN_RACE_OUTPUT_CONTRACT}
 
-"content" must use these exact sections:
-## Overview
-## Evolutionary Origin
-## Homeworld & Environment
-## Biology & Lifecycle
-## Senses, Communication & Psychology
-## Culture & Social Structure
-## Technology
-## Beliefs & Worldview
-## Relations with Outsiders
-## Internal Factions & Conflicts
+${CORE_CONCEPT_RULE}
 
-"lore" must use these exact sections:
-## Weaknesses & Constraints
-## Naming Conventions
-## Typical Archetypes
-## Adventure Hooks
+${CONCEPT_LIMITS_RULE}
 
-Give the species one **Core Alien Concept**: a single striking central idea that makes them memorable and that other species find genuinely hard to accommodate. It should be the thing a GM still remembers a week later — a way of being alive, thinking, or relating to others that has no clean human equivalent. Introduce it in "## Overview" and carry it visibly through at least three other sections, including at least one of "## Culture & Social Structure" or "## Beliefs & Worldview". Commit to that one idea and follow it all the way through rather than scattering the strangeness across a dozen mild quirks.
+${CONSEQUENCE_RULE}
 
-But the Core Alien Concept must not become the explanation for everything. It is the species' most distinctive feature, not a skeleton key: resist the urge to answer every question about them with it. Show its limits — at least one meaningful exception, contradiction, subculture, or named kind of individual who does not fit the dominant pattern, and at least one part of their life it simply does not govern. A species whose every institution, belief and habit reduces to one idea reads as a thought experiment rather than a people.
+${BIOLOGY_SHAPES_RULE}
 
-The single most important rule: **every major biological or environmental difference must have consequences elsewhere in the species design.** A trait that appears in "## Biology & Lifecycle" and nowhere else is a failure. Each major trait must visibly shape at least two of: their culture, technology, architecture, psychology, law, communication, or the ordinary texture of daily life. Purely cosmetic differences — unusual colouring, an extra pair of eyes, decorative crests, a striking silhouette — do not count as alien traits at all: if a trait changes nothing about how they live, either give it consequences or leave it out. Concretely — six limbs must change their tools, their architecture, or a social concept they have that we do not; chemical or broadcast communication must change what privacy, secrecy and deception mean to them, and therefore how their law and their conspiracies work; an extreme lifespan must change their politics, inheritance, and how their institutions retain memory; a hostile home environment must show up in their technological speciality and in what they consider basic hospitality or basic decency. "## Technology" must explicitly reflect the body plan and the homeworld, not describe generic technology at the stated level. "## Weaknesses & Constraints" must follow from the biology you actually described rather than being a list of unrelated vulnerabilities, and at least one weakness must be something the species cannot simply engineer around. "## Naming Conventions" must be consistent with how they communicate — a species that signals chemically or by light does not have names that survive being spoken aloud unchanged. "## Typical Archetypes" must be roles that only make sense for this species, not portable fantasy classes, and at least one of them must be someone who does not fit the dominant pattern — an outlier, a defector, a failure by their own people's standards, or someone the Core Alien Concept does not work for. "## Adventure Hooks" must contain at least three playable hooks that each depend on something specific to this species — a hook that would work equally well for any other species is a failure.
+${VARY_TEMPLATE_RULE}
 
-**Biology shapes; it does not determine.** The rule above says every major trait must have consequences — it does not say consequences are the only thing culture is made of. Biology and environment set the pressures and the constraints; history, geography, institutions, technological accidents, competing material interests, and inherited tradition do the rest. Do not derive an entire civilisation from one adaptation. Between "## Culture & Social Structure" and "## Beliefs & Worldview", at least one major cultural feature must come from somewhere other than biology and be stated as such: a specific historical event that went the way it did contingently, a geographic accident, an institution that outlived its original purpose, a technology adopted for one reason and kept for another, a rivalry between groups with different material interests, or a tradition whose original reason nobody remembers. Their history should contain at least one thing that could plausibly have gone another way.
+${NO_MONOCULTURE_RULE}
 
-**Vary the template.** Alien species written to a formula are worse than ordinary ones. Vary political structure, ethics, religion, economic system, and attitudes to individuality, conflict, privacy, property and family — and make sure at least one of those is genuinely unexpected for a species with this biology. In particular, do not reach for these defaults unless the specific parameters really compel it: guild or artisan-collective societies; morality derived from efficiency, optimisation or resource-thrift; religions built on entropy, heat-death or thermodynamics, and more generally a secular physics-derived philosophy standing in for belief; a communal or hive identity used as shorthand for "alien"; a biological inability to lie; hereditary castes, ranks or role-locked birth classes used as the social structure; a communication method that is a non-spoken signal channel — scent, pheromone, colour, light, vibration, field — and the scent-string or light-pattern names that follow from it; and factions split along a conservative-versus-reformer axis. If you find yourself writing one of those, choose something else. A species may still communicate by a non-spoken channel where its biology and environment genuinely compel it — but reach for that because this species requires it, not because it is the easy way to make a species read as alien; a spoken, written, gestural or tactile language is available and is usually the fresher choice. The internal disagreement asked for below must be about something specific to this species and its situation, not a generic old-guard-versus-progressives split.
+${ALIEN_RACE_STYLE_RULE}
 
-**Do not write a monoculture.** A species that agrees with itself has no story in it. "## Internal Factions & Conflicts" must present at least two positions with defensible reasoning, and at least one of them must challenge a foundational cultural assumption — a faction, subculture, generation or reform movement that rejects something the rest of the species treats as simply how things are, up to and including the Core Alien Concept itself. Never write "all of them believe" or "every one of them does" as if the species were of one mind; where a belief really is near-universal, say who the exceptions are and what it costs them. Keep the species politically ambiguous: "## Relations with Outsiders" must make their friction with other species legible as a difference in priorities rather than villainy. Labels must match the actual generated content.
+${ALIEN_RACE_TABLE_RULE}
 
 ${NAME_BAN_PROMPT}${nameRestrictions}
 
-Before returning, run a consistency pass: confirm the body plan you described in "## Biology & Lifecycle" is visibly reflected in "## Technology" (tools, architecture, or movement) and in at least one social concept in "## Culture & Social Structure"; confirm the communication method drives what "## Senses, Communication & Psychology" says about privacy or deception and matches "## Naming Conventions"; confirm the lifespan you established governs what "## Culture & Social Structure" says about inheritance, succession, or institutional memory; confirm the home environment is reflected in the technological speciality named in "## Technology" and in at least one entry under "## Weaknesses & Constraints"; confirm every weakness follows from a trait you actually described rather than being unrelated; confirm each of the three adventure hooks depends on a specific trait of this species and would not work unchanged for a generic species; confirm every entry in "visualCues" matches the final player-visible "## Overview", "## Homeworld & Environment", "## Biology & Lifecycle" and "## Senses, Communication & Psychology" sections with exact spelled counts and body-part placements, and that no cue comes from "lore" or invents anatomy the visible text does not state; confirm neither internal faction nor the species itself is written as simply villainous; confirm the Core Alien Concept is introduced in "## Overview" and visibly carried through at least three other sections, and that it is nonetheless not used to explain everything — there is a stated exception, contradiction or subculture it does not cover, and an archetype who does not fit; confirm at least one major cultural feature comes from history, geography, an institution, a technological accident, competing interests or inherited tradition rather than from biology, and is stated as such; confirm you have not reached for guild societies, efficiency-as-morality, entropy religions or physics-as-philosophy, communal identity, an inability to lie, hereditary castes, a non-spoken signal channel as the communication method, or a conservative-versus-reformer split unless the parameters genuinely forced it; confirm no major trait is purely cosmetic; confirm "## Internal Factions & Conflicts" contains at least one faction or subculture challenging a foundational cultural assumption, and that nothing in the draft describes the species as uniformly agreeing about anything without naming the exceptions;${
-        isFreeform(generationMode)
-          ? ""
-          : " confirm the physical picture holds together — environment, gravity, atmosphere, biology, senses and locomotion agreeing with one another, no sense without a medium to carry it, and no unjustified absolute stated without its mechanism and its cost;"
-      } and then apply the final test: **could this species be swapped for humans without changing the setting?** Read the draft as if every alien detail were merely decorative and ask whether the culture, technology, politics and hooks would still work unchanged. If they would, the species is not doing any work — go back and make its biology, psychology, lifecycle or environment matter more, changing at least one concrete thing about how it lives, builds or decides, until the answer is clearly no. Quietly correct anything that fails, then return only the corrected final JSON.`,
+${alienRaceConsistencyPass(isFreeform(generationMode))}`,
       "creature",
       rng,
     ),
