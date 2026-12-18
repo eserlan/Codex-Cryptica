@@ -149,6 +149,7 @@ export interface AdventureScenarioDocument {
   hooks: string[];
   graph: AdventureScenarioGraph;
   playUpdates: AdventurePlayUpdate[];
+  escalationStep?: number;
 }
 
 export type AdventureExpandTarget =

@@ -15,6 +15,7 @@ import { asArray, asRecord } from "../llm-response-utils";
 import { trimmedText as text, trimmedTexts as texts } from "../adventure-name";
 import type {
   AdventureEdgeType,
+  AdventureNodePlayState,
   AdventureNodeType,
 } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
@@ -62,6 +63,8 @@ export interface AdventureScenarioNode {
   agenda?: string;
   isEntry?: boolean;
   isCrucible?: boolean;
+  playState?: AdventureNodePlayState;
+  outcomeNote?: string;
 }
 
 export interface AdventureScenarioEdge {

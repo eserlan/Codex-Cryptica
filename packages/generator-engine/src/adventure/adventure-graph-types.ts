@@ -42,6 +42,26 @@ export const ADVENTURE_EDGE_TYPE_SET: ReadonlySet<string> = new Set(
   ADVENTURE_EDGE_TYPES,
 );
 
+export const ADVENTURE_NODE_PLAY_STATES = [
+  "undiscovered",
+  "active",
+  "resolved",
+  "burned",
+] as const;
+
+export type AdventureNodePlayState =
+  (typeof ADVENTURE_NODE_PLAY_STATES)[number];
+
+export const MAX_OUTCOME_NOTE_CHARS = 180;
+
+export interface AdventureCanvasMetadata extends Record<string, unknown> {
+  kind?: string;
+  sourceEntityId?: string;
+  sourceLore?: string;
+  escalationStep?: number;
+  lastHorizonExpandedAt?: number;
+}
+
 export interface AdventureNodePosition {
   x: number;
   y: number;
@@ -78,6 +98,10 @@ export interface AdventureNodeData {
   entityCategory?: string;
   /** Flags whether this location can launch the Dungeon Structural Builder. */
   canLaunchDungeon?: boolean;
+  /** Live GM play-state tracking for this node on Adventure Canvas. */
+  playState?: AdventureNodePlayState;
+  /** Optional concise 1-line GM table outcome note (max 180 chars). */
+  outcomeNote?: string;
 }
 
 export interface AdventureNode {
@@ -111,7 +135,7 @@ export interface AdventureCanvasDocument {
   nodes: AdventureNode[];
   edges: AdventureEdge[];
   warnings?: AdventureGraphValidationWarning[];
-  metadata?: Record<string, unknown>;
+  metadata?: AdventureCanvasMetadata;
   createdAt: string;
   updatedAt: string;
 }
