@@ -154,7 +154,30 @@ function sectionProblems(
 }
 
 function adventureHookCount(body: string): number {
-  return body.match(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/gm)?.length ?? 0;
+  let fence: { marker: "`" | "~"; length: number } | undefined;
+  let count = 0;
+  for (const line of body.split(/\r?\n/)) {
+    const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1]![0] as "`" | "~";
+      const rest = fenceMatch[2]!;
+      if (!fence) {
+        // CommonMark forbids backticks in a backtick fence's info string.
+        if (marker !== "`" || !rest.includes("`")) {
+          fence = { marker, length: fenceMatch[1]!.length };
+        }
+      } else if (
+        marker === fence.marker &&
+        fenceMatch[1]!.length >= fence.length &&
+        !rest.trim()
+      ) {
+        fence = undefined;
+      }
+      continue;
+    }
+    if (!fence && /^ {0,3}(?:[-*+]\s+|\d+[.)]\s+)/.test(line)) count++;
+  }
+  return count;
 }
 
 function playSectionProblems(data: JsonObject): string[] {

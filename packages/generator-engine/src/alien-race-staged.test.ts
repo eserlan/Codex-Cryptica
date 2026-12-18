@@ -151,6 +151,44 @@ describe("generateAlienRaceStaged", () => {
     ).toHaveLength(4);
   });
 
+  it("does not count list-shaped lines inside fenced code as hooks", async () => {
+    const oneHookWithCode = {
+      ...CLEAN,
+      "Adventure Hooks": `${"A sufficiently developed hook premise. ".repeat(12)}\n- One hook\n\n\`\`\`text\n- Example one\n- Example two\n\`\`\``,
+    };
+    const { output, messages } = await run([
+      biologyReply(),
+      societyReply(),
+      playReply(oneHookWithCode),
+      playReply(),
+      NO_ISSUES,
+    ]);
+    expect(messages[3]).toContain("at least three list items");
+    expect(
+      sectionsOf(output!)["Adventure Hooks"].match(/^[-*+]\s/gm),
+    ).toHaveLength(4);
+  });
+
+  it("drops an Adventure Hooks repair whose fenced code supplies fake list items", async () => {
+    const originalHooks = CLEAN["Adventure Hooks"]!;
+    const fakeHooks = `${"A sufficiently developed hook premise. ".repeat(12)}\n- One hook\n\n\`\`\`text\n- Example one\n- Example two\n\`\`\``;
+    const repair = JSON.stringify({
+      sections: { "Adventure Hooks": fakeHooks },
+    });
+    const { output, stats } = await run([
+      biologyReply(),
+      societyReply(),
+      playReply(),
+      JSON.stringify({
+        issues: [{ section: "Adventure Hooks", problem: "add hooks" }],
+      }),
+      repair,
+      repair,
+    ]);
+    expect(stats.coherenceRepaired).toBe(false);
+    expect(sectionsOf(output!)["Adventure Hooks"]).toBe(originalHooks);
+  });
+
   it("repairs a hedged draft once and keeps the repair when it has fewer findings", async () => {
     const repair = JSON.stringify({
       sections: pick(CLEAN, [...SOCIETY_SECTIONS, ...PLAY_SECTIONS]),
