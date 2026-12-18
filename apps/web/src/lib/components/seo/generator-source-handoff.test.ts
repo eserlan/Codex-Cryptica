@@ -48,9 +48,15 @@ describe("source handoff policies", () => {
   it.each(["heist", "magic-system"])(
     "preserves source fields for %s",
     (route) => {
-      expect(
-        getGeneratorHandoffLayout({ ...data, lore: undefined }, reading, route),
-      ).toEqual({ content: data.content, lore: "" });
+      // Exercise the runtime fallback for legacy output without a lore field.
+      const legacyOutput = {
+        ...data,
+        lore: undefined,
+      } as unknown as GeneratorOutput;
+      expect(getGeneratorHandoffLayout(legacyOutput, reading, route)).toEqual({
+        content: data.content,
+        lore: "",
+      });
     },
   );
 
