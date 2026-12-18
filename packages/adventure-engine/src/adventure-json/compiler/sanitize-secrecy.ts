@@ -214,6 +214,14 @@ function scrubPremiseAndOverview(
     stripSecrets(pkg.premise.background, phrases) || pkg.title;
   pkg.premise.hook =
     stripSecrets(pkg.premise.hook, phrases) || `Explore ${pkg.title}.`;
+  if (pkg.premise.theme) {
+    const cleanedTheme = scrubStringList(pkg.premise.theme, phrases);
+    if (cleanedTheme) {
+      pkg.premise.theme = cleanedTheme;
+    } else {
+      delete pkg.premise.theme;
+    }
+  }
   if (pkg.premise.tone) {
     pkg.premise.tone = scrubOptionalField(pkg.premise.tone, phrases);
   }
@@ -274,6 +282,8 @@ function buildPlayerVisibleBlob(pkg: AdventureJsonV1): string {
     pkg.description ?? "",
     pkg.premise.background,
     pkg.premise.hook,
+    ...(pkg.premise.theme ?? []),
+    pkg.premise.tone ?? "",
   ];
   pushVisibleFields(parts, pkg.locations, ["name", "summary", "description"]);
   pushVisibleFields(parts, pkg.factions, ["name", "summary", "description"]);

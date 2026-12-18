@@ -361,4 +361,72 @@ describe("createAdventurePendingPackageController", () => {
     expect(controller.conflictError).toContain("could not be archived");
     expect(draft.fromPackage).not.toHaveBeenCalled();
   });
+
+  it("cancels archiveAndStartModule before close() or fromPackage() if dismissed while end() is awaiting", async () => {
+    const endGate = deferred<void>();
+    let currentSession: any = {
+      id: "session-1",
+      vaultId: "vault-a",
+      status: "active",
+    };
+    const manager = {
+      get session() {
+        return currentSession;
+      },
+      readOnly: false,
+      end: vi.fn(async () => {
+        await endGate.promise;
+        currentSession = {
+          id: "session-1",
+          vaultId: "vault-a",
+          status: "archived",
+        };
+        manager.readOnly = true;
+      }),
+      close: vi.fn(async () => {
+        currentSession = null;
+        manager.readOnly = false;
+      }),
+    };
+
+    const pkg = makePackage("pkg-dismiss-race", "Stayed Module");
+    const draft = { fromPackage: vi.fn() };
+    const refreshLibrary = vi.fn(async () => {});
+    const controller = createAdventurePendingPackageController({
+      getManager: () => manager,
+      getVaultId: () => "vault-a",
+      isGuest: () => false,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+      refreshLibrary,
+      draft,
+      notify: vi.fn(),
+      service: {
+        peek: vi.fn(() => ({ pkg })),
+        clear: vi.fn(),
+        consumeAndSaveToVault: vi.fn(async () => ({
+          status: "saved" as const,
+          package: pkg,
+          hash: "e".repeat(64),
+          readyOnly: true,
+        })),
+      } as any,
+    });
+
+    await controller.checkAndConsume();
+    expect(controller.notice?.kind).toBe("active-conflict");
+
+    const archivePromise = controller.archiveAndStartModule();
+    expect(controller.archiving).toBe(true);
+    controller.dismissNotice();
+    expect(controller.notice).toBeNull();
+    expect(controller.archiving).toBe(false);
+
+    endGate.resolve();
+    await archivePromise;
+
+    expect(manager.close).not.toHaveBeenCalled();
+    expect(refreshLibrary).toHaveBeenCalledTimes(1);
+    expect(draft.fromPackage).not.toHaveBeenCalled();
+  });
 });

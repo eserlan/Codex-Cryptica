@@ -9,6 +9,7 @@ import {
   CANVAS_NODE_KINDS,
   canvasNodeTitle,
   canvasNodeType,
+  createCanvasEdgeContext,
   detailStateOf,
   formatCanvasOutcome,
   str,
@@ -275,12 +276,12 @@ function buildEdgeContext(
     base.threats.forEach((t) => register(t.id, "threat", t.title));
     base.discoveries.forEach((c) => register(c.id, "clue", c.title));
   }
-  return {
-    edges: graphEdges,
+  return createCanvasEdgeContext(
+    graphEdges,
     kindById,
     titleById,
-    ...(authoritative ? { authoritativeEdges: true } : {}),
-  };
+    authoritative,
+  );
 }
 
 function buildMergedGraphNodes(

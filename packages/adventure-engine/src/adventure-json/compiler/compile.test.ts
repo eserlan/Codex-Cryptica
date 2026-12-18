@@ -1121,4 +1121,129 @@ describe("compileAdventureToJsonV1", () => {
       expect(messages.some((m) => m.includes(missing))).toBe(true);
     }
   });
+
+  it("preserves scrubbed scenario.throughline in premise.theme and discards emptied secret theme entries before player retrieval", async () => {
+    const cleanScenario = makeFullScenario();
+    const cleanCompiled = await compileAdventureToJsonV1(cleanScenario);
+    expect(cleanCompiled.ok).toBe(true);
+    if (!cleanCompiled.ok) return;
+    expect(cleanCompiled.package.premise.theme).toContain(
+      cleanScenario.throughline,
+    );
+
+    const leakedScenario = makeFullScenario();
+    const secretPhrase = leakedScenario.lockedTruth.hiddenTruth.trim();
+    leakedScenario.throughline = secretPhrase;
+    leakedScenario.genre = `Harbour Noir — ${secretPhrase}`;
+
+    const compiled = await compileAdventureToJsonV1(leakedScenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    expect(compiled.package.premise.theme).not.toContain(secretPhrase);
+    expect(
+      compiled.package.premise.theme?.every(
+        (entry) =>
+          entry.trim().length > 0 &&
+          !entry.toLowerCase().includes(secretPhrase.toLowerCase()),
+      ),
+    ).toBe(true);
+
+    const ctx = retrieveAdventureJsonContext(compiled.package, {
+      sceneId: compiled.package.scenes[0]!.id,
+    });
+    expect(JSON.stringify(ctx.playerSafe).toLowerCase()).not.toContain(
+      secretPhrase.toLowerCase(),
+    );
+  });
+
+  it("compiles a near-cap Canvas (250 clues and 4,000 edges) efficiently via indexed edge lookups", async () => {
+    const sitNode: CompilableCanvasInput["nodes"][number] = {
+      id: "sit-cap",
+      type: "situation",
+      data: {
+        title: "Crowded Docks",
+        description: "Find the ledger before high tide.",
+        hiddenTruth: "The bellman copied the seal.",
+      },
+    };
+    const locNodes: CompilableCanvasInput["nodes"][number][] = Array.from(
+      { length: 20 },
+      (_, idx) => ({
+        id: `loc-${idx}`,
+        type: "location",
+        data: {
+          title: `Berth ${idx + 1}`,
+          description: `Salt-washed pier section ${idx + 1}.`,
+          ...(idx === 0 ? { isEntry: true } : {}),
+        },
+      }),
+    );
+    const clueNodes: CompilableCanvasInput["nodes"][number][] = Array.from(
+      { length: MAX_COMPILER_DISCOVERIES },
+      (_, idx) => ({
+        id: `clue-${idx}`,
+        type: "clue",
+        data: {
+          title: `Manifest Fragment ${idx + 1}`,
+          description: `Note stamped at berth ${(idx % 20) + 1}.`,
+        },
+      }),
+    );
+    const edges: CompilableCanvasInput["edges"][number][] = [
+      { id: "e-sit-0", source: "sit-cap", target: "loc-0", type: "leads_to" },
+    ];
+    for (let i = 0; i < 19; i += 1) {
+      edges.push({
+        id: `e-loc-${i}`,
+        source: `loc-${i}`,
+        target: `loc-${i + 1}`,
+        type: "leads_to",
+      });
+    }
+    for (let i = 0; i < MAX_COMPILER_DISCOVERIES; i += 1) {
+      edges.push({
+        id: `e-hold-${i}`,
+        source: `loc-${i % 20}`,
+        target: `clue-${i}`,
+        type: "holds_clue",
+      });
+      edges.push({
+        id: `e-open-${i}`,
+        source: `clue-${i}`,
+        target: `loc-${(i + 1) % 20}`,
+        type: "leads_to",
+      });
+    }
+    let filler = 0;
+    while (edges.length < MAX_COMPILER_GRAPH_EDGES) {
+      const a = filler % 20;
+      const b = (filler + 3) % 20;
+      edges.push({
+        id: `e-fill-${filler}`,
+        source: `loc-${a}`,
+        target: `loc-${b}`,
+        type: "relates",
+      });
+      filler += 1;
+    }
+
+    const startedAt = performance.now();
+    const compiled = await compileAdventureToJsonV1({
+      canvas: {
+        name: "Near-Cap Harbour Canvas",
+        isLiveSnapshot: true,
+        nodes: [sitNode, ...locNodes, ...clueNodes],
+        edges,
+      },
+    });
+    const elapsedMs = performance.now() - startedAt;
+
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    expect(compiled.package.clues).toHaveLength(MAX_COMPILER_DISCOVERIES);
+    expect(compiled.package.clues[0]?.placedLocationId).toBeDefined();
+    expect(compiled.package.clues[0]?.leadTargetId).toBeDefined();
+    expect(elapsedMs).toBeLessThan(1500);
+  });
 });

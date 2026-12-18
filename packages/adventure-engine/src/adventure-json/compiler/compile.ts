@@ -248,9 +248,21 @@ function buildPremiseBlock(
     scenario.hooks[0]?.trim() ||
     summary ||
     "Uncover the crisis unfolding at the starting location.";
-  const theme = [scenario.genre, scenario.archetype, scenario.scale]
+  const seenTheme = new Set<string>();
+  const theme = [
+    scenario.genre,
+    scenario.archetype,
+    scenario.scale,
+    scenario.throughline,
+  ]
     .map((s) => s?.trim())
-    .filter((s): s is string => Boolean(s));
+    .filter((s): s is string => Boolean(s))
+    .filter((s) => {
+      const k = s.toLowerCase();
+      if (seenTheme.has(k)) return false;
+      seenTheme.add(k);
+      return true;
+    });
   const tone = scenario.tone.trim();
   return {
     background,

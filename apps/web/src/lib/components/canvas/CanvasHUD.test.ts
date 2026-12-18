@@ -389,4 +389,40 @@ describe("CanvasHUD generate report button", () => {
     expect(onExportAdventureJson).toHaveBeenCalledTimes(1);
     expect(onSaveAndPlayAdventureModule).toHaveBeenCalledTimes(1);
   });
+
+  it("exposes accessible disclosure attributes on the Add Element menu trigger", async () => {
+    const onAddAdventureNode = vi.fn();
+    render(CanvasHUD, {
+      props: {
+        ...hudBase,
+        onAddAdventureNode,
+      },
+    });
+
+    const trigger = screen.getByRole("button", { name: "Add Element" });
+    const controlsId = trigger.getAttribute("aria-controls");
+    expect(controlsId).toBeTruthy();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+
+    await fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu", { name: "Adventure element types" });
+    expect(menu.getAttribute("id")).toBe(controlsId);
+
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Location" }));
+    expect(onAddAdventureNode).toHaveBeenCalledWith("location");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    await fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await fireEvent.keyDown(
+      screen.getByRole("menu", { name: "Adventure element types" }),
+      { key: "Escape" },
+    );
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      screen.queryByRole("menu", { name: "Adventure element types" }),
+    ).toBeNull();
+  });
 });

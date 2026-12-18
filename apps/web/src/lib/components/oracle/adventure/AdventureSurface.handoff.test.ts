@@ -268,6 +268,17 @@ describe("AdventureSurface pending package handoff", () => {
     };
     env.adventureManager.openActive = vi.fn(async () => true);
 
+    let releaseEnd!: () => void;
+    env.adventureManager.end = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseEnd = () => {
+            env.adventureManager.session = null;
+            resolve();
+          };
+        }),
+    );
+
     render(AdventureSurface);
 
     expect(
@@ -275,7 +286,18 @@ describe("AdventureSurface pending package handoff", () => {
     ).toBeTruthy();
     expect(env.adventureManager.end).not.toHaveBeenCalled();
 
-    await fireEvent.click(screen.getByTestId("pending-package-archive-start"));
+    const stayBtn = screen.getByTestId(
+      "pending-package-stay-here",
+    ) as HTMLButtonElement;
+    const archiveBtn = screen.getByTestId(
+      "pending-package-archive-start",
+    ) as HTMLButtonElement;
+    await fireEvent.click(archiveBtn);
+    await waitFor(() => {
+      expect(stayBtn.disabled).toBe(true);
+      expect(archiveBtn.disabled).toBe(true);
+    });
+    releaseEnd();
     await waitFor(() => {
       expect(env.adventureManager.end).toHaveBeenCalledTimes(1);
       expect(env.adventureManager.close).toHaveBeenCalledTimes(1);

@@ -51,13 +51,26 @@
   } = $props();
 
   let isOpen = $state(false);
+  let triggerEl: HTMLButtonElement | undefined = $state();
+  const menuId = $props.id();
+
+  function handleMenuKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !isOpen) return;
+    isOpen = false;
+    triggerEl?.focus();
+  }
 </script>
 
 {#if onAdd}
   <div class="relative pointer-events-auto">
     <button
+      bind:this={triggerEl}
       type="button"
       onclick={() => (isOpen = !isOpen)}
+      onkeydown={handleMenuKeydown}
+      aria-expanded={isOpen}
+      aria-haspopup="menu"
+      aria-controls={menuId}
       title="Add element to canvas"
       class="h-8 bg-theme-surface/80 backdrop-blur-md border border-theme-primary/30 px-3 shadow-sm pointer-events-auto transition-all hover:border-theme-primary text-theme-text flex items-center gap-1.5 text-xs font-semibold"
     >
@@ -71,11 +84,17 @@
 
     {#if isOpen}
       <div
+        id={menuId}
+        role="menu"
+        aria-label="Adventure element types"
+        tabindex="-1"
+        onkeydown={handleMenuKeydown}
         class="absolute top-full left-0 mt-1 z-50 bg-theme-surface border border-theme-border shadow-xl rounded-lg overflow-hidden py-1 min-w-[160px]"
       >
         {#each NODE_OPTIONS as option (option.type)}
           <button
             type="button"
+            role="menuitem"
             class="w-full text-left px-3 py-1.5 text-xs text-theme-text hover:bg-theme-primary/10 flex items-center gap-2"
             onclick={() => {
               onAdd(option.type);

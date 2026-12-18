@@ -77,10 +77,12 @@ export function createAdventurePendingPackageController(
   let conflictError = $state<string | null>(null);
   let processing = false;
   let epoch = 0;
+  let archiveOpToken = 0;
   const service = deps.service ?? pendingAdventurePackageService;
 
   function reset(): void {
     epoch += 1;
+    archiveOpToken += 1;
     notice = null;
     conflictError = null;
     archiving = false;
@@ -118,6 +120,7 @@ export function createAdventurePendingPackageController(
     await deps.refreshLibrary(vaultId);
     if (isVaultScopeStale(originEpoch, vaultId)) return;
     if (deps.getManager()?.session) {
+      archiveOpToken += 1;
       conflictError = null;
       notice = {
         kind: "active-conflict",
@@ -126,6 +129,7 @@ export function createAdventurePendingPackageController(
       };
       return;
     }
+    archiveOpToken += 1;
     notice = null;
     deps.draft.fromPackage(
       saved.package,
@@ -189,11 +193,31 @@ export function createAdventurePendingPackageController(
   }
 
   function dismissNotice(): void {
+    archiveOpToken += 1;
+    archiving = false;
     if (notice?.kind === "guest-readonly" || notice?.kind === "save-error") {
       service.clear();
     }
     conflictError = null;
     notice = null;
+  }
+
+  function isArchiveCancelled(
+    originEpoch: number,
+    originVaultId: string,
+    originManager: ManagedAdventure,
+    originArchiveToken: number,
+    allowReadOnly = false,
+  ): boolean {
+    return (
+      archiveOpToken !== originArchiveToken ||
+      isVaultScopeStale(
+        originEpoch,
+        originVaultId,
+        originManager,
+        allowReadOnly,
+      )
+    );
   }
 
   async function archiveAndCloseOrigin(
@@ -202,12 +226,19 @@ export function createAdventurePendingPackageController(
     originManager: ManagedAdventure,
     originSessionId: string | null,
     originSessionVaultId: string,
+    originArchiveToken: number,
   ): Promise<boolean> {
     await originManager.end();
     // Real AdventureLifecycleManager.end() sets readOnly = true and session.status = "archived"
     // before close() resets both; allowReadOnly preserves Vault/manager/session guards here.
     if (
-      isVaultScopeStale(originEpoch, originVaultId, originManager, true) ||
+      isArchiveCancelled(
+        originEpoch,
+        originVaultId,
+        originManager,
+        originArchiveToken,
+        true,
+      ) ||
       hasSessionChanged(
         originManager,
         originSessionId,
@@ -219,7 +250,12 @@ export function createAdventurePendingPackageController(
     }
     await originManager.close();
     if (
-      isVaultScopeStale(originEpoch, originVaultId, originManager) ||
+      isArchiveCancelled(
+        originEpoch,
+        originVaultId,
+        originManager,
+        originArchiveToken,
+      ) ||
       hasSessionChanged(
         originManager,
         originSessionId,
@@ -231,8 +267,12 @@ export function createAdventurePendingPackageController(
     }
     await deps.refreshLibrary(originVaultId);
     return (
-      !isVaultScopeStale(originEpoch, originVaultId, originManager) &&
-      originManager.session === null
+      !isArchiveCancelled(
+        originEpoch,
+        originVaultId,
+        originManager,
+        originArchiveToken,
+      ) && originManager.session === null
     );
   }
 
@@ -244,6 +284,7 @@ export function createAdventurePendingPackageController(
     const session = originManager.session;
     return {
       originEpoch: epoch,
+      archiveToken: ++archiveOpToken,
       originVaultId,
       originManager,
       originSessionId: session ? session.id : null,
@@ -272,17 +313,19 @@ export function createAdventurePendingPackageController(
         origin.originManager,
         origin.originSessionId,
         origin.originSessionVaultId,
+        origin.archiveToken,
       );
-      if (!completed) return;
+      if (!completed || archiveOpToken !== origin.archiveToken) return;
       notice = null;
       const firstScene = origin.pkg.scenes[0];
       deps.draft.fromPackage(origin.pkg, origin.hash, firstScene?.id);
     } catch {
       if (
-        !isVaultScopeStale(
+        !isArchiveCancelled(
           origin.originEpoch,
           origin.originVaultId,
           origin.originManager,
+          origin.archiveToken,
           true,
         )
       ) {
@@ -290,7 +333,7 @@ export function createAdventurePendingPackageController(
           "The current adventure could not be archived. It has not been replaced.";
       }
     } finally {
-      if (epoch === origin.originEpoch) archiving = false;
+      if (archiveOpToken === origin.archiveToken) archiving = false;
     }
   }
 

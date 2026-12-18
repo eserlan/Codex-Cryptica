@@ -377,7 +377,10 @@ function findClueOpensTitle(
   ctx: CanvasEdgeContext,
   clueId: string,
 ): string | undefined {
-  for (const edge of ctx.edges) {
+  const candidateEdges = ctx.incidentByNode
+    ? (ctx.incidentByNode.get(clueId) ?? [])
+    : ctx.edges;
+  for (const edge of candidateEdges) {
     const targetId = resolveClueEdgeTarget(edge, clueId);
     if (!targetId) continue;
     const title = ctx.titleById.get(targetId);

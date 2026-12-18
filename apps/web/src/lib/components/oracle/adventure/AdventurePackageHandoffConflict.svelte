@@ -106,8 +106,9 @@
     <div class="flex flex-wrap gap-2">
       <button
         type="button"
-        class="inline-flex min-h-10 items-center rounded-md border border-theme-text/75 px-3 py-1.5 text-xs font-semibold text-theme-text hover:border-theme-primary cursor-pointer"
+        class="inline-flex min-h-10 items-center rounded-md border border-theme-text/75 px-3 py-1.5 text-xs font-semibold text-theme-text hover:border-theme-primary cursor-pointer disabled:cursor-not-allowed"
         data-testid="pending-package-stay-here"
+        disabled={archiving}
         onclick={onDismiss}
       >
         Save to library &amp; stay here

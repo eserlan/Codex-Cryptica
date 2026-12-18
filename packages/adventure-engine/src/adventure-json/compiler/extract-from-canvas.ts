@@ -9,6 +9,7 @@ import {
   CANVAS_NODE_KINDS,
   canvasNodeTitle,
   canvasNodeType,
+  createCanvasEdgeContext,
   formatCanvasOutcome,
   str,
   type CanvasEdgeContext,
@@ -58,7 +59,7 @@ function buildScratchContext(
     kindById.set(node.id, canvasNodeType(node));
     titleById.set(node.id, canvasNodeTitle(node));
   }
-  return { edges, kindById, titleById };
+  return createCanvasEdgeContext(edges, kindById, titleById);
 }
 
 function nodesByKind(

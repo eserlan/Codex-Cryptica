@@ -154,7 +154,42 @@ export interface CanvasEdgeContext {
   edges: readonly CompilableAdventureEdge[];
   kindById: ReadonlyMap<string, string>;
   titleById: ReadonlyMap<string, string>;
+  incidentByNode?: ReadonlyMap<string, readonly CompilableAdventureEdge[]>;
   authoritativeEdges?: boolean;
+}
+
+/**
+ * Build a `CanvasEdgeContext` with an O(E) incident-edge adjacency index so
+ * per-node relationship extraction avoids O(V * E) scans on large Canvases.
+ */
+export function createCanvasEdgeContext(
+  edges: readonly CompilableAdventureEdge[],
+  kindById: ReadonlyMap<string, string>,
+  titleById: ReadonlyMap<string, string>,
+  authoritativeEdges = false,
+): CanvasEdgeContext {
+  const incidentByNode = new Map<string, CompilableAdventureEdge[]>();
+  const append = (nodeId: string, edge: CompilableAdventureEdge) => {
+    let bucket = incidentByNode.get(nodeId);
+    if (!bucket) {
+      bucket = [];
+      incidentByNode.set(nodeId, bucket);
+    }
+    bucket.push(edge);
+  };
+  for (const edge of edges) {
+    append(edge.from, edge);
+    if (edge.to !== edge.from) {
+      append(edge.to, edge);
+    }
+  }
+  return {
+    edges,
+    kindById,
+    titleById,
+    incidentByNode,
+    ...(authoritativeEdges ? { authoritativeEdges: true } : {}),
+  };
 }
 
 export function dedupeStrings(
@@ -191,7 +226,10 @@ export function collectIncidentTitles(
   direction: "outgoing" | "both",
 ): string[] {
   const titles: string[] = [];
-  for (const edge of ctx.edges) {
+  const candidateEdges = ctx.incidentByNode
+    ? (ctx.incidentByNode.get(nodeId) ?? [])
+    : ctx.edges;
+  for (const edge of candidateEdges) {
     if (!edgeTypes.has(edge.type)) continue;
     const otherId = otherIncidentId(edge, nodeId, direction);
     if (!otherId) continue;
