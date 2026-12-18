@@ -333,6 +333,20 @@ describe("generateAdventureStaged", () => {
     expect(sent[2].message).toContain("Recover both halves of the assay");
   });
 
+  it("clears no-holder sentinels from the established Stage 2 situation", async () => {
+    const situation = {
+      ...SITUATION,
+      assets: (SITUATION.assets as Json[]).map((asset, index) => ({
+        ...asset,
+        heldBy: index === 0 ? "no one; trapped behind the breach" : "",
+      })),
+    };
+    const { sent } = await run(fakeModel({ 1: [situation] }));
+    const stage2 = lastOf(sent, 2).message;
+    expect(stage2).toContain('"heldBy": ""');
+    expect(stage2).not.toContain("no one; trapped behind the breach");
+  });
+
   it("keeps the stage-1 objective when a later stage tries to change it", async () => {
     const { result } = await run(
       fakeModel({

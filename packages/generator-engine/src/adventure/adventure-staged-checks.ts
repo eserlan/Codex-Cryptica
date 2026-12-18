@@ -85,6 +85,17 @@ export function assetsOf(situation: Json): AdventureAsset[] {
   });
 }
 
+/** Return a prompt-safe copy of a situation with no-holder sentinels cleared. */
+export function normalizeAssetHolders(situation: Json): Json {
+  return {
+    ...situation,
+    assets: asArray(situation.assets).map((asset) => {
+      const record = asRecord(asset);
+      return { ...record, heldBy: holderName(text(record.heldBy)) };
+    }),
+  };
+}
+
 /** Stage 1: the situation contract (scale-aware asset limits & craft prompts). */
 export function checkSituation(
   d: Json,
