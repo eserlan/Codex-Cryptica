@@ -186,8 +186,10 @@ export class WorldGenerationService {
       useAI,
       async () => {
         if (staged) {
+          // The staged route adds the shared banned names itself; passing
+          // them here would list them in every prompt as campaign names.
           const stagedResult = await this.tryStagedAlienRace(
-            { ...alienRaceOptions, avoidNames },
+            alienRaceOptions,
             onProgress,
             signal,
           );

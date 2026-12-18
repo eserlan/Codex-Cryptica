@@ -23,6 +23,7 @@ import {
   ALIEN_RACE_CONTENT_SECTIONS,
   ALIEN_RACE_LORE_SECTIONS,
   checkAlienRaceProse,
+  escapeRegExp,
   type AlienRaceProseFinding,
 } from "./alien-race-prose-checks";
 import {
@@ -131,7 +132,10 @@ function readSections(
   const sections: AlienSections = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sections;
   for (const name of names) {
-    const body = str((raw as JsonObject)[name]);
+    // Models sometimes repeat the heading inside the body.
+    const body = str((raw as JsonObject)[name])
+      .replace(new RegExp(`^#{1,6}\\s*${escapeRegExp(name)}\\s*\\n`), "")
+      .trim();
     if (body) sections[name] = body;
   }
   return sections;

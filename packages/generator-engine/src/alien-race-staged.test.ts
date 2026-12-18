@@ -275,6 +275,49 @@ describe("generateAlienRaceStaged", () => {
     );
   });
 
+  it("strips a heading the model repeats inside a section body", async () => {
+    const withHeading = JSON.stringify({
+      sections: {
+        ...pick(CLEAN, SOCIETY_SECTIONS),
+        Technology: `## Technology\n${CLEAN.Technology}`,
+      },
+    });
+    const { output } = await run([
+      biologyReply(),
+      withHeading,
+      playReply(),
+      NO_ISSUES,
+    ]);
+    expect(output?.content.match(/## Technology/g)).toHaveLength(1);
+  });
+
+  it("does not list the shared banned names as campaign names", async () => {
+    const { messages } = await run([
+      biologyReply(),
+      societyReply(),
+      playReply(),
+      NO_ISSUES,
+    ]);
+    expect(messages[0]).not.toContain("campaign-specific names");
+  });
+
+  it("says why a stage gave up when showReasons is on", async () => {
+    const model = scripted([biologyReply(), "nope", "nope"]);
+    let steps: StagedProgressStep[] = [];
+    await generateAlienRaceStaged(
+      { genre: "Space Opera" },
+      {
+        complete: model.complete,
+        showReasons: true,
+        onProgress: (s) => (steps = s),
+      },
+    );
+    expect(steps[1]).toMatchObject({
+      status: "fallback",
+      detail: expect.stringContaining("not a usable JSON object"),
+    });
+  });
+
   it("throws on cancellation and returns nothing partial", async () => {
     const controller = new AbortController();
     const promise = run(

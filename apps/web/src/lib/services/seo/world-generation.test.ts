@@ -131,6 +131,10 @@ describe("WorldGenerationService", () => {
       expect(output.lore).toContain("Tsi'ahlo");
       expect(runModel).toHaveBeenCalledTimes(4);
       expect(runModel.mock.calls[0][1]).toContain("stage 1 of 3");
+      // The shared banned names are not campaign names.
+      expect(runModel.mock.calls[0][1]).not.toContain(
+        "campaign-specific names",
+      );
       expect(onProgress).toHaveBeenLastCalledWith(
         expect.arrayContaining([
           expect.objectContaining({ id: "coherence", status: "done" }),
