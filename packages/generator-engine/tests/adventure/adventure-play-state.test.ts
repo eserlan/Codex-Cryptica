@@ -489,5 +489,130 @@ describe("adventure-play-state", () => {
       expect(matched.outcomeNote).toBeUndefined();
       expect(step2Doc.escalationStep).toBe(0);
     });
+
+    it("preserves existing scenario playState/outcomeNote when omitted from partial canvas nodes and clears only when keys are explicitly present", () => {
+      const out = generateAdventureLocal(
+        {
+          genre: "Classic Fantasy",
+          scale: "Short Arc (2-3 Sessions)",
+          prepMode: "horizon",
+        },
+        seededRng(43),
+      );
+      const baseDoc = structuredClone(out.adventureScenario!);
+      const firstNode = baseDoc.graph.nodes[0];
+      const secondNode = baseDoc.graph.nodes[1];
+      firstNode.playState = "resolved";
+      firstNode.outcomeNote = "Existing GM note";
+      secondNode.playState = "burned";
+      secondNode.outcomeNote = "Existing burned note";
+
+      const partialCanvasNodes: AdventureNode[] = [
+        {
+          id: `node-${firstNode.id}`,
+          type: firstNode.kind,
+          position: { x: 0, y: 0 },
+          data: {
+            title: firstNode.title,
+            type: firstNode.kind,
+          },
+        },
+        {
+          id: `node-${secondNode.id}`,
+          type: secondNode.kind,
+          position: { x: 100, y: 0 },
+          data: {
+            title: secondNode.title,
+            type: secondNode.kind,
+            playState: undefined,
+            outcomeNote: "",
+          },
+        },
+      ];
+
+      const synced = syncCanvasPlayStateIntoScenario(
+        baseDoc,
+        partialCanvasNodes,
+      );
+      expect(synced.graph.nodes[0].playState).toBe("resolved");
+      expect(synced.graph.nodes[0].outcomeNote).toBe("Existing GM note");
+      expect(synced.graph.nodes[1].playState).toBeUndefined();
+      expect(synced.graph.nodes[1].outcomeNote).toBeUndefined();
+    });
+
+    it("preserves distinct playState and outcomeNote on duplicate-titled nodes without reusing the first match", () => {
+      const prevNodes: AdventureNode[] = [
+        {
+          id: "node-guard-a",
+          type: "location",
+          position: { x: 0, y: 0 },
+          data: {
+            title: "Watchpost",
+            type: "location",
+            playState: "resolved",
+            outcomeNote: "North gate cleared",
+          },
+        },
+        {
+          id: "node-guard-b",
+          type: "location",
+          position: { x: 100, y: 0 },
+          data: {
+            title: "Watchpost",
+            type: "location",
+            playState: "burned",
+            outcomeNote: "South post torched",
+          },
+        },
+      ];
+
+      // Different IDs falling back to kind+title should consume prevNodes[0] then prevNodes[1]
+      const renamedNext: AdventureNode[] = [
+        {
+          id: "node-new-1",
+          type: "location",
+          position: { x: 0, y: 0 },
+          data: { title: "Watchpost", type: "location" },
+        },
+        {
+          id: "node-new-2",
+          type: "location",
+          position: { x: 100, y: 0 },
+          data: { title: "Watchpost", type: "location" },
+        },
+      ];
+      const preservedFallback = preserveCanvasPlayStateOnNodes(
+        renamedNext,
+        prevNodes,
+      );
+      expect(preservedFallback[0].data.playState).toBe("resolved");
+      expect(preservedFallback[0].data.outcomeNote).toBe("North gate cleared");
+      expect(preservedFallback[1].data.playState).toBe("burned");
+      expect(preservedFallback[1].data.outcomeNote).toBe("South post torched");
+
+      // Exact ID match appearing after a title-fallback node must still get its own exact prior node
+      const reorderedWithExactSecond: AdventureNode[] = [
+        {
+          id: "node-new-fallback",
+          type: "location",
+          position: { x: 0, y: 0 },
+          data: { title: "Watchpost", type: "location" },
+        },
+        {
+          id: "node-guard-a",
+          type: "location",
+          position: { x: 100, y: 0 },
+          data: { title: "Watchpost", type: "location" },
+        },
+      ];
+      const preservedOrdered = preserveCanvasPlayStateOnNodes(
+        reorderedWithExactSecond,
+        prevNodes,
+      );
+      expect(preservedOrdered[0].data.playState).toBe("burned");
+      expect(preservedOrdered[0].data.outcomeNote).toBe("South post torched");
+      expect(preservedOrdered[1].data.playState).toBe("resolved");
+      expect(preservedOrdered[1].data.outcomeNote).toBe("North gate cleared");
+    });
   });
 });

@@ -263,29 +263,66 @@ function firstFree(
   return used ? list?.find((cn) => !used.has(cn.id)) : list?.[0];
 }
 
-function findCanvasMatch(
+function findExactCanvasMatch(
   index: CanvasNodeIndex,
   id: string,
-  kind: string,
-  title: string,
-  used?: Set<string>,
+  used: Set<string>,
 ): AdventureNode | undefined {
   const stripped = id.replace(/^node-/, "");
-  const nt = normName(title);
   return (
     firstFree(index.byScenarioId.get(id), used) ??
     firstFree(index.byId.get(id), used) ??
-    firstFree(index.byId.get(stripped), used) ??
+    firstFree(index.byId.get(stripped), used)
+  );
+}
+
+function findTitleCanvasMatch(
+  index: CanvasNodeIndex,
+  kind: string,
+  title: string,
+  used: Set<string>,
+): AdventureNode | undefined {
+  const nt = normName(title);
+  return (
     (nt
       ? firstFree(index.byKindAndTitle.get(`${kind}|${nt}`), used)
       : undefined) ??
     index.nodes.find(
       (cn) =>
-        (!used || !used.has(cn.id)) &&
+        !used.has(cn.id) &&
         (cn.data?.type || cn.type) === kind &&
         sameName(cn.data?.title ?? "", title),
     )
   );
+}
+
+function matchNodesTwoPass<T>(
+  targets: readonly T[],
+  sourceNodes: readonly AdventureNode[],
+  getKey: (t: T) => { id: string; kind: string; title: string },
+): (AdventureNode | undefined)[] {
+  const index = buildCanvasNodeIndex(sourceNodes);
+  const used = new Set<string>();
+  const matched: (AdventureNode | undefined)[] = Array.from({
+    length: targets.length,
+  });
+  targets.forEach((t, i) => {
+    const exact = findExactCanvasMatch(index, getKey(t).id, used);
+    if (exact) {
+      used.add(exact.id);
+      matched[i] = exact;
+    }
+  });
+  targets.forEach((t, i) => {
+    if (matched[i]) return;
+    const { kind, title } = getKey(t);
+    const fallback = findTitleCanvasMatch(index, kind, title, used);
+    if (fallback) {
+      used.add(fallback.id);
+      matched[i] = fallback;
+    }
+  });
+  return matched;
 }
 
 /** Synchronize live Canvas node play-state, outcome notes, and escalationStep into an AdventureScenarioDocument copy. */
@@ -295,19 +332,25 @@ export function syncCanvasPlayStateIntoScenario(
   metadata?: Record<string, unknown>,
 ): AdventureScenarioDocument {
   const nextDoc = structuredClone(doc);
-  const index = buildCanvasNodeIndex(nodes);
-  const used = new Set<string>();
-  nextDoc.graph.nodes = nextDoc.graph.nodes.map((gn) => {
-    const match = findCanvasMatch(index, gn.id, gn.kind, gn.title, used);
+  const matches = matchNodesTwoPass(nextDoc.graph.nodes, nodes, (gn) => ({
+    id: gn.id,
+    kind: gn.kind,
+    title: gn.title,
+  }));
+  nextDoc.graph.nodes = nextDoc.graph.nodes.map((gn, i) => {
+    const match = matches[i];
     if (!match) return gn;
-    used.add(match.id);
     const updated = { ...gn };
-    if (match.data?.playState !== undefined)
-      updated.playState = normalizeAdventurePlayState(match.data.playState);
-    else delete updated.playState;
-    const note = normalizeOutcomeNote(match.data?.outcomeNote);
-    if (note !== undefined) updated.outcomeNote = note;
-    else delete updated.outcomeNote;
+    const data = match.data;
+    if (data && Object.hasOwn(data, "playState")) {
+      if (data.playState === undefined) delete updated.playState;
+      else updated.playState = normalizeAdventurePlayState(data.playState);
+    }
+    if (data && Object.hasOwn(data, "outcomeNote")) {
+      const note = normalizeOutcomeNote(data.outcomeNote);
+      if (note !== undefined) updated.outcomeNote = note;
+      else delete updated.outcomeNote;
+    }
     return updated;
   });
   const totalBeats = resolveCanvasEscalationBeats({
@@ -334,7 +377,10 @@ function pickPreservedPlayState(
   node: AdventureNode,
   prev: AdventureNode | undefined,
 ): AdventureNodePlayState | undefined {
-  const raw = node.data?.playState ?? prev?.data?.playState;
+  const raw =
+    node.data && Object.hasOwn(node.data, "playState")
+      ? node.data.playState
+      : prev?.data?.playState;
   return raw !== undefined ? normalizeAdventurePlayState(raw) : undefined;
 }
 
@@ -344,8 +390,9 @@ function mergePreservedNode(
 ): AdventureNode {
   const playState = pickPreservedPlayState(node, prev);
   const outcomeNote =
-    normalizeOutcomeNote(node.data?.outcomeNote) ??
-    normalizeOutcomeNote(prev?.data?.outcomeNote);
+    node.data && Object.hasOwn(node.data, "outcomeNote")
+      ? normalizeOutcomeNote(node.data.outcomeNote)
+      : normalizeOutcomeNote(prev?.data?.outcomeNote);
   if (playState === undefined && outcomeNote === undefined) return node;
   return {
     ...node,
@@ -362,16 +409,10 @@ export function preserveCanvasPlayStateOnNodes(
   nextNodes: readonly AdventureNode[],
   previousNodes: readonly AdventureNode[],
 ): AdventureNode[] {
-  const index = buildCanvasNodeIndex(previousNodes);
-  return nextNodes.map((node) =>
-    mergePreservedNode(
-      node,
-      findCanvasMatch(
-        index,
-        node.id,
-        node.data?.type || node.type,
-        node.data?.title ?? "",
-      ),
-    ),
-  );
+  const matches = matchNodesTwoPass(nextNodes, previousNodes, (node) => ({
+    id: node.id,
+    kind: node.data?.type || node.type,
+    title: node.data?.title ?? "",
+  }));
+  return nextNodes.map((node, i) => mergePreservedNode(node, matches[i]));
 }
