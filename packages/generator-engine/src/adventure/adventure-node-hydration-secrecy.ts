@@ -1,177 +1,136 @@
 /**
- * Secrecy Sanitation, Player-Safe Projection & Artwork Matching for
- * Adventure Canvas Node Hydration (#6026).
+ * GM Secret Extraction & Sanitation for Adventure Canvas Node Hydration (#6026).
  */
 
+import { sanitizeHtmlInMarkdown } from "./adventure-node-hydration-html";
 import {
-  sanitizePublicGeneratorCues,
-  selectIllustration,
-  type ArtworkAliases,
-  type ArtworkAsset,
-} from "@codex/adventure-artwork-engine";
-import { resolveEntitySilhouette } from "@codex/adventure-artwork-engine/silhouettes";
-import type {
-  AdventureHydrationKind,
-  AdventureNode,
-} from "./adventure-graph-types";
-import type {
-  AdventureHydrationArtworkResult,
-  AdventureNodeHydrationContext,
-  HydratedVaultEntityType,
-} from "./adventure-node-hydration-types";
+  appendUniqueLoreBlock,
+  leadingWhitespaceCount,
+  stripAndCollectHtmlComments,
+  stripMarkdownAndHtml,
+  stripMarkdownSectionsByLinePattern,
+} from "./adventure-node-hydration-text";
 
-const FORBIDDEN_BULLET_PATTERN =
-  /^\s*-\s*\*\*(?:Knowledge\s*&\s*Secrets|Why\s+they\s+are\s+dangerous|GM\s+Interpretation|Author's\s+Central\s+Interpretation|Unlocks\s*\/\s*Opens|Secret|Leverage|Active\s*Move|Tactic|Dilemma|Agenda|Wants(?:\s*\/\s*Drive)?|Drive|Escalates|Escalation(?:\s+Beats)?|Opens|Gated\s*By|Hidden\s*Truth|Scenario\s+Hidden\s*Truth|Midpoint\s*Turn(?:\s+Tie-?In)?|Set-?Piece\s*\/\s*Hazard|Hazard)\*\*\s*:?.*$/gim;
+const GM_OPERATIONAL_LABELS = (
+  "Knowledge\\s*&\\s*Secrets|Why\\s+they\\s+are\\s+dangerous|Author's\\s+Central\\s+Interpretation|" +
+  "GM\\s+Operational\\s+Notes|GM\\s+Interpretation|GM\\s+Notes|GM\\s+Advice|GM\\s+Reference|" +
+  "Scenario\\s+Hidden\\s*Truths?|Tie\\s+to\\s+Hidden\\s+Truth|Hidden\\s*Truths?|" +
+  "Midpoint\\s*Turns?(?:\\s+Tie-?Ins?)?|Unlocks\\s*\\/\\s*Opens|Gated\\s*By|" +
+  "Set-?Piece\\s*\\/\\s*Hazard|Climax\\s+Set-?Piece|Escalation(?:\\s+Beats)?|Escalates|" +
+  "Secret\\s*&\\s*Leverage|Secret\\s+Leverage|Secret\\s+Weaknesses|Secrets?|" +
+  "Leverage(?:\\s*&\\s*Price)?|Active\\s*Move|Tactical\\s+Notes|Tactics?|" +
+  "Dilemmas?|Agendas?|Wants(?:\\s*\\/\\s*Drive)?|Graph\\s+Neighbou?rs|Hazards?|Drive|Opens|GM"
+).split("|");
 
-const FORBIDDEN_HEADINGS = [
-  "Why they are dangerous",
-  "Knowledge & Secrets",
-  "Secrets",
-  "Hidden Truth",
-  "Scenario Hidden Truth",
-  "Midpoint Turn",
-  "Midpoint Turn Tie-In",
-  "Adventure Hooks",
-  "Ground Truth for the GM",
-  "At the Table Reference",
-  "True Nature",
-  "Ultimate Goal",
-  "Fatal Flaw",
-  "The Villain's Plan",
-  "Tactical Notes",
-  "Hidden Abilities & Surprises",
-  "Secret Weaknesses",
-  "True Origin & Hidden Ecology",
-  "GM Operational Notes",
-  "GM Notes",
-  "GM Interpretation",
-  "Wants / Drive",
-  "Wants",
-  "Escalation Beats",
-  "Set-Piece / Hazard",
-] as const;
+const GM_SECTION_ONLY_HEADINGS = (
+  "GM|Adventure\\s+Hooks|Adventure\\s*&\\s*Encounter\\s+Hooks|Ground\\s+Truth(?:\\s+for\\s+the\\s+GM)?|" +
+  "At\\s+the\\s+Table\\s+Reference|True\\s+Nature|Ultimate\\s+Goal|Fatal\\s+Flaw|The\\s+Villain's\\s+Plan|" +
+  "Hidden\\s+Abilities\\s*&\\s*Surprises|True\\s+Origin\\s*&\\s*Hidden\\s+Ecology|Truth\\s+Behind\\s+Rumours|" +
+  "Secret\\s+Motives\\s*&\\s*Hidden\\s+Society|Immediate\\s+Hook"
+).split("|");
 
-const FORBIDDEN_CONTENT_MARKERS = [
-  "knowledge & secrets",
-  "why they are dangerous",
-  "wants / drive",
-  "escalation beats",
-  "author's central interpretation",
-  "deliberate deception",
-  "fatal misunderstanding",
-  "hiddentruth",
-  "midpointturn",
-] as const;
+const GM_LABEL_ALT = GM_OPERATIONAL_LABELS.join("|");
 
-const FORBIDDEN_CONTENT_LABEL_REGEX =
-  /(?:^|\n)(?:#{1,6}\s*(?:gm\b|secrets?\b|hidden truth|scenario hidden truth|midpoint turn(?:\s+tie-?in)?|tactics?\b|escalation(?:\s+beats)?\b|wants(?:\s*\/\s*drive)?\b|why they are dangerous|adventure hooks|ground truth|true nature|ultimate goal|fatal flaw|the villain's plan|set-?piece\s*\/\s*hazard)|-\s*\*\*(?:knowledge\s*&\s*secrets|secret|leverage|active\s*move|tactic|dilemma|agenda|wants(?:\s*\/\s*drive)?|drive|escalates|escalation(?:\s+beats)?|opens|gated\s*by|hidden\s*truth|scenario\s+hidden\s*truth|midpoint\s*turn(?:\s+tie-?in)?|set-?piece\s*\/\s*hazard)\*\*)/i;
+const HEADING_LABEL_ALT = [
+  ...GM_OPERATIONAL_LABELS.filter((label) => label !== "GM").map((label) =>
+    label === "Drive" ? String.raw`Drive(?=\s*(?:$|\*\*|:|[—–-]))` : label,
+  ),
+  ...GM_SECTION_ONLY_HEADINGS,
+].join("|");
 
-const COMMON_SHORT_STOPWORDS = new Set([
-  "the",
-  "and",
-  "for",
-  "are",
-  "but",
-  "not",
-  "you",
-  "all",
-  "can",
-  "her",
-  "was",
-  "one",
-  "our",
-  "out",
-  "his",
-  "has",
-  "she",
-  "two",
-  "way",
-  "who",
-  "may",
-  "its",
-  "let",
-  "use",
-]);
+const FORBIDDEN_HEADING_LINE_PATTERN = new RegExp(
+  String.raw`^\s*(#{1,6})\s+(?:\*\*\s*)?(?:${HEADING_LABEL_ALT})\b[^\n]*$`,
+  "i",
+);
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+const FORBIDDEN_LINE_START_PREFIX = String.raw`^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?`;
+const FORBIDDEN_LINE_LABEL_BODY = String.raw`(?:\*\*(?:${GM_LABEL_ALT}):\*\*\s*.*|\*\*(?:${GM_LABEL_ALT})\*\*(?:\s*[:—–-].*|\s*$)|(?:${GM_LABEL_ALT})\s*(?::.*|[—–]\s*.*|-\s+.*))`;
+const FORBIDDEN_LINE_PATTERN = new RegExp(
+  `${FORBIDDEN_LINE_START_PREFIX}${FORBIDDEN_LINE_LABEL_BODY}$`,
+  "i",
+);
 
-function matchesWholeTerm(
-  normalizedHaystack: string,
-  normalizedTerm: string,
-): boolean {
-  if (!normalizedHaystack || !normalizedTerm) return false;
-  const pattern = new RegExp(
-    `(?:^|[^a-z0-9])${escapeRegExp(normalizedTerm)}(?:$|[^a-z0-9])`,
-    "i",
-  );
-  return pattern.test(normalizedHaystack);
-}
+export const FORBIDDEN_INLINE_FORMATTED_LABEL_REGEX = new RegExp(
+  [
+    String.raw`\*\*\s*(?:${GM_LABEL_ALT})(?:\s*:\*\*|\*\*\s*[:—–-])`,
+    String.raw`__\s*(?:${GM_LABEL_ALT})(?:\s*:__|__\s*[:—–-])`,
+    String.raw`\*\s*(?:${GM_LABEL_ALT})(?:\s*:\*|\*\s*[:—–-])`,
+    String.raw`_\s*(?:${GM_LABEL_ALT})(?:\s*:_|_\s*[:—–-])`,
+    String.raw`\`\s*(?:${GM_LABEL_ALT})(?:\s*:\`|\`\s*[:—–-])`,
+  ].join("|"),
+  "i",
+);
+
+export const FORBIDDEN_INLINE_HTML_LABEL_REGEX = new RegExp(
+  String.raw`<(?:b|strong|em|i|code|span|mark)\b[^>]*>\s*(?:${GM_LABEL_ALT})\s*(?::\s*</(?:b|strong|em|i|code|span|mark)>|</(?:b|strong|em|i|code|span|mark)>\s*(?::|[—–]|-\s))`,
+  "i",
+);
+
+export const FORBIDDEN_CONTENT_LABEL_REGEX = new RegExp(
+  [
+    String.raw`(?:^|\n)\s*#{1,6}\s+(?:\*\*\s*)?(?:${HEADING_LABEL_ALT})\b`,
+    String.raw`(?:^|\n)\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?${FORBIDDEN_LINE_LABEL_BODY}`,
+  ].join("|"),
+  "im",
+);
+
+const ADVENTURE_HOOKS_HEADING_PATTERN =
+  /^\s*(#{1,6})\s+(?:\*\*\s*)?Adventure\s+(?:&\s+Encounter\s+)?Hooks\b[^\n]*$/i;
 
 const DECEPTION_SENTENCE_PATTERN =
   /[^.\n]*(?:author's central interpretation|deliberate deception|fatal misunderstanding|flawed premise|objective truth)[^.\n]*\.?/gi;
 
-function normalizeTextForComparison(text: string): string {
-  return text.replace(/\s+/g, " ").trim().toLowerCase();
-}
-
-function appendUniqueLoreBlock(
-  lore: string,
-  heading: string,
-  additions: readonly string[],
-): string {
-  const cleanAdditions = additions
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0 && !lore.includes(item));
-  if (cleanAdditions.length === 0) return lore.trim();
-  const base = lore.trim();
-  const block = `${heading}\n${cleanAdditions.join("\n")}`;
-  return base ? `${base}\n\n${block}` : block;
-}
-
-function stripMarkdownSection(
-  markdown: string,
-  headingTitle: string,
-): { cleaned: string; extracted: string | null } {
-  const escaped = headingTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(
-    `(?:^|\\n)#{2,4}\\s+${escaped}\\b[^\\n]*\\n([\\s\\S]*?)(?=\\n#{1,4}\\s|$)`,
-    "i",
-  );
-  const match = pattern.exec(markdown);
-  if (!match) return { cleaned: markdown, extracted: null };
-  const extracted = match[0].trim();
-  const cleaned = (
-    markdown.slice(0, match.index) +
-    "\n" +
-    markdown.slice(match.index + match[0].length)
-  )
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  return { cleaned, extracted };
+function isForbiddenOperationalLine(line: string): boolean {
+  if (FORBIDDEN_LINE_PATTERN.test(line)) return true;
+  const plainLine = stripMarkdownAndHtml(line);
+  return plainLine
+    .split("\n")
+    .some((part) => FORBIDDEN_LINE_PATTERN.test(part.trim()));
 }
 
 /**
- * Removes forbidden GM-only bullets (`Knowledge & Secrets`, `Secret`, `Leverage`,
- * `Active Move`, `Dilemma`, etc.) from player-facing `content` and relocates them
- * into `lore`.
+ * Removes forbidden GM-only operational lines (`Knowledge & Secrets`, `Secret`,
+ * `Leverage`, `Hidden Truth`, `Midpoint Turn`, `Dilemma`, `Agenda`, `Tactic`,
+ * etc.) across unordered lists, ordered lists, and explicit label lines,
+ * relocating them into `lore`.
  */
 export function stripForbiddenNpcTableCardSecrets(
   content: string,
   lore: string,
 ): { content: string; lore: string } {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const kept: string[] = [];
   const relocated: string[] = [];
-  const cleanedContent = content
-    .replace(FORBIDDEN_BULLET_PATTERN, (line) => {
-      relocated.push(line.trim());
-      return "";
-    })
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!isForbiddenOperationalLine(line)) {
+      kept.push(line);
+      continue;
+    }
+
+    const baseIndent = leadingWhitespaceCount(line);
+    const block: string[] = [line.trim()];
+    while (i + 1 < lines.length) {
+      const next = lines[i + 1]!;
+      if (
+        !next.trim() ||
+        /^\s*#{1,6}\s+/.test(next) ||
+        leadingWhitespaceCount(next) <= baseIndent
+      ) {
+        break;
+      }
+      block.push(next.trimEnd());
+      i++;
+    }
+    relocated.push(block.join("\n").trim());
+  }
 
   return {
-    content: cleanedContent,
+    content: kept
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim(),
     lore: appendUniqueLoreBlock(
       lore,
       "### Relocated GM Operational Notes",
@@ -197,9 +156,12 @@ export function splitTomeToPlayerHandout(
     return "";
   });
 
-  const hooksSplit = stripMarkdownSection(working, "Adventure Hooks");
+  const hooksSplit = stripMarkdownSectionsByLinePattern(
+    working,
+    ADVENTURE_HOOKS_HEADING_PATTERN,
+  );
   working = hooksSplit.cleaned;
-  if (hooksSplit.extracted) relocated.push(hooksSplit.extracted);
+  relocated.push(...hooksSplit.relocated);
 
   if (nodeContext?.opens && !lore.includes(nodeContext.opens)) {
     relocated.push(`- **Unlocks / Opens**: ${nodeContext.opens}`);
@@ -215,278 +177,61 @@ export function splitTomeToPlayerHandout(
 }
 
 /**
- * General secrecy pass across all hydrated entity drafts: strips any GM-only
- * headings (e.g. `Why they are dangerous`, `Knowledge & Secrets`, `Tactical Notes`)
- * and GM operational bullets from `content` and relocates them into `lore`.
+ * General secrecy pass returning sanitized `content`, relocated `lore`, and
+ * any stripped HTML attribute values so callers can reject attribute smuggling.
+ */
+export function sanitizeHydratedContentAndLoreWithMeta(
+  content: string,
+  lore: string,
+  options?: { opens?: string; hiddenTruth?: string },
+): { content: string; lore: string; strippedAttributeValues: string[] } {
+  const commentPass = stripAndCollectHtmlComments(
+    content.replace(/\r\n/g, "\n"),
+  );
+  const headingPass = stripMarkdownSectionsByLinePattern(
+    commentPass.cleaned,
+    FORBIDDEN_HEADING_LINE_PATTERN,
+  );
+  const bulletPass = stripForbiddenNpcTableCardSecrets(
+    headingPass.cleaned,
+    lore.replace(/\r\n/g, "\n"),
+  );
+  const htmlPass = sanitizeHtmlInMarkdown(bulletPass.content);
+
+  let nextLore = appendUniqueLoreBlock(
+    bulletPass.lore,
+    "### Relocated GM Operational Notes",
+    commentPass.relocated,
+  );
+  for (const section of headingPass.relocated) {
+    if (!nextLore.includes(section)) {
+      nextLore = nextLore ? `${nextLore}\n\n${section}` : section;
+    }
+  }
+
+  const handedOut = splitTomeToPlayerHandout(
+    htmlPass.cleaned,
+    nextLore,
+    options,
+  );
+  return {
+    ...handedOut,
+    strippedAttributeValues: htmlPass.strippedAttributeValues,
+  };
+}
+
+/**
+ * General secrecy pass across all hydrated entity drafts: strips HTML comments,
+ * disallowed raw HTML tags and attributes, GM-only headings (`#`..`######`),
+ * and GM operational bullets/lists/explicit label lines from `content`,
+ * relocating secret sections into `lore`.
  */
 export function sanitizeHydratedContentAndLore(
   content: string,
   lore: string,
   options?: { opens?: string; hiddenTruth?: string },
 ): { content: string; lore: string } {
-  const normalizedContent = content.replace(/\r\n/g, "\n");
-  const normalizedLore = lore.replace(/\r\n/g, "\n");
-  const bulletPass = stripForbiddenNpcTableCardSecrets(
-    normalizedContent,
-    normalizedLore,
-  );
-  let workingContent = bulletPass.content;
-  const relocatedSections: string[] = [];
-
-  for (const heading of FORBIDDEN_HEADINGS) {
-    const stripped = stripMarkdownSection(workingContent, heading);
-    workingContent = stripped.cleaned;
-    if (stripped.extracted) {
-      relocatedSections.push(stripped.extracted);
-    }
-  }
-
-  let nextLore = bulletPass.lore;
-  for (const section of relocatedSections) {
-    if (!nextLore.includes(section)) {
-      nextLore = nextLore ? `${nextLore}\n\n${section}` : section;
-    }
-  }
-
-  return splitTomeToPlayerHandout(workingContent, nextLore, options);
-}
-
-/**
- * Collects sensitive GM-only phrases from the node and locked scenario truth.
- * Excludes short generic words or the node's own public title.
- */
-export function collectSensitiveTerms(
-  node: AdventureNode,
-  scenario?: { hiddenTruth?: string; midpointTurn?: string },
-): string[] {
-  const publicTitle = normalizeTextForComparison(node.data.title ?? "");
-  const publicSeedText = normalizeTextForComparison(
-    [
-      node.data.title,
-      node.data.role,
-      node.data.description,
-      node.data.summary,
-      node.data.relation,
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
-  const candidates = [
-    node.data.secret,
-    node.data.leverage,
-    node.data.dilemma,
-    node.data.agenda,
-    node.data.wants,
-    node.data.tactic,
-    node.data.hazard,
-    node.data.gatedBy,
-    node.data.climaxSetPiece,
-    node.data.hiddenTruth,
-    node.data.midpointTurn,
-    ...(node.data.escalationBeats ?? []),
-    node.data.horizon?.hook,
-    node.data.horizon?.stakes,
-    node.data.horizon?.gate,
-    node.data.horizon?.factionOwner,
-    scenario?.hiddenTruth,
-    scenario?.midpointTurn,
-  ];
-
-  const seen = new Set<string>();
-  const terms: string[] = [];
-  for (const raw of candidates) {
-    if (typeof raw !== "string") continue;
-    const normalized = normalizeTextForComparison(raw);
-    if (normalized.length < 2 || normalized === publicTitle) continue;
-    if (
-      normalized.length < 8 &&
-      (COMMON_SHORT_STOPWORDS.has(normalized) ||
-        matchesWholeTerm(publicSeedText, normalized))
-    ) {
-      continue;
-    }
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
-    terms.push(raw.trim());
-  }
-  return terms;
-}
-
-/**
- * Returns a list of leak findings if `content` contains GM-only markers or
- * verbatim sensitive terms from the scenario / node.
- */
-export function findPlayerContentLeaks(
-  content: string,
-  context: Pick<AdventureNodeHydrationContext, "sensitiveTerms">,
-): string[] {
-  const leaks: string[] = [];
-  const normalized = normalizeTextForComparison(content);
-
-  for (const marker of FORBIDDEN_CONTENT_MARKERS) {
-    if (normalized.includes(marker)) {
-      leaks.push(`Forbidden player-content marker: "${marker}"`);
-    }
-  }
-
-  if (FORBIDDEN_CONTENT_LABEL_REGEX.test(content)) {
-    leaks.push(
-      "Forbidden GM operational heading or bullet label in player content",
-    );
-  }
-
-  for (const term of context.sensitiveTerms) {
-    const normalizedTerm = normalizeTextForComparison(term);
-    if (!normalizedTerm) continue;
-    const leaked =
-      normalizedTerm.length >= 8
-        ? normalized.includes(normalizedTerm)
-        : matchesWholeTerm(normalized, normalizedTerm);
-    if (leaked) {
-      leaks.push(`Leaked GM-only field content: "${term.slice(0, 48)}"`);
-    }
-  }
-
-  return leaks;
-}
-
-/**
- * Throws if `content` contains any GM-only marker or sensitive term.
- */
-export function assertPlayerContentLeakFree(
-  content: string,
-  context: Pick<AdventureNodeHydrationContext, "sensitiveTerms">,
-): void {
-  const leaks = findPlayerContentLeaks(content, context);
-  if (leaks.length > 0) {
-    throw new Error(`Player content leak detected: ${leaks[0]}`);
-  }
-}
-
-/**
- * Extracts strictly player-visible visual cues from an AdventureNode and genre,
- * explicitly excluding `secret`, `leverage`, `dilemma`, `agenda`, `tactic`,
- * `hazard`, `gatedBy`, `hiddenTruth`, `midpointTurn`, and `lore`.
- */
-export function extractPlayerVisibleVisualCues(
-  node: AdventureNode,
-  genre: string,
-  themeId?: string,
-  extraCues: readonly string[] = [],
-): string[] {
-  const subjectType: "npc" | "monster" | "location" =
-    node.type === "location"
-      ? "location"
-      : node.type === "threat"
-        ? "monster"
-        : "npc";
-
-  const sensitiveSet = new Set(
-    collectSensitiveTerms(node).map((term) => normalizeTextForComparison(term)),
-  );
-  const publicWordTokens = [
-    node.data.role,
-    node.data.description,
-    node.data.summary,
-  ]
-    .filter((value): value is string => typeof value === "string")
-    .flatMap((text) =>
-      text
-        .toLowerCase()
-        .replace(/[^a-z0-9\s-]/g, " ")
-        .split(/[\s-]+/)
-        .filter((word) => word.length >= 3 && word.length <= 28),
-    );
-  const safeExtraCues = [...extraCues, ...publicWordTokens].filter((cue) => {
-    const norm = normalizeTextForComparison(cue);
-    if (!norm) return false;
-    for (const secret of sensitiveSet) {
-      if (secret.includes(norm) && norm.length >= 5) return false;
-    }
-    return true;
-  });
-
-  return sanitizePublicGeneratorCues({
-    type: subjectType,
-    curatedFields: [genre, themeId, node.type],
-    visualCues: safeExtraCues,
-    title: node.data.title,
-    generatedText: [node.data.summary, node.data.description],
-    allowSpaceToKebab: true,
-    limit: 12,
-  });
-}
-
-function artworkSubjectTypeForHydrationKind(
-  hydrationKind: AdventureHydrationKind,
-): "npc" | "creature" | "location" | null {
-  switch (hydrationKind) {
-    case "character":
-    case "villain":
-      return "npc";
-    case "creature":
-      return "creature";
-    case "location":
-      return "location";
-    case "faction":
-    case "item":
-    case "note":
-      return null;
-  }
-}
-
-/**
- * Resolves R2 catalogue `illustrationId` (for supported subject types when
- * `assets` are provided) and deterministic `silhouette` using strictly
- * player-visible cues and sanitized `content` (never `lore` or `secret`).
- */
-export function resolveAdventureNodeArtwork(input: {
-  hydrationKind: AdventureHydrationKind;
-  entityType: HydratedVaultEntityType;
-  entityKind?: string;
-  title: string;
-  labels: readonly string[];
-  content: string;
-  publicCues: readonly string[];
-  genre: string;
-  themeId?: string;
-  assets?: readonly ArtworkAsset[];
-  aliases?: ArtworkAliases;
-}): AdventureHydrationArtworkResult {
-  const artworkType = artworkSubjectTypeForHydrationKind(input.hydrationKind);
-  const theme = input.themeId?.trim() || input.genre;
-  let illustrationId: string | undefined;
-
-  if (artworkType && input.assets && input.assets.length > 0) {
-    const match = selectIllustration(
-      input.assets,
-      {
-        type: artworkType,
-        title: input.title,
-        seed: input.title,
-        labels: input.labels,
-        cues: input.publicCues,
-      },
-      theme,
-      input.aliases,
-    );
-    illustrationId = match?.id;
-  }
-
-  const silhouette = resolveEntitySilhouette(
-    {
-      type: input.entityType,
-      kind: input.entityKind,
-      title: input.title,
-      labels: input.labels,
-      content: input.content,
-    },
-    { worldTheme: theme },
-  ).id;
-
-  return {
-    ...(illustrationId ? { illustrationId } : {}),
-    silhouette,
-    publicCues: [...input.publicCues],
-  };
+  const { content: safeContent, lore: safeLore } =
+    sanitizeHydratedContentAndLoreWithMeta(content, lore, options);
+  return { content: safeContent, lore: safeLore };
 }

@@ -4,6 +4,7 @@ import {
   AdminArtworkAliasUpsertSchema,
   AdminArtworkPromptMetaSchema,
   AdminNpcVisualIdentityMetaSchema,
+  AdminNpcVisualIdentitySchema,
   ArtworkCueSlugSchema,
   ArtworkGenerateRequestSchema,
   ArtworkIdentityRequestSchema,
@@ -12,6 +13,7 @@ import {
   NON_NPC_PROMPT_VERSION,
   NPC_COLLECTION_SUMMARY_MAX_CHARS,
   NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS,
+  NPC_VISUAL_IDENTITY_MAX_BYTES,
   NPC_VISUAL_IDENTITY_PROMPT_VERSION,
   NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS,
   NonNpcPromptCandidateSchema,
@@ -217,7 +219,7 @@ describe("admin artwork contract", () => {
     ).toContain("Consistent scene lighting, cohesive fantasy palette.");
   });
 
-  it("validates ProposalIdentityContextSchema, promptVersion 1..7, and rejects PII/contradictions", () => {
+  it("validates ProposalIdentityContextSchema, promptVersion 1..9, and rejects PII/contradictions", () => {
     const unspecifiedList = {
       requirement: "unknown" as const,
       values: [],
@@ -250,11 +252,11 @@ describe("admin artwork contract", () => {
       apoloniaContext,
     );
 
-    expect(NPC_VISUAL_IDENTITY_PROMPT_VERSION).toBe(7);
+    expect(NPC_VISUAL_IDENTITY_PROMPT_VERSION).toBe(9);
     expect(NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS).toEqual([
-      1, 2, 3, 4, 5, 6, 7,
+      1, 2, 3, 4, 5, 6, 7, 8, 9,
     ]);
-    for (const version of [1, 2, 3, 4, 5, 6, 7] as const) {
+    for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
       expect(
         AdminNpcVisualIdentityMetaSchema.parse({
           schemaVersion: 1,
@@ -267,7 +269,7 @@ describe("admin artwork contract", () => {
     expect(
       AdminNpcVisualIdentityMetaSchema.safeParse({
         schemaVersion: 1,
-        promptVersion: 8,
+        promptVersion: 10,
         source: "llm",
         model: "luna-fast",
       }).success,
@@ -506,6 +508,93 @@ describe("admin artwork contract", () => {
           preferredCues: ["misty"],
         }).success,
       ).toBe(false);
+    }
+  });
+
+  it("allows multi-signal speciesTraits up to 240 chars within the 1,400-byte JSON budget while rejecting >240 chars", () => {
+    expect(NPC_VISUAL_IDENTITY_MAX_BYTES).toBe(1400);
+
+    // 184-char multi-signal ancestry description alongside rich face/attire fields (within 1,400-byte budget)
+    const richSpeciesTraits =
+      "clearly protruding ivory lower tusks curving over lower lip, heavy overhanging brow ridge, broad flattened nasal bridge, matte sage-green skin, and broad ruggedly flared ears";
+    expect(richSpeciesTraits.length).toBeGreaterThan(170);
+    expect(richSpeciesTraits.length).toBeLessThanOrEqual(240);
+
+    const richIdentity = {
+      apparentAge: "late thirties with battle-hardened bearing",
+      physique: "towering, heavily muscled broad-shouldered build",
+      presentation: "male",
+      faceMorphology:
+        "wide jutting square jaw, deep-set amber eyes beneath thick brow, broad scarred cheekbones, firm determined mouth and heavy neck",
+      hairAndGrooming:
+        "coarse black hair cropped tight along the temples with a braided iron-ringed crest",
+      complexionAndMarks:
+        "matte sage-green weathered skin with pale healed blade scars along the left jaw and collarbone",
+      attireAndAccessories:
+        "riveted boiled-leather brigandine over chainmail hauberk, weathered wool cloak clasped with bronze, iron-bossed belt",
+      speciesTraits: richSpeciesTraits,
+    };
+    expect(AdminNpcVisualIdentitySchema.parse(richIdentity).speciesTraits).toBe(
+      richSpeciesTraits,
+    );
+
+    // Payload exceeding the old 1,200-byte cap (1,208 bytes) now fits within the 1,400-byte budget
+    const nearBudgetIdentity = {
+      apparentAge: "a".repeat(60),
+      physique: "b".repeat(80),
+      presentation: "c".repeat(60),
+      faceMorphology: "d".repeat(160),
+      hairAndGrooming: "e".repeat(140),
+      complexionAndMarks: "f".repeat(140),
+      attireAndAccessories: "g".repeat(180),
+      speciesTraits: "h".repeat(240),
+    };
+    const nearBudgetBytes = new TextEncoder().encode(
+      JSON.stringify(nearBudgetIdentity),
+    ).length;
+    expect(nearBudgetBytes).toBeGreaterThan(1200);
+    expect(nearBudgetBytes).toBeLessThanOrEqual(1400);
+    expect(
+      AdminNpcVisualIdentitySchema.safeParse(nearBudgetIdentity).success,
+    ).toBe(true);
+
+    const exact240 = {
+      apparentAge: "mid thirties",
+      physique: "lean, poised build",
+      presentation: "female",
+      faceMorphology: "high sculpted cheekbones, silver-blue almond eyes",
+      hairAndGrooming: "sleek silver-white hair braided back",
+      complexionAndMarks: "smooth unweathered fair skin",
+      attireAndAccessories: "fine-woven silk robes with silver leaf clasps",
+      speciesTraits: "a".repeat(240),
+    };
+    expect(AdminNpcVisualIdentitySchema.safeParse(exact240).success).toBe(true);
+
+    const tooLongSpeciesTraits = AdminNpcVisualIdentitySchema.safeParse({
+      ...exact240,
+      speciesTraits: "a".repeat(241),
+    });
+    expect(tooLongSpeciesTraits.success).toBe(false);
+
+    const overByteBudget = AdminNpcVisualIdentitySchema.safeParse({
+      apparentAge: "é".repeat(60),
+      physique: "é".repeat(80),
+      presentation: "é".repeat(60),
+      faceMorphology: "é".repeat(160),
+      hairAndGrooming: "é".repeat(140),
+      complexionAndMarks: "é".repeat(140),
+      attireAndAccessories: "é".repeat(180),
+      speciesTraits: "é".repeat(240),
+    });
+    expect(overByteBudget.success).toBe(false);
+    if (!overByteBudget.success) {
+      expect(
+        overByteBudget.error.issues.some((issue) =>
+          issue.message.includes(
+            "Visual identity exceeds 1400-byte JSON budget",
+          ),
+        ),
+      ).toBe(true);
     }
   });
 });

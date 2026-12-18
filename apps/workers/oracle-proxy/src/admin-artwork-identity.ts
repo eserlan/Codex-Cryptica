@@ -210,7 +210,7 @@ function buildRepairMessages(
     },
     {
       role: "user",
-      content: `Your previous JSON failed portrait enrichment validation: ${issues.join("; ")}. Return a corrected JSON object with "prompt" (120-1,400 chars cohesive 3:4 portrait prose ending with "No text, watermarks, borders or UI.") and "identity" (under 1,200 bytes) matching all constraints.`,
+      content: `Your previous JSON failed portrait enrichment validation: ${issues.join("; ")}. Return a corrected JSON object with "prompt" (120-1,400 chars cohesive 3:4 portrait prose ending with "No text, watermarks, borders or UI.") and "identity" (under 1,400 bytes) matching all constraints.`,
     },
   ];
 }

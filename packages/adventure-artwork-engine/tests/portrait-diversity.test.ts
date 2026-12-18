@@ -5,6 +5,12 @@ import {
 } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
 import {
+  isNpcAgeCue,
+  isNpcDemographicCue,
+  normalizeArtworkCue,
+} from "../src/cues";
+import { projectPersonVisualCues } from "../src/person-visual-cues";
+import {
   PORTRAIT_AGES,
   PORTRAIT_CAMERA_ANGLES,
   PORTRAIT_EXPRESSIONS,
@@ -107,7 +113,15 @@ describe("portrait diversity engine", () => {
     expect(PORTRAIT_FRAMINGS.length).toBe(6);
     expect(PORTRAIT_CAMERA_ANGLES.length).toBe(5);
     expect(PORTRAIT_EXPRESSIONS.length).toBe(7);
-    expect(PORTRAIT_AGES.length).toBe(4);
+    expect(PORTRAIT_AGES.length).toBe(6);
+    expect(PORTRAIT_AGES.map((a) => [a.id, a.label, a.prompt])).toEqual([
+      ["child", "Child", "child"],
+      ["teen", "Teen", "teenager"],
+      ["young", "Young adult", "young adult"],
+      ["adult", "Adult", "adult in their thirties"],
+      ["middle-aged", "Middle-aged", "weathered middle-aged adult"],
+      ["aged", "Aged", "older silver-haired figure"],
+    ]);
     expect(PORTRAIT_PHYSIQUES.length).toBe(5);
     expect(PORTRAIT_GENDER_PRESENTATIONS.length).toBe(3);
     expect(PORTRAIT_LIGHTING_MOODS.length).toBe(6);
@@ -467,5 +481,213 @@ describe("portrait diversity engine", () => {
       seenAngles.add(plan.composition.cameraAngle);
     }
     expect(seenAngles).toEqual(new Set(angleIds));
+  });
+
+  it("normalizes age synonyms, prioritizes specific ages over adult, and excludes them from features", () => {
+    const cases: Array<{
+      tokens: string[];
+      expectedAge: string;
+    }> = [
+      { tokens: ["child"], expectedAge: "child" },
+      { tokens: ["kid"], expectedAge: "child" },
+      { tokens: ["street-child"], expectedAge: "child" },
+      { tokens: ["teen"], expectedAge: "teen" },
+      { tokens: ["teenager"], expectedAge: "teen" },
+      { tokens: ["adolescent"], expectedAge: "teen" },
+      { tokens: ["youth"], expectedAge: "teen" },
+      { tokens: ["young"], expectedAge: "young" },
+      { tokens: ["young-adult"], expectedAge: "young" },
+      { tokens: ["middle-aged"], expectedAge: "middle-aged" },
+      { tokens: ["middleaged"], expectedAge: "middle-aged" },
+      { tokens: ["aged"], expectedAge: "aged" },
+      { tokens: ["elder"], expectedAge: "aged" },
+      { tokens: ["elderly"], expectedAge: "aged" },
+      { tokens: ["old"], expectedAge: "aged" },
+      { tokens: ["ancient"], expectedAge: "aged" },
+      { tokens: ["senior"], expectedAge: "aged" },
+      { tokens: ["adult"], expectedAge: "adult" },
+      { tokens: ["adult", "elderly"], expectedAge: "aged" },
+      { tokens: ["adult", "young"], expectedAge: "young" },
+      { tokens: ["adult", "teen"], expectedAge: "teen" },
+      { tokens: ["adult", "kid"], expectedAge: "child" },
+    ];
+
+    for (const { tokens, expectedAge } of cases) {
+      const constraints = extractExplicitPortraitConstraints(
+        makeProposal({
+          genre: "fantasy",
+          archetype: "informant",
+          requiredPrimary: ["informant"],
+          requiredDemographic: tokens,
+          optionalCues: ["scarred"],
+        }),
+      );
+      expect(constraints.age).toBe(expectedAge);
+      expect(constraints.features).toEqual(["scarred"]);
+    }
+  });
+
+  it("excludes child and teen from random non-explicit rolls while supporting explicit cues and lockedAxes", () => {
+    for (const role of ["smith", "guard"] as const) {
+      for (let variantIndex = 0; variantIndex < 24; variantIndex += 1) {
+        const plan = planNpcPortraitComposition(
+          makeProposal({
+            key: `npc:fantasy:${role}:${role}:any`,
+            genre: "fantasy",
+            archetype: role,
+            requiredPrimary: [role],
+            requiredDemographic: [],
+          }),
+          { catalogue: seedArtwork, variantIndex },
+        );
+        expect(["child", "teen"]).not.toContain(plan.composition.age);
+      }
+    }
+
+    const explicitChild = formatNpcPortraitPrompt(
+      makeProposal({
+        key: "npc:fantasy:urchin:urchin:child",
+        genre: "fantasy",
+        archetype: "urchin",
+        requiredPrimary: ["urchin"],
+        requiredDemographic: ["child"],
+      }),
+      "child urchin",
+      { catalogue: seedArtwork },
+    );
+    expect(explicitChild.plan.composition.age).toBe("child");
+    expect(explicitChild.plan.clauses.age).toBeNull();
+    expect(
+      explicitChild.plan.chips.find((c) => c.axis === "age"),
+    ).toMatchObject({
+      value: "child",
+      label: "Child",
+    });
+
+    const explicitTeen = formatNpcPortraitPrompt(
+      makeProposal({
+        key: "npc:fantasy:rogue:rogue:teen",
+        genre: "fantasy",
+        archetype: "rogue",
+        requiredPrimary: ["rogue"],
+        requiredDemographic: [],
+        optionalCues: ["youth"],
+      }),
+      "teenage rogue",
+      { catalogue: seedArtwork },
+    );
+    expect(explicitTeen.plan.composition.age).toBe("teen");
+    expect(explicitTeen.plan.clauses.age).toBeNull();
+    expect(explicitTeen.plan.chips.find((c) => c.axis === "age")).toMatchObject(
+      {
+        value: "teen",
+        label: "Teen",
+      },
+    );
+
+    const lockedChild = formatNpcPortraitPrompt(
+      makeProposal({
+        key: "npc:fantasy:smith:smith:any",
+        genre: "fantasy",
+        archetype: "smith",
+        requiredPrimary: ["smith"],
+        requiredDemographic: [],
+      }),
+      "apprentice smith",
+      { catalogue: seedArtwork, lockedAxes: { age: "child" } },
+    );
+    expect(lockedChild.plan.composition.age).toBe("child");
+    expect(lockedChild.plan.clauses.age).toBe("child");
+    expect(lockedChild.prompt.toLowerCase()).toContain("child");
+    expect(lockedChild.plan.chips.find((c) => c.axis === "age")).toMatchObject({
+      value: "child",
+      label: "Child",
+    });
+
+    const lockedTeen = formatNpcPortraitPrompt(
+      makeProposal({
+        key: "npc:fantasy:guard:guard:any",
+        genre: "fantasy",
+        archetype: "guard",
+        requiredPrimary: ["guard"],
+        requiredDemographic: [],
+      }),
+      "watch guard",
+      { catalogue: seedArtwork, lockedAxes: { age: "teen" } },
+    );
+    expect(lockedTeen.plan.composition.age).toBe("teen");
+    expect(lockedTeen.plan.clauses.age).toBe("teenager");
+    expect(lockedTeen.prompt.toLowerCase()).toContain("teenager");
+    expect(lockedTeen.plan.chips.find((c) => c.axis === "age")).toMatchObject({
+      value: "teen",
+      label: "Teen",
+    });
+  });
+
+  it("buckets child and teen cleanly in collection coverage", () => {
+    const childAsset = makePublishedNpc("npc-fantasy-child-01", "fantasy", {
+      pose: "watchful-perch",
+      framing: "waist-up",
+      cameraAngle: "eye-level",
+      age: "child",
+    });
+    const teenAsset = makePublishedNpc("npc-fantasy-teen-01", "fantasy", {
+      pose: "mid-stride",
+      framing: "three-quarter",
+      cameraAngle: "low-angle",
+      age: "teen",
+    });
+    const legacyTeenAsset = {
+      ...structuredClone(npcTemplate),
+      id: "npc-fantasy-legacy-teen-01",
+      genres: ["fantasy" as const],
+      primaryCues: ["rogue"],
+      demographicCues: [],
+      alt: "A nimble teenager climbing a stone wall.",
+      provenance: {
+        ...npcTemplate.provenance,
+        prompt: "Painterly portrait of a nimble teenager climbing a wall.",
+        intendedComposition: undefined,
+      },
+    };
+    const coverage = inspectPortraitCollectionCoverage(
+      [childAsset, teenAsset, legacyTeenAsset],
+      "fantasy",
+    );
+    expect(coverage.ageCounts.child).toBe(1);
+    expect(coverage.ageCounts.teen).toBe(2);
+  });
+
+  it("recognizes child and teen as canonical NPC demographic age cues in cue normalization", () => {
+    expect(isNpcAgeCue("child")).toBe(true);
+    expect(isNpcAgeCue("teen")).toBe(true);
+    expect(isNpcDemographicCue("child")).toBe(true);
+    expect(isNpcDemographicCue("teen")).toBe(true);
+    expect(normalizeArtworkCue("child")).toBe("child");
+    expect(normalizeArtworkCue("kid")).toBe("child");
+    expect(normalizeArtworkCue("teen")).toBe("teen");
+    expect(normalizeArtworkCue("teenager")).toBe("teen");
+    expect(normalizeArtworkCue("adolescent")).toBe("teen");
+    expect(normalizeArtworkCue("youth")).toBe("teen");
+    expect(normalizeArtworkCue("young-adult")).toBe("young");
+    expect(normalizeArtworkCue("young adult")).toBe("young");
+    expect(normalizeArtworkCue("senior")).toBe("aged");
+    expect(
+      projectPersonVisualCues({ structuredCues: ["kid"] }).demographicCues,
+    ).toEqual(["child"]);
+    expect(
+      projectPersonVisualCues({ structuredCues: ["youth"] }).demographicCues,
+    ).toEqual(["teen"]);
+    expect(
+      projectPersonVisualCues({ structuredCues: ["young-adult"] })
+        .demographicCues,
+    ).toEqual(["young"]);
+    expect(
+      projectPersonVisualCues({ structuredCues: ["senior"] }).demographicCues,
+    ).toEqual(["aged"]);
+    expect(
+      projectPersonVisualCues({ structuredCues: ["middle-aged"] })
+        .demographicCues,
+    ).toEqual(["adult"]);
   });
 });

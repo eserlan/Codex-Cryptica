@@ -54,12 +54,12 @@ const cue = z
   .max(64);
 export const NPC_VISUAL_IDENTITY_SCHEMA_VERSION = 1 as const;
 export const NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS = [
-  1, 2, 3, 4, 5, 6, 7,
+  1, 2, 3, 4, 5, 6, 7, 8, 9,
 ] as const;
-export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 7 as const;
+export const NPC_VISUAL_IDENTITY_PROMPT_VERSION = 9 as const;
 export type NpcVisualIdentityPromptVersion =
   (typeof NPC_VISUAL_IDENTITY_SUPPORTED_PROMPT_VERSIONS)[number];
-export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1200;
+export const NPC_VISUAL_IDENTITY_MAX_BYTES = 1400;
 export const NPC_PORTRAIT_PROMPT_MIN_CHARS = 120;
 export const NPC_PORTRAIT_PROMPT_MAX_CHARS = 1400;
 export const NPC_PREVIOUS_IDENTITY_SUMMARY_MAX_CHARS = 400;
@@ -87,7 +87,7 @@ export const AdminNpcVisualIdentitySchema = z
     hairAndGrooming: identityField(140),
     complexionAndMarks: identityField(140),
     attireAndAccessories: identityField(180),
-    speciesTraits: identityField(120).optional(),
+    speciesTraits: identityField(240).optional(),
   })
   .strict()
   .superRefine((identity, ctx) => {
@@ -122,6 +122,8 @@ export const AdminNpcVisualIdentityMetaSchema = z
       z.literal(5),
       z.literal(6),
       z.literal(7),
+      z.literal(8),
+      z.literal(9),
     ]),
     ...adminArtworkMetaTrailerFields,
     fallbackDetails: z.array(z.string().min(1)).optional(),

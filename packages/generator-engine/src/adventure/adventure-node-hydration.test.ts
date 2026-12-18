@@ -38,6 +38,12 @@ function mkNode(
   };
 }
 
+const GM_CANARIES = {
+  secret: CANARY_SECRET,
+  leverage: CANARY_LEVERAGE,
+  dilemma: CANARY_DILEMMA,
+};
+
 function makeDetailedNodes(): AdventureNode[] {
   return [
     mkNode("node-loc-0", "location", {
@@ -56,17 +62,13 @@ function makeDetailedNodes(): AdventureNode[] {
       description: "Wears an oilskin coat and carries a brass barometer.",
       agenda: "Keep the northern lock sealed until dawn.",
       tactic: CANARY_TACTIC,
-      secret: CANARY_SECRET,
-      leverage: CANARY_LEVERAGE,
-      dilemma: CANARY_DILEMMA,
+      ...GM_CANARIES,
     }),
     mkNode("node-npc-1", "npc", {
       title: "The Salt-Veil Syndicate",
       role: "Smuggling Guild",
       description: "A dockside syndicate operating masked barges through fog.",
-      secret: CANARY_SECRET,
-      leverage: CANARY_LEVERAGE,
-      dilemma: CANARY_DILEMMA,
+      ...GM_CANARIES,
     }),
     mkNode("node-clue-0", "clue", {
       title: "Salt-Stained Customs Ledger",
@@ -218,34 +220,24 @@ describe("adventure-node-hydration", () => {
   });
 
   it("handles legacy situation and outcome nodes without invalid categories or secret leaks", () => {
-    const situationNode: AdventureNode = {
-      id: "node-sit",
-      type: "situation",
-      position: { x: 0, y: 0 },
-      data: {
-        title: "Flooded Quay Cold Open",
-        type: "situation",
-        summary: "Bell buoys clang through crimson fog.",
-        hiddenTruth: CANARY_TRUTH,
-        escalationBeats: ["Act II: Locks fail"],
-      },
-    };
-    const outcomeNode: AdventureNode = {
-      id: "node-out",
-      type: "outcome",
-      position: { x: 0, y: 0 },
-      data: {
-        title: "Harbour Saved",
-        type: "outcome",
-        description: "The sluice holds until high tide.",
-        secret: CANARY_SECRET,
-      },
-    };
+    const situationNode = mkNode("node-sit", "situation", {
+      title: "Flooded Quay Cold Open",
+      summary: "Bell buoys clang through crimson fog.",
+      hiddenTruth: CANARY_TRUTH,
+      escalationBeats: ["Act II: Locks fail"],
+    });
+    const outcomeNode = mkNode("node-out", "outcome", {
+      title: "Harbour Saved",
+      description: "The sluice holds until high tide.",
+      secret: CANARY_SECRET,
+    });
 
     const sitDraft = localDraftFor(situationNode, [situationNode]);
     expect(sitDraft.entityType).toBe("event");
     expect(sitDraft.content).not.toContain(CANARY_TRUTH);
     expect(sitDraft.lore).toContain(CANARY_TRUTH);
+    expect(sitDraft.lore).toContain("Act II: Locks fail");
+    expect(sitDraft.lore.match(/Act II: Locks fail/g)?.length ?? 0).toBe(1);
 
     const outDraft = localDraftFor(outcomeNode, [outcomeNode]);
     expect(outDraft.entityType).toBe("note");
@@ -390,16 +382,8 @@ describe("adventure-node-hydration", () => {
       "offline deterministic hydration",
     );
 
-    for (const badPayload of [
-      "null",
-      "[]",
-      "{}",
-      '{"content":"only"}',
-      "not json",
-    ]) {
-      expect(() =>
-        parseAdventureNodeHydrationResponse(badPayload, ctx),
-      ).toThrow();
+    for (const bad of ["null", "[]", "{}", '{"content":"only"}', "not json"]) {
+      expect(() => parseAdventureNodeHydrationResponse(bad, ctx)).toThrow();
     }
 
     const aiDisabledSpy = vi.fn(async () => "{}");
@@ -422,7 +406,7 @@ describe("adventure-node-hydration", () => {
     ).rejects.toThrow();
   });
 
-  it("blocks unexpanded Horizon sketches unless allowHorizon is true", async () => {
+  it("rejects unexpanded Horizon sketches regardless of caller options", async () => {
     const horizonNode = mkNode("node-horizon-1", "location", {
       title: "Outer Reef Lighthouse",
       horizon: { hook: "Signal flares blink out", stakes: "Ship runs aground" },
@@ -438,13 +422,15 @@ describe("adventure-node-hydration", () => {
     await expect(hydrateAdventureNodeDraft(ctx)).rejects.toThrow(
       AdventureHorizonGuardError,
     );
-    const allowed = await hydrateAdventureNodeDraft(ctx, {
-      allowHorizon: true,
-    });
-    expect(allowed.entityType).toBe("location");
+    await expect(
+      hydrateAdventureNodeDraft(ctx, {
+        useAI: true,
+        complete: async () => "{}",
+      }),
+    ).rejects.toThrow(AdventureHorizonGuardError);
   });
 
-  it("relocates Wants / Drive and rejects leaked wants or short exact secrets in AI responses", () => {
+  it("isolates hidden neighbors, strips reserved labels, and rejects metadata/short secret leaks", () => {
     const npc = mkNode("n-wants", "npc", {
       title: "Corvus Finch",
       role: "Harbour Clerk",
@@ -452,12 +438,22 @@ describe("adventure-node-hydration", () => {
       wants: "Smuggle Crown",
       secret: "Spy",
     });
+    const clue = mkNode("n-secret-clue", "clue", {
+      title: "Obsidian Tide Vault",
+    });
     const ctx = collectNodeHydrationContext({
       node: npc,
-      nodes: [npc],
-      edges: [],
+      nodes: [npc, clue],
+      edges: [
+        { id: "e-hc", source: npc.id, target: clue.id, type: "holds_clue" },
+      ],
       genre: "Gothic Horror",
     });
+    const promptText = buildAdventureNodeHydrationPrompt(ctx).userMessage;
+    const publicNeighborSection = promptText.split(
+      "INCIDENT GRAPH NEIGHBOURS (publicly observable links):",
+    )[1];
+    expect(publicNeighborSection).not.toContain("Obsidian Tide Vault");
 
     const sanitized = parseAdventureNodeHydrationResponse(
       JSON.stringify({
@@ -466,28 +462,176 @@ describe("adventure-node-hydration", () => {
         content:
           "### At a Glance\n- **Public Face**: Works behind an uncrowned iron scale.\n- **Wants / Drive**: Bribe the night watch",
         lore: "### GM Notes\n- **Secret**: Reports to the magistrate.",
+        labels: ["npc", "hidden", "revealed", "gm-only"],
       }),
       ctx,
     );
     expect(sanitized.aiFallback).toBe(false);
     expect(sanitized.content).not.toContain("Wants / Drive");
     expect(sanitized.lore).toContain("Bribe the night watch");
+    expect(sanitized.labels).toEqual(["npc", "adventure-canvas"]);
 
-    for (const leakedBody of [
-      "### Overview\nA neat clerk whose hidden aim is to Smuggle Crown.",
-      "### Overview\nEveryone suspects he is a Spy on the docks.",
-    ]) {
+    const badPayloads = [
+      { content: "### Overview\nHis hidden aim is to Smuggle Crown." },
+      { content: "### Overview\nEveryone suspects he is a Spy on the docks." },
+      { content: "### Overview\nGuards the Obsidian Tide Vault secretly." },
+      { title: "Corvus Finch (Spy)" },
+      { summary: "Clerk linked to Obsidian Tide Vault." },
+      { labels: ["npc", "Spy"] },
+    ];
+    for (const override of badPayloads) {
       expect(() =>
         parseAdventureNodeHydrationResponse(
           JSON.stringify({
             title: "Corvus Finch",
             summary: "Clerk",
-            content: leakedBody,
+            content: "### Overview\nHarbour official.",
             lore: "### GM Notes\n- **Secret**: Spy",
+            ...override,
           }),
           ctx,
         ),
       ).toThrow(/leak/i);
     }
+  });
+
+  it("preserves exact escalationBeats in lore across both AI and offline specialist hydration", async () => {
+    const villainNode = mkNode("n-villain-beats", "threat", {
+      title: "Lord Cassian Thorne",
+      role: "Port Magistrate",
+      description: "Commands the customs cutters from an ivory gallery.",
+      secret: CANARY_SECRET,
+      tactic: CANARY_TACTIC,
+      escalationBeats: [
+        "Act II: Customs cutters blockade the inner harbour",
+        "Act III: Tide-locks open onto the flooded archive",
+      ],
+    });
+    const ctx = collectNodeHydrationContext({
+      node: villainNode,
+      nodes: [villainNode],
+      edges: [],
+      genre: "Gothic Horror",
+      hiddenTruth: CANARY_TRUTH,
+      midpointTurn: CANARY_MIDPOINT,
+    });
+
+    const prompt = buildAdventureNodeHydrationPrompt(ctx);
+    const fullPrompt = `${prompt.systemInstruction}\n${prompt.userMessage}`;
+    for (const beat of villainNode.data.escalationBeats!) {
+      expect(fullPrompt).not.toContain(beat);
+    }
+    expect(fullPrompt).not.toContain(CANARY_SECRET);
+    expect(fullPrompt).not.toContain(CANARY_TRUTH);
+
+    const localDraft = planAdventureNodeHydrationLocal(ctx, {
+      artworkAssets: seedArtwork,
+    });
+    const aiDraft = await hydrateAdventureNodeDraft(ctx, {
+      useAI: true,
+      artworkAssets: seedArtwork,
+      complete: async () =>
+        JSON.stringify({
+          title: "Lord Cassian Thorne",
+          summary: "Magistrate commanding the ivory-trimmed customs gallery.",
+          content:
+            "### Reputation & Presence\nRules the customs fleet with crisp punctuality.",
+          lore: "### GM Notes\nWatches the outer beacon.",
+          labels: ["villain"],
+          publicCues: ["magistrate", "harbour"],
+        }),
+    });
+
+    for (const draft of [localDraft, aiDraft]) {
+      expect(draft.lore).toContain(
+        "Act II: Customs cutters blockade the inner harbour",
+      );
+      expect(draft.lore).toContain(
+        "Act III: Tide-locks open onto the flooded archive",
+      );
+      expect(draft.lore).toContain(CANARY_SECRET);
+      expect(draft.content).not.toContain("Customs cutters blockade");
+      expect(draft.content).not.toContain("flooded archive");
+    }
+  });
+
+  it("enforces 3-10 bounded publicCues across empty, under-minimum, and over-limit responses", async () => {
+    const terseNode = mkNode("n-terse-cue", "clue", {
+      title: "Seal",
+    });
+    const terseCtx = collectNodeHydrationContext({
+      node: terseNode,
+      nodes: [terseNode],
+      edges: [],
+      genre: "",
+    });
+
+    const emptyCueDraft = parseAdventureNodeHydrationResponse(
+      JSON.stringify({
+        title: "Seal",
+        summary: "A plain wax impression.",
+        content: "### Physical Form\nStamped wax mark.",
+        lore: "### GM Notes\nFound under the lintel.",
+        publicCues: [],
+      }),
+      terseCtx,
+    );
+    expect(emptyCueDraft.publicCues.length).toBeGreaterThanOrEqual(3);
+    expect(emptyCueDraft.publicCues.length).toBeLessThanOrEqual(10);
+
+    const underMinDraft = await hydrateAdventureNodeDraft(terseCtx, {
+      useAI: true,
+      complete: async () =>
+        JSON.stringify({
+          title: "Seal",
+          summary: "A plain wax impression.",
+          content: "### Physical Form\nStamped wax mark.",
+          lore: "### GM Notes\nFound under the lintel.",
+          publicCues: ["brass", "123", "!!!"],
+        }),
+    });
+    expect(underMinDraft.publicCues.length).toBeGreaterThanOrEqual(3);
+    expect(underMinDraft.publicCues.length).toBeLessThanOrEqual(10);
+
+    const overLimitCues = [
+      "lantern",
+      "oilskin",
+      "harbour",
+      "barometer",
+      "pier",
+      "rope",
+      "anchor",
+      "brass",
+      "fog",
+      "stone",
+      "slate",
+      "timber",
+      "bell",
+      "chain",
+    ];
+    const richNode = mkNode("n-rich-cue", "npc", {
+      title: "Warden Maren",
+      role: "Harbour Watchman",
+      description: "Carries a brass storm-lantern along the sea wall.",
+    });
+    const richCtx = collectNodeHydrationContext({
+      node: richNode,
+      nodes: [richNode],
+      edges: [],
+      genre: "Gothic Horror",
+      themeId: "horror",
+    });
+    const overLimitDraft = parseAdventureNodeHydrationResponse(
+      JSON.stringify({
+        title: "Warden Maren",
+        summary: "Watchman on the sea wall.",
+        content: "### At a Glance\nPatrols the pier at dusk.",
+        lore: "### GM Notes\nHolds the gate ledger.",
+        publicCues: overLimitCues,
+      }),
+      richCtx,
+      { artworkAssets: seedArtwork },
+    );
+    expect(overLimitDraft.publicCues.length).toBe(10);
   });
 });

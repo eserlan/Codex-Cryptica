@@ -5,6 +5,7 @@ export * from "./adventure-flow-layout";
 export * from "./adventure-scale";
 export * from "./adventure-scenario-graph";
 export * from "./adventure-scenario-types";
+export * from "./adventure-play-state";
 export { buildScenarioDocumentFromStages } from "./adventure-scenario-doc";
 export { renderAdventureScenarioToOutput } from "./adventure-scenario-renderer";
 export {
@@ -23,30 +24,47 @@ export { ADVENTURE_GENRE_TABLES, byGenre } from "./genres";
 export type { AdventureGenreTables } from "./genre-types";
 export * from "./adventure-node-hydration-types";
 export {
+  collectHiddenNeighborTitles,
+  isConfidentialAdventureEdge,
+  isNeighborPlayerVisible,
+  partitionAdventureNeighborsByPlayerVisibility,
+  resolveAdventureNodeDefaultVisibility,
+  resolveAdventureNodeEffectiveVisibility,
+  sanitizeHydratedLabels,
+} from "./adventure-node-hydration-visibility";
+export {
   assertPlayerContentLeakFree,
   collectSensitiveTerms,
-  extractPlayerVisibleVisualCues,
   findPlayerContentLeaks,
-  resolveAdventureNodeArtwork,
+} from "./adventure-node-hydration-leak-guard";
+export {
   sanitizeHydratedContentAndLore,
   splitTomeToPlayerHandout,
   stripForbiddenNpcTableCardSecrets,
 } from "./adventure-node-hydration-secrecy";
 export {
+  assertPlayerCuesLeakFree,
+  extractPlayerVisibleVisualCues,
+  resolveAdventureNodeArtwork,
+  type CueContextFilterInput,
+} from "./adventure-node-hydration-artwork";
+export {
   buildSafePlayerCampaignContext,
   createSeededRng,
-  planAdventureNodeHydrationLocal,
   resolveGenreLabel,
   resolveVaultTargetForHydrationKind,
-} from "./adventure-node-hydration-fallback";
+} from "./adventure-node-hydration-finalize";
+export { planAdventureNodeHydrationLocal } from "./adventure-node-hydration-fallback";
+export {
+  buildAdventureNodeHydrationPrompt,
+  parseAdventureNodeHydrationResponse,
+} from "./adventure-node-hydration-prompts";
 export {
   AdventureHorizonGuardError,
-  buildAdventureNodeHydrationPrompt,
   collectNodeHydrationContext,
   hydrateAdventureNodeDraft,
   inferAdventureHydrationKind,
   isAdventureNodeHydratable,
-  parseAdventureNodeHydrationResponse,
 } from "./adventure-node-hydration";
 export {
   buildVaultConnectionDedupeKey,

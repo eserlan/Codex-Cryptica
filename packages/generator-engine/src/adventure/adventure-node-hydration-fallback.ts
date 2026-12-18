@@ -1,5 +1,5 @@
 /**
- * Deterministic Offline Hydration Builders for Adventure Canvas Nodes (#6026).
+ * Deterministic Offline Specialist Builders for Adventure Canvas Nodes (#6026).
  */
 
 import type { PublicGeneratorOutput } from "../public-generator-types";
@@ -11,177 +11,19 @@ import { generateSettlementLocal } from "../public-settlement";
 import { generateTomeLocal } from "../public-tome";
 import { generateVillainLocal } from "../public-villain";
 import type { Rng } from "../random-utils";
-import {
-  resolveHorrorVampireThemeAlias,
-  themeIdToLabel,
-} from "../theme-id-labels";
 import type { AdventureHydrationKind } from "./adventure-graph-types";
 import {
-  assertPlayerContentLeakFree,
-  extractPlayerVisibleVisualCues,
-  resolveAdventureNodeArtwork,
-  sanitizeHydratedContentAndLore,
-} from "./adventure-node-hydration-secrecy";
+  TOME_CLUE_CUE_PATTERN,
+  buildSafePlayerCampaignContext,
+  createSeededRng,
+  finalizeHydratedDraft,
+  resolveGenreLabel,
+} from "./adventure-node-hydration-finalize";
 import type {
   AdventureNodeHydrationContext,
   HydrateAdventureNodeOptions,
   HydratedAdventureEntityDraft,
-  HydratedVaultEntityType,
 } from "./adventure-node-hydration-types";
-
-const TOME_CLUE_CUE_PATTERN =
-  /\b(?:tome|book|codex|grimoire|journal|diary|ledger|chronicle|register|manuscript|folio|treatise)\b/i;
-const DUNGEON_LOCATION_CUE_PATTERN =
-  /\b(?:dungeon|delve|crypt|catacomb|vault|ruin|ruins|sanctum|tomb|barrow|bunker|facility|cavern|sewer|lair|mine|citadel|keep)\b/i;
-
-const HYDRATION_VAULT_TARGETS: Record<
-  Exclude<AdventureHydrationKind, "location">,
-  {
-    entityType: HydratedVaultEntityType;
-    kind?: string;
-    defaultVisibility: "visible" | "hidden";
-  }
-> = {
-  character: { entityType: "character", defaultVisibility: "visible" },
-  faction: { entityType: "faction", defaultVisibility: "visible" },
-  villain: {
-    entityType: "character",
-    kind: "villain",
-    defaultVisibility: "hidden",
-  },
-  creature: {
-    entityType: "creature",
-    kind: "creature",
-    defaultVisibility: "hidden",
-  },
-  item: {
-    entityType: "item",
-    kind: "clue-handout",
-    defaultVisibility: "hidden",
-  },
-  note: {
-    entityType: "note",
-    kind: "clue-handout",
-    defaultVisibility: "hidden",
-  },
-};
-
-export function createSeededRng(seedKey: string): Rng {
-  let hash = 2166136261;
-  for (let i = 0; i < seedKey.length; i++) {
-    hash ^= seedKey.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  let state = hash >>> 0 || 1;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function resolveGenreLabel(genre: string, themeId?: string): string {
-  const normalizedTheme = themeId?.trim().toLowerCase();
-  if (normalizedTheme && Object.hasOwn(themeIdToLabel, normalizedTheme)) {
-    return themeIdToLabel[normalizedTheme]!;
-  }
-  const trimmedGenre = genre.trim();
-  return trimmedGenre
-    ? resolveHorrorVampireThemeAlias(trimmedGenre)
-    : "Classic Fantasy";
-}
-
-export function buildSafePlayerCampaignContext(
-  context: AdventureNodeHydrationContext,
-): string {
-  const parts: string[] = [];
-  if (context.scenarioTitle) parts.push(`Scenario: ${context.scenarioTitle}.`);
-  const lead = context.node.data.description ?? context.node.data.summary;
-  if (lead) parts.push(lead);
-  const publicLinks = context.neighbors
-    .filter((n) => n.relation !== "requires" && n.relation !== "holds_clue")
-    .map((n) => `${n.title} (${n.relation.replace(/_/g, " ")})`)
-    .slice(0, 4);
-  if (publicLinks.length > 0) {
-    parts.push(`Connected elements: ${publicLinks.join(", ")}.`);
-  }
-  return parts.join(" ").trim();
-}
-
-function buildGmOperationalLore(
-  context: AdventureNodeHydrationContext,
-): string {
-  const d = context.node.data;
-  const opensEdges = context.neighbors
-    .filter((n) => n.relation === "requires" || n.relation === "holds_clue")
-    .map((n) => `${n.title} (${n.relation})`)
-    .join("; ");
-  const neighborLines = context.neighbors
-    .map(
-      (n) =>
-        `${n.direction === "outgoing" ? "->" : "<-"} ${n.title} [${n.relation}]`,
-    )
-    .join("; ");
-
-  const rows: ReadonlyArray<readonly [string, string | undefined]> = [
-    ["Scenario Role", d.role],
-    ["Wants / Drive", d.wants],
-    ["Agenda", d.agenda],
-    ["Active Move", d.tactic],
-    ["Secret", d.secret],
-    ["Leverage", d.leverage],
-    ["Dilemma", d.dilemma],
-    ["Set-Piece / Hazard", d.hazard],
-    ["Gated By", d.gatedBy],
-    ["Climax Set-Piece", d.climaxSetPiece],
-    ["Unlocks / Opens", opensEdges || undefined],
-    ["Scenario Hidden Truth", context.hiddenTruth],
-    ["Midpoint Turn Tie-In", context.midpointTurn],
-    ["Graph Neighbours", neighborLines || undefined],
-  ];
-
-  const lines = rows
-    .filter((entry): entry is readonly [string, string] => Boolean(entry[1]))
-    .map(([label, value]) => `- **${label}**: ${value}`);
-  return lines.length > 0
-    ? `### Adventure Canvas GM Reference\n${lines.join("\n")}`
-    : "";
-}
-
-export function resolveVaultTargetForHydrationKind(
-  nodeType: AdventureNodeHydrationContext["node"]["type"],
-  hydrationKind: AdventureHydrationKind,
-  canLaunchDungeon?: boolean,
-  title = "",
-  description = "",
-): {
-  entityType: HydratedVaultEntityType;
-  kind?: string;
-  defaultVisibility: "visible" | "hidden";
-} {
-  if (nodeType === "situation") {
-    return {
-      entityType: "event",
-      kind: "situation",
-      defaultVisibility: "visible",
-    };
-  }
-  if (nodeType === "outcome") {
-    return { entityType: "note", kind: "outcome", defaultVisibility: "hidden" };
-  }
-  if (hydrationKind === "location") {
-    const isDungeon =
-      Boolean(canLaunchDungeon) ||
-      DUNGEON_LOCATION_CUE_PATTERN.test(`${title} ${description}`);
-    return {
-      entityType: "location",
-      kind: isDungeon ? "dungeon" : "location",
-      defaultVisibility: "visible",
-    };
-  }
-  return HYDRATION_VAULT_TARGETS[hydrationKind];
-}
 
 interface SpecialtyBody {
   summary: string;
@@ -326,96 +168,6 @@ const LOCAL_SPECIALTY_BUILDERS: Record<
 };
 
 /**
- * Shared secrecy verification, artwork matching, and draft assembly used by
- * both AI parsing and deterministic offline hydration.
- */
-export function finalizeHydratedDraft(input: {
-  context: AdventureNodeHydrationContext;
-  title: string;
-  summary: string;
-  rawContent: string;
-  rawLore: string;
-  labels: string[];
-  extraCues?: readonly string[];
-  aiFallback: boolean;
-  options?: Pick<
-    HydrateAdventureNodeOptions,
-    "visibilityOverride" | "artworkAssets" | "artworkAliases"
-  >;
-}): HydratedAdventureEntityDraft {
-  const { context, title, summary, rawContent, rawLore, labels, options } =
-    input;
-  const opensNeighbor = context.neighbors.find(
-    (n) => n.relation === "requires",
-  );
-  const sanitized = sanitizeHydratedContentAndLore(rawContent, rawLore, {
-    opens: opensNeighbor?.title,
-    hiddenTruth: context.hiddenTruth,
-  });
-
-  if (!sanitized.content.trim()) {
-    throw new Error(
-      "Player-safe hydrated content is empty after secrecy sanitation.",
-    );
-  }
-
-  assertPlayerContentLeakFree(sanitized.content, context);
-
-  const target = resolveVaultTargetForHydrationKind(
-    context.node.type,
-    context.hydrationKind,
-    context.node.data.canLaunchDungeon,
-    title,
-    context.node.data.description,
-  );
-  const genreLabel = resolveGenreLabel(context.genre, context.themeId);
-  const publicCues = extractPlayerVisibleVisualCues(
-    context.node,
-    genreLabel,
-    context.themeId,
-    input.extraCues,
-  );
-  const artwork = resolveAdventureNodeArtwork({
-    hydrationKind: context.hydrationKind,
-    entityType: target.entityType,
-    entityKind: target.kind,
-    title,
-    labels,
-    content: sanitized.content,
-    publicCues,
-    genre: genreLabel,
-    themeId: context.themeId,
-    assets: options?.artworkAssets,
-    aliases: options?.artworkAliases,
-  });
-
-  const visibility =
-    options?.visibilityOverride ??
-    context.node.data.hydratedVisibility ??
-    target.defaultVisibility;
-
-  return {
-    nodeId: context.node.id,
-    hydrationKind: context.hydrationKind,
-    entityType: target.entityType,
-    ...(target.kind ? { kind: target.kind } : {}),
-    visibility,
-    title,
-    summary,
-    content: sanitized.content,
-    lore: sanitized.lore,
-    labels: [...new Set([...labels, "adventure-canvas"])],
-    publicCues: artwork.publicCues,
-    ...(artwork.illustrationId
-      ? { illustrationId: artwork.illustrationId }
-      : {}),
-    silhouette: artwork.silhouette,
-    aiFallback: input.aiFallback,
-    warnings: [],
-  };
-}
-
-/**
  * Deterministic offline planner producing a secrecy-split, artwork-matched
  * Vault entity draft from an AdventureNode and its scenario context.
  */
@@ -445,16 +197,12 @@ export function planAdventureNodeHydrationLocal(
           rng,
         );
 
-  const combinedLore = [built.lore, buildGmOperationalLore(context)]
-    .filter(Boolean)
-    .join("\n\n");
-
   return finalizeHydratedDraft({
     context,
     title,
     summary: built.summary,
     rawContent: built.content,
-    rawLore: combinedLore,
+    rawLore: built.lore,
     labels: built.labels,
     aiFallback: true,
     options,
