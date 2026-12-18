@@ -117,6 +117,7 @@ function parseRawBeat(
     [cleanLine(rec.trigger), cleanLine(rec.consequence)]
       .filter(Boolean)
       .join(" -> ") || cleanLine(rec.summary);
+  if (!summary) return null;
   const act = asValidAct(rec.act);
   return { index, phase, summary, ...(act ? { act } : {}) };
 }

@@ -153,6 +153,27 @@ describe("adventure-play-state", () => {
         [],
       );
     });
+
+    it("ignores object beats with no non-empty trigger, consequence, or summary and clamps step to 0", () => {
+      const scenarioCanvas = {
+        metadata: {
+          adventureScenario: {
+            escalationBeats: [{}],
+          },
+        },
+        nodes: [],
+      };
+      const beats = resolveCanvasEscalationBeats(scenarioCanvas);
+      expect(beats).toEqual([]);
+      expect(clampEscalationStep(1, beats.length)).toBe(0);
+      expect(
+        synthesizeCanvasPlayStateBrief({
+          nodes: [],
+          escalationStep: 1,
+          escalationBeats: [{}],
+        }),
+      ).toBe("");
+    });
   });
 
   describe("synthesizeCanvasPlayStateBrief", () => {
