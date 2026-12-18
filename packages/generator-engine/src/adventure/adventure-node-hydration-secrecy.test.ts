@@ -811,4 +811,60 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
       ).toThrow(/leak/i);
     }
   });
+
+  it("detects unquoted single-token secret HTML attributes and structurally strips raw HTML attributes and unsafe tags", async () => {
+    const npc = mkNode("n-attr-unquoted", "npc", {
+      title: "Maren Holt",
+      role: "Harbour Clerk",
+      description: "Checks shipping manifests at dawn.",
+      secret: "VANCE",
+      leverage: "KRAKEN_NEST",
+    });
+    const ctx = collectNodeHydrationContext({
+      node: npc,
+      nodes: [npc],
+      edges: [],
+      genre: "Gothic Horror",
+    });
+
+    const unquotedPayloads = [
+      "### Public Face\nQuiet helper <span title=VANCE>assistant</span>.",
+      "### Public Face\nQuiet helper <span title=VANCE/>assistant.",
+      "### Public Face\nQuiet helper <div data-note=KRAKEN_NEST>assistant</div>.",
+      "### Public Face\nQuiet helper <https://example.test/VANCE>.",
+    ];
+    for (const content of unquotedPayloads) {
+      expect(findPlayerContentLeaks(content, ctx).length).toBeGreaterThan(0);
+
+      const payload = JSON.stringify({
+        title: "Maren Holt",
+        summary: "Harbour clerk.",
+        content,
+        lore: "### GM Notes\nBase note.",
+      });
+      expect(() => parseAdventureNodeHydrationResponse(payload, ctx)).toThrow(
+        /leak/i,
+      );
+
+      const fallbackDraft = await hydrateAdventureNodeDraft(ctx, {
+        useAI: true,
+        complete: async () => payload,
+      });
+      expect(fallbackDraft.aiFallback).toBe(true);
+      expect(fallbackDraft.content).not.toContain("VANCE");
+      expect(fallbackDraft.content).not.toContain("KRAKEN_NEST");
+    }
+
+    const sanitizedUnlisted = sanitizeHydratedContentAndLore(
+      '### Public Face\n<span title=UNLISTED_HOVER>Quiet</span> <div data-secret="bar">clerk</div><img src=x alt=VANCE><script>leak()</script>.',
+      "",
+    );
+    expect(sanitizedUnlisted.content).toBe(
+      "### Public Face\n<span>Quiet</span> clerk.",
+    );
+    expect(sanitizedUnlisted.content).not.toContain("title=");
+    expect(sanitizedUnlisted.content).not.toContain("data-secret=");
+    expect(sanitizedUnlisted.content).not.toContain("<script");
+    expect(sanitizedUnlisted.content).not.toContain("<img");
+  });
 });

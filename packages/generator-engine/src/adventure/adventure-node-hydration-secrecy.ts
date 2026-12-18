@@ -2,6 +2,7 @@
  * GM Secret Extraction & Sanitation for Adventure Canvas Node Hydration (#6026).
  */
 
+import { sanitizeHtmlInMarkdown } from "./adventure-node-hydration-html";
 import {
   appendUniqueLoreBlock,
   leadingWhitespaceCount,
@@ -176,15 +177,14 @@ export function splitTomeToPlayerHandout(
 }
 
 /**
- * General secrecy pass across all hydrated entity drafts: strips HTML comments,
- * GM-only headings (`#`..`######`), and GM operational bullets/lists/explicit
- * label lines from `content` and relocates them into `lore`.
+ * General secrecy pass returning sanitized `content`, relocated `lore`, and
+ * any stripped HTML attribute values so callers can reject attribute smuggling.
  */
-export function sanitizeHydratedContentAndLore(
+export function sanitizeHydratedContentAndLoreWithMeta(
   content: string,
   lore: string,
   options?: { opens?: string; hiddenTruth?: string },
-): { content: string; lore: string } {
+): { content: string; lore: string; strippedAttributeValues: string[] } {
   const commentPass = stripAndCollectHtmlComments(
     content.replace(/\r\n/g, "\n"),
   );
@@ -196,6 +196,7 @@ export function sanitizeHydratedContentAndLore(
     headingPass.cleaned,
     lore.replace(/\r\n/g, "\n"),
   );
+  const htmlPass = sanitizeHtmlInMarkdown(bulletPass.content);
 
   let nextLore = appendUniqueLoreBlock(
     bulletPass.lore,
@@ -208,5 +209,29 @@ export function sanitizeHydratedContentAndLore(
     }
   }
 
-  return splitTomeToPlayerHandout(bulletPass.content, nextLore, options);
+  const handedOut = splitTomeToPlayerHandout(
+    htmlPass.cleaned,
+    nextLore,
+    options,
+  );
+  return {
+    ...handedOut,
+    strippedAttributeValues: htmlPass.strippedAttributeValues,
+  };
+}
+
+/**
+ * General secrecy pass across all hydrated entity drafts: strips HTML comments,
+ * disallowed raw HTML tags and attributes, GM-only headings (`#`..`######`),
+ * and GM operational bullets/lists/explicit label lines from `content`,
+ * relocating secret sections into `lore`.
+ */
+export function sanitizeHydratedContentAndLore(
+  content: string,
+  lore: string,
+  options?: { opens?: string; hiddenTruth?: string },
+): { content: string; lore: string } {
+  const { content: safeContent, lore: safeLore } =
+    sanitizeHydratedContentAndLoreWithMeta(content, lore, options);
+  return { content: safeContent, lore: safeLore };
 }

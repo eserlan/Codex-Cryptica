@@ -4,6 +4,7 @@
  */
 
 import type { AdventureNode } from "./adventure-graph-types";
+import { decodeHtmlEntities } from "./adventure-node-hydration-html";
 import {
   FORBIDDEN_CONTENT_LABEL_REGEX,
   FORBIDDEN_INLINE_FORMATTED_LABEL_REGEX,
@@ -11,7 +12,6 @@ import {
 } from "./adventure-node-hydration-secrecy";
 import {
   HTML_COMMENT_REGEX,
-  decodeHtmlEntities,
   extractHiddenAttributeAndUrlText,
   matchesWholeTerm,
   normalizeTextForComparison,

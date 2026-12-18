@@ -3,18 +3,11 @@
  * Hydration Secrecy Sanitation (#6026).
  */
 
+import { extractHtmlAttributeAndAutolinkValues } from "./adventure-node-hydration-html";
+
 export const HTML_COMMENT_REGEX = /<!--([\s\S]*?)(?:-->|$)/g;
 const STANDALONE_HTML_COMMENT_LINE_REGEX =
   /^[ \t]*<!--([\s\S]*?)(?:-->|$)[ \t]*$/gm;
-
-const NAMED_HTML_ENTITIES: Record<string, string> = {
-  nbsp: " ",
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-};
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -37,26 +30,7 @@ export function leadingWhitespaceCount(line: string): number {
   return match ? match[0].length : 0;
 }
 
-function decodeCodePoint(raw: string, radix: number, fallback: string): string {
-  const codePoint = Number.parseInt(raw, radix);
-  return codePoint > 0 && codePoint <= 0x10ffff
-    ? String.fromCodePoint(codePoint)
-    : fallback;
-}
-
-export function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(
-      /&(nbsp|amp|lt|gt|quot|apos);/gi,
-      (_match, name: string) => NAMED_HTML_ENTITIES[name.toLowerCase()] ?? " ",
-    )
-    .replace(/&#(\d+);/g, (match, dec: string) =>
-      decodeCodePoint(dec, 10, match),
-    )
-    .replace(/&#x([0-9a-f]+);/gi, (match, hex: string) =>
-      decodeCodePoint(hex, 16, match),
-    );
-}
+import { decodeHtmlEntities } from "./adventure-node-hydration-html";
 
 function htmlHeadingToMarkdown(level: string, inner: string): string {
   const hashes = "#".repeat(Number(level));
@@ -107,16 +81,20 @@ export function unwrapHtmlCommentsForScan(text: string): string {
 
 export function extractHiddenAttributeAndUrlText(decoded: string): string {
   const parts: string[] = [];
+  const pushToken = (raw: string | undefined) => {
+    const trimmed = raw?.trim();
+    if (!trimmed) return;
+    parts.push(trimmed);
+    const spaced = trimmed.replace(/[-_/]+/g, " ").trim();
+    if (spaced !== trimmed) parts.push(spaced);
+  };
+  for (const attrOrAutolink of extractHtmlAttributeAndAutolinkValues(decoded)) {
+    pushToken(attrOrAutolink);
+  }
   for (const match of decoded.matchAll(
-    /=\s*(?:"([^"]*)"|'([^']*)')|!?\[[^\]]*\]\(([^)]*)\)|^\s*\[[^\]]+\]:\s*(.+)$|^\s*(?:`{3,}|~{3,})([^\n]+)$/gm,
+    /!?\[[^\]]*\]\(([^)]*)\)|^\s*\[[^\]]+\]:\s*(.+)$|^\s*(?:`{3,}|~{3,})([^\n]+)$/gm,
   )) {
-    const value = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5];
-    const trimmed = value?.trim();
-    if (trimmed) {
-      parts.push(trimmed);
-      const spaced = trimmed.replace(/[-_/]+/g, " ").trim();
-      if (spaced !== trimmed) parts.push(spaced);
-    }
+    pushToken(match[1] ?? match[2] ?? match[3]);
   }
   return parts.join(" ");
 }

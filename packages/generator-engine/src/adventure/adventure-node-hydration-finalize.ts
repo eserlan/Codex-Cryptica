@@ -18,7 +18,7 @@ import {
   assertPlayerContentLeakFree,
   resolveEffectiveSensitiveTerms,
 } from "./adventure-node-hydration-leak-guard";
-import { sanitizeHydratedContentAndLore } from "./adventure-node-hydration-secrecy";
+import { sanitizeHydratedContentAndLoreWithMeta } from "./adventure-node-hydration-secrecy";
 import type {
   AdventureNodeHydrationContext,
   HydrateAdventureNodeOptions,
@@ -253,10 +253,14 @@ export function finalizeHydratedDraft(input: {
   const opensNeighbor = effectiveContext.neighbors.find(
     (n) => n.relation === "requires",
   );
-  const sanitized = sanitizeHydratedContentAndLore(rawContent, rawLore, {
-    opens: opensNeighbor?.title,
-    hiddenTruth: effectiveContext.hiddenTruth,
-  });
+  const sanitized = sanitizeHydratedContentAndLoreWithMeta(
+    rawContent,
+    rawLore,
+    {
+      opens: opensNeighbor?.title,
+      hiddenTruth: effectiveContext.hiddenTruth,
+    },
+  );
 
   if (!sanitized.content.trim()) {
     throw new Error(
@@ -265,6 +269,12 @@ export function finalizeHydratedDraft(input: {
   }
 
   assertPlayerContentLeakFree(sanitized.content, effectiveContext);
+  if (sanitized.strippedAttributeValues.length > 0) {
+    assertPlayerContentLeakFree(
+      sanitized.strippedAttributeValues.join(" "),
+      effectiveContext,
+    );
+  }
   assertPlayerContentLeakFree(title, effectiveContext);
   assertPlayerContentLeakFree(summary, effectiveContext);
   if (labels.length > 0) {
