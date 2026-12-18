@@ -195,6 +195,37 @@ describe("AdventureCanvasPlayHud (#6028)", () => {
     expect(expansion.abort).not.toHaveBeenCalled();
   });
 
+  it("leaves Escape to a modal on top, keeping the brief and any expansion", async () => {
+    const expansion = makeExpansion({ isExpanding: true });
+    render(AdventureCanvasPlayHud, {
+      props: { clock: makeClock(), expansion },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Prep Next Act/ }),
+    );
+    const modal = document.createElement("div");
+    modal.setAttribute("aria-modal", "true");
+    document.body.appendChild(modal);
+    try {
+      await fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.getByTestId("adventure-next-act-popover")).toBeTruthy();
+      expect(expansion.abort).not.toHaveBeenCalled();
+    } finally {
+      modal.remove();
+    }
+  });
+
+  it("announces the step and its beat in one live region", () => {
+    render(AdventureCanvasPlayHud, {
+      props: { clock: makeClock(), expansion: makeExpansion() },
+    });
+    const status = screen.getByTestId("escalation-clock-status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.contains(screen.getByTestId("escalation-clock-label"))).toBe(
+      true,
+    );
+  });
+
   it("locks the stepper while an expansion is running", () => {
     render(AdventureCanvasPlayHud, {
       props: {

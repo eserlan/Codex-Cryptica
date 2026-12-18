@@ -75,50 +75,56 @@
     data-testid="adventure-canvas-play-hud"
   >
     {#if showClock}
-      <div class="flex items-center gap-1.5">
-        <span
-          class="icon-[lucide--clock] h-4 w-4 shrink-0 text-theme-primary"
-          aria-hidden="true"
-        ></span>
-        <span
-          class="flex-1 text-xs font-semibold text-theme-text"
-          data-testid="escalation-clock-label"
-          aria-live="polite"
-        >
-          Escalation {step}/{total}
-        </span>
-        <button
-          type="button"
-          class={stepButtonClass}
-          onclick={() => clock.setEscalationStep(step - 1)}
-          disabled={!canStepBack}
-          aria-label="Step Escalation Clock back"
-          title="Step Escalation Clock back"
-        >
-          <span class="icon-[lucide--minus] h-3.5 w-3.5" aria-hidden="true"
+      <!-- One polite region so the step and its beat are announced together. -->
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="escalation-clock-status"
+      >
+        <div class="flex items-center gap-1.5">
+          <span
+            class="icon-[lucide--clock] h-4 w-4 shrink-0 text-theme-primary"
+            aria-hidden="true"
           ></span>
-        </button>
-        <button
-          type="button"
-          class={stepButtonClass}
-          onclick={() => clock.setEscalationStep(step + 1)}
-          disabled={!canStepForward}
-          aria-label="Advance Escalation Clock"
-          title="Advance Escalation Clock"
-        >
-          <span class="icon-[lucide--plus] h-3.5 w-3.5" aria-hidden="true"
-          ></span>
-        </button>
+          <span
+            class="flex-1 text-xs font-semibold text-theme-text"
+            data-testid="escalation-clock-label"
+          >
+            Escalation {step}/{total}
+          </span>
+          <button
+            type="button"
+            class={stepButtonClass}
+            onclick={() => clock.setEscalationStep(step - 1)}
+            disabled={!canStepBack}
+            aria-label="Step Escalation Clock back"
+            title="Step Escalation Clock back"
+          >
+            <span class="icon-[lucide--minus] h-3.5 w-3.5" aria-hidden="true"
+            ></span>
+          </button>
+          <button
+            type="button"
+            class={stepButtonClass}
+            onclick={() => clock.setEscalationStep(step + 1)}
+            disabled={!canStepForward}
+            aria-label="Advance Escalation Clock"
+            title="Advance Escalation Clock"
+          >
+            <span class="icon-[lucide--plus] h-3.5 w-3.5" aria-hidden="true"
+            ></span>
+          </button>
+        </div>
+        {#if clock.activeBeat}
+          <p
+            class="px-1 text-xs leading-snug text-theme-text"
+            data-testid="escalation-active-beat"
+          >
+            <strong>{clock.activeBeat.phase}:</strong>
+            {clock.activeBeat.summary}
+          </p>
+        {/if}
       </div>
-      {#if clock.activeBeat}
-        <p
-          class="px-1 text-xs leading-snug text-theme-text"
-          data-testid="escalation-active-beat"
-        >
-          <strong>{clock.activeBeat.phase}:</strong>
-          {clock.activeBeat.summary}
-        </p>
-      {/if}
     {/if}
 
     {#if isPrepOpen && nextAct}

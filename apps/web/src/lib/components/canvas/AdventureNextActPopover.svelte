@@ -41,6 +41,10 @@
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
+    // A modal on top owns Escape; closing here too would cancel the
+    // expansion and drop the GM's typed brief.
+    // ui-check-ignore: selector query for another open modal, not dialog markup
+    if (document.querySelector('[aria-modal="true"]')) return;
     event.stopPropagation();
     onClose();
   }
