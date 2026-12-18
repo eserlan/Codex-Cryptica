@@ -72,6 +72,22 @@ This file is the Codex-facing instruction layer for this repository.
   5. The changes pass the `codex-review` specialist review.
   6. `bun scripts/discovery-audit.mjs` passes, if the PR touches a public discovery page.
 
+## Implementation Guardrails
+
+Shared with Antigravity's `GEMINI.md`; keep the two in step.
+
+- **Think first**: Before changing code, state the goal, assumptions and any uncertainty. Do not silently guess when the request is ambiguous.
+- **Simple solutions**: Solve only the requested problem. No extra features, abstractions or "future-proofing" unless clearly needed (YAGNI).
+- **Surgical changes**: Touch only the files and code required. Do not refactor, reformat or "clean up" unrelated code.
+- **Verify everything**: Define success criteria up front, run the relevant impacted checks, and state what was and was not verified.
+- **Cross-layer contract test**: A feature that crosses package, worker or proxy boundaries, or touches persisted schemas or GM-only secrecy rules, needs at least one real cross-layer contract test, not only isolated mocked unit tests.
+- **Reactive snapshots**: Use `$state.snapshot(obj)` when passing state to non-reactive logic or async handlers.
+- **Svelte 5 reactivity**: Do not initialise `$state` from props (`let x = $state(prop)`). Use `$derived` for data that must stay in sync, or make a local copy's intent explicit.
+- **Unused variables**: Prefix unused parameters and variables with `_` (e.g. `_evt`).
+- **Tailwind 4 syntax**: Use `@reference`, `@theme` and `@apply` correctly in Svelte `<style>` blocks; ignore generic CSS-linter warnings for these at-rules.
+- **Package type safety**: Include `node` types in a package's `tsconfig.json` when it uses Node globals (`Buffer`, `process`, `fs`).
+- **DI defaults**: Services and stores take constructor dependencies with sensible defaults and export both the class and a default singleton.
+
 ## Setup, Dev Server and Validation
 
 - **Fresh checkout**: `bun install --frozen-lockfile` at the repo root (this also runs `svelte-kit sync`). No env file is required; `apps/web/.env.example` lists only optional keys.

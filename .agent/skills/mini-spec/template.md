@@ -4,7 +4,7 @@
 
 ### Problem Statement
 
-<!-- 2-3 sentences explaining the user problem, bug, or product requirement in plain British English. -->
+<!-- 2-3 sentences explaining the user problem, bug, or product requirement in plain language. -->
 
 ### Scope & Boundaries
 
@@ -17,7 +17,7 @@
 
 ### Acceptance Criteria
 
-- [ ] <!-- Criterion 1: Concrete, observable behaviour condition -->
+- [ ] <!-- Criterion 1: Concrete, observable behaviour -->
 - [ ] <!-- Criterion 2 -->
 - [ ] <!-- Criterion 3 -->
 
@@ -29,47 +29,44 @@
 
 - **Affected Packages / Files**:
   - `path/to/file.ts`: <!-- Specific responsibility or changes -->
-  - `path/to/Component.svelte`: <!-- UI changes -->
+  - `path/to/Component`: <!-- UI changes -->
 - **Data Contracts & State Flow**:
-  - <!-- Svelte 5 Runes ($state, $derived), store managers, or schema types -->
-  - <!-- Persistence: IndexedDB, OPFS, or transient session state -->
-- **UI & Design Tokens** (if frontend):
-  - <!-- Tailwind 4 semantic tokens (e.g. text-theme-primary, bg-theme-surface) -->
-  - <!-- Iconify syntax: class="icon-[lucide--icon-name] h-4 w-4" (NEVER lucide-svelte) -->
+  - <!-- State management, stores, schema types -->
+  - <!-- Persistence: database, local storage, or transient state -->
+- **UI Conventions** (if frontend):
+  - <!-- Design tokens, icon conventions, component patterns from the project overlay -->
 
 ### Key Technical Decisions & Tradeoffs
 
-- <!-- Decision 1: Tradeoff chosen over alternatives (e.g. constructor DI, reuse existing engine) -->
+- <!-- Decision 1: Tradeoff chosen over alternatives -->
 - <!-- Decision 2 -->
 
 ### Failure, Edge & Cancellation Paths
 
 - **Positive / Expected Path**: <!-- Happy path behaviour -->
-- **Negative / Error Path**: <!-- Meaningful failure handling, invalid inputs, network/worker down -->
+- **Negative / Error Path**: <!-- Failure handling, invalid input, service down -->
 - **Cancellation / Edge Case**: <!-- Aborted request, user cancellation, empty collection -->
 
 ---
 
 ## 3. Tasks & Execution Sequence (When)
 
-<!-- PR Slice Plan (required if >20 non-mechanical files, spanning >1 UI/persistence surface, or crossing engine + UI + multi-store persistence/export): split into PR 1 (Pure Engine / Contract), PR 2 (Primary UI), PR 3 (Secondary Surface / Persistence), each <= 15-20 non-mechanical files and max 1 UI/persistence surface -->
+<!-- PR Slice Plan (required if >20 non-mechanical files or crossing engine + UI + multi-store persistence): group tasks into sequential, independently mergeable PR Slices (e.g. PR 1: Pure Engine / Contract -> PR 2: Primary UI -> PR 3: Secondary Surface / Persistence), keeping each PR <= 15-20 files. -->
 
-- [ ] **Task 1: Tests (TDD)** — Add failing unit tests covering happy path and at least one negative/failure path.
-- [ ] **Task 2: Core Logic / Engine** — Implement business logic, state mutations, or store handlers.
-- [ ] **Task 3: UI Integration** — Wire into Svelte 5 components with semantic tokens and Iconify icons.
-- [ ] **Task 4: Edge Cases & Polish** — Handle empty states, loading indicators, or error states.
-- [ ] **Task 5: Local Review (`codex-review`)** — Run `codex-review` (Sweeps 0–8) on `git diff origin/staging...HEAD`, fix findings, and stamp `HEAD` (`bun scripts/codex-review-stamp.mjs`).
-- [ ] **Task 6: Verification Gate** — Execute repository quality checks.
+- [ ] **Task 1: Tests first** — Add failing tests covering the happy path and at least one negative/failure path.
+- [ ] **Task 2: Core logic** — Implement the business logic, state changes or handlers.
+- [ ] **Task 3: UI integration** — Wire into components following the project's UI conventions.
+- [ ] **Task 4: Edge cases & polish** — Empty, loading and error states.
+- [ ] **Task 5: Local review** — Run the project's review step on the branch diff and fix findings.
+- [ ] **Task 6: Verification gate** — Run the commands in section 4.
 
 ---
 
 ## 4. Verification Gate
 
 ```bash
-bun run test:changed
-bun run lint:changed
-bunx svelte-check --tsconfig ./tsconfig.json --threshold error # Scoped to affected workspace
-bun run fallow:audit
-# Run codex-review (Sweeps 0-8) on git diff origin/staging...HEAD, then stamp:
-bun scripts/codex-review-stamp.mjs
+# Replace with the project's impacted-only commands (see the project overlay), e.g.:
+# <test changed files>
+# <lint changed files>
+# <type-check affected workspace>
 ```
