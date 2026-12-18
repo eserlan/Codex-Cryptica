@@ -43,6 +43,21 @@ export const hydrationFailure = (
   error: string,
 ): HydrationFailure => ({ ok: false, reason, error });
 
+/** A node, its direct neighbours and the edges that touch it. */
+export function focusSubgraph(
+  graph: {
+    nodes: readonly CanvasLikeNode[];
+    edges: readonly (Edge | CanvasEdge)[];
+  },
+  nodeId: string,
+) {
+  const edges = graph.edges.filter(
+    (e) => e.source === nodeId || e.target === nodeId,
+  );
+  const ids = new Set([nodeId, ...edges.flatMap((e) => [e.source, e.target])]);
+  return { nodes: graph.nodes.filter((n) => ids.has(n.id)), edges };
+}
+
 /** Finds the node to hydrate and checks it is detailed enough to hydrate. */
 export function findHydrationTarget(
   nodes: readonly CanvasLikeNode[],
@@ -280,6 +295,27 @@ export function buildUpdatedCanvasSnapshot(params: {
   };
 }
 
+const MARKDOWN_INLINE_IMAGE = /!\[([^\]]*)\]\([^)]*\)/g;
+const MARKDOWN_REFERENCE_IMAGE = /!\[([^\]]*)\]\[[^\]]*\]/g;
+const HTML_IMAGE = /<img\b[^>]*>/gi;
+const HTML_ALT = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+
+/**
+ * Removes images from generated text before it is saved, keeping their alt
+ * text. Model output must never make a reader's browser fetch from a host
+ * the model picked (reports render entry text with images allowed).
+ */
+function stripEmbeddedImages<T extends string | undefined>(text: T): T {
+  if (!text) return text;
+  return text
+    .replace(MARKDOWN_INLINE_IMAGE, "$1")
+    .replace(MARKDOWN_REFERENCE_IMAGE, "$1")
+    .replace(HTML_IMAGE, (tag) => {
+      const alt = HTML_ALT.exec(tag);
+      return alt ? (alt[1] ?? alt[2] ?? "") : "";
+    }) as T;
+}
+
 export async function createVaultEntityFromDraft(
   vaultPort: HydrationVaultPort,
   draft: HydratedAdventureEntityDraft,
@@ -300,8 +336,8 @@ export async function createVaultEntityFromDraft(
       draft.entityType,
       draft.title,
       {
-        content: draft.content,
-        lore: draft.lore,
+        content: stripEmbeddedImages(draft.content),
+        lore: stripEmbeddedImages(draft.lore),
         kind: draft.kind,
         visibility: draft.visibility,
         labels: draft.labels,

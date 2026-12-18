@@ -27,6 +27,8 @@ export interface ActOneBatchHost {
   readonly isGuest: boolean;
   readonly entities: Parameters<typeof collectActOneTargets>[1];
   loadGraph(params: MaterializeActOneParams): LiveCanvasGraph;
+  /** The stored Canvas graph, or null when there is none. */
+  readStoredGraph(canvasId: string): LiveCanvasGraph | null;
   /** Loads artwork; `localOnly` must not touch the network. */
   loadCatalogue(localOnly: boolean): Promise<LoadedAdventureArtworkCatalogue>;
   isAIEffective(useAI: boolean | undefined): boolean;
@@ -61,41 +63,89 @@ function toResult(
   });
 }
 
-type StepOutcome =
-  | { ok: true; result: HydrateCanvasNodeResult; nextNodes: CanvasLikeNode[] }
-  | { ok: false };
+type GraphEdge = LiveCanvasGraph["edges"][number];
+
+/**
+ * Working state for one batch, built once: node lookup and each node's
+ * incident edges, so a step touches only its target's neighbourhood instead
+ * of rescanning the whole Canvas.
+ */
+interface BatchGraphIndex {
+  nodes: Map<string, CanvasLikeNode>;
+  incident: Map<string, GraphEdge[]>;
+  edges: readonly GraphEdge[];
+}
+
+function indexBatchGraph(graph: LiveCanvasGraph): BatchGraphIndex {
+  const incident = new Map<string, GraphEdge[]>();
+  for (const edge of graph.edges) {
+    for (const id of new Set([edge.source, edge.target])) {
+      const list = incident.get(id);
+      if (list) list.push(edge);
+      else incident.set(id, [edge]);
+    }
+  }
+  return {
+    nodes: new Map(graph.nodes.map((n) => [n.id, n])),
+    incident,
+    edges: graph.edges,
+  };
+}
+
+/** The target, its neighbours and the edges between them. */
+function neighbourhood(index: BatchGraphIndex, nodeId: string) {
+  const edges = index.incident.get(nodeId) ?? [];
+  const ids = new Set([nodeId, ...edges.flatMap((e) => [e.source, e.target])]);
+  const nodes = [...ids].flatMap((id) => {
+    const node = index.nodes.get(id);
+    return node ? [node] : [];
+  });
+  return { nodes, edges };
+}
 
 async function runStep(
   host: ActOneBatchHost,
   params: MaterializeActOneParams,
-  graph: { nodes: CanvasLikeNode[]; edges: LiveCanvasGraph["edges"] },
+  index: BatchGraphIndex,
   target: AdventureNode,
   catalogue: LoadedAdventureArtworkCatalogue,
-): Promise<StepOutcome> {
-  let nextNodes = graph.nodes;
+): Promise<{ ok: true; result: HydrateCanvasNodeResult } | { ok: false }> {
+  // Start each step from the latest on-screen node data (edits made while
+  // earlier items ran), keeping the edge index built at batch start.
+  for (const node of params.getLiveGraph?.().nodes ?? [])
+    index.nodes.set(node.id, node);
+  const local = neighbourhood(index, target.id);
   try {
     const result = await host.hydrateNode(
       {
         canvasId: params.canvasId,
         nodeId: target.id,
-        nodes: nextNodes,
-        edges: graph.edges,
+        nodes: local.nodes,
+        edges: local.edges,
         canvas: params.canvas,
         useAI: params.useAI,
         signal: params.signal,
-        getLiveGraph: params.getLiveGraph,
+        // Saving a link always reads the whole, current graph.
+        getLiveGraph:
+          params.getLiveGraph ??
+          (() =>
+            host.readStoredGraph(params.canvasId) ?? {
+              nodes: [...index.nodes.values()],
+              edges: index.edges,
+            }),
         onNodeDataPersisted: (id, linkPatch) => {
-          nextNodes = nextNodes.map((n) =>
-            n.id === id
-              ? { ...n, data: { ...(n.data as object), ...linkPatch } }
-              : n,
-          );
+          const node = index.nodes.get(id);
+          if (node)
+            index.nodes.set(id, {
+              ...node,
+              data: { ...(node.data as object), ...linkPatch },
+            });
           params.onNodeDataPersisted?.(id, linkPatch);
         },
       },
       catalogue,
     );
-    return { ok: true, result, nextNodes };
+    return { ok: true, result };
   } catch (error) {
     if (isAbortError(error, params.signal)) return { ok: false };
     throw error;
@@ -152,7 +202,7 @@ export async function materializeActOneBatch(
   };
   const stopped = () => toResult(acc, { ok: false, aborted: true });
 
-  let nodes = [...start.nodes];
+  const graphIndex = indexBatchGraph(start);
   for (const [index, target] of targets.entries()) {
     if (params.signal?.aborted) return stopped();
     params.onProgress?.({
@@ -161,15 +211,8 @@ export async function materializeActOneBatch(
       currentTitle: target.data.title || "Untitled Node",
       nodeId: target.id,
     });
-    const step = await runStep(
-      host,
-      params,
-      { nodes, edges: start.edges },
-      target,
-      catalogue,
-    );
+    const step = await runStep(host, params, graphIndex, target, catalogue);
     if (!step.ok) return stopped();
-    nodes = step.nextNodes;
     const final = recordOutcome(step.result, acc);
     if (final) return final;
   }

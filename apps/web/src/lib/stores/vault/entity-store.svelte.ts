@@ -425,8 +425,15 @@ export class EntityStore {
     targetId: string,
     type: string,
     hidden: boolean,
+    label?: string,
   ): Promise<boolean> {
-    return this.mutations.setConnectionHidden(sourceId, targetId, type, hidden);
+    return this.mutations.setConnectionHidden(
+      sourceId,
+      targetId,
+      type,
+      hidden,
+      ...(label === undefined ? [] : [label]),
+    );
   }
 
   async removeConnection(

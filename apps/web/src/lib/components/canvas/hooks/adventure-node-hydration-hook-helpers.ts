@@ -13,6 +13,10 @@ import {
 
 const ACT_ONE_TYPES = new Set(["location", "npc", "clue", "threat"]);
 
+export function isDomAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 export function summarizeActOne(
   nodes: readonly Node[],
   entities: NonNullable<HydrationVaultPort["entities"]>,

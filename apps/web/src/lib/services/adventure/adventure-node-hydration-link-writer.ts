@@ -57,17 +57,20 @@ export class HydrationLinkWriter {
     return (this.vaultPort.activeVaultId ?? null) === (capturedVaultId ?? null);
   }
 
+  /** The stored Canvas graph, or null when there is none. */
+  readStoredGraph(canvasId: string): LiveCanvasGraph | null {
+    const stored = canvasId ? this.resolveCanvas(canvasId) : undefined;
+    return stored
+      ? { nodes: stored.nodes ?? [], edges: stored.edges ?? [] }
+      : null;
+  }
+
   /** The freshest graph: on-screen state, then the stored Canvas. */
   private readCurrentGraph(
     params: PersistHydrationLinkParams,
   ): LiveCanvasGraph {
     if (params.getLiveGraph) return params.getLiveGraph();
-    const stored = params.canvasId
-      ? this.resolveCanvas(params.canvasId)
-      : undefined;
-    return stored
-      ? { nodes: stored.nodes ?? [], edges: stored.edges ?? [] }
-      : params.fallbackGraph;
+    return this.readStoredGraph(params.canvasId) ?? params.fallbackGraph;
   }
 
   async persistLink(
@@ -122,8 +125,15 @@ export class HydrationLinkWriter {
     if (!this.vaultPort.deleteEntity || !this.isSameVault(capturedVaultId))
       return false;
     try {
-      await this.vaultPort.deleteEntity(entityId);
-      return true;
+      const outcome = await this.vaultPort.deleteEntity(entityId);
+      // The delete API can return without deleting (e.g. no Vault handle),
+      // so removal counts only once the entry is confirmed gone.
+      return (
+        outcome !== false &&
+        this.isSameVault(capturedVaultId) &&
+        this.vaultPort.entities !== undefined &&
+        !this.vaultPort.entities[entityId]
+      );
     } catch {
       return false;
     }

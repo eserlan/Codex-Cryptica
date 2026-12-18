@@ -30,11 +30,13 @@ async function applySingleVaultConnection(
   try {
     if (conn.action === "hide") {
       if (!vaultPort.setConnectionHidden) return false;
+      // Hide only the spoiler link, not a visible link of the same type.
       const hidden = await vaultPort.setConnectionHidden(
         conn.sourceEntityId,
         conn.targetEntityId,
         conn.type,
         true,
+        conn.label,
       );
       return hidden !== false;
     }

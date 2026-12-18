@@ -102,6 +102,7 @@ export interface HydrationVaultPort {
     targetId: string,
     type: string,
     hidden: boolean,
+    label?: string,
   ) => Promise<boolean>;
 }
 

@@ -88,13 +88,14 @@ function createRealEntitiesVaultPort(
       entities = result.entities;
       return result.updatedSource !== null;
     },
-    async setConnectionHidden(sourceId, targetId, type, hidden) {
+    async setConnectionHidden(sourceId, targetId, type, hidden, label) {
       const result = setVaultConnectionHiddenRecord(
         entities,
         sourceId,
         targetId,
         type,
         hidden,
+        label,
       );
       entities = result.entities;
       return result.updatedSource !== null;

@@ -502,6 +502,46 @@ describe("Vault Entities Operations", () => {
         expect(updatedSource?.connections[1]).not.toHaveProperty("hidden");
       });
 
+      it("with a label, hides only that link and leaves a same-type visible link alone", () => {
+        const src = {
+          id: "e1",
+          status: "active",
+          connections: [
+            {
+              target: "e2",
+              type: "related_to",
+              label: "leads to",
+              strength: 1,
+            },
+            {
+              target: "e2",
+              type: "related_to",
+              label: "Secret Clue",
+              strength: 1,
+            },
+          ],
+        } as any;
+        const { updatedSource } = setConnectionHidden(
+          { e1: src },
+          "e1",
+          "e2",
+          "related_to",
+          true,
+          " secret clue ",
+        );
+        expect(updatedSource?.connections[0]).not.toHaveProperty("hidden");
+        expect(updatedSource?.connections[1].hidden).toBe(true);
+        const none = setConnectionHidden(
+          { e1: src },
+          "e1",
+          "e2",
+          "related_to",
+          true,
+          "no such label",
+        );
+        expect(none.updatedSource).toBeNull();
+      });
+
       it("drops the flag when showing again, rather than storing false", () => {
         const hidden = setConnectionHidden(
           { e1: source() },

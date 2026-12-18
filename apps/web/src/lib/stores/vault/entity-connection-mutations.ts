@@ -111,6 +111,7 @@ export class EntityConnectionMutations {
     targetId: string,
     type: string,
     hidden: boolean,
+    label?: string,
   ): Promise<boolean> {
     await this.ensureContentLoaded(sourceId);
     const { entities, updatedSource, updatedConnection } =
@@ -120,6 +121,7 @@ export class EntityConnectionMutations {
         targetId,
         type,
         hidden,
+        label,
       );
     if (!updatedSource || !updatedConnection) return false;
 

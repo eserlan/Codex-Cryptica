@@ -146,6 +146,52 @@ describe("useAdventureNodeHydration (#6026)", () => {
     expect(openEntity).toHaveBeenCalledTimes(1);
   });
 
+  it("does not open a linked entry when the Vault changes while its links are re-wired", async () => {
+    const npc = makeNode("npc-1", {
+      type: "npc",
+      title: "Archivist",
+      entityId: "ent-npc-1",
+    });
+    const harness = createMockHarness([npc]);
+    (harness.vault.entities as Record<string, unknown>)["ent-npc-1"] = {
+      id: "ent-npc-1",
+      title: "Archivist",
+    };
+    const openEntity = vi.fn();
+    let finishWiring!: () => void;
+    const service = {
+      hydrateNode: vi.fn(),
+      materializeActOne: vi.fn(),
+      wireConnections: vi.fn(
+        () =>
+          new Promise<[]>((resolve) => {
+            finishWiring = () => resolve([]);
+          }),
+      ),
+    };
+    const hook = useAdventureNodeHydration({
+      vault: harness.vault,
+      canvasRegistry: { canvases: harness.canvases },
+      logic: harness.logic,
+      getCanvas: () => harness.canvas,
+      openEntity,
+      notify: vi.fn(),
+      service: service as any,
+    });
+
+    const pending = hook.viewOrHydrateNode("npc-1", npc.data as any, {
+      openOnComplete: true,
+    });
+    await Promise.resolve();
+    harness.vault.setVaultId("vault-b");
+    finishWiring();
+    expect(await pending).toBeNull();
+    expect(openEntity).not.toHaveBeenCalled();
+    expect(service.wireConnections).toHaveBeenCalledWith(
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
   it("recovers stale entityId instead of opening missing entity and blocks Horizon or Guest nodes", async () => {
     const staleNpc = makeNode("npc-stale", {
       type: "npc",

@@ -43,6 +43,7 @@ import {
   defaultIsAIAllowed,
   extractScenarioMetadata,
   findHydrationTarget,
+  focusSubgraph,
   hydrationFailure,
   type HydrationFailure,
   isAbortError,
@@ -256,10 +257,11 @@ export class AdventureNodeHydrationService {
     signal?: AbortSignal,
   ): Promise<PlannedVaultConnection[]> {
     try {
+      const local = focusSubgraph(graph, ctx.targetNode.id);
       return await this.wireConnections({
         canvasId: ctx.canvasId,
-        nodes: graph.nodes,
-        edges: graph.edges,
+        nodes: local.nodes,
+        edges: local.edges,
         focusNodeId: ctx.targetNode.id,
         signal,
         capturedVaultId: ctx.capturedVaultId,
@@ -382,6 +384,7 @@ export class AdventureNodeHydrationService {
         isGuest: Boolean(this.vaultPort.isGuest),
         entities: this.vaultPort.entities ?? {},
         loadGraph: (p) => this.loadGraph(p),
+        readStoredGraph: (canvasId) => this.links.readStoredGraph(canvasId),
         loadCatalogue: (localOnly) => this.loadCatalogue(localOnly),
         isAIEffective: (useAI) => this.isAIEffective(useAI),
         hydrateNode: (p, catalogue) => this.hydrateNode(p, catalogue),

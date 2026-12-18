@@ -133,12 +133,14 @@ export class EntityMutationService {
     targetId: string,
     type: string,
     hidden: boolean,
+    label?: string,
   ): Promise<boolean> {
     return this.connections.setConnectionHidden(
       sourceId,
       targetId,
       type,
       hidden,
+      ...(label === undefined ? [] : [label]),
     );
   }
 

@@ -75,9 +75,10 @@
         data-testid="canvas-materialize-ai-disclosure"
       >
         Materialize Act I ({remainingCount}).
-        <strong>With AI</strong> sends each node's title, type, role and
-        description, the scenario title and player-visible connections to the
-        configured AI model; secrets and locked truth stay on your device.
+        <strong>With AI</strong> sends each node's title, type, role,
+        description and public relationships, the adventure genre, the scenario
+        title and its player-visible connections to the configured AI model;
+        secrets and locked truth stay on your device.
         <strong>Locally</strong> builds them on-device without AI.
       </p>
       <div class="flex gap-1.5">

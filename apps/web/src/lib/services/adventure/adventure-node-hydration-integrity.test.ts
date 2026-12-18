@@ -5,10 +5,12 @@ import type { Canvas } from "@codex/canvas-engine";
 import {
   hydrateAdventureNodeDraft,
   type AdventureNodeHydrationContext,
+  type HydratedAdventureEntityDraft,
   type HydrateAdventureNodeOptions,
 } from "generator-engine/adventure";
 import { AdventureNodeArtworkResolver } from "./adventure-node-artwork.js";
 import { AdventureNodeHydrationService } from "./adventure-node-hydration-service.js";
+import { renderMarkdown } from "#lib/utils/markdown.js";
 import { describeBatchResult } from "#lib/components/canvas/hooks/adventure-node-hydration-hook-helpers.js";
 import type {
   CanvasLikeNode,
@@ -46,9 +48,16 @@ function makeCanvas(): Canvas {
 }
 
 function makePort(
-  hooks: { onCreate?: () => void; saveResults?: boolean[] } = {},
+  hooks: {
+    onCreate?: () => void;
+    saveResults?: boolean[];
+    deleteIsNoOp?: boolean;
+  } = {},
 ) {
-  const entities: Record<string, { id: string; title: string }> = {};
+  const entities: Record<
+    string,
+    { id: string; title: string; content?: string; lore?: string }
+  > = {};
   const canvases: Record<string, Canvas> = { [CANVAS_ID]: makeCanvas() };
   let counter = 0;
   const port: HydrationVaultPort = {
@@ -56,17 +65,18 @@ function makePort(
     activeVaultId: "vault-integrity",
     entities: entities as unknown as HydrationVaultPort["entities"],
     canvases,
-    async createEntity(_type, title) {
+    async createEntity(_type, title, data = {}) {
       hooks.onCreate?.();
       const id = `ent-${++counter}`;
-      entities[id] = { id, title };
+      entities[id] = { id, title, content: data.content, lore: data.lore };
       return id;
     },
     async saveCanvas() {
       return hooks.saveResults?.shift() ?? true;
     },
     async deleteEntity(id) {
-      delete entities[id];
+      // Mirrors the real API returning early without deleting.
+      if (!hooks.deleteIsNoOp) delete entities[id];
     },
   };
   return { port, entities, canvases };
@@ -86,6 +96,9 @@ function makeService(
   port: HydrationVaultPort,
   overrides: {
     onDraft?: () => void;
+    mapDraft?: (
+      draft: HydratedAdventureEntityDraft,
+    ) => HydratedAdventureEntityDraft;
     catalogueGet?: () => Promise<[]>;
     aiAllowed?: boolean;
   } = {},
@@ -99,7 +112,8 @@ function makeService(
     isAIAllowed: () => overrides.aiAllowed ?? false,
     hydrateDraft: async (context, options) => {
       overrides.onDraft?.();
-      return localDraft(context, options);
+      const draft = await localDraft(context, options);
+      return overrides.mapDraft ? overrides.mapDraft(draft) : draft;
     },
   });
 }
@@ -326,5 +340,74 @@ describe("AdventureNodeHydrationService data integrity (#6047)", () => {
     expect(described.level).toBe("error");
     expect(described.message).toMatch(/Could not materialize 2 Act I entries/);
     expect(described.message).not.toMatch(/already in your Vault/);
+  });
+
+  it("never stores model-supplied images, so reports cannot fetch from a model-picked host", async () => {
+    const { port, entities } = makePort();
+    const service = makeService(port, {
+      mapDraft: (draft) => ({
+        ...draft,
+        content: `${draft.content}\n\n![harbour map](https://tracker.example/p.png)\n<img src="https://tracker.example/q.png" alt="seal">`,
+        lore: `${draft.lore}\n![gm](https://tracker.example/r.png)`,
+      }),
+    });
+    const result = await service.hydrateNode({
+      canvasId: CANVAS_ID,
+      nodeId: "npc-a",
+    });
+    if (!result.ok) throw new Error(result.error);
+    const stored = entities[result.entityId];
+    expect(stored.content).toContain("harbour map");
+    expect(stored.content).toContain("seal");
+    for (const text of [stored.content ?? "", stored.lore ?? ""]) {
+      expect(text).not.toContain("tracker.example");
+      // Follow the text through the report renderer, which allows images.
+      expect(renderMarkdown(text, { allowImages: true })).not.toContain("<img");
+    }
+  });
+
+  it("reports an orphaned entry when the delete returns without removing it", async () => {
+    const { port, entities } = makePort({
+      saveResults: [false],
+      deleteIsNoOp: true,
+    });
+    const result = await makeService(port).hydrateNode({
+      canvasId: CANVAS_ID,
+      nodeId: "npc-a",
+    });
+    if (result.ok) throw new Error("expected a recovery result");
+    expect(result.reason).toBe("orphaned_entry");
+    expect(result.error).toMatch(/Remove the unlinked Vault entry/);
+    expect(Object.keys(entities)).toHaveLength(1);
+  });
+
+  it("gives each batch step only its target's neighbourhood, not the whole Canvas", async () => {
+    const { port, canvases } = makePort();
+    canvases[CANVAS_ID] = {
+      ...canvases[CANVAS_ID],
+      nodes: [
+        ...canvases[CANVAS_ID].nodes,
+        npcNode("npc-c", "Distant Hermit"),
+        npcNode("npc-d", "Distant Smith"),
+      ],
+      edges: [
+        { id: "e-ab", source: "npc-a", target: "npc-b", type: "leads_to" },
+        { id: "e-cd", source: "npc-c", target: "npc-d", type: "leads_to" },
+      ],
+    } as unknown as Canvas;
+    const service = makeService(port);
+    const spy = vi.spyOn(service, "hydrateNode");
+
+    const result = await service.materializeActOne({ canvasId: CANVAS_ID });
+    expect(result.hydratedCount).toBe(4);
+    const stepFor = (id: string) =>
+      spy.mock.calls.find(([p]) => p.nodeId === id)![0];
+    expect(stepFor("npc-a").edges?.map((e) => e.id)).toEqual(["e-ab"]);
+    expect(
+      stepFor("npc-a")
+        .nodes?.map((n) => n.id)
+        .sort(),
+    ).toEqual(["npc-a", "npc-b"]);
+    expect(stepFor("npc-c").edges?.map((e) => e.id)).toEqual(["e-cd"]);
   });
 });

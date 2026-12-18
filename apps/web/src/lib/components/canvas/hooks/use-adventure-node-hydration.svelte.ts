@@ -17,6 +17,7 @@ import { pickHydrationLinkFields } from "#lib/services/adventure/adventure-node-
 import { computeAdventureScopeKey } from "./adventure-canvas-context";
 import {
   describeBatchResult,
+  isDomAbort,
   summarizeActOne,
 } from "./adventure-node-hydration-hook-helpers";
 import {
@@ -184,9 +185,7 @@ export function useAdventureNodeHydration({
     scopeKey: string,
     isCurrent: () => boolean,
   ): null {
-    const aborted =
-      error instanceof DOMException && error.name === "AbortError";
-    if (!aborted && isCurrent()) {
+    if (!isDomAbort(error) && isCurrent()) {
       const msg = error instanceof Error ? error.message : fallback;
       setScopedError(msg, scopeKey);
       notify(msg, "error");
@@ -336,8 +335,7 @@ export function useAdventureNodeHydration({
         : null;
     }
     if (hasLinked && existingId) {
-      await wireHydratedConnections();
-      return openExistingLinkedEntity(existingId, options.openOnComplete);
+      return rewireAndOpenLinked(existingId, options.openOnComplete);
     }
     // The canvas card shortcut has no room for an AI disclosure, so it
     // hydrates on-device; AI hydration is offered in the node drawer.
@@ -434,7 +432,9 @@ export function useAdventureNodeHydration({
     return executeActOneBatch(canvasId, scopeKey, options);
   }
 
-  async function wireHydratedConnections(): Promise<void> {
+  async function wireHydratedConnections(
+    request: { signal?: AbortSignal; capturedVaultId?: string | null } = {},
+  ): Promise<void> {
     if (vault.isGuest) return;
     const canvas = getCanvas();
     if (!canvas?.id) return;
@@ -443,7 +443,29 @@ export function useAdventureNodeHydration({
       nodes: logic.nodes,
       edges: logic.edges,
       canvas,
+      ...request,
     });
+  }
+
+  /** Re-wires links, then opens the entry only if the scope is unchanged. */
+  async function rewireAndOpenLinked(
+    existingId: string,
+    openOnComplete: boolean | undefined,
+  ): Promise<string | null> {
+    const req = beginRequest(currentScopeKey());
+    try {
+      await wireHydratedConnections({
+        signal: req.controller.signal,
+        capturedVaultId: req.capturedVaultId,
+      });
+    } catch (error) {
+      if (!isDomAbort(error))
+        console.warn("[AdventureHydration] Re-wiring failed:", error);
+    } finally {
+      activeControllers.delete(req.controller);
+    }
+    if (!req.isCurrentRequest()) return null;
+    return openExistingLinkedEntity(existingId, openOnComplete);
   }
 
   return {

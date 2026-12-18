@@ -28,7 +28,8 @@
   data-testid="hydration-ai-disclosure"
 >
   <strong>What leaves your device:</strong> Hydrate with AI sends this node's
-  title, type, role and description, the scenario title, and the names of its
+  title, type, role, description and public relationships, the adventure genre,
+  the scenario title, and the names, types, roles and relationships of its
   player-visible connected nodes to the configured AI model. Secrets, leverage
   and the scenario's locked truth stay on your device. Choose
   <strong>Hydrate Locally</strong> to build the entry on-device without contacting

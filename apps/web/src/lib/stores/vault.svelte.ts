@@ -350,8 +350,20 @@ export class VaultStore {
       ...(options ? [options] : []),
     );
   }
-  setConnectionHidden(sId: string, tId: string, type: string, hidden: boolean) {
-    return this.entityStore.setConnectionHidden(sId, tId, type, hidden);
+  setConnectionHidden(
+    sId: string,
+    tId: string,
+    type: string,
+    hidden: boolean,
+    label?: string,
+  ) {
+    return this.entityStore.setConnectionHidden(
+      sId,
+      tId,
+      type,
+      hidden,
+      ...(label === undefined ? [] : [label]),
+    );
   }
   removeConnection(sId: string, tId: string, type: string) {
     return this.entityStore.removeConnection(sId, tId, type);
