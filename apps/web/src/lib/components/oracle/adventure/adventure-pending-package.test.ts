@@ -484,4 +484,37 @@ describe("createAdventurePendingPackageController", () => {
     );
     expect(acknowledge).toHaveBeenCalledOnce();
   });
+
+  it("clears guest-readonly and save-error notices with clearIfOwned so newer staged packages survive", async () => {
+    const pkg = makePackage("pkg-owned", "Owned Bell");
+    const clear = vi.fn();
+    const clearIfOwned = vi.fn(() => true);
+    const controller = createAdventurePendingPackageController({
+      getManager: () => null,
+      getVaultId: () => "vault-a",
+      isGuest: () => true,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+      refreshLibrary: vi.fn(async () => {}),
+      draft: { fromPackage: vi.fn() },
+      notify: vi.fn(),
+      service: {
+        peek: vi.fn(() => ({ pkg, ownerToken: "token-old" })),
+        clear,
+        clearIfOwned,
+        consumeAndSaveToVault: vi.fn(async () => ({
+          status: "guest-blocked" as const,
+          pkg,
+          ownerToken: "token-old",
+        })),
+      } as any,
+    });
+
+    await controller.checkAndConsume();
+    expect(controller.notice?.kind).toBe("guest-readonly");
+    controller.dismissNotice();
+
+    expect(clearIfOwned).toHaveBeenCalledWith("token-old");
+    expect(clear).not.toHaveBeenCalled();
+  });
 });

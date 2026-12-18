@@ -151,10 +151,10 @@
             role="menuitem"
             tabindex={activeIndex === i ? 0 : -1}
             onfocus={() => (activeIndex = i)}
-            class="w-full text-left px-3 py-1.5 text-xs text-theme-text hover:bg-theme-primary/10 focus:bg-theme-primary/10 focus:outline-none flex items-center gap-2"
+            class="w-full text-left px-3 py-1.5 text-xs text-theme-text hover:bg-theme-primary/10 focus:bg-theme-primary/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-theme-text flex items-center gap-2"
             onclick={() => {
               onAdd(option.type);
-              closeMenu(false);
+              closeMenu(true);
             }}
           >
             <span aria-hidden="true" class="{option.iconClass} w-3.5 h-3.5"

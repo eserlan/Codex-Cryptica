@@ -9,9 +9,14 @@ import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svel
 import type { AdventureStartDraft } from "./adventure-start-draft.svelte.js";
 
 export type PendingPackageNotice =
-  | { kind: "guest-readonly"; pkg: AdventureJsonV1 }
+  | { kind: "guest-readonly"; pkg: AdventureJsonV1; ownerToken?: string }
   | { kind: "active-conflict"; pkg: AdventureJsonV1; hash: string }
-  | { kind: "save-error"; pkg: AdventureJsonV1; error: string };
+  | {
+      kind: "save-error";
+      pkg: AdventureJsonV1;
+      error: string;
+      ownerToken?: string;
+    };
 
 type ManagedAdventure = Pick<
   AdventureManager,
@@ -36,7 +41,7 @@ interface PendingPackageDeps {
   notify: (message: string, level?: "success" | "error" | "info") => void;
   service?: Pick<
     typeof pendingAdventurePackageService,
-    "peek" | "clear" | "consumeAndSaveToVault"
+    "peek" | "clear" | "clearIfOwned" | "consumeAndSaveToVault"
   >;
 }
 
@@ -183,11 +188,20 @@ export function createAdventurePendingPackageController(
   ): Promise<void> {
     if (result.status === "empty") return;
     if (result.status === "guest-blocked") {
-      notice = { kind: "guest-readonly", pkg: result.pkg };
+      notice = {
+        kind: "guest-readonly",
+        pkg: result.pkg,
+        ...(result.ownerToken ? { ownerToken: result.ownerToken } : {}),
+      };
       return;
     }
     if (result.status === "error") {
-      notice = { kind: "save-error", pkg: result.pkg, error: result.error };
+      notice = {
+        kind: "save-error",
+        pkg: result.pkg,
+        error: result.error,
+        ...(result.ownerToken ? { ownerToken: result.ownerToken } : {}),
+      };
       deps.notify(result.error, "error");
       return;
     }
@@ -225,7 +239,11 @@ export function createAdventurePendingPackageController(
     archiveOpToken += 1;
     archiving = false;
     if (notice?.kind === "guest-readonly" || notice?.kind === "save-error") {
-      service.clear();
+      if (notice.ownerToken) {
+        service.clearIfOwned(notice.ownerToken);
+      } else {
+        service.clear();
+      }
     }
     conflictError = null;
     notice = null;

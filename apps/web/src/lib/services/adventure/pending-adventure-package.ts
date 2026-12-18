@@ -41,7 +41,12 @@ export type StagePendingResult = { ok: true } | { ok: false; error: string };
 
 export type ConsumePendingPackageResult =
   | { status: "empty" }
-  | { status: "guest-blocked"; pkg: AdventureJsonV1; sourceSlug?: string }
+  | {
+      status: "guest-blocked";
+      pkg: AdventureJsonV1;
+      sourceSlug?: string;
+      ownerToken?: string;
+    }
   | {
       status: "saved";
       package: AdventureJsonV1;
@@ -50,7 +55,12 @@ export type ConsumePendingPackageResult =
       readyOnly: boolean;
       acknowledge: () => void;
     }
-  | { status: "error"; pkg: AdventureJsonV1; error: string };
+  | {
+      status: "error";
+      pkg: AdventureJsonV1;
+      error: string;
+      ownerToken?: string;
+    };
 
 interface PeekSnapshot {
   payload: PendingAdventurePayload;
@@ -182,6 +192,29 @@ export class PendingAdventurePackageService {
     }
   }
 
+  private buildErrorOutcome(
+    staged: PendingAdventurePayload,
+    error: string,
+  ): ConsumePendingPackageResult {
+    return {
+      status: "error",
+      pkg: staged.pkg,
+      error,
+      ...(staged.ownerToken ? { ownerToken: staged.ownerToken } : {}),
+    };
+  }
+
+  private buildGuestBlockedOutcome(
+    staged: PendingAdventurePayload,
+  ): ConsumePendingPackageResult {
+    return {
+      status: "guest-blocked",
+      pkg: staged.pkg,
+      ...(staged.sourceSlug ? { sourceSlug: staged.sourceSlug } : {}),
+      ...(staged.ownerToken ? { ownerToken: staged.ownerToken } : {}),
+    };
+  }
+
   private async verifyAndConsumeReady(
     snapshot: PeekSnapshot,
     options: {
@@ -198,11 +231,7 @@ export class PendingAdventurePackageService {
       return { status: "empty" };
     }
     if (options.isGuest) {
-      return {
-        status: "guest-blocked",
-        pkg: staged.pkg,
-        ...(staged.sourceSlug ? { sourceSlug: staged.sourceSlug } : {}),
-      };
+      return this.buildGuestBlockedOutcome(staged);
     }
     try {
       const stored = await options.loadStoredPackage(
@@ -215,12 +244,10 @@ export class PendingAdventurePackageService {
         canonicalizeAdventureJson(stored.package) !==
           canonicalizeAdventureJson(staged.pkg)
       ) {
-        return {
-          status: "error",
-          pkg: staged.pkg,
-          error:
-            "Prepared adventure module was not found in this Vault or did not match. Export .v1.json instead.",
-        };
+        return this.buildErrorOutcome(
+          staged,
+          "Prepared adventure module was not found in this Vault or did not match. Export .v1.json instead.",
+        );
       }
       return {
         status: "saved",
@@ -231,14 +258,12 @@ export class PendingAdventurePackageService {
         acknowledge: () => this.clearSnapshot(snapshot),
       };
     } catch (cause) {
-      return {
-        status: "error",
-        pkg: staged.pkg,
-        error:
-          cause instanceof Error
-            ? cause.message
-            : "Could not verify the prepared adventure in this Vault.",
-      };
+      return this.buildErrorOutcome(
+        staged,
+        cause instanceof Error
+          ? cause.message
+          : "Could not verify the prepared adventure in this Vault.",
+      );
     }
   }
 
@@ -267,6 +292,7 @@ export class PendingAdventurePackageService {
         status: "guest-blocked",
         pkg: staged.pkg,
         ...(staged.sourceSlug ? { sourceSlug: staged.sourceSlug } : {}),
+        ...(staged.ownerToken ? { ownerToken: staged.ownerToken } : {}),
       };
     }
 
@@ -288,6 +314,7 @@ export class PendingAdventurePackageService {
           cause instanceof Error
             ? cause.message
             : "Could not save the prepared adventure to this Vault.",
+        ...(staged.ownerToken ? { ownerToken: staged.ownerToken } : {}),
       };
     }
   }

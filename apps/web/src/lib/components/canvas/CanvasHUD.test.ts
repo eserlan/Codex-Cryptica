@@ -428,10 +428,13 @@ describe("CanvasHUD generate report button", () => {
     await fireEvent.click(screen.getByRole("menuitem", { name: "Location" }));
     expect(onAddAdventureNode).toHaveBeenCalledWith("location");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
 
     await fireEvent.keyDown(trigger, { key: "ArrowDown" });
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement).toBe(screen.getAllByRole("menuitem")[0]);
+    const reopenedItems = screen.getAllByRole("menuitem");
+    expect(document.activeElement).toBe(reopenedItems[0]);
+    expect(reopenedItems[0]!.className).toContain("focus-visible:outline-theme-text");
     await fireEvent.keyDown(
       screen.getByRole("menu", { name: "Adventure element types" }),
       { key: "Escape" },

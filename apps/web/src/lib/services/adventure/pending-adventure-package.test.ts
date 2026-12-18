@@ -130,6 +130,7 @@ describe("PendingAdventurePackageService", () => {
       status: "guest-blocked",
       pkg: samplePackage,
       sourceSlug: "adventure-generator",
+      ownerToken: expect.any(String),
     });
     expect(saveApprovedJson).not.toHaveBeenCalled();
     expect(service.peek()?.pkg.title).toBe("The Sunken Keep");

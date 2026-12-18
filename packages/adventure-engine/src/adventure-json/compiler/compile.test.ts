@@ -1371,4 +1371,59 @@ describe("compileAdventureToJsonV1", () => {
       );
     }
   });
+
+  it("scrubs GM-only outcomes, NPC motivations, and climax encounters echoed in premise or visible summaries", async () => {
+    const scenario = makeFullScenario();
+    const outcomeSecret = "The flooded bell-chamber seals with the magistrate inside.";
+    const motivationSecret = "Extort the harbour guild for ten thousand sovereigns.";
+    const climaxSecret = "Clockwork Kraken Breach at the Inner Sluice.";
+    scenario.outcomes = [outcomeSecret];
+    scenario.npcs[0] = {
+      ...scenario.npcs[0]!,
+      motivation: motivationSecret,
+    };
+    scenario.climaxSetPieces = [
+      {
+        id: "climax-secret",
+        title: climaxSecret,
+        act: 3,
+        detailState: "detailed",
+        location: "Silt Landing",
+        situation: "Water surges into the inner sluice.",
+        dynamicElements: "Chains snap across the floodgate.",
+        stakes: "The lower ward floods in three rounds.",
+        involves: [scenario.npcs[0]!.name],
+      },
+    ];
+    scenario.summary = `Harbour trouble. ${outcomeSecret} ${motivationSecret} ${climaxSecret}`;
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const visibleOpening = JSON.stringify({
+      premise: compiled.package.premise,
+      opening: compiled.package.scenes[0],
+    });
+    expect(visibleOpening).not.toContain(outcomeSecret);
+    expect(visibleOpening).not.toContain(motivationSecret);
+    expect(visibleOpening).not.toContain(climaxSecret);
+  });
+
+  it("sanitizes near-cap secret matchers in linear time without blocking the event loop", async () => {
+    const scenario = makeFullScenario();
+    const phrases = Array.from(
+      { length: 1_500 },
+      (_, idx) => `Confidential clause alpha-${idx} must stay secret.`,
+    );
+    scenario.lockedTruth.hiddenTruth = phrases.join(" ");
+    scenario.summary = `Public harbour briefing. ${"Visible patrol route along the seawall. ".repeat(400)}`;
+
+    const startedAt = performance.now();
+    const compiled = await compileAdventureToJsonV1(scenario);
+    const elapsedMs = performance.now() - startedAt;
+
+    expect(compiled.ok).toBe(true);
+    expect(elapsedMs).toBeLessThan(250);
+  });
 });

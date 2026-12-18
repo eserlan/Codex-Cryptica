@@ -1,8 +1,4 @@
-import type {
-  AdventureJsonClue,
-  AdventureJsonSecret,
-  AdventureJsonV1,
-} from "../schema";
+import type { AdventureJsonV1 } from "../schema";
 import type { CompilableAdventureScenarioDocument } from "./types";
 
 type GuardedRecord = {
@@ -13,13 +9,14 @@ type GuardedRecord = {
 export const MAX_SECRET_SOURCE_CHARS = 250_000;
 export const MAX_SECRET_MATCHERS = 2_000;
 
-interface SecretMatcher {
-  lower: string;
-  regex: RegExp;
+interface AutomatonNode {
+  next: Map<string, number>;
+  fail: number;
+  maxMatchLen: number;
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+interface SecretAutomaton {
+  nodes: AutomatonNode[];
 }
 
 function isFieldVisible(record: GuardedRecord, field: string): boolean {
@@ -39,16 +36,122 @@ function addSecretPhrase(phrases: Set<string>, phrase: string): void {
   phrases.add(phrase);
 }
 
-function collectSecretMatchers(
+function collectGuardedStringFields(
+  out: Array<string | undefined>,
+  record: GuardedRecord & Record<string, unknown>,
+  fields: readonly string[],
+): void {
+  for (const field of fields) {
+    if (isFieldVisible(record, field)) continue;
+    const value = record[field];
+    if (typeof value === "string") {
+      out.push(value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === "string") out.push(item);
+      }
+    }
+  }
+}
+
+function collectCollectionFields<T extends GuardedRecord & Record<string, unknown>>(
+  out: Array<string | undefined>,
+  records: readonly T[],
+  fields: readonly string[],
+): void {
+  for (const rec of records) {
+    collectGuardedStringFields(out, rec, fields);
+  }
+}
+
+function collectGuardedNestedDescriptions(
+  out: Array<string | undefined>,
+  records: ReadonlyArray<GuardedRecord>,
+  nestedField: string,
+  itemsOf: (rec: never) => ReadonlyArray<{ description?: string }> | undefined,
+): void {
+  for (const rec of records) {
+    if (isFieldVisible(rec, nestedField)) continue;
+    for (const item of itemsOf(rec as never) ?? []) {
+      out.push(item.description);
+    }
+  }
+}
+
+function collectGmOnlyPackageValues(pkg: AdventureJsonV1): Array<string | undefined> {
+  const out: Array<string | undefined> = [];
+  collectCollectionFields(out, pkg.locations, ["name", "summary", "description"]);
+  collectGuardedNestedDescriptions(out, pkg.locations, "connections", (l: AdventureJsonV1["locations"][number]) => l.connections);
+  collectCollectionFields(out, pkg.factions, ["name", "summary", "description"]);
+  collectCollectionFields(out, pkg.scenes, ["title", "summary", "body", "readAloud"]);
+  collectGuardedNestedDescriptions(out, pkg.scenes, "branches", (s: AdventureJsonV1["scenes"][number]) => s.branches);
+  collectCollectionFields(out, pkg.encounters, ["title", "description", "conditions"]);
+  collectGuardedNestedDescriptions(out, pkg.encounters, "alternativeSolutions", (e: AdventureJsonV1["encounters"][number]) => e.alternativeSolutions);
+  collectCollectionFields(out, pkg.actors, ["name", "summary", "description", "role", "motivation", "disposition"]);
+  collectCollectionFields(out, pkg.clues, ["text"]);
+  collectCollectionFields(out, pkg.rumours, ["text"]);
+  collectCollectionFields(out, pkg.items, ["name", "summary", "description"]);
+  collectCollectionFields(out, pkg.endings, ["title", "description", "conditions"]);
+  collectCollectionFields(out, pkg.secrets, ["text"]);
+  return out;
+}
+
+function insertAutomatonPhrase(nodes: AutomatonNode[], phrase: string): void {
+  const lower = phrase.toLowerCase();
+  if (!lower) return;
+  let state = 0;
+  for (let i = 0; i < lower.length; i += 1) {
+    const ch = lower[i]!;
+    let nextState = nodes[state]!.next.get(ch);
+    if (nextState === undefined) {
+      nextState = nodes.length;
+      nodes.push({ next: new Map(), fail: 0, maxMatchLen: 0 });
+      nodes[state]!.next.set(ch, nextState);
+    }
+    state = nextState;
+  }
+  if (lower.length > nodes[state]!.maxMatchLen) {
+    nodes[state]!.maxMatchLen = lower.length;
+  }
+}
+
+function buildAutomatonFailures(nodes: AutomatonNode[]): void {
+  const queue = [...nodes[0]!.next.values()];
+  for (let head = 0; head < queue.length; head += 1) {
+    const current = queue[head]!;
+    for (const [ch, target] of nodes[current]!.next) {
+      let fallback = nodes[current]!.fail;
+      while (fallback !== 0 && !nodes[fallback]!.next.has(ch)) {
+        fallback = nodes[fallback]!.fail;
+      }
+      const failState = nodes[fallback]!.next.get(ch) ?? 0;
+      nodes[target]!.fail = failState;
+      if (nodes[failState]!.maxMatchLen > nodes[target]!.maxMatchLen) {
+        nodes[target]!.maxMatchLen = nodes[failState]!.maxMatchLen;
+      }
+      queue.push(target);
+    }
+  }
+}
+
+function buildSecretAutomaton(phrases: Iterable<string>): SecretAutomaton {
+  const nodes: AutomatonNode[] = [{ next: new Map(), fail: 0, maxMatchLen: 0 }];
+  for (const phrase of phrases) insertAutomatonPhrase(nodes, phrase);
+  buildAutomatonFailures(nodes);
+  return { nodes };
+}
+
+function collectSecretAutomaton(
   scenario: CompilableAdventureScenarioDocument,
-  secrets: readonly AdventureJsonSecret[],
-  clues: readonly AdventureJsonClue[],
-): SecretMatcher[] {
-  const raw = [
+  pkg: AdventureJsonV1,
+): SecretAutomaton {
+  const raw: Array<string | undefined> = [
     scenario.lockedTruth.hiddenTruth,
     scenario.lockedTruth.midpointTurn,
+    ...scenario.outcomes,
     ...scenario.npcs.flatMap((n) => [
       n.secret,
+      n.motivation,
       n.leverage,
       n.dilemma,
       n.horizon?.stakes,
@@ -60,9 +163,13 @@ function collectSecretMatchers(
     ]),
     ...scenario.threats.flatMap((t) => [t.escalates, t.horizon?.stakes]),
     ...scenario.discoveries.map((d) => d.horizon?.stakes),
-    ...scenario.climaxSetPieces.flatMap((c) => [c.stakes, c.horizon?.stakes]),
-    ...secrets.map((s) => s.text),
-    ...clues.map((c) => c.reveals),
+    ...scenario.climaxSetPieces.flatMap((c) => [
+      c.title,
+      c.description,
+      c.stakes,
+      c.horizon?.stakes,
+    ]),
+    ...collectGmOnlyPackageValues(pkg),
   ];
   let totalChars = 0;
   const phrases = new Set<string>();
@@ -81,33 +188,52 @@ function collectSecretMatchers(
       if (s.length >= 12) addSecretPhrase(phrases, s);
     }
   }
-  return [...phrases]
-    .sort((a, b) => b.length - a.length)
-    .map((phrase) => ({
-      lower: phrase.toLowerCase(),
-      regex: new RegExp(escapeRegExp(phrase), "gi"),
-    }));
+  return buildSecretAutomaton(phrases);
 }
 
-function stripSecrets(
-  text: string,
-  matchers: readonly SecretMatcher[],
-): string {
+function stripSecrets(text: string, automaton: SecretAutomaton): string {
   if (!text) return "";
-  let out = text.replace(/\bsecretly critical\b/gi, "notable");
-  let outLower = out.toLowerCase();
-  for (const matcher of matchers) {
-    if (outLower.includes(matcher.lower)) {
-      out = out.replace(matcher.regex, "").trim();
-      outLower = out.toLowerCase();
+  const out = text.replace(/\bsecretly critical\b/gi, "notable");
+  const { nodes } = automaton;
+  if (nodes.length <= 1) {
+    return out.replace(/\s{2,}/g, " ").trim();
+  }
+  const lower = out.toLowerCase();
+  const spans: Array<[number, number]> = [];
+  let state = 0;
+  for (let i = 0; i < lower.length; i += 1) {
+    const ch = lower[i]!;
+    while (state !== 0 && !nodes[state]!.next.has(ch)) {
+      state = nodes[state]!.fail;
+    }
+    state = nodes[state]!.next.get(ch) ?? 0;
+    const matchLen = nodes[state]!.maxMatchLen;
+    if (matchLen > 0) {
+      spans.push([i - matchLen + 1, i + 1]);
     }
   }
-  return out.replace(/\s{2,}/g, " ").trim();
+  if (spans.length === 0) {
+    return out.replace(/\s{2,}/g, " ").trim();
+  }
+  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  let result = "";
+  let cursor = 0;
+  for (const [start, end] of spans) {
+    if (end <= cursor) continue;
+    if (start > cursor) {
+      result += out.slice(cursor, start);
+    }
+    cursor = end;
+  }
+  if (cursor < out.length) {
+    result += out.slice(cursor);
+  }
+  return result.replace(/\s{2,}/g, " ").trim();
 }
 
 function scrubOptionalField(
   value: string | undefined,
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): string | undefined {
   if (!value) return value;
   return stripSecrets(value, phrases) || undefined;
@@ -115,7 +241,7 @@ function scrubOptionalField(
 
 function scrubStringList(
   values: readonly string[] | undefined,
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): string[] | undefined {
   if (!values) return values;
   const cleaned = values.map((v) => stripSecrets(v, phrases)).filter(Boolean);
@@ -129,7 +255,7 @@ function scrubRequired<
   record: T,
   field: K,
   fallback: string,
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): void {
   if (record[field] && isFieldVisible(record, field)) {
     record[field] = (stripSecrets(record[field], phrases) || fallback) as T[K];
@@ -139,7 +265,7 @@ function scrubRequired<
 function scrubOptional<
   K extends string,
   T extends GuardedRecord & Partial<Record<K, string>>,
->(record: T, field: K, phrases: readonly SecretMatcher[]): void {
+>(record: T, field: K, phrases: SecretAutomaton): void {
   const value = record[field];
   if (typeof value === "string" && isFieldVisible(record, field)) {
     record[field] = scrubOptionalField(value, phrases) as T[K];
@@ -148,7 +274,7 @@ function scrubOptional<
 
 function scrubLocation(
   loc: AdventureJsonV1["locations"][number],
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): void {
   scrubRequired(loc, "summary", loc.name, phrases);
   scrubOptional(loc, "description", phrases);
@@ -163,7 +289,7 @@ function scrubLocation(
 
 function scrubScene(
   scene: AdventureJsonV1["scenes"][number],
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): void {
   scrubRequired(scene, "summary", scene.title, phrases);
   scrubOptional(scene, "body", phrases);
@@ -182,7 +308,7 @@ function scrubScene(
 
 function scrubEncounter(
   enc: AdventureJsonV1["encounters"][number],
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): void {
   scrubRequired(enc, "description", enc.title || enc.id, phrases);
   if (enc.conditions && isFieldVisible(enc, "conditions")) {
@@ -196,7 +322,7 @@ function scrubEncounter(
 
 function scrubActor(
   actor: AdventureJsonV1["actors"][number],
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): void {
   scrubRequired(actor, "summary", actor.name, phrases);
   scrubOptional(actor, "description", phrases);
@@ -207,7 +333,7 @@ function scrubActor(
 
 function scrubWorldEntities(
   pkg: AdventureJsonV1,
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): void {
   for (const item of pkg.items) {
     scrubRequired(item, "summary", item.name, phrases);
@@ -227,7 +353,7 @@ function scrubWorldEntities(
 
 function scrubPremiseAndOverview(
   pkg: AdventureJsonV1,
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): void {
   if (pkg.description) {
     pkg.description = scrubOptionalField(pkg.description, phrases);
@@ -251,7 +377,7 @@ function scrubPremiseAndOverview(
 
 function scrubVisibleNarratives(
   pkg: AdventureJsonV1,
-  phrases: readonly SecretMatcher[],
+  phrases: SecretAutomaton,
 ): void {
   scrubPremiseAndOverview(pkg, phrases);
   for (const loc of pkg.locations) scrubLocation(loc, phrases);
@@ -336,12 +462,8 @@ export function sanitizePackageSecrecy(
   pkg: AdventureJsonV1,
   scenario: CompilableAdventureScenarioDocument,
 ): void {
-  const secretMatchers = collectSecretMatchers(
-    scenario,
-    pkg.secrets,
-    pkg.clues,
-  );
-  scrubVisibleNarratives(pkg, secretMatchers);
+  const secretAutomaton = collectSecretAutomaton(scenario, pkg);
+  scrubVisibleNarratives(pkg, secretAutomaton);
   const playerVisibleBlob = buildPlayerVisibleBlob(pkg);
 
   protectCollidingGmRecords(
