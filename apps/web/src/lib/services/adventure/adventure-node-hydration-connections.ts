@@ -39,22 +39,16 @@ async function applySingleVaultConnection(
       return hidden !== false;
     }
     if (!vaultPort.addConnection) return false;
+    // Hidden links are created hidden in one save, never added then hidden.
     const added = await vaultPort.addConnection(
       conn.sourceEntityId,
       conn.targetEntityId,
       conn.type,
       conn.label,
+      undefined,
+      conn.hidden ? { hidden: true } : undefined,
     );
-    if (added === false) return false;
-    if (conn.hidden && vaultPort.setConnectionHidden) {
-      await vaultPort.setConnectionHidden(
-        conn.sourceEntityId,
-        conn.targetEntityId,
-        conn.type,
-        true,
-      );
-    }
-    return true;
+    return added !== false;
   } catch (error) {
     if (isAbortError(error, signal)) throw error;
     console.warn("[AdventureHydration] Failed to wire connection:", error);

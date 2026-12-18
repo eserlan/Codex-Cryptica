@@ -38,10 +38,14 @@ export function summarizeActOne(
 const entries = (count: number) => (count === 1 ? "entry" : "entries");
 
 export function describeBatchResult(result: MaterializeActOneResult): {
-  level: "notice" | "error" | "success";
+  level: "notice" | "warning" | "error" | "success";
   message: string;
 } {
   const count = result.hydratedCount;
+  const skipped = result.skippedCount;
+  if (result.recoveryMessage) {
+    return { level: "error", message: result.recoveryMessage };
+  }
   if (result.aborted) {
     return {
       level: "notice",
@@ -51,8 +55,21 @@ export function describeBatchResult(result: MaterializeActOneResult): {
           : "Cancelled Act I materialization.",
     };
   }
-  if (!result.ok && result.error)
-    return { level: "error", message: result.error };
+  if (!result.ok && result.error) {
+    return {
+      level: "error",
+      message:
+        skipped > 0
+          ? `Could not materialize ${skipped} Act I ${entries(skipped)}: ${result.error}`
+          : result.error,
+    };
+  }
+  if (count > 0 && skipped > 0) {
+    return {
+      level: "warning",
+      message: `Materialized ${count} Act I ${entries(count)}; ${skipped} could not be saved: ${result.error ?? "unknown error"}`,
+    };
+  }
   if (count > 0) {
     return {
       level: "success",

@@ -149,7 +149,7 @@ export class HydrationLinkWriter {
         ? `"${unlinked.nodeTitle || title}" changed while it was being hydrated`
         : `Saving the Canvas link for "${title}" failed`;
     return hydrationFailure(
-      unlinked.reason,
+      removed ? unlinked.reason : "orphaned_entry",
       removed
         ? `${cause}, so the new Vault entry was removed. Try again.`
         : `${cause}. Remove the unlinked Vault entry "${title}" before trying again.`,

@@ -75,7 +75,7 @@ function createRealEntitiesVaultPort(
       const { [entityId]: _removed, ...rest } = entities;
       entities = rest;
     },
-    async addConnection(sourceId, targetId, type, label, strength) {
+    async addConnection(sourceId, targetId, type, label, strength, options) {
       const result = addVaultConnectionRecord(
         entities,
         sourceId,
@@ -83,6 +83,7 @@ function createRealEntitiesVaultPort(
         type,
         label,
         strength,
+        options,
       );
       entities = result.entities;
       return result.updatedSource !== null;

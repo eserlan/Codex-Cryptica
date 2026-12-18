@@ -42,6 +42,23 @@ interface BatchAccumulator {
   createdConnections: PlannedVaultConnection[];
   warnings: string[];
   skippedCount: number;
+  /** Errors for items that could not be saved, in order. */
+  failures: string[];
+  /** Unlinked entries the user must remove by hand. */
+  recovery: string[];
+}
+
+function toResult(
+  acc: BatchAccumulator,
+  extra: Partial<MaterializeActOneResult>,
+): MaterializeActOneResult {
+  const { failures: _failures, recovery, ...counts } = acc;
+  return buildBatchResult({
+    ...counts,
+    hydratedCount: acc.createdEntityIds.length,
+    ...(recovery.length > 0 ? { recoveryMessage: recovery.join(" ") } : {}),
+    ...extra,
+  });
 }
 
 type StepOutcome =
@@ -92,13 +109,10 @@ function recordOutcome(
 ): MaterializeActOneResult | null {
   if (!result.ok) {
     if (result.reason === "vault_changed") {
-      return buildBatchResult({
-        ...acc,
-        ok: false,
-        hydratedCount: acc.createdEntityIds.length,
-        error: result.error,
-      });
+      return toResult(acc, { ok: false, error: result.error });
     }
+    if (result.reason === "orphaned_entry") acc.recovery.push(result.error);
+    acc.failures.push(result.error);
     acc.warnings.push(result.error);
     acc.skippedCount += 1;
     return null;
@@ -133,14 +147,10 @@ export async function materializeActOneBatch(
     createdConnections: [],
     warnings: [],
     skippedCount: 0,
+    failures: [],
+    recovery: [],
   };
-  const stopped = () =>
-    buildBatchResult({
-      ...acc,
-      ok: false,
-      aborted: true,
-      hydratedCount: acc.createdEntityIds.length,
-    });
+  const stopped = () => toResult(acc, { ok: false, aborted: true });
 
   let nodes = [...start.nodes];
   for (const [index, target] of targets.entries()) {
@@ -170,8 +180,10 @@ export async function materializeActOneBatch(
     currentTitle: "",
     nodeId: "",
   });
-  return buildBatchResult({
-    ...acc,
-    hydratedCount: acc.createdEntityIds.length,
+  // Failed items are reported, never shown as "already in your Vault".
+  const failed = acc.failures.length;
+  return toResult(acc, {
+    ok: !(failed > 0 && acc.createdEntityIds.length === 0),
+    ...(failed > 0 ? { error: acc.failures[0] } : {}),
   });
 }

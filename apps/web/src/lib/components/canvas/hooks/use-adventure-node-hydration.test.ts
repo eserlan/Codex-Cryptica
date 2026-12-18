@@ -422,6 +422,45 @@ describe("useAdventureNodeHydration (#6026)", () => {
     expect((unique[0].data as any).entityId).toBe("ent-4");
   });
 
+  it("still shows recovery steps for an unlinked entry after a Vault switch", async () => {
+    const npc = makeNode("npc-1", { type: "npc", title: "Archivist" });
+    const harness = createMockHarness([npc]);
+    const notify = vi.fn();
+    let settle!: (val: unknown) => void;
+    const service = {
+      hydrateNode: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            settle = resolve;
+          }),
+      ),
+      materializeActOne: vi.fn(),
+      wireConnections: vi.fn(async () => []),
+    };
+    const hook = useAdventureNodeHydration({
+      vault: harness.vault,
+      canvasRegistry: { canvases: harness.canvases },
+      logic: harness.logic,
+      getCanvas: () => harness.canvas,
+      openEntity: vi.fn(),
+      notify,
+      service: service as any,
+    });
+
+    const pending = hook.hydrateNode("npc-1");
+    harness.vault.setVaultId("vault-b");
+    settle({
+      ok: false,
+      reason: "orphaned_entry",
+      error: 'Remove the unlinked Vault entry "Archivist" before trying again.',
+    });
+    expect(await pending).toBeNull();
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringContaining("Remove the unlinked Vault entry"),
+      "error",
+    );
+  });
+
   it("ignores stale hydration completions when activeVaultId switches mid-flight", async () => {
     const npc = makeNode("npc-1", { type: "npc", title: "Quartermaster" });
     const harness = createMockHarness([npc]);

@@ -95,6 +95,7 @@ export interface HydrationVaultPort {
     type: string,
     label?: string,
     strength?: number,
+    options?: { hidden?: boolean },
   ) => Promise<boolean>;
   setConnectionHidden?: (
     sourceId: string,
@@ -154,7 +155,9 @@ export type HydrateCanvasNodeResult =
         | "not_found"
         | "vault_changed"
         | "node_changed"
-        | "save_failed";
+        | "save_failed"
+        /** A Vault entry was created but could not be linked or removed. */
+        | "orphaned_entry";
       error: string;
     };
 
@@ -185,4 +188,6 @@ export interface MaterializeActOneResult {
   createdConnections: PlannedVaultConnection[];
   warnings: string[];
   error?: string;
+  /** Set when an unlinked Vault entry must be removed by hand. */
+  recoveryMessage?: string;
 }

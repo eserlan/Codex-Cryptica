@@ -232,6 +232,13 @@ export function useAdventureNodeHydration({
     return resolveHydratableNode(nodeId, scopeKey);
   }
 
+  /** A stale result is dropped, but recovery steps are always shown. */
+  function reportStaleResult(result: HydrateCanvasNodeResult): null {
+    if (!result.ok && result.reason === "orphaned_entry")
+      notify(result.error, "error");
+    return null;
+  }
+
   function applyHydrateSuccess(
     nodeId: string,
     scopeKey: string,
@@ -289,7 +296,7 @@ export function useAdventureNodeHydration({
           prepared.canvasId,
         ),
       });
-      if (!req.isCurrentRequest()) return null;
+      if (!req.isCurrentRequest()) return reportStaleResult(result);
       if (!result.ok) {
         setScopedError(result.error, scopeKey);
         notify(result.error, result.reason === "horizon" ? "info" : "error");
@@ -350,6 +357,9 @@ export function useAdventureNodeHydration({
       notify(outcome.message, "error");
     } else if (outcome.level === "success") {
       notify(outcome.message, "success");
+    } else if (outcome.level === "warning") {
+      setScopedNotice(outcome.message, scopeKey);
+      notify(outcome.message, "warning");
     } else if (!result.aborted || currentScopeKey() === scopeKey) {
       setScopedNotice(outcome.message, scopeKey);
     }
@@ -395,7 +405,11 @@ export function useAdventureNodeHydration({
           canvasId,
         ),
       });
-      if ((vault.activeVaultId ?? null) !== req.capturedVaultId) return null;
+      if ((vault.activeVaultId ?? null) !== req.capturedVaultId) {
+        // Recovery steps are shown even after a Vault switch.
+        if (result.recoveryMessage) notify(result.recoveryMessage, "error");
+        return null;
+      }
       return applyBatchResult(scopeKey, result);
     } catch (error) {
       return reportAsyncError(

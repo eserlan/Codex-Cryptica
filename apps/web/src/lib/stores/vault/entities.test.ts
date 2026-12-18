@@ -450,6 +450,18 @@ describe("Vault Entities Operations", () => {
   });
 
   describe("connection operations", () => {
+    it("creates a hidden connection hidden in one step, and visible ones without the flag", () => {
+      const source = { id: "s", connections: [] } as unknown as LocalEntity;
+      const hidden = addConnection({ s: source }, "s", "t", "owns", "clue", 1, {
+        hidden: true,
+      });
+      expect(hidden.updatedSource?.connections[0].hidden).toBe(true);
+      const visible = addConnection({ s: source }, "s", "t", "related_to");
+      expect(visible.updatedSource?.connections[0]).not.toHaveProperty(
+        "hidden",
+      );
+    });
+
     it("should return null if source not found in addConnection", () => {
       const { updatedSource } = addConnection({}, "s", "t", "type");
       expect(updatedSource).toBeNull();

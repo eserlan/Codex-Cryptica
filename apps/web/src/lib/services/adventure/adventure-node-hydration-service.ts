@@ -201,8 +201,16 @@ export class AdventureNodeHydrationService {
     // Entity creation cannot be interrupted, so a cancel that arrived while
     // it ran is honoured here, before the item is linked or counted.
     if (params.signal?.aborted) {
-      await this.links.rollBackEntity(ctx.capturedVaultId, created.entityId);
-      throwIfAborted(params.signal);
+      if (
+        await this.links.rollBackEntity(ctx.capturedVaultId, created.entityId)
+      )
+        throwIfAborted(params.signal);
+      // Cleanup could not be confirmed (e.g. the Vault was switched), so the
+      // cancel is reported as needing recovery rather than as clean.
+      return fail(
+        "orphaned_entry",
+        `Hydration was cancelled after "${draft.title}" was created, so it is not linked to the Canvas. Remove the unlinked Vault entry "${draft.title}" before trying again.`,
+      );
     }
     return { ok: true, entityId: created.entityId, draft };
   }

@@ -9,6 +9,7 @@ import {
 } from "generator-engine/adventure";
 import { AdventureNodeArtworkResolver } from "./adventure-node-artwork.js";
 import { AdventureNodeHydrationService } from "./adventure-node-hydration-service.js";
+import { describeBatchResult } from "#lib/components/canvas/hooks/adventure-node-hydration-hook-helpers.js";
 import type {
   CanvasLikeNode,
   HydrationVaultPort,
@@ -44,7 +45,9 @@ function makeCanvas(): Canvas {
   } as unknown as Canvas;
 }
 
-function makePort(hooks: { onCreate?: () => void } = {}) {
+function makePort(
+  hooks: { onCreate?: () => void; saveResults?: boolean[] } = {},
+) {
   const entities: Record<string, { id: string; title: string }> = {};
   const canvases: Record<string, Canvas> = { [CANVAS_ID]: makeCanvas() };
   let counter = 0;
@@ -60,7 +63,7 @@ function makePort(hooks: { onCreate?: () => void } = {}) {
       return id;
     },
     async saveCanvas() {
-      return true;
+      return hooks.saveResults?.shift() ?? true;
     },
     async deleteEntity(id) {
       delete entities[id];
@@ -214,5 +217,114 @@ describe("AdventureNodeHydrationService data integrity (#6047)", () => {
       useAI: true,
     });
     expect(catalogueGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates hidden clue links hidden in a single write, never added visible first", async () => {
+    const addConnection = vi.fn(async () => true);
+    const setConnectionHidden = vi.fn(async () => true);
+    const canvas = {
+      ...makeCanvas(),
+      nodes: [
+        {
+          ...npcNode("npc-a", "Warden Ilsa"),
+          data: {
+            ...(npcNode("npc-a", "Warden Ilsa").data as object),
+            entityId: "ent-a",
+          },
+        },
+        {
+          id: "clue-1",
+          type: "adventure",
+          position: { x: 0, y: 0 },
+          data: {
+            type: "clue",
+            title: "Forged Ledger",
+            act: 1,
+            detailState: "detailed",
+            entityId: "ent-b",
+          },
+        },
+      ],
+      edges: [
+        { id: "e1", source: "npc-a", target: "clue-1", type: "holds_clue" },
+      ],
+    } as unknown as Canvas;
+    const port: HydrationVaultPort = {
+      activeVaultId: "vault-integrity",
+      entities: {
+        "ent-a": { id: "ent-a", title: "Warden Ilsa", connections: [] },
+        "ent-b": { id: "ent-b", title: "Forged Ledger", connections: [] },
+      } as unknown as HydrationVaultPort["entities"],
+      canvases: { [CANVAS_ID]: canvas },
+      addConnection,
+      setConnectionHidden,
+    };
+
+    const applied = await makeService(port).wireConnections({
+      canvasId: CANVAS_ID,
+    });
+
+    expect(applied.some((c) => c.hidden)).toBe(true);
+    expect(addConnection).toHaveBeenCalledWith(
+      "ent-a",
+      "ent-b",
+      "owns",
+      expect.any(String),
+      undefined,
+      { hidden: true },
+    );
+    expect(setConnectionHidden).not.toHaveBeenCalled();
+  });
+
+  it("reports a recoverable unlinked entry when cancel lands after a Vault switch", async () => {
+    const controller = new AbortController();
+    const { port, entities } = makePort({
+      onCreate: () => {
+        controller.abort();
+        (port as { activeVaultId: string | null }).activeVaultId =
+          "vault-other";
+      },
+    });
+    const result = await makeService(port).hydrateNode({
+      canvasId: CANVAS_ID,
+      nodeId: "npc-a",
+      signal: controller.signal,
+    });
+    if (result.ok) throw new Error("expected a recovery result");
+    expect(result.reason).toBe("orphaned_entry");
+    expect(result.error).toMatch(/Remove the unlinked Vault entry/);
+    expect(Object.keys(entities)).toHaveLength(1);
+  });
+
+  it("reports partial and failed Act I batches instead of 'already in your Vault'", async () => {
+    const partial = makePort({ saveResults: [false, true] });
+    const mixed = await makeService(partial.port).materializeActOne({
+      canvasId: CANVAS_ID,
+    });
+    expect(mixed).toMatchObject({
+      ok: true,
+      hydratedCount: 1,
+      skippedCount: 1,
+    });
+    expect(describeBatchResult(mixed)).toMatchObject({
+      level: "warning",
+      message: expect.stringMatching(
+        /Materialized 1 Act I entry; 1 could not be saved/,
+      ),
+    });
+
+    const failing = makePort({ saveResults: [false, false] });
+    const failed = await makeService(failing.port).materializeActOne({
+      canvasId: CANVAS_ID,
+    });
+    expect(failed).toMatchObject({
+      ok: false,
+      hydratedCount: 0,
+      skippedCount: 2,
+    });
+    const described = describeBatchResult(failed);
+    expect(described.level).toBe("error");
+    expect(described.message).toMatch(/Could not materialize 2 Act I entries/);
+    expect(described.message).not.toMatch(/already in your Vault/);
   });
 });

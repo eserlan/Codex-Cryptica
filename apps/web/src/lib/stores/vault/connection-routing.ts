@@ -15,8 +15,12 @@ export class VaultConnectionRouting {
     type: string,
     label?: string,
     strength?: number,
+    options?: { hidden?: boolean },
   ): Promise<boolean> {
-    const alias = this.familyAlias(sId, tId, type, label);
+    // Family links are reciprocal and visible; a hidden link stays generic.
+    const alias = options?.hidden
+      ? null
+      : this.familyAlias(sId, tId, type, label);
     if (!alias)
       return this.vault.entityStore.addConnection(
         sId,
@@ -24,6 +28,7 @@ export class VaultConnectionRouting {
         type,
         label,
         strength,
+        ...(options ? [options] : []),
       );
     const result = await this.vault.addFamilyLink(sId, tId, alias.type);
     if (!result.ok) return false;
