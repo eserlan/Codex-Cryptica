@@ -181,9 +181,12 @@ export function createAdventurePendingPackageController(
       acknowledge?: () => void;
     },
   ): Promise<void> {
-    if (isVaultScopeStale(originEpoch, vaultId, originManager)) return;
+    // Read-only (another tab holds control) is not staleness here: the package
+    // is already saved, so still refresh and show the conflict. The archive
+    // action stays disabled until this tab has control.
+    if (isVaultScopeStale(originEpoch, vaultId, originManager, true)) return;
     await deps.refreshLibrary(vaultId);
-    if (isVaultScopeStale(originEpoch, vaultId, originManager)) return;
+    if (isVaultScopeStale(originEpoch, vaultId, originManager, true)) return;
     if (deps.getManager()?.session) {
       archiveOpToken += 1;
       conflictError = null;

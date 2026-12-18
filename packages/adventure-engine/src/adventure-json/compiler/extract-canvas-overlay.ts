@@ -6,6 +6,7 @@ import {
   toGraphNode,
 } from "./extract-canvas-cards";
 import {
+  adventureCanvasEdges,
   CANVAS_NODE_KINDS,
   canvasNodeTitle,
   canvasNodeType,
@@ -316,14 +317,15 @@ function mapOverlayEdges(
   canvas: CompilableCanvasInput,
   idMap: ReadonlyMap<string, string>,
 ): CompilableAdventureEdge[] {
-  if (canvas.edges.length === 0) {
+  const edges = adventureCanvasEdges(canvas);
+  if (edges.length === 0) {
     return canvas.isLiveSnapshot ? [] : [...baseEdges];
   }
   const resolve = (rawId: string) =>
     idMap.get(rawId) ??
     idMap.get(stripNodePrefix(rawId)) ??
     stripNodePrefix(rawId);
-  return canvas.edges.map((e) => ({
+  return edges.map((e) => ({
     from: resolve(e.source),
     to: resolve(e.target),
     type: str(e.type) || "leads_to",

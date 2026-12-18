@@ -1648,4 +1648,84 @@ describe("compileAdventureToJsonV1", () => {
       .map((s) => s.title);
     expect(climaxTitles).toEqual(["Storm Over Nowhere"]);
   });
+  it("redacts secrets in text containing case-expanding characters such as U+0130", () => {
+    const scenario = makeFullScenario();
+    const secret = "İstanbul vault holds the stolen bell.";
+    const asciiSecret = "The ferryman sank the bell at midnight.";
+    scenario.lockedTruth.hiddenTruth = secret;
+    scenario.lockedTruth.midpointTurn = asciiSecret;
+    const pkg: AdventureJsonV1 = {
+      formatVersion: "adventure-json/v1",
+      id: "pkg-fold",
+      title: "Harbour Bells",
+      version: "1.0.0",
+      source: { title: "Harbour Bells" },
+      premise: { background: "Fog gathers.", hook: "Ring the bell." },
+      locations: [
+        {
+          id: "loc-a",
+          name: "Market",
+          // U+0130 before the ASCII secret lengthens a naive lowercase copy.
+          summary: `İİİİ market news. ${asciiSecret} Nothing more.`,
+          description: `Rumour: ${secret} Then silence.`,
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      actors: [],
+      factions: [],
+      scenes: [],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    };
+
+    sanitizePackageSecrecy(pkg, scenario);
+
+    expect(pkg.locations[0]!.summary).toBe("İİİİ market news. Nothing more.");
+    expect(pkg.locations[0]!.description).toBe("Rumour: Then silence.");
+  });
+
+  it("reports Canvas links to missing nodes as unresolved and ignores links to ordinary Canvas cards", async () => {
+    const canvas: CompilableCanvasInput = {
+      name: "Gate Canvas",
+      nodes: [
+        {
+          id: "sit-1",
+          type: "situation",
+          data: { title: "Broken Gate Crisis", summary: "Smoke rises." },
+        },
+        {
+          id: "loc-entry",
+          type: "location",
+          data: { title: "Outer Gatehouse", act: 1, isEntry: true },
+        },
+        { id: "card-note", type: "entity", data: { title: "GM Notes" } },
+      ],
+      edges: [
+        { id: "e1", source: "sit-1", target: "loc-entry", type: "leads_to" },
+        { id: "e2", source: "loc-entry", target: "ghost-node" },
+        { id: "e3", source: "loc-entry", target: "card-note" },
+      ],
+    };
+
+    const result = await compileAdventureToJsonV1({ canvas });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const dangling = result.package.unresolved.filter(
+      (u) =>
+        u.code === "UNRESOLVED_LINK_TARGET" &&
+        u.context?.startsWith("graph edge"),
+    );
+    expect(dangling.map((u) => u.context)).toEqual([
+      "graph edge loc-entry -> ghost-node",
+    ]);
+    expect(dangling[0]!.message).toContain("Outer Gatehouse");
+    expect(result.package.scenes[0]?.branches?.length).toBe(1);
+  });
 });

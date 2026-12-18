@@ -2,6 +2,7 @@ import { normalizeLookupName } from "./id-allocator";
 import type {
   CompilableAct,
   CompilableAdventureEdge,
+  CompilableCanvasInput,
   CompilableCanvasNode,
   CompilableDetailState,
   CompilableHorizonSketch,
@@ -253,4 +254,24 @@ export function assignOptionalStrings<K extends string>(
     if (next) out[key] = next;
   }
   return out;
+}
+
+/**
+ * Canvas edges that belong to the adventure graph. An edge touching an
+ * ordinary (non-adventure) Canvas card is not adventure topology and is
+ * dropped. An edge whose endpoint is missing from the Canvas entirely is kept,
+ * so the compiler reports it as an unresolved link instead of losing it.
+ */
+export function adventureCanvasEdges(
+  canvas: CompilableCanvasInput,
+): CompilableCanvasInput["edges"] {
+  const nonAdventureIds = new Set(
+    canvas.nodes
+      .filter((n) => !CANVAS_NODE_KINDS.has(canvasNodeType(n)))
+      .map((n) => n.id),
+  );
+  if (nonAdventureIds.size === 0) return canvas.edges;
+  return canvas.edges.filter(
+    (e) => !nonAdventureIds.has(e.source) && !nonAdventureIds.has(e.target),
+  );
 }

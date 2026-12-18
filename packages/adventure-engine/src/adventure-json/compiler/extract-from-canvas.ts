@@ -6,6 +6,7 @@ import {
   toGraphNode,
 } from "./extract-canvas-cards";
 import {
+  adventureCanvasEdges,
   CANVAS_NODE_KINDS,
   canvasNodeTitle,
   canvasNodeType,
@@ -93,7 +94,9 @@ export function extractScenarioFromCanvas(
   const graphNodes: CompilableAdventureNode[] = advNodes.map((n) =>
     toGraphNode(n, n.id, canvasNodeType(n)),
   );
-  const graphEdges: CompilableAdventureEdge[] = canvas.edges.map((e) => ({
+  const graphEdges: CompilableAdventureEdge[] = adventureCanvasEdges(
+    canvas,
+  ).map((e) => ({
     from: e.source,
     to: e.target,
     type: str(e.type) || "leads_to",

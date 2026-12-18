@@ -595,4 +595,76 @@ describe("createAdventurePendingPackageController", () => {
     expect(clearIfOwned).toHaveBeenCalledWith("token-old");
     expect(clear).not.toHaveBeenCalled();
   });
+  function makeReadOnlyController(swapManager = false) {
+    const session: any = {
+      id: "session-1",
+      vaultId: "vault-a",
+      status: "active",
+    };
+    const readOnlyManager = {
+      session,
+      readOnly: true,
+      end: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+    };
+    const otherManager = { ...readOnlyManager, end: vi.fn(), close: vi.fn() };
+    let current: typeof readOnlyManager = readOnlyManager;
+    const pkg = makePackage("pkg-readonly", "Harbour Bell");
+    const hash = "f".repeat(64);
+    const acknowledge = vi.fn();
+    const draft = { fromPackage: vi.fn() };
+    const refreshLibrary = vi.fn(async () => {});
+    const controller = createAdventurePendingPackageController({
+      getManager: () => current,
+      getVaultId: () => "vault-a",
+      isGuest: () => false,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+      refreshLibrary,
+      draft,
+      notify: vi.fn(),
+      service: {
+        peek: vi.fn(() => ({ pkg })),
+        clear: vi.fn(),
+        consumeAndSaveToVault: vi.fn(async () => {
+          if (swapManager) current = otherManager;
+          return {
+            status: "saved" as const,
+            package: pkg,
+            hash,
+            readyOnly: true,
+            acknowledge,
+          };
+        }),
+      } as any,
+    });
+    return { controller, readOnlyManager, draft, refreshLibrary, acknowledge };
+  }
+
+  it("shows the active-session conflict for a saved package while another tab holds control, without allowing archive", async () => {
+    const { controller, readOnlyManager, draft, refreshLibrary, acknowledge } =
+      makeReadOnlyController();
+
+    await controller.checkAndConsume();
+
+    expect(refreshLibrary).toHaveBeenCalledWith("vault-a");
+    expect(controller.notice?.kind).toBe("active-conflict");
+    expect(acknowledge).toHaveBeenCalledTimes(1);
+    expect(draft.fromPackage).not.toHaveBeenCalled();
+
+    await controller.archiveAndStartModule();
+    expect(readOnlyManager.end).not.toHaveBeenCalled();
+    expect(draft.fromPackage).not.toHaveBeenCalled();
+  });
+
+  it("still drops a saved package when the manager is replaced during consumption", async () => {
+    const { controller, refreshLibrary, acknowledge } =
+      makeReadOnlyController(true);
+
+    await controller.checkAndConsume();
+
+    expect(refreshLibrary).not.toHaveBeenCalled();
+    expect(controller.notice).toBeNull();
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
 });

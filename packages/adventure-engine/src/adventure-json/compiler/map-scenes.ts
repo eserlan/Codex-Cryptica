@@ -418,6 +418,35 @@ function recordUnreachableScenes(
 }
 
 /** Compile opening, location, and climax scenes plus cycle-safe graph branches. */
+/**
+ * Canvas and scenario graph edges are validated only as strings, so an edge can
+ * name a node that is not in the graph. Branch building skips such an edge, so
+ * record each missing endpoint instead of silently losing the authored link.
+ */
+function recordDanglingGraphEdges(
+  scenario: CompilableAdventureScenarioDocument,
+  alloc: ScopedIdAllocator,
+  unresolved: AdventureJsonUnresolved[],
+): void {
+  const titleById = new Map(scenario.graph.nodes.map((n) => [n.id, n.title]));
+  for (const edge of scenario.graph.edges) {
+    for (const [missing, other] of [
+      [edge.to, edge.from],
+      [edge.from, edge.to],
+    ] as const) {
+      if (titleById.has(missing)) continue;
+      const otherLabel = titleById.get(other) ?? other;
+      unresolved.push({
+        id: alloc.allocate("unresolved", `link-${other}-${missing}`),
+        code: "UNRESOLVED_LINK_TARGET",
+        message: `A link from "${otherLabel}" points to a node that no longer exists, so it was left out.`,
+        context: `graph edge ${edge.from} -> ${edge.to}`,
+        epistemicStatus: "unresolved",
+      });
+    }
+  }
+}
+
 export function compileScenesAndBranches(
   scenario: CompilableAdventureScenarioDocument,
   world: WorldCompilationResult,
@@ -425,6 +454,7 @@ export function compileScenesAndBranches(
   nameIndex: NameIndex,
   unresolved: AdventureJsonUnresolved[],
 ): CompiledScenesResult {
+  recordDanglingGraphEdges(scenario, alloc, unresolved);
   const openingSceneId = alloc.allocate("scene", "opening");
   const locationById = new Map(world.locations.map((l) => [l.id, l]));
   const edgesByFrom = indexEdgesByFrom(scenario.graph.edges);

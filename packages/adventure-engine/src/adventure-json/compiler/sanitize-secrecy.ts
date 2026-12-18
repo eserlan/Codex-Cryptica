@@ -189,8 +189,26 @@ function collectGmOnlyPackageValues(
   return out;
 }
 
+/**
+ * Lowercases without moving any UTF-16 offset. `toLowerCase()` can lengthen a
+ * string (U+0130 "İ" becomes two code units), which would shift match spans
+ * against the original text and let redaction skip the secret. A code point
+ * whose lowercase form changes length is kept as-is; phrases and text use the
+ * same fold, so they still match each other exactly.
+ */
+function foldCasePreservingIndices(text: string): string {
+  // ASCII lowercases one-to-one, so the common case skips the per-character walk.
+  if (!/[^\p{ASCII}]/u.test(text)) return text.toLowerCase();
+  let out = "";
+  for (const char of text) {
+    const folded = char.toLowerCase();
+    out += folded.length === char.length ? folded : char;
+  }
+  return out;
+}
+
 function insertAutomatonPhrase(nodes: AutomatonNode[], phrase: string): void {
-  const lower = phrase.toLowerCase();
+  const lower = foldCasePreservingIndices(phrase);
   if (!lower) return;
   let state = 0;
   for (let i = 0; i < lower.length; i += 1) {
@@ -324,7 +342,10 @@ function stripSecrets(text: string, automaton: SecretAutomaton): string {
   if (!text) return "";
   const out = text.replace(/\bsecretly critical\b/gi, "notable");
   if (automaton.nodes.length <= 1) return out;
-  const spans = collectAutomatonSpans(out.toLowerCase(), automaton.nodes);
+  const spans = collectAutomatonSpans(
+    foldCasePreservingIndices(out),
+    automaton.nodes,
+  );
   return spans.length === 0 ? out : applyRedactionSpans(out, spans);
 }
 
