@@ -238,8 +238,9 @@ export function synthesizeCanvasPlayStateBrief(
 
 interface CanvasNodeIndex {
   nodes: readonly AdventureNode[];
+  byExactId: Map<string, AdventureNode[]>;
   byScenarioId: Map<string, AdventureNode[]>;
-  byId: Map<string, AdventureNode[]>;
+  byStrippedId: Map<string, AdventureNode[]>;
   byKindAndTitle: Map<string, AdventureNode[]>;
 }
 
@@ -257,39 +258,41 @@ function pushIdx(
 function buildCanvasNodeIndex(
   nodes: readonly AdventureNode[],
 ): CanvasNodeIndex {
+  const byExactId = new Map<string, AdventureNode[]>();
   const byScenarioId = new Map<string, AdventureNode[]>();
-  const byId = new Map<string, AdventureNode[]>();
+  const byStrippedId = new Map<string, AdventureNode[]>();
   const byKindAndTitle = new Map<string, AdventureNode[]>();
   for (const cn of nodes) {
+    pushIdx(byExactId, cn.id, cn);
     const sid = (cn.data as unknown as Record<string, unknown> | undefined)
       ?.scenarioNodeId;
     if (typeof sid === "string") pushIdx(byScenarioId, sid, cn);
-    pushIdx(byId, cn.id, cn);
     const stripped = cn.id.replace(/^node-/, "");
-    if (stripped !== cn.id) pushIdx(byId, stripped, cn);
+    if (stripped !== cn.id) pushIdx(byStrippedId, stripped, cn);
     const nt = normName(cn.data?.title ?? "");
     if (nt) pushIdx(byKindAndTitle, `${cn.data?.type || cn.type}|${nt}`, cn);
   }
-  return { nodes, byScenarioId, byId, byKindAndTitle };
+  return { nodes, byExactId, byScenarioId, byStrippedId, byKindAndTitle };
 }
 
 function firstFree(
   list: readonly AdventureNode[] | undefined,
-  used?: Set<string>,
+  used: Set<AdventureNode>,
 ): AdventureNode | undefined {
-  return used ? list?.find((cn) => !used.has(cn.id)) : list?.[0];
+  return list?.find((cn) => !used.has(cn));
 }
 
-function findExactCanvasMatch(
+function findStrippedIdMatch(
   index: CanvasNodeIndex,
   id: string,
-  used: Set<string>,
+  used: Set<AdventureNode>,
 ): AdventureNode | undefined {
   const stripped = id.replace(/^node-/, "");
   return (
-    firstFree(index.byScenarioId.get(id), used) ??
-    firstFree(index.byId.get(id), used) ??
-    firstFree(index.byId.get(stripped), used)
+    firstFree(index.byStrippedId.get(stripped), used) ??
+    (stripped !== id
+      ? firstFree(index.byExactId.get(stripped), used)
+      : undefined)
   );
 }
 
@@ -297,7 +300,7 @@ function findTitleCanvasMatch(
   index: CanvasNodeIndex,
   kind: string,
   title: string,
-  used: Set<string>,
+  used: Set<AdventureNode>,
 ): AdventureNode | undefined {
   const nt = normName(title);
   return (
@@ -306,38 +309,51 @@ function findTitleCanvasMatch(
       : undefined) ??
     index.nodes.find(
       (cn) =>
-        !used.has(cn.id) &&
+        !used.has(cn) &&
         (cn.data?.type || cn.type) === kind &&
         sameName(cn.data?.title ?? "", title),
     )
   );
 }
 
-function matchNodesTwoPass<T>(
+function runMatchPass<T>(
+  targets: readonly T[],
+  matched: (AdventureNode | undefined)[],
+  used: Set<AdventureNode>,
+  pick: (t: T) => AdventureNode | undefined,
+): void {
+  targets.forEach((t, i) => {
+    if (matched[i]) return;
+    const hit = pick(t);
+    if (hit) {
+      used.add(hit);
+      matched[i] = hit;
+    }
+  });
+}
+
+function matchNodesFourPass<T>(
   targets: readonly T[],
   sourceNodes: readonly AdventureNode[],
   getKey: (t: T) => { id: string; kind: string; title: string },
 ): (AdventureNode | undefined)[] {
   const index = buildCanvasNodeIndex(sourceNodes);
-  const used = new Set<string>();
+  const used = new Set<AdventureNode>();
   const matched: (AdventureNode | undefined)[] = Array.from({
     length: targets.length,
   });
-  targets.forEach((t, i) => {
-    const exact = findExactCanvasMatch(index, getKey(t).id, used);
-    if (exact) {
-      used.add(exact.id);
-      matched[i] = exact;
-    }
-  });
-  targets.forEach((t, i) => {
-    if (matched[i]) return;
+  runMatchPass(targets, matched, used, (t) =>
+    firstFree(index.byExactId.get(getKey(t).id), used),
+  );
+  runMatchPass(targets, matched, used, (t) =>
+    firstFree(index.byScenarioId.get(getKey(t).id), used),
+  );
+  runMatchPass(targets, matched, used, (t) =>
+    findStrippedIdMatch(index, getKey(t).id, used),
+  );
+  runMatchPass(targets, matched, used, (t) => {
     const { kind, title } = getKey(t);
-    const fallback = findTitleCanvasMatch(index, kind, title, used);
-    if (fallback) {
-      used.add(fallback.id);
-      matched[i] = fallback;
-    }
+    return findTitleCanvasMatch(index, kind, title, used);
   });
   return matched;
 }
@@ -349,7 +365,7 @@ export function syncCanvasPlayStateIntoScenario(
   metadata?: Record<string, unknown>,
 ): AdventureScenarioDocument {
   const nextDoc = structuredClone(doc);
-  const matches = matchNodesTwoPass(nextDoc.graph.nodes, nodes, (gn) => ({
+  const matches = matchNodesFourPass(nextDoc.graph.nodes, nodes, (gn) => ({
     id: gn.id,
     kind: gn.kind,
     title: gn.title,
@@ -426,7 +442,7 @@ export function preserveCanvasPlayStateOnNodes(
   nextNodes: readonly AdventureNode[],
   previousNodes: readonly AdventureNode[],
 ): AdventureNode[] {
-  const matches = matchNodesTwoPass(nextNodes, previousNodes, (node) => ({
+  const matches = matchNodesFourPass(nextNodes, previousNodes, (node) => ({
     id: node.id,
     kind: node.data?.type || node.type,
     title: node.data?.title ?? "",

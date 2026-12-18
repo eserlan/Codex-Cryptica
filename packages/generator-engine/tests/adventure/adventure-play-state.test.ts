@@ -675,5 +675,100 @@ describe("adventure-play-state", () => {
       expect(preservedOrdered[1].data.playState).toBe("resolved");
       expect(preservedOrdered[1].data.outcomeNote).toBe("North gate cleared");
     });
+
+    it("prefers exact node IDs over node- prefix aliases and scenarioNodeId aliases", () => {
+      const prevNodes: AdventureNode[] = [
+        {
+          id: "node-foo",
+          type: "clue",
+          position: { x: 0, y: 0 },
+          data: {
+            title: "Alpha Clue",
+            type: "clue",
+            playState: "burned",
+            outcomeNote: "From node-foo",
+          },
+        },
+        {
+          id: "foo",
+          type: "clue",
+          position: { x: 100, y: 0 },
+          data: {
+            title: "Beta Clue",
+            type: "clue",
+            playState: "resolved",
+            outcomeNote: "From exact foo",
+          },
+        },
+      ];
+
+      // Even when only `foo` is targeted and `node-foo` appears earlier, exact `foo` must win
+      const preservedSingle = preserveCanvasPlayStateOnNodes(
+        [
+          {
+            id: "foo",
+            type: "clue",
+            position: { x: 0, y: 0 },
+            data: { title: "Different Title", type: "clue" },
+          },
+        ],
+        prevNodes,
+      );
+      expect(preservedSingle[0].data.playState).toBe("resolved");
+      expect(preservedSingle[0].data.outcomeNote).toBe("From exact foo");
+
+      // When `scenarioNodeId` alias precedes an exact ID later in targets, exact ID still matches its own node
+      const out = generateAdventureLocal(
+        {
+          genre: "Classic Fantasy",
+          scale: "Short Arc (2-3 Sessions)",
+          prepMode: "horizon",
+        },
+        seededRng(53),
+      );
+      const baseDoc = structuredClone(out.adventureScenario!);
+      baseDoc.graph.nodes[0] = {
+        ...baseDoc.graph.nodes[0],
+        id: "alias-target",
+      };
+      baseDoc.graph.nodes[1] = {
+        ...baseDoc.graph.nodes[1],
+        id: "exact-target",
+      };
+      const canvasWithAliasFirst: AdventureNode[] = [
+        {
+          id: "exact-target",
+          type: "clue",
+          position: { x: 0, y: 0 },
+          data: {
+            title: "Exact First",
+            type: "clue",
+            scenarioNodeId: "alias-target",
+            playState: "resolved",
+            outcomeNote: "Owned by exact-target",
+          } as AdventureNode["data"],
+        },
+        {
+          id: "other-node",
+          type: "clue",
+          position: { x: 100, y: 0 },
+          data: {
+            title: "Alias Holder",
+            type: "clue",
+            scenarioNodeId: "alias-target",
+            playState: "active",
+            outcomeNote: "Owned by alias-target",
+          } as AdventureNode["data"],
+        },
+      ];
+      const synced = syncCanvasPlayStateIntoScenario(
+        baseDoc,
+        canvasWithAliasFirst,
+      );
+      expect(synced.graph.nodes[0].playState).toBe("active");
+      expect(synced.graph.nodes[0].outcomeNote).toBe("Owned by alias-target");
+      expect(synced.graph.nodes[1].playState).toBe("resolved");
+      expect(synced.graph.nodes[1].outcomeNote).toBe("Owned by exact-target");
+    });
   });
 });
