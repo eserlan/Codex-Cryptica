@@ -8,6 +8,8 @@
   import { adventureNodeHydrationService } from "#lib/services/adventure/adventure-node-hydration-service.js";
   import CanvasCenterConnectionHandles from "./CanvasCenterConnectionHandles.svelte";
   import AdventureNodeHorizonPreview from "./AdventureNodeHorizonPreview.svelte";
+  import AdventureNodePlayStatePill from "./AdventureNodePlayStatePill.svelte";
+  import { getPlayStateUi } from "./adventure-play-state-ui";
   import { getAdventureCanvasActions } from "./hooks/adventure-canvas-context";
 
   let {
@@ -41,6 +43,14 @@
   const effectiveNodeId = $derived(
     id || data.entityId || data.title || "standalone-adventure-node",
   );
+  // Injected by the canvas for editable (GM) canvases only; never persisted.
+  const onPlayStateChange = $derived(
+    effectiveIsGuest
+      ? undefined
+      : (data as { onPlayStateChange?: (next: string) => void })
+          .onPlayStateChange,
+  );
+  const playStateUi = $derived(getPlayStateUi(data.playState));
   const isHydrating = $derived(
     Boolean(id && canvasActions?.isHydratingNode(id)),
   );
@@ -233,6 +243,7 @@
         : showHorizon
           ? "border-theme-primary/60 hover:border-theme-primary"
           : "border-theme-border/70 hover:border-theme-border",
+      playStateUi.tintClass,
     ].join(" "),
   );
 </script>
@@ -242,6 +253,7 @@
   data-detail-state={effectiveIsGuest
     ? "detailed"
     : (data.detailState ?? "detailed")}
+  data-play-state={playStateUi.state}
 >
   <CanvasCenterConnectionHandles
     legacyTargetHandleIds={["target-top", "target-left"]}
@@ -255,6 +267,17 @@
   >
     {data.title || "Untitled Node"}
   </h4>
+
+  {#if !effectiveIsGuest && data.outcomeNote}
+    <p
+      class="text-micro italic text-theme-text/90 line-clamp-1 mb-1"
+      title={data.outcomeNote}
+      data-testid="adventure-node-outcome-note"
+    >
+      <span class="sr-only">Outcome:</span>
+      {data.outcomeNote}
+    </p>
+  {/if}
 
   {#if !(effectiveIsGuest && isHorizon)}
     {@render summarySection()}
@@ -275,6 +298,10 @@
       <span class="{badge.icon} h-3 w-3" aria-hidden="true"></span>
       {badge.label}
     </span>
+    <AdventureNodePlayStatePill
+      playState={data.playState}
+      onChange={onPlayStateChange}
+    />
     {#if showHorizon}
       <span
         class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-nano font-mono uppercase tracking-wider border border-dashed border-theme-text/75 bg-theme-surface text-theme-text font-bold"

@@ -3,10 +3,14 @@
   import type { AdventureNode } from "generator-engine";
   import {
     inferAdventureHydrationKind,
+    normalizeAdventurePlayState,
+    normalizeOutcomeNote,
     type AdventureHydrationKind,
+    type AdventureNodePlayState,
   } from "generator-engine/adventure";
   import AdventureNodeHorizonSection from "./AdventureNodeHorizonSection.svelte";
   import AdventureNodeHydrationSection from "./AdventureNodeHydrationSection.svelte";
+  import AdventureNodePlayStateSection from "./AdventureNodePlayStateSection.svelte";
   import { focusCanvasNodeOrWorkspace } from "./hooks/adventure-canvas-focus";
 
   let {
@@ -68,6 +72,8 @@
   let wants = $state("");
   let secret = $state("");
   let partyChoices = $state("");
+  let playState = $state<AdventureNodePlayState>("undiscovered");
+  let outcomeNote = $state("");
   let hydrationKindOverride = $state<AdventureHydrationKind>("character");
   let hydratedVisibility = $state<"visible" | "hidden">("visible");
 
@@ -95,6 +101,8 @@
     dilemma = d.dilemma ?? "";
     wants = d.wants ?? "";
     secret = d.secret ?? "";
+    playState = normalizeAdventurePlayState(d.playState);
+    outcomeNote = d.outcomeNote ?? "";
     syncHydrationDefaults(current);
   }
 
@@ -137,6 +145,12 @@
     return { agenda: synced ? nextWants : current.data.agenda };
   }
 
+  // Guests never edit play state, so their saves leave it untouched.
+  const collectPlayStatePatch = () =>
+    isGuest
+      ? {}
+      : { playState, outcomeNote: normalizeOutcomeNote(outcomeNote) };
+
   function buildUpdatedNode(): AdventureNode | null {
     if (!node) return null;
     const kindLabel =
@@ -156,6 +170,7 @@
         ...resolveSyncedAgenda(node, nextWants),
         secret: secret || undefined,
         ...collectHydrationDataPatch(node.data.type),
+        ...collectPlayStatePatch(),
       },
     };
   }
@@ -285,6 +300,7 @@
       )}
 
       {#if !isGuest}
+        <AdventureNodePlayStateSection bind:playState bind:outcomeNote />
         <AdventureNodeHydrationSection
           {node}
           bind:hydrationKindOverride

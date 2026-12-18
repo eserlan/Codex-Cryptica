@@ -89,4 +89,43 @@ describe("presentCanvasNodes", () => {
 
     expect(sector.zIndex).toBe(0);
   });
+
+  it("injects a play-state handler into adventure nodes only when editable", () => {
+    const onAdventurePlayStateChange = vi.fn();
+    const nodes = [
+      makeNode("loc", "location", { type: "location" }),
+      makeNode("txt", "text"),
+    ];
+    const [loc, txt] = presentCanvasNodes({
+      nodes,
+      activeCategories: new Set(),
+      isExporting: false,
+      showImageLabels: false,
+      updateNodeData: vi.fn(),
+      onAdventurePlayStateChange,
+    });
+    (loc.data as any).onPlayStateChange("burned");
+    expect(onAdventurePlayStateChange).toHaveBeenCalledWith("loc", "burned");
+    expect((txt.data as any).onPlayStateChange).toBeUndefined();
+    expect((nodes[0].data as any).onPlayStateChange).toBeUndefined();
+
+    const [readOnly] = presentCanvasNodes({
+      nodes,
+      activeCategories: new Set(),
+      isExporting: false,
+      showImageLabels: false,
+      updateNodeData: vi.fn(),
+    });
+    expect((readOnly.data as any).onPlayStateChange).toBeUndefined();
+
+    const [exporting] = presentCanvasNodes({
+      nodes,
+      activeCategories: new Set(),
+      isExporting: true,
+      showImageLabels: false,
+      updateNodeData: vi.fn(),
+      onAdventurePlayStateChange,
+    });
+    expect((exporting.data as any).onPlayStateChange).toBeUndefined();
+  });
 });

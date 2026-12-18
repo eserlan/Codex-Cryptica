@@ -59,6 +59,16 @@ Opening an adventure in **Adventure Canvas** preserves Horizon metadata alongsid
 - Canvas updates its layout and graph checks automatically, saves the updated canvas locally, and syncs the updated GM lore back to the linked Vault Note when one exists.
 - Guest vault views remain read-only; Horizon expansion controls are hidden for guests.
 
+### Status Pills and Outcome Notes
+
+Track what happened at the table directly on Adventure Canvas:
+
+- **Status pill:** Every adventure card shows a small status pill. Click it to cycle the node through **Undiscovered → Active → Resolved → Burned** and back. The card gains a coloured left edge for active, resolved and burned nodes.
+- **Outcome note:** Open a node to pick its status from the **Play state** buttons and write a one-line **Outcome note** (up to 180 characters), such as "Party torched the mill". Notes show under the card title for the GM.
+- **Saved straight away:** Changes are saved to your canvas on this device immediately, without calling the AI. If a save fails, the change is undone and you see a notice.
+- **Kept through expansion:** Expanding a Horizon node keeps every status and outcome note already on the canvas, along with any Vault links.
+- **Guests:** Guests cannot change statuses or see outcome notes. Shared guest canvases leave out statuses and notes altogether.
+
 ### Hydrating Adventure Nodes into Your Vault
 
 Hydrating turns a detailed Adventure Canvas node into a full Vault entry (such as a character, faction, villain, creature, location, item or handout) and links the node to it. Sketched Horizon nodes must be expanded first.
