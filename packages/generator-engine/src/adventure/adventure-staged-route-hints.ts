@@ -1,0 +1,55 @@
+/**
+ * Stage 3 cannot edit the location links Stage 2 wrote, so the scenario
+ * analyser's route findings ("add an alternate route") give it nothing it can
+ * act on and its retry fails the same way. These rewrite each route finding
+ * into the fix Stage 3 does own: a discovery is a route from where it is found
+ * to the place its "opens" names, and the climax can move.
+ */
+
+const CRUCIBLE_SINGLE_ROUTE =
+  /^Crucible location "(.+)" relies on a single independent route/;
+const CHOKEPOINT =
+  /^Location "(.+)" is a single-point-of-failure chokepoint to a Crucible location/;
+const UNREACHABLE_LOCATION = /^"(.+)" \(location\) is unreachable/;
+
+/** The Stage 3 version of one scenario-analyser finding. */
+export function stage3RouteProblem(problem: string): string {
+  const single = CRUCIBLE_SINGLE_ROUTE.exec(problem);
+  if (single) {
+    const site = single[1];
+    return `The climax location "${site}" has only one independent way in. Add a discovery found at a different established location, with "opens": "${site}" exactly, or move the climax to a location that already has two separate ways in.`;
+  }
+  const choke = CHOKEPOINT.exec(problem);
+  if (choke) {
+    const via = choke[1];
+    return `Every way to the climax location passes through "${via}". Add a discovery found at an established location other than "${via}" whose "opens" is the climax location's exact name, or move the climax.`;
+  }
+  const unreachable = UNREACHABLE_LOCATION.exec(problem);
+  if (unreachable) {
+    const site = unreachable[1];
+    return `"${site}" has no way in from the opening situation. Add a discovery found at a location the party can reach, with "opens": "${site}" exactly.`;
+  }
+  return problem;
+}
+
+/**
+ * Whether a discovery's "opens" is a decision rather than a place, person or
+ * asset. The prompt allows either, so only a place-like "opens" should be
+ * held to naming something established.
+ */
+export function opensIsDecision(opens: string): boolean {
+  return /\b(decision|decide|decides|choice|choose|chooses)\b/i.test(opens);
+}
+
+// The whole value, or followed by punctuation, so "the Unknown Hand" and
+// "Nobody's Children" stay names.
+const NO_HOLDER =
+  /^(no ?one|none|nobody|unheld|unclaimed|unknown|n\/a|-+)\s*($|[;:,.(—–])/i;
+
+/**
+ * "heldBy" with no holder in it ("no one; trapped behind the breach") reads
+ * as empty, so Stage 2 is not asked to create an NPC called "no one".
+ */
+export function holderName(heldBy: string): string {
+  return NO_HOLDER.test(heldBy.trim()) ? "" : heldBy;
+}
