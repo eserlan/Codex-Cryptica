@@ -90,6 +90,23 @@ describe("public-alien-race", () => {
       expect(generateAlienRaceLocal({}, seededRng(1)).type).toBe("creature");
     });
 
+    it("emits creature-style visual cues from the resolved body plan and homeworld", () => {
+      const result = generateAlienRaceLocal(
+        {
+          generationMode: GROUNDED_MODE,
+          bodyPlan: "Hexapodal",
+          homeEnvironment: "Ocean world",
+        },
+        seededRng(3),
+      );
+      expect(result.visualCues).toContain("six-limbs-total");
+      expect(result.visualCues).toContain("four-load-bearing-legs");
+      expect(result.visualCues).toContain("ocean-world");
+      expect(
+        result.visualCues?.every((cue) => /^[a-z]+(?:-[a-z]+)*$/.test(cue)),
+      ).toBe(true);
+    });
+
     it("passes through explicit options into the output labels", () => {
       const result = generateAlienRaceLocal({
         genre: "Cosmic Horror",
@@ -431,6 +448,15 @@ describe("public-alien-race", () => {
       );
     });
 
+    it("asks for creature-style visual cues from player-visible sections only", () => {
+      const { userMessage } = buildAlienRacePrompt();
+      expect(userMessage).toContain('"visualCues"');
+      expect(userMessage).toContain("counts spelled as words");
+      expect(userMessage).toContain("## Biology & Lifecycle");
+      expect(userMessage).toContain("never from");
+      expect(userMessage).toContain('"lore"');
+    });
+
     it("states the consequence principle as the primary rule", () => {
       const { systemInstruction, userMessage } = buildAlienRacePrompt();
       expect(systemInstruction).toContain("consequence");
@@ -610,6 +636,105 @@ describe("public-alien-race", () => {
       expect(result.type).toBe("creature");
       expect(result.labels[0]).toBe("alien-race");
       expect(result.labels).toContain("hexapodal");
+    });
+
+    it("keeps valid visual cues and drops names, digits and over-long cues", () => {
+      const result = parseAlienRaceResponse(
+        JSON.stringify({
+          title: "Ith'vareen",
+          summary: "A species that cannot lie about feeling.",
+          content: "## Overview\nThey are six-limbed.",
+          lore: "## Weaknesses & Constraints\n- Fragile forward limbs.",
+          visualCues: [
+            "six-limbs-total",
+            "Four Load-Bearing Legs",
+            "two-manipulator-arms",
+            "ocean-world",
+            "chemical-pheromonal",
+            "hard-sci-fi",
+            "6-limbs",
+            "Ith'vareen",
+            "a cue with far too many words in it to be a compact cue at all yes",
+          ],
+        }),
+      );
+      expect(result.visualCues).toEqual([
+        "six-limbs-total",
+        "four-load-bearing-legs",
+        "two-manipulator-arms",
+        "ocean-world",
+        "chemical-pheromonal",
+        "hard-sci-fi",
+      ]);
+    });
+
+    it("omits a non-empty cue set below the six-cue minimum, and keeps six", () => {
+      const base = {
+        title: "Ith'vareen",
+        content: "## Overview\nThey are six-limbed.",
+        lore: "## Weaknesses & Constraints\n- Fragile forward limbs.",
+      };
+      const five = parseAlienRaceResponse(
+        JSON.stringify({
+          ...base,
+          visualCues: [
+            "six-limbs-total",
+            "four-load-bearing-legs",
+            "two-manipulator-arms",
+            "ocean-world",
+            "chemical-pheromonal",
+          ],
+        }),
+      );
+      expect(five.visualCues).toBeUndefined();
+      const six = parseAlienRaceResponse(
+        JSON.stringify({
+          ...base,
+          visualCues: [
+            "six-limbs-total",
+            "four-load-bearing-legs",
+            "two-manipulator-arms",
+            "ocean-world",
+            "chemical-pheromonal",
+            "hard-sci-fi",
+          ],
+        }),
+      );
+      expect(six.visualCues).toHaveLength(6);
+    });
+
+    it("drops cues that repeat the species name, even when the name is a valid cue", () => {
+      const result = parseAlienRaceResponse(
+        JSON.stringify({
+          title: "marrowbright",
+          content: "## Overview\nThey are six-limbed.",
+          lore: "## Weaknesses & Constraints\n- Fragile forward limbs.",
+          visualCues: [
+            "marrowbright",
+            "six-limbs-total",
+            "four-load-bearing-legs",
+            "two-manipulator-arms",
+            "ocean-world",
+            "chemical-pheromonal",
+            "hard-sci-fi",
+          ],
+        }),
+      );
+      expect(result.visualCues).not.toContain("marrowbright");
+      expect(result.visualCues).toHaveLength(6);
+    });
+
+    it("omits visualCues when every cue is invalid, without failing the parse", () => {
+      const result = parseAlienRaceResponse(
+        JSON.stringify({
+          title: "Ith'vareen",
+          content: "## Overview\nThey are six-limbed.",
+          lore: "## Weaknesses & Constraints\n- Fragile forward limbs.",
+          visualCues: ["6-limbs", "Ith'vareen", 42],
+        }),
+      );
+      expect(result.visualCues).toBeUndefined();
+      expect(result.title).toBe("Ith'vareen");
     });
 
     it("parses a fenced response", () => {

@@ -192,6 +192,13 @@ describe("portrait helpers", () => {
         ignoredSecretField: "secret",
       }),
     ).toEqual(["Elf", "Bartender", "Natural Beast", "Forest"]);
+    // Alien race options use body plan and homeworld, not creature keys (#6062).
+    expect(
+      extractPortraitOptionCues({
+        bodyPlan: "Hexapodal",
+        homeEnvironment: "Ocean world",
+      }),
+    ).toEqual(["Hexapodal", "Ocean world"]);
   });
 });
 
