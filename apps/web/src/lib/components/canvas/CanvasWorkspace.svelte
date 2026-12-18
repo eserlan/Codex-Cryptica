@@ -205,6 +205,7 @@
     getSourceEntity: () => source.sourceEntity,
     getNodes: () => logic.nodes,
     getEdges: () => logic.edges,
+    isHydrated: () => logic.hasInitialized,
     vault,
     notify: (message, level) => notificationStore.notify(message, level),
     navigate: () => goto(resolve("/(app)/adventure")),

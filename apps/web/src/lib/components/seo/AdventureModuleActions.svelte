@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { dev } from "$app/env";
@@ -6,6 +7,7 @@
   import type { AdventureExportCompileResult } from "#lib/services/adventure/compiled-adventure-package.js";
   import type { TextDownloader } from "#lib/services/adventure/compiled-adventure-package.js";
   import { unregisterDevelopmentServiceWorkers } from "#lib/utils/dev-service-worker.js";
+  import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
   import type { AdventureJsonV1 } from "@codex/adventure-engine";
 
   type CompiledOk = Extract<AdventureExportCompileResult, { ok: true }>;
@@ -26,10 +28,11 @@
         await import("#lib/services/adventure/compiled-adventure-package.js");
       return exportAdventurePackageFile(compiled, downloader);
     },
-    onStagePending = async (pkg: AdventureJsonV1, sourceSlug: string) => {
+    onStagePending = undefined,
+    onClearOwnedPending = async (ownerToken: string) => {
       const { pendingAdventurePackageService } =
         await import("#lib/services/adventure/pending-adventure-package.js");
-      return pendingAdventurePackageService.stage(pkg, sourceSlug);
+      pendingAdventurePackageService.clearIfOwned(ownerToken);
     },
     onUnregisterServiceWorkers = () => unregisterDevelopmentServiceWorkers(dev),
     onNavigate = () =>
@@ -49,9 +52,11 @@
     onStagePending?: (
       pkg: AdventureJsonV1,
       sourceSlug: string,
+      ownerToken?: string,
     ) =>
       | ({ ok: true } | { ok: false; error: string })
       | Promise<{ ok: true } | { ok: false; error: string }>;
+    onClearOwnedPending?: (ownerToken: string) => void | Promise<void>;
     onUnregisterServiceWorkers?: () => Promise<void>;
     onNavigate?: () => unknown;
   } = $props();
@@ -60,6 +65,7 @@
   let errorMessage = $state<string | null>(null);
   let statusMessage = $state<string | null>(null);
   let actionRun = 0;
+  let destroyed = false;
 
   const hasUnexpandedHorizon = $derived(
     output.adventureScenario?.prepMode === "horizon" &&
@@ -68,25 +74,72 @@
       ),
   );
 
-  $effect(() => {
-    void output;
-    actionRun += 1;
-    busy = null;
-    errorMessage = null;
-    statusMessage = null;
-  });
-
   type GuardedOrigin = {
     run: number;
     output: typeof output;
     slug: string;
+    ownerToken: string;
+    handedOff: boolean;
   };
+
+  let activePlayOrigin: GuardedOrigin | null = null;
+
+  async function cleanupOwnedPending(ownerToken: string): Promise<void> {
+    try {
+      await onClearOwnedPending(ownerToken);
+    } catch {
+      // Best-effort cleanup of superseded pending handoffs.
+    }
+  }
+
+  $effect(() => {
+    void output;
+    void slug;
+    actionRun += 1;
+    busy = null;
+    errorMessage = null;
+    statusMessage = null;
+    if (activePlayOrigin && !activePlayOrigin.handedOff) {
+      const staleToken = activePlayOrigin.ownerToken;
+      activePlayOrigin = null;
+      void cleanupOwnedPending(staleToken);
+    }
+  });
+
+  onDestroy(() => {
+    destroyed = true;
+    if (activePlayOrigin && !activePlayOrigin.handedOff) {
+      const staleToken = activePlayOrigin.ownerToken;
+      activePlayOrigin = null;
+      void cleanupOwnedPending(staleToken);
+    }
+  });
 
   function isStale(origin: GuardedOrigin): boolean {
     return (
+      destroyed ||
       actionRun !== origin.run ||
       output !== origin.output ||
       slug !== origin.slug
+    );
+  }
+
+  async function stageForOrigin(
+    pkg: AdventureJsonV1,
+    origin: GuardedOrigin,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (onStagePending) {
+      return onStagePending(pkg, origin.slug, origin.ownerToken);
+    }
+    const { pendingAdventurePackageService } =
+      await import("#lib/services/adventure/pending-adventure-package.js");
+    if (isStale(origin)) {
+      return { ok: false, error: "" };
+    }
+    return pendingAdventurePackageService.stage(
+      pkg,
+      origin.slug,
+      origin.ownerToken,
     );
   }
 
@@ -111,6 +164,8 @@
       run: ++actionRun,
       output,
       slug,
+      ownerToken: systemIdGenerator.uuid(),
+      handedOff: false,
     };
     busy = mode;
     errorMessage = null;
@@ -128,6 +183,9 @@
         errorMessage = fallbackError;
       }
     } finally {
+      if (activePlayOrigin === origin) {
+        activePlayOrigin = null;
+      }
       if (actionRun === origin.run) {
         busy = null;
       }
@@ -152,15 +210,28 @@
       "play",
       "Could not open Adventure Mode right now. Try Export .v1.json instead.",
       async (compiled, origin) => {
-        const staged = await onStagePending(compiled.package, origin.slug);
-        if (isStale(origin)) return;
+        activePlayOrigin = origin;
+        const staged = await stageForOrigin(compiled.package, origin);
+        if (isStale(origin)) {
+          if (staged.ok) await cleanupOwnedPending(origin.ownerToken);
+          return;
+        }
         if (!staged.ok) {
           errorMessage = staged.error;
           return;
         }
         await cleanupServiceWorkersBestEffort();
-        if (!isStale(origin)) {
+        if (isStale(origin)) {
+          await cleanupOwnedPending(origin.ownerToken);
+          return;
+        }
+        origin.handedOff = true;
+        try {
           await onNavigate();
+        } catch (cause) {
+          origin.handedOff = false;
+          await cleanupOwnedPending(origin.ownerToken);
+          throw cause;
         }
       },
     );

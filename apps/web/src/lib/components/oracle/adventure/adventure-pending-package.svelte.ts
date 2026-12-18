@@ -1,6 +1,7 @@
 import type {
   AdventureJsonV1,
   SaveAdventureJsonResult,
+  StoredAdventurePackage,
 } from "@codex/adventure-engine";
 import { exportAdventurePackageFile } from "#lib/services/adventure/compiled-adventure-package.js";
 import { pendingAdventurePackageService } from "#lib/services/adventure/pending-adventure-package.js";
@@ -25,6 +26,10 @@ interface PendingPackageDeps {
     vaultId: string,
     pkg: AdventureJsonV1,
   ) => Promise<SaveAdventureJsonResult>;
+  loadStoredPackage: (
+    vaultId: string,
+    hash: string,
+  ) => Promise<StoredAdventurePackage | null>;
   refreshLibrary: (vaultId: string) => Promise<void> | void;
   draft: Pick<AdventureStartDraft, "fromPackage">;
   notify: (message: string, level?: "success" | "error" | "info") => void;
@@ -159,6 +164,7 @@ export function createAdventurePendingPackageController(
         vaultId,
         isGuest: guest,
         saveApprovedJson: deps.saveApprovedJson,
+        loadStoredPackage: deps.loadStoredPackage,
       });
       const scopeChanged =
         epoch !== originEpoch ||

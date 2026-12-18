@@ -31,22 +31,25 @@ function buildLinkedNote(
   };
 }
 
-/** Build a compilable canvas payload from live Flow nodes/edges and optional linked entity. */
+/**
+ * Build a compilable canvas payload from live Flow nodes/edges and optional linked entity.
+ * Once hydrated, live arrays (including empty arrays) are authoritative so unsaved removals
+ * are never resurrected from stale persisted Canvas arrays during debounce windows.
+ */
 export function buildCanvasCompileInput(
   canvas: Canvas | undefined,
   flowNodes: Node[],
   flowEdges: Edge[],
   sourceEntity: Entity | undefined,
+  isHydrated: boolean,
 ): CompilableCanvasInput | null {
   if (!canvas && flowNodes.length === 0 && !sourceEntity) return null;
-  const convertedNodes =
-    flowNodes.length > 0
-      ? flowNodesToCanvasNodes(flowNodes)
-      : (canvas?.nodes ?? []);
-  const convertedEdges =
-    flowEdges.length > 0
-      ? flowEdges.map((edge) => flowEdgeToCanvasEdge(edge))
-      : (canvas?.edges ?? []);
+  const convertedNodes = isHydrated
+    ? flowNodesToCanvasNodes(flowNodes)
+    : (canvas?.nodes ?? flowNodesToCanvasNodes(flowNodes));
+  const convertedEdges = isHydrated
+    ? flowEdges.map((edge) => flowEdgeToCanvasEdge(edge))
+    : (canvas?.edges ?? flowEdges.map((edge) => flowEdgeToCanvasEdge(edge)));
   const metadata = mergeCanvasMetadata(canvas, sourceEntity);
   const linkedNote = buildLinkedNote(sourceEntity);
   const title = canvas?.name || sourceEntity?.title;

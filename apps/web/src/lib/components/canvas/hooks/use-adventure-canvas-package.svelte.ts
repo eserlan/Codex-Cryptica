@@ -15,12 +15,14 @@ import {
   configureAdventureRepository,
   type VaultHandleSource,
 } from "#lib/services/adventure/configure-adventure-repository.js";
+import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 
 export interface AdventureCanvasPackageDeps {
   getCanvas: () => Canvas | undefined;
   getSourceEntity: () => Entity | undefined;
   getNodes: () => Node[];
   getEdges: () => Edge[];
+  isHydrated: () => boolean;
   vault: VaultHandleSource & {
     activeVaultId?: string | null;
     isGuest?: boolean;
@@ -33,12 +35,14 @@ export interface AdventureCanvasPackageDeps {
   saveApprovedJson?: typeof adventurePackageRepository.saveApprovedJson;
   stageReadyStart?: typeof pendingAdventurePackageService.stageReadyStart;
   clearStaged?: typeof pendingAdventurePackageService.clear;
+  clearOwnedStaged?: typeof pendingAdventurePackageService.clearIfOwned;
 }
 
 /** Coordinates Adventure JSON v1 export and Save & Play Full Module on Adventure Canvas. */
 export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
   let busy = $state<"export" | "play" | null>(null);
   let error = $state<string | null>(null);
+  let activeRun = 0;
 
   const compile = deps.compile ?? compileAdventureForExport;
   const exportFile = deps.exportFile ?? exportAdventurePackageFile;
@@ -50,10 +54,29 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
       adventurePackageRepository.saveApprovedJson(vaultId, pkg));
   const stageReady =
     deps.stageReadyStart ??
-    ((pkg, hash, slug) =>
-      pendingAdventurePackageService.stageReadyStart(pkg, hash, slug));
-  const clearStaged =
-    deps.clearStaged ?? (() => pendingAdventurePackageService.clear());
+    ((pkg, hash, vaultId, slug, ownerToken) =>
+      pendingAdventurePackageService.stageReadyStart(
+        pkg,
+        hash,
+        vaultId,
+        slug,
+        ownerToken,
+      ));
+  const clearOwned = (
+    ownerToken: string,
+    canvasId: string | undefined,
+    vaultId?: string,
+  ): void => {
+    if (deps.clearOwnedStaged) {
+      deps.clearOwnedStaged(ownerToken);
+      return;
+    }
+    if (deps.clearStaged) {
+      if (!isScopeStale(canvasId, vaultId)) deps.clearStaged();
+      return;
+    }
+    pendingAdventurePackageService.clearIfOwned(ownerToken);
+  };
 
   async function compileCurrentCanvas() {
     const input = buildCanvasCompileInput(
@@ -61,6 +84,7 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
       deps.getNodes(),
       deps.getEdges(),
       deps.getSourceEntity(),
+      deps.isHydrated(),
     );
     if (!input) {
       return {
@@ -93,6 +117,7 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
 
   async function exportJson(): Promise<void> {
     if (busy) return;
+    const run = ++activeRun;
     const canvasId = deps.getCanvas()?.id;
     busy = "export";
     error = null;
@@ -111,13 +136,14 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
         canvasId,
       );
     } finally {
-      busy = null;
+      if (activeRun === run) busy = null;
     }
   }
 
   async function compileAndStage(
     canvasId: string | undefined,
     vaultId: string,
+    ownerToken: string,
   ): Promise<boolean> {
     const compiled = await compileCurrentCanvas();
     if (isScopeStale(canvasId, vaultId)) return false;
@@ -128,7 +154,17 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
     configureRepo(deps.vault);
     const saved = await saveApproved(vaultId, compiled.package);
     if (isScopeStale(canvasId, vaultId)) return false;
-    const staged = stageReady(saved.package, saved.hash, "adventure-canvas");
+    const staged = stageReady(
+      saved.package,
+      saved.hash,
+      vaultId,
+      "adventure-canvas",
+      ownerToken,
+    );
+    if (isScopeStale(canvasId, vaultId)) {
+      if (staged.ok) clearOwned(ownerToken, canvasId, vaultId);
+      return false;
+    }
     if (!staged.ok) {
       failInScope(staged.error, canvasId, vaultId);
       return false;
@@ -139,11 +175,12 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
   async function navigateStagedAdventure(
     canvasId: string | undefined,
     vaultId: string,
+    ownerToken: string,
   ): Promise<void> {
     try {
       await deps.navigate();
     } catch {
-      if (!isScopeStale(canvasId, vaultId)) clearStaged();
+      clearOwned(ownerToken, canvasId, vaultId);
       failInScope(
         "Could not open Adventure Mode right now.",
         canvasId,
@@ -154,8 +191,10 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
 
   async function saveAndPlayFullModule(): Promise<void> {
     if (busy) return;
+    const run = ++activeRun;
     const vaultId = deps.vault.activeVaultId;
     const canvasId = deps.getCanvas()?.id;
+    const ownerToken = systemIdGenerator.uuid();
     if (!vaultId || deps.vault.isGuest) {
       error =
         "Open an owner Vault before saving this module to Adventure Mode.";
@@ -165,17 +204,18 @@ export function useAdventureCanvasPackage(deps: AdventureCanvasPackageDeps) {
     busy = "play";
     error = null;
     try {
-      if (await compileAndStage(canvasId, vaultId)) {
-        await navigateStagedAdventure(canvasId, vaultId);
+      if (await compileAndStage(canvasId, vaultId, ownerToken)) {
+        await navigateStagedAdventure(canvasId, vaultId, ownerToken);
       }
     } catch {
+      clearOwned(ownerToken, canvasId, vaultId);
       failInScope(
         "Could not save this module to your Vault Adventure Library.",
         canvasId,
         vaultId,
       );
     } finally {
-      busy = null;
+      if (activeRun === run) busy = null;
     }
   }
 

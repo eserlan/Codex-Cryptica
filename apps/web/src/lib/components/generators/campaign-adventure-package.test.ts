@@ -6,6 +6,7 @@ const exportAdventurePackageFileMock = vi.fn();
 const saveApprovedJsonMock = vi.fn();
 const stageReadyStartMock = vi.fn();
 const clearPendingMock = vi.fn();
+const clearIfOwnedPendingMock = vi.fn(() => true);
 const configureAdventureRepositoryMock = vi.fn();
 
 vi.mock("#lib/services/adventure/compiled-adventure-package.js", () => ({
@@ -23,6 +24,7 @@ vi.mock("#lib/services/adventure/pending-adventure-package.js", () => ({
   pendingAdventurePackageService: {
     stageReadyStart: stageReadyStartMock,
     clear: clearPendingMock,
+    clearIfOwned: clearIfOwnedPendingMock,
   },
 }));
 
@@ -88,10 +90,62 @@ describe("saveAndPlayCampaignAdventureModule", () => {
     expect(stageReadyStartMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: "hollow-lighthouse" }),
       "a".repeat(64),
+      "vault-a",
       "campaign-modal",
+      expect.any(String),
     );
     expect(navigateToAdventure).toHaveBeenCalledTimes(1);
     expect(closeModal).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears owned staged package if navigateToAdventure rejects and skips staging if stale", async () => {
+    const { saveAndPlayCampaignAdventureModule } =
+      await import("./campaign-adventure-package.js");
+    const navigateToAdventure = vi.fn(async () => {
+      throw new Error("Navigation failed");
+    });
+    const closeModal = vi.fn();
+
+    await expect(
+      saveAndPlayCampaignAdventureModule({
+        draft: makeDraft(),
+        vaultStore: {
+          activeVaultId: "vault-a",
+          isGuest: false,
+          getSpecificVaultHandle: vi.fn(),
+        },
+        navigateToAdventure,
+        closeModal,
+      }),
+    ).rejects.toThrow("Navigation failed");
+
+    const stagedToken = stageReadyStartMock.mock.calls[0]![4];
+    expect(clearIfOwnedPendingMock).toHaveBeenCalledWith(stagedToken);
+    expect(closeModal).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    stageReadyStartMock.mockReturnValue({ ok: true });
+    let stale = false;
+    saveApprovedJsonMock.mockImplementationOnce(async () => {
+      stale = true;
+      return {
+        package: { id: "hollow-lighthouse", title: "Hollow Lighthouse" },
+        hash: "a".repeat(64),
+        status: "created",
+      };
+    });
+    await saveAndPlayCampaignAdventureModule({
+      draft: makeDraft(),
+      vaultStore: {
+        activeVaultId: "vault-a",
+        isGuest: false,
+        getSpecificVaultHandle: vi.fn(),
+      },
+      isStale: () => stale,
+      navigateToAdventure: vi.fn(async () => {}),
+      closeModal,
+    });
+    expect(stageReadyStartMock).not.toHaveBeenCalled();
   });
 
   it("aborts without staging or navigating if active Vault switches mid-flight", async () => {

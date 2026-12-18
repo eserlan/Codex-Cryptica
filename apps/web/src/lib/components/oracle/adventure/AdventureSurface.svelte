@@ -188,6 +188,8 @@
       isGuest: () => vault.isGuest,
       saveApprovedJson: (id, pkg) =>
         adventurePackageRepository.saveApprovedJson(id, pkg),
+      loadStoredPackage: (id, hash) =>
+        adventurePackageRepository.loadStored(id, hash),
       refreshLibrary: (id) => library?.refresh(id),
       draft,
       notify: (message, level) => notificationStore.notify(message, level),

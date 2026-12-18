@@ -2,22 +2,36 @@ import { z } from "zod";
 import {
   AdventureJsonV1Schema,
   MAX_ADVENTURE_JSON_BYTES,
+  canonicalizeAdventureJson,
   type AdventureJsonV1,
   type SaveAdventureJsonResult,
+  type StoredAdventurePackage,
 } from "@codex/adventure-engine";
-import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
+import {
+  browserStorage,
+  systemIdGenerator,
+  type IdGenerator,
+  type StorageLike,
+} from "#lib/utils/runtime-deps.js";
 
 export const PENDING_ADVENTURE_PACKAGE_KEY =
   "__codex_pending_adventure_package";
 
 const HASH_RE = /^[a-f0-9]{64}$/;
 
-const PendingAdventurePayloadSchema = z.object({
-  version: z.literal(1),
-  pkg: AdventureJsonV1Schema,
-  sourceSlug: z.string().min(1).max(120).optional(),
-  readyHash: z.string().regex(HASH_RE).optional(),
-});
+const PendingAdventurePayloadSchema = z
+  .object({
+    version: z.literal(1),
+    pkg: AdventureJsonV1Schema,
+    sourceSlug: z.string().min(1).max(120).optional(),
+    readyHash: z.string().regex(HASH_RE).optional(),
+    readyVaultId: z.string().min(1).optional(),
+    ownerToken: z.string().min(1).max(120).optional(),
+  })
+  .refine((data) => Boolean(data.readyHash) === Boolean(data.readyVaultId), {
+    message: "readyHash and readyVaultId must both be set together.",
+    path: ["readyVaultId"],
+  });
 
 export type PendingAdventurePayload = z.infer<
   typeof PendingAdventurePayloadSchema
@@ -37,9 +51,17 @@ export type ConsumePendingPackageResult =
     }
   | { status: "error"; pkg: AdventureJsonV1; error: string };
 
+interface PeekSnapshot {
+  payload: PendingAdventurePayload;
+  raw: string;
+}
+
 /** Coordinates cross-route Adventure JSON v1 staging before saving to the owner Vault. */
 export class PendingAdventurePackageService {
-  constructor(private readonly storage: StorageLike = browserStorage) {}
+  constructor(
+    private readonly storage: StorageLike = browserStorage,
+    private readonly idGenerator: IdGenerator = systemIdGenerator,
+  ) {}
 
   private writePayload(payload: PendingAdventurePayload): StagePendingResult {
     const serialized = JSON.stringify(payload);
@@ -69,7 +91,11 @@ export class PendingAdventurePackageService {
   }
 
   /** Stage an unsaved compiled Adventure JSON v1 package for Vault import on `/adventure`. */
-  stage(pkg: AdventureJsonV1, sourceSlug?: string): StagePendingResult {
+  stage(
+    pkg: AdventureJsonV1,
+    sourceSlug?: string,
+    ownerToken?: string,
+  ): StagePendingResult {
     const parsed = AdventureJsonV1Schema.safeParse(pkg);
     if (!parsed.success) {
       return { ok: false, error: "Adventure JSON validation failed." };
@@ -77,18 +103,27 @@ export class PendingAdventurePackageService {
     return this.writePayload({
       version: 1,
       pkg: parsed.data,
+      ownerToken: ownerToken ?? this.idGenerator.uuid(),
       ...(sourceSlug ? { sourceSlug } : {}),
     });
   }
 
-  /** Stage a package already persisted to Vault OPFS so `/adventure` opens its start flow. */
+  /**
+   * Stage a package already persisted to Vault OPFS so `/adventure` verifies
+   * and opens its start flow for that exact Vault.
+   */
   stageReadyStart(
     pkg: AdventureJsonV1,
     hash: string,
+    vaultId: string,
     sourceSlug?: string,
+    ownerToken?: string,
   ): StagePendingResult {
     if (!HASH_RE.test(hash)) {
       return { ok: false, error: "Invalid saved adventure hash." };
+    }
+    if (!vaultId.trim()) {
+      return { ok: false, error: "Invalid owner Vault identifier." };
     }
     const parsed = AdventureJsonV1Schema.safeParse(pkg);
     if (!parsed.success) {
@@ -98,11 +133,13 @@ export class PendingAdventurePackageService {
       version: 1,
       pkg: parsed.data,
       readyHash: hash,
+      readyVaultId: vaultId,
+      ownerToken: ownerToken ?? this.idGenerator.uuid(),
       ...(sourceSlug ? { sourceSlug } : {}),
     });
   }
 
-  peek(): PendingAdventurePayload | null {
+  private peekWithRaw(): PeekSnapshot | null {
     const raw = this.storage.getItem(PENDING_ADVENTURE_PACKAGE_KEY);
     if (!raw) return null;
     try {
@@ -111,15 +148,97 @@ export class PendingAdventurePackageService {
         this.clear();
         return null;
       }
-      return parsed.data;
+      return { payload: parsed.data, raw };
     } catch {
       this.clear();
       return null;
     }
   }
 
+  peek(): PendingAdventurePayload | null {
+    return this.peekWithRaw()?.payload ?? null;
+  }
+
   clear(): void {
     this.storage.removeItem(PENDING_ADVENTURE_PACKAGE_KEY);
+  }
+
+  /** Clear the staged payload only if its ownership token still matches. */
+  clearIfOwned(ownerToken: string): boolean {
+    const current = this.peek();
+    if (!current || current.ownerToken !== ownerToken) return false;
+    this.clear();
+    return true;
+  }
+
+  private clearSnapshot(snapshot: PeekSnapshot): void {
+    if (snapshot.payload.ownerToken) {
+      this.clearIfOwned(snapshot.payload.ownerToken);
+      return;
+    }
+    if (this.storage.getItem(PENDING_ADVENTURE_PACKAGE_KEY) === snapshot.raw) {
+      this.clear();
+    }
+  }
+
+  private async verifyAndConsumeReady(
+    snapshot: PeekSnapshot,
+    options: {
+      vaultId: string;
+      isGuest: boolean;
+      loadStoredPackage: (
+        vaultId: string,
+        hash: string,
+      ) => Promise<StoredAdventurePackage | null>;
+    },
+  ): Promise<ConsumePendingPackageResult> {
+    const staged = snapshot.payload;
+    if (staged.readyVaultId !== options.vaultId) {
+      return { status: "empty" };
+    }
+    if (options.isGuest) {
+      return {
+        status: "guest-blocked",
+        pkg: staged.pkg,
+        ...(staged.sourceSlug ? { sourceSlug: staged.sourceSlug } : {}),
+      };
+    }
+    try {
+      const stored = await options.loadStoredPackage(
+        options.vaultId,
+        staged.readyHash!,
+      );
+      if (
+        !stored ||
+        stored.hash !== staged.readyHash ||
+        canonicalizeAdventureJson(stored.package) !==
+          canonicalizeAdventureJson(staged.pkg)
+      ) {
+        return {
+          status: "error",
+          pkg: staged.pkg,
+          error:
+            "Prepared adventure module was not found in this Vault or did not match. Export .v1.json instead.",
+        };
+      }
+      this.clearSnapshot(snapshot);
+      return {
+        status: "saved",
+        package: stored.package,
+        hash: stored.hash,
+        saveStatus: "deduplicated",
+        readyOnly: true,
+      };
+    } catch (cause) {
+      return {
+        status: "error",
+        pkg: staged.pkg,
+        error:
+          cause instanceof Error
+            ? cause.message
+            : "Could not verify the prepared adventure in this Vault.",
+      };
+    }
   }
 
   async consumeAndSaveToVault(options: {
@@ -129,9 +248,18 @@ export class PendingAdventurePackageService {
       vaultId: string,
       pkg: AdventureJsonV1,
     ) => Promise<SaveAdventureJsonResult>;
+    loadStoredPackage: (
+      vaultId: string,
+      hash: string,
+    ) => Promise<StoredAdventurePackage | null>;
   }): Promise<ConsumePendingPackageResult> {
-    const staged = this.peek();
-    if (!staged) return { status: "empty" };
+    const snapshot = this.peekWithRaw();
+    if (!snapshot) return { status: "empty" };
+    const staged = snapshot.payload;
+
+    if (staged.readyHash) {
+      return this.verifyAndConsumeReady(snapshot, options);
+    }
 
     if (options.isGuest) {
       return {
@@ -141,20 +269,9 @@ export class PendingAdventurePackageService {
       };
     }
 
-    if (staged.readyHash) {
-      this.clear();
-      return {
-        status: "saved",
-        package: staged.pkg,
-        hash: staged.readyHash,
-        saveStatus: "deduplicated",
-        readyOnly: true,
-      };
-    }
-
     try {
       const saved = await options.saveApprovedJson(options.vaultId, staged.pkg);
-      this.clear();
+      this.clearSnapshot(snapshot);
       return {
         status: "saved",
         package: saved.package,

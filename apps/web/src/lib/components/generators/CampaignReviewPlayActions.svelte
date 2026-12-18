@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
@@ -30,6 +31,11 @@
     onplayadventure: (selected: SelectedAdventureForPlay) => Promise<void>;
     onclosepreserve: () => void;
   } = $props();
+
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+  });
 </script>
 
 {#if draft.sourceGeneratorId === "rumour" && !isGuest}
@@ -45,6 +51,7 @@
       saveAndPlayCampaignAdventureModule({
         draft: reviewedDraft,
         vaultStore,
+        isStale: () => destroyed || draft !== reviewedDraft,
         navigateToAdventure: () => goto(resolve("/(app)/adventure")),
         closeModal: onclosepreserve,
       })}

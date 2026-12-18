@@ -7,6 +7,7 @@ import { adventurePackageRepository } from "#lib/services/adventure/adventure-pa
 import { pendingAdventurePackageService } from "#lib/services/adventure/pending-adventure-package.js";
 import { configureAdventureRepository } from "#lib/services/adventure/configure-adventure-repository.js";
 import type { VaultStore } from "#lib/stores/vault.svelte.js";
+import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 
 function toCompilableDraftInput(draft: GeneratedDraft) {
   return {
@@ -50,6 +51,7 @@ export async function saveAndPlayCampaignAdventureModule(options: {
     VaultStore,
     "activeVaultId" | "isGuest" | "getSpecificVaultHandle"
   >;
+  isStale?: () => boolean;
   navigateToAdventure: () => Promise<void>;
   closeModal: () => void;
 }): Promise<void> {
@@ -57,10 +59,12 @@ export async function saveAndPlayCampaignAdventureModule(options: {
   if (!vaultId || options.vaultStore.isGuest) {
     throw new Error("oracle-unavailable");
   }
+  const ownerToken = systemIdGenerator.uuid();
   const compiled = await compileAdventureForExport(
     toCompilableDraftInput(options.draft),
   );
   if (!compiled.ok) throw new Error(compiled.error);
+  if (options.isStale?.()) return;
   assertVaultScopeActive(options.vaultStore, vaultId);
 
   configureAdventureRepository(options.vaultStore);
@@ -68,20 +72,27 @@ export async function saveAndPlayCampaignAdventureModule(options: {
     vaultId,
     compiled.package,
   );
+  if (options.isStale?.()) return;
   assertVaultScopeActive(options.vaultStore, vaultId);
 
   const staged = pendingAdventurePackageService.stageReadyStart(
     saved.package,
     saved.hash,
+    vaultId,
     "campaign-modal",
+    ownerToken,
   );
+  if (options.isStale?.()) {
+    if (staged.ok) pendingAdventurePackageService.clearIfOwned(ownerToken);
+    return;
+  }
   if (!staged.ok) throw new Error(staged.error);
 
   try {
     await options.navigateToAdventure();
-    options.closeModal();
   } catch (cause) {
-    pendingAdventurePackageService.clear();
+    pendingAdventurePackageService.clearIfOwned(ownerToken);
     throw cause;
   }
+  options.closeModal();
 }

@@ -17,6 +17,7 @@ const env = vi.hoisted(() => ({
   adventureManager: null as any,
   loadAdventureManager: vi.fn(),
   saveApprovedPackage: vi.fn(),
+  loadStoredPackage: vi.fn(async () => null as any),
   listApprovedPackages: vi.fn(async () => []),
   notify: vi.fn(),
 }));
@@ -85,6 +86,7 @@ vi.mock("#lib/services/adventure/adventure-package-storage.js", () => ({
     setPackagePinCoordination: vi.fn(),
     saveApproved: env.saveApprovedPackage,
     saveApprovedJson: env.saveApprovedPackage,
+    loadStored: env.loadStoredPackage,
     removeApproved: vi.fn(),
     listApproved: env.listApprovedPackages,
   },
@@ -166,6 +168,8 @@ describe("AdventureSurface pending package handoff", () => {
       hash,
       package: samplePackage,
     });
+    env.loadStoredPackage.mockReset();
+    env.loadStoredPackage.mockResolvedValue(null);
     env.listApprovedPackages.mockReset();
     env.listApprovedPackages.mockResolvedValue([]);
     let activeSession: any = null;
@@ -277,5 +281,43 @@ describe("AdventureSurface pending package handoff", () => {
       expect(env.adventureManager.close).toHaveBeenCalledTimes(1);
     });
     expect(await screen.findByDisplayValue("The Sunken Bell")).toBeTruthy();
+  });
+
+  it("does not consume or clear a ready handoff belonging to another Vault", async () => {
+    const hash = "e".repeat(64);
+    pendingAdventurePackageService.stageReadyStart(
+      samplePackage,
+      hash,
+      "vault-2",
+      "adventure-canvas",
+    );
+
+    render(AdventureSurface);
+
+    await waitFor(() => {
+      expect(env.loadAdventureManager).toHaveBeenCalledTimes(1);
+    });
+    expect(env.loadStoredPackage).not.toHaveBeenCalled();
+    expect(screen.queryByDisplayValue("The Sunken Bell")).toBeNull();
+    expect(pendingAdventurePackageService.peek()?.readyVaultId).toBe("vault-2");
+  });
+
+  it("blocks ready prefill and preserves export fallback when package is absent from matching Vault", async () => {
+    const hash = "f".repeat(64);
+    env.loadStoredPackage.mockResolvedValueOnce(null);
+    pendingAdventurePackageService.stageReadyStart(
+      samplePackage,
+      hash,
+      "vault-1",
+      "adventure-canvas",
+    );
+
+    render(AdventureSurface);
+
+    expect(
+      await screen.findByTestId("pending-package-save-error"),
+    ).toBeTruthy();
+    expect(env.loadStoredPackage).toHaveBeenCalledWith("vault-1", hash);
+    expect(screen.queryByDisplayValue("The Sunken Bell")).toBeNull();
   });
 });

@@ -101,4 +101,95 @@ describe("AdventureModuleActions", () => {
     expect(onStagePending).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
   });
+
+  it("removes exact owned staged payload when output changes during pre-navigation cleanup", async () => {
+    const firstOutput = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+    }) as GeneratorOutput;
+    const secondOutput = generateAdventureLocal({
+      genre: "Cyberpunk",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+    }) as GeneratorOutput;
+
+    let releaseCleanup!: () => void;
+    const cleanupPromise = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    const onStagePending = vi.fn(
+      (_pkg: unknown, _slug: string, _ownerToken?: string) => ({
+        ok: true as const,
+      }),
+    );
+    const onClearOwnedPending = vi.fn();
+    const onNavigate = vi.fn(async () => {});
+
+    const view = render(AdventureModuleActions, {
+      props: {
+        output: firstOutput,
+        slug: "adventure-generator",
+        onStagePending,
+        onClearOwnedPending,
+        onUnregisterServiceWorkers: () => cleanupPromise,
+        onNavigate,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("save-play-full-module"));
+    await waitFor(() => {
+      expect(onStagePending).toHaveBeenCalledTimes(1);
+    });
+    const stagedToken = onStagePending.mock.calls[0]![2];
+    expect(typeof stagedToken).toBe("string");
+
+    await view.rerender({
+      output: secondOutput,
+      slug: "adventure-generator",
+      onStagePending,
+      onClearOwnedPending,
+      onUnregisterServiceWorkers: () => cleanupPromise,
+      onNavigate,
+    });
+    releaseCleanup();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(onClearOwnedPending).toHaveBeenCalledWith(stagedToken);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("clears owned staged payload when navigation throws", async () => {
+    const fullOutput = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+    }) as GeneratorOutput;
+    const onStagePending = vi.fn(
+      (_pkg: unknown, _slug: string, _ownerToken?: string) => ({
+        ok: true as const,
+      }),
+    );
+    const onClearOwnedPending = vi.fn();
+    const onNavigate = vi.fn(async () => {
+      throw new Error("Navigation failed");
+    });
+
+    render(AdventureModuleActions, {
+      props: {
+        output: fullOutput,
+        slug: "adventure-generator",
+        onStagePending,
+        onClearOwnedPending,
+        onUnregisterServiceWorkers: async () => {},
+        onNavigate,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("save-play-full-module"));
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    const stagedToken = onStagePending.mock.calls[0]![2];
+    expect(onClearOwnedPending).toHaveBeenCalledWith(stagedToken);
+  });
 });

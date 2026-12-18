@@ -95,6 +95,7 @@ describe("PendingAdventurePackageService", () => {
       vaultId: "vault-1",
       isGuest: false,
       saveApprovedJson,
+      loadStoredPackage: vi.fn(async () => null),
     });
 
     expect(saveApprovedJson).toHaveBeenCalledWith("vault-1", samplePackage);
@@ -118,6 +119,7 @@ describe("PendingAdventurePackageService", () => {
       vaultId: "vault-1",
       isGuest: true,
       saveApprovedJson,
+      loadStoredPackage: vi.fn(async () => null),
     });
 
     expect(result).toEqual({
@@ -129,7 +131,7 @@ describe("PendingAdventurePackageService", () => {
     expect(service.peek()?.pkg.title).toBe("The Sunken Keep");
   });
 
-  it("preserves staged package when saveApprovedJson rejects and supports stageReadyStart", async () => {
+  it("preserves staged package when saveApprovedJson rejects and verifies Vault-bound stageReadyStart", async () => {
     const storage = createMemoryStorage();
     const service = new PendingAdventurePackageService(storage);
     service.stage(samplePackage);
@@ -141,21 +143,75 @@ describe("PendingAdventurePackageService", () => {
       vaultId: "vault-1",
       isGuest: false,
       saveApprovedJson: failingSave,
+      loadStoredPackage: vi.fn(async () => null),
     });
     expect(failed.status).toBe("error");
     expect(service.peek()?.pkg.id).toBe("sunken-keep");
 
     const hash = "b".repeat(64);
     expect(
-      service.stageReadyStart(samplePackage, hash, "campaign-modal"),
+      service.stageReadyStart(samplePackage, hash, "vault-1", "campaign-modal"),
     ).toEqual({
       ok: true,
     });
+
+    // Different Vault or Guest tab ignores Vault-bound ready handoff without clearing it.
+    const wrongVaultResult = await service.consumeAndSaveToVault({
+      vaultId: "vault-2",
+      isGuest: false,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+    });
+    expect(wrongVaultResult).toEqual({ status: "empty" });
+    expect(service.peek()?.readyHash).toBe(hash);
+
+    const wrongGuestTabResult = await service.consumeAndSaveToVault({
+      vaultId: "guest",
+      isGuest: true,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+    });
+    expect(wrongGuestTabResult).toEqual({ status: "empty" });
+    expect(service.peek()?.readyHash).toBe(hash);
+
+    // Matching Vault rejects if stored file is absent or content mismatches, without clearing.
+    const missingInVault = await service.consumeAndSaveToVault({
+      vaultId: "vault-1",
+      isGuest: false,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+    });
+    expect(missingInVault.status).toBe("error");
+    expect(service.peek()?.readyHash).toBe(hash);
+
+    const mismatchedContent = await service.consumeAndSaveToVault({
+      vaultId: "vault-1",
+      isGuest: false,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => ({
+        hash,
+        path: `.codex/adventures/packages/${hash}.json`,
+        originFormat: "adventure-json/v1" as const,
+        package: { ...samplePackage, title: "Different Title" },
+      })),
+    });
+    expect(mismatchedContent.status).toBe("error");
+    expect(service.peek()?.readyHash).toBe(hash);
+
+    // Matching Vault succeeds and clears once verified.
+    const loadStoredPackage = vi.fn(async () => ({
+      hash,
+      path: `.codex/adventures/packages/${hash}.json`,
+      originFormat: "adventure-json/v1" as const,
+      package: samplePackage,
+    }));
     const readyResult = await service.consumeAndSaveToVault({
       vaultId: "vault-1",
       isGuest: false,
       saveApprovedJson: vi.fn(),
+      loadStoredPackage,
     });
+    expect(loadStoredPackage).toHaveBeenCalledWith("vault-1", hash);
     expect(readyResult).toEqual({
       status: "saved",
       package: samplePackage,
@@ -163,6 +219,40 @@ describe("PendingAdventurePackageService", () => {
       saveStatus: "deduplicated",
       readyOnly: true,
     });
+    expect(service.peek()).toBeNull();
+  });
+
+  it("supports ownership-scoped cleanup and rejects unbound readyHash payloads", async () => {
+    const storage = createMemoryStorage();
+    const service = new PendingAdventurePackageService(storage);
+
+    expect(service.stageReadyStart(samplePackage, "b".repeat(64), "")).toEqual({
+      ok: false,
+      error: "Invalid owner Vault identifier.",
+    });
+
+    // Simulate tampered legacy readyHash payload without readyVaultId.
+    storage.setItem(
+      PENDING_ADVENTURE_PACKAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        pkg: samplePackage,
+        readyHash: "b".repeat(64),
+      }),
+    );
+    expect(service.peek()).toBeNull();
+    expect(storage.getItem(PENDING_ADVENTURE_PACKAGE_KEY)).toBeNull();
+
+    // Ownership token prevents stale cleanup from removing a newer payload.
+    service.stage(samplePackage, "adventure-generator", "token-old");
+    service.stage(
+      { ...samplePackage, title: "Newer Package" },
+      "adventure-generator",
+      "token-new",
+    );
+    expect(service.clearIfOwned("token-old")).toBe(false);
+    expect(service.peek()?.pkg.title).toBe("Newer Package");
+    expect(service.clearIfOwned("token-new")).toBe(true);
     expect(service.peek()).toBeNull();
   });
 
