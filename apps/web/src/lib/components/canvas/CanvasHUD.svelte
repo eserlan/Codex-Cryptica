@@ -144,6 +144,7 @@
   });
 </script>
 
+<!-- fallow-ignore-next-line complexity -- Established HUD template; Adventure actions are extracted to CanvasAdventureAddNodeMenu and CanvasAdventureModuleActions. -->
 <div
   class="absolute top-6 left-4 right-4 md:left-6 md:right-auto z-40 flex flex-col items-start gap-2 pointer-events-none select-none"
 >

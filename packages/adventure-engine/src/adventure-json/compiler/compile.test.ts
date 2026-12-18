@@ -1374,13 +1374,15 @@ describe("compileAdventureToJsonV1", () => {
 
   it("scrubs GM-only outcomes, NPC motivations, and climax encounters echoed in premise or visible summaries", async () => {
     const scenario = makeFullScenario();
-    const outcomeSecret = "The flooded bell-chamber seals with the magistrate inside.";
-    const motivationSecret = "Extort the harbour guild for ten thousand sovereigns.";
+    const outcomeSecret =
+      "The flooded bell-chamber seals with the magistrate inside.";
+    const motivationSecret =
+      "Extort the harbour guild for ten thousand sovereigns.";
     const climaxSecret = "Clockwork Kraken Breach at the Inner Sluice.";
     scenario.outcomes = [outcomeSecret];
     scenario.npcs[0] = {
       ...scenario.npcs[0]!,
-      motivation: motivationSecret,
+      agenda: motivationSecret,
     };
     scenario.climaxSetPieces = [
       {

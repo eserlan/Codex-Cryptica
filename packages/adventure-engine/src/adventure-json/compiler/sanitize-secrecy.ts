@@ -54,7 +54,9 @@ function collectGuardedStringFields(
   }
 }
 
-function collectCollectionFields<T extends GuardedRecord & Record<string, unknown>>(
+function collectCollectionFields<
+  T extends GuardedRecord & Record<string, unknown>,
+>(
   out: Array<string | undefined>,
   records: readonly T[],
   fields: readonly string[],
@@ -78,20 +80,65 @@ function collectGuardedNestedDescriptions(
   }
 }
 
-function collectGmOnlyPackageValues(pkg: AdventureJsonV1): Array<string | undefined> {
+function collectGmOnlyPackageValues(
+  pkg: AdventureJsonV1,
+): Array<string | undefined> {
   const out: Array<string | undefined> = [];
-  collectCollectionFields(out, pkg.locations, ["name", "summary", "description"]);
-  collectGuardedNestedDescriptions(out, pkg.locations, "connections", (l: AdventureJsonV1["locations"][number]) => l.connections);
-  collectCollectionFields(out, pkg.factions, ["name", "summary", "description"]);
-  collectCollectionFields(out, pkg.scenes, ["title", "summary", "body", "readAloud"]);
-  collectGuardedNestedDescriptions(out, pkg.scenes, "branches", (s: AdventureJsonV1["scenes"][number]) => s.branches);
-  collectCollectionFields(out, pkg.encounters, ["title", "description", "conditions"]);
-  collectGuardedNestedDescriptions(out, pkg.encounters, "alternativeSolutions", (e: AdventureJsonV1["encounters"][number]) => e.alternativeSolutions);
-  collectCollectionFields(out, pkg.actors, ["name", "summary", "description", "role", "motivation", "disposition"]);
+  collectCollectionFields(out, pkg.locations, [
+    "name",
+    "summary",
+    "description",
+  ]);
+  collectGuardedNestedDescriptions(
+    out,
+    pkg.locations,
+    "connections",
+    (l: AdventureJsonV1["locations"][number]) => l.connections,
+  );
+  collectCollectionFields(out, pkg.factions, [
+    "name",
+    "summary",
+    "description",
+  ]);
+  collectCollectionFields(out, pkg.scenes, [
+    "title",
+    "summary",
+    "body",
+    "readAloud",
+  ]);
+  collectGuardedNestedDescriptions(
+    out,
+    pkg.scenes,
+    "branches",
+    (s: AdventureJsonV1["scenes"][number]) => s.branches,
+  );
+  collectCollectionFields(out, pkg.encounters, [
+    "title",
+    "description",
+    "conditions",
+  ]);
+  collectGuardedNestedDescriptions(
+    out,
+    pkg.encounters,
+    "alternativeSolutions",
+    (e: AdventureJsonV1["encounters"][number]) => e.alternativeSolutions,
+  );
+  collectCollectionFields(out, pkg.actors, [
+    "name",
+    "summary",
+    "description",
+    "role",
+    "motivation",
+    "disposition",
+  ]);
   collectCollectionFields(out, pkg.clues, ["text"]);
   collectCollectionFields(out, pkg.rumours, ["text"]);
   collectCollectionFields(out, pkg.items, ["name", "summary", "description"]);
-  collectCollectionFields(out, pkg.endings, ["title", "description", "conditions"]);
+  collectCollectionFields(out, pkg.endings, [
+    "title",
+    "description",
+    "conditions",
+  ]);
   collectCollectionFields(out, pkg.secrets, ["text"]);
   return out;
 }
@@ -151,7 +198,7 @@ function collectSecretAutomaton(
     ...scenario.outcomes,
     ...scenario.npcs.flatMap((n) => [
       n.secret,
-      n.motivation,
+      n.agenda,
       n.leverage,
       n.dilemma,
       n.horizon?.stakes,
@@ -165,7 +212,8 @@ function collectSecretAutomaton(
     ...scenario.discoveries.map((d) => d.horizon?.stakes),
     ...scenario.climaxSetPieces.flatMap((c) => [
       c.title,
-      c.description,
+      c.situation,
+      c.dynamicElements,
       c.stakes,
       c.horizon?.stakes,
     ]),
@@ -191,14 +239,10 @@ function collectSecretAutomaton(
   return buildSecretAutomaton(phrases);
 }
 
-function stripSecrets(text: string, automaton: SecretAutomaton): string {
-  if (!text) return "";
-  const out = text.replace(/\bsecretly critical\b/gi, "notable");
-  const { nodes } = automaton;
-  if (nodes.length <= 1) {
-    return out.replace(/\s{2,}/g, " ").trim();
-  }
-  const lower = out.toLowerCase();
+function collectAutomatonSpans(
+  lower: string,
+  nodes: AutomatonNode[],
+): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   let state = 0;
   for (let i = 0; i < lower.length; i += 1) {
@@ -208,27 +252,35 @@ function stripSecrets(text: string, automaton: SecretAutomaton): string {
     }
     state = nodes[state]!.next.get(ch) ?? 0;
     const matchLen = nodes[state]!.maxMatchLen;
-    if (matchLen > 0) {
-      spans.push([i - matchLen + 1, i + 1]);
-    }
+    if (matchLen > 0) spans.push([i - matchLen + 1, i + 1]);
   }
-  if (spans.length === 0) {
-    return out.replace(/\s{2,}/g, " ").trim();
-  }
+  return spans;
+}
+
+function applyRedactionSpans(
+  out: string,
+  spans: Array<[number, number]>,
+): string {
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   let result = "";
   let cursor = 0;
   for (const [start, end] of spans) {
     if (end <= cursor) continue;
-    if (start > cursor) {
-      result += out.slice(cursor, start);
-    }
+    if (start > cursor) result += out.slice(cursor, start);
     cursor = end;
   }
-  if (cursor < out.length) {
-    result += out.slice(cursor);
-  }
+  if (cursor < out.length) result += out.slice(cursor);
   return result.replace(/\s{2,}/g, " ").trim();
+}
+
+function stripSecrets(text: string, automaton: SecretAutomaton): string {
+  if (!text) return "";
+  const out = text.replace(/\bsecretly critical\b/gi, "notable");
+  if (automaton.nodes.length <= 1) return out.replace(/\s{2,}/g, " ").trim();
+  const spans = collectAutomatonSpans(out.toLowerCase(), automaton.nodes);
+  return spans.length === 0
+    ? out.replace(/\s{2,}/g, " ").trim()
+    : applyRedactionSpans(out, spans);
 }
 
 function scrubOptionalField(
@@ -251,12 +303,7 @@ function scrubStringList(
 function scrubRequired<
   K extends string,
   T extends GuardedRecord & Record<K, string>,
->(
-  record: T,
-  field: K,
-  fallback: string,
-  phrases: SecretAutomaton,
-): void {
+>(record: T, field: K, fallback: string, phrases: SecretAutomaton): void {
   if (record[field] && isFieldVisible(record, field)) {
     record[field] = (stripSecrets(record[field], phrases) || fallback) as T[K];
   }

@@ -354,6 +354,7 @@
   );
 </script>
 
+<!-- fallow-ignore-next-line complexity -- Established generator modal template; Adventure actions are extracted to CampaignReviewPlayActions. -->
 <ModalShell
   open={true}
   onClose={() => close()}

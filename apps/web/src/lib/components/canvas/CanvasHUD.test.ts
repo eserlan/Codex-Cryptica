@@ -434,7 +434,9 @@ describe("CanvasHUD generate report button", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const reopenedItems = screen.getAllByRole("menuitem");
     expect(document.activeElement).toBe(reopenedItems[0]);
-    expect(reopenedItems[0]!.className).toContain("focus-visible:outline-theme-text");
+    expect(reopenedItems[0]!.className).toContain(
+      "focus-visible:outline-theme-text",
+    );
     await fireEvent.keyDown(
       screen.getByRole("menu", { name: "Adventure element types" }),
       { key: "Escape" },
