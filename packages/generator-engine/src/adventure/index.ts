@@ -24,39 +24,47 @@ export { ADVENTURE_GENRE_TABLES, byGenre } from "./genres";
 export type { AdventureGenreTables } from "./genre-types";
 export * from "./adventure-node-hydration-types";
 export {
-  assertPlayerContentLeakFree,
-  assertPlayerCuesLeakFree,
   collectHiddenNeighborTitles,
-  collectSensitiveTerms,
-  extractPlayerVisibleVisualCues,
-  findPlayerContentLeaks,
   isConfidentialAdventureEdge,
   isNeighborPlayerVisible,
   partitionAdventureNeighborsByPlayerVisibility,
-  resolveAdventureNodeArtwork,
   resolveAdventureNodeDefaultVisibility,
   resolveAdventureNodeEffectiveVisibility,
-  sanitizeHydratedContentAndLore,
   sanitizeHydratedLabels,
+} from "./adventure-node-hydration-visibility";
+export {
+  assertPlayerContentLeakFree,
+  collectSensitiveTerms,
+  findPlayerContentLeaks,
+} from "./adventure-node-hydration-leak-guard";
+export {
+  sanitizeHydratedContentAndLore,
   splitTomeToPlayerHandout,
   stripForbiddenNpcTableCardSecrets,
-  type CueContextFilterInput,
 } from "./adventure-node-hydration-secrecy";
+export {
+  assertPlayerCuesLeakFree,
+  extractPlayerVisibleVisualCues,
+  resolveAdventureNodeArtwork,
+  type CueContextFilterInput,
+} from "./adventure-node-hydration-artwork";
 export {
   buildSafePlayerCampaignContext,
   createSeededRng,
-  planAdventureNodeHydrationLocal,
   resolveGenreLabel,
   resolveVaultTargetForHydrationKind,
-} from "./adventure-node-hydration-fallback";
+} from "./adventure-node-hydration-finalize";
+export { planAdventureNodeHydrationLocal } from "./adventure-node-hydration-fallback";
+export {
+  buildAdventureNodeHydrationPrompt,
+  parseAdventureNodeHydrationResponse,
+} from "./adventure-node-hydration-prompts";
 export {
   AdventureHorizonGuardError,
-  buildAdventureNodeHydrationPrompt,
   collectNodeHydrationContext,
   hydrateAdventureNodeDraft,
   inferAdventureHydrationKind,
   isAdventureNodeHydratable,
-  parseAdventureNodeHydrationResponse,
 } from "./adventure-node-hydration";
 export {
   buildVaultConnectionDedupeKey,

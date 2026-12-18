@@ -5,13 +5,16 @@ import type { AdventureNode } from "./adventure-graph-types";
 import {
   buildAdventureNodeHydrationPrompt,
   buildSafePlayerCampaignContext,
+  collectHiddenNeighborTitles,
   collectNodeHydrationContext,
   createSeededRng,
   extractPlayerVisibleVisualCues,
   findPlayerContentLeaks,
   generateAdventureGraphTopology,
   hydrateAdventureNodeDraft,
+  isNeighborPlayerVisible,
   parseAdventureNodeHydrationResponse,
+  partitionAdventureNeighborsByPlayerVisibility,
   planAdventureNodeHydrationLocal,
   sanitizeHydratedContentAndLore,
 } from "./index";
@@ -699,6 +702,113 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
     expect(filteredNeighborCues.length).toBeLessThanOrEqual(10);
     for (const secretCue of ["leviathan", "orlov", "cypher"]) {
       expect(filteredNeighborCues).not.toContain(secretCue);
+    }
+  });
+
+  it("blocks contradictory playerVisible: true on hidden/confidential neighbours and allows playerVisible: false restrictions", () => {
+    const tavern = mkNode("n-tavern", "location", {
+      title: "Lantern Tavern",
+      description: "Smoke-stained common room above the harbour.",
+    });
+    const handBuiltContext = {
+      node: tavern,
+      hydrationKind: "location" as const,
+      genre: "Gothic Horror",
+      neighbors: [
+        {
+          nodeId: "n-crypt",
+          title: "Contradictory Crypt",
+          type: "location" as const,
+          relation: "holds_clue" as const,
+          direction: "incoming" as const,
+          visibility: "visible" as const,
+          playerVisible: true,
+        },
+        {
+          nodeId: "n-horizon",
+          title: "Contradictory Horizon",
+          type: "npc" as const,
+          relation: "leads_to" as const,
+          direction: "outgoing" as const,
+          detailState: "horizon" as const,
+          visibility: "visible" as const,
+          playerVisible: true,
+        },
+        {
+          nodeId: "n-hidden-npc",
+          title: "Contradictory Hidden Spy",
+          type: "npc" as const,
+          relation: "opposes" as const,
+          direction: "incoming" as const,
+          visibility: "hidden" as const,
+          playerVisible: true,
+        },
+        {
+          nodeId: "n-default-threat",
+          title: "Contradictory Lurking Horror",
+          type: "threat" as const,
+          relation: "threatens" as const,
+          direction: "incoming" as const,
+          playerVisible: true,
+        },
+        {
+          nodeId: "n-caller-restricted",
+          title: "Restricted Alley",
+          type: "location" as const,
+          relation: "leads_to" as const,
+          direction: "outgoing" as const,
+          visibility: "visible" as const,
+          playerVisible: false,
+        },
+        {
+          nodeId: "n-public",
+          title: "Open Fishmarket",
+          type: "location" as const,
+          relation: "leads_to" as const,
+          direction: "outgoing" as const,
+          visibility: "visible" as const,
+          playerVisible: true,
+        },
+      ],
+      sensitiveTerms: [],
+    };
+
+    const { publicNeighbors, hiddenNeighbors } =
+      partitionAdventureNeighborsByPlayerVisibility(handBuiltContext.neighbors);
+    expect(publicNeighbors.map((n) => n.title)).toEqual(["Open Fishmarket"]);
+    expect(hiddenNeighbors.map((n) => n.title)).toEqual([
+      "Contradictory Crypt",
+      "Contradictory Horizon",
+      "Contradictory Hidden Spy",
+      "Contradictory Lurking Horror",
+      "Restricted Alley",
+    ]);
+    expect(isNeighborPlayerVisible(handBuiltContext.neighbors[0]!)).toBe(false);
+    expect(isNeighborPlayerVisible(handBuiltContext.neighbors[4]!)).toBe(false);
+    expect(isNeighborPlayerVisible(handBuiltContext.neighbors[5]!)).toBe(true);
+    expect(
+      collectHiddenNeighborTitles(handBuiltContext.neighbors),
+    ).toHaveLength(5);
+
+    const prompt = buildAdventureNodeHydrationPrompt(handBuiltContext);
+    const safeCampaign = buildSafePlayerCampaignContext(handBuiltContext);
+    expect(`${prompt.systemInstruction}\n${prompt.userMessage}`).toContain(
+      "Open Fishmarket",
+    );
+    for (const excluded of hiddenNeighbors.map((n) => n.title)) {
+      expect(prompt.userMessage).not.toContain(excluded);
+      expect(safeCampaign).not.toContain(excluded);
+      expect(() =>
+        parseAdventureNodeHydrationResponse(
+          JSON.stringify({
+            title: "Lantern Tavern",
+            summary: "Harbour tavern.",
+            content: `### Overview\nLocals whisper about ${excluded}.`,
+            lore: "### GM Notes\nBase note.",
+          }),
+          handBuiltContext,
+        ),
+      ).toThrow(/leak/i);
     }
   });
 });
