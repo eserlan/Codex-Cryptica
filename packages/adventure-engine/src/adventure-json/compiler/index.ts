@@ -6,11 +6,16 @@ export {
   MAX_COMPILER_ESCALATION_BEATS,
   MAX_COMPILER_GRAPH_EDGES,
   MAX_COMPILER_GRAPH_NODES,
+  MAX_COMPILER_INPUT_CHARS,
   MAX_COMPILER_LIST_ITEMS,
   MAX_COMPILER_LOCATIONS,
   MAX_COMPILER_NPCS,
   MAX_COMPILER_THREATS,
 } from "./compile";
+export {
+  MAX_SECRET_MATCHERS,
+  MAX_SECRET_SOURCE_CHARS,
+} from "./sanitize-secrecy";
 export type {
   AdventureCompileInput,
   AdventureCompileOptions,

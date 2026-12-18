@@ -10,6 +10,9 @@ type GuardedRecord = {
   fieldVisibility?: Record<string, "player-visible" | "gm-only">;
 };
 
+export const MAX_SECRET_SOURCE_CHARS = 250_000;
+export const MAX_SECRET_MATCHERS = 2_000;
+
 interface SecretMatcher {
   lower: string;
   regex: RegExp;
@@ -24,6 +27,16 @@ function isFieldVisible(record: GuardedRecord, field: string): boolean {
     record.visibility !== "gm-only" &&
     record.fieldVisibility?.[field] !== "gm-only"
   );
+}
+
+function addSecretPhrase(phrases: Set<string>, phrase: string): void {
+  if (phrases.has(phrase)) return;
+  if (phrases.size >= MAX_SECRET_MATCHERS) {
+    throw new Error(
+      `Scenario secret phrases exceed compiler sanitization budget (${MAX_SECRET_MATCHERS} matchers).`,
+    );
+  }
+  phrases.add(phrase);
 }
 
 function collectSecretMatchers(
@@ -51,14 +64,21 @@ function collectSecretMatchers(
     ...secrets.map((s) => s.text),
     ...clues.map((c) => c.reveals),
   ];
+  let totalChars = 0;
   const phrases = new Set<string>();
   for (const item of raw) {
     const trimmed = item?.trim();
     if (!trimmed) continue;
-    phrases.add(trimmed);
+    totalChars += trimmed.length;
+    if (totalChars > MAX_SECRET_SOURCE_CHARS) {
+      throw new Error(
+        `Scenario secret text exceeds compiler sanitization budget (${MAX_SECRET_SOURCE_CHARS} chars).`,
+      );
+    }
+    addSecretPhrase(phrases, trimmed);
     for (const sentence of trimmed.split(/(?<=[.!?])\s+/)) {
       const s = sentence.trim();
-      if (s.length >= 12) phrases.add(s);
+      if (s.length >= 12) addSecretPhrase(phrases, s);
     }
   }
   return [...phrases]
@@ -75,9 +95,11 @@ function stripSecrets(
 ): string {
   if (!text) return "";
   let out = text.replace(/\bsecretly critical\b/gi, "notable");
+  let outLower = out.toLowerCase();
   for (const matcher of matchers) {
-    if (out.toLowerCase().includes(matcher.lower)) {
+    if (outLower.includes(matcher.lower)) {
       out = out.replace(matcher.regex, "").trim();
+      outLower = out.toLowerCase();
     }
   }
   return out.replace(/\s{2,}/g, " ").trim();

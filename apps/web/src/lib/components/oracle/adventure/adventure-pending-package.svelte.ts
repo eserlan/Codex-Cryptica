@@ -22,6 +22,7 @@ interface PendingPackageDeps {
   getManager: () => ManagedAdventure | null;
   getVaultId: () => string;
   isGuest: () => boolean;
+  isMounted?: () => boolean;
   saveApprovedJson: (
     vaultId: string,
     pkg: AdventureJsonV1,
@@ -89,36 +90,64 @@ export function createAdventurePendingPackageController(
     processing = false;
   }
 
+  function isBaseScopeStale(
+    originEpoch: number,
+    originVaultId: string,
+  ): boolean {
+    return (
+      epoch !== originEpoch ||
+      deps.getVaultId() !== originVaultId ||
+      (deps.isMounted ? !deps.isMounted() : false)
+    );
+  }
+
+  function isManagerStale(
+    originManager: ManagedAdventure | undefined,
+    allowReadOnly: boolean,
+  ): boolean {
+    if (!originManager) return false;
+    const current = deps.getManager();
+    if (!current || current !== originManager) return true;
+    return !allowReadOnly && current.readOnly;
+  }
+
   function isVaultScopeStale(
     originEpoch: number,
     originVaultId: string,
     originManager?: ManagedAdventure,
     allowReadOnly = false,
   ): boolean {
-    if (
-      epoch !== originEpoch ||
-      deps.getVaultId() !== originVaultId ||
-      deps.isGuest()
-    ) {
+    if (deps.isGuest() || isBaseScopeStale(originEpoch, originVaultId)) {
       return true;
     }
-    if (!originManager) return false;
-    const current = deps.getManager();
-    return (
-      !current ||
-      current !== originManager ||
-      (!allowReadOnly && current.readOnly)
-    );
+    return isManagerStale(originManager, allowReadOnly);
+  }
+
+  function didConsumeScopeChange(
+    originEpoch: number,
+    originVaultId: string,
+    originGuest: boolean,
+    originManager: ManagedAdventure | undefined,
+  ): boolean {
+    if (deps.isGuest() !== originGuest) return true;
+    if (isBaseScopeStale(originEpoch, originVaultId)) return true;
+    return originManager !== undefined && deps.getManager() !== originManager;
   }
 
   async function applySavedPackage(
     originEpoch: number,
     vaultId: string,
-    saved: { package: AdventureJsonV1; hash: string; readyOnly: boolean },
+    originManager: ManagedAdventure | undefined,
+    saved: {
+      package: AdventureJsonV1;
+      hash: string;
+      readyOnly: boolean;
+      acknowledge?: () => void;
+    },
   ): Promise<void> {
-    if (isVaultScopeStale(originEpoch, vaultId)) return;
+    if (isVaultScopeStale(originEpoch, vaultId, originManager)) return;
     await deps.refreshLibrary(vaultId);
-    if (isVaultScopeStale(originEpoch, vaultId)) return;
+    if (isVaultScopeStale(originEpoch, vaultId, originManager)) return;
     if (deps.getManager()?.session) {
       archiveOpToken += 1;
       conflictError = null;
@@ -127,6 +156,7 @@ export function createAdventurePendingPackageController(
         pkg: saved.package,
         hash: saved.hash,
       };
+      saved.acknowledge?.();
       return;
     }
     archiveOpToken += 1;
@@ -136,6 +166,7 @@ export function createAdventurePendingPackageController(
       saved.hash,
       saved.package.scenes[0]?.id,
     );
+    saved.acknowledge?.();
     if (!saved.readyOnly) {
       deps.notify(
         `Saved "${saved.package.title}" to your Adventure Library.`,
@@ -147,6 +178,7 @@ export function createAdventurePendingPackageController(
   async function handleConsumeOutcome(
     originEpoch: number,
     vaultId: string,
+    originManager: ManagedAdventure | undefined,
     result: Awaited<ReturnType<typeof service.consumeAndSaveToVault>>,
   ): Promise<void> {
     if (result.status === "empty") return;
@@ -159,7 +191,7 @@ export function createAdventurePendingPackageController(
       deps.notify(result.error, "error");
       return;
     }
-    await applySavedPackage(originEpoch, vaultId, result);
+    await applySavedPackage(originEpoch, vaultId, originManager, result);
   }
 
   async function checkAndConsume(): Promise<void> {
@@ -168,6 +200,7 @@ export function createAdventurePendingPackageController(
     const originEpoch = epoch;
     const vaultId = deps.getVaultId();
     const guest = deps.isGuest();
+    const originManager = deps.getManager() ?? undefined;
     try {
       const result = await service.consumeAndSaveToVault({
         vaultId,
@@ -175,12 +208,8 @@ export function createAdventurePendingPackageController(
         saveApprovedJson: deps.saveApprovedJson,
         loadStoredPackage: deps.loadStoredPackage,
       });
-      const scopeChanged =
-        epoch !== originEpoch ||
-        deps.getVaultId() !== vaultId ||
-        deps.isGuest() !== guest;
-      if (!scopeChanged) {
-        await handleConsumeOutcome(originEpoch, vaultId, result);
+      if (!didConsumeScopeChange(originEpoch, vaultId, guest, originManager)) {
+        await handleConsumeOutcome(originEpoch, vaultId, originManager, result);
       }
     } finally {
       if (epoch === originEpoch) processing = false;

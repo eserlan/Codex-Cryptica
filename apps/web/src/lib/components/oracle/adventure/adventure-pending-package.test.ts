@@ -429,4 +429,59 @@ describe("createAdventurePendingPackageController", () => {
     expect(refreshLibrary).toHaveBeenCalledTimes(1);
     expect(draft.fromPackage).not.toHaveBeenCalled();
   });
+
+  it("defers acknowledge() until mounted destination applies package and skips it on unmount mid-refresh", async () => {
+    const refreshGate = deferred<void>();
+    const pkg = makePackage("pkg-two-phase", "Deferred Bell");
+    const acknowledge = vi.fn();
+    const draft = { fromPackage: vi.fn() };
+    let mounted = true;
+    let refreshCount = 0;
+
+    const controller = createAdventurePendingPackageController({
+      getManager: () => null,
+      getVaultId: () => "vault-a",
+      isGuest: () => false,
+      isMounted: () => mounted,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+      refreshLibrary: vi.fn(async () => {
+        refreshCount += 1;
+        if (refreshCount === 1) await refreshGate.promise;
+      }),
+      draft,
+      notify: vi.fn(),
+      service: {
+        peek: vi.fn(() => ({ pkg })),
+        clear: vi.fn(),
+        consumeAndSaveToVault: vi.fn(async () => ({
+          status: "saved" as const,
+          package: pkg,
+          hash: "f".repeat(64),
+          saveStatus: "created" as const,
+          readyOnly: false,
+          acknowledge,
+        })),
+      } as any,
+    });
+
+    const firstAttempt = controller.checkAndConsume();
+    await Promise.resolve();
+    mounted = false;
+    controller.reset();
+    refreshGate.resolve();
+    await firstAttempt;
+
+    expect(draft.fromPackage).not.toHaveBeenCalled();
+    expect(acknowledge).not.toHaveBeenCalled();
+
+    mounted = true;
+    await controller.checkAndConsume();
+    expect(draft.fromPackage).toHaveBeenCalledWith(
+      pkg,
+      "f".repeat(64),
+      "scene-opening",
+    );
+    expect(acknowledge).toHaveBeenCalledOnce();
+  });
 });

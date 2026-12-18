@@ -11,6 +11,9 @@ import {
   compileAdventureToJsonV1,
   MAX_COMPILER_DISCOVERIES,
   MAX_COMPILER_GRAPH_EDGES,
+  MAX_COMPILER_INPUT_CHARS,
+  MAX_SECRET_MATCHERS,
+  MAX_SECRET_SOURCE_CHARS,
   type CompilableAdventureScenarioDocument,
   type CompilableCanvasInput,
   type CompilableLegacyMarkdownInput,
@@ -1245,5 +1248,127 @@ describe("compileAdventureToJsonV1", () => {
     expect(compiled.package.clues[0]?.placedLocationId).toBeDefined();
     expect(compiled.package.clues[0]?.leadTargetId).toBeDefined();
     expect(elapsedMs).toBeLessThan(1500);
+  });
+
+  it("keeps NPC agendas strictly GM-only without inventing factions or actor.factionId", () => {
+    const scenario = makeFullScenario();
+    scenario.npcs = [
+      {
+        ...scenario.npcs[0]!,
+        agenda: "Bribe the harbour watch and flood the vault at midnight",
+      },
+      {
+        id: "npc-horizon",
+        name: "Bosun Vex",
+        act: 2,
+        detailState: "horizon",
+        operatesAt: "Sluice House",
+        role: "Quartermaster",
+        agenda: "Secretly sell the brass astrolabe to pirates",
+        horizon: {
+          hook: "Inspects cargo nets under the pier.",
+          stakes: "Vex keeps the astrolabe hidden.",
+          factionOwner: "Deepwater Smugglers",
+        },
+      },
+    ];
+
+    const compiled = compileAdventureJsonV1Sync({ scenario });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const factionNames = compiled.package.factions.map((f) => f.name);
+    expect(factionNames).toEqual(["Deepwater Smugglers"]);
+    expect(factionNames).not.toContain(
+      "Bribe the harbour watch and flood the vault at midnight",
+    );
+    expect(factionNames).not.toContain(
+      "Secretly sell the brass astrolabe to pirates",
+    );
+
+    const corvo = compiled.package.actors.find((a) => a.name === "Corvo Vance");
+    expect(corvo?.factionId).toBeUndefined();
+    expect(corvo?.motivation).toContain(
+      "Bribe the harbour watch and flood the vault at midnight",
+    );
+    expect(corvo?.fieldVisibility?.motivation).toBe("gm-only");
+
+    const vex = compiled.package.actors.find((a) => a.name === "Bosun Vex");
+    expect(vex?.factionId).toBe(compiled.package.factions[0]!.id);
+    expect(vex?.motivation).toContain(
+      "Secretly sell the brass astrolabe to pirates",
+    );
+
+    for (const scene of compiled.package.scenes) {
+      const retrieval = retrieveAdventureJsonContext(compiled.package, {
+        sceneId: scene.id,
+      });
+      const scenePlayerText = retrieval.playerSafe
+        .map((e) => e.text)
+        .join("\n");
+      expect(scenePlayerText).not.toContain("Bribe the harbour watch");
+      expect(scenePlayerText).not.toContain("brass astrolabe to pirates");
+    }
+    const openingRetrieval = retrieveAdventureJsonContext(compiled.package, {
+      sceneId: compiled.package.scenes[0]!.id,
+    });
+    expect(openingRetrieval.gmOnly.map((e) => e.text).join("\n")).toContain(
+      "Bribe the harbour watch",
+    );
+    const allGmText = compiled.package.scenes
+      .flatMap(
+        (scene) =>
+          retrieveAdventureJsonContext(compiled.package, { sceneId: scene.id })
+            .gmOnly,
+      )
+      .map((e) => e.text)
+      .join("\n");
+    expect(allGmText).toContain("brass astrolabe to pirates");
+  });
+
+  it("rejects inputs exceeding aggregate text or secret-sanitization matcher budgets without crashing", () => {
+    const scenarioTextOverBudget = makeFullScenario();
+    scenarioTextOverBudget.summary = "x".repeat(MAX_COMPILER_INPUT_CHARS + 1);
+    const overTextResult = compileAdventureJsonV1Sync({
+      scenario: scenarioTextOverBudget,
+    });
+    expect(overTextResult.ok).toBe(false);
+    if (!overTextResult.ok) {
+      expect(overTextResult.reason).toBe("validation-failed");
+      expect(overTextResult.errors[0]?.message).toContain(
+        String(MAX_COMPILER_INPUT_CHARS),
+      );
+    }
+
+    const secretCharsOverBudget = makeFullScenario();
+    secretCharsOverBudget.lockedTruth.hiddenTruth = "y".repeat(
+      MAX_SECRET_SOURCE_CHARS + 1,
+    );
+    const overSecretChars = compileAdventureJsonV1Sync({
+      scenario: secretCharsOverBudget,
+    });
+    expect(overSecretChars.ok).toBe(false);
+    if (!overSecretChars.ok) {
+      expect(overSecretChars.reason).toBe("validation-failed");
+      expect(overSecretChars.errors[0]?.message).toContain(
+        String(MAX_SECRET_SOURCE_CHARS),
+      );
+    }
+
+    const manySecretPhrases = makeFullScenario();
+    manySecretPhrases.lockedTruth.hiddenTruth = Array.from(
+      { length: MAX_SECRET_MATCHERS + 25 },
+      (_, idx) => `Secret clause number ${idx + 1} remains hidden.`,
+    ).join(" ");
+    const overMatchers = compileAdventureJsonV1Sync({
+      scenario: manySecretPhrases,
+    });
+    expect(overMatchers.ok).toBe(false);
+    if (!overMatchers.ok) {
+      expect(overMatchers.reason).toBe("validation-failed");
+      expect(overMatchers.errors[0]?.message).toContain(
+        String(MAX_SECRET_MATCHERS),
+      );
+    }
   });
 });

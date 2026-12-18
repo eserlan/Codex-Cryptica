@@ -37,7 +37,7 @@ function registerFactionMeta(
   return entry;
 }
 
-/** Compile faction records referenced by NPCs or Horizon sketches. */
+/** Compile faction records referenced by explicit Horizon `factionOwner` fields. */
 export function compileFactions(
   scenario: CompilableAdventureScenarioDocument,
   alloc: ScopedIdAllocator,
@@ -45,9 +45,12 @@ export function compileFactions(
 ): AdventureJsonFaction[] {
   const factionMeta = new Map<string, FactionAccumulator>();
   for (const npc of scenario.npcs) {
-    const entry = registerFactionMeta(factionMeta, npc.agenda, true);
+    const entry = registerFactionMeta(
+      factionMeta,
+      npc.horizon?.factionOwner,
+      false,
+    );
     if (entry && npc.goal?.trim()) entry.goals.add(npc.goal.trim());
-    registerFactionMeta(factionMeta, npc.horizon?.factionOwner, false);
   }
   for (const loc of scenario.locations) {
     registerFactionMeta(factionMeta, loc.horizon?.factionOwner, false);
@@ -190,9 +193,8 @@ function resolveActorLinks(
   if (opposes && !nameIndex.resolveActorId(opposes, id)) {
     pushUnresolvedLink(unresolved, alloc, id, opposes, `actors[${id}].opposes`);
   }
-  const factionId = nameIndex.resolveFactionId(
-    npc.agenda || npc.horizon?.factionOwner,
-  );
+  // Never infer faction links from GM-only NPC agendas; resolve only explicit affiliation.
+  const factionId = nameIndex.resolveFactionId(npc.horizon?.factionOwner);
   return { locationId, factionId };
 }
 

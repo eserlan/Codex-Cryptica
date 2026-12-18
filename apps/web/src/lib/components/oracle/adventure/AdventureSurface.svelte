@@ -186,6 +186,7 @@
       getManager: () => adventure,
       getVaultId: () => vaultId,
       isGuest: () => vault.isGuest,
+      isMounted: () => surfaceMounted,
       saveApprovedJson: (id, pkg) =>
         adventurePackageRepository.saveApprovedJson(id, pkg),
       loadStoredPackage: (id, hash) =>
@@ -242,6 +243,7 @@
     return () => {
       surfaceMounted = false;
       imports?.destroy();
+      pendingPackages?.reset();
     };
   });
   let previousVaultId: string | null = null;

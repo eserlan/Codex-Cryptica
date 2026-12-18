@@ -41,6 +41,7 @@ export const MAX_COMPILER_CLIMAX_SET_PIECES = 100;
 export const MAX_COMPILER_LIST_ITEMS = 250;
 export const MAX_COMPILER_GRAPH_NODES = 1000;
 export const MAX_COMPILER_GRAPH_EDGES = 4000;
+export const MAX_COMPILER_INPUT_CHARS = 2_000_000;
 
 const COLLECTION_LIMITS: ReadonlyArray<[string, number, string]> = [
   ["locations", MAX_COMPILER_LOCATIONS, "locations"],
@@ -124,7 +125,43 @@ function checkCanvasShapeAndBounds(canvas: unknown): string | null {
     : null;
 }
 
+function pushContainerChildren(
+  stack: unknown[],
+  value: unknown,
+  seen: Set<object>,
+): void {
+  if (!value || typeof value !== "object" || seen.has(value)) return;
+  seen.add(value);
+  const children = Array.isArray(value)
+    ? value
+    : isPlainRecord(value)
+      ? Object.values(value)
+      : null;
+  if (!children) return;
+  for (const child of children) stack.push(child);
+}
+
+function checkAggregateTextBudget(input: unknown): string | null {
+  const stack: unknown[] = [input];
+  const seen = new Set<object>();
+  let totalChars = 0;
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (typeof value !== "string") {
+      pushContainerChildren(stack, value, seen);
+      continue;
+    }
+    totalChars += value.length;
+    if (totalChars > MAX_COMPILER_INPUT_CHARS) {
+      return `Adventure input text exceeds compiler budget (${MAX_COMPILER_INPUT_CHARS} chars).`;
+    }
+  }
+  return null;
+}
+
 function checkRawInputBounds(input: AdventureCompileInput): string | null {
+  const textBudgetError = checkAggregateTextBudget(input);
+  if (textBudgetError) return textBudgetError;
   if (!isPlainRecord(input)) return null;
   if (input.canvas !== undefined)
     return checkCanvasShapeAndBounds(input.canvas);

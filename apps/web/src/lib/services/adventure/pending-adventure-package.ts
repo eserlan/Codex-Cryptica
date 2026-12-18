@@ -48,6 +48,7 @@ export type ConsumePendingPackageResult =
       hash: string;
       saveStatus: "created" | "deduplicated";
       readyOnly: boolean;
+      acknowledge: () => void;
     }
   | { status: "error"; pkg: AdventureJsonV1; error: string };
 
@@ -221,13 +222,13 @@ export class PendingAdventurePackageService {
             "Prepared adventure module was not found in this Vault or did not match. Export .v1.json instead.",
         };
       }
-      this.clearSnapshot(snapshot);
       return {
         status: "saved",
         package: stored.package,
         hash: stored.hash,
         saveStatus: "deduplicated",
         readyOnly: true,
+        acknowledge: () => this.clearSnapshot(snapshot),
       };
     } catch (cause) {
       return {
@@ -271,13 +272,13 @@ export class PendingAdventurePackageService {
 
     try {
       const saved = await options.saveApprovedJson(options.vaultId, staged.pkg);
-      this.clearSnapshot(snapshot);
       return {
         status: "saved",
         package: saved.package,
         hash: saved.hash,
         saveStatus: saved.status,
         readyOnly: false,
+        acknowledge: () => this.clearSnapshot(snapshot),
       };
     } catch (cause) {
       return {

@@ -390,7 +390,7 @@ describe("CanvasHUD generate report button", () => {
     expect(onSaveAndPlayAdventureModule).toHaveBeenCalledTimes(1);
   });
 
-  it("exposes accessible disclosure attributes on the Add Element menu trigger", async () => {
+  it("exposes accessible disclosure, high-contrast border, and roving arrow/Home/End menu navigation", async () => {
     const onAddAdventureNode = vi.fn();
     render(CanvasHUD, {
       props: {
@@ -402,6 +402,7 @@ describe("CanvasHUD generate report button", () => {
     const trigger = screen.getByRole("button", { name: "Add Element" });
     const controlsId = trigger.getAttribute("aria-controls");
     expect(controlsId).toBeTruthy();
+    expect(trigger.className).toContain("border-theme-text/75");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
 
@@ -410,17 +411,33 @@ describe("CanvasHUD generate report button", () => {
     const menu = screen.getByRole("menu", { name: "Adventure element types" });
     expect(menu.getAttribute("id")).toBe(controlsId);
 
+    const items = screen.getAllByRole("menuitem");
+    expect(document.activeElement).toBe(items[0]);
+    expect(items[0]!.getAttribute("tabindex")).toBe("0");
+    expect(items[1]!.getAttribute("tabindex")).toBe("-1");
+
+    await fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[1]);
+    await fireEvent.keyDown(menu, { key: "End" });
+    expect(document.activeElement).toBe(items[items.length - 1]);
+    await fireEvent.keyDown(menu, { key: "Home" });
+    expect(document.activeElement).toBe(items[0]);
+    await fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(items[items.length - 1]);
+
     await fireEvent.click(screen.getByRole("menuitem", { name: "Location" }));
     expect(onAddAdventureNode).toHaveBeenCalledWith("location");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
-    await fireEvent.click(trigger);
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" });
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(screen.getAllByRole("menuitem")[0]);
     await fireEvent.keyDown(
       screen.getByRole("menu", { name: "Adventure element types" }),
       { key: "Escape" },
     );
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
     expect(
       screen.queryByRole("menu", { name: "Adventure element types" }),
     ).toBeNull();

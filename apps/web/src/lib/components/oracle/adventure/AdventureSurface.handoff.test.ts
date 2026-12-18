@@ -224,8 +224,10 @@ describe("AdventureSurface pending package handoff", () => {
         expect.objectContaining({ id: "sunken-bell" }),
       );
     });
-    expect(localStorage.getItem(PENDING_ADVENTURE_PACKAGE_KEY)).toBeNull();
     expect(await screen.findByDisplayValue("The Sunken Bell")).toBeTruthy();
+    await waitFor(() => {
+      expect(localStorage.getItem(PENDING_ADVENTURE_PACKAGE_KEY)).toBeNull();
+    });
   });
 
   it("keeps the staged package intact and shows Export .v1.json in Guest mode", async () => {
@@ -341,5 +343,33 @@ describe("AdventureSurface pending package handoff", () => {
     ).toBeTruthy();
     expect(env.loadStoredPackage).toHaveBeenCalledWith("vault-1", hash);
     expect(screen.queryByDisplayValue("The Sunken Bell")).toBeNull();
+  });
+
+  it("retains staged handoff on unmount mid-consumption and replays cleanly when re-entering Adventure Mode", async () => {
+    let releaseRefresh!: () => void;
+    env.listApprovedPackages.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseRefresh = () => resolve([]);
+        }),
+    );
+    pendingAdventurePackageService.stage(samplePackage, "adventure-generator");
+
+    const { unmount } = render(AdventureSurface);
+    await waitFor(() => {
+      expect(env.saveApprovedPackage).toHaveBeenCalledTimes(1);
+    });
+    // Still awaiting library refresh — unmounting now must abort safely without clearing storage.
+    unmount();
+    releaseRefresh();
+    await Promise.resolve();
+    expect(localStorage.getItem(PENDING_ADVENTURE_PACKAGE_KEY)).toBeTruthy();
+
+    // Returning to Adventure Mode completes the handoff cleanly.
+    render(AdventureSurface);
+    expect(await screen.findByDisplayValue("The Sunken Bell")).toBeTruthy();
+    await waitFor(() => {
+      expect(localStorage.getItem(PENDING_ADVENTURE_PACKAGE_KEY)).toBeNull();
+    });
   });
 });

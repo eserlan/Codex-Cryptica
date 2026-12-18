@@ -15,6 +15,8 @@
     isGuest,
     aiDisabled,
     disabled = false,
+    resolveDraft = undefined,
+    onbusychange = undefined,
     onplayrumour,
     onplayadventure,
     onclosepreserve,
@@ -27,6 +29,8 @@
     isGuest: boolean;
     aiDisabled: boolean;
     disabled?: boolean;
+    resolveDraft?: () => GeneratedDraft;
+    onbusychange?: (busy: boolean) => void;
     onplayrumour: (index: number) => Promise<void>;
     onplayadventure: (selected: SelectedAdventureForPlay) => Promise<void>;
     onclosepreserve: () => void;
@@ -35,6 +39,7 @@
   let destroyed = false;
   onDestroy(() => {
     destroyed = true;
+    onbusychange?.(false);
   });
 </script>
 
@@ -46,14 +51,18 @@
     {aiDisabled}
     {disabled}
     {isGuest}
+    getDraftSnapshot={resolveDraft}
+    {onbusychange}
     onplay={onplayadventure}
-    onplayfullmodule={(reviewedDraft) =>
-      saveAndPlayCampaignAdventureModule({
+    onplayfullmodule={(reviewedDraft) => {
+      const originDraft = draft;
+      return saveAndPlayCampaignAdventureModule({
         draft: reviewedDraft,
         vaultStore,
-        isStale: () => destroyed || draft !== reviewedDraft,
+        isStale: () => destroyed || draft !== originDraft,
         navigateToAdventure: () => goto(resolve("/(app)/adventure")),
         closeModal: onclosepreserve,
-      })}
+      });
+    }}
   />
 {/if}

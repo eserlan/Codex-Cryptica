@@ -105,7 +105,11 @@ describe("PendingAdventurePackageService", () => {
       hash,
       saveStatus: "created",
       readyOnly: false,
+      acknowledge: expect.any(Function),
     });
+    // Two-phase consumption retains staged handoff until the destination acknowledges.
+    expect(service.peek()?.pkg.id).toBe("sunken-keep");
+    if (result.status === "saved") result.acknowledge();
     expect(service.peek()).toBeNull();
   });
 
@@ -218,8 +222,32 @@ describe("PendingAdventurePackageService", () => {
       hash,
       saveStatus: "deduplicated",
       readyOnly: true,
+      acknowledge: expect.any(Function),
     });
+    expect(service.peek()?.readyHash).toBe(hash);
+    if (readyResult.status === "saved") readyResult.acknowledge();
     expect(service.peek()).toBeNull();
+
+    // A stale acknowledge() never deletes a newer staged handoff.
+    service.stage(samplePackage, "adventure-generator", "tok-first");
+    const first = await service.consumeAndSaveToVault({
+      vaultId: "vault-1",
+      isGuest: false,
+      saveApprovedJson: vi.fn(async () => ({
+        status: "created" as const,
+        path: `.codex/adventures/packages/${hash}.json`,
+        hash,
+        package: samplePackage,
+      })),
+      loadStoredPackage: vi.fn(async () => null),
+    });
+    service.stage(
+      { ...samplePackage, title: "Replacement Package" },
+      "adventure-generator",
+      "tok-second",
+    );
+    if (first.status === "saved") first.acknowledge();
+    expect(service.peek()?.pkg.title).toBe("Replacement Package");
   });
 
   it("supports ownership-scoped cleanup and rejects unbound readyHash payloads", async () => {

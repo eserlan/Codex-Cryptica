@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { selectAdventureForPlay } from "generator-engine/adventure-play-selection";
   import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
   import type { SelectedAdventureForPlay } from "generator-engine/adventure-play-selection";
@@ -9,6 +10,8 @@
     disabled = false,
     aiDisabled = false,
     isGuest = false,
+    getDraftSnapshot = undefined,
+    onbusychange = undefined,
     onplay,
     onplayfullmodule = undefined,
     onexportjson = (d: GeneratedDraft) => exportCampaignAdventureDraftJson(d),
@@ -17,6 +20,8 @@
     disabled?: boolean;
     aiDisabled?: boolean;
     isGuest?: boolean;
+    getDraftSnapshot?: () => GeneratedDraft;
+    onbusychange?: (busy: boolean) => void;
     onplay: (selected: SelectedAdventureForPlay) => Promise<void>;
     onplayfullmodule?: (draft: GeneratedDraft) => Promise<void>;
     onexportjson?: (draft: GeneratedDraft) => Promise<{ filename: string }>;
@@ -45,9 +50,19 @@
     void draft;
     actionRun += 1;
     busyAction = null;
+    onbusychange?.(false);
     errorMessage = "";
     statusMessage = "";
   });
+
+  onDestroy(() => {
+    actionRun += 1;
+    onbusychange?.(false);
+  });
+
+  function resolveSnapshot(originDraft: GeneratedDraft): GeneratedDraft {
+    return getDraftSnapshot ? getDraftSnapshot() : originDraft;
+  }
 
   function resolveActionError(
     cause: unknown,
@@ -60,6 +75,15 @@
     return fallbackError;
   }
 
+  function isCurrentRun(run: number, originDraft: GeneratedDraft): boolean {
+    return actionRun === run && draft === originDraft;
+  }
+
+  function setActionBusy(mode: "quick" | "full" | "export" | null): void {
+    busyAction = mode;
+    onbusychange?.(mode !== null);
+  }
+
   async function runDraftAction(
     mode: "quick" | "full" | "export",
     fallbackError: string,
@@ -68,16 +92,16 @@
   ): Promise<void> {
     const originDraft = draft;
     const run = ++actionRun;
-    busyAction = mode;
+    setActionBusy(mode);
     errorMessage = "";
     statusMessage = "";
     try {
       const nextStatus = await task(originDraft);
-      if (actionRun === run && draft === originDraft && nextStatus) {
+      if (isCurrentRun(run, originDraft) && nextStatus) {
         statusMessage = nextStatus;
       }
     } catch (cause) {
-      if (actionRun === run && draft === originDraft) {
+      if (isCurrentRun(run, originDraft)) {
         errorMessage = resolveActionError(
           cause,
           useCauseMessage,
@@ -85,20 +109,34 @@
         );
       }
     } finally {
-      if (actionRun === run) {
-        busyAction = null;
-      }
+      if (actionRun === run) setActionBusy(null);
     }
   }
 
   function startQuickPlay() {
     if (busyAction || aiDisabled || isGuest || !selectedAdventure) return;
-    const selected = selectedAdventure;
+    const fallbackSelected = selectedAdventure;
     return runDraftAction(
       "quick",
       "Could not open Adventure Mode. Your generated adventure is still here.",
       false,
-      () => onplay(selected),
+      (originDraft) => {
+        const snapshot = resolveSnapshot(originDraft);
+        let selected = fallbackSelected;
+        if (snapshot !== originDraft && snapshot.content && snapshot.lore) {
+          try {
+            selected = selectAdventureForPlay({
+              title: snapshot.title,
+              summary: snapshot.summary,
+              content: snapshot.content,
+              lore: snapshot.lore,
+            });
+          } catch {
+            selected = fallbackSelected;
+          }
+        }
+        return onplay(selected);
+      },
     );
   }
 
@@ -109,7 +147,7 @@
       "full",
       "Could not save and open the full Adventure JSON v1 module.",
       true,
-      (originDraft) => playFull(originDraft),
+      (originDraft) => playFull(resolveSnapshot(originDraft)),
     );
   }
 
@@ -120,7 +158,7 @@
       "Could not export Adventure JSON v1 from this draft.",
       true,
       async (originDraft) => {
-        const { filename } = await onexportjson(originDraft);
+        const { filename } = await onexportjson(resolveSnapshot(originDraft));
         return `Exported ${filename}.`;
       },
     );

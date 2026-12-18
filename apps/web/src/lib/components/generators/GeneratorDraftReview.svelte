@@ -154,7 +154,7 @@
 
   const disabled = $derived(saving);
 
-  function buildUpdatedDraft(): GeneratedDraft {
+  export function buildUpdatedDraft(): GeneratedDraft {
     return {
       ...draft,
       title: (draft.business ? draft.business.identity.name : title).trim(),

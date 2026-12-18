@@ -254,6 +254,11 @@
     );
   }
 
+  let reviewRef = $state<ReturnType<typeof CampaignGeneratorReview> | null>(
+    null,
+  );
+  let playActionBusy = $state(false);
+
   async function playGeneratedAdventure(
     selected: SelectedAdventureForPlay,
   ): Promise<void> {
@@ -261,12 +266,13 @@
       "adventure",
       "missing-adventure-draft",
     );
+    const activeDraft = reviewRef?.getUpdatedDraft() ?? draft;
     await navigateToAdventurePlay(() =>
       rumourAdventureHandoff.prepareAdventure(
         vaultId,
         selected,
         buildReadyAdventureScenario(selected, systemIdGenerator.uuid()),
-        $state.snapshot(draft),
+        $state.snapshot(activeDraft),
       ),
     );
   }
@@ -432,13 +438,14 @@
         </p>
       {/if}
       <CampaignGeneratorReview
+        bind:this={reviewRef}
         {businessExistingTitles}
         {businessSource}
         {magicSystemSource}
         businessUseAI={aiPolicy.isEnabled && aiPolicy.isAvailable}
         bind:draft={generation.draft}
         categories={categories.list}
-        saving={generation.stage === "saving"}
+        saving={generation.stage === "saving" || playActionBusy}
         {themeId}
         portraitCues={extractPortraitOptionCues(
           generation.lastRunContext?.options,
@@ -457,6 +464,8 @@
         isGuest={vault.isGuest}
         aiDisabled={discoveryPolicyStore.aiDisabled}
         disabled={generation.stage === "saving"}
+        resolveDraft={() => reviewRef?.getUpdatedDraft() ?? generation.draft!}
+        onbusychange={(busy) => (playActionBusy = busy)}
         onplayrumour={playGeneratedRumour}
         onplayadventure={playGeneratedAdventure}
         onclosepreserve={() => close({ preserveSession: true })}
