@@ -129,6 +129,22 @@ describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
     );
   });
 
+  it("names each month removal button with its month", () => {
+    calendarStore.config = {
+      ...DEFAULT_CALENDAR,
+      revision: 1,
+      useGregorian: false,
+      months: [{ id: "month-1", name: "Frostwane", days: 30 }],
+      eras: [],
+    };
+
+    render(VaultSettings);
+
+    expect(
+      screen.getByRole("button", { name: "Remove Frostwane month" }),
+    ).toBeTruthy();
+  });
+
   it("keeps conflict and tag-reference labels on app chrome tokens", () => {
     (vault as any).isInitialized = true;
     (vault as any).hasConflictFiles = true;

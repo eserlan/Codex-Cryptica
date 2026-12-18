@@ -404,7 +404,7 @@
                   type="button"
                   onclick={() => removeMonth(month.id)}
                   class="p-1 text-chrome-text opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-                  aria-label="Remove Month"
+                  aria-label="Remove {month.name} month"
                 >
                   <span
                     aria-hidden="true"
