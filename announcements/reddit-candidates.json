@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797614232,
+  "updated_at": 1797615518,
   "candidates": [
     {
       "id": "reddit-50176213738-leave-act-ii-open-until-the-party-choose",
@@ -12,14 +12,14 @@
       "created_at": 1797548168
     },
     {
-      "id": "reddit-50344158043-track-scenes-as-the-adventure-canvas-mov",
-      "title": "Track scenes as the Adventure Canvas moves into play",
-      "body": "Once a session gets moving, I want the canvas to show where we are, not just what I prepared. I added play tracking to Adventure Canvas so I can update scenes as we run them.\n\n- Mark scenes ready, in play, or completed\n- Record an outcome against its scene\n- Advance the escalation clock during play\n\nDo you record scene outcomes as you go, or write them up after the session?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-50344158043-0.png)",
-      "url": "https://codexcryptica.com/generators/adventure-generator",
-      "image_url": "https://assets.codexcryptica.com/announcements/release-50344158043-0.png",
+      "id": "reddit-50344158043-give-alien-species-more-varied-visual-st",
+      "title": "Give alien species more varied visual starting points",
+      "body": "Short descriptions can leave alien species looking too similar, even when their ideas differ. I added appearance cues to alien race generation so those differences can carry into artwork prompts.\n\n- Add distinctive traits to a species' appearance\n- Create a wider range of species designs\n- Bring the selected look into the artwork prompt\n\nWhat usually makes an alien species feel distinct to you: its shape, movement, surface, or something else?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-50344158043-1.png)",
+      "url": "https://codexcryptica.com/generators/alien-race",
+      "image_url": "https://assets.codexcryptica.com/announcements/release-50344158043-1.png",
       "source_id": "50344158043",
       "status": "approved",
-      "created_at": 1797614232
+      "created_at": 1797615518
     }
   ]
 }
