@@ -7,6 +7,7 @@ import {
   generateAdventureGraphTopology,
 } from "generator-engine/adventure";
 import type { AdventureNode } from "generator-engine/adventure/adventure-graph-types";
+import { synthesizeCanvasPlayStateBrief } from "generator-engine/adventure/adventure-play-state";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import {
   canvasEdgeToFlowEdge,
@@ -1128,5 +1129,184 @@ describe("useAdventureCanvasExpansion", () => {
     expansion.abort();
     expect(expansion.expansionError).toBeNull();
     expect(expansion.warnings).toEqual([]);
+  });
+});
+
+describe("useAdventureCanvasExpansion.expandNextAct (#6028)", () => {
+  function setupNextAct(
+    overrides: {
+      isGuest?: boolean;
+      expandHorizon?: Parameters<
+        typeof useAdventureCanvasExpansion
+      >[0]["expandHorizon"];
+    } = {},
+  ) {
+    const { canvas } = setupHorizonCanvas();
+    canvas.metadata = {
+      ...canvas.metadata,
+      escalationStep: 2,
+      adventureScenario: {
+        ...(canvas.metadata!.adventureScenario as object),
+        escalationStep: 2,
+      },
+    };
+    const logic = {
+      nodes: canvas.nodes.map(canvasNodeToFlowNode),
+      edges: canvas.edges.map(canvasEdgeToFlowEdge),
+    };
+    const saveCanvas = vi.fn().mockResolvedValue(true);
+    const vault = {
+      isGuest: overrides.isGuest ?? false,
+      canvases: { [canvas.id!]: canvas } as Record<string, Canvas>,
+      saveCanvas,
+    };
+    const expansion = useAdventureCanvasExpansion({
+      vault,
+      canvasRegistry: { canvases: { [canvas.id!]: canvas } },
+      logic,
+      getCanvas: () => vault.canvases[canvas.id!],
+      clock: { now: () => 7 },
+      ...(overrides.expandHorizon
+        ? { expandHorizon: overrides.expandHorizon }
+        : {}),
+    });
+    return { canvas, logic, vault, saveCanvas, expansion };
+  }
+
+  const horizonActs = (nodes: { data?: unknown }[]) =>
+    nodes
+      .map((n) => n.data as AdventureNode["data"])
+      .filter((d) => d.detailState === "horizon")
+      .map((d) => d.act);
+
+  it("expands the earliest Act with the real engine, keeps the clock and play state, and feeds the brief", async () => {
+    const { canvas, logic, vault, saveCanvas, expansion } = setupNextAct();
+    logic.nodes = logic.nodes.map((n) => {
+      if (n.id === "node-loc-0") {
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            playState: "burned",
+            outcomeNote: "Torched by the cult",
+          },
+        };
+      }
+      return n.id === "node-npc-1"
+        ? { ...n, data: { ...n.data, playState: "active" } }
+        : n;
+    });
+    const brief = synthesizeCanvasPlayStateBrief({
+      nodes: logic.nodes as unknown as AdventureNode[],
+      escalationStep: 2,
+      escalationBeats: (canvas.metadata!.adventureScenario as any)
+        .escalationBeats,
+    });
+    expect(brief).toContain("Burned:");
+
+    const ok = await expansion.expandNextAct(brief, false);
+
+    expect(ok).toBe(true);
+    expect(expansion.expansionError).toBeNull();
+    expect(saveCanvas).toHaveBeenCalledTimes(1);
+    expect(horizonActs(logic.nodes)).not.toContain(2);
+    expect(horizonActs(logic.nodes)).toContain(3);
+
+    const saved = vault.canvases[canvas.id!];
+    expect(saved.metadata?.escalationStep).toBe(2);
+    const doc = saved.metadata?.adventureScenario as any;
+    expect(doc.escalationStep).toBe(2);
+    const burned = logic.nodes.find((n) => n.id === "node-loc-0")!;
+    const burnedData = burned.data as unknown as AdventureNode["data"];
+    expect(burnedData.playState).toBe("burned");
+    expect(burnedData.outcomeNote).toBe("Torched by the cult");
+    const backup = doc.discoveries.find((d: { id: string }) =>
+      d.id.startsWith("clue-backup-"),
+    );
+    expect(backup?.expandedFromPlayContext).toContain("Burned: ");
+  });
+
+  it("refuses guests without expanding or saving", async () => {
+    const expandHorizon = vi.fn();
+    const { saveCanvas, expansion } = setupNextAct({
+      isGuest: true,
+      expandHorizon,
+    });
+    expect(await expansion.expandNextAct("brief", false)).toBe(false);
+    expect(expansion.expansionError).toContain("Guest");
+    expect(expandHorizon).not.toHaveBeenCalled();
+    expect(saveCanvas).not.toHaveBeenCalled();
+  });
+
+  it("guards double clicks while an expansion is in flight", async () => {
+    let release: () => void = () => {};
+    const expandHorizon = vi.fn(
+      (doc, target, options) =>
+        new Promise<Awaited<ReturnType<typeof expandAdventureHorizonTarget>>>(
+          (resolve) => {
+            release = () =>
+              resolve(expandAdventureHorizonTarget(doc, target, options));
+          },
+        ),
+    );
+    const { expansion } = setupNextAct({ expandHorizon });
+    const first = expansion.expandNextAct("", false);
+    expect(expansion.isExpanding).toBe(true);
+    expect(await expansion.expandNextAct("", false)).toBe(false);
+    release();
+    expect(await first).toBe(true);
+    expect(expandHorizon).toHaveBeenCalledTimes(1);
+    expect(expandHorizon.mock.calls[0][1]).toEqual({ kind: "act", act: 2 });
+  });
+
+  it("leaves the Canvas untouched when cancelled", async () => {
+    const expandHorizon = vi.fn(
+      (_doc, _target, options: { signal?: AbortSignal }) =>
+        new Promise<never>((_, reject) => {
+          options.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    const { canvas, logic, vault, saveCanvas, expansion } = setupNextAct({
+      expandHorizon,
+    });
+    const nodesBefore = logic.nodes;
+    const pending = expansion.expandNextAct("Lost the ledger", true);
+    expansion.abort();
+    expect(await pending).toBe(false);
+    expect(logic.nodes).toBe(nodesBefore);
+    expect(vault.canvases[canvas.id!]).toBe(canvas);
+    expect(saveCanvas).not.toHaveBeenCalled();
+    expect(expansion.expansionError).toBeNull();
+    expect(expandHorizon).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to local expansion with the GM's text when AI fails", async () => {
+    const expandHorizon = vi.fn(async (doc, target, options) => {
+      if (options.useAI) throw new Error("AI backend unavailable");
+      return expandAdventureHorizonTarget(doc, target, options);
+    });
+    const { saveCanvas, expansion } = setupNextAct({ expandHorizon });
+    const ok = await expansion.expandNextAct("Allied with smugglers", true);
+    expect(ok).toBe(true);
+    expect(expandHorizon).toHaveBeenCalledTimes(2);
+    expect(expandHorizon.mock.calls[1][2]).toMatchObject({
+      useAI: false,
+      partyChoices: "Allied with smugglers",
+    });
+    expect(saveCanvas).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an error when every Act is already detailed", async () => {
+    const expandHorizon = vi.fn();
+    const { logic, expansion } = setupNextAct({ expandHorizon });
+    logic.nodes = logic.nodes.map((n) => ({
+      ...n,
+      data: { ...n.data, detailState: "detailed" },
+    }));
+    expect(await expansion.expandNextAct("", false)).toBe(false);
+    expect(expansion.expansionError).toContain("already detailed");
+    expect(expandHorizon).not.toHaveBeenCalled();
   });
 });

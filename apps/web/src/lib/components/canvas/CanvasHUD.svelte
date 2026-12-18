@@ -1,5 +1,6 @@
 <script lang="ts">
   /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
+  import type { Snippet } from "svelte";
   import CategoryFilter from "#lib/components/labels/CategoryFilter.svelte";
   import AdventureCanvasBatchAction, {
     type AdventureBatchActionProps,
@@ -50,6 +51,7 @@
     onToggleShowImageLabels,
     onGenerateReport,
     adventureBatch = undefined,
+    extraHudContent = undefined,
   }: {
     canvasName: string;
     sourceEntityId?: string;
@@ -89,6 +91,7 @@
     onToggleShowImageLabels?: () => void;
     onGenerateReport?: () => void;
     adventureBatch?: AdventureBatchActionProps;
+    extraHudContent?: Snippet;
   } = $props();
 
   let isStrokeWidthMenuOpen = $state(false);
@@ -476,6 +479,12 @@
   {#if adventureBatch}
     <div class="pointer-events-auto">
       <AdventureCanvasBatchAction {...adventureBatch} />
+    </div>
+  {/if}
+
+  {#if extraHudContent}
+    <div class="pointer-events-auto">
+      {@render extraHudContent()}
     </div>
   {/if}
 

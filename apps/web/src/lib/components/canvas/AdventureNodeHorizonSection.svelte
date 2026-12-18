@@ -2,6 +2,8 @@
   import type { AdventureNode } from "generator-engine";
   import { onlineStatus } from "#lib/stores/online.svelte.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+  import AdventurePlayBriefField from "./AdventurePlayBriefField.svelte";
+  import { getAdventureCanvasActions } from "./hooks/adventure-canvas-context";
 
   let {
     node,
@@ -10,6 +12,7 @@
     isExpanding = false,
     expansionError = null,
     onExpand,
+    playBrief = undefined,
   }: {
     node: AdventureNode;
     partyChoices?: string;
@@ -17,7 +20,13 @@
     isExpanding?: boolean;
     expansionError?: string | null;
     onExpand?: (useAI?: boolean) => void;
+    playBrief?: string;
   } = $props();
+
+  const canvasActions = getAdventureCanvasActions();
+  const brief = $derived(
+    playBrief ?? canvasActions?.getCanvasPlayBrief?.() ?? "",
+  );
 
   const horizon = $derived(node.data.horizon);
   const canUseAI = $derived(
@@ -68,23 +77,12 @@
 
 {#snippet expansionForm(expand: (useAI?: boolean) => void)}
   <div class="pt-2 space-y-2.5 border-t border-theme-border/40">
-    <div>
-      <label
-        for="adv-horizon-party-choices"
-        class="block font-semibold text-helper text-theme-text mb-1"
-      >
-        What happened so far / Party choices
-      </label>
-      <textarea
-        id="adv-horizon-party-choices"
-        rows="2"
-        bind:value={partyChoices}
-        maxlength="1200"
-        disabled={isExpanding}
-        placeholder="Optional table context (missed clues, new allies, burned sites)..."
-        class="w-full px-2.5 py-1.5 rounded-md border border-theme-text/75 bg-theme-bg text-helper text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-primary"
-      ></textarea>
-    </div>
+    <AdventurePlayBriefField
+      id="adv-horizon-party-choices"
+      bind:value={partyChoices}
+      {brief}
+      disabled={isExpanding}
+    />
     <p
       class="rounded border border-theme-border/60 bg-theme-bg/70 px-2.5 py-2 text-helper text-theme-text leading-relaxed"
       data-testid="horizon-ai-disclosure"
