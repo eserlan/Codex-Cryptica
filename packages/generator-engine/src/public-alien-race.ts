@@ -30,6 +30,7 @@ export {
 } from "./public-alien-race-constants";
 
 import { parseFencedJson, sanitizeText } from "./llm-response-utils";
+import { creatureVisualCuesField } from "./visual-cues-field";
 import { defaultRng, pickFrom, type Rng } from "./random-utils";
 import { withPublicCreativeCue } from "./public-creative-diversity";
 import { BANNED_NAMES, NAME_BAN_PROMPT } from "./public-npc-constants";
@@ -406,6 +407,12 @@ export function generateAlienRaceLocal(
       label(resolved.socialOrganisation),
       label(resolved.technologyLevel),
     ],
+    ...creatureVisualCuesField([
+      ...bodyPlan.cues,
+      label(resolved.homeEnvironment),
+      label(communication.name),
+      label(resolved.genre),
+    ]),
     status: "active",
   };
 }
@@ -496,7 +503,7 @@ ${modeGuidance}
 
 ${genreGuidance}
 
-Return JSON with "title", "summary", "labels", "connections", a markdown "content" field, and a markdown "lore" field. "title" is the species' own name for itself. "summary" must describe the species as a whole in one sentence, leading with what makes them genuinely non-human rather than what they look like.
+Return JSON with "title", "summary", "labels", "connections", a markdown "content" field, a markdown "lore" field, and "visualCues": 6-16 compact lowercase kebab-case cues (each <= 64 chars, <= 6 words, counts spelled as words, defining anatomy first) derived strictly from the final player-visible "## Overview", "## Homeworld & Environment", "## Biology & Lifecycle" and "## Senses, Communication & Psychology" sections — never from "lore" (weaknesses, naming conventions, archetypes or adventure hooks), never inventing anatomy the visible text does not state, with no proper names or digits. "title" is the species' own name for itself. "summary" must describe the species as a whole in one sentence, leading with what makes them genuinely non-human rather than what they look like.
 
 "content" must use these exact sections:
 ## Overview
@@ -530,7 +537,7 @@ The single most important rule: **every major biological or environmental differ
 
 ${NAME_BAN_PROMPT}${nameRestrictions}
 
-Before returning, run a consistency pass: confirm the body plan you described in "## Biology & Lifecycle" is visibly reflected in "## Technology" (tools, architecture, or movement) and in at least one social concept in "## Culture & Social Structure"; confirm the communication method drives what "## Senses, Communication & Psychology" says about privacy or deception and matches "## Naming Conventions"; confirm the lifespan you established governs what "## Culture & Social Structure" says about inheritance, succession, or institutional memory; confirm the home environment is reflected in the technological speciality named in "## Technology" and in at least one entry under "## Weaknesses & Constraints"; confirm every weakness follows from a trait you actually described rather than being unrelated; confirm each of the three adventure hooks depends on a specific trait of this species and would not work unchanged for a generic species; confirm neither internal faction nor the species itself is written as simply villainous; confirm the Core Alien Concept is introduced in "## Overview" and visibly carried through at least three other sections, and that it is nonetheless not used to explain everything — there is a stated exception, contradiction or subculture it does not cover, and an archetype who does not fit; confirm at least one major cultural feature comes from history, geography, an institution, a technological accident, competing interests or inherited tradition rather than from biology, and is stated as such; confirm you have not reached for guild societies, efficiency-as-morality, entropy religions or physics-as-philosophy, communal identity, an inability to lie, hereditary castes, a non-spoken signal channel as the communication method, or a conservative-versus-reformer split unless the parameters genuinely forced it; confirm no major trait is purely cosmetic; confirm "## Internal Factions & Conflicts" contains at least one faction or subculture challenging a foundational cultural assumption, and that nothing in the draft describes the species as uniformly agreeing about anything without naming the exceptions;${
+Before returning, run a consistency pass: confirm the body plan you described in "## Biology & Lifecycle" is visibly reflected in "## Technology" (tools, architecture, or movement) and in at least one social concept in "## Culture & Social Structure"; confirm the communication method drives what "## Senses, Communication & Psychology" says about privacy or deception and matches "## Naming Conventions"; confirm the lifespan you established governs what "## Culture & Social Structure" says about inheritance, succession, or institutional memory; confirm the home environment is reflected in the technological speciality named in "## Technology" and in at least one entry under "## Weaknesses & Constraints"; confirm every weakness follows from a trait you actually described rather than being unrelated; confirm each of the three adventure hooks depends on a specific trait of this species and would not work unchanged for a generic species; confirm every entry in "visualCues" matches the final player-visible "## Overview", "## Homeworld & Environment", "## Biology & Lifecycle" and "## Senses, Communication & Psychology" sections with exact spelled counts and body-part placements, and that no cue comes from "lore" or invents anatomy the visible text does not state; confirm neither internal faction nor the species itself is written as simply villainous; confirm the Core Alien Concept is introduced in "## Overview" and visibly carried through at least three other sections, and that it is nonetheless not used to explain everything — there is a stated exception, contradiction or subculture it does not cover, and an archetype who does not fit; confirm at least one major cultural feature comes from history, geography, an institution, a technological accident, competing interests or inherited tradition rather than from biology, and is stated as such; confirm you have not reached for guild societies, efficiency-as-morality, entropy religions or physics-as-philosophy, communal identity, an inability to lie, hereditary castes, a non-spoken signal channel as the communication method, or a conservative-versus-reformer split unless the parameters genuinely forced it; confirm no major trait is purely cosmetic; confirm "## Internal Factions & Conflicts" contains at least one faction or subculture challenging a foundational cultural assumption, and that nothing in the draft describes the species as uniformly agreeing about anything without naming the exceptions;${
         isFreeform(generationMode)
           ? ""
           : " confirm the physical picture holds together — environment, gravity, atmosphere, biology, senses and locomotion agreeing with one another, no sense without a medium to carry it, and no unjustified absolute stated without its mechanism and its cost;"
@@ -552,6 +559,7 @@ export function parseAlienRaceResponse(
     content?: unknown;
     lore?: unknown;
     labels?: unknown;
+    visualCues?: unknown;
   }>(text);
 
   if (typeof data.title !== "string" || !data.title.trim()) {
@@ -589,6 +597,7 @@ export function parseAlienRaceResponse(
     content: sanitizeText(data.content.trim()),
     lore: sanitizeText(data.lore.trim()),
     labels,
+    ...creatureVisualCuesField(data.visualCues),
     status: "active",
   };
 }

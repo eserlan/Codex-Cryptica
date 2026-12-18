@@ -21,6 +21,8 @@ export interface TraitProfile {
 }
 
 export interface BodyPlanProfile extends TraitProfile {
+  /** Creature-style visual cues for this body plan (#6062). */
+  cues: string[];
   /** How the body plan shows up in tools, architecture, or movement. */
   technology: string;
   /** A biological constraint the body plan imposes. */
@@ -82,6 +84,7 @@ export interface LifespanProfile extends TraitProfile {
 export const BODY_PLANS: readonly BodyPlanProfile[] = [
   {
     name: "Hexapodal",
+    cues: ["six-limbs-total", "four-load-bearing-legs", "two-manipulator-arms"],
     detail:
       "six limbs, the forward pair specialised for fine manipulation while four remain load-bearing",
     consequence:
@@ -93,6 +96,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Bipedal (convergent)",
+    cues: ["bipedal", "upright-posture", "two-legs-total"],
     detail:
       "an upright bipedal frame that arrived at a humanoid silhouette by a completely unrelated evolutionary route",
     consequence:
@@ -104,6 +108,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Quadrupedal with manipulator trunk",
+    cues: ["quadruped", "four-legs-total", "prehensile-trunk"],
     detail:
       "a four-legged stance with a muscular prehensile trunk doing all fine work",
     consequence:
@@ -115,6 +120,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Serpentine with manipulator hood",
+    cues: ["serpentine-body", "coiling-locomotion", "manipulator-hood"],
     detail:
       "an elongated body that anchors and coils, with a ring of small manipulators inside a flaring hood",
     consequence:
@@ -126,6 +132,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Radially symmetric",
+    cues: ["radial-symmetry", "five-fold-body", "no-front-facing"],
     detail: "five-fold radial symmetry with no front, back, or dominant side",
     consequence:
       "they have no words for left, right, ahead or behind, and their oldest legal texts are unintelligible to species that navigate by facing",
@@ -136,6 +143,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Winged biped",
+    cues: ["winged-biped", "two-wings-total", "hollow-bones", "powered-flight"],
     detail:
       "light bones and broad wings giving true powered flight over short distances",
     consequence:
@@ -147,6 +155,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Chitinous exoskeletal",
+    cues: ["chitinous-exoskeleton", "segmented-shell", "moulting-body"],
     detail:
       "a segmented external shell that must be shed and regrown to allow growth",
     consequence:
@@ -158,6 +167,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Amphibious tetrapod",
+    cues: ["amphibious-tetrapod", "four-limbs-total", "shoreline-body"],
     detail:
       "a four-limbed body that breathes and works equally well in water and air",
     consequence:
@@ -169,6 +179,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Crystalline lattice",
+    cues: ["crystalline-lattice", "mineral-body", "growing-lattice-body"],
     exotic: true,
     detail:
       "a growing mineral lattice that computes and remembers in its own structure",
@@ -181,6 +192,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Colonial swarm",
+    cues: ["colonial-swarm", "many-small-bodies", "collective-swarm-body"],
     exotic: true,
     detail:
       "thousands of small bodies whose collective behaviour constitutes one mind",
@@ -193,6 +205,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Plasma-bound field",
+    cues: ["plasma-body", "containment-field", "energy-form"],
     exotic: true,
     detail:
       "a self-sustaining plasma structure held inside a woven containment field",
@@ -205,6 +218,7 @@ export const BODY_PLANS: readonly BodyPlanProfile[] = [
   },
   {
     name: "Self-replicating machine lineage",
+    cues: ["machine-body", "self-replicating-body", "manufactured-form"],
     exotic: true,
     detail:
       "a manufactured lineage that has been copying and revising itself for far longer than its makers existed",

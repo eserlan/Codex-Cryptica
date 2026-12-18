@@ -23,6 +23,11 @@ const forms = {
   dndNpc: { role: "Guard" },
   settlement: { genre: "Fantasy", size: "Village" },
   creature: { genre: "Classic Fantasy", category: "Natural Beast" },
+  alienRace: {
+    genre: "Hard Sci-Fi",
+    bodyPlan: "Hexapodal",
+    homeEnvironment: "Ocean world",
+  },
   socialHub: { genre: "Fantasy", venueType: "Inn" },
   ship: { genre: "Sci-Fi" },
   dungeon: { genre: "Fantasy", purpose: "Temple & Shrine" },
@@ -441,6 +446,24 @@ it("projects curated creature habitats and preserves Mirage Cantor relational an
     "heat-shimmer",
     "sapient",
   ]);
+});
+
+it("projects an alien race as a monster subject, never an npc (#6062)", () => {
+  const capture = captureGenerator("alien-race", forms as never, "Sci-Fi")!;
+  expect(capture).toBeTypeOf("function");
+  const batch = capture({
+    title: "Ith'vareen",
+    summary: "A six-limbed ocean species.",
+    content: "## Biology & Lifecycle\nSix limbs, four load-bearing.",
+    lore: "## Weaknesses & Constraints\n- Fragile forward limbs.",
+    labels: ["alien-race", "hexapodal"],
+    visualCues: ["hexapod", "ocean"],
+  } as unknown as GeneratorOutput)!;
+  expect(batch.genre).toBe("Hard Sci-Fi");
+  expect(batch.subjects).toHaveLength(1);
+  expect(batch.subjects[0]?.type).toBe("monster");
+  expect(batch.subjects[0]?.demographicCues).toEqual([]);
+  expect(batch.subjects[0]?.cues).toContain("hexapod");
 });
 
 it("routes categorized NPC visualCueGroups cleanly so Nomad survives userText/prose and oil-stained/culvert do not pollute primaryCues", () => {

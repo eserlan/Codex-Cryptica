@@ -1,3 +1,4 @@
+import { alienRaceConfig } from "generator-engine/public-alien-race";
 import { creatureConfig } from "generator-engine/public-creature";
 import { dungeonConfig } from "generator-engine/public-dungeon-constants";
 import {
@@ -19,6 +20,7 @@ export type GeneratorSubjectForms = Pick<
   | "dndNpc"
   | "settlement"
   | "creature"
+  | "alienRace"
   | "socialHub"
   | "ship"
   | "dungeon"
@@ -37,6 +39,7 @@ export const SLUG_FORM_KEY: Partial<
   settlement: "settlement",
   "social-hub": "socialHub",
   creature: "creature",
+  "alien-race": "alienRace",
   "dungeon-generator": "dungeon",
   "bbeg-generator": "villain",
   "ship-generator": "ship",
@@ -97,6 +100,13 @@ const WORLD_CURATED_SPECS: Partial<
       ["category", creatureConfig.categories],
       ["size", creatureConfig.sizes],
       ["habitat", ALL_CREATURE_HABITATS],
+    ],
+  ],
+  "alien-race": [
+    "alienRace",
+    [
+      ["bodyPlan", alienRaceConfig.bodyPlans],
+      ["homeEnvironment", alienRaceConfig.homeEnvironments],
     ],
   ],
   "dungeon-generator": ["dungeon", [["purpose", dungeonConfig.purposes]]],
@@ -271,6 +281,28 @@ function skipBuiltInCreatureKeys(
   }
 }
 
+function skipBuiltInAlienKeys(
+  alienRace: NonNullable<GeneratorSubjectForms["alienRace"]> | undefined,
+  skipKeys: Set<string>,
+) {
+  if (!alienRace) return;
+  const builtInOnly: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ["genre", alienRaceConfig.genres],
+    ["generationMode", alienRaceConfig.generationModes],
+    ["psychology", alienRaceConfig.psychologies],
+    ["socialOrganisation", alienRaceConfig.socialOrganisations],
+    ["technologyLevel", alienRaceConfig.technologyLevels],
+    ["relationToOutsiders", alienRaceConfig.relationsToOutsiders],
+  ];
+  const record = alienRace as Record<string, unknown>;
+  for (const [key, allowed] of builtInOnly) {
+    const value = record[key];
+    if (typeof value === "string" && allowed.includes(value)) {
+      skipKeys.add(key);
+    }
+  }
+}
+
 export function curatedFormSelections(
   slug: ValidSlug,
   forms: Partial<GeneratorSubjectForms>,
@@ -298,6 +330,7 @@ export function curatedFormSelections(
       skipKeys,
     );
     if (slug === "creature") skipBuiltInCreatureKeys(forms.creature, skipKeys);
+    if (slug === "alien-race") skipBuiltInAlienKeys(forms.alienRace, skipKeys);
   } else if (slug === "tavern") {
     fields.push("tavern");
   } else if (

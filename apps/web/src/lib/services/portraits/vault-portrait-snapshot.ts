@@ -41,6 +41,8 @@ const PORTRAIT_OPTION_CUE_KEYS = [
   "category",
   "size",
   "habitat",
+  "bodyPlan",
+  "homeEnvironment",
   "genre",
 ] as const;
 

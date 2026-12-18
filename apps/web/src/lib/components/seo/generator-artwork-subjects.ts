@@ -100,6 +100,13 @@ const adapters = {
       f.creature.size,
       f.creature.habitat,
     ),
+  "alien-race": (f: Forms) =>
+    single(
+      f.alienRace.genre,
+      "monster",
+      f.alienRace.bodyPlan,
+      f.alienRace.homeEnvironment,
+    ),
   "dungeon-generator": (f: Forms) =>
     single(f.dungeon.genre, "location", f.dungeon.purpose),
   "bbeg-generator": (f: Forms, theme: string) =>
