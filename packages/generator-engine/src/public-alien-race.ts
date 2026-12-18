@@ -30,7 +30,10 @@ export {
 } from "./public-alien-race-constants";
 
 import { parseFencedJson, sanitizeText } from "./llm-response-utils";
-import { creatureVisualCuesField } from "./visual-cues-field";
+import {
+  creatureVisualCuesField,
+  parseCreatureVisualCues,
+} from "./visual-cues-field";
 import { defaultRng, pickFrom, type Rng } from "./random-utils";
 import { withPublicCreativeCue } from "./public-creative-diversity";
 import { BANNED_NAMES, NAME_BAN_PROMPT } from "./public-npc-constants";
@@ -548,6 +551,15 @@ Before returning, run a consistency pass: confirm the body plan you described in
   };
 }
 
+/** Alien cues below the 6-cue prompt minimum are omitted, not matched on. */
+function alienVisualCuesField(raw: unknown): {
+  visualCues?: string[];
+} {
+  return parseCreatureVisualCues(raw).length >= 6
+    ? creatureVisualCuesField(raw)
+    : {};
+}
+
 /** Parse an AI alien race draft into the public generator output contract. */
 export function parseAlienRaceResponse(
   text: string,
@@ -597,7 +609,7 @@ export function parseAlienRaceResponse(
     content: sanitizeText(data.content.trim()),
     lore: sanitizeText(data.lore.trim()),
     labels,
-    ...creatureVisualCuesField(data.visualCues),
+    ...alienVisualCuesField(data.visualCues),
     status: "active",
   };
 }

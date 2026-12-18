@@ -648,6 +648,10 @@ describe("public-alien-race", () => {
           visualCues: [
             "six-limbs-total",
             "Four Load-Bearing Legs",
+            "two-manipulator-arms",
+            "ocean-world",
+            "chemical-pheromonal",
+            "hard-sci-fi",
             "6-limbs",
             "Ith'vareen",
             "a cue with far too many words in it to be a compact cue at all yes",
@@ -657,7 +661,46 @@ describe("public-alien-race", () => {
       expect(result.visualCues).toEqual([
         "six-limbs-total",
         "four-load-bearing-legs",
+        "two-manipulator-arms",
+        "ocean-world",
+        "chemical-pheromonal",
+        "hard-sci-fi",
       ]);
+    });
+
+    it("omits a non-empty cue set below the six-cue minimum, and keeps six", () => {
+      const base = {
+        title: "Ith'vareen",
+        content: "## Overview\nThey are six-limbed.",
+        lore: "## Weaknesses & Constraints\n- Fragile forward limbs.",
+      };
+      const five = parseAlienRaceResponse(
+        JSON.stringify({
+          ...base,
+          visualCues: [
+            "six-limbs-total",
+            "four-load-bearing-legs",
+            "two-manipulator-arms",
+            "ocean-world",
+            "chemical-pheromonal",
+          ],
+        }),
+      );
+      expect(five.visualCues).toBeUndefined();
+      const six = parseAlienRaceResponse(
+        JSON.stringify({
+          ...base,
+          visualCues: [
+            "six-limbs-total",
+            "four-load-bearing-legs",
+            "two-manipulator-arms",
+            "ocean-world",
+            "chemical-pheromonal",
+            "hard-sci-fi",
+          ],
+        }),
+      );
+      expect(six.visualCues).toHaveLength(6);
     });
 
     it("omits visualCues when every cue is invalid, without failing the parse", () => {
