@@ -68,35 +68,16 @@ const RULE_ECHOES: readonly RegExp[] = [
   /\bpurely cosmetic\b/i,
   /\bdefining tendency\b/i,
   /\bdoes not govern\b/i,
+  /\b(?:rather than|not) (?:from )?(?:their )?biology\b/i,
+  /\bvillainous\b/i,
+  /\bnot an? (?:scent|pheromone|light pattern|colou?r pattern)\b/i,
 ];
 
 /**
- * US spellings that are unambiguous in British text. A closed list rather
- * than a stemmer, so "size", "seize" and "prize" never match.
+ * US spellings that are unambiguous in British text and do not follow the
+ * -ize rule below.
  */
 const US_SPELLINGS: Readonly<Record<string, string>> = {
-  civilization: "civilisation",
-  civilizations: "civilisations",
-  organize: "organise",
-  organized: "organised",
-  organizes: "organises",
-  organization: "organisation",
-  organizations: "organisations",
-  recognize: "recognise",
-  recognized: "recognised",
-  recognizable: "recognisable",
-  realize: "realise",
-  realized: "realised",
-  specialize: "specialise",
-  specialized: "specialised",
-  specialization: "specialisation",
-  authorize: "authorise",
-  authorized: "authorised",
-  colonize: "colonise",
-  colonized: "colonised",
-  apologize: "apologise",
-  prioritize: "prioritise",
-  prioritized: "prioritised",
   analyze: "analyse",
   analyzed: "analysed",
   armor: "armour",
@@ -113,6 +94,7 @@ const US_SPELLINGS: Readonly<Record<string, string>> = {
   behavior: "behaviour",
   behaviors: "behaviours",
   favor: "favour",
+  favors: "favours",
   favored: "favoured",
   labor: "labour",
   neighbor: "neighbour",
@@ -121,6 +103,8 @@ const US_SPELLINGS: Readonly<Record<string, string>> = {
   rumors: "rumours",
   center: "centre",
   centers: "centres",
+  fiber: "fibre",
+  fibers: "fibres",
   defense: "defence",
   offense: "offence",
   molt: "moult",
@@ -132,7 +116,57 @@ const US_SPELLINGS: Readonly<Record<string, string>> = {
   gray: "grey",
   traveler: "traveller",
   travelers: "travellers",
+  traveling: "travelling",
+  traveled: "travelled",
+  canceled: "cancelled",
+  modeling: "modelling",
+  signaling: "signalling",
 };
+
+/** -ize, -ized, -izes, -izing, -ization(s), on a stem of three letters or more. */
+const IZE_SUFFIX = /^([a-z]{3,})iz(e|es|ed|ing|ation|ations)$/;
+/** Words that end like -ize in British English too. */
+const IZE_EXCEPTIONS = new Set([
+  "size",
+  "sizes",
+  "sized",
+  "sizing",
+  "resize",
+  "resized",
+  "resizing",
+  "downsize",
+  "downsized",
+  "downsizing",
+  "oversize",
+  "oversized",
+  "outsize",
+  "outsized",
+  "undersized",
+  "seize",
+  "seizes",
+  "seized",
+  "seizing",
+  "prize",
+  "prizes",
+  "prized",
+  "prizing",
+  "capsize",
+  "capsizes",
+  "capsized",
+  "capsizing",
+  "maize",
+  "baize",
+  "assize",
+  "assizes",
+]);
+
+/** The British form of a US spelling, or null when the word is fine. */
+function britishFormOf(word: string): string | null {
+  if (Object.hasOwn(US_SPELLINGS, word)) return US_SPELLINGS[word]!;
+  if (IZE_EXCEPTIONS.has(word)) return null;
+  const match = IZE_SUFFIX.exec(word);
+  return match ? `${match[1]}is${match[2]}` : null;
+}
 
 interface Section {
   name: string;
@@ -171,15 +205,16 @@ function checkSections(sections: Section[]): AlienRaceProseFinding[] {
 function checkSpelling(sections: Section[]): AlienRaceProseFinding[] {
   const findings: AlienRaceProseFinding[] = [];
   for (const { name, body } of sections) {
-    const found = new Set<string>();
+    const found = new Map<string, string>();
     for (const word of words(body)) {
-      if (Object.hasOwn(US_SPELLINGS, word)) found.add(word);
+      const british = britishFormOf(word);
+      if (british) found.set(word, british);
     }
     if (found.size) {
       findings.push({
         kind: "us-spelling",
         section: name,
-        detail: [...found].map((w) => `${w} → ${US_SPELLINGS[w]}`).join(", "),
+        detail: [...found].map(([us, gb]) => `${us} → ${gb}`).join(", "),
       });
     }
   }

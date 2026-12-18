@@ -120,6 +120,10 @@ describe("checkAlienRaceProse", () => {
       ["a hyphenated compound", "They keep well-organized salvage teams."],
       ["a capitalised sentence start", "Armor is rare among them."],
       ["a curly possessive", "The colony\u2019s center holds the archive."],
+      ["an -ize word off any list", "Grief remains unformalized among them."],
+      ["an -ization plural", "Their colonizations failed."],
+      ["a doubled-l verb", "Traveling crews favor felted fiber."],
+      ["a criticised habit", "Stillhands are often criticized."],
     ])("flags US spelling in %s", (_case, sentence) => {
       expect(kindsFor("Technology", sentence)).toEqual(["us-spelling"]);
     });
@@ -149,6 +153,18 @@ describe("checkAlienRaceProse", () => {
         "It was not an inevitable result of biology.",
       ],
       ["the prompt's own term", "Their Core Alien Concept is memory."],
+      [
+        "a not-biology disclaimer",
+        "The feast comes from history rather than biology.",
+      ],
+      [
+        "a villainy framing",
+        "It is not a contest between a virtuous side and a villainous one.",
+      ],
+      [
+        "a channel disclaimer",
+        "A name is not a scent, light pattern, or object-token.",
+      ],
     ])("flags a rule echo: %s", (_case, sentence) => {
       expect(kindsFor("Beliefs & Worldview", sentence)).toEqual(["rule-echo"]);
     });
@@ -161,6 +177,11 @@ describe("checkAlienRaceProse", () => {
       [
         "a priority clash shown, not named",
         "The Assembly wants the probe back; the crews want to open it.",
+      ],
+      ["biology mentioned plainly", "Their biology makes the moult dangerous."],
+      [
+        "a scent described plainly",
+        "Vent kilns leave a sharp scent on every parcel.",
       ],
     ])("does not flag %s as a rule echo", (_case, sentence) => {
       expect(kindsFor("Beliefs & Worldview", sentence)).toEqual([]);
