@@ -1,32 +1,11 @@
+import { routeGeneratorLore } from "./generator-lore-layout";
 import { findGeneratorLayoutRule } from "./generator-document-layout-rules";
 import {
   routeTableCardSecrets,
   appendGmOnlySecrets,
 } from "./generator-table-card-secrets";
-export { routeTableCardSecretHandoff } from "./generator-table-card-secrets";
-import {
-  splitMarkdownSections,
-  keepFirstOccurrence,
-  deduplicateMarkdownSections,
-} from "./generator-markdown-sections";
-export { deduplicateMarkdownSections } from "./generator-markdown-sections";
+import { deduplicateMarkdownSections } from "./generator-markdown-sections";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
-
-function extractBullets(body: string, labels: Set<string>) {
-  const kept: string[] = [];
-  const moved: string[] = [];
-
-  for (const line of body.split("\n")) {
-    const match = line.match(/^-\s+\*\*(.+?)\*\*/);
-    if (match && labels.has(match[1].trim())) {
-      moved.push(line.trim());
-    } else {
-      kept.push(line);
-    }
-  }
-
-  return { kept: kept.join("\n").trim(), moved };
-}
 
 export function getGeneratorDocumentLayout(
   generatedData: GeneratorOutput | null,
@@ -50,71 +29,26 @@ export function getGeneratorDocumentLayout(
   const rawContent = routedTableCard.content;
   const content = deduplicateMarkdownSections(rawContent, seenHeadings);
 
-  const rule = findGeneratorLayoutRule(labels);
-  if (!rule) {
-    return {
-      content,
-      lore: appendGmOnlySecrets(
-        deduplicateMarkdownSections(routedTableCard.lore, seenHeadings),
-        gmOnlyBullets,
-      ),
-    };
-  }
-
-  const splitLore = splitMarkdownSections(routedTableCard.lore);
-  // Headingless lore has no sections to route, so it stays in the rail whole —
-  // the same passthrough this function has always had for that shape.
-  if (splitLore.length === 0) {
-    return {
-      content,
-      lore: appendGmOnlySecrets(routedTableCard.lore, gmOnlyBullets),
-    };
-  }
-  const loreSections = keepFirstOccurrence(splitLore, seenHeadings);
-
-  const mainDocumentSections: string[] = [];
-  const railSections: string[] = [];
-  const liftedBullets: string[] = [];
-
-  for (const section of loreSections) {
-    if (
-      !rule.railSections.has(section.heading) &&
-      (!rule.unrecognizedLoreToRail ||
-        rule.documentSections?.has(section.heading))
-    ) {
-      mainDocumentSections.push(section.body);
-      continue;
-    }
-
-    if (rule.documentBullets) {
-      const { kept, moved } = extractBullets(
-        section.body,
-        rule.documentBullets.labels,
-      );
-      liftedBullets.push(...moved);
-      if (kept) railSections.push(kept);
-    } else {
-      railSections.push(section.body);
-    }
-  }
-
-  if (liftedBullets.length > 0 && rule.documentBullets) {
-    mainDocumentSections.push(
-      `### ${rule.documentBullets.heading}\n${liftedBullets.join("\n")}`,
-    );
-  }
-
-  const lore = railSections.join("\n\n").trim();
-
+  const routedLore = routeGeneratorLore(
+    routedTableCard.lore,
+    seenHeadings,
+    findGeneratorLayoutRule(labels),
+  );
+  // Structured lore routing historically trims the assembled document.
+  const documentContent = routedLore.trimContent
+    ? [content, ...routedLore.documentSections]
+        .filter(Boolean)
+        .join("\n\n")
+        .trim()
+    : content;
   return {
-    content: [content, ...mainDocumentSections]
-      .filter(Boolean)
-      .join("\n\n")
-      .trim(),
-    lore: appendGmOnlySecrets(lore, gmOnlyBullets),
+    content: documentContent,
+    lore: appendGmOnlySecrets(routedLore.lore, gmOnlyBullets),
   };
 }
 
+export { routeTableCardSecretHandoff } from "./generator-table-card-secrets";
+export { deduplicateMarkdownSections } from "./generator-markdown-sections";
 export {
   getSourceHandoffEntityType,
   usesSourceHandoff,
