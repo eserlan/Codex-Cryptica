@@ -379,12 +379,12 @@
   /* Links inside shared content (e.g. to related shared NPCs) inherit the
      body colour by default, so they read as plain text. */
   .seo-md :global(a) {
-    color: var(--link, var(--color-theme-primary));
+    color: var(--color-theme-text);
     font-weight: 600;
     text-decoration: underline;
     text-decoration-color: color-mix(
       in srgb,
-      var(--link, var(--color-theme-primary)) 45%,
+      var(--color-theme-text) 45%,
       transparent
     );
     text-decoration-thickness: 2px;
@@ -394,7 +394,7 @@
 
   .seo-md :global(a:hover),
   .seo-md :global(a:focus-visible) {
-    text-decoration-color: var(--link, var(--color-theme-primary));
+    text-decoration-color: var(--color-theme-text);
   }
 
   .winter-villain-share {
