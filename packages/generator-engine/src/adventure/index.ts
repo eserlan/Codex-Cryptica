@@ -5,6 +5,7 @@ export * from "./adventure-flow-layout";
 export * from "./adventure-scale";
 export * from "./adventure-scenario-graph";
 export * from "./adventure-scenario-types";
+export * from "./adventure-play-state";
 export { buildScenarioDocumentFromStages } from "./adventure-scenario-doc";
 export { renderAdventureScenarioToOutput } from "./adventure-scenario-renderer";
 export {
