@@ -14,11 +14,16 @@ import {
 import { prepareMysteryGeneration } from "./mystery-generation-inputs.js";
 import { GeneratorEngineSpecialized } from "./generator-engine-specialized";
 import { LANGUAGE_GENERATION_CONFIG } from "./generator-ai-transport";
-import type {
-  AdventureExpandResult,
-  AdventureExpandTarget,
-  AdventureScenarioDocument,
+import {
+  hydrateAdventureNodeDraft,
+  type AdventureExpandResult,
+  type AdventureExpandTarget,
+  type AdventureNodeHydrationContext,
+  type AdventureScenarioDocument,
+  type HydrateAdventureNodeOptions,
+  type HydratedAdventureEntityDraft,
 } from "generator-engine/adventure";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import type { ExpandHorizonServiceOptions } from "./adventure-horizon-service";
 import type { GeneratorOutput } from "./generator-helpers";
 
@@ -161,5 +166,29 @@ export class GeneratorEngineMystery extends GeneratorEngineSpecialized {
     options: ExpandHorizonServiceOptions = {},
   ): Promise<AdventureExpandResult> {
     return this.adventureHorizon.expandHorizonTarget(doc, target, options);
+  }
+
+  hydrateAdventureNode(
+    context: AdventureNodeHydrationContext,
+    options: Omit<HydrateAdventureNodeOptions, "complete" | "aiDisabled"> & {
+      useAI?: boolean;
+    } = {},
+  ): Promise<HydratedAdventureEntityDraft> {
+    const canUseAI = Boolean(options.useAI) && !discoveryPolicyStore.aiDisabled;
+    return hydrateAdventureNodeDraft(context, {
+      ...options,
+      useAI: canUseAI,
+      aiDisabled: discoveryPolicyStore.aiDisabled,
+      complete: canUseAI
+        ? (systemInstruction, userMessage, signal) =>
+            this.runModel(
+              systemInstruction,
+              userMessage,
+              LANGUAGE_GENERATION_CONFIG,
+              false,
+              signal ?? options.signal,
+            )
+        : undefined,
+    });
   }
 }

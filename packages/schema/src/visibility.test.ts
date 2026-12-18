@@ -305,6 +305,36 @@ describe("isPlayerSafeEntity & sanitizePlayerSafeEntity", () => {
     expect(safeCut.length).toBeLessThanOrEqual(16);
     expect(safeCut).not.toContain("Long Secret");
   });
+
+  it("strips hidden connections and connections targeting excluded entities", () => {
+    const sanitized = sanitizePlayerSafeEntity(
+      {
+        ...base,
+        connections: [
+          {
+            target: "pub-2",
+            type: "related_to",
+            strength: 1,
+            label: "leads to",
+          },
+          {
+            target: "pub-2",
+            type: "owns",
+            strength: 1,
+            label: "holds clue: Secret Key",
+            hidden: true,
+          },
+          { target: "draft-1", type: "enemy", strength: 1, label: "opposes" },
+        ],
+      },
+      new Set(["pub-1", "pub-2"]),
+      new Set(["pub-1", "pub-2", "draft-1"]),
+    );
+
+    expect(sanitized.connections).toEqual([
+      { target: "pub-2", type: "related_to", strength: 1, label: "leads to" },
+    ]);
+  });
 });
 
 describe("revealEntityPatch (shared image auto-reveal)", () => {

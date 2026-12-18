@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
+  import AdventureModuleActions from "./AdventureModuleActions.svelte";
   import BusinessFallbackNote from "./BusinessFallbackNote.svelte";
   import LazyChunkFailure from "./LazyChunkFailure.svelte";
   import {
@@ -143,12 +144,15 @@
       {@render refinementFailure()}
     {/await}
   {/key}
-{:else if (slug === "adventure-generator" || slug === "adventure-idea-generator") && output.adventureScenario}
-  {#key retryAttempt}
-    {#await loadAdventurePanel() then { default: AdventureRefinePanel }}
-      <AdventureRefinePanel {output} {useAI} {onReplace} />
-    {:catch}
-      {@render refinementFailure()}
-    {/await}
-  {/key}
+{:else if slug === "adventure-generator" || slug === "adventure-idea-generator"}
+  <AdventureModuleActions {output} {slug} />
+  {#if output.adventureScenario}
+    {#key retryAttempt}
+      {#await loadAdventurePanel() then { default: AdventureRefinePanel }}
+        <AdventureRefinePanel {output} {useAI} {onReplace} />
+      {:catch}
+        {@render refinementFailure()}
+      {/await}
+    {/key}
+  {/if}
 {/if}

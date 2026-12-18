@@ -28,6 +28,12 @@ import {
   syncSituationFromCanvas,
 } from "./adventure-horizon-situation-projection";
 import type { AdventureScenarioDocument } from "./adventure-scenario-types";
+import {
+  clampEscalationStep,
+  normalizeAdventurePlayState,
+  normalizeOutcomeNote,
+  resolveCanvasEscalationBeats,
+} from "./adventure-play-state";
 
 export { parseAdventureScenarioDocument };
 
@@ -41,25 +47,46 @@ function resolveAdventureCanvasKind(
     : null;
 }
 
+const DIRECT_OPTIONAL_NODE_KEYS = [
+  "horizon",
+  "gatedBy",
+  "agenda",
+  "expandedFromPlayContext",
+] as const;
+
+function applyPlayStateFields(
+  target: AdventureScenarioNode,
+  rawPlayState: unknown,
+  rawOutcomeNote: unknown,
+): void {
+  const playState =
+    rawPlayState !== undefined
+      ? normalizeAdventurePlayState(rawPlayState)
+      : undefined;
+  const outcomeNote = normalizeOutcomeNote(rawOutcomeNote);
+  setOptionalNodeField(target, "playState", playState);
+  setOptionalNodeField(target, "outcomeNote", outcomeNote);
+}
+
 function buildScenarioNodeFromCanvas(
   n: AdventureNode,
   kind: AdventureNodeType,
   id: string,
 ): AdventureScenarioNode {
-  return {
+  const d = n.data;
+  const node: AdventureScenarioNode = {
     id,
     kind,
-    title: n.data?.title?.trim() || "Untitled",
-    act: n.data?.act ?? (kind === "situation" ? 1 : 2),
-    tier: n.data?.tier ?? (kind === "situation" ? "entry" : "core"),
-    detailState: n.data?.detailState ?? "detailed",
-    ...(n.data?.horizon ? { horizon: n.data.horizon } : {}),
-    ...(n.data?.gatedBy ? { gatedBy: n.data.gatedBy } : {}),
-    ...(n.data?.agenda ? { agenda: n.data.agenda } : {}),
-    ...(n.data?.expandedFromPlayContext
-      ? { expandedFromPlayContext: n.data.expandedFromPlayContext }
-      : {}),
+    title: d?.title?.trim() || "Untitled",
+    act: d?.act ?? (kind === "situation" ? 1 : 2),
+    tier: d?.tier ?? (kind === "situation" ? "entry" : "core"),
+    detailState: d?.detailState ?? "detailed",
   };
+  for (const key of DIRECT_OPTIONAL_NODE_KEYS) {
+    if (d?.[key]) (node as unknown as Record<string, unknown>)[key] = d[key];
+  }
+  applyPlayStateFields(node, d?.playState, d?.outcomeNote);
+  return node;
 }
 
 function findMatchingScenarioNode(
@@ -87,7 +114,9 @@ type OptionalScenarioNodeKey =
   | "horizon"
   | "gatedBy"
   | "agenda"
-  | "expandedFromPlayContext";
+  | "expandedFromPlayContext"
+  | "playState"
+  | "outcomeNote";
 
 function setOptionalNodeField<K extends OptionalScenarioNodeKey>(
   target: AdventureScenarioNode,
@@ -110,29 +139,17 @@ function reconcileMatchedScenarioNode(
     tier: d?.tier ?? match.tier,
     detailState: d?.detailState ?? match.detailState,
   };
-  setOptionalNodeField(
+  for (const key of DIRECT_OPTIONAL_NODE_KEYS) {
+    setOptionalNodeField(
+      nextNode,
+      key,
+      (readOwnCanvasField(d, key, match[key]) || undefined) as never,
+    );
+  }
+  applyPlayStateFields(
     nextNode,
-    "horizon",
-    readOwnCanvasField(d, "horizon", match.horizon) || undefined,
-  );
-  setOptionalNodeField(
-    nextNode,
-    "gatedBy",
-    readOwnCanvasField(d, "gatedBy", match.gatedBy) || undefined,
-  );
-  setOptionalNodeField(
-    nextNode,
-    "agenda",
-    readOwnCanvasField(d, "agenda", match.agenda) || undefined,
-  );
-  setOptionalNodeField(
-    nextNode,
-    "expandedFromPlayContext",
-    readOwnCanvasField(
-      d,
-      "expandedFromPlayContext",
-      match.expandedFromPlayContext,
-    ) || undefined,
+    readOwnCanvasField(d, "playState", match.playState),
+    readOwnCanvasField(d, "outcomeNote", match.outcomeNote),
   );
   return nextNode;
 }
@@ -384,5 +401,21 @@ export function synthesizeScenarioDocumentFromCanvas(
 ): AdventureScenarioDocument {
   const existing = parseAdventureScenarioDocument(metadata?.adventureScenario);
   const baseDoc = existing ?? createEmptyScenarioDocument(nodes);
-  return reconcileScenarioDocumentWithCanvas(baseDoc, nodes, edges);
+  const reconciled = reconcileScenarioDocumentWithCanvas(baseDoc, nodes, edges);
+  const hasMetadataStep = Boolean(
+    metadata && Object.hasOwn(metadata, "escalationStep"),
+  );
+  const rawStep = hasMetadataStep
+    ? metadata?.escalationStep
+    : reconciled.escalationStep;
+  if (rawStep !== undefined) {
+    const beats = resolveCanvasEscalationBeats({
+      metadata: { ...metadata, adventureScenario: reconciled },
+      nodes,
+    });
+    reconciled.escalationStep = clampEscalationStep(rawStep, beats.length);
+  } else {
+    delete reconciled.escalationStep;
+  }
+  return reconciled;
 }

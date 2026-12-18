@@ -323,6 +323,80 @@ function collectAppendedEdges(
   return appended;
 }
 
+const HYDRATION_LINK_DATA_KEYS = [
+  "entityId",
+  "entityCategory",
+  "hydrationKindOverride",
+  "hydratedAt",
+  "hydratedVisibility",
+] as const;
+
+function mergeHydrationLinkData(prev: Node, nextNode: Node): Node {
+  const nextData = (nextNode.data ?? {}) as Record<string, unknown>;
+  const prevData = (prev.data ?? {}) as Record<string, unknown>;
+  let changed = false;
+  const patched: Record<string, unknown> = { ...nextData };
+  for (const key of HYDRATION_LINK_DATA_KEYS) {
+    if (patched[key] === undefined && prevData[key] !== undefined) {
+      patched[key] = prevData[key];
+      changed = true;
+    }
+  }
+  return changed ? { ...nextNode, data: patched } : nextNode;
+}
+
+function titleMatchKey(node: Node): string {
+  const data = (node.data ?? {}) as Record<string, unknown>;
+  const title = String(data.title ?? "")
+    .trim()
+    .toLowerCase();
+  if (!title) return "";
+  return `${String(data.type ?? node.type ?? "")}::${title}`;
+}
+
+/** Nodes keyed by type + title, keeping only keys that occur exactly once. */
+function uniqueByTitleKey(nodes: readonly Node[]): Map<string, Node> {
+  const seen = new Map<string, Node | null>();
+  for (const node of nodes) {
+    const key = titleMatchKey(node);
+    if (key) seen.set(key, seen.has(key) ? null : node);
+  }
+  const unique = new Map<string, Node>();
+  for (const [key, node] of seen) if (node) unique.set(key, node);
+  return unique;
+}
+
+/**
+ * Preserves Vault hydration links (`entityId`, `entityCategory`, overrides)
+ * across Horizon graph re-layouts. Nodes match by ID; a node whose ID changed
+ * matches by type + title only when exactly one vanished previous node and
+ * one new node share it. Ambiguous links are left unset, never shared.
+ */
+export function preserveHydratedNodeLinks(
+  previousNodes: readonly Node[],
+  nextNodes: Node[],
+): Node[] {
+  const prevById = new Map(previousNodes.map((n) => [n.id, n]));
+  const nextIds = new Set(nextNodes.map((n) => n.id));
+  const vanishedByKey = uniqueByTitleKey(
+    previousNodes.filter((n) => !nextIds.has(n.id)),
+  );
+  const newByKey = uniqueByTitleKey(
+    nextNodes.filter((n) => !prevById.has(n.id)),
+  );
+
+  return nextNodes.map((nextNode) => {
+    const byId = prevById.get(nextNode.id);
+    if (byId) return mergeHydrationLinkData(byId, nextNode);
+    const key = titleMatchKey(nextNode);
+    const prev =
+      key && newByKey.get(key) === nextNode
+        ? vanishedByKey.get(key)
+        : undefined;
+    return prev ? mergeHydrationLinkData(prev, nextNode) : nextNode;
+  });
+}
+
 export function rebaseExpandedFlowGraph(
   logic: { nodes: Node[]; edges: Edge[] },
   result: AdventureExpandResult,
@@ -375,7 +449,8 @@ export function rebaseExpandedFlowGraph(
     }
   }
 
-  const mergedNodeIds = new Set(mergedNodes.map((n) => n.id));
+  const preservedNodes = preserveHydratedNodeLinks(logic.nodes, mergedNodes);
+  const mergedNodeIds = new Set(preservedNodes.map((n) => n.id));
   const appendedEdges = collectAppendedEdges(
     laidOut.edges,
     logic.edges,
@@ -384,12 +459,12 @@ export function rebaseExpandedFlowGraph(
   );
   const addedEdgeIds = new Set(appendedEdges.map((e) => e.id));
   const appliedNodesById = new Map(
-    mergedNodes
+    preservedNodes
       .filter((n) => changedNodeIds.has(n.id))
       .map((n) => [n.id, structuredClone(n)]),
   );
 
-  logic.nodes = mergedNodes;
+  logic.nodes = preservedNodes;
   logic.edges = [...logic.edges, ...appendedEdges];
   return {
     ok: true,

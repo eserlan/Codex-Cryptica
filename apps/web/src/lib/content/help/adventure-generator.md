@@ -2,7 +2,18 @@
 id: adventure-generator
 title: Adventure Generator & Horizon Prep
 description: Prepare one-shots, short arcs, and multi-session campaigns upfront or act by act with progressive Horizon expansion.
-tags: [generator, adventure, horizon, campaign, one-shot, canvas, prep]
+tags:
+  [
+    generator,
+    adventure,
+    horizon,
+    campaign,
+    one-shot,
+    canvas,
+    prep,
+    hydrate,
+    vault,
+  ]
 rank: 22
 ---
 
@@ -47,3 +58,32 @@ Opening an adventure in **Adventure Canvas** preserves Horizon metadata alongsid
 - Click any Horizon node to view its sketch in the inspector drawer, enter optional **What happened so far / Party choices**, and choose **Expand on Canvas**.
 - Canvas updates its layout and graph checks automatically, saves the updated canvas locally, and syncs the updated GM lore back to the linked Vault Note when one exists.
 - Guest vault views remain read-only; Horizon expansion controls are hidden for guests.
+
+### Hydrating Adventure Nodes into Your Vault
+
+Hydrating turns a detailed Adventure Canvas node into a full Vault entry (such as a character, faction, villain, creature, location, item or handout) and links the node to it. Sketched Horizon nodes must be expanded first.
+
+- **One node:** open the node and use the Vault Hydration section. Secrets and leverage always go to the GM-only lore, never to the player-facing text. Which choices you get depends on the node type:
+
+  | Node type                | Vault entry type               | Visibility choice                  |
+  | ------------------------ | ------------------------------ | ---------------------------------- |
+  | NPC                      | Character or Faction           | No (Player-Visible)                |
+  | Threat                   | Villain / BBEG or Creature     | GM-Only (Hidden) or Player-Visible |
+  | Clue                     | Item / Relic or Note / Handout | GM-Only (Hidden) or Player-Visible |
+  | Location and other types | Chosen automatically           | No (uses the type's default)       |
+
+  _GM-Only (Hidden)_ keeps the entry out of player views and guest shares; links to hidden clues and requirements are always created hidden.
+
+- **Act I in one go:** use **Materialize Act I** on the canvas to hydrate every Act I node that is not yet in your Vault. You can cancel at any time; entries already saved stay saved and linked.
+- **With AI or locally:** _Hydrate with AI_ sends the node's title, type, role, description and public relationships, the adventure genre, the scenario title, and the names, types, roles and relationships of its player-visible connected nodes to the configured AI model to write a richer entry. Secrets, leverage and the scenario's locked truth are never sent. _Hydrate Locally_ builds the entry on your device from the node as written, without contacting the AI model or the online artwork catalogue, and is the only option offline or when AI is turned off. The quick hydrate button on a canvas card always works locally.
+- If the link to a new entry cannot be saved, or you edit the node while it is being hydrated, the new entry is removed again so a retry does not leave duplicates. If it cannot be removed (for example because you switched Vaults mid-way), you are told which unlinked entry to delete by hand before trying again. If some Act I nodes cannot be saved, the batch says how many and why. A node whose Vault entry was deleted shows a warning and can be hydrated again.
+
+### Exporting Adventure JSON v1 & Playing Full Modules
+
+Generated scenarios and Adventure Canvases can be compiled directly on your device into a validated **Adventure JSON v1** module (`.adventure.v1.json`):
+
+- **Export .v1.json:** Downloads a validated `.adventure.v1.json` file straight to your device for offline backup, sharing, or importing into another Vault. Export works in Guest mode without signing in or modifying Vault storage.
+- **Save & Play Full Module:** Saves the compiled module into your owner Vault's Adventure Library and opens **Adventure Mode** on a scene-aware start flow with GM secrets, NPC agendas, clues, and escalation kept hidden from player-facing recaps and narration.
+- **Quick Start:** Inside the in-app Adventure Generator modal, **Play with Oracle (Quick Start)** still lets you jump straight into a lightweight session when you do not need the full module graph saved to your library.
+- **Horizon safety:** If your draft still contains unexpanded Horizon nodes, they are recorded transparently as unexpanded Horizon sketches so nothing fabricated slips into play.
+- **Existing sessions protected:** If another adventure is already active when you open **Adventure Mode**, Codex keeps your active playthrough untouched and lets you either keep the new module in your library or archive the current run first.

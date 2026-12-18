@@ -450,6 +450,18 @@ describe("Vault Entities Operations", () => {
   });
 
   describe("connection operations", () => {
+    it("creates a hidden connection hidden in one step, and visible ones without the flag", () => {
+      const source = { id: "s", connections: [] } as unknown as LocalEntity;
+      const hidden = addConnection({ s: source }, "s", "t", "owns", "clue", 1, {
+        hidden: true,
+      });
+      expect(hidden.updatedSource?.connections[0].hidden).toBe(true);
+      const visible = addConnection({ s: source }, "s", "t", "related_to");
+      expect(visible.updatedSource?.connections[0]).not.toHaveProperty(
+        "hidden",
+      );
+    });
+
     it("should return null if source not found in addConnection", () => {
       const { updatedSource } = addConnection({}, "s", "t", "type");
       expect(updatedSource).toBeNull();
@@ -488,6 +500,46 @@ describe("Vault Entities Operations", () => {
         expect(updatedSource?.connections).toHaveLength(2);
         expect(updatedSource?.connections[0].hidden).toBe(true);
         expect(updatedSource?.connections[1]).not.toHaveProperty("hidden");
+      });
+
+      it("with a label, hides only that link and leaves a same-type visible link alone", () => {
+        const src = {
+          id: "e1",
+          status: "active",
+          connections: [
+            {
+              target: "e2",
+              type: "related_to",
+              label: "leads to",
+              strength: 1,
+            },
+            {
+              target: "e2",
+              type: "related_to",
+              label: "Secret Clue",
+              strength: 1,
+            },
+          ],
+        } as any;
+        const { updatedSource } = setConnectionHidden(
+          { e1: src },
+          "e1",
+          "e2",
+          "related_to",
+          true,
+          " secret clue ",
+        );
+        expect(updatedSource?.connections[0]).not.toHaveProperty("hidden");
+        expect(updatedSource?.connections[1].hidden).toBe(true);
+        const none = setConnectionHidden(
+          { e1: src },
+          "e1",
+          "e2",
+          "related_to",
+          true,
+          "no such label",
+        );
+        expect(none.updatedSource).toBeNull();
       });
 
       it("drops the flag when showing again, rather than storing false", () => {

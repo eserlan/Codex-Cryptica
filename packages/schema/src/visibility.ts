@@ -588,6 +588,20 @@ export function sanitizePlayerSafeEntity(
   }
   delete (sanitized as { _path?: unknown })._path;
 
+  const isTargetExcluded =
+    options?.isExcludedTarget ??
+    ((candidate: string) =>
+      allKnownEntityIds.has(candidate) && !includedEntityIds.has(candidate));
+
+  if (Array.isArray(sanitized.connections)) {
+    sanitized.connections = sanitized.connections.filter(
+      (conn) =>
+        conn.hidden !== true &&
+        Boolean(conn.target) &&
+        !isTargetExcluded(conn.target),
+    );
+  }
+
   if (sanitized.biome) {
     const referenceLinks = sanitized.biome.referenceLinks;
     sanitized.biome = { ...sanitized.biome, referenceLinks: [] };
@@ -599,10 +613,6 @@ export function sanitizePlayerSafeEntity(
     }
   }
   if (sanitized.content) {
-    const isTargetExcluded =
-      options?.isExcludedTarget ??
-      ((candidate: string) =>
-        allKnownEntityIds.has(candidate) && !includedEntityIds.has(candidate));
     sanitized.content = redactDanglingEntityLinks(
       sanitized.content,
       isTargetExcluded,

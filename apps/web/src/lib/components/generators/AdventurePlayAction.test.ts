@@ -73,16 +73,24 @@ describe("AdventurePlayAction", () => {
     );
   });
 
-  it("disables play button and shows message when AI is disabled", () => {
+  it("disables play buttons while keeping Export .v1.json enabled when AI is disabled", () => {
     render(AdventurePlayAction, {
       draft: sampleDraft,
       aiDisabled: true,
       onplay: vi.fn(),
+      onplayfullmodule: vi.fn(),
     });
 
     expect(screen.getByTestId("adventure-play-ai-disabled")).toBeTruthy();
     const button = screen.getByTestId("play-generated-adventure");
     expect(button.getAttribute("disabled")).not.toBeNull();
+    const fullButton = screen.getByTestId("save-play-full-module");
+    expect(fullButton.getAttribute("disabled")).not.toBeNull();
+    const exportButton = screen.getByTestId("export-adventure-v1-json");
+    expect(exportButton.getAttribute("disabled")).toBeNull();
+    const locationCount = screen.getByText("2 starting locations");
+    expect(locationCount.className).toContain("text-xs");
+    expect(locationCount.className).not.toContain("text-micro");
   });
 
   it("handles malformed draft gracefully", () => {
@@ -100,5 +108,54 @@ describe("AdventurePlayAction", () => {
       screen.getByText(/This adventure could not be formatted for play/i),
     ).toBeTruthy();
     expect(screen.queryByTestId("play-generated-adventure")).toBeNull();
+  });
+
+  it("exports .v1.json even in Guest mode while hiding Vault-only play buttons", async () => {
+    const onexportjson = vi.fn(async () => ({
+      filename: "the-sunken-bastion.adventure.v1.json",
+    }));
+    render(AdventurePlayAction, {
+      draft: sampleDraft,
+      isGuest: true,
+      onplay: vi.fn(),
+      onexportjson,
+    });
+
+    expect(screen.getByTestId("adventure-play-guest-note")).toBeTruthy();
+    expect(screen.queryByTestId("play-generated-adventure")).toBeNull();
+    expect(screen.queryByTestId("save-play-full-module")).toBeNull();
+
+    await fireEvent.click(screen.getByTestId("export-adventure-v1-json"));
+    expect(onexportjson).toHaveBeenCalledWith(sampleDraft);
+    expect(await screen.findByRole("status")).toBeTruthy();
+  });
+
+  it("triggers onplayfullmodule and surfaces failure alerts cleanly", async () => {
+    const onplayfullmodule = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Vault save unavailable"));
+    render(AdventurePlayAction, {
+      draft: sampleDraft,
+      onplay: vi.fn(),
+      onplayfullmodule,
+    });
+
+    const fullButton = screen.getByTestId("save-play-full-module");
+    expect(fullButton.className).toContain("border-chrome-accent");
+    expect(screen.getByTestId("play-generated-adventure").className).toContain(
+      "border-chrome-muted",
+    );
+    expect(screen.getByTestId("export-adventure-v1-json").className).toContain(
+      "border-chrome-muted",
+    );
+
+    await fireEvent.click(fullButton);
+    expect(onplayfullmodule).toHaveBeenCalledWith(sampleDraft);
+
+    await fireEvent.click(fullButton);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toBeTruthy();
+    expect(alert.className).toContain("text-chrome-danger");
   });
 });

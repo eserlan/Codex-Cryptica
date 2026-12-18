@@ -291,7 +291,54 @@ export const ROLE_POSE_POOL: Readonly<Record<string, readonly string[]>> = {
   worker: ["side-tinkering", "preparing-craft", "mid-stride", "watchful-perch"],
 };
 
-export const AGE_TOKENS = new Set(["young", "adult", "middle-aged", "aged"]);
+const AGE_TOKENS = new Set([
+  "child",
+  "teen",
+  "young",
+  "adult",
+  "middle-aged",
+  "aged",
+]);
+
+const AGE_TOKEN_ALIASES: Readonly<Record<string, string>> = {
+  child: "child",
+  kid: "child",
+  "street-child": "child",
+  teen: "teen",
+  teenager: "teen",
+  adolescent: "teen",
+  youth: "teen",
+  young: "young",
+  "young-adult": "young",
+  "middle-aged": "middle-aged",
+  middleaged: "middle-aged",
+  aged: "aged",
+  elder: "aged",
+  elderly: "aged",
+  old: "aged",
+  ancient: "aged",
+  senior: "aged",
+  adult: "adult",
+};
+
+/** Normalizes a raw age token or synonym to a canonical `PORTRAIT_AGES` id, or `null` if not an age token. */
+function normalizeAgeToken(raw: string): string | null {
+  const token = normalizeToken(raw);
+  return Object.hasOwn(AGE_TOKEN_ALIASES, token)
+    ? AGE_TOKEN_ALIASES[token]!
+    : null;
+}
+
+/** Resolves the most specific canonical age from tokens, preferring specific ages over broad `"adult"`. */
+export function resolveExplicitAge(tokens: readonly string[]): string | null {
+  const normalized: string[] = [];
+  for (const token of tokens) {
+    const age = normalizeAgeToken(token);
+    if (age && !normalized.includes(age)) normalized.push(age);
+  }
+  if (normalized.length === 0) return null;
+  return normalized.find((age) => age !== "adult") ?? normalized[0] ?? null;
+}
 export const GENDER_TOKENS = new Set(["female", "male", "androgynous"]);
 const EXTERIOR_SETTINGS = new Set([
   "exterior",
@@ -379,6 +426,7 @@ function resolveExplicitSetting(
 
 function isNonFeatureConstraintToken(token: string): boolean {
   return (
+    normalizeAgeToken(token) !== null ||
     AGE_TOKENS.has(token) ||
     GENDER_TOKENS.has(token) ||
     ANCESTRY_TOKENS.has(token) ||
@@ -395,10 +443,7 @@ export function extractExplicitPortraitConstraints(
   proposal: PortraitProposalInput,
 ): ExplicitPortraitConstraints {
   const tokens = collectProposalTokens(proposal);
-  const ageToken = tokens.find(
-    (token) => AGE_TOKENS.has(token) || token === "elder",
-  );
-  const age = ageToken === "elder" ? "aged" : (ageToken ?? null);
+  const age = resolveExplicitAge(tokens);
 
   return {
     age,

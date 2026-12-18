@@ -44,6 +44,10 @@
   let visibilityError = $state<string | null>(null);
   const cleanBase = basePath();
 
+  // One-off seasonal skin for Morgwen, the Unmaking's share page only.
+  const winterVillainShareId = "bbeg-generator-morgwen-the-unmaking-d9145a";
+  const isWinterVillain = $derived(data.shareId === winterVillainShareId);
+
   const shareUrl = $derived(buildAbsoluteUrl(`/share/${data.shareId}`));
   const seoMeta = $derived(
     share
@@ -192,10 +196,17 @@
 />
 
 <main
-  class="min-h-screen bg-theme-bg px-4 py-12 text-theme-text sm:px-6 sm:py-20"
-  style:background-image="var(--bg-texture-overlay)"
+  class="min-h-screen bg-theme-bg px-4 py-12 text-theme-text sm:px-6 sm:py-20 {isWinterVillain
+    ? 'winter-villain-share'
+    : ''}"
+  style:background-image={isWinterVillain
+    ? undefined
+    : "var(--bg-texture-overlay)"}
 >
-  <article class="mx-auto max-w-3xl">
+  {#if isWinterVillain}
+    <div class="winter-snow" aria-hidden="true"></div>
+  {/if}
+  <article class="relative mx-auto max-w-3xl">
     <nav aria-label="Breadcrumb" class="mb-8">
       <a
         href="{cleanBase}/generators"
@@ -226,6 +237,13 @@
       </section>
     {:else if share}
       <header class="mb-10">
+        {#if isWinterVillain}
+          <p class="winter-villain-badge">
+            <span class="icon-[lucide--snowflake] h-4 w-4" aria-hidden="true"
+            ></span>
+            Winter villain · Naughty-list edition
+          </p>
+        {/if}
         <div class="flex items-start gap-5">
           <ShareArtwork {share} portraitAlt={seoMeta.imageAlt} {silhouette} />
           <div class="min-w-0 flex-1">
@@ -356,3 +374,100 @@
     </p>
   </article>
 </main>
+
+<style>
+  .winter-villain-share {
+    --color-bg-primary: #08111f;
+    --color-bg-surface: #0e1a2c;
+    --color-text-primary: #f2f7fc;
+    --color-text-muted: #b3c6da;
+    --color-text-dim: #8fa8c0;
+    --color-accent-primary: #a9d6f2;
+    --color-accent-secondary: #d64541;
+    --color-accent-dim: #7fb3d9;
+    --color-accent-dark: #4a7ca5;
+    --color-border-primary: rgb(169 214 242 / 0.35);
+    --color-danger: #e0655f;
+    --link: #a9d6f2;
+    --icon-interactive: #d64541;
+    --border-interactive: rgb(214 69 65 / 0.5);
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(
+        60rem 30rem at 85% -5%,
+        rgb(169 214 242 / 0.14),
+        transparent 60%
+      ),
+      radial-gradient(
+        40rem 24rem at 0% 0%,
+        rgb(214 69 65 / 0.1),
+        transparent 55%
+      ),
+      linear-gradient(180deg, #08111f 0%, #0b1728 55%, #070d18 100%);
+  }
+
+  .winter-snow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.35;
+    background-image:
+      radial-gradient(circle, rgb(255 255 255 / 0.9) 1px, transparent 1.6px),
+      radial-gradient(circle, rgb(255 255 255 / 0.65) 1px, transparent 1.4px);
+    background-size:
+      180px 180px,
+      120px 120px;
+    animation: winter-snowfall 18s linear infinite;
+  }
+
+  @keyframes winter-snowfall {
+    to {
+      background-position:
+        40px 360px,
+        -30px 240px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .winter-snow {
+      animation: none;
+    }
+  }
+
+  .winter-villain-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid rgb(214 69 65 / 0.55);
+    border-radius: 999px;
+    background: rgb(214 69 65 / 0.14);
+    color: #f3c1bf;
+    font-family: var(--font-header);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .winter-villain-share .seo-md {
+    border-color: rgb(169 214 242 / 0.45);
+    box-shadow:
+      0 18px 40px rgb(0 0 0 / 0.45),
+      inset 0 1px 0 rgb(255 255 255 / 0.08);
+    background-image: radial-gradient(
+      30rem 8rem at 50% 0%,
+      rgb(169 214 242 / 0.1),
+      transparent 70%
+    );
+  }
+
+  .winter-villain-share :global(figure) {
+    border-color: rgb(169 214 242 / 0.6);
+    box-shadow:
+      0 0 0 3px rgb(214 69 65 / 0.18),
+      0 14px 30px rgb(0 0 0 / 0.5);
+  }
+</style>

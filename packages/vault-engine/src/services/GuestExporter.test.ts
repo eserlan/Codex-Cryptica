@@ -348,12 +348,13 @@ describe("GuestExporter", () => {
     });
 
     expect(bundle.canvases).toHaveLength(1);
-    const exported = bundle.canvases[0];
+    const exported = bundle.canvases![0];
     expect(exported.metadata?.kind).toBe("adventure");
     expect(exported.metadata?.adventureScenario).toBeUndefined();
     expect(exported.metadata?.sourceLore).toBeUndefined();
     expect(exported.metadata?.scenarioGraph).toBeUndefined();
     expect(exported.metadata?.lastHorizonExpandedAt).toBeUndefined();
+    expect(exported.metadata?.escalationStep).toBeUndefined();
 
     const sitData = exported.nodes[0].data;
     expect(sitData.title).toBe("Flooded Quay");
@@ -839,5 +840,195 @@ describe("GuestExporter", () => {
       });
       expect(bundle.entities.map((e) => e.id)).toEqual([]);
     });
+  });
+
+  it("strips conn.hidden === true connections from relationships and exported entities even when both endpoints are visible", () => {
+    const visibleLocation: Entity = {
+      id: "loc-harbour",
+      type: "location",
+      title: "Sunken Lighthouse",
+      status: "active",
+      labels: [],
+      aliases: [],
+      content: "A windswept beacon over dark shoals.",
+      connections: [
+        {
+          target: "clue-cipher",
+          type: "owns",
+          strength: 1,
+          label: "holds clue: Tide Cipher",
+          hidden: true,
+        },
+        {
+          target: "loc-vault",
+          type: "related_to",
+          strength: 1,
+          label: "requires: Brass Key",
+          hidden: true,
+        },
+        {
+          target: "loc-vault",
+          type: "related_to",
+          strength: 1,
+          label: "leads to",
+          hidden: false,
+        },
+      ],
+    };
+    const visibleClue: Entity = {
+      id: "clue-cipher",
+      type: "item",
+      title: "Tide Cipher",
+      status: "active",
+      labels: [],
+      aliases: [],
+      content: "A salt-stained brass astrolabe.",
+      connections: [],
+    };
+    const visibleVault: Entity = {
+      id: "loc-vault",
+      type: "location",
+      title: "Tidal Vault",
+      status: "active",
+      labels: [],
+      aliases: [],
+      content: "A stone cistern below the lighthouse.",
+      connections: [],
+    };
+
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      entities: [visibleLocation, visibleClue, visibleVault],
+    });
+
+    expect(bundle.relationships).toHaveLength(1);
+    expect(bundle.relationships[0]).toMatchObject({
+      sourceId: "loc-harbour",
+      targetId: "loc-vault",
+      label: "leads to",
+    });
+
+    const exportedLoc = bundle.entities.find((e) => e.id === "loc-harbour")!;
+    expect(exportedLoc.connections).toEqual([
+      {
+        target: "loc-vault",
+        type: "related_to",
+        strength: 1,
+        label: "leads to",
+        hidden: false,
+      },
+    ]);
+    expect(JSON.stringify(bundle)).not.toContain("holds clue: Tide Cipher");
+    expect(JSON.stringify(bundle)).not.toContain("requires: Brass Key");
+  });
+
+  it("strips escalationStep, playState, outcomeNote, and all GM-only Adventure Canvas fields on playerVisible canvases without mutating source", () => {
+    const PLAY_CANARY = "GM-OUTCOME-NOTE-SECRET-CANARY";
+    const sourceCanvas = {
+      id: "adv-canvas-play-state",
+      name: "Live Adventure Board",
+      playerVisible: true,
+      metadata: {
+        kind: "adventure",
+        escalationStep: 2,
+        adventureScenario: {
+          version: 1,
+          escalationStep: 2,
+          lockedTruth: { hiddenTruth: `${PLAY_CANARY}-truth` },
+        },
+        scenarioGraph: { nodes: [], edges: [] },
+        sourceLore: `GM Lore ${PLAY_CANARY}`,
+      },
+      nodes: [
+        {
+          id: "node-loc-1",
+          type: "location",
+          data: {
+            title: "Flooded Quay",
+            type: "location",
+            summary: "A broken stone pier.",
+            playState: "burned",
+            outcomeNote: `${PLAY_CANARY}-burned-note`,
+            secret: `${PLAY_CANARY}-secret`,
+            hiddenTruth: `${PLAY_CANARY}-hiddenTruth`,
+            midpointTurn: `${PLAY_CANARY}-midpoint`,
+            leverage: `${PLAY_CANARY}-leverage`,
+            dilemma: `${PLAY_CANARY}-dilemma`,
+            agenda: `${PLAY_CANARY}-agenda`,
+            tactic: `${PLAY_CANARY}-tactic`,
+            escalationBeats: [`${PLAY_CANARY}-beat`],
+            climaxSetPiece: `${PLAY_CANARY}-climax`,
+            gatedBy: `${PLAY_CANARY}-gate`,
+            expandedFromPlayContext: `${PLAY_CANARY}-context`,
+          },
+        },
+        {
+          id: "node-text-legacy",
+          type: "text",
+          playState: "resolved",
+          outcomeNote: `${PLAY_CANARY}-top-level`,
+          data: {
+            text: "Public note",
+            playState: "active",
+            outcomeNote: `${PLAY_CANARY}-legacy-note`,
+            secret: `${PLAY_CANARY}-legacy-secret`,
+          },
+        },
+      ],
+      edges: [{ id: "e-1", source: "node-loc-1", target: "node-text-legacy" }],
+    };
+
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      canvases: [sourceCanvas as any],
+    });
+
+    expect(bundle.canvases).toHaveLength(1);
+    const exported = bundle.canvases![0];
+    expect(exported.metadata?.kind).toBe("adventure");
+    expect(exported.metadata?.escalationStep).toBeUndefined();
+    expect(exported.metadata?.adventureScenario).toBeUndefined();
+    expect(exported.metadata?.scenarioGraph).toBeUndefined();
+    expect(exported.metadata?.sourceLore).toBeUndefined();
+
+    const locData = exported.nodes[0].data;
+    expect(locData.title).toBe("Flooded Quay");
+    expect(locData.summary).toBe("A broken stone pier.");
+    for (const key of [
+      "playState",
+      "outcomeNote",
+      "secret",
+      "hiddenTruth",
+      "midpointTurn",
+      "leverage",
+      "dilemma",
+      "agenda",
+      "tactic",
+      "horizon",
+      "escalationBeats",
+      "climaxSetPiece",
+      "gatedBy",
+      "expandedFromPlayContext",
+    ]) {
+      expect(locData[key]).toBeUndefined();
+    }
+
+    const legacyTextNode = exported.nodes[1];
+    expect(legacyTextNode.playState).toBeUndefined();
+    expect(legacyTextNode.outcomeNote).toBeUndefined();
+    expect(legacyTextNode.data.playState).toBeUndefined();
+    expect(legacyTextNode.data.outcomeNote).toBeUndefined();
+    expect(legacyTextNode.data.secret).toBeUndefined();
+    expect(legacyTextNode.data.text).toBe("Public note");
+
+    expect(JSON.stringify(bundle)).not.toContain(PLAY_CANARY);
+
+    // Source canvas remains completely unmutated
+    expect(sourceCanvas.metadata.escalationStep).toBe(2);
+    expect(sourceCanvas.nodes[0].data.playState).toBe("burned");
+    expect(sourceCanvas.nodes[0].data.outcomeNote).toBe(
+      `${PLAY_CANARY}-burned-note`,
+    );
+    expect(sourceCanvas.nodes[1].playState).toBe("resolved");
   });
 });

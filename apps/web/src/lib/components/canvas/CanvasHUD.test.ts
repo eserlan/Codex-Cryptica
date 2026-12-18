@@ -372,4 +372,79 @@ describe("CanvasHUD generate report button", () => {
     render(CanvasHUD, { props: { ...hudBase } });
     expect(screen.queryByTestId("canvas-generate-report")).toBeNull();
   });
+
+  it("renders Adventure Canvas module actions and fires callbacks", async () => {
+    const onExportAdventureJson = vi.fn();
+    const onSaveAndPlayAdventureModule = vi.fn();
+    render(CanvasHUD, {
+      props: {
+        ...hudBase,
+        onExportAdventureJson,
+        onSaveAndPlayAdventureModule,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("canvas-export-adventure-v1"));
+    await fireEvent.click(screen.getByTestId("canvas-save-play-adventure-v1"));
+    expect(onExportAdventureJson).toHaveBeenCalledTimes(1);
+    expect(onSaveAndPlayAdventureModule).toHaveBeenCalledTimes(1);
+  });
+
+  it("exposes accessible disclosure, high-contrast border, and roving arrow/Home/End menu navigation", async () => {
+    const onAddAdventureNode = vi.fn();
+    render(CanvasHUD, {
+      props: {
+        ...hudBase,
+        onAddAdventureNode,
+      },
+    });
+
+    const trigger = screen.getByRole("button", { name: "Add Element" });
+    const controlsId = trigger.getAttribute("aria-controls");
+    expect(controlsId).toBeTruthy();
+    expect(trigger.className).toContain("border-theme-text/75");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+
+    await fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu", { name: "Adventure element types" });
+    expect(menu.getAttribute("id")).toBe(controlsId);
+
+    const items = screen.getAllByRole("menuitem");
+    expect(document.activeElement).toBe(items[0]);
+    expect(items[0]!.getAttribute("tabindex")).toBe("0");
+    expect(items[1]!.getAttribute("tabindex")).toBe("-1");
+
+    await fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[1]);
+    await fireEvent.keyDown(menu, { key: "End" });
+    expect(document.activeElement).toBe(items[items.length - 1]);
+    await fireEvent.keyDown(menu, { key: "Home" });
+    expect(document.activeElement).toBe(items[0]);
+    await fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(items[items.length - 1]);
+
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Location" }));
+    expect(onAddAdventureNode).toHaveBeenCalledWith("location");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const reopenedItems = screen.getAllByRole("menuitem");
+    expect(document.activeElement).toBe(reopenedItems[0]);
+    expect(reopenedItems[0]!.className).toContain(
+      "focus-visible:outline-theme-text",
+    );
+    await fireEvent.keyDown(
+      screen.getByRole("menu", { name: "Adventure element types" }),
+      { key: "Escape" },
+    );
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+    expect(
+      screen.queryByRole("menu", { name: "Adventure element types" }),
+    ).toBeNull();
+  });
 });

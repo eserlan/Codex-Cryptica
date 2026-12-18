@@ -1,0 +1,243 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  compileAdventureToJsonV1,
+  preflightAdventureJson,
+  retrieveAdventureJsonContext,
+  saveApprovedAdventureJson,
+  loadStoredAdventurePackage,
+  validateAdventureJson,
+  type AdventurePackageFileIO,
+} from "@codex/adventure-engine";
+import { generateAdventureLocal } from "generator-engine";
+import { rollProposal } from "./adventure-fixtures";
+import { assertNoGmLeak, collectGmOnlyStrings } from "./gm-leak-harness";
+import { createPlay, turn } from "./gm-play-support";
+
+function createMemoryIo(): AdventurePackageFileIO {
+  const files = new Map<string, string>();
+  return {
+    async exists(path) {
+      return files.has(path);
+    },
+    async read(path) {
+      const content = files.get(path);
+      if (content === undefined) throw new Error(`Missing file: ${path}`);
+      return content;
+    },
+    async write(path, content) {
+      files.set(path, content);
+    },
+    async list(dir) {
+      return [...files.keys()].filter((k) => k.startsWith(dir));
+    },
+    async listLimited(dir, limit) {
+      const all = [...files.keys()].filter((k) => k.startsWith(dir));
+      return { entries: all.slice(0, limit), truncated: all.length > limit };
+    },
+    async remove(path) {
+      files.delete(path);
+    },
+  };
+}
+
+describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy contract", () => {
+  const cleanups: Array<() => void> = [];
+
+  afterEach(() => {
+    while (cleanups.length > 0) {
+      cleanups.pop()?.();
+    }
+  });
+
+  for (const config of [
+    {
+      label: "One-Shot",
+      scale: "One-Shot (Single Session)" as const,
+      prepMode: "full" as const,
+      seed: "Flooded Dock",
+    },
+    {
+      label: "Short Arc",
+      scale: "Short Arc (2-3 Sessions)" as const,
+      prepMode: "full" as const,
+      seed: "Ashen Library",
+    },
+    {
+      label: "Campaign Arc (Horizon)",
+      scale: "Campaign Arc (5+ Sessions)" as const,
+      prepMode: "horizon" as const,
+      seed: "Shattered Crown",
+    },
+  ]) {
+    it(`compiles ${config.label}, validates, persists, and plays cleanly without leaking GM secrets`, async () => {
+      const generated = generateAdventureLocal({
+        themeId: "fantasy",
+        genre: "Classic Fantasy",
+        archetype: "Investigation & Mystery",
+        scale: config.scale,
+        prepMode: config.prepMode,
+        tone: "Tense & Atmospheric",
+        seed: config.seed,
+      });
+
+      const compiled = await compileAdventureToJsonV1(
+        generated.adventureScenario!,
+      );
+      expect(compiled.ok).toBe(true);
+      if (!compiled.ok) return;
+
+      const validation = validateAdventureJson(compiled.package);
+      expect(validation.ok).toBe(true);
+      expect(compiled.preflight.status).toBe("valid");
+      expect(preflightAdventureJson(compiled.canonicalJson).status).toBe(
+        "valid",
+      );
+
+      if (config.prepMode === "horizon") {
+        const horizonNotices = compiled.package.unresolved.filter(
+          (u) => u.code === "HORIZON_NODE_UNEXPANDED",
+        );
+        expect(horizonNotices.length).toBeGreaterThan(0);
+      }
+
+      // Persist compiled package to Vault package store & reload cleanly.
+      const io = createMemoryIo();
+      const saved = await saveApprovedAdventureJson(io, compiled.package);
+      expect(saved.hash).toBe(compiled.hash);
+      const reloaded = await loadStoredAdventurePackage(io, saved.hash);
+      expect(reloaded?.package).toEqual(compiled.package);
+
+      // Verify retrieval keeps GM strings out of playerSafe across scenes.
+      const guarded = collectGmOnlyStrings(compiled.package);
+      expect(guarded.length).toBeGreaterThan(5);
+      for (const scene of compiled.package.scenes.slice(0, 3)) {
+        const ctx = retrieveAdventureJsonContext(compiled.package, {
+          sceneId: scene.id,
+        });
+        assertNoGmLeak(
+          guarded,
+          ctx.playerSafe,
+          `${config.label} retrieval ${scene.id}`,
+        );
+      }
+
+      // Run a scripted Oracle playthrough and verify secrecy on every surface.
+      const play = createPlay(compiled.package);
+      cleanups.push(() => play.stop());
+
+      play.queue.push(
+        turn("Wind whistles across the threshold as lanterns sway.", {
+          fact: {
+            name: "Dock Watchman",
+            summary: "Keeps a tallow lamp beside the mooring post.",
+          },
+        }),
+      );
+      await play.start();
+      await play.checkPlayerOutputs(`${config.label}: opening`);
+
+      const nextScene =
+        compiled.package.scenes[1] ?? compiled.package.scenes[0]!;
+      play.queue.push(
+        turn("You step cautiously toward the next approach.", {
+          sceneId: nextScene.id,
+        }),
+      );
+      await play.manager.submitAction("Advance into the next area");
+      expect(play.manager.errorMessage).toBeNull();
+      await play.checkPlayerOutputs(`${config.label}: transition`);
+
+      // Test rejected turn preview does not leak secrets.
+      play.rejectNextAfterPreview();
+      await play.manager.submitAction("Listen at the locked bulkhead");
+      await play.checkPlayerOutputs(`${config.label}: rejected preview`);
+
+      // Test roll prompt + dice resolution + reload.
+      play.queue.push(rollProposal);
+      await play.manager.submitAction("Pry open the rusted grating");
+      await play.checkPlayerOutputs(`${config.label}: roll required`);
+      await play.manager.rollCodexDice();
+      await play.checkPlayerOutputs(`${config.label}: roll resolved`);
+
+      await play.reload();
+      expect(play.session?.sourcePackage?.packageId).toBe(compiled.package.id);
+      await play.checkPlayerOutputs(`${config.label}: reload`);
+
+      // Deliberately verify leak harness catches an injected secret.
+      const secretSample = compiled.package.secrets[0]!.text;
+      expect(() =>
+        assertNoGmLeak(guarded, secretSample, "leak negative check"),
+      ).toThrow();
+    });
+  }
+
+  it("keeps hidden-truth phrases repeated inside threat descriptions out of player-safe retrieval", async () => {
+    const generated = generateAdventureLocal({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+      tone: "Tense & Atmospheric",
+    });
+    const scenario = structuredClone(generated.adventureScenario!);
+    const echoedTruth = scenario.lockedTruth.hiddenTruth.trim();
+    scenario.threats.push({
+      id: "threat-secret-echo",
+      title: "Harbor Enforcers",
+      act: 1,
+      detailState: "detailed",
+      text: `Thugs block the pier. ${echoedTruth}`,
+      involves: [],
+    });
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const guarded = collectGmOnlyStrings(compiled.package);
+    for (const scene of compiled.package.scenes) {
+      const ctx = retrieveAdventureJsonContext(compiled.package, {
+        sceneId: scene.id,
+      });
+      assertNoGmLeak(guarded, ctx.playerSafe, `threat echo ${scene.id}`);
+      expect(ctx.playerSafe).not.toContain(echoedTruth);
+    }
+  });
+
+  it("scrubs short (< 12 char) GM-only secrets before player retrieval or opening play", async () => {
+    const generated = generateAdventureLocal({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+      tone: "Tense & Atmospheric",
+    });
+    const scenario = structuredClone(generated.adventureScenario!);
+    const shortTruth = "He lies.";
+    scenario.lockedTruth.hiddenTruth = shortTruth;
+    scenario.lockedTruth.coldOpen = `Lanterns sway over the breakwater. ${shortTruth}`;
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const guarded = collectGmOnlyStrings(compiled.package);
+    for (const scene of compiled.package.scenes) {
+      const ctx = retrieveAdventureJsonContext(compiled.package, {
+        sceneId: scene.id,
+      });
+      assertNoGmLeak(guarded, ctx.playerSafe, `short secret ${scene.id}`);
+      expect(JSON.stringify(ctx.playerSafe).toLowerCase()).not.toContain(
+        shortTruth.toLowerCase(),
+      );
+    }
+
+    const play = createPlay(compiled.package);
+    cleanups.push(() => play.stop());
+    play.queue.push(turn("Waves lap against the pilings as the fog lifts."));
+    await play.start();
+    await play.checkPlayerOutputs("short secret opening");
+  });
+});

@@ -603,6 +603,24 @@ describe("CampaignGeneratorModal", () => {
 
       expect(await screen.findByTestId("adventure-play-action")).toBeTruthy();
       expect(screen.getByTestId("play-generated-adventure")).toBeTruthy();
+      expect(screen.getByTestId("save-play-full-module")).toBeTruthy();
+      expect(screen.getByTestId("export-adventure-v1-json")).toBeTruthy();
+    });
+
+    it("keeps Export .v1.json available in Guest mode inside the modal", async () => {
+      vaultMock.isGuest = true;
+      try {
+        store._workflow.generatorId = "adventure";
+        Object.assign(draftOverrides, await adventureDraft());
+        render(CampaignGeneratorModal);
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+        expect(await screen.findByTestId("adventure-play-action")).toBeTruthy();
+        expect(screen.getByTestId("export-adventure-v1-json")).toBeTruthy();
+        expect(screen.queryByTestId("save-play-full-module")).toBeNull();
+      } finally {
+        vaultMock.isGuest = false;
+      }
     });
 
     it("reopens on the kept adventure draft after a cancelled start", async () => {
@@ -627,6 +645,58 @@ describe("CampaignGeneratorModal", () => {
       } finally {
         delete (vaultMock as any).activeVaultId;
         rumourAdventureHandoff.clear();
+      }
+    });
+
+    it("passes edited title/labels snapshot and locks review inputs while Save & Play Full Module compiles", async () => {
+      const pkgMod = await import("./campaign-adventure-package.js");
+      let resolveSave!: () => void;
+      let rejectSave!: (reason?: unknown) => void;
+      const savePromise = new Promise<void>((res, rej) => {
+        resolveSave = res;
+        rejectSave = rej;
+      });
+      const savePlaySpy = vi
+        .spyOn(pkgMod, "saveAndPlayCampaignAdventureModule")
+        .mockImplementation(() => savePromise);
+      store._workflow.generatorId = "adventure";
+      Object.assign(draftOverrides, await adventureDraft());
+
+      try {
+        render(CampaignGeneratorModal);
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+        await screen.findByTestId("save-play-full-module");
+
+        const titleInput = screen.getByLabelText("Title") as HTMLInputElement;
+        const labelsInput = screen.getByLabelText("Labels") as HTMLInputElement;
+        await fireEvent.input(titleInput, {
+          target: { value: "Edited Bell Module" },
+        });
+        await fireEvent.input(labelsInput, {
+          target: { value: "adventure, edited-label" },
+        });
+
+        await fireEvent.click(screen.getByTestId("save-play-full-module"));
+
+        await vi.waitFor(() => expect(savePlaySpy).toHaveBeenCalledOnce());
+        expect(savePlaySpy.mock.calls[0]?.[0].draft.title).toBe(
+          "Edited Bell Module",
+        );
+        expect(savePlaySpy.mock.calls[0]?.[0].draft.labels).toEqual([
+          "adventure",
+          "edited-label",
+        ]);
+        expect(savePlaySpy.mock.calls[0]?.[0].isStale?.()).toBe(false);
+        expect(titleInput.disabled).toBe(true);
+        expect(labelsInput.disabled).toBe(true);
+
+        rejectSave(new Error("Compilation failed"));
+        await screen.findByText("Compilation failed");
+        expect(titleInput.disabled).toBe(false);
+        expect(labelsInput.disabled).toBe(false);
+        resolveSave();
+      } finally {
+        savePlaySpy.mockRestore();
       }
     });
   });

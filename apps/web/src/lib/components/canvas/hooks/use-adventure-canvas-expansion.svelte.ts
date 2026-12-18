@@ -12,6 +12,7 @@ import type {
 import { onlineStatus } from "#lib/stores/online.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
+import { computeAdventureScopeKey } from "./adventure-canvas-context";
 import {
   type GraphBaseline,
   captureGraphBaseline,
@@ -60,7 +61,10 @@ export function useAdventureCanvasExpansion({
   getCanvas,
   expandHorizon = defaultExpandHorizon,
   clock = systemClock,
-}: AdventureCanvasExpansionDeps) {
+  onExpanded,
+}: AdventureCanvasExpansionDeps & {
+  onExpanded?: (canvasId: string) => Promise<void> | void;
+}) {
   let isExpandingNodeId = $state<string | null>(null);
   let expansionError = $state<string | null>(null);
   let errorScopeKey = $state<string | null>(null);
@@ -69,8 +73,7 @@ export function useAdventureCanvasExpansion({
   let activeController: AbortController | null = null;
   let requestToken = 0;
 
-  const currentScopeKey = () =>
-    `${vault.activeVaultId ?? ""}:${vault.isGuest ? "guest" : "gm"}:${getCanvas()?.id ?? ""}`;
+  const currentScopeKey = () => computeAdventureScopeKey(vault, getCanvas);
 
   function setScopedError(
     message: string | null,
@@ -186,7 +189,19 @@ export function useAdventureCanvasExpansion({
       snapshot,
       isCurrentRequest,
     );
-    if (persisted.ok) return true;
+    if (persisted.ok) {
+      if (capturedCanvasId && isCurrentRequest()) {
+        try {
+          await onExpanded?.(capturedCanvasId);
+        } catch (error) {
+          console.warn(
+            "[AdventureExpansion] Post-expansion connection wiring failed:",
+            error,
+          );
+        }
+      }
+      return true;
+    }
     applyPersistenceFailure(
       capturedCanvasId,
       capturedVaultId,

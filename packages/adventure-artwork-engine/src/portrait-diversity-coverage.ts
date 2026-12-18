@@ -1,5 +1,5 @@
 import type { ArtworkAsset } from "./catalogue";
-import { AGE_TOKENS, GENDER_TOKENS } from "./portrait-diversity-roles";
+import { GENDER_TOKENS, resolveExplicitAge } from "./portrait-diversity-roles";
 
 export interface PortraitCollectionCoverage {
   readonly totalAssets: number;
@@ -46,8 +46,10 @@ function detectLegacyFramings(promptText: string): string[] {
 }
 
 function detectLegacyAge(demo: readonly string[], promptText: string): string {
-  const ageCue = demo.find((cue) => AGE_TOKENS.has(cue));
-  if (ageCue) return ageCue;
+  const demoAge = resolveExplicitAge(demo);
+  if (demoAge) return demoAge;
+  if (/\b(child|kid|street[- ]child)\b/.test(promptText)) return "child";
+  if (/\b(teen|teenager|adolescent|youth)\b/.test(promptText)) return "teen";
   if (/\b(elder|elderly|silver-haired|grey-haired|aged)\b/.test(promptText)) {
     return "aged";
   }

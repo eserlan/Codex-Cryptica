@@ -100,6 +100,7 @@ export class EntityMutationService {
     type: string,
     label?: string,
     strength: number = 1.0,
+    options?: { hidden?: boolean },
   ): Promise<boolean> {
     return this.connections.addConnection(
       sourceId,
@@ -107,6 +108,7 @@ export class EntityMutationService {
       type,
       label,
       strength,
+      ...(options ? [options] : []),
     );
   }
 
@@ -131,12 +133,14 @@ export class EntityMutationService {
     targetId: string,
     type: string,
     hidden: boolean,
+    label?: string,
   ): Promise<boolean> {
     return this.connections.setConnectionHidden(
       sourceId,
       targetId,
       type,
       hidden,
+      ...(label === undefined ? [] : [label]),
     );
   }
 

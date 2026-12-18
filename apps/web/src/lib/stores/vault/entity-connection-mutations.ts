@@ -17,6 +17,7 @@ export class EntityConnectionMutations {
     type: string,
     label?: string,
     strength: number = 1.0,
+    options?: { hidden?: boolean },
   ): Promise<boolean> {
     await this.ensureContentLoaded(sourceId);
     const { entities, updatedSource } = vaultEntities.addConnection(
@@ -26,6 +27,7 @@ export class EntityConnectionMutations {
       type,
       label,
       strength,
+      ...(options ? [options] : []),
     );
     if (updatedSource) {
       this.context.entities = entities;
@@ -109,6 +111,7 @@ export class EntityConnectionMutations {
     targetId: string,
     type: string,
     hidden: boolean,
+    label?: string,
   ): Promise<boolean> {
     await this.ensureContentLoaded(sourceId);
     const { entities, updatedSource, updatedConnection } =
@@ -118,6 +121,7 @@ export class EntityConnectionMutations {
         targetId,
         type,
         hidden,
+        label,
       );
     if (!updatedSource || !updatedConnection) return false;
 
