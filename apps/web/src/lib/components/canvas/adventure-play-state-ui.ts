@@ -34,14 +34,16 @@ const PLAY_STATE_UI: Record<AdventureNodePlayState, AdventurePlayStateUi> = {
     state: "resolved",
     label: "Resolved",
     icon: "icon-[lucide--check-circle-2]",
-    pillClass: "border-theme-accent/60 bg-theme-accent/15 text-theme-accent",
-    tintClass: "border-l-4 border-l-theme-accent/70",
+    pillClass:
+      "border-theme-secondary/70 bg-theme-secondary/15 text-theme-text",
+    tintClass: "border-l-4 border-l-theme-secondary/70",
   },
   burned: {
     state: "burned",
     label: "Burned",
     icon: "icon-[lucide--flame]",
-    pillClass: "border-theme-danger/60 bg-theme-danger/15 text-theme-danger",
+    // Label uses the text colour: danger-on-light fails contrast in some themes.
+    pillClass: "border-theme-danger/70 bg-theme-danger/15 text-theme-text",
     tintClass: "border-l-4 border-l-theme-danger/70",
   },
 };
