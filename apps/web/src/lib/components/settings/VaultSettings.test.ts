@@ -134,14 +134,20 @@ describe("VaultSettings - active archive and calendar toggle (#5523)", () => {
       ...DEFAULT_CALENDAR,
       revision: 1,
       useGregorian: false,
-      months: [{ id: "month-1", name: "Frostwane", days: 30 }],
+      months: [
+        { id: "month-1", name: "New Month", days: 30 },
+        { id: "month-2", name: "New Month", days: 30 },
+      ],
       eras: [],
     };
 
     render(VaultSettings);
 
     expect(
-      screen.getByRole("button", { name: "Remove Frostwane month" }),
+      screen.getByRole("button", { name: "Remove month 1: New Month" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Remove month 2: New Month" }),
     ).toBeTruthy();
   });
 
