@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
+  import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
   import GeneratorDraftReview from "./GeneratorDraftReview.svelte";
   import StarSystemDiagram from "#lib/components/seo/StarSystemDiagram.svelte";
   import ConstellationChart from "#lib/components/seo/ConstellationChart.svelte";
@@ -28,6 +29,10 @@
   let draftReviewRef = $state<ReturnType<typeof GeneratorDraftReview> | null>(
     null,
   );
+
+  export function getUpdatedDraft(): GeneratedDraft {
+    return draftReviewRef ? draftReviewRef.buildUpdatedDraft() : draft;
+  }
 
   const exports: DiagramExports = {
     get exportStarSystem() {

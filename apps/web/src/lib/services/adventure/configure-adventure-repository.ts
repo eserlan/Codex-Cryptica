@@ -2,7 +2,7 @@ import { adventurePackageRepository } from "./adventure-package-storage.js";
 import { adventureSessionRepository } from "./adventure-session-repository.js";
 import { withAdventurePackagePinLock } from "./adventure-package-pin-lock.js";
 
-interface VaultHandleSource {
+export interface VaultHandleSource {
   getSpecificVaultHandle(
     vaultId: string,
   ): Promise<FileSystemDirectoryHandle | null | undefined>;

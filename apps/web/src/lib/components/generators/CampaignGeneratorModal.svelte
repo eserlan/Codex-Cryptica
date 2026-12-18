@@ -11,8 +11,7 @@
     buildRumourScenario,
     buildReadyAdventureScenario,
   } from "#lib/stores/oracle/rumour-adventure-handoff.svelte.js";
-  import RumourPlayActions from "./RumourPlayActions.svelte";
-  import AdventurePlayAction from "./AdventurePlayAction.svelte";
+  import CampaignReviewPlayActions from "./CampaignReviewPlayActions.svelte";
   import {
     campaignGeneratorSaver,
     toBusinessSource,
@@ -255,6 +254,11 @@
     );
   }
 
+  let reviewRef = $state<ReturnType<typeof CampaignGeneratorReview> | null>(
+    null,
+  );
+  let playActionBusy = $state(false);
+
   async function playGeneratedAdventure(
     selected: SelectedAdventureForPlay,
   ): Promise<void> {
@@ -262,12 +266,13 @@
       "adventure",
       "missing-adventure-draft",
     );
+    const activeDraft = reviewRef?.getUpdatedDraft() ?? draft;
     await navigateToAdventurePlay(() =>
       rumourAdventureHandoff.prepareAdventure(
         vaultId,
         selected,
         buildReadyAdventureScenario(selected, systemIdGenerator.uuid()),
-        $state.snapshot(draft),
+        $state.snapshot(activeDraft),
       ),
     );
   }
@@ -349,6 +354,7 @@
   );
 </script>
 
+<!-- fallow-ignore-next-line complexity -- Established generator modal template; Adventure actions are extracted to CampaignReviewPlayActions. -->
 <ModalShell
   open={true}
   onClose={() => close()}
@@ -433,13 +439,14 @@
         </p>
       {/if}
       <CampaignGeneratorReview
+        bind:this={reviewRef}
         {businessExistingTitles}
         {businessSource}
         {magicSystemSource}
         businessUseAI={aiPolicy.isEnabled && aiPolicy.isAvailable}
         bind:draft={generation.draft}
         categories={categories.list}
-        saving={generation.stage === "saving"}
+        saving={generation.stage === "saving" || playActionBusy}
         {themeId}
         portraitCues={extractPortraitOptionCues(
           generation.lastRunContext?.options,
@@ -452,21 +459,18 @@
         onGeneratePlotTwist={plotTwistAction}
         onGenerateBoss={bossAction}
       />
-      {#if generation.draft.sourceGeneratorId === "rumour" && !vault.isGuest}
-        <RumourPlayActions
-          draft={generation.draft}
-          aiDisabled={discoveryPolicyStore.aiDisabled}
-          disabled={generation.stage === "saving"}
-          onplay={playGeneratedRumour}
-        />
-      {:else if generation.draft.sourceGeneratorId === "adventure" && !vault.isGuest}
-        <AdventurePlayAction
-          draft={generation.draft}
-          aiDisabled={discoveryPolicyStore.aiDisabled}
-          disabled={generation.stage === "saving"}
-          onplay={playGeneratedAdventure}
-        />
-      {/if}
+      <CampaignReviewPlayActions
+        draft={generation.draft}
+        vaultStore={oracle.vault}
+        isGuest={vault.isGuest}
+        aiDisabled={discoveryPolicyStore.aiDisabled}
+        disabled={generation.stage === "saving"}
+        resolveDraft={() => reviewRef?.getUpdatedDraft() ?? generation.draft!}
+        onbusychange={(busy) => (playActionBusy = busy)}
+        onplayrumour={playGeneratedRumour}
+        onplayadventure={playGeneratedAdventure}
+        onclosepreserve={() => close({ preserveSession: true })}
+      />
     {:else if generation.stage === "error"}
       <div class="py-4">
         <p class="mb-4 text-sm text-red-400">{generation.errorMsg}</p>
