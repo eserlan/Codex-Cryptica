@@ -15,6 +15,10 @@ import type {
   AdventureScenarioGraph,
   AdventureScenarioNode,
 } from "./adventure-scenario-graph";
+import {
+  normalizeAdventurePlayState,
+  normalizeOutcomeNote,
+} from "./adventure-play-state";
 
 export function cleanGraphText(str: string | undefined): string | undefined {
   if (!str) return undefined;
@@ -61,6 +65,12 @@ function buildHorizonMetadataData(
     ...(graphNode.horizon ? { horizon: graphNode.horizon } : {}),
     ...(graphNode.gatedBy ? { gatedBy: graphNode.gatedBy } : {}),
     ...(graphNode.agenda ? { agenda: graphNode.agenda } : {}),
+    ...(graphNode.playState !== undefined
+      ? { playState: normalizeAdventurePlayState(graphNode.playState) }
+      : {}),
+    ...(normalizeOutcomeNote(graphNode.outcomeNote)
+      ? { outcomeNote: normalizeOutcomeNote(graphNode.outcomeNote) }
+      : {}),
   };
 }
 
@@ -72,6 +82,7 @@ export function applyScenarioMetadata(
   if (graphNode.detailState === "horizon") {
     return buildHorizonMetadataData(data, graphNode);
   }
+  const outcomeNote = normalizeOutcomeNote(graphNode.outcomeNote);
   return {
     ...data,
     act: graphNode.act,
@@ -80,6 +91,10 @@ export function applyScenarioMetadata(
     ...(graphNode.horizon ? { horizon: graphNode.horizon } : {}),
     ...(graphNode.gatedBy ? { gatedBy: graphNode.gatedBy } : {}),
     ...(graphNode.agenda && !data.agenda ? { agenda: graphNode.agenda } : {}),
+    ...(graphNode.playState !== undefined
+      ? { playState: normalizeAdventurePlayState(graphNode.playState) }
+      : {}),
+    ...(outcomeNote ? { outcomeNote } : {}),
   };
 }
 

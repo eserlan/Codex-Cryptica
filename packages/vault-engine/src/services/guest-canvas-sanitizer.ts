@@ -20,6 +20,7 @@ const GM_ONLY_CANVAS_METADATA_KEYS = [
   "sourceLore",
   "scenarioGraph",
   "lastHorizonExpandedAt",
+  "escalationStep",
 ] as const;
 
 const GM_ONLY_CANVAS_NODE_DATA_KEYS = [
@@ -41,6 +42,8 @@ const GM_ONLY_CANVAS_NODE_DATA_KEYS = [
   "dilemma",
   "hazard",
   "gatedBy",
+  "playState",
+  "outcomeNote",
 ] as const;
 
 const PLAYER_SAFE_ADVENTURE_NODE_DATA_KEYS = [
@@ -341,6 +344,19 @@ function resolveIncludedEntityId(
     : undefined;
 }
 
+function stripTopLevelGmKeys(
+  nodeRecord: Record<string, unknown>,
+  extra?: Partial<Record<string, unknown>>,
+): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = extra
+    ? { ...nodeRecord, ...extra }
+    : { ...nodeRecord };
+  for (const key of GM_ONLY_CANVAS_NODE_DATA_KEYS) {
+    delete cleaned[key];
+  }
+  return cleaned;
+}
+
 function sanitizeCanvasNodeEntry(
   rawNode: unknown,
   horizonIndex: AdventureHorizonIndex,
@@ -365,24 +381,23 @@ function sanitizeCanvasNodeEntry(
       // Omit unrevealed Horizon nodes (and stray Horizon sub-bullet nodes) completely
       return null;
     }
-    return {
-      ...nodeRecord,
+    return stripTopLevelGmKeys(nodeRecord, {
       data: projectPlayerSafeHorizonLinkedData(
         nodeRecord,
         dataRecord ?? {},
         linkedEntityId,
       ),
-    };
+    });
   }
 
   if (dataRecord !== null) {
     const nextData = isAdventureCanvasNode(nodeRecord)
       ? projectPlayerSafeAdventureData(dataRecord, includedEntityIds)
       : sanitizeLegacyNodeData(dataRecord, includedEntityIds);
-    return { ...nodeRecord, data: nextData };
+    return stripTopLevelGmKeys(nodeRecord, { data: nextData });
   }
 
-  return nodeRecord;
+  return stripTopLevelGmKeys(nodeRecord);
 }
 
 function sanitizeSingleCanvas(

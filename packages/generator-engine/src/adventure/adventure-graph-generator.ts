@@ -15,6 +15,7 @@ import {
   type AdventureScenarioNode,
 } from "./adventure-scenario-graph";
 import type { AdventureCanvasDocument } from "./adventure-graph-types";
+import { clampEscalationStep } from "./adventure-play-state";
 import {
   cleanGraphText,
   matchMarkdownSection,
@@ -141,7 +142,17 @@ export function generateAdventureGraphTopology(
       sourceLore: combinedText,
       scenarioGraph,
       ...(output.adventureScenario
-        ? { adventureScenario: output.adventureScenario }
+        ? {
+            adventureScenario: output.adventureScenario,
+            ...(typeof output.adventureScenario.escalationStep === "number"
+              ? {
+                  escalationStep: clampEscalationStep(
+                    output.adventureScenario.escalationStep,
+                    output.adventureScenario.escalationBeats.length,
+                  ),
+                }
+              : {}),
+          }
         : {}),
     },
     createdAt: now,
