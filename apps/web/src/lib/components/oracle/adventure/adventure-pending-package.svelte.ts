@@ -74,6 +74,37 @@ function hasSessionChanged(
   return disallowActive && current.status === "active";
 }
 
+/**
+ * Archives the session and reports success by what was committed, not by
+ * whether `end()` threw. `end()` persists the archive before releasing the
+ * control lease, and a lease-cleanup failure there is thrown after the archive
+ * is already saved. Treating that as "not archived" would strand the user on
+ * a read-only session with no way to retry, so a committed archive counts as
+ * success and only a real archive failure propagates.
+ */
+async function endAndConfirmArchive(
+  manager: ManagedAdventure,
+  originSessionId: string | null,
+): Promise<void> {
+  try {
+    await manager.end();
+  } catch (error) {
+    if (!isArchiveCommitted(manager, originSessionId)) throw error;
+  }
+}
+
+function isArchiveCommitted(
+  manager: ManagedAdventure,
+  originSessionId: string | null,
+): boolean {
+  const session = manager.session;
+  return (
+    session !== null &&
+    session.id === originSessionId &&
+    session.status === "archived"
+  );
+}
+
 /** Handles incoming staged Adventure JSON v1 handoffs on the `/adventure` surface. */
 export function createAdventurePendingPackageController(
   deps: PendingPackageDeps,
@@ -275,7 +306,7 @@ export function createAdventurePendingPackageController(
     originSessionVaultId: string,
     originArchiveToken: number,
   ): Promise<boolean> {
-    await originManager.end();
+    await endAndConfirmArchive(originManager, originSessionId);
     // Real AdventureLifecycleManager.end() sets readOnly = true and session.status = "archived"
     // before close() resets both; allowReadOnly preserves Vault/manager/session guards here.
     if (
@@ -376,8 +407,12 @@ export function createAdventurePendingPackageController(
           true,
         )
       ) {
-        conflictError =
-          "The current adventure could not be archived. It has not been replaced.";
+        conflictError = isArchiveCommitted(
+          origin.originManager,
+          origin.originSessionId,
+        )
+          ? "Your adventure was archived, but the new module could not be opened. Start it from the Adventure Library."
+          : "The current adventure could not be archived. It has not been replaced.";
       }
     } finally {
       if (archiveOpToken === origin.archiveToken) archiving = false;

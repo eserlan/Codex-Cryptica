@@ -308,7 +308,7 @@ describe("createAdventurePendingPackageController", () => {
     expect(draft.fromPackage).toHaveBeenCalledWith(pkg, hash, "scene-opening");
   });
 
-  it("surfaces conflictError if close() rejects after end() set readOnly = true", async () => {
+  it("reports a committed archive, not an archive failure, if close() rejects after end() archived the session", async () => {
     let currentSession: any = {
       id: "session-1",
       vaultId: "vault-a",
@@ -358,7 +358,85 @@ describe("createAdventurePendingPackageController", () => {
     await controller.checkAndConsume();
     await controller.archiveAndStartModule();
 
+    expect(controller.conflictError).toContain("was archived");
+    expect(controller.conflictError).toContain("Adventure Library");
+    expect(draft.fromPackage).not.toHaveBeenCalled();
+  });
+
+  function makeEndRejectingController(commitArchive: boolean) {
+    let currentSession: any = {
+      id: "session-1",
+      vaultId: "vault-a",
+      status: "active",
+    };
+    const manager = {
+      get session() {
+        return currentSession;
+      },
+      readOnly: false,
+      end: vi.fn(async () => {
+        if (commitArchive) {
+          // Mirrors AdventureLifecycleManager.end(): the archive is persisted and
+          // readOnly set before the lease cleanup error is thrown.
+          currentSession = { ...currentSession, status: "archived" };
+          manager.readOnly = true;
+        }
+        throw new Error("coordinator stop failed");
+      }),
+      close: vi.fn(async () => {
+        currentSession = null;
+        manager.readOnly = false;
+      }),
+    };
+    const pkg = makePackage("pkg-end-reject", "Harbour Bell");
+    const hash = "e".repeat(64);
+    const draft = { fromPackage: vi.fn() };
+    const controller = createAdventurePendingPackageController({
+      getManager: () => manager,
+      getVaultId: () => "vault-a",
+      isGuest: () => false,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+      refreshLibrary: vi.fn(async () => {}),
+      draft,
+      notify: vi.fn(),
+      service: {
+        peek: vi.fn(() => ({ pkg })),
+        clear: vi.fn(),
+        consumeAndSaveToVault: vi.fn(async () => ({
+          status: "saved" as const,
+          package: pkg,
+          hash,
+          readyOnly: true,
+        })),
+      } as any,
+    });
+    return { controller, manager, draft, pkg, hash };
+  }
+
+  it("continues to the staged module when end() throws a cleanup error after committing the archive", async () => {
+    const { controller, manager, draft, pkg, hash } =
+      makeEndRejectingController(true);
+
+    await controller.checkAndConsume();
+    await controller.archiveAndStartModule();
+
+    expect(manager.close).toHaveBeenCalledTimes(1);
+    expect(controller.conflictError).toBeNull();
+    expect(controller.notice).toBeNull();
+    expect(draft.fromPackage).toHaveBeenCalledWith(pkg, hash, "scene-opening");
+  });
+
+  it("reports an archive failure and keeps the session when end() throws before the archive commits", async () => {
+    const { controller, manager, draft } = makeEndRejectingController(false);
+
+    await controller.checkAndConsume();
+    await controller.archiveAndStartModule();
+
+    expect(manager.close).not.toHaveBeenCalled();
     expect(controller.conflictError).toContain("could not be archived");
+    expect(controller.notice?.kind).toBe("active-conflict");
+    expect(controller.archiving).toBe(false);
     expect(draft.fromPackage).not.toHaveBeenCalled();
   });
 

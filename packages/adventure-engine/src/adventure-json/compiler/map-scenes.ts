@@ -119,7 +119,12 @@ function compileSingleClimaxScene(
     conditions: [`Act ${piece.act} Climax Crucible`],
     branches: [],
     visibility: "player-visible",
-    fieldVisibility: { body: "gm-only", conditions: "gm-only" },
+    // Climax titles are GM-only set-piece names; players get the neutral summary.
+    fieldVisibility: {
+      title: "gm-only",
+      body: "gm-only",
+      conditions: "gm-only",
+    },
     epistemicStatus: meta.epistemicStatus,
     sourceRef: { section: "Climax Crucible", anchor: piece.id },
   };

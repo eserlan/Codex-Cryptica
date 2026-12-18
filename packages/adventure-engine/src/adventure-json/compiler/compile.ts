@@ -42,6 +42,8 @@ export const MAX_COMPILER_LIST_ITEMS = 250;
 export const MAX_COMPILER_GRAPH_NODES = 1000;
 export const MAX_COMPILER_GRAPH_EDGES = 4000;
 export const MAX_COMPILER_INPUT_CHARS = 2_000_000;
+/** Total array items and object properties walked in raw input, at any depth. */
+export const MAX_COMPILER_INPUT_ENTRIES = 100_000;
 
 const COLLECTION_LIMITS: ReadonlyArray<[string, number, string]> = [
   ["locations", MAX_COMPILER_LOCATIONS, "locations"],
@@ -125,36 +127,38 @@ function checkCanvasShapeAndBounds(canvas: unknown): string | null {
     : null;
 }
 
-function pushContainerChildren(
-  stack: unknown[],
-  value: unknown,
-  seen: Set<object>,
-): void {
-  if (!value || typeof value !== "object" || seen.has(value)) return;
+function containerChildren(value: unknown, seen: Set<object>): unknown[] {
+  if (!value || typeof value !== "object" || seen.has(value)) return [];
   seen.add(value);
-  const children = Array.isArray(value)
-    ? value
-    : isPlainRecord(value)
-      ? Object.values(value)
-      : null;
-  if (!children) return;
-  for (const child of children) stack.push(child);
+  if (Array.isArray(value)) return value;
+  return isPlainRecord(value) ? Object.values(value) : [];
 }
 
+/**
+ * One bounded walk over raw input: caps total text and total container
+ * entries, checking the entry count before children join the work stack so an
+ * oversized array or object is rejected without being copied.
+ */
 function checkAggregateTextBudget(input: unknown): string | null {
   const stack: unknown[] = [input];
   const seen = new Set<object>();
   let totalChars = 0;
+  let totalEntries = 0;
   while (stack.length > 0) {
     const value = stack.pop();
-    if (typeof value !== "string") {
-      pushContainerChildren(stack, value, seen);
+    if (typeof value === "string") {
+      totalChars += value.length;
+      if (totalChars > MAX_COMPILER_INPUT_CHARS) {
+        return `Adventure input text exceeds compiler budget (${MAX_COMPILER_INPUT_CHARS} chars).`;
+      }
       continue;
     }
-    totalChars += value.length;
-    if (totalChars > MAX_COMPILER_INPUT_CHARS) {
-      return `Adventure input text exceeds compiler budget (${MAX_COMPILER_INPUT_CHARS} chars).`;
+    const children = containerChildren(value, seen);
+    totalEntries += children.length;
+    if (totalEntries > MAX_COMPILER_INPUT_ENTRIES) {
+      return `Adventure input exceeds compiler budget (${MAX_COMPILER_INPUT_ENTRIES} entries).`;
     }
+    for (const child of children) stack.push(child);
   }
   return null;
 }
@@ -425,6 +429,11 @@ export function compileAdventureJsonV1Sync(
       unresolved,
     };
     sanitizePackageSecrecy(pkg, scenario);
+    // A title-derived package ID is a slug of the raw title, so rebuild it from
+    // the sanitized title when redaction changed it.
+    if (pkg.title !== title && !options.packageId?.trim()) {
+      pkg.id = normalizePackageId(undefined, pkg.title);
+    }
 
     const validated = validateAdventureJson(pkg);
     if (!validated.ok) {

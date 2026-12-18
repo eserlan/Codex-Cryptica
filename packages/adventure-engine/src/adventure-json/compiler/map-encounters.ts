@@ -370,7 +370,9 @@ function compileClimaxEncounter(
     alternativeSolutions: groundedSolutionsFor(world, locationId, actorIds),
     visibility: "gm-only",
     epistemicStatus: isHorizon ? "inferred" : "explicit",
-    sourceRef: { section: "Climax Crucible", anchor: piece.id },
+    // The player-visible climax scene carries the "Climax Crucible" section
+    // label; this GM-only record keeps just the shared anchor back to it.
+    sourceRef: { anchor: piece.id },
   };
   if (sceneId) encounter.sceneId = sceneId;
   if (locationId) encounter.locationId = locationId;

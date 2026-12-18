@@ -1,3 +1,4 @@
+import { REDACTABLE_FIELDS_BY_COLLECTION } from "../reference-contract";
 import type { AdventureJsonV1 } from "../schema";
 import type { CompilableAdventureScenarioDocument } from "./types";
 
@@ -19,6 +20,105 @@ interface SecretAutomaton {
   nodes: AutomatonNode[];
 }
 
+type PlainRecord = Record<string, unknown>;
+type TextFallbacks = Record<string, (record: PlainRecord) => string>;
+
+/**
+ * Record collections whose text can reach players. `secrets` is excluded: the
+ * schema pins every secret to `gm-only`, so its text only ever feeds matchers.
+ */
+const VISIBLE_RECORD_COLLECTIONS = [
+  "locations",
+  "actors",
+  "factions",
+  "scenes",
+  "encounters",
+  "clues",
+  "rumours",
+  "items",
+  "endings",
+  "unresolved",
+] as const;
+type VisibleCollection = (typeof VISIBLE_RECORD_COLLECTIONS)[number];
+
+const COLLECTION_LABEL: Record<VisibleCollection, string> = {
+  locations: "location",
+  actors: "character",
+  factions: "faction",
+  scenes: "scene",
+  encounters: "encounter",
+  clues: "clue",
+  rumours: "rumour",
+  items: "item",
+  endings: "ending",
+  unresolved: "note",
+};
+
+/** Required non-label text per collection, so a full redaction never drops a schema-required field. */
+const REQUIRED_TEXT: Record<VisibleCollection, readonly string[]> = {
+  locations: ["name", "summary"],
+  actors: ["name", "summary"],
+  factions: ["name", "summary"],
+  scenes: ["title", "summary"],
+  encounters: ["description"],
+  clues: ["text"],
+  rumours: ["text"],
+  items: ["name", "summary"],
+  endings: ["description"],
+  unresolved: ["message"],
+};
+
+/** Required text inside nested objects, keyed by the array or object field holding them. */
+const NESTED_FALLBACKS: Record<string, TextFallbacks> = {
+  branches: { description: () => "Continue" },
+  alternativeSolutions: {
+    method: () => "Alternative approach",
+    description: (r) =>
+      typeof r.method === "string" && r.method
+        ? r.method
+        : "Another way through",
+  },
+};
+
+/** Keys that hold identifiers, enums, flags or URLs rather than prose. */
+const NON_TEXT_KEYS = new Set([
+  "id",
+  "visibility",
+  "fieldVisibility",
+  "epistemicStatus",
+  "kind",
+  "truth",
+  "code",
+  "labels",
+  "formatVersion",
+  "version",
+  "documentHash",
+  "url",
+]);
+
+const LABEL_KEYS = new Set(["name", "title"]);
+
+/**
+ * Short structural labels on GM-only records (source navigation, solution
+ * method names). They never become secret matchers, or a GM-only section name
+ * like "Climax Crucible" would be stripped from every visible record. Visible
+ * copies of these keys are still scrubbed against real secrets.
+ */
+const NON_SECRET_LABEL_KEYS = new Set([
+  "anchor",
+  "section",
+  "chapter",
+  "method",
+]);
+
+function isTextKey(key: string): boolean {
+  return !NON_TEXT_KEYS.has(key) && !/Ids?$/.test(key);
+}
+
+function isPlainRecord(value: unknown): value is PlainRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function isFieldVisible(record: GuardedRecord, field: string): boolean {
   return (
     record.visibility !== "gm-only" &&
@@ -36,110 +136,56 @@ function addSecretPhrase(phrases: Set<string>, phrase: string): void {
   phrases.add(phrase);
 }
 
-function collectGuardedStringFields(
+/** Every prose string under `value`, skipping identifier and enum keys at any depth. */
+function collectTextLeaves(
+  value: unknown,
   out: Array<string | undefined>,
-  record: GuardedRecord & Record<string, unknown>,
-  fields: readonly string[],
 ): void {
-  for (const field of fields) {
-    if (isFieldVisible(record, field)) continue;
-    const value = record[field];
-    if (typeof value === "string") {
-      out.push(value);
-    } else if (Array.isArray(value)) {
-      for (const item of value) {
-        if (typeof item === "string") out.push(item);
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectTextLeaves(item, out);
+  } else if (isPlainRecord(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      if (isTextKey(key) && !NON_SECRET_LABEL_KEYS.has(key)) {
+        collectTextLeaves(child, out);
       }
     }
   }
 }
 
-function collectCollectionFields<
-  T extends GuardedRecord & Record<string, unknown>,
->(
-  out: Array<string | undefined>,
-  records: readonly T[],
-  fields: readonly string[],
-): void {
-  for (const rec of records) {
-    collectGuardedStringFields(out, rec, fields);
-  }
+function visibleCollections(
+  pkg: AdventureJsonV1,
+): Array<[VisibleCollection, Array<GuardedRecord & PlainRecord>]> {
+  return VISIBLE_RECORD_COLLECTIONS.map((name) => [
+    name,
+    pkg[name] as unknown as Array<GuardedRecord & PlainRecord>,
+  ]);
 }
 
-function collectGuardedNestedDescriptions(
-  out: Array<string | undefined>,
-  records: ReadonlyArray<GuardedRecord>,
-  nestedField: string,
-  itemsOf: (rec: never) => ReadonlyArray<{ description?: string }> | undefined,
-): void {
-  for (const rec of records) {
-    if (isFieldVisible(rec, nestedField)) continue;
-    for (const item of itemsOf(rec as never) ?? []) {
-      out.push(item.description);
-    }
-  }
-}
-
+/**
+ * Collects every GM-only string in the compiled package: whole `gm-only` records,
+ * `gm-only` fields of visible records, and all secrets. Built from the record
+ * shape itself, so a new schema field is covered without listing it here.
+ */
 function collectGmOnlyPackageValues(
   pkg: AdventureJsonV1,
 ): Array<string | undefined> {
   const out: Array<string | undefined> = [];
-  collectCollectionFields(out, pkg.locations, [
-    "name",
-    "summary",
-    "description",
-  ]);
-  collectGuardedNestedDescriptions(
-    out,
-    pkg.locations,
-    "connections",
-    (l: AdventureJsonV1["locations"][number]) => l.connections,
-  );
-  collectCollectionFields(out, pkg.factions, [
-    "name",
-    "summary",
-    "description",
-  ]);
-  collectCollectionFields(out, pkg.scenes, [
-    "title",
-    "summary",
-    "body",
-    "readAloud",
-  ]);
-  collectGuardedNestedDescriptions(
-    out,
-    pkg.scenes,
-    "branches",
-    (s: AdventureJsonV1["scenes"][number]) => s.branches,
-  );
-  collectCollectionFields(out, pkg.encounters, [
-    "title",
-    "description",
-    "conditions",
-  ]);
-  collectGuardedNestedDescriptions(
-    out,
-    pkg.encounters,
-    "alternativeSolutions",
-    (e: AdventureJsonV1["encounters"][number]) => e.alternativeSolutions,
-  );
-  collectCollectionFields(out, pkg.actors, [
-    "name",
-    "summary",
-    "description",
-    "role",
-    "motivation",
-    "disposition",
-  ]);
-  collectCollectionFields(out, pkg.clues, ["text"]);
-  collectCollectionFields(out, pkg.rumours, ["text"]);
-  collectCollectionFields(out, pkg.items, ["name", "summary", "description"]);
-  collectCollectionFields(out, pkg.endings, [
-    "title",
-    "description",
-    "conditions",
-  ]);
-  collectCollectionFields(out, pkg.secrets, ["text"]);
+  for (const [, records] of visibleCollections(pkg)) {
+    for (const record of records) {
+      if (record.visibility === "gm-only") {
+        collectTextLeaves(record, out);
+        continue;
+      }
+      for (const [field, visibility] of Object.entries(
+        record.fieldVisibility ?? {},
+      )) {
+        if (visibility === "gm-only") collectTextLeaves(record[field], out);
+      }
+    }
+  }
+  collectTextLeaves(pkg.secrets, out);
   return out;
 }
 
@@ -273,167 +319,153 @@ function applyRedactionSpans(
   return result.replace(/\s{2,}/g, " ").trim();
 }
 
+/** Redacts matched secret spans; returns the input untouched when nothing matches. */
 function stripSecrets(text: string, automaton: SecretAutomaton): string {
   if (!text) return "";
   const out = text.replace(/\bsecretly critical\b/gi, "notable");
-  if (automaton.nodes.length <= 1) return out.replace(/\s{2,}/g, " ").trim();
+  if (automaton.nodes.length <= 1) return out;
   const spans = collectAutomatonSpans(out.toLowerCase(), automaton.nodes);
-  return spans.length === 0
-    ? out.replace(/\s{2,}/g, " ").trim()
-    : applyRedactionSpans(out, spans);
+  return spans.length === 0 ? out : applyRedactionSpans(out, spans);
 }
 
-function scrubOptionalField(
-  value: string | undefined,
-  phrases: SecretAutomaton,
-): string | undefined {
-  if (!value) return value;
-  return stripSecrets(value, phrases) || undefined;
-}
-
-function scrubStringList(
-  values: readonly string[] | undefined,
-  phrases: SecretAutomaton,
-): string[] | undefined {
-  if (!values) return values;
-  const cleaned = values.map((v) => stripSecrets(v, phrases)).filter(Boolean);
-  return cleaned.length > 0 ? cleaned : undefined;
-}
-
-function scrubRequired<
-  K extends string,
-  T extends GuardedRecord & Record<K, string>,
->(record: T, field: K, fallback: string, phrases: SecretAutomaton): void {
-  if (record[field] && isFieldVisible(record, field)) {
-    record[field] = (stripSecrets(record[field], phrases) || fallback) as T[K];
-  }
-}
-
-function scrubOptional<
-  K extends string,
-  T extends GuardedRecord & Partial<Record<K, string>>,
->(record: T, field: K, phrases: SecretAutomaton): void {
-  const value = record[field];
-  if (typeof value === "string" && isFieldVisible(record, field)) {
-    record[field] = scrubOptionalField(value, phrases) as T[K];
-  }
-}
-
-function scrubLocation(
-  loc: AdventureJsonV1["locations"][number],
-  phrases: SecretAutomaton,
+function scrubStringField(
+  record: PlainRecord,
+  key: string,
+  value: string,
+  automaton: SecretAutomaton,
+  fallback: ((record: PlainRecord) => string) | undefined,
 ): void {
-  scrubRequired(loc, "summary", loc.name, phrases);
-  scrubOptional(loc, "description", phrases);
-  if (!loc.connections || !isFieldVisible(loc, "connections")) return;
-  for (const conn of loc.connections) {
-    if (conn.description) {
-      conn.description =
-        stripSecrets(conn.description, phrases) || conn.targetLocationId;
+  const cleaned = stripSecrets(value, automaton);
+  if (cleaned) record[key] = cleaned;
+  else if (fallback) record[key] = fallback(record);
+  else delete record[key];
+}
+
+function scrubArrayField(
+  record: PlainRecord,
+  key: string,
+  value: unknown[],
+  automaton: SecretAutomaton,
+): void {
+  if (value.length > 0 && value.every((v) => typeof v === "string")) {
+    const cleaned = value
+      .map((v) => stripSecrets(v as string, automaton))
+      .filter(Boolean);
+    if (cleaned.length > 0) record[key] = cleaned;
+    else delete record[key];
+    return;
+  }
+  for (const item of value) {
+    if (isPlainRecord(item)) {
+      scrubTextFields(item, automaton, NESTED_FALLBACKS[key] ?? {});
     }
   }
 }
 
-function scrubScene(
-  scene: AdventureJsonV1["scenes"][number],
-  phrases: SecretAutomaton,
+/**
+ * Scrubs every prose field of `record` in place, recursing into nested objects
+ * and arrays. Labels (`name`, `title`) go first so text fallbacks can reuse the
+ * already-cleaned label. A fully redacted field takes its fallback when one is
+ * given (schema-required text) and is removed otherwise (optional text).
+ */
+function scrubTextFields(
+  record: PlainRecord,
+  automaton: SecretAutomaton,
+  fallbacks: TextFallbacks,
+  isHiddenField: (key: string) => boolean = () => false,
 ): void {
-  scrubRequired(scene, "summary", scene.title, phrases);
-  scrubOptional(scene, "body", phrases);
-  if (scene.readAloud && isFieldVisible(scene, "readAloud")) {
-    scene.readAloud =
-      typeof scene.readAloud === "string"
-        ? scrubOptionalField(scene.readAloud, phrases)
-        : scrubStringList(scene.readAloud, phrases);
-  }
-  if (!scene.branches || !isFieldVisible(scene, "branches")) return;
-  for (const branch of scene.branches) {
-    branch.description =
-      stripSecrets(branch.description, phrases) || "Continue";
+  const keys = Object.keys(record).sort(
+    (a, b) => Number(LABEL_KEYS.has(b)) - Number(LABEL_KEYS.has(a)),
+  );
+  for (const key of keys) {
+    if (!isTextKey(key) || isHiddenField(key)) continue;
+    const value = record[key];
+    if (typeof value === "string") {
+      scrubStringField(record, key, value, automaton, fallbacks[key]);
+    } else if (Array.isArray(value)) {
+      scrubArrayField(record, key, value, automaton);
+    } else if (isPlainRecord(value)) {
+      scrubTextFields(value, automaton, NESTED_FALLBACKS[key] ?? {});
+    }
   }
 }
 
-function scrubEncounter(
-  enc: AdventureJsonV1["encounters"][number],
-  phrases: SecretAutomaton,
-): void {
-  scrubRequired(enc, "description", enc.title || enc.id, phrases);
-  if (enc.conditions && isFieldVisible(enc, "conditions")) {
-    enc.conditions = scrubStringList(enc.conditions, phrases);
-  }
-  if (!isFieldVisible(enc, "alternativeSolutions")) return;
-  for (const sol of enc.alternativeSolutions) {
-    sol.description = stripSecrets(sol.description, phrases) || sol.method;
-  }
+function recordFallbacks(collection: VisibleCollection): TextFallbacks {
+  const generic = `Unnamed ${COLLECTION_LABEL[collection]}`;
+  const labelOf = (r: PlainRecord): string =>
+    (typeof r.name === "string" && r.name) ||
+    (typeof r.title === "string" && r.title) ||
+    generic;
+  return Object.fromEntries(
+    REQUIRED_TEXT[collection].map((key) => [
+      key,
+      LABEL_KEYS.has(key) ? () => generic : labelOf,
+    ]),
+  );
 }
 
-function scrubActor(
-  actor: AdventureJsonV1["actors"][number],
-  phrases: SecretAutomaton,
-): void {
-  scrubRequired(actor, "summary", actor.name, phrases);
-  scrubOptional(actor, "description", phrases);
-  scrubOptional(actor, "role", phrases);
-  scrubOptional(actor, "motivation", phrases);
-  scrubOptional(actor, "disposition", phrases);
-}
-
-function scrubWorldEntities(
+/**
+ * Package header first: the title is cleaned before premise and source
+ * fallbacks read it, so no fallback can reintroduce the raw scenario title.
+ */
+function scrubPackageHeader(
   pkg: AdventureJsonV1,
-  phrases: SecretAutomaton,
+  automaton: SecretAutomaton,
 ): void {
-  for (const item of pkg.items) {
-    scrubRequired(item, "summary", item.name, phrases);
-    scrubOptional(item, "description", phrases);
+  pkg.title = stripSecrets(pkg.title, automaton) || "Untitled Adventure";
+  if (pkg.description !== undefined) {
+    const description = stripSecrets(pkg.description, automaton);
+    if (description) pkg.description = description;
+    else delete pkg.description;
   }
-  for (const faction of pkg.factions) {
-    scrubRequired(faction, "summary", faction.name, phrases);
-    scrubOptional(faction, "description", phrases);
-  }
-  for (const ending of pkg.endings) {
-    scrubRequired(ending, "description", ending.title || ending.id, phrases);
-    if (ending.conditions && isFieldVisible(ending, "conditions")) {
-      ending.conditions = scrubStringList(ending.conditions, phrases);
-    }
-  }
-}
-
-function scrubPremiseAndOverview(
-  pkg: AdventureJsonV1,
-  phrases: SecretAutomaton,
-): void {
-  if (pkg.description) {
-    pkg.description = scrubOptionalField(pkg.description, phrases);
-  }
-  pkg.premise.background =
-    stripSecrets(pkg.premise.background, phrases) || pkg.title;
-  pkg.premise.hook =
-    stripSecrets(pkg.premise.hook, phrases) || `Explore ${pkg.title}.`;
-  if (pkg.premise.theme) {
-    const cleanedTheme = scrubStringList(pkg.premise.theme, phrases);
-    if (cleanedTheme) {
-      pkg.premise.theme = cleanedTheme;
-    } else {
-      delete pkg.premise.theme;
-    }
-  }
-  if (pkg.premise.tone) {
-    pkg.premise.tone = scrubOptionalField(pkg.premise.tone, phrases);
+  const title = pkg.title;
+  scrubTextFields(pkg.premise as PlainRecord, automaton, {
+    background: () => title,
+    hook: () => `Explore ${title}.`,
+  });
+  scrubTextFields(pkg.source as PlainRecord, automaton, { title: () => title });
+  if (pkg.system) {
+    scrubTextFields(pkg.system as PlainRecord, automaton, {
+      name: () => "Unspecified system",
+    });
   }
 }
 
 function scrubVisibleNarratives(
   pkg: AdventureJsonV1,
-  phrases: SecretAutomaton,
+  automaton: SecretAutomaton,
 ): void {
-  scrubPremiseAndOverview(pkg, phrases);
-  for (const loc of pkg.locations) scrubLocation(loc, phrases);
-  for (const scene of pkg.scenes) scrubScene(scene, phrases);
-  for (const enc of pkg.encounters) scrubEncounter(enc, phrases);
-  for (const clue of pkg.clues) scrubRequired(clue, "text", clue.id, phrases);
-  for (const r of pkg.rumours) scrubRequired(r, "text", r.id, phrases);
-  for (const actor of pkg.actors) scrubActor(actor, phrases);
-  scrubWorldEntities(pkg, phrases);
+  scrubPackageHeader(pkg, automaton);
+  for (const [collection, records] of visibleCollections(pkg)) {
+    const fallbacks = recordFallbacks(collection);
+    for (const record of records) {
+      if (record.visibility === "gm-only") continue;
+      scrubTextFields(
+        record,
+        automaton,
+        fallbacks,
+        (key) => record.fieldVisibility?.[key] === "gm-only",
+      );
+    }
+  }
+}
+
+/**
+ * A `gm-only` record whose label already appears in player-visible text is
+ * shown by label only: every other redactable prose field stays `gm-only`, so
+ * revealing the label can never surface its summary, aliases or role.
+ */
+function gmOnlyFieldsExcept(
+  collection: "encounters" | "actors",
+  label: string,
+): Record<string, "gm-only"> {
+  return Object.fromEntries(
+    REDACTABLE_FIELDS_BY_COLLECTION[collection]
+      // Single-ID links point at records players can already see, so hiding
+      // them protects nothing; every prose field and actor list is hidden.
+      .filter((field) => field !== label && !field.endsWith("Id"))
+      .map((field) => [field, "gm-only" as const]),
+  );
 }
 
 function protectCollidingGmRecords<T extends GuardedRecord>(
@@ -516,18 +548,13 @@ export function sanitizePackageSecrecy(
   protectCollidingGmRecords(
     pkg.encounters,
     (e) => e.title,
-    {
-      description: "gm-only",
-      conditions: "gm-only",
-      actorIds: "gm-only",
-      alternativeSolutions: "gm-only",
-    },
+    gmOnlyFieldsExcept("encounters", "title"),
     playerVisibleBlob,
   );
   protectCollidingGmRecords(
     pkg.actors,
     (a) => a.name,
-    { description: "gm-only", motivation: "gm-only", role: "gm-only" },
+    gmOnlyFieldsExcept("actors", "name"),
     playerVisibleBlob,
   );
 }

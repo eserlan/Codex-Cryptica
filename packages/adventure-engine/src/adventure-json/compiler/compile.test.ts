@@ -12,6 +12,7 @@ import {
   MAX_COMPILER_DISCOVERIES,
   MAX_COMPILER_GRAPH_EDGES,
   MAX_COMPILER_INPUT_CHARS,
+  MAX_COMPILER_INPUT_ENTRIES,
   MAX_SECRET_MATCHERS,
   MAX_SECRET_SOURCE_CHARS,
   type CompilableAdventureScenarioDocument,
@@ -19,6 +20,8 @@ import {
   type CompilableLegacyMarkdownInput,
 } from "./index";
 import { ScopedIdAllocator } from "./id-allocator";
+import { sanitizePackageSecrecy } from "./sanitize-secrecy";
+import type { AdventureJsonV1 } from "../schema";
 
 function makeFullScenario(): CompilableAdventureScenarioDocument {
   return {
@@ -1427,5 +1430,222 @@ describe("compileAdventureToJsonV1", () => {
 
     expect(compiled.ok).toBe(true);
     expect(elapsedMs).toBeLessThan(250);
+  });
+  it("scrubs a GM-only phrase used as the scenario title from the title, premise fallbacks, source and package ID", async () => {
+    const scenario = makeFullScenario();
+    const secret = scenario.lockedTruth.hiddenTruth.trim().slice(0, 200);
+    scenario.title = secret;
+    scenario.summary = "";
+    scenario.lockedTruth.initialSituation = "";
+    scenario.lockedTruth.coldOpen = "";
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    const pkg = compiled.package;
+
+    expect(pkg.title).toBe("Untitled Adventure");
+    expect(pkg.premise.background).not.toContain(secret);
+    expect(pkg.premise.hook).not.toContain(secret);
+    expect(pkg.source.title).not.toContain(secret);
+    const secretSlug = secret
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 16);
+    expect(pkg.id).not.toContain(secretSlug);
+    for (const scene of pkg.scenes) {
+      const ctx = retrieveAdventureJsonContext(pkg, { sceneId: scene.id });
+      expect(ctx.playerSafe).not.toContain(secret);
+    }
+
+    const explicitId = await compileAdventureToJsonV1(scenario, {
+      packageId: "my-module",
+    });
+    expect(explicitId.ok && explicitId.package.id).toBe("my-module");
+  });
+
+  it("scrubs every player-visible text field, including nested and newly added ones, while leaving IDs and GM-only fields intact", () => {
+    const scenario = makeFullScenario();
+    const secret = "The abbess drowned the bell-ringer herself.";
+    scenario.lockedTruth.hiddenTruth = secret;
+    const pkg: AdventureJsonV1 = {
+      formatVersion: "adventure-json/v1",
+      id: "pkg-test",
+      title: "Harbour Bells",
+      version: "1.0.0",
+      source: { title: "Harbour Bells", publisher: `Press. ${secret}` },
+      premise: { background: "Fog gathers.", hook: "Ring the bell." },
+      locations: [
+        {
+          id: "loc-a",
+          name: secret,
+          summary: "A quiet cloister.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          aliases: [secret, "The Cloister"],
+          sourceRef: { textQuote: `Read aloud: ${secret}` },
+          connections: [
+            {
+              targetLocationId: "loc-b",
+              travelConditions: [secret],
+            },
+          ],
+        },
+        {
+          id: "loc-b",
+          name: "Bell Yard",
+          summary: "Mud and rope.",
+          description: secret,
+          visibility: "player-visible",
+          fieldVisibility: { description: "gm-only" },
+          epistemicStatus: "explicit",
+        },
+      ],
+      actors: [],
+      factions: [
+        {
+          id: "fac-a",
+          name: "Ringers",
+          summary: "Guild of ringers.",
+          goals: [`Keep quiet. ${secret}`],
+          dispositionTowardsParty: secret,
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      scenes: [
+        {
+          id: "scene-a",
+          title: `Night Vigil. ${secret}`,
+          summary: "The vigil begins.",
+          locationId: "loc-a",
+          branches: [
+            {
+              targetSceneId: "scene-a",
+              description: secret,
+              condition: secret,
+            },
+          ],
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [
+        {
+          id: "clue-a",
+          text: "A torn rope.",
+          reveals: secret,
+          leadTargetId: "loc-b",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [
+        {
+          id: "unresolved-a",
+          code: "TEST",
+          message: `Check this. ${secret}`,
+          epistemicStatus: "unresolved",
+        },
+      ],
+    };
+
+    sanitizePackageSecrecy(pkg, scenario);
+
+    const gmOnlyDescription = pkg.locations[1]!.description;
+    pkg.locations[1]!.description = undefined;
+    expect(JSON.stringify(pkg)).not.toContain(secret);
+    expect(gmOnlyDescription).toBe(secret);
+    expect(pkg.locations[0]!.name).toBe("Unnamed location");
+    expect(pkg.locations[0]!.aliases).toEqual(["The Cloister"]);
+    expect(pkg.locations[0]!.connections?.[0]?.targetLocationId).toBe("loc-b");
+    expect(
+      pkg.locations[0]!.connections?.[0]?.travelConditions,
+    ).toBeUndefined();
+    expect(pkg.scenes[0]!.title).toBe("Night Vigil.");
+    expect(pkg.scenes[0]!.branches?.[0]?.description).toBe("Continue");
+    expect(pkg.clues[0]!.reveals).toBeUndefined();
+    expect(pkg.clues[0]!.leadTargetId).toBe("loc-b");
+    expect(pkg.factions[0]!.goals).toEqual(["Keep quiet."]);
+    expect(pkg.unresolved[0]!.code).toBe("TEST");
+  });
+
+  it("keeps climax set-piece titles GM-only on their player-visible scenes", async () => {
+    const scenario = makeFullScenario();
+    const climaxTitle = scenario.climaxSetPieces[0]!.title;
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const climaxScene = compiled.package.scenes.find(
+      (s) => s.sourceRef?.section === "Climax Crucible",
+    );
+    expect(climaxScene?.title).toBe(climaxTitle);
+    expect(climaxScene?.fieldVisibility?.title).toBe("gm-only");
+    const ctx = retrieveAdventureJsonContext(compiled.package, {
+      sceneId: climaxScene!.id,
+    });
+    expect(ctx.playerSafe).not.toContain(climaxTitle);
+  });
+
+  it("rejects input with too many container entries before walking it, and accepts input under the entry budget", () => {
+    const scenario = makeFullScenario();
+    const oversized = {
+      ...scenario,
+      hooks: new Array(MAX_COMPILER_INPUT_ENTRIES + 1).fill(0),
+    } as unknown as CompilableAdventureScenarioDocument;
+
+    const rejected = compileAdventureJsonV1Sync(oversized);
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) {
+      expect(rejected.reason).toBe("validation-failed");
+      expect(rejected.errors[0]?.message).toContain(
+        String(MAX_COMPILER_INPUT_ENTRIES),
+      );
+    }
+
+    expect(compileAdventureJsonV1Sync(makeFullScenario()).ok).toBe(true);
+  });
+
+  it("keeps location-free climaxes on a live Canvas with no locations and drops climaxes whose location was removed", async () => {
+    const scenario = makeFullScenario();
+    const located = scenario.climaxSetPieces[0]!;
+    const floating = {
+      ...located,
+      id: "climax-floating",
+      title: "Storm Over Nowhere",
+      location: "",
+    };
+    scenario.climaxSetPieces = [located, floating];
+    const situation = scenario.graph.nodes.find((n) => n.kind === "situation")!;
+
+    const compiled = await compileAdventureToJsonV1({
+      canvas: {
+        name: scenario.title,
+        isLiveSnapshot: true,
+        metadata: { adventureScenario: scenario },
+        nodes: [
+          {
+            id: "node-situation",
+            type: "situation",
+            data: { title: situation.title },
+          },
+        ],
+        edges: [],
+      },
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const climaxTitles = compiled.package.scenes
+      .filter((s) => s.sourceRef?.section === "Climax Crucible")
+      .map((s) => s.title);
+    expect(climaxTitles).toEqual(["Storm Over Nowhere"]);
   });
 });

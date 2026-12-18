@@ -351,7 +351,6 @@ function filterAuthoritativeClimaxes(
   authoritative: boolean,
 ): CompilableAdventureScenarioDocument["climaxSetPieces"] {
   if (!authoritative) return baseClimaxes;
-  if (locations.length === 0) return [];
   const survivingNames = new Set(
     locations.map((l) => normalizeLookupName(l.name)),
   );
