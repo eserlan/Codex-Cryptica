@@ -397,6 +397,16 @@
     text-decoration-color: var(--color-theme-text);
   }
 
+  .winter-villain-share .seo-md :global(a) {
+    color: var(--link);
+    text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
+  }
+
+  .winter-villain-share .seo-md :global(a:hover),
+  .winter-villain-share .seo-md :global(a:focus-visible) {
+    text-decoration-color: var(--link);
+  }
+
   .winter-villain-share {
     --color-bg-primary: #08111f;
     --color-bg-surface: #0e1a2c;
