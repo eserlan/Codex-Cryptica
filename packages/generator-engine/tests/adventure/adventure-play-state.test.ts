@@ -174,6 +174,20 @@ describe("adventure-play-state", () => {
         }),
       ).toBe("");
     });
+
+    it("ignores heading-only legacy string beats with no event summary", () => {
+      const legacyBeats = ["**Dusk**", "**Dawn**:   "];
+      const beats = resolveCanvasEscalationBeats(legacyBeats);
+      expect(beats).toEqual([]);
+      expect(clampEscalationStep(1, beats.length)).toBe(0);
+      expect(
+        synthesizeCanvasPlayStateBrief({
+          nodes: [],
+          escalationStep: 1,
+          escalationBeats: legacyBeats,
+        }),
+      ).toBe("");
+    });
   });
 
   describe("synthesizeCanvasPlayStateBrief", () => {

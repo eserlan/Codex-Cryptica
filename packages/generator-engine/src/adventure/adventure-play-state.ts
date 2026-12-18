@@ -98,10 +98,12 @@ function parseStringBeat(
     clean.match(/^\*\*([^*]+)\*\*\s*(?::|-|—)?\s*(.*)$/) ??
     clean.match(/^([^:]{1,40}):\s*(.+)$/);
   if (!m) return { index, phase: `Beat ${index}`, summary: clean };
+  const summary = cleanLine(m[2]);
+  if (!summary) return null;
   return {
     index,
     phase: cleanLine(m[1]) || `Beat ${index}`,
-    summary: cleanLine(m[2]),
+    summary,
   };
 }
 
