@@ -1,5 +1,11 @@
 /** @vitest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
 import * as libraryArtwork from "#lib/services/library-artwork.js";
@@ -361,6 +367,37 @@ describe("Public share page (/share/[shareId])", () => {
     expect(
       screen.queryByText("Winter villain · Naughty-list edition"),
     ).toBeNull();
+  });
+
+  it("renders links to related shares in the content and strips unsafe ones", async () => {
+    getShareMock.mockResolvedValue({
+      shareId: "bbeg-generator-linked-villain-a1b2c3",
+      generatorId: "bbeg-generator",
+      title: "Linked Villain",
+      createdAt: "2026-12-18T12:00:00Z",
+      content:
+        "The trail leads to [Dorin Vask](/share/bbeg-generator-dorin-vask-de8103) and [a trap](javascript:alert(1)).",
+      metadata: {
+        description: "A villain with friends.",
+        theme: "Classic Fantasy",
+        labels: ["villain"],
+        generatorPath: "/generators/bbeg-generator",
+      },
+    });
+
+    render(Page, {
+      props: { data: { shareId: "bbeg-generator-linked-villain-a1b2c3" } },
+    });
+    await screen.findByRole("heading", { name: "Linked Villain" });
+
+    const content = screen.getByRole("region", {
+      name: "Shared generated result",
+    });
+    const npcLink = within(content).getByRole("link", { name: "Dorin Vask" });
+    expect(npcLink.getAttribute("href")).toBe(
+      "/share/bbeg-generator-dorin-vask-de8103",
+    );
+    expect(content.querySelector('a[href^="javascript:"]')).toBeNull();
   });
 
   it("lets the share owner toggle public visibility when management token exists and hides controls otherwise", async () => {
