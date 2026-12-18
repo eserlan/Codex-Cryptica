@@ -153,6 +153,19 @@ function sectionProblems(
     .map((name) => `"${name}" is missing or too short`);
 }
 
+function adventureHookCount(body: string): number {
+  return body.match(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/gm)?.length ?? 0;
+}
+
+function playSectionProblems(data: JsonObject): string[] {
+  const problems = sectionProblems(data, PLAY_SECTIONS);
+  const hooks = readSections(data, ["Adventure Hooks"])["Adventure Hooks"];
+  if (hooks && adventureHookCount(hooks) < 3) {
+    problems.push('"Adventure Hooks" must contain at least three list items');
+  }
+  return problems;
+}
+
 function checkBiology(avoidNames: readonly string[]) {
   const forbidden = new Set(
     [...BANNED_NAMES, ...avoidNames].map((n) => n.trim().toLowerCase()),
@@ -281,12 +294,20 @@ function readReview(reply: string): ReviewIssue[] | null {
 function applyRepair(drafts: Drafts, reply: string): Drafts | null {
   const raw = readJsonObject(reply)?.sections;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const entries = Object.entries(raw as JsonObject).filter(
-    ([name, body]) =>
-      ALL_SECTIONS.includes(name as AlienSectionName) &&
-      str(body) &&
-      str(body).length <= MAX_SECTION_LENGTH,
-  );
+  const entries = Object.entries(raw as JsonObject).filter(([name, body]) => {
+    if (
+      !ALL_SECTIONS.includes(name as AlienSectionName) ||
+      !str(body) ||
+      str(body).length > MAX_SECTION_LENGTH
+    ) {
+      return false;
+    }
+    const replacement = { sections: { [name]: str(body) } };
+    return (
+      sectionProblems(replacement, [name as AlienSectionName]).length === 0 &&
+      (name !== "Adventure Hooks" || adventureHookCount(str(body)) >= 3)
+    );
+  });
   if (!entries.length) return null;
   const sections = { ...drafts.established.sections };
   for (const [name, body] of entries) {
@@ -399,7 +420,7 @@ async function runStaged(
   const play = await stage(
     "alien-play",
     playMessage(brief, established),
-    checkSections(PLAY_SECTIONS),
+    (data) => ({ hard: playSectionProblems(data), soft: [] }),
   );
   if (!play) return null;
   Object.assign(established.sections, readSections(play, PLAY_SECTIONS));

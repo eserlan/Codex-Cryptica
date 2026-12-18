@@ -133,6 +133,24 @@ describe("generateAlienRaceStaged", () => {
     expect(messages[2]).toContain("Name: Qirru");
   });
 
+  it("retries stage 3 when Adventure Hooks has fewer than three list items", async () => {
+    const oneHook = {
+      ...CLEAN,
+      "Adventure Hooks": `${"A sufficiently developed hook premise. ".repeat(12)}\n- One hook`,
+    };
+    const { output, messages } = await run([
+      biologyReply(),
+      societyReply(),
+      playReply(oneHook),
+      playReply(),
+      NO_ISSUES,
+    ]);
+    expect(messages[3]).toContain("at least three list items");
+    expect(
+      sectionsOf(output!)["Adventure Hooks"].match(/^[-*+]\s/gm),
+    ).toHaveLength(4);
+  });
+
   it("repairs a hedged draft once and keeps the repair when it has fewer findings", async () => {
     const repair = JSON.stringify({
       sections: pick(CLEAN, [...SOCIETY_SECTIONS, ...PLAY_SECTIONS]),
@@ -188,6 +206,10 @@ describe("generateAlienRaceStaged", () => {
       JSON.stringify({ sections: { "Not A Section": "x" } }),
     ],
     ["an empty body", JSON.stringify({ sections: { Technology: "  " } })],
+    [
+      "a nonempty but too-short section",
+      JSON.stringify({ sections: { Technology: "The machines sing." } }),
+    ],
     [
       "a runaway section",
       JSON.stringify({ sections: { Technology: "word ".repeat(1200) } }),
