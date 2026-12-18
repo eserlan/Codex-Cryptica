@@ -448,6 +448,17 @@ it("projects curated creature habitats and preserves Mirage Cantor relational an
   ]);
 });
 
+it("keeps multiword alien body-plan and environment selections as curated monster cues (#6062)", () => {
+  const cues = curatedArtworkCues("alien-race", {
+    alienRace: {
+      genre: "Hard Sci-Fi",
+      bodyPlan: "Quadrupedal with manipulator trunk",
+      homeEnvironment: "Ocean world",
+    },
+  } as never);
+  expect(cues).toEqual(["quadrupedal-with-manipulator-trunk", "ocean-world"]);
+});
+
 it("projects an alien race as a monster subject, never an npc (#6062)", () => {
   const capture = captureGenerator("alien-race", forms as never, "Sci-Fi")!;
   expect(capture).toBeTypeOf("function");

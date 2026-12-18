@@ -138,7 +138,9 @@ export function curatedArtworkCues(
 ): string[] {
   const curated = curatedFormSelections(slug, forms);
   return sanitizePublicGeneratorCues({
-    ...(slug === "creature" ? { type: "monster" as const } : {}),
+    ...(slug === "creature" || slug === "alien-race"
+      ? { type: "monster" as const }
+      : {}),
     curatedFields: curated.fields,
   });
 }
