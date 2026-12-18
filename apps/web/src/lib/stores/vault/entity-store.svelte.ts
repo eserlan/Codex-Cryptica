@@ -392,6 +392,7 @@ export class EntityStore {
     type: string,
     label?: string,
     strength: number = 1.0,
+    options?: { hidden?: boolean },
   ): Promise<boolean> {
     return this.mutations.addConnection(
       sourceId,
@@ -399,6 +400,7 @@ export class EntityStore {
       type,
       label,
       strength,
+      ...(options ? [options] : []),
     );
   }
 
@@ -423,8 +425,15 @@ export class EntityStore {
     targetId: string,
     type: string,
     hidden: boolean,
+    label?: string,
   ): Promise<boolean> {
-    return this.mutations.setConnectionHidden(sourceId, targetId, type, hidden);
+    return this.mutations.setConnectionHidden(
+      sourceId,
+      targetId,
+      type,
+      hidden,
+      ...(label === undefined ? [] : [label]),
+    );
   }
 
   async removeConnection(

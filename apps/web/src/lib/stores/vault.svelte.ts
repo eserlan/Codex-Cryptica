@@ -339,6 +339,7 @@ export class VaultStore {
     type: string,
     label?: string,
     strength?: number,
+    options?: { hidden?: boolean },
   ) {
     return this.connectionRouting.addConnection(
       sId,
@@ -346,10 +347,23 @@ export class VaultStore {
       type,
       label,
       strength,
+      ...(options ? [options] : []),
     );
   }
-  setConnectionHidden(sId: string, tId: string, type: string, hidden: boolean) {
-    return this.entityStore.setConnectionHidden(sId, tId, type, hidden);
+  setConnectionHidden(
+    sId: string,
+    tId: string,
+    type: string,
+    hidden: boolean,
+    label?: string,
+  ) {
+    return this.entityStore.setConnectionHidden(
+      sId,
+      tId,
+      type,
+      hidden,
+      ...(label === undefined ? [] : [label]),
+    );
   }
   removeConnection(sId: string, tId: string, type: string) {
     return this.entityStore.removeConnection(sId, tId, type);

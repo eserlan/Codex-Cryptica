@@ -178,17 +178,6 @@ function hasForbiddenContentLabel(content: string): boolean {
   );
 }
 
-function isNormalizedTermLeaked(
-  normalizedViews: readonly string[],
-  normalizedTerm: string,
-): boolean {
-  return normalizedViews.some((view) =>
-    normalizedTerm.length >= 8
-      ? view.includes(normalizedTerm)
-      : matchesWholeTerm(view, normalizedTerm),
-  );
-}
-
 /**
  * Returns a list of leak findings if `content` contains GM-only markers,
  * unstripped HTML comments, hidden attributes/links, or verbatim sensitive terms.
@@ -225,7 +214,9 @@ export function findPlayerContentLeaks(
   for (const term of resolveEffectiveSensitiveTerms(context)) {
     const normalizedTerm = normalizeTextForComparison(term);
     if (!normalizedTerm) continue;
-    if (isNormalizedTermLeaked(normalizedViews, normalizedTerm)) {
+    if (
+      normalizedViews.some((view) => matchesWholeTerm(view, normalizedTerm))
+    ) {
       leaks.push(`Leaked GM-only field content: "${term.slice(0, 48)}"`);
     }
   }

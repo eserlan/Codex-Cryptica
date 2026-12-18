@@ -208,6 +208,26 @@ function createMarenContext() {
 }
 
 describe("adventure-node-hydration secrecy & real-graph regression", () => {
+  it("does not treat an inflected form of a sensitive word as a leak", () => {
+    const npc = mkNode("n-survivor", "npc", {
+      title: "Maren Holt",
+      secret: "Survivor",
+    });
+    const ctx = collectNodeHydrationContext({
+      node: npc,
+      nodes: [npc],
+      edges: [],
+      genre: "Fantasy",
+    });
+
+    expect(
+      findPlayerContentLeaks("The survivors regroup after the storm.", ctx),
+    ).toEqual([]);
+    expect(
+      findPlayerContentLeaks("The survivor hid the evidence.", ctx),
+    ).toContain('Leaked GM-only field content: "Survivor"');
+  });
+
   it.each(GM_LABEL_CASES)(
     "extracts and detects GM-only label ($name)",
     ({ snippet, expectedInLore }) => {

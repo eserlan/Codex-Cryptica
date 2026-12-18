@@ -337,6 +337,7 @@ export function addConnection(
   type: string,
   label?: string,
   strength: number = 1.0,
+  options: { hidden?: boolean } = {},
 ): {
   entities: Record<string, LocalEntity>;
   updatedSource: LocalEntity | null;
@@ -344,11 +345,13 @@ export function addConnection(
   const source = entities[sourceId];
   if (!source) return { entities, updatedSource: null };
 
+  // A hidden link is created hidden, so it is never saved in a visible state.
   const connection: Connection = {
     target: targetId,
     type,
     label,
     strength,
+    ...(options.hidden ? { hidden: true } : {}),
   };
 
   const updatedSource = {
@@ -398,12 +401,18 @@ export function updateConnection(
   };
 }
 
+function normalizeLabel(label: string | undefined): string {
+  return (label ?? "").trim().toLowerCase();
+}
+
 export function setConnectionHidden(
   entities: Record<string, LocalEntity>,
   sourceId: string,
   targetId: string,
   type: string,
   hidden: boolean,
+  /** When given, only the connection with this label changes. */
+  label?: string,
 ): {
   entities: Record<string, LocalEntity>;
   updatedSource: LocalEntity | null;
@@ -414,9 +423,12 @@ export function setConnectionHidden(
     return { entities, updatedSource: null, updatedConnection: null };
   }
 
+  const wantedLabel = label === undefined ? null : normalizeLabel(label);
   let updatedConnection: Connection | null = null;
   const connections = (source.connections ?? []).map((c) => {
     if (c.target !== targetId || c.type !== type) return c;
+    if (wantedLabel !== null && normalizeLabel(c.label) !== wantedLabel)
+      return c;
     // An unhidden connection drops the flag rather than storing `false`, so
     // the note's frontmatter stays as it was before it was ever hidden.
     const { hidden: _previous, ...rest } = c;

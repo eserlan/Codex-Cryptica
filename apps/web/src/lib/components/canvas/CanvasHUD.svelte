@@ -1,6 +1,9 @@
 <script lang="ts">
   /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import CategoryFilter from "#lib/components/labels/CategoryFilter.svelte";
+  import AdventureCanvasBatchAction, {
+    type AdventureBatchActionProps,
+  } from "./AdventureCanvasBatchAction.svelte";
   import CanvasAdventureAddNodeMenu from "./CanvasAdventureAddNodeMenu.svelte";
   import CanvasAdventureModuleActions from "./CanvasAdventureModuleActions.svelte";
   import { canvasRegistry } from "#lib/stores/canvas-registry.svelte.js";
@@ -46,6 +49,7 @@
     showImageLabels = false,
     onToggleShowImageLabels,
     onGenerateReport,
+    adventureBatch = undefined,
   }: {
     canvasName: string;
     sourceEntityId?: string;
@@ -84,6 +88,7 @@
     showImageLabels?: boolean;
     onToggleShowImageLabels?: () => void;
     onGenerateReport?: () => void;
+    adventureBatch?: AdventureBatchActionProps;
   } = $props();
 
   let isStrokeWidthMenuOpen = $state(false);
@@ -465,6 +470,12 @@
           </span>
         </button>
       {/if}
+    </div>
+  {/if}
+
+  {#if adventureBatch}
+    <div class="pointer-events-auto">
+      <AdventureCanvasBatchAction {...adventureBatch} />
     </div>
   {/if}
 
