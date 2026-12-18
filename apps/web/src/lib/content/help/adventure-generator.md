@@ -47,3 +47,13 @@ Opening an adventure in **Adventure Canvas** preserves Horizon metadata alongsid
 - Click any Horizon node to view its sketch in the inspector drawer, enter optional **What happened so far / Party choices**, and choose **Expand on Canvas**.
 - Canvas updates its layout and graph checks automatically, saves the updated canvas locally, and syncs the updated GM lore back to the linked Vault Note when one exists.
 - Guest vault views remain read-only; Horizon expansion controls are hidden for guests.
+
+### Exporting Adventure JSON v1 & Playing Full Modules
+
+Generated scenarios and Adventure Canvases can be compiled directly on your device into a validated **Adventure JSON v1** module (`.adventure.v1.json`):
+
+- **Export .v1.json:** Downloads a validated `.adventure.v1.json` file straight to your device for offline backup, sharing, or importing into another Vault. Export works in Guest mode without signing in or modifying Vault storage.
+- **Save & Play Full Module:** Saves the compiled module into your owner Vault's Adventure Library and opens **Adventure Mode** on a scene-aware start flow with GM secrets, NPC agendas, clues, and escalation kept hidden from player-facing recaps and narration.
+- **Quick Start:** Inside the in-app Adventure Generator modal, **Play with Oracle (Quick Start)** still lets you jump straight into a lightweight session when you do not need the full module graph saved to your library.
+- **Horizon safety:** If your draft still contains unexpanded Horizon nodes, they are recorded transparently as unexpanded Horizon sketches so nothing fabricated slips into play.
+- **Existing sessions protected:** If another adventure is already active when you open **Adventure Mode**, Codex keeps your active playthrough untouched and lets you either keep the new module in your library or archive the current run first.
