@@ -194,6 +194,7 @@ ${buildActFraming(profile)}${horizonNote}
   - In "involves", list established names spelled exactly as above (leave out PCs).
   - Each discovery's "foundAt" MUST list exact established location/NPC names where it is found, and "opens" MUST name the established location, person, or decision it unlocks. If a location has "gatedBy", at least one discovery opening it MUST have "foundAt" reachable BEFORE entering that gated location (zero key-behind-lock softlocks!).
   - Each climaxSetPieces[i].location MUST match an exact keyLocations name, with at least 2 distinct routes or clue unlocks converging on it when there are 3+ locations.
+  - A discovery is a route: the party travels from where it is found to the location its "opens" names. So reach the climax location from two different places, either through two separate "connectsTo" links already established above or by adding discoveries found at two different locations whose "opens" is the climax location's exact name. Every established location also needs a way in, by a link or by a discovery that opens it.
 - If the primary objective carries a clock, threats or complications must use it.
 - Complications add decisions, costs or shifted relationships, not just difficulty.
 - Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.`,
