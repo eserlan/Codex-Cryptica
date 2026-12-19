@@ -1269,6 +1269,32 @@ describe("Stage 3 content rules (#6080)", () => {
     expect(midpointWarning(result.soft)).toEqual([]);
   });
 
+  it("accepts midpoint clues whose later foundAt places differ", () => {
+    const multiLocation: Json = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...(CONSEQUENCES.discoveries as Json[])[0],
+          foundAt: ["Ferry Causeway", "Weir Mill"],
+          foreshadowsMidpoint: true,
+        },
+        {
+          ...(CONSEQUENCES.discoveries as Json[])[1],
+          foundAt: ["Ferry Causeway", "Lantern Toll-House"],
+          foreshadowsMidpoint: true,
+        },
+      ],
+    };
+    const result = checkConsequences(
+      multiLocation,
+      established,
+      () => [],
+      undefined,
+      context,
+    );
+    expect(midpointWarning(result.soft)).toEqual([]);
+  });
+
   it("skips the midpoint check when the situation has no midpoint turn", () => {
     const result = checkConsequences(
       noMidpointClue,

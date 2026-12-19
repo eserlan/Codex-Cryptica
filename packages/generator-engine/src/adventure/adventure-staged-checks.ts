@@ -650,8 +650,9 @@ function pushOveruse(d: Json, soft: string[]): void {
 const isTrue = (value: unknown) =>
   value === true || (typeof value === "string" && /^true$/i.test(value.trim()));
 
-/** The first place a discovery is found, normalised, or "". */
-const foundPlace = (entry: Json) => normName(texts(entry.foundAt)[0] ?? "");
+/** Places where a discovery is found, normalised. */
+const foundPlaces = (entry: Json) =>
+  texts(entry.foundAt).map(normName).filter(Boolean);
 
 /**
  * The midpoint turn must be set up by discoveries (#6080): two found at
@@ -679,8 +680,17 @@ function checkMidpointClue(
     return;
   }
   const places = (entries: Json[]) =>
-    new Set(entries.map(foundPlace).filter(Boolean)).size;
-  if (places(discoveries) >= 2 && places(foreshadowing) < 2) {
+    new Set(entries.flatMap(foundPlaces)).size;
+  const hasDistinctForeshadowingPlaces = foreshadowing.some((entry, index) =>
+    foreshadowing
+      .slice(index + 1)
+      .some((other) =>
+        foundPlaces(entry).some((place) =>
+          foundPlaces(other).some((otherPlace) => place !== otherPlace),
+        ),
+      ),
+  );
+  if (places(discoveries) >= 2 && !hasDistinctForeshadowingPlaces) {
     soft.push(
       'make two discoveries found at different places lead to or foreshadow the established "midpointTurn", and set "foreshadowsMidpoint" to true on both',
     );
