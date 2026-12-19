@@ -24,6 +24,11 @@ import {
   minConclusionClues,
   validateSkeleton,
 } from "./adventure-skeleton";
+import {
+  fitClockLength,
+  placesBeforeClimax,
+} from "./adventure-skeleton-quality";
+import { hopsFromEntry, shortestRouteCost } from "./adventure-skeleton-graph";
 
 export interface SkeletonRepairResult {
   ok: boolean;
@@ -44,6 +49,11 @@ const UNREPAIRABLE: ReadonlySet<SkeletonProblemCode> = new Set([
   "node-count",
   "unreachable-climax",
   "climax-not-objective",
+  // Design faults with no one obvious fix (#6119): ask for a new skeleton.
+  "shape-mismatch",
+  "dead-end",
+  "no-choice",
+  "role-position",
 ]);
 
 type Fixer = (
@@ -210,6 +220,70 @@ function fixActsOutOfScale(
   }
 }
 
+function fixClockFit(s: Skeleton, changes: string[]): void {
+  const route = shortestRouteCost(s);
+  if (route === undefined) return;
+  const length = fitClockLength(route);
+  changes.push(
+    `Changed the clock from ${s.clock.length} to ${length} ${s.clock.unit} so the shortest route (${route}) uses about half of it.`,
+  );
+  s.clock.length = length;
+}
+
+/** Acts from how far each place is from the entry, so they never go back along a route. */
+function fixActOrder(
+  s: Skeleton,
+  changes: string[],
+  profile: AdventureScaleProfile,
+): void {
+  const hops = hopsFromEntry(s);
+  const acts = [...profile.acts].sort((a, b) => a - b);
+  const deepest = Math.max(0, ...hops.values());
+  const actAt = (hop: number) =>
+    acts[
+      Math.min(acts.length - 1, Math.floor((hop * acts.length) / (deepest + 1)))
+    ]!;
+  for (const n of s.nodes) {
+    const hop = hops.get(n.id);
+    const act =
+      n.id === s.climax.at
+        ? acts.at(-1)!
+        : hop === undefined
+          ? n.act
+          : actAt(hop);
+    if (act === n.act) continue;
+    changes.push(
+      `Moved ${n.id} from act ${n.act} to act ${act} so acts never go back along a one-way link.`,
+    );
+    n.act = act;
+  }
+}
+
+/** Move a clue the party cannot reach before the climax to a place they can. */
+function fixObjectiveClues(
+  s: Skeleton,
+  changes: string[],
+  profile: AdventureScaleProfile,
+): void {
+  const need = minConclusionClues(profile);
+  const open = placesBeforeClimax(s);
+  for (const k of s.conclusions) {
+    const clues = s.clues.filter((c) => c.supports === k.id);
+    const used = new Set(clues.filter((c) => open.has(c.at)).map((c) => c.at));
+    if (used.size >= need) continue;
+    const stranded = clues.filter((c) => !open.has(c.at));
+    for (const clue of stranded) {
+      const target = [...open].find((id) => !used.has(id));
+      if (!target || used.size >= need) break;
+      changes.push(
+        `Moved clue ${clue.id} from ${clue.at} to ${target} so conclusion ${k.id} can be worked out before the climax.`,
+      );
+      clue.at = target;
+      used.add(target);
+    }
+  }
+}
+
 const FIXERS: Partial<Record<SkeletonProblemCode, Fixer>> = {
   "act-out-of-scale": fixActsOutOfScale,
   "uncosted-link": fixUncostedLinks,
@@ -219,6 +293,9 @@ const FIXERS: Partial<Record<SkeletonProblemCode, Fixer>> = {
   "midpoint-foreshadow": fixForeshadowing,
   "arrival-midpoint": fixArrivalMidpoint,
   "key-behind-lock": fixKeyBehindLock,
+  "clock-fit": fixClockFit,
+  "act-order": fixActOrder,
+  "objective-clues": fixObjectiveClues,
 };
 
 /**

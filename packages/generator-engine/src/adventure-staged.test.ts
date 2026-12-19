@@ -16,6 +16,8 @@ import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
+import { applyStructureToCast } from "./adventure/adventure-structure-slots";
+import { SkeletonSchema } from "./adventure/adventure-skeleton";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -224,18 +226,18 @@ const CONSEQUENCES: Json = {
 
 /** The structure the fake model designs for the Lantern Ford premise. */
 const SKELETON: Json = {
-  shape: "clue-web",
+  shape: "hub-and-spokes",
   nodes: [
     { id: "n1", kind: "location", role: "entry", purpose: "Start", act: 1 },
     { id: "n2", kind: "location", role: "waypoint", purpose: "Clues", act: 2 },
     { id: "n3", kind: "location", role: "objective", purpose: "End", act: 3 },
   ],
   links: [
-    { from: "n1", to: "n2", cost: 1 },
-    { from: "n2", to: "n3", cost: 2 },
-    { from: "n1", to: "n3", cost: 3, gatedBy: "c1" },
+    { from: "n1", to: "n2", cost: 1, twoWay: true },
+    { from: "n2", to: "n3", cost: 2, gatedBy: "c2" },
+    { from: "n1", to: "n3", cost: 3 },
   ],
-  clock: { unit: "hours", length: 12 },
+  clock: { unit: "hours", length: 6 },
   conclusions: [
     { id: "k1", statement: "The guild fouled the ford" },
     { id: "k2", statement: "The ferry folk will seize the causeway" },
@@ -1974,9 +1976,12 @@ describe("structure before prose (#6099)", () => {
     }
     expect(message).toMatch(/Suggested: [a-z-]+\./);
     expect(message).toContain("The Tithe of Lantern Ford");
+    // The model is told about two-way links and what each shape's links need (#6119).
+    expect(message).toContain('"twoWay"');
+    expect(message).toContain("Links: a ring of two-way links");
     expect(structureStats(stats)).toMatchObject({
       source: "model",
-      shape: "clue-web",
+      shape: "hub-and-spokes",
       validBeforeRepair: true,
       repairCount: 0,
       retried: false,
@@ -2175,10 +2180,18 @@ describe("structure before prose (#6099)", () => {
       })),
     };
     const { result } = await run(fakeModel({ 2: [tangled] }));
+    const structuredCast = applyStructureToCast(
+      CAST,
+      SkeletonSchema.parse(SKELETON),
+    ) as { keyLocations: { slot: string; connectsTo: string[] }[] };
+    expect(
+      structuredCast.keyLocations.find((place) => place.slot === "n2")!
+        .connectsTo,
+    ).toContain("Lantern Toll-House");
     const links = result!.output.adventureGraph!.edges.filter(
       (e) => e.type === "leads_to" && e.cost !== undefined,
     );
-    expect(links).toHaveLength(nodes.length);
+    expect(links).toHaveLength(nodes.length + 1);
   });
 
   it("retries Stage 3 naming the conclusion when a clue is placed wrongly", async () => {
@@ -2249,15 +2262,16 @@ describe("structure before prose (#6099)", () => {
       .map((e) => `${title(e.from)}>${title(e.to)}:${e.cost}`)
       .sort();
     expect(travel).toEqual([
+      "Ferry Causeway>Lantern Toll-House:1",
       "Ferry Causeway>Weir Mill:2",
       "Lantern Toll-House>Ferry Causeway:1",
       "Lantern Toll-House>Weir Mill:3",
     ]);
     const labels = doc.edges.map((e) => e.label ?? "");
     expect(labels.some((l) => l === "1 hour")).toBe(true);
-    expect(labels.some((l) => l === "3 hours · locked")).toBe(true);
-    expect(labels.some((l) => l === "2 hours")).toBe(true);
+    expect(labels.some((l) => l === "2 hours · locked")).toBe(true);
+    expect(labels.some((l) => l === "3 hours")).toBe(true);
     // The shape reaches the canvas document too.
-    expect(doc.metadata?.shape?.id).toBe("clue-web");
+    expect(doc.metadata?.shape?.id).toBe("hub-and-spokes");
   });
 });

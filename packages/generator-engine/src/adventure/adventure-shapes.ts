@@ -10,9 +10,15 @@ import {
   type AdventureScaleId,
   type AdventureScaleProfile,
 } from "./adventure-scale";
+import { SHAPE_RULES } from "./adventure-shape-fingerprint";
+import * as topology from "./adventure-shape-topologies";
+import type { LinkSpec } from "./adventure-shape-topologies";
+import { CLOCK_FIT, fitClockLength } from "./adventure-skeleton-quality";
+import { shortestRouteCost } from "./adventure-skeleton-graph";
 import {
   SKELETON_SHAPE_IDS,
   type Skeleton,
+  type SkeletonLink,
   type SkeletonNode,
   type SkeletonShapeId,
   minConclusionClues,
@@ -21,7 +27,6 @@ import {
 export { SKELETON_SHAPE_IDS, type SkeletonShapeId };
 
 type Role = SkeletonNode["role"];
-type Edge = readonly [number, number];
 
 /** The fewest places a skeleton can have and still offer two ways in. */
 const MIN_SHAPE_LOCATIONS = 3;
@@ -33,72 +38,16 @@ interface ShapeDef {
   clockUnit: string;
   /** Role of a place between the entry (0) and the objective (n - 1). */
   middleRole: (index: number) => Role;
-  /** Links as index pairs, lower index first; 0 is the entry, n - 1 the objective. */
-  edges: (n: number) => Edge[];
-  /** The one link that needs a key, if the shape has a lock. */
-  lock?: (n: number) => Edge;
+  /** The middle place with the most links is the hub. */
+  hasHub?: boolean;
+  /** The links; see adventure-shape-topologies.ts. */
+  links: (n: number) => LinkSpec[];
+  /** The place whose clue is the key to the shape's lock, if it has one. */
+  keyAt?: (n: number) => number;
   conclusions: readonly string[];
   midpoint: { kind: "conclusion" | "action"; ref: string };
   objectiveNeeds: string;
 }
-
-const triangle = (): Edge[] => [
-  [0, 1],
-  [1, 2],
-  [0, 2],
-];
-
-/**
- * Two lanes from the entry to the objective. `first` is how many places the
- * first lane has before the objective; the rest are in the second lane.
- */
-function lanes(n: number, first: number): Edge[] {
-  const edges: Edge[] = [];
-  let prev = 0;
-  for (let i = 1; i <= first; i++) edges.push([prev, (prev = i)]);
-  edges.push([prev, n - 1]);
-  prev = 0;
-  for (let i = first + 1; i <= n - 2; i++) edges.push([prev, (prev = i)]);
-  edges.push([prev, n - 1]);
-  return edges;
-}
-
-const balancedLanes = (n: number) => lanes(n, Math.ceil((n - 1) / 2) - 1);
-
-const hubAndSpokes = (n: number): Edge[] => {
-  if (n === 3) return triangle();
-  const edges: Edge[] = [[0, 1]];
-  for (let i = 2; i < n; i++) edges.push([1, i]);
-  return [...edges, [0, n - 2], [n - 2, n - 1]];
-};
-
-const funnel = (n: number): Edge[] => {
-  if (n === 3) return triangle();
-  const edges: Edge[] = [
-    [0, 1],
-    [0, 2],
-  ];
-  for (let i = 3; i <= n - 2; i++) edges.push([i - 2, i]);
-  return [...edges, [n - 3, n - 1], [n - 2, n - 1]];
-};
-
-const siege = (n: number): Edge[] =>
-  n === 3
-    ? triangle()
-    : Array.from({ length: n - 2 }, (_, i): Edge[] => [
-        [0, i + 1],
-        [i + 1, n - 1],
-      ]).flat();
-
-const layered = (n: number): Edge[] =>
-  Array.from({ length: n - 1 }, (_, i): Edge[] =>
-    i + 2 < n
-      ? [
-          [i, i + 1],
-          [i, i + 2],
-        ]
-      : [[i, i + 1]],
-  ).flat();
 
 const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
   "clue-web": {
@@ -107,8 +56,9 @@ const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
       "Places are linked by what the party learns. Every answer can be found in more than one place.",
     suits: "mysteries and investigations",
     clockUnit: "days",
-    middleRole: (i) => (i === 1 ? "hub" : "waypoint"),
-    edges: (n) => (n === 3 ? triangle() : [...balancedLanes(n), [1, n - 2]]),
+    middleRole: () => "waypoint",
+    hasHub: true,
+    links: topology.clueWeb,
     conclusions: ["Who is behind it", "How it was done", "What they want next"],
     midpoint: { kind: "conclusion", ref: "k1" },
     objectiveNeeds: "the proof gathered from the clues",
@@ -119,9 +69,10 @@ const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
       "One busy place connects the others. The way to the objective is locked until the party finds the key.",
     suits: "cities, markets and settlements",
     clockUnit: "days",
-    middleRole: (i) => (i === 1 ? "hub" : "waypoint"),
-    edges: hubAndSpokes,
-    lock: (n) => [1, n - 1],
+    middleRole: () => "waypoint",
+    hasHub: true,
+    links: topology.hubAndSpokes,
+    keyAt: (n) => (n >= 4 ? 2 : 1),
     conclusions: [
       "Who holds the power",
       "What they are hiding",
@@ -140,8 +91,7 @@ const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
     suits: "pursuits, invasions and converging threats",
     clockUnit: "watches",
     middleRole: (i) => (i === 1 ? "approach" : "waypoint"),
-    edges: funnel,
-    lock: (n) => [n - 2, n - 1],
+    links: topology.funnel,
     conclusions: [
       "Where the enemy is heading",
       "What will stop them",
@@ -157,7 +107,7 @@ const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
     suits: "journeys and overland trips",
     clockUnit: "days",
     middleRole: () => "waypoint",
-    edges: balancedLanes,
+    links: topology.loop,
     conclusions: [
       "What waits at the end",
       "Which route is safer",
@@ -173,7 +123,7 @@ const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
     suits: "chases, deadlines and rivals",
     clockUnit: "hours",
     middleRole: (i) => (i === 1 ? "approach" : "waypoint"),
-    edges: (n) => lanes(n, Math.min(1, n - 2)),
+    links: topology.race,
     conclusions: [
       "Where the rival is now",
       "What they are after",
@@ -189,7 +139,7 @@ const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
     suits: "sieges, defences and last stands",
     clockUnit: "watches",
     middleRole: () => "approach",
-    edges: siege,
+    links: topology.siege,
     conclusions: [
       "Where the attack will come",
       "What the defences lack",
@@ -205,8 +155,8 @@ const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
     suits: "heists, infiltrations and thefts",
     clockUnit: "hours",
     middleRole: (i) => (i === 1 ? "gate" : "waypoint"),
-    edges: balancedLanes,
-    lock: (n) => [Math.ceil((n - 1) / 2) - 1, n - 1],
+    links: topology.heist,
+    keyAt: (n) => (n >= 4 ? 2 : 0),
     conclusions: [
       "How the target is guarded",
       "Who is on the inside",
@@ -222,8 +172,7 @@ const SHAPES: Record<SkeletonShapeId, ShapeDef> = {
     suits: "dungeons, ruins and deep places",
     clockUnit: "days",
     middleRole: () => "waypoint",
-    edges: layered,
-    lock: (n) => [n - 3, n - 1],
+    links: topology.layered,
     conclusions: [
       "What lies at the bottom",
       "Why it was sealed",
@@ -261,6 +210,8 @@ export interface SkeletonShapeInfo {
   label: string;
   description: string;
   suits: string;
+  /** What the links must look like, in plain words. */
+  requires: string;
 }
 
 export const SKELETON_SHAPES: readonly SkeletonShapeInfo[] =
@@ -269,6 +220,7 @@ export const SKELETON_SHAPES: readonly SkeletonShapeInfo[] =
     label: SHAPES[id].label,
     description: SHAPES[id].description,
     suits: SHAPES[id].suits,
+    requires: SHAPE_RULES[id].needs,
   }));
 
 /** How many places a shape may have at a scale (the scale's range, never fewer than 3). */
@@ -287,15 +239,36 @@ export function pickSkeletonShape(rng: Rng): SkeletonShapeId {
 
 const nodeId = (index: number) => `n${index + 1}`;
 
+/** The middle place with the most links (the first, on a tie). */
+function hubIndex(links: readonly LinkSpec[], n: number): number {
+  const degree = (i: number) =>
+    new Set(
+      links.flatMap((l) =>
+        l.from === i ? [l.to] : l.to === i ? [l.from] : [],
+      ),
+    ).size;
+  let best = 1;
+  for (let i = 2; i <= n - 2; i++) if (degree(i) > degree(best)) best = i;
+  return best;
+}
+
 function buildNodes(
   def: ShapeDef,
   n: number,
   scale: AdventureScaleProfile,
+  links: readonly LinkSpec[],
 ): SkeletonNode[] {
   const acts = scale.acts;
+  const hub = def.hasHub ? hubIndex(links, n) : -1;
   return Array.from({ length: n }, (_, i) => {
     const role: Role =
-      i === 0 ? "entry" : i === n - 1 ? "objective" : def.middleRole(i);
+      i === 0
+        ? "entry"
+        : i === n - 1
+          ? "objective"
+          : i === hub
+            ? "hub"
+            : def.middleRole(i);
     return {
       id: nodeId(i),
       kind: "location" as const,
@@ -343,28 +316,27 @@ export function buildSkeleton(
   const n =
     options.locations ??
     range.min + Math.floor(rng() * (range.max - range.min + 1));
-  const nodes = buildNodes(def, n, scale);
+  const specs = def.links(n);
+  const nodes = buildNodes(def, n, scale, specs);
   const conclusions = def.conclusions
     .slice(0, CONCLUSIONS_PER_SCALE[scaleId])
     .map((statement, i) => ({ id: `k${i + 1}`, statement }));
   const clues = buildClues({ nodes, conclusions }, minConclusionClues(scaleId));
-  const key = clues.find((c) => c.at === nodeId(1))?.id;
-  const lock = def.lock?.(n);
-  const links = def.edges(n).map(([a, b]) => ({
-    from: nodeId(a),
-    to: nodeId(b),
-    cost: 1 + Math.floor(rng() * 3),
-    ...(lock && key && lock[0] === a && lock[1] === b ? { gatedBy: key } : {}),
-  }));
+  const key = clues.find((c) => c.at === nodeId(def.keyAt?.(n) ?? 1))?.id;
   const base = CLOCK_BASE[scaleId];
-  return {
+  const clockLength = base + Math.floor((rng() * base) / 2);
+  const links: SkeletonLink[] = specs.map((l) => ({
+    from: nodeId(l.from),
+    to: nodeId(l.to),
+    cost: (1 + Math.floor(rng() * 3)) * (l.long ? 2 : 1),
+    ...(l.twoWay ? { twoWay: true } : {}),
+    ...(l.locked && key ? { gatedBy: key } : {}),
+  }));
+  const skeleton: Skeleton = {
     shape: shapeId,
     nodes,
     links,
-    clock: {
-      unit: def.clockUnit,
-      length: base + Math.floor((rng() * base) / 2),
-    },
+    clock: { unit: def.clockUnit, length: clockLength },
     conclusions,
     clues,
     midpoint: {
@@ -374,6 +346,32 @@ export function buildSkeleton(
           : { kind: "action", ref: def.midpoint.ref },
     },
     climax: { at: nodeId(n - 1), objectiveNeeds: def.objectiveNeeds },
+  };
+  return fitCostsToClock(skeleton);
+}
+
+/**
+ * Scale the costs so the shortest route takes about {@link CLOCK_FIT.target}
+ * of the clock, then lengthen the clock if rounding left it outside the band.
+ */
+function fitCostsToClock(s: Skeleton): Skeleton {
+  const route = shortestRouteCost(s);
+  if (!route) return s;
+  const factor = Math.max(
+    1,
+    Math.round((s.clock.length * CLOCK_FIT.target) / route),
+  );
+  const links = s.links.map((l) => ({ ...l, cost: l.cost! * factor }));
+  const scaled = shortestRouteCost({ ...s, links })!;
+  const share = scaled / s.clock.length;
+  const inBand = share >= CLOCK_FIT.min && share <= CLOCK_FIT.max;
+  return {
+    ...s,
+    links,
+    clock: {
+      ...s.clock,
+      length: inBand ? s.clock.length : fitClockLength(scaled),
+    },
   };
 }
 

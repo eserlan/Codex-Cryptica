@@ -8,12 +8,32 @@
  */
 
 import { z } from "zod";
-import { countIndependentCrucibleRoutes } from "./adventure-route-independence";
 import {
   ADVENTURE_SCALE_PROFILES,
   type AdventureScaleId,
   type AdventureScaleProfile,
 } from "./adventure-scale";
+import {
+  blockedGatedLinks,
+  entryNode,
+  hasValidCost,
+  independentRoutesIntoClimax,
+  locationNodes,
+  reachableFrom,
+  skeletonAdjacency,
+} from "./adventure-skeleton-graph";
+import { shapeMismatchProblems } from "./adventure-shape-fingerprint";
+import { qualityProblems } from "./adventure-skeleton-quality";
+
+export {
+  blockedGatedLinks,
+  entryNode,
+  hasValidCost,
+  independentRoutesIntoClimax,
+  locationNodes,
+  reachableFrom,
+  skeletonAdjacency,
+};
 
 /** The shape menu's ids; a skeleton must declare one of them. */
 export const SKELETON_SHAPE_IDS = [
@@ -55,6 +75,8 @@ export const SkeletonSchema = z.object({
       to: z.string().min(1),
       cost: z.number().positive().optional(),
       gatedBy: z.string().min(1).optional(),
+      /** The party can travel the link both ways. Absent means one-way, from → to. */
+      twoWay: z.boolean().optional(),
     }),
   ),
   clock: z.object({ unit: z.string().min(1), length: z.number().positive() }),
@@ -98,7 +120,14 @@ export type SkeletonProblemCode =
   | "uncosted-link"
   | "thin-conclusion"
   | "arrival-midpoint"
-  | "midpoint-foreshadow";
+  | "midpoint-foreshadow"
+  | "shape-mismatch"
+  | "clock-fit"
+  | "act-order"
+  | "dead-end"
+  | "no-choice"
+  | "objective-clues"
+  | "role-position";
 
 export interface SkeletonProblem {
   code: SkeletonProblemCode;
@@ -114,62 +143,6 @@ export const MIN_CONCLUSION_CLUES = 2;
 /** A Campaign Arc leans on each conclusion harder, so it needs a third clue. */
 export const CAMPAIGN_CONCLUSION_CLUES = 3;
 export const MIN_MIDPOINT_FORESHADOWS = 2;
-
-export const locationNodes = (s: Skeleton): SkeletonNode[] =>
-  s.nodes.filter((n) => n.kind === "location");
-
-export const entryNode = (s: Skeleton): SkeletonNode | undefined =>
-  locationNodes(s).find((n) => n.role === "entry");
-
-export const hasValidCost = (link: SkeletonLink): boolean =>
-  typeof link.cost === "number" && Number.isFinite(link.cost) && link.cost > 0;
-
-/**
- * Directed adjacency (from → to) over the skeleton's location nodes. Links
- * are the way forward, matching the scenario graph's leads_to edges.
- */
-export function skeletonAdjacency(
-  s: Skeleton,
-  usable: (link: SkeletonLink) => boolean = () => true,
-): Map<string, Set<string>> {
-  const adj = new Map<string, Set<string>>();
-  for (const n of locationNodes(s)) adj.set(n.id, new Set());
-  for (const l of s.links) {
-    if (!usable(l) || !adj.has(l.from) || !adj.has(l.to)) continue;
-    adj.get(l.from)!.add(l.to);
-  }
-  return adj;
-}
-
-export function reachableFrom(
-  adj: Map<string, Set<string>>,
-  start: string,
-): Set<string> {
-  const seen = new Set<string>([start]);
-  const queue = [start];
-  while (queue.length > 0) {
-    for (const next of adj.get(queue.shift()!) ?? []) {
-      if (!seen.has(next)) {
-        seen.add(next);
-        queue.push(next);
-      }
-    }
-  }
-  return seen;
-}
-
-/** How many separate ways (capped at 2) lead from the entry into the climax. */
-export function independentRoutesIntoClimax(s: Skeleton): number {
-  const entry = entryNode(s);
-  return entry
-    ? countIndependentCrucibleRoutes(
-        skeletonAdjacency(s),
-        entry.id,
-        s.climax.at,
-        2,
-      )
-    : 0;
-}
 
 export function isCompleteGraph(s: Skeleton): boolean {
   const n = locationNodes(s).length;
@@ -286,31 +259,6 @@ function reachabilityProblems(s: Skeleton): SkeletonProblem[] {
   return out;
 }
 
-/**
- * Links whose key can only be found behind a lock. Explores outwards: a link
- * locked by a clue opens once that clue's place is reachable.
- */
-export function blockedGatedLinks(s: Skeleton): SkeletonLink[] {
-  const entry = entryNode(s);
-  if (!entry) return [];
-  const keys = new Set<string>();
-  let grew = true;
-  while (grew) {
-    grew = false;
-    const reach = reachableFrom(
-      skeletonAdjacency(s, (l) => !l.gatedBy || keys.has(l.gatedBy)),
-      entry.id,
-    );
-    for (const c of s.clues) {
-      if (reach.has(c.at) && !keys.has(c.id)) {
-        keys.add(c.id);
-        grew = true;
-      }
-    }
-  }
-  return s.links.filter((l) => l.gatedBy && !keys.has(l.gatedBy));
-}
-
 function lockProblems(s: Skeleton): SkeletonProblem[] {
   return blockedGatedLinks(s).map((l) =>
     problem(
@@ -425,6 +373,15 @@ function shapeProblems(
   return [...out, ...costProblems(s)];
 }
 
+/** Faults after which the design checks would only add noise. */
+const BLOCKING: ReadonlySet<SkeletonProblemCode> = new Set([
+  "node-count",
+  "clock",
+  "unreachable-climax",
+  "climax-not-objective",
+  "uncosted-link",
+]);
+
 /** Every reason a skeleton is not usable, or an empty list when it is. */
 export function validateSkeleton(
   skeleton: Skeleton,
@@ -433,9 +390,15 @@ export function validateSkeleton(
   const structure = structureProblems(skeleton);
   if (structure.length > 0) return structure;
   const profile = resolveScale(scale);
-  return [
+  const base = [
     ...shapeProblems(skeleton, profile),
     ...reachabilityProblems(skeleton),
     ...clueProblems(skeleton, profile),
+  ];
+  if (base.some((p) => BLOCKING.has(p.code))) return base;
+  return [
+    ...base,
+    ...shapeMismatchProblems(skeleton),
+    ...qualityProblems(skeleton, minConclusionClues(profile)),
   ];
 }
