@@ -28,6 +28,11 @@ import {
   type PublicNpcIdentityForms,
 } from "./generator-npc-identity";
 import type { ValidSlug } from "./generator-slugs";
+import {
+  ADVENTURE_COVER_SLUGS,
+  adventureUserText,
+  projectAdventureCoverSubjects,
+} from "./generator-adventure-cover";
 
 type Forms = GeneratorSubjectForms;
 
@@ -127,6 +132,9 @@ const adapters = {
   business: (f: Forms, theme: string) =>
     single(f.business?.genre || theme, "location"),
   "one-shot-adventure-generator": (f: Forms) => single(f.oneShot.genre, "npc"),
+  "adventure-generator": (f: Forms) => single(f.adventure.genre, "location"),
+  "adventure-idea-generator": (f: Forms) =>
+    single(f.adventure.genre, "location"),
 } satisfies Partial<
   Record<ValidSlug, (forms: Forms, theme: string) => ReturnType<typeof single>>
 >;
@@ -510,6 +518,11 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
       subjects = projectBusinessSubjects(output, userText);
     } else if (slug === "one-shot-adventure-generator") {
       subjects = projectOneShotSubjects(output, userText);
+    } else if (ADVENTURE_COVER_SLUGS.has(slug)) {
+      subjects = projectAdventureCoverSubjects(
+        output,
+        adventureUserText(forms.adventure),
+      );
     } else {
       subjects = [
         projectSingleSubject(

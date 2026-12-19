@@ -1,5 +1,6 @@
 import { resolveLibraryArt } from "#lib/services/library-artwork";
 import { isAllowedPortraitAssetUrl, isAllowedPublicAssetUrl } from "schema";
+import { ADVENTURE_COVER_SLUGS } from "./generator-adventure-cover";
 
 import type { SessionEntity } from "generator-engine/session-hub-helpers";
 import type {
@@ -48,30 +49,54 @@ function validDimension(value: number): number | undefined {
     : undefined;
 }
 
-function resolvePortraitShareFields(
-  asset: Awaited<ReturnType<typeof resolveLibraryArt>>["asset"],
-  rawOgImage: string,
-): Partial<GeneratorShareCreateInput["metadata"]> {
-  const safeOgImage = isAllowedPublicAssetUrl(rawOgImage)
-    ? rawOgImage
-    : undefined;
-  const variant =
-    asset?.type === "npc" &&
-    isAllowedPortraitAssetUrl(asset.variants.display.url)
-      ? asset.variants.display
-      : undefined;
-  if (!variant) return { imageUrl: safeOgImage };
+type LibraryAsset = Awaited<ReturnType<typeof resolveLibraryArt>>["asset"];
+type ShareImageFields = Partial<GeneratorShareCreateInput["metadata"]>;
+type DisplayVariant = NonNullable<LibraryAsset>["variants"]["display"];
 
-  const portraitAlt = asset?.alt.trim().slice(0, 240);
+function variantImageFields(variant: DisplayVariant): ShareImageFields {
   const imageWidth = validDimension(variant.width);
   const imageHeight = validDimension(variant.height);
   return {
     imageUrl: variant.url,
-    portraitUrl: variant.url,
-    ...(portraitAlt ? { portraitAlt } : {}),
     ...(imageWidth ? { imageWidth } : {}),
     ...(imageHeight ? { imageHeight } : {}),
   };
+}
+
+function resolvePortraitFields(
+  asset: LibraryAsset,
+): ShareImageFields | undefined {
+  if (asset?.type !== "npc") return undefined;
+  const variant = asset.variants.display;
+  if (!isAllowedPortraitAssetUrl(variant.url)) return undefined;
+  const portraitAlt = asset.alt.trim().slice(0, 240);
+  return {
+    ...variantImageFields(variant),
+    portraitUrl: variant.url,
+    ...(portraitAlt ? { portraitAlt } : {}),
+  };
+}
+
+/** Adventure covers (#6072): non-NPC art as the share image, never a portrait. */
+function resolveCoverFields(asset: LibraryAsset): ShareImageFields | undefined {
+  if (!asset || asset.type === "npc") return undefined;
+  const variant = asset.variants.display;
+  return isAllowedPublicAssetUrl(variant.url)
+    ? variantImageFields(variant)
+    : undefined;
+}
+
+function resolveShareImageFields(
+  asset: LibraryAsset,
+  rawOgImage: string,
+  useCoverArt: boolean,
+): ShareImageFields {
+  return (
+    resolvePortraitFields(asset) ??
+    (useCoverArt ? resolveCoverFields(asset) : undefined) ?? {
+      imageUrl: isAllowedPublicAssetUrl(rawOgImage) ? rawOgImage : undefined,
+    }
+  );
 }
 
 function buildShareDescription(document: GeneratorShareDocument): string {
@@ -115,7 +140,11 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
         theme: worldTheme,
         labels: document.labels?.slice(0, 8),
         generatorPath: deps.getCanonicalPath() || "/generators",
-        ...resolvePortraitShareFields(asset, deps.getOgImage()),
+        ...resolveShareImageFields(
+          asset,
+          deps.getOgImage(),
+          ADVENTURE_COVER_SLUGS.has(generatorType),
+        ),
         silhouette: glyph?.id,
         ...(asset ? { illustrationId: asset.id } : {}),
       },

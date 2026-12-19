@@ -27,6 +27,7 @@ export type GeneratorSubjectForms = Pick<
   | "villain"
   | "oneShot"
   | "business"
+  | "adventure"
 > & {
   curatedSelections?: CuratedSelectionProvenance;
 };
