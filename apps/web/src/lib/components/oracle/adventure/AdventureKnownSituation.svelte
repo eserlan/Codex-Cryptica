@@ -30,6 +30,7 @@
     onRecordTheory?: (text: string) => Promise<void>;
     onSaveThread?: () => void;
   } = $props();
+  const uid = $props.id();
 
   let theoryDraft = $state("");
   let recordingTheory = $state(false);
@@ -150,11 +151,11 @@
       class="flex flex-wrap items-center gap-2 border-t border-theme-border pt-2"
       onsubmit={submitTheory}
     >
-      <label for="theory-{item.id}" class="sr-only"
+      <label for="theory-{uid}-{item.id}" class="sr-only"
         >Record conjecture for {item.playerVisible.lead}</label
       >
       <input
-        id="theory-{item.id}"
+        id="theory-{uid}-{item.id}"
         type="text"
         class="min-h-9 flex-1 min-w-40 rounded-md border border-theme-border bg-theme-surface px-2.5 text-xs text-theme-text placeholder:text-theme-text/60 focus-visible:outline-2 focus-visible:outline-theme-primary disabled:opacity-50"
         placeholder="Record a theory or conjecture…"

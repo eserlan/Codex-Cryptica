@@ -11,6 +11,7 @@
   import AdventureKnownSituations from "./AdventureKnownSituations.svelte";
 
   let { manager }: { manager: AdventureManager } = $props();
+  const uid = $props.id();
   let busy = $state(false);
   let error = $state<string | null>(null);
 
@@ -98,10 +99,11 @@
       <span class="text-xs font-medium text-theme-text" aria-hidden="true"
         >Focus</span
       >
-      <label for="known-scenario-focus" class="sr-only">Focused situation</label
+      <label for="known-scenario-focus-{uid}" class="sr-only"
+        >Focused situation</label
       >
       <select
-        id="known-scenario-focus"
+        id="known-scenario-focus-{uid}"
         aria-label="Focused situation"
         class="min-h-10 max-w-48 rounded-md border border-theme-border bg-theme-surface px-2 text-sm text-theme-text disabled:opacity-50"
         value={focusedId}
