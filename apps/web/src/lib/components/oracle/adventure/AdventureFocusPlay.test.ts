@@ -10,6 +10,7 @@ import {
 import type { ComponentProps } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdventureFocusPlay from "./AdventureFocusPlay.svelte";
+import { recapToken } from "./adventure-journal-state.svelte.js";
 
 const artworkMocks = vi.hoisted(() => ({
   summarize: vi.fn(),
@@ -131,6 +132,15 @@ afterEach(() => {
     Reflect.deleteProperty(document, "fullscreenElement");
   }
 });
+
+const seedRecapSeen = (m: any) =>
+  window.localStorage.setItem(
+    "codex-adventure-journal:adventure-1",
+    JSON.stringify({
+      tab: "discoveries",
+      seen: { discoveries: [], situation: [], recap: [recapToken(m.recap)] },
+    }),
+  );
 
 describe("AdventureFocusPlay", () => {
   it("places the dock after the story viewport in a shared play column", () => {
@@ -1159,8 +1169,8 @@ describe("AdventureFocusPlay", () => {
       ).toBeTruthy();
     });
     it("keeps unseen updates on unread tabs and announces only read-only state", async () => {
-      window.localStorage.removeItem("codex-adventure-journal:adventure-1");
       const m = manager();
+      seedRecapSeen(m);
       const { rerender } = render(AdventureFocusPlay, {
         props: props({ manager: m }),
       });
@@ -1263,6 +1273,7 @@ describe("AdventureFocusPlay", () => {
 
     it("keeps compact header stable across phases and surfaces urgent states, 0-count Discoveries, and switch errors safely", async () => {
       const m = manager();
+      seedRecapSeen(m);
       m.phase = "generating";
       const { rerender } = render(AdventureFocusPlay, {
         props: props({ manager: m }),

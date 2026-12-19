@@ -4,7 +4,11 @@
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { batchFilterPromotableFacts } from "#lib/services/adventure/adventure-provisional-fact-creator.js";
   import { extractHeardScenarios } from "#lib/stores/oracle/adventure-scenarios.js";
-  import { scenarioUpdateToken } from "./adventure-journal-state.svelte.js";
+  import {
+    scenarioUpdateToken,
+    discoveryToken,
+    recapToken,
+  } from "./adventure-journal-state.svelte.js";
   import { focusTrap } from "#lib/actions/focusTrap.js";
   import { containTab, portalTo } from "./adventure-phone-surface.js";
   import AdventureProvisionalFacts from "./AdventureProvisionalFacts.svelte";
@@ -44,12 +48,13 @@
       manager.session?.provisionalFacts ?? [],
       existingTitles,
       manager.session?.dismissedProvisionalFactIds ?? [],
-    ).map((fact) => fact.id),
+    ).map(discoveryToken),
   );
   // One token per heard scenario that changes with each player-visible update.
   const situationIds = $derived(
     extractHeardScenarios(manager.session).map(scenarioUpdateToken),
   );
+  const recapIds = $derived(manager.recap ? [recapToken(manager.recap)] : []);
   const unseen = $derived({
     discoveries: sessionId
       ? journalState.unseenCount(sessionId, "discoveries", discoveryIds)
@@ -57,7 +62,9 @@
     situation: sessionId
       ? journalState.unseenCount(sessionId, "situation", situationIds)
       : 0,
-    recap: 0,
+    recap: sessionId
+      ? journalState.unseenCount(sessionId, "recap", recapIds)
+      : 0,
   });
   const discoveryProps = $derived({
     facts: manager.session?.provisionalFacts ?? [],
@@ -72,7 +79,9 @@
     onAdd: onAddProvisionalFact,
     onAddAll: onAddAllProvisionalFacts,
   });
-  const hasUnseen = $derived(unseen.discoveries + unseen.situation > 0);
+  const hasUnseen = $derived(
+    unseen.discoveries + unseen.situation + unseen.recap > 0,
+  );
 
   // Reading a tab marks only that tab's updates as seen.
   $effect(() => {
@@ -81,6 +90,8 @@
       journalState.markSeen(sessionId, "discoveries", discoveryIds);
     } else if (activeTab === "situation") {
       journalState.markSeen(sessionId, "situation", situationIds);
+    } else {
+      journalState.markSeen(sessionId, "recap", recapIds);
     }
   });
 

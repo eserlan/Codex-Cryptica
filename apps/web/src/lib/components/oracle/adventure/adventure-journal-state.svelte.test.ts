@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   AdventureJournalState,
   scenarioUpdateToken,
+  discoveryToken,
+  recapToken,
 } from "./adventure-journal-state.svelte.js";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -108,5 +110,42 @@ describe("scenarioUpdateToken", () => {
         revealedSecretIds: ["secret-1"],
       }),
     ).not.toBe(hidden);
+  });
+});
+
+describe("revision tokens", () => {
+  it("resurfaces a revised non-last event reveal", () => {
+    const mk = (revealed: string[]) =>
+      scenarioUpdateToken({
+        id: "s",
+        status: "open",
+        secretBindings: { eventIds: { e1: "x" } },
+        revealedSecretIds: revealed,
+        events: [
+          { id: "e1", visibility: "gm" },
+          { id: "e2", visibility: "player" },
+        ],
+      } as never);
+    expect(mk(["x"])).not.toBe(mk([]));
+    expect(mk([])).toBe(mk([]));
+  });
+
+  it("resurfaces a revised discovery under the same id, not an unchanged one", () => {
+    const a = discoveryToken({ id: "f", summary: "one" } as never);
+    expect(discoveryToken({ id: "f", summary: "two" } as never)).not.toBe(a);
+    expect(discoveryToken({ id: "f", summary: "one" } as never)).toBe(a);
+  });
+
+  it("tracks recap changes as unread until read", () => {
+    const state = new AdventureJournalState(null);
+    const first = recapToken({ recentTurnSummaries: ["a"] });
+    expect(state.unseenCount("a1", "recap", [first])).toBe(1);
+    state.markSeen("a1", "recap", [first]);
+    expect(state.unseenCount("a1", "recap", [first])).toBe(0);
+    expect(
+      state.unseenCount("a1", "recap", [
+        recapToken({ recentTurnSummaries: ["a", "b"] }),
+      ]),
+    ).toBe(1);
   });
 });

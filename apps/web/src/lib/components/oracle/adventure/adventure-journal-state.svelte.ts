@@ -9,7 +9,7 @@ export const JOURNAL_TABS: readonly { id: JournalTab; label: string }[] = [
   { id: "recap", label: "Recap" },
 ];
 
-type SeenTab = Exclude<JournalTab, "recap">;
+type SeenTab = JournalTab;
 
 interface StoredJournal {
   tab: JournalTab;
@@ -20,7 +20,10 @@ const KEY_PREFIX = "codex-adventure-journal:";
 const MAX_SEEN_IDS = 300;
 
 function emptyJournal(): StoredJournal {
-  return { tab: "discoveries", seen: { discoveries: [], situation: [] } };
+  return {
+    tab: "discoveries",
+    seen: { discoveries: [], situation: [], recap: [] },
+  };
 }
 
 function isTab(value: unknown): value is JournalTab {
@@ -42,6 +45,7 @@ function parseStored(raw: string | null): StoredJournal {
       seen: {
         discoveries: readIds(parsed.seen?.discoveries),
         situation: readIds(parsed.seen?.situation),
+        recap: readIds(parsed.seen?.recap),
       },
     };
   } catch {
@@ -146,6 +150,26 @@ export function scenarioUpdateToken(scenario: ScenarioItem): string {
       secretId && (scenario.revealedSecretIds ?? []).includes(secretId),
     );
   });
-  const last = visible[visible.length - 1];
-  return `${scenario.id}:${scenario.status}:${last?.id ?? ""}`;
+  const ids = visible.map((event) => event.id).join(",");
+  const revealed = [...(scenario.revealedSecretIds ?? [])].sort().join(",");
+  return `${scenario.id}:${scenario.status}:${shortHash(`${ids}|${revealed}`)}`;
+}
+
+/** Compact non-reversible digest so revisions are detected without storing prose. */
+function shortHash(text: string): string {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/** Changes when a discovery's content is revised under the same id. */
+export function discoveryToken(fact: { id: string }): string {
+  return `${fact.id}:${shortHash(JSON.stringify(fact))}`;
+}
+
+/** Changes whenever the player-visible recap changes. */
+export function recapToken(recap: unknown): string {
+  return `recap:${shortHash(JSON.stringify(recap ?? null))}`;
 }
