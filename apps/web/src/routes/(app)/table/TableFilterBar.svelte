@@ -64,7 +64,7 @@
           }}
           title="Remove image filter"
           aria-label="Remove image filter"
-          class="hover:text-theme-text transition-colors flex items-center justify-center cursor-pointer"
+          class="hover:text-theme-text transition-colors flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary"
         >
           <span aria-hidden="true" class="icon-[lucide--x] w-2.5 h-2.5"></span>
         </button>
@@ -123,7 +123,7 @@
         onclick={() => filters.toggleLabel(label)}
         title="Remove {label} filter"
         aria-label="Remove {label} filter"
-        class="hover:text-theme-text transition-colors flex items-center justify-center cursor-pointer"
+        class="hover:text-theme-text transition-colors flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary"
       >
         <span aria-hidden="true" class="icon-[lucide--x] w-2.5 h-2.5"></span>
       </button>
