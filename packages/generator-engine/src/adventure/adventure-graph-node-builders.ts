@@ -318,7 +318,7 @@ export function buildSituationNode(
     graphNodeById.get("situation") ??
     scenarioGraph.nodes.find((n) => n.kind === "situation");
   const coldOpen = initialSituationRaw.match(
-    /^\*\*Cold Open:\*\*\s*([\s\S]*)$/i,
+    /^\*\*Cold Open:\*\*\s*([\s\S]*?)(?:\n\n\*\*GM Note:\*\*[\s\S]*)?$/i,
   )?.[1];
   const midpointMatch = hiddenTruthRaw.match(
     /\*\*Midpoint Turn:\*\*\s*([\s\S]*)$/i,

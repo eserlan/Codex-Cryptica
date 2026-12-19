@@ -254,20 +254,38 @@ function formatNpcCard(npc: RenderedNpcInput | string): string {
     : formatLegacyNpcCard(header, npc);
 }
 
+/** Label of the GM-only paragraph that follows the read-aloud cold open. */
+export const GM_NOTE_LABEL = "**GM Note:**";
+/** Longest Initial Situation block: cold open, GM note and their labels. */
+const SITUATION_BLOCK_MAX = 550;
+/** Room kept for the GM note before the cold open is clamped. */
+const GM_NOTE_RESERVE = 200;
+
 function formatSituationBlock(
   coldOpen: string | undefined,
   initialSituation: string,
 ): string {
   const open = coldOpen?.trim();
   const sit = initialSituation.trim();
-  if (!open) return clampSentenceBoundary(sit, 550);
-  const prefixed = /^\*\*Cold Open:\*\*/i.test(open)
+  if (!open) return clampSentenceBoundary(sit, SITUATION_BLOCK_MAX);
+  const labelled = /^\*\*Cold Open:\*\*/i.test(open)
     ? open
     : `**Cold Open:** ${open}`;
-  if (!sit || prefixed.toLowerCase().includes(sit.toLowerCase())) {
-    return clampSentenceBoundary(prefixed, 550);
+  if (!sit || labelled.toLowerCase().includes(sit.toLowerCase())) {
+    return clampSentenceBoundary(labelled, SITUATION_BLOCK_MAX);
   }
-  return clampSentenceBoundary(`${prefixed} ${sit}`, 550);
+  // The cold open is read aloud to the players; the situation is the GM's
+  // note, kept in its own paragraph so the two voices never mix (#6081).
+  // Both share one budget, labels and separator included, and the note
+  // always keeps some room so it is shortened, never dropped.
+  const notePrefix = `\n\n${GM_NOTE_LABEL} `;
+  const reserve = Math.min(sit.length, GM_NOTE_RESERVE);
+  const prefixed = clampSentenceBoundary(
+    labelled,
+    SITUATION_BLOCK_MAX - notePrefix.length - reserve,
+  );
+  const room = SITUATION_BLOCK_MAX - prefixed.length - notePrefix.length;
+  return `${prefixed}${notePrefix}${clampSentenceBoundary(sit, room)}`;
 }
 
 function formatEscalationBeats(

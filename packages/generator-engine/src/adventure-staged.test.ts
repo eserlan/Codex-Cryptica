@@ -335,6 +335,15 @@ describe("generateAdventureStaged", () => {
     expect(sent[2].message).toContain("Recover both halves of the assay");
   });
 
+  it("asks Stage 1 for a read-aloud cold open and Stage 3 for runnable threats (#6081)", async () => {
+    const { sent } = await run();
+    expect(sent[0].message).toContain("second person ('you'), present tense");
+    expect(sent[0].message).toContain('"initialSituation": the GM\'s note');
+    expect(sent[2].message).toContain(
+      "how many, what it looks like, or what it does first",
+    );
+  });
+
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {
     const situation = {
       ...SITUATION,

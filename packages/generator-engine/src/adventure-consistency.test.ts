@@ -56,14 +56,19 @@ const VOCAB = adventureVocabulary(PARTS);
 
 const failing = (...ids: string[]) =>
   Object.fromEntries(
-    ["antagonist", "causality", "resolution", "timeline", "agency"].map(
-      (id) => [
-        id,
-        ids.includes(id)
-          ? { ok: false, problem: "broken" }
-          : { ok: true, problem: "" },
-      ],
-    ),
+    [
+      "antagonist",
+      "causality",
+      "resolution",
+      "timeline",
+      "agency",
+      "repetition",
+    ].map((id) => [
+      id,
+      ids.includes(id)
+        ? { ok: false, problem: "broken" }
+        : { ok: true, problem: "" },
+    ]),
   );
 
 const review = (
@@ -261,7 +266,7 @@ describe("readConsistencyReview", () => {
     expect(r.dropped.at(-1)).toContain("revision limit");
   });
 
-  it("requires all five boolean checks and a revisions array", () => {
+  it("requires all six boolean checks and a revisions array", () => {
     expect(isConsistencyReviewReply({ checks: failing(), revisions: [] })).toBe(
       true,
     );
@@ -324,7 +329,7 @@ describe("applyConsistencyRevisions", () => {
 });
 
 describe("consistencyTask", () => {
-  it("names all five checks and the no-new-lore rule", () => {
+  it("names all six checks and the no-new-lore rule", () => {
     const task = consistencyTask(PARTS);
     for (const id of [
       "antagonist",
@@ -332,6 +337,7 @@ describe("consistencyTask", () => {
       "resolution",
       "timeline",
       "agency",
+      "repetition",
     ]) {
       expect(task).toContain(`"${id}"`);
     }
@@ -536,5 +542,49 @@ describe("Phase 1 consistency targets and graph-link locking", () => {
       (beatApplied.consequences.climaxSetPieces as Record<string, unknown>[])[0]
         .situation,
     ).toBe("Oren Pell corners the party above the sluice.");
+  });
+});
+
+describe("repetition check (#6081)", () => {
+  const echoing: AdventureParts = {
+    ...PARTS,
+    situation: {
+      ...PARTS.situation,
+      summary: "The resonance wakes. The resonance spreads.",
+      throughline:
+        "Pell feeds the resonance to drown the resonance of the ford.",
+      initialSituation: "A resonance hums under the mill.",
+    },
+  };
+
+  it("lists overused words in the task, and says so when there are none", () => {
+    expect(consistencyTask(echoing)).toContain('"resonance" (5)');
+    expect(consistencyTask(PARTS)).toContain("No word is overused");
+  });
+
+  it("keeps a repetition fix only when it uses the overused words less", () => {
+    const r = readConsistencyReview(
+      {
+        checks: failing("repetition"),
+        revisions: [
+          {
+            fixes: "repetition",
+            target: "summary",
+            text: "The hum wakes and spreads.",
+          },
+          {
+            fixes: "repetition",
+            target: "throughline",
+            text: "Pell feeds the resonance and the resonance of the ford, louder.",
+          },
+        ],
+      },
+      echoing,
+      adventureVocabulary(echoing),
+    );
+    expect(r.revisions.map((x) => x.target)).toEqual(["summary"]);
+    expect(r.dropped).toEqual([
+      "throughline: does not use the overused words less",
+    ]);
   });
 });
