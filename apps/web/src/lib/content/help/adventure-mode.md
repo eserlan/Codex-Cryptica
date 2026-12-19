@@ -69,6 +69,11 @@ takes you straight back into the one you played most recently. To change to
 another, open the **⋮ menu → Switch to…**, or choose **Leave adventure** to see
 all of them and start a new one.
 
+On a phone, tap the **book icon (Journal)** in the top bar. It has three tabs:
+**Discoveries**, **Situation** and **Recap**. A dot on the book means something
+new has not been read yet; each tab shows its own dot, and opening a tab only
+clears that tab. Journal remembers the last tab you used for each Adventure.
+
 Use the **Known situations** control during play to focus or clear attention.
 Focusing is optional; ordinary free action continues without a selected lead.
 To finish a lead or leave it behind, open **Adventure tools → Situations & Rumours** and

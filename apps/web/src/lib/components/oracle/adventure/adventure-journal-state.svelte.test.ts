@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { AdventureJournalState } from "./adventure-journal-state.svelte.js";
+import {
+  AdventureJournalState,
+  scenarioUpdateToken,
+} from "./adventure-journal-state.svelte.js";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -64,5 +67,46 @@ describe("AdventureJournalState", () => {
     const none = new AdventureJournalState(null);
     none.setTab("a1", "recap");
     expect(none.lastTab("a1")).toBe("recap");
+  });
+});
+
+describe("scenarioUpdateToken", () => {
+  const base = {
+    id: "sit-1",
+    status: "open",
+    secretBindings: { eventIds: { e3: "secret-1" } },
+    revealedSecretIds: [] as string[],
+    events: [{ id: "e1", visibility: "player" }],
+  };
+  const token = (overrides = {}) =>
+    scenarioUpdateToken({ ...base, ...overrides } as never);
+
+  it("changes on a new player-visible event or status, so seen items resurface", () => {
+    const before = token();
+    expect(token({ status: "resolved" })).not.toBe(before);
+    expect(
+      token({
+        events: [...base.events, { id: "e2", visibility: "player" }],
+      }),
+    ).not.toBe(before);
+
+    const state = new AdventureJournalState(null);
+    state.markSeen("a1", "situation", [before]);
+    expect(state.unseenCount("a1", "situation", [before])).toBe(0);
+    expect(
+      state.unseenCount("a1", "situation", [token({ status: "resolved" })]),
+    ).toBe(1);
+  });
+
+  it("ignores GM-only events until their secret is revealed", () => {
+    const gmEvent = { id: "e3", visibility: "gm" };
+    const hidden = token({ events: [...base.events, gmEvent] });
+    expect(hidden).toBe(token());
+    expect(
+      token({
+        events: [...base.events, gmEvent],
+        revealedSecretIds: ["secret-1"],
+      }),
+    ).not.toBe(hidden);
   });
 });

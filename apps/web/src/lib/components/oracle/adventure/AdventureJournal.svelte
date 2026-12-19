@@ -3,7 +3,8 @@
   import type { ProvisionalFact } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { batchFilterPromotableFacts } from "#lib/services/adventure/adventure-provisional-fact-creator.js";
-  import { extractActiveHeardScenarios } from "#lib/stores/oracle/adventure-scenarios.js";
+  import { extractHeardScenarios } from "#lib/stores/oracle/adventure-scenarios.js";
+  import { scenarioUpdateToken } from "./adventure-journal-state.svelte.js";
   import { focusTrap } from "#lib/actions/focusTrap.js";
   import { containTab, portalTo } from "./adventure-phone-surface.js";
   import AdventureProvisionalFacts from "./AdventureProvisionalFacts.svelte";
@@ -45,8 +46,9 @@
       manager.session?.dismissedProvisionalFactIds ?? [],
     ).map((fact) => fact.id),
   );
+  // One token per heard scenario that changes with each player-visible update.
   const situationIds = $derived(
-    extractActiveHeardScenarios(manager.session).map((item) => item.id),
+    extractHeardScenarios(manager.session).map(scenarioUpdateToken),
   );
   const unseen = $derived({
     discoveries: sessionId
@@ -124,6 +126,7 @@
   aria-label={hasUnseen
     ? "Adventure journal, new updates"
     : "Adventure journal"}
+  title={hasUnseen ? "Adventure journal, new updates" : "Adventure journal"}
   aria-expanded={expanded}
   aria-controls="adventure-journal-dialog"
   onclick={openJournal}
@@ -176,6 +179,7 @@
           type="button"
           class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text/75 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
           aria-label="Close journal"
+          title="Close journal"
           onclick={closeJournal}
         >
           <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>

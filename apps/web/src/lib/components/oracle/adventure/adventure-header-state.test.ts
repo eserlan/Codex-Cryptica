@@ -144,4 +144,14 @@ describe("deriveAdventureHeaderStatus", () => {
       busy: false,
     });
   });
+
+  it("keeps the startup wait visible as a busy status", () => {
+    expect(
+      deriveAdventureHeaderStatus({
+        readOnly: false,
+        phase: "starting",
+        pendingRoll: null,
+      }),
+    ).toMatchObject({ phoneLabel: "Starting…", busy: true, tone: "primary" });
+  });
 });

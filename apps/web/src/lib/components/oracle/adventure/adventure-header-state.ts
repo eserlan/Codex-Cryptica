@@ -19,6 +19,16 @@ export interface AdventureHeaderStatusInput {
   elapsedLabel?: string | null;
 }
 
+function desktopStatusLabel(
+  readOnly: boolean,
+  phase: AdventureState["phase"],
+): string {
+  if (phase === "package-unavailable") return "Package unavailable";
+  if (readOnly) return "Read-only in this tab";
+  if (phase === "offline") return "Waiting for connection";
+  return phase;
+}
+
 /**
  * Derives compact phone header status metadata and desktop status copy with
  * strict urgency precedence: readOnly > offline > pendingRoll > generating > error > phase.
@@ -29,14 +39,7 @@ export function deriveAdventureHeaderStatus({
   pendingRoll,
   elapsedLabel,
 }: AdventureHeaderStatusInput): AdventureHeaderStatus {
-  const desktopLabel =
-    phase === "package-unavailable"
-      ? "Package unavailable"
-      : readOnly
-        ? "Read-only in this tab"
-        : phase === "offline"
-          ? "Waiting for connection"
-          : phase;
+  const desktopLabel = desktopStatusLabel(readOnly, phase);
 
   if (phase === "package-unavailable") {
     return {
@@ -84,9 +87,9 @@ export function deriveAdventureHeaderStatus({
     };
   }
 
-  if (phase === "generating") {
+  if (phase === "generating" || phase === "starting") {
     return {
-      phoneLabel: "Generating…",
+      phoneLabel: phase === "starting" ? "Starting…" : "Generating…",
       desktopLabel,
       tone: "primary",
       icon: "icon-[lucide--loader-2]",

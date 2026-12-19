@@ -1,3 +1,4 @@
+import type { ScenarioItem } from "@codex/adventure-engine";
 import type { StorageLike } from "#lib/stores/ui/persistence.js";
 
 export type JournalTab = "discoveries" | "situation" | "recap";
@@ -128,3 +129,23 @@ export class AdventureJournalState {
 }
 
 export const adventureJournalState = new AdventureJournalState();
+
+/**
+ * Changes whenever a heard scenario gets a new player-visible update or a new
+ * status, so an update to an already-seen situation shows as unread again.
+ * GM-only events never contribute to the token.
+ */
+export function scenarioUpdateToken(scenario: ScenarioItem): string {
+  const visible = scenario.events.filter((event) => {
+    if (event.visibility === "player") return true;
+    const bindings = scenario.secretBindings?.eventIds ?? {};
+    const secretId = Object.hasOwn(bindings, event.id)
+      ? bindings[event.id]
+      : undefined;
+    return Boolean(
+      secretId && (scenario.revealedSecretIds ?? []).includes(secretId),
+    );
+  });
+  const last = visible[visible.length - 1];
+  return `${scenario.id}:${scenario.status}:${last?.id ?? ""}`;
+}
