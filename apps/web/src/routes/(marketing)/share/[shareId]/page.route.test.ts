@@ -181,9 +181,14 @@ describe("Public share page (/share/[shareId])", () => {
       },
       { timeout: 5000 },
     );
-    expect(img.getAttribute("src")).toBe(
-      "https://assets.codexcryptica.com/adventure-artwork/loc-fantasy-castle-02-display-22295dabe9e8.webp",
+    expect(img.getAttribute("src")).toMatch(
+      /^https:\/\/assets\.codexcryptica\.com\/adventure-artwork\/loc-fantasy-castle-02-preview-/,
     );
+    // A bounded thumbnail beside the title, so phones keep the title in view.
+    const thumb = screen.getByTestId("share-illustration-thumb");
+    expect(thumb.contains(img)).toBe(true);
+    expect(thumb.className).toContain("w-28");
+    expect(thumb.className).toContain("shrink-0");
   });
 
   it("rejects untrusted portraitUrl and imageUrl in runtime data and falls back to safe OG metadata", async () => {
