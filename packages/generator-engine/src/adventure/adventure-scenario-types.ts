@@ -78,6 +78,8 @@ export interface AdventureDiscoveryCard {
   foundAt: string[];
   opens: string;
   involves: string[];
+  /** Set when this discovery leads to the midpoint turn (#6099). */
+  foreshadowsMidpoint?: boolean;
   horizon?: AdventureHorizonSketch;
   expandedFromPlayContext?: string;
 }
