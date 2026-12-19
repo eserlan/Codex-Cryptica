@@ -1210,6 +1210,9 @@ describe("AdventureFocusPlay", () => {
 
       const live = screen.getByTestId("adventure-phone-live-status");
       expect(live.getAttribute("aria-live")).toBe("polite");
+      expect(
+        screen.getByTestId("adventure-journal-live-status").textContent,
+      ).toBe("");
       expect(live.textContent?.trim()).toBe("");
       expect(screen.queryByTestId("adventure-journal-unseen-dot")).toBeNull();
       expect(
@@ -1231,6 +1234,9 @@ describe("AdventureFocusPlay", () => {
       expect(
         screen.getAllByTestId("adventure-journal-unseen-dot"),
       ).toHaveLength(1);
+      expect(
+        screen.getByTestId("adventure-journal-live-status").textContent,
+      ).toBe("Journal has new updates");
 
       const ro = manager();
       ro.readOnly = true;

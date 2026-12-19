@@ -83,6 +83,20 @@
     unseen.discoveries + unseen.situation + unseen.recap > 0,
   );
 
+  // Tell screen-reader users about new updates without moving focus or
+  // revealing counts. The first run only records the starting state.
+  let announcement = $state("");
+  let previousTotal: number | null = null;
+  $effect(() => {
+    const total = unseen.discoveries + unseen.situation + unseen.recap;
+    if (previousTotal !== null && total > previousTotal && !expanded) {
+      announcement = "Journal has new updates";
+    } else if (total === 0 || expanded) {
+      announcement = "";
+    }
+    previousTotal = total;
+  });
+
   // Reading a tab marks only that tab's updates as seen.
   $effect(() => {
     if (!expanded || !sessionId) return;
@@ -141,6 +155,14 @@
     }
   }}
 />
+
+<span
+  class="sr-only"
+  role="status"
+  aria-live="polite"
+  aria-atomic="true"
+  data-testid="adventure-journal-live-status">{announcement}</span
+>
 
 <button
   bind:this={triggerButton}
