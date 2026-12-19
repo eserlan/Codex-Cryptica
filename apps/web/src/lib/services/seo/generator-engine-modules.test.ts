@@ -755,7 +755,7 @@ describe("generator engine modules", () => {
         scale: "One-Shot (Single Session)",
         onProgress,
       });
-      expect(runModel).toHaveBeenCalledTimes(5);
+      expect(runModel).toHaveBeenCalledTimes(4);
       expect(output.title).toBe("The Copper Ledger");
       expect(
         onProgress.mock.calls
@@ -778,7 +778,7 @@ describe("generator engine modules", () => {
 
       expect(logger).toHaveBeenCalledWith(
         "[Generator] staged adventure run",
-        expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
+        expect.objectContaining({ outcome: "staged", aiCalls: 4 }),
       );
       expect(JSON.stringify(logger.mock.calls)).not.toContain("Copper");
       logger.mockRestore();
@@ -795,8 +795,8 @@ describe("generator engine modules", () => {
         scale: "One-Shot (Single Session)",
       });
 
-      // The invalid stage response is retried before the one-pass route repairs its output.
-      expect(runModel).toHaveBeenCalledTimes(5);
+      // The three staged requests are followed by the one-pass fallback.
+      expect(runModel).toHaveBeenCalledTimes(4);
       expect(output.title).toBe("The Missing Courier");
     });
 
