@@ -3,10 +3,11 @@
   import { safeJsonLd } from "#lib/utils/json-ld.js";
   import SeoHead from "#lib/components/seo/SeoHead.svelte";
   import {
+    GENERATOR_CATALOGUE,
     generatorPath,
+    generatorSearchText,
     groupGeneratorCatalogue,
     searchByWords,
-    searchGeneratorCatalogue,
   } from "#lib/content/generator-catalogue.js";
 
   const cleanBase = basePath();
@@ -146,18 +147,24 @@
     },
   ];
 
-  let searchQuery = $state("");
-  const searchResults = $derived(
-    searchGeneratorCatalogue(searchQuery).map((entry) => ({
+  // Generators and hubs are ranked together, so a label match on either
+  // comes before a summary-only match.
+  const searchable = [
+    ...GENERATOR_CATALOGUE.map((entry) => ({
       href: generatorPath(entry.slug),
       label: entry.label,
       summary: entry.summary,
       icon: entry.icon,
+      searchText: generatorSearchText(entry),
     })),
+    ...themeHubs.map((hub) => ({ ...hub, searchText: "" })),
+  ];
+  let searchQuery = $state("");
+  const searchResults = $derived(
+    searchByWords(searchQuery, searchable, (item) => item.searchText),
   );
-  const hubResults = $derived(searchByWords(searchQuery, themeHubs));
   const isSearching = $derived(searchQuery.trim().length > 0);
-  const resultCount = $derived(searchResults.length + hubResults.length);
+  const resultCount = $derived(searchResults.length);
   const resultCountLabel = $derived(
     resultCount === 1 ? "1 result" : `${resultCount} results`,
   );
@@ -329,7 +336,7 @@
         </h2>
         {#if resultCount > 0}
           <ul class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            {#each [...searchResults, ...hubResults] as gen (gen.href)}
+            {#each searchResults as gen (gen.href)}
               <li>{@render card(gen)}</li>
             {/each}
           </ul>

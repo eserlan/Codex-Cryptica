@@ -568,20 +568,13 @@ export function searchByWords<T extends { label: string; summary: string }>(
   return [...labelHits, ...otherHits];
 }
 
-/** Catalogue entries matching `query`, also by category label and slug. */
-export function searchGeneratorCatalogue(
-  query: string,
-  catalogue: readonly GeneratorCatalogueEntry[] = GENERATOR_CATALOGUE,
-): GeneratorCatalogueEntry[] {
-  const categoryLabels = new Map<string, string>(
-    GENERATOR_CATEGORIES.map((category) => [category.id, category.label]),
-  );
-  return searchByWords(
-    query,
-    catalogue,
-    (entry) =>
-      `${categoryLabels.get(entry.category) ?? ""} ${entry.slug.replaceAll("-", " ")}`,
-  );
+const CATEGORY_LABELS = new Map<string, string>(
+  GENERATOR_CATEGORIES.map((category) => [category.id, category.label]),
+);
+
+/** Extra search text for a catalogue entry: its category label and slug. */
+export function generatorSearchText(entry: GeneratorCatalogueEntry): string {
+  return `${CATEGORY_LABELS.get(entry.category) ?? ""} ${entry.slug.replaceAll("-", " ")}`;
 }
 
 type RelatedLink = { href: string; label: string };

@@ -108,17 +108,26 @@ describe("Generator search", () => {
     );
     expect(results?.querySelector('a[href="/generators/tavern"]')).toBeTruthy();
     expect(
-      container.querySelector('nav[aria-label="Generator categories"]')?.hidden,
+      container
+        .querySelector('nav[aria-label="Generator categories"]')
+        ?.hasAttribute("hidden"),
     ).toBe(true);
     expect(container.querySelector("#theme-hubs")?.hasAttribute("hidden")).toBe(
       true,
     );
   });
 
-  it("finds theme hubs as well as generators", async () => {
+  it("finds theme hubs and ranks label matches first across both", async () => {
     const { container } = await search("pirate");
     const results = container.querySelector(
       'section[aria-labelledby="search-results-heading"]',
+    );
+    const hrefs = [...(results?.querySelectorAll("a") ?? [])].map((a) =>
+      a.getAttribute("href"),
+    );
+    // "Pirate Hub" matches on its label; Ship Generator only on its summary.
+    expect(hrefs.indexOf("/generators/pirate")).toBeLessThan(
+      hrefs.indexOf("/generators/ship-generator"),
     );
 
     expect(results?.querySelector('a[href="/generators/pirate"]')).toBeTruthy();

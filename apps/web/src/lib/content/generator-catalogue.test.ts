@@ -5,7 +5,8 @@ import {
   GENERATOR_CATALOGUE,
   GENERATOR_CATEGORIES,
   groupGeneratorCatalogue,
-  searchGeneratorCatalogue,
+  generatorSearchText,
+  searchByWords,
   withCategoryRelatedLinks,
   type GeneratorCatalogueEntry,
 } from "./generator-catalogue";
@@ -90,7 +91,12 @@ describe("withCategoryRelatedLinks", () => {
   });
 });
 
-describe("searchGeneratorCatalogue", () => {
+const searchGeneratorCatalogue = (
+  query: string,
+  catalogue: readonly GeneratorCatalogueEntry[] = GENERATOR_CATALOGUE,
+) => searchByWords(query, catalogue, generatorSearchText);
+
+describe("generator search", () => {
   const fixture = [
     {
       slug: "npc",
