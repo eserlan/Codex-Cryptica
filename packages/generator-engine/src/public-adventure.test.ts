@@ -829,6 +829,54 @@ describe("campaign context", () => {
   });
 });
 
+describe("one-pass dilemma cap (#6080)", () => {
+  const withDilemmas = (count: number) => {
+    const base = JSON.parse(VALID_AI_RESPONSE);
+    let given = 0;
+    const mark = (entry: Record<string, unknown>) => ({
+      ...entry,
+      dilemma: given++ < count ? `Choice ${given}` : "",
+    });
+    return JSON.stringify({
+      ...base,
+      keyLocations: (base.keyLocations ?? []).map(mark),
+      npcs: (base.npcs ?? []).map(mark),
+    });
+  };
+  const dilemmasIn = (r: { output: { content: string; lore?: string } }) =>
+    (
+      `${r.output.content}\n${r.output.lore ?? ""}`.match(
+        /\*\*Dilemma:\*\*/g,
+      ) ?? []
+    ).length;
+
+  it("asks for at most three dilemmas in the one-pass system rules", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain(
+      "Give a Dilemma to at most 3 locations or NPCs in total",
+    );
+    expect(prompt.systemInstruction).not.toContain("Leverage, and Dilemma");
+  });
+
+  it("trims a reply over the cap to the first three dilemmas", () => {
+    const over = parseAdventureResponseDetailed(withDilemmas(6), {
+      genre: "Fantasy",
+    });
+    expect(over.rejected).toBe(false);
+    expect(dilemmasIn(over)).toBe(3);
+    expect(over.output.content).toContain("Choice 1");
+    expect(over.output.content).not.toContain("Choice 4");
+    expect(over.problems.some((p) => p.includes("dilemmas"))).toBe(false);
+  });
+
+  it("still reports a reply with no dilemmas", () => {
+    const none = parseAdventureResponseDetailed(withDilemmas(0), {
+      genre: "Fantasy",
+    });
+    expect(none.problems.some((p) => p.includes("(got 0)"))).toBe(true);
+  });
+});
+
 describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
   it("builds graph-first local adventures with valid invariants across all three scales", () => {
     for (const scale of adventureConfig.scales) {
