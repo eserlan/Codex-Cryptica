@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { ProvisionalFact } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { batchFilterPromotableFacts } from "#lib/services/adventure/adventure-provisional-fact-creator.js";
@@ -93,6 +93,19 @@
     } else {
       journalState.markSeen(sessionId, "recap", recapIds);
     }
+  });
+
+  // The phone header unmounts the Journal at the breakpoint; if it was open,
+  // hand focus to the tools button that survives, not the removed trigger.
+  onDestroy(() => {
+    if (!expanded) return;
+    void tick().then(() => {
+      if (!document.activeElement || document.activeElement === document.body) {
+        document
+          .querySelector<HTMLElement>('[data-testid="adventure-tools-button"]')
+          ?.focus();
+      }
+    });
   });
 
   function tabId(tab: JournalTab): string {

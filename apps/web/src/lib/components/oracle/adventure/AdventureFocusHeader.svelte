@@ -170,6 +170,7 @@
       {/if}
       <button
         bind:this={toolsButton}
+        data-testid="adventure-tools-button"
         class="relative flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text/75 px-2 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:min-h-12 sm:px-3"
         type="button"
         aria-label={phone ? phoneToolsLabel : "Adventure tools"}

@@ -1168,6 +1168,39 @@ describe("AdventureFocusPlay", () => {
         }),
       ).toBeTruthy();
     });
+    it("keeps keyboard focus on a surviving control when the breakpoint closes the Journal", async () => {
+      window.localStorage.setItem(
+        "codex-adventure-journal:adventure-1",
+        JSON.stringify({
+          tab: "discoveries",
+          seen: { discoveries: [], situation: [], recap: [] },
+        }),
+      );
+      let phoneNow = true;
+      const listeners: Array<(e: { matches: boolean }) => void> = [];
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        get matches() {
+          return phoneNow && query.includes("639px");
+        },
+        media: query,
+        addEventListener: (_: string, fn: any) => listeners.push(fn),
+        removeEventListener: vi.fn(),
+      })) as any;
+      render(AdventureFocusPlay, { props: props({ manager: manager() }) });
+      await fireEvent.click(screen.getByTestId("adventure-journal-trigger"));
+      expect(screen.getByRole("dialog", { name: "Journal" })).toBeTruthy();
+
+      phoneNow = false;
+      listeners.forEach((fn) => fn({ matches: false }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Journal" })).toBeNull(),
+      );
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByTestId("adventure-tools-button"),
+        ),
+      );
+    });
     it("keeps unseen updates on unread tabs and announces only read-only state", async () => {
       const m = manager();
       seedRecapSeen(m);
