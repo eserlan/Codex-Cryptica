@@ -133,6 +133,60 @@ describe("validateSkeleton", () => {
   });
 });
 
+describe("midpoint foreshadowing", () => {
+  it("needs the clues to support different conclusions", () => {
+    const s = loop();
+    for (const c of s.clues) c.foreshadowsMidpoint = false;
+    const k1 = s.clues.filter((c) => c.supports === "k1");
+    k1[0]!.foreshadowsMidpoint = true;
+    k1[1]!.foreshadowsMidpoint = true;
+    expect(codes(s)).toContain("midpoint-foreshadow");
+  });
+
+  it("repairs by marking a clue for another conclusion", () => {
+    const s = loop();
+    for (const c of s.clues) c.foreshadowsMidpoint = false;
+    const k1 = s.clues.filter((c) => c.supports === "k1");
+    k1[0]!.foreshadowsMidpoint = true;
+    k1[1]!.foreshadowsMidpoint = true;
+    const result = repairSkeleton(s, "short-arc");
+    expect(result.ok).toBe(true);
+    const marked = result.skeleton.clues.filter((c) => c.foreshadowsMidpoint);
+    expect(new Set(marked.map((c) => c.supports)).size).toBeGreaterThan(1);
+  });
+});
+
+describe("Campaign Arc clue depth", () => {
+  const campaign = () =>
+    buildSkeleton("clue-web", "campaign-arc", seeded(1), { locations: 5 });
+
+  it("builds three clues at three places for each conclusion", () => {
+    const s = campaign();
+    for (const k of s.conclusions) {
+      const clues = s.clues.filter((c) => c.supports === k.id);
+      expect(new Set(clues.map((c) => c.at)).size).toBe(3);
+    }
+    expect(codes(s, "campaign-arc")).toEqual([]);
+  });
+
+  it("rejects a conclusion with only two clues at campaign scale", () => {
+    const s = campaign();
+    s.clues = s.clues.filter((c) => c.id !== "c3");
+    expect(codes(s, "campaign-arc")).toContain("thin-conclusion");
+    expect(codes(s, "short-arc")).not.toContain("thin-conclusion");
+  });
+
+  it("repairs a thin conclusion up to three clues", () => {
+    const s = campaign();
+    s.clues = s.clues.filter((c) => c.id !== "c3");
+    const result = repairSkeleton(s, "campaign-arc");
+    expect(result.ok).toBe(true);
+    expect(
+      result.skeleton.clues.filter((c) => c.supports === "k1"),
+    ).toHaveLength(3);
+  });
+});
+
 describe("repairSkeleton", () => {
   function repaired(
     s: Skeleton,
