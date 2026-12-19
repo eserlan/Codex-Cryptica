@@ -25,14 +25,39 @@ function adventureResponse(title: string) {
     hiddenTruth: "The magistrate ordered the courier intercepted.",
     midpointTurn: "Rival agents seal the market gates.",
     keyLocations: [
-      "The crowded Copper Market, where the courier was last seen.",
       {
         name: "Copper Market",
+        title: "Copper Market",
+        text: "A crowded bazaar where the courier was last seen.",
+        isEntry: true,
+        connectsTo: ["South Archive", "Old Wharf"],
         description: "A crowded bazaar.",
         role: "Search site",
         relation: "The courier was last seen here.",
         leverage: "A stallholder saw the courier leave.",
         dilemma: "Question the stallholder or search the locked stalls.",
+      },
+      {
+        name: "South Archive",
+        title: "South Archive",
+        text: "A cramped records room containing the gate ledger.",
+        connectsTo: ["Old Wharf"],
+        description: "A cramped records room.",
+        role: "Evidence site",
+        relation: "The gate ledger is hidden here.",
+        leverage: "The ledger shows who sealed the market.",
+        dilemma: "Copy the ledger or expose the archivist.",
+      },
+      {
+        name: "Old Wharf",
+        title: "Old Wharf",
+        text: "A locked waterfront gatehouse.",
+        connectsTo: [],
+        description: "A locked waterfront gatehouse.",
+        role: "Climax site",
+        relation: "Rival agents gather here.",
+        leverage: "The gate controls access to the market.",
+        dilemma: "Open the gates or trap the agents inside.",
       },
     ],
     npcs: [
@@ -47,8 +72,49 @@ function adventureResponse(title: string) {
       },
     ],
     threats: ["A rival crew is searching the market."],
-    discoveries: ["The courier left a coded note."],
+    discoveries: [
+      {
+        title: "Coded note",
+        text: "The courier left a coded note pointing to the sealed market gates.",
+        foundAt: ["Copper Market"],
+        opens: "Old Wharf",
+        foreshadowsMidpoint: true,
+      },
+      {
+        title: "Gate ledger",
+        text: "A second record shows rival agents preparing to seal the gates.",
+        foundAt: ["South Archive"],
+        opens: "Old Wharf",
+        foreshadowsMidpoint: true,
+      },
+    ],
     complications: ["The market closes at sunset."],
+    escalationBeats: [
+      {
+        phase: "Act I",
+        trigger: "The courier vanishes.",
+        consequence: "The market gates begin closing.",
+      },
+      {
+        phase: "Act II",
+        trigger: "The ledger is found.",
+        consequence: "Rival agents move on the wharf.",
+      },
+      {
+        phase: "Act III",
+        trigger: "The gates seal.",
+        consequence: "The party must confront the agents.",
+      },
+    ],
+    climaxSetPieces: [
+      {
+        title: "The Sealed Gate",
+        location: "Old Wharf",
+        situation: "Rival agents corner the courier at the gatehouse.",
+        dynamicElements: "The flood gates rise with the tide.",
+        stakes: "Who controls the sealed market.",
+      },
+    ],
     rewards: ["The magistrate offers a favour."],
     outcomes: ["The ledger reaches the magistrate."],
     hooks: ["A stranger asks about the missing courier."],
@@ -141,7 +207,11 @@ describe("generator engine modules", () => {
       name: "adventure",
       generate: (engine: GeneratorEngineSpecialized) =>
         // These cases cover the one-pass baseline route.
-        engine.generateAdventure({ useAI: true, staged: false }),
+        engine.generateAdventure({
+          useAI: true,
+          staged: false,
+          scale: "One-Shot (Single Session)",
+        }),
       clean: adventureResponse("The Missing Courier"),
       incomplete: adventureResponse("The First Courier").replace(
         '"throughline":"Find the courier before the factions do.",',
@@ -195,18 +265,47 @@ describe("generator engine modules", () => {
       base.keyLocations = [
         {
           name: "Copper Market",
+          title: "Copper Market",
+          text: "A crowded bazaar.",
           isEntry: true,
-          connectsTo: connected ? ["Sunken Vault"] : [],
+          connectsTo: connected ? ["Sunken Vault", "Old Pier"] : [],
           description: "A crowded bazaar.",
           dilemma: "Question stallholders or search alleys.",
         },
         {
           name: "Sunken Vault",
-          connectsTo: [],
+          title: "Sunken Vault",
+          text: "A flooded archive.",
+          connectsTo: ["Old Pier"],
           description: "Flooded archive.",
           dilemma: "Flood the seal or preserve the ink.",
         },
+        {
+          name: "Old Pier",
+          title: "Old Pier",
+          text: "A narrow pier at the sealed harbour gate.",
+          connectsTo: [],
+          description: "A narrow pier at the sealed harbour gate.",
+          dilemma: "Cut the moorings or hold the gate.",
+        },
       ];
+      base.discoveries = [
+        {
+          title: "Market Ledger",
+          text: "The ledger identifies the vault route.",
+          foundAt: ["Copper Market"],
+          opens: "Sunken Vault",
+          foreshadowsMidpoint: true,
+        },
+        {
+          title: "Flood Chart",
+          text: "The chart reveals the route to the pier.",
+          foundAt: ["Sunken Vault"],
+          opens: "Old Pier",
+          foreshadowsMidpoint: true,
+        },
+      ];
+      base.climaxSetPieces[0].location = "Old Pier";
       return JSON.stringify(base);
     }
 
@@ -388,9 +487,15 @@ describe("generator engine modules", () => {
   describe("staged adventure generation", () => {
     const location = (
       name: string,
-      extra: { isEntry?: boolean; connectsTo?: string[] } = {},
+      extra: {
+        act?: number;
+        connectsTo?: string[];
+        dilemma?: string;
+        isEntry?: boolean;
+      } = {},
     ) => ({
       name,
+      act: extra.act ?? 1,
       isEntry: extra.isEntry ?? false,
       connectsTo: extra.connectsTo ?? [],
       gatedBy: "",
@@ -399,7 +504,7 @@ describe("generator engine modules", () => {
       role: "r",
       relation: "rel",
       leverage: "l",
-      dilemma: "Speed or stealth.",
+      dilemma: extra.dilemma ?? "",
     });
     const npc = (name: string, operatesAt: string, opposes: string) => ({
       name,
@@ -412,7 +517,7 @@ describe("generator engine modules", () => {
       goal: "Get paid",
       secret: "s",
       leverage: "l",
-      dilemma: "Trust or betray.",
+      dilemma: "",
     });
     const item = (title: string) => ({
       title,
@@ -424,9 +529,16 @@ describe("generator engine modules", () => {
       if (message.includes("FINAL CHECK: adventure consistency")) {
         return {
           checks: Object.fromEntries(
-            ["antagonist", "causality", "resolution", "timeline", "agency"].map(
-              (id) => [id, { ok: true, problem: "" }],
-            ),
+            [
+              "antagonist",
+              "causality",
+              "resolution",
+              "timeline",
+              "agency",
+              "repetition",
+              "continuity",
+              "redundancy",
+            ].map((id) => [id, { ok: true, problem: "" }]),
           ),
           revisions: [],
         };
@@ -446,20 +558,23 @@ describe("generator engine modules", () => {
           ],
         };
       }
-      const isCampaign = message.includes("Campaign Arc");
+      const isCampaign = /Scale: Campaign Arc\b/.test(message);
       if (message.includes("STAGE 2 OF 3")) {
         if (isCampaign) {
           return {
             keyLocations: [
               location("Copper Market", {
+                act: 1,
                 isEntry: true,
+                dilemma: "Question the stallholder or search the stalls.",
                 connectsTo: ["Salt Stair", "Bell Wharf"],
               }),
               location("Salt Stair", {
+                act: 2,
                 connectsTo: ["Bell Wharf", "Iron Vault"],
               }),
-              location("Bell Wharf", { connectsTo: ["Iron Vault"] }),
-              location("Iron Vault", { connectsTo: [] }),
+              location("Bell Wharf", { act: 3, connectsTo: ["Iron Vault"] }),
+              location("Iron Vault", { act: 4, connectsTo: [] }),
             ],
             npcs: [
               npc("Mara Venn", "Copper Market", "Iko Brand"),
@@ -473,11 +588,13 @@ describe("generator engine modules", () => {
         return {
           keyLocations: [
             location("Copper Market", {
+              act: 1,
               isEntry: true,
+              dilemma: "Question the stallholder or search the stalls.",
               connectsTo: ["Salt Stair", "Bell Wharf"],
             }),
-            location("Salt Stair", { connectsTo: ["Bell Wharf"] }),
-            location("Bell Wharf", { connectsTo: [] }),
+            location("Salt Stair", { act: 2, connectsTo: ["Bell Wharf"] }),
+            location("Bell Wharf", { act: 3, connectsTo: [] }),
           ],
           npcs: [
             npc("Mara Venn", "Copper Market", "Iko Brand"),
@@ -492,8 +609,14 @@ describe("generator engine modules", () => {
           ...item("Coded Note"),
           foundAt: ["Copper Market"],
           opens: targetSite,
+          foreshadowsMidpoint: true,
         },
-        { ...item("Torn Map"), foundAt: ["Salt Stair"], opens: targetSite },
+        {
+          ...item("Torn Map"),
+          foundAt: ["Salt Stair"],
+          opens: targetSite,
+          foreshadowsMidpoint: true,
+        },
         {
           ...item("Dock Seal"),
           foundAt: ["Copper Market"],
@@ -629,10 +752,10 @@ describe("generator engine modules", () => {
 
       const output = await engine.generateAdventure({
         useAI: true,
+        scale: "One-Shot (Single Session)",
         onProgress,
       });
-
-      expect(runModel).toHaveBeenCalledTimes(4);
+      expect(runModel).toHaveBeenCalledTimes(5);
       expect(output.title).toBe("The Copper Ledger");
       expect(
         onProgress.mock.calls
@@ -648,11 +771,14 @@ describe("generator engine modules", () => {
       );
       const logger = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-      await engine.generateAdventure({ useAI: true });
+      await engine.generateAdventure({
+        useAI: true,
+        scale: "One-Shot (Single Session)",
+      });
 
       expect(logger).toHaveBeenCalledWith(
         "[Generator] staged adventure run",
-        expect.objectContaining({ outcome: "staged", aiCalls: 4 }),
+        expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
       );
       expect(JSON.stringify(logger.mock.calls)).not.toContain("Copper");
       logger.mockRestore();
@@ -664,10 +790,13 @@ describe("generator engine modules", () => {
         adventureResponse("The Missing Courier"),
       );
 
-      const output = await engine.generateAdventure({ useAI: true });
+      const output = await engine.generateAdventure({
+        useAI: true,
+        scale: "One-Shot (Single Session)",
+      });
 
-      // Stage 1 passes, stage 2 fails twice (one NPC), then the one-pass call.
-      expect(runModel).toHaveBeenCalledTimes(4);
+      // The invalid stage response is retried before the one-pass route repairs its output.
+      expect(runModel).toHaveBeenCalledTimes(5);
       expect(output.title).toBe("The Missing Courier");
     });
 
