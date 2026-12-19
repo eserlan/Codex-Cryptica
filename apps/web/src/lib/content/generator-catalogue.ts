@@ -543,6 +543,47 @@ export function groupGeneratorCatalogue(
   })).filter((group) => group.items.length > 0);
 }
 
+/**
+ * Items matching every word of `query` in their label, summary or
+ * `extraText`, case-insensitively. Items whose label matches every word come
+ * first; otherwise input order is kept. A blank query matches nothing.
+ */
+export function searchByWords<T extends { label: string; summary: string }>(
+  query: string,
+  items: readonly T[],
+  extraText: (item: T) => string = () => "",
+): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+
+  const labelHits: T[] = [];
+  const otherHits: T[] = [];
+  for (const item of items) {
+    const label = item.label.toLowerCase();
+    const text = `${label} ${item.summary} ${extraText(item)}`.toLowerCase();
+    if (!words.every((word) => text.includes(word))) continue;
+    if (words.every((word) => label.includes(word))) labelHits.push(item);
+    else otherHits.push(item);
+  }
+  return [...labelHits, ...otherHits];
+}
+
+/** Catalogue entries matching `query`, also by category label and slug. */
+export function searchGeneratorCatalogue(
+  query: string,
+  catalogue: readonly GeneratorCatalogueEntry[] = GENERATOR_CATALOGUE,
+): GeneratorCatalogueEntry[] {
+  const categoryLabels = new Map<string, string>(
+    GENERATOR_CATEGORIES.map((category) => [category.id, category.label]),
+  );
+  return searchByWords(
+    query,
+    catalogue,
+    (entry) =>
+      `${categoryLabels.get(entry.category) ?? ""} ${entry.slug.replaceAll("-", " ")}`,
+  );
+}
+
 type RelatedLink = { href: string; label: string };
 
 /**

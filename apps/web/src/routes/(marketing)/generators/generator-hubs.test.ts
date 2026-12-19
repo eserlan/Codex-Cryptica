@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import Page from "./+page.svelte";
 import { HUB_THEME_SLUGS } from "#lib/content/hub-themes.js";
@@ -86,5 +86,80 @@ describe("Generator index structure", () => {
         expect(href).toMatch(/^\/generators\/[a-z0-9-]+$/);
       }
     }
+  });
+});
+
+describe("Generator search", () => {
+  const search = async (query: string) => {
+    const view = render(Page);
+    const input = screen.getByRole("searchbox", { name: "Search generators" });
+    await fireEvent.input(input, { target: { value: query } });
+    return view;
+  };
+
+  it("shows matching generators and hides the browse sections", async () => {
+    const { container } = await search("tavern");
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: /results?$/i }),
+    ).toBeTruthy();
+    const results = container.querySelector(
+      'section[aria-labelledby="search-results-heading"]',
+    );
+    expect(results?.querySelector('a[href="/generators/tavern"]')).toBeTruthy();
+    expect(
+      container.querySelector('nav[aria-label="Generator categories"]')?.hidden,
+    ).toBe(true);
+    expect(container.querySelector("#theme-hubs")?.hasAttribute("hidden")).toBe(
+      true,
+    );
+  });
+
+  it("finds theme hubs as well as generators", async () => {
+    const { container } = await search("pirate");
+    const results = container.querySelector(
+      'section[aria-labelledby="search-results-heading"]',
+    );
+
+    expect(results?.querySelector('a[href="/generators/pirate"]')).toBeTruthy();
+    expect(
+      results?.querySelector('a[href="/generators/ship-generator"]'),
+    ).toBeTruthy();
+  });
+
+  it("shows an empty state and restores everything when cleared", async () => {
+    const { container } = await search("zzzz-no-such-generator");
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "0 results" }),
+    ).toBeTruthy();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show all generators" }),
+    );
+
+    expect(
+      container.querySelector(
+        'section[aria-labelledby="search-results-heading"]',
+      ),
+    ).toBeNull();
+    expect(container.querySelector("#theme-hubs")?.hasAttribute("hidden")).toBe(
+      false,
+    );
+  });
+
+  it("keeps the full catalogue in the page before any search", () => {
+    const { container } = render(Page);
+
+    for (const entry of GENERATOR_CATALOGUE) {
+      expect(
+        container.querySelector(`a[href="/generators/${entry.slug}"]`),
+        entry.slug,
+      ).toBeTruthy();
+    }
+    expect(
+      container.querySelector(
+        'section[aria-labelledby="search-results-heading"]',
+      ),
+    ).toBeNull();
   });
 });
