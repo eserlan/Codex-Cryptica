@@ -18,6 +18,8 @@ import type { DraftCheck } from "../staged-runtime";
 import {
   type AdventureCountRange,
   type AdventureScaleProfile,
+  beatActOrderProblem,
+  MAX_CAST_DILEMMAS,
   resolveAdventureScaleProfile,
 } from "./adventure-scale";
 import {
@@ -27,7 +29,13 @@ import {
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
+  type LabelledText,
+  nearDuplicateEntries,
+} from "./adventure-content-rules";
+import {
   holderName,
+  isPartyName,
+  npcHolderName,
   opensIsDecision,
   stage3RouteProblem,
 } from "./adventure-staged-route-hints";
@@ -80,6 +88,7 @@ export function assetsOf(situation: Json): AdventureAsset[] {
       name: text(r.name),
       status: text(r.status).toLowerCase(),
       place: text(r.place),
+      // The party counts as a holder; it just needs no npcs entry.
       heldBy: holderName(text(r.heldBy)),
     };
   });
@@ -326,6 +335,26 @@ function checkStage2Graph(
   }
 }
 
+/** Dilemmas are optional per entry, capped so the few that exist matter. */
+function checkCastDilemmas(cast: Json[], hard: string[], soft: string[]) {
+  const count = cast.filter((entry) => text(entry.dilemma)).length;
+  if (count > MAX_CAST_DILEMMAS) {
+    hard.push(
+      `keep at most ${MAX_CAST_DILEMMAS} dilemmas across keyLocations and npcs (got ${count}); clear the rest to ""`,
+    );
+  } else if (count === 0 && cast.length > 0) {
+    soft.push(
+      "give at least one location or NPC a dilemma tied to the primary objective",
+    );
+  }
+}
+
+/** Beats labelled by act must run Act I, Act II, ... once each, in order. */
+function checkBeatActOrder(beats: Json[], hard: string[]) {
+  const problem = beatActOrderProblem(beats.map((b) => text(b.phase)));
+  if (problem) hard.push(problem);
+}
+
 /** Stage 2: places, people and spatial/faction subgraph. */
 export function checkCast(
   d: Json,
@@ -360,13 +389,16 @@ export function checkCast(
       }
     });
   };
-  incomplete(
-    locations,
-    "keyLocations",
-    ["name", "description", "dilemma"],
-    hard,
-  );
-  incomplete(npcs, "npcs", ["name", "role", "goal", "dilemma"], hard);
+  incomplete(locations, "keyLocations", ["name", "description"], hard);
+  incomplete(npcs, "npcs", ["name", "role", "goal"], hard);
+  checkCastDilemmas([...locations, ...npcs], hard, soft);
+  npcs.forEach((npc, i) => {
+    if (isPartyName(text(npc.name))) {
+      hard.push(
+        `npcs[${i}] "${text(npc.name)}" is the players' own group; remove it from npcs`,
+      );
+    }
+  });
 
   const locationNames = locations.map((l) => text(l.name)).filter(Boolean);
   const npcNames = npcs.map((n) => text(n.name)).filter(Boolean);
@@ -386,7 +418,8 @@ export function checkCast(
         `"${asset.name}" is at "${asset.place}", which needs its own keyLocations card with that name`,
       );
     }
-    if (asset.heldBy && !isKnownName(asset.heldBy, all)) {
+    const npcHolder = npcHolderName(asset.heldBy);
+    if (npcHolder && !isKnownName(npcHolder, all)) {
       hard.push(
         `"${asset.name}" is held by "${asset.heldBy}", who needs their own npcs entry with that name`,
       );
@@ -528,6 +561,7 @@ function checkDiscoveriesAndSetPieces(
         );
       }
     });
+    checkBeatActOrder(beats, hard);
   }
 
   const climaxes = asArray(d.climaxSetPieces).map(asRecord);
@@ -561,6 +595,70 @@ function checkDiscoveriesAndSetPieces(
   }
 }
 
+/** Lists checked on their own; beats and complications are checked together. */
+const OWN_POOL_LISTS = [
+  "threats",
+  "discoveries",
+  "rewards",
+  "outcomes",
+  "hooks",
+] as const;
+
+function labelledEntries(d: Json, list: string): LabelledText[] {
+  return asArray(d[list])
+    .map(asRecord)
+    .map((entry, i) => ({
+      label: `${list}[${i}]`,
+      text: [entry.title, entry.text, entry.trigger, entry.consequence]
+        .map(text)
+        .filter(Boolean)
+        .join(". "),
+    }));
+}
+
+/**
+ * No entry restates another in its own list, and no complication restates an
+ * escalation beat (both are mid-adventure events). Soft, so a near miss is
+ * retried but never sinks an otherwise valid stage.
+ */
+function checkRepeatedEntries(d: Json, soft: string[]): void {
+  const pools = [
+    ...OWN_POOL_LISTS.map((l) => labelledEntries(d, l)),
+    [
+      ...labelledEntries(d, "escalationBeats"),
+      ...labelledEntries(d, "complications"),
+    ],
+  ];
+  for (const pool of pools) {
+    for (const { label, repeats } of nearDuplicateEntries(pool)) {
+      soft.push(
+        `${label} restates ${repeats}: most of their words are the same. Make each entry a different event, or cut one`,
+      );
+    }
+  }
+}
+
+const isTrue = (value: unknown) =>
+  value === true || (typeof value === "string" && /^true$/i.test(value.trim()));
+
+/** The midpoint turn must be set up by at least one discovery. */
+function checkMidpointClue(
+  d: Json,
+  stageContext: Stage3GraphContext | undefined,
+  soft: string[],
+): void {
+  const midpoint = text(stageContext?.situation.midpointTurn);
+  if (!midpoint) return;
+  const discoveries = asArray(d.discoveries).map(asRecord);
+  if (discoveries.length === 0) return;
+  if (discoveries.some((entry) => isTrue(entry.foreshadowsMidpoint))) return;
+  soft.push(
+    // Name the field, not its text: the midpoint is model output and is
+    // already in the established context Stage 3 receives.
+    'make at least one discovery lead to or foreshadow the established "midpointTurn" and set its "foreshadowsMidpoint" to true',
+  );
+}
+
 /** Stage 3: consequences, escalation, climax crucible & full graph invariants. */
 export function checkConsequences(
   d: Json,
@@ -581,6 +679,8 @@ export function checkConsequences(
     hard,
     soft,
   );
+  checkRepeatedEntries(d, soft);
+  checkMidpointClue(d, stageContext, soft);
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {

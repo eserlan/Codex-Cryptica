@@ -1,7 +1,7 @@
 import { describe, test, expect } from "vitest";
 import type { ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
-import { selectIllustration } from "../src/library";
+import { selectFallbackCover, selectIllustration } from "../src/library";
 
 const tavern = { type: "location", title: "River Tavern" };
 const npcFixture = seedArtwork.find((asset) => asset.type === "npc")!;
@@ -424,4 +424,46 @@ describe("selectIllustration adventure covers (#6072)", () => {
       expect(cover(type, ["looming dread", "whispered bargains"])).toBeNull();
     },
   );
+});
+
+describe("selectFallbackCover (#6092)", () => {
+  test("picks a wide atmosphere image for the theme's genre", () => {
+    const cover = selectFallbackCover(
+      seedArtwork,
+      "fantasy",
+      "The Bell Beneath the Crown",
+    );
+    expect(cover?.type).toBe("atmosphere");
+    expect(cover?.genres).toContain("fantasy");
+    expect(cover!.variants.display.width).toBeGreaterThan(
+      cover!.variants.display.height,
+    );
+  });
+
+  test("is stable for a title and independent of catalogue order", () => {
+    const a = selectFallbackCover(seedArtwork, "fantasy", "Saltspire");
+    const b = selectFallbackCover(
+      [...seedArtwork].reverse(),
+      "fantasy",
+      "Saltspire",
+    );
+    expect(a?.id).toBe(b?.id);
+  });
+
+  test("falls back to neutral when the genre has no atmosphere, and to null when none exist", () => {
+    const noFantasy = seedArtwork.filter(
+      (asset) =>
+        !(asset.type === "atmosphere" && asset.genres.includes("fantasy")),
+    );
+    expect(selectFallbackCover(noFantasy, "fantasy", "x")?.genres).toContain(
+      "neutral",
+    );
+    expect(
+      selectFallbackCover(
+        seedArtwork.filter((asset) => asset.type !== "atmosphere"),
+        "fantasy",
+        "x",
+      ),
+    ).toBeNull();
+  });
 });

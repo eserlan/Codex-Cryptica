@@ -166,9 +166,13 @@ export function buildLocalAdventurePlan(
         leverage: isCrucible
           ? `Turn ${name}'s central mechanism against rival forces`
           : `Secure allies, intelligence, or an unguarded route toward ${crucibleName}`,
-        dilemma: isCrucible
-          ? `Commit everything to stabilize ${name} or sacrifice the site to stop your rivals`
-          : `Push straight toward ${crucibleName} under fire or spend time securing ${name} first`,
+        // Dilemmas are capped across the cast (#6080): the crucible and the
+        // first two NPCs carry them.
+        ...(isCrucible
+          ? {
+              dilemma: `Commit everything to stabilize ${name} or sacrifice the site to stop your rivals`,
+            }
+          : {}),
       };
     },
   );
@@ -203,7 +207,11 @@ export function buildLocalAdventurePlan(
       tactic: `Mobilizes agents around ${operatesAt} to undercut ${opposes || "rivals"}`,
       secret: `Quietly holds leverage over access to ${crucibleName}`,
       leverage: `Offer protection at ${operatesAt} or threaten their grip on ${crucibleName}`,
-      dilemma: `Back ${name}'s agenda for immediate access or expose them and trigger open retaliation`,
+      ...(idx < 2
+        ? {
+            dilemma: `Back ${name}'s agenda for immediate access or expose them and trigger open retaliation`,
+          }
+        : {}),
     };
   });
 
@@ -291,12 +299,8 @@ export function buildLocalAdventurePlan(
   const hooks = pickRandomItems(tables.hooks, profile.hooks.target, rng);
 
   // 5. Escalation Beats & Climax Set-Pieces
-  const beatPhases =
-    profile.id === "campaign-arc"
-      ? ["Act I", "Act II", "Act III", "Act III Turn", "Act IV"]
-      : profile.id === "short-arc"
-        ? ["Act I", "Act II", "Act II Turn", "Act III"]
-        : ["Beat 1", "Beat 2", "Beat 3"];
+  // One beat per act (#6080).
+  const beatPhases = ["Act I", "Act II", "Act III", "Act IV"];
   const escalationBeats: RenderedEscalationBeat[] = Array.from(
     { length: profile.escalationBeats.target },
     (_, idx) => ({

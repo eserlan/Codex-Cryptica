@@ -2751,7 +2751,8 @@ describe("staged adventure generation", () => {
     role: "r",
     relation: "rel",
     leverage: "l",
-    dilemma: "Speed or stealth.",
+    // Dilemmas are capped across the cast (#6080); the NPCs carry them.
+    dilemma: "",
   });
   const npc = (
     name: string,
@@ -2782,9 +2783,16 @@ describe("staged adventure generation", () => {
     if (message.includes("FINAL CHECK: adventure consistency")) {
       return {
         checks: Object.fromEntries(
-          ["antagonist", "causality", "resolution", "timeline", "agency"].map(
-            (id) => [id, { ok: true, problem: "" }],
-          ),
+          [
+            "antagonist",
+            "causality",
+            "resolution",
+            "timeline",
+            "agency",
+            "repetition",
+            "continuity",
+            "redundancy",
+          ].map((id) => [id, { ok: true, problem: "" }]),
         ),
         revisions: [],
       };
@@ -2837,6 +2845,7 @@ describe("staged adventure generation", () => {
           ...item("Coded Note"),
           foundAt: ["Copper Market"],
           opens: "Salt Stair",
+          foreshadowsMidpoint: true,
           involves: ["Copper Market", "Salt Stair"],
         },
         {
@@ -2858,6 +2867,12 @@ describe("staged adventure generation", () => {
           trigger: "Watch cordon tightens",
           consequence: "Iko Brand moves armed thugs onto the stairs.",
           involves: ["Iko Brand", "Copper Market"],
+        },
+        {
+          phase: "Act III",
+          trigger: "Ledger changes hands",
+          consequence: "Mara Venn and Iko Brand meet on Salt Stair.",
+          involves: ["Mara Venn", "Salt Stair"],
         },
       ],
       climaxSetPieces: [

@@ -11,8 +11,11 @@ import {
   buildActFraming,
   buildPremiseAmbitionDirectives,
   isAssetCentricPremise,
+  MAX_CAST_DILEMMAS,
 } from "./adventure-scale";
 import { buildHorizonModeDirective } from "./adventure-horizon-prompts";
+import { COLD_OPEN_RULE, THREAT_DETAIL_RULE } from "./adventure-writing-rules";
+import { STAGE3_CONTENT_RULES } from "./adventure-content-rules";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 
 type Json = Record<string, unknown>;
@@ -88,8 +91,8 @@ ${ambition}
 
 Establish only:
 - the title and a ONE-sentence throughline that governs everything else;
-- "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary;
-- "initialSituation": who set events in motion, why inaction is fatal right now, and the party's stake;
+- "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE};
+- "initialSituation": the GM's note: who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars);
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events;
 - "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act;
@@ -104,7 +107,7 @@ ${assetGuidance}`,
   "hiddenTruth": "The GM-only underlying truth beneath the crisis.",
   "midpointTurn": "The irreversible escalation or reversal at the midpoint.",
   "assets": [
-    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now", "heldBy": "the named person or faction holding it, or empty" }
+    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty" }
   ]
 }`,
   );
@@ -134,10 +137,12 @@ export function castMessage(
   - If a location is locked/gated, name the lock in "gatedBy" (and Stage 3 will place the unlocking clue BEFORE it).
 - Faction Powderkeg Rules:
   - Every NPC/faction's "operatesAt" MUST match an exact keyLocations name.
-  - Every NPC/faction's "opposes" MUST match another NPC/faction's exact name, forming at least ${profile.minDistinctAgendas} distinct agendas${profile.id !== "one-shot" ? " and a connected 3-actor opposition web" : ""}.
+  - Give at least ${profile.minDistinctAgendas} distinct agendas. Set "opposes" to another NPC/faction's exact name only where their agenda or goal is in a real conflict with that one; otherwise leave it "". The real conflicts must still connect ${profile.id !== "one-shot" ? "at least 3 actors into one opposition web" : "at least 2 actors"}.
+  - The party (the players' characters) is never an npcs entry.
 - Asset Custody (if Stage 1 assets is non-empty):
-  - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name.
-- Table Craft: give every location an interactive "hazard", "leverage", and legitimate "dilemma"; give every NPC an active "tactic", "secret", "leverage", and legitimate "dilemma".
+  - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name, unless it is "the party".
+- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage".
+- Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "".
 - Visual Cues: each location's "visualCues" describe only what the place looks like (terrain, architecture, light, weather) and never name a person or place.`,
     `{
   "keyLocations": [
@@ -199,16 +204,19 @@ ${buildActFraming(profile)}${horizonNote}
   - A discovery is a route: the party travels from where it is found to the location its "opens" names. So reach the climax location from two different places, either through two separate "connectsTo" links already established above or by adding discoveries found at two different locations whose "opens" is the climax location's exact name. Every established location also needs a way in, by a link or by a discovery that opens it.
 - If the primary objective carries a clock, threats or complications must use it.
 - Complications add decisions, costs or shifted relationships, not just difficulty.
-- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.`,
+- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.
+- Content Rules:
+${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
+  - Set "foreshadowsMidpoint": true on the discovery (or discoveries) that lead to the established midpointTurn, and false on the rest.`,
     `{
-  "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party", "escalates": "How this worsens if unchecked", "involves": [""] }],
-  "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "involves": [""] }],
+  "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],
+  "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "foreshadowsMidpoint": false, "involves": [""] }],
   "escalationBeats": [{ "phase": "Act / Beat label", "trigger": "What triggers this shift", "consequence": "How the situation escalates", "involves": [""] }],
   "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],
   "complications": [{ "title": "", "text": "1-2 sentences", "involves": [""] }],
   "rewards": [{ "title": "", "text": "1 sentence, proportionate to the stakes", "involves": [""] }],
   "outcomes": [{ "title": "", "text": "2-3 sentences: a different world end-state", "involves": [""] }],
-  "hooks": [{ "title": "", "text": "1-2 sentences: why a particular party would engage", "involves": [""] }]
+  "hooks": [{ "title": "", "text": "1-2 sentences: why a particular party would engage, consistent with the cold open", "involves": [""] }]
 }`,
   );
 }

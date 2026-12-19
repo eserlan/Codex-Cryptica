@@ -1,0 +1,101 @@
+/**
+ * Stage 3 content rules for generated adventures (#6080, PR 2): core
+ * dilemmas, a midpoint that grows out of the clues, no repeated events,
+ * hooks that agree with the cold open, and journeys that cost something.
+ *
+ * The rule texts are shared by the staged Stage 3 prompt and the one-pass
+ * system rules; the checks are deterministic and feed the stage retries.
+ */
+
+/** The main choices weigh the primary objective against a real cost. */
+export const CORE_DILEMMA_RULE =
+  "Core dilemmas: the adventure's main choices must tie back to the primary objective. Every complication that forces a choice puts the primary objective on one side and a real cost on the other. Do not restate a dilemma already given to a location or NPC";
+
+/** The midpoint turn must be set up by what the party can find. */
+export const MIDPOINT_CLUE_RULE =
+  "Midpoint from clues: at least one discovery must lead to or foreshadow the midpoint turn, so the turn grows out of what the party has found instead of appearing from nowhere";
+
+/** Each beat, complication and outcome is its own event. */
+export const NO_REPEAT_RULE =
+  "No repetition: escalation beats, complications and outcomes must each describe a different event. Never restate the same event, fact or reveal in two entries, in the same list or across lists";
+
+/** Hooks start where the cold open already puts the party. */
+export const HOOK_COLD_OPEN_RULE =
+  "Hooks agree with the cold open: every hook must fit the situation in the cold open and the initial situation, and must not contradict how or why the party is already there";
+
+/** Moving between key locations is never free. */
+export const TRAVEL_COST_RULE =
+  "Travel costs: moving between key locations costs something (time, risk or a resource) that the pressure or clock can use. Make at least one threat or complication charge for a journey between two named locations";
+
+export const STAGE3_CONTENT_RULES = [
+  CORE_DILEMMA_RULE,
+  MIDPOINT_CLUE_RULE,
+  NO_REPEAT_RULE,
+  HOOK_COLD_OPEN_RULE,
+  TRAVEL_COST_RULE,
+] as const;
+
+/** The same rules as a numbered block for the one-pass system instruction. */
+export const ADVENTURE_CONTENT_RULES = `CONTENT RULES:
+${STAGE3_CONTENT_RULES.map((rule) => `   - ${rule}.`).join("\n")}`;
+
+/** Two entries sharing at least this share of their words restate each other. */
+export const NEAR_DUPLICATE_OVERLAP = 0.6;
+
+/** Entries with fewer distinct content words than this are too short to judge. */
+export const NEAR_DUPLICATE_MIN_WORDS = 6;
+
+const FILLER = new Set(
+  `the and but for nor not yet with from into onto upon over under than then that this these those they them their there here when where which while who whom whose what will would could should can may might must has have had was were are is been being its it's his her hers our ours your yours you about after again against before behind below between beyond during through until within without each every some any all most more less only also just very own same other another such`.split(
+    " ",
+  ),
+);
+
+/** Distinct lower-case content words, with a plural "s" dropped. */
+function contentWords(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const raw of text.toLowerCase().match(/[a-z][a-z'’-]*/g) ?? []) {
+    const word = raw.replace(/['’]s$/, "");
+    if (word.length < 3 || FILLER.has(word)) continue;
+    out.add(word.length > 4 && /[^s]s$/.test(word) ? word.slice(0, -1) : word);
+  }
+  return out;
+}
+
+/** Shared words over all distinct words (Jaccard), or 0 if either is too short. */
+export function wordOverlap(a: string, b: string): number {
+  const wa = contentWords(a);
+  const wb = contentWords(b);
+  if (
+    wa.size < NEAR_DUPLICATE_MIN_WORDS ||
+    wb.size < NEAR_DUPLICATE_MIN_WORDS
+  ) {
+    return 0;
+  }
+  let shared = 0;
+  for (const w of wa) if (wb.has(w)) shared++;
+  return shared / (wa.size + wb.size - shared);
+}
+
+export interface LabelledText {
+  label: string;
+  text: string;
+}
+
+/**
+ * Pairs of entries whose words mostly overlap: the later entry restates the
+ * earlier one. Each later entry is reported once, against its first match.
+ */
+export function nearDuplicateEntries(
+  entries: readonly LabelledText[],
+  threshold = NEAR_DUPLICATE_OVERLAP,
+): { label: string; repeats: string }[] {
+  const found: { label: string; repeats: string }[] = [];
+  entries.forEach((entry, j) => {
+    const earlier = entries
+      .slice(0, j)
+      .find((e) => wordOverlap(e.text, entry.text) >= threshold);
+    if (earlier) found.push({ label: entry.label, repeats: earlier.label });
+  });
+  return found;
+}

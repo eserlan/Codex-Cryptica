@@ -1,0 +1,144 @@
+/**
+ * Shared writing rules for generated adventures (#6081): prose a GM can run
+ * at the table rather than a strategy brief.
+ */
+
+/** Most times one distinctive word may appear across a whole adventure. */
+export const MAX_KEY_TERM_USES = 4;
+
+/** What a threat's text must give the GM, so it can be run in the moment. */
+export const THREAT_DETAIL_RULE =
+  "at least one detail a GM can run: how many, what it looks like, or what it does first";
+
+/** Read-aloud cold open: addressed to the players, nothing GM-only. */
+export const COLD_OPEN_RULE =
+  "read-aloud text for the players: second person ('you'), present tense, only what the players can see, hear and feel. No GM-only facts and no names the players have not met yet; those belong in 'initialSituation', the GM's note";
+
+export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
+   - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
+   - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
+   - Vary your vocabulary: use no distinctive word (for example a key noun such as "resonance" or "breach") more than ${MAX_KEY_TERM_USES} times in the whole adventure.
+   - Give every threat ${THREAT_DETAIL_RULE}.
+   - Do not give a person a name that restates their role (no "Bellkeeper" for a bell-keeper, no "Smith" for a smith).`;
+
+/** Common words long enough to count but never worth flagging. */
+const UNREMARKABLE = new Set(
+  `about above across after again against along among around before behind below beneath beside between beyond could during every first their there these those though through under until where which while whose within without would should other another still never always party players player character characters adventure`.split(
+    " ",
+  ),
+);
+
+const WORD = /[A-Za-z][A-Za-z'’-]*/g;
+
+/** Every string in a value, depth first. */
+function strings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const v of value) strings(v, out);
+  else if (value && typeof value === "object") {
+    for (const v of Object.values(value)) strings(v, out);
+  }
+  return out;
+}
+
+/** Lower-case form a term is counted under: possessive and plural "s" dropped. */
+function termKey(word: string): string {
+  const w = word.toLowerCase().replace(/['’]s$/, "");
+  if (w.length <= 5) return w;
+  if (/(?:ch|sh|x|ss|z)es$/.test(w)) return w.slice(0, -2);
+  return w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
+}
+
+export interface OverusedTerm {
+  term: string;
+  count: number;
+}
+
+/**
+ * Words used more than `max` times across the adventure's text, most used
+ * first. Only lower-case uses count, so names (always capitalised) are never
+ * flagged; words under five letters and common connectives are ignored.
+ */
+export function overusedTerms(
+  value: unknown,
+  max = MAX_KEY_TERM_USES,
+  limit = 8,
+): OverusedTerm[] {
+  const counts = new Map<string, number>();
+  for (const text of strings(value)) {
+    for (const word of text.match(WORD) ?? []) {
+      if (word[0] !== word[0]!.toLowerCase()) continue;
+      const key = termKey(word);
+      if (key.length < 5 || UNREMARKABLE.has(key)) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return [...counts]
+    .filter(([, count]) => count > max)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([term, count]) => ({ term, count }));
+}
+
+/** How many times the given terms appear in one text. */
+export function countTerms(text: string, terms: readonly string[]): number {
+  const wanted = new Set(terms);
+  return (text.match(WORD) ?? []).filter(
+    (word) => word[0] === word[0]!.toLowerCase() && wanted.has(termKey(word)),
+  ).length;
+}
+
+function wordPairs(phrase: string): string[] {
+  const words = phrase.split(" ");
+  return words.slice(1).map((word, i) => `${words[i]} ${word}`);
+}
+
+/** Words in a phrase that counts as a repeated fact. */
+const PHRASE_WORDS = 4;
+
+export interface RepeatedPhrase {
+  phrase: string;
+  /** How many separate fields state it. */
+  fields: number;
+}
+
+/**
+ * Four-word phrases stated in at least `minFields` separate fields, most
+ * widespread first (#6080): a sign that one fact has no single home. Each
+ * string in the value is one field; phrases made only of common words are
+ * ignored, and a phrase inside a longer listed one is not listed again.
+ */
+export function repeatedPhrases(
+  value: unknown,
+  minFields = 3,
+  limit = 5,
+): RepeatedPhrase[] {
+  const seen = new Map<string, number>();
+  for (const text of strings(value)) {
+    const words = (text.match(WORD) ?? []).map((w) =>
+      w.toLowerCase().replace(/['’]s$/, ""),
+    );
+    const inField = new Set<string>();
+    for (let i = 0; i + PHRASE_WORDS <= words.length; i += 1) {
+      const slice = words.slice(i, i + PHRASE_WORDS);
+      const content = slice.filter(
+        (w) => w.length >= 5 && !UNREMARKABLE.has(termKey(w)),
+      );
+      if (content.length >= 2) inField.add(slice.join(" "));
+    }
+    for (const phrase of inField) seen.set(phrase, (seen.get(phrase) ?? 0) + 1);
+  }
+  const listed: RepeatedPhrase[] = [];
+  const listedPairs = new Set<string>();
+  const ranked = [...seen]
+    .filter(([, fields]) => fields >= minFields)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  for (const [phrase, fields] of ranked) {
+    // Windows of one longer repeat share word pairs: list the repeat once.
+    const pairs = wordPairs(phrase);
+    if (pairs.some((pair) => listedPairs.has(pair))) continue;
+    pairs.forEach((pair) => listedPairs.add(pair));
+    listed.push({ phrase, fields });
+    if (listed.length >= limit) break;
+  }
+  return listed;
+}

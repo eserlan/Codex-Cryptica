@@ -43,6 +43,7 @@ import {
   resolveAdventureScaleProfile,
 } from "./adventure/adventure-scale";
 import { buildScenarioGraphFromStages } from "./adventure/adventure-scenario-graph";
+import { npcHolderName } from "./adventure/adventure-staged-route-hints";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
 import { renderAdventureScenarioToOutput } from "./adventure/adventure-scenario-renderer";
 import { adventureCoverFields } from "./adventure/adventure-cover";
@@ -190,7 +191,11 @@ function establishedNames(
   return distinctNames([
     ...named(cast.keyLocations),
     ...named(cast.npcs),
-    ...assetsOf(situation).flatMap((a) => [a.name, a.place, a.heldBy]),
+    ...assetsOf(situation).flatMap((a) => [
+      a.name,
+      a.place,
+      npcHolderName(a.heldBy),
+    ]),
     ...extractProperNouns(userSuppliedText(options)),
   ]);
 }

@@ -1,4 +1,7 @@
-import { resolveLibraryArt } from "#lib/services/library-artwork";
+import {
+  resolveAdventureCover,
+  resolveLibraryArt,
+} from "#lib/services/library-artwork";
 import { isAllowedPortraitAssetUrl, isAllowedPublicAssetUrl } from "schema";
 import { ADVENTURE_COVER_SLUGS } from "./generator-adventure-cover";
 
@@ -121,7 +124,7 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
     const subjectLabels = [
       ...new Set([...(document.labels ?? []), ...(document.visualCues ?? [])]),
     ];
-    const { asset, glyph } = await resolveLibraryArt(
+    const { asset: matched, glyph } = await resolveLibraryArt(
       {
         type: document.type || generatorType,
         title: document.title,
@@ -130,6 +133,17 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
       worldTheme,
       "illustrations-first",
     );
+    const isAdventure = ADVENTURE_COVER_SLUGS.has(generatorType);
+    // Adventures always get a wide cover: the matched art when it is one,
+    // otherwise a fallback for the genre, so the link preview is never the
+    // generic card (#6092).
+    const asset = isAdventure
+      ? ((await resolveAdventureCover(
+          matched?.id,
+          worldTheme,
+          document.title,
+        )) ?? matched)
+      : matched;
     const share = await deps.createShare({
       generatorId: generatorType,
       title: document.title,
@@ -140,11 +154,7 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
         theme: worldTheme,
         labels: document.labels?.slice(0, 8),
         generatorPath: deps.getCanonicalPath() || "/generators",
-        ...resolveShareImageFields(
-          asset,
-          deps.getOgImage(),
-          ADVENTURE_COVER_SLUGS.has(generatorType),
-        ),
+        ...resolveShareImageFields(asset, deps.getOgImage(), isAdventure),
         silhouette: glyph?.id,
         ...(asset ? { illustrationId: asset.id } : {}),
       },

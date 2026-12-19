@@ -17,6 +17,7 @@ import {
 } from "./campaign-generator-registry";
 import { ADVENTURE_GENRE_TABLES } from "./adventure/genres";
 import { forAdventureGenreTables } from "./public-adventure-constants";
+import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
 
 function seededRng(seed = 1): () => number {
   let s = seed >>> 0;
@@ -69,6 +70,29 @@ describe("generateAdventureLocal", () => {
     expect(out.labels).toContain("adventure");
     expect(out.labels).toContain("event");
   });
+
+  it.each([
+    ["One-Shot (Single Session)", 3],
+    ["Short Arc (2-3 Sessions)", 3],
+    ["Campaign Arc (4-6 Sessions)", 4],
+  ])(
+    "%s: at most 3 dilemmas, one beat per act and one climax (#6080)",
+    (scale, acts) => {
+      const out = generateAdventureLocal({ scale }, seededRng(7));
+      const text = `${out.content}\n${out.lore}`;
+      const dilemmas = text.match(/\*\*Dilemma:\*\*/g) ?? [];
+      expect(dilemmas.length).toBeGreaterThan(0);
+      expect(dilemmas.length).toBeLessThanOrEqual(3);
+      const beats = text.match(/^- \*\*Act [IV]+\*\*/gm) ?? [];
+      expect(beats).toEqual(
+        ["Act I", "Act II", "Act III", "Act IV"]
+          .slice(0, acts)
+          .map((act) => `- **${act}**`),
+      );
+      const climax = text.split("### Climax Crucible")[1]?.split("\n### ")[0];
+      expect(climax?.match(/^- \*\*/gm)).toHaveLength(1);
+    },
+  );
 
   it("does not put GM-only sections into the player-facing content", () => {
     const out = generateAdventureLocal({}, seededRng(3));
@@ -298,6 +322,23 @@ describe("buildAdventurePrompt", () => {
     expect(prompt.systemInstruction).toContain("primaryObjective");
   });
 
+  it("carries the Stage 3 content rules in the one-pass system rules (#6080)", () => {
+    const prompt = buildAdventurePrompt({ genre: "Fantasy" });
+    expect(prompt.systemInstruction).toContain("14. CONTENT RULES:");
+    for (const rule of STAGE3_CONTENT_RULES) {
+      expect(prompt.systemInstruction).toContain(rule);
+    }
+    for (const phrase of [
+      "tie back to the primary objective",
+      "lead to or foreshadow the midpoint turn",
+      "Never restate the same event",
+      "must not contradict how or why the party is already there",
+      "costs something (time, risk or a resource)",
+    ]) {
+      expect(prompt.systemInstruction).toContain(phrase);
+    }
+  });
+
   it("includes custom seed in user message when provided", () => {
     const prompt = buildAdventurePrompt({
       seed: "a crashed skycar in the undercity",
@@ -405,6 +446,30 @@ const VALID_AI_RESPONSE = JSON.stringify({
   hooks: [
     "A mutual contact passes word that a courier is dead and the package he was carrying is being actively sought by two separate parties.",
     "An anonymous note slips under the party's lodging door: 'The river gives back what it's given. Third piling from the south gate, low tide.'",
+  ],
+  escalationBeats: [
+    {
+      phase: "Act I",
+      trigger: "The watchers at the lodging spot the party",
+      consequence: "Venn's couriers start hunting the package.",
+    },
+    {
+      phase: "Act II",
+      trigger: "The second faction corners Sera Osel",
+      consequence: "Her copied pages become a bargaining chip.",
+    },
+    {
+      phase: "Act III",
+      trigger: "The evening bell rings at the court",
+      consequence: "The magistrate's office locks for the night.",
+    },
+  ],
+  climaxSetPieces: [
+    {
+      title: "Standoff at the Magistrate's Court",
+      location: "The Magistrate's Court",
+      situation: "Both factions converge on the locked office.",
+    },
   ],
 });
 
@@ -804,6 +869,249 @@ describe("campaign context", () => {
     );
     expect(prompt.userMessage).toContain("GIVEN SITUATION");
   });
+
+  it("keeps the cold open and GM note within one 550-character block (#6081)", () => {
+    const sentence = (word: string) => `The ${word} rises over the quay. `;
+    const out = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        coldOpen: sentence("tide").repeat(8).trim(),
+        initialSituation: sentence("debt").repeat(12).trim(),
+      }),
+      { genre: "Fantasy" },
+    );
+    const block = out.output.content
+      .split("## Initial Situation\n")[1]!
+      .split("\n## ")[0]!
+      .trim();
+    expect(block.length).toBeLessThanOrEqual(550);
+    expect(block).toMatch(/^\*\*Cold Open:\*\* The tide/);
+    expect(block).toContain("\n\n**GM Note:** The debt rises");
+  });
+
+  it("shortens the GM note rather than dropping it after a long cold open", () => {
+    const out = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        coldOpen: "The tide rises over the quay. ".repeat(20).trim(),
+        initialSituation: "The debt is due at dawn. ".repeat(12).trim(),
+      }),
+      { genre: "Fantasy" },
+    );
+    const block = out.output.content
+      .split("## Initial Situation\n")[1]!
+      .split("\n## ")[0]!
+      .trim();
+    expect(block.length).toBeLessThanOrEqual(550);
+    expect(block).toMatch(/\n\n\*\*GM Note:\*\* The debt is due at dawn\./);
+  });
+
+  it("asks for GM-ready prose, a read-aloud cold open and runnable threats (#6081)", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain("GM-READY WRITING");
+    expect(prompt.systemInstruction).toContain("legitimacy");
+    expect(prompt.systemInstruction).toContain("more than 4 times");
+    expect(prompt.systemInstruction).toContain("restates their role");
+    expect(prompt.userMessage).toContain(
+      "second person ('you'), present tense",
+    );
+    expect(prompt.userMessage).toContain(
+      "how many, what it looks like, or what it does first",
+    );
+  });
+});
+
+describe("one-pass dilemma cap (#6080)", () => {
+  const withDilemmas = (count: number) => {
+    const base = JSON.parse(VALID_AI_RESPONSE);
+    let given = 0;
+    const mark = (entry: Record<string, unknown>) => ({
+      ...entry,
+      dilemma: given++ < count ? `Choice ${given}` : "",
+    });
+    return JSON.stringify({
+      ...base,
+      keyLocations: (base.keyLocations ?? []).map(mark),
+      npcs: (base.npcs ?? []).map(mark),
+    });
+  };
+  const dilemmasIn = (r: { output: { content: string; lore?: string } }) =>
+    (
+      `${r.output.content}\n${r.output.lore ?? ""}`.match(
+        /\*\*Dilemma:\*\*/g,
+      ) ?? []
+    ).length;
+
+  it("asks for at most three dilemmas in the one-pass system rules", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain(
+      "Give a Dilemma to at most 3 locations or NPCs in total",
+    );
+    expect(prompt.systemInstruction).not.toContain("Leverage, and Dilemma");
+  });
+
+  it("trims a reply over the cap to the first three dilemmas", () => {
+    const over = parseAdventureResponseDetailed(withDilemmas(6), {
+      genre: "Fantasy",
+    });
+    expect(over.rejected).toBe(false);
+    expect(dilemmasIn(over)).toBe(3);
+    expect(over.output.content).toContain("Choice 1");
+    expect(over.output.content).not.toContain("Choice 4");
+    expect(over.problems.some((p) => p.includes("dilemmas"))).toBe(false);
+  });
+
+  it("reports wrong beat counts, repeated act labels and extra climaxes, and renders one climax", () => {
+    const beat = (phase: string) => ({
+      phase,
+      trigger: "Bells ring",
+      consequence: "The gate shuts.",
+    });
+    const climax = (title: string) => ({
+      title,
+      location: "Magistrate's Court",
+      situation: "Both sides clash.",
+    });
+    const r = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        escalationBeats: [
+          beat("Act I"),
+          beat("Act II"),
+          beat("Act II"),
+          beat("Act III"),
+        ],
+        climaxSetPieces: [climax("Court Siege"), climax("Second Front")],
+      }),
+      { genre: "Fantasy", scale: "One-Shot (Single Session)" },
+    );
+    expect(r.problems).toEqual(
+      expect.arrayContaining([
+        "write exactly 3 escalationBeats, one per act (got 4).",
+        expect.stringContaining('label escalationBeats "Act I", "Act II"'),
+        expect.stringContaining("write exactly 1 climaxSetPieces entry"),
+      ]),
+    );
+    const lore = r.output.lore ?? "";
+    expect(lore).toContain("Court Siege");
+    expect(lore).not.toContain("Second Front");
+  });
+
+  it("still reports a reply with no dilemmas", () => {
+    const none = parseAdventureResponseDetailed(withDilemmas(0), {
+      genre: "Fantasy",
+    });
+    expect(none.problems.some((p) => p.includes("(got 0)"))).toBe(true);
+  });
+});
+
+describe("one-pass structure matches the staged checks (#6085)", () => {
+  const ONE_SHOT = { genre: "Fantasy", scale: "One-Shot (Single Session)" };
+  const reply = (overrides: Record<string, unknown>) =>
+    JSON.stringify({ ...JSON.parse(VALID_AI_RESPONSE), ...overrides });
+  const withPhases = (...phases: string[]) =>
+    reply({
+      escalationBeats: phases.map((phase) => ({
+        phase,
+        trigger: "Bells ring",
+        consequence: "The gate shuts.",
+      })),
+    });
+  const labelProblem = (r: { problems: string[] }) =>
+    r.problems.some((p) => p.includes("label escalationBeats"));
+  const npcText = (r: { output: { content: string; lore?: string } }) =>
+    `${r.output.content}\n${r.output.lore ?? ""}`;
+  const withNpc = (name: string) =>
+    reply({
+      npcs: [
+        ...JSON.parse(VALID_AI_RESPONSE).npcs,
+        { name, role: "Wanderers", goal: "Reach the magistrate first" },
+      ],
+    });
+
+  it("reports zero beats and zero climaxes and takes the safe fallback", () => {
+    const empty = parseAdventureResponseDetailed(
+      reply({ escalationBeats: [], climaxSetPieces: [] }),
+      ONE_SHOT,
+    );
+    expect(empty.problems).toEqual(
+      expect.arrayContaining([
+        "write exactly 3 escalationBeats, one per act (got 0).",
+        "write exactly 1 climaxSetPieces entry (got 0).",
+      ]),
+    );
+    expect(empty.rejected).toBe(true);
+    expect(empty.output.aiFallback).toBe(true);
+
+    const full = parseAdventureResponseDetailed(VALID_AI_RESPONSE, ONE_SHOT);
+    expect(full.problems.some((p) => p.includes("(got 0)"))).toBe(false);
+    expect(full.rejected).toBe(false);
+  });
+
+  it("flags an unreadable act label like 'Act Five' but allows 'Flashpoint'", () => {
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act I", "Act II", "Act Five"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act V", "Act II", "Act III"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act I", "Flashpoint", "Midpoint"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(false);
+    // An ordinary phrase that starts with "Act" is not an act label.
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act I", "Act of Defiance", "Act III"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it("reports and drops an NPC that is the party but keeps 'The Party of the Rose'", () => {
+    const party = parseAdventureResponseDetailed(
+      withNpc("The Party"),
+      ONE_SHOT,
+    );
+    expect(party.problems).toContain(
+      `npcs[2] "The Party" is the players' own group; remove it from npcs.`,
+    );
+    expect(npcText(party)).not.toContain("The Party");
+    expect(npcText(party)).toContain("Sera Osel");
+
+    const named = parseAdventureResponseDetailed(
+      withNpc("The Party of the Rose"),
+      ONE_SHOT,
+    );
+    expect(
+      named.problems.some((p) => p.includes("the players' own group")),
+    ).toBe(false);
+    expect(npcText(named)).toContain("The Party of the Rose");
+  });
+
+  it("tells the one-pass model the party is never an npcs entry", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain(
+      `The players' own group ("The Party", "the PCs", "the adventurers") is never an npcs entry.`,
+    );
+    expect(prompt.userMessage).not.toContain("is never an npcs entry");
+  });
 });
 
 describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
@@ -924,7 +1232,10 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
       { genre: "Fantasy" },
     );
     expect(modern.rejected).toBe(false);
-    expect(modern.output.content).toContain("**Cold Open:**");
+    // Read-aloud text and the GM's note are separate paragraphs (#6081).
+    expect(modern.output.content).toMatch(
+      /\*\*Cold Open:\*\* Ash rains across the courtyard as the bell tolls twice\.\n\n\*\*GM Note:\*\* \S/,
+    );
     expect(modern.output.lore).toContain("### Hidden Truth & Midpoint Turn");
     expect(modern.output.lore).toContain("### Climax Crucible");
     expect(

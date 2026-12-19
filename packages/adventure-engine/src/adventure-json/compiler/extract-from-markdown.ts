@@ -27,8 +27,12 @@ function parseSituationTexts(
   if (coldOpenMatch) {
     return {
       coldOpen,
+      // Generated adventures label the GM-only paragraph "**GM Note:**".
       initialSituation:
-        situationRaw.slice(coldOpenMatch[0].length).trim() || coldOpen,
+        situationRaw
+          .slice(coldOpenMatch[0].length)
+          .trim()
+          .replace(/^\*\*GM Note:\*\*\s*/i, "") || coldOpen,
     };
   }
   return {

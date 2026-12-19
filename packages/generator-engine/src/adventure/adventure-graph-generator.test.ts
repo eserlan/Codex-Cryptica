@@ -313,7 +313,7 @@ describe("semantic Adventure Canvas conversion (Phase 1)", () => {
       summary: "A broken sky-dock threatens the upper spire.",
       content: [
         "## Initial Situation",
-        "**Cold Open:** Cables snap across Sky-Dock Seven.",
+        "**Cold Open:** Cables snap across Sky-Dock Seven.\n\n**GM Note:** Vex cut them to cover the theft.",
         "## Primary Objective & Pressure",
         "Reach Spire Core before midnight.",
         "## Key Locations",
@@ -469,7 +469,8 @@ describe("semantic Adventure Canvas conversion (Phase 1)", () => {
     const orin = doc.nodes.find((n) => n.data.title === "Guild Envoy Orin")!;
     const clue = doc.nodes.find((n) => n.type === "clue")!;
 
-    expect(sit.data.coldOpen).toContain("Cables snap across Sky-Dock Seven.");
+    // The read-aloud cold open stops before the GM note (#6081).
+    expect(sit.data.coldOpen).toBe("Cables snap across Sky-Dock Seven.");
     expect(sit.data.hiddenTruth).toContain("staged the fracture");
     expect(dock.data.hazard).toBe("Gale crosswinds.");
     expect(dock.data.tier).toBe("entry");
