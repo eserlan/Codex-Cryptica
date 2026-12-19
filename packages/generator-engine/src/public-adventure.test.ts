@@ -531,6 +531,30 @@ describe("parseAdventureResponseDetailed", () => {
     ).toBe(true);
   });
 
+  it("does not report keyLocations missing when locations are named", () => {
+    const named = JSON.stringify({
+      title: "Sparse Adventure",
+      keyLocations: [
+        { name: "Lantern Ford", description: "A crossing in the fog." },
+        { name: "Salt Chapel", description: "" },
+      ],
+    });
+    const result = parseAdventureResponseDetailed(named, { genre: "Fantasy" });
+    const missing = result.problems.find((p) =>
+      p.startsWith("missing required fields"),
+    );
+    expect(missing).toBeDefined();
+    expect(missing).not.toContain("keyLocations");
+  });
+
+  it("still reports keyLocations missing when there are none", () => {
+    const empty = JSON.stringify({ title: "Sparse", keyLocations: [] });
+    const result = parseAdventureResponseDetailed(empty, { genre: "Fantasy" });
+    expect(
+      result.problems.find((p) => p.startsWith("missing required fields")),
+    ).toContain("keyLocations");
+  });
+
   it("reports banned cliché names in problems", () => {
     const withBanned = JSON.stringify({
       title: "The Ancient Evil Rises",
