@@ -69,6 +69,7 @@ import {
   COLD_OPEN_RULE,
   THREAT_DETAIL_RULE,
 } from "./adventure/adventure-writing-rules";
+import { ADVENTURE_CONTENT_RULES } from "./adventure/adventure-content-rules";
 import {
   type AdventureScenarioGraph,
   analyzeScenarioGraph,
@@ -497,7 +498,8 @@ Critical Structural Guidelines for Playability & Global Causal Coherence:
 12. CONSISTENT OBJECTIVE ASSET TRACKING & SPLIT ASSET ALLOCATION:
    - Only when the scenario involves physical custody or split assets, track them consistently across initialSituation, primaryObjective, keyLocations, and outcomes. Do NOT invent split-item fetch quests for mysteries, rebellions, sieges, or diplomatic crises without custody stakes.
 13. ${ADVENTURE_WRITING_RULES}
-14. THE PARTY IS NOT AN NPC: The players' own group ("The Party", "the PCs", "the adventurers") is never an npcs entry. Every npcs entry is someone the party meets.
+14. ${ADVENTURE_CONTENT_RULES}
+15. THE PARTY IS NOT AN NPC: The players' own group ("The Party", "the PCs", "the adventurers") is never an npcs entry. Every npcs entry is someone the party meets.
 
 Return ONLY a single valid JSON object matching the requested schema. ${NAME_BAN_PROMPT}`;
 

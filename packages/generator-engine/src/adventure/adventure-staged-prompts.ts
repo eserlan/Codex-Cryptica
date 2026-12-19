@@ -15,6 +15,7 @@ import {
 } from "./adventure-scale";
 import { buildHorizonModeDirective } from "./adventure-horizon-prompts";
 import { COLD_OPEN_RULE, THREAT_DETAIL_RULE } from "./adventure-writing-rules";
+import { STAGE3_CONTENT_RULES } from "./adventure-content-rules";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 
 type Json = Record<string, unknown>;
@@ -203,16 +204,19 @@ ${buildActFraming(profile)}${horizonNote}
   - A discovery is a route: the party travels from where it is found to the location its "opens" names. So reach the climax location from two different places, either through two separate "connectsTo" links already established above or by adding discoveries found at two different locations whose "opens" is the climax location's exact name. Every established location also needs a way in, by a link or by a discovery that opens it.
 - If the primary objective carries a clock, threats or complications must use it.
 - Complications add decisions, costs or shifted relationships, not just difficulty.
-- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.`,
+- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.
+- Content Rules:
+${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
+  - Set "foreshadowsMidpoint": true on the discovery (or discoveries) that lead to the established midpointTurn, and false on the rest.`,
     `{
   "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],
-  "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "involves": [""] }],
+  "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "foreshadowsMidpoint": false, "involves": [""] }],
   "escalationBeats": [{ "phase": "Act / Beat label", "trigger": "What triggers this shift", "consequence": "How the situation escalates", "involves": [""] }],
   "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],
   "complications": [{ "title": "", "text": "1-2 sentences", "involves": [""] }],
   "rewards": [{ "title": "", "text": "1 sentence, proportionate to the stakes", "involves": [""] }],
   "outcomes": [{ "title": "", "text": "2-3 sentences: a different world end-state", "involves": [""] }],
-  "hooks": [{ "title": "", "text": "1-2 sentences: why a particular party would engage", "involves": [""] }]
+  "hooks": [{ "title": "", "text": "1-2 sentences: why a particular party would engage, consistent with the cold open", "involves": [""] }]
 }`,
   );
 }

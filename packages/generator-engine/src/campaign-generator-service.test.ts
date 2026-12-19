@@ -2843,6 +2843,7 @@ describe("staged adventure generation", () => {
           ...item("Coded Note"),
           foundAt: ["Copper Market"],
           opens: "Salt Stair",
+          foreshadowsMidpoint: true,
           involves: ["Copper Market", "Salt Stair"],
         },
         {
