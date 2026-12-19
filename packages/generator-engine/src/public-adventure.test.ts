@@ -17,6 +17,7 @@ import {
 } from "./campaign-generator-registry";
 import { ADVENTURE_GENRE_TABLES } from "./adventure/genres";
 import { forAdventureGenreTables } from "./public-adventure-constants";
+import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
 
 function seededRng(seed = 1): () => number {
   let s = seed >>> 0;
@@ -319,6 +320,23 @@ describe("buildAdventurePrompt", () => {
     );
     expect(prompt.systemInstruction).toContain("initialSituation");
     expect(prompt.systemInstruction).toContain("primaryObjective");
+  });
+
+  it("carries the Stage 3 content rules in the one-pass system rules (#6080)", () => {
+    const prompt = buildAdventurePrompt({ genre: "Fantasy" });
+    expect(prompt.systemInstruction).toContain("14. CONTENT RULES:");
+    for (const rule of STAGE3_CONTENT_RULES) {
+      expect(prompt.systemInstruction).toContain(rule);
+    }
+    for (const phrase of [
+      "tie back to the primary objective",
+      "lead to or foreshadow the midpoint turn",
+      "Never restate the same event",
+      "must not contradict how or why the party is already there",
+      "costs something (time, risk or a resource)",
+    ]) {
+      expect(prompt.systemInstruction).toContain(phrase);
+    }
   });
 
   it("includes custom seed in user message when provided", () => {

@@ -29,6 +29,10 @@ import {
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
+  type LabelledText,
+  nearDuplicateEntries,
+} from "./adventure-content-rules";
+import {
   holderName,
   isPartyName,
   npcHolderName,
@@ -591,6 +595,68 @@ function checkDiscoveriesAndSetPieces(
   }
 }
 
+/** Lists checked on their own; beats and complications are checked together. */
+const OWN_POOL_LISTS = [
+  "threats",
+  "discoveries",
+  "rewards",
+  "outcomes",
+  "hooks",
+] as const;
+
+function labelledEntries(d: Json, list: string): LabelledText[] {
+  return asArray(d[list])
+    .map(asRecord)
+    .map((entry, i) => ({
+      label: `${list}[${i}]`,
+      text: [entry.title, entry.text, entry.trigger, entry.consequence]
+        .map(text)
+        .filter(Boolean)
+        .join(". "),
+    }));
+}
+
+/**
+ * No entry restates another in its own list, and no complication restates an
+ * escalation beat (both are mid-adventure events). Soft, so a near miss is
+ * retried but never sinks an otherwise valid stage.
+ */
+function checkRepeatedEntries(d: Json, soft: string[]): void {
+  const pools = [
+    ...OWN_POOL_LISTS.map((l) => labelledEntries(d, l)),
+    [
+      ...labelledEntries(d, "escalationBeats"),
+      ...labelledEntries(d, "complications"),
+    ],
+  ];
+  for (const pool of pools) {
+    for (const { label, repeats } of nearDuplicateEntries(pool)) {
+      soft.push(
+        `${label} restates ${repeats}: most of their words are the same. Make each entry a different event, or cut one`,
+      );
+    }
+  }
+}
+
+const isTrue = (value: unknown) =>
+  value === true || (typeof value === "string" && /^true$/i.test(value.trim()));
+
+/** The midpoint turn must be set up by at least one discovery. */
+function checkMidpointClue(
+  d: Json,
+  stageContext: Stage3GraphContext | undefined,
+  soft: string[],
+): void {
+  const midpoint = text(stageContext?.situation.midpointTurn);
+  if (!midpoint) return;
+  const discoveries = asArray(d.discoveries).map(asRecord);
+  if (discoveries.length === 0) return;
+  if (discoveries.some((entry) => isTrue(entry.foreshadowsMidpoint))) return;
+  soft.push(
+    `make at least one discovery lead to or foreshadow the midpoint turn ("${midpoint}") and set its "foreshadowsMidpoint" to true`,
+  );
+}
+
 /** Stage 3: consequences, escalation, climax crucible & full graph invariants. */
 export function checkConsequences(
   d: Json,
@@ -611,6 +677,8 @@ export function checkConsequences(
     hard,
     soft,
   );
+  checkRepeatedEntries(d, soft);
+  checkMidpointClue(d, stageContext, soft);
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {

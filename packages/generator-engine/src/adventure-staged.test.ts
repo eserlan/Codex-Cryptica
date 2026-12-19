@@ -14,6 +14,7 @@ import { generateAdventureGraphTopology } from "./adventure/adventure-graph-gene
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
+import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -148,6 +149,8 @@ const CONSEQUENCES: Json = {
       ...entry("Ferry Manifesto", ["Ferry Causeway"]),
       foundAt: ["Ferry Causeway"],
       opens: "Sera Rook",
+      // The ferry folk's manifesto sets up their midnight causeway seizure.
+      foreshadowsMidpoint: true,
     },
   ],
   escalationBeats: [
@@ -1093,6 +1096,188 @@ describe("structure rules (#6080)", () => {
   });
 });
 
+describe("Stage 3 content rules (#6080)", () => {
+  const established = [
+    "Weir Mill",
+    "Lantern Toll-House",
+    "Ferry Causeway",
+    "Oren Pell",
+    "Mira Tallow",
+    "Sera Rook",
+  ];
+  const context = { situation: SITUATION, cast: CAST };
+  const midpointWarning = (soft: string[]) =>
+    soft.filter((s) => s.includes('"foreshadowsMidpoint"'));
+  const repeatWarnings = (soft: string[]) =>
+    soft.filter((s) => s.includes(" restates "));
+  const noMidpointClue: Json = {
+    ...CONSEQUENCES,
+    discoveries: (CONSEQUENCES.discoveries as Json[]).map((d) => ({
+      ...d,
+      foreshadowsMidpoint: false,
+    })),
+  };
+  const event = (title: string, text: string, involves = ["Weir Mill"]) => ({
+    title,
+    text,
+    involves,
+  });
+
+  it("sends every content rule to Stage 3", async () => {
+    const { sent } = await run();
+    const stage3 = lastOf(sent, 3).message;
+    for (const rule of STAGE3_CONTENT_RULES) expect(stage3).toContain(rule);
+    expect(stage3).toContain('"foreshadowsMidpoint": false');
+    expect(stage3).toContain("consistent with the cold open");
+    // Stages 1 and 2 are not asked for Stage 3 content.
+    expect(lastOf(sent, 1).message).not.toContain("Travel costs:");
+    expect(lastOf(sent, 2).message).not.toContain("Midpoint from clues:");
+  });
+
+  it("accepts a discovery that foreshadows the midpoint", () => {
+    const result = checkConsequences(
+      CONSEQUENCES,
+      established,
+      () => [],
+      undefined,
+      context,
+    );
+    expect(midpointWarning(result.soft)).toEqual([]);
+  });
+
+  it("accepts a string 'true' for foreshadowsMidpoint", () => {
+    const stringly = {
+      ...noMidpointClue,
+      discoveries: [
+        {
+          ...(noMidpointClue.discoveries as Json[])[0],
+          foreshadowsMidpoint: "true",
+        },
+        ...(noMidpointClue.discoveries as Json[]).slice(1),
+      ],
+    };
+    const result = checkConsequences(
+      stringly,
+      established,
+      () => [],
+      undefined,
+      context,
+    );
+    expect(midpointWarning(result.soft)).toEqual([]);
+  });
+
+  it("asks for a discovery that leads to the midpoint when none does", () => {
+    const result = checkConsequences(
+      noMidpointClue,
+      established,
+      () => [],
+      undefined,
+      context,
+    );
+    expect(result.hard).toEqual([]);
+    expect(midpointWarning(result.soft)).toEqual([
+      'make at least one discovery lead to or foreshadow the midpoint turn ("At midnight, the ferry folk seize the causeway and threaten to burn the mill.") and set its "foreshadowsMidpoint" to true',
+    ]);
+  });
+
+  it("skips the midpoint check when the situation has no midpoint turn", () => {
+    const result = checkConsequences(
+      noMidpointClue,
+      established,
+      () => [],
+      undefined,
+      { situation: { ...SITUATION, midpointTurn: "" }, cast: CAST },
+    );
+    expect(midpointWarning(result.soft)).toEqual([]);
+  });
+
+  it("retries Stage 3 when no discovery sets up the midpoint", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 3: [noMidpointClue] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats!.repairedStages).toEqual(["consequences"]);
+    expect(lastOf(sent, 3).message).toContain(
+      'set its "foreshadowsMidpoint" to true',
+    );
+  });
+
+  it("keeps distinct complications without a repeat warning", () => {
+    const d = {
+      ...CONSEQUENCES,
+      complications: [
+        event(
+          "Rising Water",
+          "Floodwater swamps the lower millrace and drowns the lantern path to the sluice gates.",
+        ),
+        event(
+          "Ferry Strike",
+          "Ferry folk refuse every crossing until someone pays their missing wages in silver.",
+          ["Ferry Causeway"],
+        ),
+      ],
+    };
+    expect(
+      repeatWarnings(checkConsequences(d, established, () => []).soft),
+    ).toEqual([]);
+  });
+
+  it("flags a complication that restates another", () => {
+    const d = {
+      ...CONSEQUENCES,
+      complications: [
+        event(
+          "Rising Water",
+          "Floodwater swamps the lower millrace and drowns the lantern path to the sluice gates.",
+        ),
+        event(
+          "The Flood Rises",
+          "Floodwater swamps the lower millrace and drowns the lantern path near the sluice gates.",
+        ),
+      ],
+    };
+    expect(
+      repeatWarnings(checkConsequences(d, established, () => []).soft),
+    ).toEqual([
+      "complications[1] restates complications[0]: most of their words are the same. Make each entry a different event, or cut one",
+    ]);
+  });
+
+  it("flags a complication that restates an escalation beat", () => {
+    const beats = CONSEQUENCES.escalationBeats as Json[];
+    const d = {
+      ...CONSEQUENCES,
+      escalationBeats: [
+        {
+          ...beats[0],
+          trigger: "The curfew bell rings across the ford",
+          consequence:
+            "Oren Pell locks the Weir Mill sluice and posts armed watchmen on the catwalks.",
+        },
+        ...beats.slice(1),
+      ],
+      complications: [
+        event(
+          "Locked Sluice",
+          "Curfew bell rings and Oren Pell locks the Weir Mill sluice, posting armed watchmen on the catwalks.",
+        ),
+        entry("Ferry Strike"),
+      ],
+    };
+    expect(
+      repeatWarnings(checkConsequences(d, established, () => []).soft),
+    ).toEqual([
+      "complications[0] restates escalationBeats[0]: most of their words are the same. Make each entry a different event, or cut one",
+    ]);
+  });
+
+  it("does not judge entries too short to compare", () => {
+    // "Guild Broken" and "Guild Triumphant" share most of their few words.
+    const result = checkConsequences(CONSEQUENCES, established, () => []);
+    expect(repeatWarnings(result.soft)).toEqual([]);
+  });
+});
+
 describe("assembleAdventure", () => {
   it("renders consequence entries in the one-pass list format", () => {
     const doc = assembleAdventure(SITUATION, CAST, {
@@ -1496,6 +1681,7 @@ describe("Phase 1 graph-first staged validation", () => {
           ...entry("Ferry Manifesto", ["Ferry Causeway"]),
           foundAt: ["Ferry Causeway"],
           opens: "Sera Rook",
+          foreshadowsMidpoint: true,
         },
       ],
     };
