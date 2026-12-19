@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { countTerms, overusedTerms } from "./adventure-writing-rules";
+import {
+  countTerms,
+  overusedTerms,
+  repeatedPhrases,
+} from "./adventure-writing-rules";
 
 describe("overusedTerms", () => {
   it("counts lower-case words across nested text, plurals together", () => {
@@ -22,5 +26,34 @@ describe("overusedTerms", () => {
     expect(
       countTerms("The breach and two breaches; Breach Hall.", ["breach"]),
     ).toBe(2);
+  });
+});
+
+describe("repeatedPhrases", () => {
+  it("lists a phrase stated in three separate fields, once", () => {
+    const parts = {
+      a: "The cursed bell draws drowned creatures.",
+      b: ["Beware: the cursed bell draws drowned creatures at night."],
+      c: { d: "Again the cursed bell draws drowned creatures ashore." },
+    };
+    expect(repeatedPhrases(parts)).toEqual([
+      { phrase: "bell draws drowned creatures", fields: 3 },
+    ]);
+  });
+
+  it("ignores phrases in fewer fields and phrases of common words", () => {
+    expect(
+      repeatedPhrases({
+        a: "The cursed bell draws drowned creatures. The cursed bell draws drowned creatures.",
+        b: "The cursed bell draws drowned creatures.",
+      }),
+    ).toEqual([]);
+    expect(
+      repeatedPhrases([
+        "and then the party",
+        "and then the party",
+        "and then the party",
+      ]),
+    ).toEqual([]);
   });
 });

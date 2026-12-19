@@ -26,6 +26,7 @@ import {
   countTerms,
   MAX_KEY_TERM_USES,
   overusedTerms,
+  repeatedPhrases,
 } from "./adventure/adventure-writing-rules";
 
 type Json = Record<string, unknown>;
@@ -37,12 +38,14 @@ export const CONSISTENCY_CHECKS = [
   "timeline",
   "agency",
   "repetition",
+  "continuity",
+  "redundancy",
 ] as const;
 
 export type ConsistencyCheckId = (typeof CONSISTENCY_CHECKS)[number];
 
 /** Most revisions kept from one check, so it cannot rewrite the adventure. */
-export const MAX_REVISIONS = 6;
+export const MAX_REVISIONS = 8;
 /** Longest revised text kept. */
 export const MAX_REVISION_LENGTH = 900;
 
@@ -306,6 +309,11 @@ const RULES: readonly Rule[] = [
       ? `is longer than ${MAX_REVISION_LENGTH} characters`
       : null,
   (r, ctx) =>
+    r.fixes === "redundancy" &&
+    r.text.length >= (currentText(r, ctx) ?? "").length
+      ? "does not shorten the field"
+      : null,
+  (r, ctx) =>
     r.fixes === "repetition" &&
     countTerms(r.text, ctx.overused) >=
       countTerms(currentText(r, ctx) ?? "", ctx.overused)
@@ -364,18 +372,24 @@ export function consistencyTask(parts: AdventureParts): string {
   const repetition = overused.length
     ? `These words are used too often: ${overused.map((t) => `"${t.term}" (${t.count})`).join(", ")}. Mark this check failed and rewrite the fields that lean on them hardest, varying or cutting the word so each appears at most ${MAX_KEY_TERM_USES} times. Keep the meaning.`
     : "No word is overused. Mark this check ok.";
+  const phrases = repeatedPhrases(parts);
+  const repeatedFacts = phrases.length
+    ? ` These phrases appear in several fields and are a likely sign: ${phrases.map((p) => `"${p.phrase}" (${p.fields} fields)`).join(", ")}.`
+    : "";
   return `FINAL CHECK: adventure consistency.
 
 Here is the finished adventure as JSON, in three parts:
 ${JSON.stringify(parts, null, 2)}
 
-Read it as the GM who has to run it, and test six things:
+Read it as the GM who has to run it, and test eight things:
 1. antagonist: Are the antagonist's goals, methods and victory conditions compatible with each other? The antagonist is the main opposing person or faction in the threats and npcs.
 2. causality: Does the history explain how the important people and objects (the assets) reached where they are now?
 3. resolution: Can every outcome be reached through what the adventure establishes: its places, people, assets, discoveries and leverage?
 4. timeline: Can the primary objective plausibly be achieved within its deadline or pressure?
 5. agency: Do the discoveries, leverage and dilemmas give the players enough information to make the crucial choices and to find more than one solution?
 6. repetition: ${repetition}
+7. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations.
+8. redundancy: Is the same fact stated in three or more sections? Each fact should have one home, with other sections referring to it briefly instead of restating it.${repeatedFacts} A redundancy fix must make the field shorter: cut the restated fact or replace it with a short reference.
 
 Only revise material with an identifiable contradiction. Do not rewrite sections that work, do not add new places, people, objects or history, and do not rename or alter graph links (connectsTo, gatedBy, operatesAt, opposes, foundAt, opens, involves, location). Each revision replaces the whole text of one field and must fix a check you marked as failing.
 
