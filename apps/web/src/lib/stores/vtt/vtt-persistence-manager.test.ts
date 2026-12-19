@@ -33,6 +33,7 @@ function createPersistenceHarness() {
   let vttEnabled = true;
   let myPeerId: string | null = "peer-1";
   let restoring = false;
+  let pathname: string | undefined = "/map/initiative";
 
   const mockSnapshot = createEncounterSession("map-1");
 
@@ -56,6 +57,7 @@ function createPersistenceHarness() {
     setHasHydratedSession: vi.fn(),
     sessionStorage: mockSessionStorage,
     localStorage: mockLocalStorage,
+    getPathname: () => pathname,
   };
 
   const manager = new VTTPersistenceManager(deps);
@@ -71,6 +73,9 @@ function createPersistenceHarness() {
     },
     setRestoring: (val: boolean) => {
       restoring = val;
+    },
+    setPathname: (value: string | undefined) => {
+      pathname = value;
     },
   };
 }
@@ -91,6 +96,16 @@ describe("VTTPersistenceManager", () => {
       "codex.vtt.popout:map-1",
       expect.any(String),
     );
+  });
+
+  it("detects initiative popout from the injected pathname", () => {
+    const { manager, setPathname } = createPersistenceHarness();
+
+    expect(manager.isInitiativePopoutWindow()).toBe(true);
+    setPathname("/map");
+    expect(manager.isInitiativePopoutWindow()).toBe(false);
+    setPathname(undefined);
+    expect(manager.isInitiativePopoutWindow()).toBe(false);
   });
 
   it("does not persist draft if mapId is null or if restoring", () => {
