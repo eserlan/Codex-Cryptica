@@ -240,12 +240,30 @@ export function beatActNumber(phase: string): number | undefined {
 }
 
 /**
+ * "Act" followed by a number the parser can't place: a Roman numeral, digits
+ * or a number word ("Act V", "Act 12", "Act Five"). Ordinary phrases such as
+ * "Act of Defiance" are not act labels.
+ */
+const UNREADABLE_ACT =
+  /^\s*act\s+(?:[ivxlc]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|final|last)\b/i;
+
+/**
+ * Whether a beat names its own act: a readable "Act II" must match its
+ * position, an unreadable act number is never in place, and anything else
+ * ("Flashpoint", "Actual Fallout", "Act of Defiance") names no act.
+ */
+function beatActLabelInPlace(phase: string, position: number): boolean {
+  const act = beatActNumber(phase);
+  if (act !== undefined) return act === position;
+  return !UNREADABLE_ACT.test(phase);
+}
+
+/**
  * Beats come one per act, so a beat that names an act must name its own
  * position; unlabelled beats ("Flashpoint") are left alone.
  */
 export function beatActOrderProblem(phases: readonly string[]): string | null {
-  const acts = phases.map(beatActNumber);
-  return acts.some((act, i) => act !== undefined && act !== i + 1)
+  return phases.some((phase, i) => !beatActLabelInPlace(phase, i + 1))
     ? `label escalationBeats "Act I", "Act II" and so on, one per act in order (got ${phases.map((p) => `"${p}"`).join(", ")})`
     : null;
 }
