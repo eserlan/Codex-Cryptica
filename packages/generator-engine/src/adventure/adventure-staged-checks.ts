@@ -27,6 +27,7 @@ import {
   analyzeScenarioGraph,
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
+import { descriptivePlaceProblems } from "./adventure-writing-rules";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
@@ -426,6 +427,13 @@ export function checkCast(
       );
     }
   }
+
+  soft.push(
+    ...descriptivePlaceProblems(
+      locationNames,
+      assetsOf(situation).map((a) => a.place),
+    ),
+  );
 
   checkStage2Graph(
     locations,

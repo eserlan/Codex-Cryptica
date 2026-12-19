@@ -67,6 +67,7 @@ import {
   structureOf,
   unfilledSlots,
 } from "./adventure/adventure-structure-slots";
+import { discoveryBodyWithPlaces } from "./adventure/adventure-discovery-line";
 import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
 import { npcHolderName } from "./adventure/adventure-staged-route-hints";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
@@ -203,6 +204,18 @@ function entryLines(v: unknown): string[] {
     .filter(Boolean);
 }
 
+/** Clue lines keep the places they are found at and the place they open. */
+function discoveryLines(v: unknown): string[] {
+  return asArray(v)
+    .map(asRecord)
+    .map((e) => {
+      const title = text(e.title).replace(/\*\*/g, "");
+      const body = discoveryBodyWithPlaces(text(e.text), e.foundAt, e.opens);
+      return title && body ? `**${title}**: ${body}` : title || body;
+    })
+    .filter(Boolean);
+}
+
 /** The three stages as one document in the one-pass response shape. */
 export function assembleAdventure(
   situation: Json,
@@ -225,7 +238,7 @@ export function assembleAdventure(
     keyLocations: asArray(cast.keyLocations),
     npcs: asArray(cast.npcs),
     threats: entryLines(consequences.threats),
-    discoveries: entryLines(consequences.discoveries),
+    discoveries: discoveryLines(consequences.discoveries),
     escalationBeats: asArray(consequences.escalationBeats),
     climaxSetPieces: asArray(consequences.climaxSetPieces),
     complications: entryLines(consequences.complications),

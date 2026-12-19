@@ -1,3 +1,4 @@
+import { asArray, asRecord } from "./llm-response-utils";
 import { describe, expect, it } from "vitest";
 import {
   adventureStatsLog,
@@ -345,6 +346,10 @@ describe("generateAdventureStaged", () => {
     }
     expect(output.lore).toContain("### Possible Outcomes");
     expect(output.content).toContain("**Guild Bravos**: Guild Bravos happens");
+    // The clue's places and what it opens reach the page (#6099).
+    expect(output.content).toMatch(
+      /\*\*Sluice Ledger\*\*:[^\n]*Found at: Lantern Toll-House, Ferry Causeway\. Opens: Weir Mill\./,
+    );
     expect(stats).toMatchObject({
       outcome: "staged",
       aiCalls: 5,
@@ -770,6 +775,20 @@ describe("stage checks", () => {
       [],
     );
     expect(result.hard).toEqual([]);
+  });
+
+  it("softly flags place names that read as descriptions", () => {
+    const keyLocations = asArray(CAST.keyLocations).map((l, i) =>
+      i === 0 ? { ...asRecord(l), name: "Murdered Priest's Forest Shrine" } : l,
+    );
+    const flagged = checkCast({ ...CAST, keyLocations }, SITUATION, []);
+    expect(flagged.soft.join("\n")).toContain(
+      "Murdered Priest's Forest Shrine",
+    );
+    expect(flagged.soft.join("\n")).toContain("proper name");
+    expect(checkCast(CAST, SITUATION, []).soft.join("\n")).not.toContain(
+      "read as descriptions",
+    );
   });
 
   it("flags duplicate names but not a missing dilemma", () => {

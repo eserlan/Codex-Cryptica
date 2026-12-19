@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ADVENTURE_WRITING_RULES,
+  descriptivePlaceProblems,
+  isDescriptivePlaceName,
   countTerms,
   overusedTerms,
   repeatedPhrases,
@@ -53,6 +56,56 @@ describe("repeatedPhrases", () => {
         "and then the party",
         "and then the party",
         "and then the party",
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe("place names and one home for the hidden truth", () => {
+  it("puts both rules in the writing rules", () => {
+    expect(ADVENTURE_WRITING_RULES).toContain("proper name");
+    expect(ADVENTURE_WRITING_RULES).toContain("Kettle Gate");
+    expect(ADVENTURE_WRITING_RULES).toContain("hidden truth in full once");
+  });
+
+  it("flags descriptive place names", () => {
+    for (const name of [
+      "Murdered Priest's Forest Shrine",
+      "Cracked Mountain Border Keep",
+      "Occupied Market City",
+      "Abandoned Mill",
+      "The Old Salt Road Toll Gate House",
+    ]) {
+      expect(isDescriptivePlaceName(name)).toBe(true);
+    }
+  });
+
+  it("accepts proper names", () => {
+    for (const name of [
+      "Kettle Gate",
+      "Saint Orlen's Shrine",
+      "Tower of the Drowned King",
+      "Vault",
+    ]) {
+      expect(isDescriptivePlaceName(name)).toBe(false);
+    }
+  });
+
+  it("names the offenders in one problem and spares established places", () => {
+    const names = [
+      "Marsh Gate",
+      "Cracked Mountain Border Keep",
+      "Occupied Market City",
+    ];
+    const [problem, ...rest] = descriptivePlaceProblems(names);
+    expect(rest).toEqual([]);
+    expect(problem).toContain('"Cracked Mountain Border Keep"');
+    expect(problem).toContain('"Occupied Market City"');
+    expect(problem).not.toContain('"Marsh Gate"');
+    expect(
+      descriptivePlaceProblems(names, [
+        "Occupied Market City",
+        "Cracked Mountain Border Keep",
       ]),
     ).toEqual([]);
   });
