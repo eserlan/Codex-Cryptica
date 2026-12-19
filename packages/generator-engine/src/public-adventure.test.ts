@@ -1055,6 +1055,15 @@ describe("one-pass structure matches the staged checks (#6085)", () => {
         ),
       ),
     ).toBe(false);
+    // An ordinary phrase that starts with "Act" is not an act label.
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act I", "Act of Defiance", "Act III"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(false);
   });
 
   it("reports and drops an NPC that is the party but keeps 'The Party of the Rose'", () => {

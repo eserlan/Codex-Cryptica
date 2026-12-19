@@ -240,14 +240,22 @@ export function beatActNumber(phase: string): number | undefined {
 }
 
 /**
- * Whether a beat names an act: a readable "Act II", or "Act" followed by
- * something the parser can't read ("Act Five", "Act V"), which is never in
- * place. "Flashpoint" and "Actual Fallout" name no act.
+ * "Act" followed by a number the parser can't place: a Roman numeral, digits
+ * or a number word ("Act V", "Act 12", "Act Five"). Ordinary phrases such as
+ * "Act of Defiance" are not act labels.
+ */
+const UNREADABLE_ACT =
+  /^\s*act\s+(?:[ivxlc]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|final|last)\b/i;
+
+/**
+ * Whether a beat names its own act: a readable "Act II" must match its
+ * position, an unreadable act number is never in place, and anything else
+ * ("Flashpoint", "Actual Fallout", "Act of Defiance") names no act.
  */
 function beatActLabelInPlace(phase: string, position: number): boolean {
   const act = beatActNumber(phase);
   if (act !== undefined) return act === position;
-  return !/^\s*act\b\W*\S/i.test(phase);
+  return !UNREADABLE_ACT.test(phase);
 }
 
 /**
