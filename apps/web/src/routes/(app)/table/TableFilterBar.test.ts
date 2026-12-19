@@ -24,9 +24,11 @@ describe("TableFilterBar", () => {
     expect(types[0].textContent).toContain("Character");
     await fireEvent.click(types[0]);
     expect(filters.typeFilters.has("character")).toBe(true);
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Remove hero filter" }),
-    );
+    const removeLabelFilter = screen.getByRole("button", {
+      name: "Remove hero filter",
+    });
+    expect(removeLabelFilter.className).toContain("focus-visible:ring-2");
+    await fireEvent.click(removeLabelFilter);
     expect(filters.labelFilters.size).toBe(0);
     await fireEvent.click(
       screen.getByRole("button", { name: "Remove image filter" }),
