@@ -649,7 +649,7 @@ describe("stage checks", () => {
     });
   });
 
-  it("asks Stage 1 to vary a word its draft overuses (#6080)", () => {
+  it("does not ask a single stage to vary repeated words", () => {
     const warning = "the warning";
     const result = checkSituation(
       {
@@ -660,10 +660,7 @@ describe("stage checks", () => {
       OPTIONS,
       [],
     );
-    expect(result.hard).toEqual([]);
-    expect(result.soft).toEqual([
-      'these words are used too often: "warning" (5). Vary or cut them so each appears at most 4 times',
-    ]);
+    expect(result).toEqual({ hard: [], soft: [] });
   });
 
   it("rejects assets spread over too many places", () => {

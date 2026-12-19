@@ -84,18 +84,6 @@ export function overusedTerms(
     .map(([term, count]) => ({ term, count }));
 }
 
-/**
- * A retry note for one stage's draft when it overuses words, or `null`. The
- * whole-adventure limit applies to each stage on its own, so repetition is
- * caught while the text is written rather than only in the final review.
- */
-export function overusedTermsProblem(value: unknown): string | null {
-  const overused = overusedTerms(value);
-  if (overused.length === 0) return null;
-  const list = overused.map((t) => `"${t.term}" (${t.count})`).join(", ");
-  return `these words are used too often: ${list}. Vary or cut them so each appears at most ${MAX_KEY_TERM_USES} times`;
-}
-
 /** How many times the given terms appear in one text. */
 export function countTerms(text: string, terms: readonly string[]): number {
   const wanted = new Set(terms);

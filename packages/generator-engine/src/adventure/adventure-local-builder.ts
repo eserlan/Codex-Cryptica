@@ -49,6 +49,8 @@ import {
   type RenderedNpcInput,
 } from "./adventure-local-renderer";
 import { renderAdventureScenarioToOutput } from "./adventure-scenario-renderer";
+import { buildRandomSkeleton } from "./adventure-shapes";
+import type { Skeleton } from "./adventure-skeleton";
 
 export interface LocalAdventurePlan {
   title: string;
@@ -75,6 +77,8 @@ export interface LocalAdventurePlan {
   npcSummaries: string[];
   graph: AdventureScenarioGraph;
   scenarioDocument: AdventureScenarioDocument;
+  /** The structure the locations' links follow (a shape sampled from the seed). */
+  skeleton: Skeleton;
 }
 
 /** Build a complete graph-first local adventure plan for the requested options. */
@@ -325,6 +329,21 @@ export function buildLocalAdventurePlan(
     },
   );
 
+  // Sample a shape for the structure. Drawn last so earlier choices keep their
+  // seeds. Links run towards the objective, so the graph has no loops back.
+  const skeleton = buildRandomSkeleton(profile.id, rng, {
+    locations: locCount,
+  });
+  const nameOf = new Map(
+    skeleton.nodes.map((n, i) => [n.id, locationNames[i]!]),
+  );
+  keyLocations.forEach((loc, idx) => {
+    const id = skeleton.nodes[idx]!.id;
+    loc.connectsTo = skeleton.links
+      .filter((l) => l.from === id)
+      .map((l) => nameOf.get(l.to)!);
+  });
+
   // 6. Build Scenario Graph & Scenario Document directly from structured stages
   const scenarioDocument = buildLocalScenarioDocument({
     title,
@@ -374,6 +393,7 @@ export function buildLocalAdventurePlan(
     npcSummaries: npcs.map((n) => `${n.name}: ${n.role}`),
     graph: scenarioDocument.graph,
     scenarioDocument,
+    skeleton,
   };
 }
 

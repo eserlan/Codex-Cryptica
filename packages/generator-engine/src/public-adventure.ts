@@ -1146,6 +1146,26 @@ function collectClockAndDestinationProblems(
   return problems;
 }
 
+/**
+ * Whether a required list field has content. Location and NPC entries are
+ * objects with a `name` and `description`, not the `title` and `text` that
+ * `narrativeList` reads, so they are read here by their own keys.
+ */
+function hasListContent(key: string, value: unknown): boolean {
+  if (key === "keyLocations" && Array.isArray(value)) {
+    return value.some((entry) => {
+      if (typeof entry === "string") return entry.trim().length > 0;
+      if (!entry || typeof entry !== "object") return false;
+      const obj = entry as Record<string, unknown>;
+      return (
+        narrativeText(obj.name).length > 0 ||
+        narrativeText(obj.description).length > 0
+      );
+    });
+  }
+  return narrativeList(value).length > 0;
+}
+
 function collectResponseProblems(
   parsed: Record<string, unknown>,
   title: string,
@@ -1155,7 +1175,7 @@ function collectResponseProblems(
 ): string[] {
   const omitted = REQUIRED_PARSED_FIELDS.filter((k) =>
     PARSED_LIST_FIELDS.has(k)
-      ? narrativeList(parsed[k]).length === 0
+      ? !hasListContent(k, parsed[k])
       : !narrativeText(parsed[k]),
   );
   return [
