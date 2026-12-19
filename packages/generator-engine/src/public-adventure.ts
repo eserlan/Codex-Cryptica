@@ -71,7 +71,16 @@ import {
 } from "./adventure/adventure-writing-rules";
 import { ADVENTURE_CONTENT_RULES } from "./adventure/adventure-content-rules";
 import {
+  ONE_PASS_SLOT_FIELD,
+  ONE_PASS_STRUCTURE_FIELD,
+  applyOnePassStructure,
+  buildOnePassSkeleton,
+  onePassStructureBlock,
+} from "./adventure/adventure-one-pass-structure";
+import type { Skeleton } from "./adventure/adventure-skeleton";
+import {
   type AdventureScenarioGraph,
+  type StageStructure,
   analyzeScenarioGraph,
   buildScenarioGraphFromMarkdown,
   buildScenarioGraphFromStages,
@@ -133,6 +142,11 @@ export interface AdventurePrompt {
    */
   briefing: string;
   resolved: ResolvedAdventure;
+  /**
+   * The structure the one-pass `userMessage` fixes as slots (#6099). Pass it
+   * to `parseAdventureResponseDetailed` so the reply is checked against it.
+   */
+  skeleton: Skeleton;
 }
 
 /**
@@ -530,7 +544,14 @@ ${formatAdventureSeeds(
       ? `\n${buildHorizonModeDirective(profile)}\n`
       : "";
 
+  const skeleton = buildOnePassSkeleton(
+    profile,
+    adventure.keyLocations.length,
+    rng,
+  );
   const userMessage = `${briefing}${horizonDirective}
+
+${onePassStructureBlock(skeleton)}
 
 Required JSON schema:
 {
@@ -542,8 +563,10 @@ Required JSON schema:
   "primaryObjective": "One clear objective with explicit success conditions and the pressure/deadline that makes inaction costly (<= 550 chars).",
   "hiddenTruth": "GM-only truth beneath the surface crisis that reframes who is behind events.",
   "midpointTurn": "What flips or escalates irreversibly once the party commits past the opening act.",
+  ${ONE_PASS_STRUCTURE_FIELD}
   "keyLocations": [
     {
+      ${ONE_PASS_SLOT_FIELD}
       "name": "Specific location name",
       "isEntry": true,
       "connectsTo": ["Connected location name"],
@@ -587,6 +610,7 @@ Required JSON schema:
     userMessage,
     briefing,
     resolved: adventure,
+    skeleton,
   };
 }
 
@@ -1342,8 +1366,9 @@ function resolveScenarioGraph(
   rawLocations: unknown[],
   rawNpcs: unknown[],
   scaleId: AdventureGeneratorOptions["scale"],
+  structure?: StageStructure,
 ) {
-  if (!hasStructuredLinks(rawLocations, rawNpcs)) {
+  if (!structure && !hasStructuredLinks(rawLocations, rawNpcs)) {
     return buildScenarioGraphFromMarkdown(baseOutput);
   }
   const scaleProfile = resolveAdventureScaleProfile(scaleId);
@@ -1357,6 +1382,7 @@ function resolveScenarioGraph(
       outcomes: parsed.outcomes,
     },
     scaleProfile,
+    structure,
   );
 }
 
@@ -1369,6 +1395,7 @@ function buildParsedAdventureOutput(
   options: AdventureGeneratorOptions,
   foundation?: ResolvedAdventure,
   prebuiltGraph?: AdventureScenarioGraph,
+  structure?: StageStructure,
 ): PublicGeneratorOutput {
   const themeId = options.themeId || "fantasy";
   const genre = options.genre || themeIdToLabel[themeId] || "Classic Fantasy";
@@ -1390,6 +1417,7 @@ function buildParsedAdventureOutput(
       rawLocations,
       rawNpcs,
       options.scale ?? foundation?.scale,
+      structure,
     );
   const adventureScenario = buildScenarioDocumentFromStages({
     situation: parsed,
@@ -1444,6 +1472,7 @@ function parseAdventureResponseCore(
   rng: Rng = defaultRng,
   foundation?: ResolvedAdventure,
   prebuiltGraph?: AdventureScenarioGraph,
+  skeleton?: Skeleton,
 ): AdventureParseResult {
   let parsed: Record<string, unknown>;
   try {
@@ -1467,13 +1496,19 @@ function parseAdventureResponseCore(
     parsed.summary,
     "A campaign-ready adventure concept.",
   );
-  const [rawLocations, rawNpcs] = capCastDilemmas(
+  const [cappedLocations, rawNpcs] = capCastDilemmas(
     Array.isArray(parsed.keyLocations) ? parsed.keyLocations : [],
     dropPartyNpcs(Array.isArray(parsed.npcs) ? parsed.npcs : []),
   );
+  // One-pass structure (#6099): the skeleton's links win; gaps are retry notes.
+  const fixed = skeleton
+    ? applyOnePassStructure(parsed, cappedLocations, skeleton)
+    : null;
+  const rawLocations = fixed?.locations ?? cappedLocations;
   const problems = [
     ...collectResponseProblems(parsed, title, rawLocations, rawNpcs, options),
     ...structureProblems,
+    ...(fixed?.problems ?? []),
   ];
   const hasBannedOrReused = problems.some(
     (p) => p.startsWith("uses banned") || p.startsWith("reuses names"),
@@ -1490,9 +1525,11 @@ function parseAdventureResponseCore(
     options,
     foundation,
     prebuiltGraph,
+    fixed?.structure ?? undefined,
   );
+  // Links the code wrote from the skeleton do not make the reply a web.
   const requireOppositionWeb =
-    Boolean(prebuiltGraph) || hasStructuredLinks(rawLocations, rawNpcs);
+    Boolean(prebuiltGraph) || hasStructuredLinks(cappedLocations, rawNpcs);
   const graphProblems = collectGraphHardProblems(
     output,
     options.scale ?? foundation?.scale,
@@ -1515,8 +1552,16 @@ export function parseAdventureResponseDetailed(
   options: AdventureGeneratorOptions = {},
   rng: Rng = defaultRng,
   foundation?: ResolvedAdventure,
+  skeleton?: Skeleton,
 ): AdventureParseResult {
-  return parseAdventureResponseCore(rawText, options, rng, foundation);
+  return parseAdventureResponseCore(
+    rawText,
+    options,
+    rng,
+    foundation,
+    undefined,
+    skeleton,
+  );
 }
 
 /**

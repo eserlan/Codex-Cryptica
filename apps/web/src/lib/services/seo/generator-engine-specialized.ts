@@ -204,7 +204,7 @@ export class GeneratorEngineSpecialized extends GeneratorEngineWorldbuilding {
         // buildAdventurePrompt has no sessionContext param, so this is
         // track-only (no variety feedback into the prompt).
         const prompt = buildAdventurePrompt(adventureOptions);
-        const { systemInstruction, userMessage, resolved } = prompt;
+        const { systemInstruction, userMessage, resolved, skeleton } = prompt;
         generationInputHistoryStore.record(
           "adventure",
           summarizeResolvedInputs(resolved),
@@ -243,6 +243,7 @@ export class GeneratorEngineSpecialized extends GeneratorEngineWorldbuilding {
               adventureOptions,
               undefined,
               resolved,
+              skeleton,
             ),
         );
       },

@@ -26,6 +26,7 @@
   import CanvasContextMenuHost from "./CanvasContextMenuHost.svelte";
   import CanvasEditorPanels from "./CanvasEditorPanels.svelte";
   import AdventureCanvasPlayHud from "./AdventureCanvasPlayHud.svelte";
+  import AdventureShapeBadge from "./AdventureShapeBadge.svelte";
   import { nodeTypes, edgeTypes } from "./canvas-flow-registry";
   import { when } from "./canvas-guard";
   import "./canvas-workspace.css";
@@ -350,6 +351,7 @@
       extraHudContent={when(showPlayHud, playHud)}
     />
     {#snippet playHud()}
+      <AdventureShapeBadge metadata={source.canvas?.metadata} />
       <AdventureCanvasPlayHud
         clock={escalationClock}
         expansion={adventureExpansion}

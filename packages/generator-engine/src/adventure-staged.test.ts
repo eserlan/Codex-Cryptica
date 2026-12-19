@@ -2157,7 +2157,7 @@ describe("structure before prose (#6099)", () => {
     };
     const { result } = await run(fakeModel({ 2: [tangled] }));
     const links = result!.output.adventureGraph!.edges.filter(
-      (e) => e.type === "leads_to" && e.label?.startsWith("connects to"),
+      (e) => e.type === "leads_to" && e.cost !== undefined,
     );
     expect(links).toHaveLength(nodes.length);
   });
@@ -2235,10 +2235,10 @@ describe("structure before prose (#6099)", () => {
       "Lantern Toll-House>Weir Mill:3",
     ]);
     const labels = doc.edges.map((e) => e.label ?? "");
-    expect(labels.some((l) => l === "connects to · 1 hours")).toBe(true);
-    expect(labels.some((l) => l === "connects to · 3 hours · locked")).toBe(
-      true,
-    );
-    expect(labels.some((l) => l === "connects to · 2 hours")).toBe(true);
+    expect(labels.some((l) => l === "1 hour")).toBe(true);
+    expect(labels.some((l) => l === "3 hours · locked")).toBe(true);
+    expect(labels.some((l) => l === "2 hours")).toBe(true);
+    // The shape reaches the canvas document too.
+    expect(doc.metadata?.shape?.id).toBe("clue-web");
   });
 });
