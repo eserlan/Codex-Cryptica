@@ -100,7 +100,7 @@ export function coerceScenarioConsequence(
     };
   }
   const opensMatch = raw.match(
-    /(?:\bopens?|\bunlocks?|\bleads?\s+to)\s+(?:a|the)?\s*([^.;\n]+)/i,
+    /(?:\bopens?:?|\bunlocks?|\bleads?\s+to)\s+(?:a|the)?\s*([^.;\n]+)/i,
   );
   let opensNode = opensMatch?.[1]
     ? findScenarioNodesMentionedIn(castNodes, opensMatch[1])[0]

@@ -7,6 +7,7 @@ import type {
   AdventureHorizonSketch,
   AdventureScenarioDocument,
 } from "./adventure-scenario-types";
+import { discoveryBodyWithPlaces } from "./adventure-discovery-line";
 import {
   formatSingleClimaxPiece,
   renderAdventureOutput,
@@ -109,7 +110,7 @@ export function renderAdventureScenarioToOutput(
         d.title,
         d.detailState === "horizon"
           ? `Act ${d.act} Horizon lead awaiting play expansion.`
-          : d.text,
+          : discoveryBodyWithPlaces(d.text, d.foundAt, d.opens),
         d.detailState,
         d.act,
         d.horizon,

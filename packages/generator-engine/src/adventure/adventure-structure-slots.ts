@@ -15,6 +15,7 @@ import type {
   AdventureShapeLabel,
   StageStructure,
 } from "./adventure-scenario-graph";
+import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
 
@@ -47,12 +48,16 @@ export function castStructureBlock(s: Skeleton): string {
   const places = locationNodes(s)
     .map((n) => `- ${n.id} (${n.role}, act ${n.act}): ${n.purpose}`)
     .join("\n");
+  const find = findBeatNode(s);
+  const findLine = find
+    ? `\n- The objective's target is found at ${find.id}. Write the person who is it, or who holds it, as an npc whose "operatesAt" is that place's name, so the party can reach them before the climax.`
+    : "";
   return `
 LOCKED STRUCTURE. The shape is "${s.shape}" and the clock is ${s.clock.length} ${s.clock.unit}. This is fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
 ${places}
 - The links between places are fixed. Leave every "connectsTo" as [] and every "gatedBy" as ""; code fills them in. Set "isEntry" true only for the entry.
-- Keep travel out of the descriptions: do not say how far or how long it is between places.
+- Keep travel out of the descriptions: do not say how far or how long it is between places.${findLine}
 `;
 }
 
@@ -127,6 +132,7 @@ export function checkCastSlots(cast: Json, s: Skeleton): string[] {
       );
     }
   });
+  problems.push(...checkFindBeatCast(cast, s, slotNames(cast)));
   return problems;
 }
 

@@ -19,6 +19,11 @@ import {
   minConclusionClues,
   validateSkeleton,
 } from "./adventure-skeleton";
+import {
+  FIND_BEAT_RULE,
+  ensureFindBeat,
+  objectiveNeedsFind,
+} from "./adventure-find-target";
 import { repairSkeleton } from "./adventure-skeleton-repair";
 import {
   type DraftFeedback,
@@ -101,7 +106,7 @@ Rules:
 - A link may be locked ("gatedBy" a clue id). The clue that opens it must be findable before that link, never behind it.
 - "conclusions": ${profile.id === "campaign-arc" ? 3 : 2} things the party can work out. Each is supported by at least ${need} clues at ${need} different places.
 - At least two clues, at different places and supporting different conclusions, set "foreshadowsMidpoint": true. The midpoint is set off by a clue, a conclusion or an action, never by arriving somewhere.
-- Use the clock's unit named in the situation if it has one; otherwise days, hours or watches.
+${objectiveNeedsFind(situation) ? `${FIND_BEAT_RULE}\n` : ""}- Use the clock's unit named in the situation if it has one; otherwise days, hours or watches.
 
 Return ONLY a JSON object with exactly these fields, and no others:
 ${schemaText()}`;
@@ -142,6 +147,11 @@ function buildFallback(input: StructureStageInput): Skeleton {
   const range = shapeLocationRange(input.profile);
   const locations = Math.min(range.max, Math.max(range.min, input.locations));
   return buildRandomSkeleton(input.profile.id, input.rng, { locations });
+}
+
+/** Marks the place where the objective's target is found, when it needs one. */
+function withFindBeat(input: StructureStageInput, s: Skeleton): Skeleton {
+  return objectiveNeedsFind(input.situation) ? ensureFindBeat(s) : s;
 }
 
 /**
@@ -193,7 +203,7 @@ export async function runStructureStage(
     const problems = validateSkeleton(skeleton, profile);
     if (problems.length === 0) {
       return {
-        skeleton,
+        skeleton: withFindBeat(input, skeleton),
         source: "model",
         validBeforeRepair: true,
         repairs: [],
@@ -203,7 +213,7 @@ export async function runStructureStage(
     const repaired = repairSkeleton(skeleton, profile);
     if (repaired.ok) {
       return {
-        skeleton: repaired.skeleton,
+        skeleton: withFindBeat(input, repaired.skeleton),
         source: "repaired",
         validBeforeRepair: false,
         repairs: repaired.changes,
@@ -217,7 +227,7 @@ export async function runStructureStage(
     };
   }
   return {
-    skeleton: buildFallback(input),
+    skeleton: withFindBeat(input, buildFallback(input)),
     source: "built",
     validBeforeRepair: false,
     repairs: [],
