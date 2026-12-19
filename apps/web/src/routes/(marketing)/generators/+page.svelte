@@ -163,6 +163,13 @@
     }),
   ];
   let searchQuery = $state("");
+  let searchInput = $state<HTMLInputElement>();
+  // Both clear controls disappear once the query is empty, so focus moves
+  // back to the search box instead of being lost.
+  function clearSearch() {
+    searchQuery = "";
+    searchInput?.focus();
+  }
   const searchResults = $derived(
     searchByWords(searchQuery, searchable, (item) => item.searchText),
   );
@@ -307,6 +314,7 @@
       ></span>
       <input
         id="generators-search"
+        bind:this={searchInput}
         type="search"
         bind:value={searchQuery}
         placeholder="Search generators, e.g. tavern, villain, pirate..."
@@ -317,7 +325,7 @@
       {#if searchQuery}
         <button
           type="button"
-          onclick={() => (searchQuery = "")}
+          onclick={clearSearch}
           class="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-[24px] min-h-[24px] p-1 text-theme-text rounded transition-colors hover:bg-theme-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
           aria-label="Clear search"
         >
@@ -353,7 +361,7 @@
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <button
                 type="button"
-                onclick={() => (searchQuery = "")}
+                onclick={clearSearch}
                 class="text-theme-text underline decoration-theme-primary underline-offset-4 hover:decoration-2 font-medium"
               >
                 Show all generators

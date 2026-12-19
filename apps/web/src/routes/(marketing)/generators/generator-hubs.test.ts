@@ -147,6 +147,20 @@ describe("Generator search", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    ["Clear search", "tavern"],
+    ["Show all generators", "zzzz-no-such-generator"],
+  ])("returns focus to the search box after %s", async (button, query) => {
+    await search(query);
+    const control = screen.getByRole("button", { name: button });
+    control.focus();
+    await fireEvent.click(control);
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("searchbox", { name: "Search generators" }),
+    );
+  });
+
   it("shows an empty state and restores everything when cleared", async () => {
     const { container } = await search("zzzz-no-such-generator");
 
