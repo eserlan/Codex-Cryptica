@@ -10,20 +10,15 @@ import {
   type AdventureScaleId,
   type AdventureScaleProfile,
 } from "./adventure-scale";
-import type { Skeleton, SkeletonNode } from "./adventure-skeleton";
+import {
+  SKELETON_SHAPE_IDS,
+  type Skeleton,
+  type SkeletonNode,
+  type SkeletonShapeId,
+} from "./adventure-skeleton";
 
-export const SKELETON_SHAPE_IDS = [
-  "clue-web",
-  "hub-and-spokes",
-  "funnel",
-  "loop",
-  "race",
-  "siege",
-  "heist",
-  "layered-descent",
-] as const;
+export { SKELETON_SHAPE_IDS, type SkeletonShapeId };
 
-export type SkeletonShapeId = (typeof SKELETON_SHAPE_IDS)[number];
 type Role = SkeletonNode["role"];
 type Edge = readonly [number, number];
 

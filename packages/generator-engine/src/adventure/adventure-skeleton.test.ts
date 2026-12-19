@@ -3,7 +3,11 @@ import { buildLocalAdventurePlan } from "./adventure-local-builder";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
 import { buildSkeleton } from "./adventure-shapes";
 import { seeded } from "../business-test-helpers";
-import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
+import {
+  type Skeleton,
+  SkeletonSchema,
+  validateSkeleton,
+} from "./adventure-skeleton";
 import { repairSkeleton } from "./adventure-skeleton-repair";
 
 const loop = (): Skeleton =>
@@ -126,6 +130,19 @@ describe("validateSkeleton", () => {
     expect(codes(s)).toContain("structure");
   });
 
+  it("rejects a node in an act the scale does not have", () => {
+    const s = loop();
+    s.nodes[1]!.act = 4;
+    expect(codes(s)).toContain("act-out-of-scale");
+    expect(codes(s, "campaign-arc")).not.toContain("act-out-of-scale");
+  });
+
+  it("rejects a shape that is not on the menu", () => {
+    const s = { ...loop(), shape: "maze" };
+    expect(SkeletonSchema.safeParse(s).success).toBe(false);
+    expect(SkeletonSchema.safeParse(loop()).success).toBe(true);
+  });
+
   it("rejects links that only run back towards the entry", () => {
     const s = loop();
     s.links = s.links.map((l) => ({ ...l, from: l.to, to: l.from }));
@@ -147,6 +164,17 @@ describe("repairSkeleton", () => {
   it("leaves a valid skeleton alone", () => {
     const result = repaired(loop());
     expect(result).toMatchObject({ ok: true, changes: [], problems: [] });
+  });
+
+  it("moves a node out of an act the scale does not have", () => {
+    const s = loop();
+    s.nodes[1]!.act = 4;
+    const result = repaired(s);
+    expect(result.ok).toBe(true);
+    expect(result.skeleton.nodes[1]!.act).toBe(3);
+    expect(result.changes).toEqual([
+      `Moved ${s.nodes[1]!.id} from act 4 to act 3.`,
+    ]);
   });
 
   it("adds a missing cost from the clock unit", () => {

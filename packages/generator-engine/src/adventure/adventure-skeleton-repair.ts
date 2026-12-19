@@ -4,9 +4,10 @@
  * rest so the caller can ask the model again.
  */
 
-import type {
-  AdventureScaleId,
-  AdventureScaleProfile,
+import {
+  ADVENTURE_SCALE_PROFILES,
+  type AdventureScaleId,
+  type AdventureScaleProfile,
 } from "./adventure-scale";
 import {
   type Skeleton,
@@ -45,7 +46,11 @@ const UNREPAIRABLE: ReadonlySet<SkeletonProblemCode> = new Set([
   "climax-not-objective",
 ]);
 
-type Fixer = (s: Skeleton, changes: string[]) => void;
+type Fixer = (
+  s: Skeleton,
+  changes: string[],
+  profile: AdventureScaleProfile,
+) => void;
 
 /** A cost for a link that has none: about an eighth of the clock. */
 const defaultCost = (s: Skeleton) =>
@@ -190,7 +195,22 @@ function fixKeyBehindLock(s: Skeleton, changes: string[]): void {
   }
 }
 
+/** Moves nodes in acts this scale does not have into its last act. */
+function fixActsOutOfScale(
+  s: Skeleton,
+  changes: string[],
+  profile: AdventureScaleProfile,
+): void {
+  const lastAct = Math.max(...profile.acts) as Skeleton["nodes"][number]["act"];
+  for (const n of s.nodes) {
+    if ((profile.acts as readonly number[]).includes(n.act)) continue;
+    changes.push(`Moved ${n.id} from act ${n.act} to act ${lastAct}.`);
+    n.act = lastAct;
+  }
+}
+
 const FIXERS: Partial<Record<SkeletonProblemCode, Fixer>> = {
+  "act-out-of-scale": fixActsOutOfScale,
   "uncosted-link": fixUncostedLinks,
   "few-routes": fixFewRoutes,
   "complete-graph": fixCompleteGraph,
@@ -212,15 +232,17 @@ export function repairSkeleton(
   const original = structuredClone(input);
   const work = structuredClone(input);
   const changes: string[] = [];
-  let problems = validateSkeleton(work, scale);
+  const profile =
+    typeof scale === "string" ? ADVENTURE_SCALE_PROFILES[scale] : scale;
+  let problems = validateSkeleton(work, profile);
   for (let pass = 0; pass < MAX_PASSES && problems.length > 0; pass++) {
     if (problems.some((p) => UNREPAIRABLE.has(p.code))) break;
     const before = changes.length;
     for (const code of new Set(problems.map((p) => p.code))) {
-      FIXERS[code]?.(work, changes);
+      FIXERS[code]?.(work, changes, profile);
     }
     if (changes.length === before) break;
-    problems = validateSkeleton(work, scale);
+    problems = validateSkeleton(work, profile);
   }
   return problems.length === 0
     ? { ok: true, skeleton: work, changes, problems: [] }

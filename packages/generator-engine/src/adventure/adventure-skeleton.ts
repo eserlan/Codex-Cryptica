@@ -15,6 +15,20 @@ import {
   type AdventureScaleProfile,
 } from "./adventure-scale";
 
+/** The shape menu's ids; a skeleton must declare one of them. */
+export const SKELETON_SHAPE_IDS = [
+  "clue-web",
+  "hub-and-spokes",
+  "funnel",
+  "loop",
+  "race",
+  "siege",
+  "heist",
+  "layered-descent",
+] as const;
+
+export type SkeletonShapeId = (typeof SKELETON_SHAPE_IDS)[number];
+
 export const SKELETON_ROLES = [
   "entry",
   "hub",
@@ -25,7 +39,7 @@ export const SKELETON_ROLES = [
 ] as const;
 
 export const SkeletonSchema = z.object({
-  shape: z.string().min(1),
+  shape: z.enum(SKELETON_SHAPE_IDS),
   nodes: z.array(
     z.object({
       id: z.string().min(1),
@@ -75,6 +89,7 @@ export type SkeletonProblemCode =
   | "structure"
   | "clock"
   | "node-count"
+  | "act-out-of-scale"
   | "unreachable-climax"
   | "climax-not-objective"
   | "few-routes"
@@ -351,6 +366,17 @@ function shapeProblems(
       problem(
         "node-count",
         `${count} places is outside ${min}-${max} for this scale`,
+      ),
+    );
+  }
+  const lastAct = Math.max(...profile.acts);
+  for (const n of s.nodes.filter(
+    (n) => !(profile.acts as readonly number[]).includes(n.act),
+  )) {
+    out.push(
+      problem(
+        "act-out-of-scale",
+        `${n.id} is in act ${n.act}, but this scale ends at act ${lastAct}`,
       ),
     );
   }
