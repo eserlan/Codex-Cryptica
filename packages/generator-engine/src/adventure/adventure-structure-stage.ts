@@ -1,0 +1,226 @@
+/**
+ * The structure stage (#6099): one model call that designs the adventure's
+ * structure and no prose. Code checks and repairs the reply; when the model
+ * cannot give a usable skeleton, code builds one from the shape menu, so a
+ * run never loses its structure and never fails because of this stage.
+ */
+
+import { type Rng } from "../random-utils";
+import type { AdventureScaleProfile } from "./adventure-scale";
+import {
+  SKELETON_SHAPES,
+  buildRandomSkeleton,
+  pickSkeletonShape,
+  shapeLocationRange,
+} from "./adventure-shapes";
+import {
+  type Skeleton,
+  SkeletonSchema,
+  minConclusionClues,
+  validateSkeleton,
+} from "./adventure-skeleton";
+import { repairSkeleton } from "./adventure-skeleton-repair";
+import {
+  type DraftFeedback,
+  readJsonObject,
+  throwIfAborted,
+  isAbort,
+  withRetryFeedback,
+} from "../staged-runtime";
+
+/** Per-call model settings, sent with one request only. */
+export interface StageModelSettings {
+  reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh";
+  /** A registry model key to use instead of the operation's default. */
+  modelKeyOverride?: string;
+}
+
+/** What the structure call uses; the writing stages keep the proxy defaults. */
+export const STRUCTURE_STAGE_MODEL: StageModelSettings = {
+  reasoningEffort: "low",
+  modelKeyOverride: "luna-fast",
+};
+
+export interface StructureOutcome {
+  skeleton: Skeleton;
+  /** "built" means code built the skeleton from a shape after the model's failed. */
+  source: "model" | "repaired" | "built";
+  /** The model's first skeleton passed checks with no repair. */
+  validBeforeRepair: boolean;
+  repairs: string[];
+  /** The model was asked a second time. */
+  retried: boolean;
+}
+
+const MAX_ATTEMPTS = 2;
+
+function schemaText(): string {
+  return `{
+  "shape": "one shape id from the menu",
+  "nodes": [
+    { "id": "n1", "kind": "location", "role": "entry | hub | approach | gate | waypoint | objective", "purpose": "one line: what this place is for", "act": 1 }
+  ],
+  "links": [ { "from": "n1", "to": "n2", "cost": 2, "gatedBy": "clue id, only when the way is locked until that clue is found" } ],
+  "clock": { "unit": "days | hours | watches", "length": 12 },
+  "conclusions": [ { "id": "k1", "statement": "one short thing the party can work out" } ],
+  "clues": [ { "id": "c1", "at": "id of the place where it is found", "supports": "k1", "foreshadowsMidpoint": false } ],
+  "midpoint": { "trigger": { "kind": "clue | conclusion | action", "ref": "a clue id, a conclusion id, or a short action" } },
+  "climax": { "at": "id of the objective place", "objectiveNeeds": "what the objective needs the party to bring" }
+}`;
+}
+
+/** The structure-stage message: the premise, the shape menu and the rules. */
+export function structureMessage(
+  briefing: string,
+  contextPrefix: string,
+  situation: Record<string, unknown>,
+  profile: AdventureScaleProfile,
+  suggestedShape: string,
+  locations: number,
+): string {
+  const menu = SKELETON_SHAPES.map(
+    (s) => `- ${s.id}: ${s.label}. ${s.description} Suits ${s.suits}.`,
+  ).join("\n");
+  const range = shapeLocationRange(profile);
+  const need = minConclusionClues(profile);
+  const { acts } = profile;
+  return `${contextPrefix}${briefing}
+
+STRUCTURE STAGE: design the adventure's structure only. Write no prose, no names and no descriptions.
+
+Established so far (fixed):
+${JSON.stringify(situation, null, 2)}
+
+Choose ONE shape from this menu that suits the premise. Suggested: ${suggestedShape}. Pick another only if the premise clearly needs it.
+${menu}
+
+Rules:
+- ${locations} places (kind "location"; ${range.min}-${range.max} allowed), ids n1, n2 and so on. Exactly one has role "entry" (n1) and exactly one has role "objective": that is where the climax happens ("climax.at"). Acts run ${acts.join(", ")}; the objective is in the last act.
+- Every node is a place. A clue is found at a place; a person can hand it over there, but people are not nodes.
+- Links join two different places and point forward, from the place the party leaves to the place they reach, towards the objective. Nothing links back to the entry. Give every link a travel "cost" in the clock's unit. Do not link every place to every other. There must be at least two separate ways into the objective place.
+- A link may be locked ("gatedBy" a clue id). The clue that opens it must be findable before that link, never behind it.
+- "conclusions": ${profile.id === "campaign-arc" ? 3 : 2} things the party can work out. Each is supported by at least ${need} clues at ${need} different places.
+- At least two clues, at different places and supporting different conclusions, set "foreshadowsMidpoint": true. The midpoint is set off by a clue, a conclusion or an action, never by arriving somewhere.
+- Use the clock's unit named in the situation if it has one; otherwise days, hours or watches.
+
+Return ONLY a JSON object with exactly these fields, and no others:
+${schemaText()}`;
+}
+
+function readSkeleton(reply: string): { skeleton?: Skeleton; error?: string } {
+  const json = readJsonObject(reply);
+  if (!json) return { error: "the reply was not a JSON object" };
+  const parsed = SkeletonSchema.safeParse(json);
+  if (parsed.success) return { skeleton: parsed.data };
+  const issue = parsed.error.issues[0];
+  return {
+    error: `the structure is malformed at ${issue?.path.join(".") || "the top"}: ${issue?.message ?? "invalid"}`,
+  };
+}
+
+export interface StructureStageInput {
+  complete: (
+    system: string,
+    message: string,
+    settings?: StageModelSettings,
+  ) => Promise<string>;
+  system: string;
+  briefing: string;
+  contextPrefix: string;
+  situation: Record<string, unknown>;
+  profile: AdventureScaleProfile;
+  /** Places the cast should have; the skeleton is built to this when code builds it. */
+  locations: number;
+  rng: Rng;
+  settings?: StageModelSettings;
+  signal?: AbortSignal;
+  /** Called once per model call, for call counts and progress. */
+  onCall?: (attempt: number) => void;
+}
+
+function buildFallback(input: StructureStageInput): Skeleton {
+  const range = shapeLocationRange(input.profile);
+  const locations = Math.min(range.max, Math.max(range.min, input.locations));
+  return buildRandomSkeleton(input.profile.id, input.rng, { locations });
+}
+
+/**
+ * Ask for a skeleton, repair it, ask once more naming what is wrong if repair
+ * refuses, then build one from a shape. Cancellation always propagates.
+ */
+export async function runStructureStage(
+  input: StructureStageInput,
+): Promise<StructureOutcome> {
+  const { profile, signal } = input;
+  const suggested = pickSkeletonShape(input.rng);
+  const message = structureMessage(
+    input.briefing,
+    input.contextPrefix,
+    input.situation,
+    profile,
+    suggested,
+    input.locations,
+  );
+  let feedback: DraftFeedback<Skeleton> = {
+    attempt: 0,
+    problems: [],
+    previous: null,
+  };
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    throwIfAborted(signal);
+    input.onCall?.(attempt);
+    let reply: string | null = null;
+    try {
+      reply = await input.complete(
+        input.system,
+        withRetryFeedback(message, feedback.problems, feedback.previous),
+        input.settings ?? STRUCTURE_STAGE_MODEL,
+      );
+    } catch (err) {
+      throwIfAborted(signal);
+      if (isAbort(err)) throw err;
+    }
+    throwIfAborted(signal);
+    const { skeleton, error } = readSkeleton(reply ?? "");
+    if (!skeleton) {
+      feedback = {
+        attempt: attempt + 1,
+        problems: [error ?? "the structure could not be read"],
+        previous: null,
+      };
+      continue;
+    }
+    const problems = validateSkeleton(skeleton, profile);
+    if (problems.length === 0) {
+      return {
+        skeleton,
+        source: "model",
+        validBeforeRepair: true,
+        repairs: [],
+        retried: attempt > 0,
+      };
+    }
+    const repaired = repairSkeleton(skeleton, profile);
+    if (repaired.ok) {
+      return {
+        skeleton: repaired.skeleton,
+        source: "repaired",
+        validBeforeRepair: false,
+        repairs: repaired.changes,
+        retried: attempt > 0,
+      };
+    }
+    feedback = {
+      attempt: attempt + 1,
+      problems: repaired.problems.map((p) => p.message),
+      previous: skeleton,
+    };
+  }
+  return {
+    skeleton: buildFallback(input),
+    source: "built",
+    validBeforeRepair: false,
+    repairs: [],
+    retried: true,
+  };
+}

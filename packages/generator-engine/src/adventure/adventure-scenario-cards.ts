@@ -310,6 +310,10 @@ export function buildThreatCards(
   );
 }
 
+/** `{ foreshadowsMidpoint: true }` for a discovery that sets up the midpoint. */
+const midpointFlag = (record: Record<string, unknown>) =>
+  record.foreshadowsMidpoint === true ? { foreshadowsMidpoint: true } : {};
+
 function toDiscoveryCard(
   raw: unknown,
   idx: number,
@@ -341,6 +345,7 @@ function toDiscoveryCard(
     foundAt,
     opens,
     involves: texts(record.involves),
+    ...midpointFlag(record),
   };
   if (String(record.foreshadowsMidpoint).trim().toLowerCase() === "true") {
     card.foreshadowsMidpoint = true;

@@ -77,6 +77,8 @@ export interface AdventureDiscoveryCard {
   text: string;
   foundAt: string[];
   opens: string;
+  /** Leads to the midpoint; lets a measure count the discoveries that set it up. */
+  foreshadowsMidpoint?: boolean;
   involves: string[];
   /** Set when this discovery leads to the midpoint turn (#6099). */
   foreshadowsMidpoint?: boolean;
