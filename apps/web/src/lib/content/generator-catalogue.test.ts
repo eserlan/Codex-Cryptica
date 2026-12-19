@@ -5,7 +5,10 @@ import {
   GENERATOR_CATALOGUE,
   GENERATOR_CATEGORIES,
   groupGeneratorCatalogue,
+  generatorSearchText,
+  searchByWords,
   withCategoryRelatedLinks,
+  type GeneratorCatalogueEntry,
 } from "./generator-catalogue";
 
 // Served slugs whose page is canonical to itself. Aliases (a slug whose
@@ -85,5 +88,72 @@ describe("withCategoryRelatedLinks", () => {
       );
       expect(links.length, entry.slug).toBeGreaterThanOrEqual(2);
     }
+  });
+});
+
+const searchGeneratorCatalogue = (
+  query: string,
+  catalogue: readonly GeneratorCatalogueEntry[] = GENERATOR_CATALOGUE,
+) => searchByWords(query, catalogue, generatorSearchText);
+
+describe("generator search", () => {
+  const fixture = [
+    {
+      slug: "npc",
+      label: "RPG NPC Generator",
+      summary: "Characters with a secret and a tavern they haunt.",
+      icon: "icon-[lucide--users]",
+      category: "characters",
+    },
+    {
+      slug: "tavern",
+      label: "Tavern Generator",
+      summary: "A fantasy inn with owner, patrons and rumours.",
+      icon: "icon-[lucide--beer]",
+      category: "places",
+    },
+    {
+      slug: "magic-item",
+      label: "Magic Item Generator",
+      summary: "Wondrous relics with a cost.",
+      icon: "icon-[lucide--gem]",
+      category: "items",
+    },
+  ] as unknown as GeneratorCatalogueEntry[];
+  const slugs = (query: string) =>
+    searchGeneratorCatalogue(query, fixture).map((entry) => entry.slug);
+
+  it.each([
+    ["tavern", ["tavern", "npc"]],
+    ["TAVERN", ["tavern", "npc"]],
+    ["  inn   rumours ", ["tavern"]],
+    ["magic item", ["magic-item"]],
+    ["settlements", ["tavern"]],
+    ["characters villains", ["npc"]],
+    ["tavern relics", []],
+    ["dragon", []],
+  ])("%j matches %j", (query, expected) => {
+    expect(slugs(query)).toEqual(expected);
+  });
+
+  it("matches nothing for a blank query", () => {
+    expect(slugs("")).toEqual([]);
+    expect(slugs("   ")).toEqual([]);
+  });
+
+  it("finds a generator by its hyphenated URL slug", () => {
+    expect(
+      searchGeneratorCatalogue("minor-magic-item").map((entry) => entry.slug),
+    ).toContain("minor-magic-item");
+    expect(searchGeneratorCatalogue("no-such-slug")).toEqual([]);
+  });
+
+  it("finds real generators by name", () => {
+    expect(
+      searchGeneratorCatalogue("tavern").map((entry) => entry.slug)[0],
+    ).toBe("tavern");
+    expect(
+      searchGeneratorCatalogue("d&d npc").map((entry) => entry.slug),
+    ).toContain("dnd-npc");
   });
 });

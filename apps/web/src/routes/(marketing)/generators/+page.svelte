@@ -3,8 +3,11 @@
   import { safeJsonLd } from "#lib/utils/json-ld.js";
   import SeoHead from "#lib/components/seo/SeoHead.svelte";
   import {
+    GENERATOR_CATALOGUE,
     generatorPath,
+    generatorSearchText,
     groupGeneratorCatalogue,
+    searchByWords,
   } from "#lib/content/generator-catalogue.js";
 
   const cleanBase = basePath();
@@ -144,6 +147,38 @@
     },
   ];
 
+  // Generators and hubs are ranked together, so a label match on either
+  // comes before a summary-only match.
+  const searchable = [
+    ...GENERATOR_CATALOGUE.map((entry) => ({
+      href: generatorPath(entry.slug),
+      label: entry.label,
+      summary: entry.summary,
+      icon: entry.icon,
+      searchText: generatorSearchText(entry),
+    })),
+    ...themeHubs.map((hub) => {
+      const slug = hub.href.replace("/generators/", "");
+      return { ...hub, searchText: `${slug} ${slug.replaceAll("-", " ")}` };
+    }),
+  ];
+  let searchQuery = $state("");
+  let searchInput = $state<HTMLInputElement>();
+  // Both clear controls disappear once the query is empty, so focus moves
+  // back to the search box instead of being lost.
+  function clearSearch() {
+    searchQuery = "";
+    searchInput?.focus();
+  }
+  const searchResults = $derived(
+    searchByWords(searchQuery, searchable, (item) => item.searchText),
+  );
+  const isSearching = $derived(searchQuery.trim().length > 0);
+  const resultCount = $derived(searchResults.length);
+  const resultCountLabel = $derived(
+    resultCount === 1 ? "1 result" : `${resultCount} results`,
+  );
+
   const allItems = [...generators.flatMap((s) => s.items), surpriseMe];
 
   const itemListJsonLd = safeJsonLd({
@@ -272,7 +307,77 @@
   {/snippet}
 
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16 space-y-12">
-    <nav aria-label="Generator categories">
+    <div class="relative max-w-xl">
+      <span
+        class="icon-[lucide--search] pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-theme-muted"
+        aria-hidden="true"
+      ></span>
+      <input
+        id="generators-search"
+        bind:this={searchInput}
+        type="search"
+        bind:value={searchQuery}
+        placeholder="Search generators, e.g. tavern, villain, pirate..."
+        autocomplete="off"
+        class="w-full rounded-lg border border-theme-text/70 bg-theme-surface/70 py-3 pl-10 pr-10 text-sm text-theme-text placeholder:text-theme-muted [&::-webkit-search-cancel-button]:appearance-none transition-colors focus:border-theme-primary focus:outline-none focus:ring-1 focus:ring-theme-primary"
+        aria-label="Search generators"
+      />
+      {#if searchQuery}
+        <button
+          type="button"
+          onclick={clearSearch}
+          class="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-[24px] min-h-[24px] p-1 text-theme-text rounded transition-colors hover:bg-theme-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          aria-label="Clear search"
+        >
+          <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>
+        </button>
+      {/if}
+      <p class="sr-only" aria-live="polite" aria-atomic="true">
+        {isSearching ? resultCountLabel : ""}
+      </p>
+    </div>
+
+    {#if isSearching}
+      <section aria-labelledby="search-results-heading">
+        <h2
+          id="search-results-heading"
+          class="font-header text-xl font-bold text-theme-text mb-4"
+        >
+          {resultCountLabel}
+        </h2>
+        {#if resultCount > 0}
+          <ul class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            {#each searchResults as gen (gen.href)}
+              <li>{@render card(gen)}</li>
+            {/each}
+          </ul>
+        {:else}
+          <div
+            class="rounded-xl border border-theme-border/60 bg-theme-surface/35 p-6 text-sm text-theme-text space-y-3"
+          >
+            <p>
+              No generator matches “{searchQuery.trim()}”. Try a broader word.
+            </p>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <button
+                type="button"
+                onclick={clearSearch}
+                class="text-theme-text underline decoration-theme-primary underline-offset-4 hover:decoration-2 font-medium"
+              >
+                Show all generators
+              </button>
+              <a
+                href="{cleanBase}{surpriseMe.href}"
+                class="text-theme-text underline decoration-theme-primary underline-offset-4 hover:decoration-2 font-medium"
+              >
+                Surprise Me
+              </a>
+            </div>
+          </div>
+        {/if}
+      </section>
+    {/if}
+    <nav aria-label="Generator categories" hidden={isSearching}>
       <ul class="flex flex-wrap gap-2">
         {#each generators as section (section.id)}
           <li>
@@ -302,6 +407,7 @@
       <section
         id={section.id}
         aria-labelledby={`${section.id}-heading`}
+        hidden={isSearching}
         class="scroll-mt-24"
       >
         <h2
@@ -319,7 +425,7 @@
       </section>
     {/each}
 
-    <section aria-labelledby="surprise-heading">
+    <section aria-labelledby="surprise-heading" hidden={isSearching}>
       <h2
         id="surprise-heading"
         class="font-header text-xl font-bold text-theme-text mb-4"
@@ -334,6 +440,7 @@
     <section
       id="theme-hubs"
       aria-labelledby="theme-hubs-heading"
+      hidden={isSearching}
       class="scroll-mt-24"
     >
       <h2
