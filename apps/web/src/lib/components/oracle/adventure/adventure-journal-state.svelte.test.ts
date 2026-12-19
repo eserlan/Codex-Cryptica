@@ -149,3 +149,28 @@ describe("revision tokens", () => {
     ).toBe(1);
   });
 });
+
+describe("journal persistence edge cases", () => {
+  it("keeps the newly selected tab when saving fails over stale stored data", () => {
+    const storage = memoryStorage({
+      "codex-adventure-journal:a1": JSON.stringify({
+        tab: "discoveries",
+        seen: { discoveries: [], situation: [], recap: [] },
+      }),
+    });
+    storage.setItem = () => {
+      throw new Error("quota");
+    };
+    const state = new AdventureJournalState(storage);
+    state.setTab("a1", "recap");
+    expect(state.lastTab("a1")).toBe("recap");
+  });
+
+  it("never evicts a current id when history overflows", () => {
+    const state = new AdventureJournalState(null);
+    const old = Array.from({ length: 300 }, (_, i) => `old-${i}`);
+    state.markSeen("a1", "situation", ["current", ...old]);
+    state.markSeen("a1", "situation", ["current", "new-1"]);
+    expect(state.unseenCount("a1", "situation", ["current", "new-1"])).toBe(0);
+  });
+});

@@ -82,7 +82,7 @@ export class AdventureJournalState {
     } catch {
       return structuredClone(this.#fallback.get(sessionId) ?? emptyJournal());
     }
-    if (!raw && this.#unpersisted.has(sessionId)) {
+    if (this.#unpersisted.has(sessionId)) {
       return structuredClone(this.#fallback.get(sessionId) ?? emptyJournal());
     }
     return parseStored(raw);
@@ -127,7 +127,14 @@ export class AdventureJournalState {
     const before = seen.size;
     for (const id of currentIds) seen.add(id);
     if (seen.size === before) return;
-    journal.seen[tab] = [...seen].slice(-MAX_SEEN_IDS);
+    // Trim only older history; every current id must stay marked as seen.
+    const current = [...new Set(currentIds)];
+    const currentSet = new Set(current);
+    const history = [...seen].filter((id) => !currentSet.has(id));
+    journal.seen[tab] = [
+      ...history.slice(-Math.max(0, MAX_SEEN_IDS - current.length)),
+      ...current,
+    ];
     this.#save(sessionId, journal);
   }
 }
