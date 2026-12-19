@@ -326,13 +326,21 @@ function chosenScales(scale: string | undefined): readonly Scale[] {
   return [scale as Scale];
 }
 
+function positive(name: string, value: string): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) {
+    throw new Error(`--${name} must be a whole number of at least 1`);
+  }
+  return n;
+}
+
 async function runAll(cases: EvalCase[], cli: Cli): Promise<EvalRun[]> {
   if (cli.local) return cases.map(runLocal);
   const sessionToken = await sessionTokenFromEnv(cli.proxy);
   const connect = (modelKey?: string) => () =>
     proxyComplete(cli.proxy, fetch, { sessionToken, modelKey });
   const judge = cli.judge ? connect(cli["judge-model"]) : null;
-  return pool(cases, Number(cli.concurrency), async (c) => {
+  return pool(cases, positive("concurrency", cli.concurrency), async (c) => {
     const run = await runLive(c, connect(), judge);
     const state = run.error ? "ERR" : run.fellBack ? "back" : "ok";
     process.stderr.write(`  ${state} ${c.id}\n`);
@@ -355,7 +363,7 @@ function reportErrors(runs: EvalRun[]): void {
 
 async function main() {
   const cli = cliOptions();
-  const cases = evalCases(chosenScales(cli.scale), Number(cli.runs));
+  const cases = evalCases(chosenScales(cli.scale), positive("runs", cli.runs));
   const runs = await runAll(cases, cli);
   await writeOutputs(runs, cli);
   reportErrors(runs);

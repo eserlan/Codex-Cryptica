@@ -72,7 +72,7 @@ bun scripts/adventure-eval.ts --runs 10 --judge --concurrency 4 --markdown repor
 
 ## What this shows
 
-1. **The staged route falls back far too often** (20–40% here, 50% / 10% / 50%
+1. **The staged route falls back far too often** (10–40% across these two runs, 50% / 10% / 50%
    in a third batch of 30). The most common hard failure by a wide margin is
    "the climax location has only one independent way in", which the model often
    fails to fix on its one retry. Code could repair this without a model call.
@@ -80,7 +80,7 @@ bun scripts/adventure-eval.ts --runs 10 --judge --concurrency 4 --markdown repor
    required-field check reads list entries by `title` / `text`; locations have
    `name` / `description`. The one-pass route retries on such problems.
 3. **#6098's per-stage overuse check makes almost every stage retry**: median AI
-   calls rose from 4–5 to 7 and median time by 12–35 seconds. Overused words
+   calls rose from 4–5 to 7 and median time by 14–35 seconds. Overused words
    barely moved. The four-use limit is not realistic for a 2,000–3,000 word page.
 4. **#6098's midpoint and clock rules work**: two clues in two places went from
    43–57% to 100%, fewer midpoints fire on arrival, more clocks are counted.

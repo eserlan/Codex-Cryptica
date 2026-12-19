@@ -98,7 +98,7 @@ const NUMBER =
 const UNIT =
   "(?:hours?|days?|minutes?|nights?|weeks?|months?|stages?|turns?|rounds?|watch(?:es)?|bells?|tides?|cycles?|sessions?)";
 const COUNTED = new RegExp(
-  `\\b${NUMBER}\\b[\\w\\s'’-]{0,24}?\\b${UNIT}\\b`,
+  `\\b${NUMBER}\\b(?:[\\s-]+(?!of\\b)[\\w'’]+){0,2}?[\\s-]+${UNIT}\\b`,
   "i",
 );
 const NAMED_TIME =

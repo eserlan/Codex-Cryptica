@@ -132,6 +132,13 @@ describe("readClock", () => {
     });
   });
 
+  it.each([
+    "Save one of the last days of the harvest.",
+    "Recover one relic that the abbey has guarded for many days.",
+  ])("does not count %s", (objective) => {
+    expect(readClock(objective).clockCounted).toBe(false);
+  });
+
   it("separates an uncounted clock from none at all", () => {
     expect(readClock("Each stage of the leak makes it worse.")).toEqual({
       hasClock: true,
