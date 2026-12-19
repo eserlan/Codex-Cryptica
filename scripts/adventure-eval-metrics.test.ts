@@ -12,7 +12,7 @@ const base = generateAdventureLocal(
 interface Change {
   places?: string[];
   links?: Record<string, string[]>;
-  clues?: { at: string; opens: string; midpoint?: boolean }[];
+  clues?: { at: string | string[]; opens: string; midpoint?: boolean }[];
   climax?: string;
   objective?: string;
 }
@@ -29,7 +29,7 @@ const discoveriesFor = (clues: NonNullable<Change["clues"]>) =>
   clues.map((c, i) => ({
     ...base.discoveries[0]!,
     id: `clue-${i}`,
-    foundAt: [c.at],
+    foundAt: Array.isArray(c.at) ? c.at : [c.at],
     opens: c.opens,
     foreshadowsMidpoint: c.midpoint,
   }));
@@ -103,6 +103,23 @@ describe("measureAdventure", () => {
 
   it("counts no climax route when nothing leads there", () => {
     expect(measureAdventure(doc({}), "").climaxRoutes).toBe(0);
+  });
+
+  it("counts every source of multi-place discoveries", () => {
+    const m = measureAdventure(
+      doc({
+        clues: [
+          { at: ["Gate", "Market"], opens: "Tower", midpoint: true },
+          { at: "Gate", opens: "Tower", midpoint: true },
+        ],
+      }),
+      "",
+    );
+    expect(m).toMatchObject({
+      midpointCluePlaces: 2,
+      midpointEarned: true,
+      climaxRoutes: 2,
+    });
   });
 });
 

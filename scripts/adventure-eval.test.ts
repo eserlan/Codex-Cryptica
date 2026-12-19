@@ -3,6 +3,7 @@ import type { ProxyComplete } from "./adventure-ab";
 import {
   evalCases,
   markdownReport,
+  pool,
   runLive,
   runLocal,
   summariseRuns,
@@ -53,5 +54,26 @@ describe("the runner", () => {
       "errors (excluded)": "1",
     });
     expect(markdownReport([ok, bad])).toContain("| Measure | one-shot |");
+  });
+
+  it("uses the average of the middle values for even medians", () => {
+    const [c] = evalCases(["one-shot"], 4);
+    const runs = [1, 2, 3, 4].map((calls) => ({ ...runLocal(c!), calls }));
+    expect(summariseRuns(runs)["median AI calls"]).toBe("2.5");
+  });
+
+  it("bounds workers to the item count and accepts no items", async () => {
+    let active = 0;
+    let peak = 0;
+    const results = await pool([1, 2], 4_294_967_296, async (item) => {
+      active++;
+      peak = Math.max(peak, active);
+      await Promise.resolve();
+      active--;
+      return item;
+    });
+    expect(results).toEqual([1, 2]);
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(await pool([], 4_294_967_296, async (item) => item)).toEqual([]);
   });
 });

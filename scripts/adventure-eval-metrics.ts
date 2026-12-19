@@ -74,7 +74,7 @@ function linkedTo(at: number, links: ReadonlySet<string>): number[] {
 function clueSources(doc: AdventureScenarioDocument, place: string): string[] {
   return doc.discoveries
     .filter((d) => key(d.opens) === place)
-    .map((d) => key(d.foundAt[0]));
+    .flatMap((d) => d.foundAt.map(key));
 }
 
 /** Places that lead into the climax, by a link or by a discovery. */
@@ -127,7 +127,8 @@ function measureProse(rendered: string) {
 
 function measureMidpoint(doc: AdventureScenarioDocument) {
   const clues = doc.discoveries.filter((d) => d.foreshadowsMidpoint);
-  const places = new Set(present(clues.map((d) => key(d.foundAt[0])))).size;
+  const places = new Set(present(clues.flatMap((d) => d.foundAt.map(key))))
+    .size;
   return {
     midpointClues: clues.length,
     midpointCluePlaces: places,

@@ -187,7 +187,9 @@ const mean = (xs: number[]) =>
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
-  return s.length ? s[Math.floor(s.length / 2)]! : 0;
+  if (s.length === 0) return 0;
+  const middle = Math.floor(s.length / 2);
+  return s.length % 2 ? s[middle]! : (s[middle - 1]! + s[middle]!) / 2;
 };
 
 const pct = (part: number, whole: number) =>
@@ -282,20 +284,24 @@ export function markdownReport(runs: EvalRun[]): string {
   ].join("\n");
 }
 
-async function pool<T, R>(
+export async function pool<T, R>(
   items: T[],
   size: number,
   work: (item: T) => Promise<R>,
 ): Promise<R[]> {
   const out: R[] = new Array(items.length);
+  if (items.length === 0) return out;
   let next = 0;
   await Promise.all(
-    Array.from({ length: Math.max(1, size) }, async () => {
-      while (next < items.length) {
-        const i = next++;
-        out[i] = await work(items[i]!);
-      }
-    }),
+    Array.from(
+      { length: Math.min(items.length, Math.max(1, size)) },
+      async () => {
+        while (next < items.length) {
+          const i = next++;
+          out[i] = await work(items[i]!);
+        }
+      },
+    ),
   );
   return out;
 }
