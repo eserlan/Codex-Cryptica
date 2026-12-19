@@ -60,17 +60,23 @@
     />
   </figure>
 {:else if !portraitLoadFailed && share.metadata.illustrationId}
-  <LibraryPicture
-    large
-    mode="illustrations-first"
-    theme={resolvedThemeId}
-    subject={{
-      illustrationId: share.metadata.illustrationId,
-      type: share.generatorId,
-      title: share.title,
-      labels: share.metadata.labels,
-    }}
-  />
+  <!-- A fixed thumbnail beside the title: unbounded, the picture took the
+       row on phones and pushed the title off screen. -->
+  <div
+    data-testid="share-illustration-thumb"
+    class="relative h-20 w-28 shrink-0 overflow-hidden rounded-2xl border border-theme-border bg-theme-surface shadow-sm sm:h-28 sm:w-40"
+  >
+    <LibraryPicture
+      mode="illustrations-first"
+      theme={resolvedThemeId}
+      subject={{
+        illustrationId: share.metadata.illustrationId,
+        type: share.generatorId,
+        title: share.title,
+        labels: share.metadata.labels,
+      }}
+    />
+  </div>
 {:else if silhouette}
   <div
     class={[
