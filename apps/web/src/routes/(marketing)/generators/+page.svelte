@@ -157,7 +157,10 @@
       icon: entry.icon,
       searchText: generatorSearchText(entry),
     })),
-    ...themeHubs.map((hub) => ({ ...hub, searchText: "" })),
+    ...themeHubs.map((hub) => {
+      const slug = hub.href.replace("/generators/", "");
+      return { ...hub, searchText: `${slug} ${slug.replaceAll("-", " ")}` };
+    }),
   ];
   let searchQuery = $state("");
   const searchResults = $derived(

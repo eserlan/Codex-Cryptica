@@ -136,6 +136,17 @@ describe("Generator search", () => {
     ).toBeTruthy();
   });
 
+  it("finds a theme hub by its hyphenated URL slug", async () => {
+    const { container } = await search("space-opera-resistance");
+    const results = container.querySelector(
+      'section[aria-labelledby="search-results-heading"]',
+    );
+
+    expect(
+      results?.querySelector('a[href="/generators/space-opera-resistance"]'),
+    ).toBeTruthy();
+  });
+
   it("shows an empty state and restores everything when cleared", async () => {
     const { container } = await search("zzzz-no-such-generator");
 

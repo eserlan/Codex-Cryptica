@@ -141,6 +141,13 @@ describe("generator search", () => {
     expect(slugs("   ")).toEqual([]);
   });
 
+  it("finds a generator by its hyphenated URL slug", () => {
+    expect(
+      searchGeneratorCatalogue("minor-magic-item").map((entry) => entry.slug),
+    ).toContain("minor-magic-item");
+    expect(searchGeneratorCatalogue("no-such-slug")).toEqual([]);
+  });
+
   it("finds real generators by name", () => {
     expect(
       searchGeneratorCatalogue("tavern").map((entry) => entry.slug)[0],

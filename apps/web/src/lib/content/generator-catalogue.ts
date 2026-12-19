@@ -572,9 +572,12 @@ const CATEGORY_LABELS = new Map<string, string>(
   GENERATOR_CATEGORIES.map((category) => [category.id, category.label]),
 );
 
-/** Extra search text for a catalogue entry: its category label and slug. */
+/**
+ * Extra search text for a catalogue entry: its category label and its slug,
+ * both as typed in a URL ("minor-magic-item") and as words.
+ */
 export function generatorSearchText(entry: GeneratorCatalogueEntry): string {
-  return `${CATEGORY_LABELS.get(entry.category) ?? ""} ${entry.slug.replaceAll("-", " ")}`;
+  return `${CATEGORY_LABELS.get(entry.category) ?? ""} ${entry.slug} ${entry.slug.replaceAll("-", " ")}`;
 }
 
 type RelatedLink = { href: string; label: string };
