@@ -65,7 +65,7 @@ function schemaText(): string {
   "nodes": [
     { "id": "n1", "kind": "location", "role": "entry | hub | approach | gate | waypoint | objective", "purpose": "one line: what this place is for", "act": 1 }
   ],
-  "links": [ { "from": "n1", "to": "n2", "cost": 2, "gatedBy": "clue id, only when the way is locked until that clue is found" } ],
+  "links": [ { "from": "n1", "to": "n2", "cost": 2, "gatedBy": "clue id, only when the way is locked until that clue is found", "twoWay": "true only when the party can also travel back; leave out for a one-way link" } ],
   "clock": { "unit": "days | hours | watches", "length": 12 },
   "conclusions": [ { "id": "k1", "statement": "one short thing the party can work out" } ],
   "clues": [ { "id": "c1", "at": "id of the place where it is found", "supports": "k1", "foreshadowsMidpoint": false } ],
@@ -84,7 +84,8 @@ export function structureMessage(
   locations: number,
 ): string {
   const menu = SKELETON_SHAPES.map(
-    (s) => `- ${s.id}: ${s.label}. ${s.description} Suits ${s.suits}.`,
+    (s) =>
+      `- ${s.id}: ${s.label}. ${s.description} Suits ${s.suits}. Links: ${s.requires}.`,
   ).join("\n");
   const range = shapeLocationRange(profile);
   const need = minConclusionClues(profile);
@@ -102,7 +103,8 @@ ${menu}
 Rules:
 - ${locations} places (kind "location"; ${range.min}-${range.max} allowed), ids n1, n2 and so on. Exactly one has role "entry" (n1) and exactly one has role "objective": that is where the climax happens ("climax.at"). Acts run ${acts.join(", ")}; the objective is in the last act.
 - Every node is a place. A clue is found at a place; a person can hand it over there, but people are not nodes.
-- Links join two different places and point forward, from the place the party leaves to the place they reach, towards the objective. Nothing links back to the entry. Give every link a travel "cost" in the clock's unit. Do not link every place to every other. There must be at least two separate ways into the objective place.
+- Links join two different places. A link is one-way by default: it points from the place the party leaves to the place they reach, and no one-way link leads into the entry or out of the objective. Set "twoWay": true where the shape needs the party to be able to return (a ring, a hub and its spokes, a web of clues). The links must match the chosen shape's "Links" line. Give every link a travel "cost" in the clock's unit; the shortest route from the entry to the objective should take about half of the clock. Do not link every place to every other. There must be at least two separate ways into the objective place, and somewhere a real choice between ways that differ in cost, lock or clues.
+- Acts never go down along a one-way link. Every place leads on towards the objective unless it holds a clue.
 - A link may be locked ("gatedBy" a clue id). The clue that opens it must be findable before that link, never behind it.
 - "conclusions": ${profile.id === "campaign-arc" ? 3 : 2} things the party can work out. Each is supported by at least ${need} clues at ${need} different places.
 - At least two clues, at different places and supporting different conclusions, set "foreshadowsMidpoint": true. The midpoint is set off by a clue, a conclusion or an action, never by arriving somewhere.

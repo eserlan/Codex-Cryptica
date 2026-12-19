@@ -31,7 +31,8 @@ describe("validateSkeleton", () => {
 
   it("rejects a climax with fewer than two independent ways in", () => {
     const s = loop();
-    s.links = s.links.filter((l) => !(l.from === "n1" && l.to === "n3"));
+    // The ring's direct link goes: a path has one way in.
+    s.links = s.links.filter((l) => !(l.from === "n1" && l.to === "n4"));
     expect(codes(s)).toContain("few-routes");
   });
 
@@ -49,8 +50,8 @@ describe("validateSkeleton", () => {
   it("rejects a complete graph of four or more places", () => {
     const s = loop();
     s.links.push(
-      { from: "n1", to: "n4", cost: 1 },
-      { from: "n2", to: "n3", cost: 1 },
+      { from: "n1", to: "n3", cost: 1 },
+      { from: "n2", to: "n4", cost: 1 },
     );
     expect(codes(s)).toContain("complete-graph");
   });
@@ -144,7 +145,7 @@ describe("validateSkeleton", () => {
   });
 
   it("rejects links that only run back towards the entry", () => {
-    const s = loop();
+    const s = buildSkeleton("race", "short-arc", seeded(1), { locations: 4 });
     s.links = s.links.map((l) => ({ ...l, from: l.to, to: l.from }));
     expect(codes(s)).toContain("unreachable-climax");
   });
@@ -233,10 +234,11 @@ describe("repairSkeleton", () => {
 
   it("adds a missing cost from the clock unit", () => {
     const s = buildSkeleton("race", "short-arc", seeded(1), { locations: 4 });
-    delete s.links[0]!.cost;
+    // A link off the shortest route, so the clock still fits.
+    delete s.links[1]!.cost;
     const result = repaired(s);
     expect(result.ok).toBe(true);
-    expect(result.skeleton.links[0]!.cost).toBeGreaterThan(0);
+    expect(result.skeleton.links[1]!.cost).toBeGreaterThan(0);
     expect(result.changes).toHaveLength(1);
     expect(result.changes[0]).toContain("hours");
   });
@@ -258,7 +260,8 @@ describe("repairSkeleton", () => {
     const s = buildSkeleton("clue-web", "short-arc", seeded(1), {
       locations: 4,
     });
-    s.links.push({ from: "n1", to: "n4", cost: 3 });
+    // The costliest link goes first, so the web's own links stay.
+    s.links.push({ from: "n1", to: "n4", cost: 99 });
     const result = repaired(s);
     expect(result.ok).toBe(true);
     expect(result.skeleton.links).toHaveLength(s.links.length - 1);
