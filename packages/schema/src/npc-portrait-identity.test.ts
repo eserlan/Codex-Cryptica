@@ -599,7 +599,7 @@ describe("v3 portrait enrichment schema, messages, summary, and validation (#597
     });
     const elfSystem = elfMessages[0]?.content ?? "";
     expect(elfSystem).toContain(
-      "long, finely tapered backward-swept ears clearly exposed (not buried under loose hair)",
+      "elegantly pointed ears of moderate length that sweep back close to the head, visible but in natural proportion (not oversized, not jutting out sideways, not buried under loose hair)",
     );
     expect(elfSystem).toContain("high sculpted cheekbones");
     expect(elfSystem).toContain("narrow tapering chin");
