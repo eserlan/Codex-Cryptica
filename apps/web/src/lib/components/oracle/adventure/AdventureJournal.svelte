@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import type { ProvisionalFact } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { batchFilterPromotableFacts } from "#lib/services/adventure/adventure-provisional-fact-creator.js";
@@ -97,16 +97,20 @@
     previousTotal = total;
   });
 
-  // Reading a tab marks only that tab's updates as seen.
+  // Opening or selecting a tab marks what is on it right now as seen. Updates
+  // that arrive while the tab is already open stay unread until it is revisited.
   $effect(() => {
     if (!expanded || !sessionId) return;
-    if (activeTab === "discoveries") {
-      journalState.markSeen(sessionId, "discoveries", discoveryIds);
-    } else if (activeTab === "situation") {
-      journalState.markSeen(sessionId, "situation", situationIds);
-    } else {
-      journalState.markSeen(sessionId, "recap", recapIds);
-    }
+    const tab = activeTab;
+    untrack(() => {
+      if (tab === "discoveries") {
+        journalState.markSeen(sessionId, "discoveries", discoveryIds);
+      } else if (tab === "situation") {
+        journalState.markSeen(sessionId, "situation", situationIds);
+      } else {
+        journalState.markSeen(sessionId, "recap", recapIds);
+      }
+    });
   });
 
   // The phone header unmounts the Journal at the breakpoint; if it was open,

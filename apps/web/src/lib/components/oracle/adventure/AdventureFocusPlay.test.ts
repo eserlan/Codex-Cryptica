@@ -1201,6 +1201,31 @@ describe("AdventureFocusPlay", () => {
         ),
       );
     });
+    it("keeps an update that arrives while its tab is open unread", async () => {
+      const m = manager();
+      seedRecapSeen(m);
+      const { rerender } = render(AdventureFocusPlay, {
+        props: props({ manager: m }),
+      });
+      await fireEvent.click(screen.getByTestId("adventure-journal-trigger"));
+
+      const updated = manager();
+      updated.session.provisionalFacts = [
+        {
+          id: "late-1",
+          kind: "place",
+          name: "Late Find",
+          summary: "Arrived while reading.",
+          introducedOnTurnId: "t1",
+          visibility: "player-visible",
+        },
+      ];
+      await rerender(props({ manager: updated }));
+      await fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() =>
+        expect(screen.getByTestId("adventure-journal-unseen-dot")).toBeTruthy(),
+      );
+    });
     it("keeps unseen updates on unread tabs and announces only read-only state", async () => {
       const m = manager();
       seedRecapSeen(m);
