@@ -228,3 +228,24 @@ export function clampSentenceBoundary(value: string, maxChars = 550): string {
   }
   return `${slice.slice(0, maxChars - 1).trimEnd()}…`;
 }
+
+const ROMAN_ACTS: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4 };
+
+/** The act number a beat's "phase" starts with ("Act II: ..."), if any. */
+export function beatActNumber(phase: string): number | undefined {
+  const match = /^\s*act\s+(iv|iii|ii|i|[1-4])\b/i.exec(phase);
+  if (!match) return undefined;
+  const label = match[1]!.toLowerCase();
+  return ROMAN_ACTS[label] ?? Number(label);
+}
+
+/**
+ * Beats come one per act, so a beat that names an act must name its own
+ * position; unlabelled beats ("Flashpoint") are left alone.
+ */
+export function beatActOrderProblem(phases: readonly string[]): string | null {
+  const acts = phases.map(beatActNumber);
+  return acts.some((act, i) => act !== undefined && act !== i + 1)
+    ? `label escalationBeats "Act I", "Act II" and so on, one per act in order (got ${phases.map((p) => `"${p}"`).join(", ")})`
+    : null;
+}

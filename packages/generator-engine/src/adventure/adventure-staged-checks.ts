@@ -18,6 +18,7 @@ import type { DraftCheck } from "../staged-runtime";
 import {
   type AdventureCountRange,
   type AdventureScaleProfile,
+  beatActOrderProblem,
   MAX_CAST_DILEMMAS,
   resolveAdventureScaleProfile,
 } from "./adventure-scale";
@@ -83,7 +84,8 @@ export function assetsOf(situation: Json): AdventureAsset[] {
       name: text(r.name),
       status: text(r.status).toLowerCase(),
       place: text(r.place),
-      heldBy: npcHolderName(text(r.heldBy)),
+      // The party counts as a holder; it just needs no npcs entry.
+      heldBy: holderName(text(r.heldBy)),
     };
   });
 }
@@ -343,26 +345,10 @@ function checkCastDilemmas(cast: Json[], hard: string[], soft: string[]) {
   }
 }
 
-const ROMAN_ACTS: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4 };
-
-/** The act number a beat's "phase" starts with ("Act II: ..."), if any. */
-export function beatActNumber(phase: string): number | undefined {
-  const match = /^\s*act\s+(iv|iii|ii|i|[1-4])\b/i.exec(phase);
-  if (!match) return undefined;
-  const label = match[1]!.toLowerCase();
-  return ROMAN_ACTS[label] ?? Number(label);
-}
-
 /** Beats labelled by act must run Act I, Act II, ... once each, in order. */
 function checkBeatActOrder(beats: Json[], hard: string[]) {
-  // Beats come one per act, so a beat that names an act must name its own;
-  // unlabelled beats ("Flashpoint") are left alone.
-  const acts = beats.map((b) => beatActNumber(text(b.phase)));
-  if (acts.some((act, i) => act !== undefined && act !== i + 1)) {
-    hard.push(
-      `label escalationBeats "Act I", "Act II" and so on, one per act in order (got ${beats.map((b) => `"${text(b.phase)}"`).join(", ")})`,
-    );
-  }
+  const problem = beatActOrderProblem(beats.map((b) => text(b.phase)));
+  if (problem) hard.push(problem);
 }
 
 /** Stage 2: places, people and spatial/faction subgraph. */
@@ -428,7 +414,8 @@ export function checkCast(
         `"${asset.name}" is at "${asset.place}", which needs its own keyLocations card with that name`,
       );
     }
-    if (asset.heldBy && !isKnownName(asset.heldBy, all)) {
+    const npcHolder = npcHolderName(asset.heldBy);
+    if (npcHolder && !isKnownName(npcHolder, all)) {
       hard.push(
         `"${asset.name}" is held by "${asset.heldBy}", who needs their own npcs entry with that name`,
       );

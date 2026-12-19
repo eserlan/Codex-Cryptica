@@ -12,7 +12,7 @@ import {
 import { CONSISTENCY_CHECKS } from "./adventure-consistency";
 import { generateAdventureGraphTopology } from "./adventure/adventure-graph-generator";
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
-import { beatActNumber } from "./adventure/adventure-staged-checks";
+import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import {
   buildAdventurePrompt,
@@ -950,6 +950,29 @@ describe("structure rules (#6080)", () => {
     expect(checkCast(CAST, strangerHolds, []).hard).toEqual([
       '"Crown Nail" is held by "Guild Courier", who needs their own npcs entry with that name',
     ]);
+  });
+
+  it("counts the party towards the asset-holder cap", () => {
+    const oneShot = resolveAdventureScaleProfile("One-Shot (Single Session)");
+    const holders = ["the party", "Oren Pell", "Mira Tallow", "Sera Rook"];
+    const situation = {
+      ...SITUATION,
+      assets: holders.map((heldBy, i) => ({
+        name: `Relic ${i}`,
+        status: "essential",
+        place: "Weir Mill",
+        heldBy,
+      })),
+    };
+    expect(checkSituation(situation, {}, [], oneShot).hard).toContain(
+      `objective assets have more than ${oneShot.maxAssetHolders} holders; use at most ${oneShot.maxAssetHolders}`,
+    );
+    const withinCap = { ...situation, assets: situation.assets.slice(0, 3) };
+    expect(
+      checkSituation(withinCap, {}, [], oneShot).hard.filter((p) =>
+        p.includes("holders"),
+      ),
+    ).toEqual([]);
   });
 
   it("rejects the party listed as an NPC", () => {

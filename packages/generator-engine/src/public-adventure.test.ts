@@ -869,6 +869,42 @@ describe("one-pass dilemma cap (#6080)", () => {
     expect(over.problems.some((p) => p.includes("dilemmas"))).toBe(false);
   });
 
+  it("reports wrong beat counts, repeated act labels and extra climaxes, and renders one climax", () => {
+    const beat = (phase: string) => ({
+      phase,
+      trigger: "Bells ring",
+      consequence: "The gate shuts.",
+    });
+    const climax = (title: string) => ({
+      title,
+      location: "Magistrate's Court",
+      situation: "Both sides clash.",
+    });
+    const r = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        escalationBeats: [
+          beat("Act I"),
+          beat("Act II"),
+          beat("Act II"),
+          beat("Act III"),
+        ],
+        climaxSetPieces: [climax("Court Siege"), climax("Second Front")],
+      }),
+      { genre: "Fantasy", scale: "One-Shot (Single Session)" },
+    );
+    expect(r.problems).toEqual(
+      expect.arrayContaining([
+        "write exactly 3 escalationBeats, one per act (got 4).",
+        expect.stringContaining('label escalationBeats "Act I", "Act II"'),
+        expect.stringContaining("write exactly 1 climaxSetPieces entry"),
+      ]),
+    );
+    const lore = r.output.lore ?? "";
+    expect(lore).toContain("Court Siege");
+    expect(lore).not.toContain("Second Front");
+  });
+
   it("still reports a reply with no dilemmas", () => {
     const none = parseAdventureResponseDetailed(withDilemmas(0), {
       genre: "Fantasy",

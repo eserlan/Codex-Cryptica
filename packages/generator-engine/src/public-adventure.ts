@@ -37,6 +37,8 @@ import {
 } from "./campaign-context";
 import {
   type AdventureScaleId,
+  type AdventureScaleProfile,
+  beatActOrderProblem,
   buildActFraming,
   buildPremiseAmbitionDirectives,
   isAssetCentricPremise,
@@ -1139,6 +1141,57 @@ function collectResponseProblems(
   ];
 }
 
+/**
+ * One beat per act, in act order, and one climax (#6080). Extra entries are
+ * trimmed by trimToActStructure; the problems ask the retry to fix the rest.
+ */
+function collectActStructureProblems(
+  parsed: Record<string, unknown>,
+  profile: AdventureScaleProfile,
+): string[] {
+  const problems: string[] = [];
+  const beats = Array.isArray(parsed.escalationBeats)
+    ? parsed.escalationBeats
+    : [];
+  const acts = profile.escalationBeats.target;
+  if (beats.length > 0 && beats.length !== acts) {
+    problems.push(
+      `write exactly ${acts} escalationBeats, one per act (got ${beats.length}).`,
+    );
+  }
+  const order = beatActOrderProblem(
+    beats.map((b) =>
+      b && typeof b === "object"
+        ? narrativeText((b as Record<string, unknown>).phase)
+        : "",
+    ),
+  );
+  if (order) problems.push(`${order}.`);
+  const climaxes = Array.isArray(parsed.climaxSetPieces)
+    ? parsed.climaxSetPieces.length
+    : 0;
+  if (climaxes > profile.climaxSetPieces.max) {
+    problems.push(
+      `write exactly ${profile.climaxSetPieces.max} climaxSetPieces entry, with any extra fronts inside it (got ${climaxes}).`,
+    );
+  }
+  return problems;
+}
+
+/** Drop beats and climaxes past the scale's maximum so they never render. */
+function trimToActStructure(
+  parsed: Record<string, unknown>,
+  profile: AdventureScaleProfile,
+): Record<string, unknown> {
+  const trim = (value: unknown, max: number) =>
+    Array.isArray(value) ? value.slice(0, max) : value;
+  return {
+    ...parsed,
+    escalationBeats: trim(parsed.escalationBeats, profile.escalationBeats.max),
+    climaxSetPieces: trim(parsed.climaxSetPieces, profile.climaxSetPieces.max),
+  };
+}
+
 function readStrField(value: unknown, fallback = ""): string {
   return narrativeText(value) || fallback;
 }
@@ -1317,6 +1370,11 @@ function parseAdventureResponseCore(
       "the response was not valid JSON matching the requested schema",
     ]);
   }
+  const profile = resolveAdventureScaleProfile(
+    options.scale ?? foundation?.scale,
+  );
+  const structureProblems = collectActStructureProblems(parsed, profile);
+  parsed = trimToActStructure(parsed, profile);
   const title = readStrField(parsed.title, "An Untitled Adventure");
   const summary = readStrField(
     parsed.summary,
@@ -1326,13 +1384,10 @@ function parseAdventureResponseCore(
     Array.isArray(parsed.keyLocations) ? parsed.keyLocations : [],
     Array.isArray(parsed.npcs) ? parsed.npcs : [],
   );
-  const problems = collectResponseProblems(
-    parsed,
-    title,
-    rawLocations,
-    rawNpcs,
-    options,
-  );
+  const problems = [
+    ...collectResponseProblems(parsed, title, rawLocations, rawNpcs, options),
+    ...structureProblems,
+  ];
   const hasBannedOrReused = problems.some(
     (p) => p.startsWith("uses banned") || p.startsWith("reuses names"),
   );
