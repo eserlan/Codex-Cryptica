@@ -355,9 +355,10 @@ export function beatActNumber(phase: string): number | undefined {
 
 /** Beats labelled by act must run Act I, Act II, ... once each, in order. */
 function checkBeatActOrder(beats: Json[], hard: string[]) {
+  // Beats come one per act, so a beat that names an act must name its own;
+  // unlabelled beats ("Flashpoint") are left alone.
   const acts = beats.map((b) => beatActNumber(text(b.phase)));
-  if (acts.some((act) => act === undefined)) return;
-  if (acts.some((act, i) => act !== i + 1)) {
+  if (acts.some((act, i) => act !== undefined && act !== i + 1)) {
     hard.push(
       `label escalationBeats "Act I", "Act II" and so on, one per act in order (got ${beats.map((b) => `"${text(b.phase)}"`).join(", ")})`,
     );

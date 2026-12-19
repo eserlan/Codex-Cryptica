@@ -1018,6 +1018,23 @@ describe("structure rules (#6080)", () => {
       'label escalationBeats "Act I", "Act II" and so on, one per act in order (got "Act I", "Act II: Realignment", "Act II: Midpoint")',
     );
 
+    const mixed = checkConsequences(
+      beats("Flashpoint", "Act II", "Act II: Midpoint"),
+      established,
+      () => [],
+    );
+    expect(mixed.hard.some((p) => p.includes("label escalationBeats"))).toBe(
+      true,
+    );
+    const mixedOk = checkConsequences(
+      beats("Act I", "Midpoint", "Act III"),
+      established,
+      () => [],
+    );
+    expect(
+      mixedOk.hard.filter((p) => p.includes("label escalationBeats")),
+    ).toEqual([]);
+
     const unlabelled = checkConsequences(
       beats("Flashpoint", "Midpoint", "Crucible"),
       established,
