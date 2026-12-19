@@ -13,6 +13,7 @@ import {
   isAssetCentricPremise,
 } from "./adventure-scale";
 import { buildHorizonModeDirective } from "./adventure-horizon-prompts";
+import { COLD_OPEN_RULE, THREAT_DETAIL_RULE } from "./adventure-writing-rules";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 
 type Json = Record<string, unknown>;
@@ -88,8 +89,8 @@ ${ambition}
 
 Establish only:
 - the title and a ONE-sentence throughline that governs everything else;
-- "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary;
-- "initialSituation": who set events in motion, why inaction is fatal right now, and the party's stake;
+- "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE};
+- "initialSituation": the GM's note: who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars);
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events;
 - "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act;
@@ -201,7 +202,7 @@ ${buildActFraming(profile)}${horizonNote}
 - Complications add decisions, costs or shifted relationships, not just difficulty.
 - Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.`,
     `{
-  "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party", "escalates": "How this worsens if unchecked", "involves": [""] }],
+  "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],
   "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "involves": [""] }],
   "escalationBeats": [{ "phase": "Act / Beat label", "trigger": "What triggers this shift", "consequence": "How the situation escalates", "involves": [""] }],
   "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],

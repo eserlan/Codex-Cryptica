@@ -61,6 +61,11 @@ import {
 } from "./adventure/adventure-local-renderer";
 import { renderAdventureScenarioToOutput } from "./adventure/adventure-scenario-renderer";
 import {
+  ADVENTURE_WRITING_RULES,
+  COLD_OPEN_RULE,
+  THREAT_DETAIL_RULE,
+} from "./adventure/adventure-writing-rules";
+import {
   type AdventureScenarioGraph,
   analyzeScenarioGraph,
   buildScenarioGraphFromMarkdown,
@@ -487,6 +492,7 @@ Critical Structural Guidelines for Playability & Global Causal Coherence:
    - Construct key dilemmas, complications, and world outcomes directly around what the players choose to preserve, trade, or sacrifice during the scenario.
 12. CONSISTENT OBJECTIVE ASSET TRACKING & SPLIT ASSET ALLOCATION:
    - Only when the scenario involves physical custody or split assets, track them consistently across initialSituation, primaryObjective, keyLocations, and outcomes. Do NOT invent split-item fetch quests for mysteries, rebellions, sieges, or diplomatic crises without custody stakes.
+13. ${ADVENTURE_WRITING_RULES}
 
 Return ONLY a single valid JSON object matching the requested schema. ${NAME_BAN_PROMPT}`;
 
@@ -524,7 +530,7 @@ Required JSON schema:
   "title": "Evocative, specific title for this adventure.",
   "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
   "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective. Write this before the fields below and keep them all consistent with it.",
-  "coldOpen": "2 sentences in-medias-res Cold Open putting the party in the middle of immediate tension (<= 550 chars combined with initialSituation).",
+  "coldOpen": "2 sentences in-medias-res Cold Open putting the party in the middle of immediate tension (<= 550 chars combined with initialSituation): ${COLD_OPEN_RULE}.",
   "initialSituation": "1-2 sentences establishing who set events in motion, why action is urgent now, and the party's stake.",
   "primaryObjective": "One clear objective with explicit success conditions and the pressure/deadline that makes inaction costly (<= 550 chars).",
   "hiddenTruth": "GM-only truth beneath the surface crisis that reframes who is behind events.",
@@ -555,7 +561,7 @@ Required JSON schema:
       "dilemma": "Meaningful choice between competing priorities this NPC forces on players"
     }
   ],
-  "threats": ["Format as '- **Evocative Threat Title**: 1-2 sentences describing who or what opposes the party'"],
+  "threats": ["Format as '- **Evocative Threat Title**: 1-2 sentences describing who or what opposes the party, with ${THREAT_DETAIL_RULE}'"],
   "discoveries": ["Format as '- **Evocative Clue Title**: 1-2 sentences describing an actionable revelation, where it is found, and what it opens'"],
   "escalationBeats": [
     { "phase": "Act / Beat label", "trigger": "What triggers escalation", "consequence": "How the situation worsens or shifts" }

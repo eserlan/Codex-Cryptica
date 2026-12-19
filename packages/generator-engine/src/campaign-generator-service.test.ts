@@ -2782,9 +2782,14 @@ describe("staged adventure generation", () => {
     if (message.includes("FINAL CHECK: adventure consistency")) {
       return {
         checks: Object.fromEntries(
-          ["antagonist", "causality", "resolution", "timeline", "agency"].map(
-            (id) => [id, { ok: true, problem: "" }],
-          ),
+          [
+            "antagonist",
+            "causality",
+            "resolution",
+            "timeline",
+            "agency",
+            "repetition",
+          ].map((id) => [id, { ok: true, problem: "" }]),
         ),
         revisions: [],
       };

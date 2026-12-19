@@ -6,6 +6,7 @@ import { sameName } from "../adventure-name";
 import type { AdventureNode, AdventureNodeData } from "./adventure-graph-types";
 import type { AdventureScenarioNode } from "./adventure-scenario-graph";
 import type { AdventureScenarioDocument } from "./adventure-scenario-types";
+import { GM_NOTE_LABEL } from "./adventure-local-renderer";
 
 export const HORIZON_PLACEHOLDER_DESC =
   /^Act\s+\d+\s+Horizon\s+(?:site|threat|lead|sketch)\s+awaiting\s+(?:play\s+)?expansion\.?$/i;
@@ -39,7 +40,9 @@ export function normalizeGraphComparable(value: string | undefined): string {
 
 function buildRenderedColdBlock(cold: string, sit: string): string {
   if (cold && sit && !cold.toLowerCase().includes(sit.toLowerCase())) {
-    return normalizeGraphComparable(`**Cold Open:** ${cold} ${sit}`);
+    return normalizeGraphComparable(
+      `**Cold Open:** ${cold}\n\n${GM_NOTE_LABEL} ${sit}`,
+    );
   }
   if (cold) return normalizeGraphComparable(`**Cold Open:** ${cold}`);
   return normalizeGraphComparable(sit);

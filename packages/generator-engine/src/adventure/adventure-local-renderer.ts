@@ -254,6 +254,9 @@ function formatNpcCard(npc: RenderedNpcInput | string): string {
     : formatLegacyNpcCard(header, npc);
 }
 
+/** Label of the GM-only paragraph that follows the read-aloud cold open. */
+export const GM_NOTE_LABEL = "**GM Note:**";
+
 function formatSituationBlock(
   coldOpen: string | undefined,
   initialSituation: string,
@@ -261,13 +264,16 @@ function formatSituationBlock(
   const open = coldOpen?.trim();
   const sit = initialSituation.trim();
   if (!open) return clampSentenceBoundary(sit, 550);
-  const prefixed = /^\*\*Cold Open:\*\*/i.test(open)
-    ? open
-    : `**Cold Open:** ${open}`;
+  const prefixed = clampSentenceBoundary(
+    /^\*\*Cold Open:\*\*/i.test(open) ? open : `**Cold Open:** ${open}`,
+    550,
+  );
   if (!sit || prefixed.toLowerCase().includes(sit.toLowerCase())) {
-    return clampSentenceBoundary(prefixed, 550);
+    return prefixed;
   }
-  return clampSentenceBoundary(`${prefixed} ${sit}`, 550);
+  // The cold open is read aloud to the players; the situation is the GM's
+  // note, kept in its own paragraph so the two voices never mix (#6081).
+  return `${prefixed}\n\n${GM_NOTE_LABEL} ${clampSentenceBoundary(sit, 550)}`;
 }
 
 function formatEscalationBeats(

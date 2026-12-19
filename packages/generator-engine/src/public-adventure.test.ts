@@ -804,6 +804,20 @@ describe("campaign context", () => {
     );
     expect(prompt.userMessage).toContain("GIVEN SITUATION");
   });
+
+  it("asks for GM-ready prose, a read-aloud cold open and runnable threats (#6081)", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain("GM-READY WRITING");
+    expect(prompt.systemInstruction).toContain("legitimacy");
+    expect(prompt.systemInstruction).toContain("more than 4 times");
+    expect(prompt.systemInstruction).toContain("restates their role");
+    expect(prompt.userMessage).toContain(
+      "second person ('you'), present tense",
+    );
+    expect(prompt.userMessage).toContain(
+      "how many, what it looks like, or what it does first",
+    );
+  });
 });
 
 describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
@@ -924,7 +938,10 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
       { genre: "Fantasy" },
     );
     expect(modern.rejected).toBe(false);
-    expect(modern.output.content).toContain("**Cold Open:**");
+    // Read-aloud text and the GM's note are separate paragraphs (#6081).
+    expect(modern.output.content).toMatch(
+      /\*\*Cold Open:\*\* Ash rains across the courtyard as the bell tolls twice\.\n\n\*\*GM Note:\*\* \S/,
+    );
     expect(modern.output.lore).toContain("### Hidden Truth & Midpoint Turn");
     expect(modern.output.lore).toContain("### Climax Crucible");
     expect(
