@@ -72,11 +72,43 @@ export interface AdventureScenarioEdge {
   to: string;
   type: AdventureEdgeType;
   label?: string;
+  /** Travel cost between two places, in the clock's unit (see `label`). */
+  cost?: number;
+}
+
+/** A link fixed by the structure stage, between two place names (#6099). */
+export interface StageStructureLink {
+  from: string;
+  to: string;
+  cost: number;
+  unit: string;
+  locked?: boolean;
+  twoWay?: boolean;
+}
+
+/** The shape the skeleton was built on, shown on the canvas (#6099). */
+export interface AdventureShapeLabel {
+  id: string;
+  label: string;
+}
+
+/** Links the structure stage fixed; used instead of the cast's `connectsTo`. */
+export interface StageStructure {
+  links: readonly StageStructureLink[];
+  shape?: AdventureShapeLabel;
 }
 
 export interface AdventureScenarioGraph {
   nodes: AdventureScenarioNode[];
   edges: AdventureScenarioEdge[];
+  /** Set when the graph was built from a skeleton; older graphs have none. */
+  shape?: AdventureShapeLabel;
+}
+
+/** "1 day", "3 hours": the travel cost as the canvas and prompts word it. */
+export function travelCostLabel(cost: number, unit: string): string {
+  const one = cost === 1 && unit.endsWith("s") ? unit.slice(0, -1) : unit;
+  return `${cost} ${one}`;
 }
 
 export interface ScenarioGraphAnalysis {
@@ -98,6 +130,55 @@ export interface ScenarioGraphAnalysis {
 
 type Json = Record<string, unknown>;
 
+/** Links the structure stage fixed win over anything the prose implies. */
+function addStructureLinkEdges(
+  edges: AdventureScenarioEdge[],
+  locationNodes: readonly AdventureScenarioNode[],
+  structure: StageStructure,
+): void {
+  for (const link of structure.links) {
+    const from = findNodeByName(locationNodes, link.from);
+    const to = findNodeByName(locationNodes, link.to);
+    if (!from || !to) continue;
+    const edge = {
+      type: "leads_to" as const,
+      label: `${travelCostLabel(link.cost, link.unit)}${link.locked ? " · locked" : ""}`,
+      cost: link.cost,
+    };
+    addUniqueEdge(edges, { from: from.id, to: to.id, ...edge });
+    if (link.twoWay)
+      addUniqueEdge(edges, { from: to.id, to: from.id, ...edge });
+  }
+}
+
+/** Location connectsTo links (with relation fallback for legacy drafts). */
+function addConnectsToEdges(
+  edges: AdventureScenarioEdge[],
+  rawLocations: readonly Json[],
+  locationNodes: readonly AdventureScenarioNode[],
+): void {
+  rawLocations.forEach((loc, idx) => {
+    const source = locationNodes[idx];
+    const targets = texts(loc.connectsTo);
+    const hits =
+      targets.length > 0
+        ? targets.flatMap((t) => findNodeByName(locationNodes, t) ?? [])
+        : findNodesMentionedIn(
+            locationNodes.filter((l) => l.id !== source.id),
+            `${text(loc.relation)} ${text(loc.description)}`,
+          );
+    const label = targets.length > 0 ? "connects to" : "leads to";
+    for (const target of hits) {
+      addUniqueEdge(edges, {
+        from: source.id,
+        to: target.id,
+        type: "leads_to",
+        label,
+      });
+    }
+  });
+}
+
 /**
  * Build an AdventureScenarioGraph directly from Stage 1–3 structured JSON.
  */
@@ -106,6 +187,7 @@ export function buildScenarioGraphFromStages(
   cast: Json,
   consequences: Json,
   scaleProfile?: AdventureScaleProfile,
+  structure?: StageStructure,
 ): AdventureScenarioGraph {
   const nodes: AdventureScenarioNode[] = [];
   const edges: AdventureScenarioEdge[] = [];
@@ -153,37 +235,8 @@ export function buildScenarioGraphFromStages(
     });
   }
 
-  // Location connectsTo links (with relation fallback for legacy drafts)
-  rawLocations.forEach((loc, idx) => {
-    const source = locationNodes[idx];
-    const targets = texts(loc.connectsTo);
-    if (targets.length > 0) {
-      for (const t of targets) {
-        const targetNode = findNodeByName(locationNodes, t);
-        if (targetNode) {
-          addUniqueEdge(edges, {
-            from: source.id,
-            to: targetNode.id,
-            type: "leads_to",
-            label: "connects to",
-          });
-        }
-      }
-    } else {
-      const relationHits = findNodesMentionedIn(
-        locationNodes.filter((l) => l.id !== source.id),
-        `${text(loc.relation)} ${text(loc.description)}`,
-      );
-      for (const targetNode of relationHits) {
-        addUniqueEdge(edges, {
-          from: source.id,
-          to: targetNode.id,
-          type: "leads_to",
-          label: "leads to",
-        });
-      }
-    }
-  });
+  if (structure) addStructureLinkEdges(edges, locationNodes, structure);
+  else addConnectsToEdges(edges, rawLocations, locationNodes);
 
   // 2. NPCs & Factions
   const npcNodes = rawNpcs.map((npc, idx) =>
@@ -384,5 +437,9 @@ export function buildScenarioGraphFromStages(
     }
   });
 
-  return { nodes, edges };
+  return {
+    nodes,
+    edges,
+    ...(structure?.shape ? { shape: structure.shape } : {}),
+  };
 }

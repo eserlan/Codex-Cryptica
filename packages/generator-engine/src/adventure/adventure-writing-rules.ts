@@ -18,13 +18,23 @@ export const COLD_OPEN_RULE =
 export const CLOCK_UNITS_RULE =
   "Give every clock or deadline a count or duration the GM can track, such as 'six hours', 'three alarm stages' or 'before dawn'. Never just 'each stage' or 'soon'";
 
+/** Places are named like places; what they look like goes in the text. */
+export const PLACE_NAME_RULE =
+  'Give every place a proper name, such as "Saint Orlen\'s Shrine" or "Kettle Gate", never a description such as "Murdered Priest\'s Forest Shrine" or "Cracked Mountain Border Keep". Put the description in the text, and use the short name every time';
+
+/** The hidden truth is told once; everything else points at it. */
+export const ONE_HOME_RULE =
+  'State the hidden truth in full once, in hiddenTruth. In the GM note, faction secrets, clues and NPC entries refer to it in a few words ("the forged prophecy") instead of retelling it';
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
    - Vary your vocabulary: use no distinctive word (for example a key noun such as "resonance" or "breach") more than ${MAX_KEY_TERM_USES} times in the whole adventure.
    - Give every threat ${THREAT_DETAIL_RULE}.
    - ${CLOCK_UNITS_RULE}.
-   - Do not give a person a name that restates their role (no "Bellkeeper" for a bell-keeper, no "Smith" for a smith).`;
+   - Do not give a person a name that restates their role (no "Bellkeeper" for a bell-keeper, no "Smith" for a smith).
+   - ${PLACE_NAME_RULE}.
+   - ${ONE_HOME_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(
@@ -82,18 +92,6 @@ export function overusedTerms(
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, limit)
     .map(([term, count]) => ({ term, count }));
-}
-
-/**
- * A retry note for one stage's draft when it overuses words, or `null`. The
- * whole-adventure limit applies to each stage on its own, so repetition is
- * caught while the text is written rather than only in the final review.
- */
-export function overusedTermsProblem(value: unknown): string | null {
-  const overused = overusedTerms(value);
-  if (overused.length === 0) return null;
-  const list = overused.map((t) => `"${t.term}" (${t.count})`).join(", ");
-  return `these words are used too often: ${list}. Vary or cut them so each appears at most ${MAX_KEY_TERM_USES} times`;
 }
 
 /** How many times the given terms appear in one text. */
@@ -158,4 +156,38 @@ export function repeatedPhrases(
     if (listed.length >= limit) break;
   }
   return listed;
+}
+
+/** Words that start a description, not a name: condition, state or age. */
+const DESCRIPTIVE_OPENER =
+  /^(?:murdered|cracked|occupied|abandoned|ruined|burning|burnt|broken|haunted|forgotten|sunken|fallen|shattered|besieged|cursed|collapsed|drowned|forsaken|crumbling|flooded|blasted|scorched|star-scorched)$/i;
+const CONNECTIVES = new Set(["of", "the", "and", "in", "on", "at", "de", "la"]);
+/** Most words a place name may have before it reads as a description. */
+export const MAX_PLACE_NAME_WORDS = 4;
+
+/** True when a place name reads as a description, not a proper name. */
+export function isDescriptivePlaceName(name: string): boolean {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return false;
+  if (DESCRIPTIVE_OPENER.test(words[0]!)) return true;
+  return (
+    words.filter((w) => !CONNECTIVES.has(w.toLowerCase())).length >
+    MAX_PLACE_NAME_WORDS
+  );
+}
+
+/** One soft problem naming the places that read as descriptions, or none. */
+export function descriptivePlaceProblems(
+  names: readonly string[],
+  keep: readonly string[] = [],
+): string[] {
+  const kept = new Set(keep.map((k) => k.trim().toLowerCase()));
+  const flagged = names.filter(
+    (n) => isDescriptivePlaceName(n) && !kept.has(n.trim().toLowerCase()),
+  );
+  return flagged.length === 0
+    ? []
+    : [
+        `place names ${flagged.map((n) => `"${n}"`).join(", ")} read as descriptions; give each a proper name (such as "Saint Orlen's Shrine" or "Kettle Gate") and move the description into its text`,
+      ];
 }

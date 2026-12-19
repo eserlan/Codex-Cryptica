@@ -1,0 +1,259 @@
+/**
+ * Fixed slots from the skeleton (#6099): what Stages 2 and 3 are told, how
+ * their answers are checked against it, and how the skeleton's links, clue
+ * places and climax are written into their output. One home per fact: the
+ * skeleton owns structure, the stages own prose.
+ */
+
+import { asArray, asRecord } from "../llm-response-utils";
+import {
+  sameName,
+  trimmedText as text,
+  trimmedTexts as texts,
+} from "../adventure-name";
+import type {
+  AdventureShapeLabel,
+  StageStructure,
+} from "./adventure-scenario-graph";
+import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
+import { SKELETON_SHAPES } from "./adventure-shapes";
+import { type Skeleton, locationNodes } from "./adventure-skeleton";
+
+type Json = Record<string, unknown>;
+
+/** Skeleton slot id to the name the cast gave it. */
+export type SlotNames = ReadonlyMap<string, string>;
+
+/** Names the cast gave each slot, read from the `slot` field of its entries. */
+export function slotNames(cast: Json): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const entry of asArray(cast.keyLocations)) {
+    const e = asRecord(entry);
+    const slot = text(e.slot);
+    const name = text(e.name);
+    if (slot && name && !names.has(slot)) names.set(slot, name);
+  }
+  return names;
+}
+
+const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
+
+/** The name the cast gave the place where a clue is found. */
+function holderName(names: SlotNames, id: string): string {
+  return nameOf(names, id) || id;
+}
+
+/** Stage 2 message block: one slot per place. */
+export function castStructureBlock(s: Skeleton): string {
+  const places = locationNodes(s)
+    .map((n) => `- ${n.id} (${n.role}, act ${n.act}): ${n.purpose}`)
+    .join("\n");
+  const find = findBeatNode(s);
+  const findLine = find
+    ? `\n- The objective's target is found at ${find.id}. Write the person who is it, or who holds it, as an npc whose "operatesAt" is that place's name, so the party can reach them before the climax.`
+    : "";
+  return `
+LOCKED STRUCTURE. The shape is "${s.shape}" and the clock is ${s.clock.length} ${s.clock.unit}. This is fixed by an earlier step; fill it in, do not redesign it.
+- Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
+${places}
+- The links between places are fixed. Leave every "connectsTo" as [] and every "gatedBy" as ""; code fills them in. Set "isEntry" true only for the entry.
+- Keep travel out of the descriptions: do not say how far or how long it is between places.${findLine}
+`;
+}
+
+/** Stage 3 message block: one discovery per conclusion, at fixed places. */
+export function consequencesStructureBlock(
+  s: Skeleton,
+  names: SlotNames,
+): string {
+  const lines = s.conclusions.map((k) => {
+    const found = foundAtFor(s, names, k.id).join(", ");
+    const opens = opensFor(s, names, k.id);
+    const foreshadows = foreshadowsFor(s, k.id);
+    return `- conclusion ${k.id}: "${k.statement}". Found at: ${found}.${opens ? ` It opens "${opens}", which is locked until the party learns this.` : ""}${foreshadows ? " It leads towards the midpoint." : ""}`;
+  });
+  return `
+LOCKED STRUCTURE. Fixed by an earlier step; fill it in, do not redesign it.
+- Write exactly one discovery for each conclusion, set its "conclusion" to the id, and set "foundAt" to exactly the names listed (spelled exactly). Do not write any other discovery. Say the same thing in every place it is found; do not restate it in other sections.
+${lines.join("\n")}
+- climaxSetPieces[0].location must be "${nameOf(names, s.climax.at)}". The objective needs: ${s.climax.objectiveNeeds}.
+- The midpoint is set off by ${triggerText(s)}. Do not set it off by arriving somewhere.
+`;
+}
+
+function triggerText(s: Skeleton): string {
+  const { kind, ref } = s.midpoint.trigger;
+  if (kind === "clue") return `finding clue ${ref}`;
+  if (kind === "conclusion") return `working out conclusion ${ref}`;
+  return `this action: ${ref}`;
+}
+
+const cluesFor = (s: Skeleton, conclusionId: string) =>
+  s.clues.filter((c) => c.supports === conclusionId);
+
+function foundAtFor(s: Skeleton, names: SlotNames, id: string): string[] {
+  return [...new Set(cluesFor(s, id).map((c) => holderName(names, c.at)))];
+}
+
+const foreshadowsFor = (s: Skeleton, id: string) =>
+  cluesFor(s, id).some((c) => c.foreshadowsMidpoint);
+
+/** The place a conclusion unlocks, when one of its clues is the key to a link. */
+function opensFor(s: Skeleton, names: SlotNames, id: string): string | null {
+  const keys = new Set(cluesFor(s, id).map((c) => c.id));
+  const link = s.links.find((l) => l.gatedBy && keys.has(l.gatedBy));
+  return link ? nameOf(names, link.to) : null;
+}
+
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x) => b.some((y) => sameName(x, y)));
+
+/** Slots the cast left empty, doubled or invented: soft, so the stage is retried. */
+export function checkCastSlots(cast: Json, s: Skeleton): string[] {
+  const problems: string[] = [];
+  const places = asArray(cast.keyLocations).map(asRecord);
+  const slotCount = (list: Json[], id: string) =>
+    list.filter((e) => text(e.slot) === id).length;
+  for (const n of locationNodes(s)) {
+    const count = slotCount(places, n.id);
+    if (count === 0) {
+      problems.push(
+        `place slot ${n.id} (${n.role}) has no keyLocations entry; write one with "slot": "${n.id}"`,
+      );
+    } else if (count > 1) {
+      problems.push(`place slot ${n.id} is used ${count} times; use it once`);
+    }
+  }
+  const known = new Set(locationNodes(s).map((n) => n.id));
+  places.forEach((p, i) => {
+    if (!known.has(text(p.slot))) {
+      problems.push(
+        `keyLocations[${i}] invents a place; use only the slots given, each with its "slot"`,
+      );
+    }
+  });
+  problems.push(...checkFindBeatCast(cast, s, slotNames(cast)));
+  return problems;
+}
+
+/** Slots with no usable name, so the skeleton cannot be applied. */
+export function unfilledSlots(cast: Json, s: Skeleton): string[] {
+  const names = slotNames(cast);
+  return s.nodes.filter((n) => !names.has(n.id)).map((n) => n.id);
+}
+
+/** The cast with the skeleton's entry and links written into its places. */
+export function applyStructureToCast(cast: Json, s: Skeleton): Json {
+  const names = slotNames(cast);
+  const places = asArray(cast.keyLocations).map((raw) => {
+    const e = asRecord(raw);
+    const node = locationNodes(s).find((n) => n.id === text(e.slot));
+    if (!node) return e;
+    const inbound = s.links.filter((l) => l.to === node.id);
+    const locked =
+      inbound.length > 0 && inbound.every((l) => Boolean(l.gatedBy));
+    return {
+      ...e,
+      isEntry: node.role === "entry",
+      connectsTo: s.links.flatMap((l) =>
+        l.from === node.id
+          ? [nameOf(names, l.to)]
+          : l.twoWay && l.to === node.id
+            ? [nameOf(names, l.from)]
+            : [],
+      ),
+      gatedBy: locked ? "a clue found elsewhere" : "",
+      act: node.act,
+    };
+  });
+  return { ...cast, keyLocations: places };
+}
+
+/** The shape's id and plain label, for the canvas. */
+export function shapeLabelOf(s: Skeleton): AdventureShapeLabel {
+  const info = SKELETON_SHAPES.find((x) => x.id === s.shape);
+  return { id: s.shape, label: info?.label ?? s.shape };
+}
+
+/** Links between place names, with their cost, for the scenario graph. */
+export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
+  return {
+    shape: shapeLabelOf(s),
+    links: s.links.map((l) => ({
+      from: nameOf(names, l.from),
+      to: nameOf(names, l.to),
+      cost: l.cost ?? 1,
+      unit: s.clock.unit,
+      ...(l.gatedBy ? { locked: true } : {}),
+      ...(l.twoWay ? { twoWay: true } : {}),
+    })),
+  };
+}
+
+/** One discovery per conclusion, at the right places, and the climax where it belongs. */
+export function checkConsequenceSlots(
+  d: Json,
+  s: Skeleton,
+  names: SlotNames,
+): string[] {
+  const problems: string[] = [];
+  const found = asArray(d.discoveries).map(asRecord);
+  const ids = new Set(s.conclusions.map((k) => k.id));
+  for (const k of s.conclusions) {
+    const own = found.filter((e) => text(e.conclusion) === k.id);
+    if (own.length !== 1) {
+      problems.push(
+        `conclusion ${k.id} needs exactly one discovery with "conclusion": "${k.id}" (got ${own.length}); it must not be dropped or split`,
+      );
+      continue;
+    }
+    const want = foundAtFor(s, names, k.id);
+    if (!sameSet(texts(own[0]!.foundAt), want)) {
+      problems.push(
+        `the discovery for conclusion ${k.id} must be found at exactly: ${want.join(", ")}`,
+      );
+    }
+    const opens = opensFor(s, names, k.id);
+    if (opens && !sameName(text(own[0]!.opens), opens)) {
+      problems.push(
+        `the discovery for conclusion ${k.id} must open "${opens}", which it unlocks`,
+      );
+    }
+  }
+  found.forEach((e, i) => {
+    if (!ids.has(text(e.conclusion))) {
+      problems.push(
+        `discoveries[${i}] invents a discovery; write one per conclusion only`,
+      );
+    }
+  });
+  const first = asRecord(asArray(d.climaxSetPieces)[0]);
+  const climax = nameOf(names, s.climax.at);
+  if (!sameName(text(first.location), climax)) {
+    problems.push(
+      `climaxSetPieces[0].location must be "${climax}", the objective place; the climax cannot move`,
+    );
+  }
+  return problems;
+}
+
+/** The consequences with each discovery's places, key and midpoint flag from the skeleton. */
+export function applyStructureToConsequences(
+  d: Json,
+  s: Skeleton,
+  names: SlotNames,
+): Json {
+  const discoveries = asArray(d.discoveries).map((raw) => {
+    const e = asRecord(raw);
+    const k = s.conclusions.find((c) => c.id === text(e.conclusion));
+    if (!k) return e;
+    const opens = opensFor(s, names, k.id);
+    return {
+      ...e,
+      foundAt: foundAtFor(s, names, k.id),
+      foreshadowsMidpoint: foreshadowsFor(s, k.id),
+      ...(opens ? { opens } : {}),
+    };
+  });
+  return { ...d, discoveries };
+}

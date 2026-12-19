@@ -85,6 +85,7 @@ const AdventureScenarioDocumentSchema = z
     graph: z.object({
       nodes: z.array(ScenarioGraphNodeSchema),
       edges: z.array(ScenarioGraphEdgeSchema),
+      shape: z.object({ id: z.string(), label: z.string() }).optional(),
     }),
     playUpdates: z.array(
       z

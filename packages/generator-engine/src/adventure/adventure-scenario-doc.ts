@@ -80,6 +80,7 @@ function syncGraphNodesFromCards(
   });
 
   return {
+    ...graph,
     nodes,
     edges: graph.edges.map((e) => ({ ...e })),
   };

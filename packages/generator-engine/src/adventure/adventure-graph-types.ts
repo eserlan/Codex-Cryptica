@@ -72,6 +72,8 @@ export interface AdventureCanvasMetadata extends Record<string, unknown> {
   sourceLore?: string;
   escalationStep?: number;
   lastHorizonExpandedAt?: number;
+  /** The shape the adventure's skeleton was built on; absent on older adventures. */
+  shape?: { id: string; label: string };
 }
 
 export interface AdventureNodePosition {

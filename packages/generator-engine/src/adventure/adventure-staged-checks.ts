@@ -23,9 +23,11 @@ import {
   resolveAdventureScaleProfile,
 } from "./adventure-scale";
 import {
+  type StageStructure,
   analyzeScenarioGraph,
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
+import { descriptivePlaceProblems } from "./adventure-writing-rules";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
@@ -39,7 +41,6 @@ import {
   opensIsDecision,
   stage3RouteProblem,
 } from "./adventure-staged-route-hints";
-import { overusedTermsProblem } from "./adventure-writing-rules";
 
 type Json = Record<string, unknown>;
 
@@ -155,7 +156,6 @@ export function checkSituation(
       `objective assets have more than ${scaleProfile.maxAssetHolders} holders; use at most ${scaleProfile.maxAssetHolders}`,
     );
   }
-  pushOveruse(d, soft);
   hard.push(...nameProblems([text(d.title)], avoid));
   hard.push(
     ...seedFidelityProblems(
@@ -428,6 +428,13 @@ export function checkCast(
     }
   }
 
+  soft.push(
+    ...descriptivePlaceProblems(
+      locationNames,
+      assetsOf(situation).map((a) => a.place),
+    ),
+  );
+
   checkStage2Graph(
     locations,
     npcs,
@@ -443,7 +450,6 @@ export function checkCast(
   );
   hard.push(...horizonCheck.hard);
   soft.push(...horizonCheck.soft);
-  pushOveruse(d, soft);
   hard.push(...nameProblems(all, avoid));
   return { hard, soft };
 }
@@ -467,6 +473,8 @@ const isConsequenceProblem = (problem: string) =>
 export interface Stage3GraphContext {
   situation: Json;
   cast: Json;
+  /** Links the structure stage fixed; the midpoint is then checked by the skeleton. */
+  structure?: StageStructure;
 }
 
 function checkConsequenceLists(
@@ -641,12 +649,6 @@ function checkRepeatedEntries(d: Json, soft: string[]): void {
   }
 }
 
-/** Soft: one stage's draft may not lean on a word more than the limit. */
-function pushOveruse(d: Json, soft: string[]): void {
-  const problem = overusedTermsProblem(d);
-  if (problem) soft.push(problem);
-}
-
 const isTrue = (value: unknown) =>
   value === true || (typeof value === "string" && /^true$/i.test(value.trim()));
 
@@ -718,8 +720,7 @@ export function checkConsequences(
     soft,
   );
   checkRepeatedEntries(d, soft);
-  checkMidpointClue(d, stageContext, soft);
-  pushOveruse(d, soft);
+  if (!stageContext?.structure) checkMidpointClue(d, stageContext, soft);
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {
@@ -728,6 +729,7 @@ export function checkConsequences(
       stageContext.cast,
       d,
       scaleProfile,
+      stageContext.structure,
     );
     const analysis = analyzeScenarioGraph(graph, scaleProfile);
     hard.push(...analysis.hard.map(stage3RouteProblem));

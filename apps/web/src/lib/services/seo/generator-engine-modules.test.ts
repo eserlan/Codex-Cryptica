@@ -121,6 +121,60 @@ function adventureResponse(title: string) {
   });
 }
 
+const PLACE_NAMES = [
+  "Copper Market",
+  "South Archive",
+  "Old Wharf",
+  "Tide Vault",
+  "Bell Yard",
+  "Salt Dock",
+  "Rook Stair",
+  "Hollow Chapel",
+];
+
+/**
+ * A model that follows the one-pass prompt's LOCKED STRUCTURE (#6099): read
+ * the slots, clue places, locked routes and climax from the message and write
+ * them into the canned reply.
+ */
+function followSkeleton(reply: string, message: string): string {
+  const slots = [...message.matchAll(/^- (n\d+) \(\w+, act \d\)/gm)].map(
+    (m) => m[1]!,
+  );
+  if (slots.length === 0) return reply;
+  const name = (id: string) => PLACE_NAMES[slots.indexOf(id)]!;
+  const base = JSON.parse(reply);
+  const first = base.keyLocations[0];
+  base.keyLocations = slots.map((id, i) => ({
+    ...first,
+    name: name(id),
+    title: name(id),
+    slot: id,
+    isEntry: i === 0,
+    connectsTo: [],
+    dilemma: i < 2 ? first.dilemma : "",
+  }));
+  const gated = [
+    ...message.matchAll(/^- (n\d+) to (n\d+): .*locked until clue (c\d+)/gm),
+  ];
+  base.structure = {
+    discoveries: [...message.matchAll(/^- (k\d+): .*Clues: (.*)\.$/gm)].map(
+      (m) => {
+        const clues = [...m[2]!.matchAll(/(c\d+) at (n\d+)/g)];
+        const key = gated.find((g) => clues.some((c) => c[1] === g[3]));
+        return {
+          conclusion: m[1],
+          foundAt: [...new Set(clues.map((c) => name(c[2]!)))],
+          opens: key ? name(key[2]!) : "",
+        };
+      },
+    ),
+  };
+  const climax = /The climax happens at (n\d+)/.exec(message)?.[1];
+  if (climax) base.climaxSetPieces[0].location = name(climax);
+  return JSON.stringify(base);
+}
+
 function dungeonResponse(title: string, omitHistory = false) {
   const { resolved } = buildDungeonPrompt({
     themeId: "fantasy",
@@ -198,6 +252,7 @@ describe("generator engine modules", () => {
           // These cases cover the one-pass baseline route.
           staged: false,
         }),
+      answer: (reply: string, _message: string) => reply,
       clean: dungeonResponse("The Quiet Archive"),
       incomplete: dungeonResponse("The First Archive", true),
       cleanTitle: "The Quiet Archive",
@@ -212,6 +267,7 @@ describe("generator engine modules", () => {
           staged: false,
           scale: "One-Shot (Single Session)",
         }),
+      answer: followSkeleton,
       clean: adventureResponse("The Missing Courier"),
       incomplete: adventureResponse("The First Courier").replace(
         '"throughline":"Find the courier before the factions do.",',
@@ -222,10 +278,12 @@ describe("generator engine modules", () => {
     },
   ])(
     "$name repair behavior",
-    ({ generate, clean, incomplete, cleanTitle, firstTitle }) => {
+    ({ generate, answer, clean, incomplete, cleanTitle, firstTitle }) => {
       it("does not retry a clean first response", async () => {
         const engine = new GeneratorEngineSpecialized(clientManager as never);
-        const runModel = spyOnRunModel(engine).mockResolvedValue(clean);
+        const runModel = spyOnRunModel(engine).mockImplementation(
+          async (_instruction, message) => answer(clean, message),
+        );
 
         const output = await generate(engine);
 
@@ -236,8 +294,12 @@ describe("generator engine modules", () => {
       it("uses a repair that resolves the first response's problems", async () => {
         const engine = new GeneratorEngineSpecialized(clientManager as never);
         const runModel = spyOnRunModel(engine)
-          .mockResolvedValueOnce(incomplete)
-          .mockResolvedValueOnce(clean);
+          .mockImplementationOnce(async (_i, message) =>
+            answer(incomplete, message),
+          )
+          .mockImplementationOnce(async (_i, message) =>
+            answer(clean, message),
+          );
 
         const output = await generate(engine);
 
@@ -248,7 +310,9 @@ describe("generator engine modules", () => {
       it("preserves the usable first output when the repair is rejected", async () => {
         const engine = new GeneratorEngineSpecialized(clientManager as never);
         const runModel = spyOnRunModel(engine)
-          .mockResolvedValueOnce(incomplete)
+          .mockImplementationOnce(async (_i, message) =>
+            answer(incomplete, message),
+          )
           .mockResolvedValueOnce("not valid JSON");
 
         const output = await generate(engine);
@@ -485,6 +549,12 @@ describe("generator engine modules", () => {
   });
 
   describe("staged adventure generation", () => {
+    const SLOTS: Record<string, string> = {
+      "Copper Market": "n1",
+      "Salt Stair": "n2",
+      "Bell Wharf": "n3",
+      "Iron Vault": "n4",
+    };
     const location = (
       name: string,
       extra: {
@@ -495,6 +565,7 @@ describe("generator engine modules", () => {
       } = {},
     ) => ({
       name,
+      slot: SLOTS[name],
       act: extra.act ?? 1,
       isEntry: extra.isEntry ?? false,
       connectsTo: extra.connectsTo ?? [],
@@ -524,6 +595,52 @@ describe("generator engine modules", () => {
       text: `${title} before sunset.`,
       involves: ["Mara Venn"],
     });
+
+    /** The structure the model designs: clues for each conclusion at different places. */
+    function skeleton(isCampaign: boolean) {
+      const places = isCampaign ? 4 : 3;
+      const conclusions = isCampaign ? 3 : 2;
+      const per = isCampaign ? 3 : 2;
+      const clues = Array.from({ length: conclusions }, (_, k) =>
+        Array.from({ length: per }, (_, j) => ({
+          id: `c${k * per + j + 1}`,
+          at: `n${((k + j) % (places - 1)) + 1}`,
+          supports: `k${k + 1}`,
+          foreshadowsMidpoint: j === 0 && k < 2,
+        })),
+      ).flat();
+      return {
+        shape: "clue-web",
+        nodes: Array.from({ length: places }, (_, i) => ({
+          id: `n${i + 1}`,
+          kind: "location",
+          role: i === 0 ? "entry" : i === places - 1 ? "objective" : "waypoint",
+          purpose: "A place",
+          act: i === places - 1 ? (isCampaign ? 4 : 3) : 1 + (i % 2),
+        })),
+        links: isCampaign
+          ? [
+              { from: "n1", to: "n2", cost: 1 },
+              { from: "n1", to: "n3", cost: 2 },
+              { from: "n2", to: "n3", cost: 1 },
+              { from: "n2", to: "n4", cost: 2 },
+              { from: "n3", to: "n4", cost: 3 },
+            ]
+          : [
+              { from: "n1", to: "n2", cost: 1 },
+              { from: "n2", to: "n3", cost: 2 },
+              { from: "n1", to: "n3", cost: 3 },
+            ],
+        clock: { unit: "days", length: 12 },
+        conclusions: Array.from({ length: conclusions }, (_, k) => ({
+          id: `k${k + 1}`,
+          statement: `Conclusion ${k + 1}`,
+        })),
+        clues,
+        midpoint: { trigger: { kind: "conclusion", ref: "k1" } },
+        climax: { at: `n${places}`, objectiveNeeds: "the ledger" },
+      };
+    }
 
     function stageReply(message: string) {
       if (message.includes("FINAL CHECK: adventure consistency")) {
@@ -559,6 +676,7 @@ describe("generator engine modules", () => {
         };
       }
       const isCampaign = /Scale: Campaign Arc\b/.test(message);
+      if (message.includes("STRUCTURE STAGE")) return skeleton(isCampaign);
       if (message.includes("STAGE 2 OF 3")) {
         if (isCampaign) {
           return {
@@ -604,34 +722,21 @@ describe("generator engine modules", () => {
         };
       }
       const targetSite = isCampaign ? "Iron Vault" : "Bell Wharf";
-      const discoveries = [
-        {
-          ...item("Coded Note"),
-          foundAt: ["Copper Market"],
-          opens: targetSite,
-          foreshadowsMidpoint: true,
-        },
-        {
-          ...item("Torn Map"),
-          foundAt: ["Salt Stair"],
-          opens: targetSite,
-          foreshadowsMidpoint: true,
-        },
-        {
-          ...item("Dock Seal"),
-          foundAt: ["Copper Market"],
-          opens: "Bell Wharf",
-        },
-        ...(isCampaign
-          ? [
-              {
-                ...item("Bell Cipher"),
-                foundAt: ["Bell Wharf"],
-                opens: targetSite,
-              },
-            ]
-          : []),
-      ];
+      const plan = skeleton(isCampaign);
+      const nameOf = (id: string) =>
+        Object.entries(SLOTS).find(([, slot]) => slot === id)![0];
+      const discoveries = plan.conclusions.map((k, i) => ({
+        ...item(`Discovery ${i + 1}`),
+        conclusion: k.id,
+        foundAt: [
+          ...new Set(
+            plan.clues
+              .filter((c) => c.supports === k.id)
+              .map((c) => nameOf(c.at)),
+          ),
+        ],
+        opens: targetSite,
+      }));
       return {
         threats: [
           item("Rival Crew"),
@@ -761,7 +866,7 @@ describe("generator engine modules", () => {
         onProgress.mock.calls
           .at(-1)?.[0]
           .map((s: { status: string }) => s.status),
-      ).toEqual(["done", "done", "done", "done"]);
+      ).toEqual(["done", "done", "done", "done", "done"]);
     });
 
     it("logs staged adventure counts without generated text", async () => {
@@ -786,8 +891,9 @@ describe("generator engine modules", () => {
 
     it("falls back to the one-pass route when a stage cannot be used", async () => {
       const engine = new GeneratorEngineSpecialized(clientManager as never);
-      const runModel = spyOnRunModel(engine).mockResolvedValue(
-        adventureResponse("The Missing Courier"),
+      const runModel = spyOnRunModel(engine).mockImplementation(
+        async (_instruction, message) =>
+          followSkeleton(adventureResponse("The Missing Courier"), message),
       );
 
       const output = await engine.generateAdventure({
@@ -795,8 +901,9 @@ describe("generator engine modules", () => {
         scale: "One-Shot (Single Session)",
       });
 
-      // The invalid stage response is retried before the one-pass route repairs its output.
-      expect(runModel).toHaveBeenCalledTimes(5);
+      // The situation passes, the structure falls back to a built skeleton, the
+      // cast fails twice, then the one-pass fallback runs.
+      expect(runModel).toHaveBeenCalledTimes(6);
       expect(output.title).toBe("The Missing Courier");
     });
 

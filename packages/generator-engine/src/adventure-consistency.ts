@@ -22,6 +22,7 @@
 import { extractProperNouns } from "./campaign-context";
 import { asArray, asRecord, asString } from "./llm-response-utils";
 import { normName } from "./adventure-name";
+import { firstClaimHint } from "./adventure-consistency-firsts";
 import {
   countTerms,
   MAX_KEY_TERM_USES,
@@ -388,8 +389,8 @@ Read it as the GM who has to run it, and test eight things:
 4. timeline: Can the primary objective plausibly be achieved within its deadline or pressure? Does every clock give a count or duration the GM can track, rather than "each stage" or "soon"?
 5. agency: Do the discoveries, leverage and dilemmas give the players enough information to make the crucial choices and to find more than one solution?
 6. repetition: ${repetition}
-7. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations; the setup's own history disagrees with itself (a ship both missing and already docked); the climax is set at a place where the primary objective cannot be achieved, because the device, person or console it needs is somewhere else.
-8. redundancy: Is the same fact stated in three or more sections? Each fact should have one home, with other sections referring to it briefly instead of restating it.${repeatedFacts} A redundancy fix must make the field shorter: cut the restated fact or replace it with a short reference.
+7. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations; the setup's own history disagrees with itself (a ship both missing and already docked); the climax is set at a place where the primary objective cannot be achieved, because the device, person or console it needs is somewhere else; the midpoint reveal is something a faction, person or earlier beat already knows or has shown, when the turn should be that someone acting on it (a faction may already know the secret; then the midpoint is the party learning it, or that faction moving, not the secret being new); a beat calls something "first" (the first eruption, the first attack) that the cold open or an earlier beat already shows.${firstClaimHint(parts.situation, parts.consequences)}
+8. redundancy: Is the same fact stated in three or more sections? Each fact should have one home, with other sections referring to it briefly instead of restating it. In particular the hidden truth is stated in full once, in hiddenTruth; the GM note, faction secrets, clues and NPC entries only point to it ("the forged prophecy") without retelling it.${repeatedFacts} A redundancy fix must make the field shorter: cut the restated fact or replace it with a short reference.
 
 Only revise material with an identifiable contradiction. Do not rewrite sections that work, do not add new places, people, objects or history, and do not rename or alter graph links (connectsTo, gatedBy, operatesAt, opposes, foundAt, opens, involves, location). Each revision replaces the whole text of one field and must fix a check you marked as failing.
 

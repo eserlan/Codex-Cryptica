@@ -2744,6 +2744,9 @@ describe("staged adventure generation", () => {
     }> = {},
   ) => ({
     name,
+    slot: { "Copper Market": "n1", "Salt Stair": "n2", "Bell Wharf": "n3" }[
+      name
+    ],
     isEntry: extra.isEntry ?? false,
     connectsTo: extra.connectsTo ?? [],
     description: "Lamplit stone.",
@@ -2815,6 +2818,52 @@ describe("staged adventure generation", () => {
         ],
       };
     }
+    if (message.includes("STRUCTURE STAGE")) {
+      return {
+        shape: "clue-web",
+        nodes: [
+          {
+            id: "n1",
+            kind: "location",
+            role: "entry",
+            purpose: "Start",
+            act: 1,
+          },
+          {
+            id: "n2",
+            kind: "location",
+            role: "waypoint",
+            purpose: "Clues",
+            act: 2,
+          },
+          {
+            id: "n3",
+            kind: "location",
+            role: "objective",
+            purpose: "End",
+            act: 3,
+          },
+        ],
+        links: [
+          { from: "n1", to: "n2", cost: 1 },
+          { from: "n2", to: "n3", cost: 2 },
+          { from: "n1", to: "n3", cost: 3 },
+        ],
+        clock: { unit: "hours", length: 12 },
+        conclusions: [
+          { id: "k1", statement: "The courier was set up" },
+          { id: "k2", statement: "The watch is bought" },
+        ],
+        clues: [
+          { id: "c1", at: "n1", supports: "k1", foreshadowsMidpoint: true },
+          { id: "c2", at: "n2", supports: "k1", foreshadowsMidpoint: false },
+          { id: "c3", at: "n2", supports: "k2", foreshadowsMidpoint: true },
+          { id: "c4", at: "n1", supports: "k2", foreshadowsMidpoint: false },
+        ],
+        midpoint: { trigger: { kind: "conclusion", ref: "k1" } },
+        climax: { at: "n3", objectiveNeeds: "the ledger" },
+      };
+    }
     if (message.includes("STAGE 2 OF 3")) {
       return {
         keyLocations: [
@@ -2823,6 +2872,7 @@ describe("staged adventure generation", () => {
             connectsTo: ["Salt Stair"],
           }),
           location("Salt Stair", { connectsTo: ["Copper Market"] }),
+          location("Bell Wharf", { connectsTo: ["Salt Stair"] }),
         ],
         npcs: [
           npc("Mara Venn", {
@@ -2843,15 +2893,18 @@ describe("staged adventure generation", () => {
       discoveries: [
         {
           ...item("Coded Note"),
-          foundAt: ["Copper Market"],
-          opens: "Salt Stair",
+          conclusion: "k1",
+          foundAt: ["Copper Market", "Salt Stair"],
+          opens: "Bell Wharf",
           foreshadowsMidpoint: true,
           involves: ["Copper Market", "Salt Stair"],
         },
         {
           ...item("Torn Map"),
-          foundAt: ["Copper Market"],
-          opens: "Copper Market",
+          conclusion: "k2",
+          foundAt: ["Salt Stair", "Copper Market"],
+          opens: "Bell Wharf",
+          foreshadowsMidpoint: true,
           involves: ["Copper Market"],
         },
       ],
@@ -2877,12 +2930,12 @@ describe("staged adventure generation", () => {
       ],
       climaxSetPieces: [
         {
-          title: "Showdown on Salt Stair",
-          location: "Salt Stair",
+          title: "Showdown at Bell Wharf",
+          location: "Bell Wharf",
           situation: "Both factions corner the couriers above the tide.",
           dynamicElements: "Slick steps and swinging crane hooks.",
           stakes: "Who walks away with the Copper Ledger.",
-          involves: ["Salt Stair", "Iko Brand"],
+          involves: ["Bell Wharf", "Iko Brand"],
         },
       ],
       complications: [item("Closing Bell"), item("Watch Patrol")],
@@ -2928,14 +2981,14 @@ describe("staged adventure generation", () => {
     const generated = await svc.generateDraft(
       adventureRun({ instructions: "Keep it rainy." }),
     );
-    expect(complete).toHaveBeenCalledTimes(4);
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(
       complete.mock.calls.every(([message]) =>
         message.includes("Keep it rainy."),
       ),
     ).toBe(true);
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "staged", aiCalls: 4 }),
+      expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
     );
     expect(generated.title).toBe("The Copper Ledger");
     expect(generated.content).toContain("Copper Market");
@@ -3014,7 +3067,7 @@ describe("staged adventure generation", () => {
       events.push(e as never);
     }
     expect(completeStream).not.toHaveBeenCalled();
-    expect(complete).toHaveBeenCalledTimes(4);
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(events.find((e) => e.type === "draft")?.draft?.title).toBe(
       "The Copper Ledger",
     );
