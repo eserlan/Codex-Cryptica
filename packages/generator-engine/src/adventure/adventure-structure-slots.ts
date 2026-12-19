@@ -11,7 +11,11 @@ import {
   trimmedText as text,
   trimmedTexts as texts,
 } from "../adventure-name";
-import type { StageStructure } from "./adventure-scenario-graph";
+import type {
+  AdventureShapeLabel,
+  StageStructure,
+} from "./adventure-scenario-graph";
+import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
 
 type Json = Record<string, unknown>;
@@ -155,9 +159,16 @@ export function applyStructureToCast(cast: Json, s: Skeleton): Json {
   return { ...cast, keyLocations: places };
 }
 
+/** The shape's id and plain label, for the canvas. */
+export function shapeLabelOf(s: Skeleton): AdventureShapeLabel {
+  const info = SKELETON_SHAPES.find((x) => x.id === s.shape);
+  return { id: s.shape, label: info?.label ?? s.shape };
+}
+
 /** Links between place names, with their cost, for the scenario graph. */
 export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   return {
+    shape: shapeLabelOf(s),
     links: s.links.map((l) => ({
       from: nameOf(names, l.from),
       to: nameOf(names, l.to),

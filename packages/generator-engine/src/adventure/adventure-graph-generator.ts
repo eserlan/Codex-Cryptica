@@ -141,6 +141,7 @@ export function generateAdventureGraphTopology(
       kind: "adventure",
       sourceLore: combinedText,
       scenarioGraph,
+      ...(scenarioGraph.shape ? { shape: scenarioGraph.shape } : {}),
       ...(output.adventureScenario
         ? {
             adventureScenario: output.adventureScenario,

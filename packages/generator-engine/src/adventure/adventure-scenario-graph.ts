@@ -85,14 +85,29 @@ export interface StageStructureLink {
   locked?: boolean;
 }
 
+/** The shape the skeleton was built on, shown on the canvas (#6099). */
+export interface AdventureShapeLabel {
+  id: string;
+  label: string;
+}
+
 /** Links the structure stage fixed; used instead of the cast's `connectsTo`. */
 export interface StageStructure {
   links: readonly StageStructureLink[];
+  shape?: AdventureShapeLabel;
 }
 
 export interface AdventureScenarioGraph {
   nodes: AdventureScenarioNode[];
   edges: AdventureScenarioEdge[];
+  /** Set when the graph was built from a skeleton; older graphs have none. */
+  shape?: AdventureShapeLabel;
+}
+
+/** "1 day", "3 hours": the travel cost as the canvas and prompts word it. */
+export function travelCostLabel(cost: number, unit: string): string {
+  const one = cost === 1 && unit.endsWith("s") ? unit.slice(0, -1) : unit;
+  return `${cost} ${one}`;
 }
 
 export interface ScenarioGraphAnalysis {
@@ -179,7 +194,7 @@ export function buildScenarioGraphFromStages(
       from: from.id,
       to: to.id,
       type: "leads_to",
-      label: `connects to · ${link.cost} ${link.unit}${link.locked ? " · locked" : ""}`,
+      label: `${travelCostLabel(link.cost, link.unit)}${link.locked ? " · locked" : ""}`,
       cost: link.cost,
     });
   }
@@ -416,5 +431,9 @@ export function buildScenarioGraphFromStages(
     }
   });
 
-  return { nodes, edges };
+  return {
+    nodes,
+    edges,
+    ...(structure?.shape ? { shape: structure.shape } : {}),
+  };
 }
