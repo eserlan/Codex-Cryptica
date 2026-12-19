@@ -429,6 +429,30 @@ const VALID_AI_RESPONSE = JSON.stringify({
     "A mutual contact passes word that a courier is dead and the package he was carrying is being actively sought by two separate parties.",
     "An anonymous note slips under the party's lodging door: 'The river gives back what it's given. Third piling from the south gate, low tide.'",
   ],
+  escalationBeats: [
+    {
+      phase: "Act I",
+      trigger: "The watchers at the lodging spot the party",
+      consequence: "Venn's couriers start hunting the package.",
+    },
+    {
+      phase: "Act II",
+      trigger: "The second faction corners Sera Osel",
+      consequence: "Her copied pages become a bargaining chip.",
+    },
+    {
+      phase: "Act III",
+      trigger: "The evening bell rings at the court",
+      consequence: "The magistrate's office locks for the night.",
+    },
+  ],
+  climaxSetPieces: [
+    {
+      title: "Standoff at the Magistrate's Court",
+      location: "The Magistrate's Court",
+      situation: "Both factions converge on the locked office.",
+    },
+  ],
 });
 
 describe("parseAdventureResponse", () => {
@@ -960,6 +984,115 @@ describe("one-pass dilemma cap (#6080)", () => {
       genre: "Fantasy",
     });
     expect(none.problems.some((p) => p.includes("(got 0)"))).toBe(true);
+  });
+});
+
+describe("one-pass structure matches the staged checks (#6085)", () => {
+  const ONE_SHOT = { genre: "Fantasy", scale: "One-Shot (Single Session)" };
+  const reply = (overrides: Record<string, unknown>) =>
+    JSON.stringify({ ...JSON.parse(VALID_AI_RESPONSE), ...overrides });
+  const withPhases = (...phases: string[]) =>
+    reply({
+      escalationBeats: phases.map((phase) => ({
+        phase,
+        trigger: "Bells ring",
+        consequence: "The gate shuts.",
+      })),
+    });
+  const labelProblem = (r: { problems: string[] }) =>
+    r.problems.some((p) => p.includes("label escalationBeats"));
+  const npcText = (r: { output: { content: string; lore?: string } }) =>
+    `${r.output.content}\n${r.output.lore ?? ""}`;
+  const withNpc = (name: string) =>
+    reply({
+      npcs: [
+        ...JSON.parse(VALID_AI_RESPONSE).npcs,
+        { name, role: "Wanderers", goal: "Reach the magistrate first" },
+      ],
+    });
+
+  it("reports zero beats and zero climaxes and takes the safe fallback", () => {
+    const empty = parseAdventureResponseDetailed(
+      reply({ escalationBeats: [], climaxSetPieces: [] }),
+      ONE_SHOT,
+    );
+    expect(empty.problems).toEqual(
+      expect.arrayContaining([
+        "write exactly 3 escalationBeats, one per act (got 0).",
+        "write exactly 1 climaxSetPieces entry (got 0).",
+      ]),
+    );
+    expect(empty.rejected).toBe(true);
+    expect(empty.output.aiFallback).toBe(true);
+
+    const full = parseAdventureResponseDetailed(VALID_AI_RESPONSE, ONE_SHOT);
+    expect(full.problems.some((p) => p.includes("(got 0)"))).toBe(false);
+    expect(full.rejected).toBe(false);
+  });
+
+  it("flags an unreadable act label like 'Act Five' but allows 'Flashpoint'", () => {
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act I", "Act II", "Act Five"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act V", "Act II", "Act III"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act I", "Flashpoint", "Midpoint"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(false);
+    // An ordinary phrase that starts with "Act" is not an act label.
+    expect(
+      labelProblem(
+        parseAdventureResponseDetailed(
+          withPhases("Act I", "Act of Defiance", "Act III"),
+          ONE_SHOT,
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it("reports and drops an NPC that is the party but keeps 'The Party of the Rose'", () => {
+    const party = parseAdventureResponseDetailed(
+      withNpc("The Party"),
+      ONE_SHOT,
+    );
+    expect(party.problems).toContain(
+      `npcs[2] "The Party" is the players' own group; remove it from npcs.`,
+    );
+    expect(npcText(party)).not.toContain("The Party");
+    expect(npcText(party)).toContain("Sera Osel");
+
+    const named = parseAdventureResponseDetailed(
+      withNpc("The Party of the Rose"),
+      ONE_SHOT,
+    );
+    expect(
+      named.problems.some((p) => p.includes("the players' own group")),
+    ).toBe(false);
+    expect(npcText(named)).toContain("The Party of the Rose");
+  });
+
+  it("tells the one-pass model the party is never an npcs entry", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain(
+      `The players' own group ("The Party", "the PCs", "the adventurers") is never an npcs entry.`,
+    );
+    expect(prompt.userMessage).not.toContain("is never an npcs entry");
   });
 });
 
