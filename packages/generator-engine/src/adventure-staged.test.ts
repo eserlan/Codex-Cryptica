@@ -1142,6 +1142,16 @@ describe("Stage 3 content rules (#6080)", () => {
     involves,
   });
 
+  it("keeps the midpoint flag on the scenario's discovery cards (#6099)", async () => {
+    const { result } = await run();
+    const cards = result!.output.adventureScenario!.discoveries;
+    expect(cards.map((c) => c.foreshadowsMidpoint ?? false)).toEqual(
+      (CONSEQUENCES.discoveries as Json[]).map((d) =>
+        Boolean(d.foreshadowsMidpoint),
+      ),
+    );
+  });
+
   it("sends every content rule to Stage 3", async () => {
     const { sent } = await run();
     const stage3 = lastOf(sent, 3).message;
