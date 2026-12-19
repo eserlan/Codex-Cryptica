@@ -124,6 +124,7 @@ export function castMessage(
   counts: CastCounts,
   profile: AdventureScaleProfile,
   prepMode: AdventurePrepMode = "full",
+  structureBlock = "",
 ): string {
   const horizonBlock =
     prepMode === "horizon" && profile.id !== "one-shot"
@@ -134,7 +135,7 @@ export function castMessage(
     contextPrefix,
     "STAGE 2 OF 3: places, people and scenario graph.",
     situation,
-    `Write ${counts.locations} key locations (${profile.keyLocations.min}–${profile.keyLocations.max}) and ${counts.npcs} important NPCs or factions (${profile.npcs.min}–${profile.npcs.max}), anchored to the established situation.${horizonBlock}
+    `Write ${counts.locations} key locations (${profile.keyLocations.min}–${profile.keyLocations.max}) and ${counts.npcs} important NPCs or factions (${profile.npcs.min}–${profile.npcs.max}), anchored to the established situation.${horizonBlock}${structureBlock}
 - Spatial Graph Rules:
   - At least ONE location must have "isEntry": true and "gatedBy": "" (an unlocked starting threshold).
   - Connect every location into a single reachable network via "connectsTo" (exact keyLocations names) with branching paths or a loop — never a lone dead-end chain.
@@ -152,6 +153,7 @@ export function castMessage(
   "keyLocations": [
     {
       "name": "",
+      "slot": "the slot id from the locked structure",
       "act": 1,
       "isEntry": true,
       "connectsTo": ["Connected location name"],
@@ -188,6 +190,7 @@ export function consequencesMessage(
   counts: ConsequenceCounts,
   profile: AdventureScaleProfile,
   prepMode: AdventurePrepMode = "full",
+  structureBlock = "",
 ): string {
   const horizonNote =
     prepMode === "horizon" && profile.id !== "one-shot"
@@ -199,7 +202,7 @@ export function consequencesMessage(
     "STAGE 3 OF 3: playable consequences, escalation and climax crucible.",
     established,
     `Write ${counts.threats} threats, ${counts.discoveries} discoveries, ${counts.escalationBeats} escalationBeats, ${counts.climaxSetPieces} climaxSetPieces, ${counts.complications} complications, ${counts.rewards} rewards, ${counts.outcomes} possible outcomes and ${counts.hooks} hooks, using ONLY what is established above.
-${buildActFraming(profile)}${horizonNote}
+${buildActFraming(profile)}${horizonNote}${structureBlock}
 - Graph & Lock-Before-Key Rules:
   - Every entry must grow out of the established situation, places, people and assets. Do not introduce a new critical place, person or object now.
   - In "involves", list established names spelled exactly as above (leave out PCs).
@@ -214,7 +217,7 @@ ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
   - Set "foreshadowsMidpoint": true on the discoveries that lead to the established midpointTurn, and false on the rest. When discoveries are found in more than one place, at least two of them, found at different places, must foreshadow it.`,
     `{
   "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],
-  "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "foreshadowsMidpoint": false, "involves": [""] }],
+  "discoveries": [{ "title": "", "conclusion": "the conclusion id from the locked structure", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "foreshadowsMidpoint": false, "involves": [""] }],
   "escalationBeats": [{ "phase": "Act / Beat label", "trigger": "What triggers this shift", "consequence": "How the situation escalates", "involves": [""] }],
   "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],
   "complications": [{ "title": "", "text": "1-2 sentences", "involves": [""] }],

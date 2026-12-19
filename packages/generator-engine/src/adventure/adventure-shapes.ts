@@ -15,6 +15,7 @@ import {
   type Skeleton,
   type SkeletonNode,
   type SkeletonShapeId,
+  minConclusionClues,
 } from "./adventure-skeleton";
 
 export { SKELETON_SHAPE_IDS, type SkeletonShapeId };
@@ -306,13 +307,17 @@ function buildNodes(
   });
 }
 
-/** Two clues per conclusion, spread so each conclusion rests on different places. */
-function buildClues(s: Pick<Skeleton, "nodes" | "conclusions">) {
+/** Clues per conclusion, spread so each conclusion rests on different places. */
+function buildClues(s: Pick<Skeleton, "nodes" | "conclusions">, per: number) {
   const places = s.nodes.slice(0, -1);
-  const step = Math.ceil(places.length / 2);
+  // Wider steps spread two clues; three need a step small enough to stay distinct.
+  const step =
+    per <= 2
+      ? Math.ceil(places.length / per)
+      : Math.max(1, Math.floor(places.length / per));
   return s.conclusions.flatMap((k, ki) =>
-    [0, 1].map((j) => ({
-      id: `c${ki * 2 + j + 1}`,
+    Array.from({ length: per }, (_, j) => ({
+      id: `c${ki * per + j + 1}`,
       at: places[(ki + j * step) % places.length]!.id,
       supports: k.id,
       // The first clue of the first two conclusions are at different places.
@@ -342,7 +347,7 @@ export function buildSkeleton(
   const conclusions = def.conclusions
     .slice(0, CONCLUSIONS_PER_SCALE[scaleId])
     .map((statement, i) => ({ id: `k${i + 1}`, statement }));
-  const clues = buildClues({ nodes, conclusions });
+  const clues = buildClues({ nodes, conclusions }, minConclusionClues(scaleId));
   const key = clues.find((c) => c.at === nodeId(1))?.id;
   const lock = def.lock?.(n);
   const links = def.edges(n).map(([a, b]) => ({

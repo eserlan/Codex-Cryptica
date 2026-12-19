@@ -485,6 +485,12 @@ describe("generator engine modules", () => {
   });
 
   describe("staged adventure generation", () => {
+    const SLOTS: Record<string, string> = {
+      "Copper Market": "n1",
+      "Salt Stair": "n2",
+      "Bell Wharf": "n3",
+      "Iron Vault": "n4",
+    };
     const location = (
       name: string,
       extra: {
@@ -495,6 +501,7 @@ describe("generator engine modules", () => {
       } = {},
     ) => ({
       name,
+      slot: SLOTS[name],
       act: extra.act ?? 1,
       isEntry: extra.isEntry ?? false,
       connectsTo: extra.connectsTo ?? [],
@@ -524,6 +531,52 @@ describe("generator engine modules", () => {
       text: `${title} before sunset.`,
       involves: ["Mara Venn"],
     });
+
+    /** The structure the model designs: clues for each conclusion at different places. */
+    function skeleton(isCampaign: boolean) {
+      const places = isCampaign ? 4 : 3;
+      const conclusions = isCampaign ? 3 : 2;
+      const per = isCampaign ? 3 : 2;
+      const clues = Array.from({ length: conclusions }, (_, k) =>
+        Array.from({ length: per }, (_, j) => ({
+          id: `c${k * per + j + 1}`,
+          at: `n${((k + j) % (places - 1)) + 1}`,
+          supports: `k${k + 1}`,
+          foreshadowsMidpoint: j === 0 && k < 2,
+        })),
+      ).flat();
+      return {
+        shape: "clue-web",
+        nodes: Array.from({ length: places }, (_, i) => ({
+          id: `n${i + 1}`,
+          kind: "location",
+          role: i === 0 ? "entry" : i === places - 1 ? "objective" : "waypoint",
+          purpose: "A place",
+          act: i === places - 1 ? (isCampaign ? 4 : 3) : 1 + (i % 2),
+        })),
+        links: isCampaign
+          ? [
+              { from: "n1", to: "n2", cost: 1 },
+              { from: "n1", to: "n3", cost: 2 },
+              { from: "n2", to: "n3", cost: 1 },
+              { from: "n2", to: "n4", cost: 2 },
+              { from: "n3", to: "n4", cost: 3 },
+            ]
+          : [
+              { from: "n1", to: "n2", cost: 1 },
+              { from: "n2", to: "n3", cost: 2 },
+              { from: "n1", to: "n3", cost: 3 },
+            ],
+        clock: { unit: "days", length: 12 },
+        conclusions: Array.from({ length: conclusions }, (_, k) => ({
+          id: `k${k + 1}`,
+          statement: `Conclusion ${k + 1}`,
+        })),
+        clues,
+        midpoint: { trigger: { kind: "conclusion", ref: "k1" } },
+        climax: { at: `n${places}`, objectiveNeeds: "the ledger" },
+      };
+    }
 
     function stageReply(message: string) {
       if (message.includes("FINAL CHECK: adventure consistency")) {
@@ -559,6 +612,7 @@ describe("generator engine modules", () => {
         };
       }
       const isCampaign = /Scale: Campaign Arc\b/.test(message);
+      if (message.includes("STRUCTURE STAGE")) return skeleton(isCampaign);
       if (message.includes("STAGE 2 OF 3")) {
         if (isCampaign) {
           return {
@@ -604,34 +658,21 @@ describe("generator engine modules", () => {
         };
       }
       const targetSite = isCampaign ? "Iron Vault" : "Bell Wharf";
-      const discoveries = [
-        {
-          ...item("Coded Note"),
-          foundAt: ["Copper Market"],
-          opens: targetSite,
-          foreshadowsMidpoint: true,
-        },
-        {
-          ...item("Torn Map"),
-          foundAt: ["Salt Stair"],
-          opens: targetSite,
-          foreshadowsMidpoint: true,
-        },
-        {
-          ...item("Dock Seal"),
-          foundAt: ["Copper Market"],
-          opens: "Bell Wharf",
-        },
-        ...(isCampaign
-          ? [
-              {
-                ...item("Bell Cipher"),
-                foundAt: ["Bell Wharf"],
-                opens: targetSite,
-              },
-            ]
-          : []),
-      ];
+      const plan = skeleton(isCampaign);
+      const nameOf = (id: string) =>
+        Object.entries(SLOTS).find(([, slot]) => slot === id)![0];
+      const discoveries = plan.conclusions.map((k, i) => ({
+        ...item(`Discovery ${i + 1}`),
+        conclusion: k.id,
+        foundAt: [
+          ...new Set(
+            plan.clues
+              .filter((c) => c.supports === k.id)
+              .map((c) => nameOf(c.at)),
+          ),
+        ],
+        opens: targetSite,
+      }));
       return {
         threats: [
           item("Rival Crew"),
@@ -755,13 +796,13 @@ describe("generator engine modules", () => {
         scale: "One-Shot (Single Session)",
         onProgress,
       });
-      expect(runModel).toHaveBeenCalledTimes(4);
+      expect(runModel).toHaveBeenCalledTimes(5);
       expect(output.title).toBe("The Copper Ledger");
       expect(
         onProgress.mock.calls
           .at(-1)?.[0]
           .map((s: { status: string }) => s.status),
-      ).toEqual(["done", "done", "done", "done"]);
+      ).toEqual(["done", "done", "done", "done", "done"]);
     });
 
     it("logs staged adventure counts without generated text", async () => {
@@ -778,7 +819,7 @@ describe("generator engine modules", () => {
 
       expect(logger).toHaveBeenCalledWith(
         "[Generator] staged adventure run",
-        expect.objectContaining({ outcome: "staged", aiCalls: 4 }),
+        expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
       );
       expect(JSON.stringify(logger.mock.calls)).not.toContain("Copper");
       logger.mockRestore();
@@ -795,8 +836,9 @@ describe("generator engine modules", () => {
         scale: "One-Shot (Single Session)",
       });
 
-      // The three staged requests are followed by the one-pass fallback.
-      expect(runModel).toHaveBeenCalledTimes(4);
+      // The situation passes, the structure falls back to a built skeleton, the
+      // cast fails twice, then the one-pass fallback runs.
+      expect(runModel).toHaveBeenCalledTimes(6);
       expect(output.title).toBe("The Missing Courier");
     });
 

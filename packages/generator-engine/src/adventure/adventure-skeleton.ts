@@ -111,6 +111,8 @@ const problem = (
 ): SkeletonProblem => ({ code, message });
 
 export const MIN_CONCLUSION_CLUES = 2;
+/** A Campaign Arc leans on each conclusion harder, so it needs a third clue. */
+export const CAMPAIGN_CONCLUSION_CLUES = 3;
 export const MIN_MIDPOINT_FORESHADOWS = 2;
 
 export const locationNodes = (s: Skeleton): SkeletonNode[] =>
@@ -175,11 +177,19 @@ export function isCompleteGraph(s: Skeleton): boolean {
   return n >= 4 && pairs.size >= (n * (n - 1)) / 2;
 }
 
+/** Clues each conclusion needs, at different places, for a scale. */
+export const minConclusionClues = (
+  scale: AdventureScaleProfile | AdventureScaleId,
+): number =>
+  resolveScale(scale).id === "campaign-arc"
+    ? CAMPAIGN_CONCLUSION_CLUES
+    : MIN_CONCLUSION_CLUES;
+
 /** Distinct places a conclusion's clues are found at. */
 export const cluePlaces = (clues: readonly SkeletonClue[]): Set<string> =>
   new Set(clues.map((c) => c.at));
 
-function resolveScale(
+export function resolveScale(
   scale: AdventureScaleProfile | AdventureScaleId,
 ): AdventureScaleProfile {
   return typeof scale === "string" ? ADVENTURE_SCALE_PROFILES[scale] : scale;
@@ -236,6 +246,9 @@ function structureProblems(s: Skeleton): SkeletonProblem[] {
   }
   if (s.nodes.filter((n) => n.role === "objective").length !== 1) {
     out.push("there must be exactly one objective place");
+  }
+  if (s.nodes.some((n) => n.role === "objective" && n.kind !== "location")) {
+    out.push("the objective must be a place, not a person");
   }
   if (s.conclusions.length === 0) out.push("there are no conclusions");
   if (new Set(s.clues.map((c) => c.id)).size !== s.clues.length) {
@@ -307,28 +320,41 @@ function lockProblems(s: Skeleton): SkeletonProblem[] {
   );
 }
 
-function clueProblems(s: Skeleton): SkeletonProblem[] {
+/**
+ * Enough clues foreshadow the midpoint: at different places, and for different
+ * conclusions, so the page can show two separate discoveries leading to it.
+ */
+export function foreshadowEnough(s: Skeleton): boolean {
+  const clues = s.clues.filter((c) => c.foreshadowsMidpoint);
+  return (
+    cluePlaces(clues).size >= MIN_MIDPOINT_FORESHADOWS &&
+    new Set(clues.map((c) => c.supports)).size >=
+      Math.min(MIN_MIDPOINT_FORESHADOWS, s.conclusions.length)
+  );
+}
+
+function clueProblems(
+  s: Skeleton,
+  profile: AdventureScaleProfile,
+): SkeletonProblem[] {
   const out: SkeletonProblem[] = [];
+  const need = minConclusionClues(profile);
   for (const k of s.conclusions) {
     const clues = s.clues.filter((c) => c.supports === k.id);
-    if (
-      clues.length < MIN_CONCLUSION_CLUES ||
-      cluePlaces(clues).size < MIN_CONCLUSION_CLUES
-    ) {
+    if (clues.length < need || cluePlaces(clues).size < need) {
       out.push(
         problem(
           "thin-conclusion",
-          `conclusion ${k.id} needs at least ${MIN_CONCLUSION_CLUES} clues at different places`,
+          `conclusion ${k.id} needs at least ${need} clues at different places`,
         ),
       );
     }
   }
-  const foreshadow = s.clues.filter((c) => c.foreshadowsMidpoint);
-  if (cluePlaces(foreshadow).size < MIN_MIDPOINT_FORESHADOWS) {
+  if (!foreshadowEnough(s)) {
     out.push(
       problem(
         "midpoint-foreshadow",
-        `at least ${MIN_MIDPOINT_FORESHADOWS} clues at different places must foreshadow the midpoint`,
+        `at least ${MIN_MIDPOINT_FORESHADOWS} clues at different places, supporting different conclusions, must foreshadow the midpoint`,
       ),
     );
   }
@@ -406,9 +432,10 @@ export function validateSkeleton(
 ): SkeletonProblem[] {
   const structure = structureProblems(skeleton);
   if (structure.length > 0) return structure;
+  const profile = resolveScale(scale);
   return [
-    ...shapeProblems(skeleton, resolveScale(scale)),
+    ...shapeProblems(skeleton, profile),
     ...reachabilityProblems(skeleton),
-    ...clueProblems(skeleton),
+    ...clueProblems(skeleton, profile),
   ];
 }

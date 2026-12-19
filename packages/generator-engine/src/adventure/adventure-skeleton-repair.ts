@@ -14,14 +14,14 @@ import {
   type SkeletonClue,
   type SkeletonProblem,
   type SkeletonProblemCode,
-  MIN_CONCLUSION_CLUES,
-  MIN_MIDPOINT_FORESHADOWS,
   blockedGatedLinks,
   entryNode,
+  foreshadowEnough,
   hasValidCost,
   independentRoutesIntoClimax,
   isCompleteGraph,
   locationNodes,
+  minConclusionClues,
   validateSkeleton,
 } from "./adventure-skeleton";
 
@@ -113,22 +113,19 @@ const cluePlacesInOrder = (s: Skeleton): string[] =>
     .sort((a, b) => Number(a.id === s.climax.at) - Number(b.id === s.climax.at))
     .map((n) => n.id);
 
-function fixThinConclusions(s: Skeleton, changes: string[]): void {
+function fixThinConclusions(
+  s: Skeleton,
+  changes: string[],
+  profile: AdventureScaleProfile,
+): void {
+  const need = minConclusionClues(profile);
   for (const k of s.conclusions) {
     const clues = s.clues.filter((c) => c.supports === k.id);
     const used = new Set(clues.map((c) => c.at));
-    if (
-      clues.length >= MIN_CONCLUSION_CLUES &&
-      used.size >= MIN_CONCLUSION_CLUES
-    ) {
-      continue;
-    }
+    if (clues.length >= need && used.size >= need) continue;
     const target = cluePlacesInOrder(s).find((id) => !used.has(id));
     if (!target) continue;
-    const moving =
-      clues.length >= MIN_CONCLUSION_CLUES
-        ? clues[clues.length - 1]
-        : undefined;
+    const moving = clues.length >= need ? clues[clues.length - 1] : undefined;
     if (moving) {
       changes.push(
         `Moved clue ${moving.id} from ${moving.at} to ${target} so conclusion ${k.id} rests on different places.`,
@@ -144,7 +141,7 @@ function fixThinConclusions(s: Skeleton, changes: string[]): void {
       foreshadowsMidpoint: false,
     });
     changes.push(
-      `Added clue ${id} at ${target} so conclusion ${k.id} has ${MIN_CONCLUSION_CLUES} clues at different places.`,
+      `Added clue ${id} at ${target} so conclusion ${k.id} has ${need} clues at different places.`,
     );
   }
 }
@@ -157,14 +154,18 @@ function nextClueId(s: Skeleton): string {
 }
 
 function fixForeshadowing(s: Skeleton, changes: string[]): void {
-  const places = new Set(
-    s.clues.filter((c) => c.foreshadowsMidpoint).map((c) => c.at),
-  );
-  for (const clue of s.clues) {
-    if (places.size >= MIN_MIDPOINT_FORESHADOWS) break;
-    if (clue.foreshadowsMidpoint || places.has(clue.at)) continue;
+  while (!foreshadowEnough(s)) {
+    const marked = s.clues.filter((c) => c.foreshadowsMidpoint);
+    const places = new Set(marked.map((c) => c.at));
+    const supports = new Set(marked.map((c) => c.supports));
+    const open = s.clues.filter((c) => !c.foreshadowsMidpoint);
+    // Best first: a new place and a new conclusion, then either.
+    const clue =
+      open.find((c) => !places.has(c.at) && !supports.has(c.supports)) ??
+      open.find((c) => !places.has(c.at)) ??
+      open.find((c) => !supports.has(c.supports));
+    if (!clue) return;
     clue.foreshadowsMidpoint = true;
-    places.add(clue.at);
     changes.push(
       `Marked clue ${clue.id} at ${clue.at} as foreshadowing the midpoint.`,
     );
