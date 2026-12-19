@@ -824,6 +824,23 @@ describe("campaign context", () => {
     expect(block).toContain("\n\n**GM Note:** The debt rises");
   });
 
+  it("shortens the GM note rather than dropping it after a long cold open", () => {
+    const out = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        coldOpen: "The tide rises over the quay. ".repeat(20).trim(),
+        initialSituation: "The debt is due at dawn. ".repeat(12).trim(),
+      }),
+      { genre: "Fantasy" },
+    );
+    const block = out.output.content
+      .split("## Initial Situation\n")[1]!
+      .split("\n## ")[0]!
+      .trim();
+    expect(block.length).toBeLessThanOrEqual(550);
+    expect(block).toMatch(/\n\n\*\*GM Note:\*\* The debt is due at dawn\./);
+  });
+
   it("asks for GM-ready prose, a read-aloud cold open and runnable threats (#6081)", () => {
     const prompt = buildAdventurePrompt({}, seededRng(5));
     expect(prompt.systemInstruction).toContain("GM-READY WRITING");
