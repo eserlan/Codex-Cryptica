@@ -39,7 +39,6 @@ import {
   opensIsDecision,
   stage3RouteProblem,
 } from "./adventure-staged-route-hints";
-import { overusedTermsProblem } from "./adventure-writing-rules";
 
 type Json = Record<string, unknown>;
 
@@ -155,7 +154,6 @@ export function checkSituation(
       `objective assets have more than ${scaleProfile.maxAssetHolders} holders; use at most ${scaleProfile.maxAssetHolders}`,
     );
   }
-  pushOveruse(d, soft);
   hard.push(...nameProblems([text(d.title)], avoid));
   hard.push(
     ...seedFidelityProblems(
@@ -443,7 +441,6 @@ export function checkCast(
   );
   hard.push(...horizonCheck.hard);
   soft.push(...horizonCheck.soft);
-  pushOveruse(d, soft);
   hard.push(...nameProblems(all, avoid));
   return { hard, soft };
 }
@@ -641,12 +638,6 @@ function checkRepeatedEntries(d: Json, soft: string[]): void {
   }
 }
 
-/** Soft: one stage's draft may not lean on a word more than the limit. */
-function pushOveruse(d: Json, soft: string[]): void {
-  const problem = overusedTermsProblem(d);
-  if (problem) soft.push(problem);
-}
-
 const isTrue = (value: unknown) =>
   value === true || (typeof value === "string" && /^true$/i.test(value.trim()));
 
@@ -719,7 +710,6 @@ export function checkConsequences(
   );
   checkRepeatedEntries(d, soft);
   checkMidpointClue(d, stageContext, soft);
-  pushOveruse(d, soft);
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   countTerms,
   overusedTerms,
-  overusedTermsProblem,
   repeatedPhrases,
 } from "./adventure-writing-rules";
 
@@ -27,19 +26,6 @@ describe("overusedTerms", () => {
     expect(
       countTerms("The breach and two breaches; Breach Hall.", ["breach"]),
     ).toBe(2);
-  });
-});
-
-describe("overusedTermsProblem", () => {
-  it("names each overused word with its count", () => {
-    expect(overusedTermsProblem("the breach ".repeat(5))).toBe(
-      'these words are used too often: "breach" (5). Vary or cut them so each appears at most 4 times',
-    );
-  });
-
-  it("is null when no word is overused, and ignores common verbs", () => {
-    expect(overusedTermsProblem("the breach ".repeat(4))).toBeNull();
-    expect(overusedTermsProblem("it happens ".repeat(9))).toBeNull();
   });
 });
 
