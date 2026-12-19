@@ -31,32 +31,45 @@ export function findBeatNode(s: Skeleton): SkeletonNode | undefined {
   return s.nodes.find((n) => isFindPlace(n) && n.id !== s.climax.at);
 }
 
+const stripMarker = (purpose: string) =>
+  purpose.replace(/^\s*find:\s*/i, "").trim();
+
 /**
- * The skeleton with a find place marked: kept as is when the model marked one,
- * otherwise the latest place before the climax, so the party meets the target
- * just ahead of the final scene.
+ * The skeleton with exactly one find place before the climax. The first valid
+ * marker the model gave is kept and every other marker (extra ones, or one on
+ * the climax) is removed; with no valid marker, the latest place before the
+ * climax is marked, so the party meets the target just ahead of the final scene.
  */
 export function ensureFindBeat(s: Skeleton): Skeleton {
-  if (findBeatNode(s)) return s;
+  const keep = findBeatNode(s) ?? pickFindPlace(s);
+  const marked = s.nodes.filter(isFindPlace).length;
+  if (!keep) return s;
+  if (findBeatNode(s) === keep && marked === 1) return s;
+  return {
+    ...s,
+    nodes: s.nodes.map((n) => {
+      if (n.id === keep.id) {
+        return isFindPlace(n)
+          ? n
+          : {
+              ...n,
+              purpose:
+                `${FIND_PURPOSE_PREFIX} the party locates or catches up with what the objective asks them to find. ${n.purpose}`.trim(),
+            };
+      }
+      return isFindPlace(n) ? { ...n, purpose: stripMarker(n.purpose) } : n;
+    }),
+  };
+}
+
+function pickFindPlace(s: Skeleton): SkeletonNode | undefined {
   const before = s.nodes.filter(
     (n) => n.kind === "location" && n.id !== s.climax.at,
   );
   const pool = before.filter((n) => n.role !== "entry");
   const candidates = pool.length > 0 ? pool : before;
-  if (candidates.length === 0) return s;
-  const target = candidates.reduce((best, n) => (n.act >= best.act ? n : best));
-  return {
-    ...s,
-    nodes: s.nodes.map((n) =>
-      n.id === target.id
-        ? {
-            ...n,
-            purpose:
-              `${FIND_PURPOSE_PREFIX} the party locates or catches up with what the objective asks them to find. ${n.purpose}`.trim(),
-          }
-        : n,
-    ),
-  };
+  if (candidates.length === 0) return undefined;
+  return candidates.reduce((best, n) => (n.act >= best.act ? n : best));
 }
 
 /** Structure-stage rule, added only when the objective needs a find beat. */

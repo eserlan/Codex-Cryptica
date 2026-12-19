@@ -109,7 +109,11 @@ export function renderAdventureScenarioToOutput(
       formatScenarioCardBullet(
         d.title,
         d.detailState === "horizon"
-          ? `Act ${d.act} Horizon lead awaiting play expansion.`
+          ? discoveryBodyWithPlaces(
+              `Act ${d.act} Horizon lead awaiting play expansion.`,
+              d.foundAt,
+              d.opens,
+            )
           : discoveryBodyWithPlaces(d.text, d.foundAt, d.opens),
         d.detailState,
         d.act,

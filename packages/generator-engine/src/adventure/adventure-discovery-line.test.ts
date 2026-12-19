@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { assembleAdventure } from "../adventure-staged";
 import { discoveryBodyWithPlaces } from "./adventure-discovery-line";
 import { coerceScenarioConsequence } from "./adventure-scenario-markdown";
+import { renderAdventureScenarioToOutput } from "./adventure-scenario-renderer";
+import type { AdventureScenarioDocument } from "./adventure-scenario-types";
 import type { AdventureScenarioNode } from "./adventure-scenario-graph";
 
 const node = (title: string, kind: "location" | "npc") =>
@@ -27,6 +29,78 @@ describe("discoveryBodyWithPlaces", () => {
     );
     const once = discoveryBodyWithPlaces("A seal.", ["Kettle Gate"], "Mill");
     expect(discoveryBodyWithPlaces(once, ["Kettle Gate"], "Mill")).toBe(once);
+  });
+});
+
+describe("structured places are authoritative", () => {
+  it("replaces stale clauses and gives the same line when rendered twice", () => {
+    const stale = "A seal. Found at: Old Mill. Opens: Harbour.";
+    const once = discoveryBodyWithPlaces(stale, ["Kettle Gate"], "Shrine");
+    expect(once).toBe("A seal. Found at: Kettle Gate. Opens: Shrine.");
+    expect(discoveryBodyWithPlaces(once, ["Kettle Gate"], "Shrine")).toBe(once);
+  });
+
+  it("keeps a clause when no structured value replaces it, and prose that merely says opens", () => {
+    expect(
+      discoveryBodyWithPlaces(
+        "It opens the vault. Found at: Old Mill.",
+        [],
+        "",
+      ),
+    ).toBe("It opens the vault. Found at: Old Mill.");
+    expect(
+      discoveryBodyWithPlaces(
+        "It opens the vault.",
+        ["St. Orlen's Shrine"],
+        "",
+      ),
+    ).toBe("It opens the vault. Found at: St. Orlen's Shrine.");
+  });
+});
+
+describe("the scenario renderer", () => {
+  const doc = (detailState: "detailed" | "horizon") =>
+    ({
+      title: "T",
+      genre: "Classic Fantasy",
+      archetype: "event",
+      summary: "S",
+      lockedTruth: {
+        coldOpen: "",
+        initialSituation: "I",
+        primaryObjective: "O",
+        hiddenTruth: "",
+        midpointTurn: "",
+      },
+      locations: [],
+      npcs: [],
+      threats: [],
+      discoveries: [
+        {
+          id: "d1",
+          title: "Ledger",
+          text: "A ledger.",
+          detailState,
+          act: 2,
+          foundAt: ["Kettle Gate"],
+          opens: "Shrine",
+        },
+      ],
+      escalationBeats: [],
+      climaxSetPieces: [],
+      complications: [],
+      rewards: [],
+      outcomes: [],
+      hooks: [],
+      playUpdates: [],
+      graph: { nodes: [], edges: [] },
+    }) as unknown as AdventureScenarioDocument;
+
+  it("shows places on detailed and horizon clues", () => {
+    for (const state of ["detailed", "horizon"] as const) {
+      const out = renderAdventureScenarioToOutput(doc(state));
+      expect(out.content).toContain("Found at: Kettle Gate. Opens: Shrine.");
+    }
   });
 });
 

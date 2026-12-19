@@ -70,6 +70,37 @@ describe("ensureFindBeat", () => {
     s.nodes[1]!.purpose = "Find: the heir is caught up with here";
     expect(ensureFindBeat(s)).toBe(s);
   });
+
+  const marked = (s: ReturnType<typeof skeleton>) =>
+    s.nodes.filter((n) => n.purpose.startsWith("Find:")).map((n) => n.id);
+
+  it("keeps the first valid marker and strips the others", () => {
+    const s = skeleton();
+    s.nodes[1]!.purpose = "Find: the heir is here";
+    s.nodes[2]!.purpose = "Find: also the heir";
+    const out = ensureFindBeat(s);
+    expect(marked(out)).toEqual([s.nodes[1]!.id]);
+    expect(out.nodes[2]!.purpose).toBe("also the heir");
+  });
+
+  it("moves a marker off the climax to a place before it", () => {
+    const s = skeleton();
+    const climax = s.nodes.find((n) => n.id === s.climax.at)!;
+    climax.purpose = "Find: the heir is here";
+    const out = ensureFindBeat(s);
+    const ids = marked(out);
+    expect(ids).toHaveLength(1);
+    expect(ids[0]).not.toBe(s.climax.at);
+    expect(findBeatNode(out)!.id).toBe(ids[0]);
+    expect(out.nodes.find((n) => n.id === s.climax.at)!.purpose).toBe(
+      "the heir is here",
+    );
+  });
+
+  it("is stable when run twice", () => {
+    const once = ensureFindBeat(skeleton());
+    expect(ensureFindBeat(once)).toBe(once);
+  });
 });
 
 describe("the find beat in the stages", () => {
