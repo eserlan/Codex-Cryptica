@@ -313,7 +313,7 @@ describe("adventure cover shares (#6072)", () => {
     expect(metadata.portraitUrl).toBeUndefined();
   });
 
-  it("keeps the default OG image and no illustration when nothing matches", async () => {
+  it("uses a fallback atmosphere cover as the share image when nothing matches (#6092)", async () => {
     const deps = createDeps();
     deps.getGeneratorType = () => "adventure-generator";
     await createGeneratorPageSharing(deps).prepareCurrentOutputShare({
@@ -321,7 +321,25 @@ describe("adventure cover shares (#6072)", () => {
       content: "A short errand.",
     });
     const metadata = deps.createShare.mock.calls[0][0].metadata;
-    expect(metadata.illustrationId).toBeUndefined();
+    const cover = seedArtwork.find((a) => a.id === metadata.illustrationId);
+    expect(cover?.type).toBe("atmosphere");
+    expect(metadata.imageUrl).toBe(cover!.variants.display.url);
+    expect(metadata.imageWidth).toBe(cover!.variants.display.width);
+  });
+
+  it("keeps the default OG image for an adventure when the catalogue has no cover at all", async () => {
+    vi.spyOn(defaultArtworkCatalogue, "get").mockResolvedValue(
+      seedArtwork.filter(
+        (a) => a.type !== "atmosphere" && a.type !== "location",
+      ),
+    );
+    const deps = createDeps();
+    deps.getGeneratorType = () => "adventure-generator";
+    await createGeneratorPageSharing(deps).prepareCurrentOutputShare({
+      title: "Quiet Errand",
+      content: "A short errand.",
+    });
+    const metadata = deps.createShare.mock.calls[0][0].metadata;
     expect(metadata.imageUrl).toBe(
       "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
     );

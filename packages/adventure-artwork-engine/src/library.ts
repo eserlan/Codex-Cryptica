@@ -9,6 +9,7 @@ import {
 } from "./cues";
 import { artworkGenreForTheme } from "./genres";
 import {
+  hashSeed,
   matchArtwork,
   type ArtworkGenre,
   type NpcIdentityQuery,
@@ -174,4 +175,30 @@ export function selectIllustration(
     ...cues,
     ...(seed ? { seed } : {}),
   });
+}
+
+/**
+ * A wide cover for an adventure that matched no specific art (#6092): a
+ * landscape atmosphere image for the theme's genre, else a neutral one.
+ * The pick is stable for a given seed (the adventure title) and does not
+ * depend on catalogue order.
+ */
+export function selectFallbackCover(
+  assets: readonly ArtworkAsset[],
+  theme: string,
+  seed: string,
+): ArtworkAsset | null {
+  const genre = genreFor(theme);
+  const wide = assets.filter((asset) => {
+    const { width, height } = asset.variants.display;
+    return asset.type === "atmosphere" && width > height;
+  });
+  for (const wanted of [genre, "neutral"]) {
+    const pool = wide
+      .filter((asset) => asset.genres.some((g) => g === wanted))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    if (pool.length)
+      return pool[hashSeed(seed.trim() || "cover") % pool.length]!;
+  }
+  return null;
 }

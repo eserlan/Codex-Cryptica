@@ -14,10 +14,13 @@
     share,
     portraitAlt,
     silhouette,
+    hidden = false,
   }: {
     share: GeneratorShare;
     portraitAlt: string;
     silhouette: SilhouetteDefinition | null;
+    /** Set while an adventure cover banner stands in for the thumbnail. */
+    hidden?: boolean;
   } = $props();
 
   let portraitLoadFailed = $state(false);
@@ -37,7 +40,9 @@
   );
 </script>
 
-{#if portraitUrl && !portraitLoadFailed}
+{#if hidden}
+  <!-- The adventure banner is shown instead. -->
+{:else if portraitUrl && !portraitLoadFailed}
   <figure
     class="w-24 aspect-[3/4] shrink-0 overflow-hidden rounded-2xl border border-theme-border bg-theme-surface shadow-sm sm:w-32"
     title={`AI illustration · ${portraitAlt}`}

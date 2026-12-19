@@ -93,3 +93,31 @@ export async function resolveLibraryArt(
     return fallback;
   }
 }
+
+/**
+ * The wide cover an adventure share shows (#6092): its stored illustration
+ * when that is non-portrait landscape art, otherwise a fallback atmosphere
+ * image for the theme's genre, picked stably from the title.
+ */
+export async function resolveAdventureCover(
+  illustrationId: string | undefined,
+  theme: string,
+  title: string,
+): Promise<ArtworkAsset | undefined> {
+  try {
+    const [assets, { selectFallbackCover }] = await Promise.all([
+      libraryCatalogue(),
+      import("@codex/adventure-artwork-engine"),
+    ]);
+    const stored = illustrationId
+      ? assets.find((asset) => asset.id === illustrationId)
+      : undefined;
+    if (stored && stored.type !== "npc") {
+      const { width, height } = stored.variants.display;
+      if (width > height) return stored;
+    }
+    return selectFallbackCover(assets, theme, title) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
