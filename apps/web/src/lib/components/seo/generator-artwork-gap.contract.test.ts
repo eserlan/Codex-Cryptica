@@ -864,6 +864,7 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         coverLocation: "Saltmere Docks",
         visualCues: [
           "fog-bound harbour quays",
+          "glowing magma cleft",
           "Pell's moonlit ruins",
           "Saltmere docks",
         ],
@@ -907,7 +908,13 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         ...(report.settingCues ?? []),
         ...(report.moodCues ?? []),
         ...(report.timeCues ?? []),
-      ]).toEqual(expect.arrayContaining(["harbour", "moonlit"]));
+      ]).toEqual(
+        // Words the library does not know yet still reach the gap log.
+        expect.arrayContaining([
+          "fog-bound-harbour-quays",
+          "glowing-magma-cleft",
+        ]),
+      );
 
       const gapsRes = await fetchThroughWorker(
         "https://proxy.test/api/admin/artwork/gaps?status=open&type=location",

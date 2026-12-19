@@ -30,7 +30,7 @@ const forms = (adventure: Record<string, unknown> = {}) =>
 
 describe("adventure cover image signal (#6072)", () => {
   it.each(["adventure-generator", "adventure-idea-generator"] as const)(
-    "%s projects exactly one location subject with genre and reviewed cues",
+    "%s projects exactly one location subject with genre and cover cues",
     (slug) => {
       const batch = captureGenerator(slug, forms(), "fantasy")!(
         stagedOutput(),
@@ -39,14 +39,15 @@ describe("adventure cover image signal (#6072)", () => {
       expect(batch.subjects).toEqual([
         {
           type: "location",
-          cues: ["harbour", "moonlit", "dusk"],
+          // "moonlit ruined temple" is dropped: "Temple" is in a location name.
+          cues: ["fog-bound-harbour-quays", "dusk"],
           demographicCues: [],
         },
       ]);
     },
   );
 
-  it("keeps only reviewed catalogue words, never free-text phrases", () => {
+  it("sends whole cover phrases, including words the library does not know yet", () => {
     const [subject] = projectAdventureCoverSubjects(
       stagedOutput({
         visualCues: [
@@ -57,7 +58,11 @@ describe("adventure cover image signal (#6072)", () => {
       }),
       [],
     );
-    expect(subject?.cues).toEqual(["harbour"]);
+    expect(subject?.cues).toEqual([
+      "fog-bound-harbour-quays",
+      "crumbling-stone-lighthouse",
+      "barnacled-hull-graveyard",
+    ]);
   });
 
   // Counterexample table: each row is a name that must never leave the page.
@@ -100,12 +105,18 @@ describe("adventure cover image signal (#6072)", () => {
     expect(cues.some((cue) => cue.includes(blocked))).toBe(false);
   });
 
-  it("drops a partial name such as Pell's watchtower and keeps the place word", () => {
+  it("drops a whole phrase that contains a name, such as Pell's harbour", () => {
     const [subject] = projectAdventureCoverSubjects(
-      stagedOutput({ visualCues: ["Pell's harbour", "Saltmere docks"] }),
+      stagedOutput({
+        visualCues: [
+          "Pell's harbour",
+          "Saltmere docks",
+          "crumbling stone lighthouse",
+        ],
+      }),
       [],
     );
-    expect(subject?.cues).toEqual(["harbour"]);
+    expect(subject?.cues).toEqual(["crumbling-stone-lighthouse"]);
     const text = JSON.stringify(subject);
     for (const name of ["pell", "saltmere", "drowned", "lantern", "orsa"]) {
       expect(text.toLowerCase()).not.toContain(name);
@@ -117,8 +128,16 @@ describe("adventure cover image signal (#6072)", () => {
       "adventure-generator",
       forms({ seed: "a heist in the harbour", campaignContext: "dusk court" }),
       "fantasy",
-    )!(stagedOutput())!;
-    expect(batch.subjects[0]?.cues).toEqual(["moonlit"]);
+    )!(
+      stagedOutput({
+        visualCues: [
+          "fog-bound harbour quays",
+          "crumbling stone lighthouse",
+          "dusk",
+        ],
+      }),
+    )!;
+    expect(batch.subjects[0]?.cues).toEqual(["crumbling-stone-lighthouse"]);
     expect(adventureUserText({ seed: 3, campaignContext: "x" })).toEqual(["x"]);
     expect(adventureUserText(undefined)).toEqual([]);
   });

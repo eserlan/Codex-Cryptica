@@ -1,9 +1,4 @@
-import {
-  extractVisualCueTokens,
-  normalizeKnownArtworkCue,
-  normalizeKnownArtworkCues,
-  sanitizePublicGeneratorCues,
-} from "@codex/adventure-artwork-engine";
+import { sanitizePublicGeneratorCues } from "@codex/adventure-artwork-engine";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type { ValidSlug } from "./generator-slugs";
 
@@ -62,10 +57,11 @@ export function adventureUserText(form: unknown): string[] {
 
 /**
  * Projects an adventure result to at most one location subject for the image
- * signal. Only reviewed catalogue words survive: each cover phrase is split
- * into words, kept only when the artwork vocabulary knows them, then scrubbed
- * of the title, cover location, cast names, capitalised prose names and the
- * user's typed text. An output without usable cues yields no subject.
+ * signal. Cover phrases are sent whole as kebab-case cues, like other
+ * generators' visual cues, so imagery the library lacks can be reported
+ * (#6072 follow-up). Any phrase containing the title, cover location, a cast
+ * name, a capitalised prose name or the user's typed text is dropped. An
+ * output without usable cues yields no subject.
  */
 export function projectAdventureCoverSubjects(
   output: GeneratorOutput,
@@ -77,18 +73,16 @@ export function projectAdventureCoverSubjects(
     MAX_COVER_CUE_CHARS,
   );
   if (phrases.length === 0) return [];
-  const vocabulary = normalizeKnownArtworkCues(
-    extractVisualCueTokens(phrases),
-    16,
-  );
   const cues = sanitizePublicGeneratorCues({
     type: "location",
-    visualCues: vocabulary,
+    visualCues: phrases,
+    allowSpaceToKebab: true,
     title: output.title,
     blockedNames: [output.coverLocation, ...castNames(output)],
     generatedText: [output.title, output.summary, output.content, output.lore],
     userText,
-  }).filter((cue) => normalizeKnownArtworkCue(cue) === cue);
+    limit: MAX_COVER_CUES,
+  });
   return cues.length > 0
     ? [{ type: "location", cues, demographicCues: [] }]
     : [];
