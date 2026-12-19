@@ -104,6 +104,55 @@ describe("the scenario renderer", () => {
   });
 });
 
+describe("reading a clue line back", () => {
+  const cast = [
+    node("Kettle Gate", "location"),
+    node("St. Orlen's Shrine", "location"),
+    node("Old Mill", "location"),
+    node("Sella Orm", "npc"),
+  ];
+  const locs = cast.filter((n) => n.kind === "location");
+  const read = (line: string) =>
+    coerceScenarioConsequence(line, 0, "Clue", cast, locs);
+
+  it("uses the labelled places, not names or 'opens' earlier in the prose", () => {
+    const parsed = read(
+      "- **Ledger**: Sella Orm says the seal opens the Old Mill door. Found at: Kettle Gate. Opens: St. Orlen's Shrine.",
+    );
+    expect(parsed.foundAt).toEqual(["Kettle Gate"]);
+    expect(parsed.opens).toBe("St. Orlen's Shrine");
+    expect(parsed.text).toBe(
+      "Sella Orm says the seal opens the Old Mill door.",
+    );
+  });
+
+  it("keeps a dotted place name whole", () => {
+    const parsed = read(
+      "- **Ledger**: A ledger. Found at: St. Orlen's Shrine, Kettle Gate.",
+    );
+    expect(parsed.foundAt).toEqual(["St. Orlen's Shrine", "Kettle Gate"]);
+  });
+
+  it("round-trips what the renderer writes", () => {
+    const line = discoveryBodyWithPlaces(
+      "A ledger.",
+      ["St. Orlen's Shrine"],
+      "Old Mill",
+    );
+    const parsed = read(`- **Ledger**: ${line}`);
+    expect(parsed.foundAt).toEqual(["St. Orlen's Shrine"]);
+    expect(parsed.opens).toBe("Old Mill");
+  });
+
+  it("falls back to guessing from prose when no label is present", () => {
+    const parsed = read(
+      "- **Ledger**: A ledger from Kettle Gate opens the Old Mill.",
+    );
+    expect(parsed.foundAt).toEqual(["Kettle Gate"]);
+    expect(parsed.opens).toBe("Old Mill");
+  });
+});
+
 describe("clue places on the assembled page", () => {
   it("renders foundAt and opens in the discovery line", () => {
     const doc = assembleAdventure(

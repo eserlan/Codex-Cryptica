@@ -5,6 +5,7 @@
  * is absent (legacy drafts or manually edited Markdown).
  */
 
+import { readDiscoveryClauses } from "./adventure-discovery-line";
 import type { PublicGeneratorOutput } from "../public-generator-types";
 import type {
   AdventureScenarioEdge,
@@ -97,6 +98,24 @@ export function coerceScenarioConsequence(
       involves: findScenarioNodesMentionedIn(castNodes, raw).map(
         (n) => n.title,
       ),
+    };
+  }
+  const labelled = readDiscoveryClauses(raw);
+  if (labelled.foundAt || labelled.opens) {
+    const titleOf = (name: string) =>
+      castNodes.find((n) => n.title.toLowerCase() === name.toLowerCase())
+        ?.title ?? name;
+    const found = (labelled.foundAt ?? []).map(titleOf);
+    const { body: bareBody } = parseScenarioLineTitle(
+      labelled.body,
+      `${fallbackPrefix} ${idx + 1}`,
+    );
+    return {
+      title,
+      text: bareBody,
+      foundAt: found,
+      opens: titleOf(labelled.opens?.[0] ?? ""),
+      involves: found,
     };
   }
   const opensMatch = raw.match(

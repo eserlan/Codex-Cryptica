@@ -24,6 +24,37 @@ function names(v: unknown): string[] {
   return out;
 }
 
+const labelledList = (clause: string, label: RegExp) =>
+  clause
+    .replace(label, "")
+    .replace(/\.\s*$/, "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter(Boolean);
+
+/**
+ * Reads the labelled clauses this helper writes back out of a clue line.
+ * `foundAt` and `opens` are undefined when their label is absent, so callers
+ * can fall back to guessing from prose. Names are split on commas only, so a
+ * name with an internal period ("St. Orlen's Shrine") stays whole.
+ */
+export function readDiscoveryClauses(raw: string): {
+  body: string;
+  foundAt?: string[];
+  opens?: string[];
+} {
+  const found = FOUND_AT_CLAUSE.exec(raw)?.[0];
+  const opens = OPENS_CLAUSE.exec(raw)?.[0];
+  let body = raw;
+  if (found) body = body.replace(FOUND_AT_CLAUSE, "");
+  if (opens) body = body.replace(OPENS_CLAUSE, "");
+  return {
+    body: body.trim(),
+    ...(found ? { foundAt: labelledList(found, /^\s*Found at:/i) } : {}),
+    ...(opens ? { opens: labelledList(opens, /^\s*Opens:/i) } : {}),
+  };
+}
+
 export function discoveryBodyWithPlaces(
   body: string,
   foundAt: unknown,
