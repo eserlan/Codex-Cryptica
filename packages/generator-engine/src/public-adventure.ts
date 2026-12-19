@@ -47,6 +47,7 @@ import {
   resolveAdventureScaleProfile,
 } from "./adventure/adventure-scale";
 import { buildHorizonModeDirective } from "./adventure/adventure-horizon-prompts";
+import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
 import type { AdventurePrepMode } from "./adventure/adventure-scenario-types";
 import {
@@ -496,6 +497,7 @@ Critical Structural Guidelines for Playability & Global Causal Coherence:
 12. CONSISTENT OBJECTIVE ASSET TRACKING & SPLIT ASSET ALLOCATION:
    - Only when the scenario involves physical custody or split assets, track them consistently across initialSituation, primaryObjective, keyLocations, and outcomes. Do NOT invent split-item fetch quests for mysteries, rebellions, sieges, or diplomatic crises without custody stakes.
 13. ${ADVENTURE_WRITING_RULES}
+14. THE PARTY IS NOT AN NPC: The players' own group ("The Party", "the PCs", "the adventurers") is never an npcs entry. Every npcs entry is someone the party meets.
 
 Return ONLY a single valid JSON object matching the requested schema. ${NAME_BAN_PROMPT}`;
 
@@ -1057,6 +1059,28 @@ function collectDomainAndDilemmaProblems(
   return problems;
 }
 
+function npcName(entry: unknown): string {
+  return entry && typeof entry === "object"
+    ? narrativeText((entry as Record<string, unknown>).name)
+    : "";
+}
+
+/** The players' own group is never an NPC (#6085), as in the staged checkCast. */
+function collectPartyNpcProblems(rawNpcs: unknown): string[] {
+  if (!Array.isArray(rawNpcs)) return [];
+  return rawNpcs.flatMap((entry, i) => {
+    const name = npcName(entry);
+    return isPartyName(name)
+      ? [`npcs[${i}] "${name}" is the players' own group; remove it from npcs.`]
+      : [];
+  });
+}
+
+/** Drop npcs entries that name the players' own group so they never render. */
+function dropPartyNpcs(rawNpcs: unknown[]): unknown[] {
+  return rawNpcs.filter((entry) => !isPartyName(npcName(entry)));
+}
+
 /**
  * Keep only the first MAX_CAST_DILEMMAS dilemmas, locations first, so a
  * one-pass reply over the cap still renders within it (#6080).
@@ -1137,6 +1161,7 @@ function collectResponseProblems(
       ? [`missing required fields: ${omitted.join(", ")}`]
       : []),
     ...collectNameProblems(title, rawLocations, rawNpcs, options),
+    ...collectPartyNpcProblems(parsed.npcs),
     ...seedFidelityProblems(
       options.seed,
       JSON.stringify(parsed),
@@ -1145,6 +1170,38 @@ function collectResponseProblems(
     ...collectDomainAndDilemmaProblems(parsed, title, rawLocations, rawNpcs),
     ...collectClockAndDestinationProblems(parsed, rawLocations),
   ];
+}
+
+function listLength(value: unknown): number {
+  return Array.isArray(value) ? value.length : 0;
+}
+
+/**
+ * No beats or no climax leaves nothing to run, so the reply falls back like a
+ * broken scenario graph rather than rendering (#6085).
+ */
+function collectMissingActProblems(
+  parsed: Record<string, unknown>,
+  profile: AdventureScaleProfile,
+): string[] {
+  const problems: string[] = [];
+  if (
+    profile.escalationBeats.min > 0 &&
+    listLength(parsed.escalationBeats) === 0
+  ) {
+    problems.push(
+      `write exactly ${profile.escalationBeats.target} escalationBeats, one per act (got 0).`,
+    );
+  }
+  if (
+    profile.climaxSetPieces.min > 0 &&
+    listLength(parsed.climaxSetPieces) === 0
+  ) {
+    problems.push(
+      `write exactly ${profile.climaxSetPieces.target} climaxSetPieces entry (got 0).`,
+    );
+  }
+  return problems;
 }
 
 /**
@@ -1379,7 +1436,11 @@ function parseAdventureResponseCore(
   const profile = resolveAdventureScaleProfile(
     options.scale ?? foundation?.scale,
   );
-  const structureProblems = collectActStructureProblems(parsed, profile);
+  const missingActProblems = collectMissingActProblems(parsed, profile);
+  const structureProblems = [
+    ...missingActProblems,
+    ...collectActStructureProblems(parsed, profile),
+  ];
   parsed = trimToActStructure(parsed, profile);
   const title = readStrField(parsed.title, "An Untitled Adventure");
   const summary = readStrField(
@@ -1388,7 +1449,7 @@ function parseAdventureResponseCore(
   );
   const [rawLocations, rawNpcs] = capCastDilemmas(
     Array.isArray(parsed.keyLocations) ? parsed.keyLocations : [],
-    Array.isArray(parsed.npcs) ? parsed.npcs : [],
+    dropPartyNpcs(Array.isArray(parsed.npcs) ? parsed.npcs : []),
   );
   const problems = [
     ...collectResponseProblems(parsed, title, rawLocations, rawNpcs, options),
@@ -1397,7 +1458,7 @@ function parseAdventureResponseCore(
   const hasBannedOrReused = problems.some(
     (p) => p.startsWith("uses banned") || p.startsWith("reuses names"),
   );
-  if (hasBannedOrReused && foundation) {
+  if ((hasBannedOrReused && foundation) || missingActProblems.length > 0) {
     return buildFallbackAdventureResult(options, rng, foundation, problems);
   }
   const output = buildParsedAdventureOutput(

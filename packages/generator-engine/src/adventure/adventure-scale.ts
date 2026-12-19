@@ -240,12 +240,22 @@ export function beatActNumber(phase: string): number | undefined {
 }
 
 /**
+ * Whether a beat names an act: a readable "Act II", or "Act" followed by
+ * something the parser can't read ("Act Five", "Act V"), which is never in
+ * place. "Flashpoint" and "Actual Fallout" name no act.
+ */
+function beatActLabelInPlace(phase: string, position: number): boolean {
+  const act = beatActNumber(phase);
+  if (act !== undefined) return act === position;
+  return !/^\s*act\b\W*\S/i.test(phase);
+}
+
+/**
  * Beats come one per act, so a beat that names an act must name its own
  * position; unlabelled beats ("Flashpoint") are left alone.
  */
 export function beatActOrderProblem(phases: readonly string[]): string | null {
-  const acts = phases.map(beatActNumber);
-  return acts.some((act, i) => act !== undefined && act !== i + 1)
+  return phases.some((phase, i) => !beatActLabelInPlace(phase, i + 1))
     ? `label escalationBeats "Act I", "Act II" and so on, one per act in order (got ${phases.map((p) => `"${p}"`).join(", ")})`
     : null;
 }
