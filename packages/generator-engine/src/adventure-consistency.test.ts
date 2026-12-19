@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type AdventureParts,
+  CONSISTENCY_CHECKS,
   MAX_REVISION_LENGTH,
   MAX_REVISIONS,
   adventureVocabulary,
@@ -56,14 +57,7 @@ const VOCAB = adventureVocabulary(PARTS);
 
 const failing = (...ids: string[]) =>
   Object.fromEntries(
-    [
-      "antagonist",
-      "causality",
-      "resolution",
-      "timeline",
-      "agency",
-      "repetition",
-    ].map((id) => [
+    CONSISTENCY_CHECKS.map((id) => [
       id,
       ids.includes(id)
         ? { ok: false, problem: "broken" }
@@ -254,6 +248,8 @@ describe("readConsistencyReview", () => {
       "threats[0]",
       "outcomes[0]",
       "outcomes[1]",
+      "coldOpen",
+      "hiddenTruth",
     ];
     const r = review(
       targets.map((target) => ({
@@ -266,7 +262,7 @@ describe("readConsistencyReview", () => {
     expect(r.dropped.at(-1)).toContain("revision limit");
   });
 
-  it("requires all six boolean checks and a revisions array", () => {
+  it("requires all eight boolean checks and a revisions array", () => {
     expect(isConsistencyReviewReply({ checks: failing(), revisions: [] })).toBe(
       true,
     );
@@ -329,7 +325,7 @@ describe("applyConsistencyRevisions", () => {
 });
 
 describe("consistencyTask", () => {
-  it("names all six checks and the no-new-lore rule", () => {
+  it("names all eight checks and the no-new-lore rule", () => {
     const task = consistencyTask(PARTS);
     for (const id of [
       "antagonist",
@@ -338,6 +334,8 @@ describe("consistencyTask", () => {
       "timeline",
       "agency",
       "repetition",
+      "continuity",
+      "redundancy",
     ]) {
       expect(task).toContain(`"${id}"`);
     }
@@ -490,6 +488,8 @@ describe("Phase 1 consistency targets and graph-link locking", () => {
       "keyLocations[0].hazard",
       "npcs[0].agenda",
       "npcs[0].tactic",
+      "escalationBeats[0]",
+      "climaxSetPieces[0]",
     ]);
     expect(
       r.dropped.some((d) => d.includes("keyLocations[0].connectsTo")),
@@ -586,5 +586,70 @@ describe("repetition check (#6081)", () => {
     expect(r.dropped).toEqual([
       "throughline: does not use the overused words less",
     ]);
+  });
+});
+
+describe("continuity and redundancy checks (#6080)", () => {
+  const echoing: AdventureParts = {
+    ...PARTS,
+    situation: {
+      ...PARTS.situation,
+      summary: "The cursed bell draws drowned creatures to the ford.",
+      throughline:
+        "Pell rings it nightly, and the cursed bell draws drowned creatures.",
+      initialSituation:
+        "Each night the cursed bell draws drowned creatures ashore.",
+    },
+  };
+
+  it("asks for both checks and lists facts stated in several fields", () => {
+    const task = consistencyTask(echoing);
+    expect(task).toContain("7. continuity:");
+    expect(task).toContain("the hooks contradict the cold open");
+    expect(task).toContain("8. redundancy:");
+    expect(task).toContain('"bell draws drowned creatures" (3 fields)');
+    expect(consistencyTask(PARTS)).not.toContain("fields)");
+  });
+
+  it("keeps a redundancy fix only when it shortens the field", () => {
+    const r = readConsistencyReview(
+      {
+        checks: failing("redundancy"),
+        revisions: [
+          {
+            fixes: "redundancy",
+            target: "initialSituation",
+            text: "It happens nightly.",
+          },
+          {
+            fixes: "redundancy",
+            target: "throughline",
+            text: "Pell rings the cursed bell every night, and it draws drowned creatures from the deep water.",
+          },
+        ],
+      },
+      echoing,
+      adventureVocabulary(echoing),
+    );
+    expect(r.revisions.map((x) => x.target)).toEqual(["initialSituation"]);
+    expect(r.dropped).toEqual(["throughline: does not shorten the field"]);
+  });
+
+  it("accepts a continuity fix like any other failed check", () => {
+    const r = readConsistencyReview(
+      {
+        checks: failing("continuity"),
+        revisions: [
+          {
+            fixes: "continuity",
+            target: "summary",
+            text: "A toll-house holds proof that Oren Pell poisoned the ford.",
+          },
+        ],
+      },
+      PARTS,
+      VOCAB,
+    );
+    expect(r.revisions).toHaveLength(1);
   });
 });

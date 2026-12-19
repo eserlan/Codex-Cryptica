@@ -2790,6 +2790,8 @@ describe("staged adventure generation", () => {
             "timeline",
             "agency",
             "repetition",
+            "continuity",
+            "redundancy",
           ].map((id) => [id, { ok: true, problem: "" }]),
         ),
         revisions: [],

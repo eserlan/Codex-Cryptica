@@ -86,3 +86,59 @@ export function countTerms(text: string, terms: readonly string[]): number {
     (word) => word[0] === word[0]!.toLowerCase() && wanted.has(termKey(word)),
   ).length;
 }
+
+function wordPairs(phrase: string): string[] {
+  const words = phrase.split(" ");
+  return words.slice(1).map((word, i) => `${words[i]} ${word}`);
+}
+
+/** Words in a phrase that counts as a repeated fact. */
+const PHRASE_WORDS = 4;
+
+export interface RepeatedPhrase {
+  phrase: string;
+  /** How many separate fields state it. */
+  fields: number;
+}
+
+/**
+ * Four-word phrases stated in at least `minFields` separate fields, most
+ * widespread first (#6080): a sign that one fact has no single home. Each
+ * string in the value is one field; phrases made only of common words are
+ * ignored, and a phrase inside a longer listed one is not listed again.
+ */
+export function repeatedPhrases(
+  value: unknown,
+  minFields = 3,
+  limit = 5,
+): RepeatedPhrase[] {
+  const seen = new Map<string, number>();
+  for (const text of strings(value)) {
+    const words = (text.match(WORD) ?? []).map((w) =>
+      w.toLowerCase().replace(/['’]s$/, ""),
+    );
+    const inField = new Set<string>();
+    for (let i = 0; i + PHRASE_WORDS <= words.length; i += 1) {
+      const slice = words.slice(i, i + PHRASE_WORDS);
+      const content = slice.filter(
+        (w) => w.length >= 5 && !UNREMARKABLE.has(termKey(w)),
+      );
+      if (content.length >= 2) inField.add(slice.join(" "));
+    }
+    for (const phrase of inField) seen.set(phrase, (seen.get(phrase) ?? 0) + 1);
+  }
+  const listed: RepeatedPhrase[] = [];
+  const listedPairs = new Set<string>();
+  const ranked = [...seen]
+    .filter(([, fields]) => fields >= minFields)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  for (const [phrase, fields] of ranked) {
+    // Windows of one longer repeat share word pairs: list the repeat once.
+    const pairs = wordPairs(phrase);
+    if (pairs.some((pair) => listedPairs.has(pair))) continue;
+    pairs.forEach((pair) => listedPairs.add(pair));
+    listed.push({ phrase, fields });
+    if (listed.length >= limit) break;
+  }
+  return listed;
+}
