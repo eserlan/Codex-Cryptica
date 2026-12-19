@@ -139,6 +139,8 @@ const CONSEQUENCES: Json = {
       ...entry("Sluice Ledger", ["Lantern Toll-House", "Weir Mill"]),
       foundAt: ["Lantern Toll-House"],
       opens: "Weir Mill",
+      // Two clues in different places set up the midpoint (#6080).
+      foreshadowsMidpoint: true,
     },
     {
       ...entry("Clerk's Ink", ["Ferry Causeway", "Weir Mill"]),
@@ -645,6 +647,23 @@ describe("stage checks", () => {
       hard: [],
       soft: [],
     });
+  });
+
+  it("asks Stage 1 to vary a word its draft overuses (#6080)", () => {
+    const warning = "the warning";
+    const result = checkSituation(
+      {
+        ...SITUATION,
+        summary: `${warning}, ${warning} and ${warning}.`,
+        initialSituation: `${warning} again, then ${warning} once more.`,
+      },
+      OPTIONS,
+      [],
+    );
+    expect(result.hard).toEqual([]);
+    expect(result.soft).toEqual([
+      'these words are used too often: "warning" (5). Vary or cut them so each appears at most 4 times',
+    ]);
   });
 
   it("rejects assets spread over too many places", () => {
@@ -1172,11 +1191,11 @@ describe("Stage 3 content rules (#6080)", () => {
     const stringly = {
       ...noMidpointClue,
       discoveries: [
-        {
-          ...(noMidpointClue.discoveries as Json[])[0],
+        ...(noMidpointClue.discoveries as Json[]).slice(0, 2).map((d) => ({
+          ...d,
           foreshadowsMidpoint: "true",
-        },
-        ...(noMidpointClue.discoveries as Json[]).slice(1),
+        })),
+        ...(noMidpointClue.discoveries as Json[]).slice(2),
       ],
     };
     const result = checkConsequences(
@@ -1201,6 +1220,53 @@ describe("Stage 3 content rules (#6080)", () => {
     expect(midpointWarning(result.soft)).toEqual([
       'make at least one discovery lead to or foreshadow the established "midpointTurn" and set its "foreshadowsMidpoint" to true',
     ]);
+  });
+
+  const onlyAt = (places: string[]): Json => ({
+    ...CONSEQUENCES,
+    discoveries: (CONSEQUENCES.discoveries as Json[]).map((d) => ({
+      ...d,
+      foreshadowsMidpoint: places.includes(d.title as string),
+    })),
+  });
+  const twoPlaces =
+    'make two discoveries found at different places lead to or foreshadow the established "midpointTurn", and set "foreshadowsMidpoint" to true on both';
+
+  it("asks for a second midpoint clue elsewhere when only one place sets it up", () => {
+    // Clerk's Ink and Ferry Manifesto are both found at the Ferry Causeway.
+    for (const titles of [
+      ["Ferry Manifesto"],
+      ["Clerk's Ink", "Ferry Manifesto"],
+    ]) {
+      const result = checkConsequences(
+        onlyAt(titles),
+        established,
+        () => [],
+        undefined,
+        context,
+      );
+      expect(result.hard).toEqual([]);
+      expect(midpointWarning(result.soft)).toEqual([twoPlaces]);
+    }
+  });
+
+  it("asks for only one midpoint clue when every discovery is in one place", () => {
+    const onePlace: Json = {
+      ...CONSEQUENCES,
+      discoveries: (CONSEQUENCES.discoveries as Json[]).map((d, i) => ({
+        ...d,
+        foundAt: ["Ferry Causeway"],
+        foreshadowsMidpoint: i === 0,
+      })),
+    };
+    const result = checkConsequences(
+      onePlace,
+      established,
+      () => [],
+      undefined,
+      context,
+    );
+    expect(midpointWarning(result.soft)).toEqual([]);
   });
 
   it("skips the midpoint check when the situation has no midpoint turn", () => {
@@ -1694,6 +1760,7 @@ describe("Phase 1 graph-first staged validation", () => {
           ...entry("Sluice Ledger", ["Lantern Toll-House", "Mira Tallow"]),
           foundAt: ["Lantern Toll-House"],
           opens: "Mira Tallow",
+          foreshadowsMidpoint: true,
         },
         {
           ...entry("Clerk's Ink", ["Ferry Causeway", "Mira Tallow"]),
@@ -1752,6 +1819,7 @@ describe("Phase 1 graph-first staged validation", () => {
           ...entry("Sluice Ledger", ["Lantern Toll-House"]),
           foundAt: ["Lantern Toll-House"],
           opens: "Mira Tallow",
+          foreshadowsMidpoint: true,
         },
         {
           ...entry("Clerk's Ink", ["Ferry Causeway"]),

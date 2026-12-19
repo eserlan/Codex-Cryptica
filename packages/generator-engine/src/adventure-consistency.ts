@@ -385,10 +385,10 @@ Read it as the GM who has to run it, and test eight things:
 1. antagonist: Are the antagonist's goals, methods and victory conditions compatible with each other? The antagonist is the main opposing person or faction in the threats and npcs.
 2. causality: Does the history explain how the important people and objects (the assets) reached where they are now?
 3. resolution: Can every outcome be reached through what the adventure establishes: its places, people, assets, discoveries and leverage?
-4. timeline: Can the primary objective plausibly be achieved within its deadline or pressure?
+4. timeline: Can the primary objective plausibly be achieved within its deadline or pressure? Does every clock give a count or duration the GM can track, rather than "each stage" or "soon"?
 5. agency: Do the discoveries, leverage and dilemmas give the players enough information to make the crucial choices and to find more than one solution?
 6. repetition: ${repetition}
-7. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations.
+7. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations; the setup's own history disagrees with itself (a ship both missing and already docked); the climax is set at a place where the primary objective cannot be achieved, because the device, person or console it needs is somewhere else.
 8. redundancy: Is the same fact stated in three or more sections? Each fact should have one home, with other sections referring to it briefly instead of restating it.${repeatedFacts} A redundancy fix must make the field shorter: cut the restated fact or replace it with a short reference.
 
 Only revise material with an identifiable contradiction. Do not rewrite sections that work, do not add new places, people, objects or history, and do not rename or alter graph links (connectsTo, gatedBy, operatesAt, opposes, foundAt, opens, involves, location). Each revision replaces the whole text of one field and must fix a check you marked as failing.

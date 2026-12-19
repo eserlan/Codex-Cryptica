@@ -2776,7 +2776,7 @@ describe("staged adventure generation", () => {
   });
   const item = (title: string) => ({
     title,
-    text: `${title} before sunset.`,
+    text: `${title} by the tide.`,
     involves: ["Mara Venn"],
   });
   const stageReply = (message: string) => {
@@ -2800,7 +2800,7 @@ describe("staged adventure generation", () => {
     if (message.includes("STAGE 1 OF 3")) {
       return {
         title: "The Copper Ledger",
-        summary: "A courier carries a ledger.",
+        summary: "A courier carries a stolen book.",
         throughline: "A fence hid the ledger before sunset.",
         coldOpen:
           "Rain hammers the Copper Market as a dying courier drops the ledger.",

@@ -39,6 +39,7 @@ import {
   opensIsDecision,
   stage3RouteProblem,
 } from "./adventure-staged-route-hints";
+import { overusedTermsProblem } from "./adventure-writing-rules";
 
 type Json = Record<string, unknown>;
 
@@ -154,6 +155,7 @@ export function checkSituation(
       `objective assets have more than ${scaleProfile.maxAssetHolders} holders; use at most ${scaleProfile.maxAssetHolders}`,
     );
   }
+  pushOveruse(d, soft);
   hard.push(...nameProblems([text(d.title)], avoid));
   hard.push(
     ...seedFidelityProblems(
@@ -441,6 +443,7 @@ export function checkCast(
   );
   hard.push(...horizonCheck.hard);
   soft.push(...horizonCheck.soft);
+  pushOveruse(d, soft);
   hard.push(...nameProblems(all, avoid));
   return { hard, soft };
 }
@@ -638,10 +641,23 @@ function checkRepeatedEntries(d: Json, soft: string[]): void {
   }
 }
 
+/** Soft: one stage's draft may not lean on a word more than the limit. */
+function pushOveruse(d: Json, soft: string[]): void {
+  const problem = overusedTermsProblem(d);
+  if (problem) soft.push(problem);
+}
+
 const isTrue = (value: unknown) =>
   value === true || (typeof value === "string" && /^true$/i.test(value.trim()));
 
-/** The midpoint turn must be set up by at least one discovery. */
+/** The first place a discovery is found, normalised, or "". */
+const foundPlace = (entry: Json) => normName(texts(entry.foundAt)[0] ?? "");
+
+/**
+ * The midpoint turn must be set up by discoveries (#6080): two found at
+ * different places when the discoveries span more than one place, so the
+ * party can reach the turn by more than one road. Soft: retried, never fatal.
+ */
 function checkMidpointClue(
   d: Json,
   stageContext: Stage3GraphContext | undefined,
@@ -651,12 +667,24 @@ function checkMidpointClue(
   if (!midpoint) return;
   const discoveries = asArray(d.discoveries).map(asRecord);
   if (discoveries.length === 0) return;
-  if (discoveries.some((entry) => isTrue(entry.foreshadowsMidpoint))) return;
-  soft.push(
-    // Name the field, not its text: the midpoint is model output and is
-    // already in the established context Stage 3 receives.
-    'make at least one discovery lead to or foreshadow the established "midpointTurn" and set its "foreshadowsMidpoint" to true',
+  const foreshadowing = discoveries.filter((entry) =>
+    isTrue(entry.foreshadowsMidpoint),
   );
+  // Name the field, not its text: the midpoint is model output and is
+  // already in the established context Stage 3 receives.
+  if (foreshadowing.length === 0) {
+    soft.push(
+      'make at least one discovery lead to or foreshadow the established "midpointTurn" and set its "foreshadowsMidpoint" to true',
+    );
+    return;
+  }
+  const places = (entries: Json[]) =>
+    new Set(entries.map(foundPlace).filter(Boolean)).size;
+  if (places(discoveries) >= 2 && places(foreshadowing) < 2) {
+    soft.push(
+      'make two discoveries found at different places lead to or foreshadow the established "midpointTurn", and set "foreshadowsMidpoint" to true on both',
+    );
+  }
 }
 
 /** Stage 3: consequences, escalation, climax crucible & full graph invariants. */
@@ -681,6 +709,7 @@ export function checkConsequences(
   );
   checkRepeatedEntries(d, soft);
   checkMidpointClue(d, stageContext, soft);
+  pushOveruse(d, soft);
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {
