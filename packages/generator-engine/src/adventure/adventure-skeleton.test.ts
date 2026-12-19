@@ -111,6 +111,26 @@ describe("validateSkeleton", () => {
     s.links.push({ from: "n1", to: "nope", cost: 1 });
     expect(codes(s)).toEqual(["structure"]);
   });
+
+  it("rejects clues placed at a person instead of a place", () => {
+    const s = loop();
+    s.nodes.push({
+      id: "p1",
+      kind: "npc",
+      role: "waypoint",
+      purpose: "an informant",
+      act: 1,
+    });
+    const k = s.conclusions[0]!.id;
+    for (const c of s.clues.filter((c) => c.supports === k)) c.at = "p1";
+    expect(codes(s)).toContain("structure");
+  });
+
+  it("rejects links that only run back towards the entry", () => {
+    const s = loop();
+    s.links = s.links.map((l) => ({ ...l, from: l.to, to: l.from }));
+    expect(codes(s)).toContain("unreachable-climax");
+  });
 });
 
 describe("repairSkeleton", () => {

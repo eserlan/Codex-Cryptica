@@ -107,7 +107,10 @@ export const entryNode = (s: Skeleton): SkeletonNode | undefined =>
 export const hasValidCost = (link: SkeletonLink): boolean =>
   typeof link.cost === "number" && Number.isFinite(link.cost) && link.cost > 0;
 
-/** Undirected adjacency over the skeleton's location nodes. */
+/**
+ * Directed adjacency (from → to) over the skeleton's location nodes. Links
+ * are the way forward, matching the scenario graph's leads_to edges.
+ */
 export function skeletonAdjacency(
   s: Skeleton,
   usable: (link: SkeletonLink) => boolean = () => true,
@@ -117,7 +120,6 @@ export function skeletonAdjacency(
   for (const l of s.links) {
     if (!usable(l) || !adj.has(l.from) || !adj.has(l.to)) continue;
     adj.get(l.from)!.add(l.to);
-    adj.get(l.to)!.add(l.from);
   }
   return adj;
 }
@@ -186,7 +188,9 @@ function linkStructure(s: Skeleton): string[] {
 }
 
 function clueStructure(s: Skeleton): string[] {
-  const ids = new Set(s.nodes.map((n) => n.id));
+  // Clues are found at places; a person can carry one in prose, but the
+  // skeleton pins each clue to a location so "different places" holds.
+  const ids = new Set(locationNodes(s).map((n) => n.id));
   const conclusionIds = new Set(s.conclusions.map((c) => c.id));
   return s.clues.flatMap((c) => [
     ...(ids.has(c.at) ? [] : [`clue ${c.id} is at unknown place ${c.at}`]),

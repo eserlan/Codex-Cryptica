@@ -67,9 +67,7 @@ function fixFewRoutes(s: Skeleton, changes: string[]): void {
   if (!entry) return;
   const climax = s.climax.at;
   const linked = new Set(
-    s.links.flatMap((l) =>
-      l.from === climax ? [l.to] : l.to === climax ? [l.from] : [],
-    ),
+    s.links.flatMap((l) => (l.to === climax ? [l.from] : [])),
   );
   const candidates = locationNodes(s)
     .filter((n) => n.id !== climax && !linked.has(n.id))
@@ -106,7 +104,7 @@ function fixCompleteGraph(s: Skeleton, changes: string[]): void {
 
 /** Places to put a clue, best first: not the climax, then the climax. */
 const cluePlacesInOrder = (s: Skeleton): string[] =>
-  [...s.nodes]
+  locationNodes(s)
     .sort((a, b) => Number(a.id === s.climax.at) - Number(b.id === s.climax.at))
     .map((n) => n.id);
 
