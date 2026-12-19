@@ -32,6 +32,8 @@ export type LockPosition =
 export interface ShapeFingerprint {
   /** Independent cycles among the two-way links (0 means no ring to travel round). */
   cycles: number;
+  /** Every place has exactly two two-way neighbours in one ring. */
+  twoWayRing: boolean;
   /** The most neighbours any place has. */
   maxDegree: number;
   /** The most two-way neighbours any place has. */
@@ -108,8 +110,15 @@ function lockPosition(s: Skeleton): LockPosition {
 
 export function shapeFingerprint(s: Skeleton): ShapeFingerprint {
   const twoWay = s.links.filter((l) => l.twoWay);
+  const twoWayAdj = undirectedNeighbours(s, (l) => l.twoWay === true);
+  const cycles = cyclomatic(twoWayAdj);
   return {
-    cycles: cyclomatic(undirectedNeighbours(s, (l) => l.twoWay === true)),
+    cycles,
+    twoWayRing:
+      cycles === 1 &&
+      locationNodes(s).length >= 3 &&
+      twoWayAdj.size === locationNodes(s).length &&
+      [...twoWayAdj.values()].every((neighbours) => neighbours.size === 2),
     maxDegree: maxSize(undirectedNeighbours(s)),
     maxTwoWayDegree: maxSize(undirectedNeighbours(s, (l) => l.twoWay === true)),
     lanes: independentRoutesIntoClimax(s, LANE_CAP),
@@ -140,7 +149,7 @@ export const SHAPE_RULES: Record<SkeletonShapeId, ShapeRule> = {
   loop: {
     needs:
       "a ring of two-way links that the party can travel all the way round",
-    matches: (fp) => fp.cycles >= 1 && fp.twoWayShare >= 75,
+    matches: (fp) => fp.twoWayRing && fp.twoWayShare >= 75,
   },
   "hub-and-spokes": {
     needs:

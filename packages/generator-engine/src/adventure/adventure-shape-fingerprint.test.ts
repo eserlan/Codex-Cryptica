@@ -95,7 +95,7 @@ const GOLDEN: Row[] = [
 ];
 
 const fingerprintOf = ([
-  ,
+  shape,
   ,
   cycles,
   maxDegree,
@@ -107,6 +107,7 @@ const fingerprintOf = ([
   longestChain,
 ]: Row): ShapeFingerprint => ({
   cycles,
+  twoWayRing: shape === "loop",
   maxDegree,
   maxTwoWayDegree,
   lanes,
@@ -192,6 +193,47 @@ describe("shape topologies", () => {
       const adj = skeletonAdjacency(s);
       for (const n of s.nodes) {
         expect(reachableFrom(adj, n.id).size).toBe(places);
+      }
+    }
+  });
+
+  it("rejects a loop with a place attached as a spur", () => {
+    const s = buildSkeleton("loop", "short-arc", seeded(3), {
+      locations: 4,
+    });
+    s.links = [
+      { from: "n1", to: "n2", cost: 1, twoWay: true },
+      { from: "n2", to: "n4", cost: 1, twoWay: true },
+      { from: "n4", to: "n1", cost: 1, twoWay: true },
+      { from: "n2", to: "n3", cost: 1, twoWay: true },
+    ];
+    expect(shapeFingerprint(s).cycles).toBe(1);
+    expect(shapeFingerprint(s).twoWayShare).toBe(100);
+    expect(matchesShape("loop", shapeFingerprint(s), 4)).toBe(false);
+  });
+
+  it("keeps the direct route cheaper than the comparison route", () => {
+    for (const [shape, scale, places] of [
+      ["race", "one-shot", 3],
+      ["race", "short-arc", 4],
+      ["loop", "one-shot", 3],
+      ["loop", "short-arc", 4],
+    ] as const) {
+      for (let seed = 1; seed <= 50; seed++) {
+        const s = buildSkeleton(shape, scale, seeded(seed), {
+          locations: places,
+        });
+        const direct = s.links.find(
+          (l) => l.from === "n1" && l.to === `n${places}`,
+        )!;
+        const chain = s.links.filter((l) => {
+          const from = Number(l.from.slice(1));
+          const to = Number(l.to.slice(1));
+          return to === from + 1;
+        });
+        expect(direct.cost).toBeLessThan(
+          chain.reduce((total, link) => total + link.cost!, 0),
+        );
       }
     }
   });

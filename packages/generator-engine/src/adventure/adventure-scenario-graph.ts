@@ -83,6 +83,7 @@ export interface StageStructureLink {
   cost: number;
   unit: string;
   locked?: boolean;
+  twoWay?: boolean;
 }
 
 /** The shape the skeleton was built on, shown on the canvas (#6099). */
@@ -197,6 +198,15 @@ export function buildScenarioGraphFromStages(
       label: `${travelCostLabel(link.cost, link.unit)}${link.locked ? " · locked" : ""}`,
       cost: link.cost,
     });
+    if (link.twoWay) {
+      addUniqueEdge(edges, {
+        from: to.id,
+        to: from.id,
+        type: "leads_to",
+        label: `${travelCostLabel(link.cost, link.unit)}${link.locked ? " · locked" : ""}`,
+        cost: link.cost,
+      });
+    }
   }
 
   // Location connectsTo links (with relation fallback for legacy drafts)

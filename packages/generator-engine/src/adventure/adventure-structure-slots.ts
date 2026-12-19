@@ -155,9 +155,13 @@ export function applyStructureToCast(cast: Json, s: Skeleton): Json {
     return {
       ...e,
       isEntry: node.role === "entry",
-      connectsTo: s.links
-        .filter((l) => l.from === node.id)
-        .map((l) => nameOf(names, l.to)),
+      connectsTo: s.links.flatMap((l) =>
+        l.from === node.id
+          ? [nameOf(names, l.to)]
+          : l.twoWay && l.to === node.id
+            ? [nameOf(names, l.from)]
+            : [],
+      ),
       gatedBy: locked ? "a clue found elsewhere" : "",
       act: node.act,
     };
@@ -181,6 +185,7 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
       cost: l.cost ?? 1,
       unit: s.clock.unit,
       ...(l.gatedBy ? { locked: true } : {}),
+      ...(l.twoWay ? { twoWay: true } : {}),
     })),
   };
 }

@@ -39,7 +39,7 @@ const range = (from: number, to: number) =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
 
 export const loop = (n: number): LinkSpec[] => [
-  ...range(0, n - 2).map((i) => link(i, i + 1, { twoWay: true })),
+  ...range(0, n - 2).map((i) => link(i, i + 1, { twoWay: true, long: true })),
   link(0, n - 1, { twoWay: true }),
 ];
 
@@ -81,7 +81,7 @@ export const clueWeb = (n: number): LinkSpec[] =>
 
 export const race = (n: number): LinkSpec[] => [
   link(0, n - 1),
-  ...range(0, n - 2).map((i) => link(i, i + 1)),
+  ...range(0, n - 2).map((i) => link(i, i + 1, { long: true })),
 ];
 
 export const siege = (n: number): LinkSpec[] =>

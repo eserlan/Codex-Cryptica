@@ -16,6 +16,8 @@ import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
+import { applyStructureToCast } from "./adventure/adventure-structure-slots";
+import { SkeletonSchema } from "./adventure/adventure-skeleton";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -2178,10 +2180,18 @@ describe("structure before prose (#6099)", () => {
       })),
     };
     const { result } = await run(fakeModel({ 2: [tangled] }));
+    const structuredCast = applyStructureToCast(
+      CAST,
+      SkeletonSchema.parse(SKELETON),
+    ) as { keyLocations: { slot: string; connectsTo: string[] }[] };
+    expect(
+      structuredCast.keyLocations.find((place) => place.slot === "n2")!
+        .connectsTo,
+    ).toContain("Lantern Toll-House");
     const links = result!.output.adventureGraph!.edges.filter(
       (e) => e.type === "leads_to" && e.cost !== undefined,
     );
-    expect(links).toHaveLength(nodes.length);
+    expect(links).toHaveLength(nodes.length + 1);
   });
 
   it("retries Stage 3 naming the conclusion when a clue is placed wrongly", async () => {
@@ -2252,6 +2262,7 @@ describe("structure before prose (#6099)", () => {
       .map((e) => `${title(e.from)}>${title(e.to)}:${e.cost}`)
       .sort();
     expect(travel).toEqual([
+      "Ferry Causeway>Lantern Toll-House:1",
       "Ferry Causeway>Weir Mill:2",
       "Lantern Toll-House>Ferry Causeway:1",
       "Lantern Toll-House>Weir Mill:3",
