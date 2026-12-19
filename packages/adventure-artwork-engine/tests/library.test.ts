@@ -395,3 +395,33 @@ describe("selectIllustration tied-portrait rotation (#5989)", () => {
     );
   });
 });
+
+describe("selectIllustration adventure covers (#6072)", () => {
+  // The result card passes generator slugs (`adventure-generator`) with the
+  // output's visual cues as labels; `-generator` is stripped before matching.
+  const cover = (type: string, labels: string[]) =>
+    selectIllustration(
+      seedArtwork,
+      { type, title: "The Tithe of Lantern Ford", labels },
+      "fantasy",
+    );
+
+  test.each([
+    "adventure",
+    "adventure-generator",
+    "adventure-idea",
+    "adventure-idea-generator",
+  ])("matches a location asset for %s from its cover cues", (type) => {
+    const pick = cover(type, ["fog-bound harbour quays", "grey drizzle"]);
+    expect(pick?.type).toBe("location");
+    expect(pick?.primaryCues).toContain("harbour");
+  });
+
+  test.each(["adventure-generator", "adventure-idea-generator"])(
+    "returns no asset for %s without usable cues",
+    (type) => {
+      expect(cover(type, [])).toBeNull();
+      expect(cover(type, ["looming dread", "whispered bargains"])).toBeNull();
+    },
+  );
+});

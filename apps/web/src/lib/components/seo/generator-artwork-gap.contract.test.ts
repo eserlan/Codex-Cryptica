@@ -5,7 +5,10 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { selectIllustration } from "@codex/adventure-artwork-engine";
-import { validateOpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
+import {
+  ArtworkGapReportSchema,
+  validateOpenCatalogueAsset,
+} from "@codex/adventure-artwork-engine/gaps-contract";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { ArtworkCatalogueLoader } from "#lib/services/adventure/artwork/artwork-catalogue-loader";
 import {
@@ -835,6 +838,90 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       });
       await freshReporter.report({}, batch, new AbortController().signal);
       expect(followupPosts).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("sends one name-free location signal for a staged adventure cover: capture -> reporter payload -> ArtworkGapReportSchema -> D1 (#6072)", async () => {
+    const { sqlite, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const catalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+      const forms = {
+        adventure: { genre: "Sci-Fi", seed: "", campaignContext: "" },
+      } as never;
+      const staged = {
+        title: "The Drowned Lantern",
+        summary: "Smugglers hide a relic under the harbour.",
+        content:
+          "## Overview\nCaptain Orsa Pell runs the quays at Saltmere Docks.",
+        lore: "Only Pell knows.",
+        labels: ["adventure"],
+        status: "draft",
+        coverLocation: "Saltmere Docks",
+        visualCues: [
+          "fog-bound harbour quays",
+          "Pell's moonlit ruins",
+          "Saltmere docks",
+        ],
+        adventureScenario: {
+          locations: [{ name: "Saltmere Docks" }],
+          npcs: [{ name: "Orsa Pell" }],
+        },
+      } as unknown as GeneratorOutput;
+
+      const batch = captureGenerator("adventure-generator", forms, "Sci-Fi")!(
+        staged,
+      )!;
+      expect(batch.subjects).toHaveLength(1);
+      expect(batch.subjects[0]?.type).toBe("location");
+
+      const bodies: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => catalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          bodies.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBeLessThan(300);
+          return res;
+        },
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+
+      expect(bodies).toHaveLength(1);
+      const report = ArtworkGapReportSchema.parse(bodies[0]);
+      expect(report.type).toBe("location");
+      expect(report.genre).toBe("science-fiction");
+      const sent = JSON.stringify(report).toLowerCase();
+      for (const name of ["pell", "orsa", "saltmere", "drowned", "lantern"]) {
+        expect(sent).not.toContain(name);
+      }
+      expect([
+        ...report.requestedCues,
+        ...(report.settingCues ?? []),
+        ...(report.moodCues ?? []),
+        ...(report.timeCues ?? []),
+      ]).toEqual(expect.arrayContaining(["harbour", "moonlit"]));
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=location",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      const gaps = (await gapsRes.json()) as {
+        items: Array<{ type: string; genre: string; requestedCues: string[] }>;
+      };
+      expect(gaps.items).toHaveLength(1);
+      expect(gaps.items[0]).toMatchObject({
+        type: "location",
+        genre: "science-fiction",
+      });
+      expect(gaps.items[0]!.requestedCues).toEqual(report.requestedCues);
     } finally {
       sqlite.close();
     }

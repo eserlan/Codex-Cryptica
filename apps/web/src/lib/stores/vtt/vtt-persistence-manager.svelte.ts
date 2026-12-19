@@ -24,6 +24,7 @@ export interface VTTPersistenceDependencies {
   setHasHydratedSession: (hydrated: boolean) => void;
   sessionStorage?: StorageLike;
   localStorage?: StorageLike;
+  getPathname?: () => string | undefined;
 }
 
 export class VTTPersistenceManager {
@@ -118,8 +119,12 @@ export class VTTPersistenceManager {
   }
 
   isInitiativePopoutWindow() {
-    if (typeof window === "undefined") return false;
-    return window.location.pathname.endsWith("/map/initiative");
+    const pathname = this.deps.getPathname
+      ? this.deps.getPathname()
+      : typeof window !== "undefined"
+        ? window.location.pathname
+        : undefined;
+    return pathname?.endsWith("/map/initiative") ?? false;
   }
 
   findPopoutDraftKey() {

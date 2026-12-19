@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue";
 import { createGeneratorPageSharing } from "./generator-page-sharing";
 
 vi.mock(
@@ -245,5 +247,132 @@ it("forwards isPublic opt-in and records created shares with descriptive metadat
     isPublic: true,
     moderationStatus: "approved",
     hasDescriptiveMetadata: true,
+  });
+});
+
+describe("adventure cover shares (#6072)", () => {
+  const harbourDocument = {
+    title: "The Drowned Lantern",
+    summary: "A smuggling ring hides under the harbour.",
+    labels: ["adventure"],
+    visualCues: ["fog-bound harbour quays", "moonlit docks"],
+    content: "## Overview\nA harbour mystery.",
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(["adventure-generator", "adventure-idea-generator"])(
+    "%s stores the location illustration and uses its display URL as the share image",
+    async (slug) => {
+      const deps = createDeps();
+      deps.getGeneratorType = () => slug;
+      await createGeneratorPageSharing(deps).prepareCurrentOutputShare(
+        harbourDocument,
+      );
+      const input = deps.createShare.mock.calls[0][0];
+      const asset = seedArtwork.find((a) => a.id === "loc-fantasy-harbour-01")!;
+      expect(input.generatorId).toBe(slug);
+      expect(input.metadata.illustrationId).toBe("loc-fantasy-harbour-01");
+      expect(input.metadata.imageUrl).toBe(asset.variants.display.url);
+      expect(input.metadata.imageWidth).toBe(asset.variants.display.width);
+      expect(input.metadata.imageHeight).toBe(asset.variants.display.height);
+      expect(input.metadata.portraitUrl).toBeUndefined();
+      expect(input.metadata.portraitAlt).toBeUndefined();
+    },
+  );
+
+  it("keeps the default OG image when the matched cover URL is not allowed", async () => {
+    const forged = seedArtwork.map((asset) =>
+      asset.id === "loc-fantasy-harbour-01"
+        ? {
+            ...asset,
+            variants: {
+              ...asset.variants,
+              display: {
+                ...asset.variants.display,
+                url: "https://evil.example/harbour.webp",
+              },
+            },
+          }
+        : asset,
+    );
+    vi.spyOn(defaultArtworkCatalogue, "get").mockResolvedValue(forged);
+    const deps = createDeps();
+    deps.getGeneratorType = () => "adventure-generator";
+    await createGeneratorPageSharing(deps).prepareCurrentOutputShare(
+      harbourDocument,
+    );
+    const metadata = deps.createShare.mock.calls[0][0].metadata;
+    expect(metadata.illustrationId).toBe("loc-fantasy-harbour-01");
+    expect(metadata.imageUrl).toBe(
+      "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
+    );
+    expect(metadata.imageWidth).toBeUndefined();
+    expect(metadata.portraitUrl).toBeUndefined();
+  });
+
+  it("keeps the default OG image and no illustration when nothing matches", async () => {
+    const deps = createDeps();
+    deps.getGeneratorType = () => "adventure-generator";
+    await createGeneratorPageSharing(deps).prepareCurrentOutputShare({
+      title: "Quiet Errand",
+      content: "A short errand.",
+    });
+    const metadata = deps.createShare.mock.calls[0][0].metadata;
+    expect(metadata.illustrationId).toBeUndefined();
+    expect(metadata.imageUrl).toBe(
+      "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
+    );
+  });
+
+  it("uses cover art on the session hub share path for adventure pages too", async () => {
+    const deps = createDeps();
+    deps.getGeneratorType = () => "adventure-idea-generator";
+    await createGeneratorPageSharing(deps).prepareSessionEntityShare({
+      id: "loc-1",
+      type: "location",
+      title: "Old Quays",
+      summary: "Fog over the water.",
+      labels: ["harbour"],
+      content: "Fog over the water.",
+      lore: "",
+    } as never);
+    const metadata = deps.createShare.mock.calls[0][0].metadata;
+    expect(metadata.illustrationId).toBe("loc-fantasy-harbour-01");
+    expect(metadata.imageUrl).toMatch(
+      /^https:\/\/assets\.codexcryptica\.com\/adventure-artwork\/loc-fantasy-harbour-01-display-/,
+    );
+    expect(metadata.portraitUrl).toBeUndefined();
+  });
+
+  it("leaves non-adventure location shares on the default OG image", async () => {
+    const deps = createDeps();
+    deps.getGeneratorType = () => "settlement";
+    await createGeneratorPageSharing(deps).prepareCurrentOutputShare(
+      harbourDocument,
+    );
+    const metadata = deps.createShare.mock.calls[0][0].metadata;
+    expect(metadata.illustrationId).toMatch(/^loc-/);
+    expect(metadata.imageUrl).toBe(
+      "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
+    );
+    expect(metadata.imageWidth).toBeUndefined();
+  });
+
+  it("keeps NPC shares on the portrait path", async () => {
+    const deps = createDeps();
+    await createGeneratorPageSharing(deps).prepareCurrentOutputShare({
+      title: "Mara Venn",
+      labels: ["npc"],
+      visualCues: ["female", "ranger", "young"],
+      type: "character",
+      content: "A watchful guide.",
+    });
+    const metadata = deps.createShare.mock.calls[0][0].metadata;
+    expect(metadata.illustrationId).toBe("npc-fantasy-traveller-02");
+    expect(metadata.portraitUrl).toBe(metadata.imageUrl);
+    expect(metadata.portraitUrl).toMatch(/adventure-artwork\/npc-/);
   });
 });
