@@ -2238,5 +2238,7 @@ describe("structure before prose (#6099)", () => {
     expect(labels.some((l) => l === "1 hour")).toBe(true);
     expect(labels.some((l) => l === "3 hours · locked")).toBe(true);
     expect(labels.some((l) => l === "2 hours")).toBe(true);
+    // The shape reaches the canvas document too.
+    expect(doc.metadata?.shape?.id).toBe("clue-web");
   });
 });

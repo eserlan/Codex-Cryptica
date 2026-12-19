@@ -5,6 +5,7 @@ import {
   parseAdventureResponseDetailed,
 } from "../public-adventure";
 import { generateAdventureGraphTopology } from "./adventure-graph-generator";
+import { parseAdventureScenarioDocument } from "./adventure-scenario-schema";
 import { locationNodes, type Skeleton } from "./adventure-skeleton";
 
 function seededRng(seed = 1): () => number {
@@ -239,6 +240,21 @@ describe("one-pass output to canvas document (#6099)", () => {
     const locked = s.links.filter((l) => l.gatedBy).length;
     expect(travel.filter((e) => e.label?.endsWith("· locked"))).toHaveLength(
       locked,
+    );
+  });
+
+  it("keeps the shape when a saved scenario document is read back", () => {
+    const { skeleton: s, resolved } = build(11);
+    const { output } = parseAdventureResponseDetailed(
+      followingReply(s),
+      OPTIONS,
+      seededRng(5),
+      resolved,
+      s,
+    );
+    const saved = JSON.parse(JSON.stringify(output.adventureScenario));
+    expect(parseAdventureScenarioDocument(saved)?.graph.shape?.id).toBe(
+      s.shape,
     );
   });
 
