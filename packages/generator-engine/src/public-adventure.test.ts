@@ -555,6 +555,19 @@ describe("parseAdventureResponseDetailed", () => {
     ).toContain("keyLocations");
   });
 
+  it("reports keyLocations missing when the sites have no names", () => {
+    const unnamed = JSON.stringify({
+      title: "Sparse",
+      keyLocations: [{ name: " ", description: "A crossing in the fog." }],
+    });
+    const result = parseAdventureResponseDetailed(unnamed, {
+      genre: "Fantasy",
+    });
+    expect(
+      result.problems.find((p) => p.startsWith("missing required fields")),
+    ).toContain("keyLocations");
+  });
+
   it("reports banned cliché names in problems", () => {
     const withBanned = JSON.stringify({
       title: "The Ancient Evil Rises",

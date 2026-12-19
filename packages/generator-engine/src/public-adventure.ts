@@ -1157,10 +1157,8 @@ function hasListContent(key: string, value: unknown): boolean {
       if (typeof entry === "string") return entry.trim().length > 0;
       if (!entry || typeof entry !== "object") return false;
       const obj = entry as Record<string, unknown>;
-      return (
-        narrativeText(obj.name).length > 0 ||
-        narrativeText(obj.description).length > 0
-      );
+      // A site needs a name other sections can refer to.
+      return narrativeText(obj.name).length > 0;
     });
   }
   return narrativeList(value).length > 0;
