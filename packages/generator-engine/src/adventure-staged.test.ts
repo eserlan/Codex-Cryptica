@@ -12,6 +12,8 @@ import {
 import { CONSISTENCY_CHECKS } from "./adventure-consistency";
 import { generateAdventureGraphTopology } from "./adventure/adventure-graph-generator";
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
+import { beatActNumber } from "./adventure/adventure-staged-checks";
+import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -71,7 +73,8 @@ const location = (
   role: "Holds part of the proof.",
   relation: "Tied to Oren Pell.",
   leverage: "Bribe the night clerk.",
-  dilemma: "Speed or stealth.",
+  // Dilemmas are capped across the cast (#6080); the three NPCs carry them.
+  dilemma: "",
 });
 const npc = (
   name: string,
@@ -694,7 +697,7 @@ describe("stage checks", () => {
     expect(result.hard).toEqual([]);
   });
 
-  it("flags duplicate names and missing dilemmas", () => {
+  it("flags duplicate names but not a missing dilemma", () => {
     const result = checkCast(
       {
         keyLocations: [
@@ -721,10 +724,7 @@ describe("stage checks", () => {
       SITUATION,
       [],
     );
-    expect(result.hard).toEqual([
-      "npcs[1] is missing: dilemma",
-      "each name must be distinct: the Weir Mill",
-    ]);
+    expect(result.hard).toEqual(["each name must be distinct: the Weir Mill"]);
   });
 
   it("accepts any count in range and rejects one outside it", () => {
@@ -738,12 +738,13 @@ describe("stage checks", () => {
     ).toEqual({ hard: [], soft: [] });
     const crowded = {
       ...CAST,
-      npcs: ["Oren Pell", "A Reed", "B Reed", "C Reed", "D Reed"].map((n) =>
-        npc(n, {
+      npcs: ["Oren Pell", "A Reed", "B Reed", "C Reed", "D Reed"].map((n) => ({
+        ...npc(n, {
           operatesAt: "Weir Mill",
           opposes: n === "Oren Pell" ? "A Reed" : "Oren Pell",
         }),
-      ),
+        dilemma: "",
+      })),
     };
     expect(checkCast(crowded, SITUATION, []).hard).toEqual([
       "write 2-4 npcs (got 5)",
@@ -891,6 +892,155 @@ describe("stage checks", () => {
     expect(result.hard).toContain(
       `write at most ${oneShot.climaxSetPieces.max} climaxSetPieces (got 2)`,
     );
+  });
+});
+
+describe("structure rules (#6080)", () => {
+  const established = [
+    "Weir Mill",
+    "Lantern Toll-House",
+    "Ferry Causeway",
+    "Oren Pell",
+    "Mira Tallow",
+    "Sera Rook",
+  ];
+  const withDilemmas = (count: number): Json => ({
+    ...CAST,
+    npcs: (CAST.npcs as Json[]).map((n) => ({ ...n, dilemma: "" })),
+    keyLocations: (CAST.keyLocations as Json[]).map((l, i) => ({
+      ...l,
+      dilemma: i < count ? `Choice ${i}` : "",
+    })),
+  });
+
+  it("caps dilemmas at three across the whole cast", () => {
+    expect(checkCast(withDilemmas(3), SITUATION, []).hard).toEqual([]);
+    const four = withDilemmas(3);
+    (four.npcs as Json[])[0]!.dilemma = "Expose him or bargain.";
+    expect(checkCast(four, SITUATION, []).hard).toEqual([
+      'keep at most 3 dilemmas across keyLocations and npcs (got 4); clear the rest to ""',
+    ]);
+  });
+
+  it("asks softly for a dilemma when the cast has none", () => {
+    const result = checkCast(withDilemmas(0), SITUATION, []);
+    expect(result.hard).toEqual([]);
+    expect(result.soft).toEqual([
+      "give at least one location or NPC a dilemma tied to the primary objective",
+    ]);
+  });
+
+  it("lets the party hold an asset without an NPC entry", () => {
+    const partyHolds = {
+      ...SITUATION,
+      assets: [
+        {
+          name: "Crown Nail",
+          status: "essential",
+          place: "Weir Mill",
+          heldBy: "the party",
+        },
+      ],
+    };
+    expect(checkCast(CAST, partyHolds, []).hard).toEqual([]);
+    const strangerHolds = {
+      ...partyHolds,
+      assets: [{ ...(partyHolds.assets[0] as Json), heldBy: "Guild Courier" }],
+    };
+    expect(checkCast(CAST, strangerHolds, []).hard).toEqual([
+      '"Crown Nail" is held by "Guild Courier", who needs their own npcs entry with that name',
+    ]);
+  });
+
+  it("rejects the party listed as an NPC", () => {
+    const withParty = {
+      ...CAST,
+      npcs: [
+        ...(CAST.npcs as Json[]),
+        { ...npc("The Party", { operatesAt: "Weir Mill" }), dilemma: "" },
+      ],
+    };
+    expect(checkCast(withParty, SITUATION, []).hard).toEqual([
+      `npcs[3] "The Party" is the players' own group; remove it from npcs`,
+    ]);
+  });
+
+  it.each([
+    ["the party", true],
+    ["The Party", true],
+    ["party", true],
+    ["the PCs", true],
+    ["The player characters; hidden in a cart", true],
+    ["Adventurers", true],
+    ["The Party of the Rose", false],
+    ["Party Leader Vex", false],
+    ["Heroes' Guild", false],
+    ["Oren Pell", false],
+  ])("isPartyName(%j) is %s", (name, expected) => {
+    expect(isPartyName(name)).toBe(expected);
+  });
+
+  it.each([
+    ["Act I", 1],
+    ["Act II: Factional Realignment", 2],
+    ["act iii - Rival Moves", 3],
+    ["Act IV (Climax)", 4],
+    ["Act 2", 2],
+    ["Cold Open", undefined],
+    ["Actual Fallout", undefined],
+  ])("beatActNumber(%j) is %s", (phase, expected) => {
+    expect(beatActNumber(phase)).toBe(expected);
+  });
+
+  it("rejects repeated or out-of-order act labels and accepts unlabelled beats", () => {
+    const beats = (...phases: string[]) => ({
+      ...CONSEQUENCES,
+      escalationBeats: phases.map((phase, i) => ({
+        ...(CONSEQUENCES.escalationBeats as Json[])[i],
+        phase,
+      })),
+    });
+    const ok = checkConsequences(
+      beats("Act I", "Act II", "Act III"),
+      established,
+      () => [],
+    );
+    expect(ok.hard.filter((p) => p.includes("label escalationBeats"))).toEqual(
+      [],
+    );
+
+    const repeated = checkConsequences(
+      beats("Act I", "Act II: Realignment", "Act II: Midpoint"),
+      established,
+      () => [],
+    );
+    expect(repeated.hard).toContain(
+      'label escalationBeats "Act I", "Act II" and so on, one per act in order (got "Act I", "Act II: Realignment", "Act II: Midpoint")',
+    );
+
+    const unlabelled = checkConsequences(
+      beats("Flashpoint", "Midpoint", "Crucible"),
+      established,
+      () => [],
+    );
+    expect(
+      unlabelled.hard.filter((p) => p.includes("label escalationBeats")),
+    ).toEqual([]);
+  });
+
+  it("asks for one beat per act, one climax and real oppositions in the prompts", () => {
+    const campaign = resolveAdventureScaleProfile(
+      "Campaign Arc (4-6 Sessions)",
+    );
+    expect(campaign.actFraming).not.toMatch(/&/);
+    const prompt = buildAdventurePrompt({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      scale: "Campaign Arc (4-6 Sessions)",
+    } as AdventureGeneratorOptions);
+    const text = `${prompt.systemInstruction}\n${prompt.userMessage}`;
+    expect(text).toContain("at most 3 across all locations and NPCs");
+    expect(text).not.toContain("Twin-Front");
   });
 });
 

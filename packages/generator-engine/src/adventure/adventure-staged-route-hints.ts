@@ -53,3 +53,21 @@ const NO_HOLDER =
 export function holderName(heldBy: string): string {
   return NO_HOLDER.test(heldBy.trim()) ? "" : heldBy;
 }
+
+// The players' own group. "The Party of the Rose" or "Party Leader" stay names.
+const PARTY =
+  /^(?:the\s+)?(?:party|pcs|player\s+characters|players|adventurers|heroes)\s*($|[;:,.(—–])/i;
+
+/** Whether `name` means the players' own group rather than an NPC (#6080). */
+export function isPartyName(name: string): boolean {
+  return PARTY.test(name.trim());
+}
+
+/**
+ * The NPC holding an asset: empty when no one holds it or the party does, so
+ * Stage 2 is not asked to create an NPC for the players (#6080).
+ */
+export function npcHolderName(heldBy: string): string {
+  const holder = holderName(heldBy);
+  return isPartyName(holder) ? "" : holder;
+}

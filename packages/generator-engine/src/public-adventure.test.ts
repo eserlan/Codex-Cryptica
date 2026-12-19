@@ -70,6 +70,29 @@ describe("generateAdventureLocal", () => {
     expect(out.labels).toContain("event");
   });
 
+  it.each([
+    ["One-Shot (Single Session)", 3],
+    ["Short Arc (2-3 Sessions)", 3],
+    ["Campaign Arc (4-6 Sessions)", 4],
+  ])(
+    "%s: at most 3 dilemmas, one beat per act and one climax (#6080)",
+    (scale, acts) => {
+      const out = generateAdventureLocal({ scale }, seededRng(7));
+      const text = `${out.content}\n${out.lore}`;
+      const dilemmas = text.match(/\*\*Dilemma:\*\*/g) ?? [];
+      expect(dilemmas.length).toBeGreaterThan(0);
+      expect(dilemmas.length).toBeLessThanOrEqual(3);
+      const beats = text.match(/^- \*\*Act [IV]+\*\*/gm) ?? [];
+      expect(beats).toEqual(
+        ["Act I", "Act II", "Act III", "Act IV"]
+          .slice(0, acts)
+          .map((act) => `- **${act}**`),
+      );
+      const climax = text.split("### Climax Crucible")[1]?.split("\n### ")[0];
+      expect(climax?.match(/^- \*\*/gm)).toHaveLength(1);
+    },
+  );
+
   it("does not put GM-only sections into the player-facing content", () => {
     const out = generateAdventureLocal({}, seededRng(3));
     expect(out.content).not.toContain("### Complications");

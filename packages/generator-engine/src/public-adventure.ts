@@ -40,6 +40,7 @@ import {
   buildActFraming,
   buildPremiseAmbitionDirectives,
   isAssetCentricPremise,
+  MAX_CAST_DILEMMAS,
   resolveAdventurePrepMode,
   resolveAdventureScaleProfile,
 } from "./adventure/adventure-scale";
@@ -538,21 +539,21 @@ Required JSON schema:
       "description": "1-2 vivid active-scene sentences.",
       "hazard": "Interactive set-piece or environmental hazard at this site",
       "leverage": "What players can discover, leverage, or seize here",
-      "dilemma": "Meaningful choice between competing priorities this location forces on players"
+      "dilemma": "Only where this place forces a real choice tied to the primary objective (at most ${MAX_CAST_DILEMMAS} across all locations and NPCs); otherwise empty string"
     }
   ],
   "npcs": [
     {
       "name": "NPC or faction name",
       "operatesAt": "Exact keyLocations name where they operate",
-      "opposes": "Exact name of another NPC/faction they oppose",
+      "opposes": "Exact name of another NPC/faction they are in real conflict with, or empty string",
       "role": "Their role and telling visual/behavioural detail",
       "agenda": "Their distinct faction/personal agenda",
       "tactic": "Active move they are making right now",
       "goal": "What they want — specific and actionable",
       "secret": "What they are hiding",
       "leverage": "What players can bargain with, expose, or use against them",
-      "dilemma": "Meaningful choice between competing priorities this NPC forces on players"
+      "dilemma": "Only where this NPC forces a real choice tied to the primary objective (at most ${MAX_CAST_DILEMMAS} across all locations and NPCs); otherwise empty string"
     }
   ],
   "threats": ["Format as '- **Evocative Threat Title**: 1-2 sentences describing who or what opposes the party'"],
@@ -1033,15 +1034,15 @@ function collectDomainAndDilemmaProblems(
     }
   }
 
-  const missingDilemmas = [...rawLocations, ...rawNpcs].some(
+  const dilemmaCount = [...rawLocations, ...rawNpcs].filter(
     (entry) =>
       entry &&
       typeof entry === "object" &&
-      !narrativeText((entry as Record<string, unknown>).dilemma),
-  );
-  if (missingDilemmas) {
+      narrativeText((entry as Record<string, unknown>).dilemma),
+  ).length;
+  if (dilemmaCount === 0 || dilemmaCount > MAX_CAST_DILEMMAS) {
     problems.push(
-      "keyLocations and npcs must each include a 'dilemma' field detailing a choice between competing priorities.",
+      `keyLocations and npcs together need 1-${MAX_CAST_DILEMMAS} dilemmas, each a choice tied to the primary objective (got ${dilemmaCount}).`,
     );
   }
   return problems;

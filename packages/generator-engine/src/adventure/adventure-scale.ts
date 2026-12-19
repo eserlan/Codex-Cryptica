@@ -71,7 +71,7 @@ export const ADVENTURE_SCALE_PROFILES: Record<
     rewards: { target: 2, min: 1, max: 3 },
     outcomes: { target: 3, min: 2, max: 3 },
     hooks: { target: 2, min: 2, max: 3 },
-    escalationBeats: { target: 3, min: 2, max: 3 },
+    escalationBeats: { target: 3, min: 3, max: 3 },
     climaxSetPieces: { target: 1, min: 1, max: 1 },
     maxAssetPlaces: 3,
     maxAssetHolders: 3,
@@ -95,8 +95,8 @@ export const ADVENTURE_SCALE_PROFILES: Record<
     rewards: { target: 3, min: 2, max: 3 },
     outcomes: { target: 3, min: 3, max: 4 },
     hooks: { target: 3, min: 2, max: 3 },
-    escalationBeats: { target: 4, min: 3, max: 4 },
-    climaxSetPieces: { target: 2, min: 1, max: 2 },
+    escalationBeats: { target: 3, min: 3, max: 3 },
+    climaxSetPieces: { target: 1, min: 1, max: 1 },
     maxAssetPlaces: 4,
     maxAssetHolders: 4,
   },
@@ -109,7 +109,7 @@ export const ADVENTURE_SCALE_PROFILES: Record<
     antiMundaneDirective: ANTI_MUNDANE_PAPERWORK_GUARDRAIL,
     acts: [1, 2, 3, 4],
     actFraming:
-      "Act I (Inciting Fracture) -> Act II (Factional Realignment & Midpoint Truth) -> Act III (Regional Breakdown & Rival Moves) -> Act IV (Twin-Front Climax Crucible).",
+      "Act I (Inciting Fracture) -> Act II (Factional Realignment, ending on the Midpoint Truth) -> Act III (Rival Moves Converge) -> Act IV (Climax Crucible, fought on more than one front).",
     keyLocations: { target: 5, min: 4, max: 6 },
     npcs: { target: 6, min: 5, max: 6 },
     minDistinctAgendas: 3,
@@ -119,8 +119,8 @@ export const ADVENTURE_SCALE_PROFILES: Record<
     rewards: { target: 3, min: 3, max: 4 },
     outcomes: { target: 4, min: 3, max: 5 },
     hooks: { target: 3, min: 3, max: 4 },
-    escalationBeats: { target: 5, min: 4, max: 6 },
-    climaxSetPieces: { target: 2, min: 2, max: 2 },
+    escalationBeats: { target: 4, min: 4, max: 4 },
+    climaxSetPieces: { target: 1, min: 1, max: 1 },
     maxAssetPlaces: 6,
     maxAssetHolders: 6,
   },
@@ -195,8 +195,16 @@ export function buildPremiseAmbitionDirectives(
 }
 
 /** Format Act progression guidance for prompts and escalation beats. */
+/**
+ * Most dilemmas a whole cast (locations and NPCs together) may carry, so the
+ * few that exist mark the choices that matter (#6080).
+ */
+export const MAX_CAST_DILEMMAS = 3;
+
 export function buildActFraming(profile: AdventureScaleProfile): string {
-  return `Act Framing (${profile.label}): ${profile.actFraming}`;
+  return `Act Framing (${profile.label}): ${profile.actFraming}
+- Write exactly one escalation beat per act, in act order, with "phase" starting "Act I", "Act II" and so on. Each beat is a scene the party plays at a named place, not a description of how the world has changed.
+- Write exactly one climax set piece. If the climax has several fronts, put them inside that one set piece.`;
 }
 
 /**

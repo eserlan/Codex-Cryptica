@@ -18,6 +18,7 @@ import type { DraftCheck } from "../staged-runtime";
 import {
   type AdventureCountRange,
   type AdventureScaleProfile,
+  MAX_CAST_DILEMMAS,
   resolveAdventureScaleProfile,
 } from "./adventure-scale";
 import {
@@ -28,6 +29,8 @@ import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
   holderName,
+  isPartyName,
+  npcHolderName,
   opensIsDecision,
   stage3RouteProblem,
 } from "./adventure-staged-route-hints";
@@ -80,7 +83,7 @@ export function assetsOf(situation: Json): AdventureAsset[] {
       name: text(r.name),
       status: text(r.status).toLowerCase(),
       place: text(r.place),
-      heldBy: holderName(text(r.heldBy)),
+      heldBy: npcHolderName(text(r.heldBy)),
     };
   });
 }
@@ -326,6 +329,41 @@ function checkStage2Graph(
   }
 }
 
+/** Dilemmas are optional per entry, capped so the few that exist matter. */
+function checkCastDilemmas(cast: Json[], hard: string[], soft: string[]) {
+  const count = cast.filter((entry) => text(entry.dilemma)).length;
+  if (count > MAX_CAST_DILEMMAS) {
+    hard.push(
+      `keep at most ${MAX_CAST_DILEMMAS} dilemmas across keyLocations and npcs (got ${count}); clear the rest to ""`,
+    );
+  } else if (count === 0 && cast.length > 0) {
+    soft.push(
+      "give at least one location or NPC a dilemma tied to the primary objective",
+    );
+  }
+}
+
+const ROMAN_ACTS: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4 };
+
+/** The act number a beat's "phase" starts with ("Act II: ..."), if any. */
+export function beatActNumber(phase: string): number | undefined {
+  const match = /^\s*act\s+(iv|iii|ii|i|[1-4])\b/i.exec(phase);
+  if (!match) return undefined;
+  const label = match[1]!.toLowerCase();
+  return ROMAN_ACTS[label] ?? Number(label);
+}
+
+/** Beats labelled by act must run Act I, Act II, ... once each, in order. */
+function checkBeatActOrder(beats: Json[], hard: string[]) {
+  const acts = beats.map((b) => beatActNumber(text(b.phase)));
+  if (acts.some((act) => act === undefined)) return;
+  if (acts.some((act, i) => act !== i + 1)) {
+    hard.push(
+      `label escalationBeats "Act I", "Act II" and so on, one per act in order (got ${beats.map((b) => `"${text(b.phase)}"`).join(", ")})`,
+    );
+  }
+}
+
 /** Stage 2: places, people and spatial/faction subgraph. */
 export function checkCast(
   d: Json,
@@ -360,13 +398,16 @@ export function checkCast(
       }
     });
   };
-  incomplete(
-    locations,
-    "keyLocations",
-    ["name", "description", "dilemma"],
-    hard,
-  );
-  incomplete(npcs, "npcs", ["name", "role", "goal", "dilemma"], hard);
+  incomplete(locations, "keyLocations", ["name", "description"], hard);
+  incomplete(npcs, "npcs", ["name", "role", "goal"], hard);
+  checkCastDilemmas([...locations, ...npcs], hard, soft);
+  npcs.forEach((npc, i) => {
+    if (isPartyName(text(npc.name))) {
+      hard.push(
+        `npcs[${i}] "${text(npc.name)}" is the players' own group; remove it from npcs`,
+      );
+    }
+  });
 
   const locationNames = locations.map((l) => text(l.name)).filter(Boolean);
   const npcNames = npcs.map((n) => text(n.name)).filter(Boolean);
@@ -528,6 +569,7 @@ function checkDiscoveriesAndSetPieces(
         );
       }
     });
+    checkBeatActOrder(beats, hard);
   }
 
   const climaxes = asArray(d.climaxSetPieces).map(asRecord);
