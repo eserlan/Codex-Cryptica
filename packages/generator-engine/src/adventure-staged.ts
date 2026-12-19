@@ -27,7 +27,11 @@ import {
 import { asArray, asRecord, asString } from "./llm-response-utils";
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { type Rng, defaultRng } from "./random-utils";
-import { StagedProgress, type StagedProgressStep } from "./staged-progress";
+import {
+  FIXING_DETAIL,
+  StagedProgress,
+  type StagedProgressStep,
+} from "./staged-progress";
 import {
   type CheckedDraft,
   type DraftCheck,
@@ -39,10 +43,31 @@ import {
   finishStagedAdventure,
 } from "./adventure/adventure-staged-review";
 import {
+  type AdventureScaleProfile,
   resolveAdventurePrepMode,
   resolveAdventureScaleProfile,
 } from "./adventure/adventure-scale";
-import { buildScenarioGraphFromStages } from "./adventure/adventure-scenario-graph";
+import {
+  type StageStructure,
+  buildScenarioGraphFromStages,
+} from "./adventure/adventure-scenario-graph";
+import {
+  type StageModelSettings,
+  type StructureOutcome,
+  runStructureStage,
+} from "./adventure/adventure-structure-stage";
+import {
+  applyStructureToCast,
+  applyStructureToConsequences,
+  castStructureBlock,
+  checkCastSlots,
+  checkConsequenceSlots,
+  consequencesStructureBlock,
+  slotNames,
+  structureOf,
+  unfilledSlots,
+} from "./adventure/adventure-structure-slots";
+import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
 import { npcHolderName } from "./adventure/adventure-staged-route-hints";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
 import { renderAdventureScenarioToOutput } from "./adventure/adventure-scenario-renderer";
@@ -72,10 +97,26 @@ export {
   type ConsequenceCounts,
 };
 
-export type AdventureStageId = "situation" | "cast" | "consequences" | "review";
+export type AdventureStageId =
+  | "situation"
+  | "structure"
+  | "cast"
+  | "consequences"
+  | "review";
 
 export interface AdventureStagedDeps {
-  complete: (systemInstruction: string, userMessage: string) => Promise<string>;
+  /**
+   * Ask the model. `settings` is passed only for the structure call, so a
+   * caller can pick its model and reasoning effort; the writing stages use
+   * the proxy defaults.
+   */
+  complete: (
+    systemInstruction: string,
+    userMessage: string,
+    settings?: StageModelSettings,
+  ) => Promise<string>;
+  /** Model settings for the structure call only. Defaults to `STRUCTURE_STAGE_MODEL`. */
+  structureModel?: StageModelSettings;
   signal?: AbortSignal;
   rng?: Rng;
   /** Caller-supplied context (vault, naming, instructions) placed before every stage. */
@@ -101,8 +142,19 @@ export interface AdventureStagedStats {
   repairedStages: AdventureStageId[];
   /** Problems the final document still has, from the one-pass checks. */
   remainingIssues: string[];
+  /** What the structure stage produced; absent when the run stopped before it. */
+  structure?: AdventureStructureStats;
   /** What the final consistency check did; absent when it never ran. */
   consistency?: AdventureConsistencyStats;
+}
+
+export interface AdventureStructureStats {
+  /** "built" means code built the skeleton after the model's attempts failed. */
+  source: StructureOutcome["source"];
+  shape: string;
+  validBeforeRepair: boolean;
+  repairCount: number;
+  retried: boolean;
 }
 
 export interface AdventureConsistencyStats {
@@ -121,6 +173,11 @@ export function adventureStatsLog(stats: AdventureStagedStats) {
     elapsedMs: stats.elapsedMs,
     repairedStageCount: stats.repairedStages.length,
     remainingIssueCount: stats.remainingIssues.length,
+    structure: stats.structure && {
+      source: stats.structure.source,
+      shape: stats.structure.shape,
+      repairCount: stats.structure.repairCount,
+    },
     consistency: stats.consistency,
   };
 }
@@ -202,6 +259,7 @@ function establishedNames(
 
 const PROGRESS_STEPS: ReadonlyArray<{ id: AdventureStageId; label: string }> = [
   { id: "situation", label: "Situation, objective and stakes" },
+  { id: "structure", label: "Places, routes and clues" },
   { id: "cast", label: "Places, people and factions" },
   { id: "consequences", label: "Threats, clues and outcomes" },
   { id: "review", label: "Consistency check" },
@@ -223,8 +281,61 @@ function runStage(
   );
 }
 
+/** Told to the consistency review: the skeleton is not up for revision. */
+const STRUCTURE_LOCK_NOTE = `
+
+The structure is locked: which places exist, how they link, what each link costs, which people hold which clues, and where the climax happens. Do not revise any of that; fix only wording and contradictions inside the text.`;
+
 const clampRange = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
+
+interface StructureInput {
+  prompt: AdventurePrompt;
+  prefix: string;
+  situation: Json;
+  profile: AdventureScaleProfile;
+  locations: number;
+  rng: Rng;
+}
+
+/** The structure stage: ask, repair, or build one in code; record what happened. */
+async function runStructure(
+  deps: AdventureStagedDeps,
+  run: StagedRunState,
+  input: StructureInput,
+): Promise<Skeleton> {
+  const { stats, progress } = run;
+  const outcome = await runStructureStage({
+    complete: deps.complete,
+    system: input.prompt.systemInstruction,
+    briefing: input.prompt.briefing,
+    contextPrefix: input.prefix,
+    situation: input.situation,
+    profile: input.profile,
+    locations: input.locations,
+    rng: input.rng,
+    settings: deps.structureModel,
+    signal: deps.signal,
+    onCall: (attempt) => {
+      stats.aiCalls++;
+      progress.set(
+        "structure",
+        "active",
+        attempt > 0 ? FIXING_DETAIL : undefined,
+      );
+    },
+  });
+  stats.structure = {
+    source: outcome.source,
+    shape: outcome.skeleton.shape,
+    validBeforeRepair: outcome.validBeforeRepair,
+    repairCount: outcome.repairs.length,
+    retried: outcome.retried,
+  };
+  if (outcome.retried) stats.repairedStages.push("structure");
+  progress.set("structure", "done");
+  return outcome.skeleton;
+}
 
 /**
  * Run the staged route. Resolves `null` when a stage is unusable or the
@@ -295,17 +406,32 @@ async function runStaged(
   const contract = normalizeAssetHolders(situation.data);
 
   const assets = assetsOf(contract);
-  const counts: CastCounts = {
-    locations: clampRange(
-      Math.max(
-        scaleProfile.keyLocations.target,
-        distinctNames(assets.map((a) => a.place)).length,
-      ),
-      scaleProfile.keyLocations.min,
-      scaleProfile.keyLocations.max,
+  const wantedLocations = clampRange(
+    Math.max(
+      scaleProfile.keyLocations.target,
+      distinctNames(assets.map((a) => a.place)).length,
     ),
+    scaleProfile.keyLocations.min,
+    scaleProfile.keyLocations.max,
+  );
+
+  // Structure before prose: places, links, clues and climax are fixed here.
+  const skeleton = await runStructure(deps, run, {
+    prompt,
+    prefix,
+    situation: contract,
+    profile: scaleProfile,
+    locations: wantedLocations,
+    rng,
+  });
+
+  const counts: CastCounts = {
+    locations: locationNodes(skeleton).length,
     npcs: clampRange(
-      scaleProfile.npcs.target,
+      Math.max(
+        scaleProfile.npcs.target,
+        skeleton.nodes.length - locationNodes(skeleton).length,
+      ),
       scaleProfile.npcs.min,
       scaleProfile.npcs.max,
     ),
@@ -315,21 +441,52 @@ async function runStaged(
     run,
     "cast",
     system,
-    castMessage(prompt, prefix, contract, counts, scaleProfile, prepMode),
-    (d) => checkCast(d, contract, avoid, scaleProfile, prepMode),
+    castMessage(
+      prompt,
+      prefix,
+      contract,
+      counts,
+      scaleProfile,
+      prepMode,
+      castStructureBlock(skeleton),
+    ),
+    (d) => {
+      const found = checkCast(
+        applyStructureToCast(d, skeleton),
+        contract,
+        avoid,
+        scaleProfile,
+        prepMode,
+      );
+      return {
+        hard: found.hard,
+        soft: [...found.soft, ...checkCastSlots(d, skeleton)],
+      };
+    },
   );
   if (!cast) return stop("cast");
+  // A slot with no name cannot carry the structure; use the one-pass route.
+  if (unfilledSlots(cast.data, skeleton).length > 0) return stop("cast");
+  const castData = applyStructureToCast(cast.data, skeleton);
+  const names = slotNames(castData);
+  const structure: StageStructure = structureOf(skeleton, names);
 
-  const established = establishedNames(contract, cast.data, options);
+  const established = establishedNames(contract, castData, options);
+  const conclusions = skeleton.conclusions.length;
   const consequenceCounts: ConsequenceCounts = {
     threats: scaleProfile.threats.target,
-    discoveries: scaleProfile.discoveries.target,
+    discoveries: conclusions,
     complications: scaleProfile.complications.target,
     rewards: scaleProfile.rewards.target,
     outcomes: scaleProfile.outcomes.target,
     hooks: scaleProfile.hooks.target,
     escalationBeats: scaleProfile.escalationBeats.target,
     climaxSetPieces: scaleProfile.climaxSetPieces.target,
+  };
+  // One discovery per conclusion, so the list length is the skeleton's.
+  const consequenceProfile = {
+    ...scaleProfile,
+    discoveries: { target: conclusions, min: conclusions, max: conclusions },
   };
   const consequences = await runStage(
     deps,
@@ -339,36 +496,54 @@ async function runStaged(
     consequencesMessage(
       prompt,
       prefix,
-      { ...contract, ...cast.data },
+      { ...contract, ...castData },
       consequenceCounts,
       scaleProfile,
       prepMode,
+      consequencesStructureBlock(skeleton, names),
     ),
-    (d) =>
-      checkConsequences(
-        d,
+    (d) => {
+      const fixed = applyStructureToConsequences(d, skeleton, names);
+      const found = checkConsequences(
+        fixed,
         established,
         () =>
           parseAdventureResponseWithGraph(
-            JSON.stringify(assembleAdventure(contract, cast.data, d)),
+            JSON.stringify(assembleAdventure(contract, castData, fixed)),
             options,
             rng,
             resolved,
-            buildScenarioGraphFromStages(contract, cast.data, d, scaleProfile),
+            buildScenarioGraphFromStages(
+              contract,
+              castData,
+              fixed,
+              scaleProfile,
+              structure,
+            ),
           ).problems,
-        scaleProfile,
-        { situation: contract, cast: cast.data },
-      ),
+        consequenceProfile,
+        { situation: contract, cast: castData, structure },
+      );
+      return {
+        hard: found.hard,
+        soft: [...found.soft, ...checkConsequenceSlots(d, skeleton, names)],
+      };
+    },
   );
   if (!consequences) return stop("consequences");
+  const consequenceData = applyStructureToConsequences(
+    consequences.data,
+    skeleton,
+    names,
+  );
 
   return finishStagedAdventure(
     deps,
     run,
     {
       situation: contract,
-      cast: cast.data,
-      consequences: consequences.data,
+      cast: castData,
+      consequences: consequenceData,
     },
     (parts) => {
       const graph = buildScenarioGraphFromStages(
@@ -376,6 +551,7 @@ async function runStaged(
         parts.cast,
         parts.consequences,
         scaleProfile,
+        structure,
       );
       const parsed = parseAdventureResponseWithGraph(
         JSON.stringify(
@@ -411,5 +587,6 @@ async function runStaged(
     },
     `${prefix}${prompt.briefing}`,
     established,
+    STRUCTURE_LOCK_NOTE,
   );
 }

@@ -85,6 +85,7 @@ export async function finishStagedAdventure(
   assemble: (parts: AdventureParts) => AdventureParseResult,
   briefing: string,
   established: string[],
+  lockNote = "",
 ): Promise<PublicGeneratorOutput | null> {
   let final = assemble(parts);
   if (final.rejected) {
@@ -95,7 +96,7 @@ export async function finishStagedAdventure(
   const revised = await checkAdventureConsistency(
     deps,
     run,
-    `${briefing}\n\n${consistencyTask(parts)}`,
+    `${briefing}\n\n${consistencyTask(parts)}${lockNote}`,
     parts,
     established,
   );

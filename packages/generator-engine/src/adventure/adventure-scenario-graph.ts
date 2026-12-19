@@ -72,6 +72,22 @@ export interface AdventureScenarioEdge {
   to: string;
   type: AdventureEdgeType;
   label?: string;
+  /** Travel cost between two places, in the clock's unit (see `label`). */
+  cost?: number;
+}
+
+/** A link fixed by the structure stage, between two place names (#6099). */
+export interface StageStructureLink {
+  from: string;
+  to: string;
+  cost: number;
+  unit: string;
+  locked?: boolean;
+}
+
+/** Links the structure stage fixed; used instead of the cast's `connectsTo`. */
+export interface StageStructure {
+  links: readonly StageStructureLink[];
 }
 
 export interface AdventureScenarioGraph {
@@ -106,6 +122,7 @@ export function buildScenarioGraphFromStages(
   cast: Json,
   consequences: Json,
   scaleProfile?: AdventureScaleProfile,
+  structure?: StageStructure,
 ): AdventureScenarioGraph {
   const nodes: AdventureScenarioNode[] = [];
   const edges: AdventureScenarioEdge[] = [];
@@ -153,8 +170,23 @@ export function buildScenarioGraphFromStages(
     });
   }
 
+  // Links the structure stage fixed win over anything the prose implies.
+  for (const link of structure?.links ?? []) {
+    const from = findNodeByName(locationNodes, link.from);
+    const to = findNodeByName(locationNodes, link.to);
+    if (!from || !to) continue;
+    addUniqueEdge(edges, {
+      from: from.id,
+      to: to.id,
+      type: "leads_to",
+      label: `connects to · ${link.cost} ${link.unit}${link.locked ? " · locked" : ""}`,
+      cost: link.cost,
+    });
+  }
+
   // Location connectsTo links (with relation fallback for legacy drafts)
   rawLocations.forEach((loc, idx) => {
+    if (structure) return;
     const source = locationNodes[idx];
     const targets = texts(loc.connectsTo);
     if (targets.length > 0) {

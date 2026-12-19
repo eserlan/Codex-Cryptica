@@ -23,6 +23,7 @@ import {
   resolveAdventureScaleProfile,
 } from "./adventure-scale";
 import {
+  type StageStructure,
   analyzeScenarioGraph,
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
@@ -464,6 +465,8 @@ const isConsequenceProblem = (problem: string) =>
 export interface Stage3GraphContext {
   situation: Json;
   cast: Json;
+  /** Links the structure stage fixed; the midpoint is then checked by the skeleton. */
+  structure?: StageStructure;
 }
 
 function checkConsequenceLists(
@@ -709,7 +712,7 @@ export function checkConsequences(
     soft,
   );
   checkRepeatedEntries(d, soft);
-  checkMidpointClue(d, stageContext, soft);
+  if (!stageContext?.structure) checkMidpointClue(d, stageContext, soft);
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {
@@ -718,6 +721,7 @@ export function checkConsequences(
       stageContext.cast,
       d,
       scaleProfile,
+      stageContext.structure,
     );
     const analysis = analyzeScenarioGraph(graph, scaleProfile);
     hard.push(...analysis.hard.map(stage3RouteProblem));
