@@ -14,16 +14,21 @@ export const THREAT_DETAIL_RULE =
 export const COLD_OPEN_RULE =
   "read-aloud text for the players: second person ('you'), present tense, only what the players can see, hear and feel. No GM-only facts and no names the players have not met yet; those belong in 'initialSituation', the GM's note";
 
+/** A clock the GM can run: counted, not vague. */
+export const CLOCK_UNITS_RULE =
+  "Give every clock or deadline a count or duration the GM can track, such as 'six hours', 'three alarm stages' or 'before dawn'. Never just 'each stage' or 'soon'";
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
    - Vary your vocabulary: use no distinctive word (for example a key noun such as "resonance" or "breach") more than ${MAX_KEY_TERM_USES} times in the whole adventure.
    - Give every threat ${THREAT_DETAIL_RULE}.
+   - ${CLOCK_UNITS_RULE}.
    - Do not give a person a name that restates their role (no "Bellkeeper" for a bell-keeper, no "Smith" for a smith).`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(
-  `about above across after again against along among around before behind below beneath beside between beyond could during every first their there these those though through under until where which while whose within without would should other another still never always party players player character characters adventure`.split(
+  `about above across after again against along among around before behind below beneath beside between beyond could during every first their there these those though through under until where which while whose within without would should other another still never always party players player character characters adventure happen`.split(
     " ",
   ),
 );
@@ -77,6 +82,18 @@ export function overusedTerms(
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, limit)
     .map(([term, count]) => ({ term, count }));
+}
+
+/**
+ * A retry note for one stage's draft when it overuses words, or `null`. The
+ * whole-adventure limit applies to each stage on its own, so repetition is
+ * caught while the text is written rather than only in the final review.
+ */
+export function overusedTermsProblem(value: unknown): string | null {
+  const overused = overusedTerms(value);
+  if (overused.length === 0) return null;
+  const list = overused.map((t) => `"${t.term}" (${t.count})`).join(", ");
+  return `these words are used too often: ${list}. Vary or cut them so each appears at most ${MAX_KEY_TERM_USES} times`;
 }
 
 /** How many times the given terms appear in one text. */

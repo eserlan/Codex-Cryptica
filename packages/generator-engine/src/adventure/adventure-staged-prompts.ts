@@ -14,7 +14,11 @@ import {
   MAX_CAST_DILEMMAS,
 } from "./adventure-scale";
 import { buildHorizonModeDirective } from "./adventure-horizon-prompts";
-import { COLD_OPEN_RULE, THREAT_DETAIL_RULE } from "./adventure-writing-rules";
+import {
+  CLOCK_UNITS_RULE,
+  COLD_OPEN_RULE,
+  THREAT_DETAIL_RULE,
+} from "./adventure-writing-rules";
 import { STAGE3_CONTENT_RULES } from "./adventure-content-rules";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 
@@ -93,9 +97,9 @@ Establish only:
 - the title and a ONE-sentence throughline that governs everything else;
 - "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE};
 - "initialSituation": the GM's note: who set events in motion, why inaction is fatal right now, and the party's stake;
-- ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars);
+- ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE};
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events;
-- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act;
+- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party learns or does, not simply by arriving somewhere;
 ${assetGuidance}`,
     `{
   "title": "Evocative, specific title for this adventure.",
@@ -207,7 +211,7 @@ ${buildActFraming(profile)}${horizonNote}
 - Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.
 - Content Rules:
 ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
-  - Set "foreshadowsMidpoint": true on the discovery (or discoveries) that lead to the established midpointTurn, and false on the rest.`,
+  - Set "foreshadowsMidpoint": true on the discoveries that lead to the established midpointTurn, and false on the rest. When discoveries are found in more than one place, at least two of them, found at different places, must foreshadow it.`,
     `{
   "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],
   "discoveries": [{ "title": "", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "foreshadowsMidpoint": false, "involves": [""] }],

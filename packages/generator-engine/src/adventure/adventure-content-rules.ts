@@ -13,7 +13,7 @@ export const CORE_DILEMMA_RULE =
 
 /** The midpoint turn must be set up by what the party can find. */
 export const MIDPOINT_CLUE_RULE =
-  "Midpoint from clues: at least one discovery must lead to or foreshadow the midpoint turn, so the turn grows out of what the party has found instead of appearing from nowhere";
+  "Midpoint from clues: at least two discoveries, found at different places, must lead to or foreshadow the midpoint turn, so the turn grows out of what the party has found instead of appearing from nowhere";
 
 /** Each beat, complication and outcome is its own event. */
 export const NO_REPEAT_RULE =

@@ -325,6 +325,15 @@ describe("applyConsistencyRevisions", () => {
 });
 
 describe("consistencyTask", () => {
+  it("asks about clock units, climax staging and the setup's own history", () => {
+    const task = consistencyTask(PARTS);
+    expect(task).toContain("count or duration the GM can track");
+    expect(task).toContain(
+      "the climax is set at a place where the primary objective cannot be achieved",
+    );
+    expect(task).toContain("a ship both missing and already docked");
+  });
+
   it("names all eight checks and the no-new-lore rule", () => {
     const task = consistencyTask(PARTS);
     for (const id of [
