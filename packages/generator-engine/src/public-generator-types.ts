@@ -57,6 +57,11 @@ export interface PublicGeneratorOutput {
    * vocabulary from them. Never saved as vault labels.
    */
   visualCues?: string[];
+  /**
+   * Staged adventures only: the name of the key location the cover shows
+   * (climax, else entry, else first). Its cleaned cues are `visualCues`.
+   */
+  coverLocation?: string;
   /** Categorized portrait cues when reported by the NPC generator. */
   visualCueGroups?: VisualCueGroups;
   status: "active" | "draft";

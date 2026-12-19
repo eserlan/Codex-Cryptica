@@ -14,6 +14,8 @@ import { generateAdventureGraphTopology } from "./adventure/adventure-graph-gene
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import {
   buildAdventurePrompt,
+  generateAdventureLocal,
+  parseAdventureResponseDetailed,
   type AdventureGeneratorOptions,
 } from "./public-adventure";
 import type { StagedProgressStep } from "./staged-progress";
@@ -1508,5 +1510,86 @@ describe("staged fallbacks seen in live runs", () => {
       'The climax location "Weir Mill" has only one independent way in',
     );
     expect(retry).not.toContain("relies on a single independent route");
+  });
+});
+
+describe("adventure cover (#6072)", () => {
+  const withCues = (cues: Record<string, unknown>): Json => ({
+    ...CAST,
+    keyLocations: (CAST.keyLocations as Json[]).map((l) => ({
+      ...l,
+      visualCues: cues[l.name as string] ?? [],
+    })),
+  });
+  const CUED_CAST = withCues({
+    "Lantern Toll-House": ["lamplit toll gate"],
+    "Weir Mill": [
+      "churning millrace",
+      "moss-dark timbers",
+      "Oren Pell's lanterns",
+      "fog over floodwater",
+    ],
+  });
+
+  it("asks Stage 2 for visual cues that name no one", async () => {
+    const { sent } = await run();
+    const stage2 = lastOf(sent, 2).message;
+    expect(stage2).toContain('"visualCues": ["3-5 short visual phrases');
+    expect(stage2).toContain("never name a person or place");
+  });
+
+  it("carries the climax location's cleaned cues on a staged output", async () => {
+    const { result, stats } = await run(fakeModel({ 2: [CUED_CAST] }));
+    expect(result!.output.coverLocation).toBe("Weir Mill");
+    expect(result!.output.visualCues).toEqual([
+      "churning millrace",
+      "moss-dark timbers",
+      "fog over floodwater",
+    ]);
+    expect(stats).toMatchObject({ aiCalls: 4, repairedStages: [] });
+  });
+
+  it("carries the cover in horizon prep mode too", async () => {
+    // Horizon asks for act sketches, so the fixture cast is retried once.
+    const { result, sent } = await run(
+      fakeModel({ 2: [CUED_CAST, CUED_CAST] }),
+      {
+        ...OPTIONS,
+        prepMode: "horizon",
+      },
+    );
+    expect(lastOf(sent, 2).message).toContain("HORIZON PREP MODE");
+    expect(result!.output.coverLocation).toBe("Weir Mill");
+    expect(result!.output.visualCues).toContain("churning millrace");
+  });
+
+  it("stages a cast without cues with no retry and no visualCues", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 2: [withCues({ "Weir Mill": ["Weir Mill at night", 7] })] }),
+    );
+    expect(result).not.toBeNull();
+    expect(result!.output.coverLocation).toBe("Weir Mill");
+    expect(result!.output.visualCues).toBeUndefined();
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      aiCalls: 4,
+      repairedStages: [],
+    });
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(1);
+    const check = checkCast(CAST, SITUATION, []);
+    expect(check.hard).toEqual([]);
+    expect(check.soft.join(" ")).not.toMatch(/visualCues|cue/i);
+  });
+
+  it("leaves the one-pass and local outputs without a cover", () => {
+    const onePass = parseAdventureResponseDetailed(
+      JSON.stringify(assembleAdventure(SITUATION, CUED_CAST, CONSEQUENCES)),
+      OPTIONS,
+    ).output;
+    expect(onePass.coverLocation).toBeUndefined();
+    expect(onePass.visualCues).toBeUndefined();
+    const local = generateAdventureLocal(OPTIONS);
+    expect(local.coverLocation).toBeUndefined();
+    expect(local.visualCues).toBeUndefined();
   });
 });
