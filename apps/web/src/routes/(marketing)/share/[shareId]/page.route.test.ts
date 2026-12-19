@@ -465,4 +465,101 @@ describe("Public share page (/share/[shareId])", () => {
       screen.queryByRole("button", { name: /Make public|Make unlisted/i }),
     ).toBeNull();
   });
+  describe("adventure cover banner (#6092)", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const adventureShare = (metadata: Record<string, unknown> = {}) => ({
+      shareId: "adventure-generator-bell-45e374",
+      generatorId: "adventure-generator",
+      title: "The Bell Beneath the Crown",
+      createdAt: "2026-12-19T12:00:00Z",
+      content: "A cursed bell.",
+      metadata: {
+        description: "A cursed bell.",
+        theme: "fantasy",
+        labels: ["adventure"],
+        generatorPath: "/generators/adventure-generator",
+        silhouette: "location",
+        ...metadata,
+      },
+    });
+    const banner = () =>
+      screen.findByRole(
+        "img",
+        { name: /AI illustration ·/ },
+        { timeout: 5000 },
+      );
+
+    it("shows the stored location illustration as a wide banner", async () => {
+      getShareMock.mockResolvedValue(
+        adventureShare({ illustrationId: "loc-fantasy-castle-02" }),
+      );
+      render(Page, {
+        props: { data: { shareId: "adventure-generator-bell-45e374" } },
+      });
+      const img = await banner();
+      expect(img.getAttribute("src")).toContain(
+        "loc-fantasy-castle-02-display",
+      );
+      expect(img.className).toContain("aspect-video");
+      expect(screen.queryByTestId("silhouette-glyph")).toBeNull();
+    });
+
+    it("falls back to a genre atmosphere cover when the share has no illustration", async () => {
+      getShareMock.mockResolvedValue(adventureShare());
+      render(Page, {
+        props: { data: { shareId: "adventure-generator-bell-45e374" } },
+      });
+      const img = await banner();
+      expect(img.getAttribute("src")).toMatch(
+        /\/adventure-artwork\/atmo-fantasy-/,
+      );
+    });
+
+    it("returns to the usual thumbnail when the banner image fails to load", async () => {
+      getShareMock.mockResolvedValue(adventureShare());
+      render(Page, {
+        props: { data: { shareId: "adventure-generator-bell-45e374" } },
+      });
+      await fireEvent.error(await banner());
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("img", { name: /AI illustration ·/ }),
+        ).toBeNull(),
+      );
+      expect(await screen.findByTestId("silhouette-glyph")).toBeTruthy();
+    });
+
+    it("returns to the usual thumbnail when no cover resolves", async () => {
+      vi.spyOn(libraryArtwork, "resolveAdventureCover").mockResolvedValue(
+        undefined,
+      );
+      getShareMock.mockResolvedValue(adventureShare());
+      render(Page, {
+        props: { data: { shareId: "adventure-generator-bell-45e374" } },
+      });
+      expect(await screen.findByTestId("silhouette-glyph")).toBeTruthy();
+      expect(
+        screen.queryByRole("img", { name: /AI illustration ·/ }),
+      ).toBeNull();
+    });
+
+    it("keeps non-adventure shares on the thumbnail without a banner", async () => {
+      const spy = vi.spyOn(libraryArtwork, "resolveAdventureCover");
+      getShareMock.mockResolvedValue({
+        ...adventureShare(),
+        generatorId: "tavern",
+        shareId: "tavern-green-lion-123456",
+      });
+      render(Page, {
+        props: { data: { shareId: "tavern-green-lion-123456" } },
+      });
+      await screen.findByRole("heading", {
+        name: "The Bell Beneath the Crown",
+      });
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
 });

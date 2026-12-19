@@ -12,6 +12,8 @@
   import PublicLabelChip from "#lib/components/labels/PublicLabelChip.svelte";
   import ShareButton from "#lib/components/ShareButton.svelte";
   import ShareArtwork from "./ShareArtwork.svelte";
+  import ShareBanner from "./ShareBanner.svelte";
+  import { ADVENTURE_COVER_SLUGS } from "#lib/components/seo/generator-adventure-cover.js";
   import ShareOwnerControls from "./ShareOwnerControls.svelte";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import { parseGeneratorShareMarkdown } from "#lib/components/seo/generator-copy.js";
@@ -47,6 +49,18 @@
   // One-off seasonal skin for Morgwen, the Unmaking's share page only.
   const winterVillainShareId = "bbeg-generator-morgwen-the-unmaking-d9145a";
   const isWinterVillain = $derived(data.shareId === winterVillainShareId);
+
+  // Adventure shares lead with a wide cover banner (#6092); when none can be
+  // shown they fall back to the usual thumbnail.
+  let bannerUnavailable = $state(false);
+  $effect(() => {
+    void data.shareId;
+    bannerUnavailable = false;
+  });
+  const showBanner = $derived(
+    Boolean(share && ADVENTURE_COVER_SLUGS.has(share.generatorId)) &&
+      !bannerUnavailable,
+  );
 
   const shareUrl = $derived(buildAbsoluteUrl(`/share/${data.shareId}`));
   const seoMeta = $derived(
@@ -237,6 +251,13 @@
       </section>
     {:else if share}
       <header class="mb-10">
+        <ShareBanner
+          active={showBanner}
+          illustrationId={share.metadata.illustrationId}
+          theme={resolvedThemeId ?? "workspace"}
+          title={share.title}
+          onunavailable={() => (bannerUnavailable = true)}
+        />
         {#if isWinterVillain}
           <p class="winter-villain-badge">
             <span class="icon-[lucide--snowflake] h-4 w-4" aria-hidden="true"
@@ -245,7 +266,12 @@
           </p>
         {/if}
         <div class="flex items-start gap-5">
-          <ShareArtwork {share} portraitAlt={seoMeta.imageAlt} {silhouette} />
+          <ShareArtwork
+            {share}
+            portraitAlt={seoMeta.imageAlt}
+            {silhouette}
+            hidden={showBanner}
+          />
           <div class="min-w-0 flex-1">
             <p
               class="mb-3 font-mono text-xs uppercase tracking-[0.18em] text-theme-primary"
