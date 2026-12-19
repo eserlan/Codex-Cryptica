@@ -653,7 +653,9 @@ function checkMidpointClue(
   if (discoveries.length === 0) return;
   if (discoveries.some((entry) => isTrue(entry.foreshadowsMidpoint))) return;
   soft.push(
-    `make at least one discovery lead to or foreshadow the midpoint turn ("${midpoint}") and set its "foreshadowsMidpoint" to true`,
+    // Name the field, not its text: the midpoint is model output and is
+    // already in the established context Stage 3 receives.
+    'make at least one discovery lead to or foreshadow the established "midpointTurn" and set its "foreshadowsMidpoint" to true',
   );
 }
 
