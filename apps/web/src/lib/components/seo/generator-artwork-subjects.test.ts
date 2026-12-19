@@ -34,12 +34,14 @@ const forms = {
   villain: { archetype: "Guard" },
   oneShot: { genre: "Fantasy" },
   business: { genre: "Fantasy" },
+  adventure: { genre: "Fantasy" },
 };
 
 const result = {
   title: "Secret",
   content: "secret",
   labels: [],
+  visualCues: ["harbour"],
   business: { identity: { type: "Inn" }, leadership: { role: "owner" } },
   oneShot: { npcs: [{ role: "Guard" }, { role: "Guard" }] },
 } as unknown as GeneratorOutput;

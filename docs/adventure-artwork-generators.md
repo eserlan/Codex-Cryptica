@@ -32,8 +32,8 @@ The common session observes the final current explicit result. Each generator ha
 | language-generator           | Final | Final     | Skip     | Language, publication or rules. No visual subject                                                |
 | news-sheet-generator         | Final | Streaming | Skip     | Language, publication or rules. No visual subject                                                |
 | dungeon-generator            | Final | Staged    | Assess   | Place from dungeon genre, purpose (including temples and natural caves) and model visual cues    |
-| adventure-generator          | Final | Staged    | Skip     | Scenario cast and sites are rendered into text. No final structured cast                         |
-| adventure-idea-generator     | Final | Staged    | Skip     | Scenario cast and sites are rendered into text. No final structured cast                         |
+| adventure-generator          | Final | Staged    | Assess   | Cover location (staged runs): reviewed catalogue words from its cues and selected genre (#6072)  |
+| adventure-idea-generator     | Final | Staged    | Assess   | Cover location (staged runs): reviewed catalogue words from its cues and selected genre (#6072)  |
 | one-shot-adventure-generator | Final | Staged    | Assess   | Principal cast roles from the final oneShot NPC list and selected genre                          |
 | plot-twist-generator         | Final | Streaming | Skip     | Hook or puzzle. No primary visual record                                                         |
 | bbeg-generator               | Final | Staged    | Assess   | NPC from the generation genre and villain archetype                                              |
@@ -45,7 +45,7 @@ The common session observes the final current explicit result. Each generator ha
 | secret-society               | Final | Streaming | Skip     | Group identity. Named leaders and bases in prose are incidental                                  |
 | star-system                  | Final | Streaming | Skip     | Bodies and star patterns have no supported subject type                                          |
 | constellation                | Final | Streaming | Skip     | Bodies and star patterns have no supported subject type                                          |
-| alien-race                   | Final | Streaming | Assess   | Monster from alien genre, body plan, home environment and model visual cues for the species      |
+| alien-race                   | Final | Staged    | Assess   | Monster from alien genre, body plan, home environment and model visual cues for the species      |
 | creature                     | Final | Streaming | Assess   | Monster from creature genre, category, size and model visual cues, requiring a species or family |
 | encounter                    | Final | Streaming | Skip     | Encounter text lacks a primary structured creature                                               |
 | heist                        | Final | Staged    | Skip     | Event. Participants and targets appear in prose                                                  |
