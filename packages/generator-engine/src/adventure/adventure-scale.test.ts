@@ -37,13 +37,18 @@ describe("resolveAdventureScaleProfile", () => {
     expect(campaign.discoveries.target).toBe(5);
 
     expect(oneShot.escalationBeats.target).toBe(3);
-    expect(shortArc.escalationBeats.target).toBe(4);
-    expect(campaign.escalationBeats.target).toBe(5);
+    expect(shortArc.escalationBeats.target).toBe(3);
+    expect(campaign.escalationBeats.target).toBe(4);
 
-    expect(oneShot.climaxSetPieces.target).toBe(1);
-    expect(campaign.climaxSetPieces.target).toBe(2);
-    expect(shortArc.climaxSetPieces.min).toBe(1);
-    expect(shortArc.climaxSetPieces.max).toBe(2);
+    // One beat per act and a single climax at every scale (#6080).
+    for (const profile of [oneShot, shortArc, campaign]) {
+      expect(profile.escalationBeats).toEqual({
+        target: profile.acts.length,
+        min: profile.acts.length,
+        max: profile.acts.length,
+      });
+      expect(profile.climaxSetPieces).toEqual({ target: 1, min: 1, max: 1 });
+    }
 
     expect(oneShot.minDistinctAgendas).toBe(2);
     expect(shortArc.minDistinctAgendas).toBe(3);

@@ -37,9 +37,12 @@ import {
 } from "./campaign-context";
 import {
   type AdventureScaleId,
+  type AdventureScaleProfile,
+  beatActOrderProblem,
   buildActFraming,
   buildPremiseAmbitionDirectives,
   isAssetCentricPremise,
+  MAX_CAST_DILEMMAS,
   resolveAdventurePrepMode,
   resolveAdventureScaleProfile,
 } from "./adventure/adventure-scale";
@@ -474,7 +477,7 @@ Write the "throughline" field first and let it govern everything else. It is ONE
 Critical Structural Guidelines for Playability & Global Causal Coherence:
 1. SCENARIO-PATH GLOBAL CONSISTENCY PASS (The Primary Rule): After generating all elements, perform a scenario-path consistency pass. Trace where the objective physically is, how the players can reach it, which locations provide prerequisites or alternate routes, and how they escape. Every required transition between locations must be explicit in connectsTo. Lock-before-key invariant: any gated location L must have its unlocking clue or ally reachable without entering L first. Any essential place mentioned in another element — especially the objective location, climax, or target — MUST exist explicitly as its own key location card.
 2. PRIORITISE CAUSAL COHERENCE OVER IDEA CONFETTI: Every major element (locations, NPCs, threats, clues, complications, rewards) must EARN its place through causal relationships. Prefer fewer, deeply interconnected ideas over many unrelated clever details. Avoid isolated flavour details that do not affect play.
-3. IN-MEDIAS-RES COLD OPEN & 4-BEAT TABLE CRAFT: Open with a vivid, playable Cold Open scene (no third-person executive summaries). Give every Location a concrete Set-Piece / Hazard, Connections, Leverage, and Dilemma; give every NPC/Faction a Drive & Faction, Active Move, Secret & Leverage, and Dilemma.
+3. IN-MEDIAS-RES COLD OPEN & 4-BEAT TABLE CRAFT: Open with a vivid, playable Cold Open scene (no third-person executive summaries). Give every Location a concrete Set-Piece / Hazard, Connections and Leverage; give every NPC/Faction a Drive & Faction, Active Move, and Secret & Leverage. Give a Dilemma to at most ${MAX_CAST_DILEMMAS} locations or NPCs in total, where the choice matters most, and leave the rest empty.
 4. LEGITIMATE DILEMMAS BETWEEN COMPETING PRIORITIES: Prefer dilemmas between two legitimate priorities, costs, risks, or opportunities (e.g. save time vs. preserve secret, help oppressed locals vs. secure patron payout, save the artifact vs. save an innocent life). Avoid manufacturing dilemmas by making one option gratuitously cruel or merely offering two tactical methods for solving the same obstacle.
 5. ACTIONABLE CLUES & SECRETS: Clues and secrets MUST change the players' available actions, understanding of a decision, or consequences. Do not include revelations solely for flavour.
 6. SITUATION NETWORK, NOT A PLOT SEQUENCE: Provide multiple viable routes to make progress. At least two distinct routes or clue unlocks must converge on the Climax Crucible so no single point of failure creates a chokepoint softlock.
@@ -544,21 +547,21 @@ Required JSON schema:
       "description": "1-2 vivid active-scene sentences.",
       "hazard": "Interactive set-piece or environmental hazard at this site",
       "leverage": "What players can discover, leverage, or seize here",
-      "dilemma": "Meaningful choice between competing priorities this location forces on players"
+      "dilemma": "Only where this place forces a real choice tied to the primary objective (at most ${MAX_CAST_DILEMMAS} across all locations and NPCs); otherwise empty string"
     }
   ],
   "npcs": [
     {
       "name": "NPC or faction name",
       "operatesAt": "Exact keyLocations name where they operate",
-      "opposes": "Exact name of another NPC/faction they oppose",
+      "opposes": "Exact name of another NPC/faction they are in real conflict with, or empty string",
       "role": "Their role and telling visual/behavioural detail",
       "agenda": "Their distinct faction/personal agenda",
       "tactic": "Active move they are making right now",
       "goal": "What they want — specific and actionable",
       "secret": "What they are hiding",
       "leverage": "What players can bargain with, expose, or use against them",
-      "dilemma": "Meaningful choice between competing priorities this NPC forces on players"
+      "dilemma": "Only where this NPC forces a real choice tied to the primary objective (at most ${MAX_CAST_DILEMMAS} across all locations and NPCs); otherwise empty string"
     }
   ],
   "threats": ["Format as '- **Evocative Threat Title**: 1-2 sentences describing who or what opposes the party, with ${THREAT_DETAIL_RULE}'"],
@@ -1039,18 +1042,38 @@ function collectDomainAndDilemmaProblems(
     }
   }
 
-  const missingDilemmas = [...rawLocations, ...rawNpcs].some(
+  const dilemmaCount = [...rawLocations, ...rawNpcs].filter(
     (entry) =>
       entry &&
       typeof entry === "object" &&
-      !narrativeText((entry as Record<string, unknown>).dilemma),
-  );
-  if (missingDilemmas) {
+      narrativeText((entry as Record<string, unknown>).dilemma),
+  ).length;
+  // More than the cap is trimmed by capCastDilemmas, so only none is a problem.
+  if (dilemmaCount === 0) {
     problems.push(
-      "keyLocations and npcs must each include a 'dilemma' field detailing a choice between competing priorities.",
+      `keyLocations and npcs together need 1-${MAX_CAST_DILEMMAS} dilemmas, each a choice tied to the primary objective (got 0).`,
     );
   }
   return problems;
+}
+
+/**
+ * Keep only the first MAX_CAST_DILEMMAS dilemmas, locations first, so a
+ * one-pass reply over the cap still renders within it (#6080).
+ */
+function capCastDilemmas(
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+): [unknown[], unknown[]] {
+  let kept = 0;
+  const cap = (entry: unknown): unknown => {
+    if (!entry || typeof entry !== "object") return entry;
+    const record = entry as Record<string, unknown>;
+    if (!narrativeText(record.dilemma)) return entry;
+    kept++;
+    return kept <= MAX_CAST_DILEMMAS ? entry : { ...record, dilemma: "" };
+  };
+  return [rawLocations.map(cap), rawNpcs.map(cap)];
 }
 
 function collectClockAndDestinationProblems(
@@ -1122,6 +1145,57 @@ function collectResponseProblems(
     ...collectDomainAndDilemmaProblems(parsed, title, rawLocations, rawNpcs),
     ...collectClockAndDestinationProblems(parsed, rawLocations),
   ];
+}
+
+/**
+ * One beat per act, in act order, and one climax (#6080). Extra entries are
+ * trimmed by trimToActStructure; the problems ask the retry to fix the rest.
+ */
+function collectActStructureProblems(
+  parsed: Record<string, unknown>,
+  profile: AdventureScaleProfile,
+): string[] {
+  const problems: string[] = [];
+  const beats = Array.isArray(parsed.escalationBeats)
+    ? parsed.escalationBeats
+    : [];
+  const acts = profile.escalationBeats.target;
+  if (beats.length > 0 && beats.length !== acts) {
+    problems.push(
+      `write exactly ${acts} escalationBeats, one per act (got ${beats.length}).`,
+    );
+  }
+  const order = beatActOrderProblem(
+    beats.map((b) =>
+      b && typeof b === "object"
+        ? narrativeText((b as Record<string, unknown>).phase)
+        : "",
+    ),
+  );
+  if (order) problems.push(`${order}.`);
+  const climaxes = Array.isArray(parsed.climaxSetPieces)
+    ? parsed.climaxSetPieces.length
+    : 0;
+  if (climaxes > profile.climaxSetPieces.max) {
+    problems.push(
+      `write exactly ${profile.climaxSetPieces.max} climaxSetPieces entry, with any extra fronts inside it (got ${climaxes}).`,
+    );
+  }
+  return problems;
+}
+
+/** Drop beats and climaxes past the scale's maximum so they never render. */
+function trimToActStructure(
+  parsed: Record<string, unknown>,
+  profile: AdventureScaleProfile,
+): Record<string, unknown> {
+  const trim = (value: unknown, max: number) =>
+    Array.isArray(value) ? value.slice(0, max) : value;
+  return {
+    ...parsed,
+    escalationBeats: trim(parsed.escalationBeats, profile.escalationBeats.max),
+    climaxSetPieces: trim(parsed.climaxSetPieces, profile.climaxSetPieces.max),
+  };
 }
 
 function readStrField(value: unknown, fallback = ""): string {
@@ -1198,7 +1272,7 @@ function resolveScenarioGraph(
   const scaleProfile = resolveAdventureScaleProfile(scaleId);
   return buildScenarioGraphFromStages(
     parsed,
-    { keyLocations: parsed.keyLocations, npcs: parsed.npcs },
+    { keyLocations: rawLocations, npcs: rawNpcs },
     {
       discoveries: parsed.discoveries,
       threats: parsed.threats,
@@ -1302,22 +1376,24 @@ function parseAdventureResponseCore(
       "the response was not valid JSON matching the requested schema",
     ]);
   }
+  const profile = resolveAdventureScaleProfile(
+    options.scale ?? foundation?.scale,
+  );
+  const structureProblems = collectActStructureProblems(parsed, profile);
+  parsed = trimToActStructure(parsed, profile);
   const title = readStrField(parsed.title, "An Untitled Adventure");
   const summary = readStrField(
     parsed.summary,
     "A campaign-ready adventure concept.",
   );
-  const rawNpcs = Array.isArray(parsed.npcs) ? parsed.npcs : [];
-  const rawLocations = Array.isArray(parsed.keyLocations)
-    ? parsed.keyLocations
-    : [];
-  const problems = collectResponseProblems(
-    parsed,
-    title,
-    rawLocations,
-    rawNpcs,
-    options,
+  const [rawLocations, rawNpcs] = capCastDilemmas(
+    Array.isArray(parsed.keyLocations) ? parsed.keyLocations : [],
+    Array.isArray(parsed.npcs) ? parsed.npcs : [],
   );
+  const problems = [
+    ...collectResponseProblems(parsed, title, rawLocations, rawNpcs, options),
+    ...structureProblems,
+  ];
   const hasBannedOrReused = problems.some(
     (p) => p.startsWith("uses banned") || p.startsWith("reuses names"),
   );

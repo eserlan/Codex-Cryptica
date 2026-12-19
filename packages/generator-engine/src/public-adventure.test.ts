@@ -70,6 +70,29 @@ describe("generateAdventureLocal", () => {
     expect(out.labels).toContain("event");
   });
 
+  it.each([
+    ["One-Shot (Single Session)", 3],
+    ["Short Arc (2-3 Sessions)", 3],
+    ["Campaign Arc (4-6 Sessions)", 4],
+  ])(
+    "%s: at most 3 dilemmas, one beat per act and one climax (#6080)",
+    (scale, acts) => {
+      const out = generateAdventureLocal({ scale }, seededRng(7));
+      const text = `${out.content}\n${out.lore}`;
+      const dilemmas = text.match(/\*\*Dilemma:\*\*/g) ?? [];
+      expect(dilemmas.length).toBeGreaterThan(0);
+      expect(dilemmas.length).toBeLessThanOrEqual(3);
+      const beats = text.match(/^- \*\*Act [IV]+\*\*/gm) ?? [];
+      expect(beats).toEqual(
+        ["Act I", "Act II", "Act III", "Act IV"]
+          .slice(0, acts)
+          .map((act) => `- **${act}**`),
+      );
+      const climax = text.split("### Climax Crucible")[1]?.split("\n### ")[0];
+      expect(climax?.match(/^- \*\*/gm)).toHaveLength(1);
+    },
+  );
+
   it("does not put GM-only sections into the player-facing content", () => {
     const out = generateAdventureLocal({}, seededRng(3));
     expect(out.content).not.toContain("### Complications");
@@ -853,6 +876,90 @@ describe("campaign context", () => {
     expect(prompt.userMessage).toContain(
       "how many, what it looks like, or what it does first",
     );
+  });
+});
+
+describe("one-pass dilemma cap (#6080)", () => {
+  const withDilemmas = (count: number) => {
+    const base = JSON.parse(VALID_AI_RESPONSE);
+    let given = 0;
+    const mark = (entry: Record<string, unknown>) => ({
+      ...entry,
+      dilemma: given++ < count ? `Choice ${given}` : "",
+    });
+    return JSON.stringify({
+      ...base,
+      keyLocations: (base.keyLocations ?? []).map(mark),
+      npcs: (base.npcs ?? []).map(mark),
+    });
+  };
+  const dilemmasIn = (r: { output: { content: string; lore?: string } }) =>
+    (
+      `${r.output.content}\n${r.output.lore ?? ""}`.match(
+        /\*\*Dilemma:\*\*/g,
+      ) ?? []
+    ).length;
+
+  it("asks for at most three dilemmas in the one-pass system rules", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain(
+      "Give a Dilemma to at most 3 locations or NPCs in total",
+    );
+    expect(prompt.systemInstruction).not.toContain("Leverage, and Dilemma");
+  });
+
+  it("trims a reply over the cap to the first three dilemmas", () => {
+    const over = parseAdventureResponseDetailed(withDilemmas(6), {
+      genre: "Fantasy",
+    });
+    expect(over.rejected).toBe(false);
+    expect(dilemmasIn(over)).toBe(3);
+    expect(over.output.content).toContain("Choice 1");
+    expect(over.output.content).not.toContain("Choice 4");
+    expect(over.problems.some((p) => p.includes("dilemmas"))).toBe(false);
+  });
+
+  it("reports wrong beat counts, repeated act labels and extra climaxes, and renders one climax", () => {
+    const beat = (phase: string) => ({
+      phase,
+      trigger: "Bells ring",
+      consequence: "The gate shuts.",
+    });
+    const climax = (title: string) => ({
+      title,
+      location: "Magistrate's Court",
+      situation: "Both sides clash.",
+    });
+    const r = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        escalationBeats: [
+          beat("Act I"),
+          beat("Act II"),
+          beat("Act II"),
+          beat("Act III"),
+        ],
+        climaxSetPieces: [climax("Court Siege"), climax("Second Front")],
+      }),
+      { genre: "Fantasy", scale: "One-Shot (Single Session)" },
+    );
+    expect(r.problems).toEqual(
+      expect.arrayContaining([
+        "write exactly 3 escalationBeats, one per act (got 4).",
+        expect.stringContaining('label escalationBeats "Act I", "Act II"'),
+        expect.stringContaining("write exactly 1 climaxSetPieces entry"),
+      ]),
+    );
+    const lore = r.output.lore ?? "";
+    expect(lore).toContain("Court Siege");
+    expect(lore).not.toContain("Second Front");
+  });
+
+  it("still reports a reply with no dilemmas", () => {
+    const none = parseAdventureResponseDetailed(withDilemmas(0), {
+      genre: "Fantasy",
+    });
+    expect(none.problems.some((p) => p.includes("(got 0)"))).toBe(true);
   });
 });
 
