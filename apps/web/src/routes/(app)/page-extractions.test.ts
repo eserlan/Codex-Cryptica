@@ -100,6 +100,27 @@ beforeEach(() => {
 });
 
 describe("WelcomeScreen", () => {
+  it("renders the product highlight icons when visible", () => {
+    const { container } = render(WelcomeScreen);
+    for (const icon of ["hard-drive", "network", "sparkles"]) {
+      const highlight = container.querySelector(
+        `[aria-label="Codex Cryptica product highlights"] .icon-\\[lucide--${icon}\\]`,
+      );
+      expect(highlight).not.toBeNull();
+      expect(highlight?.getAttribute("aria-hidden")).toBe("true");
+    }
+    expect(container.querySelector('[class*="{point.icon}"]')).toBeNull();
+  });
+
+  it("omits product highlights when initially hidden", () => {
+    const { container } = render(WelcomeScreen, { visible: false });
+    expect(
+      container.querySelector(
+        '[aria-label="Codex Cryptica product highlights"]',
+      ),
+    ).toBeNull();
+  });
+
   it("tracks and opens Quick Start, demos and existing vaults through their original actions", async () => {
     render(WelcomeScreen);
     await fireEvent.click(screen.getByTestId("welcome-quick-start-button"));

@@ -244,8 +244,9 @@
           >
             <span
               class={[
-                /* ui-check-ignore: Existing +page.svelte contrast preserved during extraction. */
-                "{point.icon} h-4 w-4 shrink-0 text-theme-primary",
+                point.icon,
+                /* ui-check-ignore: Decorative icon contrast is 3.88:1 in horror, above the 3:1 icon requirement. Existing colours preserved. */
+                "h-4 w-4 shrink-0 text-theme-primary",
               ]}
               aria-hidden="true"
             ></span>
