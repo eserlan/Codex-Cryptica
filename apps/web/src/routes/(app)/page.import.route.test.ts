@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import RoutePage from "./+page.svelte";
+import PendingImportFlow from "./PendingImportFlow.svelte";
 import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { seoImportService } from "#lib/services/seo/import-handler.js";
@@ -83,242 +84,261 @@ const check = vi.mocked(seoImportService.checkAndHandlePendingImport);
 const discard = vi.mocked(seoImportService.discardPendingImport);
 const failed = { status: "failed", message: "disk full" } as const;
 
-describe("root +page.svelte — pending import feedback", () => {
-  beforeAll(() => {
-    if (!Element.prototype.animate) {
-      Element.prototype.animate = vi.fn().mockReturnValue({
-        finished: Promise.resolve(),
-        cancel: vi.fn(),
-      }) as any;
+describe.each(["route", "import component"])(
+  "pending import feedback — %s",
+  (subject) => {
+    function renderSubject() {
+      return subject === "route"
+        ? render(RoutePage)
+        : render(PendingImportFlow, {
+            onPickerOpenChange: vi.fn(),
+            onWelcomeShown: vi.fn(),
+          });
     }
-  });
-
-  beforeEach(() => {
-    check.mockReset();
-    discard.mockReset();
-    notificationStore.notification = null;
-    onboardingStore.dismissedWorldPage = false;
-    onboardingStore.dismissedLandingPage = false;
-    onboardingStore.skipWelcomeScreen = false;
-  });
-
-  it("toasts a single imported draft by title and dismisses the landing page", async () => {
-    check.mockResolvedValue({
-      status: "imported",
-      rootId: "e1",
-      count: 1,
-      vaultName: "Default Vault",
-      rootTitle: "Mira",
+    beforeAll(() => {
+      if (!Element.prototype.animate) {
+        Element.prototype.animate = vi.fn().mockReturnValue({
+          finished: Promise.resolve(),
+          cancel: vi.fn(),
+        }) as any;
+      }
     });
-    render(RoutePage);
 
-    await waitFor(() =>
-      expect(notificationStore.notification?.message).toBe(
-        'Added "Mira" to Default Vault',
-      ),
-    );
-    expect(onboardingStore.dismissedLandingPage).toBe(true);
-    expect(onboardingStore.dismissedWorldPage).toBe(true);
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("toasts the entry count for a batch import", async () => {
-    check.mockResolvedValue({
-      status: "imported",
-      rootId: "e1",
-      count: 4,
-      vaultName: "Default Vault",
-      rootTitle: "Crawl",
+    beforeEach(() => {
+      check.mockReset();
+      discard.mockReset();
+      notificationStore.notification = null;
+      onboardingStore.dismissedWorldPage = false;
+      onboardingStore.dismissedLandingPage = false;
+      onboardingStore.skipWelcomeScreen = false;
     });
-    render(RoutePage);
 
-    await waitFor(() =>
-      expect(notificationStore.notification?.message).toBe(
-        "Added 4 entries to Default Vault",
-      ),
-    );
-  });
+    it("toasts a single imported draft by title and dismisses the landing page", async () => {
+      check.mockResolvedValue({
+        status: "imported",
+        rootId: "e1",
+        count: 1,
+        vaultName: "Default Vault",
+        rootTitle: "Mira",
+      });
+      renderSubject();
 
-  it("shows an error toast and no notice for an unreadable draft", async () => {
-    check.mockResolvedValue({ status: "invalid" });
-    render(RoutePage);
-
-    await waitFor(() =>
-      expect(notificationStore.notification).toMatchObject({
-        type: "error",
-        message: expect.stringContaining("couldn't be read"),
-      }),
-    );
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(onboardingStore.dismissedLandingPage).toBe(false);
-  });
-
-  it("shows the failure notice, and Retry success clears it", async () => {
-    check.mockResolvedValueOnce(failed);
-    render(RoutePage);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-
-    check.mockResolvedValueOnce({
-      status: "imported",
-      rootId: "e1",
-      count: 1,
-      vaultName: "Default Vault",
-      rootTitle: "Mira",
+      await waitFor(() =>
+        expect(notificationStore.notification?.message).toBe(
+          'Added "Mira" to Default Vault',
+        ),
+      );
+      expect(onboardingStore.dismissedLandingPage).toBe(true);
+      expect(onboardingStore.dismissedWorldPage).toBe(true);
+      expect(screen.queryByRole("alert")).toBeNull();
     });
-    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-    expect(notificationStore.notification?.message).toContain("Mira");
-  });
+    it("toasts the entry count for a batch import", async () => {
+      check.mockResolvedValue({
+        status: "imported",
+        rootId: "e1",
+        count: 4,
+        vaultName: "Default Vault",
+        rootTitle: "Crawl",
+      });
+      renderSubject();
 
-  it("keeps the notice when Retry fails again", async () => {
-    check.mockResolvedValue(failed);
-    render(RoutePage);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-
-    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-
-    await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole("alert")).toBeTruthy();
-  });
-
-  it("Discard removes the draft and hides the notice", async () => {
-    check.mockResolvedValue(failed);
-    render(RoutePage);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-
-    await fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-
-    expect(discard).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("shows distinct error text in the notice for storage failures", async () => {
-    check.mockResolvedValue({
-      status: "failed",
-      failureKind: "quota_exceeded",
-      message: "Browser storage is full. Free up space and retry.",
+      await waitFor(() =>
+        expect(notificationStore.notification?.message).toBe(
+          "Added 4 entries to Default Vault",
+        ),
+      );
     });
-    render(RoutePage);
 
-    await waitFor(() =>
+    it("shows an error toast and no notice for an unreadable draft", async () => {
+      check.mockResolvedValue({ status: "invalid" });
+      renderSubject();
+
+      await waitFor(() =>
+        expect(notificationStore.notification).toMatchObject({
+          type: "error",
+          message: expect.stringContaining("couldn't be read"),
+        }),
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(onboardingStore.dismissedLandingPage).toBe(false);
+    });
+
+    it("shows the failure notice, and Retry success clears it", async () => {
+      check.mockResolvedValueOnce(failed);
+      renderSubject();
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+
+      check.mockResolvedValueOnce({
+        status: "imported",
+        rootId: "e1",
+        count: 1,
+        vaultName: "Default Vault",
+        rootTitle: "Mira",
+      });
+      await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(notificationStore.notification?.message).toContain("Mira");
+    });
+
+    it("keeps the notice when Retry fails again", async () => {
+      check.mockResolvedValue(failed);
+      renderSubject();
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+
+      await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+
+    it("Discard removes the draft and hides the notice", async () => {
+      check.mockResolvedValue(failed);
+      renderSubject();
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+
+      await fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("shows distinct error text in the notice for storage failures", async () => {
+      check.mockResolvedValue({
+        status: "failed",
+        failureKind: "quota_exceeded",
+        message: "Browser storage is full. Free up space and retry.",
+      });
+      renderSubject();
+
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toContain(
+          "Browser storage is full.",
+        ),
+      );
+    });
+
+    it("opens vault picker on needs_vault_selection, imports into chosen vault, and handles cancel cleanly", async () => {
+      check.mockResolvedValueOnce({
+        status: "needs_vault_selection",
+        vaults: [
+          { id: "v1", name: "Default Vault", entityCount: 2 },
+          { id: "v2", name: "Dark Sun", entityCount: 5 },
+        ],
+        draftSummary: { count: 1, rootTitle: "Kaelen" },
+      });
+
+      renderSubject();
+
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toContain("Choose a vault");
+      expect(dialog.textContent).toContain("Dark Sun");
+      expect(onboardingStore.publicImportHandoff).toBe("pending");
+
+      // Cancel preserves draft, surfaces deferred notice, and moves focus onto "Choose vault"
+      await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(discard).not.toHaveBeenCalled();
+      expect(onboardingStore.publicImportHandoff).toBe("pending");
+      const chooseVaultBtn = screen.getByRole("button", {
+        name: "Choose vault",
+      });
       expect(screen.getByRole("alert").textContent).toContain(
-        "Browser storage is full.",
-      ),
-    );
-  });
+        "Choose a vault to finish adding it",
+      );
+      await waitFor(() => expect(document.activeElement).toBe(chooseVaultBtn));
 
-  it("opens vault picker on needs_vault_selection, imports into chosen vault, and handles cancel cleanly", async () => {
-    check.mockResolvedValueOnce({
-      status: "needs_vault_selection",
-      vaults: [
-        { id: "v1", name: "Default Vault", entityCount: 2 },
-        { id: "v2", name: "Dark Sun", entityCount: 5 },
-      ],
-      draftSummary: { count: 1, rootTitle: "Kaelen" },
+      // Reopen via "Choose vault" and test Escape focus recovery even though opener unmounts
+      check.mockResolvedValueOnce({
+        status: "needs_vault_selection",
+        vaults: [
+          { id: "v1", name: "Default Vault", entityCount: 2 },
+          { id: "v2", name: "Dark Sun", entityCount: 5 },
+        ],
+        draftSummary: { count: 1, rootTitle: "Kaelen" },
+      });
+      await fireEvent.click(chooseVaultBtn);
+      await screen.findByRole("dialog");
+      await fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      const reopenedChooseBtn = screen.getByRole("button", {
+        name: "Choose vault",
+      });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(reopenedChooseBtn),
+      );
+
+      // Reopen via "Choose vault", hit a transient picker error, then succeed on Dark Sun
+      check.mockResolvedValueOnce({
+        status: "needs_vault_selection",
+        vaults: [
+          { id: "v1", name: "Default Vault", entityCount: 2 },
+          { id: "v2", name: "Dark Sun", entityCount: 5 },
+        ],
+        draftSummary: { count: 1, rootTitle: "Kaelen" },
+      });
+      await fireEvent.click(reopenedChooseBtn);
+      await screen.findByRole("dialog");
+
+      await fireEvent.click(screen.getByRole("radio", { name: /Dark Sun/i }));
+      check.mockResolvedValueOnce({
+        status: "failed",
+        failureKind: "quota_exceeded",
+        message: "Browser storage is full.",
+      });
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Add to vault" }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toContain(
+          "Browser storage is full.",
+        ),
+      );
+      expect(screen.getByRole("dialog")).toBeTruthy();
+
+      check.mockResolvedValueOnce({
+        status: "imported",
+        rootId: "e-kaelen",
+        count: 1,
+        vaultName: "Dark Sun",
+        rootTitle: "Kaelen",
+        sourceGeneratorType: "npc",
+        isFirstRunVault: false,
+      });
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Add to vault" }),
+      );
+
+      await waitFor(() =>
+        expect(check).toHaveBeenLastCalledWith({
+          targetVaultId: "v2",
+          isRetry: true,
+        }),
+      );
+      await waitFor(() =>
+        expect(notificationStore.notification?.message).toBe(
+          'Added "Kaelen" to Dark Sun',
+        ),
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
     });
 
-    render(RoutePage);
+    it("dismisses stale notice/picker when another tab consumes __codex_pending_import", async () => {
+      check.mockResolvedValueOnce(failed);
+      renderSubject();
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
 
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("Choose a vault");
-    expect(dialog.textContent).toContain("Dark Sun");
-    expect(onboardingStore.publicImportHandoff).toBe("pending");
+      await fireEvent(
+        window,
+        new StorageEvent("storage", {
+          key: "__codex_pending_import",
+          newValue: null,
+        }),
+      );
 
-    // Cancel preserves draft, surfaces deferred notice, and moves focus onto "Choose vault"
-    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(discard).not.toHaveBeenCalled();
-    expect(onboardingStore.publicImportHandoff).toBe("pending");
-    const chooseVaultBtn = screen.getByRole("button", { name: "Choose vault" });
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Choose a vault to finish adding it",
-    );
-    await waitFor(() => expect(document.activeElement).toBe(chooseVaultBtn));
-
-    // Reopen via "Choose vault" and test Escape focus recovery even though opener unmounts
-    check.mockResolvedValueOnce({
-      status: "needs_vault_selection",
-      vaults: [
-        { id: "v1", name: "Default Vault", entityCount: 2 },
-        { id: "v2", name: "Dark Sun", entityCount: 5 },
-      ],
-      draftSummary: { count: 1, rootTitle: "Kaelen" },
+      expect(screen.queryByRole("alert")).toBeNull();
     });
-    await fireEvent.click(chooseVaultBtn);
-    await screen.findByRole("dialog");
-    await fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const reopenedChooseBtn = screen.getByRole("button", {
-      name: "Choose vault",
-    });
-    await waitFor(() => expect(document.activeElement).toBe(reopenedChooseBtn));
-
-    // Reopen via "Choose vault", hit a transient picker error, then succeed on Dark Sun
-    check.mockResolvedValueOnce({
-      status: "needs_vault_selection",
-      vaults: [
-        { id: "v1", name: "Default Vault", entityCount: 2 },
-        { id: "v2", name: "Dark Sun", entityCount: 5 },
-      ],
-      draftSummary: { count: 1, rootTitle: "Kaelen" },
-    });
-    await fireEvent.click(reopenedChooseBtn);
-    await screen.findByRole("dialog");
-
-    await fireEvent.click(screen.getByRole("radio", { name: /Dark Sun/i }));
-    check.mockResolvedValueOnce({
-      status: "failed",
-      failureKind: "quota_exceeded",
-      message: "Browser storage is full.",
-    });
-    await fireEvent.click(screen.getByRole("button", { name: "Add to vault" }));
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain(
-        "Browser storage is full.",
-      ),
-    );
-    expect(screen.getByRole("dialog")).toBeTruthy();
-
-    check.mockResolvedValueOnce({
-      status: "imported",
-      rootId: "e-kaelen",
-      count: 1,
-      vaultName: "Dark Sun",
-      rootTitle: "Kaelen",
-      sourceGeneratorType: "npc",
-      isFirstRunVault: false,
-    });
-    await fireEvent.click(screen.getByRole("button", { name: "Add to vault" }));
-
-    await waitFor(() =>
-      expect(check).toHaveBeenLastCalledWith({
-        targetVaultId: "v2",
-        isRetry: true,
-      }),
-    );
-    await waitFor(() =>
-      expect(notificationStore.notification?.message).toBe(
-        'Added "Kaelen" to Dark Sun',
-      ),
-    );
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("dismisses stale notice/picker when another tab consumes __codex_pending_import", async () => {
-    check.mockResolvedValueOnce(failed);
-    render(RoutePage);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-
-    await fireEvent(
-      window,
-      new StorageEvent("storage", {
-        key: "__codex_pending_import",
-        newValue: null,
-      }),
-    );
-
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-});
+  },
+);
