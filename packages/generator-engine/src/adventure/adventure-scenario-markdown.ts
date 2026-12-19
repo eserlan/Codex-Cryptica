@@ -68,6 +68,29 @@ function findSec(
   return "";
 }
 
+/** A clue line with "Found at:" / "Opens:" labels: use exactly those places. */
+function coerceLabelledClue(
+  raw: string,
+  title: string,
+  idx: number,
+  castNodes: readonly AdventureScenarioNode[],
+): Record<string, unknown> | null {
+  const labelled = readDiscoveryClauses(raw);
+  if (!labelled.foundAt && !labelled.opens) return null;
+  const titleOf = (name: string) =>
+    castNodes.find((n) => n.title.toLowerCase() === name.toLowerCase())
+      ?.title ?? name;
+  const found = (labelled.foundAt ?? []).map(titleOf);
+  const { body } = parseScenarioLineTitle(labelled.body, `Clue ${idx + 1}`);
+  return {
+    title,
+    text: body,
+    foundAt: found,
+    opens: titleOf(labelled.opens?.[0] ?? ""),
+    involves: found,
+  };
+}
+
 export function coerceScenarioConsequence(
   raw: unknown,
   idx: number,
@@ -100,24 +123,8 @@ export function coerceScenarioConsequence(
       ),
     };
   }
-  const labelled = readDiscoveryClauses(raw);
-  if (labelled.foundAt || labelled.opens) {
-    const titleOf = (name: string) =>
-      castNodes.find((n) => n.title.toLowerCase() === name.toLowerCase())
-        ?.title ?? name;
-    const found = (labelled.foundAt ?? []).map(titleOf);
-    const { body: bareBody } = parseScenarioLineTitle(
-      labelled.body,
-      `${fallbackPrefix} ${idx + 1}`,
-    );
-    return {
-      title,
-      text: bareBody,
-      foundAt: found,
-      opens: titleOf(labelled.opens?.[0] ?? ""),
-      involves: found,
-    };
-  }
+  const labelled = coerceLabelledClue(raw, title, idx, castNodes);
+  if (labelled) return labelled;
   const opensMatch = raw.match(
     /(?:\bopens?:?|\bunlocks?|\bleads?\s+to)\s+(?:a|the)?\s*([^.;\n]+)/i,
   );
