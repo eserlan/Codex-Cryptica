@@ -2038,6 +2038,40 @@ describe("structure before prose (#6099)", () => {
     expect(stats!.repairedStages).toContain("structure");
   });
 
+  it("asks again when the model names a shape that is not on the menu", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 0: [bad({ shape: "mystery-box" }), SKELETON] }),
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
+    expect(structureStats(stats)).toMatchObject({
+      source: "model",
+      retried: true,
+    });
+  });
+
+  it("builds a skeleton in code when the model keeps naming an unknown shape", async () => {
+    const { result, stats } = await run(
+      fakeModel({ 0: [bad({ shape: "mystery-box" }), bad({ shape: "x" })] }),
+      ONE_SHOT,
+    );
+    expect(result).not.toBeNull();
+    expect(structureStats(stats)!.source).toBe("built");
+  });
+
+  it("moves a place whose act is outside the scale instead of asking again", async () => {
+    const outOfScale = bad({
+      nodes: nodes.map((n, i) => (i === 1 ? { ...n, act: 4 } : n)),
+    });
+    const { result, stats, sent } = await run(
+      fakeModel({ 0: [outOfScale] }),
+      ONE_SHOT,
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
+    expect(structureStats(stats)!.source).toBe("repaired");
+  });
+
   it("still builds a skeleton in code when the structure call fails", async () => {
     const model = fakeModel();
     const complete = async (system: string, message: string, s?: unknown) => {
