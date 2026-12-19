@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  deriveAdventureHeaderStatus,
-  derivePhoneToolsSummary,
-} from "./adventure-header-state.js";
+import { deriveAdventureHeaderStatus } from "./adventure-header-state.js";
 
 describe("deriveAdventureHeaderStatus", () => {
   it("enforces strict priority readOnly > offline > pendingRoll > generating > error > phase", () => {
@@ -145,77 +142,6 @@ describe("deriveAdventureHeaderStatus", () => {
       icon: "icon-[lucide--alert-circle]",
       urgent: true,
       busy: false,
-    });
-  });
-});
-
-describe("derivePhoneToolsSummary", () => {
-  it("formats singular/plural discovery and situation counts and caps visual badge at 99+", () => {
-    expect(
-      derivePhoneToolsSummary({
-        discoveriesCount: 1,
-        situationsCount: 1,
-        readOnly: false,
-      }),
-    ).toEqual({
-      ariaLabel: "Adventure tools (1 discovery, 1 active situation)",
-      badgeCount: 2,
-      badgeText: "2",
-      badgeTone: "primary",
-      liveAnnouncement: "1 discovery, 1 active situation in Adventure tools.",
-    });
-
-    expect(
-      derivePhoneToolsSummary({
-        discoveriesCount: 2,
-        situationsCount: 1,
-        readOnly: false,
-      }).ariaLabel,
-    ).toBe("Adventure tools (2 discoveries, 1 active situation)");
-
-    const capped = derivePhoneToolsSummary({
-      discoveriesCount: 80,
-      situationsCount: 25,
-      readOnly: false,
-    });
-    expect(capped.badgeCount).toBe(105);
-    expect(capped.badgeText).toBe("99+");
-    expect(capped.ariaLabel).toBe(
-      "Adventure tools (80 discoveries, 25 active situations)",
-    );
-  });
-
-  it("announces the empty state and omits the badge when counts are zero", () => {
-    expect(
-      derivePhoneToolsSummary({
-        discoveriesCount: 0,
-        situationsCount: 0,
-        readOnly: false,
-      }),
-    ).toEqual({
-      ariaLabel: "Adventure tools",
-      badgeCount: 0,
-      badgeText: null,
-      badgeTone: "neutral",
-      liveAnnouncement:
-        "No pending discoveries or active situations in Adventure tools.",
-    });
-  });
-
-  it("surfaces urgent recovery hint when read-only even with zero counts", () => {
-    expect(
-      derivePhoneToolsSummary({
-        discoveriesCount: 0,
-        situationsCount: 0,
-        readOnly: true,
-      }),
-    ).toEqual({
-      ariaLabel: "Adventure tools (read-only recovery available)",
-      badgeCount: 0,
-      badgeText: null,
-      badgeTone: "danger",
-      liveAnnouncement:
-        "Read-only in this tab. Recovery options in Adventure tools.",
     });
   });
 });

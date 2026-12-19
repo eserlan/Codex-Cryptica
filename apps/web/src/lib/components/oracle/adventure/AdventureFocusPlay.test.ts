@@ -820,6 +820,7 @@ describe("AdventureFocusPlay", () => {
     );
 
     beforeEach(() => {
+      window.localStorage.removeItem("codex-adventure-journal:adventure-1");
       window.matchMedia = vi.fn().mockImplementation((query: string) => ({
         matches: query.includes("639px"),
         media: query,
@@ -964,7 +965,7 @@ describe("AdventureFocusPlay", () => {
       });
     });
 
-    it("renders a compact header with 44px touch targets and one-tap play bar on phone", () => {
+    it("renders a two-control phone header with a Journal and no idle status", () => {
       const m = manager();
       const longTitle =
         "The Endless Chronicles of the Sunken Lantern Marsh and Forgotten Causeway";
@@ -995,54 +996,44 @@ describe("AdventureFocusPlay", () => {
 
       render(AdventureFocusPlay, { props: props({ manager: m }) });
 
-      const surface = screen.getByTestId("adventure-play-surface");
-      const header = surface.querySelector("header")!;
-
+      const header = screen
+        .getByTestId("adventure-play-surface")
+        .querySelector("header")!;
       const heading = within(header).getByRole("heading", { name: longTitle });
       expect(heading.className).toContain("truncate");
       expect(heading.getAttribute("title")).toBe(longTitle);
-      expect(heading.getAttribute("aria-label")).toBe(longTitle);
 
       const leaveBtn = within(header).getByRole("button", {
         name: "Leave adventure",
       });
+      const journalBtn = within(header).getByRole("button", {
+        name: "Adventure journal, new updates",
+      });
       const toolsBtn = within(header).getByRole("button", {
-        name: "Adventure tools (1 discovery, 1 active situation)",
+        name: "Adventure tools",
       });
-      expect(leaveBtn.className).toContain("min-h-11");
-      expect(leaveBtn.className).toContain("min-w-11");
-      expect(leaveBtn.textContent).toContain("Exit");
-      expect(toolsBtn.className).toContain("min-h-11");
-      expect(toolsBtn.className).toContain("min-w-11");
+      for (const button of [leaveBtn, journalBtn, toolsBtn]) {
+        expect(button.className).toContain("min-h-11");
+        expect(button.className).toContain("min-w-11");
+      }
+      expect(leaveBtn.querySelector("span.hidden")?.textContent).toBe("Exit");
 
-      const playBar = within(header).getByTestId("adventure-play-bar");
-      const discoveriesBtn = within(playBar).getByRole("button", {
-        name: "Review 1 adventure discovery",
-      });
-      const situationsBtn = within(playBar).getByRole("button", {
-        name: "Adventure situations (1 active)",
-      });
-      const recapBtn = within(playBar).getByRole("button", {
-        name: "Adventure journal and recap",
-      });
-      expect(discoveriesBtn.className).toContain("min-h-11");
-      expect(situationsBtn.className).toContain("min-h-11");
-      expect(recapBtn.className).toContain("min-h-11");
-
+      // One dot for all unseen updates; no per-count badges and no idle status.
+      expect(
+        screen.getAllByTestId("adventure-journal-unseen-dot"),
+      ).toHaveLength(1);
+      expect(screen.queryByTestId("adventure-tools-badge")).toBeNull();
+      expect(screen.queryByTestId("adventure-header-status")).toBeNull();
+      expect(screen.queryByTestId("adventure-play-bar")).toBeNull();
       expect(
         within(header).queryByTestId("adventure-management-menu-button"),
       ).toBeNull();
       expect(
         within(header).queryByRole("button", { name: /fullscreen/i }),
       ).toBeNull();
-      expect(screen.getByTestId("adventure-tools-badge").textContent).toBe("2");
     });
-
-    it("opens Discoveries, Situations, and Recap in one tap from the play bar and keeps Fullscreen/Management in tools", async () => {
+    it("opens the Journal in one tap, reads tabs separately and restores focus", async () => {
       const m = manager();
-      const longTitle =
-        "The Endless Chronicles of the Sunken Lantern Marsh and Forgotten Causeway";
-      m.session.title = longTitle;
       m.session.provisionalFacts = [
         {
           id: "barrow-1",
@@ -1051,6 +1042,18 @@ describe("AdventureFocusPlay", () => {
           summary: "Flooded crypts.",
           introducedOnTurnId: "t1",
           visibility: "player-visible",
+        },
+        {
+          ...{
+            id: "barrow-1",
+            kind: "place",
+            name: "Sunken Barrow",
+            summary: "Flooded crypts.",
+            introducedOnTurnId: "t1",
+            visibility: "player-visible",
+          },
+          id: "barrow-2",
+          name: "Drowned Chapel",
         },
       ];
       m.session.scenarioCollection = {
@@ -1078,65 +1081,68 @@ describe("AdventureFocusPlay", () => {
           ],
         }),
       } as any;
+      window.localStorage.removeItem("codex-adventure-journal:adventure-1");
 
       render(AdventureFocusPlay, {
         props: props({ manager: m, repository: repo }),
       });
 
       const surface = screen.getByTestId("adventure-play-surface");
-      const playBar = screen.getByTestId("adventure-play-bar");
-
-      // One-tap Discoveries from play bar -> portaled directly under surface
-      const discoveriesTrigger = within(playBar).getByRole("button", {
-        name: "Review 1 adventure discovery",
+      const trigger = screen.getByRole("button", {
+        name: "Adventure journal, new updates",
       });
-      await fireEvent.click(discoveriesTrigger);
-      const discoveryOverlay = screen.getByTestId(
-        "adventure-discovery-overlay",
-      );
-      expect(discoveryOverlay.parentElement).toBe(surface);
+      trigger.focus();
+      await fireEvent.click(trigger);
+
+      const overlay = screen.getByTestId("adventure-journal-overlay");
+      expect(overlay.parentElement).toBe(surface);
+      expect(screen.getByRole("dialog", { name: "Journal" })).toBeTruthy();
+      const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
+      expect(tabs.join("|")).toContain("Discoveries");
+      expect(tabs.join("|")).toContain("Situation");
+      expect(tabs.join("|")).toContain("Recap");
+
+      // Discoveries is open and read; Situation is still unseen.
       expect(
-        screen.getByRole("dialog", { name: "Review discoveries" }),
+        screen.queryByTestId("adventure-journal-tab-dot-discoveries"),
+      ).toBeNull();
+      expect(
+        screen.getByTestId("adventure-journal-tab-dot-situation"),
       ).toBeTruthy();
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Close discoveries" }),
-      );
+      expect(screen.getByText("Sunken Barrow")).toBeTruthy();
 
-      // One-tap Situations from play bar -> portaled directly under surface
-      const situationsTrigger = within(playBar).getByRole("button", {
-        name: "Adventure situations (1 active)",
-      });
-      await fireEvent.click(situationsTrigger);
-      const situationsOverlay = screen.getByTestId(
-        "adventure-situations-overlay",
+      await fireEvent.click(
+        screen.getByTestId("adventure-journal-tab-situation"),
       );
-      expect(situationsOverlay.parentElement).toBe(surface);
+      expect(
+        screen.queryByTestId("adventure-journal-tab-dot-situation"),
+      ).toBeNull();
+
+      await fireEvent.click(screen.getByTestId("adventure-journal-tab-recap"));
+      expect(screen.getAllByText("The lantern road").length).toBeGreaterThan(0);
+
+      await fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog", { name: "Journal" })).toBeNull();
+        expect(document.activeElement).toBe(trigger);
+      });
+      // Everything was read, so the dot is gone and the last tab is remembered.
+      expect(screen.queryByTestId("adventure-journal-unseen-dot")).toBeNull();
+      await fireEvent.click(trigger);
+      expect(
+        screen
+          .getByTestId("adventure-journal-tab-recap")
+          .getAttribute("aria-selected"),
+      ).toBe("true");
       await fireEvent.keyDown(window, { key: "Escape" });
 
-      // One-tap Journal/Recap from play bar -> portaled directly under surface
-      const recapTrigger = within(playBar).getByRole("button", {
-        name: "Adventure journal and recap",
-      });
-      await fireEvent.click(recapTrigger);
-      const recapOverlay = screen.getByTestId("adventure-recap-overlay");
-      expect(recapOverlay.parentElement).toBe(surface);
-      expect(
-        screen.getByRole("dialog", { name: "Journal & recap" }),
-      ).toBeTruthy();
-      await fireEvent.keyDown(window, { key: "Escape" });
-
-      // Fullscreen and Management remain in Adventure tools
+      // Fullscreen and Management remain in Adventure tools.
       await fireEvent.click(
-        screen.getByRole("button", {
-          name: "Adventure tools (1 discovery, 1 active situation)",
-        }),
+        screen.getByRole("button", { name: "Adventure tools" }),
       );
       const sheet = screen.getByRole("complementary", {
         name: "Adventure tools",
       });
-      expect(
-        within(sheet).getByTestId("adventure-tools-full-title").textContent,
-      ).toBe(longTitle);
       expect(
         within(sheet).getByTestId("adventure-tools-mobile-controls"),
       ).toBeTruthy();
@@ -1151,10 +1157,9 @@ describe("AdventureFocusPlay", () => {
           name: "Switch to Salt Marsh",
         }),
       ).toBeTruthy();
-      expect(repo.list).toHaveBeenCalledTimes(1);
     });
-
-    it("updates badge count, aria-label, and polite live region when discoveries or situations change", async () => {
+    it("keeps unseen updates on unread tabs and announces only read-only state", async () => {
+      window.localStorage.removeItem("codex-adventure-journal:adventure-1");
       const m = manager();
       const { rerender } = render(AdventureFocusPlay, {
         props: props({ manager: m }),
@@ -1162,12 +1167,10 @@ describe("AdventureFocusPlay", () => {
 
       const live = screen.getByTestId("adventure-phone-live-status");
       expect(live.getAttribute("aria-live")).toBe("polite");
-      expect(live.textContent).toBe(
-        "No pending discoveries or active situations in Adventure tools.",
-      );
-      expect(screen.queryByTestId("adventure-tools-badge")).toBeNull();
+      expect(live.textContent?.trim()).toBe("");
+      expect(screen.queryByTestId("adventure-journal-unseen-dot")).toBeNull();
       expect(
-        screen.getByRole("button", { name: "Adventure tools" }),
+        screen.getByRole("button", { name: "Adventure journal" }),
       ).toBeTruthy();
 
       const updated = manager();
@@ -1181,45 +1184,21 @@ describe("AdventureFocusPlay", () => {
           visibility: "player-visible",
         },
       ];
-      updated.session.scenarioCollection = {
-        focusedScenarioId: null,
-        items: [
-          {
-            id: "sit-1",
-            knowledge: "heard",
-            status: "open",
-            playerVisible: { rumour: "Bell rings", lead: "Belfry" },
-            events: [],
-            anchorRefs: [],
-          },
-        ],
-      };
-
       await rerender(props({ manager: updated }));
+      expect(
+        screen.getAllByTestId("adventure-journal-unseen-dot"),
+      ).toHaveLength(1);
 
-      expect(screen.getByTestId("adventure-tools-badge").textContent).toBe("2");
+      const ro = manager();
+      ro.readOnly = true;
+      await rerender(props({ manager: ro }));
+      expect(live.textContent).toContain("Read-only in this tab");
       expect(
         screen.getByRole("button", {
-          name: "Adventure tools (1 discovery, 1 active situation)",
+          name: "Adventure tools (read-only recovery available)",
         }),
       ).toBeTruthy();
-      expect(live.textContent).toBe(
-        "1 discovery, 1 active situation in Adventure tools.",
-      );
-
-      const cleared = manager();
-      cleared.session.provisionalFacts = [];
-      cleared.session.scenarioCollection = {
-        focusedScenarioId: null,
-        items: [],
-      };
-      await rerender(props({ manager: cleared }));
-
-      expect(live.textContent).toBe(
-        "No pending discoveries or active situations in Adventure tools.",
-      );
     });
-
     it("manages focus, wraps Tab inside the open sheet, and enforces Escape precedence for nested dialogs", async () => {
       const m = manager();
       m.session.provisionalFacts = [
@@ -1235,7 +1214,7 @@ describe("AdventureFocusPlay", () => {
       render(AdventureFocusPlay, { props: props({ manager: m }) });
 
       const toolsButton = screen.getByRole("button", {
-        name: "Adventure tools (1 discovery)",
+        name: "Adventure tools",
       });
       toolsButton.focus();
       await fireEvent.click(toolsButton);
@@ -1256,20 +1235,16 @@ describe("AdventureFocusPlay", () => {
       expect(sheet.contains(document.activeElement)).toBe(true);
       expect(document.activeElement).not.toBe(closeBtn);
 
-      // Open sub-dialog from play bar -> first Escape closes sub-dialog only
+      // Open the Journal from the header -> first Escape closes it only
       const discoveriesTrigger = screen.getByRole("button", {
-        name: "Review 1 adventure discovery",
+        name: "Adventure journal, new updates",
       });
       await fireEvent.click(discoveriesTrigger);
-      expect(
-        screen.getByRole("dialog", { name: "Review discoveries" }),
-      ).toBeTruthy();
+      expect(screen.getByRole("dialog", { name: "Journal" })).toBeTruthy();
 
       await fireEvent.keyDown(window, { key: "Escape" });
       await waitFor(() => {
-        expect(
-          screen.queryByRole("dialog", { name: "Review discoveries" }),
-        ).toBeNull();
+        expect(screen.queryByRole("dialog", { name: "Journal" })).toBeNull();
         expect(
           screen.getByRole("complementary", { name: "Adventure tools" }),
         ).toBeTruthy();
@@ -1341,22 +1316,18 @@ describe("AdventureFocusPlay", () => {
         }),
       ).toBeTruthy();
 
-      // 0-count Discoveries on play bar still opens empty state cleanly and restores focus
-      const zeroDiscoveriesBtn = screen.getByRole("button", {
-        name: "Adventure discoveries (0 awaiting review)",
+      // 0-count Discoveries still open an empty state cleanly and restore focus
+      const journalBtn = screen.getByRole("button", {
+        name: "Adventure journal",
       });
-      await fireEvent.click(zeroDiscoveriesBtn);
+      await fireEvent.click(journalBtn);
       expect(
         screen.getByText(
           "All discoveries reviewed. You can return to your adventure.",
         ),
       ).toBeTruthy();
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Close discoveries" }),
-      );
-      await waitFor(() =>
-        expect(document.activeElement).toBe(zeroDiscoveriesBtn),
-      );
+      await fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => expect(document.activeElement).toBe(journalBtn));
 
       // Failed switch closes sheet without crashing
       const switchBtn = await within(sheet).findByRole("button", {
@@ -1393,7 +1364,7 @@ describe("AdventureFocusPlay", () => {
       expect(details.open).toBe(true);
       expect(screen.getByTestId("adventure-play-viewport")).toBeTruthy();
       expect(screen.getByTestId("adventure-action-dock")).toBe(dock);
-      expect(screen.getByTestId("adventure-header-status")).toBeTruthy();
+      expect(screen.queryByTestId("adventure-header-status")).toBeNull();
     });
 
     it("bounds expanded scene details max-height when a keyboard overlay shrinks visualViewport", async () => {

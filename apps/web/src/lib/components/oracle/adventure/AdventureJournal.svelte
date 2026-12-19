@@ -1,0 +1,232 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import type { ProvisionalFact } from "@codex/adventure-engine";
+  import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
+  import { batchFilterPromotableFacts } from "#lib/services/adventure/adventure-provisional-fact-creator.js";
+  import { extractActiveHeardScenarios } from "#lib/stores/oracle/adventure-scenarios.js";
+  import { focusTrap } from "#lib/actions/focusTrap.js";
+  import { containTab, portalTo } from "./adventure-phone-surface.js";
+  import AdventureProvisionalFacts from "./AdventureProvisionalFacts.svelte";
+  import AdventureSituationsDialog from "./AdventureSituationsDialog.svelte";
+  import AdventureRecapPanel from "./AdventureRecapPanel.svelte";
+  import AdventureJournalTabs from "./AdventureJournalTabs.svelte";
+  import {
+    adventureJournalState,
+    type AdventureJournalState,
+    type JournalTab,
+  } from "./adventure-journal-state.svelte.js";
+
+  let {
+    manager,
+    existingTitles,
+    onAddProvisionalFact,
+    onAddAllProvisionalFacts,
+    overlayHost,
+    journalState = adventureJournalState,
+  }: {
+    manager: AdventureManager;
+    existingTitles: string[];
+    onAddProvisionalFact: (fact: ProvisionalFact) => Promise<void>;
+    onAddAllProvisionalFacts?: (facts: ProvisionalFact[]) => Promise<void>;
+    overlayHost?: HTMLElement;
+    journalState?: AdventureJournalState;
+  } = $props();
+
+  let expanded = $state(false);
+  let triggerButton = $state<HTMLButtonElement>();
+  let dialogPanel = $state<HTMLElement>();
+  let activeTab = $state<JournalTab>("discoveries");
+
+  const sessionId = $derived(manager.session?.id ?? "");
+  const discoveryIds = $derived(
+    batchFilterPromotableFacts(
+      manager.session?.provisionalFacts ?? [],
+      existingTitles,
+      manager.session?.dismissedProvisionalFactIds ?? [],
+    ).map((fact) => fact.id),
+  );
+  const situationIds = $derived(
+    extractActiveHeardScenarios(manager.session).map((item) => item.id),
+  );
+  const unseen = $derived({
+    discoveries: sessionId
+      ? journalState.unseenCount(sessionId, "discoveries", discoveryIds)
+      : 0,
+    situation: sessionId
+      ? journalState.unseenCount(sessionId, "situation", situationIds)
+      : 0,
+    recap: 0,
+  });
+  const discoveryProps = $derived({
+    facts: manager.session?.provisionalFacts ?? [],
+    dismissedIds: manager.session?.dismissedProvisionalFactIds ?? [],
+    onDismiss: (ids: string[]) =>
+      manager.dismissDiscoveries(ids).then(() => {}),
+    canDismiss:
+      !manager.readOnly &&
+      manager.phase !== "generating" &&
+      !manager.session?.pendingRoll,
+    existingTitles,
+    onAdd: onAddProvisionalFact,
+    onAddAll: onAddAllProvisionalFacts,
+  });
+  const hasUnseen = $derived(unseen.discoveries + unseen.situation > 0);
+
+  // Reading a tab marks only that tab's updates as seen.
+  $effect(() => {
+    if (!expanded || !sessionId) return;
+    if (activeTab === "discoveries") {
+      journalState.markSeen(sessionId, "discoveries", discoveryIds);
+    } else if (activeTab === "situation") {
+      journalState.markSeen(sessionId, "situation", situationIds);
+    }
+  });
+
+  function tabId(tab: JournalTab): string {
+    return `adventure-journal-tab-${tab}`;
+  }
+
+  function selectTab(tab: JournalTab, focus = false): void {
+    activeTab = tab;
+    if (sessionId) journalState.setTab(sessionId, tab);
+    if (focus) {
+      void tick().then(() => document.getElementById(tabId(tab))?.focus());
+    }
+  }
+
+  function openJournal(): void {
+    activeTab = sessionId ? journalState.lastTab(sessionId) : "discoveries";
+    expanded = true;
+    void tick().then(() => document.getElementById(tabId(activeTab))?.focus());
+  }
+
+  function closeJournal(): void {
+    expanded = false;
+    void tick().then(() => triggerButton?.focus());
+  }
+</script>
+
+<svelte:window
+  onkeydown={(event) => {
+    if (expanded && event.key === "Escape" && !event.defaultPrevented) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeJournal();
+    }
+  }}
+/>
+
+<button
+  bind:this={triggerButton}
+  type="button"
+  data-testid="adventure-journal-trigger"
+  class="relative flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text/75 px-2 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:min-h-12 sm:px-3"
+  aria-label={hasUnseen
+    ? "Adventure journal, new updates"
+    : "Adventure journal"}
+  aria-expanded={expanded}
+  aria-controls="adventure-journal-dialog"
+  onclick={openJournal}
+>
+  <span class="icon-[lucide--book-open] h-5 w-5" aria-hidden="true"></span>
+  {#if hasUnseen}
+    <span
+      aria-hidden="true"
+      data-testid="adventure-journal-unseen-dot"
+      class="pointer-events-none absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full border border-theme-surface bg-theme-primary"
+    ></span>
+  {/if}
+</button>
+
+{#if expanded}
+  <div
+    class="absolute inset-0 z-40"
+    data-testid="adventure-journal-overlay"
+    use:portalTo={overlayHost}
+  >
+    <button
+      type="button"
+      class="absolute inset-0 w-full bg-theme-bg/75"
+      aria-label="Close journal"
+      onclick={closeJournal}
+    ></button>
+    <div
+      bind:this={dialogPanel}
+      use:focusTrap
+      id="adventure-journal-dialog"
+      tabindex="-1"
+      class="absolute inset-0 z-10 flex min-h-0 w-full flex-col overflow-hidden bg-theme-surface shadow-2xl sm:inset-y-0 sm:left-auto sm:right-0 sm:max-w-lg sm:border-l sm:border-theme-border"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="adventure-journal-title"
+      onkeydown={(event) => {
+        if (dialogPanel) containTab(event, dialogPanel);
+      }}
+    >
+      <div
+        class="flex shrink-0 items-center justify-between gap-3 px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))]"
+      >
+        <h3
+          id="adventure-journal-title"
+          class="font-header text-base font-bold text-theme-text"
+        >
+          Journal
+        </h3>
+        <button
+          type="button"
+          class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text/75 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          aria-label="Close journal"
+          onclick={closeJournal}
+        >
+          <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>
+        </button>
+      </div>
+      <AdventureJournalTabs
+        active={activeTab}
+        {unseen}
+        {tabId}
+        onselect={selectTab}
+      />
+      <div
+        id="adventure-journal-panel-discoveries"
+        role="tabpanel"
+        aria-labelledby={tabId("discoveries")}
+        hidden={activeTab !== "discoveries"}
+        class={[
+          "min-h-0 flex-1 flex-col",
+          activeTab === "discoveries" ? "flex" : "hidden",
+        ]}
+      >
+        <AdventureProvisionalFacts variant="panel" {...discoveryProps} />
+      </div>
+      <div
+        id="adventure-journal-panel-situation"
+        role="tabpanel"
+        aria-labelledby={tabId("situation")}
+        hidden={activeTab !== "situation"}
+        class={[
+          "min-h-0 flex-1 flex-col",
+          activeTab === "situation" ? "flex" : "hidden",
+        ]}
+      >
+        <AdventureSituationsDialog
+          variant="panel"
+          {manager}
+          onAction={closeJournal}
+        />
+      </div>
+      <div
+        id="adventure-journal-panel-recap"
+        role="tabpanel"
+        aria-labelledby={tabId("recap")}
+        hidden={activeTab !== "recap"}
+        class={[
+          "adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4",
+          activeTab === "recap" ? "block" : "hidden",
+        ]}
+      >
+        <AdventureRecapPanel {manager} />
+      </div>
+    </div>
+  </div>
+{/if}

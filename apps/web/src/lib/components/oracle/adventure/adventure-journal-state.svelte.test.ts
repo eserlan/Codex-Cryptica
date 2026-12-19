@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { AdventureJournalState } from "./adventure-journal-state.svelte.js";
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  };
+}
+
+describe("AdventureJournalState", () => {
+  it("treats everything as unseen, then marks only the read tab as seen", () => {
+    const state = new AdventureJournalState(memoryStorage());
+    const discoveries = ["d1", "d2", "d3", "d4", "d5"];
+    expect(state.unseenCount("a1", "discoveries", discoveries)).toBe(5);
+    expect(state.unseenCount("a1", "situation", ["s1"])).toBe(1);
+
+    state.markSeen("a1", "situation", ["s1"]);
+
+    expect(state.unseenCount("a1", "situation", ["s1"])).toBe(0);
+    expect(state.unseenCount("a1", "discoveries", discoveries)).toBe(5);
+
+    state.markSeen("a1", "discoveries", discoveries);
+    state.markSeen("a1", "situation", ["s1", "s2"]);
+    expect(state.unseenCount("a1", "discoveries", [...discoveries, "d6"])).toBe(
+      1,
+    );
+    expect(state.unseenCount("a1", "situation", ["s1", "s2"])).toBe(0);
+  });
+
+  it("remembers the last tab per adventure across instances", () => {
+    const storage = memoryStorage();
+    const state = new AdventureJournalState(storage);
+    expect(state.lastTab("a1")).toBe("discoveries");
+    state.setTab("a1", "recap");
+    state.setTab("a2", "situation");
+
+    const reloaded = new AdventureJournalState(storage);
+    expect(reloaded.lastTab("a1")).toBe("recap");
+    expect(reloaded.lastTab("a2")).toBe("situation");
+    expect(reloaded.lastTab("a3")).toBe("discoveries");
+  });
+
+  it("ignores corrupt or unavailable storage without throwing", () => {
+    const corrupt = new AdventureJournalState(
+      memoryStorage({ "codex-adventure-journal:a1": "{not json" }),
+    );
+    expect(corrupt.lastTab("a1")).toBe("discoveries");
+    expect(corrupt.unseenCount("a1", "discoveries", ["d1"])).toBe(1);
+
+    const failing = new AdventureJournalState({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("quota");
+      },
+      removeItem: () => {},
+    });
+    failing.markSeen("a1", "discoveries", ["d1"]);
+    expect(failing.unseenCount("a1", "discoveries", ["d1"])).toBe(0);
+
+    const none = new AdventureJournalState(null);
+    none.setTab("a1", "recap");
+    expect(none.lastTab("a1")).toBe("recap");
+  });
+});
