@@ -256,6 +256,10 @@ function formatNpcCard(npc: RenderedNpcInput | string): string {
 
 /** Label of the GM-only paragraph that follows the read-aloud cold open. */
 export const GM_NOTE_LABEL = "**GM Note:**";
+/** Longest Initial Situation block: cold open, GM note and their labels. */
+const SITUATION_BLOCK_MAX = 550;
+/** Shortest GM note worth keeping when the cold open fills the block. */
+const MIN_GM_NOTE = 40;
 
 function formatSituationBlock(
   coldOpen: string | undefined,
@@ -263,17 +267,21 @@ function formatSituationBlock(
 ): string {
   const open = coldOpen?.trim();
   const sit = initialSituation.trim();
-  if (!open) return clampSentenceBoundary(sit, 550);
+  if (!open) return clampSentenceBoundary(sit, SITUATION_BLOCK_MAX);
   const prefixed = clampSentenceBoundary(
     /^\*\*Cold Open:\*\*/i.test(open) ? open : `**Cold Open:** ${open}`,
-    550,
+    SITUATION_BLOCK_MAX,
   );
   if (!sit || prefixed.toLowerCase().includes(sit.toLowerCase())) {
     return prefixed;
   }
   // The cold open is read aloud to the players; the situation is the GM's
   // note, kept in its own paragraph so the two voices never mix (#6081).
-  return `${prefixed}\n\n${GM_NOTE_LABEL} ${clampSentenceBoundary(sit, 550)}`;
+  // Both share one budget, labels and separator included.
+  const notePrefix = `\n\n${GM_NOTE_LABEL} `;
+  const room = SITUATION_BLOCK_MAX - prefixed.length - notePrefix.length;
+  if (room < MIN_GM_NOTE) return prefixed;
+  return `${prefixed}${notePrefix}${clampSentenceBoundary(sit, room)}`;
 }
 
 function formatEscalationBeats(
