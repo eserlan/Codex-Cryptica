@@ -6,6 +6,7 @@ import {
   pool,
   runLive,
   runLocal,
+  stoppedAtRow,
   summariseRuns,
   type EvalRun,
 } from "./adventure-eval";
@@ -54,6 +55,20 @@ describe("the runner", () => {
       "errors (excluded)": "1",
     });
     expect(markdownReport([ok, bad])).toContain("| Measure | one-shot |");
+  });
+
+  it("says where fallen-back runs stopped, most common first", () => {
+    const [c] = evalCases(["one-shot"], 1);
+    const ok = runLocal(c!);
+    const back = (stoppedAt?: string): EvalRun => ({
+      ...ok,
+      fellBack: true,
+      stoppedAt,
+    });
+    expect(
+      stoppedAtRow([ok, back("cast"), back("situation"), back("cast"), back()]),
+    ).toBe("cast 2, situation 1, unknown 1");
+    expect(stoppedAtRow([ok])).toBe("-");
   });
 
   it("uses the average of the middle values for even medians", () => {

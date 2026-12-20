@@ -94,11 +94,9 @@ export const adventureConfig = {
   archetypes: unionOf("archetypes"),
   /** Union of every tone across all genres. */
   tones: unionOf("tones"),
-  scales: [
-    "One-Shot (Single Session)",
-    "Short Arc (2-3 Sessions)",
-    "Campaign Arc (4-6 Sessions)",
-  ],
+  // No one-shot: single sessions belong to the One-Shot Adventure Builder.
+  // Older one-shot adventures still resolve through adventure-scale.ts.
+  scales: ["Short Arc (2-3 Sessions)", "Campaign Arc (4-6 Sessions)"],
   /** Which archetypes suit each genre. */
   archetypesByGenre: byGenre("archetypes"),
   /** Which tones suit each genre. */

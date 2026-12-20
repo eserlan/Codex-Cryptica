@@ -15,7 +15,10 @@ import { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import type { AdventureGenerationService } from "#lib/stores/oracle/adventure-generation.svelte.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
-import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
+import {
+  SOLO_SAVE_INDEX_KEY,
+  SoloAdventureSaveStore,
+} from "./solo-adventure-saves.js";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 import {
@@ -225,11 +228,16 @@ function createHarness(
   );
   const saveStore = new SoloAdventureSaveStore({
     storage: shared.storage,
+    durableIndex: null,
     repository,
     createVault: async () => "vault-switch",
-    hasVault: async () => true,
+    hasVault: async (id) => id === "vault-switch",
     isGuest: () => false,
   });
+  shared.storage.setItem(
+    SOLO_SAVE_INDEX_KEY,
+    JSON.stringify({ version: 1, vaultIds: ["vault-switch"] }),
+  );
   const settings: SoloAiSettingsPort = {
     apiKey: null,
     effectiveApiKey: null,
@@ -333,7 +341,9 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     });
     await waitFor(() => {
       expect(viewport.scrollTop).toBe(185);
-      expect(document.activeElement?.id).toBe("solo-composer-input");
+      expect(document.activeElement?.getAttribute("data-testid")).toBe(
+        "solo-secondary-menu-trigger",
+      );
     });
 
     expect(navigate).not.toHaveBeenCalled();

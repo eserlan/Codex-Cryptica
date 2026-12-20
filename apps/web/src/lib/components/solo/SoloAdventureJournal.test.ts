@@ -14,6 +14,10 @@ import { AdventureSessionRepository } from "#lib/services/adventure/adventure-se
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
+import {
+  SOLO_SAVE_INDEX_KEY,
+  SoloAdventureSaveStore,
+} from "./solo-adventure-saves.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 
 function createMemoryDirectory(): FileSystemDirectoryHandle {
@@ -199,16 +203,46 @@ function makeHarness(root: FileSystemDirectoryHandle) {
     setKey: vi.fn(async () => {}),
     clearKey: vi.fn(async () => {}),
   };
+  const storageMap = new Map<string, string>([
+    [
+      SOLO_SAVE_INDEX_KEY,
+      JSON.stringify({
+        version: 1,
+        vaultIds: ["vault-journal-ui"],
+        lastPlayed: null,
+        pendingVault: null,
+      }),
+    ],
+  ]);
+  const saveStore = new SoloAdventureSaveStore({
+    storage: {
+      getItem: (key) => storageMap.get(key) ?? null,
+      setItem: (key, value) => {
+        storageMap.set(key, value);
+      },
+      removeItem: (key) => {
+        storageMap.delete(key);
+      },
+    },
+    durableIndex: null,
+    repository,
+    isGuest: () => false,
+    hasVault: async (vaultId) => vaultId === "vault-journal-ui",
+  });
   const controller = new SoloAdventureSessionController({
     repository,
-    control: new AdventureControlCoordinator({ authority, clock }),
-    aiPolicy: policy,
+    authority,
+    coordinator: new AdventureControlCoordinator(authority, () => null),
+    saveStore,
+    policy,
     settings,
-    getHasSystemProxy: () => true,
-    idGenerator: ids,
-    clock,
-    nowIso: () => "2026-12-20T05:10:00.000Z",
+    isStorageAiEnabled: () => true,
+    isOnline: () => true,
+    requireApiKey: () => false,
+    bootstrapStorage: async () => {},
     isGuest: () => false,
+    now: () => "2026-12-20T05:10:00.000Z",
+    idGenerator: () => ids.uuid(),
   });
   return { controller, repository };
 }
@@ -267,6 +301,7 @@ describe("SoloAdventureJournal", () => {
     const viewport = screen.getByTestId("solo-session-transcript");
     viewport.scrollTop = 140;
 
+    // Open via pointer click without pre-focusing trigger so focusTrap returnFocusTarget is exercised
     await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
     const dialog = await screen.findByTestId("solo-journal-dialog");
     expect(dialog.className).toContain("inset-0");
@@ -323,14 +358,16 @@ describe("SoloAdventureJournal", () => {
         .getAttribute("aria-selected"),
     ).toBe("true");
 
-    // Close via Escape restores scrollTop and returns focus to composer
+    // Close via Escape restores scrollTop and returns focus to opener button
     await fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByTestId("solo-journal-dialog")).toBeNull();
     });
     await waitFor(() => {
       expect(viewport.scrollTop).toBe(140);
-      expect(document.activeElement?.id).toBe("solo-composer-input");
+      expect(document.activeElement).toBe(
+        screen.getByTestId("solo-journal-trigger"),
+      );
     });
 
     unmount();
@@ -348,6 +385,7 @@ describe("SoloAdventureJournal", () => {
     const view1 = render(SoloAdventureSessionView, {
       props: { controller: first.controller },
     });
+    // Open via pointer click without pre-focusing trigger so focusTrap returnFocusTarget is exercised
     await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
     await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
     expect(
@@ -386,7 +424,9 @@ describe("SoloAdventureJournal", () => {
     const view2 = render(SoloAdventureSessionView, {
       props: { controller: second.controller },
     });
-    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    const journalTrigger2 = screen.getByTestId("solo-journal-trigger");
+    journalTrigger2.focus();
+    await fireEvent.click(journalTrigger2);
     await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
     const inv = screen.getByTestId("solo-character-inventory");
     expect(inv.textContent).not.toContain("brass ferry token");
@@ -416,6 +456,7 @@ describe("SoloAdventureJournal", () => {
       },
     });
 
+    // Open via pointer click without pre-focusing trigger so focusTrap returnFocusTarget is exercised
     await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
     await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
     expect(screen.queryByTestId("solo-character-unstructured-note")).toBeNull();

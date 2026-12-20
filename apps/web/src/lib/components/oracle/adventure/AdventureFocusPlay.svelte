@@ -22,6 +22,7 @@
   import AdventureFocusScene from "./AdventureFocusScene.svelte";
   import { AdventureFocusViewport } from "./adventure-focus-viewport.svelte.js";
   import { AdventureFocusToolsState } from "./adventure-focus-tools.svelte.js";
+  import { AdventureHeaderScroll } from "./adventure-header-scroll.svelte.js";
 
   let {
     manager,
@@ -68,6 +69,42 @@
     activeVaultId: vault.activeVaultId,
     entities: vault.entities,
     theme: themeStore.worldThemeId,
+  }));
+  let journalOpen = $state(false);
+  let sceneDetailsOpen = $state(false);
+  const urgentHeaderState = $derived(
+    manager.readOnly ||
+      manager.phase === "error" ||
+      manager.phase === "offline" ||
+      manager.phase === "package-unavailable" ||
+      Boolean(manager.errorMessage) ||
+      Boolean(manager.oocErrorMessage),
+  );
+  const contentVersion = $derived(
+    [
+      manager.transcript?.turns.length ?? 0,
+      manager.phase,
+      manager.session?.pendingRoll?.id ?? "",
+      manager.streamedNarration?.length ?? 0,
+      (manager.oocExchanges ?? manager.session?.oocExchanges ?? [])
+        .map((item) => `${item.id}:${item.status}`)
+        .join(","),
+      manager.oocGenerating ? "1" : "0",
+    ].join(":"),
+  );
+  const keyboardVersion = $derived(
+    `${viewport.keyboard.keyboardOpen ? "1" : "0"}:${viewport.keyboard.visibleHeight}:${viewport.keyboard.offsetTop}:${viewport.keyboard.inset}`,
+  );
+  const headerScroll = new AdventureHeaderScroll(() => ({
+    enabled: phone && Boolean(manager.session && manager.recap),
+    sessionId: manager.session?.id ?? null,
+    forceVisible: urgentHeaderState || tools.open || journalOpen,
+    paused: sceneDetailsOpen || artworkLightbox.show,
+    hasOpenOverlay: () =>
+      viewport.hasNestedModal() ||
+      Boolean(focusElement?.querySelector('[role="menu"]')),
+    contentVersion,
+    keyboardVersion,
   }));
   function handleSurfaceKeydown(event: KeyboardEvent): void {
     if (
@@ -150,6 +187,13 @@
     controls={adventureControls}
     {fullscreenControl}
     {management}
+    collapsed={headerScroll.collapsed}
+    animating={headerScroll.animating}
+    collapseHeightStyle={headerScroll.heightStyle}
+    bind:collapseWrapElement={headerScroll.collapseWrapElement}
+    bind:headerElement={headerScroll.headerElement}
+    onHeaderFocusIn={headerScroll.handleHeaderFocusIn}
+    onJournalOpenChange={(open) => (journalOpen = open)}
     {onReturnToSolo}
     {returningToSolo}
   />
@@ -158,6 +202,7 @@
     {manager}
     {artwork}
     sceneDetailsMaxHeightPx={viewport.sceneDetailsMaxHeightPx}
+    onDetailsToggle={(open) => (sceneDetailsOpen = open)}
   />
 
   <div class="flex min-h-0 flex-1 flex-col @4xl:flex-row">
@@ -169,6 +214,8 @@
       {focusElement}
       keyboardOpen={viewport.keyboard.keyboardOpen}
       onPromoteToVault={onOpenPromoteToVault}
+      onViewportElement={(element) => (headerScroll.viewportElement = element)}
+      onProgrammaticScroll={headerScroll.markProgrammaticScroll}
     />
   </div>
 

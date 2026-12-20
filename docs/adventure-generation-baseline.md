@@ -88,6 +88,31 @@ bun scripts/adventure-eval.ts --runs 10 --judge --concurrency 4 --markdown repor
    scores are consistency and GM usability; the climax often lacks what the
    objective needs (holds it in only 33–78%).
 
+## Graph-first, after #6122 and #6119 PR B1 (2026-12-20)
+
+5 runs per scale, gpt-6-luna at low effort, with the judge. Compared with the
+run straight after #6120, before the shape-check fix in #6122:
+
+| Measure                                       | after #6120     | after #6122 + B1   |
+| --------------------------------------------- | --------------- | ------------------ |
+| code-built plan (one-shot / short / campaign) | 40% / 40% / 40% | 20% / 0% / 40%     |
+| plans worded from the premise                 | not measured    | 93% (14 of 15)     |
+| score: shape fit                              | not measured    | 100%               |
+| score: choice points (mean)                   | not measured    | 1.6 / 2.3 / 2.2    |
+| score: clock slack (mean)                     | not measured    | 52% / 50% / 47%    |
+| score: routes into the climax (mean)          | not measured    | 2.0 at every scale |
+| fell back to one pass                         | 0% / 0% / 20%   | 20% / 40% / 20%    |
+| rubric overall                                | 2.8 / 2.9 / 2.7 | 2.8 / 3.2 / 2.9    |
+| climax holds the objective (judge)            | 60% / 60% / 75% | 50% / 67% / 100%   |
+
+- Fewer plans are built in code, and nearly every plan keeps the premise's own
+  conclusions, including code-built ones.
+- Every final plan has exactly two ways into the climax and no side trips.
+  The structures are valid but similar; more routes at larger scales is the
+  next lever.
+- "Fell back" swings between 0% and 40% per scale across all runs so far. From
+  this run on, the report says which stage a fallen-back run stopped at.
+
 ## Reading these numbers
 
 - 10 runs per scale is a small sample; expect swings of 20 points or so.

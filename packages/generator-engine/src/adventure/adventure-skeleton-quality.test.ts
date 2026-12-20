@@ -96,21 +96,38 @@ describe("clock-fit", () => {
     );
   });
 
-  it("repairs a long clock and a short clock by resizing it", () => {
-    const long = siege();
-    long.clock.length = shortestRouteCost(long)! * 5;
-    const a = expectRepaired(
-      long,
-      "short-arc",
-      "clock-fit",
-      "Changed the clock",
+  /** Each link's cost rank among the distinct costs. */
+  const costRanks = (s: Skeleton) => {
+    const sorted = [...new Set(s.links.map((l) => l.cost!))].sort(
+      (a, b) => a - b,
     );
-    expect(a.skeleton.clock.length).toBe(
-      fitClockLength(shortestRouteCost(long)!),
-    );
-    const tight = siege();
-    tight.clock.length = shortestRouteCost(tight)!;
-    expectRepaired(tight, "short-arc", "clock-fit", "Changed the clock");
+    return s.links.map((l) => sorted.indexOf(l.cost!));
+  };
+
+  it("repairs a long clock and a short clock by scaling the travel costs, keeping the clock (#6149)", () => {
+    for (const times of [5, 1]) {
+      const s = siege();
+      s.clock.length = shortestRouteCost(s)! * times;
+      const r = expectRepaired(
+        s,
+        "short-arc",
+        "clock-fit",
+        "Scaled the travel costs",
+      );
+      expect(r.skeleton.clock).toEqual(s.clock);
+      expect(costRanks(r.skeleton)).toEqual(costRanks(s));
+    }
+  });
+
+  it("resizes the clock when scaling would make two different costs equal", () => {
+    const s = siege();
+    s.links.forEach((l, i) => {
+      l.cost = i + 1;
+    });
+    s.clock.length = 1;
+    const r = expectRepaired(s, "short-arc", "clock-fit", "Changed the clock");
+    expect(r.skeleton.links).toEqual(s.links);
+    expect(r.skeleton.clock.length).toBe(fitClockLength(shortestRouteCost(s)!));
   });
 
   it("fits any route cost inside the band", () => {
@@ -121,11 +138,14 @@ describe("clock-fit", () => {
     }
   });
 
-  it("never changes a link's cost to fit the clock", () => {
+  it("never makes two different link costs equal to fit the clock", () => {
     const s = siege();
     s.clock.length = 500;
     const result = repairSkeleton(s, "short-arc");
-    expect(result.skeleton.links).toEqual(s.links);
+    expect(costRanks(result.skeleton)).toEqual(costRanks(s));
+    expect(new Set(result.skeleton.links.map((l) => l.cost)).size).toBe(
+      new Set(s.links.map((l) => l.cost)).size,
+    );
   });
 });
 

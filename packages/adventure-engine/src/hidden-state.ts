@@ -20,7 +20,13 @@ export {
 } from "./package-leakage";
 export {
   type PreviewLeakageContext,
+  createHiddenTextMatcher,
   detectHiddenLeakage,
   detectHiddenTextLeakage,
   revealedSecretIds,
 } from "./hidden-leakage";
+export {
+  authorisedRevealedSecretIds,
+  collectRevealedSecretTexts,
+} from "./package-secret-authorization";
+export { createSubstringMatcher } from "./adventure-json/term-matcher";

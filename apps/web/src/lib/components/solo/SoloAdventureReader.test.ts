@@ -11,9 +11,15 @@ import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-c
 import { AdventureControlAuthority } from "#lib/services/adventure/adventure-control-lease.js";
 import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
+import SoloAdventureSuggestions from "./SoloAdventureSuggestions.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
+import {
+  SOLO_SAVE_INDEX_KEY,
+  SoloAdventureSaveStore,
+} from "./solo-adventure-saves.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 
 function createMemoryDirectory(): FileSystemDirectoryHandle {
@@ -217,9 +223,36 @@ async function setupReader() {
       decisions: [],
     })),
   };
+  const storageMap = new Map<string, string>([
+    [
+      SOLO_SAVE_INDEX_KEY,
+      JSON.stringify({
+        version: 1,
+        vaultIds: ["vault-reader"],
+        lastPlayed: null,
+        pendingVault: null,
+      }),
+    ],
+  ]);
+  const saveStore = new SoloAdventureSaveStore({
+    storage: {
+      getItem: (key) => storageMap.get(key) ?? null,
+      setItem: (key, value) => {
+        storageMap.set(key, value);
+      },
+      removeItem: (key) => {
+        storageMap.delete(key);
+      },
+    },
+    durableIndex: null,
+    repository,
+    isGuest: () => false,
+    hasVault: async (vaultId) => vaultId === "vault-reader",
+  });
   const controller = new SoloAdventureSessionController({
     repository,
     authority,
+    saveStore,
     coordinator: new AdventureControlCoordinator(authority, () => null),
     generation,
     ooc,
@@ -396,14 +429,17 @@ describe("SoloAdventure reader (#6108)", () => {
       expect(scrollToSpy).not.toHaveBeenCalled();
       expect(viewport.scrollTop).toBe(120);
 
-      // Simulate 360px keyboard opening (visualViewport shrinks to 380px).
+      // Simulate 360px keyboard opening with visualViewport offsetTop shift.
       mockViewport.height = 380;
+      mockViewport.offsetTop = 24;
       resizeListener?.();
-      await waitFor(() =>
-        expect(
-          screen.getByTestId("solo-session-view").getAttribute("style"),
-        ).toContain("380px"),
-      );
+      await waitFor(() => {
+        const style =
+          screen.getByTestId("solo-session-view").getAttribute("style") ?? "";
+        expect(style).toContain("position: fixed");
+        expect(style).toContain("top: 24px");
+        expect(style).toContain("380px");
+      });
       expect(screen.queryByTestId("solo-suggestions-sheet-trigger")).toBeNull();
       await controller.destroy();
     } finally {
@@ -418,5 +454,117 @@ describe("SoloAdventure reader (#6108)", () => {
         Reflect.deleteProperty(window, "visualViewport");
       }
     }
+  });
+
+  it("moves focus to the Cancel button when a suggestion starts generation on desktop and phone", async () => {
+    const createDeferred = () => {
+      let resolve!: (value: AdventureTurnProposal) => void;
+      const promise = new Promise<AdventureTurnProposal>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    };
+
+    // Desktop path: chip unmounts on generating -> focus moves to Cancel, then input.
+    const desktop = await setupReader();
+    const firstTurn = createDeferred();
+    desktop.generation.generate.mockReturnValueOnce(firstTurn.promise);
+    const desktopView = render(SoloAdventureSessionView, {
+      controller: desktop.controller,
+    });
+
+    const chip = screen.getAllByTestId("solo-suggestion-chip")[0]!;
+    chip.focus();
+    await fireEvent.click(chip);
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-composer-cancel")).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByTestId("solo-composer-cancel"),
+      ),
+    );
+    firstTurn.resolve(
+      makeProposal("The bell tower answers once.", "Bell Pier"),
+    );
+    await waitFor(() =>
+      expect(desktop.controller.session?.turns).toHaveLength(3),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByTestId("solo-composer-input"),
+      ),
+    );
+    desktopView.unmount();
+    await desktop.controller.destroy();
+
+    // Phone path: sheet closes on pick and trigger unmounts -> focus moves to Cancel.
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("max-width: 639px"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      const phone = await setupReader();
+      const phoneTurn = createDeferred();
+      phone.generation.generate.mockReturnValueOnce(phoneTurn.promise);
+      render(SoloAdventureSessionView, { controller: phone.controller });
+
+      await fireEvent.click(
+        screen.getByTestId("solo-suggestions-sheet-trigger"),
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("solo-suggestions-sheet")).toBeTruthy(),
+      );
+      const sheetItem = screen.getAllByTestId("solo-suggestion-chip")[0]!;
+      await fireEvent.click(sheetItem);
+      await waitFor(() =>
+        expect(screen.queryByTestId("solo-suggestions-sheet")).toBeNull(),
+      );
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByTestId("solo-composer-cancel"),
+        ),
+      );
+      phoneTurn.resolve(makeProposal("Mist parts at the gate.", "Gatehouse"));
+      await waitFor(() =>
+        expect(phone.controller.session?.turns).toHaveLength(3),
+      );
+      await phone.controller.destroy();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
+
+  it("synchronizes artwork catalogue when adventureArtwork flag flips false to true while mounted", async () => {
+    const getSpy = vi
+      .spyOn(defaultArtworkCatalogue, "get")
+      .mockResolvedValue([]);
+    vi.spyOn(defaultArtworkCatalogue, "peek").mockReturnValue(null);
+    featureFlags.setOverride("adventureArtwork", false);
+    try {
+      const { controller } = await setupReader();
+      render(SoloAdventureSessionView, { controller });
+      expect(getSpy).not.toHaveBeenCalled();
+
+      featureFlags.setOverride("adventureArtwork", true);
+      await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+      await controller.destroy();
+    } finally {
+      featureFlags.setOverride("adventureArtwork", false);
+    }
+  });
+
+  it("renders duplicate suggestion strings without duplicate Svelte keys", () => {
+    render(SoloAdventureSuggestions, {
+      suggestions: ["Check the lock", "Check the lock", "Hail the watch"],
+      disabled: false,
+      visible: true,
+      phone: false,
+      onSelect: vi.fn(),
+    });
+    expect(screen.getAllByTestId("solo-suggestion-chip")).toHaveLength(3);
   });
 });

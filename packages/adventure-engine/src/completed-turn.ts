@@ -352,7 +352,8 @@ export function applyCompletedTurn(
     candidate.provisionalFacts,
     materialized,
   );
-  syncTurnPeople(candidate, materialized, createId);
+  const peopleStep = syncTurnPeople(candidate, materialized, createId);
+  if (!peopleStep.ok) return error("conflicting-patch", peopleStep.message);
   const placeStep = applyPlaces(
     candidate,
     session,
@@ -457,7 +458,7 @@ function syncTurnPeople(
   candidate: AdventureSession,
   materialized: MaterializedTurnState,
   createId: IdFactory,
-): void {
+): { ok: true } | { ok: false; message: string } {
   const personFacts = [
     ...materialized.provisionalFacts,
     ...materialized.updatedProvisionalFacts,
@@ -470,6 +471,7 @@ function syncTurnPeople(
   if (personFacts.length > 0) {
     const ids = existingIds(candidate);
     let nextPeople = candidate.people ? [...candidate.people] : [];
+    let allocationFailed = false;
     for (const fact of personFacts) {
       const synced = syncPersonFromFact(
         nextPeople,
@@ -479,13 +481,24 @@ function syncTurnPeople(
           aliases: fact.aliases,
           visibility: fact.visibility,
         },
-        () => allocateId(ids, createId) ?? createId(),
+        () => {
+          const allocated = allocateId(ids, createId);
+          if (!allocated) {
+            allocationFailed = true;
+            return "";
+          }
+          return allocated;
+        },
       );
+      if (allocationFailed) {
+        return { ok: false, message: "id-allocation-failed" };
+      }
       nextPeople = synced.people;
     }
     if (nextPeople.length > 0) candidate.people = nextPeople;
   }
   linkActiveCharacterPeople(candidate);
+  return { ok: true };
 }
 
 function finalizeTurnDiagnostics(
