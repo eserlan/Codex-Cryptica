@@ -34,6 +34,7 @@ import {
   detectPackageTextLeakage,
 } from "../src/package-leakage";
 import {
+  createHiddenTextMatcher,
   detectHiddenTextLeakage,
   revealedSecretIds,
 } from "../src/hidden-leakage";
@@ -46,8 +47,12 @@ describe("hidden-state module contracts", () => {
       [
         "SCENARIO_IF_INVESTIGATED_SECRET_ID",
         "SCENARIO_TRUTH_SECRET_ID",
+        "authorisedRevealedSecretIds",
         "classifyHiddenLeakageFinding",
+        "collectRevealedSecretTexts",
         "constrainHiddenSecretVisibility",
+        "createHiddenTextMatcher",
+        "createSubstringMatcher",
         "detectHiddenLeakage",
         "detectHiddenTextLeakage",
         "detectPackageLeakage",
@@ -329,5 +334,62 @@ describe("hidden-state module contracts", () => {
       }),
     ).toContainEqual({ field: "root", secretId: "proposed-secret-0" });
     expect(detectHiddenTextLeakage(current, "Public view")).toEqual([]);
+  });
+
+  it("compiles a reveal-aware hidden-text matcher excluding packageProgress and committed turn reveals", () => {
+    const current = session();
+    current.hiddenState.secrets.push(
+      { id: "sec-unrevealed", text: "Vault cipher 77", status: "hidden" },
+      { id: "sec-pkg-rev", text: "Opened gate code", status: "hidden" },
+      { id: "sec-turn-rev", text: "Revealed harbor pact", status: "hidden" },
+    );
+    current.hiddenState.gmThreads.push({
+      id: "gm-1",
+      text: "Midnight ambush plan",
+      status: "hidden",
+    });
+    current.causalCommitments = [
+      {
+        id: "cc-1",
+        kind: "motive",
+        commitmentClass: "speculative-plan",
+        subject: "Captain",
+        summary: "Burn the drydock",
+        status: "committed",
+        sourceTurnId: "t-0",
+        sourceRevision: current.revision,
+      },
+    ];
+    current.packageProgress = {
+      sceneId: "scene-1",
+      revealedSecretIds: ["sec-pkg-rev"],
+    };
+    current.turns = [
+      {
+        id: "t-1",
+        sequence: 1,
+        playerAction: "Listen",
+        narration: "Heard talk.",
+        committedAt: current.updatedAt,
+        revealedSecretIds: ["sec-turn-rev"],
+        provisionalFactIds: [],
+        sourceRecordIds: [],
+      } as never,
+    ];
+
+    const matches = createHiddenTextMatcher(current, {
+      extraHiddenTexts: ["Extra secret phrase", "x", "42"],
+    });
+    expect(matches("mentions vault cipher 77")).toBe(true);
+    expect(matches("mentions midnight ambush plan")).toBe(true);
+    expect(matches("mentions burn the drydock")).toBe(true);
+    expect(matches("mentions extra secret phrase")).toBe(true);
+    expect(matches("x")).toBe(true);
+    expect(matches("extra")).toBe(false);
+    expect(matches("room 42")).toBe(true);
+    expect(matches("room 1420")).toBe(false);
+    expect(matches("mentions opened gate code")).toBe(false);
+    expect(matches("mentions revealed harbor pact")).toBe(false);
+    expect(matches("hi")).toBe(false);
   });
 });

@@ -1333,6 +1333,7 @@ function buildRenderableInput(
   rawLocations: unknown[],
   rawNpcs: unknown[],
   fallback: Partial<ResolvedAdventure>,
+  routes?: string,
 ): RenderAdventureDocumentInput {
   return {
     title,
@@ -1347,6 +1348,7 @@ function buildRenderableInput(
       parsed.primaryObjective,
       fallback.primaryObjective ?? "",
     ),
+    routes,
     hiddenTruth: readStrField(parsed.hiddenTruth) || undefined,
     midpointTurn: readStrField(parsed.midpointTurn) || undefined,
     keyLocations: parseLocationInputs(
@@ -1358,6 +1360,13 @@ function buildRenderableInput(
     climaxSetPieces: parseClimaxInputs(parsed.climaxSetPieces),
     ...readListSectionFields(parsed, fallback),
   };
+}
+
+function stagedRoutes(
+  parsed: Record<string, unknown>,
+  isStaged: boolean,
+): string | undefined {
+  return isStaged ? readStrField(parsed.routes) || undefined : undefined;
 }
 
 function resolveScenarioGraph(
@@ -1407,6 +1416,7 @@ function buildParsedAdventureOutput(
     rawLocations,
     rawNpcs,
     foundation ?? {},
+    stagedRoutes(parsed, Boolean(prebuiltGraph)),
   );
   const baseOutput = renderAdventureOutput(input);
   const adventureGraph =

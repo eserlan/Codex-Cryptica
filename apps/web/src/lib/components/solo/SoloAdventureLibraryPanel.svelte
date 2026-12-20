@@ -2,31 +2,62 @@
   import type { SoloSessionIdentity } from "./solo-adventure-eligibility.js";
   import {
     formatSoloLastPlayed,
+    SOLO_LIBRARY_PAGE_SIZE,
     type SoloSavedAdventureItem,
   } from "./solo-adventure-saves.js";
 
   let {
     items,
     missingSave = null,
+    hasMore = false,
+    loadingMore = false,
+    loadMoreError = null,
     onResume,
     onExportBackup,
     onDismissMissingSave,
     onRetryLibrary,
+    onLoadMore,
   }: {
     items: SoloSavedAdventureItem[];
     missingSave?: SoloSessionIdentity | null;
+    hasMore?: boolean;
+    loadingMore?: boolean;
+    loadMoreError?: string | null;
     onResume: (vaultId: string, sessionId: string) => void;
     onExportBackup: (vaultId: string, sessionId: string) => Promise<void>;
     onDismissMissingSave: () => void;
     onRetryLibrary: () => void;
+    onLoadMore?: () => void | Promise<void>;
   } = $props();
 
+  let visibleLimit = $state(SOLO_LIBRARY_PAGE_SIZE);
   let backingUpId = $state<string | null>(null);
   let backupNotice = $state<{
     sessionId: string;
     kind: "success" | "error";
     message: string;
   } | null>(null);
+
+  const visibleItems = $derived(items.slice(0, visibleLimit));
+  const hasHiddenLocal = $derived(items.length > visibleLimit);
+  const canShowMore = $derived(hasHiddenLocal || hasMore);
+  const loadMoreLabel = $derived(
+    loadingMore
+      ? "Loading…"
+      : loadMoreError
+        ? "Try again"
+        : "Show more adventures",
+  );
+
+  function handleShowMore(): void {
+    const hadHiddenLocal = hasHiddenLocal;
+    if (hadHiddenLocal) {
+      visibleLimit += SOLO_LIBRARY_PAGE_SIZE;
+    } else if (hasMore) {
+      visibleLimit = items.length + SOLO_LIBRARY_PAGE_SIZE;
+      void onLoadMore?.();
+    }
+  }
 
   async function handleBackup(item: SoloSavedAdventureItem): Promise<void> {
     if (backingUpId) return;
@@ -65,7 +96,7 @@
       <div class="flex flex-wrap gap-2">
         <button
           type="button"
-          class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+          class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
           onclick={onRetryLibrary}
         >
           Check again
@@ -165,10 +196,30 @@
         Saved on this device
       </h2>
       <ul class="space-y-3">
-        {#each items as item (`${item.vaultId}:${item.entry.id}`)}
+        {#each visibleItems as item (`${item.vaultId}:${item.entry.id}`)}
           {@render savedItemRow(item)}
         {/each}
       </ul>
+      {#if loadMoreError}
+        <p
+          role="alert"
+          data-testid="solo-load-more-error"
+          class="text-sm text-theme-text"
+        >
+          {loadMoreError}
+        </p>
+      {/if}
+      {#if canShowMore}
+        <button
+          type="button"
+          class="inline-flex min-h-11 items-center justify-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+          data-testid="solo-load-more-adventures"
+          disabled={loadingMore}
+          onclick={handleShowMore}
+        >
+          {loadMoreLabel}
+        </button>
+      {/if}
     </section>
   {/if}
 

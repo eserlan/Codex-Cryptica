@@ -96,6 +96,8 @@ export function buildScenarioDocumentFromStages(params: {
   options: AdventureGeneratorOptions;
   graph: AdventureScenarioGraph;
   scaleProfile?: AdventureScaleProfile;
+  /** Travel times from the structure, rendered by code (#6149). */
+  routes?: string;
 }): AdventureScenarioDocument {
   const { situation, cast, consequences, options, graph } = params;
   const profile =
@@ -142,6 +144,7 @@ export function buildScenarioDocumentFromStages(params: {
       coldOpen: text(situation.coldOpen),
       initialSituation: text(situation.initialSituation),
       primaryObjective: text(situation.primaryObjective),
+      ...(params.routes ? { routes: params.routes } : {}),
       hiddenTruth: text(situation.hiddenTruth),
       midpointTurn: text(situation.midpointTurn),
       assets: asArray(situation.assets).map((a) => {

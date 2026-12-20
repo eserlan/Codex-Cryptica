@@ -110,6 +110,8 @@ export interface AdventureLockedTruth {
   coldOpen: string;
   initialSituation: string;
   primaryObjective: string;
+  /** Every link's travel time and the fastest way to the climax, from the structure. */
+  routes?: string;
   hiddenTruth: string;
   midpointTurn: string;
   assets: Array<{

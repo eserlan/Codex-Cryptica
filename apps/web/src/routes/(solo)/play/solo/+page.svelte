@@ -38,9 +38,7 @@
   $effect(() => {
     if (isGuest) {
       untrack(() => {
-        if (controller.session) {
-          void controller.closeSession().catch(() => {});
-        }
+        void controller.enterGuestMode().catch(() => {});
       });
       return;
     }
@@ -75,6 +73,7 @@
   capabilities={controller.capabilities}
   activeTitle={controller.activeTitle}
   errorMessage={controller.loadError}
+  noticeMessage={controller.closeError}
   onRetry={() => void controller.retryBoot()}
   onExitSession={() => controller.closeSession()}
 >
@@ -82,11 +81,15 @@
     <SoloAdventureLibraryPanel
       items={controller.savedAdventures}
       missingSave={controller.missingSave}
+      hasMore={controller.hasMoreSavedAdventures}
+      loadingMore={controller.loadingMoreSavedAdventures}
+      loadMoreError={controller.loadMoreError}
       onResume={(vaultId, sessionId) =>
         void controller.openSession(vaultId, sessionId)}
       onExportBackup={handleExportBackup}
       onDismissMissingSave={() => controller.dismissMissingSave()}
       onRetryLibrary={() => void controller.retryBoot()}
+      onLoadMore={() => void controller.loadMoreSavedAdventures()}
     />
   {/snippet}
   {#snippet activeView()}
