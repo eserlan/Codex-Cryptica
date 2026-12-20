@@ -1320,6 +1320,16 @@ export class SoloAdventureSessionController {
     this.switchAttempt += 1;
   }
 
+  private async awaitRollMutationIfPending(attempt: number): Promise<void> {
+    while (
+      this.manager.rollMutationPending &&
+      attempt === this.switchAttempt &&
+      !this.disposed
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  }
+
   private async settleInFlightForSwitch(
     mode: SoloSwitchMode,
     attempt: number,
@@ -1329,10 +1339,12 @@ export class SoloAdventureSessionController {
     if (mode === "cancel") {
       this.cancel();
       await this.activeTurnTask?.catch(() => {});
+      await this.awaitRollMutationIfPending(attempt);
     } else {
       onWaitingChange?.(true);
       try {
         await this.activeTurnTask?.catch(() => {});
+        await this.awaitRollMutationIfPending(attempt);
       } finally {
         onWaitingChange?.(false);
       }
@@ -1360,6 +1372,7 @@ export class SoloAdventureSessionController {
   }
 
   private async performFullAiGmNavigate(
+    attempt: number,
     identity: SoloSessionIdentity,
     draftSnapshot: {
       draft: string;
@@ -1384,6 +1397,10 @@ export class SoloAdventureSessionController {
     this.saveStore.recordSessionOpened(live.vaultId, live.id, live.updatedAt);
     try {
       await this.manager.close();
+      if (attempt !== this.switchAttempt || this.disposed) {
+        await this.recoverAfterFailedSwitch(identity, draftSnapshot);
+        return { ok: false, cancelled: true };
+      }
       await navigate(url);
       return { ok: true, url };
     } catch {
@@ -1422,6 +1439,7 @@ export class SoloAdventureSessionController {
     if (!settled) return { ok: false, cancelled: true };
 
     return this.performFullAiGmNavigate(
+      attempt,
       identity,
       draftSnapshot,
       options.base ?? "",
@@ -1436,13 +1454,10 @@ export class SoloAdventureSessionController {
       return;
     }
 
-    const prevRevision = this.manager.session?.revision ?? -1;
-    this.recovery = null;
-    this.lastProviderError = null;
-    this.lastSaveError = null;
-    await this.manager.resolveRoll();
-    this.recordCommitIfAdvanced(prevRevision);
-    this.settlePhaseRecovery("roll");
+    await this.runTrackedTurn(
+      () => this.manager.resolveRoll(),
+      () => this.settlePhaseRecovery("roll"),
+    );
   }
 
   cancel(): void {

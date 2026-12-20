@@ -544,4 +544,72 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     const listed = await reloaded.repository.list(seed.vaultId);
     expect(listed.entries.map((e) => e.id)).toEqual([seed.id]);
   });
+
+  it("waits for rollMutationPending and cancels navigation when Stay fires during close()", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 20_000,
+      seq: 0,
+    };
+    const harness = createHarness(shared);
+    const seed = buildSeedSession();
+    await harness.repository.save(null, seed);
+    await harness.controller.openSession(seed.vaultId, seed.id);
+    harness.controller.manager.draft = "Keep this draft";
+
+    // 1. Wait mode blocks close until rollMutationPending clears
+    harness.controller.manager.rollMutationPending = true;
+    const waitNav = vi.fn();
+    let closedEarly = false;
+    const origClose = harness.controller.manager.close.bind(
+      harness.controller.manager,
+    );
+    vi.spyOn(harness.controller.manager, "close").mockImplementation(
+      async () => {
+        if (harness.controller.manager.rollMutationPending) closedEarly = true;
+        return origClose();
+      },
+    );
+
+    const waitSwitch = harness.controller.switchToFullAiGm(waitNav, {
+      mode: "wait",
+    });
+    await Promise.resolve();
+    expect(waitNav).not.toHaveBeenCalled();
+    harness.controller.manager.rollMutationPending = false;
+    const waitResult = await waitSwitch;
+    expect(closedEarly).toBe(false);
+    expect(waitResult.ok).toBe(true);
+    expect(waitNav).toHaveBeenCalledOnce();
+
+    // Reopen for cancel-during-close check
+    await harness.controller.openSession(seed.vaultId, seed.id);
+    harness.controller.manager.draft = "Still here after stay";
+
+    let resolveClose!: () => void;
+    const closePromise = new Promise<void>((resolve) => {
+      resolveClose = resolve;
+    });
+    vi.spyOn(harness.controller.manager, "close").mockImplementation(
+      async () => {
+        await closePromise;
+        return origClose();
+      },
+    );
+
+    const stayNav = vi.fn();
+    const cancelSwitch = harness.controller.switchToFullAiGm(stayNav, {
+      mode: "wait",
+    });
+    await Promise.resolve();
+    harness.controller.cancelPendingSwitch();
+    resolveClose();
+    const cancelResult = await cancelSwitch;
+    expect(cancelResult).toEqual({ ok: false, cancelled: true });
+    expect(stayNav).not.toHaveBeenCalled();
+    expect(harness.controller.session?.id).toBe(seed.id);
+    expect(harness.controller.manager.draft).toBe("Still here after stay");
+  });
 });
