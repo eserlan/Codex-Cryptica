@@ -126,7 +126,7 @@ function buildSanitizedCustodySession(
     ...session,
     visibleState: {
       ...session.visibleState,
-      knownFacts: view.factsHere.map((fact) => ({
+      knownFacts: view.knownFacts.map((fact) => ({
         id: fact.id,
         text: fact.text,
         source: "provisional" as const,

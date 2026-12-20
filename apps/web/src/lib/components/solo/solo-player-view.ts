@@ -141,6 +141,7 @@ export interface SoloPlayerView {
   oocExchanges: SoloPlayerOocExchange[];
   knownPeople: SoloPlayerPerson[];
   knownPlaces: SoloPlayerPlace[];
+  knownFacts: Array<{ id: string; text: string }>;
   factsHere: Array<{ id: string; text: string }>;
   activeCharactersHere: Array<{ id: string; text: string }>;
   objectives: Array<{ id: string; text: string }>;
@@ -1043,6 +1044,7 @@ export function deriveSoloPlayerView(
     oocExchanges: projectOocExchanges(session, guard),
     knownPeople,
     knownPlaces,
+    knownFacts: projectStateFacts(session.visibleState.knownFacts, guard),
     factsHere: projectStateFacts(recap.knownFacts, guard),
     activeCharactersHere: projectStateFacts(recap.activeCharacters, guard),
     objectives: projectStateFacts(recap.objectives, guard),

@@ -242,6 +242,47 @@ describe("solo-player-journal", () => {
     expect(lost.character.inventory).toEqual([]);
   });
 
+  it("retains carried items from place-bound custody facts after moving elsewhere", () => {
+    const base = buildJournalSession();
+    const movedSession: AdventureSession = {
+      ...base,
+      places: [
+        {
+          id: "place-lantern-market",
+          name: "Lantern Market",
+          aliases: [],
+          firstSeenTurnId: "turn-1",
+          lastSeenTurnId: "turn-1",
+        },
+        {
+          id: "place-pier",
+          name: "Stone Pier",
+          aliases: [],
+          firstSeenTurnId: "turn-1",
+          lastSeenTurnId: "turn-1",
+        },
+      ],
+      currentPlaceId: "place-pier",
+      visibleState: {
+        ...base.visibleState,
+        knownFacts: [
+          {
+            id: "fact-token-elsewhere",
+            text: "Mara carries the brass ferry token.",
+            source: "provisional",
+            placeId: "place-lantern-market",
+          },
+        ],
+      },
+    };
+    const view = deriveSoloPlayerView({ session: movedSession });
+    expect(view.factsHere).toEqual([]);
+    const journal = deriveSoloPlayerJournal({ session: movedSession, view });
+    expect(journal.character.inventory.map((i) => i.name)).toContain(
+      "brass ferry token",
+    );
+  });
+
   it("attaches only player-visible linked facts to known people", () => {
     const base = buildJournalSession();
     const orin = base.people?.[0];
