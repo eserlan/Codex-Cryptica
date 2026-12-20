@@ -7,6 +7,7 @@
   import SoloAdventureShell from "#lib/components/solo/SoloAdventureShell.svelte";
   import SoloAdventureLibraryPanel from "#lib/components/solo/SoloAdventureLibraryPanel.svelte";
   import SoloAdventureSessionView from "#lib/components/solo/SoloAdventureSessionView.svelte";
+  import SoloAdventureStartForm from "#lib/components/solo/SoloAdventureStartForm.svelte";
   import { downloadSoloBackupFile } from "#lib/components/solo/solo-adventure-saves.js";
   import { SoloAdventureSessionController } from "#lib/components/solo/solo-adventure-session.svelte.js";
   import { parseSoloSessionIdentity } from "#lib/components/solo/solo-adventure-eligibility.js";
@@ -74,9 +75,14 @@
   activeTitle={controller.activeTitle}
   errorMessage={controller.loadError}
   noticeMessage={controller.closeError}
+  showStartForm={controller.startViewOpen}
+  onCloseStartForm={() => controller.closeStartForm()}
   onRetry={() => void controller.retryBoot()}
   onExitSession={() => controller.closeSession()}
 >
+  {#snippet startView()}
+    <SoloAdventureStartForm {controller} />
+  {/snippet}
   {#snippet libraryFooter()}
     <SoloAdventureLibraryPanel
       items={controller.savedAdventures}

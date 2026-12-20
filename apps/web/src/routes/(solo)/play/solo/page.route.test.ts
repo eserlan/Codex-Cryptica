@@ -179,16 +179,18 @@ describe("(solo)/play/solo route", () => {
     await waitFor(() => expect(themeMock.init).toHaveBeenCalledOnce());
   });
 
-  it("renders the empty solo library with basePath-aware Play link after boot", async () => {
+  it("renders the solo library menu with Start and Surprise me and basePath-aware Play link after boot", async () => {
     basePathState.value = "/codex";
     render(SoloPage);
     await waitFor(() =>
-      expect(screen.getByTestId("solo-adventure-empty")).toBeTruthy(),
+      expect(screen.getByTestId("solo-adventure-menu")).toBeTruthy(),
     );
     expect(screen.getByTestId("solo-back-to-play").getAttribute("href")).toBe(
       "/codex/play",
     );
-    expect(screen.queryByTestId("solo-adventure-menu")).toBeNull();
+    expect(screen.getByTestId("solo-action-start-new")).toBeTruthy();
+    expect(screen.getByTestId("solo-action-surprise-me")).toBeTruthy();
+    expect(screen.queryByTestId("solo-adventure-empty")).toBeNull();
   });
 
   it("blocks guest sessions without touching storage and returns to guest vault when available", async () => {
