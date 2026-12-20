@@ -138,10 +138,12 @@ export function resolveAdventureScaleProfile(
   ) {
     return ADVENTURE_SCALE_PROFILES["campaign-arc"];
   }
-  if (normalized.includes("short") || normalized.includes("2-3")) {
-    return ADVENTURE_SCALE_PROFILES["short-arc"];
+  if (/one[- ]?shot|single|\b1 session/.test(normalized)) {
+    return ADVENTURE_SCALE_PROFILES["one-shot"];
   }
-  return ADVENTURE_SCALE_PROFILES["one-shot"];
+  // Short Arc is the default: the picker no longer offers a one-shot, which
+  // is the One-Shot Adventure Builder's job, but older ones still resolve.
+  return ADVENTURE_SCALE_PROFILES["short-arc"];
 }
 
 /**

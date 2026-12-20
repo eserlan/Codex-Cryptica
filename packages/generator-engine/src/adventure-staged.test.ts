@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   adventureStatsLog,
   assembleAdventure,
-  checkCast,
-  checkConsequences,
+  checkCast as checkCastAt,
+  checkConsequences as checkConsequencesAt,
   checkSituation,
   generateAdventureStaged,
   sameName,
@@ -311,6 +311,29 @@ const lastOf = (
   sent: { stage: number; message: string; settings?: unknown }[],
   stage: number,
 ) => sent.filter((s) => s.stage === stage).at(-1)!;
+
+/**
+ * The stage checks were written against the one-shot counts. The staged
+ * route always passes the scale, and an omitted scale now means Short Arc,
+ * so these unit tests name the one-shot profile unless they pass another.
+ */
+const ONE_SHOT_PROFILE = resolveAdventureScaleProfile(
+  "One-Shot (Single Session)",
+);
+const checkCast = (
+  ...[d, situation, avoid, profile = ONE_SHOT_PROFILE, ...rest]: Parameters<
+    typeof checkCastAt
+  >
+) => checkCastAt(d, situation, avoid, profile, ...rest);
+const checkConsequences = (
+  ...[
+    d,
+    established,
+    assembled,
+    profile = ONE_SHOT_PROFILE,
+    ...rest
+  ]: Parameters<typeof checkConsequencesAt>
+) => checkConsequencesAt(d, established, assembled, profile, ...rest);
 
 const OPTIONS: AdventureGeneratorOptions = {
   themeId: "fantasy",

@@ -55,13 +55,24 @@ describe("resolveAdventureScaleProfile", () => {
     expect(campaign.minDistinctAgendas).toBe(3);
   });
 
-  it("defaults safely to one-shot when scale is omitted or unknown", () => {
+  it("defaults to Short Arc when scale is omitted or unknown, now the picker offers no one-shot", () => {
     expect(resolveAdventureScaleProfile()).toEqual(
-      ADVENTURE_SCALE_PROFILES["one-shot"],
+      ADVENTURE_SCALE_PROFILES["short-arc"],
     );
     expect(resolveAdventureScaleProfile("Unknown Scale")).toEqual(
-      ADVENTURE_SCALE_PROFILES["one-shot"],
+      ADVENTURE_SCALE_PROFILES["short-arc"],
     );
+  });
+
+  it("still resolves older one-shot labels to the one-shot profile", () => {
+    for (const label of [
+      "One-Shot (Single Session)",
+      "One-Shot (1 Session)",
+      "one shot",
+      "a single session",
+    ]) {
+      expect(resolveAdventureScaleProfile(label).id).toBe("one-shot");
+    }
   });
 });
 
