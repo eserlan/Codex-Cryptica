@@ -295,32 +295,10 @@ function fixObjectiveClues(
 function fixShapeLabel(s: Skeleton, changes: string[]): void {
   const matches = matchingShapes(shapeFingerprint(s), locationNodes(s).length);
   if (matches.length !== 1 || matches[0] === s.shape) return;
-  if (matches[0] === "race" && !hasFastDirectRaceRoute(s)) return;
   changes.push(
     `Renamed the shape from ${s.shape} to ${matches[0]}, which is what its links make.`,
   );
   s.shape = matches[0]!;
-}
-
-/** Race requires its direct route to beat the one-link-at-a-time chain. */
-function hasFastDirectRaceRoute(s: Skeleton): boolean {
-  const places = locationNodes(s).length;
-  const direct = s.links.find(
-    (link) => link.from === "n1" && link.to === `n${places}`,
-  );
-  if (!direct || !hasValidCost(direct) || direct.cost === undefined)
-    return false;
-  const directCost = direct.cost;
-  let chainCost = 0;
-  for (let index = 1; index < places; index++) {
-    const link = s.links.find(
-      (candidate) =>
-        candidate.from === `n${index}` && candidate.to === `n${index + 1}`,
-    );
-    if (!link || !hasValidCost(link) || link.cost === undefined) return false;
-    chainCost += link.cost;
-  }
-  return directCost < chainCost;
 }
 
 const FIXERS: Partial<Record<SkeletonProblemCode, Fixer>> = {

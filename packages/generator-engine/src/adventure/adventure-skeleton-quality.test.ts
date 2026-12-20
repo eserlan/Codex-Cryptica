@@ -371,19 +371,6 @@ describe("shape-mismatch repair", () => {
     expect(result.skeleton.links).toEqual(s.links);
   });
 
-  it("refuses to rename a race when the direct route costs more than its chain", () => {
-    const s = make("loop", "short-arc", 4);
-    s.clock.length = 6;
-    for (const link of s.links) delete link.twoWay;
-    s.links.find((link) => link.from === "n1" && link.to === "n4")!.cost = 9;
-    for (const link of s.links) {
-      if (Number(link.to.slice(1)) === Number(link.from.slice(1)) + 1) {
-        link.cost = 1;
-      }
-    }
-    expectRefused(s, "short-arc", "shape-mismatch");
-  });
-
   it("renames every shape declared over another shape's links back to that shape", () => {
     for (const built of ["siege", "heist", "funnel", "clue-web"] as const) {
       const s = { ...make(built, "campaign-arc", 5), shape: "loop" as const };
