@@ -46,6 +46,13 @@ export const STRUCTURE_STAGE_MODEL: StageModelSettings = {
   modelKeyOverride: "luna-fast",
 };
 
+/**
+ * The situation is written first, so a deadline it states ("before the sixth
+ * bell", "within three days") is already promised to the reader (#6149).
+ */
+export const CLOCK_FROM_DEADLINE_RULE =
+  'If the situation states a deadline as a count ("before the sixth bell", "within three days"), the clock is that count in that unit: "length" 6 and "unit" "bells", or 3 and "days". Fit the link costs to it rather than changing it. If it states no count, use its unit if it names one, otherwise days, hours or watches, and choose the length';
+
 export interface StructureOutcome {
   skeleton: Skeleton;
   /** "built" means code built the skeleton from a shape after the model's failed. */
@@ -113,7 +120,7 @@ Rules:
 - A link may be locked ("gatedBy" a clue id). The clue that opens it must be findable before that link, never behind it.
 - "conclusions": ${profile.id === "campaign-arc" ? 3 : 2} things the party can work out. Each is supported by at least ${need} clues at ${need} different places.
 - At least two clues, at different places and supporting different conclusions, set "foreshadowsMidpoint": true. The midpoint is set off by a clue, a conclusion or an action, never by arriving somewhere.
-${objectiveNeedsFind(situation) ? `${FIND_BEAT_RULE}\n` : ""}- Use the clock's unit named in the situation if it has one; otherwise days, hours or watches.
+${objectiveNeedsFind(situation) ? `${FIND_BEAT_RULE}\n` : ""}- ${CLOCK_FROM_DEADLINE_RULE}
 
 Return ONLY a JSON object with exactly these fields, and no others:
 ${schemaText()}`;

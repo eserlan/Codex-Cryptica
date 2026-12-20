@@ -28,6 +28,8 @@ import {
   OBSERVABLE_TURN_RULE,
 } from "./adventure/adventure-writing-rules";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
+import { CLOCK_FROM_DEADLINE_RULE } from "./adventure/adventure-structure-stage";
+import { travelCostLabel } from "./adventure/adventure-scenario-graph";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -2023,6 +2025,15 @@ describe("structure before prose (#6099)", () => {
     expect(structureStats(stats)!.score.choicePoints).toBeGreaterThan(0);
   });
 
+  it("tells the structure stage that a deadline the situation states is the clock (#6149)", async () => {
+    const { sent } = await run();
+    const message = lastOf(sent, 0).message;
+    expect(message).toContain(CLOCK_FROM_DEADLINE_RULE);
+    expect(message).not.toContain(
+      "Use the clock's unit named in the situation",
+    );
+  });
+
   it("sends the structure model settings with that call only", async () => {
     const { sent } = await run();
     expect(lastOf(sent, 0).settings).toEqual({
@@ -2330,6 +2341,13 @@ describe("structure before prose (#6099)", () => {
     const days = { ...skeleton, clock: { unit: "days", length: 6 } };
     expect(routesLine(days, names)).toContain("Ferry Causeway, 1 day;");
     expect(routesLine(days, names)).toContain("Weir Mill: 3 days.");
+    // "watches" is one "watch", not "watche" (seen in the #6149 eval).
+    const watches = { ...skeleton, clock: { unit: "watches", length: 6 } };
+    expect(routesLine(watches, names)).toContain("Ferry Causeway, 1 watch;");
+    expect(routesLine(watches, names)).toContain("Weir Mill: 3 watches.");
+    expect(travelCostLabel(1, "hours")).toBe("1 hour");
+    expect(travelCostLabel(1, "bells")).toBe("1 bell");
+    expect(travelCostLabel(2, "watches")).toBe("2 watches");
   });
 
   it("keeps the skeleton's links and travel costs on the Adventure Canvas", async () => {
