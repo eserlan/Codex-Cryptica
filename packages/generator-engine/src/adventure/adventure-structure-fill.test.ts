@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
-import { validateSkeleton, type Skeleton } from "./adventure-skeleton";
+import type { AdventurePlan } from "./adventure-plan";
+import { validateSkeleton } from "./adventure-skeleton";
 import { locationNodes } from "./adventure-skeleton-graph";
 import {
   buildFillCandidates,
@@ -11,8 +12,9 @@ import {
 
 const CAMPAIGN = resolveAdventureScaleProfile("Campaign Arc (4-6 Sessions)");
 
-/** A complete reply for the chosen plan: a line for every place and conclusion. */
-function replyFor(plan: Skeleton, letter: string, extra: object = {}) {
+/** A complete reply for the chosen plan: a line for every place, conclusion and faction. */
+function replyFor(chosen: AdventurePlan, letter: string, extra: object = {}) {
+  const plan = chosen.skeleton;
   return JSON.stringify({
     plan: letter,
     places: Object.fromEntries(
@@ -23,6 +25,9 @@ function replyFor(plan: Skeleton, letter: string, extra: object = {}) {
     ),
     conclusions: Object.fromEntries(
       plan.conclusions.map((k) => [k.id, `the abbess forged ${k.id}`]),
+    ),
+    factions: Object.fromEntries(
+      chosen.factions.map((f) => [f.id, `the ${f.stance} order of the abbey`]),
     ),
     objectiveNeeds: "the abbey's true charter",
     midpointAction:
@@ -35,15 +40,18 @@ describe("buildFillCandidates", () => {
   it("builds three valid plans with different shapes, the same for the same seed", () => {
     const plans = buildFillCandidates(CAMPAIGN, seeded(4), 0);
     expect(plans).toHaveLength(3);
-    expect(new Set(plans.map((p) => p.shape)).size).toBe(3);
-    for (const p of plans) expect(validateSkeleton(p, CAMPAIGN)).toEqual([]);
+    expect(new Set(plans.map((p) => p.skeleton.shape)).size).toBe(3);
+    for (const p of plans) {
+      expect(validateSkeleton(p.skeleton, CAMPAIGN)).toEqual([]);
+      expect(p.npcs.length).toBeGreaterThan(0);
+    }
     expect(buildFillCandidates(CAMPAIGN, seeded(4), 0)).toEqual(plans);
   });
 
   it("gives every plan at least the places the assets need", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       for (const p of buildFillCandidates(CAMPAIGN, seeded(seed), 6)) {
-        expect(locationNodes(p).length).toBeGreaterThanOrEqual(6);
+        expect(locationNodes(p.skeleton).length).toBeGreaterThanOrEqual(6);
       }
     }
   });
@@ -53,22 +61,34 @@ describe("readFill", () => {
   const plans = buildFillCandidates(CAMPAIGN, seeded(2), 0);
 
   it("puts the words on the chosen plan and keeps its links", () => {
-    const { skeleton, problems } = readFill(replyFor(plans[1]!, "B"), plans);
+    const { skeleton, plan, problems } = readFill(
+      replyFor(plans[1]!, "B"),
+      plans,
+    );
     expect(problems).toEqual([]);
-    expect(skeleton!.links).toEqual(plans[1]!.links);
-    expect(skeleton!.shape).toBe(plans[1]!.shape);
+    expect(skeleton!.links).toEqual(plans[1]!.skeleton.links);
+    expect(skeleton!.shape).toBe(plans[1]!.skeleton.shape);
+    // The factions are worded; the people stay as code placed them.
+    expect(plan!.factions[0]!.brief).toBe(
+      `the ${plans[1]!.factions[0]!.stance} order of the abbey`,
+    );
+    expect(plan!.npcs).toEqual(plans[1]!.npcs);
     expect(skeleton!.nodes[0]!.purpose).toBe("the n1 of the drowned abbey");
     expect(skeleton!.conclusions[0]!.statement).toBe("the abbess forged k1");
     expect(skeleton!.climax.objectiveNeeds).toBe("the abbey's true charter");
   });
 
   it("lists what is missing and keeps code wording in those slots", () => {
-    const plan = plans[0]!;
-    const reply = JSON.parse(replyFor(plan, "A"));
+    const plan = plans[0]!.skeleton;
+    const reply = JSON.parse(replyFor(plans[0]!, "A"));
     delete reply.places.n1;
+    delete reply.factions.f2;
     reply.objectiveNeeds = "";
-    const { skeleton, problems } = readFill(JSON.stringify(reply), plans);
+    const read = readFill(JSON.stringify(reply), plans);
+    const { skeleton, problems } = read;
     expect(problems).toContain('"places" has no line for n1');
+    expect(problems).toContain('"factions" has no line for f2');
+    expect(read.plan!.factions[1]!.brief).toBeUndefined();
     expect(problems).toContain('"objectiveNeeds" is empty');
     expect(skeleton!.nodes[0]!.purpose).toBe(plan.nodes[0]!.purpose);
     expect(skeleton!.climax.objectiveNeeds).toBe(plan.climax.objectiveNeeds);
@@ -116,7 +136,9 @@ describe("runFillStage", () => {
     expect(messages[0]).toContain("must point at the midpoint turn");
     expect(out).toMatchObject({ premiseText: true, retried: false });
     expect(out.validBeforeRepair).toBe(true);
-    expect(out.skeleton.links).toEqual(plan.links);
+    expect(out.skeleton.links).toEqual(plan.skeleton.links);
+    expect(out.plan.npcs).toEqual(plan.npcs);
+    expect(messages[0]).toContain('"factions"');
   });
 
   it("asks again naming what was missing, then accepts the complete reply", async () => {
@@ -139,7 +161,8 @@ describe("runFillStage", () => {
     const out = await runFillStage(input(async () => "not json"));
     expect(out).toMatchObject({ premiseText: false, retried: true });
     expect(out.validBeforeRepair).toBe(false);
-    expect(out.skeleton).toEqual(candidates()[0]);
+    expect(out.skeleton).toEqual(candidates()[0]!.skeleton);
+    expect(out.plan).toEqual(candidates()[0]);
   });
 
   it("keeps the best partial reply over code wording", async () => {
@@ -149,7 +172,7 @@ describe("runFillStage", () => {
     );
     expect(out.premiseText).toBe(true);
     expect(out.validBeforeRepair).toBe(false);
-    expect(out.skeleton.links).toEqual(plan.links);
+    expect(out.skeleton.links).toEqual(plan.skeleton.links);
     expect(out.skeleton.nodes[0]!.purpose).toBe("the n1 of the drowned abbey");
   });
 
@@ -161,7 +184,7 @@ describe("runFillStage", () => {
         calls += 1;
         if (calls === 1) {
           const reply = JSON.parse(replyFor(plan, "B"));
-          delete reply.conclusions[plan.conclusions[0]!.id];
+          delete reply.conclusions[plan.skeleton.conclusions[0]!.id];
           return JSON.stringify(reply);
         }
         return JSON.stringify({ plan: "B", places: {}, conclusions: {} });
@@ -178,7 +201,9 @@ describe("runFillStage", () => {
       input(async () =>
         JSON.stringify({
           plan: "A",
-          places: { [locationNodes(plan)[0]!.id]: "the drowned abbey" },
+          places: {
+            [locationNodes(plan.skeleton)[0]!.id]: "the drowned abbey",
+          },
           conclusions: {},
           objectiveNeeds: "",
           midpointAction: "",
@@ -207,7 +232,7 @@ describe("runFillStage", () => {
       validBeforeRepair: false,
       retried: true,
     });
-    expect(out.skeleton).toEqual(plan);
+    expect(out.skeleton).toEqual(plan.skeleton);
   });
 
   it("stops when cancelled", async () => {

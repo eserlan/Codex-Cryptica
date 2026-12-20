@@ -28,8 +28,13 @@ export type SlotNames = ReadonlyMap<string, string>;
 
 /** Names the cast gave each slot, read from the `slot` field of its entries. */
 export function slotNames(cast: Json): Map<string, string> {
+  return namesBySlot(cast.keyLocations);
+}
+
+/** The first name given to each slot in a list of entries with "slot" and "name". */
+export function namesBySlot(list: unknown): Map<string, string> {
   const names = new Map<string, string>();
-  for (const entry of asArray(cast.keyLocations)) {
+  for (const entry of asArray(list)) {
     const e = asRecord(entry);
     const slot = text(e.slot);
     const name = text(e.name);

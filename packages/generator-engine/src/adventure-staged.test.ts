@@ -1,4 +1,5 @@
 import { asArray, asRecord } from "./llm-response-utils";
+import { seeded } from "./business-test-helpers";
 import { describe, expect, it } from "vitest";
 import {
   adventureStatsLog,
@@ -348,7 +349,11 @@ const OPTIONS: AdventureGeneratorOptions = {
 async function run(
   model = fakeModel(),
   options: AdventureGeneratorOptions = OPTIONS,
-  extra: { signal?: AbortSignal; structureMode?: "design" | "fill" } = {},
+  extra: {
+    signal?: AbortSignal;
+    structureMode?: "design" | "fill";
+    rng?: () => number;
+  } = {},
 ) {
   const progress: StagedProgressStep[][] = [];
   let stats: AdventureStagedStats | undefined;
@@ -2213,6 +2218,11 @@ describe("structure before prose (#6099)", () => {
     conclusions: Object.fromEntries(
       [1, 2, 3, 4].map((i) => [`k${i}`, `the miller took tithe ${i}`]),
     ),
+    factions: {
+      f1: "the toll guild",
+      f2: "the ferry folk",
+      f3: "the magistrate",
+    },
     objectiveNeeds: "the lantern's true wick",
     midpointAction: "the ford floods",
   };
@@ -2226,6 +2236,11 @@ describe("structure before prose (#6099)", () => {
     expect(result).not.toBeNull();
     expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
     expect(lastOf(sent, 0).message).toContain("PLAN A:");
+    // The cast is told the plan's factions and people, keyed to ids.
+    const castMessage = lastOf(sent, 2).message;
+    expect(castMessage).toContain("PEOPLE (fixed by code");
+    expect(castMessage).toContain("- p1: the antagonist, of f1");
+    expect(castMessage).toContain("the toll guild");
     expect(structureStats(stats)).toMatchObject({
       source: "filled",
       validBeforeRepair: true,
@@ -2235,6 +2250,63 @@ describe("structure before prose (#6099)", () => {
     });
     expect(stats!.outcome).toBe("staged");
   });
+
+  it.each([1, 2, 3, 5, 8, 13])(
+    "places and opposes the plan's people in fill mode from the cast's slots (#6147), seed %i",
+    async (SEED) => {
+      const pool = ["Oren Pell", "Mira Tallow", "Sera Rook", "Tam Hollis"];
+      const placeOf = Object.fromEntries(
+        Object.entries(SLOTS).map(([name, slot]) => [slot, name]),
+      );
+      const people: { id: string; role: string; home: string }[] = [];
+      const model = fakeModel({ 0: [FILL_REPLY] });
+      const complete = async (system: string, message: string, s?: unknown) => {
+        if (!message.includes("STAGE 2 OF 3")) {
+          return model.complete(system, message, s as never);
+        }
+        model.sent.push({ stage: 2, message });
+        people.length = 0;
+        for (const m of message.matchAll(
+          /^- (p\d+): (the party's \w+|the \w+|an \w+)[^,]*, of f\d, met at place slot (n\d+)/gm,
+        )) {
+          people.push({ id: m[1]!, role: m[2]!, home: m[3]! });
+        }
+        return JSON.stringify({
+          ...CAST,
+          npcs: people.map((p, i) => ({
+            ...npc(pool[i]!),
+            // One dilemma, as the cast check asks for, and no more.
+            ...(i > 0 ? { dilemma: "" } : {}),
+            slot: p.id,
+            operatesAt: "",
+            opposes: "",
+          })),
+        });
+      };
+      const { sent } = await run({ complete, sent: model.sent }, ONE_SHOT, {
+        structureMode: "fill",
+        rng: seeded(SEED),
+      });
+      // The stub's later stages do not fit every plan, so check the cast the
+      // consequences stage was given rather than the finished adventure.
+      expect(people.length).toBeGreaterThanOrEqual(2);
+      // The established cast the next stage sees has code-written places and opponents.
+      const message = lastOf(sent, 3).message;
+      const json = message.slice(
+        message.indexOf("{", message.indexOf("Established in earlier stages")),
+        message.indexOf("\n\nWrite "),
+      );
+      const npcs = (JSON.parse(json) as { npcs: Json[] }).npcs;
+      const bySlot = (id: string) => npcs.find((e) => e.slot === id)!;
+      const antagonist = people.find((p) => p.role === "the antagonist")!;
+      const ally = people.find((p) => p.role === "the party's ally")!;
+      for (const p of people) {
+        expect(bySlot(p.id).operatesAt).toBe(placeOf[p.home]);
+      }
+      expect(bySlot(antagonist.id).opposes).toBe(bySlot(ally.id).name);
+      expect(bySlot(ally.id).opposes).toBe(bySlot(antagonist.id).name);
+    },
+  );
 
   it("uses a code-worded plan in fill mode when no reply can be read", async () => {
     const { result, stats, sent } = await run(

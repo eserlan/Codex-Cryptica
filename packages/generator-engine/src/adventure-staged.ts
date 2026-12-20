@@ -70,6 +70,13 @@ import {
   unfilledSlots,
 } from "./adventure/adventure-structure-slots";
 import { discoveryBodyWithPlaces } from "./adventure/adventure-discovery-line";
+import type { AdventurePlan } from "./adventure/adventure-plan";
+import type { AdventurePrepMode } from "./adventure/adventure-scenario-types";
+import {
+  applyPlanToCast,
+  castPeopleBlock,
+  checkCastPeople,
+} from "./adventure/adventure-plan-cast";
 import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
 import {
   type SkeletonScore,
@@ -327,12 +334,91 @@ interface StructureInput {
   rng: Rng;
 }
 
+interface CastInput {
+  prompt: AdventurePrompt;
+  prefix: string;
+  contract: Json;
+  profile: AdventureScaleProfile;
+  prepMode: AdventurePrepMode;
+  avoid: string[];
+  skeleton: Skeleton;
+  plan: AdventurePlan | undefined;
+}
+
+/**
+ * The cast stage: one place per slot, and one person per plan slot when
+ * there is a plan. Null when the stage is unusable or a place slot is unnamed.
+ */
+async function runCast(
+  deps: AdventureStagedDeps,
+  run: StagedRunState,
+  input: CastInput,
+): Promise<Json | null> {
+  const { prompt, prefix, contract, profile, prepMode, avoid, skeleton, plan } =
+    input;
+  const counts: CastCounts = {
+    locations: locationNodes(skeleton).length,
+    // A plan fixes its people; otherwise the scale's target.
+    npcs:
+      plan?.npcs.length ??
+      clampRange(
+        Math.max(
+          profile.npcs.target,
+          skeleton.nodes.length - locationNodes(skeleton).length,
+        ),
+        profile.npcs.min,
+        profile.npcs.max,
+      ),
+  };
+  const cast = await runStage(
+    deps,
+    run,
+    "cast",
+    run.system,
+    castMessage(
+      prompt,
+      prefix,
+      contract,
+      counts,
+      profile,
+      prepMode,
+      castStructureBlock(skeleton) + (plan ? castPeopleBlock(plan) : ""),
+    ),
+    (raw) => {
+      const d = withPlanPeople(raw, plan);
+      const found = checkCast(
+        applyStructureToCast(d, skeleton),
+        contract,
+        avoid,
+        profile,
+        prepMode,
+      );
+      return {
+        hard: found.hard,
+        soft: [
+          ...found.soft,
+          ...checkCastSlots(d, skeleton),
+          ...(plan ? checkCastPeople(raw, plan) : []),
+        ],
+      };
+    },
+  );
+  if (!cast) return null;
+  // A slot with no name cannot carry the structure; use the one-pass route.
+  if (unfilledSlots(cast.data, skeleton).length > 0) return null;
+  return applyStructureToCast(withPlanPeople(cast.data, plan), skeleton);
+}
+
+/** The cast with the plan's people placed and opposed, when there is a plan. */
+const withPlanPeople = (cast: Json, plan: AdventurePlan | undefined): Json =>
+  plan ? applyPlanToCast(cast, plan, slotNames(cast)) : cast;
+
 /** The structure stage: ask, repair, or build one in code; record what happened. */
 async function runStructure(
   deps: AdventureStagedDeps,
   run: StagedRunState,
   input: StructureInput,
-): Promise<Skeleton> {
+): Promise<StructureOutcome> {
   const { stats, progress } = run;
   const outcome = await runStructureStage({
     complete: deps.complete,
@@ -367,7 +453,7 @@ async function runStructure(
   };
   if (outcome.retried) stats.repairedStages.push("structure");
   progress.set("structure", "done");
-  return outcome.skeleton;
+  return outcome;
 }
 
 /**
@@ -447,7 +533,7 @@ async function runStaged(
   );
 
   // Structure before prose: places, links, clues and climax are fixed here.
-  const skeleton = await runStructure(deps, run, {
+  const { skeleton, plan } = await runStructure(deps, run, {
     prompt,
     prefix,
     situation: contract,
@@ -457,49 +543,17 @@ async function runStaged(
     rng,
   });
 
-  const counts: CastCounts = {
-    locations: locationNodes(skeleton).length,
-    npcs: clampRange(
-      Math.max(
-        scaleProfile.npcs.target,
-        skeleton.nodes.length - locationNodes(skeleton).length,
-      ),
-      scaleProfile.npcs.min,
-      scaleProfile.npcs.max,
-    ),
-  };
-  const cast = await runStage(
-    deps,
-    run,
-    "cast",
-    system,
-    castMessage(
-      prompt,
-      prefix,
-      contract,
-      counts,
-      scaleProfile,
-      prepMode,
-      castStructureBlock(skeleton),
-    ),
-    (d) => {
-      const found = checkCast(
-        applyStructureToCast(d, skeleton),
-        contract,
-        avoid,
-        scaleProfile,
-        prepMode,
-      );
-      return {
-        hard: found.hard,
-        soft: [...found.soft, ...checkCastSlots(d, skeleton)],
-      };
-    },
-  );
-  if (!cast) return stop("cast");
-  // A slot with no name cannot carry the structure; use the one-pass route.
-  if (unfilledSlots(cast.data, skeleton).length > 0) return stop("cast");
-  const castData = applyStructureToCast(cast.data, skeleton);
+  const castData = await runCast(deps, run, {
+    prompt,
+    prefix,
+    contract,
+    profile: scaleProfile,
+    prepMode,
+    avoid,
+    skeleton,
+    plan,
+  });
+  if (!castData) return stop("cast");
   const names = slotNames(castData);
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);

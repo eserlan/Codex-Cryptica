@@ -13,7 +13,11 @@ import {
   ADVENTURE_SCALE_PROFILES,
   type AdventureScaleId,
 } from "./adventure-scale";
-import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
+import {
+  type Skeleton,
+  type SkeletonShapeId,
+  validateSkeleton,
+} from "./adventure-skeleton";
 import {
   entryNode,
   locationNodes,
@@ -36,6 +40,8 @@ export interface PlanFaction {
   stance: FactionStance;
   /** Places the faction has a stake in: at least two. */
   stakes: string[];
+  /** Who they are and what they want, worded for the premise by the model. */
+  brief?: string;
 }
 
 export interface PlanNpc {
@@ -76,6 +82,8 @@ const FACTIONS: Record<AdventureScaleId, { min: number; max: number }> = {
 };
 
 export interface AdventurePlanOptions {
+  /** The shape to build; picked by the seed when left out. */
+  shape?: SkeletonShapeId;
   /** The fewest places: the situation's asset places need them. */
   minPlaces?: number;
   /** Places to aim for, side trips included; drawn from the seed when left out. */
@@ -172,6 +180,7 @@ export function buildAdventurePlan(
 ): AdventurePlan {
   const profile = ADVENTURE_SCALE_PROFILES[scaleId];
   const skeleton = buildVariedSkeleton(scaleId, rng, {
+    shape: options.shape,
     minPlaces: options.minPlaces,
     places: options.places,
   });
