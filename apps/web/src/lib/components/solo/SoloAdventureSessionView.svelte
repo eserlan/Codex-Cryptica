@@ -84,7 +84,10 @@
   const completion = new SoloAdventureCompletionController(
     () => controller,
     () => view,
-    () => restoreStoryAfterPanel(playViewport?.scrollTop ?? 0),
+    () => {
+      restoreStoryAfterPanel(playViewport?.scrollTop ?? 0);
+      playViewport?.focus({ preventScroll: true });
+    },
   );
   const journal = $derived(
     view

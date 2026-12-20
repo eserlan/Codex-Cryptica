@@ -141,11 +141,13 @@ export class SoloAdventureCompletionController {
     }
   }
 
-  private async acknowledgeSafely(eventId: string): Promise<void> {
+  private async acknowledgeSafely(eventId: string): Promise<boolean> {
     try {
       await this.getController().acknowledgeCompletion(eventId);
+      return true;
     } catch {
       this.errorMessage = ACK_ERROR_COPY;
+      return false;
     }
   }
 
@@ -167,7 +169,7 @@ export class SoloAdventureCompletionController {
 
   continueExploring(eventId: string): Promise<void> {
     return this.runGuarded(async () => {
-      await this.acknowledgeSafely(eventId);
+      if (!(await this.acknowledgeSafely(eventId))) return;
       this.markDismissed(eventId);
       this.restoreStoryFocus();
     }, LEAVE_ERROR_COPY);
@@ -179,7 +181,7 @@ export class SoloAdventureCompletionController {
   ): Promise<void> {
     return this.runGuarded(async () => {
       await this.getController().launchContinuation(candidate);
-      await this.acknowledgeSafely(eventId);
+      if (!(await this.acknowledgeSafely(eventId))) return;
       this.markDismissed(eventId);
       this.restoreStoryFocus();
     }, LAUNCH_ERROR_COPY);

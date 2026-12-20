@@ -142,8 +142,8 @@
         <div
           class="inline-flex items-baseline gap-1 rounded-full border border-theme-border bg-theme-bg px-2.5 py-1 text-xs text-theme-text"
         >
-          <dd class="font-bold tabular-nums">{stat.value}</dd>
           <dt>{stat.label}</dt>
+          <dd class="font-bold tabular-nums">{stat.value}</dd>
         </div>
       {/each}
     </dl>
