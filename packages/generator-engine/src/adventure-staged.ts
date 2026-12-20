@@ -53,6 +53,7 @@ import {
 } from "./adventure/adventure-scenario-graph";
 import {
   type StageModelSettings,
+  type StructureMode,
   type StructureOutcome,
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
@@ -123,6 +124,8 @@ export interface AdventureStagedDeps {
   ) => Promise<string>;
   /** Model settings for the structure call only. Defaults to `STRUCTURE_STAGE_MODEL`. */
   structureModel?: StageModelSettings;
+  /** How the plan is made: the model designs it (default) or fills a code-built one (#6147). */
+  structureMode?: StructureMode;
   signal?: AbortSignal;
   rng?: Rng;
   /** Caller-supplied context (vault, naming, instructions) placed before every stage. */
@@ -319,6 +322,8 @@ interface StructureInput {
   situation: Json;
   profile: AdventureScaleProfile;
   locations: number;
+  /** Places the situation's assets are at; a filled plan has at least this many. */
+  assetPlaces: number;
   rng: Rng;
 }
 
@@ -339,6 +344,8 @@ async function runStructure(
     locations: input.locations,
     rng: input.rng,
     settings: deps.structureModel,
+    mode: deps.structureMode,
+    minPlaces: input.assetPlaces,
     signal: deps.signal,
     onCall: (attempt) => {
       stats.aiCalls++;
@@ -432,11 +439,9 @@ async function runStaged(
   const contract = normalizeAssetHolders(situation.data);
 
   const assets = assetsOf(contract);
+  const assetPlaces = distinctNames(assets.map((a) => a.place)).length;
   const wantedLocations = clampRange(
-    Math.max(
-      scaleProfile.keyLocations.target,
-      distinctNames(assets.map((a) => a.place)).length,
-    ),
+    Math.max(scaleProfile.keyLocations.target, assetPlaces),
     scaleProfile.keyLocations.min,
     scaleProfile.keyLocations.max,
   );
@@ -448,6 +453,7 @@ async function runStaged(
     situation: contract,
     profile: scaleProfile,
     locations: wantedLocations,
+    assetPlaces,
     rng,
   });
 

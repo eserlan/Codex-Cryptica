@@ -52,6 +52,8 @@ export interface VariedSkeletonOptions {
   routesIntoClimax?: number;
   /** Side trips to aim for, up to the scale's limit and its place budget. */
   sideTrips?: number;
+  /** The fewest places the plan's base shape has, within the scale's range. */
+  minPlaces?: number;
 }
 
 /** A seeded shuffle, so candidates are tried in a different order per seed. */
@@ -177,7 +179,12 @@ export function buildVariedSkeleton(
 ): Skeleton {
   const range = shapeLocationRange(ADVENTURE_SCALE_PROFILES[scaleId]);
   const shape = options.shape ?? pickSkeletonShape(rng);
-  const maxSide = Math.min(MAX_SIDE_TRIPS[scaleId], range.max - range.min);
+  // The places the caller needs come first; side trips get what is left.
+  const floor = Math.min(
+    range.max,
+    Math.max(range.min, options.minPlaces ?? 0),
+  );
+  const maxSide = Math.min(MAX_SIDE_TRIPS[scaleId], range.max - floor);
   const wantSide = Math.min(
     maxSide,
     options.sideTrips ?? Math.floor(rng() * (maxSide + 1)),
@@ -190,7 +197,7 @@ export function buildVariedSkeleton(
   // least four places when there is room: three are a triangle that cannot
   // take another route.
   const top = range.max - wantSide;
-  const low = Math.min(top, Math.max(range.min, 4));
+  const low = Math.min(top, Math.max(floor, 4));
   const locations = low + Math.floor(rng() * (top - low + 1));
   let plan = buildSkeleton(shape, scaleId, rng, { locations });
   while (independentRoutesIntoClimax(plan, MAX_ROUTES) < wantRoutes) {

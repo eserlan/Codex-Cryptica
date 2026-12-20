@@ -25,6 +25,7 @@ import {
   objectiveNeedsFind,
 } from "./adventure-find-target";
 import { repairSkeleton } from "./adventure-skeleton-repair";
+import { runFillStage } from "./adventure-structure-fill";
 import { requiredClimaxRoutes } from "./adventure-shape-fingerprint";
 import {
   type DraftFeedback,
@@ -60,8 +61,11 @@ export const SIDE_TRIP_RULE =
 
 export interface StructureOutcome {
   skeleton: Skeleton;
-  /** "built" means code built the skeleton from a shape after the model's failed. */
-  source: "model" | "repaired" | "built";
+  /**
+   * "built" means code built the skeleton from a shape after the model's
+   * failed; "filled" means code built it and the model worded it (#6147).
+   */
+  source: "model" | "repaired" | "built" | "filled";
   /** The model's first skeleton passed checks with no repair. */
   validBeforeRepair: boolean;
   repairs: string[];
@@ -162,6 +166,42 @@ export interface StructureStageInput {
   signal?: AbortSignal;
   /** Called once per model call, for call counts and progress. */
   onCall?: (attempt: number) => void;
+  /**
+   * "design" (default): the model designs the plan and code repairs it.
+   * "fill": code builds varied plans and the model picks and words one (#6147).
+   */
+  mode?: StructureMode;
+  /** The fewest places a plan needs, in fill mode: the situation's asset places. */
+  minPlaces?: number;
+}
+
+export type StructureMode = "design" | "fill";
+
+/** Fill mode: code builds the plan, the model picks and words it. */
+async function runFilled(
+  input: StructureStageInput,
+): Promise<StructureOutcome> {
+  const filled = await runFillStage({
+    complete: (system, message) =>
+      input.complete(system, message, input.settings ?? STRUCTURE_STAGE_MODEL),
+    system: input.system,
+    briefing: input.briefing,
+    contextPrefix: input.contextPrefix,
+    situation: input.situation,
+    profile: input.profile,
+    minPlaces: input.minPlaces ?? 0,
+    rng: input.rng,
+    signal: input.signal,
+    onCall: input.onCall,
+  });
+  return {
+    skeleton: withFindBeat(input, filled.skeleton),
+    source: filled.hasModelWording ? "filled" : "built",
+    validBeforeRepair: filled.validBeforeRepair,
+    repairs: [],
+    retried: filled.retried,
+    premiseText: filled.premiseText,
+  };
 }
 
 /** Marks the place where the objective's target is found, when it needs one. */
@@ -173,7 +213,14 @@ function withFindBeat(input: StructureStageInput, s: Skeleton): Skeleton {
  * Ask for a skeleton, repair it, ask once more naming what is wrong if repair
  * refuses, then build one from a shape. Cancellation always propagates.
  */
-export async function runStructureStage(
+export function runStructureStage(
+  input: StructureStageInput,
+): Promise<StructureOutcome> {
+  return input.mode === "fill" ? runFilled(input) : runDesigned(input);
+}
+
+/** Design mode: the model designs the plan and code repairs it. */
+async function runDesigned(
   input: StructureStageInput,
 ): Promise<StructureOutcome> {
   const { profile, signal } = input;

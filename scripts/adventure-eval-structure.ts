@@ -61,6 +61,19 @@ export function withCallSettings(
 }
 
 /**
+ * How the structure stage makes the plan, from `--structure-mode`: "design"
+ * (the model designs it) or "fill" (code builds it, the model words it;
+ * #6147). Undefined keeps the engine's default.
+ */
+export function structureModeFrom(
+  value: string | undefined,
+): "design" | "fill" | undefined {
+  if (value === undefined) return undefined;
+  if (value === "design" || value === "fill") return value;
+  throw new Error("--structure-mode must be design or fill");
+}
+
+/**
  * Settings for the structure call from the command line, with the production
  * setting for whichever flag is missing; undefined keeps the engine's default.
  */
@@ -102,6 +115,9 @@ export function structureStageRows(
   );
   return {
     "structure: code-built fallback": share((st) => st.source === "built"),
+    "structure: code plan, model wording": share(
+      (st) => st.source === "filled",
+    ),
     "structure: valid before repair": share((st) => st.validBeforeRepair),
     "structure: asked twice": share((st) => st.retried),
     "structure: repairs per run": mean(stages.map((st) => st.repairCount)),
