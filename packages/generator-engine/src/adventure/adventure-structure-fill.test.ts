@@ -110,6 +110,9 @@ describe("runFillStage", () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain("PLAN A:");
     expect(messages[0]).toContain("PLAN C:");
+    // The conclusions that lead to the midpoint are marked, and must set up its turn.
+    expect(messages[0]).toContain("(leads towards the midpoint)");
+    expect(messages[0]).toContain("must point at the midpoint turn");
     expect(out).toMatchObject({ premiseText: true, retried: false });
     expect(out.validBeforeRepair).toBe(true);
     expect(out.skeleton.links).toEqual(plan.links);

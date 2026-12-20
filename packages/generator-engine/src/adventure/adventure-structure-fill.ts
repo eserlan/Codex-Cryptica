@@ -66,8 +66,12 @@ function planText(letter: string, s: Skeleton): string {
     .join("; ");
   const conclusions = s.conclusions
     .map((k) => {
-      const at = s.clues.filter((c) => c.supports === k.id).map((c) => c.at);
-      return `  - ${k.id}, found from clues at ${at.join(", ")}`;
+      const clues = s.clues.filter((c) => c.supports === k.id);
+      const at = clues.map((c) => c.at);
+      const leads = clues.some((c) => c.foreshadowsMidpoint)
+        ? " (leads towards the midpoint)"
+        : "";
+      return `  - ${k.id}, found from clues at ${at.join(", ")}${leads}`;
     })
     .join("\n");
   const { kind, ref } = s.midpoint.trigger;
@@ -107,9 +111,9 @@ ${plans}
 
 Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Use no names yet; later steps name places.
-- "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question.
+- "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party.
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
-- "midpointAction": only when the plan's midpoint is an action: the action, in a few words. Otherwise "".
+- "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. Otherwise "".
 
 Return ONLY a JSON object:
 { "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "objectiveNeeds": "", "midpointAction": "" }`;
