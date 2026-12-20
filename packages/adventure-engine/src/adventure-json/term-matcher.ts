@@ -7,6 +7,8 @@ type Node = {
   fail: Node | null;
   dictFail: Node | null;
   length: number;
+  longTerms?: string[];
+  longPrefixLength?: number;
 };
 
 const WORD = /[\p{L}\p{N}_-]/u;
@@ -235,30 +237,83 @@ function* childEntries(node: Node): Iterable<[string, Node]> {
   }
 }
 
-/** Builds a case-insensitive, boundary-aware matcher with bounded trie memory. */
-export function createBoundaryMatcher(
-  terms: Iterable<string>,
-): (text: string) => boolean {
+function buildMatcherTrie(terms: Iterable<string>): Node | null {
   const root = createNode(null);
-  const longTerms: string[] = [];
+  let hasTerm = false;
   for (const rawTerm of terms) {
     const term = rawTerm.toLowerCase();
     if (!term) continue;
+    hasTerm = true;
     if (term.length > MAX_TRIE_TERM_LENGTH) {
-      longTerms.push(term);
+      addLongTerm(root, term);
     } else {
       addTerm(root, term);
     }
   }
+  if (!hasTerm) return null;
   assignFailureLinks(root);
+  return root;
+}
+
+function scanTrie(
+  root: Node,
+  text: string,
+  onNode: (node: Node, end: number) => boolean,
+): boolean {
+  if (root.c0 === undefined && root.next === undefined) return false;
+  let node = root;
+  let index = 0;
+  for (const char of text) {
+    while (node !== root && !getChild(node, char)) node = node.fail ?? root;
+    node = getChild(node, char) ?? root;
+    if (onNode(node, index + char.length)) return true;
+    index += char.length;
+  }
+  return false;
+}
+
+/** Builds a case-insensitive, boundary-aware matcher with bounded trie memory. */
+export function createBoundaryMatcher(
+  terms: Iterable<string>,
+): (text: string) => boolean {
+  const root = buildMatcherTrie(terms);
+  if (!root) return () => false;
   return (rawText) => {
     const text = rawText.toLowerCase();
-    if (hasBoundaryMatch(root, text)) return true;
-    for (const term of longTerms) {
-      if (hasSingleTermBoundaryMatch(text, term)) return true;
-    }
-    return false;
+    return scanTrie(root, text, (node, end) =>
+      hasBoundaryMatchAt(node, text, end),
+    );
   };
+}
+
+/** Builds a case-insensitive Aho-Corasick substring matcher with bounded trie memory. */
+export function createSubstringMatcher(
+  terms: Iterable<string>,
+): (text: string) => boolean {
+  const root = buildMatcherTrie(terms);
+  if (!root) return () => false;
+  return (rawText) => {
+    const text = rawText.toLowerCase();
+    return scanTrie(root, text, (node, end) =>
+      hasSubstringMatchAt(node, text, end),
+    );
+  };
+}
+
+function hasSubstringMatchAt(node: Node, text: string, end: number): boolean {
+  let current: Node | null =
+    node.length > 0 || node.longTerms !== undefined ? node : node.dictFail;
+  while (current !== null) {
+    if (current.length > 0) return true;
+    if (current.longTerms !== undefined) {
+      const start = end - current.longPrefixLength!;
+      for (const term of current.longTerms) {
+        if (text.startsWith(term, start)) return true;
+      }
+    }
+    current = current.dictFail;
+  }
+  return false;
 }
 
 function addTerm(root: Node, term: string): void {
@@ -274,6 +329,29 @@ function addTerm(root: Node, term: string): void {
   node.length = term.length;
 }
 
+function addLongTerm(root: Node, term: string): void {
+  let node = root;
+  let codePoints = 0;
+  let prefixLength = 0;
+  for (const char of term) {
+    if (codePoints >= MAX_TRIE_TERM_LENGTH) break;
+    let next = getChild(node, char);
+    if (!next) {
+      next = createNode(root);
+      setChild(node, char, next);
+    }
+    node = next;
+    codePoints += 1;
+    prefixLength += char.length;
+  }
+  if (!node.longTerms) {
+    node.longTerms = [term];
+    node.longPrefixLength = prefixLength;
+  } else if (!node.longTerms.includes(term)) {
+    node.longTerms.push(term);
+  }
+}
+
 function assignFailureLinks(root: Node): void {
   const queue: Node[] = [];
   for (const [, child] of childEntries(root)) {
@@ -287,46 +365,42 @@ function assignFailureLinks(root: Node): void {
       while (fallback && !getChild(fallback, char)) fallback = fallback.fail;
       const fail = (fallback && getChild(fallback, char)) ?? root;
       child.fail = fail;
-      child.dictFail = fail.length > 0 ? fail : fail.dictFail;
+      child.dictFail =
+        fail.length > 0 || fail.longTerms !== undefined ? fail : fail.dictFail;
       queue.push(child);
     }
   }
 }
 
-function hasBoundaryMatch(root: Node, text: string): boolean {
-  if (root.c0 === undefined && root.next === undefined) return false;
-  let node = root;
-  let index = 0;
-  for (const char of text) {
-    while (node !== root && !getChild(node, char)) node = node.fail ?? root;
-    node = getChild(node, char) ?? root;
-    if (hasBoundaryMatchAt(node, text, index + char.length)) return true;
-    index += char.length;
-  }
-  return false;
+function matchesLongBoundaryTerm(
+  node: Node,
+  text: string,
+  end: number,
+): boolean {
+  if (!node.longTerms) return false;
+  const start = end - node.longPrefixLength!;
+  if (!isBoundary(text, start - 1)) return false;
+  return node.longTerms.some(
+    (term) =>
+      text.startsWith(term, start) && isBoundary(text, start + term.length),
+  );
 }
 
 function hasBoundaryMatchAt(node: Node, text: string, end: number): boolean {
-  let current: Node | null = node.length > 0 ? node : node.dictFail;
+  let current: Node | null =
+    node.length > 0 || node.longTerms !== undefined ? node : node.dictFail;
   while (current !== null) {
-    if (isBoundary(text, end - current.length - 1) && isBoundary(text, end)) {
+    if (
+      current.length > 0 &&
+      isBoundary(text, end - current.length - 1) &&
+      isBoundary(text, end)
+    ) {
       return true;
     }
+    if (matchesLongBoundaryTerm(current, text, end)) return true;
     current = current.dictFail;
   }
   return false;
-}
-
-function hasSingleTermBoundaryMatch(text: string, term: string): boolean {
-  if (term.length > text.length) return false;
-  let from = 0;
-  for (;;) {
-    const start = text.indexOf(term, from);
-    if (start === -1) return false;
-    const end = start + term.length;
-    if (isBoundary(text, start - 1) && isBoundary(text, end)) return true;
-    from = start + 1;
-  }
 }
 
 function isBoundary(text: string, index: number): boolean {

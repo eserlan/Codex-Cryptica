@@ -10,11 +10,13 @@
     artwork,
     variant = "strip",
     sceneDetailsMaxHeightPx,
+    onDetailsToggle,
   }: {
     manager: AdventureManager;
     artwork: AdventureFocusArtwork;
     variant?: "strip" | "panel";
     sceneDetailsMaxHeightPx?: number;
+    onDetailsToggle?: (open: boolean) => void;
   } = $props();
 </script>
 
@@ -25,6 +27,7 @@
       <AdventureStateSummary
         {manager}
         maxExpandedHeightPx={sceneDetailsMaxHeightPx}
+        {onDetailsToggle}
       />
     </div>
   {:else}

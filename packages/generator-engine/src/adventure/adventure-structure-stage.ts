@@ -9,10 +9,10 @@ import { type Rng } from "../random-utils";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import {
   SKELETON_SHAPES,
-  buildRandomSkeleton,
   pickSkeletonShape,
   shapeLocationRange,
 } from "./adventure-shapes";
+import { buildFallbackSkeleton } from "./adventure-structure-fallback";
 import {
   type Skeleton,
   SkeletonSchema,
@@ -46,6 +46,13 @@ export const STRUCTURE_STAGE_MODEL: StageModelSettings = {
   modelKeyOverride: "luna-fast",
 };
 
+/**
+ * The situation is written first, so a deadline it states ("before the sixth
+ * bell", "within three days") is already promised to the reader (#6149).
+ */
+export const CLOCK_FROM_DEADLINE_RULE =
+  'If the situation states a deadline as a count ("before the sixth bell", "within three days"), the clock is that count in that unit: "length" 6 and "unit" "bells", or 3 and "days". Fit the link costs to it rather than changing it. If it states no count, use its unit if it names one, otherwise days, hours or watches, and choose the length';
+
 export interface StructureOutcome {
   skeleton: Skeleton;
   /** "built" means code built the skeleton from a shape after the model's failed. */
@@ -55,6 +62,11 @@ export interface StructureOutcome {
   repairs: string[];
   /** The model was asked a second time. */
   retried: boolean;
+  /**
+   * The conclusions and objective are the model's, written for this premise.
+   * False only when code built the skeleton and no reply could be read.
+   */
+  premiseText: boolean;
 }
 
 const MAX_ATTEMPTS = 2;
@@ -108,7 +120,7 @@ Rules:
 - A link may be locked ("gatedBy" a clue id). The clue that opens it must be findable before that link, never behind it.
 - "conclusions": ${profile.id === "campaign-arc" ? 3 : 2} things the party can work out. Each is supported by at least ${need} clues at ${need} different places.
 - At least two clues, at different places and supporting different conclusions, set "foreshadowsMidpoint": true. The midpoint is set off by a clue, a conclusion or an action, never by arriving somewhere.
-${objectiveNeedsFind(situation) ? `${FIND_BEAT_RULE}\n` : ""}- Use the clock's unit named in the situation if it has one; otherwise days, hours or watches.
+${objectiveNeedsFind(situation) ? `${FIND_BEAT_RULE}\n` : ""}- ${CLOCK_FROM_DEADLINE_RULE}
 
 Return ONLY a JSON object with exactly these fields, and no others:
 ${schemaText()}`;
@@ -145,12 +157,6 @@ export interface StructureStageInput {
   onCall?: (attempt: number) => void;
 }
 
-function buildFallback(input: StructureStageInput): Skeleton {
-  const range = shapeLocationRange(input.profile);
-  const locations = Math.min(range.max, Math.max(range.min, input.locations));
-  return buildRandomSkeleton(input.profile.id, input.rng, { locations });
-}
-
 /** Marks the place where the objective's target is found, when it needs one. */
 function withFindBeat(input: StructureStageInput, s: Skeleton): Skeleton {
   return objectiveNeedsFind(input.situation) ? ensureFindBeat(s) : s;
@@ -173,6 +179,8 @@ export async function runStructureStage(
     suggested,
     input.locations,
   );
+  // The last reply that could be read, for the fallback's wording.
+  let lastRead: Skeleton | null = null;
   let feedback: DraftFeedback<Skeleton> = {
     attempt: 0,
     problems: [],
@@ -202,6 +210,7 @@ export async function runStructureStage(
       };
       continue;
     }
+    lastRead = skeleton;
     const problems = validateSkeleton(skeleton, profile);
     if (problems.length === 0) {
       return {
@@ -210,6 +219,7 @@ export async function runStructureStage(
         validBeforeRepair: true,
         repairs: [],
         retried: attempt > 0,
+        premiseText: true,
       };
     }
     const repaired = repairSkeleton(skeleton, profile);
@@ -220,6 +230,7 @@ export async function runStructureStage(
         validBeforeRepair: false,
         repairs: repaired.changes,
         retried: attempt > 0,
+        premiseText: true,
       };
     }
     feedback = {
@@ -228,11 +239,19 @@ export async function runStructureStage(
       previous: skeleton,
     };
   }
+  const fallback = buildFallbackSkeleton({
+    profile,
+    rng: input.rng,
+    locations: input.locations,
+    suggested,
+    model: lastRead,
+  });
   return {
-    skeleton: withFindBeat(input, buildFallback(input)),
+    skeleton: withFindBeat(input, fallback.skeleton),
     source: "built",
     validBeforeRepair: false,
     repairs: [],
     retried: true,
+    premiseText: fallback.premiseText,
   };
 }

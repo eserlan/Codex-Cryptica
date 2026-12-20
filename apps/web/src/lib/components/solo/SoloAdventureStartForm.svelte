@@ -129,7 +129,7 @@
           id="solo-start-character-notes"
           type="text"
           data-testid="solo-start-character-notes"
-          class="min-h-11 w-full rounded-lg border border-theme-text/75 bg-theme-surface px-3 py-2 text-sm text-theme-text placeholder:text-theme-text/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          class="min-h-11 w-full rounded-lg border border-theme-text/75 bg-theme-surface px-3 py-2 text-sm text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
           placeholder="Brief skills, instincts, or quirks"
           value={draft.characterNotes}
           oninput={(event) => {
@@ -149,7 +149,7 @@
           id="solo-start-title"
           type="text"
           data-testid="solo-start-title"
-          class="min-h-11 w-full rounded-lg border border-theme-text/75 bg-theme-surface px-3 py-2 text-sm text-theme-text placeholder:text-theme-text/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          class="min-h-11 w-full rounded-lg border border-theme-text/75 bg-theme-surface px-3 py-2 text-sm text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
           placeholder="Auto-named from your premise if blank"
           value={draft.title}
           oninput={(event) => {
@@ -214,9 +214,18 @@
     <SoloAdventureRecovery
       {recovery}
       hasPersonalKey={controller.hasPersonalKey}
-      busy={controller.starting}
+      busy={controller.starting || controller.cancellingStart}
       {...recoveryHandlers}
     />
+  {:else if controller.cancellingStart}
+    <p
+      role="status"
+      aria-live="polite"
+      data-testid="solo-start-cancelling"
+      class="rounded-lg border border-theme-border bg-theme-bg px-3 py-2 text-sm text-theme-text"
+    >
+      Cancelling opening…
+    </p>
   {:else if controller.startError}
     <p
       role="alert"
@@ -228,13 +237,46 @@
   {/if}
 {/snippet}
 
+{#snippet aiDisclosure()}
+  <div
+    data-testid="solo-start-ai-disclosure"
+    class="space-y-2.5 rounded-lg border border-theme-text/75 bg-theme-bg p-3 text-xs leading-relaxed text-theme-text"
+  >
+    <p>
+      <strong>What leaves your device:</strong> Starting a solo adventure sends
+      your adventure title, premise, character name, character traits or
+      background, and (for Surprise me) the generated scenario seed to {controller.aiProviderPathLabel}
+      to generate the opening scene. Saved solo adventures stay in local browser storage
+      on this device. Avoid entering sensitive personal information.
+    </p>
+    <label class="flex cursor-pointer items-start gap-2.5">
+      <input
+        id="solo-start-ai-disclosure-checkbox"
+        type="checkbox"
+        data-testid="solo-start-ai-disclosure-checkbox"
+        checked={controller.aiDisclosureAccepted}
+        disabled={controller.starting || controller.cancellingStart}
+        onchange={(event) =>
+          controller.setAiDisclosureAccepted(event.currentTarget.checked)}
+        class="mt-0.5 h-4 w-4 shrink-0 accent-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      />
+      <span>
+        I understand this adventure setup will be sent to {controller.aiProviderPathLabel}
+        to generate my opening scene.
+      </span>
+    </label>
+  </div>
+{/snippet}
+
 {#snippet actionButtons()}
   <div class="flex flex-wrap items-center gap-3">
     <button
       type="submit"
       data-testid="solo-start-submit"
-      class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-theme-primary px-5 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
-      disabled={controller.starting}
+      class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-theme-primary px-5 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+      disabled={!controller.aiDisclosureAccepted ||
+        controller.starting ||
+        controller.cancellingStart}
     >
       <span aria-hidden="true" class="icon-[lucide--feather] h-4 w-4"></span>
       <span>Start adventure</span>
@@ -243,7 +285,9 @@
       type="button"
       data-testid="solo-start-surprise"
       class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
-      disabled={controller.starting}
+      disabled={!controller.aiDisclosureAccepted ||
+        controller.starting ||
+        controller.cancellingStart}
       onclick={() => void controller.startSurpriseAdventure()}
     >
       <span aria-hidden="true" class="icon-[lucide--sparkles] h-4 w-4"></span>
@@ -273,7 +317,7 @@
         id="solo-start-character-name"
         type="text"
         data-testid="solo-start-character-name"
-        class="min-h-11 w-full rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base text-theme-text placeholder:text-theme-text/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+        class="min-h-11 w-full rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
         placeholder="e.g. Mara Vale"
         value={draft.characterName}
         oninput={(event) => {
@@ -294,7 +338,7 @@
         id="solo-start-premise"
         rows="3"
         data-testid="solo-start-premise"
-        class="min-h-24 w-full resize-y rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+        class="min-h-24 w-full resize-y rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
         placeholder="Where does the story begin, and what's at stake?"
         value={draft.premise}
         oninput={(event) => {
@@ -303,6 +347,7 @@
     </div>
 
     {@render optionalSettings()}
+    {@render aiDisclosure()}
     {@render feedbackBlock()}
     {@render actionButtons()}
   </form>

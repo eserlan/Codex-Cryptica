@@ -14,6 +14,10 @@ import { AdventureSessionRepository } from "#lib/services/adventure/adventure-se
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
+import {
+  SOLO_SAVE_INDEX_KEY,
+  SoloAdventureSaveStore,
+} from "./solo-adventure-saves.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 
 function createMemoryDirectory(): FileSystemDirectoryHandle {
@@ -199,16 +203,46 @@ function makeHarness(root: FileSystemDirectoryHandle) {
     setKey: vi.fn(async () => {}),
     clearKey: vi.fn(async () => {}),
   };
+  const storageMap = new Map<string, string>([
+    [
+      SOLO_SAVE_INDEX_KEY,
+      JSON.stringify({
+        version: 1,
+        vaultIds: ["vault-journal-ui"],
+        lastPlayed: null,
+        pendingVault: null,
+      }),
+    ],
+  ]);
+  const saveStore = new SoloAdventureSaveStore({
+    storage: {
+      getItem: (key) => storageMap.get(key) ?? null,
+      setItem: (key, value) => {
+        storageMap.set(key, value);
+      },
+      removeItem: (key) => {
+        storageMap.delete(key);
+      },
+    },
+    durableIndex: null,
+    repository,
+    isGuest: () => false,
+    hasVault: async (vaultId) => vaultId === "vault-journal-ui",
+  });
   const controller = new SoloAdventureSessionController({
     repository,
-    control: new AdventureControlCoordinator({ authority, clock }),
-    aiPolicy: policy,
+    authority,
+    coordinator: new AdventureControlCoordinator(authority, () => null),
+    saveStore,
+    policy,
     settings,
-    getHasSystemProxy: () => true,
-    idGenerator: ids,
-    clock,
-    nowIso: () => "2026-12-20T05:10:00.000Z",
+    isStorageAiEnabled: () => true,
+    isOnline: () => true,
+    requireApiKey: () => false,
+    bootstrapStorage: async () => {},
     isGuest: () => false,
+    now: () => "2026-12-20T05:10:00.000Z",
+    idGenerator: () => ids.uuid(),
   });
   return { controller, repository };
 }
