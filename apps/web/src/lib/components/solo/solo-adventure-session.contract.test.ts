@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   applyCompletedTurn,
+  OOC_SAFE_SECRET_REPLY,
   parseAdventureSession,
   type AdventureSession,
   type AdventureTurnProposal,
@@ -1224,5 +1225,292 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     expect(controller.hasMoreSavedAdventures).toBe(false);
     expect(listSpy).toHaveBeenCalledTimes(3);
     await controller.destroy();
+  });
+
+  it("enforces spoiler guards across Play, Ask GM, reveal, and cold reload while keeping GM state intact (#6105)", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      vaultId: "vault-sec",
+      sessionId: "sess-sec",
+    });
+    const withSecrets = parseAdventureSession({
+      ...seeded,
+      hiddenState: {
+        ...seeded.hiddenState,
+        secrets: [
+          {
+            id: "sec-alias",
+            text: "Captain Vane is secretly the Red Ledger syndicate leader.",
+            status: "hidden",
+          },
+          {
+            id: "sec-motive",
+            text: "Hidden motive: poison the harbor master before dawn.",
+            status: "hidden",
+          },
+        ],
+        gmThreads: [
+          {
+            id: "gm-1",
+            text: "Attack originates at Clockwork Sanctum.",
+            status: "hidden",
+          },
+        ],
+      },
+      people: [
+        {
+          id: "person-vane",
+          name: "Captain Vane",
+          aliases: ["Red Ledger"],
+          linkedFactIds: [],
+        },
+      ],
+      places: [
+        { id: "place-quay", name: "Stone Quay" },
+        { id: "place-future", name: "Clockwork Sanctum" },
+      ],
+      currentPlaceId: "place-quay",
+    });
+    const saved = await harness.repository.save(
+      withSecrets.revision,
+      withSecrets,
+    );
+    expect(saved.ok).toBe(true);
+
+    const saveStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: null,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    saveStore.registerSoloVault("vault-sec");
+
+    const oocSpy = vi.spyOn(harness.ooc, "ask").mockResolvedValueOnce({
+      answer:
+        "Captain Vane is secretly the Red Ledger syndicate leader. Hidden motive: poison the harbor master before dawn.",
+      classification: "established",
+      decisions: [],
+    });
+
+    const controller = harness.createController({ saveStore });
+    expect(await controller.openSession("vault-sec", "sess-sec")).toBe(true);
+
+    await controller.submitAskGm(
+      "Who is really behind the sabotage and what is Vane hiding?",
+    );
+    expect(oocSpy).toHaveBeenCalledTimes(1);
+    expect(controller.playerView?.oocExchanges[0]?.status).toBe("answered");
+    const viewBeforeReveal = JSON.stringify(controller.playerView);
+    expect(viewBeforeReveal).toContain(OOC_SAFE_SECRET_REPLY);
+    expect(viewBeforeReveal).not.toContain("Red Ledger");
+    expect(viewBeforeReveal).not.toContain("poison the harbor master");
+    expect(viewBeforeReveal).not.toContain("Clockwork Sanctum");
+
+    const revealSpy = vi
+      .spyOn(harness.generation, "generate")
+      .mockResolvedValueOnce({
+        ...makeProposal(
+          "A tide-stained raven seal slips from the mooring ring.",
+          "Stone Quay",
+        ),
+        provisionalFacts: [
+          {
+            kind: "clue",
+            name: "Raven wax seal",
+            summary: "Stamped with a silver raven near the mooring ring.",
+            visibility: "player-visible",
+          },
+          {
+            kind: "clue",
+            name: "Secret ledger page",
+            summary: "Signed by Red Ledger inside Clockwork Sanctum.",
+            visibility: "gm-only",
+          },
+        ],
+      });
+    await controller.submitPlayAction("Inspect the mooring ring");
+    expect(revealSpy).toHaveBeenCalledTimes(1);
+    await controller.closeSession();
+    await controller.destroy();
+
+    const reloaded = harness.createController({ saveStore });
+    expect(await reloaded.openSession("vault-sec", "sess-sec")).toBe(true);
+    const viewAfterReload = JSON.stringify(reloaded.playerView);
+    expect(viewAfterReload).toContain("Raven wax seal");
+    expect(viewAfterReload).not.toContain("Secret ledger page");
+    expect(viewAfterReload).not.toContain("Red Ledger");
+    expect(viewAfterReload).not.toContain("poison the harbor master");
+    expect(viewAfterReload).not.toContain("Clockwork Sanctum");
+
+    const persisted = await harness.repository.load("vault-sec", "sess-sec");
+    expect(persisted.condition).toBe("normal");
+    if (persisted.condition === "normal") {
+      expect(JSON.stringify(persisted.session.hiddenState)).toContain(
+        "Red Ledger",
+      );
+      expect(JSON.stringify(persisted.session.hiddenState)).toContain(
+        "poison the harbor master",
+      );
+    }
+    await reloaded.destroy();
+  });
+
+  it("preserves authorized packageProgress reveals while redacting unrevealed package secrets (#6105)", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      vaultId: "vault-pkg-rev",
+      sessionId: "sess-pkg-rev",
+    });
+    const revealedText = "The bell tower hides a bronze signal horn.";
+    const hiddenText = "The magistrate secretly funded the blockade.";
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-contract",
+      title: "Harbor Watch",
+      scenes: [],
+      encounters: [],
+      clues: [],
+      secrets: [
+        { id: "pkg-sec-rev", text: revealedText, visibility: "gm-only" },
+        { id: "pkg-sec-hid", text: hiddenText, visibility: "gm-only" },
+      ],
+    } as never;
+
+    const withPackageAnswers = parseAdventureSession({
+      ...seeded,
+      packageProgress: {
+        sceneId: "scene-1",
+        revealedSecretIds: ["pkg-sec-rev"],
+      },
+      visibleState: {
+        ...seeded.visibleState,
+        knownFacts: [
+          ...seeded.visibleState.knownFacts,
+          { id: "kf-pkg-rev", text: revealedText, source: "provisional" },
+          { id: "kf-pkg-hid", text: hiddenText, source: "provisional" },
+        ],
+      },
+      oocExchanges: [
+        {
+          id: "ooc-pkg-rev",
+          kind: "ooc",
+          question: "What is in the tower?",
+          answer: revealedText,
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:00:00.000Z",
+          updatedAt: "2026-12-20T05:00:00.000Z",
+        },
+        {
+          id: "ooc-pkg-hid",
+          kind: "ooc",
+          question: "Who funded the blockade?",
+          answer: hiddenText,
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:01:00.000Z",
+          updatedAt: "2026-12-20T05:01:00.000Z",
+        },
+      ],
+    });
+    const saved = await harness.repository.save(
+      withPackageAnswers.revision,
+      withPackageAnswers,
+    );
+    expect(saved.ok).toBe(true);
+
+    const saveStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: null,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    saveStore.registerSoloVault("vault-pkg-rev");
+    const controller = harness.createController({ saveStore });
+    vi.spyOn(controller.manager, "loadSourcePackage").mockResolvedValue(pkg);
+
+    expect(await controller.openSession("vault-pkg-rev", "sess-pkg-rev")).toBe(
+      true,
+    );
+    await vi.waitFor(() => expect(controller.sourcePackage).not.toBeNull());
+    expect(
+      controller.playerView?.oocExchanges.find((e) => e.id === "ooc-pkg-rev")
+        ?.answer,
+    ).toBe(revealedText);
+    expect(
+      controller.playerView?.oocExchanges.find((e) => e.id === "ooc-pkg-hid")
+        ?.answer,
+    ).toBe("I can't share hidden details about that.");
+    expect(controller.playerView?.factsHere.map((f) => f.id)).toContain(
+      "kf-pkg-rev",
+    );
+    expect(controller.playerView?.factsHere.map((f) => f.id)).not.toContain(
+      "kf-pkg-hid",
+    );
+
+    await controller.destroy();
+  });
+
+  it("fails closed when a pinned package cannot be loaded or manager reports package-unavailable (#6105)", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      vaultId: "vault-pin-missing",
+      sessionId: "sess-pin-missing",
+    });
+    const pinned = parseAdventureSession({
+      ...seeded,
+      packageProgress: {
+        sceneId: "scene-1",
+        revealedSecretIds: [],
+      },
+    });
+    const saved = await harness.repository.save(pinned.revision, pinned);
+    expect(saved.ok).toBe(true);
+
+    const saveStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: null,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    saveStore.registerSoloVault("vault-pin-missing");
+
+    const missingPkgController = harness.createController({ saveStore });
+    vi.spyOn(
+      missingPkgController.manager,
+      "loadSourcePackage",
+    ).mockResolvedValue(null);
+    expect(
+      await missingPkgController.openSession(
+        "vault-pin-missing",
+        "sess-pin-missing",
+      ),
+    ).toBe(false);
+    expect(missingPkgController.status).toBe("error");
+    expect(missingPkgController.session).toBeNull();
+    expect(missingPkgController.playerView).toBeNull();
+    expect(missingPkgController.loadError).toContain("unavailable");
+    await missingPkgController.destroy();
+
+    const unavailableController = harness.createController({ saveStore });
+    const origOpen = unavailableController.manager.open.bind(
+      unavailableController.manager,
+    );
+    vi.spyOn(unavailableController.manager, "open").mockImplementationOnce(
+      async (v, s, isCurrent) => {
+        await origOpen(v, s, isCurrent);
+        unavailableController.manager.phase = "package-unavailable";
+      },
+    );
+    expect(
+      await unavailableController.openSession(
+        "vault-pin-missing",
+        "sess-pin-missing",
+      ),
+    ).toBe(false);
+    expect(unavailableController.status).toBe("error");
+    expect(unavailableController.session).toBeNull();
+    expect(unavailableController.playerView).toBeNull();
+    await unavailableController.destroy();
   });
 });
