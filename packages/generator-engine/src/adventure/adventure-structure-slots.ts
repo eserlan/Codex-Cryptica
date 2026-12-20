@@ -192,8 +192,6 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   };
 }
 
-/** "1 hour", "3 hours": a unit named in the plural, made singular for 1. */
-
 /**
  * Every link's travel time and the fastest way to the climax, from the
  * skeleton's costs (#6149). The prose is told not to state travel times, so
