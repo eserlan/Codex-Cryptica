@@ -48,10 +48,44 @@ describe("buildVariedSkeleton", () => {
         `${x.p.shape}/${locationNodes(x.p).length}/${x.score.routesIntoClimax}/${x.score.sideTrips}`,
     );
     expect(distinct.size).toBeGreaterThanOrEqual(30);
-    // A short arc has at most four places, so less room, but still varies.
     const short = plans("short-arc").map(skeletonScore);
-    expect(new Set(short.map((s) => s.routesIntoClimax)).size).toBe(2);
+    expect(
+      new Set(short.map((s) => s.routesIntoClimax)).size,
+    ).toBeGreaterThanOrEqual(2);
     expect(new Set(short.map((s) => s.sideTrips)).size).toBe(2);
+  });
+
+  it("draws the size across the scale's range, side trips included (#6147)", () => {
+    const sizes = (scale: AdventureScaleId) => {
+      const count = new Map<number, number>();
+      for (const p of plans(scale)) {
+        const n = locationNodes(p).length;
+        count.set(n, (count.get(n) ?? 0) + 1);
+      }
+      return count;
+    };
+    for (const [scale, range] of [
+      ["short-arc", [3, 4, 5]],
+      ["campaign-arc", [4, 5, 6]],
+    ] as const) {
+      const count = sizes(scale);
+      expect([...count.keys()].sort()).toEqual([...range]);
+      // Roughly even: no size has less than a fifth of the plans.
+      for (const n of range)
+        expect(count.get(n)!).toBeGreaterThan(SEEDS.length / 5);
+    }
+  });
+
+  it("keeps the asked size when a side trip does not fit the shape", () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const plan = buildVariedSkeleton("campaign-arc", seeded(seed), {
+        shape: "race",
+        places: 6,
+        sideTrips: 2,
+      });
+      expect(locationNodes(plan)).toHaveLength(6);
+      expect(validateSkeleton(plan, "campaign-arc")).toEqual([]);
+    }
   });
 
   it("gives a one-shot no side trip: it has no room for one", () => {

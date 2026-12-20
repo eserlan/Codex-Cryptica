@@ -12,7 +12,7 @@
  * from the seeded random source: the same seed gives the same plan.
  */
 
-import { type Rng } from "../random-utils";
+import { pickRandomItems, type Rng } from "../random-utils";
 import {
   ADVENTURE_SCALE_PROFILES,
   type AdventureScaleId,
@@ -31,6 +31,10 @@ import {
 } from "./adventure-skeleton";
 import { independentRoutesIntoClimax } from "./adventure-skeleton-graph";
 import { sideTrips } from "./adventure-skeleton-quality";
+
+/** A seeded shuffle of all the items. */
+const shuffled = <T>(items: readonly T[], rng: Rng): T[] =>
+  pickRandomItems(items, items.length, rng);
 
 /** The most separate routes into the climax a plan asks for. */
 const MAX_ROUTES = 4;
@@ -52,18 +56,10 @@ export interface VariedSkeletonOptions {
   routesIntoClimax?: number;
   /** Side trips to aim for, up to the scale's limit and its place budget. */
   sideTrips?: number;
-  /** The fewest places the plan's base shape has, within the scale's range. */
+  /** The fewest places the plan has, within the scale's range. */
   minPlaces?: number;
-}
-
-/** A seeded shuffle, so candidates are tried in a different order per seed. */
-function shuffled<T>(items: readonly T[], rng: Rng): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j]!, out[i]!];
-  }
-  return out;
+  /** The places to aim for, side trips included; drawn from the seed when left out. */
+  places?: number;
 }
 
 /** The first candidate, in seeded order, that still passes every check. */
@@ -184,7 +180,16 @@ export function buildVariedSkeleton(
     range.max,
     Math.max(range.min, options.minPlaces ?? 0),
   );
-  const maxSide = Math.min(MAX_SIDE_TRIPS[scaleId], range.max - floor);
+  // The size is drawn evenly across the scale's range, side trips included,
+  // so plans of one scale differ in size (#6147).
+  const total = Math.min(
+    range.max,
+    Math.max(
+      floor,
+      options.places ?? floor + Math.floor(rng() * (range.max - floor + 1)),
+    ),
+  );
+  const maxSide = Math.min(MAX_SIDE_TRIPS[scaleId], total - range.min);
   const wantSide = Math.min(
     maxSide,
     options.sideTrips ?? Math.floor(rng() * (maxSide + 1)),
@@ -193,12 +198,7 @@ export function buildVariedSkeleton(
     MAX_ROUTES,
     options.routesIntoClimax ?? 2 + Math.floor(rng() * (MAX_ROUTES - 1)),
   );
-  // Leave room in the place budget for the side trips, and start from at
-  // least four places when there is room: three are a triangle that cannot
-  // take another route.
-  const top = range.max - wantSide;
-  const low = Math.min(top, Math.max(floor, 4));
-  const locations = low + Math.floor(rng() * (top - low + 1));
+  const locations = total - wantSide;
   let plan = buildSkeleton(shape, scaleId, rng, { locations });
   while (independentRoutesIntoClimax(plan, MAX_ROUTES) < wantRoutes) {
     const next = withExtraRoute(plan, scaleId, rng);
@@ -207,7 +207,17 @@ export function buildVariedSkeleton(
   }
   for (let i = 0; i < wantSide; i++) {
     const next = withSideTrip(plan, scaleId, rng);
-    if (!next) break;
+    // A side trip the shape cannot take: rebuild with its place in the base,
+    // so the plan still has the size that was drawn.
+    if (!next) {
+      return buildVariedSkeleton(scaleId, rng, {
+        ...options,
+        shape,
+        places: total,
+        sideTrips: i,
+        routesIntoClimax: wantRoutes,
+      });
+    }
     plan = next;
   }
   return plan;
