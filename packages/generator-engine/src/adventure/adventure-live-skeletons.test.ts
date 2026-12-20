@@ -39,22 +39,32 @@ describe("live structure replies (#6119)", () => {
     expect(new Set(LIVE_STRUCTURE_RUNS.map((r) => r.scale)).size).toBe(3);
   });
 
-  it("leaves code to build the plan in at most one run", () => {
-    // Before the clue-web limit was lifted and repair renamed shapes, 6 of 15.
+  it("leaves code to build plans that miss the route minimums", () => {
     const built = results.filter((r) => r.outcome === "built");
-    expect(built.map((r) => r.run)).toEqual(["one-shot-3-horror-social"]);
+    expect(built.map((r) => r.run)).toEqual([
+      "one-shot-3-horror-social",
+      "short-4-scifi-resource",
+      "campaign-1-fantasy-deadline-canon",
+      "campaign-2-western-split-assets",
+      "campaign-3-horror-social",
+      "campaign-4-scifi-resource",
+    ]);
   });
 
   it("accepts the fully two-way clue webs the model draws", () => {
     for (const id of [
       "short-2-western-split-assets",
       "short-3-horror-social",
-      "campaign-2-western-split-assets",
     ]) {
       const result = results.find((r) => r.run === id);
       expect(result?.outcome).toBe("clean");
       expect(result?.skeleton?.shape).toBe("clue-web");
     }
+
+    const underRouted = results.find(
+      (r) => r.run === "campaign-2-western-split-assets",
+    );
+    expect(underRouted?.outcome).toBe("built");
   });
 
   it("renames a mislabelled shape to the one its links make", () => {

@@ -113,6 +113,13 @@ describe("the find beat in the stages", () => {
     expect(ask(HEIST)).not.toContain("Find:");
   });
 
+  it("states the numeric route targets for the requested place count", () => {
+    const message = structureMessage("", "", {}, profile, "siege", 5);
+    expect(message).toContain(
+      "siege needs 4 independent routes into the objective; clue-web needs 3",
+    );
+  });
+
   it("marks the beat on a skeleton the model gave without one", async () => {
     const model = skeleton();
     const out = await runStructureStage({

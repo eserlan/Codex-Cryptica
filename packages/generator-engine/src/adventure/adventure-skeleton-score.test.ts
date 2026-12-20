@@ -12,17 +12,23 @@ const SIDE_TRIP: Skeleton = {
     { id: "n2", kind: "location", role: "approach", purpose: "b", act: 2 },
     { id: "n3", kind: "location", role: "waypoint", purpose: "c", act: 2 },
     { id: "n4", kind: "location", role: "objective", purpose: "d", act: 3 },
+    { id: "n5", kind: "location", role: "approach", purpose: "e", act: 2 },
+    { id: "n6", kind: "location", role: "waypoint", purpose: "f", act: 2 },
   ],
   links: [
     { from: "n1", to: "n2", cost: 2 },
     { from: "n2", to: "n4", cost: 2 },
     { from: "n1", to: "n4", cost: 5 },
     { from: "n1", to: "n3", cost: 1 },
+    { from: "n3", to: "n4", cost: 2 },
+    { from: "n1", to: "n5", cost: 1 },
+    { from: "n5", to: "n4", cost: 2 },
+    { from: "n1", to: "n6", cost: 1 },
   ],
   clock: { unit: "days", length: 10 },
   conclusions: [{ id: "k1", statement: "x" }],
   clues: [
-    { id: "c1", at: "n3", supports: "k1", foreshadowsMidpoint: true },
+    { id: "c1", at: "n6", supports: "k1", foreshadowsMidpoint: true },
     { id: "c2", at: "n2", supports: "k1", foreshadowsMidpoint: true },
   ],
   midpoint: { trigger: { kind: "clue", ref: "c1" } },
@@ -34,9 +40,9 @@ describe("skeletonScore", () => {
     expect(skeletonScore(SIDE_TRIP)).toEqual({
       shapeFit: true,
       choicePoints: 1,
-      clockSlack: 0.6,
-      rewardDeadEnds: 1,
-      routesIntoClimax: 2,
+      clockSlack: 0.7,
+      sideTrips: 1,
+      routesIntoClimax: 4,
     });
   });
 
@@ -53,6 +59,51 @@ describe("skeletonScore", () => {
         expect(score.routesIntoClimax).toBeGreaterThanOrEqual(2);
       }
     }
+  });
+
+  it("counts a two-way side trip the party can walk back from (#6147)", () => {
+    const spur: Skeleton = {
+      ...SIDE_TRIP,
+      links: SIDE_TRIP.links.map((l) =>
+        l.to === "n3" ? { ...l, twoWay: true } : l,
+      ),
+    };
+    expect(skeletonScore(spur).sideTrips).toBe(1);
+  });
+
+  it("does not count a place that lies on a route to the climax", () => {
+    const onRoute: Skeleton = {
+      ...SIDE_TRIP,
+      links: [...SIDE_TRIP.links, { from: "n6", to: "n4", cost: 2 }],
+    };
+    expect(skeletonScore(onRoute).sideTrips).toBe(0);
+    expect(skeletonScore(onRoute).routesIntoClimax).toBe(4);
+  });
+
+  it("varies routes and side trips by shape and size (#6147)", () => {
+    const score = (
+      shape: (typeof SKELETON_SHAPE_IDS)[number],
+      locations: number,
+    ) =>
+      skeletonScore(
+        buildSkeleton(
+          shape,
+          locations === 4 ? "short-arc" : "campaign-arc",
+          seeded(1),
+          { locations },
+        ),
+      );
+    expect(score("siege", 4).routesIntoClimax).toBe(3);
+    expect(score("siege", 5).routesIntoClimax).toBe(4);
+    expect(score("clue-web", 4).routesIntoClimax).toBe(2);
+    expect(score("clue-web", 5).routesIntoClimax).toBe(3);
+    expect(score("heist", 4).sideTrips).toBe(0);
+    expect(score("heist", 5).sideTrips).toBe(1);
+    expect(score("hub-and-spokes", 6).sideTrips).toBe(2);
+    expect(score("race", 6)).toMatchObject({
+      routesIntoClimax: 2,
+      sideTrips: 0,
+    });
   });
 
   it("reports a shape whose links do not fit", () => {

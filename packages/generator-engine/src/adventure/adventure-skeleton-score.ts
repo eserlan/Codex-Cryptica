@@ -12,7 +12,7 @@ import {
   locationNodes,
   shortestRouteCost,
 } from "./adventure-skeleton-graph";
-import { choicePoints, rewardDeadEnds } from "./adventure-skeleton-quality";
+import { choicePoints, sideTrips } from "./adventure-skeleton-quality";
 
 export interface SkeletonScore {
   /** The links make the shape the skeleton declares. */
@@ -21,8 +21,8 @@ export interface SkeletonScore {
   choicePoints: number;
   /** Share of the clock left after the shortest route, 0 to 1; null without a route. */
   clockSlack: number | null;
-  /** Side trips that hold a clue but lead nowhere towards the climax. */
-  rewardDeadEnds: number;
+  /** Places the party can reach that lie on no route to the climax (#6147). */
+  sideTrips: number;
   /** Separate ways into the climax, up to 4. */
   routesIntoClimax: number;
 }
@@ -39,7 +39,7 @@ export function skeletonScore(s: Skeleton): SkeletonScore {
       route === undefined || !(s.clock.length > 0)
         ? null
         : Math.round(Math.max(0, 1 - route / s.clock.length) * 100) / 100,
-    rewardDeadEnds: rewardDeadEnds(s).length,
+    sideTrips: sideTrips(s).length,
     routesIntoClimax: independentRoutesIntoClimax(s, ROUTE_CAP),
   };
 }

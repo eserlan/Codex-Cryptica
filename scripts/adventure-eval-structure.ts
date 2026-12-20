@@ -83,6 +83,10 @@ const pct = (part: number, whole: number) =>
 const mean = (xs: number[]) =>
   xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1) : "-";
 
+/** The distinct values, smallest first: "2, 3" when runs had 2 or 3. */
+export const spread = (values: readonly number[]): string =>
+  [...new Set(values)].sort((a, b) => a - b).join(", ");
+
 /** Report rows for the structure stage; empty when no run reached it. */
 export function structureStageRows(
   stages: readonly AdventureStructureStats[],
@@ -112,11 +116,16 @@ export function structureStageRows(
       stages.map((st) => st.score.choicePoints),
     ),
     "score: clock slack % (mean)": mean(slack),
-    "score: reward side trips (mean)": mean(
-      stages.map((st) => st.score.rewardDeadEnds),
-    ),
+    "score: side trips (mean)": mean(stages.map((st) => st.score.sideTrips)),
     "score: routes into climax (mean)": mean(
       stages.map((st) => st.score.routesIntoClimax),
+    ),
+    // Variety across runs (#6147): how many different values appear.
+    "variety: route counts seen": spread(
+      stages.map((st) => st.score.routesIntoClimax),
+    ),
+    "variety: side-trip counts seen": spread(
+      stages.map((st) => st.score.sideTrips),
     ),
   };
 }

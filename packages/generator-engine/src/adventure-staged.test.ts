@@ -28,7 +28,10 @@ import {
   OBSERVABLE_TURN_RULE,
 } from "./adventure/adventure-writing-rules";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
-import { CLOCK_FROM_DEADLINE_RULE } from "./adventure/adventure-structure-stage";
+import {
+  CLOCK_FROM_DEADLINE_RULE,
+  SIDE_TRIP_RULE,
+} from "./adventure/adventure-structure-stage";
 import { travelCostLabel } from "./adventure/adventure-scenario-graph";
 import {
   buildAdventurePrompt,
@@ -2055,6 +2058,24 @@ describe("structure before prose (#6099)", () => {
     expect(message).not.toContain(
       "Use the clock's unit named in the situation",
     );
+  });
+
+  it("asks for a side trip when the plan has four places or more, not at three (#6147)", async () => {
+    const short = lastOf((await run()).sent, 0).message;
+    expect(short).toMatch(/^- 4 places/m);
+    expect(short).toContain(SIDE_TRIP_RULE);
+    expect(short).toContain("a shape with more approaches");
+    const oneShot = lastOf(
+      (
+        await run(fakeModel(), {
+          ...OPTIONS,
+          scale: "One-Shot (Single Session)",
+        })
+      ).sent,
+      0,
+    ).message;
+    expect(oneShot).toMatch(/^- 3 places/m);
+    expect(oneShot).not.toContain(SIDE_TRIP_RULE);
   });
 
   it("sends the structure model settings with that call only", async () => {
