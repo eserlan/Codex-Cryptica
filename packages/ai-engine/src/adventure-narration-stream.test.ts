@@ -167,4 +167,15 @@ describe("adventure narration streaming", () => {
     publishRevealed(`${revealedPrefix}${secret}`);
     expect(revealedPreviews).toEqual([secret]);
   });
+
+  it("preserves escaped blank-line paragraph breaks in streamed narration previews", () => {
+    const emptyHidden =
+      '{"secrets":{"add":[],"update":[],"removeIds":[]},"gmThreads":{"add":[],"update":[],"removeIds":[]}}';
+    const chunk = `{"kind":"complete","hiddenPatch":${emptyHidden},"revealSecretIds":[],"narration":"The guard taps the seal.\\n\\nHe glances at Ildra.\\n\\n\\"Wait for the clerk.`;
+    expect(extractSafeNarrationState(chunk)).toMatchObject({
+      ready: true,
+      narration:
+        'The guard taps the seal.\n\nHe glances at Ildra.\n\n"Wait for the clerk.',
+    });
+  });
 });

@@ -30,7 +30,7 @@
     dismissedIds?: string[];
     canDismiss?: boolean;
     settings?: AdventurePromotionSettings;
-    variant?: "header" | "playbar" | "sheet";
+    variant?: "header" | "playbar" | "sheet" | "panel";
     overlayHost?: HTMLElement;
   } = $props();
 
@@ -198,7 +198,9 @@
   }}
 />
 
-{#if variant === "sheet"}
+{#if variant === "panel"}
+  <!-- Embedded in the Journal: no trigger of its own. -->
+{:else if variant === "sheet"}
   <button
     bind:this={triggerButton}
     type="button"
@@ -253,7 +255,260 @@
   </button>
 {/if}
 
-{#if expanded}
+{#snippet reviewBody()}
+  <header
+    class={[
+      "shrink-0 space-y-3 border-b border-theme-border p-3 sm:p-4",
+      variant !== "panel" && "pt-[calc(0.75rem+env(safe-area-inset-top))]",
+    ]}
+  >
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <h3
+          id="adventure-new-entities"
+          class="font-header text-lg font-bold text-theme-text"
+        >
+          Review discoveries
+        </h3>
+        <p class="text-xs text-theme-text">
+          {visibleFacts.length}
+          {visibleFacts.length === 1 ? "discovery" : "discoveries"} awaiting review
+        </p>
+      </div>
+      <div class="flex shrink-0 gap-1">
+        <button
+          type="button"
+          class="flex min-h-10 min-w-10 items-center justify-center rounded-md text-theme-text hover:bg-theme-primary/10"
+          aria-label="Review preferences"
+          aria-expanded={optionsOpen}
+          onclick={() => (optionsOpen = !optionsOpen)}
+        >
+          <span class="icon-[lucide--settings-2] h-4 w-4" aria-hidden="true"
+          ></span>
+        </button>
+        {#if variant !== "panel"}
+          <button
+            bind:this={closeButton}
+            type="button"
+            /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+            class="flex min-h-10 min-w-10 items-center justify-center rounded-md border border-theme-border text-theme-text hover:bg-theme-primary/10"
+            aria-label="Close discoveries"
+            onclick={closeReview}
+          >
+            <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>
+          </button>
+        {/if}
+      </div>
+    </div>
+    {#if optionsOpen}
+      <label
+        class="flex min-h-10 items-center gap-2 rounded-md bg-theme-primary/5 px-3 text-sm text-theme-text"
+      >
+        <input
+          type="checkbox"
+          checked={settings.autoPromote}
+          onchange={(event) =>
+            settings.setAutoPromote(event.currentTarget.checked)}
+          class="accent-theme-primary"
+        />
+        Auto-promote discoveries to Codex
+      </label>
+    {/if}
+    <label
+      class="flex min-h-11 items-center gap-2 rounded-md border border-theme-border px-3 text-theme-text focus-within:border-theme-primary"
+    >
+      <span class="icon-[lucide--search] h-4 w-4 shrink-0" aria-hidden="true"
+      ></span>
+      <input
+        type="search"
+        bind:value={search}
+        placeholder="Search discoveries"
+        aria-label="Search discoveries"
+        class="min-w-0 flex-1 bg-transparent text-sm outline-none"
+      />
+    </label>
+    <div
+      class="flex gap-1.5 overflow-x-auto pb-1"
+      role="group"
+      aria-label="Filter discoveries by type"
+    >
+      {#each kindFilters as filter (filter.kind)}
+        <button
+          type="button"
+          class={[
+            "min-h-9 shrink-0 rounded-md border px-3 text-xs font-medium transition",
+            kind === filter.kind
+              ? "border-theme-primary bg-theme-primary/15 text-theme-text"
+              : "border-theme-border text-theme-text hover:bg-theme-primary/10",
+          ]}
+          aria-pressed={kind === filter.kind}
+          onclick={() => (kind = filter.kind)}
+        >
+          {filter.label}
+        </button>
+      {/each}
+    </div>
+  </header>
+
+  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
+    {#if errorMessage}
+      <!-- ui-check-ignore: Existing styling preserved while moving this panel into the Journal. -->
+      <p class="mb-3 text-sm text-theme-danger" role="alert">
+        {errorMessage}
+      </p>
+    {/if}
+    {#if filteredFacts.length > 0}
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <label class="flex items-center gap-2 text-xs text-theme-text">
+          <input
+            type="checkbox"
+            aria-label="Select all filtered discoveries"
+            checked={filteredFacts.every((fact) =>
+              selectedIds.includes(fact.id),
+            )}
+            disabled={busy}
+            onchange={(event) =>
+              toggleFilteredSelection(event.currentTarget.checked)}
+            class="accent-theme-primary"
+          />
+          Select shown ({filteredFacts.length})
+        </label>
+        <span class="text-xs text-theme-text"
+          >{selectedFacts.length} selected</span
+        >
+      </div>
+      <ul class="space-y-2" id="adventure-new-entities-list">
+        {#each filteredFacts as fact (fact.id)}
+          <li class="rounded-lg border border-theme-border p-3">
+            <div class="flex min-w-0 items-start gap-3">
+              <input
+                type="checkbox"
+                aria-label={`Select ${fact.name}`}
+                checked={selectedIds.includes(fact.id)}
+                disabled={busy}
+                onchange={(event) =>
+                  toggleSelection(fact.id, event.currentTarget.checked)}
+                class="mt-1 shrink-0 accent-theme-primary"
+              />
+              <span
+                class={[
+                  typePresentation[fact.kind].icon,
+                  "mt-0.5 h-4 w-4 shrink-0 text-theme-text",
+                ]}
+                aria-hidden="true"
+              ></span>
+              <div class="min-w-0 flex-1">
+                <p class="break-words font-medium text-theme-text">
+                  {fact.name}
+                </p>
+                <p
+                  class="mt-0.5 text-micro font-mono uppercase tracking-wider text-theme-text"
+                >
+                  {typePresentation[fact.kind].label}
+                  {#if fact.scenarioId}
+                    <span class="ml-2 rounded bg-theme-primary/10 px-1 py-0.5"
+                      >Scenario</span
+                    >
+                  {/if}
+                </p>
+              </div>
+            </div>
+            <p class="mt-2 break-words text-sm leading-relaxed text-theme-text">
+              {fact.summary}
+            </p>
+            <div
+              class="mt-3 flex items-center justify-end gap-2 border-t border-theme-border pt-2"
+            >
+              <button
+                type="button"
+                /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+                class="min-h-9 rounded-md px-2.5 text-xs text-theme-text hover:bg-theme-danger/10 hover:text-theme-danger disabled:opacity-50"
+                disabled={busy || !canDismiss}
+                aria-label={`Discard ${fact.name} suggestion`}
+                onclick={() => discard(fact)}
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+                class="min-h-9 rounded-md border border-theme-border px-3 text-xs font-medium text-theme-text hover:border-theme-primary hover:bg-theme-primary/10 disabled:opacity-50"
+                disabled={busy}
+                aria-label={`Add ${fact.name} to Codex`}
+                onclick={() => void add(fact)}
+              >
+                {savingId === fact.id ? "Adding…" : "Add to Codex"}
+              </button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p
+        class="rounded-md border border-theme-border p-4 text-sm text-theme-text"
+        role="status"
+      >
+        {visibleFacts.length === 0
+          ? "All discoveries reviewed. You can return to your adventure."
+          : "No discoveries match your search or filter."}
+      </p>
+    {/if}
+  </div>
+  <footer
+    class="shrink-0 space-y-2 border-t border-theme-border bg-theme-surface p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-4"
+  >
+    {#if selectedFacts.length > 0}
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs text-theme-text"
+          >{selectedFacts.length} selected</span
+        >
+        <button
+          type="button"
+          /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+          class="min-h-9 px-2 text-xs text-theme-text hover:text-theme-danger disabled:opacity-50"
+          disabled={busy || !canDismiss}
+          onclick={discardSelected}
+        >
+          Dismiss selected
+        </button>
+        <button
+          type="button"
+          /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+          class="min-h-10 rounded-md bg-theme-primary px-3 text-xs font-semibold text-theme-on-primary disabled:opacity-50"
+          disabled={busy}
+          onclick={() => void addBatch([...selectedFacts])}
+        >
+          {addingAll ? "Adding…" : `Add selected (${selectedFacts.length})`}
+        </button>
+      </div>
+    {/if}
+    {#if visibleFacts.length > 1}
+      <button
+        type="button"
+        /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+        class="min-h-10 w-full rounded-md border border-theme-border px-3 text-xs font-medium text-theme-text hover:border-theme-primary hover:bg-theme-primary/10 disabled:opacity-50"
+        aria-label="Add all discoveries to Codex"
+        disabled={busy}
+        onclick={() => void addBatch([...visibleFacts])}
+      >
+        {addingAll
+          ? "Adding discoveries…"
+          : `Add all ${visibleFacts.length} to Codex`}
+      </button>
+    {/if}
+  </footer>
+{/snippet}
+
+{#if variant === "panel"}
+  <section
+    bind:this={reviewPanel}
+    id="adventure-discoveries-review"
+    class="flex min-h-0 flex-1 flex-col"
+    aria-label="Review discoveries"
+  >
+    {@render reviewBody()}
+  </section>
+{:else if expanded}
   <div
     class="absolute inset-0 z-40"
     data-testid="adventure-discovery-overlay"
@@ -277,240 +532,7 @@
         if (reviewPanel) containTab(event, reviewPanel);
       }}
     >
-      <header
-        class="shrink-0 space-y-3 border-b border-theme-border p-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:p-4"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <h3
-              id="adventure-new-entities"
-              class="font-header text-lg font-bold text-theme-text"
-            >
-              Review discoveries
-            </h3>
-            <p class="text-xs text-theme-text">
-              {visibleFacts.length}
-              {visibleFacts.length === 1 ? "discovery" : "discoveries"} awaiting review
-            </p>
-          </div>
-          <div class="flex shrink-0 gap-1">
-            <button
-              type="button"
-              class="flex min-h-10 min-w-10 items-center justify-center rounded-md text-theme-text hover:bg-theme-primary/10"
-              aria-label="Review preferences"
-              aria-expanded={optionsOpen}
-              onclick={() => (optionsOpen = !optionsOpen)}
-            >
-              <span class="icon-[lucide--settings-2] h-4 w-4" aria-hidden="true"
-              ></span>
-            </button>
-            <button
-              bind:this={closeButton}
-              type="button"
-              class="flex min-h-10 min-w-10 items-center justify-center rounded-md border border-theme-border text-theme-text hover:bg-theme-primary/10"
-              aria-label="Close discoveries"
-              onclick={closeReview}
-            >
-              <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>
-            </button>
-          </div>
-        </div>
-        {#if optionsOpen}
-          <label
-            class="flex min-h-10 items-center gap-2 rounded-md bg-theme-primary/5 px-3 text-sm text-theme-text"
-          >
-            <input
-              type="checkbox"
-              checked={settings.autoPromote}
-              onchange={(event) =>
-                settings.setAutoPromote(event.currentTarget.checked)}
-              class="accent-theme-primary"
-            />
-            Auto-promote discoveries to Codex
-          </label>
-        {/if}
-        <label
-          class="flex min-h-11 items-center gap-2 rounded-md border border-theme-border px-3 text-theme-text focus-within:border-theme-primary"
-        >
-          <span
-            class="icon-[lucide--search] h-4 w-4 shrink-0"
-            aria-hidden="true"
-          ></span>
-          <input
-            type="search"
-            bind:value={search}
-            placeholder="Search discoveries"
-            aria-label="Search discoveries"
-            class="min-w-0 flex-1 bg-transparent text-sm outline-none"
-          />
-        </label>
-        <div
-          class="flex gap-1.5 overflow-x-auto pb-1"
-          role="group"
-          aria-label="Filter discoveries by type"
-        >
-          {#each kindFilters as filter (filter.kind)}
-            <button
-              type="button"
-              class={[
-                "min-h-9 shrink-0 rounded-md border px-3 text-xs font-medium transition",
-                kind === filter.kind
-                  ? "border-theme-primary bg-theme-primary/15 text-theme-text"
-                  : "border-theme-border text-theme-text hover:bg-theme-primary/10",
-              ]}
-              aria-pressed={kind === filter.kind}
-              onclick={() => (kind = filter.kind)}
-            >
-              {filter.label}
-            </button>
-          {/each}
-        </div>
-      </header>
-
-      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
-        {#if errorMessage}
-          <p class="mb-3 text-sm text-theme-danger" role="alert">
-            {errorMessage}
-          </p>
-        {/if}
-        {#if filteredFacts.length > 0}
-          <div class="mb-3 flex items-center justify-between gap-2">
-            <label class="flex items-center gap-2 text-xs text-theme-text">
-              <input
-                type="checkbox"
-                aria-label="Select all filtered discoveries"
-                checked={filteredFacts.every((fact) =>
-                  selectedIds.includes(fact.id),
-                )}
-                disabled={busy}
-                onchange={(event) =>
-                  toggleFilteredSelection(event.currentTarget.checked)}
-                class="accent-theme-primary"
-              />
-              Select shown ({filteredFacts.length})
-            </label>
-            <span class="text-xs text-theme-text"
-              >{selectedFacts.length} selected</span
-            >
-          </div>
-          <ul class="space-y-2" id="adventure-new-entities-list">
-            {#each filteredFacts as fact (fact.id)}
-              <li class="rounded-lg border border-theme-border p-3">
-                <div class="flex min-w-0 items-start gap-3">
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${fact.name}`}
-                    checked={selectedIds.includes(fact.id)}
-                    disabled={busy}
-                    onchange={(event) =>
-                      toggleSelection(fact.id, event.currentTarget.checked)}
-                    class="mt-1 shrink-0 accent-theme-primary"
-                  />
-                  <span
-                    class={[
-                      typePresentation[fact.kind].icon,
-                      "mt-0.5 h-4 w-4 shrink-0 text-theme-text",
-                    ]}
-                    aria-hidden="true"
-                  ></span>
-                  <div class="min-w-0 flex-1">
-                    <p class="break-words font-medium text-theme-text">
-                      {fact.name}
-                    </p>
-                    <p
-                      class="mt-0.5 text-micro font-mono uppercase tracking-wider text-theme-text"
-                    >
-                      {typePresentation[fact.kind].label}
-                      {#if fact.scenarioId}
-                        <span
-                          class="ml-2 rounded bg-theme-primary/10 px-1 py-0.5"
-                          >Scenario</span
-                        >
-                      {/if}
-                    </p>
-                  </div>
-                </div>
-                <p
-                  class="mt-2 break-words text-sm leading-relaxed text-theme-text"
-                >
-                  {fact.summary}
-                </p>
-                <div
-                  class="mt-3 flex items-center justify-end gap-2 border-t border-theme-border pt-2"
-                >
-                  <button
-                    type="button"
-                    class="min-h-9 rounded-md px-2.5 text-xs text-theme-text hover:bg-theme-danger/10 hover:text-theme-danger disabled:opacity-50"
-                    disabled={busy || !canDismiss}
-                    aria-label={`Discard ${fact.name} suggestion`}
-                    onclick={() => discard(fact)}
-                  >
-                    Dismiss
-                  </button>
-                  <button
-                    type="button"
-                    class="min-h-9 rounded-md border border-theme-border px-3 text-xs font-medium text-theme-text hover:border-theme-primary hover:bg-theme-primary/10 disabled:opacity-50"
-                    disabled={busy}
-                    aria-label={`Add ${fact.name} to Codex`}
-                    onclick={() => void add(fact)}
-                  >
-                    {savingId === fact.id ? "Adding…" : "Add to Codex"}
-                  </button>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <p
-            class="rounded-md border border-theme-border p-4 text-sm text-theme-text"
-            role="status"
-          >
-            {visibleFacts.length === 0
-              ? "All discoveries reviewed. You can return to your adventure."
-              : "No discoveries match your search or filter."}
-          </p>
-        {/if}
-      </div>
-      <footer
-        class="shrink-0 space-y-2 border-t border-theme-border bg-theme-surface p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-4"
-      >
-        {#if selectedFacts.length > 0}
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-theme-text"
-              >{selectedFacts.length} selected</span
-            >
-            <button
-              type="button"
-              class="min-h-9 px-2 text-xs text-theme-text hover:text-theme-danger disabled:opacity-50"
-              disabled={busy || !canDismiss}
-              onclick={discardSelected}
-            >
-              Dismiss selected
-            </button>
-            <button
-              type="button"
-              class="min-h-10 rounded-md bg-theme-primary px-3 text-xs font-semibold text-theme-on-primary disabled:opacity-50"
-              disabled={busy}
-              onclick={() => void addBatch([...selectedFacts])}
-            >
-              {addingAll ? "Adding…" : `Add selected (${selectedFacts.length})`}
-            </button>
-          </div>
-        {/if}
-        {#if visibleFacts.length > 1}
-          <button
-            type="button"
-            class="min-h-10 w-full rounded-md border border-theme-border px-3 text-xs font-medium text-theme-text hover:border-theme-primary hover:bg-theme-primary/10 disabled:opacity-50"
-            aria-label="Add all discoveries to Codex"
-            disabled={busy}
-            onclick={() => void addBatch([...visibleFacts])}
-          >
-            {addingAll
-              ? "Adding discoveries…"
-              : `Add all ${visibleFacts.length} to Codex`}
-          </button>
-        {/if}
-      </footer>
+      {@render reviewBody()}
     </aside>
   </div>
 {/if}

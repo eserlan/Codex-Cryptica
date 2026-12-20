@@ -57,6 +57,7 @@ describe("AdventureFocusHeader", () => {
     return {
       manager: manager(),
       existingTitles: [],
+      onAddProvisionalFact: vi.fn(),
       phone,
       adventureTitle: "The Drowned March",
       toolsOpen: false,
@@ -260,7 +261,6 @@ describe("AdventureFocusControls", () => {
       manager: activeManager,
       existingTitles: [],
       onAddProvisionalFact: vi.fn(),
-      playbar: true,
     };
   }
 

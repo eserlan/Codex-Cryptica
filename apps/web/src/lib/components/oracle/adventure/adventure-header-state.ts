@@ -19,6 +19,16 @@ export interface AdventureHeaderStatusInput {
   elapsedLabel?: string | null;
 }
 
+function desktopStatusLabel(
+  readOnly: boolean,
+  phase: AdventureState["phase"],
+): string {
+  if (phase === "package-unavailable") return "Package unavailable";
+  if (readOnly) return "Read-only in this tab";
+  if (phase === "offline") return "Waiting for connection";
+  return phase;
+}
+
 /**
  * Derives compact phone header status metadata and desktop status copy with
  * strict urgency precedence: readOnly > offline > pendingRoll > generating > error > phase.
@@ -29,14 +39,7 @@ export function deriveAdventureHeaderStatus({
   pendingRoll,
   elapsedLabel,
 }: AdventureHeaderStatusInput): AdventureHeaderStatus {
-  const desktopLabel =
-    phase === "package-unavailable"
-      ? "Package unavailable"
-      : readOnly
-        ? "Read-only in this tab"
-        : phase === "offline"
-          ? "Waiting for connection"
-          : phase;
+  const desktopLabel = desktopStatusLabel(readOnly, phase);
 
   if (phase === "package-unavailable") {
     return {
@@ -84,9 +87,9 @@ export function deriveAdventureHeaderStatus({
     };
   }
 
-  if (phase === "generating") {
+  if (phase === "generating" || phase === "starting") {
     return {
-      phoneLabel: "Generating…",
+      phoneLabel: phase === "starting" ? "Starting…" : "Generating…",
       desktopLabel,
       tone: "primary",
       icon: "icon-[lucide--loader-2]",
@@ -113,92 +116,5 @@ export function deriveAdventureHeaderStatus({
     icon: null,
     urgent: false,
     busy: false,
-  };
-}
-
-export interface PhoneToolsSummaryInput {
-  discoveriesCount: number;
-  situationsCount: number;
-  readOnly: boolean;
-}
-
-export interface PhoneToolsSummary {
-  ariaLabel: string;
-  badgeCount: number;
-  badgeText: string | null;
-  badgeTone: AdventureHeaderTone;
-  liveAnnouncement: string;
-}
-
-function normalizeCount(count: number): number {
-  if (!Number.isFinite(count) || count <= 0) return 0;
-  return Math.floor(count);
-}
-
-function countLabels(discoveries: number, situations: number): string[] {
-  const labels: string[] = [];
-  if (discoveries > 0) {
-    labels.push(
-      discoveries + (discoveries === 1 ? " discovery" : " discoveries"),
-    );
-  }
-  if (situations > 0) {
-    labels.push(
-      situations +
-        (situations === 1 ? " active situation" : " active situations"),
-    );
-  }
-  return labels;
-}
-
-function toolsAriaLabel(countParts: string[], readOnly: boolean): string {
-  const labels = readOnly
-    ? [...countParts, "read-only recovery available"]
-    : countParts;
-  return labels.length > 0
-    ? "Adventure tools (" + labels.join(", ") + ")"
-    : "Adventure tools";
-}
-
-function liveAnnouncement(countParts: string[], readOnly: boolean): string {
-  if (countParts.length === 0) {
-    return readOnly
-      ? "Read-only in this tab. Recovery options in Adventure tools."
-      : "No pending discoveries or active situations in Adventure tools.";
-  }
-  return readOnly
-    ? countParts.join(", ") +
-        "; read-only recovery available in Adventure tools."
-    : countParts.join(", ") + " in Adventure tools.";
-}
-
-/**
- * Summarizes hidden phone-sheet counts and urgent recovery availability for
- * the compact header tools button and polite live region.
- */
-export function derivePhoneToolsSummary({
-  discoveriesCount,
-  situationsCount,
-  readOnly,
-}: PhoneToolsSummaryInput): PhoneToolsSummary {
-  const discoveries = normalizeCount(discoveriesCount);
-  const situations = normalizeCount(situationsCount);
-  const badgeCount = discoveries + situations;
-  const badgeText =
-    badgeCount > 99 ? "99+" : badgeCount > 0 ? String(badgeCount) : null;
-  const badgeTone: AdventureHeaderTone = readOnly
-    ? "danger"
-    : badgeCount > 0
-      ? "primary"
-      : "neutral";
-
-  const countParts = countLabels(discoveries, situations);
-
-  return {
-    ariaLabel: toolsAriaLabel(countParts, readOnly),
-    badgeCount,
-    badgeText,
-    badgeTone,
-    liveAnnouncement: liveAnnouncement(countParts, readOnly),
   };
 }
