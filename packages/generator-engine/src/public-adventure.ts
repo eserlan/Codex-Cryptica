@@ -1362,6 +1362,13 @@ function buildRenderableInput(
   };
 }
 
+function stagedRoutes(
+  parsed: Record<string, unknown>,
+  isStaged: boolean,
+): string | undefined {
+  return isStaged ? readStrField(parsed.routes) || undefined : undefined;
+}
+
 function resolveScenarioGraph(
   parsed: Record<string, unknown>,
   baseOutput: PublicGeneratorOutput,
@@ -1409,7 +1416,7 @@ function buildParsedAdventureOutput(
     rawLocations,
     rawNpcs,
     foundation ?? {},
-    prebuiltGraph ? readStrField(parsed.routes) || undefined : undefined,
+    stagedRoutes(parsed, Boolean(prebuiltGraph)),
   );
   const baseOutput = renderAdventureOutput(input);
   const adventureGraph =
