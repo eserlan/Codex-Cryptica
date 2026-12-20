@@ -4,6 +4,7 @@
   import { MAX_TEXT_CHARS } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import AdventureControlRetry from "./AdventureControlRetry.svelte";
+  import AdventureMobileModeMenu from "./AdventureMobileModeMenu.svelte";
   import AdventurePackageUnavailable from "./AdventurePackageUnavailable.svelte";
   import AdventureSuggestedActions from "./AdventureSuggestedActions.svelte";
 
@@ -28,7 +29,7 @@
   let inputPlaceholder = $derived(
     isOocMode
       ? phone
-        ? "Ask a question…"
+        ? "Ask the GM…"
         : "Ask the GM a question (out of character)…"
       : phone
         ? "Your action…"
@@ -196,7 +197,7 @@
     bind:this={textarea}
     id="adventure-action"
     rows="1"
-    class="min-h-[50px] sm:min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+    class={`min-h-[50px] sm:min-h-11 min-w-0 flex-1 resize-none rounded-lg border bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text ${isOocMode ? "border-theme-primary ring-1 ring-theme-primary/35" : "border-theme-text/75"}`}
     value={activeDraft}
     oninput={(event) => updateDraft(event.currentTarget.value)}
     onfocus={() => (typing = true)}
@@ -318,51 +319,6 @@
   {/if}
 {/snippet}
 
-{#snippet mobileModeSwitch()}
-  <!-- Phone: two always-visible mode choices share the input row,
-       instead of consuming a separate line of story space. -->
-  <div
-    class={phone && modeSwitchVisible
-      ? "inline-flex min-h-[50px] shrink-0 items-center gap-0.5 rounded-lg border border-theme-text/75 bg-theme-bg p-0.5"
-      : "hidden"}
-    role="group"
-    aria-label="Composer mode"
-    data-testid="adventure-mobile-mode-switch"
-  >
-    <button
-      type="button"
-      class={isOocMode
-        ? "flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-md text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
-        : "flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-md bg-theme-primary text-theme-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"}
-      aria-label="Play (in character)"
-      title="Play (in character)"
-      aria-pressed={!isOocMode}
-      data-testid="adventure-mobile-mode-play"
-      onclick={() => selectMode("play")}
-    >
-      <span aria-hidden="true" class="icon-[lucide--swords] h-4 w-4"></span>
-      <span class="text-xs leading-none">Play</span>
-    </button>
-    <button
-      type="button"
-      class={isOocMode
-        ? "flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-md bg-theme-primary text-theme-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
-        : "flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-md text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"}
-      aria-label="Ask GM (out of character)"
-      title="Ask GM (out of character)"
-      aria-pressed={isOocMode}
-      data-testid="adventure-mobile-mode-ooc"
-      onclick={() => selectMode("ooc")}
-    >
-      <span
-        aria-hidden="true"
-        class="icon-[lucide--message-circle-question] h-4 w-4"
-      ></span>
-      <span class="text-xs leading-none">Ask GM</span>
-    </button>
-  </div>
-{/snippet}
-
 {#snippet freeActionInputRow()}
   <div
     class={actionControlsVisible || modeSwitchVisible
@@ -371,7 +327,12 @@
     data-testid="adventure-free-action"
   >
     {@render desktopModeSwitch()}
-    {@render mobileModeSwitch()}
+    <AdventureMobileModeMenu
+      mode={isOocMode ? "ooc" : "play"}
+      visible={phone && modeSwitchVisible}
+      {overlayHost}
+      onSelect={selectMode}
+    />
     <div
       class={actionControlsVisible || phone
         ? "flex min-w-0 flex-1 items-end gap-2"
