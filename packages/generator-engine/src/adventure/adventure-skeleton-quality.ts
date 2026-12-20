@@ -70,6 +70,25 @@ function reachesClimax(s: Skeleton, from: string, avoid?: string): boolean {
   return reachableFrom(adj, from).has(s.climax.at);
 }
 
+/**
+ * Places the party can reach that lead nowhere towards the climax. Valid
+ * skeletons allow these only when they hold a clue: a side trip for a reward.
+ */
+export function rewardDeadEnds(s: Skeleton): string[] {
+  const entry = entryNode(s);
+  if (!entry) return [];
+  const fromEntry = reachableFrom(skeletonAdjacency(s), entry.id);
+  return locationNodes(s)
+    .filter(
+      (n) =>
+        n.id !== s.climax.at &&
+        n.id !== entry.id &&
+        fromEntry.has(n.id) &&
+        !reachesClimax(s, n.id),
+    )
+    .map((n) => n.id);
+}
+
 export function deadEndProblems(s: Skeleton): SkeletonProblem[] {
   const entry = entryNode(s);
   if (!entry) return [];
@@ -103,15 +122,21 @@ function optionKey(s: Skeleton, from: string, to: string): string {
   return [link?.cost ?? "", link?.gatedBy ?? "", clues.join("+")].join("|");
 }
 
-export function noChoiceProblems(s: Skeleton): SkeletonProblem[] {
+/** Places with two ways on towards the climax that differ in cost, lock or clues. */
+export function choicePoints(s: Skeleton): string[] {
   const adj = skeletonAdjacency(s);
-  const hasChoice = locationNodes(s).some((n) => {
-    const ways = [...(adj.get(n.id) ?? [])].filter(
-      (to) => to === s.climax.at || reachesClimax(s, to, n.id),
-    );
-    return new Set(ways.map((to) => optionKey(s, n.id, to))).size >= 2;
-  });
-  return hasChoice
+  return locationNodes(s)
+    .filter((n) => {
+      const ways = [...(adj.get(n.id) ?? [])].filter(
+        (to) => to === s.climax.at || reachesClimax(s, to, n.id),
+      );
+      return new Set(ways.map((to) => optionKey(s, n.id, to))).size >= 2;
+    })
+    .map((n) => n.id);
+}
+
+export function noChoiceProblems(s: Skeleton): SkeletonProblem[] {
+  return choicePoints(s).length > 0
     ? []
     : [
         problem(

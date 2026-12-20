@@ -69,6 +69,10 @@ import {
 } from "./adventure/adventure-structure-slots";
 import { discoveryBodyWithPlaces } from "./adventure/adventure-discovery-line";
 import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
+import {
+  type SkeletonScore,
+  skeletonScore,
+} from "./adventure/adventure-skeleton-score";
 import { npcHolderName } from "./adventure/adventure-staged-route-hints";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
 import { renderAdventureScenarioToOutput } from "./adventure/adventure-scenario-renderer";
@@ -156,6 +160,10 @@ export interface AdventureStructureStats {
   validBeforeRepair: boolean;
   repairCount: number;
   retried: boolean;
+  /** The conclusions and objective were written for this premise by the model. */
+  premiseText: boolean;
+  /** How much room the final skeleton gives the party; for evaluations. */
+  score: SkeletonScore;
 }
 
 export interface AdventureConsistencyStats {
@@ -344,6 +352,8 @@ async function runStructure(
     validBeforeRepair: outcome.validBeforeRepair,
     repairCount: outcome.repairs.length,
     retried: outcome.retried,
+    premiseText: outcome.premiseText,
+    score: skeletonScore(outcome.skeleton),
   };
   if (outcome.retried) stats.repairedStages.push("structure");
   progress.set("structure", "done");

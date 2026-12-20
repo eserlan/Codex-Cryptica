@@ -11,6 +11,10 @@
  *   bun scripts/adventure-eval.ts --runs 10 --judge       # needs a proxy
  *   bun scripts/adventure-eval.ts --scale short --runs 3
  *   ... --markdown report.md --json raw.json --concurrency 3
+ *   ... --structure-model luna-fast --structure-effort medium   # structure call only
+ *
+ * The JSON keeps each run's structure replies, so changed skeleton rules can
+ * be replayed against real model output without a new run (#6119).
  *
  * A proxy run needs `bun run dev:proxy` with a provider key in
  * apps/workers/oracle-proxy/.dev.vars, as in scripts/adventure-ab.ts, and
@@ -24,10 +28,20 @@ import {
   generateAdventureLocal,
   type AdventureGeneratorOptions,
 } from "../packages/generator-engine/src/public-adventure";
-import { generateAdventureStaged } from "../packages/generator-engine/src/adventure-staged";
+import {
+  generateAdventureStaged,
+  type AdventureStructureStats,
+} from "../packages/generator-engine/src/adventure-staged";
+import type { StageModelSettings } from "../packages/generator-engine/src/adventure/adventure-structure-stage";
 import { resolveAdventureScaleProfile } from "../packages/generator-engine/src/adventure/adventure-scale";
 import type { PublicGeneratorOutput } from "../packages/generator-engine/src/public-generator-types";
-import { AB_CASES, proxyComplete, type ProxyComplete } from "./adventure-ab";
+import { AB_CASES, type ProxyComplete } from "./adventure-ab";
+import {
+  structureStageRows,
+  withCallSettings,
+  structureSettingsFrom,
+  type StructureAwareComplete,
+} from "./adventure-eval-structure";
 import { sessionTokenFromEnv } from "./idea-pattern-ab";
 import {
   measureAdventure,
@@ -57,6 +71,10 @@ export interface EvalRun {
   lore: string;
   metrics: AdventureMetrics | null;
   judge: JudgeResult | null;
+  /** How the structure stage went and the final skeleton's score. */
+  structure?: AdventureStructureStats;
+  /** The model's structure replies, for replaying against changed rules. */
+  structureReplies?: string[];
   error?: string;
 }
 
@@ -134,6 +152,9 @@ export function runLocal(c: EvalCase): EvalRun {
   );
 }
 
+/** Model settings for the structure call only; set from the command line. */
+let structureSettings: StageModelSettings | undefined;
+
 async function generate(c: EvalCase, complete: ProxyComplete) {
   const run = emptyRun(c);
   try {
@@ -147,8 +168,13 @@ async function generate(c: EvalCase, complete: ProxyComplete) {
         run.elapsedMs = s.elapsedMs;
         run.remainingIssues = s.remainingIssues;
         run.repairedStages = s.repairedStages;
+        run.structure = s.structure;
       },
+      structureModel: structureSettings,
     });
+    run.structureReplies = (
+      complete as Partial<StructureAwareComplete>
+    ).structureReplies;
     if (result) return filled(run, result.output);
     // A failed call looks like an unreadable reply to the staged route.
     return complete.failures > 0
@@ -264,6 +290,9 @@ export function summariseRuns(runs: EvalRun[]): Record<string, string> {
       Math.round(median(ok.map((r) => r.elapsedMs)) / 1000),
     ),
     ...structureRows(measured),
+    ...structureStageRows(
+      ok.flatMap((r) => (r.structure ? [r.structure] : [])),
+    ),
     ...rubricRows(ok.flatMap((r) => (r.judge ? [r.judge] : []))),
   };
 }
@@ -318,6 +347,8 @@ function cliOptions() {
       local: { type: "boolean", default: false },
       markdown: { type: "string" },
       json: { type: "string" },
+      "structure-model": { type: "string" },
+      "structure-effort": { type: "string" },
     },
   }).values;
 }
@@ -344,7 +375,7 @@ async function runAll(cases: EvalCase[], cli: Cli): Promise<EvalRun[]> {
   if (cli.local) return cases.map(runLocal);
   const sessionToken = await sessionTokenFromEnv(cli.proxy);
   const connect = (modelKey?: string) => () =>
-    proxyComplete(cli.proxy, fetch, { sessionToken, modelKey });
+    withCallSettings(cli.proxy, { sessionToken, modelKey });
   const judge = cli.judge ? connect(cli["judge-model"]) : null;
   return pool(cases, positive("concurrency", cli.concurrency), async (c) => {
     const run = await runLive(c, connect(), judge);
@@ -369,6 +400,10 @@ function reportErrors(runs: EvalRun[]): void {
 
 async function main() {
   const cli = cliOptions();
+  structureSettings = structureSettingsFrom(
+    cli["structure-model"],
+    cli["structure-effort"],
+  );
   const cases = evalCases(chosenScales(cli.scale), positive("runs", cli.runs));
   const runs = await runAll(cases, cli);
   await writeOutputs(runs, cli);

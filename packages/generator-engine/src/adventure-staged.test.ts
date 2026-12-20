@@ -1985,7 +1985,10 @@ describe("structure before prose (#6099)", () => {
       validBeforeRepair: true,
       repairCount: 0,
       retried: false,
+      premiseText: true,
     });
+    expect(structureStats(stats)!.score).toMatchObject({ shapeFit: true });
+    expect(structureStats(stats)!.score.choicePoints).toBeGreaterThan(0);
   });
 
   it("sends the structure model settings with that call only", async () => {
@@ -2054,9 +2057,13 @@ describe("structure before prose (#6099)", () => {
     );
     expect(result).not.toBeNull();
     expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
+    // The second reply could be read, so the built skeleton keeps its shape
+    // choice and its premise wording (#6119).
     expect(structureStats(stats)).toMatchObject({
       source: "built",
       retried: true,
+      shape: "hub-and-spokes",
+      premiseText: true,
     });
     expect(stats!.outcome).toBe("staged");
     expect(stats!.repairedStages).toContain("structure");
