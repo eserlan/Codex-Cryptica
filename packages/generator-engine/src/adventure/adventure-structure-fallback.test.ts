@@ -78,6 +78,20 @@ describe("withPremiseText", () => {
     expect(out.conclusions[1]!.statement).toBe("The abbot sold the relic 2");
   });
 
+  it("does not count wording beyond the scale's conclusions", () => {
+    const base = built();
+    const model = modelReply();
+    model.conclusions = [
+      ...base.conclusions.map((k) => ({ ...k, statement: "" })),
+      { id: "k9", statement: "Only this one has words" },
+    ];
+    model.climax.objectiveNeeds = "";
+    model.midpoint = { trigger: { kind: "clue", ref: "c1" } };
+    const out = withPremiseText(base, model, profile);
+    expect(out.premiseText).toBe(false);
+    expect(out.skeleton).toEqual(base);
+  });
+
   it("keeps a conclusion midpoint rather than the model's action", () => {
     const base = buildSkeleton("clue-web", "short-arc", seeded(7), {
       locations: 4,

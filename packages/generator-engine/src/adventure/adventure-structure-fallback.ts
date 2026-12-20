@@ -34,8 +34,11 @@ export function withPremiseText(
 ): FallbackSkeleton {
   // Kept by position: the model's k1 words go to the code's k1, and a blank
   // one leaves the menu wording in its slot rather than shifting the rest.
-  // Statements beyond the scale's count are dropped with their conclusions.
-  const statements = model.conclusions.map((k) => k.statement.trim());
+  // Statements beyond the scale's count are dropped with their conclusions,
+  // and do not count as premise wording.
+  const statements = model.conclusions
+    .slice(0, built.conclusions.length)
+    .map((k) => k.statement.trim());
   const needs = model.climax.objectiveNeeds.trim();
   const { trigger } = model.midpoint;
   const action = trigger.kind === "action" ? trigger.ref.trim() : "";
