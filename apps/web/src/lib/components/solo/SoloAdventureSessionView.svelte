@@ -61,6 +61,11 @@
     if (phone) return keyboard.start();
   });
 
+  $effect(() => {
+    void artwork.enabled;
+    artwork.sync();
+  });
+
   const manager = $derived(controller.manager);
   const rawReveals = $derived(artwork.computeRawReveals(manager.session));
   const view = $derived(controller.projectPlayerView(rawReveals));
@@ -114,7 +119,7 @@
   );
   const keyboardStyle = $derived(
     keyboardOverlays
-      ? `height: ${keyboard.visibleHeight}px; max-height: ${keyboard.visibleHeight}px;`
+      ? `position: fixed; left: 0; right: 0; top: ${keyboard.offsetTop}px; height: ${keyboard.visibleHeight}px; max-height: ${keyboard.visibleHeight}px; z-index: 20;`
       : undefined,
   );
   const visibleEventVersion = $derived(
@@ -377,7 +382,7 @@
 
 <div
   bind:this={rootEl}
-  class="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden"
+  class="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-theme-bg"
   style={keyboardStyle}
   role="region"
   aria-label={view?.accessibleName ?? "Solo adventure"}

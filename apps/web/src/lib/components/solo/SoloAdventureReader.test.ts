@@ -11,6 +11,7 @@ import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-c
 import { AdventureControlAuthority } from "#lib/services/adventure/adventure-control-lease.js";
 import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
@@ -427,14 +428,17 @@ describe("SoloAdventure reader (#6108)", () => {
       expect(scrollToSpy).not.toHaveBeenCalled();
       expect(viewport.scrollTop).toBe(120);
 
-      // Simulate 360px keyboard opening (visualViewport shrinks to 380px).
+      // Simulate 360px keyboard opening with visualViewport offsetTop shift.
       mockViewport.height = 380;
+      mockViewport.offsetTop = 24;
       resizeListener?.();
-      await waitFor(() =>
-        expect(
-          screen.getByTestId("solo-session-view").getAttribute("style"),
-        ).toContain("380px"),
-      );
+      await waitFor(() => {
+        const style =
+          screen.getByTestId("solo-session-view").getAttribute("style") ?? "";
+        expect(style).toContain("position: fixed");
+        expect(style).toContain("top: 24px");
+        expect(style).toContain("380px");
+      });
       expect(screen.queryByTestId("solo-suggestions-sheet-trigger")).toBeNull();
       await controller.destroy();
     } finally {
@@ -530,6 +534,25 @@ describe("SoloAdventure reader (#6108)", () => {
       await phone.controller.destroy();
     } finally {
       window.matchMedia = origMatchMedia;
+    }
+  });
+
+  it("synchronizes artwork catalogue when adventureArtwork flag flips false to true while mounted", async () => {
+    const getSpy = vi
+      .spyOn(defaultArtworkCatalogue, "get")
+      .mockResolvedValue([]);
+    vi.spyOn(defaultArtworkCatalogue, "peek").mockReturnValue(null);
+    featureFlags.setOverride("adventureArtwork", false);
+    try {
+      const { controller } = await setupReader();
+      render(SoloAdventureSessionView, { controller });
+      expect(getSpy).not.toHaveBeenCalled();
+
+      featureFlags.setOverride("adventureArtwork", true);
+      await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+      await controller.destroy();
+    } finally {
+      featureFlags.setOverride("adventureArtwork", false);
     }
   });
 });
