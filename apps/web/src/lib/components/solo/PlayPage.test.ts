@@ -62,11 +62,14 @@ describe("PlayPage", () => {
     expect(screen.queryByTestId("play-resume-solo")).toBeNull();
   });
 
-  it("offers Adventure Mode below it as the optional choice, when AI is on", () => {
+  it("offers Adventure Mode and Solo Adventure Mode below it when AI is on", () => {
     render(PlayPage);
     const adventure = screen.getByTestId("play-adventure-mode");
     expect(adventure.getAttribute("href")).toMatch(/\/adventure$/);
     expect(adventure.textContent).toMatch(/Let the Oracle run the game/);
+    const solo = screen.getByTestId("play-solo-adventure");
+    expect(solo.getAttribute("href")).toMatch(/\/play\/solo$/);
+    expect(solo.textContent).toContain("Solo Adventure Mode");
   });
 
   it("keeps the AI GM card, off and saying why, when AI is turned off", () => {
@@ -77,6 +80,7 @@ describe("PlayPage", () => {
     expect(card.textContent).toContain(
       "Off because AI is disabled. Solo sessions still work.",
     );
+    expect(screen.queryByTestId("play-solo-adventure")).toBeNull();
     expect(screen.getByTestId("play-start-solo")).toBeTruthy();
   });
 
@@ -96,6 +100,7 @@ describe("PlayPage", () => {
     sessionModeStore.isGuestMode = true;
     render(PlayPage);
     expect(screen.queryByTestId("play-adventure-mode")).toBeNull();
+    expect(screen.queryByTestId("play-solo-adventure")).toBeNull();
   });
 
   it("shows Resume Solo Session in place of Start while a session is running", () => {

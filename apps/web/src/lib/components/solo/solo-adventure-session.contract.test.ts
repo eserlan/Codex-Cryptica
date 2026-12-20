@@ -1,0 +1,916 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  applyCompletedTurn,
+  parseAdventureSession,
+  type AdventureSession,
+  type AdventureTurnProposal,
+} from "@codex/adventure-engine";
+import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-control-coordinator.js";
+import { AdventureControlAuthority } from "#lib/services/adventure/adventure-control-lease.js";
+import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
+import { initialSession } from "#lib/stores/oracle/adventure-session.js";
+import { SoloSessionStore } from "#lib/stores/solo-session.svelte.js";
+import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
+import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
+
+function createMemoryDirectory(): FileSystemDirectoryHandle {
+  const dirs = new Map<string, ReturnType<typeof createMemoryDirectory>>();
+  const files = new Map<string, string>();
+  const dir = {
+    kind: "directory" as const,
+    name: "root",
+    async getDirectoryHandle(name: string, options?: { create?: boolean }) {
+      const existing = dirs.get(name);
+      if (existing) return existing;
+      if (!options?.create) throw new DOMException("missing", "NotFoundError");
+      const created = createMemoryDirectory();
+      dirs.set(name, created);
+      return created;
+    },
+    async getFileHandle(name: string, options?: { create?: boolean }) {
+      if (!files.has(name) && !options?.create) {
+        throw new DOMException("missing", "NotFoundError");
+      }
+      if (!files.has(name)) files.set(name, "");
+      return {
+        kind: "file" as const,
+        name,
+        async getFile() {
+          return { text: async () => files.get(name) ?? "" };
+        },
+        async createWritable() {
+          let buffer = "";
+          return {
+            async write(chunk: string) {
+              buffer = chunk;
+            },
+            async close() {
+              files.set(name, buffer);
+            },
+            async abort() {},
+          };
+        },
+      };
+    },
+    async removeEntry(name: string) {
+      files.delete(name);
+      dirs.delete(name);
+    },
+    async *entries() {
+      for (const [name, value] of files.entries()) {
+        yield [
+          name,
+          {
+            kind: "file" as const,
+            name,
+            getFile: async () => ({ text: async () => value }),
+          },
+        ] as const;
+      }
+      for (const [name, value] of dirs.entries()) {
+        yield [name, value] as const;
+      }
+    },
+  };
+  return dir as unknown as FileSystemDirectoryHandle;
+}
+
+function createMemoryDb() {
+  const rows = new Map<
+    string,
+    { key: string; value: unknown; updatedAt: number }
+  >();
+  return {
+    appSettings: {
+      async get(key: string) {
+        return rows.get(key);
+      },
+      async put(record: { key: string; value: unknown; updatedAt: number }) {
+        rows.set(record.key, record);
+      },
+      async delete(key: string) {
+        rows.delete(key);
+      },
+    },
+    async transaction(
+      _mode: string,
+      _table: unknown,
+      fn: () => Promise<unknown>,
+    ) {
+      return fn();
+    },
+  };
+}
+
+function createMemoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+  };
+}
+
+function makeProposal(
+  narration: string,
+  location?: string,
+): AdventureTurnProposal {
+  return {
+    kind: "complete",
+    narration,
+    visiblePatch: {
+      ...(location
+        ? { location: { text: location, source: "provisional" } }
+        : {}),
+      situation: { text: narration.slice(0, 60), source: "provisional" },
+      objectives: { add: [], update: [], removeIds: [] },
+      activeCharacters: { add: [], update: [], removeIds: [] },
+      knownFacts: { add: [], update: [], removeIds: [] },
+      relationships: { add: [], update: [], removeIds: [] },
+    },
+    hiddenPatch: {
+      secrets: { add: [], update: [], removeIds: [] },
+      gmThreads: { add: [], update: [], removeIds: [] },
+    },
+    revealSecretIds: [],
+    provisionalFacts: [],
+    sourceRecordIds: [],
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeHarness() {
+  const root = createMemoryDirectory();
+  const db = createMemoryDb();
+  let tick = 1000;
+  let seq = 0;
+  const clock = { now: () => tick };
+  const idGen = { uuid: () => `id-${++seq}` };
+
+  const repository = new AdventureSessionRepository(async () => root, {
+    clock,
+    idGenerator: idGen,
+  });
+  const authority = new AdventureControlAuthority(db as never, clock, idGen);
+
+  const policy = {
+    aiDisabled: false,
+    toggleAiDisabled(enabled: boolean) {
+      policy.aiDisabled = enabled;
+    },
+  };
+  let key: string | null = null;
+  let mode: "system-proxy" | "custom-key" = "system-proxy";
+  const settings: SoloAiSettingsPort = {
+    get apiKey() {
+      return key;
+    },
+    get effectiveApiKey() {
+      return key;
+    },
+    get modelName() {
+      return "gemini-3.5-flash-lite";
+    },
+    get connectionMode() {
+      return mode;
+    },
+    setKey: vi.fn(async (next: string) => {
+      key = next;
+      mode = "custom-key";
+    }),
+    clearKey: vi.fn(async () => {
+      key = null;
+      mode = "system-proxy";
+    }),
+  };
+
+  let online = true;
+  let storageAiEnabled = true;
+
+  const generation = {
+    generate: vi.fn(async () =>
+      makeProposal("A lantern flickers in the rain.", "Harbor Gate"),
+    ),
+  };
+  const ooc = {
+    ask: vi.fn(async () => ({
+      answer: "The harbor town is called Saltmere.",
+      classification: "established" as const,
+      decisions: [],
+    })),
+  };
+
+  const summary = {
+    summarize: vi.fn(async (req: { throughSequence: number }) => ({
+      text: "Summary",
+      throughSequence: req.throughSequence,
+    })),
+  };
+
+  function createController(overrides?: {
+    settings?: SoloAiSettingsPort;
+    bootstrapStorage?: () => Promise<void>;
+    isGuest?: () => boolean;
+  }) {
+    return new SoloAdventureSessionController({
+      repository,
+      authority,
+      coordinator: new AdventureControlCoordinator(authority, () => null),
+      generation,
+      ooc,
+      summary,
+      clearGenerationInteraction: async () => {},
+      confirmGenerationInteraction: async () => {},
+      now: () => "2026-12-20T05:00:00.000Z",
+      idGenerator: () => `turn-${++seq}`,
+      policy,
+      settings: overrides?.settings ?? settings,
+      isStorageAiEnabled: () => storageAiEnabled,
+      isGuest: overrides?.isGuest,
+      isOnline: () => online,
+      bootstrapStorage: overrides?.bootstrapStorage ?? (async () => {}),
+      getDefaultVaultId: () => "vault-1",
+    });
+  }
+
+  async function seedSession(
+    options: { withOpening?: boolean; sessionId?: string } = {},
+  ) {
+    const id = options.sessionId ?? "solo-session-1";
+    const base = initialSession({
+      vaultId: "vault-1",
+      title: "Lanterns of Saltmere",
+      premise: "Investigate the failing beacon.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Harbor scout",
+      },
+      now: "2026-12-20T04:00:00.000Z",
+      idGenerator: () => id,
+    });
+    let session: AdventureSession = {
+      ...base,
+      worldTime: { version: 1, elapsedMinutes: 30, events: [] },
+    };
+    if (options.withOpening !== false) {
+      const committed = applyCompletedTurn(
+        session,
+        makeProposal("Fog curls across the stone quay.", "Stone Quay"),
+        {
+          turnId: "opening-turn",
+          inputId: "opening-input",
+          playerAction: "",
+          now: "2026-12-20T04:05:00.000Z",
+        },
+      );
+      if (!committed.ok)
+        throw new Error(committed.error.map((e) => e.message).join("; "));
+      session = parseAdventureSession(committed.value);
+    }
+    const saved = await repository.save(null, session);
+    if (!saved.ok) throw saved.error;
+    return saved.session;
+  }
+
+  return {
+    repository,
+    authority,
+    policy,
+    settings,
+    generation,
+    ooc,
+    summary,
+    setOnline: (value: boolean) => {
+      online = value;
+    },
+    setStorageAiEnabled: (value: boolean) => {
+      storageAiEnabled = value;
+    },
+    setConnectionMode: (next: "system-proxy" | "custom-key") => {
+      mode = next;
+    },
+    advanceClock: (ms: number) => {
+      tick += ms;
+    },
+    createController,
+    seedSession,
+  };
+}
+
+describe("SoloAdventureSessionController cross-layer contract", () => {
+  it("opens by stable identity, commits Play once at the same revision, leaves time/turns untouched on Ask GM, and isolates soloSessionStore", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+    const manualStorage = createMemoryStorage();
+    const manualSolo = new SoloSessionStore({
+      storage: manualStorage,
+      storageEvents: { subscribe: () => () => {} },
+      ids: { uuid: () => "manual-1" },
+      clock: { now: () => 1000 },
+      vaultId: () => "vault-1",
+      mapIds: () => [],
+      journal: {
+        current: null,
+        start: async () => ({ id: "j1" }),
+        end: async () => {},
+        createSection: async () => ({ id: "s1" }),
+        renameSection: async () => {},
+        setActiveSection: () => {},
+      },
+      maps: {
+        activeMapId: null,
+        selectMap: () => {},
+        setSoloFog: () => {},
+      },
+      navigate: async () => {},
+      isGuest: () => false,
+      isSharedPlayOn: () => false,
+      notify: () => {},
+      characters: () => [],
+      publishCapture: () => {},
+    });
+
+    const controller = harness.createController();
+    expect(await controller.openSession("vault-1", seeded.id)).toBe(true);
+    expect(controller.session?.revision).toBe(seeded.revision);
+
+    await controller.submitPlayAction("Inspect the lantern");
+    expect(harness.generation.generate).toHaveBeenCalledOnce();
+    expect(controller.manager.draft).toBe("");
+    const afterPlay = await harness.repository.load("vault-1", seeded.id);
+    expect(afterPlay.condition).toBe("normal");
+    if (afterPlay.condition !== "normal") return;
+    expect(afterPlay.session.revision).toBe(controller.session?.revision);
+    expect(afterPlay.session.turns).toHaveLength(2);
+    expect(afterPlay.session.turns[1].playerAction).toBe("Inspect the lantern");
+
+    const timeBeforeOoc = afterPlay.session.worldTime;
+    const turnsBeforeOoc = afterPlay.session.turns.length;
+
+    await controller.submitAskGm("What is the town called?");
+    expect(harness.ooc.ask).toHaveBeenCalledOnce();
+    const afterOoc = await harness.repository.load("vault-1", seeded.id);
+    expect(afterOoc.condition).toBe("normal");
+    if (afterOoc.condition !== "normal") return;
+    expect(afterOoc.session.worldTime).toEqual(timeBeforeOoc);
+    expect(afterOoc.session.turns).toHaveLength(turnsBeforeOoc);
+    expect(afterOoc.session.oocExchanges).toHaveLength(1);
+    expect(afterOoc.session.oocExchanges?.[0]).toMatchObject({
+      status: "answered",
+      answer: "The harbor town is called Saltmere.",
+    });
+
+    await controller.closeSession();
+    expect(manualSolo.isActive).toBe(false);
+    expect(manualStorage.map.size).toBe(0);
+    await controller.destroy();
+  });
+
+  it("prevents duplicate turns on mid-stream unmount, immediate remount, interrupted opening, and mid-stream failure", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+
+    const streamTurn = deferred<AdventureTurnProposal>();
+    harness.generation.generate.mockImplementationOnce(async (request: any) => {
+      request.onNarration?.("Partial uncommitted text…");
+      return streamTurn.promise;
+    });
+
+    const c1 = harness.createController();
+    await c1.openSession("vault-1", seeded.id);
+    const inFlight = c1.submitPlayAction("Step onto the pier");
+    await vi.waitFor(() =>
+      expect(c1.manager.streamedNarration).toBe("Partial uncommitted text…"),
+    );
+
+    await c1.destroy();
+    streamTurn.resolve(makeProposal("Late reply after unmount."));
+    await inFlight;
+
+    const afterAbort = await harness.repository.load("vault-1", seeded.id);
+    expect(afterAbort.condition).toBe("normal");
+    if (afterAbort.condition !== "normal") return;
+    expect(afterAbort.session.turns).toHaveLength(1);
+    expect(afterAbort.session.revision).toBe(1);
+
+    const c2 = harness.createController();
+    expect(await c2.openSession("vault-1", seeded.id)).toBe(true);
+    expect(c2.manager.readOnly).toBe(false);
+    await c2.submitPlayAction("Step onto the pier");
+
+    // Unmount without awaiting and immediately remount in the same tab.
+    const c3 = harness.createController();
+    void c2.destroy();
+    expect(await c3.openSession("vault-1", seeded.id)).toBe(true);
+    expect(c3.manager.readOnly).toBe(false);
+    expect(c3.session?.turns).toHaveLength(2);
+    expect(c3.session?.revision).toBe(2);
+
+    // Mid-stream provider failure clears preview, preserves draft, and never writes.
+    harness.generation.generate.mockImplementationOnce(async (request: any) => {
+      request.onNarration?.("Flickering preview");
+      throw new Error("HTTP 500 internal error");
+    });
+    await c3.submitPlayAction("Listen at the door");
+    expect(c3.manager.streamedNarration).toBe("");
+    expect(c3.manager.draft).toBe("Listen at the door");
+    expect(c3.effectiveRecovery?.kind).toBe("provider-failure");
+    const afterFail = await harness.repository.load("vault-1", seeded.id);
+    if (afterFail.condition === "normal") {
+      expect(afterFail.session.turns).toHaveLength(2);
+      expect(afterFail.session.revision).toBe(2);
+    }
+    await c3.destroy();
+
+    // Interrupted opening stream cannot duplicate opening turn.
+    const empty = await harness.seedSession({
+      withOpening: false,
+      sessionId: "solo-opening-1",
+    });
+    const openingDeferred = deferred<AdventureTurnProposal>();
+    harness.generation.generate.mockImplementationOnce(
+      async () => openingDeferred.promise,
+    );
+    const openC1 = harness.createController();
+    await openC1.openSession("vault-1", empty.id);
+    const openingRun = openC1.retryOpening();
+    await vi.waitFor(() => expect(openC1.manager.phase).toBe("generating"));
+    openC1.cancel();
+    openingDeferred.resolve(makeProposal("Late opening."));
+    await openingRun;
+    await openC1.destroy();
+
+    const afterCancelOpening = await harness.repository.load(
+      "vault-1",
+      empty.id,
+    );
+    if (afterCancelOpening.condition === "normal") {
+      expect(afterCancelOpening.session.turns).toHaveLength(0);
+    }
+
+    const openC2 = harness.createController();
+    await openC2.openSession("vault-1", empty.id);
+    harness.generation.generate.mockClear();
+    await openC2.retryOpening();
+    expect(openC2.session?.turns).toHaveLength(1);
+    expect(harness.generation.generate).toHaveBeenCalledOnce();
+    await openC2.retryOpening();
+    expect(harness.generation.generate).toHaveBeenCalledOnce();
+    await openC2.destroy();
+  });
+
+  it("enforces stale revision and concurrent session guards while preserving drafts", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+
+    // Stale revision conflict
+    const controller = harness.createController();
+    await controller.openSession("vault-1", seeded.id);
+    const external = applyCompletedTurn(
+      seeded,
+      makeProposal("Another window saved this turn."),
+      {
+        turnId: "external-turn",
+        inputId: "external-input",
+        playerAction: "Ring the bell",
+        now: "2026-12-20T04:10:00.000Z",
+      },
+    );
+    if (!external.ok)
+      throw new Error(external.error.map((e) => e.message).join("; "));
+    const savedExternal = await harness.repository.save(
+      seeded.revision,
+      external.value,
+    );
+    expect(savedExternal.ok).toBe(true);
+
+    await controller.submitPlayAction("Check the latch");
+    expect(controller.effectiveRecovery?.kind).toBe("revision-conflict");
+    expect(controller.manager.draft).toBe("Check the latch");
+    const onDiskAfterConflict = await harness.repository.load(
+      "vault-1",
+      seeded.id,
+    );
+    if (onDiskAfterConflict.condition === "normal") {
+      expect(onDiskAfterConflict.session.revision).toBe(2);
+      expect(onDiskAfterConflict.session.turns[1].playerAction).toBe(
+        "Ring the bell",
+      );
+    }
+
+    expect(await controller.reloadPreservingDraft()).toBe(true);
+    expect(controller.session?.revision).toBe(2);
+    expect(controller.manager.draft).toBe("Check the latch");
+    await controller.submitPlayAction();
+    expect(controller.session?.revision).toBe(3);
+
+    // Concurrent session guard across two live controllers
+    const second = harness.createController();
+    expect(await second.openSession("vault-1", seeded.id)).toBe(true);
+    expect(second.manager.readOnly).toBe(true);
+    harness.generation.generate.mockClear();
+    await second.submitPlayAction("Conflicting move");
+    await second.submitAskGm("Conflicting question");
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+
+    await controller.closeSession();
+    expect(await second.tryTakeControl()).toBe(true);
+    expect(second.manager.readOnly).toBe(false);
+    await second.submitPlayAction("After takeover");
+    expect(second.session?.revision).toBe(4);
+
+    await controller.destroy();
+    await second.destroy();
+  });
+
+  it("checks AI settings and recovers from disabled AI, missing credentials, limits, and provider failures without dropping drafts", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+    const controller = harness.createController();
+    await controller.openSession("vault-1", seeded.id);
+
+    // AI disabled
+    harness.policy.aiDisabled = true;
+    await controller.submitPlayAction("Open the map case");
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    expect(controller.effectiveRecovery?.kind).toBe("ai-disabled");
+    expect(controller.manager.draft).toBe("Open the map case");
+    controller.manager.oocDraft = "Who is the harbor master?";
+    await controller.submitAskGm();
+    expect(harness.ooc.ask).not.toHaveBeenCalled();
+    expect(controller.manager.oocDraft).toBe("Who is the harbor master?");
+    controller.enableAi();
+    expect(harness.policy.aiDisabled).toBe(false);
+    expect(controller.manager.draft).toBe("Open the map case");
+
+    // Missing credentials in custom-key mode
+    harness.setConnectionMode("custom-key");
+    await controller.submitPlayAction("Open the map case");
+    expect(controller.effectiveRecovery?.kind).toBe("credentials");
+    expect(controller.manager.draft).toBe("Open the map case");
+    expect(await controller.saveApiKey("sk-user-123")).toBe(true);
+    expect(harness.settings.setKey).toHaveBeenCalledWith("sk-user-123");
+
+    // Rate limit (429), quota, and recovery back to shared AI
+    harness.generation.generate.mockRejectedValueOnce(
+      new Error("429 rate limit"),
+    );
+    await controller.submitPlayAction();
+    expect(harness.generation.generate).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        apiKey: "sk-user-123",
+        modelName: "gemini-3.5-flash-lite",
+      }),
+    );
+    expect(controller.effectiveRecovery?.kind).toBe("rate-limit");
+    expect(controller.manager.draft).toBe("Open the map case");
+
+    harness.generation.generate.mockRejectedValueOnce(
+      new Error("RESOURCE_EXHAUSTED quota"),
+    );
+    await controller.retryRecovery();
+    expect(controller.effectiveRecovery?.kind).toBe("quota");
+    expect(controller.manager.draft).toBe("Open the map case");
+
+    await controller.useSharedAi();
+    expect(harness.settings.clearKey).toHaveBeenCalledOnce();
+    await controller.submitPlayAction();
+    const lastOptions = harness.generation.generate.mock.calls.at(-1)?.[1] as
+      | Record<string, unknown>
+      | undefined;
+    expect(lastOptions).not.toHaveProperty("apiKey");
+    expect(controller.session?.turns).toHaveLength(2);
+
+    await controller.destroy();
+  });
+
+  it("fails closed when AI settings fail to load and recovers after retry", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+    let shouldFail = true;
+    const init = vi.fn(async () => {
+      if (shouldFail) throw new Error("idb read failed");
+    });
+    const controller = harness.createController({
+      settings: { ...harness.settings, init },
+    });
+
+    await controller.boot({
+      target: { vaultId: "vault-1", sessionId: seeded.id },
+    });
+    expect(controller.settingsLoadFailed).toBe(true);
+    expect(controller.effectiveRecovery?.kind).toBe("settings-unavailable");
+
+    await controller.submitPlayAction("Step onto the pier");
+    await controller.submitAskGm("Where am I?");
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    expect(harness.ooc.ask).not.toHaveBeenCalled();
+    expect(harness.summary.summarize).not.toHaveBeenCalled();
+
+    // Retry while settings still fail stays blocked.
+    await controller.retryRecovery();
+    expect(controller.settingsLoadFailed).toBe(true);
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+
+    // Once settings load succeeds, retry clears recovery and runs the failed Ask GM target.
+    shouldFail = false;
+    await controller.retryRecovery();
+    expect(controller.settingsLoadFailed).toBe(false);
+    expect(controller.effectiveRecovery).toBeNull();
+    expect(harness.ooc.ask).toHaveBeenCalledOnce();
+    await controller.submitPlayAction("Step onto the pier");
+    expect(harness.generation.generate).toHaveBeenCalledOnce();
+
+    await controller.destroy();
+  });
+
+  it("closes active session and releases lease when booting back to library, and surfaces bootstrap errors", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+    const controller = harness.createController();
+    await controller.openSession("vault-1", seeded.id);
+    expect(controller.status).toBe("playing");
+
+    // Returning to null target closes session, releases lease, and settles ready.
+    await controller.boot({ target: null });
+    expect(controller.session).toBeNull();
+    expect(controller.status).toBe("ready");
+    const lease = await harness.authority.acquire({
+      vaultId: "vault-1",
+      sessionId: seeded.id,
+    });
+    expect(lease.ok).toBe(true);
+    if (lease.ok) await harness.authority.release(lease.lease);
+
+    // Bootstrap storage rejection on library boot sets error (not empty ready).
+    const broken = harness.createController({
+      bootstrapStorage: async () => {
+        throw new Error("storage offline");
+      },
+    });
+    await broken.boot();
+    expect(broken.status).toBe("error");
+    expect(broken.loadError).toContain("Unable to open local storage");
+
+    await controller.destroy();
+    await broken.destroy();
+  });
+
+  it("marks controller.reloading while reloadPreservingDraft closes and reopens", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+    const controller = harness.createController();
+    await controller.openSession("vault-1", seeded.id);
+    controller.manager.draft = "Keep this draft";
+
+    let releaseClose!: () => void;
+    const origClose = controller.manager.close.bind(controller.manager);
+    vi.spyOn(controller.manager, "close").mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        releaseClose = resolve;
+      });
+      return origClose();
+    });
+
+    const reloadPromise = controller.reloadPreservingDraft();
+    expect(controller.reloading).toBe(true);
+    releaseClose();
+    expect(await reloadPromise).toBe(true);
+    expect(controller.reloading).toBe(false);
+    expect(controller.manager.draft).toBe("Keep this draft");
+
+    await controller.destroy();
+  });
+
+  it("cancels pending boot/open and blocks AI actions when guest mode activates", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      sessionId: "solo-guest-roll",
+    });
+    const withRecordedRoll = parseAdventureSession({
+      ...seeded,
+      pendingRoll: {
+        id: "roll-guest-1",
+        inputId: "input-roll-guest-1",
+        playerAction: "Cross the plank",
+        uncertainty: "Will it hold?",
+        stakes: "A cold fall.",
+        sourceRecordIds: [],
+        resolutionStatus: "ready-to-resolve",
+        createdAt: "2026-12-20T04:06:00.000Z",
+        suppliedOutcome: { kind: "numeric", value: 15 },
+      },
+    });
+    const saved = await harness.repository.save(
+      seeded.revision,
+      withRecordedRoll,
+    );
+    expect(saved.ok).toBe(true);
+
+    let guest = false;
+    const controller = harness.createController({ isGuest: () => guest });
+    const loadGate = deferred<void>();
+    const origLoad = harness.repository.load.bind(harness.repository);
+    vi.spyOn(harness.repository, "load").mockImplementationOnce(
+      async (vaultId, sessionId) => {
+        await loadGate.promise;
+        return origLoad(vaultId, sessionId);
+      },
+    );
+
+    const bootPromise = controller.boot({
+      target: { vaultId: "vault-1", sessionId: withRecordedRoll.id },
+    });
+    await vi.waitFor(() =>
+      expect(harness.repository.load).toHaveBeenCalledOnce(),
+    );
+    guest = true;
+    await controller.enterGuestMode();
+    loadGate.resolve();
+    await bootPromise;
+
+    expect(controller.session).toBeNull();
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    const leaseCheck = await harness.authority.acquire({
+      vaultId: "vault-1",
+      sessionId: withRecordedRoll.id,
+    });
+    expect(leaseCheck.ok).toBe(true);
+    if (leaseCheck.ok) await harness.authority.release(leaseCheck.lease);
+
+    // Direct action dispatches stay blocked while guest mode is active.
+    await controller.submitPlayAction("Should be blocked");
+    await controller.submitAskGm("Should be blocked?");
+    await controller.resolvePendingRoll();
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    expect(harness.ooc.ask).not.toHaveBeenCalled();
+
+    await controller.destroy();
+  });
+
+  it("cancels in-flight reloadPreservingDraft when closeSession or enterGuestMode runs", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+    const controller = harness.createController();
+    await controller.openSession("vault-1", seeded.id);
+
+    let releaseClose!: () => void;
+    const origClose = controller.manager.close.bind(controller.manager);
+    vi.spyOn(controller.manager, "close").mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        releaseClose = resolve;
+      });
+      return origClose();
+    });
+    const reloadOnExit = controller.reloadPreservingDraft();
+    expect(controller.reloading).toBe(true);
+    const exitPromise = controller.closeSession();
+    releaseClose();
+    expect(await reloadOnExit).toBe(false);
+    await exitPromise;
+    expect(controller.reloading).toBe(false);
+    expect(controller.session).toBeNull();
+    expect(controller.status).toBe("ready");
+
+    // Reopen and verify enterGuestMode also cancels an in-flight reload.
+    expect(await controller.openSession("vault-1", seeded.id)).toBe(true);
+    let releaseGuestClose!: () => void;
+    vi.spyOn(controller.manager, "close").mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        releaseGuestClose = resolve;
+      });
+      return origClose();
+    });
+    const reloadOnGuest = controller.reloadPreservingDraft();
+    const guestPromise = controller.enterGuestMode();
+    releaseGuestClose();
+    expect(await reloadOnGuest).toBe(false);
+    await guestPromise;
+    expect(controller.reloading).toBe(false);
+    expect(controller.session).toBeNull();
+
+    await controller.destroy();
+  });
+
+  it("leaves a persisted supplied roll pending on open and tryTakeControl until explicit resolvePendingRoll", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      sessionId: "solo-manual-roll",
+    });
+    const withRecordedRoll = parseAdventureSession({
+      ...seeded,
+      pendingRoll: {
+        id: "roll-manual-1",
+        inputId: "input-roll-manual-1",
+        playerAction: "Climb the sea wall",
+        uncertainty: "Do the wet stones hold?",
+        stakes: "Sliding back into the surf.",
+        sourceRecordIds: [],
+        resolutionStatus: "ready-to-resolve",
+        createdAt: "2026-12-20T04:06:00.000Z",
+        suppliedOutcome: { kind: "numeric", value: 16 },
+      },
+    });
+    const saved = await harness.repository.save(
+      seeded.revision,
+      withRecordedRoll,
+    );
+    expect(saved.ok).toBe(true);
+
+    const owner = harness.createController();
+    const waiter = harness.createController();
+    expect(await owner.openSession("vault-1", withRecordedRoll.id)).toBe(true);
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    expect(owner.manager.phase).toBe("ready-to-resolve");
+    expect(owner.session?.pendingRoll?.suppliedOutcome).toEqual({
+      kind: "numeric",
+      value: 16,
+    });
+
+    expect(await waiter.openSession("vault-1", withRecordedRoll.id)).toBe(true);
+    expect(waiter.manager.readOnly).toBe(true);
+    await owner.closeSession();
+
+    expect(await waiter.tryTakeControl()).toBe(true);
+    expect(waiter.manager.readOnly).toBe(false);
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    expect(waiter.manager.phase).toBe("ready-to-resolve");
+    expect(waiter.session?.pendingRoll?.suppliedOutcome).toEqual({
+      kind: "numeric",
+      value: 16,
+    });
+
+    await waiter.resolvePendingRoll();
+    expect(harness.generation.generate).toHaveBeenCalledOnce();
+    expect(waiter.session?.pendingRoll).toBeNull();
+    expect(waiter.manager.phase).toBe("ready");
+    expect(waiter.session?.turns).toHaveLength(2);
+
+    await owner.destroy();
+    await waiter.destroy();
+  });
+
+  it("settles closeSession to the library with closeError on lease release failure, and blocks OOC retry during roll mutations", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      sessionId: "solo-close-ooc",
+    });
+    const withFailedOoc = parseAdventureSession({
+      ...seeded,
+      oocExchanges: [
+        {
+          id: "ooc-failed-1",
+          kind: "ooc",
+          afterTurnCount: 1,
+          question: "What lies past the gate?",
+          status: "failed",
+          errorMessage: "temporary failure",
+          createdAt: "2026-12-20T04:10:00.000Z",
+          updatedAt: "2026-12-20T04:10:00.000Z",
+        },
+      ],
+    });
+    const saved = await harness.repository.save(seeded.revision, withFailedOoc);
+    expect(saved.ok).toBe(true);
+
+    const controller = harness.createController();
+    expect(await controller.openSession("vault-1", withFailedOoc.id)).toBe(
+      true,
+    );
+
+    const saveSpy = vi.spyOn(harness.repository, "save");
+    controller.manager.rollMutationPending = true;
+    await controller.manager.retryOocQuestion("ooc-failed-1");
+    await controller.retryOocQuestion("ooc-failed-1");
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(harness.ooc.ask).not.toHaveBeenCalled();
+    controller.manager.rollMutationPending = false;
+
+    vi.spyOn(harness.authority, "release").mockRejectedValueOnce(
+      new Error("idb release failed"),
+    );
+    await controller.closeSession();
+    expect(controller.session).toBeNull();
+    expect(controller.status).toBe("ready");
+    expect(controller.capabilities.continueAdventure?.available).toBe(true);
+    expect(controller.closeError).toContain("progress is saved");
+
+    await controller.destroy();
+  });
+});
