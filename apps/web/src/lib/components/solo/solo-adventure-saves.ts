@@ -638,6 +638,11 @@ export class SoloAdventureSaveStore {
     return this.readIndex().launchedTokens?.[ownerToken] ?? null;
   }
 
+  getLastLaunchedTokenSession(): SoloSessionIdentity | null {
+    const entries = Object.values(this.readIndex().launchedTokens ?? {});
+    return entries.at(-1) ?? null;
+  }
+
   recordLaunchedToken(ownerToken: string, identity: SoloSessionIdentity): void {
     if (
       this.isGuest() ||

@@ -219,6 +219,25 @@
     {@render handoffBanner(controller.handoffPrompt)}
   {/if}
 
+  <label
+    class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-theme-border bg-theme-surface p-3 text-xs leading-relaxed text-theme-text"
+    data-testid="solo-catalog-ai-disclosure"
+  >
+    <input
+      type="checkbox"
+      class="mt-0.5 h-4 w-4 shrink-0 accent-theme-primary"
+      data-testid="solo-catalog-ai-disclosure-checkbox"
+      checked={controller.aiDisclosureAccepted}
+      onchange={(event) =>
+        controller.setAiDisclosureAccepted(event.currentTarget.checked)}
+    />
+    <span>
+      I understand that starting sends the adventure title, premise, and
+      selected adventure context to the configured AI provider to generate the
+      opening scene.
+    </span>
+  </label>
+
   <section class="space-y-3" data-testid="solo-catalog-packages">
     <div class="space-y-1">
       <h2 class="font-header text-base font-bold text-theme-text">

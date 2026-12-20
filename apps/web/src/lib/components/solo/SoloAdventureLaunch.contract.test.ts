@@ -303,7 +303,19 @@ describe("SoloAdventure launch contract (#6112)", () => {
       expect(pkgCard.textContent).not.toContain(secretText);
     }
 
-    // Launch published package directly into solo play
+    // Unacknowledged launch must NOT call AI generation
+    await fireEvent.click(
+      screen.getByTestId("solo-catalog-play-the-last-grind"),
+    );
+    await waitFor(() => {
+      expect(first.controller.handoffError).toContain("AI disclosure");
+    });
+    expect(first.generate).not.toHaveBeenCalled();
+
+    // Acknowledge AI disclosure and launch published package into solo play
+    await fireEvent.click(
+      screen.getByTestId("solo-catalog-ai-disclosure-checkbox"),
+    );
     await fireEvent.click(
       screen.getByTestId("solo-catalog-play-the-last-grind"),
     );
@@ -359,6 +371,7 @@ describe("SoloAdventure launch contract (#6112)", () => {
     const intent = parseSoloLaunchIntent(
       new URLSearchParams({ launch: "pending" }),
     );
+    first.controller.setAiDisclosureAccepted(true);
     await first.controller.boot({ incomingLaunch: intent });
     expect(first.controller.status).toBe("playing");
     expect(first.generate).toHaveBeenCalledOnce();
@@ -367,12 +380,7 @@ describe("SoloAdventure launch contract (#6112)", () => {
     const expectedHash = await computeAdventureJsonHash(compiled.package);
     expect(first.controller.session?.sourcePackage?.hash).toBe(expectedHash);
 
-    // Simulate refresh at ?launch=pending with the same ownerToken still present
-    first.pendingPackages.stage(
-      compiled.package,
-      "adventure-generator",
-      "tok-gen-1",
-    );
+    // Simulate refresh at ?launch=pending WITHOUT restaging the cleared payload
     const refreshed = createHarness(shared);
     await refreshed.controller.boot({ incomingLaunch: intent });
     expect(refreshed.controller.status).toBe("playing");
@@ -395,7 +403,8 @@ describe("SoloAdventure launch contract (#6112)", () => {
     );
     expect(bad.controller.handoffError).not.toContain("secret-key-999");
 
-    // Start a real package run, then delete its stored package file -> package-unavailable
+    // Start a real package run, then delete its stored package file -> fails closed
+    bad.controller.setAiDisclosureAccepted(true);
     await bad.controller.launchPublishedAdventure("the-last-grind");
     expect(bad.controller.status).toBe("playing");
     const vaultId = bad.controller.session!.vaultId;

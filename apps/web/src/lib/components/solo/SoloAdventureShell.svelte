@@ -51,6 +51,27 @@
   let exiting = $state(false);
   let exitError = $state<string | null>(null);
   let mainElement = $state<HTMLElement>();
+  let wasChooserOpen = false;
+
+  $effect(() => {
+    const open = showChooser && Boolean(chooserView);
+    if (open && !wasChooserOpen) {
+      wasChooserOpen = true;
+      void tick().then(() => mainElement?.focus({ preventScroll: true }));
+    } else if (!open && wasChooserOpen) {
+      wasChooserOpen = false;
+      void tick().then(() => {
+        const trigger = mainElement?.querySelector<HTMLElement>(
+          '[data-testid="solo-action-choose-adventure"]',
+        );
+        if (trigger) {
+          trigger.focus();
+        } else {
+          mainElement?.focus({ preventScroll: true });
+        }
+      });
+    }
+  });
 
   const actions = $derived(deriveSoloLibraryActions(capabilities));
 

@@ -391,7 +391,9 @@ export function buildPremiseStarterSeed(
   return {
     draftKey: `premise:${starter.id}`,
     title: starter.title,
-    premise: starter.premise,
+    premise: starter.theme
+      ? `${starter.premise}\n\nTone: ${starter.theme}.`
+      : starter.premise,
     playerCharacter: {
       kind: "provisional",
       name: preset.name,
