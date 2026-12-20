@@ -9,11 +9,13 @@
     visible,
     overlayHost,
     onSelect,
+    onTabExit,
   }: {
     mode: ComposerMode;
     visible: boolean;
     overlayHost?: HTMLElement;
     onSelect: (mode: ComposerMode) => void;
+    onTabExit: () => void;
   } = $props();
 
   const uid = $props.id();
@@ -86,7 +88,19 @@
 
   function handleMenuKeydown(event: KeyboardEvent): void {
     if (event.key === "Tab") {
-      open = false;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.shiftKey) closeMenu(true);
+      else {
+        open = false;
+        onTabExit();
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {

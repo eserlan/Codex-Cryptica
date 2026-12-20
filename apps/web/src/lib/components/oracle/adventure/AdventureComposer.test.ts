@@ -74,8 +74,16 @@ describe("AdventureComposer", () => {
     expect(m.setComposerMode).not.toHaveBeenCalled();
     expect(m.submitAction).not.toHaveBeenCalled();
 
-    // Dismissing via Escape closes without cycling or submitting and restores focus to trigger.
-    await fireEvent.keyDown(window, { key: "Escape" });
+    // Escape from a focused option is cancelled by the menu before a phone surface can act on it.
+    const playOption = screen.getByTestId("adventure-mobile-mode-play");
+    playOption.focus();
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    playOption.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
     await waitFor(() => {
       expect(screen.queryByTestId("adventure-mobile-mode-menu")).toBeNull();
       expect(document.activeElement).toBe(trigger);
@@ -108,7 +116,9 @@ describe("AdventureComposer", () => {
     const m = manager("ready");
     m.composerMode = "play";
     m.setComposerMode = vi.fn();
-    render(AdventureComposer, { props: { manager: m, phone: true } });
+    render(AdventureComposer, {
+      props: { manager: m, phone: true },
+    });
 
     const trigger = screen.getByTestId("adventure-mobile-mode-trigger");
     await fireEvent.keyDown(trigger, { key: "ArrowDown" });
@@ -126,10 +136,12 @@ describe("AdventureComposer", () => {
     await fireEvent.keyDown(menu, { key: "End" });
     await waitFor(() => expect(document.activeElement).toBe(ask));
 
-    await fireEvent.keyDown(menu, { key: "Tab" });
+    const textarea = screen.getByLabelText("What do you do?");
+    await fireEvent.keyDown(play, { key: "Tab" });
     await waitFor(() =>
       expect(screen.queryByTestId("adventure-mobile-mode-menu")).toBeNull(),
     );
+    await waitFor(() => expect(document.activeElement).toBe(textarea));
     expect(m.setComposerMode).not.toHaveBeenCalled();
   });
 

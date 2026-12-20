@@ -332,6 +332,7 @@
       visible={phone && modeSwitchVisible}
       {overlayHost}
       onSelect={selectMode}
+      onTabExit={() => void tick().then(() => textarea?.focus())}
     />
     <div
       class={actionControlsVisible || phone
