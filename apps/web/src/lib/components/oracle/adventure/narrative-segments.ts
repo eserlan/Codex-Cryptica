@@ -1,3 +1,8 @@
+import {
+  formatNarrativeParagraphs,
+  type FormatNarrativeOptions,
+} from "./narrative-paragraphs.js";
+
 export type NarrativeSegment =
   | { kind: "prose"; text: string }
   | { kind: "dialogue"; speaker?: string; text: string };
@@ -18,13 +23,12 @@ const MATCHING_CLOSE: Record<string, string> = {
  * dialogue segments for visual differentiation in the transcript.
  * Pure presentation helper — does not mutate or filter content.
  */
-export function splitNarrativeSegments(narration: string): NarrativeSegment[] {
-  if (!narration.trim()) return [];
-
-  const paragraphs = narration
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph.length > 0);
+export function splitNarrativeSegments(
+  narration: string,
+  options?: FormatNarrativeOptions,
+): NarrativeSegment[] {
+  const paragraphs = formatNarrativeParagraphs(narration, options);
+  if (paragraphs.length === 0) return [];
 
   return paragraphs.map((paragraph): NarrativeSegment => {
     const speakerMatch = SPEAKER_DIALOGUE_RE.exec(paragraph);

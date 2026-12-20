@@ -24,6 +24,7 @@
     onPromoteToVault?: () => void;
   } = $props();
   let playViewport = $state<HTMLElement>();
+  let pinnedToBottom = true;
   const pendingCompletion = $derived(completion.pending);
   const transcriptLength = $derived(manager.transcript?.turns.length ?? 0);
   const pendingRollId = $derived(manager.session?.pendingRoll?.id ?? null);
@@ -36,13 +37,22 @@
     `${transcriptLength}:${manager.phase}:${pendingRollId ?? ""}:${manager.streamedNarration?.length ?? 0}:${oocEventVersion}:${manager.oocGenerating ? "1" : "0"}`,
   );
 
+  function handleViewportScroll(): void {
+    if (!playViewport) return;
+    const gap =
+      playViewport.scrollHeight -
+      playViewport.scrollTop -
+      playViewport.clientHeight;
+    pinnedToBottom = gap <= 64;
+  }
+
   $effect.pre(() => {
     // These are the player-visible events that can add content below the
     // current viewport: a new turn, generation state, or a pending roll.
     const _event = visibleEventVersion;
-    if (!playViewport) return;
+    if (!playViewport || !pinnedToBottom) return;
     void tick().then(() => {
-      if (!playViewport) return;
+      if (!playViewport || !pinnedToBottom) return;
       const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")
         .matches
         ? "auto"
@@ -59,6 +69,7 @@
   <main
     class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:p-4 @4xl:p-6"
     bind:this={playViewport}
+    onscroll={handleViewportScroll}
     data-testid="adventure-play-viewport"
   >
     <div class="mx-auto max-w-3xl space-y-4">
