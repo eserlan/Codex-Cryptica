@@ -445,4 +445,63 @@ describe("SoloAdventure launch contract (#6112)", () => {
     expect(checkController.status).toBe("error");
     expect(checkController.loadError).toContain("unavailable on this device");
   });
+
+  it("gates pending handoff and premise starters on AI disclosure and aborts launch on closeChooser", async () => {
+    const shared = makeShared();
+    const generated = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+    }) as GeneratorOutput;
+    const compiled = await compileAdventureForExport(generated);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    // 1. ?launch=pending before disclosure keeps pendingLaunchConsent without calling AI
+    const gated = createHarness(shared);
+    gated.pendingPackages.stage(
+      compiled.package,
+      "adventure-generator",
+      "tok-consent-1",
+    );
+    await gated.controller.boot({ incomingLaunch: { kind: "pending" } });
+    expect(gated.generate).not.toHaveBeenCalled();
+    expect(gated.controller.chooserOpen).toBe(true);
+    expect(gated.controller.pendingLaunchConsent?.pkg.id).toBe(
+      compiled.package.id,
+    );
+
+    // Premise starter without disclosure also stays in chooser without calling AI
+    const premiseBlocked =
+      await gated.controller.launchPremiseStarter("iron-road");
+    expect(premiseBlocked).toBe(false);
+    expect(gated.controller.chooserOpen).toBe(true);
+    expect(gated.generate).not.toHaveBeenCalled();
+
+    // Accepting disclosure and continuing starts the staged generated package
+    gated.controller.setAiDisclosureAccepted(true);
+    const launched = await gated.controller.continuePendingPackageLaunch();
+    expect(launched).toBe(true);
+    expect(gated.controller.status).toBe("playing");
+    expect(gated.generate).toHaveBeenCalledOnce();
+
+    // 2. Closing chooser during an in-flight published fetch aborts without starting
+    let releaseFetch!: (val: { ok: true; raw: unknown }) => void;
+    const fetchGate = new Promise<{ ok: true; raw: unknown }>((resolve) => {
+      releaseFetch = resolve;
+    });
+    const aborted = createHarness(shared, {
+      fetchPublished: () => fetchGate,
+    });
+    await aborted.controller.boot();
+    aborted.controller.openChooser();
+    aborted.controller.setAiDisclosureAccepted(true);
+    const launchPromise =
+      aborted.controller.launchPublishedAdventure("the-last-grind");
+    aborted.controller.closeChooser();
+    releaseFetch({ ok: true, raw: referenceRaw });
+    expect(await launchPromise).toBe(false);
+    expect(aborted.generate).not.toHaveBeenCalled();
+    expect(aborted.controller.status).toBe("ready");
+  });
 });

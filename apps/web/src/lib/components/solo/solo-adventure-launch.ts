@@ -9,6 +9,7 @@ import {
 import {
   SOLO_READY_CHARACTERS,
   SOLO_RULES_OPTIONS,
+  SOLO_THEME_OPTIONS,
   type SoloResolvedStartSeed,
   type SoloRulesId,
   type SoloThemeId,
@@ -51,6 +52,15 @@ export interface SoloSpoilerSafePackageCard {
 export interface SoloPackageSaveMatch {
   kind: "same-version" | "changed-version";
   item: SoloSavedAdventureItem;
+}
+
+export interface SoloPendingConsentLaunch {
+  pkg: AdventureJsonV1;
+  hash: string;
+  entrySceneId: string;
+  card: SoloSpoilerSafePackageCard;
+  ownerToken?: string;
+  forceFresh?: boolean;
 }
 
 export interface SoloPendingLaunchPrompt {
@@ -393,11 +403,14 @@ export function buildPremiseStarterSeed(
   const rules =
     SOLO_RULES_OPTIONS.find((item) => item.id === starter.rules) ??
     SOLO_RULES_OPTIONS[0]!;
+  const themeLabel =
+    SOLO_THEME_OPTIONS.find((item) => item.id === starter.theme)?.label ??
+    starter.theme;
   return {
     draftKey: `premise:${starter.id}`,
     title: starter.title,
-    premise: starter.theme
-      ? `${starter.premise}\n\nTone: ${starter.theme}.`
+    premise: themeLabel
+      ? `${starter.premise}\n\nTone: ${themeLabel}.`
       : starter.premise,
     playerCharacter: {
       kind: "provisional",

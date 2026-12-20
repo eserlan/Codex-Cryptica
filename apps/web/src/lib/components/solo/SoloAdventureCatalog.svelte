@@ -217,6 +217,47 @@
 
   {#if controller.handoffPrompt}
     {@render handoffBanner(controller.handoffPrompt)}
+  {:else if controller.pendingLaunchConsent}
+    <section
+      class="space-y-3 rounded-xl border border-theme-border bg-theme-surface p-4 text-theme-text shadow-sm"
+      data-testid="solo-consent-launch-card"
+    >
+      <div class="space-y-1">
+        <span
+          class="rounded-full border border-theme-border bg-theme-bg px-2.5 py-0.5 text-xs font-semibold text-theme-text"
+        >
+          Ready to launch
+        </span>
+        <h2 class="font-header text-lg font-bold text-theme-text">
+          {controller.pendingLaunchConsent.card.title}
+        </h2>
+        <p class="text-sm leading-relaxed text-theme-text">
+          {controller.pendingLaunchConsent.card.teaser}
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class={primaryBtn}
+          data-testid="solo-consent-continue"
+          disabled={busy || !controller.aiDisclosureAccepted}
+          onclick={() => void controller.continuePendingPackageLaunch()}
+        >
+          {busy
+            ? "Opening…"
+            : `Start ${controller.pendingLaunchConsent.card.title}`}
+        </button>
+        <button
+          type="button"
+          class={outlinedBtn}
+          data-testid="solo-consent-cancel"
+          disabled={busy}
+          onclick={() => controller.dismissHandoff()}
+        >
+          Cancel
+        </button>
+      </div>
+    </section>
   {/if}
 
   <label
