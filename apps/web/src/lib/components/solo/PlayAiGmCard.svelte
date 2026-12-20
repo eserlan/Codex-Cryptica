@@ -50,26 +50,46 @@
     </span>
   </div>
 {:else}
-  <a
-    href="{basePath()}/adventure"
-    class="block rounded-lg border border-theme-border p-4 hover:border-theme-primary/60"
-    data-testid="play-adventure-mode"
-  >
-    {#if activeAdventure}
-      <span class="font-header text-base text-theme-text"
-        >Resume your adventure</span
-      >
-      <span class="mt-1 block text-sm text-theme-text">
-        Pick up “{activeAdventure.title}” where you left off.
+  <div class="space-y-2">
+    <a
+      href="{basePath()}/adventure"
+      class="block rounded-lg border border-theme-border p-4 hover:border-theme-primary/60"
+      data-testid="play-adventure-mode"
+    >
+      {#if activeAdventure}
+        <span class="font-header text-base text-theme-text"
+          >Resume your adventure</span
+        >
+        <span class="mt-1 block text-sm text-theme-text">
+          Pick up “{activeAdventure.title}” where you left off.
+        </span>
+      {:else}
+        <span class="font-header text-base text-theme-text"
+          >Let the Oracle run the game</span
+        >
+        <span class="mt-1 block text-sm text-theme-text">
+          Optional. Adventure Mode uses the Oracle as game master. Solo sessions
+          do not need it.
+        </span>
+      {/if}
+    </a>
+    <a
+      href="{basePath()}/play/solo"
+      class="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-theme-text/75 bg-theme-surface p-4 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      data-testid="play-solo-adventure"
+    >
+      <span class="min-w-0">
+        <span class="font-header block text-base font-bold text-theme-text">
+          Solo Adventure Mode
+        </span>
+        <span class="mt-1 block text-sm text-theme-text">
+          Play in a dedicated story view without the workspace.
+        </span>
       </span>
-    {:else}
-      <span class="font-header text-base text-theme-text"
-        >Let the Oracle run the game</span
-      >
-      <span class="mt-1 block text-sm text-theme-text">
-        Optional. Adventure Mode uses the Oracle as game master. Solo sessions
-        do not need it.
-      </span>
-    {/if}
-  </a>
+      <span
+        aria-hidden="true"
+        class="icon-[lucide--arrow-right] h-4 w-4 shrink-0"
+      ></span>
+    </a>
+  </div>
 {/if}
