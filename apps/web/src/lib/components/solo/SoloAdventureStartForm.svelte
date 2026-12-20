@@ -228,13 +228,44 @@
   {/if}
 {/snippet}
 
+{#snippet aiDisclosure()}
+  <div
+    data-testid="solo-start-ai-disclosure"
+    class="space-y-2.5 rounded-lg border border-theme-text/75 bg-theme-bg p-3 text-xs leading-relaxed text-theme-text"
+  >
+    <p>
+      <strong>What leaves your device:</strong> Starting a solo adventure sends
+      your adventure title, premise, character name, character traits or
+      background, and (for Surprise me) the generated scenario seed to {controller.aiProviderPathLabel}
+      to generate the opening scene. Saved solo adventures stay in local browser storage
+      on this device. Avoid entering sensitive personal information.
+    </p>
+    <label class="flex cursor-pointer items-start gap-2.5">
+      <input
+        id="solo-start-ai-disclosure-checkbox"
+        type="checkbox"
+        data-testid="solo-start-ai-disclosure-checkbox"
+        checked={controller.aiDisclosureAccepted}
+        disabled={controller.starting}
+        onchange={(event) =>
+          controller.setAiDisclosureAccepted(event.currentTarget.checked)}
+        class="mt-0.5 h-4 w-4 shrink-0 accent-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      />
+      <span>
+        I understand this adventure setup will be sent to {controller.aiProviderPathLabel}
+        to generate my opening scene.
+      </span>
+    </label>
+  </div>
+{/snippet}
+
 {#snippet actionButtons()}
   <div class="flex flex-wrap items-center gap-3">
     <button
       type="submit"
       data-testid="solo-start-submit"
       class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-theme-primary px-5 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
-      disabled={controller.starting}
+      disabled={!controller.aiDisclosureAccepted || controller.starting}
     >
       <span aria-hidden="true" class="icon-[lucide--feather] h-4 w-4"></span>
       <span>Start adventure</span>
@@ -243,7 +274,7 @@
       type="button"
       data-testid="solo-start-surprise"
       class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
-      disabled={controller.starting}
+      disabled={!controller.aiDisclosureAccepted || controller.starting}
       onclick={() => void controller.startSurpriseAdventure()}
     >
       <span aria-hidden="true" class="icon-[lucide--sparkles] h-4 w-4"></span>
@@ -303,6 +334,7 @@
     </div>
 
     {@render optionalSettings()}
+    {@render aiDisclosure()}
     {@render feedbackBlock()}
     {@render actionButtons()}
   </form>

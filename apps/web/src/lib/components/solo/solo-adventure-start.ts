@@ -181,6 +181,42 @@ function defaultId(): string {
     : `solo-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function hashSeedPayload(payload: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < payload.length; i += 1) {
+    const code = payload.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+export function areSoloStartSeedsEqual(
+  a: SoloResolvedStartSeed,
+  b: SoloResolvedStartSeed,
+): boolean {
+  if (
+    a.draftKey !== b.draftKey ||
+    a.title !== b.title ||
+    a.premise !== b.premise ||
+    a.playerCharacter.kind !== b.playerCharacter.kind ||
+    a.playerCharacter.name !== b.playerCharacter.name ||
+    JSON.stringify(a.playerCharacter) !== JSON.stringify(b.playerCharacter) ||
+    a.scenarioSeed?.id !== b.scenarioSeed?.id ||
+    a.dicePresets.length !== b.dicePresets.length
+  ) {
+    return false;
+  }
+  return a.dicePresets.every(
+    (preset, index) =>
+      preset.label === b.dicePresets[index]?.label &&
+      preset.expression === b.dicePresets[index]?.expression,
+  );
+}
+
 export function resolveSoloCustomStart(
   draft: SoloStartDraft,
 ): { ok: true; seed: SoloResolvedStartSeed } | { ok: false; message: string } {
@@ -217,7 +253,15 @@ export function resolveSoloCustomStart(
     theme,
     rules,
   );
-  const draftKey = `custom:${title.toLowerCase()}:${characterName.toLowerCase()}:${premise.slice(0, 64).toLowerCase()}`;
+  const draftKey = `custom:${hashSeedPayload(
+    JSON.stringify({
+      title,
+      premise,
+      characterName,
+      description,
+      dicePresets: rules.dicePresets,
+    }),
+  )}`;
 
   return {
     ok: true,
