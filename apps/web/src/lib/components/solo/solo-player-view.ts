@@ -40,6 +40,7 @@ export interface SoloPlayerPerson {
   id: string;
   name: string;
   aliases: string[];
+  linkedFactIds: string[];
   sourceRecordId?: string;
   presentHere: boolean;
 }
@@ -140,6 +141,7 @@ export interface SoloPlayerView {
   oocExchanges: SoloPlayerOocExchange[];
   knownPeople: SoloPlayerPerson[];
   knownPlaces: SoloPlayerPlace[];
+  knownFacts: Array<{ id: string; text: string }>;
   factsHere: Array<{ id: string; text: string }>;
   activeCharactersHere: Array<{ id: string; text: string }>;
   objectives: Array<{ id: string; text: string }>;
@@ -405,9 +407,10 @@ function projectKnownPeople(
   for (const person of session.people ?? []) {
     const name = guard.safeText(person.name);
     if (!name) continue;
-    const hasVisibleFact = person.linkedFactIds.some((id) =>
+    const linkedFactIds = person.linkedFactIds.filter((id) =>
       visibleFactIds.has(id),
     );
+    const hasVisibleFact = linkedFactIds.length > 0;
     const mentionedInPlay = activeIds.has(person.id) || mentionsInCorpus(name);
     if (!hasVisibleFact && !mentionedInPlay) continue;
     const aliases = person.aliases
@@ -419,6 +422,7 @@ function projectKnownPeople(
       id: person.id,
       name,
       aliases,
+      linkedFactIds,
       ...(person.sourceRecordId
         ? { sourceRecordId: person.sourceRecordId }
         : {}),
@@ -1040,6 +1044,7 @@ export function deriveSoloPlayerView(
     oocExchanges: projectOocExchanges(session, guard),
     knownPeople,
     knownPlaces,
+    knownFacts: projectStateFacts(session.visibleState.knownFacts, guard),
     factsHere: projectStateFacts(recap.knownFacts, guard),
     activeCharactersHere: projectStateFacts(recap.activeCharacters, guard),
     objectives: projectStateFacts(recap.objectives, guard),
