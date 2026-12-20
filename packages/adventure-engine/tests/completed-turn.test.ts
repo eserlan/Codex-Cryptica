@@ -1266,4 +1266,81 @@ describe("completed turn commits", () => {
       "canonical: unattributed knownFacts downgraded to provisional",
     ]);
   });
+
+  it("syncs player-visible person provisional facts into session.people, links activeCharacters, and skips gm-only/duplicates (#6106)", () => {
+    let id = 0;
+    const makeId = () => `sync-${++id}`;
+    const firstProposal = proposal();
+    firstProposal.visiblePatch.activeCharacters.add = [
+      { text: "Ferryman Orin, river guide", source: "provisional" },
+    ];
+    firstProposal.provisionalFacts = [
+      {
+        kind: "person",
+        name: "Ferryman Orin",
+        summary: "Rows across the flooded river for two silver coins.",
+        visibility: "player-visible",
+      },
+      {
+        kind: "person",
+        name: "Hidden Saboteur",
+        summary: "Watched from the bridge tower.",
+        visibility: "gm-only",
+      },
+    ];
+    const turn1 = applyCompletedTurn(
+      session(),
+      firstProposal,
+      { ...meta, turnId: "turn-sync-1", inputId: "input-sync-1" },
+      now,
+      makeId,
+    );
+    expect(turn1.ok).toBe(true);
+    if (!turn1.ok) throw new Error("Expected turn 1 to commit");
+    expect(turn1.value.people).toHaveLength(1);
+    const orin = turn1.value.people![0]!;
+    expect(orin.name).toBe("Ferryman Orin");
+    expect(orin.aliases).toContain("Orin");
+    expect(orin.linkedFactIds).toHaveLength(1);
+    expect(turn1.value.visibleState.activeCharacters[0]?.personId).toBe(
+      orin.id,
+    );
+
+    const dup = applyCompletedTurn(
+      turn1.value,
+      firstProposal,
+      { ...meta, turnId: "turn-sync-dup", inputId: "input-sync-1" },
+      now,
+      makeId,
+    );
+    expect(dup.ok).toBe(false);
+
+    const secondProposal = proposal();
+    secondProposal.visiblePatch.activeCharacters.add = [
+      { text: "Orin", source: "provisional" },
+    ];
+    secondProposal.provisionalFacts = [
+      {
+        kind: "person",
+        name: "Ferryman Orin",
+        summary: "Still waiting at the pier.",
+        visibility: "player-visible",
+      },
+    ];
+    const turn2 = applyCompletedTurn(
+      turn1.value,
+      secondProposal,
+      { ...meta, turnId: "turn-sync-2", inputId: "input-sync-2" },
+      now,
+      makeId,
+    );
+    expect(turn2.ok).toBe(true);
+    if (!turn2.ok) throw new Error("Expected turn 2 to commit");
+    expect(turn2.value.people).toHaveLength(1);
+    expect(turn2.value.people![0]!.id).toBe(orin.id);
+    expect(turn2.value.visibleState.activeCharacters).toHaveLength(1);
+    expect(turn2.value.visibleState.activeCharacters[0]?.personId).toBe(
+      orin.id,
+    );
+  });
 });

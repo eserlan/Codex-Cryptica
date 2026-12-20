@@ -42,6 +42,8 @@ import {
   type PackageProgressIndex,
 } from "./package-progress";
 import { applyPlaces } from "./places";
+import { syncPersonFromFact } from "./people";
+import { resolvePersonIdForFact } from "./npc-presence";
 import { normalizePlaceName } from "./place-names";
 import { materializeTurnState, type MaterializedTurnState } from "./turn-state";
 import {
@@ -346,6 +348,11 @@ export function applyCompletedTurn(
   );
   candidate.visibleState = materialized.visibleState;
   candidate.hiddenState = materialized.hiddenState;
+  candidate.provisionalFacts = mergeProvisionalFacts(
+    candidate.provisionalFacts,
+    materialized,
+  );
+  syncTurnPeople(candidate, materialized, createId);
   const placeStep = applyPlaces(
     candidate,
     session,
@@ -356,10 +363,6 @@ export function applyCompletedTurn(
     { playerAction: meta.playerAction ?? "", narration: proposal.narration },
   );
   if (!placeStep.ok) return error("conflicting-patch", placeStep.message);
-  candidate.provisionalFacts = mergeProvisionalFacts(
-    candidate.provisionalFacts,
-    materialized,
-  );
   applyCausalCommitments(candidate, materialized);
   const turn = createCommittedTurn(
     session,
@@ -433,6 +436,56 @@ export function applyCompletedTurn(
     );
   }
   return result;
+}
+
+function linkActiveCharacterPeople(candidate: AdventureSession): void {
+  const people = candidate.people;
+  if (!people?.length) return;
+  candidate.visibleState = {
+    ...candidate.visibleState,
+    activeCharacters: candidate.visibleState.activeCharacters.map((entry) => {
+      if (entry.personId) return entry;
+      const resolved = resolvePersonIdForFact(entry, people);
+      return !resolved.ambiguous && resolved.personId
+        ? { ...entry, personId: resolved.personId }
+        : entry;
+    }),
+  };
+}
+
+function syncTurnPeople(
+  candidate: AdventureSession,
+  materialized: MaterializedTurnState,
+  createId: IdFactory,
+): void {
+  const personFacts = [
+    ...materialized.provisionalFacts,
+    ...materialized.updatedProvisionalFacts,
+  ].filter(
+    (fact) =>
+      fact.kind === "person" &&
+      fact.visibility === "player-visible" &&
+      !fact.supersededById,
+  );
+  if (personFacts.length > 0) {
+    const ids = existingIds(candidate);
+    let nextPeople = candidate.people ? [...candidate.people] : [];
+    for (const fact of personFacts) {
+      const synced = syncPersonFromFact(
+        nextPeople,
+        {
+          name: fact.name,
+          factId: fact.id,
+          aliases: fact.aliases,
+          visibility: fact.visibility,
+        },
+        () => allocateId(ids, createId) ?? createId(),
+      );
+      nextPeople = synced.people;
+    }
+    if (nextPeople.length > 0) candidate.people = nextPeople;
+  }
+  linkActiveCharacterPeople(candidate);
 }
 
 function finalizeTurnDiagnostics(
