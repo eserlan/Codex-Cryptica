@@ -39,6 +39,8 @@ Choose **Save backup** beside any saved adventure to download a `.solo-adventure
 
 To begin a new run from `/play/solo`, choose **Start a new adventure** (pick a ready-made character or enter your own, add a premise, and optionally choose rules, theme, or title) or **Surprise me**. On `/play/solo`, **Surprise me** builds a ready-made spoiler-safe scenario seed and generates the opening scene directly after you confirm what leaves your device in the AI disclosure, with no separate Adventure Idea generator review step.
 
+During play on `/play/solo`, selecting a suggested action immediately submits it as a **Play** action. You can still type any custom action in the composer at any time, or switch to **Ask GM** for out-of-character questions. On phones, tap the **suggested actions** button above the composer to open the suggested actions sheet; pick an action to send it, or close the sheet (or press Escape) to return without losing your typed draft.
+
 ## Choose how to start
 
 Open **Play → Let the Oracle run the game**. On mobile, **Play** is in the
