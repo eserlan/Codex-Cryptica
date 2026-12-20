@@ -15,6 +15,8 @@
     keyboardOpen,
     focusElement,
     onPromoteToVault,
+    onViewportElement,
+    onProgrammaticScroll,
   }: {
     manager: AdventureManager;
     completion: AdventureFocusCompletion;
@@ -22,6 +24,11 @@
     keyboardOpen: boolean;
     focusElement?: HTMLElement;
     onPromoteToVault?: () => void;
+    onViewportElement?: (element: HTMLElement | undefined) => void;
+    onProgrammaticScroll?: (
+      targetTop: number,
+      behavior: "auto" | "smooth",
+    ) => void;
   } = $props();
   let playViewport = $state<HTMLElement>();
   let pinnedToBottom = true;
@@ -92,6 +99,14 @@
     }
   }
 
+  $effect(() => {
+    const element = playViewport;
+    onViewportElement?.(element);
+    return () => {
+      onViewportElement?.(undefined);
+    };
+  });
+
   $effect.pre(() => {
     // These are the player-visible events that can add content below the
     // current viewport: a new turn, generation state, or a pending roll.
@@ -104,6 +119,7 @@
         ? "auto"
         : "smooth";
       followingProgrammaticScroll = behavior === "smooth";
+      onProgrammaticScroll?.(playViewport.scrollHeight, behavior);
       playViewport.scrollTo?.({ top: playViewport.scrollHeight, behavior });
     });
   });
@@ -121,7 +137,8 @@
   data-testid="adventure-play-column"
 >
   <main
-    class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:p-4 @4xl:p-6"
+    class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 focus:outline-none sm:p-4 @4xl:p-6"
+    tabindex="-1"
     bind:this={playViewport}
     onscroll={handleViewportScroll}
     data-testid="adventure-play-viewport"
