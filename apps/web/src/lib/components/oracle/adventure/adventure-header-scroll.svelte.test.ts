@@ -439,12 +439,20 @@ describe("AdventureHeaderScroll", () => {
     h.scrollToTop(150);
     expect(h.controller.collapsed).toBe(true);
 
-    // Settle timeout clears suppression
+    // Smooth scrolling remains suppressed after the old settle window while
+    // native scroll events are still advancing toward the target.
     h.controller.reveal({ preserveTop: true });
     h.scrollToTop(0);
-    h.controller.markProgrammaticScroll(400, "smooth");
+    h.controller.markProgrammaticScroll(500, "smooth");
     h.advanceTime(PROGRAMMATIC_SETTLE_MS);
-    h.scrollToTop(150);
+    h.scrollToTop(350);
+    h.scrollToTop(400);
+    expect(h.controller.collapsed).toBe(false);
+    // The safety cap eventually releases suppression if scrollend/arrival
+    // never fires.
+    h.advanceTime(PROGRAMMATIC_MAX_MS - PROGRAMMATIC_SETTLE_MS);
+    h.scrollToTop(450);
+    h.scrollToTop(500);
     expect(h.controller.collapsed).toBe(true);
 
     // Max duration safety cap

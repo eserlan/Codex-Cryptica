@@ -137,7 +137,7 @@
   data-testid="adventure-play-column"
 >
   <main
-    class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 focus:outline-none sm:p-4 @4xl:p-6"
+    class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:p-4 @4xl:p-6"
     tabindex="-1"
     bind:this={playViewport}
     onscroll={handleViewportScroll}

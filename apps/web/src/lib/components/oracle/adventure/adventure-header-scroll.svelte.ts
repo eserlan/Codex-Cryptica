@@ -256,9 +256,7 @@ export class AdventureHeaderScroll {
       this.clearTimer(this.programmaticTimer);
     }
     const settleMs =
-      behavior === "auto"
-        ? PROGRAMMATIC_AUTO_SETTLE_MS
-        : PROGRAMMATIC_SETTLE_MS;
+      behavior === "auto" ? PROGRAMMATIC_AUTO_SETTLE_MS : PROGRAMMATIC_MAX_MS;
     this.programmaticTimer = this.setTimer(() => {
       this.clearProgrammaticScroll();
     }, settleMs);
