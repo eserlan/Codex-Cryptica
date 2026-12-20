@@ -122,7 +122,7 @@
 
 {#snippet oocExchangeItem(exchange: (typeof oocExchanges)[number])}
   <article
-    class="space-y-2 rounded-xl border border-theme-primary/60 bg-theme-surface p-4 text-theme-text"
+    class="space-y-2 rounded-xl border border-theme-primary bg-theme-surface p-4 text-theme-text"
     data-testid="solo-ooc-exchange"
   >
     <p class="text-xs font-bold uppercase tracking-wide text-theme-text">
@@ -304,7 +304,7 @@
         id="solo-composer-input"
         rows="2"
         data-testid="solo-composer-input"
-        class="min-h-11 min-w-0 flex-1 resize-y rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface"
+        class="min-h-11 min-w-0 flex-1 resize-y rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface"
         placeholder={isOocMode ? "Ask the GM a question…" : "What do you do?"}
         value={activeDraft}
         disabled={inputDisabled}
@@ -318,7 +318,7 @@
       <button
         type="submit"
         data-testid="solo-composer-submit"
-        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
         disabled={inputDisabled || !activeDraft.trim()}
       >
         <span
