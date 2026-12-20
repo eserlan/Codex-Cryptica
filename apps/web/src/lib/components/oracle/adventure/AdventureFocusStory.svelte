@@ -79,6 +79,19 @@
     }
   }
 
+  function handleViewportPointerDown(event: PointerEvent): void {
+    if (!playViewport || event.target !== playViewport) return;
+    const scrollbarWidth = playViewport.offsetWidth - playViewport.clientWidth;
+    if (scrollbarWidth <= 0) return;
+    const { left, right } = playViewport.getBoundingClientRect();
+    if (
+      event.clientX <= left + scrollbarWidth ||
+      event.clientX >= right - scrollbarWidth
+    ) {
+      handleUserScrollIntent(event);
+    }
+  }
+
   $effect.pre(() => {
     // These are the player-visible events that can add content below the
     // current viewport: a new turn, generation state, or a pending roll.
@@ -97,6 +110,7 @@
 </script>
 
 <svelte:window
+  onpointerdown={handleViewportPointerDown}
   onwheel={handleUserScrollIntent}
   ontouchstart={handleUserScrollIntent}
   onkeydown={handleViewportKeydown}

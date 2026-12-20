@@ -293,6 +293,45 @@ describe("AdventureFocusStory", () => {
     });
     await waitFor(() => expect(scrollTo).toHaveBeenCalled());
   });
+
+  it("pauses follow when a scrollbar pointer drag moves away during smooth scrolling", async () => {
+    const options = props(manager());
+    const { rerender } = render(AdventureFocusStory, options);
+    const viewport = screen.getByTestId("adventure-play-viewport");
+    let scrollTop = 700;
+    const scrollTo = vi.fn();
+    Object.defineProperty(viewport, "scrollTo", { value: scrollTo });
+    Object.defineProperty(viewport, "scrollHeight", { value: 1200 });
+    Object.defineProperty(viewport, "clientHeight", { value: 400 });
+    Object.defineProperty(viewport, "clientWidth", { value: 992 });
+    Object.defineProperty(viewport, "offsetWidth", { value: 1000 });
+    Object.defineProperty(viewport, "getBoundingClientRect", {
+      value: () => ({ left: 0, right: 1000 }),
+    });
+    Object.defineProperty(viewport, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled());
+    scrollTo.mockClear();
+
+    // A native scrollbar drag is pointer input; the following scroll event is
+    // more than 64px from the bottom while smooth auto-follow is in flight.
+    await fireEvent.pointerDown(viewport, { clientX: 996 });
+    scrollTop = 700;
+    await fireEvent.scroll(viewport);
+    await rerender({
+      ...options,
+      manager: manager({
+        phase: "generating",
+        streamedNarration: "Another streamed update.",
+      }),
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
 });
 
 describe("AdventureFocusFullscreenButton", () => {
