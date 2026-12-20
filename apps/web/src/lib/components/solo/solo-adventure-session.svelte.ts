@@ -68,6 +68,11 @@ import {
   type SoloStartDraft,
   type SoloStartLoadingPreview,
 } from "./solo-adventure-start.js";
+import {
+  buildFullAiGmUrl,
+  type SoloSwitchMode,
+  type SoloSwitchResult,
+} from "./solo-full-gm-handoff.js";
 import type {
   SoloAdventureCapabilities,
   SoloAdventureShellStatus,
@@ -424,6 +429,8 @@ export class SoloAdventureSessionController {
   private startToken = 0;
   private activeStartSeed: SoloResolvedStartSeed | null = null;
   private storageBootstrapped = false;
+  private activeTurnTask: Promise<void> | null = null;
+  private switchAttempt = 0;
   private pendingOpening: {
     draftKey: string;
     vaultId: string;
@@ -938,6 +945,33 @@ export class SoloAdventureSessionController {
     }
   }
 
+  get isTurnInFlight(): boolean {
+    return Boolean(this.activeTurnTask) || this.isBusy();
+  }
+
+  private async runTrackedTurn(
+    action: () => Promise<void>,
+    afterCommit?: () => void,
+  ): Promise<void> {
+    const run = (async () => {
+      const prevRevision = this.manager.session?.revision ?? -1;
+      this.recovery = null;
+      this.lastProviderError = null;
+      this.lastSaveError = null;
+      await action();
+      this.recordCommitIfAdvanced(prevRevision);
+      afterCommit?.();
+    })();
+    this.activeTurnTask = run;
+    try {
+      await run;
+    } finally {
+      if (this.activeTurnTask === run) {
+        this.activeTurnTask = null;
+      }
+    }
+  }
+
   async submitPlayAction(action?: string): Promise<void> {
     if (!this.canRunTurnAction()) return;
     const text = action ?? this.manager.draft;
@@ -945,13 +979,10 @@ export class SoloAdventureSessionController {
     this.manager.draft = text;
     if (!this.checkActionEligibility("play")) return;
 
-    const prevRevision = this.manager.session?.revision ?? -1;
-    this.recovery = null;
-    this.lastProviderError = null;
-    this.lastSaveError = null;
-    await this.manager.submitAction(text, true);
-    this.recordCommitIfAdvanced(prevRevision);
-    this.settlePhaseRecovery("play");
+    await this.runTrackedTurn(
+      () => this.manager.submitAction(text, true),
+      () => this.settlePhaseRecovery("play"),
+    );
   }
 
   async submitAskGm(question?: string): Promise<void> {
@@ -961,28 +992,140 @@ export class SoloAdventureSessionController {
     this.manager.oocDraft = text;
     if (!this.checkActionEligibility("ooc")) return;
 
-    const prevRevision = this.manager.session?.revision ?? -1;
-    this.recovery = null;
-    this.lastProviderError = null;
-    this.lastSaveError = null;
-    await this.manager.submitOocQuestion(text, true);
-    this.recordCommitIfAdvanced(prevRevision);
-    if (!this.disposed && this.manager.oocErrorMessage) {
-      this.recovery = this.classifyFailure("ooc", this.manager.oocErrorMessage);
-    }
+    await this.runTrackedTurn(
+      () => this.manager.submitOocQuestion(text, true),
+      () => {
+        if (!this.disposed && this.manager.oocErrorMessage) {
+          this.recovery = this.classifyFailure(
+            "ooc",
+            this.manager.oocErrorMessage,
+          );
+        }
+      },
+    );
   }
 
   async retryOpening(): Promise<void> {
     if (!this.canRetryOpening()) return;
     if (!this.checkActionEligibility("opening")) return;
 
-    const prevRevision = this.manager.session?.revision ?? -1;
-    this.recovery = null;
-    this.lastProviderError = null;
-    this.lastSaveError = null;
-    await this.manager.retryOpening();
-    this.recordCommitIfAdvanced(prevRevision);
-    this.settlePhaseRecovery("opening");
+    await this.runTrackedTurn(
+      () => this.manager.retryOpening(),
+      () => this.settlePhaseRecovery("opening"),
+    );
+  }
+
+  cancelPendingSwitch(): void {
+    this.switchAttempt += 1;
+  }
+
+  private async settleInFlightForSwitch(
+    mode: SoloSwitchMode,
+    attempt: number,
+    onWaitingChange?: (waiting: boolean) => void,
+  ): Promise<boolean> {
+    if (!this.isTurnInFlight) return true;
+    if (mode === "cancel") {
+      this.cancel();
+      await this.activeTurnTask?.catch(() => {});
+    } else {
+      onWaitingChange?.(true);
+      try {
+        await this.activeTurnTask?.catch(() => {});
+      } finally {
+        onWaitingChange?.(false);
+      }
+    }
+    return attempt === this.switchAttempt && !this.disposed;
+  }
+
+  private async recoverAfterFailedSwitch(
+    identity: SoloSessionIdentity,
+    draftSnapshot: {
+      draft: string;
+      oocDraft: string;
+      composerMode: "play" | "ooc";
+    },
+  ): Promise<void> {
+    if (this.disposed) return;
+    if (!this.matchesOpenedSession(identity.vaultId, identity.sessionId)) {
+      await this.openSession(identity.vaultId, identity.sessionId).catch(
+        () => false,
+      );
+    }
+    if (!this.disposed) {
+      this.restoreDraftSnapshot(draftSnapshot);
+    }
+  }
+
+  private async performFullAiGmNavigate(
+    identity: SoloSessionIdentity,
+    draftSnapshot: {
+      draft: string;
+      oocDraft: string;
+      composerMode: "play" | "ooc";
+    },
+    base: string,
+    navigate: (url: string) => void | Promise<void>,
+  ): Promise<SoloSwitchResult> {
+    const failedMessage =
+      "Couldn't open full AI GM right now. Your adventure is still open and saved.";
+    const live = this.manager.session;
+    if (!live) return { ok: false, error: failedMessage };
+
+    let url: string;
+    try {
+      url = buildFullAiGmUrl(base, identity);
+    } catch {
+      return { ok: false, error: failedMessage };
+    }
+
+    this.saveStore.recordSessionOpened(live.vaultId, live.id, live.updatedAt);
+    try {
+      await this.manager.close();
+      await navigate(url);
+      return { ok: true, url };
+    } catch {
+      await this.recoverAfterFailedSwitch(identity, draftSnapshot);
+      return { ok: false, error: failedMessage };
+    }
+  }
+
+  async switchToFullAiGm(
+    navigate: (url: string) => void | Promise<void>,
+    options: {
+      base?: string;
+      mode?: SoloSwitchMode;
+      onWaitingChange?: (waiting: boolean) => void;
+    } = {},
+  ): Promise<SoloSwitchResult> {
+    const initial = this.manager.session;
+    if (this.disposed || this.isGuest() || !initial) {
+      return {
+        ok: false,
+        error: "No active solo adventure to open in full AI GM.",
+      };
+    }
+
+    const attempt = ++this.switchAttempt;
+    const identity: SoloSessionIdentity = {
+      vaultId: initial.vaultId,
+      sessionId: initial.id,
+    };
+    const draftSnapshot = this.captureDraftSnapshot();
+    const settled = await this.settleInFlightForSwitch(
+      options.mode ?? "wait",
+      attempt,
+      options.onWaitingChange,
+    );
+    if (!settled) return { ok: false, cancelled: true };
+
+    return this.performFullAiGmNavigate(
+      identity,
+      draftSnapshot,
+      options.base ?? "",
+      navigate,
+    );
   }
 
   cancel(): void {

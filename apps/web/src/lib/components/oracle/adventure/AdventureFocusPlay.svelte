@@ -33,6 +33,8 @@
     onResume,
     onResumeArchived,
     onOpenPromoteToVault,
+    onReturnToSolo,
+    returningToSolo = false,
   }: {
     manager: AdventureManager;
     existingTitles: string[];
@@ -43,6 +45,8 @@
     onResume: (sessionId: string) => Promise<void>;
     onResumeArchived: (sessionId: string) => Promise<void>;
     onOpenPromoteToVault?: () => void;
+    onReturnToSolo?: () => void | Promise<void>;
+    returningToSolo?: boolean;
   } = $props();
 
   const viewport = new AdventureFocusViewport();
@@ -146,6 +150,8 @@
     controls={adventureControls}
     {fullscreenControl}
     {management}
+    {onReturnToSolo}
+    {returningToSolo}
   />
 
   <AdventureFocusScene

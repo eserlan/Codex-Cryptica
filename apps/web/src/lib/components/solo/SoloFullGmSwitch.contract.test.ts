@@ -1,0 +1,537 @@
+/** @vitest-environment jsdom */
+
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  applyCompletedTurn,
+  parseAdventureSession,
+  type AdventureSession,
+  type AdventureTurnProposal,
+} from "@codex/adventure-engine";
+import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-control-coordinator.js";
+import { AdventureControlAuthority } from "#lib/services/adventure/adventure-control-lease.js";
+import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
+import { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
+import { initialSession } from "#lib/stores/oracle/adventure-session.js";
+import type { AdventureGenerationService } from "#lib/stores/oracle/adventure-generation.svelte.js";
+import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
+import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
+import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
+import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
+import {
+  executeReturnToSolo,
+  parseFullAiGmTarget,
+} from "./solo-full-gm-handoff.js";
+
+function createMemoryDirectory(): FileSystemDirectoryHandle {
+  const dirs = new Map<string, ReturnType<typeof createMemoryDirectory>>();
+  const files = new Map<string, string>();
+  return {
+    kind: "directory" as const,
+    name: "root",
+    async getDirectoryHandle(name: string, options?: { create?: boolean }) {
+      const existing = dirs.get(name);
+      if (existing) return existing;
+      if (!options?.create) throw new DOMException("missing", "NotFoundError");
+      const created = createMemoryDirectory();
+      dirs.set(name, created);
+      return created;
+    },
+    async getFileHandle(name: string, options?: { create?: boolean }) {
+      if (!files.has(name) && !options?.create) {
+        throw new DOMException("missing", "NotFoundError");
+      }
+      if (!files.has(name)) files.set(name, "");
+      return {
+        kind: "file" as const,
+        name,
+        async getFile() {
+          return { text: async () => files.get(name) ?? "" };
+        },
+        async createWritable() {
+          let buffer = "";
+          return {
+            async write(chunk: string) {
+              buffer = chunk;
+            },
+            async close() {
+              files.set(name, buffer);
+            },
+            async abort() {},
+          };
+        },
+      };
+    },
+    async removeEntry(name: string) {
+      files.delete(name);
+      dirs.delete(name);
+    },
+    async *entries() {
+      for (const [name, value] of files.entries()) {
+        yield [
+          name,
+          {
+            kind: "file" as const,
+            name,
+            getFile: async () => ({ text: async () => value }),
+          },
+        ] as const;
+      }
+      for (const [name, value] of dirs.entries()) {
+        yield [name, value] as const;
+      }
+    },
+  } as unknown as FileSystemDirectoryHandle;
+}
+
+function createMemoryDb() {
+  const rows = new Map<
+    string,
+    { key: string; value: unknown; updatedAt: number }
+  >();
+  return {
+    appSettings: {
+      get: async (key: string) => rows.get(key),
+      put: async (record: {
+        key: string;
+        value: unknown;
+        updatedAt: number;
+      }) => {
+        rows.set(record.key, record);
+      },
+      delete: async (key: string) => {
+        rows.delete(key);
+      },
+    },
+    transaction: async (
+      _mode: string,
+      _table: unknown,
+      fn: () => Promise<unknown>,
+    ) => fn(),
+  };
+}
+
+function createMemoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+  };
+}
+
+function makeProposal(
+  narration: string,
+  clueName: string,
+  clueSummary: string,
+  secretText: string,
+): AdventureTurnProposal {
+  return {
+    kind: "complete",
+    narration,
+    visiblePatch: {
+      location: { text: "Stone Quay", source: "provisional" },
+      situation: { text: "Lantern light sways.", source: "provisional" },
+      objectives: { add: [], update: [], removeIds: [] },
+      activeCharacters: { add: [], update: [], removeIds: [] },
+      knownFacts: { add: [], update: [], removeIds: [] },
+      relationships: { add: [], update: [], removeIds: [] },
+    },
+    hiddenPatch: {
+      secrets: {
+        add: [{ text: secretText, status: "hidden" }],
+        update: [],
+        removeIds: [],
+      },
+      gmThreads: {
+        add: [{ text: "GM thread: watch the bell tower.", status: "hidden" }],
+        update: [],
+        removeIds: [],
+      },
+    },
+    revealSecretIds: [],
+    provisionalFacts: [
+      {
+        kind: "clue",
+        name: clueName,
+        summary: clueSummary,
+        visibility: "player-visible",
+      },
+    ],
+    sourceRecordIds: [],
+    suggestedActions: ["Wait quietly", "Inspect the crate", "Speak to Orin"],
+  };
+}
+
+function buildSeedSession(): AdventureSession {
+  const base = initialSession({
+    vaultId: "vault-switch",
+    title: "Lantern Crossing",
+    premise: "Trace the missing courier.",
+    playerCharacter: {
+      kind: "provisional",
+      name: "Mara",
+      description: "Night watch scout.",
+    },
+    now: "2026-12-20T05:00:00.000Z",
+    idGenerator: () => "sess-switch",
+  });
+  let seq = 0;
+  const committed = applyCompletedTurn(
+    base,
+    makeProposal(
+      "Fog rolls past Stone Quay.",
+      "Salt mark",
+      "Fresh salt rings mark the mooring post.",
+      "Turn 1 hidden: Vane forged the manifest.",
+    ),
+    {
+      turnId: "turn-1",
+      inputId: "in-1",
+      playerAction: "Inspect the pier",
+      now: "2026-12-20T05:05:00.000Z",
+    },
+    "2026-12-20T05:05:00.000Z",
+    () => `id-${++seq}`,
+  );
+  if (!committed.ok) throw new Error(committed.error);
+  return parseAdventureSession(committed.value);
+}
+
+function createHarness(
+  shared: {
+    root: FileSystemDirectoryHandle;
+    db: ReturnType<typeof createMemoryDb>;
+    storage: ReturnType<typeof createMemoryStorage>;
+    clockMs: number;
+    seq: number;
+  },
+  generationOverride?: AdventureGenerationService,
+) {
+  const clock = { now: () => (shared.clockMs += 10) };
+  const ids = { uuid: () => `s-${++shared.seq}` };
+  const repository = new AdventureSessionRepository(async () => shared.root, {
+    clock,
+    idGenerator: ids,
+  });
+  const authority = new AdventureControlAuthority(
+    shared.db as never,
+    clock,
+    ids,
+  );
+  const saveStore = new SoloAdventureSaveStore({
+    storage: shared.storage,
+    repository,
+    createVault: async () => "vault-switch",
+    hasVault: async () => true,
+    isGuest: () => false,
+  });
+  const settings: SoloAiSettingsPort = {
+    apiKey: null,
+    effectiveApiKey: null,
+    modelName: "gemini-3.5-flash-lite",
+    connectionMode: "system-proxy",
+    setKey: vi.fn(async () => {}),
+    clearKey: vi.fn(async () => {}),
+  };
+  const controller = new SoloAdventureSessionController({
+    repository,
+    authority,
+    coordinator: new AdventureControlCoordinator(authority, () => null),
+    saveStore,
+    policy: { aiDisabled: false, toggleAiDisabled() {} },
+    settings,
+    idGenerator: () => `s-${++shared.seq}`,
+    now: () => "2026-12-20T05:10:00.000Z",
+    isGuest: () => false,
+    isStorageAiEnabled: () => true,
+    isOnline: () => true,
+    bootstrapStorage: async () => {},
+    clearGenerationInteraction: async () => {},
+    confirmGenerationInteraction: async () => {},
+    ...(generationOverride ? { generation: generationOverride } : {}),
+  });
+  return { controller, repository, authority, saveStore, clock, ids };
+}
+
+function createFullGmManager(
+  shared: {
+    root: FileSystemDirectoryHandle;
+    db: ReturnType<typeof createMemoryDb>;
+    clockMs: number;
+    seq: number;
+  },
+  generation: AdventureGenerationService,
+) {
+  const clock = { now: () => (shared.clockMs += 10) };
+  const ids = { uuid: () => `gm-${++shared.seq}` };
+  const repository = new AdventureSessionRepository(async () => shared.root, {
+    clock,
+    idGenerator: ids,
+  });
+  const authority = new AdventureControlAuthority(
+    shared.db as never,
+    clock,
+    ids,
+  );
+  return new AdventureManager({
+    repository,
+    coordinator: new AdventureControlCoordinator(authority, () => null),
+    authority,
+    generation,
+    idGenerator: () => `gm-${++shared.seq}`,
+    now: () => "2026-12-20T05:12:00.000Z",
+    clearGenerationInteraction: async () => {},
+    confirmGenerationInteraction: async () => {},
+  });
+}
+
+describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("Stay in solo play preserves draft, scroll position, focus, and lease without navigating", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 10_000,
+      seq: 0,
+    };
+    const harness = createHarness(shared);
+    const seed = buildSeedSession();
+    const saved = await harness.repository.save(null, seed);
+    expect(saved.ok).toBe(true);
+    await harness.controller.openSession(seed.vaultId, seed.id);
+    harness.controller.manager.draft = "Check under the jetty planks";
+
+    const navigate = vi.fn();
+    const { unmount } = render(SoloAdventureSessionView, {
+      props: { controller: harness.controller, onNavigateToFullGm: navigate },
+    });
+
+    const viewport = screen.getByTestId("solo-session-transcript");
+    viewport.scrollTop = 185;
+
+    await fireEvent.click(screen.getByTestId("solo-secondary-menu-trigger"));
+    await fireEvent.click(screen.getByTestId("solo-menu-open-full-gm"));
+
+    const dialog = await screen.findByTestId("solo-full-gm-confirm-dialog");
+    const normalizedText = dialog.textContent?.replace(/\s+/g, " ") ?? "";
+    expect(normalizedText).toContain("world history");
+    expect(normalizedText).toContain("hidden secrets");
+    expect(normalizedText).toContain("no import, promotion, or copying");
+
+    await fireEvent.click(screen.getByTestId("solo-full-gm-stay"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("solo-full-gm-confirm-dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(viewport.scrollTop).toBe(185);
+      expect(document.activeElement?.id).toBe("solo-composer-input");
+    });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(harness.controller.manager.draft).toBe(
+      "Check under the jetty planks",
+    );
+    expect(harness.controller.session?.id).toBe(seed.id);
+    expect(harness.controller.manager.readOnly).toBe(false);
+    unmount();
+  });
+
+  it("waits for or cancels an in-flight turn safely and recovers on navigation failure", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 10_000,
+      seq: 0,
+    };
+    let resolveTurn!: (proposal: AdventureTurnProposal) => void;
+    const generation: AdventureGenerationService = {
+      generate: vi.fn(
+        (
+          request: { signal?: AbortSignal },
+          options?: { signal?: AbortSignal },
+        ) =>
+          new Promise<AdventureTurnProposal>((resolve, reject) => {
+            resolveTurn = resolve;
+            const signal = options?.signal ?? request?.signal;
+            signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      ),
+    };
+    const harness = createHarness(shared, generation);
+    const seed = buildSeedSession();
+    await harness.repository.save(null, seed);
+    await harness.controller.openSession(seed.vaultId, seed.id);
+
+    // 1. Wait mode commits turn 2 before navigating
+    const playPromise = harness.controller.submitPlayAction("Open the crate");
+    await waitFor(() => expect(generation.generate).toHaveBeenCalledOnce());
+
+    const waitNav = vi.fn();
+    const waitSwitch = harness.controller.switchToFullAiGm(waitNav, {
+      mode: "wait",
+    });
+    expect(waitNav).not.toHaveBeenCalled();
+    resolveTurn(
+      makeProposal(
+        "Inside the crate sits a dry oilskin packet.",
+        "Oilskin packet",
+        "Contains blank shipping labels.",
+        "Turn 2 hidden: packet belongs to Red Ledger.",
+      ),
+    );
+    await playPromise;
+    const waited = await waitSwitch;
+    expect(waited.ok).toBe(true);
+    expect(waitNav).toHaveBeenCalledOnce();
+
+    // 2. Cancel mode aborts in-flight generation without duplicating turns
+    await harness.controller.openSession(seed.vaultId, seed.id);
+    const turnsBeforeCancel = harness.controller.session?.turns.length ?? 0;
+    const cancelPlay = harness.controller.submitPlayAction("Search the boat");
+    await waitFor(() => expect(generation.generate).toHaveBeenCalledTimes(2));
+
+    const cancelNav = vi.fn();
+    const cancelled = await harness.controller.switchToFullAiGm(cancelNav, {
+      mode: "cancel",
+    });
+    await cancelPlay.catch(() => {});
+    expect(cancelled.ok).toBe(true);
+    expect(cancelNav).toHaveBeenCalledOnce();
+
+    // 3. Failed navigation recovers session at same revision with draft intact
+    await harness.controller.openSession(seed.vaultId, seed.id);
+    const revisionBeforeFail = harness.controller.session?.revision;
+    harness.controller.manager.draft = "Keep this draft";
+    const failResult = await harness.controller.switchToFullAiGm(async () => {
+      throw new Error("navigation-blocked");
+    });
+    expect(failResult.ok).toBe(false);
+    expect(harness.controller.session?.revision).toBe(revisionBeforeFail);
+    expect(harness.controller.session?.turns.length).toBe(turnsBeforeCancel);
+    expect(harness.controller.manager.draft).toBe("Keep this draft");
+    expect(harness.controller.manager.readOnly).toBe(false);
+  });
+
+  it("round-trips solo -> full AI GM turn -> return to solo without copies, spoilers, or replay", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 10_000,
+      seq: 0,
+    };
+    const solo = createHarness(shared);
+    const seed = buildSeedSession();
+    const saved = await solo.repository.save(null, seed);
+    expect(saved.ok).toBe(true);
+    await solo.controller.openSession(seed.vaultId, seed.id);
+    const revAtSwitch = solo.controller.session?.revision;
+
+    let capturedFullGmUrl = "";
+    const switched = await solo.controller.switchToFullAiGm((url) => {
+      capturedFullGmUrl = url;
+    });
+    expect(switched.ok).toBe(true);
+
+    const target = parseFullAiGmTarget(
+      new URL(capturedFullGmUrl, "https://codex.local").searchParams,
+    );
+    expect(target).toEqual({
+      identity: { vaultId: seed.vaultId, sessionId: seed.id },
+      fromSolo: true,
+    });
+
+    // Open exact same vault, session, and revision inside full AI GM manager
+    const fullGmGen: AdventureGenerationService = {
+      generate: vi.fn(async () =>
+        makeProposal(
+          "A soaked manifest drifts beside the rudder.",
+          "Soaked manifest",
+          "Stamped with the harbor clerk's blue seal.",
+          "Turn 2 GM secret: the clerk works for Black Spire.",
+        ),
+      ),
+    };
+    const fullGm = createFullGmManager(shared, fullGmGen);
+    await fullGm.switchTo(target!.identity.vaultId, target!.identity.sessionId);
+    expect(fullGm.session?.id).toBe(seed.id);
+    expect(fullGm.session?.vaultId).toBe(seed.vaultId);
+    expect(fullGm.session?.revision).toBe(revAtSwitch);
+    expect(
+      fullGm.session?.hiddenState.secrets.some((s) =>
+        s.text.includes("Vane forged the manifest"),
+      ),
+    ).toBe(true);
+    expect(fullGm.session?.hiddenState.gmThreads.length).toBeGreaterThan(0);
+
+    // Advance one turn in full AI GM
+    expect(fullGm.readOnly).toBe(false);
+    await fullGm.submitAction("Check the rudder", true);
+    expect(fullGm.errorMessage).toBeNull();
+    expect(fullGm.session?.turns).toHaveLength(2);
+    const revAfterFullGm = fullGm.session?.revision;
+
+    // Return to solo play at the same turn
+    let capturedSoloUrl = "";
+    const returned = await executeReturnToSolo({
+      manager: fullGm,
+      base: "",
+      navigate: (url) => {
+        capturedSoloUrl = url;
+      },
+    });
+    expect(returned.ok).toBe(true);
+
+    // Cold-reload solo controller at returned URL
+    const reloaded = createHarness(shared);
+    const params = new URL(capturedSoloUrl, "https://codex.local").searchParams;
+    const ok = await reloaded.controller.openSession(
+      params.get("vault")!,
+      params.get("session")!,
+    );
+    expect(ok).toBe(true);
+    expect(reloaded.controller.session?.turns).toHaveLength(2);
+    expect(reloaded.controller.session?.revision).toBe(revAfterFullGm);
+
+    const view = reloaded.controller.playerView;
+    expect(view?.provisionalFacts.map((f) => f.name)).toContain(
+      "Soaked manifest",
+    );
+    expect(JSON.stringify(view)).not.toContain("Vane forged the manifest");
+    expect(JSON.stringify(view)).not.toContain("Black Spire");
+    expect(JSON.stringify(view)).not.toContain("GM thread:");
+
+    const { unmount } = render(SoloAdventureSessionView, {
+      props: { controller: reloaded.controller },
+    });
+    expect(
+      screen
+        .getByTestId("solo-turn-count")
+        .textContent?.replace(/\s+/g, " ")
+        .trim(),
+    ).toBe("2 turns");
+    expect(screen.getByTestId("solo-session-view").textContent).not.toContain(
+      "Black Spire",
+    );
+    expect(screen.getByTestId("solo-session-view").textContent).not.toContain(
+      "Vane forged the manifest",
+    );
+    unmount();
+
+    // Only one session exists in the vault — no import, copy, or promotion
+    const listed = await reloaded.repository.list(seed.vaultId);
+    expect(listed.entries.map((e) => e.id)).toEqual([seed.id]);
+  });
+});

@@ -6,23 +6,17 @@
     type SoloRulesId,
     type SoloThemeId,
   } from "./solo-adventure-start.js";
-  import type { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
+  import {
+    buildSoloRecoveryHandlers,
+    type SoloAdventureSessionController,
+  } from "./solo-adventure-session.svelte.js";
   import SoloAdventureRecovery from "./SoloAdventureRecovery.svelte";
 
   let { controller }: { controller: SoloAdventureSessionController } = $props();
 
   const draft = $derived(controller.startDraft);
   const recovery = $derived(controller.effectiveRecovery);
-  const recoveryHandlers = {
-    onEnableAi: () => controller.enableAi(),
-    onSaveApiKey: (key: string) => controller.saveApiKey(key),
-    onUseSharedAi: () => controller.useSharedAi(),
-    onRetry: () => controller.retryRecovery(),
-    onReload: async () => {
-      await controller.reloadPreservingDraft();
-    },
-    onDismiss: () => controller.dismissRecovery(),
-  };
+  const recoveryHandlers = $derived(buildSoloRecoveryHandlers(controller));
 
   function presetButtonClass(selected: boolean): string {
     return selected

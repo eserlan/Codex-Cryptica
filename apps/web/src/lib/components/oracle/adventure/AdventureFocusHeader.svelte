@@ -5,6 +5,7 @@
   import type { ProvisionalFact } from "@codex/adventure-engine";
   import { deriveAdventureHeaderStatus } from "./adventure-header-state.js";
   import AdventureJournal from "./AdventureJournal.svelte";
+  import { isAdventureManagerBusy } from "#lib/components/solo/solo-full-gm-handoff.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   let {
     manager,
@@ -20,6 +21,8 @@
     controls,
     fullscreenControl,
     management,
+    onReturnToSolo,
+    returningToSolo = false,
   }: {
     manager: AdventureManager;
     existingTitles: string[];
@@ -34,6 +37,8 @@
     controls: Snippet<[boolean]>;
     fullscreenControl: Snippet<[boolean]>;
     management: Snippet<[boolean]>;
+    onReturnToSolo?: () => void | Promise<void>;
+    returningToSolo?: boolean;
   } = $props();
   let focusAnnouncement = $state("");
   function handleLeave(): void {
@@ -70,6 +75,27 @@
       : "Adventure tools",
   );
 </script>
+
+{#snippet returnToSoloButton()}
+  {#if onReturnToSolo}
+    <button
+      type="button"
+      data-testid="adventure-return-to-solo"
+      class="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-2.5 text-xs font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border sm:min-h-10 sm:px-3 sm:text-sm"
+      disabled={returningToSolo || isAdventureManagerBusy(manager)}
+      onclick={() => void onReturnToSolo()}
+      title="Return to solo play at this turn"
+      aria-label="Return to solo play"
+    >
+      <span
+        aria-hidden="true"
+        class="icon-[lucide--book-open-text] h-4 w-4 shrink-0"
+      ></span>
+      <span class="hidden sm:inline">Return to solo</span>
+      <span class="sm:hidden">Solo</span>
+    </button>
+  {/if}
+{/snippet}
 
 {#snippet statusLabel()}
   <p
@@ -139,6 +165,7 @@
         ></span>
         <span class="hidden sm:inline">Exit</span>
       </button>
+      {@render returnToSoloButton()}
       <div class="min-w-0 flex-1">
         <h2
           id="adventure-heading"
