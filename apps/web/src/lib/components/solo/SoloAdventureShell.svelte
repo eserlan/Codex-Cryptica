@@ -63,7 +63,7 @@
 
   function actionClasses(action: SoloAdventureAction): string {
     return action.primary
-      ? "flex min-h-11 w-full items-start gap-3 rounded-lg bg-theme-primary px-4 py-3 text-left text-theme-on-primary transition hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+      ? "flex min-h-11 w-full items-start gap-3 rounded-lg bg-theme-primary px-4 py-3 text-left text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
       : "flex min-h-11 w-full items-start gap-3 rounded-lg border border-theme-text/75 bg-theme-surface px-4 py-3 text-left text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary";
   }
 </script>
@@ -112,7 +112,7 @@
   >
     <button
       type="button"
-      class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-3 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:opacity-50"
+      class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-3 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
       data-testid="solo-exit-to-library"
       disabled={exiting}
       onclick={() => void handleExitToLibrary()}
@@ -189,11 +189,11 @@
               <span class="block text-base font-bold leading-snug">
                 {action.label}
               </span>
-              <span class="mt-0.5 block text-sm leading-snug opacity-95">
+              <span class="mt-0.5 block text-sm leading-snug">
                 {action.description}
               </span>
               {#if action.meta}
-                <span class="mt-1 block truncate text-xs opacity-90">
+                <span class="mt-1 block truncate text-xs">
                   {action.meta}
                 </span>
               {/if}
@@ -263,7 +263,7 @@
           {#if onRetry}
             <button
               type="button"
-              class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+              class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
               onclick={onRetry}
             >
               Try again

@@ -98,6 +98,44 @@ describe("AdventureFocusHeader", () => {
         .getAttribute("aria-live"),
     ).toBe("polite");
   });
+
+  it("keeps safe-area chrome outside the collapsible phone row and reports focusin", async () => {
+    const onHeaderFocusIn = vi.fn();
+    const { rerender } = render(AdventureFocusHeader, {
+      ...props(true),
+      collapsed: true,
+      collapseHeightStyle: "0px",
+      onHeaderFocusIn,
+    });
+    const chrome = screen.getByTestId("adventure-header-chrome");
+    const row = screen.getByTestId("adventure-header-row");
+    expect(chrome.className).toContain("pt-[env(safe-area-inset-top)]");
+    expect(chrome.className).toContain("sm:pt-0");
+    expect(row.getAttribute("data-collapsed")).toBe("true");
+    expect(row.style.height).toBe("0px");
+    expect(row.className).toContain("overflow-hidden");
+    expect(row.className).toContain("pointer-events-none");
+
+    await fireEvent.focusIn(
+      screen.getByRole("button", { name: "Leave adventure" }),
+    );
+    expect(onHeaderFocusIn).toHaveBeenCalledOnce();
+
+    // Desktop never collapses or reports phone header focusin
+    onHeaderFocusIn.mockClear();
+    await rerender({
+      ...props(false),
+      collapsed: true,
+      collapseHeightStyle: "0px",
+      onHeaderFocusIn,
+    });
+    expect(row.getAttribute("data-collapsed")).toBe("false");
+    expect(row.style.height).toBe("");
+    await fireEvent.focusIn(
+      screen.getByRole("button", { name: "Leave adventure" }),
+    );
+    expect(onHeaderFocusIn).not.toHaveBeenCalled();
+  });
 });
 
 describe("AdventureFocusScene", () => {
@@ -331,6 +369,27 @@ describe("AdventureFocusStory", () => {
       }),
     });
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("reports viewport element lifecycle and programmatic scrolls", async () => {
+    const onViewportElement = vi.fn();
+    const onProgrammaticScroll = vi.fn();
+    const { unmount } = render(AdventureFocusStory, {
+      ...props(manager()),
+      onViewportElement,
+      onProgrammaticScroll,
+    });
+    const viewport = screen.getByTestId("adventure-play-viewport");
+    const scrollTo = vi.fn();
+    Object.defineProperty(viewport, "scrollTo", { value: scrollTo });
+    Object.defineProperty(viewport, "scrollHeight", { value: 640 });
+    expect(viewport.getAttribute("tabindex")).toBe("-1");
+    expect(onViewportElement).toHaveBeenCalledWith(viewport);
+    await waitFor(() =>
+      expect(onProgrammaticScroll).toHaveBeenCalledWith(640, "smooth"),
+    );
+    unmount();
+    expect(onViewportElement).toHaveBeenLastCalledWith(undefined);
   });
 });
 
