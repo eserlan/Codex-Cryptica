@@ -73,6 +73,8 @@ export interface EvalRun {
   judge: JudgeResult | null;
   /** How the structure stage went and the final skeleton's score. */
   structure?: AdventureStructureStats;
+  /** The stage a fallen-back run stopped at. */
+  stoppedAt?: string;
   /** The model's structure replies, for replaying against changed rules. */
   structureReplies?: string[];
   error?: string;
@@ -169,6 +171,7 @@ async function generate(c: EvalCase, complete: ProxyComplete) {
         run.remainingIssues = s.remainingIssues;
         run.repairedStages = s.repairedStages;
         run.structure = s.structure;
+        run.stoppedAt = s.stoppedAt;
       },
       structureModel: structureSettings,
     });
@@ -278,6 +281,22 @@ function rubricRows(verdicts: JudgeResult[]): Record<string, string> {
 }
 
 /** One column of the report, per scale. Errored runs are only counted. */
+/** Each value with how often it occurs, most common first. */
+function tally(values: readonly string[]): Array<[string, number]> {
+  const counts = new Map<string, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
+/** Where fallen-back runs stopped, most common first: "cast 2, situation 1". */
+export function stoppedAtRow(runs: readonly EvalRun[]): string {
+  const stages = runs
+    .filter((r) => r.fellBack)
+    .map((r) => r.stoppedAt ?? "unknown");
+  const counts = tally(stages).map(([stage, n]) => `${stage} ${n}`);
+  return counts.length ? counts.join(", ") : "-";
+}
+
 export function summariseRuns(runs: EvalRun[]): Record<string, string> {
   const ok = runs.filter((r) => !r.error);
   const measured = ok.flatMap((r) => (r.metrics ? [r.metrics] : []));
@@ -285,6 +304,7 @@ export function summariseRuns(runs: EvalRun[]): Record<string, string> {
     "adventures measured": String(measured.length),
     "errors (excluded)": String(runs.length - ok.length),
     "fell back": pct(ok.filter((r) => r.fellBack).length, ok.length),
+    "fell back at": stoppedAtRow(ok),
     "median AI calls": String(median(ok.map((r) => r.calls))),
     "median seconds": String(
       Math.round(median(ok.map((r) => r.elapsedMs)) / 1000),
