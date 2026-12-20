@@ -2,35 +2,36 @@
   import type { Snippet } from "svelte";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { formatWorldElapsedMinutes } from "@codex/adventure-engine";
-  import { batchFilterPromotableFacts } from "#lib/services/adventure/adventure-provisional-fact-creator.js";
-  import { extractActiveHeardScenarios } from "#lib/stores/oracle/adventure-scenarios.js";
-  import {
-    deriveAdventureHeaderStatus,
-    derivePhoneToolsSummary,
-  } from "./adventure-header-state.js";
+  import type { ProvisionalFact } from "@codex/adventure-engine";
+  import { deriveAdventureHeaderStatus } from "./adventure-header-state.js";
+  import AdventureJournal from "./AdventureJournal.svelte";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   let {
     manager,
     existingTitles,
+    onAddProvisionalFact,
+    onAddAllProvisionalFacts,
+    focusElement,
     phone,
     adventureTitle,
     toolsOpen,
     toolsButton = $bindable(),
     onToggleTools,
     controls,
-    playBarControls,
     fullscreenControl,
     management,
   }: {
     manager: AdventureManager;
     existingTitles: string[];
+    onAddProvisionalFact: (fact: ProvisionalFact) => Promise<void>;
+    onAddAllProvisionalFacts?: (facts: ProvisionalFact[]) => Promise<void>;
+    focusElement?: HTMLElement;
     phone: boolean;
     adventureTitle: string;
     toolsOpen: boolean;
     toolsButton?: HTMLButtonElement;
     onToggleTools: () => void;
     controls: Snippet<[boolean]>;
-    playBarControls?: Snippet;
     fullscreenControl: Snippet<[boolean]>;
     management: Snippet<[boolean]>;
   } = $props();
@@ -51,16 +52,6 @@
       ? formatWorldElapsedMinutes(manager.session.worldTime.elapsedMinutes)
       : null,
   );
-  const pendingDiscoveriesCount = $derived(
-    batchFilterPromotableFacts(
-      manager.session?.provisionalFacts ?? [],
-      existingTitles,
-      manager.session?.dismissedProvisionalFactIds ?? [],
-    ).length,
-  );
-  const activeSituationsCount = $derived(
-    extractActiveHeardScenarios(manager.session).length,
-  );
   const headerStatus = $derived(
     deriveAdventureHeaderStatus({
       readOnly: manager.readOnly,
@@ -69,12 +60,14 @@
       elapsedLabel,
     }),
   );
-  const phoneToolsSummary = $derived(
-    derivePhoneToolsSummary({
-      discoveriesCount: pendingDiscoveriesCount,
-      situationsCount: activeSituationsCount,
-      readOnly: manager.readOnly,
-    }),
+  // Idle "ready" is noise on a phone; only surface states that need attention.
+  const showPhoneStatus = $derived(
+    headerStatus.urgent || headerStatus.busy || headerStatus.tone !== "neutral",
+  );
+  const phoneToolsLabel = $derived(
+    manager.readOnly
+      ? "Adventure tools (read-only recovery available)"
+      : "Adventure tools",
   );
 </script>
 
@@ -135,7 +128,7 @@
       <button
         type="button"
         data-testid="adventure-exit-button"
-        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-theme-text px-2.5 text-xs font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:min-h-10 sm:px-3 sm:text-sm"
+        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-theme-text/75 px-2.5 text-xs font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:min-h-10 sm:px-3 sm:text-sm"
         onclick={handleLeave}
         title="Leave adventure (saves automatically)"
         aria-label="Leave adventure"
@@ -144,7 +137,7 @@
           aria-hidden="true"
           class="icon-[lucide--arrow-left] h-4 w-4 shrink-0"
         ></span>
-        <span>Exit</span>
+        <span class="hidden sm:inline">Exit</span>
       </button>
       <div class="min-w-0 flex-1">
         <h2
@@ -155,7 +148,9 @@
         >
           {adventureTitle}
         </h2>
-        {@render statusLabel()}
+        {#if !phone || showPhoneStatus}
+          {@render statusLabel()}
+        {/if}
       </div>
     </div>
     <div class="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -164,12 +159,22 @@
           {@render controls(false)}
         </div>
       {/if}
+      {#if phone}
+        <AdventureJournal
+          {manager}
+          {existingTitles}
+          {onAddProvisionalFact}
+          {onAddAllProvisionalFacts}
+          overlayHost={focusElement}
+        />
+      {/if}
       <button
         bind:this={toolsButton}
-        class="relative flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text px-2 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:min-h-12 sm:px-3"
+        data-testid="adventure-tools-button"
+        class="relative flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text/75 px-2 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary sm:min-h-12 sm:px-3"
         type="button"
-        aria-label={phone ? phoneToolsSummary.ariaLabel : "Adventure tools"}
-        title={phone ? phoneToolsSummary.ariaLabel : "Adventure tools"}
+        aria-label={phone ? phoneToolsLabel : "Adventure tools"}
+        title={phone ? phoneToolsLabel : "Adventure tools"}
         aria-controls="adventure-utilities"
         aria-expanded={toolsOpen}
         onclick={onToggleTools}
@@ -186,20 +191,7 @@
           ></span>
           <span class="hidden sm:inline">Adventure tools</span>
         </span>
-        {#if phone && phoneToolsSummary.badgeText}
-          <span
-            aria-hidden="true"
-            data-testid="adventure-tools-badge"
-            class={[
-              "pointer-events-none absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-micro font-bold leading-none tabular-nums",
-              phoneToolsSummary.badgeTone === "danger"
-                ? "border border-theme-border-interactive bg-theme-surface text-theme-text"
-                : "bg-theme-primary text-theme-on-primary",
-            ]}
-          >
-            {phoneToolsSummary.badgeText}
-          </span>
-        {:else if phone && phoneToolsSummary.badgeTone === "danger"}
+        {#if phone && headerStatus.tone === "danger"}
           <span
             aria-hidden="true"
             data-testid="adventure-tools-urgent-dot"
@@ -215,16 +207,6 @@
       {/if}
     </div>
   </div>
-  {#if phone && playBarControls}
-    <div
-      role="toolbar"
-      aria-label="Adventure quick actions"
-      data-testid="adventure-play-bar"
-      class="flex w-full items-center gap-1.5"
-    >
-      {@render playBarControls()}
-    </div>
-  {/if}
   <div
     class="sr-only"
     aria-live="polite"
@@ -241,7 +223,9 @@
       aria-atomic="true"
       data-testid="adventure-phone-live-status"
     >
-      {phoneToolsSummary.liveAnnouncement}
+      {manager.readOnly
+        ? "Read-only in this tab. Recovery options in Adventure tools."
+        : ""}
     </div>
   {/if}
 </header>

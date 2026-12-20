@@ -10,7 +10,6 @@
     onAddProvisionalFact,
     onAddAllProvisionalFacts,
     inToolsSheet = false,
-    playbar = false,
     focusElement,
   }: {
     manager: AdventureManager;
@@ -18,15 +17,13 @@
     onAddProvisionalFact: (fact: ProvisionalFact) => Promise<void>;
     onAddAllProvisionalFacts?: (facts: ProvisionalFact[]) => Promise<void>;
     inToolsSheet?: boolean;
-    playbar?: boolean;
     focusElement?: HTMLElement;
   } = $props();
-  const controlVariant = $derived(playbar ? "playbar" : "header");
 </script>
 
 {#if !inToolsSheet}
   <AdventureProvisionalFacts
-    variant={controlVariant}
+    variant="header"
     overlayHost={focusElement}
     facts={manager.session?.provisionalFacts ?? []}
     dismissedIds={manager.session?.dismissedProvisionalFactIds ?? []}
@@ -39,13 +36,9 @@
     onAddAll={onAddAllProvisionalFacts}
   />
   <AdventureSituationsDialog
-    variant={controlVariant}
+    variant="header"
     overlayHost={focusElement}
     {manager}
   />
-  <AdventureRecapDialog
-    variant={controlVariant}
-    overlayHost={focusElement}
-    {manager}
-  />
+  <AdventureRecapDialog variant="header" overlayHost={focusElement} {manager} />
 {/if}
