@@ -226,19 +226,21 @@ function extractAppliedEsserConditions(
   session: AdventureSession | null,
   isHiddenText: HiddenTextPredicate,
 ): SoloCharacterCondition[] {
-  const out: SoloCharacterCondition[] = [];
+  const activeStrikes: SoloCharacterCondition[] = [];
   for (const entry of session?.esserLedger ?? []) {
     if (entry.status !== "applied" || entry.target !== "player") continue;
-    const label =
-      entry.action === "strike" ? "Applied strike" : "Applied recovery";
-    const detail = safeJournalText(isHiddenText, entry.note ?? entry.reason);
-    out.push({
-      id: `esser:${entry.id}`,
-      label,
-      ...(detail ? { detail } : {}),
-    });
+    if (entry.action === "strike") {
+      const detail = safeJournalText(isHiddenText, entry.note ?? entry.reason);
+      activeStrikes.push({
+        id: `esser:${entry.id}`,
+        label: "Applied strike",
+        ...(detail ? { detail } : {}),
+      });
+    } else {
+      activeStrikes.pop();
+    }
   }
-  return out;
+  return activeStrikes;
 }
 
 function buildConditions(
@@ -363,7 +365,7 @@ export function deriveSoloPlayerJournal(
     elapsedLabel: view.elapsedLabel,
     activeObjectives: view.objectives,
     activeLeads: view.leads.filter((lead) => lead.status === "open"),
-    resolvedLeads: view.leads.filter((lead) => lead.status !== "open"),
+    resolvedLeads: view.leads.filter((lead) => lead.status === "resolved"),
     recapTurns: view.transcript,
     character: {
       name: view.playerCharacter.name,

@@ -448,7 +448,7 @@
     ></button>
     <div
       bind:this={dialogPanel}
-      use:focusTrap
+      use:focusTrap={triggerButton}
       id="solo-journal-dialog"
       data-testid="solo-journal-dialog"
       tabindex="-1"
@@ -486,7 +486,8 @@
           id="solo-journal-panel-discoveries"
           role="tabpanel"
           aria-labelledby={tabId("discoveries")}
-          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+          tabindex="0"
+          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary"
         >
           {@render discoveriesPanel()}
         </div>
@@ -495,7 +496,8 @@
           id="solo-journal-panel-situation"
           role="tabpanel"
           aria-labelledby={tabId("situation")}
-          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+          tabindex="0"
+          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary"
         >
           {@render situationPanel()}
         </div>
@@ -504,7 +506,8 @@
           id="solo-journal-panel-recap"
           role="tabpanel"
           aria-labelledby={tabId("recap")}
-          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+          tabindex="0"
+          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary"
         >
           {@render recapPanel()}
         </div>
@@ -513,7 +516,8 @@
           id="solo-journal-panel-character"
           role="tabpanel"
           aria-labelledby={tabId("character")}
-          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+          tabindex="0"
+          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary"
         >
           <SoloAdventureCharacterPanel character={journal.character} />
         </div>

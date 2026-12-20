@@ -361,4 +361,59 @@ describe("solo-player-journal", () => {
       "Unconfirmed draft strike",
     );
   });
+
+  it("clears applied strike conditions after a subsequent recovery and excludes abandoned leads from resolvedLeads", () => {
+    const base = initialSession({
+      vaultId: "vault-journal-test",
+      title: "Harbor Echoes",
+      premise: "Follow the bell.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Scout.",
+      },
+      now: "2026-12-20T05:00:00.000Z",
+      idGenerator: () => "sess-recovery-test",
+    });
+    const session = {
+      ...base,
+      esserLedger: [
+        {
+          id: "el-strike",
+          turnId: "turn-1",
+          target: "player" as const,
+          action: "strike" as const,
+          reason: "Bruised ribs",
+          source: "gm" as const,
+          status: "applied" as const,
+          createdAt: "2026-12-20T05:05:00.000Z",
+          resolvedAt: "2026-12-20T05:05:00.000Z",
+        },
+        {
+          id: "el-rest",
+          turnId: "turn-2",
+          target: "player" as const,
+          action: "recovery" as const,
+          reason: "Long rest at the inn",
+          source: "player" as const,
+          status: "applied" as const,
+          createdAt: "2026-12-20T06:00:00.000Z",
+          resolvedAt: "2026-12-20T06:00:00.000Z",
+        },
+      ],
+    };
+    const baseView = deriveSoloPlayerView({ session });
+    const view = {
+      ...baseView,
+      leads: [
+        { id: "l-open", label: "Check pier", status: "open" as const },
+        { id: "l-done", label: "Find key", status: "resolved" as const },
+        { id: "l-drop", label: "Ignore bell", status: "abandoned" as const },
+      ],
+    };
+    const journal = deriveSoloPlayerJournal({ session, view });
+    expect(journal.character.conditions).toEqual([]);
+    expect(journal.activeLeads.map((l) => l.id)).toEqual(["l-open"]);
+    expect(journal.resolvedLeads.map((l) => l.id)).toEqual(["l-done"]);
+  });
 });
