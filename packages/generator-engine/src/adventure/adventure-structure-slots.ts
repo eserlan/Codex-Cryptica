@@ -18,6 +18,7 @@ import type {
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
+import { shortestRouteCost } from "./adventure-skeleton-graph";
 
 type Json = Record<string, unknown>;
 
@@ -188,6 +189,33 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
       ...(l.twoWay ? { twoWay: true } : {}),
     })),
   };
+}
+
+/** "1 hour", "3 hours": a unit named in the plural, made singular for 1. */
+const duration = (cost: number, unit: string) =>
+  `${cost} ${cost === 1 ? unit.replace(/s$/, "") : unit}`;
+
+/**
+ * Every link's travel time and the fastest way to the climax, from the
+ * skeleton's costs (#6149). The prose is told not to state travel times, so
+ * this line is the only place they appear and they always agree with the map.
+ * Empty when a link has no cost.
+ */
+export function routesLine(s: Skeleton, names: SlotNames): string {
+  if (s.links.length === 0 || s.links.some((l) => !(l.cost && l.cost > 0))) {
+    return "";
+  }
+  const legs = s.links.map((l) => {
+    const arrow = l.twoWay ? "↔" : "→";
+    const lock = l.gatedBy ? " (locked)" : "";
+    return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}, ${duration(l.cost!, s.clock.unit)}${lock}`;
+  });
+  const fastest = shortestRouteCost(s);
+  const tail =
+    fastest === undefined
+      ? ""
+      : ` Fastest way to ${nameOf(names, s.climax.at)}: ${duration(fastest, s.clock.unit)}.`;
+  return `${legs.join("; ")}.${tail}`;
 }
 
 /** One discovery per conclusion, at the right places, and the climax where it belongs. */

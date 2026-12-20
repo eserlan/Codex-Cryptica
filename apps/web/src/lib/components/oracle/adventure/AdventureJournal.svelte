@@ -28,6 +28,7 @@
     onAddAllProvisionalFacts,
     overlayHost,
     journalState = adventureJournalState,
+    onOpenChange,
   }: {
     manager: AdventureManager;
     existingTitles: string[];
@@ -35,6 +36,7 @@
     onAddAllProvisionalFacts?: (facts: ProvisionalFact[]) => Promise<void>;
     overlayHost?: HTMLElement;
     journalState?: AdventureJournalState;
+    onOpenChange?: (open: boolean) => void;
   } = $props();
 
   let expanded = $state(false);
@@ -113,9 +115,14 @@
     });
   });
 
+  $effect(() => {
+    onOpenChange?.(expanded);
+  });
+
   // The phone header unmounts the Journal at the breakpoint; if it was open,
   // hand focus to the tools button that survives, not the removed trigger.
   onDestroy(() => {
+    onOpenChange?.(false);
     if (!expanded) return;
     void tick().then(() => {
       if (!document.activeElement || document.activeElement === document.body) {

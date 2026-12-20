@@ -14,6 +14,10 @@ import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
+import {
+  SOLO_SAVE_INDEX_KEY,
+  SoloAdventureSaveStore,
+} from "./solo-adventure-saves.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 
 function createMemoryDirectory(): FileSystemDirectoryHandle {
@@ -217,9 +221,36 @@ async function setupReader() {
       decisions: [],
     })),
   };
+  const storageMap = new Map<string, string>([
+    [
+      SOLO_SAVE_INDEX_KEY,
+      JSON.stringify({
+        version: 1,
+        vaultIds: ["vault-reader"],
+        lastPlayed: null,
+        pendingVault: null,
+      }),
+    ],
+  ]);
+  const saveStore = new SoloAdventureSaveStore({
+    storage: {
+      getItem: (key) => storageMap.get(key) ?? null,
+      setItem: (key, value) => {
+        storageMap.set(key, value);
+      },
+      removeItem: (key) => {
+        storageMap.delete(key);
+      },
+    },
+    durableIndex: null,
+    repository,
+    isGuest: () => false,
+    hasVault: async (vaultId) => vaultId === "vault-reader",
+  });
   const controller = new SoloAdventureSessionController({
     repository,
     authority,
+    saveStore,
     coordinator: new AdventureControlCoordinator(authority, () => null),
     generation,
     ooc,

@@ -244,6 +244,7 @@ export class AdventureLifecycle {
 
   private async resumeRecordedRollIfNeeded(isCurrent: () => boolean) {
     if (
+      this.runtime.deps.autoResumeRecordedRoll &&
       !this.state.readOnly &&
       this.state.session?.pendingRoll?.suppliedOutcome &&
       this.state.lease &&

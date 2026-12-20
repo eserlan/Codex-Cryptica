@@ -58,6 +58,7 @@ const AdventureScenarioDocumentSchema = z
         coldOpen: z.string(),
         initialSituation: z.string(),
         primaryObjective: z.string(),
+        routes: z.string().optional(),
         hiddenTruth: z.string(),
         midpointTurn: z.string(),
         assets: z.array(

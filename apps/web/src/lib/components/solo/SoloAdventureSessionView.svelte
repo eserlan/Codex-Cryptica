@@ -31,9 +31,12 @@
     statusActions?: Snippet;
   } = $props();
 
+  const TRANSCRIPT_PAGE_SIZE = 40;
+
   let rootEl = $state<HTMLElement>();
   let playViewport = $state<HTMLElement>();
   let phone = $state(false);
+  let visibleTurnLimit = $state(TRANSCRIPT_PAGE_SIZE);
   let pinnedToBottom = true;
   let followingProgrammaticScroll = false;
 
@@ -63,6 +66,34 @@
   const view = $derived(controller.projectPlayerView(rawReveals));
   const turns = $derived(view?.transcript ?? []);
   const oocExchanges = $derived(view?.oocExchanges ?? []);
+  const busy = $derived(
+    controller.reloading ||
+      manager.phase === "generating" ||
+      Boolean(manager.oocGenerating) ||
+      Boolean(manager.rollMutationPending),
+  );
+  const startTurnIndex = $derived(Math.max(0, turns.length - visibleTurnLimit));
+  const visibleTurns = $derived(turns.slice(startTurnIndex));
+  const hiddenTurnCount = $derived(startTurnIndex);
+  const oocByTurnSlot = $derived.by(() => {
+    const map = new Map<number, Array<(typeof oocExchanges)[number]>>();
+    const maxSlot = turns.length;
+    for (const exchange of oocExchanges) {
+      const slot = Math.min(Math.max(0, exchange.afterTurnCount), maxSlot);
+      const bucket = map.get(slot);
+      if (bucket) {
+        bucket.push(exchange);
+      } else {
+        map.set(slot, [exchange]);
+      }
+    }
+    return map;
+  });
+
+  $effect(() => {
+    const _sessionId = manager.session?.id ?? "";
+    visibleTurnLimit = TRANSCRIPT_PAGE_SIZE;
+  });
   const locationText = $derived(view?.location ?? null);
   const elapsedLabel = $derived(view?.elapsedLabel ?? null);
   const latestSuggestions = $derived(turns.at(-1)?.suggestedActions ?? []);
@@ -101,12 +132,8 @@
       ?.resolvedRoll;
   }
 
-  function oocForTurnCount(turnCount: number, isLatestSlot: boolean) {
-    return oocExchanges.filter((exchange) =>
-      isLatestSlot
-        ? exchange.afterTurnCount >= turnCount
-        : exchange.afterTurnCount === turnCount,
-    );
+  function oocForSlot(slot: number) {
+    return oocByTurnSlot.get(slot) ?? [];
   }
 
   function isNearViewportBottom(el: HTMLElement): boolean {
@@ -235,8 +262,10 @@
         {#if !manager.readOnly}
           <button
             type="button"
-            class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-            onclick={() => void manager.retryOocQuestion(exchange.id)}
+            data-testid="solo-ooc-retry"
+            class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
+            disabled={busy}
+            onclick={() => void controller.retryOocQuestion(exchange.id)}
           >
             Retry
           </button>
@@ -246,7 +275,7 @@
   </article>
 {/snippet}
 
-{#snippet turnBlock(turn: SoloPlayerTurn, index: number, total: number)}
+{#snippet turnBlock(turn: SoloPlayerTurn, slot: number)}
   {@const transition = safeSceneTransition(turn.sequence)}
   {@const turnArtwork = view?.artworkByTurn[turn.sequence]}
   <div class="space-y-3" data-testid="solo-turn">
@@ -278,7 +307,7 @@
         resolve={() => undefined}
       />
     {/if}
-    {#each oocForTurnCount(index + 1, index === total - 1) as exchange (exchange.id)}
+    {#each oocForSlot(slot) as exchange (exchange.id)}
       {@render oocExchangeItem(exchange)}
     {/each}
   </div>
@@ -294,12 +323,25 @@
     data-testid="solo-session-transcript"
   >
     <div class="mx-auto max-w-3xl space-y-5">
-      {#each oocForTurnCount(0, turns.length === 0) as exchange (exchange.id)}
-        {@render oocExchangeItem(exchange)}
-      {/each}
+      {#if hiddenTurnCount > 0}
+        <button
+          type="button"
+          class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          data-testid="solo-show-earlier-turns"
+          onclick={() => (visibleTurnLimit += TRANSCRIPT_PAGE_SIZE)}
+        >
+          Show earlier turns ({hiddenTurnCount} hidden)
+        </button>
+      {/if}
 
-      {#each turns as turn, index (turn.sequence)}
-        {@render turnBlock(turn, index, turns.length)}
+      {#if startTurnIndex === 0}
+        {#each oocForSlot(0) as exchange (exchange.id)}
+          {@render oocExchangeItem(exchange)}
+        {/each}
+      {/if}
+
+      {#each visibleTurns as turn, localIndex (turn.sequence)}
+        {@render turnBlock(turn, startTurnIndex + localIndex + 1)}
       {/each}
 
       {#if manager.phase === "generating" && manager.streamedNarration}
@@ -312,7 +354,14 @@
         </div>
       {/if}
 
-      <AdventureRollPrompt {manager} />
+      {#if manager.session?.pendingRoll}
+        <AdventureRollPrompt
+          {manager}
+          manualResolve={true}
+          resolveDisabled={busy}
+          onResolveRoll={() => controller.resolvePendingRoll()}
+        />
+      {/if}
     </div>
   </div>
 {/snippet}

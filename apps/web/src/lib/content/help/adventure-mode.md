@@ -29,6 +29,16 @@ When the adventure has room, a **Current scene** panel sits beside the story
 with the location, situation, objectives and who is here. When it is narrow, a
 collapsible **Scene details** bar sits above the story instead.
 
+## Dedicated Solo Adventures library and backups
+
+Open `/play/solo` to use the dedicated Solo Adventures view without workspace panels. Your solo saves stay on this device in isolated browser storage, separate from workspace vaults, and are unavailable in guest mode.
+
+Returning to `/play/solo` lets you pick up where you left off with **Continue** or pick any saved entry under **Saved on this device** (**Resume**, or **Open record** for archived runs). Larger libraries show one page at a time; choose **Show more adventures** to load additional entries.
+
+Choose **Save backup** beside any saved adventure to download a `.solo-adventure.json` copy to your device. If device storage is full or a save is missing, Codex keeps your draft or reports the missing save without overwriting or replacing it.
+
+To begin a new run from `/play/solo`, choose **Start a new adventure** (pick a ready-made character or enter your own, add a premise, and optionally choose rules, theme, or title) or **Surprise me**. On `/play/solo`, **Surprise me** builds a ready-made spoiler-safe scenario seed and generates the opening scene directly after you confirm what leaves your device in the AI disclosure, with no separate Adventure Idea generator review step.
+
 ## Choose how to start
 
 Open **Play → Let the Oracle run the game**. On mobile, **Play** is in the
@@ -44,6 +54,9 @@ navigation menu. If you have no active adventure, choose a starting approach:
   Oracle** to review the title, premise and character before starting. The
   generated plot and GM notes stay behind the spoiler shield in the generator.
   You need an Oracle connection to generate the adventure and begin play.
+  (In the dedicated `/play/solo` view, **Surprise me** starts generating the
+  opening scene directly after you confirm the AI disclosure, without the
+  separate Adventure Idea generator review step.)
 - **Create Your Own Premise** opens the usual adventure form. Enter a title,
   starting situation and character yourself. You can return to the starting
   choices without discarding an unsaved draft.
