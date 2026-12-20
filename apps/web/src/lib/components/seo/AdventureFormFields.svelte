@@ -104,7 +104,7 @@
   inputClass={selectClass}
   customPlaceholder="Enter custom scale"
 />
-<p class="text-micro text-theme-text leading-relaxed -mt-1">
+<p class="text-xs text-theme-text leading-relaxed -mt-1">
   Running a single session? Use the
   <a
     href="/generators/one-shot-adventure-generator"

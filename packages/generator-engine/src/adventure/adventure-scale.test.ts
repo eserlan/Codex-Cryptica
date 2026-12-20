@@ -74,6 +74,12 @@ describe("resolveAdventureScaleProfile", () => {
       expect(resolveAdventureScaleProfile(label).id).toBe("one-shot");
     }
   });
+
+  it("treats unrelated custom scales containing single as Short Arc", () => {
+    expect(resolveAdventureScaleProfile("Single-location arc").id).toBe(
+      "short-arc",
+    );
+  });
 });
 
 describe("isAssetCentricPremise", () => {
