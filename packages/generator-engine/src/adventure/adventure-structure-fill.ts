@@ -129,6 +129,7 @@ interface FillRead {
   skeleton?: Skeleton;
   problems: string[];
   hasModelWording: boolean;
+  hasPremiseWording: boolean;
 }
 
 /** Put the reply's words on its chosen plan, and list what is missing. */
@@ -141,6 +142,7 @@ export function readFill(
     return {
       problems: ["the reply was not a JSON object"],
       hasModelWording: false,
+      hasPremiseWording: false,
     };
   const index = PLAN_LETTERS.indexOf(text(json.plan).toUpperCase() as "A");
   const plan = candidates[index];
@@ -150,6 +152,7 @@ export function readFill(
         `"plan" must be one of ${PLAN_LETTERS.slice(0, candidates.length).join(", ")}`,
       ],
       hasModelWording: false,
+      hasPremiseWording: false,
     };
   }
   const places = record(json.places);
@@ -192,7 +195,9 @@ export function readFill(
     plan.conclusions.some((k) => !!text(conclusions[k.id])) ||
     !!needs ||
     (plan.midpoint.trigger.kind === "action" && !!action);
-  return { skeleton: worded, problems, hasModelWording };
+  const hasPremiseWording =
+    plan.conclusions.some((k) => !!text(conclusions[k.id])) || !!needs;
+  return { skeleton: worded, problems, hasModelWording, hasPremiseWording };
 }
 
 export interface FillStageInput {
@@ -212,6 +217,8 @@ export interface FillStageInput {
 export interface FillOutcome {
   skeleton: Skeleton;
   /** The model supplied any wording for the plan. */
+  hasModelWording: boolean;
+  /** The model supplied conclusions or objective wording for the premise. */
   premiseText: boolean;
   /** The first reply selected a plan and supplied all required wording. */
   validBeforeRepair: boolean;
@@ -262,7 +269,9 @@ export async function runFillStage(
     candidates,
   );
   let best: Skeleton | undefined;
+  let bestMissingCount = Number.POSITIVE_INFINITY;
   let bestHasModelWording = false;
+  let bestHasPremiseWording = false;
   let validBeforeRepair = false;
   let feedback: DraftFeedback<unknown> = {
     attempt: 0,
@@ -281,14 +290,17 @@ export async function runFillStage(
     if (complete && usable) {
       return {
         skeleton: usable,
-        premiseText: read.hasModelWording,
+        hasModelWording: read.hasModelWording,
+        premiseText: read.hasPremiseWording,
         validBeforeRepair,
         retried: attempt > 0,
       };
     }
-    if (usable) {
+    if (usable && read.problems.length < bestMissingCount) {
       best = usable;
+      bestMissingCount = read.problems.length;
       bestHasModelWording = read.hasModelWording;
+      bestHasPremiseWording = read.hasPremiseWording;
     }
     feedback = {
       attempt: attempt + 1,
@@ -299,12 +311,14 @@ export async function runFillStage(
   return best
     ? {
         skeleton: best,
-        premiseText: bestHasModelWording,
+        hasModelWording: bestHasModelWording,
+        premiseText: bestHasPremiseWording,
         validBeforeRepair,
         retried: true,
       }
     : {
         skeleton: candidates[0]!,
+        hasModelWording: false,
         premiseText: false,
         validBeforeRepair,
         retried: true,

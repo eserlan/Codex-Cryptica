@@ -2269,6 +2269,26 @@ describe("structure before prose (#6099)", () => {
     });
   });
 
+  it("keeps place-only wording out of the premise-text metric", async () => {
+    const placeOnly = {
+      ...FILL_REPLY,
+      places: { n1: "the ford's old tollhouse" },
+      conclusions: {},
+      objectiveNeeds: "",
+      midpointAction: "",
+    };
+    const { stats } = await run(
+      fakeModel({ 0: [placeOnly, placeOnly] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      premiseText: false,
+      retried: true,
+    });
+  });
+
   it("classifies a selected plan with no model wording as built", async () => {
     const noWords = {
       plan: "A",

@@ -78,6 +78,7 @@ describe("readFill", () => {
     expect(readFill(replyFor(plans[0]!, "D"), plans)).toEqual({
       problems: ['"plan" must be one of A, B, C'],
       hasModelWording: false,
+      hasPremiseWording: false,
     });
     expect(readFill("no json here", plans).problems).toEqual([
       "the reply was not a JSON object",
@@ -150,6 +151,42 @@ describe("runFillStage", () => {
     expect(out.validBeforeRepair).toBe(false);
     expect(out.skeleton.links).toEqual(plan.links);
     expect(out.skeleton.nodes[0]!.purpose).toBe("the n1 of the drowned abbey");
+  });
+
+  it("keeps a more complete first partial when the retry is weaker", async () => {
+    const plan = candidates()[1]!;
+    let calls = 0;
+    const out = await runFillStage(
+      input(async () => {
+        calls += 1;
+        if (calls === 1) {
+          const reply = JSON.parse(replyFor(plan, "B"));
+          delete reply.conclusions[plan.conclusions[0]!.id];
+          return JSON.stringify(reply);
+        }
+        return JSON.stringify({ plan: "B", places: {}, conclusions: {} });
+      }),
+    );
+    expect(calls).toBe(2);
+    expect(out.skeleton.climax.objectiveNeeds).toBe("the abbey's true charter");
+    expect(out.hasModelWording).toBe(true);
+  });
+
+  it("counts place-only wording as filled without claiming premise text", async () => {
+    const plan = candidates()[0]!;
+    const out = await runFillStage(
+      input(async () =>
+        JSON.stringify({
+          plan: "A",
+          places: { [locationNodes(plan)[0]!.id]: "the drowned abbey" },
+          conclusions: {},
+          objectiveNeeds: "",
+          midpointAction: "",
+        }),
+      ),
+    );
+    expect(out.hasModelWording).toBe(true);
+    expect(out.premiseText).toBe(false);
   });
 
   it("classifies a selected plan with no model wording as built", async () => {

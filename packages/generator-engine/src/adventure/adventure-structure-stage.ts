@@ -196,7 +196,7 @@ async function runFilled(
   });
   return {
     skeleton: withFindBeat(input, filled.skeleton),
-    source: filled.premiseText ? "filled" : "built",
+    source: filled.hasModelWording ? "filled" : "built",
     validBeforeRepair: filled.validBeforeRepair,
     repairs: [],
     retried: filled.retried,
