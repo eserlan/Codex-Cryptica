@@ -70,21 +70,45 @@ function reachesClimax(s: Skeleton, from: string, avoid?: string): boolean {
   return reachableFrom(adj, from).has(s.climax.at);
 }
 
+/** Places on at least one route from the entry to the climax that visits no place twice. */
+function onSomeRoute(
+  adj: Map<string, Set<string>>,
+  from: string,
+  climax: string,
+): Set<string> {
+  const on = new Set<string>();
+  const walk = (at: string, path: string[]) => {
+    if (at === climax) {
+      for (const p of path) on.add(p);
+      return;
+    }
+    for (const next of adj.get(at) ?? []) {
+      if (!path.includes(next)) walk(next, [...path, next]);
+    }
+  };
+  walk(from, [from]);
+  return on;
+}
+
 /**
- * Places the party can reach that lead nowhere towards the climax. Valid
- * skeletons allow these only when they hold a clue: a side trip for a reward.
+ * Side trips (#6147): places the party can reach that lie on no route from
+ * the entry to the climax, so going there is a detour for whatever it holds.
+ * A two-way spoke counts even though the party can walk back from it, and so
+ * does a one-way dead end that holds a clue.
  */
-export function rewardDeadEnds(s: Skeleton): string[] {
+export function sideTrips(s: Skeleton): string[] {
   const entry = entryNode(s);
   if (!entry) return [];
-  const fromEntry = reachableFrom(skeletonAdjacency(s), entry.id);
+  const adj = skeletonAdjacency(s);
+  const fromEntry = reachableFrom(adj, entry.id);
+  const routes = onSomeRoute(adj, entry.id, s.climax.at);
   return locationNodes(s)
     .filter(
       (n) =>
         n.id !== s.climax.at &&
         n.id !== entry.id &&
         fromEntry.has(n.id) &&
-        !reachesClimax(s, n.id),
+        !routes.has(n.id),
     )
     .map((n) => n.id);
 }

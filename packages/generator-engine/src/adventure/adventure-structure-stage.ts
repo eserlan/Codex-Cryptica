@@ -53,6 +53,10 @@ export const STRUCTURE_STAGE_MODEL: StageModelSettings = {
 export const CLOCK_FROM_DEADLINE_RULE =
   'If the situation states a deadline as a count ("before the sixth bell", "within three days"), the clock is that count in that unit: "length" 6 and "unit" "bells", or 3 and "days". Fit the link costs to it rather than changing it. If it states no count, use its unit if it names one, otherwise days, hours or watches, and choose the length';
 
+/** Asked for at four places or more, where the plan has room for one (#6147). */
+export const SIDE_TRIP_RULE =
+  'Include one optional side trip: a place on none of the routes to the objective, reached by a two-way link or a dead end, that holds a clue or a reward named in its "purpose". The party can finish without it but gains by going';
+
 export interface StructureOutcome {
   skeleton: Skeleton;
   /** "built" means code built the skeleton from a shape after the model's failed. */
@@ -115,9 +119,9 @@ ${menu}
 Rules:
 - ${locations} places (kind "location"; ${range.min}-${range.max} allowed), ids n1, n2 and so on. Exactly one has role "entry" (n1) and exactly one has role "objective": that is where the climax happens ("climax.at"). Acts run ${acts.join(", ")}; the objective is in the last act.
 - Every node is a place. A clue is found at a place; a person can hand it over there, but people are not nodes.
-- Links join two different places. A link is one-way by default: it points from the place the party leaves to the place they reach, and no one-way link leads into the entry or out of the objective. Set "twoWay": true where the shape needs the party to be able to return (a ring, a hub and its spokes, a web of clues). The links must match the chosen shape's "Links" line. Give every link a travel "cost" in the clock's unit; the shortest route from the entry to the objective should take about half of the clock. Do not link every place to every other. There must be at least two separate ways into the objective place, and somewhere a real choice between ways that differ in cost, lock or clues.
+- Links join two different places. A link is one-way by default: it points from the place the party leaves to the place they reach, and no one-way link leads into the entry or out of the objective. Set "twoWay": true where the shape needs the party to be able to return (a ring, a hub and its spokes, a web of clues). The links must match the chosen shape's "Links" line. Give every link a travel "cost" in the clock's unit; the shortest route from the entry to the objective should take about half of the clock. Do not link every place to every other. There must be at least two separate ways into the objective place (a shape with more approaches, such as a siege or a clue web, has more), and somewhere a real choice between ways that differ in cost, lock or clues.
 - Acts never go down along a one-way link. Every place leads on towards the objective unless it holds a clue.
-- A link may be locked ("gatedBy" a clue id). The clue that opens it must be findable before that link, never behind it.
+${locations >= 4 ? `- ${SIDE_TRIP_RULE}\n` : ""}- A link may be locked ("gatedBy" a clue id). The clue that opens it must be findable before that link, never behind it.
 - "conclusions": ${profile.id === "campaign-arc" ? 3 : 2} things the party can work out. Each is supported by at least ${need} clues at ${need} different places.
 - At least two clues, at different places and supporting different conclusions, set "foreshadowsMidpoint": true. The midpoint is set off by a clue, a conclusion or an action, never by arriving somewhere.
 ${objectiveNeedsFind(situation) ? `${FIND_BEAT_RULE}\n` : ""}- ${CLOCK_FROM_DEADLINE_RULE}

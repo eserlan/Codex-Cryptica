@@ -19,7 +19,7 @@ const stats = (
     shapeFit: true,
     choicePoints: 2,
     clockSlack: 0.4,
-    rewardDeadEnds: 0,
+    sideTrips: 0,
     routesIntoClimax: 2,
   },
   ...patch,
@@ -79,7 +79,7 @@ describe("structureStageRows", () => {
           shapeFit: true,
           choicePoints: 1,
           clockSlack: 0.6,
-          rewardDeadEnds: 1,
+          sideTrips: 1,
           routesIntoClimax: 3,
         },
       }),
@@ -91,9 +91,17 @@ describe("structureStageRows", () => {
       "score: shape fit": "100%",
       "score: choice points (mean)": "1.5",
       "score: clock slack % (mean)": "50.0",
-      "score: reward side trips (mean)": "0.5",
+      "score: side trips (mean)": "0.5",
       "score: routes into climax (mean)": "2.5",
+      "variety: route counts seen": "2, 3",
+      "variety: side-trip counts seen": "0, 1",
     });
+  });
+
+  it("reports one value when every run has the same counts (#6147)", () => {
+    const rows = structureStageRows([stats(), stats()]);
+    expect(rows["variety: route counts seen"]).toBe("2");
+    expect(rows["variety: side-trip counts seen"]).toBe("0");
   });
 
   it("leaves out slack when no run has a route", () => {
