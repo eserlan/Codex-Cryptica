@@ -23,6 +23,7 @@ import { extractProperNouns } from "./campaign-context";
 import { asArray, asRecord, asString } from "./llm-response-utils";
 import { normName } from "./adventure-name";
 import { firstClaimHint } from "./adventure-consistency-firsts";
+import { NO_TRAVEL_TIMES_RULE } from "./adventure/adventure-writing-rules";
 import {
   countTerms,
   MAX_KEY_TERM_USES,
@@ -383,6 +384,7 @@ Here is the finished adventure as JSON, in three parts:
 ${JSON.stringify(parts, null, 2)}
 
 Read it as the GM who has to run it, and test eight things:
+${NO_TRAVEL_TIMES_RULE}.
 1. antagonist: Are the antagonist's goals, methods and victory conditions compatible with each other? The antagonist is the main opposing person or faction in the threats and npcs.
 2. causality: Does the history explain how the important people and objects (the assets) reached where they are now?
 3. resolution: Can every outcome be reached through what the adventure establishes: its places, people, assets, discoveries and leverage?
