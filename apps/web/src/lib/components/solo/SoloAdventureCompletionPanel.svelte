@@ -294,6 +294,18 @@
     aria-labelledby={`solo-completion-heading-${pending.eventId}`}
     aria-describedby={`solo-completion-epilogue-${pending.eventId}`}
     data-testid="solo-completion-panel"
+    tabindex="-1"
+    onkeydown={(event) => {
+      if (
+        event.key === "Escape" &&
+        !completion.busy &&
+        !controller.manager.oocGenerating
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        void completion.continueExploring(pending.eventId);
+      }
+    }}
     class="space-y-4 rounded-xl border border-theme-border bg-theme-surface p-4 text-theme-text shadow-md sm:p-5"
   >
     <div class="sr-only" aria-live="polite" aria-atomic="true">

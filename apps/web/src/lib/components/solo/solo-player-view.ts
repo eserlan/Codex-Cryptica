@@ -920,10 +920,13 @@ function projectCompletion(
   session: AdventureSession,
   guard: TextGuard,
 ): SoloPlayerCompletion | null {
-  const latestOoc = session.oocExchanges?.at(-1);
-  const hasOocFinishIntent =
-    latestOoc?.status === "answered" &&
-    latestOoc.lifecycleIntent === "finish-arc";
+  const hasOocFinishIntent = Boolean(
+    session.oocExchanges?.some(
+      (exchange) =>
+        exchange.status === "answered" &&
+        exchange.lifecycleIntent === "finish-arc",
+    ),
+  );
   const pending = selectPendingAdventureCompletion(session, {
     includeUnacknowledged: hasOocFinishIntent,
   });
