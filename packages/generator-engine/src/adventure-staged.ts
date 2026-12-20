@@ -63,6 +63,7 @@ import {
   checkCastSlots,
   checkConsequenceSlots,
   consequencesStructureBlock,
+  routesLine,
   slotNames,
   structureOf,
   unfilledSlots,
@@ -221,6 +222,7 @@ export function assembleAdventure(
   situation: Json,
   cast: Json,
   consequences: Json,
+  routes = "",
 ): Json {
   return {
     title: text(situation.title),
@@ -229,6 +231,7 @@ export function assembleAdventure(
     ...(text(situation.coldOpen) ? { coldOpen: text(situation.coldOpen) } : {}),
     initialSituation: text(situation.initialSituation),
     primaryObjective: text(situation.primaryObjective),
+    ...(routes ? { routes } : {}),
     ...(text(situation.hiddenTruth)
       ? { hiddenTruth: text(situation.hiddenTruth) }
       : {}),
@@ -483,6 +486,7 @@ async function runStaged(
   const castData = applyStructureToCast(cast.data, skeleton);
   const names = slotNames(castData);
   const structure: StageStructure = structureOf(skeleton, names);
+  const routes = routesLine(skeleton, names);
 
   const established = establishedNames(contract, castData, options);
   const conclusions = skeleton.conclusions.length;
@@ -568,7 +572,12 @@ async function runStaged(
       );
       const parsed = parseAdventureResponseWithGraph(
         JSON.stringify(
-          assembleAdventure(parts.situation, parts.cast, parts.consequences),
+          assembleAdventure(
+            parts.situation,
+            parts.cast,
+            parts.consequences,
+            routes,
+          ),
         ),
         options,
         rng,
@@ -583,6 +592,7 @@ async function runStaged(
           options,
           graph,
           scaleProfile,
+          routes,
         });
         const rendered = renderAdventureScenarioToOutput(doc);
         parsed.output = {

@@ -1347,6 +1347,7 @@ function buildRenderableInput(
       parsed.primaryObjective,
       fallback.primaryObjective ?? "",
     ),
+    routes: readStrField(parsed.routes) || undefined,
     hiddenTruth: readStrField(parsed.hiddenTruth) || undefined,
     midpointTurn: readStrField(parsed.midpointTurn) || undefined,
     keyLocations: parseLocationInputs(
