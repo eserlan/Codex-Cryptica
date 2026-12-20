@@ -28,6 +28,7 @@ import {
   OBSERVABLE_TURN_RULE,
 } from "./adventure/adventure-writing-rules";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
+import { CLOCK_FROM_DEADLINE_RULE } from "./adventure/adventure-structure-stage";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -2021,6 +2022,15 @@ describe("structure before prose (#6099)", () => {
     });
     expect(structureStats(stats)!.score).toMatchObject({ shapeFit: true });
     expect(structureStats(stats)!.score.choicePoints).toBeGreaterThan(0);
+  });
+
+  it("tells the structure stage that a deadline the situation states is the clock (#6149)", async () => {
+    const { sent } = await run();
+    const message = lastOf(sent, 0).message;
+    expect(message).toContain(CLOCK_FROM_DEADLINE_RULE);
+    expect(message).not.toContain(
+      "Use the clock's unit named in the situation",
+    );
   });
 
   it("sends the structure model settings with that call only", async () => {
