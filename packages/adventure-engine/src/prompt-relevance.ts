@@ -111,15 +111,13 @@ function collectActivePeople(session: AdventureSession): {
   return { activePersonIds, activeNames, pcName };
 }
 
-function resolveActionTargetPersonIds(
-  people: readonly AdventurePerson[] | undefined,
-  activePersonIds: ReadonlySet<string>,
+function matchPeopleByActionWords(
+  candidates: readonly AdventurePerson[],
   playerActionWords: ReadonlySet<string>,
 ): Set<string> {
   const matches = new Set<string>();
   let bestScore = 0;
-  for (const person of people ?? []) {
-    if (!activePersonIds.has(person.id)) continue;
+  for (const person of candidates) {
     let score = 0;
     for (const name of [person.name, ...person.aliases]) {
       const tokens = nameTokens(name);
@@ -135,6 +133,39 @@ function resolveActionTargetPersonIds(
     if (score > 0 && score === bestScore) matches.add(person.id);
   }
   return matches.size === 1 ? matches : new Set();
+}
+
+function resolveActionTargetPersonIds(
+  people: readonly AdventurePerson[] | undefined,
+  activePersonIds: ReadonlySet<string>,
+  playerActionWords: ReadonlySet<string>,
+): Set<string> {
+  if (!people?.length || !playerActionWords.size) return new Set();
+  const activeMatches = matchPeopleByActionWords(
+    people.filter((person) => activePersonIds.has(person.id)),
+    playerActionWords,
+  );
+  if (activeMatches.size > 0) return activeMatches;
+  return matchPeopleByActionWords(people, playerActionWords);
+}
+
+function attachTargetedPeopleContext(
+  people: readonly AdventurePerson[] | undefined,
+  actionTargetPersonIds: ReadonlySet<string>,
+  linkedFactIds: Set<string>,
+  activeNames: Set<string>,
+): void {
+  if (!people?.length || !actionTargetPersonIds.size) return;
+  for (const person of people) {
+    if (!actionTargetPersonIds.has(person.id)) continue;
+    addAll(linkedFactIds, person.linkedFactIds);
+    const normName = person.name.trim().toLowerCase();
+    if (normName) activeNames.add(normName);
+    for (const alias of person.aliases) {
+      const normAlias = alias.trim().toLowerCase();
+      if (normAlias) activeNames.add(normAlias);
+    }
+  }
 }
 
 function addAll(
@@ -211,6 +242,12 @@ export function buildPromptRelevanceContext(
       resolvedScenarioId,
       activePersonIds,
     );
+  attachTargetedPeopleContext(
+    session.people,
+    actionTargetPersonIds,
+    linkedFactIds,
+    activeNames,
+  );
 
   return {
     playerActionTokens,
