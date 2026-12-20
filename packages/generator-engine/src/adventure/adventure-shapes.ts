@@ -354,7 +354,7 @@ export function buildSkeleton(
  * Scale the costs so the shortest route takes about {@link CLOCK_FIT.target}
  * of the clock, then lengthen the clock if rounding left it outside the band.
  */
-function fitCostsToClock(s: Skeleton): Skeleton {
+export function fitCostsToClock(s: Skeleton): Skeleton {
   const route = shortestRouteCost(s);
   if (!route) return s;
   const factor = Math.max(
