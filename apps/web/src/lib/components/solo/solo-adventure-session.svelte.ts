@@ -1,0 +1,840 @@
+import { isAIEnabled } from "@codex/ai-engine";
+import { OracleSettingsService } from "@codex/oracle-engine";
+import type { AdventureSession } from "@codex/adventure-engine";
+import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-control-coordinator.js";
+import {
+  adventureControlAuthority,
+  type AdventureControlAuthority,
+} from "#lib/services/adventure/adventure-control-lease.js";
+import { AdventureContextService } from "#lib/services/adventure/adventure-context-service.js";
+import type { AdventureEsserPort } from "#lib/services/adventure/adventure-esser-port.js";
+import {
+  adventureSessionRepository,
+  type AdventureArchiveEntry,
+  type AdventureSessionRepository,
+} from "#lib/services/adventure/adventure-session-repository.js";
+import {
+  configureAdventureRepository,
+  type VaultHandleSource,
+} from "#lib/services/adventure/configure-adventure-repository.js";
+import {
+  clearDefaultGenerationInteraction,
+  confirmDefaultGenerationInteraction,
+  createAdventureVaultToolExecutor,
+  defaultGenerationService,
+  defaultOocService,
+  defaultSummaryService,
+  isAbort,
+} from "#lib/stores/oracle/adventure-generation.svelte.js";
+import {
+  AdventureManager,
+  type AdventureManagerDependencies,
+} from "#lib/stores/oracle/adventure-manager.svelte.js";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
+import { entityDb } from "#lib/utils/entity-db.js";
+import {
+  buildSoloRecoveryState,
+  classifySoloAdventureError,
+  evaluateSoloAiEligibility,
+  resolveSoloAiRequestOptions,
+  SoloAiEligibilityError,
+  type SoloAiPolicyPort,
+  type SoloAiSettingsPort,
+  type SoloRecoveryState,
+  type SoloRecoveryTarget,
+  type SoloSessionIdentity,
+} from "./solo-adventure-eligibility.js";
+import type {
+  SoloAdventureCapabilities,
+  SoloAdventureShellStatus,
+} from "./solo-adventure-menu.js";
+
+/**
+ * Tracks in-flight same-tab unmount cleanups keyed by `vaultId:sessionId` so
+ * an immediate remount waits for the departing component's lease release
+ * without weakening cross-tab lease exclusion.
+ */
+const pendingSameTabCleanups = new Map<string, Promise<void>>();
+
+const inertSoloEsserPort: AdventureEsserPort = {
+  isActive: () => false,
+  promptContext: () => undefined,
+  runCheck: async () => ({ ok: false, reason: "esser-inactive" }),
+  applyLedgerEntry: async () => ({ ok: false, reason: "esser-inactive" }),
+};
+
+function createEmptyContextService(): AdventureContextService {
+  return new AdventureContextService({
+    async getById() {
+      return null;
+    },
+    async search() {
+      return [];
+    },
+  });
+}
+
+function createIsolatedVaultToolExecutor(
+  vaultId: string,
+  session?: AdventureSession,
+) {
+  return createAdventureVaultToolExecutor(
+    vaultId,
+    {
+      activeVaultId: vaultId,
+      isInitialized: true,
+      entities: {},
+      allEntities: [],
+      inboundConnections: {},
+      defaultVisibility: "visible",
+      isGuest: false,
+    },
+    null,
+    undefined,
+    session,
+  );
+}
+
+/**
+ * Non-creating OPFS handle resolver so visiting `/play/solo` never creates
+ * empty vault directories on disk.
+ */
+function createSoloVaultHandleSource(
+  getRoot: () => FileSystemDirectoryHandle | undefined = () =>
+    vaultRegistry.rootHandle,
+): VaultHandleSource {
+  return {
+    async getSpecificVaultHandle(vaultId) {
+      const root = getRoot();
+      if (!vaultId || !root) return undefined;
+      try {
+        const vaultsDir = await root.getDirectoryHandle("vaults", {
+          create: false,
+        });
+        return await vaultsDir.getDirectoryHandle(vaultId, { create: false });
+      } catch (cause) {
+        if (
+          cause &&
+          typeof cause === "object" &&
+          "name" in cause &&
+          cause.name === "NotFoundError"
+        ) {
+          return undefined;
+        }
+        throw cause;
+      }
+    },
+  };
+}
+
+/** Shared Oracle settings adapter persisted in IndexedDB and synced across tabs. */
+function createDefaultSoloSettings(): SoloAiSettingsPort {
+  const service = new OracleSettingsService();
+  let initPromise: Promise<void> | null = null;
+  return {
+    get apiKey() {
+      return service.apiKey;
+    },
+    get effectiveApiKey() {
+      return service.effectiveApiKey;
+    },
+    get modelName() {
+      return service.modelName;
+    },
+    get connectionMode() {
+      return service.connectionMode;
+    },
+    init() {
+      initPromise ??= service
+        .init(entityDb as Parameters<OracleSettingsService["init"]>[0])
+        .catch((error: unknown) => {
+          initPromise = null;
+          throw error;
+        });
+      return initPromise;
+    },
+    setKey(key) {
+      return service.setKey(key);
+    },
+    clearKey() {
+      return service.clearKey();
+    },
+  };
+}
+
+async function defaultBootstrapStorage(): Promise<void> {
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.storage?.getDirectory !== "function"
+  ) {
+    return;
+  }
+  await vaultRegistry.init({ createDefault: false });
+  configureAdventureRepository(createSoloVaultHandleSource());
+}
+
+function recoverablePhaseFor(
+  session: AdventureSession | null,
+): AdventureManager["phase"] {
+  if (!session) return "idle";
+  if (session.pendingRoll?.suppliedOutcome) return "ready-to-resolve";
+  if (session.pendingRoll) return "awaiting-roll";
+  return "ready";
+}
+
+function sessionKey(vaultId: string, sessionId: string): string {
+  return `${vaultId}:${sessionId}`;
+}
+
+export interface SoloAdventureBootOptions {
+  target?: SoloSessionIdentity | null;
+  vaultId?: string | null;
+}
+
+export interface SoloAdventureSessionControllerDeps {
+  repository?: AdventureSessionRepository;
+  authority?: AdventureControlAuthority;
+  coordinator?: AdventureControlCoordinator;
+  generation?: AdventureManagerDependencies["generation"];
+  ooc?: AdventureManagerDependencies["ooc"];
+  summary?: AdventureManagerDependencies["summary"];
+  clearGenerationInteraction?: AdventureManagerDependencies["clearGenerationInteraction"];
+  confirmGenerationInteraction?: AdventureManagerDependencies["confirmGenerationInteraction"];
+  packages?: AdventureManagerDependencies["packages"];
+  context?: AdventureContextService;
+  now?: AdventureManagerDependencies["now"];
+  dice?: AdventureManagerDependencies["dice"];
+  idGenerator?: AdventureManagerDependencies["idGenerator"];
+  artworkCatalogue?: AdventureManagerDependencies["artworkCatalogue"];
+  warmArtworkCatalogue?: AdventureManagerDependencies["warmArtworkCatalogue"];
+  createVaultToolExecutor?: AdventureManagerDependencies["createVaultToolExecutor"];
+  esser?: AdventureEsserPort;
+  policy?: SoloAiPolicyPort;
+  settings?: SoloAiSettingsPort;
+  isStorageAiEnabled?: () => boolean;
+  isOnline?: () => boolean;
+  requireApiKey?: () => boolean;
+  bootstrapStorage?: () => Promise<void>;
+  getDefaultVaultId?: () => string | null;
+}
+
+function resolveOptionalManagerDeps(deps: SoloAdventureSessionControllerDeps) {
+  return {
+    ...(deps.packages ? { packages: deps.packages } : {}),
+    ...(deps.now ? { now: deps.now } : {}),
+    ...(deps.dice ? { dice: deps.dice } : {}),
+    ...(deps.idGenerator ? { idGenerator: deps.idGenerator } : {}),
+  };
+}
+
+function buildCoreManagerDeps(
+  deps: SoloAdventureSessionControllerDeps,
+  repository: AdventureSessionRepository,
+  authority: AdventureControlAuthority,
+  isVaultCurrent: (vaultId: string) => boolean,
+): AdventureManagerDependencies {
+  return {
+    repository,
+    authority,
+    coordinator: deps.coordinator ?? new AdventureControlCoordinator(authority),
+    clearGenerationInteraction:
+      deps.clearGenerationInteraction ?? clearDefaultGenerationInteraction,
+    confirmGenerationInteraction:
+      deps.confirmGenerationInteraction ?? confirmDefaultGenerationInteraction,
+    context: deps.context ?? createEmptyContextService(),
+    artworkCatalogue: deps.artworkCatalogue ?? (() => []),
+    warmArtworkCatalogue: deps.warmArtworkCatalogue ?? (() => {}),
+    createVaultToolExecutor:
+      deps.createVaultToolExecutor ?? createIsolatedVaultToolExecutor,
+    subscribeVaultSwitch: () => () => {},
+    isVaultCurrent,
+    esser: deps.esser ?? inertSoloEsserPort,
+    ...resolveOptionalManagerDeps(deps),
+  };
+}
+
+/**
+ * Binds the dedicated solo adventure view to `AdventureManager` and
+ * `AdventureSessionRepository`, keeping manual `soloSessionStore` completely
+ * separate from Oracle adventure persistence.
+ */
+export class SoloAdventureSessionController {
+  readonly manager: AdventureManager;
+  readonly repository: AdventureSessionRepository;
+
+  status = $state<SoloAdventureShellStatus>("loading");
+  loadError = $state<string | null>(null);
+  recovery = $state<SoloRecoveryState | null>(null);
+  activeEntry = $state<{
+    vaultId: string;
+    entry: AdventureArchiveEntry;
+  } | null>(null);
+
+  private readonly policy: SoloAiPolicyPort;
+  private readonly settings: SoloAiSettingsPort;
+  private readonly isStorageAiEnabled: () => boolean;
+  private readonly isOnline: () => boolean;
+  private readonly requireApiKey: () => boolean;
+  private readonly bootstrapStorage: () => Promise<void>;
+  private readonly getDefaultVaultId: () => string | null;
+
+  private disposed = false;
+  private openRequest = 0;
+  private boundVaultId: string | null = null;
+  private activeSessionKey: string | null = null;
+  private lastProviderError: unknown = null;
+  private lastBootOptions: SoloAdventureBootOptions = {};
+  private destroyPromise: Promise<void> | null = null;
+
+  constructor(deps: SoloAdventureSessionControllerDeps = {}) {
+    this.repository = deps.repository ?? adventureSessionRepository;
+    const authority = deps.authority ?? adventureControlAuthority;
+    this.policy = deps.policy ?? discoveryPolicyStore;
+    this.settings = deps.settings ?? createDefaultSoloSettings();
+    this.isStorageAiEnabled = deps.isStorageAiEnabled ?? (() => isAIEnabled());
+    this.isOnline =
+      deps.isOnline ??
+      (() => typeof navigator === "undefined" || navigator.onLine !== false);
+    this.requireApiKey = deps.requireApiKey ?? (() => false);
+    this.bootstrapStorage = deps.bootstrapStorage ?? defaultBootstrapStorage;
+    this.getDefaultVaultId =
+      deps.getDefaultVaultId ?? (() => vaultRegistry.activeVaultId);
+
+    this.manager = new AdventureManager({
+      ...buildCoreManagerDeps(
+        deps,
+        this.repository,
+        authority,
+        (vaultId) => !this.disposed && this.boundVaultId === vaultId,
+      ),
+      generation: this.wrapGeneration(
+        deps.generation ?? defaultGenerationService(),
+      ),
+      ooc: this.wrapOoc(deps.ooc ?? defaultOocService()),
+      summary: this.wrapSummary(deps.summary ?? defaultSummaryService()),
+    });
+  }
+
+  get session() {
+    return this.manager.session;
+  }
+
+  get activeTitle() {
+    return this.manager.session?.title ?? "Solo adventure";
+  }
+
+  get hasPersonalKey() {
+    return Boolean(this.settings.effectiveApiKey?.trim());
+  }
+
+  private isAiBlocked(): boolean {
+    return this.policy.aiDisabled || !this.isStorageAiEnabled();
+  }
+
+  get effectiveRecovery(): SoloRecoveryState | null {
+    if (this.recovery) {
+      return this.recovery.kind === "ai-disabled" && !this.isAiBlocked()
+        ? null
+        : this.recovery;
+    }
+    if (this.manager.session && !this.manager.readOnly && this.isAiBlocked()) {
+      return buildSoloRecoveryState("ai-disabled", {
+        target: this.manager.composerMode === "ooc" ? "ooc" : "play",
+        hasPersonalKey: this.hasPersonalKey,
+      });
+    }
+    return null;
+  }
+
+  get capabilities(): SoloAdventureCapabilities {
+    const active = this.activeEntry;
+    if (!active) return {};
+    return {
+      continueAdventure: {
+        available: true,
+        title: active.entry.title,
+        location: active.entry.lastLocation,
+        onSelect: () => {
+          void this.openSession(active.vaultId, active.entry.id);
+        },
+      },
+    };
+  }
+
+  private evaluateEligibility() {
+    return evaluateSoloAiEligibility({
+      aiDisabled: this.policy.aiDisabled,
+      storageAiEnabled: this.isStorageAiEnabled(),
+      online: this.isOnline(),
+      connectionMode: this.settings.connectionMode,
+      effectiveApiKey: this.settings.effectiveApiKey,
+      requireApiKey: this.requireApiKey(),
+    });
+  }
+
+  private async runGuarded<Options extends object, Result>(
+    signal: AbortSignal | undefined,
+    options: Options | undefined,
+    invoke: (
+      mergedOptions: Options & { apiKey?: string; modelName?: string },
+    ) => Promise<Result>,
+  ): Promise<Result> {
+    const kind = this.evaluateEligibility();
+    if (kind) {
+      const err = new SoloAiEligibilityError(kind);
+      this.lastProviderError = err;
+      throw err;
+    }
+    const mergedOptions = {
+      ...(options ?? ({} as Options)),
+      ...resolveSoloAiRequestOptions(this.settings),
+    };
+    try {
+      return await invoke(mergedOptions);
+    } catch (cause) {
+      if (!isAbort(cause, signal)) this.lastProviderError = cause;
+      throw cause;
+    }
+  }
+
+  private wrapGeneration(
+    service: NonNullable<AdventureManagerDependencies["generation"]>,
+  ): NonNullable<AdventureManagerDependencies["generation"]> {
+    return {
+      generate: (request, options) =>
+        this.runGuarded(options?.signal ?? request.signal, options, (merged) =>
+          service.generate(request, merged),
+        ),
+    };
+  }
+
+  private wrapOoc(
+    service: NonNullable<AdventureManagerDependencies["ooc"]>,
+  ): NonNullable<AdventureManagerDependencies["ooc"]> {
+    return {
+      ask: (request, options) =>
+        this.runGuarded(options?.signal, options, (merged) =>
+          service.ask(request, merged),
+        ),
+    };
+  }
+
+  private wrapSummary(
+    service: NonNullable<AdventureManagerDependencies["summary"]>,
+  ): NonNullable<AdventureManagerDependencies["summary"]> {
+    return {
+      summarize: async (request, options) => {
+        const kind = this.evaluateEligibility();
+        if (kind) throw new SoloAiEligibilityError(kind);
+        const mergedOptions = {
+          ...options,
+          ...resolveSoloAiRequestOptions(this.settings),
+        };
+        return service.summarize(request, mergedOptions);
+      },
+    };
+  }
+
+  private classifyFailure(
+    target: SoloRecoveryTarget,
+    rawMessage: string | null,
+  ): SoloRecoveryState {
+    return classifySoloAdventureError({
+      error: this.lastProviderError,
+      rawMessage,
+      aiDisabled: this.policy.aiDisabled,
+      storageAiEnabled: this.isStorageAiEnabled(),
+      online: this.isOnline(),
+      hasPersonalKey: this.hasPersonalKey,
+      target,
+    });
+  }
+
+  private resetErrorState(): void {
+    this.recovery = null;
+    this.lastProviderError = null;
+    this.manager.errorMessage = null;
+    this.manager.oocErrorMessage = null;
+    if (this.manager.phase === "error") {
+      this.manager.phase = recoverablePhaseFor(this.manager.session);
+    }
+  }
+
+  private checkActionEligibility(target: SoloRecoveryTarget): boolean {
+    const kind = this.evaluateEligibility();
+    if (!kind) return true;
+    this.recovery = buildSoloRecoveryState(kind, {
+      target,
+      hasPersonalKey: this.hasPersonalKey,
+    });
+    return false;
+  }
+
+  private isBusy(): boolean {
+    return (
+      this.manager.phase === "generating" ||
+      Boolean(this.manager.oocGenerating) ||
+      Boolean(this.manager.rollMutationPending)
+    );
+  }
+
+  private captureDraftSnapshot() {
+    return {
+      draft: this.manager.draft,
+      oocDraft: this.manager.oocDraft,
+      composerMode: this.manager.composerMode,
+    };
+  }
+
+  private restoreDraftSnapshot(snapshot: {
+    draft: string;
+    oocDraft: string;
+    composerMode: "play" | "ooc";
+  }): void {
+    this.manager.draft = snapshot.draft;
+    this.manager.oocDraft = snapshot.oocDraft;
+    this.manager.setComposerMode(snapshot.composerMode);
+  }
+
+  private async tryInitSettings(): Promise<void> {
+    try {
+      await this.settings.init?.();
+    } catch (cause) {
+      console.warn("[SoloAdventure] Failed to load AI settings", cause);
+    }
+  }
+
+  private async tryBootstrapStorage(hasTarget: boolean): Promise<boolean> {
+    try {
+      await this.bootstrapStorage();
+      return true;
+    } catch {
+      if (this.disposed) return false;
+      if (hasTarget) {
+        this.loadError =
+          "Unable to open storage for this solo adventure. Please try again.";
+        this.status = "error";
+        return false;
+      }
+      this.activeEntry = null;
+      this.status = "ready";
+      return false;
+    }
+  }
+
+  async boot(options: SoloAdventureBootOptions = {}): Promise<void> {
+    if (this.disposed) return;
+    this.lastBootOptions = options;
+    this.loadError = null;
+    this.status = "loading";
+
+    await this.tryInitSettings();
+    if (this.disposed) return;
+    if (!(await this.tryBootstrapStorage(Boolean(options.target)))) return;
+    if (this.disposed) return;
+
+    if (options.target) {
+      await this.openSession(options.target.vaultId, options.target.sessionId);
+      return;
+    }
+    await this.refreshLibrary(options.vaultId);
+  }
+
+  async retryBoot(): Promise<void> {
+    await this.boot(this.lastBootOptions);
+  }
+
+  async refreshLibrary(vaultId?: string | null): Promise<void> {
+    if (this.disposed) return;
+    const resolvedVaultId = vaultId ?? this.getDefaultVaultId();
+    if (!resolvedVaultId) {
+      this.activeEntry = null;
+      if (!this.manager.session) this.status = "ready";
+      return;
+    }
+    const { effectiveActiveId, entries } =
+      await this.repository.list(resolvedVaultId);
+    if (this.disposed) return;
+    const entry =
+      entries.find(
+        (item) => item.id === effectiveActiveId && item.status === "active",
+      ) ?? null;
+    this.activeEntry = entry ? { vaultId: resolvedVaultId, entry } : null;
+    if (!this.manager.session) this.status = "ready";
+  }
+
+  private isOpenCurrent(request: number): boolean {
+    return !this.disposed && request === this.openRequest;
+  }
+
+  private matchesOpenedSession(vaultId: string, sessionId: string): boolean {
+    return (
+      this.manager.session?.id === sessionId &&
+      this.manager.session.vaultId === vaultId
+    );
+  }
+
+  private failOpenSession(): false {
+    this.boundVaultId = null;
+    this.activeSessionKey = null;
+    this.loadError =
+      "Unable to open this solo adventure. Check that the saved session is still available on this device and try again.";
+    this.status = "error";
+    return false;
+  }
+
+  private async prepareOpen(
+    vaultId: string,
+    sessionId: string,
+    request: number,
+  ): Promise<boolean> {
+    const key = sessionKey(vaultId, sessionId);
+    const pendingCleanup = pendingSameTabCleanups.get(key);
+    if (pendingCleanup) {
+      await pendingCleanup;
+      if (!this.isOpenCurrent(request)) return false;
+    }
+    if (
+      this.manager.session &&
+      !this.matchesOpenedSession(vaultId, sessionId)
+    ) {
+      await this.manager.close().catch(() => {});
+      if (!this.isOpenCurrent(request)) return false;
+    }
+    this.boundVaultId = vaultId;
+    this.activeSessionKey = key;
+    return true;
+  }
+
+  async openSession(vaultId: string, sessionId: string): Promise<boolean> {
+    if (this.disposed) return false;
+    if (
+      this.matchesOpenedSession(vaultId, sessionId) &&
+      !this.manager.readOnly
+    ) {
+      this.status = "playing";
+      return true;
+    }
+
+    const request = ++this.openRequest;
+    this.lastBootOptions = {
+      ...this.lastBootOptions,
+      target: { vaultId, sessionId },
+    };
+    this.loadError = null;
+    this.recovery = null;
+    this.status = "loading";
+
+    if (!(await this.prepareOpen(vaultId, sessionId, request))) return false;
+    try {
+      await this.manager.open(vaultId, sessionId);
+      if (!this.isOpenCurrent(request)) {
+        if (this.disposed) await this.manager.destroy().catch(() => {});
+        return false;
+      }
+      if (!this.matchesOpenedSession(vaultId, sessionId)) {
+        return this.failOpenSession();
+      }
+      this.status = "playing";
+      return true;
+    } catch {
+      return this.isOpenCurrent(request) ? this.failOpenSession() : false;
+    }
+  }
+
+  private canRunTurnAction(): boolean {
+    return (
+      !this.disposed &&
+      Boolean(this.manager.session) &&
+      !this.manager.readOnly &&
+      !this.isBusy()
+    );
+  }
+
+  private canRetryOpening(): boolean {
+    const session = this.manager.session;
+    return (
+      !this.disposed &&
+      Boolean(session) &&
+      !this.manager.readOnly &&
+      session!.turns.length === 0 &&
+      !session!.pendingRoll &&
+      this.manager.phase !== "generating"
+    );
+  }
+
+  private settlePhaseRecovery(target: SoloRecoveryTarget): void {
+    if (this.disposed) return;
+    if (this.manager.phase === "error" || this.manager.phase === "offline") {
+      this.recovery = this.classifyFailure(target, this.manager.errorMessage);
+    }
+  }
+
+  async submitPlayAction(action?: string): Promise<void> {
+    if (!this.canRunTurnAction()) return;
+    const text = action ?? this.manager.draft;
+    if (!text.trim()) return;
+    this.manager.draft = text;
+    if (!this.checkActionEligibility("play")) return;
+
+    this.recovery = null;
+    this.lastProviderError = null;
+    await this.manager.submitAction(text, true);
+    this.settlePhaseRecovery("play");
+  }
+
+  async submitAskGm(question?: string): Promise<void> {
+    if (!this.canRunTurnAction()) return;
+    const text = question ?? this.manager.oocDraft;
+    if (!text.trim()) return;
+    this.manager.oocDraft = text;
+    if (!this.checkActionEligibility("ooc")) return;
+
+    this.recovery = null;
+    this.lastProviderError = null;
+    await this.manager.submitOocQuestion(text, true);
+    if (!this.disposed && this.manager.oocErrorMessage) {
+      this.recovery = this.classifyFailure("ooc", this.manager.oocErrorMessage);
+    }
+  }
+
+  async retryOpening(): Promise<void> {
+    if (!this.canRetryOpening()) return;
+    if (!this.checkActionEligibility("opening")) return;
+
+    this.recovery = null;
+    this.lastProviderError = null;
+    await this.manager.retryOpening();
+    this.settlePhaseRecovery("opening");
+  }
+
+  cancel(): void {
+    this.manager.cancel();
+    this.lastProviderError = null;
+    this.recovery = null;
+  }
+
+  async tryTakeControl(): Promise<boolean> {
+    const snapshot = this.captureDraftSnapshot();
+    const took = await this.manager.tryTakeControl();
+    if (took && !this.disposed) {
+      this.restoreDraftSnapshot(snapshot);
+      if (this.recovery?.kind === "revision-conflict") {
+        this.recovery = null;
+      }
+    }
+    return took;
+  }
+
+  async reloadPreservingDraft(): Promise<boolean> {
+    const identity = this.manager.session
+      ? {
+          vaultId: this.manager.session.vaultId,
+          sessionId: this.manager.session.id,
+        }
+      : (this.lastBootOptions.target ?? null);
+    if (!identity) return false;
+
+    const snapshot = this.captureDraftSnapshot();
+    await this.manager.close().catch(() => {});
+    const ok = await this.openSession(identity.vaultId, identity.sessionId);
+    if (!this.disposed) {
+      this.restoreDraftSnapshot(snapshot);
+      if (ok) this.recovery = null;
+    }
+    return ok;
+  }
+
+  enableAi(): void {
+    this.policy.toggleAiDisabled(false);
+    if (this.recovery?.kind === "ai-disabled") {
+      this.resetErrorState();
+    }
+  }
+
+  async saveApiKey(rawKey: string): Promise<boolean> {
+    const trimmed = rawKey.trim();
+    if (!trimmed) return false;
+    await this.settings.setKey(trimmed);
+    if (
+      this.recovery &&
+      ["credentials", "rate-limit", "quota"].includes(this.recovery.kind)
+    ) {
+      this.resetErrorState();
+    }
+    return true;
+  }
+
+  async useSharedAi(): Promise<void> {
+    await this.settings.clearKey();
+    if (
+      this.recovery &&
+      ["credentials", "rate-limit", "quota"].includes(this.recovery.kind)
+    ) {
+      this.resetErrorState();
+    }
+  }
+
+  async retryRecovery(): Promise<void> {
+    const current = this.effectiveRecovery;
+    if (!current) return;
+    if (current.canReload) {
+      await this.reloadPreservingDraft();
+      return;
+    }
+    if (current.target === "ooc") {
+      await this.submitAskGm(this.manager.oocDraft);
+      return;
+    }
+    if (current.target === "opening") {
+      await this.retryOpening();
+      return;
+    }
+    await this.submitPlayAction(this.manager.draft);
+  }
+
+  dismissRecovery(): void {
+    this.resetErrorState();
+    if (this.manager.phase === "offline") {
+      this.manager.phase = recoverablePhaseFor(this.manager.session);
+    }
+  }
+
+  async closeSession(): Promise<void> {
+    const vaultId = this.manager.session?.vaultId ?? this.boundVaultId;
+    this.openRequest += 1;
+    this.recovery = null;
+    this.lastProviderError = null;
+    await this.manager.close();
+    this.boundVaultId = null;
+    this.activeSessionKey = null;
+    this.lastBootOptions = { ...this.lastBootOptions, target: null };
+    await this.refreshLibrary(vaultId);
+    this.status = "ready";
+  }
+
+  destroy(): Promise<void> {
+    if (this.destroyPromise) return this.destroyPromise;
+    this.disposed = true;
+    this.openRequest += 1;
+    const key = this.manager.session
+      ? sessionKey(this.manager.session.vaultId, this.manager.session.id)
+      : this.activeSessionKey;
+    this.boundVaultId = null;
+    this.activeSessionKey = null;
+
+    const cleanup = this.manager.destroy().catch(() => {});
+    this.destroyPromise = cleanup;
+    if (key) {
+      const tracked = cleanup.finally(() => {
+        if (pendingSameTabCleanups.get(key) === tracked) {
+          pendingSameTabCleanups.delete(key);
+        }
+      });
+      pendingSameTabCleanups.set(key, tracked);
+      return tracked;
+    }
+    return cleanup;
+  }
+}

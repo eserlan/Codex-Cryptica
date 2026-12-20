@@ -1,0 +1,243 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildSoloRecoveryState,
+  classifySoloAdventureError,
+  evaluateSoloAiEligibility,
+  parseSoloSessionIdentity,
+  resolveSoloAiRequestOptions,
+  SoloAiEligibilityError,
+} from "./solo-adventure-eligibility.js";
+
+describe("solo-adventure-eligibility", () => {
+  describe("parseSoloSessionIdentity", () => {
+    it("accepts safe vault and session identifiers", () => {
+      const params = new URLSearchParams("vault=vault_1&session=session-abc");
+      expect(parseSoloSessionIdentity(params)).toEqual({
+        vaultId: "vault_1",
+        sessionId: "session-abc",
+      });
+    });
+
+    it("rejects missing, empty, overlong, or unsafe identifiers", () => {
+      expect(parseSoloSessionIdentity(new URLSearchParams())).toBeNull();
+      expect(
+        parseSoloSessionIdentity(new URLSearchParams("vault=v1")),
+      ).toBeNull();
+      expect(
+        parseSoloSessionIdentity(
+          new URLSearchParams("vault=../bad&session=s1"),
+        ),
+      ).toBeNull();
+      expect(
+        parseSoloSessionIdentity(
+          new URLSearchParams(`vault=v1&session=${"a".repeat(161)}`),
+        ),
+      ).toBeNull();
+    });
+  });
+
+  describe("evaluateSoloAiEligibility", () => {
+    it("prioritizes AI disabled, then offline, then missing credentials", () => {
+      expect(
+        evaluateSoloAiEligibility({
+          aiDisabled: true,
+          online: false,
+          connectionMode: "custom-key",
+          effectiveApiKey: null,
+        }),
+      ).toBe("ai-disabled");
+
+      expect(
+        evaluateSoloAiEligibility({
+          aiDisabled: false,
+          storageAiEnabled: false,
+          online: true,
+          connectionMode: "system-proxy",
+          effectiveApiKey: null,
+        }),
+      ).toBe("ai-disabled");
+
+      expect(
+        evaluateSoloAiEligibility({
+          aiDisabled: false,
+          online: false,
+          connectionMode: "custom-key",
+          effectiveApiKey: null,
+        }),
+      ).toBe("offline");
+
+      expect(
+        evaluateSoloAiEligibility({
+          aiDisabled: false,
+          online: true,
+          connectionMode: "custom-key",
+          effectiveApiKey: "   ",
+        }),
+      ).toBe("credentials");
+
+      expect(
+        evaluateSoloAiEligibility({
+          aiDisabled: false,
+          online: true,
+          connectionMode: "system-proxy",
+          effectiveApiKey: null,
+          requireApiKey: true,
+        }),
+      ).toBe("credentials");
+
+      expect(
+        evaluateSoloAiEligibility({
+          aiDisabled: false,
+          online: true,
+          connectionMode: "system-proxy",
+          effectiveApiKey: null,
+        }),
+      ).toBeNull();
+
+      expect(
+        evaluateSoloAiEligibility({
+          aiDisabled: false,
+          online: true,
+          connectionMode: "custom-key",
+          effectiveApiKey: "sk-valid",
+        }),
+      ).toBeNull();
+    });
+  });
+
+  describe("resolveSoloAiRequestOptions", () => {
+    it("omits apiKey and modelName in system-proxy mode and forwards both with a personal key", () => {
+      expect(
+        resolveSoloAiRequestOptions({
+          effectiveApiKey: null,
+          modelName: "gemini-3.5-flash-lite",
+        }),
+      ).toEqual({});
+
+      expect(
+        resolveSoloAiRequestOptions({
+          effectiveApiKey: "  sk-test-123  ",
+          modelName: "gemini-3-flash-preview",
+        }),
+      ).toEqual({
+        apiKey: "sk-test-123",
+        modelName: "gemini-3-flash-preview",
+      });
+    });
+  });
+
+  describe("classifySoloAdventureError", () => {
+    const baseInput = {
+      aiDisabled: false,
+      storageAiEnabled: true,
+      online: true,
+      hasPersonalKey: false,
+      target: "play" as const,
+    };
+
+    it("classifies all 8 recovery kinds safely without leaking raw secrets", () => {
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          error: new SoloAiEligibilityError("ai-disabled"),
+        }),
+      ).toMatchObject({
+        kind: "ai-disabled",
+        canEnableAi: true,
+        canRetry: false,
+      });
+
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          error: new Error("Request failed (401 Unauthorized)"),
+        }),
+      ).toMatchObject({ kind: "credentials", canConfigureKey: true });
+
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          hasPersonalKey: true,
+          error: new Error("Verification failed (code: SESSION_TOKEN_MISSING)"),
+        }),
+      ).toMatchObject({
+        kind: "credentials",
+        canConfigureKey: true,
+        canUseSharedAi: true,
+      });
+
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          error: new Error("429 Too Many Requests"),
+        }),
+      ).toMatchObject({ kind: "rate-limit", canRetry: true });
+
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          error: new Error("RESOURCE_EXHAUSTED: quota exceeded"),
+        }),
+      ).toMatchObject({ kind: "quota", canRetry: true });
+
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          online: false,
+          error: new Error("fetch failed"),
+        }),
+      ).toMatchObject({ kind: "offline", canRetry: true });
+
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          error: new Error("Blocked by safety filter"),
+        }),
+      ).toMatchObject({ kind: "safety", canRetry: true });
+
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          error: new Error("revision-conflict"),
+        }),
+      ).toMatchObject({
+        kind: "revision-conflict",
+        canReload: true,
+        canRetry: false,
+      });
+
+      const unknownFailure = classifySoloAdventureError({
+        ...baseInput,
+        error: new Error("HTTP 500: internal secret stack /srv/key.pem"),
+      });
+      expect(unknownFailure).toMatchObject({
+        kind: "provider-failure",
+        canRetry: true,
+      });
+      expect(unknownFailure.message).not.toContain("/srv/key.pem");
+      expect(unknownFailure.message).not.toContain("500");
+      expect(unknownFailure.message).toContain("draft");
+    });
+
+    it("keeps recovery copy free of workspace or Settings navigation instructions", () => {
+      const kinds = [
+        "ai-disabled",
+        "credentials",
+        "rate-limit",
+        "quota",
+        "offline",
+        "safety",
+        "revision-conflict",
+        "provider-failure",
+      ] as const;
+      for (const kind of kinds) {
+        const state = buildSoloRecoveryState(kind, {
+          target: "play",
+          hasPersonalKey: true,
+        });
+        expect(state.message.toLowerCase()).not.toContain("open settings");
+        expect(state.message.toLowerCase()).not.toContain("workspace");
+      }
+    });
+  });
+});
