@@ -173,7 +173,9 @@ export const SHAPE_RULES: Record<SkeletonShapeId, ShapeRule> = {
       fp.lanes >= 2 &&
       fp.maxTwoWayDegree >= 1 &&
       fp.twoWayShare >= 15 &&
-      fp.twoWayShare <= 74,
+      // A web is never a single ring, so it cannot also be a loop. No upper
+      // limit on two-way links: a web whose every link is two-way is still a web.
+      !fp.twoWayRing,
   },
   race: {
     needs:

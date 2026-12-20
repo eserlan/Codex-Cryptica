@@ -197,6 +197,24 @@ describe("shape topologies", () => {
     }
   });
 
+  it("keeps a clue web whose every link is two-way a clue web, not a loop", () => {
+    for (const [scale, places] of SIZES) {
+      if (places < 4) continue;
+      const s = buildSkeleton("clue-web", scale, seeded(5), {
+        locations: places,
+      });
+      for (const l of s.links) l.twoWay = true;
+      const fp = shapeFingerprint(s);
+      expect(fp.twoWayShare).toBe(100);
+      expect(matchingShapes(fp, places)).toEqual(["clue-web"]);
+    }
+  });
+
+  it("does not count a single two-way ring as a clue web", () => {
+    const s = buildSkeleton("loop", "short-arc", seeded(3), { locations: 4 });
+    expect(matchingShapes(shapeFingerprint(s), 4)).toEqual(["loop"]);
+  });
+
   it("rejects a loop with a place attached as a spur", () => {
     const s = buildSkeleton("loop", "short-arc", seeded(3), {
       locations: 4,

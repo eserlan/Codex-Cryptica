@@ -29,6 +29,10 @@ import {
   placesBeforeClimax,
 } from "./adventure-skeleton-quality";
 import { hopsFromEntry, shortestRouteCost } from "./adventure-skeleton-graph";
+import {
+  matchingShapes,
+  shapeFingerprint,
+} from "./adventure-shape-fingerprint";
 
 export interface SkeletonRepairResult {
   ok: boolean;
@@ -50,7 +54,6 @@ const UNREPAIRABLE: ReadonlySet<SkeletonProblemCode> = new Set([
   "unreachable-climax",
   "climax-not-objective",
   // Design faults with no one obvious fix (#6119): ask for a new skeleton.
-  "shape-mismatch",
   "dead-end",
   "no-choice",
   "role-position",
@@ -284,6 +287,20 @@ function fixObjectiveClues(
   }
 }
 
+/**
+ * The links are fine but name the wrong shape: when they match exactly one
+ * other shape, use that name. Links that match no shape, or several, are left
+ * alone, so validation still refuses them and the model is asked again.
+ */
+function fixShapeLabel(s: Skeleton, changes: string[]): void {
+  const matches = matchingShapes(shapeFingerprint(s), locationNodes(s).length);
+  if (matches.length !== 1 || matches[0] === s.shape) return;
+  changes.push(
+    `Renamed the shape from ${s.shape} to ${matches[0]}, which is what its links make.`,
+  );
+  s.shape = matches[0]!;
+}
+
 const FIXERS: Partial<Record<SkeletonProblemCode, Fixer>> = {
   "act-out-of-scale": fixActsOutOfScale,
   "uncosted-link": fixUncostedLinks,
@@ -296,6 +313,7 @@ const FIXERS: Partial<Record<SkeletonProblemCode, Fixer>> = {
   "clock-fit": fixClockFit,
   "act-order": fixActOrder,
   "objective-clues": fixObjectiveClues,
+  "shape-mismatch": fixShapeLabel,
 };
 
 /**
