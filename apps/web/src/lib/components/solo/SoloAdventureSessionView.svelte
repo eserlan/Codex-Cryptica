@@ -1,11 +1,15 @@
 <script lang="ts">
+  import AdventureRollPrompt from "#lib/components/oracle/adventure/AdventureRollPrompt.svelte";
   import type { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
   import SoloAdventureRecovery from "./SoloAdventureRecovery.svelte";
+
+  const TRANSCRIPT_PAGE_SIZE = 40;
 
   let { controller }: { controller: SoloAdventureSessionController } = $props();
 
   let retryingControl = $state(false);
   let controlMessage = $state<string | null>(null);
+  let visibleTurnLimit = $state(TRANSCRIPT_PAGE_SIZE);
 
   const manager = $derived(controller.manager);
   const session = $derived(manager.session);
@@ -14,14 +18,40 @@
   const isOocMode = $derived(manager.composerMode === "ooc");
   const activeDraft = $derived(isOocMode ? manager.oocDraft : manager.draft);
   const busy = $derived(
-    manager.phase === "generating" ||
+    controller.reloading ||
+      manager.phase === "generating" ||
       Boolean(manager.oocGenerating) ||
       Boolean(manager.rollMutationPending),
   );
   const awaitingOpening = $derived(
     Boolean(session && session.turns.length === 0 && !session.pendingRoll),
   );
-  const inputDisabled = $derived(manager.readOnly || busy || awaitingOpening);
+  const pendingRoll = $derived(Boolean(session?.pendingRoll));
+  const inputDisabled = $derived(
+    manager.readOnly || busy || awaitingOpening || (!isOocMode && pendingRoll),
+  );
+  const startTurnIndex = $derived(Math.max(0, turns.length - visibleTurnLimit));
+  const visibleTurns = $derived(turns.slice(startTurnIndex));
+  const hiddenTurnCount = $derived(startTurnIndex);
+  const oocByTurnSlot = $derived.by(() => {
+    const map = new Map<number, Array<(typeof oocExchanges)[number]>>();
+    const maxSlot = turns.length;
+    for (const exchange of oocExchanges) {
+      const slot = Math.min(Math.max(0, exchange.afterTurnCount), maxSlot);
+      const bucket = map.get(slot);
+      if (bucket) {
+        bucket.push(exchange);
+      } else {
+        map.set(slot, [exchange]);
+      }
+    }
+    return map;
+  });
+
+  $effect(() => {
+    const _sessionId = session?.id ?? "";
+    visibleTurnLimit = TRANSCRIPT_PAGE_SIZE;
+  });
   const locationText = $derived(
     session?.visibleState?.location?.text?.trim() || null,
   );
@@ -37,12 +67,8 @@
       : `${hours}h elapsed`;
   }
 
-  function oocForTurnCount(turnCount: number, isLatestSlot: boolean) {
-    return oocExchanges.filter((exchange) =>
-      isLatestSlot
-        ? exchange.afterTurnCount >= turnCount
-        : exchange.afterTurnCount === turnCount,
-    );
+  function oocForSlot(slot: number) {
+    return oocByTurnSlot.get(slot) ?? [];
   }
 
   function handleSubmit(event: SubmitEvent): void {
@@ -131,7 +157,7 @@
 
 {#snippet oocExchangeItem(exchange: (typeof oocExchanges)[number])}
   <article
-    class="space-y-2 rounded-xl border border-theme-primary/60 bg-theme-surface p-4 text-theme-text"
+    class="space-y-2 rounded-xl border border-theme-primary bg-theme-surface p-4 text-theme-text"
     data-testid="solo-ooc-exchange"
   >
     <p class="text-xs font-bold uppercase tracking-wide text-theme-text">
@@ -152,8 +178,10 @@
         {#if !manager.readOnly}
           <button
             type="button"
-            class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-            onclick={() => void manager.retryOocQuestion(exchange.id)}
+            data-testid="solo-ooc-retry"
+            class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+            disabled={busy}
+            onclick={() => void controller.retryOocQuestion(exchange.id)}
           >
             Retry
           </button>
@@ -171,11 +199,24 @@
     data-testid="solo-session-transcript"
   >
     <div class="mx-auto max-w-2xl space-y-4">
-      {#each oocForTurnCount(0, turns.length === 0) as exchange (exchange.id)}
-        {@render oocExchangeItem(exchange)}
-      {/each}
+      {#if hiddenTurnCount > 0}
+        <button
+          type="button"
+          class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          data-testid="solo-show-earlier-turns"
+          onclick={() => (visibleTurnLimit += TRANSCRIPT_PAGE_SIZE)}
+        >
+          Show earlier turns ({hiddenTurnCount} hidden)
+        </button>
+      {/if}
 
-      {#each turns as turn, index (turn.sequence)}
+      {#if startTurnIndex === 0}
+        {#each oocForSlot(0) as exchange (exchange.id)}
+          {@render oocExchangeItem(exchange)}
+        {/each}
+      {/if}
+
+      {#each visibleTurns as turn, localIndex (turn.sequence)}
         <article
           class="space-y-2 rounded-xl border border-theme-border bg-theme-surface p-4 text-theme-text"
           data-testid="solo-turn"
@@ -191,10 +232,19 @@
             {turn.narration}
           </p>
         </article>
-        {#each oocForTurnCount(index + 1, index === turns.length - 1) as exchange (exchange.id)}
+        {#each oocForSlot(startTurnIndex + localIndex + 1) as exchange (exchange.id)}
           {@render oocExchangeItem(exchange)}
         {/each}
       {/each}
+
+      {#if session?.pendingRoll}
+        <AdventureRollPrompt
+          {manager}
+          manualResolve={true}
+          resolveDisabled={busy}
+          onResolveRoll={() => controller.resolvePendingRoll()}
+        />
+      {/if}
 
       {#if manager.phase === "generating" && manager.streamedNarration}
         <article
@@ -313,7 +363,7 @@
         id="solo-composer-input"
         rows="2"
         data-testid="solo-composer-input"
-        class="min-h-11 min-w-0 flex-1 resize-y rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface"
+        class="min-h-11 min-w-0 flex-1 resize-y rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface"
         placeholder={isOocMode ? "Ask the GM a question…" : "What do you do?"}
         value={activeDraft}
         disabled={inputDisabled}
@@ -327,7 +377,7 @@
       <button
         type="submit"
         data-testid="solo-composer-submit"
-        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
         disabled={inputDisabled || !activeDraft.trim()}
       >
         <span

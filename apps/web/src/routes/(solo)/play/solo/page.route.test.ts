@@ -255,6 +255,59 @@ describe("(solo)/play/solo route", () => {
     }
   });
 
+  it("cancels an in-flight open and acquires no lease when guest mode activates", async () => {
+    const originalStorage = Object.getOwnPropertyDescriptor(
+      navigator,
+      "storage",
+    );
+    Object.defineProperty(navigator, "storage", {
+      configurable: true,
+      value: { getDirectory: vi.fn().mockResolvedValue({}) },
+    });
+    try {
+      const fixture = makeFixtureSession("v1", "s-guest");
+      let resolveLoad!: (value: {
+        condition: "normal";
+        session: typeof fixture;
+      }) => void;
+      repoMock.load.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLoad = resolve;
+          }),
+      );
+      appPageState.url = new URL(
+        "http://localhost/play/solo?vault=v1&session=s-guest",
+      );
+
+      const rendered = render(SoloPage);
+      await waitFor(() =>
+        expect(repoMock.load).toHaveBeenCalledWith("v1", "s-guest"),
+      );
+
+      sessionModeStore.isGuestMode = true;
+      await rendered.rerender({});
+      await waitFor(() =>
+        expect(screen.getByTestId("solo-adventure-guest-notice")).toBeTruthy(),
+      );
+
+      resolveLoad({ condition: "normal", session: fixture });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(screen.queryByTestId("solo-session-view")).toBeNull();
+      expect(entityDbMock.appSettings.put).not.toHaveBeenCalled();
+
+      rendered.unmount();
+    } finally {
+      if (originalStorage) {
+        Object.defineProperty(navigator, "storage", originalStorage);
+      } else {
+        Reflect.deleteProperty(navigator, "storage");
+      }
+    }
+  });
+
   it("renders the dedicated error boundary with basePath-aware links", () => {
     basePathState.value = "/codex";
     appPageState.status = 500;

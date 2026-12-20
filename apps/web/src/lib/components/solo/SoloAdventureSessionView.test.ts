@@ -371,6 +371,292 @@ describe("SoloAdventureSessionView", () => {
     await controller.destroy();
   });
 
+  it("renders AdventureRollPrompt and blocks Play while a roll is pending, allowing Ask GM", async () => {
+    const { repository, makeController } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Bridge Crossing",
+      premise: "Cross the flooded span.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Kestrel",
+        description: "Harbor scout",
+      },
+      idGenerator: () => "session-roll",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    const opened = applyCompletedTurn(
+      session,
+      proposal("Rain hammers the stone bridge."),
+      {
+        turnId: "turn-0",
+        inputId: "input-0",
+        playerAction: "",
+        now: "2026-12-20T05:00:00.000Z",
+      },
+    );
+    if (!opened.ok) throw new Error("Failed to seed opening turn");
+    session = parseAdventureSession({
+      ...opened.value,
+      pendingRoll: {
+        id: "roll-1",
+        inputId: "input-roll-1",
+        playerAction: "Cross on the slick rope",
+        uncertainty: "Will the slick rope hold?",
+        stakes: "Slipping drops your lantern into the river.",
+        sourceRecordIds: [],
+        resolutionStatus: "awaiting-outcome",
+        createdAt: "2026-12-20T05:00:00.000Z",
+        dice: {
+          expression: "1d20",
+          bands: [
+            { id: "band-1", minimum: 10, maximum: 20, label: "Hold fast" },
+          ],
+        },
+      },
+    });
+    await repository.save(null, session);
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-roll");
+    render(SoloAdventureSessionView, { controller });
+
+    expect(screen.getByText("A roll matters")).toBeTruthy();
+    expect(screen.getByText("Will the slick rope hold?")).toBeTruthy();
+    const input = screen.getByTestId(
+      "solo-composer-input",
+    ) as HTMLTextAreaElement;
+    expect(input.disabled).toBe(true);
+
+    await fireEvent.click(screen.getByTestId("solo-mode-ooc"));
+    await waitFor(() => expect(input.disabled).toBe(false));
+
+    await controller.destroy();
+  });
+
+  it("disables composer input during controller.reloading and paginates long transcripts with indexed OOC exchanges", async () => {
+    const { repository, makeController } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Long Chronicle",
+      premise: "Survive sixty-five nights.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Kestrel",
+        description: "Harbor scout",
+      },
+      idGenerator: () => "session-long",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    for (let i = 1; i <= 65; i++) {
+      const next = applyCompletedTurn(session, proposal(`Scene beat ${i}`), {
+        turnId: `turn-${i}`,
+        inputId: `input-${i}`,
+        playerAction: `Action ${i}`,
+        now: "2026-12-20T05:00:00.000Z",
+      });
+      if (!next.ok) throw new Error(`Failed to seed turn ${i}`);
+      session = next.value;
+    }
+    session = parseAdventureSession({
+      ...session,
+      oocExchanges: [
+        {
+          id: "ooc-early",
+          kind: "ooc",
+          afterTurnCount: 5,
+          question: "Early question?",
+          answer: "Early answer.",
+          classification: "established",
+          status: "answered",
+          createdAt: "2026-12-20T05:00:00.000Z",
+          updatedAt: "2026-12-20T05:00:00.000Z",
+        },
+        {
+          id: "ooc-late",
+          kind: "ooc",
+          afterTurnCount: 65,
+          question: "Late question?",
+          answer: "Late answer.",
+          classification: "established",
+          status: "answered",
+          createdAt: "2026-12-20T05:01:00.000Z",
+          updatedAt: "2026-12-20T05:01:00.000Z",
+        },
+      ],
+    });
+    await repository.save(null, session);
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-long");
+    render(SoloAdventureSessionView, { controller });
+
+    expect(screen.getAllByTestId("solo-turn")).toHaveLength(40);
+    expect(screen.getByText("Late question?")).toBeTruthy();
+    expect(screen.queryByText("Early question?")).toBeNull();
+    const showEarlier = screen.getByTestId("solo-show-earlier-turns");
+    expect(showEarlier.textContent).toContain("25 hidden");
+
+    const input = screen.getByTestId(
+      "solo-composer-input",
+    ) as HTMLTextAreaElement;
+    controller.reloading = true;
+    await waitFor(() => expect(input.disabled).toBe(true));
+    controller.reloading = false;
+    await waitFor(() => expect(input.disabled).toBe(false));
+
+    await fireEvent.click(showEarlier);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("solo-turn")).toHaveLength(65),
+    );
+    expect(screen.getByText("Early question?")).toBeTruthy();
+
+    await controller.destroy();
+  });
+
+  it("requires explicit resume to resolve a persisted recorded roll on open", async () => {
+    const { repository, makeController, generation } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Sea Wall Climb",
+      premise: "Scale the cliff.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Kestrel",
+        description: "Harbor scout",
+      },
+      idGenerator: () => "session-recorded-roll",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    const opened = applyCompletedTurn(
+      session,
+      proposal("Surf crashes below the wet ledge."),
+      {
+        turnId: "turn-0",
+        inputId: "input-0",
+        playerAction: "",
+        now: "2026-12-20T05:00:00.000Z",
+      },
+    );
+    if (!opened.ok) throw new Error("Failed to seed opening turn");
+    session = parseAdventureSession({
+      ...opened.value,
+      pendingRoll: {
+        id: "roll-resume-1",
+        inputId: "input-roll-resume-1",
+        playerAction: "Climb the wet ledge",
+        uncertainty: "Will your grip hold?",
+        stakes: "A bruised fall into the cove.",
+        sourceRecordIds: [],
+        resolutionStatus: "ready-to-resolve",
+        createdAt: "2026-12-20T05:00:00.000Z",
+        suppliedOutcome: { kind: "numeric", value: 14 },
+      },
+    });
+    await repository.save(null, session);
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-recorded-roll");
+    render(SoloAdventureSessionView, { controller });
+
+    expect(generation.generate).not.toHaveBeenCalled();
+    const resumeButton = screen.getByTestId("adventure-roll-resume-resolution");
+    expect(resumeButton.textContent?.trim()).toBe("Resume resolution");
+
+    await fireEvent.click(resumeButton);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("solo-turn")).toHaveLength(2),
+    );
+    expect(generation.generate).toHaveBeenCalledOnce();
+    expect(controller.session?.pendingRoll).toBeNull();
+
+    await controller.destroy();
+  });
+
+  it("disables OOC retry while a roll mutation is pending and shows closeError notice after cleanup failure on exit", async () => {
+    const { repository, makeController } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Harbor Gate",
+      premise: "Pass the harbor gate.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Scout",
+      },
+      idGenerator: () => "session-ooc-retry",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    const opened = applyCompletedTurn(
+      session,
+      proposal("Rain hits the pier."),
+      {
+        turnId: "turn-ooc-0",
+        inputId: "input-ooc-0",
+        playerAction: "",
+        now: "2026-12-20T05:00:00.000Z",
+      },
+    );
+    if (!opened.ok) throw new Error("Failed to seed opening turn");
+    session = parseAdventureSession({
+      ...opened.value,
+      oocExchanges: [
+        {
+          id: "ooc-retry-1",
+          kind: "ooc",
+          afterTurnCount: 1,
+          question: "Is the tide rising?",
+          status: "failed",
+          errorMessage: "temporary error",
+          createdAt: "2026-12-20T05:01:00.000Z",
+          updatedAt: "2026-12-20T05:01:00.000Z",
+        },
+      ],
+    });
+    await repository.save(null, session);
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-ooc-retry");
+    const view = render(SoloAdventureSessionView, { controller });
+
+    const retryBtn = screen.getByTestId("solo-ooc-retry") as HTMLButtonElement;
+    expect(retryBtn.disabled).toBe(false);
+    controller.manager.rollMutationPending = true;
+    await waitFor(() => expect(retryBtn.disabled).toBe(true));
+    controller.manager.rollMutationPending = false;
+    await waitFor(() => expect(retryBtn.disabled).toBe(false));
+    view.unmount();
+
+    const shell = render(SoloAdventureShell, {
+      get status() {
+        return controller.status;
+      },
+      get noticeMessage() {
+        return controller.closeError;
+      },
+      get capabilities() {
+        return controller.capabilities;
+      },
+      onExitSession: () => controller.closeSession(),
+      activeView: createRawSnippet(() => ({
+        render: () => "<div data-testid='active-stub'></div>",
+      })),
+    });
+    vi.spyOn(controller.manager, "close").mockImplementationOnce(async () => {
+      throw new Error("lease release failed");
+    });
+    await fireEvent.click(screen.getByTestId("solo-exit-to-library"));
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-library-notice").textContent).toContain(
+        "progress is saved",
+      ),
+    );
+    expect(controller.status).toBe("ready");
+    shell.unmount();
+
+    await controller.destroy();
+  });
+
   it("displays an unsaved-progress indicator on storage write failure and renders library metadata/backup controls (#6104)", async () => {
     const { makeController, repository } = await setup();
     const controller = makeController();
