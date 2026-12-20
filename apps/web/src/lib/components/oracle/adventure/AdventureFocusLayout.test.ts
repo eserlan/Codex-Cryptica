@@ -136,6 +136,29 @@ describe("AdventureFocusHeader", () => {
     );
     expect(onHeaderFocusIn).not.toHaveBeenCalled();
   });
+
+  it("shows Return to solo only when provided and disables it while generating", async () => {
+    const without = props(false);
+    const first = render(AdventureFocusHeader, without);
+    expect(screen.queryByTestId("adventure-return-to-solo")).toBeNull();
+    first.unmount();
+
+    const onReturnToSolo = vi.fn();
+    const withReturn = { ...props(false), onReturnToSolo };
+    const second = render(AdventureFocusHeader, withReturn);
+    const btn = screen.getByTestId("adventure-return-to-solo");
+    await fireEvent.click(btn);
+    expect(onReturnToSolo).toHaveBeenCalledOnce();
+    second.unmount();
+
+    const busy = { ...props(false), onReturnToSolo };
+    busy.manager.phase = "generating";
+    render(AdventureFocusHeader, busy);
+    expect(
+      (screen.getByTestId("adventure-return-to-solo") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
 });
 
 describe("AdventureFocusScene", () => {

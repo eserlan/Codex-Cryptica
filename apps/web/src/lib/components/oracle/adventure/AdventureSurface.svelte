@@ -37,11 +37,25 @@
   import { vault } from "#lib/stores/vault.svelte.js";
   import { isVaultReadyForGenerators } from "#lib/stores/vault/readiness.js";
   import { ensureAdventureBackupChangeListener } from "#lib/app/init/cloud-backup-config.js";
+  import { basePath } from "#lib/utils/base-path.js";
+  import type { SoloSessionIdentity } from "#lib/components/solo/solo-adventure-eligibility.js";
+  import {
+    executeReturnToSolo,
+    isSoloSessionInLibrary,
+  } from "#lib/components/solo/solo-full-gm-handoff.js";
 
   let {
     onCreatureImportBusyChange = () => {},
+    targetSession = null,
+    fromSolo = false,
+    vaultSwitchError = null,
+    onNavigateToSolo,
   }: {
     onCreatureImportBusyChange?: (busy: boolean) => void;
+    targetSession?: SoloSessionIdentity | null;
+    fromSolo?: boolean;
+    vaultSwitchError?: string | null;
+    onNavigateToSolo?: (url: string) => void | Promise<void>;
   } = $props();
 
   let vaultId = $derived(oracle.vault.activeVaultId ?? "default");
@@ -71,6 +85,33 @@
   let promotions = $state.raw<AdventureSurfacePromotion | null>(null);
   let promoteDialogOpen = $state(false);
   let promoteDialogTrigger = $state<HTMLElement | null>(null);
+  let returningToSolo = $state(false);
+  let consumedTargetKey: string | null = null;
+
+  const canReturnToSolo = $derived(
+    !vault.isGuest &&
+      Boolean(adventure?.session) &&
+      (Boolean(fromSolo) ||
+        isSoloSessionInLibrary(adventure!.session!.vaultId)),
+  );
+
+  async function handleReturnToSolo(): Promise<void> {
+    if (!adventure || returningToSolo) return;
+    returningToSolo = true;
+    try {
+      const result = await executeReturnToSolo({
+        manager: adventure,
+        base: basePath(),
+        navigate:
+          onNavigateToSolo ?? ((url: string) => window.location.assign(url)),
+      });
+      if (!result.ok && result.error) {
+        notificationStore.notify(result.error, "error");
+      }
+    } finally {
+      returningToSolo = false;
+    }
+  }
 
   const promoteReadOnly = $derived(
     !oracle.vault.isInitialized || vault.isGuest,
@@ -291,30 +332,53 @@
     void promotions.syncContested();
   });
 
+  function notifyRestoreError(error: unknown): void {
+    notificationStore.notify(
+      error instanceof Error
+        ? `Unable to open active adventure: ${error.message}`
+        : "Unable to open the active adventure.",
+      "error",
+    );
+  }
+
+  function restoreSessionForVault(
+    manager: AdventureManager,
+    currentVaultId: string,
+    target: SoloSessionIdentity | null,
+    request: number,
+  ): void {
+    const targetKey = target ? `${target.vaultId}:${target.sessionId}` : null;
+    const openTargeted =
+      Boolean(target && target.vaultId === currentVaultId) &&
+      consumedTargetKey !== targetKey;
+    const task = openTargeted
+      ? (() => {
+          consumedTargetKey = targetKey;
+          return manager.switchTo(currentVaultId, target!.sessionId);
+        })()
+      : manager.openActive(currentVaultId);
+    void untrack(() => task)
+      .catch(notifyRestoreError)
+      .finally(() => {
+        if (request === activeRestoreRequest) restoringActiveAdventure = false;
+      });
+  }
+
   $effect(() => {
     const currentVaultId = vaultId;
+    const target = targetSession;
+    const switchErr = vaultSwitchError;
     // On a reload the Vault's storage handle does not exist until it has
     // finished initialising; an earlier lookup reports "no adventures" and the
     // start screen would win. Wait, then this effect re-runs.
     const vaultReady = oracle.vault.isInitialized;
     const request = ++activeRestoreRequest;
     restoringActiveAdventure = true;
-    if (!vaultReady) return;
-    // untrack: openActive reads the live session. Tracking it would re-run this
-    // effect when the player leaves an adventure and reopen it straight away.
-    if (!adventure) return;
-    void untrack(() => adventure!.openActive(currentVaultId))
-      .catch((error) => {
-        notificationStore.notify(
-          error instanceof Error
-            ? `Unable to open active adventure: ${error.message}`
-            : "Unable to open the active adventure.",
-          "error",
-        );
-      })
-      .finally(() => {
-        if (request === activeRestoreRequest) restoringActiveAdventure = false;
-      });
+    if (!vaultReady || !adventure) return;
+    if (target && target.vaultId !== currentVaultId && !switchErr) return;
+    untrack(() =>
+      restoreSessionForVault(adventure!, currentVaultId, target, request),
+    );
   });
 
   $effect(() => {
@@ -377,6 +441,8 @@
         await manager.resumeArchived(vaultId, sessionId);
       }}
       onOpenPromoteToVault={openPromoteDialog}
+      onReturnToSolo={canReturnToSolo ? handleReturnToSolo : undefined}
+      {returningToSolo}
     />
   {/key}
   <AdventurePromoteToVaultDialog

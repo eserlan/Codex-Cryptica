@@ -426,3 +426,26 @@ describe("AdventureSurface rumour handoff", () => {
     adventurePromotionSettings.setAutoPromote(false);
   });
 });
+
+describe("AdventureSurface targeted solo handoff (#6110)", () => {
+  it("opens the exact targeted session via switchTo instead of openActive", async () => {
+    const openActive = vi.fn(async () => false);
+    const switchTo = vi.fn(async () => {});
+    surfaceEnv.adventure.openActive = openActive;
+    (surfaceEnv.adventure as { switchTo?: typeof switchTo }).switchTo =
+      switchTo;
+    surfaceEnv.adventure.session = null;
+
+    render(AdventureSurface, {
+      props: {
+        targetSession: { vaultId: "vault-1", sessionId: "solo-sess-9" },
+        fromSolo: true,
+      },
+    });
+
+    await waitFor(() => {
+      expect(switchTo).toHaveBeenCalledWith("vault-1", "solo-sess-9");
+    });
+    expect(openActive).not.toHaveBeenCalled();
+  });
+});
