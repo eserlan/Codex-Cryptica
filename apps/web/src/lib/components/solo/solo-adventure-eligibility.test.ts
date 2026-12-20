@@ -222,6 +222,7 @@ describe("solo-adventure-eligibility", () => {
     it("keeps recovery copy free of workspace or Settings navigation instructions", () => {
       const kinds = [
         "ai-disabled",
+        "settings-unavailable",
         "credentials",
         "rate-limit",
         "quota",
@@ -238,6 +239,25 @@ describe("solo-adventure-eligibility", () => {
         expect(state.message.toLowerCase()).not.toContain("open settings");
         expect(state.message.toLowerCase()).not.toContain("workspace");
       }
+      expect(
+        evaluateSoloAiEligibility({
+          aiDisabled: false,
+          settingsReady: false,
+          online: true,
+          connectionMode: "system-proxy",
+          effectiveApiKey: null,
+        }),
+      ).toBe("settings-unavailable");
+      expect(
+        buildSoloRecoveryState("settings-unavailable", {
+          target: "play",
+          hasPersonalKey: false,
+        }),
+      ).toMatchObject({
+        kind: "settings-unavailable",
+        title: "AI settings unavailable",
+        canRetry: true,
+      });
     });
   });
 });

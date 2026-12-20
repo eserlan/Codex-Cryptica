@@ -266,6 +266,8 @@ export class SoloAdventureSessionController {
   status = $state<SoloAdventureShellStatus>("loading");
   loadError = $state<string | null>(null);
   recovery = $state<SoloRecoveryState | null>(null);
+  settingsLoadFailed = $state(false);
+  reloading = $state(false);
   activeEntry = $state<{
     vaultId: string;
     entry: AdventureArchiveEntry;
@@ -281,6 +283,7 @@ export class SoloAdventureSessionController {
 
   private disposed = false;
   private openRequest = 0;
+  private settingsInitSucceeded = false;
   private boundVaultId: string | null = null;
   private activeSessionKey: string | null = null;
   private lastProviderError: unknown = null;
@@ -292,6 +295,7 @@ export class SoloAdventureSessionController {
     const authority = deps.authority ?? adventureControlAuthority;
     this.policy = deps.policy ?? discoveryPolicyStore;
     this.settings = deps.settings ?? createDefaultSoloSettings();
+    this.settingsInitSucceeded = typeof this.settings.init !== "function";
     this.isStorageAiEnabled = deps.isStorageAiEnabled ?? (() => isAIEnabled());
     this.isOnline =
       deps.isOnline ??
@@ -344,6 +348,16 @@ export class SoloAdventureSessionController {
         hasPersonalKey: this.hasPersonalKey,
       });
     }
+    if (
+      this.manager.session &&
+      !this.manager.readOnly &&
+      this.settingsLoadFailed
+    ) {
+      return buildSoloRecoveryState("settings-unavailable", {
+        target: "play",
+        hasPersonalKey: false,
+      });
+    }
     return null;
   }
 
@@ -366,6 +380,7 @@ export class SoloAdventureSessionController {
     return evaluateSoloAiEligibility({
       aiDisabled: this.policy.aiDisabled,
       storageAiEnabled: this.isStorageAiEnabled(),
+      settingsReady: !this.settingsLoadFailed && this.settingsInitSucceeded,
       online: this.isOnline(),
       connectionMode: this.settings.connectionMode,
       effectiveApiKey: this.settings.effectiveApiKey,
@@ -380,6 +395,9 @@ export class SoloAdventureSessionController {
       mergedOptions: Options & { apiKey?: string; modelName?: string },
     ) => Promise<Result>,
   ): Promise<Result> {
+    if (!this.settingsInitSucceeded) {
+      await this.tryInitSettings();
+    }
     const kind = this.evaluateEligibility();
     if (kind) {
       const err = new SoloAiEligibilityError(kind);
@@ -425,6 +443,9 @@ export class SoloAdventureSessionController {
   ): NonNullable<AdventureManagerDependencies["summary"]> {
     return {
       summarize: async (request, options) => {
+        if (!this.settingsInitSucceeded) {
+          await this.tryInitSettings();
+        }
         const kind = this.evaluateEligibility();
         if (kind) throw new SoloAiEligibilityError(kind);
         const mergedOptions = {
@@ -473,6 +494,7 @@ export class SoloAdventureSessionController {
 
   private isBusy(): boolean {
     return (
+      this.reloading ||
       this.manager.phase === "generating" ||
       Boolean(this.manager.oocGenerating) ||
       Boolean(this.manager.rollMutationPending)
@@ -497,46 +519,65 @@ export class SoloAdventureSessionController {
     this.manager.setComposerMode(snapshot.composerMode);
   }
 
-  private async tryInitSettings(): Promise<void> {
+  private async tryInitSettings(): Promise<boolean> {
+    if (!this.settings.init) {
+      this.settingsInitSucceeded = true;
+      this.settingsLoadFailed = false;
+      return true;
+    }
     try {
-      await this.settings.init?.();
+      await this.settings.init();
+      this.settingsInitSucceeded = true;
+      this.settingsLoadFailed = false;
+      return true;
     } catch (cause) {
       console.warn("[SoloAdventure] Failed to load AI settings", cause);
+      this.settingsInitSucceeded = false;
+      this.settingsLoadFailed = true;
+      return false;
     }
   }
 
-  private async tryBootstrapStorage(hasTarget: boolean): Promise<boolean> {
+  private async tryBootstrapStorage(): Promise<boolean> {
     try {
       await this.bootstrapStorage();
       return true;
     } catch {
       if (this.disposed) return false;
-      if (hasTarget) {
-        this.loadError =
-          "Unable to open storage for this solo adventure. Please try again.";
-        this.status = "error";
-        return false;
+      if (this.manager.session) {
+        await this.manager.close().catch(() => {});
+        this.boundVaultId = null;
+        this.activeSessionKey = null;
       }
       this.activeEntry = null;
-      this.status = "ready";
+      this.loadError =
+        "Unable to open local storage for solo adventures. Please try again.";
+      this.status = "error";
       return false;
     }
   }
 
   async boot(options: SoloAdventureBootOptions = {}): Promise<void> {
     if (this.disposed) return;
+    const request = ++this.openRequest;
     this.lastBootOptions = options;
     this.loadError = null;
     this.status = "loading";
 
     await this.tryInitSettings();
-    if (this.disposed) return;
-    if (!(await this.tryBootstrapStorage(Boolean(options.target)))) return;
-    if (this.disposed) return;
+    if (!this.isOpenCurrent(request)) return;
+    if (!(await this.tryBootstrapStorage())) return;
+    if (!this.isOpenCurrent(request)) return;
 
     if (options.target) {
       await this.openSession(options.target.vaultId, options.target.sessionId);
       return;
+    }
+    if (this.manager.session) {
+      await this.manager.close().catch(() => {});
+      this.boundVaultId = null;
+      this.activeSessionKey = null;
+      if (!this.isOpenCurrent(request)) return;
     }
     await this.refreshLibrary(options.vaultId);
   }
@@ -553,15 +594,23 @@ export class SoloAdventureSessionController {
       if (!this.manager.session) this.status = "ready";
       return;
     }
-    const { effectiveActiveId, entries } =
-      await this.repository.list(resolvedVaultId);
-    if (this.disposed) return;
-    const entry =
-      entries.find(
-        (item) => item.id === effectiveActiveId && item.status === "active",
-      ) ?? null;
-    this.activeEntry = entry ? { vaultId: resolvedVaultId, entry } : null;
-    if (!this.manager.session) this.status = "ready";
+    try {
+      const { effectiveActiveId, entries } =
+        await this.repository.list(resolvedVaultId);
+      if (this.disposed) return;
+      const entry =
+        entries.find(
+          (item) => item.id === effectiveActiveId && item.status === "active",
+        ) ?? null;
+      this.activeEntry = entry ? { vaultId: resolvedVaultId, entry } : null;
+      if (!this.manager.session) this.status = "ready";
+    } catch {
+      if (this.disposed) return;
+      this.activeEntry = null;
+      this.loadError =
+        "Unable to read your saved solo adventures. Please try again.";
+      this.status = "error";
+    }
   }
 
   private isOpenCurrent(request: number): boolean {
@@ -671,12 +720,19 @@ export class SoloAdventureSessionController {
     }
   }
 
+  private async ensureSettingsBeforeAction(): Promise<void> {
+    if (!this.settingsInitSucceeded && !this.settingsLoadFailed) {
+      await this.tryInitSettings();
+    }
+  }
+
   async submitPlayAction(action?: string): Promise<void> {
-    if (!this.canRunTurnAction()) return;
+    if (!this.canRunTurnAction() || this.manager.session?.pendingRoll) return;
     const text = action ?? this.manager.draft;
     if (!text.trim()) return;
     this.manager.draft = text;
-    if (!this.checkActionEligibility("play")) return;
+    await this.ensureSettingsBeforeAction();
+    if (this.disposed || !this.checkActionEligibility("play")) return;
 
     this.recovery = null;
     this.lastProviderError = null;
@@ -689,7 +745,8 @@ export class SoloAdventureSessionController {
     const text = question ?? this.manager.oocDraft;
     if (!text.trim()) return;
     this.manager.oocDraft = text;
-    if (!this.checkActionEligibility("ooc")) return;
+    await this.ensureSettingsBeforeAction();
+    if (this.disposed || !this.checkActionEligibility("ooc")) return;
 
     this.recovery = null;
     this.lastProviderError = null;
@@ -701,7 +758,8 @@ export class SoloAdventureSessionController {
 
   async retryOpening(): Promise<void> {
     if (!this.canRetryOpening()) return;
-    if (!this.checkActionEligibility("opening")) return;
+    await this.ensureSettingsBeforeAction();
+    if (this.disposed || !this.checkActionEligibility("opening")) return;
 
     this.recovery = null;
     this.lastProviderError = null;
@@ -728,6 +786,7 @@ export class SoloAdventureSessionController {
   }
 
   async reloadPreservingDraft(): Promise<boolean> {
+    if (this.reloading || this.disposed) return false;
     const identity = this.manager.session
       ? {
           vaultId: this.manager.session.vaultId,
@@ -736,14 +795,19 @@ export class SoloAdventureSessionController {
       : (this.lastBootOptions.target ?? null);
     if (!identity) return false;
 
-    const snapshot = this.captureDraftSnapshot();
-    await this.manager.close().catch(() => {});
-    const ok = await this.openSession(identity.vaultId, identity.sessionId);
-    if (!this.disposed) {
-      this.restoreDraftSnapshot(snapshot);
-      if (ok) this.recovery = null;
+    this.reloading = true;
+    try {
+      const snapshot = this.captureDraftSnapshot();
+      await this.manager.close().catch(() => {});
+      const ok = await this.openSession(identity.vaultId, identity.sessionId);
+      if (!this.disposed) {
+        this.restoreDraftSnapshot(snapshot);
+        if (ok) this.recovery = null;
+      }
+      return ok;
+    } finally {
+      this.reloading = false;
     }
-    return ok;
   }
 
   enableAi(): void {
@@ -776,6 +840,28 @@ export class SoloAdventureSessionController {
     }
   }
 
+  private async retryRecoveryTarget(target: SoloRecoveryTarget): Promise<void> {
+    if (target === "ooc") {
+      if (this.manager.oocDraft.trim()) {
+        await this.submitAskGm(this.manager.oocDraft);
+      }
+      return;
+    }
+    if (target === "opening") {
+      await this.retryOpening();
+      return;
+    }
+    if (target === "roll") {
+      if (this.manager.session?.pendingRoll?.suppliedOutcome) {
+        await this.manager.resolveRoll();
+      }
+      return;
+    }
+    if (this.manager.draft.trim()) {
+      await this.submitPlayAction(this.manager.draft);
+    }
+  }
+
   async retryRecovery(): Promise<void> {
     const current = this.effectiveRecovery;
     if (!current) return;
@@ -783,15 +869,12 @@ export class SoloAdventureSessionController {
       await this.reloadPreservingDraft();
       return;
     }
-    if (current.target === "ooc") {
-      await this.submitAskGm(this.manager.oocDraft);
-      return;
+    if (current.kind === "settings-unavailable") {
+      const ready = await this.tryInitSettings();
+      if (!ready || this.disposed) return;
+      this.resetErrorState();
     }
-    if (current.target === "opening") {
-      await this.retryOpening();
-      return;
-    }
-    await this.submitPlayAction(this.manager.draft);
+    await this.retryRecoveryTarget(current.target);
   }
 
   dismissRecovery(): void {

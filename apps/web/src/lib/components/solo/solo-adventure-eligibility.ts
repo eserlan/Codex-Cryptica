@@ -17,6 +17,7 @@ export interface SoloAiPolicyPort {
 
 export type SoloRecoveryKind =
   | "ai-disabled"
+  | "settings-unavailable"
   | "credentials"
   | "rate-limit"
   | "quota"
@@ -76,6 +77,7 @@ export function parseSoloSessionIdentity(
 export function evaluateSoloAiEligibility(env: {
   aiDisabled: boolean;
   storageAiEnabled?: boolean;
+  settingsReady?: boolean;
   online: boolean;
   connectionMode: "system-proxy" | "custom-key";
   effectiveApiKey: string | null;
@@ -83,6 +85,9 @@ export function evaluateSoloAiEligibility(env: {
 }): SoloRecoveryKind | null {
   if (env.aiDisabled || env.storageAiEnabled === false) {
     return "ai-disabled";
+  }
+  if (env.settingsReady === false) {
+    return "settings-unavailable";
   }
   if (!env.online) {
     return "offline";
@@ -152,6 +157,13 @@ export function buildSoloRecoveryState(
         title: "AI is turned off",
         message: `Turn AI back on to continue with the AI Game Master. ${draftNote(options.target)}`,
         canEnableAi: true,
+      };
+    case "settings-unavailable":
+      return {
+        ...base,
+        title: "AI settings unavailable",
+        message: `Could not load your saved AI settings, so requests are paused to protect your privacy choice. ${draftNote(options.target)} Try again.`,
+        canRetry: true,
       };
     case "credentials":
       return {
