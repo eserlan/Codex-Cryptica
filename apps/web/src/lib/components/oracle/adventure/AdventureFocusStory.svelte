@@ -24,6 +24,8 @@
     onPromoteToVault?: () => void;
   } = $props();
   let playViewport = $state<HTMLElement>();
+  let pinnedToBottom = true;
+  let followingProgrammaticScroll = false;
   const pendingCompletion = $derived(completion.pending);
   const transcriptLength = $derived(manager.transcript?.turns.length ?? 0);
   const pendingRollId = $derived(manager.session?.pendingRoll?.id ?? null);
@@ -36,21 +38,83 @@
     `${transcriptLength}:${manager.phase}:${pendingRollId ?? ""}:${manager.streamedNarration?.length ?? 0}:${oocEventVersion}:${manager.oocGenerating ? "1" : "0"}`,
   );
 
+  function handleViewportScroll(): void {
+    if (!playViewport) return;
+    const gap =
+      playViewport.scrollHeight -
+      playViewport.scrollTop -
+      playViewport.clientHeight;
+    if (followingProgrammaticScroll) {
+      if (gap <= 64) followingProgrammaticScroll = false;
+      return;
+    }
+    pinnedToBottom = gap <= 64;
+  }
+
+  function handleUserScrollIntent(event: Event): void {
+    if (
+      !playViewport ||
+      !(event.target instanceof Node) ||
+      !playViewport.contains(event.target)
+    ) {
+      return;
+    }
+    followingProgrammaticScroll = false;
+    handleViewportScroll();
+  }
+
+  function handleViewportKeydown(event: KeyboardEvent): void {
+    if (
+      [
+        "ArrowUp",
+        "ArrowDown",
+        "PageUp",
+        "PageDown",
+        "Home",
+        "End",
+        " ",
+      ].includes(event.key)
+    ) {
+      handleUserScrollIntent(event);
+    }
+  }
+
+  function handleViewportPointerDown(event: PointerEvent): void {
+    if (!playViewport || event.target !== playViewport) return;
+    const scrollbarWidth = playViewport.offsetWidth - playViewport.clientWidth;
+    if (scrollbarWidth <= 0) return;
+    const { left, right } = playViewport.getBoundingClientRect();
+    if (
+      event.clientX <= left + scrollbarWidth ||
+      event.clientX >= right - scrollbarWidth
+    ) {
+      handleUserScrollIntent(event);
+    }
+  }
+
   $effect.pre(() => {
     // These are the player-visible events that can add content below the
     // current viewport: a new turn, generation state, or a pending roll.
     const _event = visibleEventVersion;
-    if (!playViewport) return;
+    if (!playViewport || !pinnedToBottom) return;
     void tick().then(() => {
-      if (!playViewport) return;
+      if (!playViewport || !pinnedToBottom) return;
       const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")
         .matches
         ? "auto"
         : "smooth";
+      followingProgrammaticScroll = behavior === "smooth";
       playViewport.scrollTo?.({ top: playViewport.scrollHeight, behavior });
     });
   });
 </script>
+
+<svelte:window
+  onpointerdown={handleViewportPointerDown}
+  onwheel={handleUserScrollIntent}
+  ontouchstart={handleUserScrollIntent}
+  onkeydown={handleViewportKeydown}
+/>
 
 <div
   class="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -59,6 +123,7 @@
   <main
     class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:p-4 @4xl:p-6"
     bind:this={playViewport}
+    onscroll={handleViewportScroll}
     data-testid="adventure-play-viewport"
   >
     <div class="mx-auto max-w-3xl space-y-4">
