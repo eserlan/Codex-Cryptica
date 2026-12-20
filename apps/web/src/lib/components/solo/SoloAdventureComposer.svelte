@@ -25,6 +25,8 @@
   } = $props();
 
   let textarea = $state<HTMLTextAreaElement>();
+  let cancelButton = $state<HTMLButtonElement>();
+  let playModeButton = $state<HTMLButtonElement>();
   let typing = $state(false);
   let retryingControl = $state(false);
   let controlMessage = $state<string | null>(null);
@@ -110,6 +112,28 @@
     }
   }
 
+  async function handleSuggestionSelect(suggestion: string): Promise<void> {
+    const pending = controller.submitPlayAction(suggestion);
+    await tick();
+    if (cancelButton?.isConnected) {
+      cancelButton.focus();
+    } else if (textarea?.isConnected && !textarea.disabled) {
+      textarea.focus();
+    } else if (playModeButton?.isConnected) {
+      playModeButton.focus();
+    }
+    await pending;
+    await tick();
+    if (
+      !busy &&
+      document.activeElement === document.body &&
+      textarea?.isConnected &&
+      !textarea.disabled
+    ) {
+      textarea.focus();
+    }
+  }
+
   function handleSubmit(event: SubmitEvent): void {
     event.preventDefault();
     submitActiveDraft();
@@ -173,6 +197,7 @@
       aria-label="Composer mode"
     >
       <button
+        bind:this={playModeButton}
         type="button"
         class={modeButtonClass(!isOocMode)}
         aria-pressed={!isOocMode}
@@ -208,6 +233,7 @@
           {manager.oocGenerating ? "GM is answering…" : "Writing…"}
         </span>
         <button
+          bind:this={cancelButton}
           type="button"
           class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
           data-testid="solo-composer-cancel"
@@ -336,7 +362,7 @@
       visible={suggestionsVisible}
       {phone}
       {overlayHost}
-      onSelect={(suggestion) => controller.submitPlayAction(suggestion)}
+      onSelect={handleSuggestionSelect}
     />
 
     <form

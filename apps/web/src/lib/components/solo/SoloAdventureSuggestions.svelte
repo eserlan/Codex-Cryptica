@@ -68,7 +68,7 @@
   async function pick(suggestion: string, closeAfter: boolean): Promise<void> {
     if (disabled || submitting) return;
     submitting = true;
-    if (closeAfter) closeSheet();
+    if (closeAfter) sheetOpen = false;
     try {
       await onSelect(suggestion);
     } finally {

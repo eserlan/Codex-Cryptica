@@ -450,4 +450,86 @@ describe("SoloAdventure reader (#6108)", () => {
       }
     }
   });
+
+  it("moves focus to the Cancel button when a suggestion starts generation on desktop and phone", async () => {
+    const createDeferred = () => {
+      let resolve!: (value: AdventureTurnProposal) => void;
+      const promise = new Promise<AdventureTurnProposal>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    };
+
+    // Desktop path: chip unmounts on generating -> focus moves to Cancel, then input.
+    const desktop = await setupReader();
+    const firstTurn = createDeferred();
+    desktop.generation.generate.mockReturnValueOnce(firstTurn.promise);
+    const desktopView = render(SoloAdventureSessionView, {
+      controller: desktop.controller,
+    });
+
+    const chip = screen.getAllByTestId("solo-suggestion-chip")[0]!;
+    chip.focus();
+    await fireEvent.click(chip);
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-composer-cancel")).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByTestId("solo-composer-cancel"),
+      ),
+    );
+    firstTurn.resolve(
+      makeProposal("The bell tower answers once.", "Bell Pier"),
+    );
+    await waitFor(() =>
+      expect(desktop.controller.session?.turns).toHaveLength(3),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByTestId("solo-composer-input"),
+      ),
+    );
+    desktopView.unmount();
+    await desktop.controller.destroy();
+
+    // Phone path: sheet closes on pick and trigger unmounts -> focus moves to Cancel.
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("max-width: 639px"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      const phone = await setupReader();
+      const phoneTurn = createDeferred();
+      phone.generation.generate.mockReturnValueOnce(phoneTurn.promise);
+      render(SoloAdventureSessionView, { controller: phone.controller });
+
+      await fireEvent.click(
+        screen.getByTestId("solo-suggestions-sheet-trigger"),
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("solo-suggestions-sheet")).toBeTruthy(),
+      );
+      const sheetItem = screen.getAllByTestId("solo-suggestion-chip")[0]!;
+      await fireEvent.click(sheetItem);
+      await waitFor(() =>
+        expect(screen.queryByTestId("solo-suggestions-sheet")).toBeNull(),
+      );
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByTestId("solo-composer-cancel"),
+        ),
+      );
+      phoneTurn.resolve(makeProposal("Mist parts at the gate.", "Gatehouse"));
+      await waitFor(() =>
+        expect(phone.controller.session?.turns).toHaveLength(3),
+      );
+      await phone.controller.destroy();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
 });

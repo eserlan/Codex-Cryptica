@@ -127,10 +127,16 @@
     return allowedPlaceNames.has(label.toLowerCase()) ? label : null;
   }
 
-  function rollFor(sequence: number) {
-    return manager.rollHistory.find((entry) => entry.turn.sequence === sequence)
-      ?.resolvedRoll;
-  }
+  const resolvedRollsBySequence = $derived.by(() => {
+    const map = new Map<
+      number,
+      (typeof manager.rollHistory)[number]["resolvedRoll"]
+    >();
+    for (const entry of manager.rollHistory) {
+      map.set(entry.turn.sequence, entry.resolvedRoll);
+    }
+    return map;
+  });
 
   function oocForSlot(slot: number) {
     return oocByTurnSlot.get(slot) ?? [];
@@ -299,7 +305,10 @@
         <div class="h-px flex-1 bg-theme-border/60" aria-hidden="true"></div>
       </div>
     {/if}
-    <AdventureNarrativeTurn {turn} roll={rollFor(turn.sequence)} />
+    <AdventureNarrativeTurn
+      {turn}
+      roll={resolvedRollsBySequence.get(turn.sequence)}
+    />
     {#if turnArtwork && artwork.display}
       <AdventureTurnArtwork
         reveal={toTurnArtworkReveal(turnArtwork)}
