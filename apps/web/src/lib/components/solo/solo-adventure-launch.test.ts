@@ -61,7 +61,15 @@ describe("solo-adventure-launch", () => {
         ?.kind,
     ).toBe("invalid");
 
-    for (const forbidden of ["payload", "pkg", "apiKey", "token", "secret"]) {
+    for (const forbidden of [
+      "payload",
+      "pkg",
+      "apiKey",
+      "api_key",
+      "api-key",
+      "token",
+      "secret",
+    ]) {
       const parsed = parseSoloLaunchIntent(
         new URLSearchParams({ [forbidden]: "super-secret-value-123" }),
       );

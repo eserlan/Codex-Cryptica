@@ -1,5 +1,6 @@
 import {
   AdventureJsonV1Schema,
+  adventureJsonGmOnlyText,
   computeAdventureJsonHash,
   entrySceneId as resolveEntrySceneId,
   validateAdventureJson,
@@ -161,7 +162,8 @@ export function parseSoloLaunchIntent(
   params: Pick<URLSearchParams, "get" | "has" | "keys">,
 ): SoloLaunchIntent | null {
   for (const rawKey of params.keys()) {
-    if (FORBIDDEN_URL_KEYS.has(rawKey.toLowerCase())) {
+    const normalizedKey = rawKey.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (FORBIDDEN_URL_KEYS.has(normalizedKey)) {
       return {
         kind: "invalid",
         reason:
@@ -233,6 +235,9 @@ function collectGmPhrasesFromRecords(
 
 function collectPackageGmPhrases(pkg: AdventureJsonV1): string[] {
   const out = new Set<string>();
+  for (const text of adventureJsonGmOnlyText(pkg)) {
+    pushGmPhrase(text, out);
+  }
   for (const secret of pkg.secrets ?? []) {
     pushGmPhrase(secret.text, out);
   }

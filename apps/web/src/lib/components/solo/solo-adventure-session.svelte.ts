@@ -491,6 +491,7 @@ export class SoloAdventureSessionController {
   private storageBootstrapped = false;
   private activeTurnTask: Promise<void> | null = null;
   private switchAttempt = 0;
+  private launchRequest = 0;
   private pendingOpening: {
     draftKey: string;
     vaultId: string;
@@ -883,6 +884,7 @@ export class SoloAdventureSessionController {
   async enterGuestMode(): Promise<void> {
     this.guestBlocked = true;
     this.openRequest += 1;
+    this.launchRequest += 1;
     this.cancelActiveReload();
     this.abortActiveStart({ clearPending: true, closeView: true });
     this.aiDisclosureAccepted = false;
@@ -1710,6 +1712,7 @@ export class SoloAdventureSessionController {
   }
 
   closeChooser(): void {
+    this.launchRequest += 1;
     this.chooserOpen = false;
     this.handoffPrompt = null;
     this.handoffError = null;
@@ -1788,6 +1791,13 @@ export class SoloAdventureSessionController {
     });
   }
 
+  private isLaunchStale(request?: number, launchToken?: number): boolean {
+    return (
+      (request !== undefined && !this.isOpenCurrent(request)) ||
+      (launchToken !== undefined && launchToken !== this.launchRequest)
+    );
+  }
+
   private async prepareAndLaunchPackage(
     raw: unknown,
     source: "pending" | "published",
@@ -1795,17 +1805,22 @@ export class SoloAdventureSessionController {
       ownerToken?: string;
       forceFresh?: boolean;
       request?: number;
+      launchToken?: number;
     } = {},
   ): Promise<boolean> {
+    while (this.hasMoreSavedAdventures && !this.disposed) {
+      const beforeCount = this.savedAdventures.length;
+      await this.loadMoreSavedAdventures();
+      if (this.savedAdventures.length === beforeCount) break;
+    }
+    if (this.isLaunchStale(options.request, options.launchToken)) return false;
     const prepared = await preparePackageLaunchData(
       raw,
       this.savedAdventures,
       source,
       options.ownerToken,
     );
-    if (options.request !== undefined && !this.isOpenCurrent(options.request)) {
-      return false;
-    }
+    if (this.isLaunchStale(options.request, options.launchToken)) return false;
     if (!prepared.ok) {
       this.handoffError = prepared.error;
       this.chooserOpen = true;
@@ -1823,6 +1838,7 @@ export class SoloAdventureSessionController {
       card: prepared.validated.card,
       ownerToken: options.ownerToken,
       forceFresh: options.forceFresh,
+      launchToken: options.launchToken,
     });
   }
 
@@ -1838,28 +1854,25 @@ export class SoloAdventureSessionController {
     ) {
       return false;
     }
+    const launchToken = ++this.launchRequest;
     this.launchingId = packageId;
     this.handoffError = null;
     try {
       const fetched = await this.fetchPublished(packageId);
-      if (
-        options.request !== undefined &&
-        !this.isOpenCurrent(options.request)
-      ) {
-        return false;
-      }
+      if (this.isLaunchStale(options.request, launchToken)) return false;
       if (!fetched.ok) {
         this.handoffError = fetched.error;
         this.chooserOpen = true;
         return false;
       }
-      return await this.prepareAndLaunchPackage(
-        fetched.raw,
-        "published",
-        options,
-      );
+      return await this.prepareAndLaunchPackage(fetched.raw, "published", {
+        ...options,
+        launchToken,
+      });
     } finally {
-      this.launchingId = null;
+      if (this.launchingId === packageId) {
+        this.launchingId = null;
+      }
     }
   }
 
@@ -1872,6 +1885,7 @@ export class SoloAdventureSessionController {
     this.chooserOpen = false;
     this.handoffPrompt = null;
     this.handoffError = null;
+    this.startViewOpen = true;
     return this.runStartFlow(seed);
   }
 
@@ -1915,7 +1929,13 @@ export class SoloAdventureSessionController {
     card: SoloSpoilerSafePackageCard;
     ownerToken?: string;
     forceFresh?: boolean;
+    launchToken?: number;
   }): Promise<boolean> {
+    const isStale = () =>
+      this.disposed ||
+      this.isGuestBlocked() ||
+      (input.launchToken !== undefined &&
+        input.launchToken !== this.launchRequest);
     const draftKey = buildPackageStartDraftKey(
       input.hash,
       Boolean(input.forceFresh),
@@ -1925,12 +1945,12 @@ export class SoloAdventureSessionController {
       title: input.pkg.title,
       draftKey,
     });
-    if (this.disposed || this.isGuestBlocked()) return false;
+    if (isStale()) return false;
     const saved = await this.packageRepository.saveApprovedJson(
       vaultId,
       input.pkg,
     );
-    if (this.disposed || this.isGuestBlocked()) return false;
+    if (isStale()) return false;
     this.boundVaultId = vaultId;
     await this.manager.start({
       vaultId,
@@ -2007,6 +2027,7 @@ export class SoloAdventureSessionController {
     card: SoloSpoilerSafePackageCard;
     ownerToken?: string;
     forceFresh?: boolean;
+    launchToken?: number;
   }): Promise<boolean> {
     if (this.disposed || this.isGuestBlocked() || this.startInFlight) {
       return false;
@@ -2609,6 +2630,7 @@ export class SoloAdventureSessionController {
     }
 
     this.openRequest += 1;
+    this.launchRequest += 1;
     this.cancelActiveReload();
     this.abortStartController();
     const abortController = new AbortController();
@@ -2745,6 +2767,7 @@ export class SoloAdventureSessionController {
     if (this.destroyPromise) return this.destroyPromise;
     this.disposed = true;
     this.openRequest += 1;
+    this.launchRequest += 1;
     this.cancelActiveReload();
     this.startCancelReason = "abort";
     this.cancellingStart = false;
