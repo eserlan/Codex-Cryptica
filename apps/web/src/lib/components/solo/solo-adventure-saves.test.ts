@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import {
   formatSoloLastPlayed,
+  SOLO_LIBRARY_PAGE_SIZE,
   SOLO_SAVE_INDEX_KEY,
+  SOLO_VAULT_ENTRY_LIMIT,
   SoloAdventureSaveStore,
   SoloSaveError,
 } from "./solo-adventure-saves.js";
@@ -51,6 +53,7 @@ describe("SoloAdventureSaveStore", () => {
     const list = vi.fn(async () => ({ effectiveActiveId: null, entries: [] }));
     const store = new SoloAdventureSaveStore({
       storage,
+      durableIndex: null,
       repository: { list, load: vi.fn() },
       createVault,
       hasVault: async () => true,
@@ -62,6 +65,8 @@ describe("SoloAdventureSaveStore", () => {
       items: [],
       continueItem: null,
       missingLastPlayed: null,
+      hasMore: false,
+      nextOffset: 0,
     });
     expect(createVault).not.toHaveBeenCalled();
     expect(list).not.toHaveBeenCalled();
@@ -154,9 +159,12 @@ describe("SoloAdventureSaveStore", () => {
     }));
     const store1 = new SoloAdventureSaveStore({
       storage,
+      durableIndex: null,
       repository: { list, load: vi.fn() },
       isGuest: () => false,
     });
+    store1.registerSoloVault("solo-a");
+    store1.registerSoloVault("solo-b");
     store1.markCampaignCommitted(
       "solo-a",
       "sess-a",
@@ -167,6 +175,7 @@ describe("SoloAdventureSaveStore", () => {
 
     const coldReloadStore = new SoloAdventureSaveStore({
       storage,
+      durableIndex: null,
       repository: { list, load: vi.fn() },
       isGuest: () => false,
     });
@@ -259,6 +268,8 @@ describe("SoloAdventureSaveStore", () => {
       items: [],
       continueItem: null,
       missingLastPlayed: null,
+      hasMore: false,
+      nextOffset: 0,
     });
     await expect(
       guestStore.exportSessionBackup("v1", "s1"),
@@ -300,5 +311,196 @@ describe("SoloAdventureSaveStore", () => {
     expect(formatSoloLastPlayed("2026-12-10T03:00:00.000Z", now)).toMatch(
       /Dec/,
     );
+  });
+
+  it("ignores unregistered workspace vaults in recordSessionOpened and markCampaignCommitted", async () => {
+    const storage = createMemoryStorage();
+    const list = vi.fn(async () => ({
+      effectiveActiveId: "ws-1",
+      entries: [
+        {
+          id: "ws-1",
+          title: "Workspace Campaign",
+          status: "active" as const,
+          updatedAt: "2026-12-20T06:00:00.000Z",
+          loadCondition: "normal" as const,
+        },
+      ],
+    }));
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository: { list, load: vi.fn() },
+      isGuest: () => false,
+    });
+    store.recordSessionOpened(
+      "workspace-main",
+      "ws-1",
+      "2026-12-20T06:00:00.000Z",
+    );
+    store.markCampaignCommitted(
+      "workspace-main",
+      "ws-1",
+      "2026-12-20T06:05:00.000Z",
+    );
+
+    expect(store.readIndex().vaultIds).toEqual([]);
+    expect(store.readIndex().lastPlayed).toBeNull();
+    const listing = await store.listSavedAdventures();
+    expect(listing.items).toEqual([]);
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("detects silent-drop or failing index writes, retains pending vault id in memory, and recovers from durableIndex", async () => {
+    let allowWrite = false;
+    const rawMap = new Map<string, string>();
+    const silentDropStorage = {
+      getItem: (key: string) => rawMap.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (allowWrite) rawMap.set(key, value);
+      },
+      removeItem: (key: string) => {
+        rawMap.delete(key);
+      },
+    };
+    const existing = new Set<string>();
+    const createVault = vi.fn(async () => {
+      const id = `solo-v-${existing.size + 1}`;
+      existing.add(id);
+      return id;
+    });
+    const store = new SoloAdventureSaveStore({
+      storage: silentDropStorage,
+      durableIndex: null,
+      repository: { list: vi.fn(), load: vi.fn() },
+      createVault,
+      hasVault: async (id) => existing.has(id),
+      isGuest: () => false,
+    });
+
+    await expect(
+      store.provisionCampaignVault({ title: "Lantern Run", draftKey: "d-1" }),
+    ).rejects.toMatchObject({ code: "write-failed" });
+    expect(createVault).toHaveBeenCalledOnce();
+
+    allowWrite = true;
+    const reused = await store.provisionCampaignVault({
+      title: "Lantern Run",
+      draftKey: "d-1",
+    });
+    expect(reused).toBe("solo-v-1");
+    expect(createVault).toHaveBeenCalledOnce();
+    expect(store.readIndex().vaultIds).toEqual(["solo-v-1"]);
+
+    // Durable OPFS index restores solo vaults when localStorage is cleared.
+    let durableJson: string | null = null;
+    const durablePort = {
+      read: async () => durableJson,
+      write: async (json: string) => {
+        durableJson = json;
+      },
+    };
+    const durableStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: durablePort,
+      repository: {
+        list: vi.fn(async (vaultId: string) => ({
+          effectiveActiveId: `${vaultId}-s`,
+          entries: [
+            {
+              id: `${vaultId}-s`,
+              title: "Recovered Run",
+              status: "active" as const,
+              updatedAt: "2026-12-20T07:00:00.000Z",
+              loadCondition: "normal" as const,
+            },
+          ],
+        })),
+        load: vi.fn(),
+      },
+      createVault: async () => "solo-durable-1",
+      hasVault: async () => true,
+      isGuest: () => false,
+    });
+    await durableStore.provisionCampaignVault({
+      title: "Recovered Run",
+      draftKey: "d-durable",
+    });
+    const coldStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: durablePort,
+      repository: {
+        list: vi.fn(async (vaultId: string) => ({
+          effectiveActiveId: `${vaultId}-s`,
+          entries: [
+            {
+              id: `${vaultId}-s`,
+              title: "Recovered Run",
+              status: "active" as const,
+              updatedAt: "2026-12-20T07:00:00.000Z",
+              loadCondition: "normal" as const,
+            },
+          ],
+        })),
+        load: vi.fn(),
+      },
+      isGuest: () => false,
+    });
+    const recovered = await coldStore.listSavedAdventures();
+    expect(recovered.items.map((item) => item.vaultId)).toEqual([
+      "solo-durable-1",
+    ]);
+  });
+
+  it("paginates large solo libraries with bounded repository.list calls", async () => {
+    const storage = createMemoryStorage();
+    const list = vi.fn(async (vaultId: string) => ({
+      effectiveActiveId: `${vaultId}-s`,
+      entries: [
+        {
+          id: `${vaultId}-s`,
+          title: `Adventure ${vaultId}`,
+          status: "active" as const,
+          updatedAt: "2026-12-20T05:00:00.000Z",
+          loadCondition: "normal" as const,
+        },
+      ],
+      hasMore: false,
+    }));
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository: { list, load: vi.fn() },
+      isGuest: () => false,
+    });
+    for (let i = 1; i <= 55; i += 1) {
+      store.registerSoloVault(`solo-${String(i).padStart(2, "0")}`);
+    }
+
+    const page1 = await store.listSavedAdventures();
+    expect(list).toHaveBeenCalledTimes(SOLO_LIBRARY_PAGE_SIZE);
+    expect(list).toHaveBeenCalledWith(expect.any(String), {
+      limit: SOLO_VAULT_ENTRY_LIMIT,
+    });
+    expect(page1.items).toHaveLength(20);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextOffset).toBe(20);
+
+    const page2 = await store.listSavedAdventures({ offset: page1.nextOffset });
+    expect(page2.items).toHaveLength(20);
+    expect(page2.hasMore).toBe(true);
+    expect(page2.nextOffset).toBe(40);
+
+    const page3 = await store.listSavedAdventures({ offset: page2.nextOffset });
+    expect(page3.items).toHaveLength(15);
+    expect(page3.hasMore).toBe(false);
+    expect(page3.nextOffset).toBe(55);
+
+    const allIds = new Set(
+      [...page1.items, ...page2.items, ...page3.items].map(
+        (item) => item.vaultId,
+      ),
+    );
+    expect(allIds.size).toBe(55);
   });
 });

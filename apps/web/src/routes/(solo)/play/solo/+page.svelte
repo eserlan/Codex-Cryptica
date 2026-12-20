@@ -78,11 +78,14 @@
     <SoloAdventureLibraryPanel
       items={controller.savedAdventures}
       missingSave={controller.missingSave}
+      hasMore={controller.hasMoreSavedAdventures}
+      loadingMore={controller.loadingMoreSavedAdventures}
       onResume={(vaultId, sessionId) =>
         void controller.openSession(vaultId, sessionId)}
       onExportBackup={handleExportBackup}
       onDismissMissingSave={() => controller.dismissMissingSave()}
       onRetryLibrary={() => void controller.retryBoot()}
+      onLoadMore={() => void controller.loadMoreSavedAdventures()}
     />
   {/snippet}
   {#snippet activeView()}

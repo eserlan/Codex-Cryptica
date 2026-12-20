@@ -5,10 +5,13 @@ import {
 } from "#lib/services/adventure/adventure-session-repository.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
-import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
+import { type StorageLike } from "#lib/utils/runtime-deps.js";
 import type { SoloSessionIdentity } from "./solo-adventure-eligibility.js";
 
 export const SOLO_SAVE_INDEX_KEY = "codex_solo_adventure_library_v1";
+export const SOLO_LIBRARY_PAGE_SIZE = 20;
+export const SOLO_VAULT_ENTRY_LIMIT = 20;
+const SOLO_DURABLE_INDEX_FILENAME = "solo-adventure-library.json";
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,160}$/;
 
@@ -48,14 +51,104 @@ export interface SoloLibraryListing {
   items: SoloSavedAdventureItem[];
   continueItem: SoloSavedAdventureItem | null;
   missingLastPlayed: SoloSessionIdentity | null;
+  hasMore: boolean;
+  nextOffset: number;
+}
+
+export interface SoloDurableIndexPort {
+  read(): Promise<string | null>;
+  write(json: string): Promise<void>;
 }
 
 export interface SoloAdventureSaveStoreDeps {
   storage?: StorageLike;
+  durableIndex?: SoloDurableIndexPort | null;
   repository?: Pick<AdventureSessionRepository, "list" | "load">;
   createVault?: (name: string) => Promise<string>;
   hasVault?: (vaultId: string) => Promise<boolean>;
   isGuest?: () => boolean;
+}
+
+function createStrictLocalStorage(): StorageLike {
+  return {
+    getItem(key) {
+      if (typeof globalThis.localStorage === "undefined") return null;
+      try {
+        return globalThis.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    setItem(key, value) {
+      if (typeof globalThis.localStorage === "undefined") {
+        throw new Error("localStorage unavailable");
+      }
+      globalThis.localStorage.setItem(key, value);
+    },
+    removeItem(key) {
+      if (typeof globalThis.localStorage === "undefined") return;
+      try {
+        globalThis.localStorage.removeItem(key);
+      } catch {
+        // ignore cleanup failure
+      }
+    },
+    get length() {
+      if (typeof globalThis.localStorage === "undefined") return 0;
+      try {
+        return globalThis.localStorage.length;
+      } catch {
+        return 0;
+      }
+    },
+    key(index) {
+      if (typeof globalThis.localStorage === "undefined") return null;
+      try {
+        return globalThis.localStorage.key(index);
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+function createDefaultDurableIndex(): SoloDurableIndexPort {
+  return {
+    async read() {
+      const root = vaultRegistry.rootHandle;
+      if (!root) return null;
+      try {
+        const handle = await root.getFileHandle(SOLO_DURABLE_INDEX_FILENAME, {
+          create: false,
+        });
+        const file = await handle.getFile();
+        return await file.text();
+      } catch (cause) {
+        if (isNotFoundError(cause)) return null;
+        throw cause;
+      }
+    },
+    async write(json) {
+      const root = vaultRegistry.rootHandle;
+      if (!root) {
+        throw new SoloSaveError(
+          "storage-unavailable",
+          "Local storage root is not open yet.",
+        );
+      }
+      const handle = await root.getFileHandle(SOLO_DURABLE_INDEX_FILENAME, {
+        create: true,
+      });
+      const writable = await handle.createWritable();
+      try {
+        await writable.write(json);
+        await writable.close();
+      } catch (cause) {
+        await writable.abort?.().catch(() => {});
+        throw cause;
+      }
+    },
+  };
 }
 
 function emptyIndex(): SoloSaveIndex {
@@ -147,8 +240,69 @@ function safeBackupSlug(title: string): string {
   return slug || "solo-adventure";
 }
 
-function addUniqueId(ids: string[], id: string): string[] {
-  return ids.includes(id) ? ids : [...ids, id];
+function promoteUniqueId(ids: string[], id: string): string[] {
+  return [id, ...ids.filter((existing) => existing !== id)];
+}
+
+function parseIndexJson(raw: string | null): SoloSaveIndex {
+  if (!raw) return emptyIndex();
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || parsed.version !== 1) {
+      return emptyIndex();
+    }
+    const vaultIds = Array.isArray(parsed.vaultIds)
+      ? [...new Set(parsed.vaultIds.filter(isSafeId))]
+      : [];
+    const rawLastPlayed = normalizeLastPlayed(parsed.lastPlayed);
+    const lastPlayed =
+      rawLastPlayed && vaultIds.includes(rawLastPlayed.vaultId)
+        ? rawLastPlayed
+        : null;
+    return {
+      version: 1,
+      vaultIds,
+      lastPlayed,
+      pendingVault: normalizePendingVault(parsed.pendingVault),
+    };
+  } catch {
+    return emptyIndex();
+  }
+}
+
+function pickNewerLastPlayed(
+  primary: SoloSaveIndex["lastPlayed"],
+  durable: SoloSaveIndex["lastPlayed"],
+  validVaultIds: string[],
+): SoloSaveIndex["lastPlayed"] {
+  let chosen = primary;
+  if (!chosen) {
+    chosen = durable;
+  } else if (durable && (durable.updatedAt ?? "") > (chosen.updatedAt ?? "")) {
+    chosen = durable;
+  }
+  return chosen && validVaultIds.includes(chosen.vaultId) ? chosen : null;
+}
+
+function mergeIndexes(
+  primary: SoloSaveIndex,
+  durable: SoloSaveIndex | null,
+): SoloSaveIndex {
+  if (!durable) return primary;
+  const vaultIds = [...primary.vaultIds];
+  for (const id of durable.vaultIds) {
+    if (!vaultIds.includes(id)) vaultIds.push(id);
+  }
+  return {
+    version: 1,
+    vaultIds,
+    lastPlayed: pickNewerLastPlayed(
+      primary.lastPlayed,
+      durable.lastPlayed,
+      vaultIds,
+    ),
+    pendingVault: primary.pendingVault ?? durable.pendingVault,
+  };
 }
 
 function pickContinueItem(
@@ -213,6 +367,7 @@ async function defaultHasVault(vaultId: string): Promise<boolean> {
  */
 export class SoloAdventureSaveStore {
   private readonly storage: StorageLike;
+  private readonly durableIndex: SoloDurableIndexPort | null;
   private readonly repository: Pick<
     AdventureSessionRepository,
     "list" | "load"
@@ -220,9 +375,14 @@ export class SoloAdventureSaveStore {
   private readonly createVault: (name: string) => Promise<string>;
   private readonly hasVault: (vaultId: string) => Promise<boolean>;
   private readonly isGuest: () => boolean;
+  private readonly inMemoryPendingVaults = new Map<string, string>();
 
   constructor(deps: SoloAdventureSaveStoreDeps = {}) {
-    this.storage = deps.storage ?? browserStorage;
+    this.storage = deps.storage ?? createStrictLocalStorage();
+    this.durableIndex =
+      deps.durableIndex === undefined
+        ? createDefaultDurableIndex()
+        : deps.durableIndex;
     this.repository = deps.repository ?? adventureSessionRepository;
     this.createVault =
       deps.createVault ?? ((name) => vaultRegistry.createVault(name));
@@ -232,32 +392,98 @@ export class SoloAdventureSaveStore {
 
   readIndex(): SoloSaveIndex {
     try {
-      const raw = this.storage.getItem(SOLO_SAVE_INDEX_KEY);
-      if (!raw) return emptyIndex();
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (!parsed || typeof parsed !== "object" || parsed.version !== 1) {
-        return emptyIndex();
-      }
-      const vaultIds = Array.isArray(parsed.vaultIds)
-        ? [...new Set(parsed.vaultIds.filter(isSafeId))]
-        : [];
-      return {
-        version: 1,
-        vaultIds,
-        lastPlayed: normalizeLastPlayed(parsed.lastPlayed),
-        pendingVault: normalizePendingVault(parsed.pendingVault),
-      };
+      return parseIndexJson(this.storage.getItem(SOLO_SAVE_INDEX_KEY));
     } catch {
       return emptyIndex();
     }
   }
 
-  private writeIndex(index: SoloSaveIndex): void {
+  private writeStorageIndexVerified(
+    serialized: string,
+  ): { ok: true } | { ok: false; error: unknown } {
     try {
-      this.storage.setItem(SOLO_SAVE_INDEX_KEY, JSON.stringify(index));
-    } catch {
-      // Restricted storage must not block local play; saves stay intact in OPFS.
+      this.storage.setItem(SOLO_SAVE_INDEX_KEY, serialized);
+      if (this.storage.getItem(SOLO_SAVE_INDEX_KEY) !== serialized) {
+        return { ok: false, error: new Error("index-write-not-persisted") };
+      }
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error };
     }
+  }
+
+  private writeIndexBestEffort(index: SoloSaveIndex): void {
+    const serialized = JSON.stringify(index);
+    this.writeStorageIndexVerified(serialized);
+    void this.durableIndex?.write(serialized).catch(() => {});
+  }
+
+  private async persistIndexDurably(index: SoloSaveIndex): Promise<void> {
+    const serialized = JSON.stringify(index);
+    let durableOk = false;
+    let durableError: unknown = null;
+    if (this.durableIndex) {
+      try {
+        await this.durableIndex.write(serialized);
+        durableOk = true;
+      } catch (cause) {
+        durableError = cause;
+      }
+    }
+    const storageResult = this.writeStorageIndexVerified(serialized);
+    if (durableOk || storageResult.ok) return;
+    const cause = storageResult.error ?? durableError;
+    throw new SoloSaveError(
+      errorNameOf(cause) === "QuotaExceededError"
+        ? "storage-full"
+        : isPermissionError(cause)
+          ? "storage-permission"
+          : "write-failed",
+      "Could not persist your solo library index on this device. Your new save slot was kept so retrying won't create a duplicate.",
+      { cause },
+    );
+  }
+
+  registerSoloVault(vaultId: string): void {
+    if (this.isGuest() || !isSafeId(vaultId)) return;
+    const index = this.readIndex();
+    this.writeIndexBestEffort({
+      ...index,
+      vaultIds: promoteUniqueId(index.vaultIds, vaultId),
+    });
+  }
+
+  private async tryReusePendingVault(
+    index: SoloSaveIndex,
+    draftKey: string,
+  ): Promise<string | null> {
+    const cachedId = this.inMemoryPendingVaults.get(draftKey);
+    const pendingId =
+      cachedId ??
+      (index.pendingVault?.key === draftKey
+        ? index.pendingVault.vaultId
+        : null);
+    if (!pendingId) return null;
+    const exists = await this.hasVault(pendingId).catch(() => false);
+    if (!exists) return null;
+    if (cachedId) {
+      await this.persistIndexDurably({
+        ...index,
+        vaultIds: promoteUniqueId(index.vaultIds, cachedId),
+        pendingVault: { key: draftKey, vaultId: cachedId },
+      });
+      this.inMemoryPendingVaults.delete(draftKey);
+    }
+    return pendingId;
+  }
+
+  private async readMergedIndex(): Promise<SoloSaveIndex> {
+    const localIndex = this.readIndex();
+    const durableRaw = await this.durableIndex?.read().catch(() => null);
+    return mergeIndexes(
+      localIndex,
+      durableRaw ? parseIndexJson(durableRaw) : null,
+    );
   }
 
   async provisionCampaignVault(input: {
@@ -270,12 +496,9 @@ export class SoloAdventureSaveStore {
         "Solo adventures are not available in guest mode.",
       );
     }
-    const index = this.readIndex();
-    const pending = index.pendingVault;
-    if (pending && pending.key === input.draftKey) {
-      const exists = await this.hasVault(pending.vaultId).catch(() => false);
-      if (exists) return pending.vaultId;
-    }
+    const index = await this.readMergedIndex();
+    const reused = await this.tryReusePendingVault(index, input.draftKey);
+    if (reused) return reused;
 
     const name = input.title.trim().slice(0, 80) || "Solo Adventure";
     let vaultId: string;
@@ -291,11 +514,13 @@ export class SoloAdventureSaveStore {
       );
     }
 
-    this.writeIndex({
+    this.inMemoryPendingVaults.set(input.draftKey, vaultId);
+    await this.persistIndexDurably({
       ...index,
-      vaultIds: addUniqueId(index.vaultIds, vaultId),
+      vaultIds: promoteUniqueId(index.vaultIds, vaultId),
       pendingVault: { key: input.draftKey, vaultId },
     });
+    this.inMemoryPendingVaults.delete(input.draftKey);
     return vaultId;
   }
 
@@ -306,9 +531,16 @@ export class SoloAdventureSaveStore {
   ): void {
     if (this.isGuest() || !isSafeId(vaultId) || !isSafeId(sessionId)) return;
     const index = this.readIndex();
-    this.writeIndex({
+    const isKnownSoloVault =
+      index.vaultIds.includes(vaultId) ||
+      index.pendingVault?.vaultId === vaultId;
+    if (!isKnownSoloVault) return;
+    for (const [key, pendingVaultId] of this.inMemoryPendingVaults.entries()) {
+      if (pendingVaultId === vaultId) this.inMemoryPendingVaults.delete(key);
+    }
+    this.writeIndexBestEffort({
       ...index,
-      vaultIds: addUniqueId(index.vaultIds, vaultId),
+      vaultIds: promoteUniqueId(index.vaultIds, vaultId),
       lastPlayed: {
         vaultId,
         sessionId,
@@ -335,21 +567,27 @@ export class SoloAdventureSaveStore {
     ) {
       return;
     }
-    this.writeIndex({ ...index, lastPlayed: null });
+    this.writeIndexBestEffort({ ...index, lastPlayed: null });
   }
 
   private async listVaultEntries(
     vaultId: string,
     lastPlayed: SoloSaveIndex["lastPlayed"],
-  ): Promise<SoloSavedAdventureItem[]> {
+  ): Promise<{ items: SoloSavedAdventureItem[]; hasMore: boolean }> {
     try {
-      const { entries } = await this.repository.list(vaultId);
-      return entries.map((entry) => ({
-        vaultId,
-        entry,
-        isLastPlayed:
-          lastPlayed?.vaultId === vaultId && lastPlayed?.sessionId === entry.id,
-      }));
+      const result = await this.repository.list(vaultId, {
+        limit: SOLO_VAULT_ENTRY_LIMIT,
+      });
+      return {
+        items: result.entries.map((entry) => ({
+          vaultId,
+          entry,
+          isLastPlayed:
+            lastPlayed?.vaultId === vaultId &&
+            lastPlayed?.sessionId === entry.id,
+        })),
+        hasMore: Boolean(result.hasMore),
+      };
     } catch (cause) {
       if (isPermissionError(cause)) {
         throw new SoloSaveError(
@@ -358,38 +596,66 @@ export class SoloAdventureSaveStore {
           { cause },
         );
       }
-      return [];
+      return { items: [], hasMore: false };
     }
   }
 
-  async listSavedAdventures(): Promise<SoloLibraryListing> {
+  async listSavedAdventures(options?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<SoloLibraryListing> {
     if (this.isGuest()) {
-      return { items: [], continueItem: null, missingLastPlayed: null };
+      return {
+        items: [],
+        continueItem: null,
+        missingLastPlayed: null,
+        hasMore: false,
+        nextOffset: 0,
+      };
     }
-    const index = this.readIndex();
-    const candidateVaultIds = index.lastPlayed
-      ? addUniqueId(index.vaultIds, index.lastPlayed.vaultId)
+    const index = await this.readMergedIndex();
+    const orderedVaultIds = index.lastPlayed
+      ? promoteUniqueId(index.vaultIds, index.lastPlayed.vaultId)
       : index.vaultIds;
-    if (candidateVaultIds.length === 0) {
-      return { items: [], continueItem: null, missingLastPlayed: null };
+    if (orderedVaultIds.length === 0) {
+      return {
+        items: [],
+        continueItem: null,
+        missingLastPlayed: null,
+        hasMore: false,
+        nextOffset: 0,
+      };
     }
 
-    const nested = await Promise.all(
-      candidateVaultIds.map((vaultId) =>
+    const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+    const limit = Math.max(
+      1,
+      Math.floor(options?.limit ?? SOLO_LIBRARY_PAGE_SIZE),
+    );
+    const pageVaultIds = orderedVaultIds.slice(offset, offset + limit);
+    const results = await Promise.all(
+      pageVaultIds.map((vaultId) =>
         this.listVaultEntries(vaultId, index.lastPlayed),
       ),
     );
-    const items = nested.flat().sort((a, b) => {
-      const aActiveLast = a.isLastPlayed && a.entry.status === "active" ? 1 : 0;
-      const bActiveLast = b.isLastPlayed && b.entry.status === "active" ? 1 : 0;
-      if (aActiveLast !== bActiveLast) return bActiveLast - aActiveLast;
-      return (b.entry.updatedAt ?? "").localeCompare(a.entry.updatedAt ?? "");
-    });
-    const { continueItem, missingLastPlayed } = pickContinueItem(
-      items,
-      index.lastPlayed,
-    );
-    return { items, continueItem, missingLastPlayed };
+    const items = results
+      .flatMap((result) => result.items)
+      .sort((a, b) => {
+        const aActiveLast =
+          a.isLastPlayed && a.entry.status === "active" ? 1 : 0;
+        const bActiveLast =
+          b.isLastPlayed && b.entry.status === "active" ? 1 : 0;
+        if (aActiveLast !== bActiveLast) return bActiveLast - aActiveLast;
+        return (b.entry.updatedAt ?? "").localeCompare(a.entry.updatedAt ?? "");
+      });
+    const nextOffset = offset + pageVaultIds.length;
+    const anyVaultHasMore = results.some((result) => result.hasMore);
+    const hasMore = nextOffset < orderedVaultIds.length || anyVaultHasMore;
+    const { continueItem, missingLastPlayed } =
+      offset === 0
+        ? pickContinueItem(items, index.lastPlayed)
+        : { continueItem: null, missingLastPlayed: null };
+    return { items, continueItem, missingLastPlayed, hasMore, nextOffset };
   }
 
   async exportSessionBackup(

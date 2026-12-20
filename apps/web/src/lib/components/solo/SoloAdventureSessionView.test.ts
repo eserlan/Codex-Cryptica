@@ -12,6 +12,7 @@ import { AdventureControlAuthority } from "#lib/services/adventure/adventure-con
 import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureLibraryPanel from "./SoloAdventureLibraryPanel.svelte";
+import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
 import SoloAdventureShell from "./SoloAdventureShell.svelte";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
@@ -205,6 +206,23 @@ async function setup() {
     throw new Error(withOpening.error.map((e) => e.message).join("; "));
   await repository.save(null, parseAdventureSession(withOpening.value));
 
+  const storageMap = new Map<string, string>();
+  const saveStore = new SoloAdventureSaveStore({
+    storage: {
+      getItem: (key: string) => storageMap.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storageMap.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storageMap.delete(key);
+      },
+    },
+    durableIndex: null,
+    repository,
+    isGuest: () => false,
+  });
+  saveStore.registerSoloVault("vault-1");
+
   function makeController() {
     return new SoloAdventureSessionController({
       repository,
@@ -224,6 +242,7 @@ async function setup() {
       idGenerator: () => `id-${++seq}`,
       policy,
       settings,
+      saveStore,
       isStorageAiEnabled: () => true,
       isOnline: () => true,
       bootstrapStorage: async () => {},
@@ -720,5 +739,43 @@ describe("SoloAdventureSessionView", () => {
     expect(onExportBackup).toHaveBeenCalledWith("vault-1", "session-1");
     await fireEvent.click(screen.getByTestId("solo-resume-session-1"));
     expect(onResume).toHaveBeenCalledWith("vault-1", "session-1");
+  });
+
+  it("paginates rendered saved adventure rows and invokes onLoadMore after revealing local items", async () => {
+    const items = Array.from({ length: 45 }, (_, idx) => ({
+      vaultId: `solo-${idx + 1}`,
+      isLastPlayed: idx === 0,
+      entry: {
+        id: `sess-${idx + 1}`,
+        title: `Run ${idx + 1}`,
+        status: "active" as const,
+        updatedAt: new Date().toISOString(),
+        loadCondition: "normal" as const,
+      },
+    }));
+    const onLoadMore = vi.fn();
+    render(SoloAdventureLibraryPanel, {
+      items,
+      hasMore: true,
+      onResume: vi.fn(),
+      onExportBackup: vi.fn().mockResolvedValue(undefined),
+      onDismissMissingSave: vi.fn(),
+      onRetryLibrary: vi.fn(),
+      onLoadMore,
+    });
+
+    const list = screen.getByTestId("solo-saved-adventures-list");
+    expect(list.querySelectorAll("li")).toHaveLength(20);
+    const loadMore = screen.getByTestId("solo-load-more-adventures");
+    await fireEvent.click(loadMore);
+    await waitFor(() => expect(list.querySelectorAll("li")).toHaveLength(40));
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    await fireEvent.click(loadMore);
+    await waitFor(() => expect(list.querySelectorAll("li")).toHaveLength(45));
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    await fireEvent.click(loadMore);
+    expect(onLoadMore).toHaveBeenCalledOnce();
   });
 });

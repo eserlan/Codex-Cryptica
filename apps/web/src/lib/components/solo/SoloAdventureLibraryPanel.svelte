@@ -2,31 +2,51 @@
   import type { SoloSessionIdentity } from "./solo-adventure-eligibility.js";
   import {
     formatSoloLastPlayed,
+    SOLO_LIBRARY_PAGE_SIZE,
     type SoloSavedAdventureItem,
   } from "./solo-adventure-saves.js";
 
   let {
     items,
     missingSave = null,
+    hasMore = false,
+    loadingMore = false,
     onResume,
     onExportBackup,
     onDismissMissingSave,
     onRetryLibrary,
+    onLoadMore,
   }: {
     items: SoloSavedAdventureItem[];
     missingSave?: SoloSessionIdentity | null;
+    hasMore?: boolean;
+    loadingMore?: boolean;
     onResume: (vaultId: string, sessionId: string) => void;
     onExportBackup: (vaultId: string, sessionId: string) => Promise<void>;
     onDismissMissingSave: () => void;
     onRetryLibrary: () => void;
+    onLoadMore?: () => void | Promise<void>;
   } = $props();
 
+  let visibleLimit = $state(SOLO_LIBRARY_PAGE_SIZE);
   let backingUpId = $state<string | null>(null);
   let backupNotice = $state<{
     sessionId: string;
     kind: "success" | "error";
     message: string;
   } | null>(null);
+
+  const visibleItems = $derived(items.slice(0, visibleLimit));
+  const hasHiddenLocal = $derived(items.length > visibleLimit);
+  const canShowMore = $derived(hasHiddenLocal || hasMore);
+
+  function handleShowMore(): void {
+    const hadHiddenLocal = hasHiddenLocal;
+    visibleLimit += SOLO_LIBRARY_PAGE_SIZE;
+    if (!hadHiddenLocal && hasMore) {
+      void onLoadMore?.();
+    }
+  }
 
   async function handleBackup(item: SoloSavedAdventureItem): Promise<void> {
     if (backingUpId) return;
@@ -165,10 +185,21 @@
         Saved on this device
       </h2>
       <ul class="space-y-3">
-        {#each items as item (`${item.vaultId}:${item.entry.id}`)}
+        {#each visibleItems as item (`${item.vaultId}:${item.entry.id}`)}
           {@render savedItemRow(item)}
         {/each}
       </ul>
+      {#if canShowMore}
+        <button
+          type="button"
+          class="inline-flex min-h-11 items-center justify-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+          data-testid="solo-load-more-adventures"
+          disabled={loadingMore}
+          onclick={handleShowMore}
+        >
+          {loadingMore ? "Loading…" : "Show more adventures"}
+        </button>
+      {/if}
     </section>
   {/if}
 

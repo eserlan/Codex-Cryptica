@@ -903,7 +903,14 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     const saved = await harness.repository.save(seeded.revision, withFailedOoc);
     expect(saved.ok).toBe(true);
 
-    const controller = harness.createController();
+    const saveStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: null,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    saveStore.registerSoloVault("vault-1");
+    const controller = harness.createController({ saveStore });
     expect(await controller.openSession("vault-1", withFailedOoc.id)).toBe(
       true,
     );
@@ -940,6 +947,7 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     const makeSaveStore = () =>
       new SoloAdventureSaveStore({
         storage,
+        durableIndex: null,
         repository: harness.repository,
         createVault,
         hasVault: async (id) => createdVaults.has(id),
@@ -1003,6 +1011,18 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     await cReload.boot();
     expect(cReload.capabilities.continueAdventure?.title).toBe(
       "Saltmere Harbor",
+    );
+    expect(cReload.savedAdventures.map((item) => item.vaultId)).not.toContain(
+      "workspace-main",
+    );
+    const indexBeforeWorkspace = saveStore.readIndex();
+    // Opening an unregistered workspace session must never enroll its vault in the solo library.
+    expect(await cReload.openSession("workspace-main", "ws-sess")).toBe(true);
+    await cReload.submitPlayAction("Inspect the citadel gate");
+    await cReload.closeSession();
+    expect(saveStore.readIndex().vaultIds).not.toContain("workspace-main");
+    expect(saveStore.readIndex().lastPlayed).toEqual(
+      indexBeforeWorkspace.lastPlayed,
     );
     expect(cReload.savedAdventures.map((item) => item.vaultId)).not.toContain(
       "workspace-main",
