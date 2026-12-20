@@ -1354,4 +1354,100 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     }
     await reloaded.destroy();
   });
+
+  it("preserves authorized packageProgress reveals while redacting unrevealed package secrets (#6105)", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      vaultId: "vault-pkg-rev",
+      sessionId: "sess-pkg-rev",
+    });
+    const revealedText = "The bell tower hides a bronze signal horn.";
+    const hiddenText = "The magistrate secretly funded the blockade.";
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-contract",
+      title: "Harbor Watch",
+      scenes: [],
+      encounters: [],
+      clues: [],
+      secrets: [
+        { id: "pkg-sec-rev", text: revealedText, visibility: "gm-only" },
+        { id: "pkg-sec-hid", text: hiddenText, visibility: "gm-only" },
+      ],
+    } as never;
+
+    const withPackageAnswers = parseAdventureSession({
+      ...seeded,
+      packageProgress: {
+        sceneId: "scene-1",
+        revealedSecretIds: ["pkg-sec-rev"],
+      },
+      visibleState: {
+        ...seeded.visibleState,
+        knownFacts: [
+          ...seeded.visibleState.knownFacts,
+          { id: "kf-pkg-rev", text: revealedText, source: "provisional" },
+          { id: "kf-pkg-hid", text: hiddenText, source: "provisional" },
+        ],
+      },
+      oocExchanges: [
+        {
+          id: "ooc-pkg-rev",
+          kind: "ooc",
+          question: "What is in the tower?",
+          answer: revealedText,
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:00:00.000Z",
+          updatedAt: "2026-12-20T05:00:00.000Z",
+        },
+        {
+          id: "ooc-pkg-hid",
+          kind: "ooc",
+          question: "Who funded the blockade?",
+          answer: hiddenText,
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:01:00.000Z",
+          updatedAt: "2026-12-20T05:01:00.000Z",
+        },
+      ],
+    });
+    const saved = await harness.repository.save(
+      withPackageAnswers.revision,
+      withPackageAnswers,
+    );
+    expect(saved.ok).toBe(true);
+
+    const saveStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: null,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    saveStore.registerSoloVault("vault-pkg-rev");
+    const controller = harness.createController({ saveStore });
+    vi.spyOn(controller.manager, "loadSourcePackage").mockResolvedValue(pkg);
+
+    expect(await controller.openSession("vault-pkg-rev", "sess-pkg-rev")).toBe(
+      true,
+    );
+    await vi.waitFor(() => expect(controller.sourcePackage).not.toBeNull());
+    expect(
+      controller.playerView?.oocExchanges.find((e) => e.id === "ooc-pkg-rev")
+        ?.answer,
+    ).toBe(revealedText);
+    expect(
+      controller.playerView?.oocExchanges.find((e) => e.id === "ooc-pkg-hid")
+        ?.answer,
+    ).toBe("I can't share hidden details about that.");
+    expect(controller.playerView?.factsHere.map((f) => f.id)).toContain(
+      "kf-pkg-rev",
+    );
+    expect(controller.playerView?.factsHere.map((f) => f.id)).not.toContain(
+      "kf-pkg-hid",
+    );
+
+    await controller.destroy();
+  });
 });

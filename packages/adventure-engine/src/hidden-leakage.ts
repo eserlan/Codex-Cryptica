@@ -14,6 +14,8 @@ import {
   constrainHiddenSecretVisibility,
 } from "./proposed-hidden-sources";
 import { proposedPackageSecretTexts } from "./package-leakage";
+import { createSubstringMatcher } from "./adventure-json/term-matcher";
+import { authorisedRevealedSecretIds } from "./package-secret-authorization";
 
 export function detectHiddenLeakage(
   sessionInput: AdventureSession,
@@ -148,6 +150,43 @@ function detectHiddenTextFields(
     }
   }
   return findings;
+}
+
+/**
+ * Compiles a reveal-aware hidden-text matcher once for repeated projection checks.
+ * Excludes secrets authorized via `hiddenState`, `packageProgress.revealedSecretIds`,
+ * or committed `turn.revealedSecretIds`.
+ */
+export function createHiddenTextMatcher(
+  sessionInput: AdventureSession,
+  options?: {
+    extraHiddenTexts?: Iterable<string>;
+    packageSecretTexts?: Readonly<Record<string, string>>;
+  },
+): (text: string) => boolean {
+  const session = ensureScenarioSecrets(sessionInput);
+  const revealedIds = authorisedRevealedSecretIds(
+    session,
+    undefined,
+    options?.packageSecretTexts,
+  );
+  const hiddenById = storedHiddenSources(session);
+  const needles = new Set<string>();
+  for (const secret of hiddenById.values()) {
+    if (secret.status !== "hidden" || revealedIds.has(secret.id)) continue;
+    const needle = normalize(secret.text);
+    if (needle.length >= 3) needles.add(needle);
+  }
+  for (const extra of options?.extraHiddenTexts ?? []) {
+    const needle = normalize(extra);
+    if (needle.length >= 3) needles.add(needle);
+  }
+  if (needles.size === 0) return () => false;
+  const matches = createSubstringMatcher(needles);
+  return (text: string) => {
+    const normalized = normalize(text);
+    return normalized.length >= 3 && matches(normalized);
+  };
 }
 
 export function revealedSecretIds(

@@ -261,6 +261,46 @@ export function createBoundaryMatcher(
   };
 }
 
+/** Builds a case-insensitive Aho-Corasick substring matcher with bounded trie memory. */
+export function createSubstringMatcher(
+  terms: Iterable<string>,
+): (text: string) => boolean {
+  const root = createNode(null);
+  const longTerms: string[] = [];
+  let hasTerm = false;
+  for (const rawTerm of terms) {
+    const term = rawTerm.toLowerCase();
+    if (!term) continue;
+    hasTerm = true;
+    if (term.length > MAX_TRIE_TERM_LENGTH) {
+      longTerms.push(term);
+    } else {
+      addTerm(root, term);
+    }
+  }
+  if (!hasTerm) return () => false;
+  assignFailureLinks(root);
+  return (rawText) => {
+    const text = rawText.toLowerCase();
+    if (hasSubstringMatch(root, text)) return true;
+    for (const term of longTerms) {
+      if (text.includes(term)) return true;
+    }
+    return false;
+  };
+}
+
+function hasSubstringMatch(root: Node, text: string): boolean {
+  if (root.c0 === undefined && root.next === undefined) return false;
+  let node = root;
+  for (const char of text) {
+    while (node !== root && !getChild(node, char)) node = node.fail ?? root;
+    node = getChild(node, char) ?? root;
+    if (node.length > 0 || node.dictFail !== null) return true;
+  }
+  return false;
+}
+
 function addTerm(root: Node, term: string): void {
   let node = root;
   for (const char of term) {

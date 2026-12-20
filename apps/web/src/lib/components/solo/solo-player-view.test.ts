@@ -504,4 +504,199 @@ describe("deriveSoloPlayerView (#6105)", () => {
     expect(afterText).not.toContain("Secret tunnel beneath the inn.");
     expect(afterText).not.toContain("guild master sold the bell");
   });
+
+  it("preserves authorized revealed package secrets in OOC answers and visible facts while blocking unrevealed ones", () => {
+    const base = makeEmergentSession();
+    const revealedText = "The lighthouse keeper forged the harbor charts.";
+    const hiddenText = "A sunken vault lies beneath the west pier.";
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-reveal",
+      title: "Harbor Mist",
+      scenes: [
+        {
+          id: "scene-1",
+          title: "Stone Quay Arrival",
+          summary: "Fog rolls in over the mooring posts.",
+          visibility: "player-visible",
+          fieldVisibility: { gmNotes: "gm-only" },
+          gmNotes: revealedText,
+        },
+      ],
+      encounters: [],
+      clues: [],
+      secrets: [
+        {
+          id: "sec-revealed",
+          text: revealedText,
+          visibility: "gm-only",
+        },
+        {
+          id: "sec-hidden",
+          text: hiddenText,
+          visibility: "gm-only",
+        },
+      ],
+    } as unknown as AdventureJsonV1;
+
+    const sessionWithAnswers: AdventureSession = {
+      ...base,
+      visibleState: {
+        ...base.visibleState,
+        knownFacts: [
+          ...base.visibleState.knownFacts,
+          { id: "kf-rev", text: revealedText, source: "provisional" },
+          { id: "kf-hid", text: hiddenText, source: "provisional" },
+        ],
+      },
+      oocExchanges: [
+        {
+          id: "ooc-rev",
+          kind: "ooc",
+          question: "Who forged the charts?",
+          answer: revealedText,
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:18:00.000Z",
+          updatedAt: "2026-12-20T05:18:00.000Z",
+        },
+        {
+          id: "ooc-hid",
+          kind: "ooc",
+          question: "What lies under the west pier?",
+          answer: hiddenText,
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:19:00.000Z",
+          updatedAt: "2026-12-20T05:19:00.000Z",
+        },
+      ],
+    };
+
+    // Before reveal: both secrets are blocked.
+    const before = deriveSoloPlayerView({
+      session: sessionWithAnswers,
+      sourcePackage: pkg,
+    });
+    expect(before.oocExchanges.find((e) => e.id === "ooc-rev")?.answer).toBe(
+      "I can't share hidden details about that.",
+    );
+    expect(before.oocExchanges.find((e) => e.id === "ooc-hid")?.answer).toBe(
+      "I can't share hidden details about that.",
+    );
+    expect(before.factsHere.map((f) => f.id)).not.toContain("kf-rev");
+    expect(before.factsHere.map((f) => f.id)).not.toContain("kf-hid");
+
+    // Authorized via packageProgress.revealedSecretIds.
+    const viaProgress = deriveSoloPlayerView({
+      session: {
+        ...sessionWithAnswers,
+        packageProgress: {
+          sceneId: "scene-1",
+          revealedSecretIds: ["sec-revealed"],
+        } as never,
+      },
+      sourcePackage: pkg,
+    });
+    expect(
+      viaProgress.oocExchanges.find((e) => e.id === "ooc-rev")?.answer,
+    ).toBe(revealedText);
+    expect(
+      viaProgress.oocExchanges.find((e) => e.id === "ooc-hid")?.answer,
+    ).toBe("I can't share hidden details about that.");
+    expect(viaProgress.factsHere.map((f) => f.id)).toContain("kf-rev");
+    expect(viaProgress.factsHere.map((f) => f.id)).not.toContain("kf-hid");
+
+    // Authorized via committed turn.revealedSecretIds without packageProgress.revealedSecretIds.
+    const viaTurn = deriveSoloPlayerView({
+      session: {
+        ...sessionWithAnswers,
+        turns: sessionWithAnswers.turns.map((turn, idx) =>
+          idx === 0 ? { ...turn, revealedSecretIds: ["sec-revealed"] } : turn,
+        ),
+      },
+      sourcePackage: pkg,
+    });
+    expect(viaTurn.oocExchanges.find((e) => e.id === "ooc-rev")?.answer).toBe(
+      revealedText,
+    );
+    expect(viaTurn.oocExchanges.find((e) => e.id === "ooc-hid")?.answer).toBe(
+      "I can't share hidden details about that.",
+    );
+    expect(viaTurn.factsHere.map((f) => f.id)).toContain("kf-rev");
+    expect(viaTurn.factsHere.map((f) => f.id)).not.toContain("kf-hid");
+  });
+
+  it("projects 500 turns with dense hidden state and package secrets within budget", () => {
+    const base = makeEmergentSession();
+    const turns = Array.from({ length: 500 }, (_, index) => ({
+      ...base.turns[0]!,
+      id: `turn-${index}`,
+      sequence: index + 1,
+      playerAction: `Inspect dock section ${index + 1}`,
+      narration: `Fog drifts across plank ${index + 1} as waves tap the quay pilings.`,
+    }));
+    const hiddenSecrets = Array.from({ length: 50 }, (_, index) => ({
+      id: `h-sec-${index}`,
+      text: `Confidential harbor plot alpha-${index}-xyz`,
+      status: "hidden" as const,
+    }));
+    const gmThreads = Array.from({ length: 50 }, (_, index) => ({
+      id: `h-gm-${index}`,
+      text: `Unrevealed syndicate thread beta-${index}-qrs`,
+      status: "hidden" as const,
+    }));
+    const pkgSecrets = Array.from({ length: 30 }, (_, index) => ({
+      id: `pkg-sec-${index}`,
+      text: `Package cipher phrase gamma-${index}-uvw`,
+      visibility: "gm-only",
+    }));
+    const revealedPhrase = pkgSecrets[0]!.text;
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-scale",
+      title: "Harbor Mist",
+      scenes: [],
+      encounters: [],
+      clues: [],
+      secrets: pkgSecrets,
+    } as unknown as AdventureJsonV1;
+
+    const largeSession: AdventureSession = {
+      ...base,
+      turns,
+      hiddenState: { secrets: hiddenSecrets, gmThreads },
+      packageProgress: {
+        sceneId: "scene-1",
+        revealedSecretIds: ["pkg-sec-0"],
+      } as never,
+      visibleState: {
+        ...base.visibleState,
+        knownFacts: [
+          ...base.visibleState.knownFacts,
+          { id: "kf-scale-rev", text: revealedPhrase, source: "provisional" },
+          {
+            id: "kf-scale-hid",
+            text: pkgSecrets[1]!.text,
+            source: "provisional",
+          },
+        ],
+      },
+    };
+
+    const start = performance.now();
+    const views = [0, 1, 2].map(() =>
+      deriveSoloPlayerView({
+        session: largeSession,
+        sourcePackage: pkg,
+      }),
+    );
+    const elapsedMs = performance.now() - start;
+    const lastView = views[2]!;
+
+    expect(views.every((view) => view.transcript.length === 500)).toBe(true);
+    expect(lastView.factsHere.map((f) => f.id)).toContain("kf-scale-rev");
+    expect(lastView.factsHere.map((f) => f.id)).not.toContain("kf-scale-hid");
+    expect(elapsedMs).toBeLessThan(500);
+  });
 });

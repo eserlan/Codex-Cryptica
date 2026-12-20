@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createBoundaryMatcher,
+  createSubstringMatcher,
   isFreeTextMatchableId,
 } from "../../src/adventure-json/term-matcher";
 
@@ -50,5 +51,21 @@ describe("createBoundaryMatcher", () => {
     } finally {
       String.prototype.toLocaleLowerCase = original;
     }
+  });
+});
+
+describe("createSubstringMatcher", () => {
+  it("matches case-insensitive substrings, handles empty terms, and supports terms > 256 chars", () => {
+    expect(createSubstringMatcher([])("anything")).toBe(false);
+
+    const longTerm = `long-secret-${"z".repeat(300)}`;
+    const matcher = createSubstringMatcher(["Hidden Dagger", longTerm]);
+
+    expect(matcher("She concealed the hidden dagger inside her cloak.")).toBe(
+      true,
+    );
+    expect(matcher("Prefixhidden daggerSuffix")).toBe(true);
+    expect(matcher(`Contains ${longTerm.toUpperCase()} verbatim`)).toBe(true);
+    expect(matcher("Only ordinary harbor chatter here.")).toBe(false);
   });
 });

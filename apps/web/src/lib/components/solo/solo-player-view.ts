@@ -1,6 +1,9 @@
 import {
+  authorisedRevealedSecretIds,
   buildAdventureRecap,
-  detectHiddenTextLeakage,
+  collectRevealedSecretTexts,
+  createHiddenTextMatcher,
+  createSubstringMatcher,
   formatWorldElapsedMinutes,
   isRecordFieldGmOnly,
   projectPlayerPackageProgress,
@@ -167,6 +170,10 @@ function isExplicitlyPlayerVisible(value: unknown): value is "player-visible" {
   return value === "player-visible";
 }
 
+function normalizePhrase(raw: string): string {
+  return raw.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
 function collectRecordFieldGmText(
   record: {
     visibility?: unknown;
@@ -178,7 +185,7 @@ function collectRecordFieldGmText(
 ): void {
   const push = (raw: unknown) => {
     if (typeof raw !== "string") return;
-    const norm = raw.trim().toLowerCase();
+    const norm = normalizePhrase(raw);
     if (norm.length >= MIN_PACKAGE_PHRASE_LEN) out.add(norm);
   };
   const visible = isExplicitlyPlayerVisible(record.visibility);
@@ -191,18 +198,34 @@ function collectRecordFieldGmText(
   }
 }
 
+function collectPackageSecretTexts(
+  pkg: AdventureJsonV1,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const secret of pkg.secrets ?? []) {
+    if (typeof secret.id === "string" && typeof secret.text === "string") {
+      out[secret.id] = secret.text;
+    }
+  }
+  return out;
+}
+
 function collectPackageSecretPhrases(
   secrets: AdventureJsonV1["secrets"],
+  revealedIds: ReadonlySet<string>,
   out: Set<string>,
 ): void {
   for (const secret of secrets ?? []) {
-    const raw = secret.text;
     if (
-      typeof raw === "string" &&
-      raw.trim().length >= MIN_PACKAGE_PHRASE_LEN
+      revealedIds.has(secret.id) ||
+      isExplicitlyPlayerVisible((secret as { visibility?: unknown }).visibility)
     ) {
-      out.add(raw.trim().toLowerCase());
+      continue;
     }
+    const raw = secret.text;
+    if (typeof raw !== "string") continue;
+    const norm = normalizePhrase(raw);
+    if (norm.length >= MIN_PACKAGE_PHRASE_LEN) out.add(norm);
   }
 }
 
@@ -222,10 +245,22 @@ function collectPackageRecordPhrases(
 
 function collectPackageGmOnlyPhrases(
   pkg: AdventureJsonV1 | null | undefined,
-): string[] {
-  if (!pkg) return [];
+  session: AdventureSession,
+): { phrases: string[]; packageSecretTexts: Record<string, string> } {
+  if (!pkg) return { phrases: [], packageSecretTexts: {} };
+  const packageSecretTexts = collectPackageSecretTexts(pkg);
+  const revealedIds = authorisedRevealedSecretIds(
+    session,
+    undefined,
+    packageSecretTexts,
+  );
+  const revealedTexts = collectRevealedSecretTexts(
+    revealedIds,
+    session,
+    packageSecretTexts,
+  );
   const phrases = new Set<string>();
-  collectPackageSecretPhrases(pkg.secrets, phrases);
+  collectPackageSecretPhrases(pkg.secrets, revealedIds, phrases);
   collectPackageRecordPhrases(pkg.clues ?? [], ["text"], phrases);
   collectPackageRecordPhrases(
     pkg.scenes ?? [],
@@ -237,21 +272,33 @@ function collectPackageGmOnlyPhrases(
     ["title", "summary"],
     phrases,
   );
-  return [...phrases];
+  for (const revealed of revealedTexts) {
+    phrases.delete(revealed);
+  }
+  return { phrases: [...phrases], packageSecretTexts };
 }
 
 function buildTextGuard(
   session: AdventureSession,
   sourcePackage: AdventureJsonV1 | null | undefined,
 ): TextGuard {
-  const packagePhrases = collectPackageGmOnlyPhrases(sourcePackage);
+  const { phrases, packageSecretTexts } = collectPackageGmOnlyPhrases(
+    sourcePackage,
+    session,
+  );
+  const matchesHidden = createHiddenTextMatcher(session, {
+    extraHiddenTexts: phrases,
+    packageSecretTexts,
+  });
+  const safeCache = new Map<string, boolean>();
   const isSafe = (value: string): boolean => {
     const trimmed = value.trim();
     if (!trimmed) return false;
-    if (detectHiddenTextLeakage(session, trimmed).length > 0) return false;
-    if (packagePhrases.length === 0) return true;
-    const lower = trimmed.toLowerCase();
-    return !packagePhrases.some((phrase) => lower.includes(phrase));
+    const cached = safeCache.get(trimmed);
+    if (cached !== undefined) return cached;
+    const safe = !matchesHidden(trimmed);
+    safeCache.set(trimmed, safe);
+    return safe;
   };
   return {
     isSafe,
@@ -260,6 +307,19 @@ function buildTextGuard(
       const trimmed = value.trim();
       return trimmed && isSafe(trimmed) ? trimmed : null;
     },
+  };
+}
+
+function createTokenMatcher(corpusLower: string): (term: string) => boolean {
+  const cache = new Map<string, boolean>();
+  return (term: string) => {
+    const norm = term.trim().toLowerCase();
+    if (!norm) return false;
+    const cached = cache.get(norm);
+    if (cached !== undefined) return cached;
+    const matched = mentionsToken(corpusLower, norm);
+    cache.set(norm, matched);
+    return matched;
   };
 }
 
@@ -345,7 +405,7 @@ function projectKnownPeople(
   session: AdventureSession,
   visibleFactIds: ReadonlySet<string>,
   activeCharsHere: readonly StateFact[],
-  corpusLower: string,
+  mentionsInCorpus: (term: string) => boolean,
   guard: TextGuard,
 ): SoloPlayerPerson[] {
   const activeIds = new Set(
@@ -362,14 +422,12 @@ function projectKnownPeople(
     const hasVisibleFact = person.linkedFactIds.some((id) =>
       visibleFactIds.has(id),
     );
-    const mentionedInPlay =
-      activeIds.has(person.id) || mentionsToken(corpusLower, name);
+    const mentionedInPlay = activeIds.has(person.id) || mentionsInCorpus(name);
     if (!hasVisibleFact && !mentionedInPlay) continue;
     const aliases = person.aliases
       .map((alias) => guard.safeText(alias))
       .filter(
-        (alias): alias is string =>
-          alias !== null && mentionsToken(corpusLower, alias),
+        (alias): alias is string => alias !== null && mentionsInCorpus(alias),
       );
     result.push({
       id: person.id,
@@ -386,7 +444,7 @@ function projectKnownPeople(
 
 function collectAllowedPlaceIds(
   session: AdventureSession,
-  corpusLower: string,
+  mentionsInCorpus: (term: string) => boolean,
 ): Set<string> {
   const allowed = new Set<string>();
   if (session.currentPlaceId) allowed.add(session.currentPlaceId);
@@ -399,7 +457,7 @@ function collectAllowedPlaceIds(
     if (fact.placeId) allowed.add(fact.placeId);
   }
   for (const place of session.places ?? []) {
-    if (mentionsToken(corpusLower, place.name)) allowed.add(place.id);
+    if (mentionsInCorpus(place.name)) allowed.add(place.id);
   }
   return allowed;
 }
@@ -407,7 +465,7 @@ function collectAllowedPlaceIds(
 function projectKnownPlaces(
   session: AdventureSession,
   allowedIds: ReadonlySet<string>,
-  corpusLower: string,
+  mentionsInCorpus: (term: string) => boolean,
   guard: TextGuard,
 ): SoloPlayerPlace[] {
   const places: SoloPlayerPlace[] = [];
@@ -419,8 +477,7 @@ function projectKnownPlaces(
     const aliases = (place.aliases ?? [])
       .map((alias) => guard.safeText(alias))
       .filter(
-        (alias): alias is string =>
-          alias !== null && mentionsToken(corpusLower, alias),
+        (alias): alias is string => alias !== null && mentionsInCorpus(alias),
       );
     places.push({
       id: place.id,
@@ -609,14 +666,14 @@ function addBlockedTerm(raw: unknown, out: Set<string>): void {
 function collectBlockedPlaceTerms(
   places: AdventureSession["places"],
   allowedPlaceIds: ReadonlySet<string>,
-  corpusLower: string,
+  mentionsInCorpus: (term: string) => boolean,
   out: Set<string>,
 ): void {
   for (const place of places ?? []) {
     const allowed = allowedPlaceIds.has(place.id);
     if (!allowed) addBlockedTerm(place.name, out);
     for (const alias of place.aliases ?? []) {
-      if (!allowed || !mentionsToken(corpusLower, alias)) {
+      if (!allowed || !mentionsInCorpus(alias)) {
         addBlockedTerm(alias, out);
       }
     }
@@ -625,12 +682,12 @@ function collectBlockedPlaceTerms(
 
 function collectBlockedPersonAliases(
   people: AdventureSession["people"],
-  corpusLower: string,
+  mentionsInCorpus: (term: string) => boolean,
   out: Set<string>,
 ): void {
   for (const person of people ?? []) {
     for (const alias of person.aliases ?? []) {
-      if (!mentionsToken(corpusLower, alias)) addBlockedTerm(alias, out);
+      if (!mentionsInCorpus(alias)) addBlockedTerm(alias, out);
     }
   }
 }
@@ -651,44 +708,45 @@ function collectBlockedFactNames(
 function collectBlockedTerms(
   session: AdventureSession,
   allowedPlaceIds: ReadonlySet<string>,
-  corpusLower: string,
+  mentionsInCorpus: (term: string) => boolean,
 ): string[] {
   const blocked = new Set<string>();
   collectBlockedPlaceTerms(
     session.places,
     allowedPlaceIds,
-    corpusLower,
+    mentionsInCorpus,
     blocked,
   );
-  collectBlockedPersonAliases(session.people, corpusLower, blocked);
+  collectBlockedPersonAliases(session.people, mentionsInCorpus, blocked);
   collectBlockedFactNames(session.provisionalFacts, blocked);
   return [...blocked];
 }
 
 function isArtworkTextSafe(
   value: unknown,
-  blockedTerms: readonly string[],
+  matchesBlockedTerm: (text: string) => boolean,
   guard: TextGuard,
 ): string | null {
   const safe = guard.safeText(value);
   if (!safe) return null;
-  const lower = safe.toLowerCase();
-  return blockedTerms.some((term) => lower.includes(term)) ? null : safe;
+  return matchesBlockedTerm(safe) ? null : safe;
 }
 
 function sanitizeArtworkSelection(
   selection: SoloPlayerArtworkSelection,
   safeName: string,
-  blockedTerms: readonly string[],
+  matchesBlockedTerm: (text: string) => boolean,
   guard: TextGuard,
 ): SoloPlayerArtworkSelection {
   const raw = selection as Record<string, unknown>;
-  const safeAlt = isArtworkTextSafe(raw.alt, blockedTerms, guard) ?? safeName;
+  const safeAlt =
+    isArtworkTextSafe(raw.alt, matchesBlockedTerm, guard) ?? safeName;
   const cleaned: Record<string, unknown> = { ...raw, alt: safeAlt };
   // Never pass unvetted freeform entity descriptions into solo artwork metadata.
   delete cleaned.description;
   if ("name" in raw) {
-    cleaned.name = isArtworkTextSafe(raw.name, blockedTerms, guard) ?? safeName;
+    cleaned.name =
+      isArtworkTextSafe(raw.name, matchesBlockedTerm, guard) ?? safeName;
   }
   return cleaned as SoloPlayerArtworkSelection;
 }
@@ -710,7 +768,7 @@ function projectCharacterArtworkList(
   kind: "npc" | "monster",
   allowedCharacterNames: ReadonlySet<string>,
   turnCorpusLower: string,
-  blockedTerms: readonly string[],
+  matchesBlockedTerm: (text: string) => boolean,
   guard: TextGuard,
 ): SoloPlayerArtworkItem[] {
   const out: SoloPlayerArtworkItem[] = [];
@@ -721,13 +779,13 @@ function projectCharacterArtworkList(
     const selection = sanitizeArtworkSelection(
       entry.selection,
       name,
-      blockedTerms,
+      matchesBlockedTerm,
       guard,
     );
     const alt =
       isArtworkTextSafe(
         (selection as { alt?: unknown }).alt,
-        blockedTerms,
+        matchesBlockedTerm,
         guard,
       ) ?? name;
     out.push({ id: entry.id, kind, name, alt, title: name, selection });
@@ -767,7 +825,7 @@ function projectLocationArtwork(
   reveal: TurnArtworkReveal["location"],
   allowedPlaces: ReadonlySet<string>,
   turnCorpusLower: string,
-  blockedTerms: readonly string[],
+  matchesBlockedTerm: (text: string) => boolean,
   guard: TextGuard,
 ): SoloPlayerArtworkItem | undefined {
   if (!reveal) return undefined;
@@ -778,13 +836,13 @@ function projectLocationArtwork(
   const selection = sanitizeArtworkSelection(
     reveal.selection,
     placeName,
-    blockedTerms,
+    matchesBlockedTerm,
     guard,
   );
   const alt =
     isArtworkTextSafe(
       (selection as { alt?: unknown }).alt,
-      blockedTerms,
+      matchesBlockedTerm,
       guard,
     ) ?? placeName;
   return {
@@ -802,7 +860,7 @@ function projectTurnArtwork(
   reveal: TurnArtworkReveal,
   turn: CommittedAdventureTurn,
   allowed: { places: ReadonlySet<string>; people: ReadonlySet<string> },
-  blockedTerms: readonly string[],
+  matchesBlockedTerm: (text: string) => boolean,
   guard: TextGuard,
 ): SoloPlayerTurnArtwork | null {
   const turnCorpusLower =
@@ -812,7 +870,7 @@ function projectTurnArtwork(
     reveal.location,
     allowed.places,
     turnCorpusLower,
-    blockedTerms,
+    matchesBlockedTerm,
     guard,
   );
   const npcs = projectCharacterArtworkList(
@@ -820,7 +878,7 @@ function projectTurnArtwork(
     "npc",
     allowed.people,
     turnCorpusLower,
-    blockedTerms,
+    matchesBlockedTerm,
     guard,
   );
   const monsters = projectCharacterArtworkList(
@@ -828,7 +886,7 @@ function projectTurnArtwork(
     "monster",
     allowed.people,
     turnCorpusLower,
-    blockedTerms,
+    matchesBlockedTerm,
     guard,
   );
   if (!location && npcs.length === 0 && monsters.length === 0) return null;
@@ -840,7 +898,7 @@ function projectArtworkByTurn(
   artworkReveals: ReadonlyMap<number, TurnArtworkReveal> | null | undefined,
   knownPeople: readonly SoloPlayerPerson[],
   knownPlaces: readonly SoloPlayerPlace[],
-  blockedTerms: readonly string[],
+  matchesBlockedTerm: (text: string) => boolean,
   guard: TextGuard,
 ): Record<number, SoloPlayerTurnArtwork> {
   const output: Record<number, SoloPlayerTurnArtwork> = {};
@@ -855,7 +913,7 @@ function projectArtworkByTurn(
       reveal,
       turn,
       allowed,
-      blockedTerms,
+      matchesBlockedTerm,
       guard,
     );
     if (projected) output[sequence] = projected;
@@ -942,25 +1000,27 @@ export function deriveSoloPlayerView(
   const provisionalFacts = projectProvisionalFacts(session, guard);
   const visibleFactIds = new Set(provisionalFacts.map((fact) => fact.id));
   const corpusLower = buildCommittedCorpus(session, provisionalFacts, guard);
+  const mentionsInCorpus = createTokenMatcher(corpusLower);
   const knownPeople = projectKnownPeople(
     session,
     visibleFactIds,
     recap.activeCharacters,
-    corpusLower,
+    mentionsInCorpus,
     guard,
   );
-  const allowedPlaceIds = collectAllowedPlaceIds(session, corpusLower);
+  const allowedPlaceIds = collectAllowedPlaceIds(session, mentionsInCorpus);
   const knownPlaces = projectKnownPlaces(
     session,
     allowedPlaceIds,
-    corpusLower,
+    mentionsInCorpus,
     guard,
   );
   const blockedTerms = collectBlockedTerms(
     session,
     allowedPlaceIds,
-    corpusLower,
+    mentionsInCorpus,
   );
+  const matchesBlockedTerm = createSubstringMatcher(blockedTerms);
 
   const headerTitle = guard.safeText(session.title) ?? DEFAULT_HEADER_TITLE;
   const location = guard.safeText(
@@ -1000,7 +1060,7 @@ export function deriveSoloPlayerView(
       artworkReveals,
       knownPeople,
       knownPlaces,
-      blockedTerms,
+      matchesBlockedTerm,
       guard,
     ),
     completion: projectCompletion(session, guard),
