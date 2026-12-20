@@ -58,6 +58,15 @@ import {
   deriveSoloPlayerView,
   type SoloPlayerView,
 } from "./solo-player-view.js";
+import {
+  buildSoloSurpriseSeed,
+  createDefaultSoloStartDraft,
+  resolveSoloCustomStart,
+  SOLO_READY_CHARACTERS,
+  type SoloResolvedStartSeed,
+  type SoloStartDraft,
+  type SoloStartLoadingPreview,
+} from "./solo-adventure-start.js";
 import type {
   SoloAdventureCapabilities,
   SoloAdventureShellStatus,
@@ -360,6 +369,11 @@ export class SoloAdventureSessionController {
     entry: AdventureArchiveEntry;
   } | null>(null);
   sourcePackage = $state.raw<AdventureJsonV1 | null>(null);
+  startDraft = $state<SoloStartDraft>(createDefaultSoloStartDraft());
+  startViewOpen = $state(false);
+  starting = $state(false);
+  startError = $state<string | null>(null);
+  startLoadingPreview = $state<SoloStartLoadingPreview | null>(null);
 
   private readonly derivedPlayerView = $derived.by<SoloPlayerView | null>(
     () => {
@@ -389,6 +403,16 @@ export class SoloAdventureSessionController {
   private lastSaveError: unknown = null;
   private lastBootOptions: SoloAdventureBootOptions = {};
   private destroyPromise: Promise<void> | null = null;
+  private startInFlight: Promise<boolean> | null = null;
+  private startToken = 0;
+  private activeStartSeed: SoloResolvedStartSeed | null = null;
+  private storageBootstrapped = false;
+  private pendingOpening: {
+    draftKey: string;
+    vaultId: string;
+    sessionId: string;
+    seed: SoloResolvedStartSeed;
+  } | null = null;
 
   constructor(deps: SoloAdventureSessionControllerDeps = {}) {
     this.repository = deps.repository ?? adventureSessionRepository;
@@ -467,15 +491,29 @@ export class SoloAdventureSessionController {
   }
 
   get capabilities(): SoloAdventureCapabilities {
+    if (this.isGuest()) return {};
     const active = this.activeEntry;
-    if (!active) return {};
     return {
-      continueAdventure: {
+      ...(active
+        ? {
+            continueAdventure: {
+              available: true,
+              title: active.entry.title,
+              location: active.entry.lastLocation,
+              onSelect: () => {
+                void this.openSession(active.vaultId, active.entry.id);
+              },
+            },
+          }
+        : {}),
+      startNew: {
         available: true,
-        title: active.entry.title,
-        location: active.entry.lastLocation,
+        onSelect: () => this.openStartForm(),
+      },
+      surpriseMe: {
+        available: true,
         onSelect: () => {
-          void this.openSession(active.vaultId, active.entry.id);
+          void this.startSurpriseAdventure();
         },
       },
     };
@@ -628,6 +666,7 @@ export class SoloAdventureSessionController {
   private async tryBootstrapStorage(hasTarget: boolean): Promise<boolean> {
     try {
       await this.bootstrapStorage(hasTarget);
+      this.storageBootstrapped = true;
       return true;
     } catch {
       if (this.disposed) return false;
@@ -981,6 +1020,275 @@ export class SoloAdventureSessionController {
     }
   }
 
+  openStartForm(): void {
+    if (this.disposed || this.isGuest()) return;
+    this.startViewOpen = true;
+    this.startError = null;
+    this.recovery = null;
+  }
+
+  closeStartForm(): void {
+    if (this.starting) this.cancelStart();
+    this.startViewOpen = false;
+    this.startError = null;
+  }
+
+  selectCharacterPreset(presetId: string | null): void {
+    this.startDraft.characterPresetId = presetId;
+    if (!presetId) return;
+    const preset = SOLO_READY_CHARACTERS.find((item) => item.id === presetId);
+    if (!preset) return;
+    this.startDraft.characterName = preset.name;
+    this.startDraft.characterNotes = preset.description;
+  }
+
+  async startCustomAdventure(): Promise<boolean> {
+    if (this.startInFlight) return this.startInFlight;
+    const resolved = resolveSoloCustomStart(this.startDraft);
+    if (!resolved.ok) {
+      this.startError = resolved.message;
+      return false;
+    }
+    return this.runStartFlow(resolved.seed);
+  }
+
+  private resolveSurpriseSeed(
+    options?: Parameters<typeof buildSoloSurpriseSeed>[0],
+  ): SoloResolvedStartSeed {
+    if (!options && this.pendingOpening?.seed.scenarioSeed) {
+      return this.pendingOpening.seed;
+    }
+    return buildSoloSurpriseSeed({
+      themeId: options?.themeId ?? this.startDraft.themeId,
+      rulesId: options?.rulesId ?? this.startDraft.rulesId,
+      ...options,
+    });
+  }
+
+  async startSurpriseAdventure(
+    options?: Parameters<typeof buildSoloSurpriseSeed>[0],
+  ): Promise<boolean> {
+    if (this.startInFlight) return this.startInFlight;
+    if (!this.isGuest()) this.startViewOpen = true;
+    return this.runStartFlow(this.resolveSurpriseSeed(options));
+  }
+
+  cancelStart(): void {
+    const activeSeed = this.activeStartSeed;
+    const session = this.manager.session;
+    if (
+      activeSeed &&
+      session &&
+      this.boundVaultId === session.vaultId &&
+      session.turns.length === 0
+    ) {
+      this.pendingOpening = {
+        draftKey: activeSeed.draftKey,
+        vaultId: session.vaultId,
+        sessionId: session.id,
+        seed: activeSeed,
+      };
+    }
+    this.startToken += 1;
+    this.startInFlight = null;
+    this.activeStartSeed = null;
+    this.manager.cancel();
+    this.starting = false;
+    this.startLoadingPreview = null;
+    this.startError =
+      "Opening cancelled. Your setup is still here when you're ready.";
+  }
+
+  private isStartCancelled(token: number): boolean {
+    return this.disposed || token !== this.startToken;
+  }
+
+  private async applySeedDicePresets(
+    seed: SoloResolvedStartSeed,
+  ): Promise<void> {
+    for (const preset of seed.dicePresets) {
+      await this.manager
+        .addDicePreset(preset.label, preset.expression)
+        .catch(() => {});
+    }
+  }
+
+  private isActiveOpenPending(vaultId: string, sessionId: string): boolean {
+    const current = this.manager.session;
+    return (
+      this.matchesOpenedSession(vaultId, sessionId) &&
+      current?.status === "active" &&
+      !this.manager.readOnly &&
+      current.turns.length === 0
+    );
+  }
+
+  private async reopenOrDiscardStoredPending(pending: {
+    vaultId: string;
+    sessionId: string;
+  }): Promise<{ vaultId: string; sessionId: string } | null> {
+    const loaded = await this.repository
+      .load(pending.vaultId, pending.sessionId)
+      .catch(() => null);
+    if (loaded?.condition !== "normal" || loaded.session.turns.length > 0) {
+      return null;
+    }
+    if (loaded.session.status === "active") {
+      this.boundVaultId = pending.vaultId;
+      await this.manager.open(pending.vaultId, pending.sessionId);
+      await this.manager.retryOpening();
+      return { vaultId: pending.vaultId, sessionId: pending.sessionId };
+    }
+    if (loaded.session.status === "archived") {
+      await this.repository
+        .deleteArchived(
+          pending.vaultId,
+          pending.sessionId,
+          loaded.session.revision,
+        )
+        .catch(() => {});
+    }
+    return null;
+  }
+
+  private async tryReusePendingOpening(
+    seed: SoloResolvedStartSeed,
+  ): Promise<{ vaultId: string; sessionId: string } | null> {
+    const pending = this.pendingOpening;
+    if (!pending || pending.draftKey !== seed.draftKey) return null;
+    if (this.isActiveOpenPending(pending.vaultId, pending.sessionId)) {
+      await this.manager.retryOpening();
+      return { vaultId: pending.vaultId, sessionId: pending.sessionId };
+    }
+    return this.reopenOrDiscardStoredPending(pending);
+  }
+
+  private async ensurePendingSession(
+    seed: SoloResolvedStartSeed,
+  ): Promise<{ vaultId: string; sessionId: string }> {
+    const reused = await this.tryReusePendingOpening(seed);
+    if (reused) return reused;
+    if (!this.storageBootstrapped) {
+      await this.bootstrapStorage(true);
+      this.storageBootstrapped = true;
+    }
+    const vaultId = await this.saveStore.provisionCampaignVault({
+      title: seed.title,
+      draftKey: seed.draftKey,
+    });
+    this.boundVaultId = vaultId;
+    const created = await this.manager.start({
+      vaultId,
+      title: seed.title,
+      premise: seed.premise,
+      playerCharacter: seed.playerCharacter,
+      ...(seed.scenarioSeed ? { scenarioSeed: seed.scenarioSeed } : {}),
+    });
+    this.pendingOpening = {
+      draftKey: seed.draftKey,
+      vaultId,
+      sessionId: created.id,
+      seed,
+    };
+    return { vaultId, sessionId: created.id };
+  }
+
+  private async finalizeCommittedOpening(
+    seed: SoloResolvedStartSeed,
+    vaultId: string,
+    session: NonNullable<AdventureManager["session"]>,
+  ): Promise<true> {
+    await this.applySeedDicePresets(seed);
+    this.saveStore.markCampaignCommitted(
+      vaultId,
+      session.id,
+      session.updatedAt,
+    );
+    this.pendingOpening = null;
+    this.activeStartSeed = null;
+    this.startViewOpen = false;
+    this.startLoadingPreview = null;
+    this.startError = null;
+    this.recovery = null;
+    this.startDraft = createDefaultSoloStartDraft();
+    this.activeSessionKey = sessionKey(vaultId, session.id);
+    this.status = "playing";
+    return true;
+  }
+
+  private hasCommittedOpening(
+    session: AdventureManager["session"],
+  ): session is NonNullable<AdventureManager["session"]> {
+    return Boolean(
+      session && (session.turns.length > 0 || session.pendingRoll),
+    );
+  }
+
+  private async cleanupCancelledStart(): Promise<void> {
+    const shouldClose =
+      !this.startInFlight &&
+      this.manager.session &&
+      this.manager.session.turns.length === 0;
+    if (shouldClose) await this.manager.close().catch(() => {});
+  }
+
+  private async executeStartFlow(
+    seed: SoloResolvedStartSeed,
+    token: number,
+  ): Promise<boolean> {
+    try {
+      const { vaultId } = await this.ensurePendingSession(seed);
+      if (this.isStartCancelled(token)) {
+        await this.cleanupCancelledStart();
+        return false;
+      }
+      const current = this.manager.session;
+      if (this.hasCommittedOpening(current)) {
+        return this.finalizeCommittedOpening(seed, vaultId, current);
+      }
+      this.recovery = this.classifyFailure(
+        "opening",
+        this.manager.errorMessage,
+      );
+      return false;
+    } catch (cause) {
+      if (this.isStartCancelled(token)) return false;
+      this.lastProviderError = cause;
+      this.recovery = this.classifyFailure(
+        "opening",
+        cause instanceof Error ? cause.message : null,
+      );
+      return false;
+    } finally {
+      if (token === this.startToken) {
+        this.starting = false;
+        this.startLoadingPreview = null;
+      }
+    }
+  }
+
+  private runStartFlow(seed: SoloResolvedStartSeed): Promise<boolean> {
+    if (this.startInFlight) return this.startInFlight;
+    if (this.disposed || this.isGuest()) return Promise.resolve(false);
+    if (!this.checkActionEligibility("opening")) return Promise.resolve(false);
+
+    const token = ++this.startToken;
+    this.starting = true;
+    this.startError = null;
+    this.recovery = null;
+    this.lastProviderError = null;
+    this.lastSaveError = null;
+    this.startLoadingPreview = seed.loadingPreview;
+
+    const task = this.executeStartFlow(seed, token).finally(() => {
+      if (this.startInFlight === task) this.startInFlight = null;
+      if (token === this.startToken) this.activeStartSeed = null;
+    });
+    this.activeStartSeed = seed;
+    this.startInFlight = task;
+    return task;
+  }
+
   async retryRecovery(): Promise<void> {
     const current = this.effectiveRecovery;
     if (!current) return;
@@ -993,6 +1301,14 @@ export class SoloAdventureSessionController {
       return;
     }
     if (current.target === "opening") {
+      if (this.startViewOpen && this.pendingOpening) {
+        await this.runStartFlow(this.pendingOpening.seed);
+        return;
+      }
+      if (this.startViewOpen) {
+        await this.startCustomAdventure();
+        return;
+      }
       await this.retryOpening();
       return;
     }
@@ -1024,6 +1340,7 @@ export class SoloAdventureSessionController {
     if (this.destroyPromise) return this.destroyPromise;
     this.disposed = true;
     this.openRequest += 1;
+    this.startToken += 1;
     this.sourcePackage = null;
     const key = this.manager.session
       ? sessionKey(this.manager.session.vaultId, this.manager.session.id)

@@ -19,6 +19,9 @@
     activeTitle = "Solo adventure",
     activeView,
     libraryFooter,
+    showStartForm = false,
+    startView,
+    onCloseStartForm,
     onExitSession,
   }: {
     status?: SoloAdventureShellStatus;
@@ -31,6 +34,9 @@
     activeTitle?: string;
     activeView?: Snippet<[{ onExit: () => Promise<void> }]>;
     libraryFooter?: Snippet;
+    showStartForm?: boolean;
+    startView?: Snippet;
+    onCloseStartForm?: () => void;
     onExitSession?: () => void | Promise<void>;
   } = $props();
 
@@ -289,10 +295,45 @@
   </main>
 {/snippet}
 
+{#snippet startShell()}
+  <header
+    class="flex shrink-0 items-center gap-3 border-b border-theme-border bg-theme-surface px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:px-4"
+    data-testid="solo-start-header"
+  >
+    <button
+      type="button"
+      class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-3 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      data-testid="solo-start-back"
+      onclick={() => onCloseStartForm?.()}
+    >
+      <span
+        aria-hidden="true"
+        class="icon-[lucide--arrow-left] h-4 w-4 shrink-0"
+      ></span>
+      <span>Solo library</span>
+    </button>
+    <h1
+      class="font-header min-w-0 flex-1 truncate text-base font-bold text-theme-text sm:text-lg"
+    >
+      Start a new adventure
+    </h1>
+  </header>
+  <main
+    id="solo-adventure-main"
+    tabindex="-1"
+    bind:this={mainElement}
+    class="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-6 focus:outline-none sm:py-10"
+  >
+    {@render startView?.()}
+  </main>
+{/snippet}
+
 {#if isGuest}
   {@render guestNotice()}
 {:else if status === "playing"}
   {@render activeShell()}
+{:else if showStartForm && startView}
+  {@render startShell()}
 {:else}
   {@render libraryHeader()}
   {@render libraryBody()}
