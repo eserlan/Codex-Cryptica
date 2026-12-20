@@ -101,6 +101,18 @@ describe("withPremiseText", () => {
     expect(out.midpoint).toEqual(base.midpoint);
   });
 
+  it("does not count an action the shape's midpoint cannot use", () => {
+    const base = buildSkeleton("clue-web", "short-arc", seeded(7), {
+      locations: 4,
+    });
+    const model = modelReply();
+    model.conclusions = model.conclusions.map((k) => ({ ...k, statement: "" }));
+    model.climax.objectiveNeeds = "";
+    const out = withPremiseText(base, model, profile);
+    expect(out.premiseText).toBe(false);
+    expect(out.skeleton).toEqual(base);
+  });
+
   it("reports no premise text when the model wrote none", () => {
     const base = built();
     const model = modelReply();

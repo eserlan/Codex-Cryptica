@@ -40,8 +40,12 @@ export function withPremiseText(
     .slice(0, built.conclusions.length)
     .map((k) => k.statement.trim());
   const needs = model.climax.objectiveNeeds.trim();
+  // The model's action is used only where the code's midpoint is an action.
   const { trigger } = model.midpoint;
-  const action = trigger.kind === "action" ? trigger.ref.trim() : "";
+  const action =
+    built.midpoint.trigger.kind === "action" && trigger.kind === "action"
+      ? trigger.ref.trim()
+      : "";
   if (!statements.some(Boolean) && !needs && !action) {
     return { skeleton: built, premiseText: false };
   }
@@ -51,10 +55,9 @@ export function withPremiseText(
       ...k,
       statement: statements[i] || k.statement,
     })),
-    midpoint:
-      built.midpoint.trigger.kind === "action" && action
-        ? { trigger: { kind: "action", ref: action } }
-        : built.midpoint,
+    midpoint: action
+      ? { trigger: { kind: "action", ref: action } }
+      : built.midpoint,
     climax: {
       ...built.climax,
       objectiveNeeds: needs || built.climax.objectiveNeeds,
