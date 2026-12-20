@@ -54,6 +54,7 @@ import {
   type SoloRecoveryTarget,
   type SoloSessionIdentity,
 } from "./solo-adventure-eligibility.js";
+import type { TurnArtworkReveal } from "#lib/services/adventure/artwork/turn-artwork-reveals.js";
 import {
   deriveSoloPlayerView,
   type SoloPlayerView,
@@ -350,6 +351,22 @@ function resolveControllerConfig(
   };
 }
 
+/** Shared handler bindings for `SoloAdventureRecovery` across solo surfaces. */
+export function buildSoloRecoveryHandlers(
+  controller: SoloAdventureSessionController,
+) {
+  return {
+    onEnableAi: () => controller.enableAi(),
+    onSaveApiKey: (key: string) => controller.saveApiKey(key),
+    onUseSharedAi: () => controller.useSharedAi(),
+    onRetry: () => controller.retryRecovery(),
+    onReload: async () => {
+      await controller.reloadPreservingDraft();
+    },
+    onDismiss: () => controller.dismissRecovery(),
+  };
+}
+
 /**
  * Binds the dedicated solo adventure view to `AdventureManager` and
  * `AdventureSessionRepository`, keeping manual `soloSessionStore` completely
@@ -457,6 +474,21 @@ export class SoloAdventureSessionController {
 
   get playerView(): SoloPlayerView | null {
     return this.derivedPlayerView;
+  }
+
+  projectPlayerView(
+    artworkReveals?: ReadonlyMap<number, TurnArtworkReveal> | null,
+  ): SoloPlayerView | null {
+    const session = this.manager.session;
+    if (!session) return null;
+    if (!artworkReveals || artworkReveals.size === 0) {
+      return this.derivedPlayerView;
+    }
+    return deriveSoloPlayerView({
+      session,
+      sourcePackage: this.sourcePackage,
+      artworkReveals,
+    });
   }
 
   get activeTitle() {

@@ -1,0 +1,328 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import { MAX_TEXT_CHARS } from "@codex/adventure-engine";
+  import {
+    buildSoloRecoveryHandlers,
+    type SoloAdventureSessionController,
+  } from "./solo-adventure-session.svelte.js";
+  import SoloAdventureRecovery from "./SoloAdventureRecovery.svelte";
+  import SoloAdventureSuggestions from "./SoloAdventureSuggestions.svelte";
+
+  let {
+    controller,
+    phone,
+    keyboardOpen,
+    suggestions,
+    overlayHost,
+    status = "active",
+  }: {
+    controller: SoloAdventureSessionController;
+    phone: boolean;
+    keyboardOpen: boolean;
+    suggestions: readonly string[];
+    overlayHost?: HTMLElement;
+    status?: string;
+  } = $props();
+
+  let textarea = $state<HTMLTextAreaElement>();
+  let typing = $state(false);
+  let retryingControl = $state(false);
+  let controlMessage = $state<string | null>(null);
+
+  const manager = $derived(controller.manager);
+  const isOocMode = $derived(manager.composerMode === "ooc");
+  const activeDraft = $derived(isOocMode ? manager.oocDraft : manager.draft);
+  const busy = $derived(
+    manager.phase === "generating" ||
+      Boolean(manager.oocGenerating) ||
+      Boolean(manager.rollMutationPending),
+  );
+  const awaitingOpening = $derived(
+    Boolean(
+      manager.session &&
+      manager.session.turns.length === 0 &&
+      !manager.session.pendingRoll,
+    ),
+  );
+  const playBlockedByRoll = $derived(
+    manager.phase === "awaiting-roll" || manager.phase === "ready-to-resolve",
+  );
+  const inputDisabled = $derived(
+    manager.readOnly ||
+      busy ||
+      awaitingOpening ||
+      (!isOocMode && playBlockedByRoll),
+  );
+  const suggestionsVisible = $derived(
+    !isOocMode &&
+      !busy &&
+      !awaitingOpening &&
+      !playBlockedByRoll &&
+      !manager.readOnly &&
+      !(phone && (keyboardOpen || typing)),
+  );
+  const recovery = $derived(controller.effectiveRecovery);
+  const recoveryHandlers = $derived(buildSoloRecoveryHandlers(controller));
+
+  function resizeTextarea(el: HTMLTextAreaElement, minHeight: number): void {
+    el.style.height = "auto";
+    const limit = Math.max(
+      minHeight,
+      Math.min(
+        192,
+        (window.visualViewport?.height ?? window.innerHeight ?? 800) * 0.3,
+      ),
+    );
+    const nextHeight = Math.min(el.scrollHeight, limit);
+    el.style.height = `${Math.max(minHeight, nextHeight)}px`;
+    el.style.overflowY = el.scrollHeight > limit ? "auto" : "hidden";
+  }
+
+  $effect(() => {
+    const _content = activeDraft;
+    const minHeight = phone ? 50 : 44;
+    if (!textarea) return;
+    void tick().then(() => {
+      if (textarea) resizeTextarea(textarea, minHeight);
+    });
+  });
+
+  function selectMode(mode: "play" | "ooc"): void {
+    manager.setComposerMode(mode);
+    void tick().then(() => textarea?.focus());
+  }
+
+  function updateDraft(value: string): void {
+    if (isOocMode) {
+      manager.oocDraft = value;
+    } else {
+      manager.draft = value;
+    }
+  }
+
+  function submitActiveDraft(): void {
+    if (inputDisabled || !activeDraft.trim()) return;
+    if (isOocMode) {
+      void controller.submitAskGm(activeDraft);
+    } else {
+      void controller.submitPlayAction(activeDraft);
+    }
+  }
+
+  function handleSubmit(event: SubmitEvent): void {
+    event.preventDefault();
+    submitActiveDraft();
+  }
+
+  async function handleTakeControl(): Promise<void> {
+    if (retryingControl) return;
+    retryingControl = true;
+    controlMessage = null;
+    try {
+      const took = await controller.tryTakeControl();
+      if (!took) {
+        controlMessage =
+          "This adventure is still open in another tab. Leave it there and try again.";
+      }
+    } catch {
+      controlMessage =
+        "Unable to take control right now. Your progress is saved.";
+    } finally {
+      retryingControl = false;
+    }
+  }
+
+  function modeButtonClass(selected: boolean): string {
+    return selected
+      ? "inline-flex min-h-11 items-center gap-1.5 rounded-md bg-theme-primary px-3 py-2 text-sm font-bold text-theme-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+      : "inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary";
+  }
+</script>
+
+{#snippet concurrentControlBanner()}
+  <section
+    class="space-y-2 rounded-xl border border-theme-border bg-theme-bg p-3 text-sm text-theme-text"
+    role="status"
+    data-testid="solo-concurrent-control"
+  >
+    <p>
+      Another tab is controlling this adventure. Leave it there or close that
+      tab, then try again here. Your progress is saved.
+    </p>
+    <button
+      type="button"
+      class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-surface px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+      data-testid="solo-take-control"
+      disabled={retryingControl}
+      onclick={() => void handleTakeControl()}
+    >
+      {retryingControl ? "Checking…" : "Try to take control"}
+    </button>
+    {#if controlMessage}
+      <p class="text-sm text-theme-text">{controlMessage}</p>
+    {/if}
+  </section>
+{/snippet}
+
+{#snippet modeRow()}
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div
+      class="inline-flex items-center gap-1 rounded-lg border border-theme-text/75 bg-theme-bg p-0.5"
+      role="group"
+      aria-label="Composer mode"
+    >
+      <button
+        type="button"
+        class={modeButtonClass(!isOocMode)}
+        aria-pressed={!isOocMode}
+        data-testid="solo-mode-play"
+        disabled={busy}
+        onclick={() => selectMode("play")}
+      >
+        <span aria-hidden="true" class="icon-[lucide--swords] h-4 w-4"></span>
+        <span>Play</span>
+      </button>
+      <button
+        type="button"
+        class={modeButtonClass(isOocMode)}
+        aria-pressed={isOocMode}
+        data-testid="solo-mode-ooc"
+        disabled={busy}
+        onclick={() => selectMode("ooc")}
+      >
+        <span
+          aria-hidden="true"
+          class="icon-[lucide--message-circle-question] h-4 w-4"
+        ></span>
+        <span>Ask GM</span>
+      </button>
+    </div>
+
+    {#if busy && !manager.rollMutationPending}
+      <div
+        class="flex items-center gap-2 text-sm text-theme-text"
+        data-testid="solo-generating-status"
+      >
+        <span role="status">
+          {manager.oocGenerating ? "GM is answering…" : "Writing…"}
+        </span>
+        <button
+          type="button"
+          class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          data-testid="solo-composer-cancel"
+          onclick={() => controller.cancel()}
+        >
+          Cancel
+        </button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet composerInputRow()}
+  <div class="flex items-end gap-2">
+    <label class="sr-only" for="solo-composer-input">
+      {isOocMode
+        ? "Ask the GM a question (out of character)"
+        : "What do you do?"}
+    </label>
+    <textarea
+      bind:this={textarea}
+      id="solo-composer-input"
+      rows="2"
+      maxlength={MAX_TEXT_CHARS}
+      data-testid="solo-composer-input"
+      class="min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface"
+      placeholder={isOocMode
+        ? phone
+          ? "Ask the GM…"
+          : "Ask the GM a question…"
+        : phone
+          ? "Your action…"
+          : "What do you do?"}
+      value={activeDraft}
+      disabled={inputDisabled}
+      onfocus={() => (typing = true)}
+      onblur={() => (typing = false)}
+      oninput={(event) => updateDraft(event.currentTarget.value)}
+      onkeydown={(event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          submitActiveDraft();
+        }
+      }}></textarea>
+    <button
+      type="submit"
+      data-testid="solo-composer-submit"
+      class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+      disabled={inputDisabled || !activeDraft.trim()}
+    >
+      <span
+        aria-hidden="true"
+        class={isOocMode
+          ? "icon-[lucide--message-circle-question] h-4 w-4"
+          : "icon-[lucide--send] h-4 w-4"}
+      ></span>
+      <span>{isOocMode ? "Ask" : "Send"}</span>
+    </button>
+  </div>
+{/snippet}
+
+<div
+  class="shrink-0 border-t border-theme-border bg-theme-surface px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-4"
+>
+  <div class="mx-auto max-w-3xl space-y-2.5">
+    {#if manager.readOnly && status === "active"}
+      {@render concurrentControlBanner()}
+    {/if}
+
+    {#if recovery}
+      <SoloAdventureRecovery
+        {recovery}
+        hasPersonalKey={controller.hasPersonalKey}
+        {busy}
+        {...recoveryHandlers}
+      />
+    {/if}
+
+    {#if !manager.readOnly && awaitingOpening}
+      <button
+        type="button"
+        class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+        data-testid="solo-retry-opening"
+        disabled={busy}
+        onclick={() => void controller.retryOpening()}
+      >
+        Retry opening
+      </button>
+    {/if}
+
+    <SoloAdventureSuggestions
+      {suggestions}
+      disabled={inputDisabled}
+      visible={suggestionsVisible}
+      {phone}
+      {overlayHost}
+      onSelect={(suggestion) => controller.submitPlayAction(suggestion)}
+    />
+
+    <form
+      class={isOocMode
+        ? "space-y-2 rounded-xl border border-dashed border-theme-text/75 bg-theme-bg/60 p-2.5"
+        : "space-y-2"}
+      data-testid="solo-session-composer"
+      onsubmit={handleSubmit}
+    >
+      {@render modeRow()}
+      {#if isOocMode}
+        <p
+          class="text-xs font-medium text-theme-text"
+          data-testid="solo-ooc-hint"
+        >
+          Out of character · No game time elapsed · No story changes
+        </p>
+      {/if}
+      {@render composerInputRow()}
+    </form>
+  </div>
+</div>
