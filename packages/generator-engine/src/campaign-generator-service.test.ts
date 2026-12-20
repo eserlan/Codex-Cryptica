@@ -2845,8 +2845,8 @@ describe("staged adventure generation", () => {
           },
         ],
         links: [
-          { from: "n1", to: "n2", cost: 1 },
-          { from: "n2", to: "n3", cost: 2 },
+          { from: "n1", to: "n2", cost: 1, twoWay: true },
+          { from: "n2", to: "n3", cost: 2, twoWay: true },
           { from: "n1", to: "n3", cost: 3 },
         ],
         clock: { unit: "hours", length: 12 },
