@@ -123,6 +123,7 @@ describe("SoloAdventureShell", () => {
         continueAdventure: {
           available: true,
           title: "The Sunken Watchtower",
+          location: "West Pier",
           onSelect: vi.fn(),
         },
       },
@@ -144,12 +145,17 @@ describe("SoloAdventureShell", () => {
         continueAdventure: {
           available: true,
           title: "The Sunken Watchtower",
+          location: "West Pier",
           onSelect: vi.fn(),
         },
       },
     });
     const continueBtn = screen.getByTestId("solo-action-continue");
     expect(continueBtn.textContent).toContain("The Sunken Watchtower");
+    expect(continueBtn.innerHTML).not.toMatch(/\bopacity-(?:90|95)\b/);
+    expect(continueBtn.className).toContain("hover:ring-theme-text");
+    expect(continueBtn.className).not.toContain("hover:ring-theme-text/");
+    expect(continueBtn.className).not.toContain("hover:opacity-95");
     await waitFor(() => expect(document.activeElement).toBe(continueBtn));
   });
 
