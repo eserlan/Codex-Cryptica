@@ -920,7 +920,16 @@ function projectCompletion(
   session: AdventureSession,
   guard: TextGuard,
 ): SoloPlayerCompletion | null {
-  const pending = selectPendingAdventureCompletion(session);
+  const hasOocFinishIntent = Boolean(
+    session.oocExchanges?.some(
+      (exchange) =>
+        exchange.status === "answered" &&
+        exchange.lifecycleIntent === "finish-arc",
+    ),
+  );
+  const pending = selectPendingAdventureCompletion(session, {
+    includeUnacknowledged: hasOocFinishIntent,
+  });
   if (!pending) return null;
   const heading = guard.safeText(pending.heading);
   const epilogue = guard.safeText(pending.epilogue);

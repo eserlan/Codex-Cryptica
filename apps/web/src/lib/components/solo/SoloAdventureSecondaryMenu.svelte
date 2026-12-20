@@ -2,7 +2,10 @@
   import { tick } from "svelte";
   import { basePath } from "#lib/utils/base-path.js";
   import type { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
-  import type { SoloSwitchMode } from "./solo-full-gm-handoff.js";
+  import {
+    runConfirmedFullGmSwitch,
+    type SoloSwitchMode,
+  } from "./solo-full-gm-handoff.js";
   import SoloFullGmSwitchDialog from "./SoloFullGmSwitchDialog.svelte";
 
   let {
@@ -84,12 +87,13 @@
     const token = ++confirmToken;
     switching = true;
     errorMessage = null;
-    const navigate =
-      onNavigateToFullGm ?? ((url: string) => window.location.assign(url));
     try {
-      const result = await controller.switchToFullAiGm(navigate, {
+      const result = await runConfirmedFullGmSwitch({
+        switchFn: (navigate, opts) =>
+          controller.switchToFullAiGm(navigate, opts),
         base: basePath(),
         mode,
+        onNavigate: onNavigateToFullGm,
         onWaitingChange: (waiting) => {
           if (token === confirmToken) waitingForTurn = waiting;
         },

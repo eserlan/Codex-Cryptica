@@ -45,6 +45,8 @@ Open the **Journal** button in the status bar on `/play/solo` to browse player-s
 
 To inspect or manage the underlying adventure directly, open **Adventure options** (the three-dot menu in the `/play/solo` status bar) and choose **Open in full AI GM**. Codex displays a confirmation warning that full AI GM exposes world history and hidden secrets (with no import, promotion, or copying — both modes open the same saved session). If a turn or roll is still running, you can wait for it to finish before switching or cancel it; choosing **Stay in solo play** keeps your draft, scroll position, and focus in place. From full AI GM, choose **Return to solo** in the header to come back to `/play/solo` at the same turn.
 
+When a solo adventure reaches an ending on `/play/solo`, a completion panel shows a spoiler-safe recap of your progress, key discoveries, and continuation options. From there you can launch a related sequel story directly in solo mode, choose **Start a fresh adventure**, choose **Return to solo library** (which closes the active session without archiving it so you can resume later), or choose **Explore my world** to open the same session in full AI GM (after confirming the spoiler warning, where the pending completion stays shown until acknowledged). If saving the acknowledgement fails, the panel stays open with an error message so you can retry.
+
 ## Choose how to start
 
 Open **Play → Let the Oracle run the game**. On mobile, **Play** is in the

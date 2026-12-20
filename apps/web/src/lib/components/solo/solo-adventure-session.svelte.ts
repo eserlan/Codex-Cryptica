@@ -1,6 +1,7 @@
 import { isAIEnabled } from "@codex/ai-engine";
 import { OracleSettingsService } from "@codex/oracle-engine";
 import type {
+  AdventureContinuationCandidate,
   AdventureJsonV1,
   AdventureSession,
 } from "@codex/adventure-engine";
@@ -1576,6 +1577,27 @@ export class SoloAdventureSessionController {
     }
     this.abortStartController();
     if (wasStarting) this.manager.cancel();
+  }
+
+  async launchContinuation(
+    candidate: AdventureContinuationCandidate,
+  ): Promise<AdventureSession> {
+    const updated = await this.manager.launchContinuation(candidate);
+    if (!this.disposed) {
+      this.saveStore.markCampaignCommitted(
+        updated.vaultId,
+        updated.id,
+        updated.updatedAt,
+      );
+    }
+    return updated;
+  }
+
+  async acknowledgeCompletion(eventId: string): Promise<void> {
+    if (this.disposed || this.manager.readOnly) return;
+    const prevRevision = this.manager.session?.revision ?? -1;
+    await this.manager.acknowledgeCompletion(eventId);
+    this.recordCommitIfAdvanced(prevRevision);
   }
 
   openStartForm(): void {

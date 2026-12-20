@@ -17,8 +17,10 @@
     toTurnArtworkReveal,
   } from "./solo-adventure-artwork.svelte.js";
   import SoloAdventureComposer from "./SoloAdventureComposer.svelte";
+  import SoloAdventureCompletionPanel from "./SoloAdventureCompletionPanel.svelte";
   import SoloAdventureJournal from "./SoloAdventureJournal.svelte";
   import SoloAdventureSecondaryMenu from "./SoloAdventureSecondaryMenu.svelte";
+  import { SoloAdventureCompletionController } from "./solo-adventure-completion.svelte.js";
   import {
     deriveSoloPlayerJournal,
     type SoloStructuredCharacterInput,
@@ -79,6 +81,14 @@
   const manager = $derived(controller.manager);
   const rawReveals = $derived(artwork.computeRawReveals(manager.session));
   const view = $derived(controller.projectPlayerView(rawReveals));
+  const completion = new SoloAdventureCompletionController(
+    () => controller,
+    () => view,
+    () => {
+      restoreStoryAfterPanel(playViewport?.scrollTop ?? 0);
+      playViewport?.focus({ preventScroll: true });
+    },
+  );
   const journal = $derived(
     view
       ? deriveSoloPlayerJournal({
@@ -142,7 +152,7 @@
       : undefined,
   );
   const visibleEventVersion = $derived(
-    `${turns.length}:${manager.phase}:${manager.session?.pendingRoll?.id ?? ""}:${manager.streamedNarration?.length ?? 0}:${oocExchanges.map((item) => `${item.id}:${item.status}`).join(",")}`,
+    `${turns.length}:${manager.phase}:${manager.session?.pendingRoll?.id ?? ""}:${manager.streamedNarration?.length ?? 0}:${oocExchanges.map((item) => `${item.id}:${item.status}`).join(",")}:${completion.pending?.eventId ?? ""}`,
   );
 
   function safeSceneTransition(sequence: number): string | null {
@@ -420,6 +430,15 @@
           onResolveRoll={() => controller.resolvePendingRoll()}
         />
       {/if}
+
+      <SoloAdventureCompletionPanel
+        {controller}
+        {completion}
+        overlayHost={rootEl}
+        getScrollTop={() => playViewport?.scrollTop ?? 0}
+        onCloseRestore={restoreStoryAfterPanel}
+        {onNavigateToFullGm}
+      />
     </div>
   </div>
 {/snippet}
