@@ -12,17 +12,23 @@ const SIDE_TRIP: Skeleton = {
     { id: "n2", kind: "location", role: "approach", purpose: "b", act: 2 },
     { id: "n3", kind: "location", role: "waypoint", purpose: "c", act: 2 },
     { id: "n4", kind: "location", role: "objective", purpose: "d", act: 3 },
+    { id: "n5", kind: "location", role: "approach", purpose: "e", act: 2 },
+    { id: "n6", kind: "location", role: "waypoint", purpose: "f", act: 2 },
   ],
   links: [
     { from: "n1", to: "n2", cost: 2 },
     { from: "n2", to: "n4", cost: 2 },
     { from: "n1", to: "n4", cost: 5 },
     { from: "n1", to: "n3", cost: 1 },
+    { from: "n3", to: "n4", cost: 2 },
+    { from: "n1", to: "n5", cost: 1 },
+    { from: "n5", to: "n4", cost: 2 },
+    { from: "n1", to: "n6", cost: 1 },
   ],
   clock: { unit: "days", length: 10 },
   conclusions: [{ id: "k1", statement: "x" }],
   clues: [
-    { id: "c1", at: "n3", supports: "k1", foreshadowsMidpoint: true },
+    { id: "c1", at: "n6", supports: "k1", foreshadowsMidpoint: true },
     { id: "c2", at: "n2", supports: "k1", foreshadowsMidpoint: true },
   ],
   midpoint: { trigger: { kind: "clue", ref: "c1" } },
@@ -34,9 +40,9 @@ describe("skeletonScore", () => {
     expect(skeletonScore(SIDE_TRIP)).toEqual({
       shapeFit: true,
       choicePoints: 1,
-      clockSlack: 0.6,
+      clockSlack: 0.7,
       sideTrips: 1,
-      routesIntoClimax: 2,
+      routesIntoClimax: 4,
     });
   });
 
@@ -68,10 +74,10 @@ describe("skeletonScore", () => {
   it("does not count a place that lies on a route to the climax", () => {
     const onRoute: Skeleton = {
       ...SIDE_TRIP,
-      links: [...SIDE_TRIP.links, { from: "n3", to: "n4", cost: 2 }],
+      links: [...SIDE_TRIP.links, { from: "n6", to: "n4", cost: 2 }],
     };
     expect(skeletonScore(onRoute).sideTrips).toBe(0);
-    expect(skeletonScore(onRoute).routesIntoClimax).toBe(3);
+    expect(skeletonScore(onRoute).routesIntoClimax).toBe(4);
   });
 
   it("varies routes and side trips by shape and size (#6147)", () => {

@@ -405,6 +405,7 @@ describe("links without twoWay (backward compatibility)", () => {
       { from: "n2", to: "n4", cost: 2 },
       { from: "n1", to: "n3", cost: 3 },
       { from: "n3", to: "n4", cost: 2 },
+      { from: "n1", to: "n4", cost: 3 },
     ],
     clock: { unit: "watches", length: 8 },
     conclusions: [
@@ -424,7 +425,7 @@ describe("links without twoWay (backward compatibility)", () => {
   it("routes only forward, as before", () => {
     const adj = skeletonAdjacency(OLD);
     expect([...adj].map(([id, to]) => [id, [...to]])).toEqual([
-      ["n1", ["n2", "n3"]],
+      ["n1", ["n2", "n3", "n4"]],
       ["n2", ["n4"]],
       ["n3", ["n4"]],
       ["n4", []],

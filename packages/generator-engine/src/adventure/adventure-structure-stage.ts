@@ -25,6 +25,7 @@ import {
   objectiveNeedsFind,
 } from "./adventure-find-target";
 import { repairSkeleton } from "./adventure-skeleton-repair";
+import { requiredClimaxRoutes } from "./adventure-shape-fingerprint";
 import {
   type DraftFeedback,
   readJsonObject,
@@ -115,6 +116,8 @@ ${JSON.stringify(situation, null, 2)}
 
 Choose ONE shape from this menu that suits the premise. Suggested: ${suggestedShape}. Pick another only if the premise clearly needs it.
 ${menu}
+
+Route counts for the requested ${locations} places: siege needs ${requiredClimaxRoutes("siege", locations)} independent routes into the objective; clue-web needs ${requiredClimaxRoutes("clue-web", locations)}. These are minimums, and each route must use a different final approach.
 
 Rules:
 - ${locations} places (kind "location"; ${range.min}-${range.max} allowed), ids n1, n2 and so on. Exactly one has role "entry" (n1) and exactly one has role "objective": that is where the climax happens ("climax.at"). Acts run ${acts.join(", ")}; the objective is in the last act.
