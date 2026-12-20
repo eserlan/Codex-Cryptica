@@ -13,6 +13,15 @@ import {
 import { AdventureContextService } from "#lib/services/adventure/adventure-context-service.js";
 import type { AdventureEsserPort } from "#lib/services/adventure/adventure-esser-port.js";
 import {
+  adventurePackageRepository,
+  type AdventurePackageRepository,
+} from "#lib/services/adventure/adventure-package-storage.js";
+import {
+  pendingAdventurePackageService,
+  type PendingAdventurePackageService,
+} from "#lib/services/adventure/pending-adventure-package.js";
+import { basePath } from "#lib/utils/base-path.js";
+import {
   adventureSessionRepository,
   type AdventureArchiveEntry,
   type AdventureSessionRepository,
@@ -69,6 +78,15 @@ import {
   type SoloStartDraft,
   type SoloStartLoadingPreview,
 } from "./solo-adventure-start.js";
+import {
+  buildPackageStartDraftKey,
+  buildPremiseStarterSeed,
+  fetchPublishedAdventurePackage,
+  preparePackageLaunchData,
+  type SoloLaunchIntent,
+  type SoloPendingLaunchPrompt,
+  type SoloSpoilerSafePackageCard,
+} from "./solo-adventure-launch.js";
 import {
   buildFullAiGmUrl,
   type SoloSwitchMode,
@@ -261,6 +279,7 @@ function sessionKey(vaultId: string, sessionId: string): string {
 export interface SoloAdventureBootOptions {
   target?: SoloSessionIdentity | null;
   vaultId?: string | null;
+  incomingLaunch?: SoloLaunchIntent | null;
 }
 
 export interface SoloAdventureSessionControllerDeps {
@@ -290,6 +309,17 @@ export interface SoloAdventureSessionControllerDeps {
   getDefaultVaultId?: () => string | null;
   saveStore?: SoloAdventureSaveStore;
   isGuest?: () => boolean;
+  packageRepository?: Pick<
+    AdventurePackageRepository,
+    "saveApprovedJson" | "loadStored"
+  >;
+  pendingPackages?: Pick<
+    PendingAdventurePackageService,
+    "peek" | "clear" | "clearIfOwned"
+  >;
+  fetchPublished?: (
+    packageId: string,
+  ) => Promise<{ ok: true; raw: unknown } | { ok: false; error: string }>;
 }
 
 function resolveOptionalManagerDeps(deps: SoloAdventureSessionControllerDeps) {
@@ -397,6 +427,10 @@ export class SoloAdventureSessionController {
   starting = $state(false);
   startError = $state<string | null>(null);
   startLoadingPreview = $state<SoloStartLoadingPreview | null>(null);
+  chooserOpen = $state(false);
+  handoffPrompt = $state.raw<SoloPendingLaunchPrompt | null>(null);
+  handoffError = $state<string | null>(null);
+  launchingId = $state<string | null>(null);
 
   private readonly derivedPlayerView = $derived.by<SoloPlayerView | null>(
     () => {
@@ -417,6 +451,18 @@ export class SoloAdventureSessionController {
   private readonly bootstrapStorage: (hasTarget?: boolean) => Promise<void>;
   private readonly saveStore: SoloAdventureSaveStore;
   private readonly isGuest: () => boolean;
+  private readonly packageRepository: Pick<
+    AdventurePackageRepository,
+    "saveApprovedJson" | "loadStored"
+  >;
+  private readonly pendingPackages: Pick<
+    PendingAdventurePackageService,
+    "peek" | "clear" | "clearIfOwned"
+  >;
+  private readonly fetchPublished: (
+    packageId: string,
+  ) => Promise<{ ok: true; raw: unknown } | { ok: false; error: string }>;
+  private readonly createNonce: () => string;
 
   private disposed = false;
   private openRequest = 0;
@@ -450,6 +496,15 @@ export class SoloAdventureSessionController {
     this.bootstrapStorage = config.bootstrapStorage;
     this.isGuest = config.isGuest;
     this.saveStore = config.saveStore;
+    this.packageRepository =
+      deps.packageRepository ?? adventurePackageRepository;
+    this.pendingPackages =
+      deps.pendingPackages ?? pendingAdventurePackageService;
+    this.fetchPublished =
+      deps.fetchPublished ??
+      ((packageId) => fetchPublishedAdventurePackage(packageId, basePath()));
+    this.createNonce =
+      deps.idGenerator ?? (() => globalThis.crypto.randomUUID());
 
     const trackedRepository = wrapRepositoryForWriteErrors(
       this.repository,
@@ -549,6 +604,10 @@ export class SoloAdventureSessionController {
       startNew: {
         available: true,
         onSelect: () => this.openStartForm(),
+      },
+      chooseAdventure: {
+        available: true,
+        onSelect: () => this.openChooser(),
       },
       surpriseMe: {
         available: true,
@@ -740,6 +799,9 @@ export class SoloAdventureSessionController {
       return;
     }
     await this.refreshLibrary();
+    if (!this.disposed && options.incomingLaunch) {
+      await this.handleIncomingLaunch(options.incomingLaunch);
+    }
   }
 
   async retryBoot(): Promise<void> {
@@ -1215,6 +1277,287 @@ export class SoloAdventureSessionController {
     const prevRevision = this.manager.session?.revision ?? -1;
     await this.manager.acknowledgeCompletion(eventId);
     this.recordCommitIfAdvanced(prevRevision);
+  }
+
+  openChooser(): void {
+    if (this.disposed || this.isGuest()) return;
+    this.chooserOpen = true;
+    this.startViewOpen = false;
+    this.recovery = null;
+  }
+
+  closeChooser(): void {
+    this.chooserOpen = false;
+    this.handoffPrompt = null;
+    this.handoffError = null;
+    this.recovery = null;
+  }
+
+  dismissHandoff(): void {
+    this.handoffPrompt = null;
+    this.handoffError = null;
+  }
+
+  async retryPackageCheck(): Promise<boolean> {
+    if (this.disposed) return false;
+    return this.manager.retryPackageCheck();
+  }
+
+  private async handleIncomingLaunch(intent: SoloLaunchIntent): Promise<void> {
+    if (intent.kind === "invalid") {
+      this.handoffError = intent.reason;
+      this.chooserOpen = true;
+      return;
+    }
+    if (intent.kind === "published") {
+      await this.launchPublishedAdventure(intent.packageId);
+      return;
+    }
+    await this.handlePendingGeneratedHandoff();
+  }
+
+  private async tryResumeLaunchedToken(ownerToken?: string): Promise<boolean> {
+    if (!ownerToken) return false;
+    const identity = this.saveStore.getLaunchedTokenSession(ownerToken);
+    if (!identity) return false;
+    const exists = this.savedAdventures.some(
+      (item) =>
+        item.vaultId === identity.vaultId &&
+        item.entry.id === identity.sessionId &&
+        item.entry.loadCondition !== "unreadable",
+    );
+    if (!exists) return false;
+    return this.openSession(identity.vaultId, identity.sessionId);
+  }
+
+  private async handlePendingGeneratedHandoff(): Promise<void> {
+    const staged = this.pendingPackages.peek();
+    if (!staged) {
+      this.handoffError =
+        "No pending generated adventure was found. Generate one or choose an adventure below.";
+      this.chooserOpen = true;
+      return;
+    }
+    if (await this.tryResumeLaunchedToken(staged.ownerToken)) return;
+    await this.prepareAndLaunchPackage(staged.pkg, "pending", {
+      ownerToken: staged.ownerToken,
+    });
+  }
+
+  private async prepareAndLaunchPackage(
+    raw: unknown,
+    source: "pending" | "published",
+    options: { ownerToken?: string; forceFresh?: boolean } = {},
+  ): Promise<boolean> {
+    const prepared = await preparePackageLaunchData(
+      raw,
+      this.savedAdventures,
+      source,
+      options.ownerToken,
+    );
+    if (!prepared.ok) {
+      this.handoffError = prepared.error;
+      this.chooserOpen = true;
+      return false;
+    }
+    if (!options.forceFresh && prepared.prompt) {
+      this.handoffPrompt = prepared.prompt;
+      this.chooserOpen = true;
+      return false;
+    }
+    return this.startValidatedPackage({
+      pkg: prepared.validated.pkg,
+      hash: prepared.hash,
+      entrySceneId: prepared.validated.entrySceneId,
+      card: prepared.validated.card,
+      ownerToken: options.ownerToken,
+      forceFresh: options.forceFresh,
+    });
+  }
+
+  async launchPublishedAdventure(
+    packageId: string,
+    options: { forceFresh?: boolean } = {},
+  ): Promise<boolean> {
+    if (
+      this.disposed ||
+      this.isGuest() ||
+      this.launchingId ||
+      this.startInFlight
+    ) {
+      return false;
+    }
+    this.launchingId = packageId;
+    this.handoffError = null;
+    try {
+      const fetched = await this.fetchPublished(packageId);
+      if (!fetched.ok) {
+        this.handoffError = fetched.error;
+        this.chooserOpen = true;
+        return false;
+      }
+      return await this.prepareAndLaunchPackage(
+        fetched.raw,
+        "published",
+        options,
+      );
+    } finally {
+      this.launchingId = null;
+    }
+  }
+
+  async launchPremiseStarter(starterId: string): Promise<boolean> {
+    const seed = buildPremiseStarterSeed(starterId);
+    if (!seed) {
+      this.handoffError = "That story premise isn't available right now.";
+      return false;
+    }
+    this.chooserOpen = false;
+    this.handoffPrompt = null;
+    this.handoffError = null;
+    return this.runStartFlow(seed);
+  }
+
+  async confirmHandoffResume(): Promise<boolean> {
+    const prompt = this.handoffPrompt;
+    if (!prompt) return false;
+    if (prompt.ownerToken) {
+      this.pendingPackages.clearIfOwned(prompt.ownerToken);
+    }
+    this.handoffPrompt = null;
+    this.chooserOpen = false;
+    return this.openSession(
+      prompt.match.item.vaultId,
+      prompt.match.item.entry.id,
+    );
+  }
+
+  async confirmHandoffFresh(): Promise<boolean> {
+    const prompt = this.handoffPrompt;
+    if (!prompt) return false;
+    this.handoffPrompt = null;
+    return this.startValidatedPackage({
+      pkg: prompt.pkg,
+      hash: prompt.hash,
+      entrySceneId: prompt.entrySceneId,
+      card: prompt.card,
+      ownerToken: prompt.ownerToken,
+      forceFresh: true,
+    });
+  }
+
+  private async runPackageStart(input: {
+    pkg: AdventureJsonV1;
+    hash: string;
+    entrySceneId: string;
+    card: SoloSpoilerSafePackageCard;
+    ownerToken?: string;
+    forceFresh?: boolean;
+  }): Promise<boolean> {
+    const draftKey = buildPackageStartDraftKey(
+      input.hash,
+      Boolean(input.forceFresh),
+      this.createNonce(),
+    );
+    const vaultId = await this.saveStore.provisionCampaignVault({
+      title: input.pkg.title,
+      draftKey,
+    });
+    const saved = await this.packageRepository.saveApprovedJson(
+      vaultId,
+      input.pkg,
+    );
+    this.boundVaultId = vaultId;
+    await this.manager.start({
+      vaultId,
+      title: input.pkg.title,
+      premise:
+        input.card.teaser ||
+        input.pkg.premise.hook ||
+        input.pkg.premise.background,
+      playerCharacter: {
+        kind: "provisional",
+        name: SOLO_READY_CHARACTERS[0]!.name,
+        description: SOLO_READY_CHARACTERS[0]!.description,
+      },
+      sourcePackage: {
+        formatVersion: "adventure-json/v1",
+        packageId: input.pkg.id,
+        version: input.pkg.version,
+        hash: saved.hash,
+      },
+      startSceneId: input.entrySceneId,
+    });
+    return this.completePackageOpening(vaultId, input);
+  }
+
+  private async completePackageOpening(
+    vaultId: string,
+    input: {
+      pkg: AdventureJsonV1;
+      hash: string;
+      ownerToken?: string;
+    },
+  ): Promise<boolean> {
+    const current = this.manager.session;
+    if (!this.hasCommittedOpening(current)) {
+      this.recovery = this.classifyFailure(
+        "opening",
+        this.manager.errorMessage,
+      );
+      this.chooserOpen = true;
+      return false;
+    }
+    this.sourcePackage = input.pkg;
+    this.saveStore.markCampaignCommitted(
+      vaultId,
+      current.id,
+      current.updatedAt,
+    );
+    if (input.ownerToken) {
+      this.saveStore.recordLaunchedToken(input.ownerToken, {
+        vaultId,
+        sessionId: current.id,
+      });
+      this.pendingPackages.clearIfOwned(input.ownerToken);
+    }
+    this.chooserOpen = false;
+    this.handoffPrompt = null;
+    this.handoffError = null;
+    this.recovery = null;
+    this.activeSessionKey = sessionKey(vaultId, current.id);
+    this.status = "playing";
+    return true;
+  }
+
+  private async startValidatedPackage(input: {
+    pkg: AdventureJsonV1;
+    hash: string;
+    entrySceneId: string;
+    card: SoloSpoilerSafePackageCard;
+    ownerToken?: string;
+    forceFresh?: boolean;
+  }): Promise<boolean> {
+    if (this.disposed || this.isGuest() || this.startInFlight) return false;
+    if (!this.checkActionEligibility("opening")) {
+      this.chooserOpen = true;
+      return false;
+    }
+    this.handoffError = null;
+    this.starting = true;
+    try {
+      return await this.runPackageStart(input);
+    } catch (cause) {
+      this.lastProviderError = cause;
+      this.handoffError =
+        cause instanceof SoloSaveError
+          ? cause.message
+          : "Couldn't launch this adventure right now. Your saved adventures are unchanged.";
+      this.chooserOpen = true;
+      return false;
+    } finally {
+      this.starting = false;
+    }
   }
 
   openStartForm(): void {

@@ -6,9 +6,11 @@
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
   import SoloAdventureShell from "#lib/components/solo/SoloAdventureShell.svelte";
+  import SoloAdventureCatalog from "#lib/components/solo/SoloAdventureCatalog.svelte";
   import SoloAdventureLibraryPanel from "#lib/components/solo/SoloAdventureLibraryPanel.svelte";
   import SoloAdventureSessionView from "#lib/components/solo/SoloAdventureSessionView.svelte";
   import SoloAdventureStartForm from "#lib/components/solo/SoloAdventureStartForm.svelte";
+  import { parseSoloLaunchIntent } from "#lib/components/solo/solo-adventure-launch.js";
   import { downloadSoloBackupFile } from "#lib/components/solo/solo-adventure-saves.js";
   import { SoloAdventureSessionController } from "#lib/components/solo/solo-adventure-session.svelte.js";
   import { parseSoloSessionIdentity } from "#lib/components/solo/solo-adventure-eligibility.js";
@@ -30,6 +32,12 @@
       ? `${targetIdentity.vaultId}:${targetIdentity.sessionId}`
       : "",
   );
+  const launchIntent = $derived(parseSoloLaunchIntent(page.url.searchParams));
+  const launchKey = $derived(
+    launchIntent
+      ? `${launchIntent.kind}:${launchIntent.kind === "published" ? launchIntent.packageId : ""}`
+      : "",
+  );
 
   onMount(() => {
     return () => {
@@ -47,9 +55,11 @@
       return;
     }
     const _key = targetKey;
+    const _launch = launchKey;
     const target = untrack(() => targetIdentity);
+    const incomingLaunch = untrack(() => launchIntent);
     untrack(() => {
-      void controller.boot({ target });
+      void controller.boot({ target, incomingLaunch });
     });
   });
 
@@ -79,11 +89,16 @@
   errorMessage={controller.loadError}
   showStartForm={controller.startViewOpen}
   onCloseStartForm={() => controller.closeStartForm()}
+  showChooser={controller.chooserOpen}
+  onCloseChooser={() => controller.closeChooser()}
   onRetry={() => void controller.retryBoot()}
   onExitSession={() => controller.closeSession()}
 >
   {#snippet startView()}
     <SoloAdventureStartForm {controller} />
+  {/snippet}
+  {#snippet chooserView()}
+    <SoloAdventureCatalog {controller} />
   {/snippet}
   {#snippet libraryFooter()}
     <SoloAdventureLibraryPanel
