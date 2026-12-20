@@ -2,7 +2,7 @@
 /**
  * Adventure quality evaluation (#6099).
  *
- * Generates adventures at each scale through the real staged route and
+ * Generates adventures at each offered scale through the real staged route and
  * measures them: countable structure and prose metrics, and optionally an
  * LLM rubric. Each case uses a seeded random stream, so two runs of the same
  * command resolve the same genre, archetype and tone.
@@ -375,8 +375,15 @@ function cliOptions() {
 
 type Cli = ReturnType<typeof cliOptions>;
 
+/**
+ * The picker no longer offers a one-shot (the One-Shot Adventure Builder does
+ * single sessions), so a default run covers the scales users can choose.
+ * `--scale one-shot` still measures the old profile.
+ */
+export const DEFAULT_SCALES: readonly Scale[] = ["short", "campaign"];
+
 function chosenScales(scale: string | undefined): readonly Scale[] {
-  if (!scale) return SCALES;
+  if (!scale) return DEFAULT_SCALES;
   if (!SCALES.includes(scale as Scale)) {
     throw new Error(`--scale must be one of ${SCALES.join(", ")}`);
   }
