@@ -1343,4 +1343,66 @@ describe("completed turn commits", () => {
       orin.id,
     );
   });
+
+  it("avoids person ID collisions via existingIds and fails on ID allocation exhaustion (#6106)", () => {
+    const base = session();
+    base.people = [
+      {
+        id: "person-existing",
+        name: "Old Ferryman",
+        aliases: [],
+        linkedFactIds: [],
+      },
+    ];
+    const clerkProposal = proposal();
+    clerkProposal.provisionalFacts = [
+      {
+        kind: "person",
+        name: "Harbor Clerk",
+        summary: "Tracks shipping manifests at the quay house.",
+        visibility: "player-visible",
+      },
+    ];
+
+    const queue = ["fact-clerk", "person-existing", "person-new"];
+    let cursor = 0;
+    const allocated = applyCompletedTurn(
+      base,
+      clerkProposal,
+      { ...meta, turnId: "turn-col-1", inputId: "input-col-1" },
+      now,
+      () => queue[cursor++] ?? `fallback-${cursor}`,
+    );
+    expect(allocated.ok).toBe(true);
+    if (!allocated.ok) throw new Error("Expected turn to commit");
+    expect(allocated.value.people).toHaveLength(2);
+    expect(allocated.value.people?.[0]).toMatchObject({
+      id: "person-existing",
+      name: "Old Ferryman",
+      linkedFactIds: [],
+    });
+    expect(allocated.value.people?.[1]).toMatchObject({
+      id: "person-new",
+      name: "Harbor Clerk",
+      linkedFactIds: ["fact-clerk"],
+    });
+
+    let calls = 0;
+    const exhausted = applyCompletedTurn(
+      base,
+      clerkProposal,
+      { ...meta, turnId: "turn-col-2", inputId: "input-col-2" },
+      now,
+      () => {
+        calls += 1;
+        return calls === 1 ? "fact-clerk-2" : "person-existing";
+      },
+    );
+    expect(exhausted.ok).toBe(false);
+    if (exhausted.ok) throw new Error("Expected allocation failure");
+    expect(exhausted.errors[0]).toMatchObject({
+      code: "conflicting-patch",
+      message: "id-allocation-failed",
+    });
+  });
 });
