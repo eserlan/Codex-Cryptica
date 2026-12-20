@@ -348,7 +348,7 @@ const OPTIONS: AdventureGeneratorOptions = {
 async function run(
   model = fakeModel(),
   options: AdventureGeneratorOptions = OPTIONS,
-  extra: { signal?: AbortSignal } = {},
+  extra: { signal?: AbortSignal; structureMode?: "design" | "fill" } = {},
 ) {
   const progress: StagedProgressStep[][] = [];
   let stats: AdventureStagedStats | undefined;
@@ -2202,6 +2202,56 @@ describe("structure before prose (#6099)", () => {
     );
     expect(result).not.toBeNull();
     expect(structureStats(stats)!.source).toBe("built");
+  });
+
+  /** A fill reply that words plan A; extra ids are ignored. */
+  const FILL_REPLY = {
+    plan: "A",
+    places: Object.fromEntries(
+      [1, 2, 3, 4, 5, 6].map((i) => [`n${i}`, `the ford's place ${i}`]),
+    ),
+    conclusions: Object.fromEntries(
+      [1, 2, 3, 4].map((i) => [`k${i}`, `the miller took tithe ${i}`]),
+    ),
+    objectiveNeeds: "the lantern's true wick",
+    midpointAction: "the ford floods",
+  };
+
+  it("fills a code-built plan in fill mode, in one structure call (#6147)", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 0: [FILL_REPLY] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
+    expect(lastOf(sent, 0).message).toContain("PLAN A:");
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      validBeforeRepair: true,
+      repairCount: 0,
+      retried: false,
+      premiseText: true,
+    });
+    expect(stats!.outcome).toBe("staged");
+  });
+
+  it("uses a code-worded plan in fill mode when no reply can be read", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 0: ["not json", "still not json"] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
+    expect(lastOf(sent, 0).message).toContain(
+      "the reply was not a JSON object",
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "built",
+      premiseText: false,
+      retried: true,
+    });
   });
 
   it("stops when cancelled during the structure stage", async () => {

@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { seeded } from "../business-test-helpers";
+import { resolveAdventureScaleProfile } from "./adventure-scale";
+import { validateSkeleton, type Skeleton } from "./adventure-skeleton";
+import { locationNodes } from "./adventure-skeleton-graph";
+import {
+  buildFillCandidates,
+  readFill,
+  runFillStage,
+} from "./adventure-structure-fill";
+
+const CAMPAIGN = resolveAdventureScaleProfile("Campaign Arc (4-6 Sessions)");
+
+/** A complete reply for the chosen plan: a line for every place and conclusion. */
+function replyFor(plan: Skeleton, letter: string, extra: object = {}) {
+  return JSON.stringify({
+    plan: letter,
+    places: Object.fromEntries(
+      locationNodes(plan).map((n) => [
+        n.id,
+        `the ${n.id} of the drowned abbey`,
+      ]),
+    ),
+    conclusions: Object.fromEntries(
+      plan.conclusions.map((k) => [k.id, `the abbess forged ${k.id}`]),
+    ),
+    objectiveNeeds: "the abbey's true charter",
+    midpointAction:
+      plan.midpoint.trigger.kind === "action" ? "the bell tower falls" : "",
+    ...extra,
+  });
+}
+
+describe("buildFillCandidates", () => {
+  it("builds three valid plans with different shapes, the same for the same seed", () => {
+    const plans = buildFillCandidates(CAMPAIGN, seeded(4), 0);
+    expect(plans).toHaveLength(3);
+    expect(new Set(plans.map((p) => p.shape)).size).toBe(3);
+    for (const p of plans) expect(validateSkeleton(p, CAMPAIGN)).toEqual([]);
+    expect(buildFillCandidates(CAMPAIGN, seeded(4), 0)).toEqual(plans);
+  });
+
+  it("gives every plan at least the places the assets need", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      for (const p of buildFillCandidates(CAMPAIGN, seeded(seed), 6)) {
+        expect(locationNodes(p).length).toBeGreaterThanOrEqual(6);
+      }
+    }
+  });
+});
+
+describe("readFill", () => {
+  const plans = buildFillCandidates(CAMPAIGN, seeded(2), 0);
+
+  it("puts the words on the chosen plan and keeps its links", () => {
+    const { skeleton, problems } = readFill(replyFor(plans[1]!, "B"), plans);
+    expect(problems).toEqual([]);
+    expect(skeleton!.links).toEqual(plans[1]!.links);
+    expect(skeleton!.shape).toBe(plans[1]!.shape);
+    expect(skeleton!.nodes[0]!.purpose).toBe("the n1 of the drowned abbey");
+    expect(skeleton!.conclusions[0]!.statement).toBe("the abbess forged k1");
+    expect(skeleton!.climax.objectiveNeeds).toBe("the abbey's true charter");
+  });
+
+  it("lists what is missing and keeps code wording in those slots", () => {
+    const plan = plans[0]!;
+    const reply = JSON.parse(replyFor(plan, "A"));
+    delete reply.places.n1;
+    reply.objectiveNeeds = "";
+    const { skeleton, problems } = readFill(JSON.stringify(reply), plans);
+    expect(problems).toContain('"places" has no line for n1');
+    expect(problems).toContain('"objectiveNeeds" is empty');
+    expect(skeleton!.nodes[0]!.purpose).toBe(plan.nodes[0]!.purpose);
+    expect(skeleton!.climax.objectiveNeeds).toBe(plan.climax.objectiveNeeds);
+  });
+
+  it("refuses an unknown plan and a reply that is not JSON", () => {
+    expect(readFill(replyFor(plans[0]!, "D"), plans)).toEqual({
+      problems: ['"plan" must be one of A, B, C'],
+    });
+    expect(readFill("no json here", plans).problems).toEqual([
+      "the reply was not a JSON object",
+    ]);
+  });
+});
+
+describe("runFillStage", () => {
+  const input = (complete: (s: string, m: string) => Promise<string>) => ({
+    complete,
+    system: "system",
+    briefing: "A charter must reach the queen.",
+    contextPrefix: "",
+    situation: { title: "The Drowned Charter" },
+    profile: CAMPAIGN,
+    minPlaces: 0,
+    rng: seeded(9),
+  });
+  const candidates = () => buildFillCandidates(CAMPAIGN, seeded(9), 0);
+
+  it("uses the model's words on its chosen plan in one call", async () => {
+    const plan = candidates()[2]!;
+    const messages: string[] = [];
+    const out = await runFillStage(
+      input(async (_s, m) => {
+        messages.push(m);
+        return replyFor(plan, "C");
+      }),
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("PLAN A:");
+    expect(messages[0]).toContain("PLAN C:");
+    expect(out).toMatchObject({ premiseText: true, retried: false });
+    expect(out.skeleton.links).toEqual(plan.links);
+  });
+
+  it("asks again naming what was missing, then accepts the complete reply", async () => {
+    const plan = candidates()[0]!;
+    const messages: string[] = [];
+    const out = await runFillStage(
+      input(async (_s, m) => {
+        messages.push(m);
+        return messages.length === 1
+          ? replyFor(plan, "A", { objectiveNeeds: "" })
+          : replyFor(plan, "A");
+      }),
+    );
+    expect(messages[1]).toContain('"objectiveNeeds" is empty');
+    expect(out).toMatchObject({ premiseText: true, retried: true });
+  });
+
+  it("falls back to the first plan with code wording when no reply can be read", async () => {
+    const out = await runFillStage(input(async () => "not json"));
+    expect(out).toMatchObject({ premiseText: false, retried: true });
+    expect(out.skeleton).toEqual(candidates()[0]);
+  });
+
+  it("keeps the best partial reply over code wording", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () => replyFor(plan, "B", { objectiveNeeds: "" })),
+    );
+    expect(out.premiseText).toBe(true);
+    expect(out.skeleton.links).toEqual(plan.links);
+    expect(out.skeleton.nodes[0]!.purpose).toBe("the n1 of the drowned abbey");
+  });
+
+  it("stops when cancelled", async () => {
+    const controller = new AbortController();
+    await expect(
+      runFillStage({
+        ...input(async () => {
+          controller.abort();
+          throw new DOMException("aborted", "AbortError");
+        }),
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow();
+  });
+});
