@@ -8,9 +8,9 @@
   let controlMessage = $state<string | null>(null);
 
   const manager = $derived(controller.manager);
-  const session = $derived(manager.session);
-  const turns = $derived(manager.transcript?.turns ?? []);
-  const oocExchanges = $derived(manager.oocExchanges ?? []);
+  const view = $derived(controller.playerView);
+  const turns = $derived(view?.transcript ?? []);
+  const oocExchanges = $derived(view?.oocExchanges ?? []);
   const isOocMode = $derived(manager.composerMode === "ooc");
   const activeDraft = $derived(isOocMode ? manager.oocDraft : manager.draft);
   const busy = $derived(
@@ -19,23 +19,12 @@
       Boolean(manager.rollMutationPending),
   );
   const awaitingOpening = $derived(
-    Boolean(session && session.turns.length === 0 && !session.pendingRoll),
+    Boolean(view && turns.length === 0 && !manager.session?.pendingRoll),
   );
   const inputDisabled = $derived(manager.readOnly || busy || awaitingOpening);
-  const locationText = $derived(
-    session?.visibleState?.location?.text?.trim() || null,
-  );
-  const elapsedMinutes = $derived(session?.worldTime?.elapsedMinutes ?? null);
+  const locationText = $derived(view?.location ?? null);
+  const elapsedLabel = $derived(view?.elapsedLabel ?? null);
   const recovery = $derived(controller.effectiveRecovery);
-
-  function formatElapsedMinutes(minutes: number): string {
-    if (minutes < 60) return `${minutes}m elapsed`;
-    const hours = Math.floor(minutes / 60);
-    const remainder = minutes % 60;
-    return remainder > 0
-      ? `${hours}h ${remainder}m elapsed`
-      : `${hours}h elapsed`;
-  }
 
   function oocForTurnCount(turnCount: number, isLatestSlot: boolean) {
     return oocExchanges.filter((exchange) =>
@@ -112,9 +101,9 @@
       {turns.length}
       {turns.length === 1 ? "turn" : "turns"}
     </span>
-    {#if elapsedMinutes !== null}
+    {#if elapsedLabel}
       <span data-testid="solo-elapsed-time">
-        {formatElapsedMinutes(elapsedMinutes)}
+        {elapsedLabel} elapsed
       </span>
     {/if}
     {#if controller.hasUnsavedProgress}
@@ -147,7 +136,7 @@
     {:else}
       <div class="flex flex-wrap items-center gap-3">
         <p class="text-sm text-theme-text">
-          Couldn't answer that question right now.
+          {exchange.errorMessage ?? "Couldn't answer that question right now."}
         </p>
         {#if !manager.readOnly}
           <button
@@ -347,7 +336,7 @@
     class="shrink-0 border-t border-theme-border bg-theme-surface px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
   >
     <div class="mx-auto max-w-2xl space-y-3">
-      {#if manager.readOnly && session?.status === "active"}
+      {#if manager.readOnly && view?.status === "active"}
         {@render concurrentControlBanner()}
       {/if}
 
@@ -384,7 +373,12 @@
   </div>
 {/snippet}
 
-<div class="flex min-h-0 flex-1 flex-col" data-testid="solo-session-view">
+<div
+  class="flex min-h-0 flex-1 flex-col"
+  role="region"
+  aria-label={view?.accessibleName ?? "Solo adventure"}
+  data-testid="solo-session-view"
+>
   {@render statusBar()}
   {@render transcriptRegion()}
   {@render dockRegion()}

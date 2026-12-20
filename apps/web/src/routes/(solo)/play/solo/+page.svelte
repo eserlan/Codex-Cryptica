@@ -61,7 +61,10 @@
 </script>
 
 <svelte:head>
-  <title>Solo Adventures | Codex Cryptica</title>
+  <title
+    >{controller.playerView?.pageTitle ??
+      "Solo Adventures | Codex Cryptica"}</title
+  >
 </svelte:head>
 
 <SoloAdventureShell

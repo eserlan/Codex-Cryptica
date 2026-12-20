@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   applyCompletedTurn,
+  OOC_SAFE_SECRET_REPLY,
   parseAdventureSession,
   type AdventureSession,
   type AdventureTurnProposal,
@@ -769,5 +770,125 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     expect(await guestController.openSession("vault-1", seeded.id)).toBe(false);
     expect(listSpy).not.toHaveBeenCalled();
     await guestController.destroy();
+  });
+
+  it("enforces spoiler guards across Play, Ask GM, reveal, and cold reload while keeping GM state intact (#6105)", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      vaultId: "vault-sec",
+      sessionId: "sess-sec",
+    });
+    const withSecrets = parseAdventureSession({
+      ...seeded,
+      hiddenState: {
+        ...seeded.hiddenState,
+        secrets: [
+          {
+            id: "sec-alias",
+            text: "Captain Vane is secretly the Red Ledger syndicate leader.",
+            status: "hidden",
+          },
+          {
+            id: "sec-motive",
+            text: "Hidden motive: poison the harbor master before dawn.",
+            status: "hidden",
+          },
+        ],
+        gmThreads: [
+          {
+            id: "gm-1",
+            text: "Attack originates at Clockwork Sanctum.",
+            status: "hidden",
+          },
+        ],
+      },
+      people: [
+        {
+          id: "person-vane",
+          name: "Captain Vane",
+          aliases: ["Red Ledger"],
+          linkedFactIds: [],
+        },
+      ],
+      places: [
+        { id: "place-quay", name: "Stone Quay" },
+        { id: "place-future", name: "Clockwork Sanctum" },
+      ],
+      currentPlaceId: "place-quay",
+    });
+    const saved = await harness.repository.save(
+      withSecrets.revision,
+      withSecrets,
+    );
+    expect(saved.ok).toBe(true);
+
+    const oocSpy = vi.spyOn(harness.ooc, "ask").mockResolvedValueOnce({
+      answer:
+        "Captain Vane is secretly the Red Ledger syndicate leader. Hidden motive: poison the harbor master before dawn.",
+      classification: "established",
+      decisions: [],
+    });
+
+    const controller = harness.createController();
+    expect(await controller.openSession("vault-sec", "sess-sec")).toBe(true);
+
+    await controller.submitAskGm(
+      "Who is really behind the sabotage and what is Vane hiding?",
+    );
+    expect(oocSpy).toHaveBeenCalledTimes(1);
+    expect(controller.playerView?.oocExchanges[0]?.status).toBe("answered");
+    const viewBeforeReveal = JSON.stringify(controller.playerView);
+    expect(viewBeforeReveal).toContain(OOC_SAFE_SECRET_REPLY);
+    expect(viewBeforeReveal).not.toContain("Red Ledger");
+    expect(viewBeforeReveal).not.toContain("poison the harbor master");
+    expect(viewBeforeReveal).not.toContain("Clockwork Sanctum");
+
+    const revealSpy = vi
+      .spyOn(harness.generation, "generate")
+      .mockResolvedValueOnce({
+        ...makeProposal(
+          "A tide-stained raven seal slips from the mooring ring.",
+          "Stone Quay",
+        ),
+        provisionalFacts: [
+          {
+            kind: "clue",
+            name: "Raven wax seal",
+            summary: "Stamped with a silver raven near the mooring ring.",
+            visibility: "player-visible",
+          },
+          {
+            kind: "clue",
+            name: "Secret ledger page",
+            summary: "Signed by Red Ledger inside Clockwork Sanctum.",
+            visibility: "gm-only",
+          },
+        ],
+      });
+    await controller.submitPlayAction("Inspect the mooring ring");
+    expect(revealSpy).toHaveBeenCalledTimes(1);
+    await controller.closeSession();
+    await controller.destroy();
+
+    const reloaded = harness.createController();
+    expect(await reloaded.openSession("vault-sec", "sess-sec")).toBe(true);
+    const viewAfterReload = JSON.stringify(reloaded.playerView);
+    expect(viewAfterReload).toContain("Raven wax seal");
+    expect(viewAfterReload).not.toContain("Secret ledger page");
+    expect(viewAfterReload).not.toContain("Red Ledger");
+    expect(viewAfterReload).not.toContain("poison the harbor master");
+    expect(viewAfterReload).not.toContain("Clockwork Sanctum");
+
+    const persisted = await harness.repository.load("vault-sec", "sess-sec");
+    expect(persisted.condition).toBe("normal");
+    if (persisted.condition === "normal") {
+      expect(JSON.stringify(persisted.session.hiddenState)).toContain(
+        "Red Ledger",
+      );
+      expect(JSON.stringify(persisted.session.hiddenState)).toContain(
+        "poison the harbor master",
+      );
+    }
+    await reloaded.destroy();
   });
 });

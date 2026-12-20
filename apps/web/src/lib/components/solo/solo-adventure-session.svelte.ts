@@ -1,6 +1,9 @@
 import { isAIEnabled } from "@codex/ai-engine";
 import { OracleSettingsService } from "@codex/oracle-engine";
-import type { AdventureSession } from "@codex/adventure-engine";
+import type {
+  AdventureJsonV1,
+  AdventureSession,
+} from "@codex/adventure-engine";
 import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-control-coordinator.js";
 import {
   adventureControlAuthority,
@@ -51,6 +54,10 @@ import {
   type SoloRecoveryTarget,
   type SoloSessionIdentity,
 } from "./solo-adventure-eligibility.js";
+import {
+  deriveSoloPlayerView,
+  type SoloPlayerView,
+} from "./solo-player-view.js";
 import type {
   SoloAdventureCapabilities,
   SoloAdventureShellStatus,
@@ -352,6 +359,18 @@ export class SoloAdventureSessionController {
     vaultId: string;
     entry: AdventureArchiveEntry;
   } | null>(null);
+  sourcePackage = $state.raw<AdventureJsonV1 | null>(null);
+
+  private readonly derivedPlayerView = $derived.by<SoloPlayerView | null>(
+    () => {
+      const session = this.manager.session;
+      if (!session) return null;
+      return deriveSoloPlayerView({
+        session,
+        sourcePackage: this.sourcePackage,
+      });
+    },
+  );
 
   private readonly policy: SoloAiPolicyPort;
   private readonly settings: SoloAiSettingsPort;
@@ -412,8 +431,12 @@ export class SoloAdventureSessionController {
     return this.manager.session;
   }
 
+  get playerView(): SoloPlayerView | null {
+    return this.derivedPlayerView;
+  }
+
   get activeTitle() {
-    return this.manager.session?.title ?? "Solo adventure";
+    return this.derivedPlayerView?.headerTitle ?? "Solo adventure";
   }
 
   get hasPersonalKey() {
@@ -719,6 +742,7 @@ export class SoloAdventureSessionController {
       this.manager.session &&
       !this.matchesOpenedSession(vaultId, sessionId)
     ) {
+      this.sourcePackage = null;
       await this.manager.close().catch(() => {});
       if (!this.isOpenCurrent(request)) return false;
     }
@@ -727,7 +751,30 @@ export class SoloAdventureSessionController {
     return true;
   }
 
-  private finishOpenSession(vaultId: string, sessionId: string): boolean {
+  private loadSourcePackageForOpen(
+    vaultId: string,
+    sessionId: string,
+    request: number,
+  ): void {
+    this.sourcePackage = null;
+    void this.manager
+      .loadSourcePackage()
+      .then((pkg) => {
+        if (
+          this.isOpenCurrent(request) &&
+          this.matchesOpenedSession(vaultId, sessionId)
+        ) {
+          this.sourcePackage = pkg;
+        }
+      })
+      .catch(() => {});
+  }
+
+  private finishOpenSession(
+    vaultId: string,
+    sessionId: string,
+    request: number,
+  ): boolean {
     if (!this.matchesOpenedSession(vaultId, sessionId)) {
       return this.failOpenSession();
     }
@@ -737,6 +784,7 @@ export class SoloAdventureSessionController {
       sessionId,
       this.manager.session?.updatedAt,
     );
+    this.loadSourcePackageForOpen(vaultId, sessionId, request);
     this.status = "playing";
     return true;
   }
@@ -767,7 +815,7 @@ export class SoloAdventureSessionController {
         if (this.disposed) await this.manager.destroy().catch(() => {});
         return false;
       }
-      return this.finishOpenSession(vaultId, sessionId);
+      return this.finishOpenSession(vaultId, sessionId, request);
     } catch (cause) {
       return this.isOpenCurrent(request)
         ? this.failOpenSession(isMissingSessionError(cause))
@@ -963,6 +1011,7 @@ export class SoloAdventureSessionController {
     this.recovery = null;
     this.lastProviderError = null;
     this.lastSaveError = null;
+    this.sourcePackage = null;
     await this.manager.close();
     this.boundVaultId = null;
     this.activeSessionKey = null;
@@ -975,6 +1024,7 @@ export class SoloAdventureSessionController {
     if (this.destroyPromise) return this.destroyPromise;
     this.disposed = true;
     this.openRequest += 1;
+    this.sourcePackage = null;
     const key = this.manager.session
       ? sessionKey(this.manager.session.vaultId, this.manager.session.id)
       : this.activeSessionKey;

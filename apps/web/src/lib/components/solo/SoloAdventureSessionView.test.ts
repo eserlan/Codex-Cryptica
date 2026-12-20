@@ -435,4 +435,119 @@ describe("SoloAdventureSessionView", () => {
     await fireEvent.click(screen.getByTestId("solo-resume-session-1"));
     expect(onResume).toHaveBeenCalledWith("vault-1", "session-1");
   });
+
+  it("keeps hidden aliases, motives, future places, diagnostics, and raw errors out of DOM and metadata (#6105)", async () => {
+    const { makeController, repository } = await setup();
+    const loaded = await repository.load("vault-1", "session-1");
+    if (loaded.condition !== "normal") throw new Error("missing seed");
+    const seeded = parseAdventureSession({
+      ...loaded.session,
+      hiddenState: {
+        ...loaded.session.hiddenState,
+        secrets: [
+          {
+            id: "sec-1",
+            text: "Secret villain alias: Red Ledger",
+            status: "hidden",
+          },
+          {
+            id: "sec-2",
+            text: "Hidden motive: poison the harbor master",
+            status: "hidden",
+          },
+        ],
+        gmThreads: [
+          {
+            id: "gm-1",
+            text: "Future site: Clockwork Sanctum",
+            status: "hidden",
+          },
+        ],
+      },
+      people: [
+        {
+          id: "person-1",
+          name: "Captain Vane",
+          aliases: ["Red Ledger"],
+          linkedFactIds: [],
+        },
+      ],
+      places: [
+        { id: "place-quay", name: "Stone Quay" },
+        { id: "place-future", name: "Clockwork Sanctum" },
+      ],
+      currentPlaceId: "place-quay",
+      worldTime: {
+        version: 1,
+        elapsedMinutes: 45,
+        events: [
+          {
+            id: "evt-1",
+            turnId: loaded.session.turns[0]!.id,
+            atMinute: 45,
+            threadId: "gm-1",
+            text: "Private timeline event at Clockwork Sanctum.",
+          },
+        ],
+      },
+      turns: loaded.session.turns.map((turn) => ({
+        ...turn,
+        dropped: ["diag-dropped-token"],
+      })),
+      oocExchanges: [
+        {
+          id: "ooc-err",
+          kind: "ooc",
+          question: "Who is behind it?",
+          status: "failed",
+          errorMessage: "RAW_OOC_ERROR_TOKEN",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:10:00.000Z",
+          updatedAt: "2026-12-20T05:10:00.000Z",
+          retrievalFailure: {
+            purpose: "ooc",
+            search: "failed",
+            failure: "lookup",
+            candidates: [],
+            selected: ["RETRIEVAL_FAIL_TOKEN"],
+            selectedSources: [],
+            candidateCount: 0,
+          },
+        },
+      ],
+    });
+    const saved = await repository.save(loaded.session.revision, seeded);
+    expect(saved.ok).toBe(true);
+
+    const controller = makeController();
+    expect(await controller.openSession("vault-1", "session-1")).toBe(true);
+    const { container } = render(SoloAdventureSessionView, { controller });
+
+    const attrValues = [...container.querySelectorAll("*")]
+      .flatMap((el) =>
+        ["alt", "title", "aria-label", "href"]
+          .map((attr) => el.getAttribute(attr))
+          .filter(Boolean),
+      )
+      .join(" ");
+    const combined = `${container.innerHTML}\n${container.textContent ?? ""}\n${attrValues}\n${controller.playerView?.pageTitle ?? ""}`;
+
+    for (const forbidden of [
+      "Red Ledger",
+      "poison the harbor master",
+      "Clockwork Sanctum",
+      "Private timeline event",
+      "diag-dropped-token",
+      "RAW_OOC_ERROR_TOKEN",
+      "DIAG_TOKEN",
+      "RETRIEVAL_FAIL_TOKEN",
+    ]) {
+      expect(combined).not.toContain(forbidden);
+    }
+    expect(container.textContent).toContain("45m elapsed");
+    expect(container.textContent).toContain(
+      "Couldn't answer that question right now.",
+    );
+    await controller.destroy();
+  });
 });
