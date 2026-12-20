@@ -41,6 +41,8 @@ To begin a new run from `/play/solo`, choose **Start a new adventure** (pick a r
 
 During play on `/play/solo`, selecting a suggested action immediately submits it as a **Play** action. You can still type any custom action in the composer at any time, or switch to **Ask GM** for out-of-character questions. On phones, tap the **suggested actions** button above the composer to open the suggested actions sheet; pick an action to send it, or close the sheet (or press Escape) to return without losing your typed draft.
 
+Open the **Journal** button in the status bar on `/play/solo` to browse player-safe campaign state across four tabs: **Discoveries** (known facts, places, and people you can expand in place), **Situation** (current scene, elapsed time, and active/resolved leads), **Recap** (recent story turns with **Show earlier turns** for long runs), and **Character** (your character details, inventory, conditions, resources, and dice presets). Closing the drawer restores your reading scroll position and returns focus to the **Journal** button.
+
 ## Choose how to start
 
 Open **Play → Let the Oracle run the game**. On mobile, **Play** is in the

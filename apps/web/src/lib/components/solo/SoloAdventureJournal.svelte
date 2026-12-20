@@ -25,12 +25,21 @@
     onCloseRestore?: (savedScrollTop: number) => void;
   } = $props();
 
+  const RECAP_PAGE_SIZE = 40;
+
   let expanded = $state(false);
   let activeTab = $state<SoloJournalTab>("discoveries");
   let expandedPersonIds = $state<string[]>([]);
+  let visibleRecapLimit = $state(RECAP_PAGE_SIZE);
   let triggerButton = $state<HTMLButtonElement>();
   let dialogPanel = $state<HTMLElement>();
   let savedScrollTop = 0;
+
+  const recapStartIndex = $derived(
+    Math.max(0, journal.recapTurns.length - visibleRecapLimit),
+  );
+  const visibleRecapTurns = $derived(journal.recapTurns.slice(recapStartIndex));
+  const hiddenRecapCount = $derived(recapStartIndex);
 
   function tabId(tab: SoloJournalTab): string {
     return `solo-journal-tab-${tab}`;
@@ -363,8 +372,18 @@
     {#if journal.recapTurns.length === 0}
       <p class="text-sm text-theme-text">No story turns yet.</p>
     {:else}
+      {#if hiddenRecapCount > 0}
+        <button
+          type="button"
+          data-testid="solo-recap-show-earlier"
+          class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          onclick={() => (visibleRecapLimit += RECAP_PAGE_SIZE)}
+        >
+          Show earlier turns ({hiddenRecapCount} hidden)
+        </button>
+      {/if}
       <ol class="space-y-3" data-testid="solo-recap-turns">
-        {#each journal.recapTurns as turn (turn.sequence)}
+        {#each visibleRecapTurns as turn (turn.sequence)}
           <li
             class="space-y-1 rounded-lg border border-theme-border bg-theme-bg px-3 py-2.5 text-sm text-theme-text"
           >
@@ -462,54 +481,43 @@
         </button>
       </div>
       {@render journalTablist()}
-      <div
-        id="solo-journal-panel-discoveries"
-        role="tabpanel"
-        aria-labelledby={tabId("discoveries")}
-        hidden={activeTab !== "discoveries"}
-        class={[
-          "adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4",
-          activeTab === "discoveries" ? "block" : "hidden",
-        ]}
-      >
-        {@render discoveriesPanel()}
-      </div>
-      <div
-        id="solo-journal-panel-situation"
-        role="tabpanel"
-        aria-labelledby={tabId("situation")}
-        hidden={activeTab !== "situation"}
-        class={[
-          "adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4",
-          activeTab === "situation" ? "block" : "hidden",
-        ]}
-      >
-        {@render situationPanel()}
-      </div>
-      <div
-        id="solo-journal-panel-recap"
-        role="tabpanel"
-        aria-labelledby={tabId("recap")}
-        hidden={activeTab !== "recap"}
-        class={[
-          "adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4",
-          activeTab === "recap" ? "block" : "hidden",
-        ]}
-      >
-        {@render recapPanel()}
-      </div>
-      <div
-        id="solo-journal-panel-character"
-        role="tabpanel"
-        aria-labelledby={tabId("character")}
-        hidden={activeTab !== "character"}
-        class={[
-          "adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4",
-          activeTab === "character" ? "block" : "hidden",
-        ]}
-      >
-        <SoloAdventureCharacterPanel character={journal.character} />
-      </div>
+      {#if activeTab === "discoveries"}
+        <div
+          id="solo-journal-panel-discoveries"
+          role="tabpanel"
+          aria-labelledby={tabId("discoveries")}
+          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+        >
+          {@render discoveriesPanel()}
+        </div>
+      {:else if activeTab === "situation"}
+        <div
+          id="solo-journal-panel-situation"
+          role="tabpanel"
+          aria-labelledby={tabId("situation")}
+          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+        >
+          {@render situationPanel()}
+        </div>
+      {:else if activeTab === "recap"}
+        <div
+          id="solo-journal-panel-recap"
+          role="tabpanel"
+          aria-labelledby={tabId("recap")}
+          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+        >
+          {@render recapPanel()}
+        </div>
+      {:else}
+        <div
+          id="solo-journal-panel-character"
+          role="tabpanel"
+          aria-labelledby={tabId("character")}
+          class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+        >
+          <SoloAdventureCharacterPanel character={journal.character} />
+        </div>
+      {/if}
     </div>
   </div>
 {/snippet}

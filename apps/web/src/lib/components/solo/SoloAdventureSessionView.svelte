@@ -205,14 +205,6 @@
       playViewport.scrollTop = savedScrollTop;
       pinnedToBottom = isNearViewportBottom(playViewport);
     }
-    const composer = rootEl?.querySelector<HTMLTextAreaElement>(
-      "#solo-composer-input",
-    );
-    if (composer && !composer.disabled) {
-      composer.focus({ preventScroll: true });
-    } else {
-      playViewport?.focus({ preventScroll: true });
-    }
   }
 
   $effect.pre(() => {

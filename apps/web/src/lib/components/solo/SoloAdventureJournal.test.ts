@@ -301,7 +301,9 @@ describe("SoloAdventureJournal", () => {
     const viewport = screen.getByTestId("solo-session-transcript");
     viewport.scrollTop = 140;
 
-    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    const journalTrigger = screen.getByTestId("solo-journal-trigger");
+    journalTrigger.focus();
+    await fireEvent.click(journalTrigger);
     const dialog = await screen.findByTestId("solo-journal-dialog");
     expect(dialog.className).toContain("inset-0");
     expect(dialog.className).toContain("sm:max-w-lg");
@@ -357,14 +359,16 @@ describe("SoloAdventureJournal", () => {
         .getAttribute("aria-selected"),
     ).toBe("true");
 
-    // Close via Escape restores scrollTop and returns focus to composer
+    // Close via Escape restores scrollTop and returns focus to opener button
     await fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByTestId("solo-journal-dialog")).toBeNull();
     });
     await waitFor(() => {
       expect(viewport.scrollTop).toBe(140);
-      expect(document.activeElement?.id).toBe("solo-composer-input");
+      expect(document.activeElement).toBe(
+        screen.getByTestId("solo-journal-trigger"),
+      );
     });
 
     unmount();
@@ -382,7 +386,9 @@ describe("SoloAdventureJournal", () => {
     const view1 = render(SoloAdventureSessionView, {
       props: { controller: first.controller },
     });
-    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    const journalTrigger = screen.getByTestId("solo-journal-trigger");
+    journalTrigger.focus();
+    await fireEvent.click(journalTrigger);
     await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
     expect(
       screen.getByTestId("solo-character-inventory").textContent,
@@ -420,7 +426,9 @@ describe("SoloAdventureJournal", () => {
     const view2 = render(SoloAdventureSessionView, {
       props: { controller: second.controller },
     });
-    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    const journalTrigger2 = screen.getByTestId("solo-journal-trigger");
+    journalTrigger2.focus();
+    await fireEvent.click(journalTrigger2);
     await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
     const inv = screen.getByTestId("solo-character-inventory");
     expect(inv.textContent).not.toContain("brass ferry token");
@@ -450,7 +458,9 @@ describe("SoloAdventureJournal", () => {
       },
     });
 
-    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    const journalTrigger = screen.getByTestId("solo-journal-trigger");
+    journalTrigger.focus();
+    await fireEvent.click(journalTrigger);
     await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
     expect(screen.queryByTestId("solo-character-unstructured-note")).toBeNull();
     expect(
