@@ -2267,6 +2267,16 @@ describe("structure before prose (#6099)", () => {
     for (const stage of [1, 2, 3]) {
       expect(lastOf(sent, stage).message).toContain(NO_TRAVEL_TIMES_RULE);
     }
+    expect(lastOf(sent, 4).message).toContain(NO_TRAVEL_TIMES_RULE);
+  });
+
+  it("ignores model-authored routes in one-pass output", () => {
+    const assembled = assembleAdventure(SITUATION, CAST, CONSEQUENCES);
+    const parsed = parseAdventureResponseDetailed(
+      JSON.stringify({ ...assembled, routes: "Weir Mill, 3 days" }),
+      OPTIONS,
+    );
+    expect(parsed.output.content).not.toContain("**Routes:**");
   });
 
   it("leaves the routes out when a link has no cost", () => {
