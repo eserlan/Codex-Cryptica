@@ -2254,6 +2254,42 @@ describe("structure before prose (#6099)", () => {
     });
   });
 
+  it("records first-reply validity when fill wording is completed on retry", async () => {
+    const partial = { ...FILL_REPLY, objectiveNeeds: "" };
+    const { stats } = await run(
+      fakeModel({ 0: [partial, FILL_REPLY] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      validBeforeRepair: false,
+      retried: true,
+      premiseText: true,
+    });
+  });
+
+  it("classifies a selected plan with no model wording as built", async () => {
+    const noWords = {
+      plan: "A",
+      places: {},
+      conclusions: {},
+      objectiveNeeds: "",
+      midpointAction: "",
+    };
+    const { stats } = await run(
+      fakeModel({ 0: [noWords, noWords] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "built",
+      validBeforeRepair: false,
+      retried: true,
+      premiseText: false,
+    });
+  });
+
   it("stops when cancelled during the structure stage", async () => {
     const controller = new AbortController();
     const model = fakeModel();

@@ -77,6 +77,7 @@ describe("readFill", () => {
   it("refuses an unknown plan and a reply that is not JSON", () => {
     expect(readFill(replyFor(plans[0]!, "D"), plans)).toEqual({
       problems: ['"plan" must be one of A, B, C'],
+      hasModelWording: false,
     });
     expect(readFill("no json here", plans).problems).toEqual([
       "the reply was not a JSON object",
@@ -110,6 +111,7 @@ describe("runFillStage", () => {
     expect(messages[0]).toContain("PLAN A:");
     expect(messages[0]).toContain("PLAN C:");
     expect(out).toMatchObject({ premiseText: true, retried: false });
+    expect(out.validBeforeRepair).toBe(true);
     expect(out.skeleton.links).toEqual(plan.links);
   });
 
@@ -126,11 +128,13 @@ describe("runFillStage", () => {
     );
     expect(messages[1]).toContain('"objectiveNeeds" is empty');
     expect(out).toMatchObject({ premiseText: true, retried: true });
+    expect(out.validBeforeRepair).toBe(false);
   });
 
   it("falls back to the first plan with code wording when no reply can be read", async () => {
     const out = await runFillStage(input(async () => "not json"));
     expect(out).toMatchObject({ premiseText: false, retried: true });
+    expect(out.validBeforeRepair).toBe(false);
     expect(out.skeleton).toEqual(candidates()[0]);
   });
 
@@ -140,8 +144,30 @@ describe("runFillStage", () => {
       input(async () => replyFor(plan, "B", { objectiveNeeds: "" })),
     );
     expect(out.premiseText).toBe(true);
+    expect(out.validBeforeRepair).toBe(false);
     expect(out.skeleton.links).toEqual(plan.links);
     expect(out.skeleton.nodes[0]!.purpose).toBe("the n1 of the drowned abbey");
+  });
+
+  it("classifies a selected plan with no model wording as built", async () => {
+    const plan = candidates()[0]!;
+    const out = await runFillStage(
+      input(async () =>
+        JSON.stringify({
+          plan: "A",
+          places: {},
+          conclusions: {},
+          objectiveNeeds: "",
+          midpointAction: "",
+        }),
+      ),
+    );
+    expect(out).toMatchObject({
+      premiseText: false,
+      validBeforeRepair: false,
+      retried: true,
+    });
+    expect(out.skeleton).toEqual(plan);
   });
 
   it("stops when cancelled", async () => {

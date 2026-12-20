@@ -124,6 +124,7 @@ const record = (v: unknown): Record<string, unknown> =>
 interface FillRead {
   skeleton?: Skeleton;
   problems: string[];
+  hasModelWording: boolean;
 }
 
 /** Put the reply's words on its chosen plan, and list what is missing. */
@@ -132,7 +133,11 @@ export function readFill(
   candidates: readonly Skeleton[],
 ): FillRead {
   const json = readJsonObject(reply);
-  if (!json) return { problems: ["the reply was not a JSON object"] };
+  if (!json)
+    return {
+      problems: ["the reply was not a JSON object"],
+      hasModelWording: false,
+    };
   const index = PLAN_LETTERS.indexOf(text(json.plan).toUpperCase() as "A");
   const plan = candidates[index];
   if (!plan) {
@@ -140,6 +145,7 @@ export function readFill(
       problems: [
         `"plan" must be one of ${PLAN_LETTERS.slice(0, candidates.length).join(", ")}`,
       ],
+      hasModelWording: false,
     };
   }
   const places = record(json.places);
@@ -177,7 +183,12 @@ export function readFill(
       objectiveNeeds: needs || plan.climax.objectiveNeeds,
     },
   };
-  return { skeleton: worded, problems };
+  const hasModelWording =
+    locationNodes(plan).some((n) => !!text(places[n.id])) ||
+    plan.conclusions.some((k) => !!text(conclusions[k.id])) ||
+    !!needs ||
+    (plan.midpoint.trigger.kind === "action" && !!action);
+  return { skeleton: worded, problems, hasModelWording };
 }
 
 export interface FillStageInput {
@@ -196,9 +207,39 @@ export interface FillStageInput {
 
 export interface FillOutcome {
   skeleton: Skeleton;
-  /** The model's words are on the plan; false when code wording was used. */
+  /** The model supplied any wording for the plan. */
   premiseText: boolean;
+  /** The first reply selected a plan and supplied all required wording. */
+  validBeforeRepair: boolean;
   retried: boolean;
+}
+
+function isUsableFill(read: FillRead, profile: AdventureScaleProfile): boolean {
+  return (
+    !!read.skeleton && validateSkeleton(read.skeleton, profile).length === 0
+  );
+}
+
+async function requestFillReply(
+  input: FillStageInput,
+  message: string,
+  feedback: DraftFeedback<unknown>,
+  attempt: number,
+): Promise<string> {
+  throwIfAborted(input.signal);
+  input.onCall?.(attempt);
+  let reply = "";
+  try {
+    reply = await input.complete(
+      input.system,
+      withRetryFeedback(message, feedback.problems, feedback.previous),
+    );
+  } catch (err) {
+    throwIfAborted(input.signal);
+    if (isAbort(err)) throw err;
+  }
+  throwIfAborted(input.signal);
+  return reply;
 }
 
 /**
@@ -208,7 +249,7 @@ export interface FillOutcome {
 export async function runFillStage(
   input: FillStageInput,
 ): Promise<FillOutcome> {
-  const { signal, profile } = input;
+  const { profile } = input;
   const candidates = buildFillCandidates(profile, input.rng, input.minPlaces);
   const message = fillMessage(
     input.briefing,
@@ -217,35 +258,34 @@ export async function runFillStage(
     candidates,
   );
   let best: Skeleton | undefined;
+  let bestHasModelWording = false;
+  let validBeforeRepair = false;
   let feedback: DraftFeedback<unknown> = {
     attempt: 0,
     problems: [],
     previous: null,
   };
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    throwIfAborted(signal);
-    input.onCall?.(attempt);
-    let reply = "";
-    try {
-      reply = await input.complete(
-        input.system,
-        withRetryFeedback(message, feedback.problems, feedback.previous),
-      );
-    } catch (err) {
-      throwIfAborted(signal);
-      if (isAbort(err)) throw err;
-    }
-    throwIfAborted(signal);
+    const reply = await requestFillReply(input, message, feedback, attempt);
     const read = readFill(reply, candidates);
     // Words never change links, but keep the code wording if they would fail.
-    const usable =
-      read.skeleton && validateSkeleton(read.skeleton, profile).length === 0
-        ? read.skeleton
-        : undefined;
-    if (usable && read.problems.length === 0) {
-      return { skeleton: usable, premiseText: true, retried: attempt > 0 };
+    const usable = isUsableFill(read, profile) ? read.skeleton : undefined;
+    const complete = !!usable && read.problems.length === 0;
+    if (attempt === 0) {
+      validBeforeRepair = complete;
     }
-    best = usable ?? best;
+    if (complete && usable) {
+      return {
+        skeleton: usable,
+        premiseText: read.hasModelWording,
+        validBeforeRepair,
+        retried: attempt > 0,
+      };
+    }
+    if (usable) {
+      best = usable;
+      bestHasModelWording = read.hasModelWording;
+    }
     feedback = {
       attempt: attempt + 1,
       problems: read.problems,
@@ -253,6 +293,16 @@ export async function runFillStage(
     };
   }
   return best
-    ? { skeleton: best, premiseText: true, retried: true }
-    : { skeleton: candidates[0]!, premiseText: false, retried: true };
+    ? {
+        skeleton: best,
+        premiseText: bestHasModelWording,
+        validBeforeRepair,
+        retried: true,
+      }
+    : {
+        skeleton: candidates[0]!,
+        premiseText: false,
+        validBeforeRepair,
+        retried: true,
+      };
 }

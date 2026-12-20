@@ -197,7 +197,7 @@ async function runFilled(
   return {
     skeleton: withFindBeat(input, filled.skeleton),
     source: filled.premiseText ? "filled" : "built",
-    validBeforeRepair: filled.premiseText,
+    validBeforeRepair: filled.validBeforeRepair,
     repairs: [],
     retried: filled.retried,
     premiseText: filled.premiseText,
