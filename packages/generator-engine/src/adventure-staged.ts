@@ -73,9 +73,12 @@ import { discoveryBodyWithPlaces } from "./adventure/adventure-discovery-line";
 import type { AdventurePlan } from "./adventure/adventure-plan";
 import type { AdventurePrepMode } from "./adventure/adventure-scenario-types";
 import {
+  type PlanNames,
   applyPlanToCast,
+  assetNames,
   castPeopleBlock,
   checkCastPeople,
+  withFixedNames,
 } from "./adventure/adventure-plan-cast";
 import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
 import {
@@ -153,6 +156,11 @@ export interface AdventureStagedStats {
   outcome: "staged" | "fell-back";
   /** The step that gave up, when `outcome` is "fell-back". */
   stoppedAt?: AdventureStageId | "assembly";
+  /**
+   * What the last draft of the step that gave up still got wrong; for
+   * evaluations. Kept out of `adventureStatsLog`, which logs no text.
+   */
+  stopProblems?: string[];
   aiCalls: number;
   elapsedMs: number;
   repairedStages: AdventureStageId[];
@@ -299,7 +307,7 @@ const PROGRESS_STEPS: ReadonlyArray<{ id: AdventureStageId; label: string }> = [
   { id: "review", label: "Consistency check" },
 ];
 
-function runStage(
+async function runStage(
   deps: AdventureStagedDeps,
   run: StagedRunState,
   id: AdventureStageId,
@@ -307,12 +315,25 @@ function runStage(
   message: string,
   check: (data: Json) => DraftCheck,
 ): Promise<CheckedDraft<Json> | null> {
-  return runCheckedStage(
+  // The last draft's hard problems, recorded when the stage gives up.
+  let last: string[] = ["no reply could be read"];
+  const outcome = await runCheckedStage(
     deps.complete,
     run,
-    { id, system, message, check },
+    {
+      id,
+      system,
+      message,
+      check: (data) => {
+        const found = check(data);
+        last = found.hard;
+        return found;
+      },
+    },
     deps.signal,
   );
+  if (!outcome) run.stats.stopProblems = last;
+  return outcome;
 }
 
 /** Told to the consistency review: the skeleton is not up for revision. */
@@ -356,6 +377,8 @@ async function runCast(
 ): Promise<Json | null> {
   const { prompt, prefix, contract, profile, prepMode, avoid, skeleton, plan } =
     input;
+  // Where the situation's items are and who holds them, given to slots.
+  const names = plan ? assetNames(plan, assetsOf(contract)) : undefined;
   const counts: CastCounts = {
     locations: locationNodes(skeleton).length,
     // A plan fixes its people; otherwise the scale's target.
@@ -382,10 +405,10 @@ async function runCast(
       counts,
       profile,
       prepMode,
-      castStructureBlock(skeleton) + (plan ? castPeopleBlock(plan) : ""),
+      castStructureBlock(skeleton) + (plan ? castPeopleBlock(plan, names) : ""),
     ),
     (raw) => {
-      const d = withPlanPeople(raw, plan);
+      const d = withPlanPeople(raw, plan, names);
       const found = checkCast(
         applyStructureToCast(d, skeleton),
         contract,
@@ -406,12 +429,22 @@ async function runCast(
   if (!cast) return null;
   // A slot with no name cannot carry the structure; use the one-pass route.
   if (unfilledSlots(cast.data, skeleton).length > 0) return null;
-  return applyStructureToCast(withPlanPeople(cast.data, plan), skeleton);
+  return applyStructureToCast(withPlanPeople(cast.data, plan, names), skeleton);
 }
 
-/** The cast with the plan's people placed and opposed, when there is a plan. */
-const withPlanPeople = (cast: Json, plan: AdventurePlan | undefined): Json =>
-  plan ? applyPlanToCast(cast, plan, slotNames(cast)) : cast;
+/**
+ * The cast with the plan's people placed and opposed, and the situation's
+ * fixed names on their slots, when there is a plan.
+ */
+function withPlanPeople(
+  cast: Json,
+  plan: AdventurePlan | undefined,
+  names: PlanNames | undefined,
+): Json {
+  if (!plan || !names) return cast;
+  const placed = withFixedNames(cast, "keyLocations", names.places);
+  return applyPlanToCast(placed, plan, slotNames(placed), names.people);
+}
 
 /** The structure stage: ask, repair, or build one in code; record what happened. */
 async function runStructure(

@@ -8,9 +8,11 @@ import {
 } from "./adventure-plan";
 import {
   applyPlanToCast,
+  assetNames,
   castPeopleBlock,
   checkCastPeople,
   withFindPerson,
+  withFixedNames,
 } from "./adventure-plan-cast";
 import { locationNodes } from "./adventure-skeleton-graph";
 
@@ -187,5 +189,71 @@ describe("withFindPerson", () => {
     const marked = planWithEmptyFindPlace();
     const moved = withFindPerson(marked, 6);
     expect(withFindPerson(moved, 6)).toBe(moved);
+  });
+});
+
+describe("assetNames", () => {
+  it("gives each item's place a place slot, the climax last, and its holder someone there", () => {
+    const p = plan();
+    const names = assetNames(p, [
+      { place: "New Kessel", heldBy: "The Water Board" },
+      { place: "the Root Vaults", heldBy: "the hydroponic growers" },
+      { place: "New Kessel", heldBy: "the party" },
+    ]);
+    expect([...names.places.values()]).toEqual([
+      "New Kessel",
+      "the Root Vaults",
+    ]);
+    expect([...names.places.keys()]).not.toContain(p.skeleton.climax.at);
+    expect([...names.people.values()].sort()).toEqual([
+      "The Water Board",
+      "the hydroponic growers",
+    ]);
+    // The party holds things but is never a person slot.
+    expect([...names.people.values()]).not.toContain("the party");
+  });
+
+  it("names nothing for items without a place or holder", () => {
+    const names = assetNames(plan(), [{ place: "", heldBy: "" }]);
+    expect(names.places.size + names.people.size).toBe(0);
+  });
+
+  it("is told to the cast and written onto the slots", () => {
+    const p = plan();
+    const names = assetNames(p, [
+      { place: "New Kessel", heldBy: "The Water Board" },
+    ]);
+    const [placeSlot] = [...names.places.keys()];
+    const [personSlot] = [...names.people.keys()];
+    expect(castPeopleBlock(p, names)).toContain(
+      `place slot ${placeSlot} is "New Kessel"`,
+    );
+    expect(castPeopleBlock(p, names)).toContain(
+      `person ${personSlot} is "The Water Board"`,
+    );
+    const cast = {
+      keyLocations: [{ name: "Kessel Town", slot: placeSlot }],
+      ...castFor(p),
+    };
+    const placed = withFixedNames(cast, "keyLocations", names.places);
+    expect((placed.keyLocations as { name: string }[])[0]!.name).toBe(
+      "New Kessel",
+    );
+    const people = applyPlanToCast(placed, p, placeNames(p), names.people);
+    const entry = (people.npcs as { name: string; slot: string }[]).find(
+      (e) => e.slot === personSlot,
+    )!;
+    expect(entry.name).toBe("The Water Board");
+  });
+
+  it("keeps a fixed name where the cast already put it", () => {
+    const fixed = new Map([["n2", "New Kessel"]]);
+    const cast = {
+      keyLocations: [
+        { name: "New Kessel", slot: "n1" },
+        { name: "Old Dock", slot: "n2" },
+      ],
+    };
+    expect(withFixedNames(cast, "keyLocations", fixed)).toEqual(cast);
   });
 });

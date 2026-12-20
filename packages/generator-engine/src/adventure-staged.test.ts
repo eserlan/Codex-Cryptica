@@ -555,6 +555,11 @@ describe("generateAdventureStaged", () => {
       stoppedAt: "cast",
       aiCalls: 4,
     });
+    // What the last cast draft still got wrong is kept for evaluations.
+    expect(stats!.stopProblems!.length).toBeGreaterThan(0);
+    expect(stats!.stopProblems!.join(" ")).toContain(
+      "needs its own keyLocations card",
+    );
     expect(sent.map((s) => s.stage)).toEqual([1, 0, 2, 2]);
     expect(progress.at(-1)!.map((s) => s.status)).toEqual([
       "done",

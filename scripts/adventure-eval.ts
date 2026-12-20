@@ -77,6 +77,8 @@ export interface EvalRun {
   structure?: AdventureStructureStats;
   /** The stage a fallen-back run stopped at. */
   stoppedAt?: string;
+  /** What the step that gave up still got wrong (#6147). */
+  stopProblems?: string[];
   /** The model's structure replies, for replaying against changed rules. */
   structureReplies?: string[];
   error?: string;
@@ -176,6 +178,7 @@ async function generate(c: EvalCase, complete: ProxyComplete) {
         run.repairedStages = s.repairedStages;
         run.structure = s.structure;
         run.stoppedAt = s.stoppedAt;
+        run.stopProblems = s.stopProblems;
       },
       structureModel: structureSettings,
       structureMode,

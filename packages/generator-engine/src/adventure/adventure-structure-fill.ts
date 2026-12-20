@@ -124,7 +124,7 @@ ${plans}
 Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Use no names yet; later steps name places.
 - "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party.
-- "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. The threat is the power behind the hidden truth; the patron wants the party to succeed; a rival wants the same prize for itself.
+- "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. The threat is the power behind the hidden truth; the patron wants the party to succeed; a rival wants the same prize for itself.
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
 - "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. Otherwise "".
 
