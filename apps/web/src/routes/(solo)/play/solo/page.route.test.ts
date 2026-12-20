@@ -141,6 +141,7 @@ function makeFixtureSession(vaultId: string, sessionId: string) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   basePathState.value = "";
   appPageState.status = 404;
   appPageState.error = { message: "Page not found" };
@@ -209,30 +210,49 @@ describe("(solo)/play/solo route", () => {
   });
 
   it("opens a session by stable URL identity and cleans up on unmount", async () => {
-    const fixture = makeFixtureSession("v1", "s1");
-    repoMock.load.mockResolvedValue({ condition: "normal", session: fixture });
-    appPageState.url = new URL(
-      "http://localhost/play/solo?vault=v1&session=s1",
+    const originalStorage = Object.getOwnPropertyDescriptor(
+      navigator,
+      "storage",
     );
+    Object.defineProperty(navigator, "storage", {
+      configurable: true,
+      value: { getDirectory: vi.fn().mockResolvedValue({}) },
+    });
+    try {
+      const fixture = makeFixtureSession("v1", "s1");
+      repoMock.load.mockResolvedValue({
+        condition: "normal",
+        session: fixture,
+      });
+      appPageState.url = new URL(
+        "http://localhost/play/solo?vault=v1&session=s1",
+      );
 
-    const rendered = render(SoloPage);
-    await waitFor(() =>
-      expect(screen.getByTestId("solo-session-view")).toBeTruthy(),
-    );
-    expect(screen.getByTestId("solo-active-header").textContent).toContain(
-      "Fixture Voyage",
-    );
-    expect(repoMock.load).toHaveBeenCalledWith("v1", "s1");
-    expect(
-      screen.getByTestId("solo-session-location").textContent?.trim(),
-    ).toBe("Salt Bay");
+      const rendered = render(SoloPage);
+      await waitFor(() =>
+        expect(screen.getByTestId("solo-session-view")).toBeTruthy(),
+      );
+      expect(screen.getByTestId("solo-active-header").textContent).toContain(
+        "Fixture Voyage",
+      );
+      expect(repoMock.load).toHaveBeenCalledWith("v1", "s1");
+      expect(
+        screen.getByTestId("solo-session-location").textContent?.trim(),
+      ).toBe("Salt Bay");
 
-    rendered.unmount();
-    await waitFor(() =>
-      expect(entityDbMock.appSettings.delete).toHaveBeenCalledWith(
-        "adventure-control:v1:s1",
-      ),
-    );
+      rendered.unmount();
+      await waitFor(() =>
+        expect(entityDbMock.appSettings.delete).toHaveBeenCalledWith(
+          "adventure-control:v1:s1",
+        ),
+      );
+    } finally {
+      if (originalStorage) {
+        Object.defineProperty(navigator, "storage", originalStorage);
+      } else {
+        Reflect.deleteProperty(navigator, "storage");
+      }
+    }
   });
 
   it("renders the dedicated error boundary with basePath-aware links", () => {

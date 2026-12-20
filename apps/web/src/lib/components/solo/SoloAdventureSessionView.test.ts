@@ -11,6 +11,7 @@ import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-c
 import { AdventureControlAuthority } from "#lib/services/adventure/adventure-control-lease.js";
 import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
+import SoloAdventureLibraryPanel from "./SoloAdventureLibraryPanel.svelte";
 import SoloAdventureShell from "./SoloAdventureShell.svelte";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
@@ -368,5 +369,70 @@ describe("SoloAdventureSessionView", () => {
 
     await owner.destroy();
     await controller.destroy();
+  });
+
+  it("displays an unsaved-progress indicator on storage write failure and renders library metadata/backup controls (#6104)", async () => {
+    const { makeController, repository } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    render(SoloAdventureSessionView, { controller });
+
+    const origSave = repository.save.bind(repository);
+    const saveSpy = vi.spyOn(repository, "save").mockResolvedValueOnce({
+      ok: false,
+      error: new DOMException("Storage full", "QuotaExceededError"),
+    });
+    const input = screen.getByTestId(
+      "solo-composer-input",
+    ) as HTMLTextAreaElement;
+    await fireEvent.input(input, { target: { value: "Check the quay gate" } });
+    await fireEvent.click(screen.getByTestId("solo-composer-submit"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-unsaved-indicator")).toBeTruthy(),
+    );
+    expect(input.value).toBe("Check the quay gate");
+    saveSpy.mockImplementation(origSave);
+    await fireEvent.click(screen.getByTestId("solo-recovery-retry"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("solo-unsaved-indicator")).toBeNull(),
+    );
+    await controller.destroy();
+
+    const onResume = vi.fn();
+    const onExportBackup = vi.fn().mockResolvedValue(undefined);
+    const onDismissMissingSave = vi.fn();
+    const onRetryLibrary = vi.fn();
+    render(SoloAdventureLibraryPanel, {
+      items: [
+        {
+          vaultId: "vault-1",
+          isLastPlayed: true,
+          entry: {
+            id: "session-1",
+            title: "Harbor Watch",
+            status: "active",
+            updatedAt: new Date().toISOString(),
+            loadCondition: "normal",
+            lastLocation: "Stone Quay",
+          },
+        },
+      ],
+      missingSave: { vaultId: "vault-old", sessionId: "gone" },
+      onResume,
+      onExportBackup,
+      onDismissMissingSave,
+      onRetryLibrary,
+    });
+
+    expect(screen.getByTestId("solo-device-storage-notice")).toBeTruthy();
+    expect(screen.getByTestId("solo-missing-save-notice")).toBeTruthy();
+    expect(
+      screen.getByTestId("solo-saved-adventures-list").textContent,
+    ).toContain("Stone Quay");
+    await fireEvent.click(screen.getByTestId("solo-backup-session-1"));
+    expect(onExportBackup).toHaveBeenCalledWith("vault-1", "session-1");
+    await fireEvent.click(screen.getByTestId("solo-resume-session-1"));
+    expect(onResume).toHaveBeenCalledWith("vault-1", "session-1");
   });
 });

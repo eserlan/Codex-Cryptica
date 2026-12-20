@@ -23,6 +23,7 @@ export type SoloRecoveryKind =
   | "offline"
   | "safety"
   | "revision-conflict"
+  | "storage-write-failed"
   | "provider-failure";
 
 export type SoloRecoveryTarget = "play" | "ooc" | "opening" | "roll";
@@ -54,8 +55,34 @@ export class SoloAiEligibilityError extends Error {
 const SAFE_IDENTITY_PATTERN = /^[a-zA-Z0-9_-]{1,160}$/;
 const REVISION_CONFLICT_PATTERN =
   /revision-conflict|stale-adventure-context|control-lost/i;
+const STORAGE_WRITE_PATTERN =
+  /QuotaExceededError|NotAllowedError|SecurityError|storage-full|storage-permission|save-failed|unreadable-session-preserved|migration-recovery-read-only|write-failed/i;
 const CREDENTIALS_PATTERN =
   /\b401\b|\b403\b|api[ _-]?key|invalid.?key|missing.?credential|unauthori[sz]ed|unauthenticated|credential/i;
+
+const STORAGE_ERROR_NAMES = new Set([
+  "QuotaExceededError",
+  "NotAllowedError",
+  "SecurityError",
+]);
+const STORAGE_ERROR_CODES = new Set([
+  "storage-full",
+  "storage-permission",
+  "write-failed",
+]);
+
+function isStorageWriteError(error: unknown, rawText: string): boolean {
+  if (error && typeof error === "object") {
+    const rec = error as { name?: unknown; code?: unknown };
+    if (
+      STORAGE_ERROR_NAMES.has(String(rec.name ?? "")) ||
+      STORAGE_ERROR_CODES.has(String(rec.code ?? ""))
+    ) {
+      return true;
+    }
+  }
+  return STORAGE_WRITE_PATTERN.test(rawText);
+}
 
 /** Reads and validates a stable `(vault, session)` identity from URL search params. */
 export function parseSoloSessionIdentity(
@@ -210,6 +237,13 @@ export function buildSoloRecoveryState(
         message: `This adventure changed in another tab or window. Reload the latest story to keep playing. ${draftNote(options.target)}`,
         canReload: true,
       };
+    case "storage-write-failed":
+      return {
+        ...base,
+        title: "Progress couldn't be saved",
+        message: `Your latest turn couldn't be saved to this device. Check available storage space or site permissions and try again — nothing was overwritten. ${draftNote(options.target)}`,
+        canRetry: true,
+      };
     case "provider-failure":
       return {
         ...base,
@@ -258,6 +292,9 @@ export function classifySoloAdventureError(input: {
   const rawText = extractRawErrorText(input.error, input.rawMessage);
   if (REVISION_CONFLICT_PATTERN.test(rawText)) {
     return buildSoloRecoveryState("revision-conflict", opts);
+  }
+  if (isStorageWriteError(input.error, rawText)) {
+    return buildSoloRecoveryState("storage-write-failed", opts);
   }
   if (!input.online || /^offline$/i.test(rawText)) {
     return buildSoloRecoveryState("offline", opts);

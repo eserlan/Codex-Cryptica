@@ -11,6 +11,7 @@ import { AdventureSessionRepository } from "#lib/services/adventure/adventure-se
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import { SoloSessionStore } from "#lib/stores/solo-session.svelte.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
+import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 
 function createMemoryDirectory(): FileSystemDirectoryHandle {
@@ -214,7 +215,11 @@ function makeHarness() {
     })),
   };
 
-  function createController() {
+  function createController(overrides?: {
+    saveStore?: SoloAdventureSaveStore;
+    bootstrapStorage?: () => Promise<void>;
+    isGuest?: () => boolean;
+  }) {
     return new SoloAdventureSessionController({
       repository,
       authority,
@@ -235,18 +240,28 @@ function makeHarness() {
       settings,
       isStorageAiEnabled: () => storageAiEnabled,
       isOnline: () => online,
-      bootstrapStorage: async () => {},
+      bootstrapStorage: overrides?.bootstrapStorage ?? (async () => {}),
+      saveStore: overrides?.saveStore,
+      isGuest: overrides?.isGuest ?? (() => false),
       getDefaultVaultId: () => "vault-1",
     });
   }
 
   async function seedSession(
-    options: { withOpening?: boolean; sessionId?: string } = {},
+    options: {
+      withOpening?: boolean;
+      sessionId?: string;
+      vaultId?: string;
+      title?: string;
+      narration?: string;
+      location?: string;
+    } = {},
   ) {
     const id = options.sessionId ?? "solo-session-1";
+    const vaultId = options.vaultId ?? "vault-1";
     const base = initialSession({
-      vaultId: "vault-1",
-      title: "Lanterns of Saltmere",
+      vaultId,
+      title: options.title ?? "Lanterns of Saltmere",
       premise: "Investigate the failing beacon.",
       playerCharacter: {
         kind: "provisional",
@@ -263,10 +278,13 @@ function makeHarness() {
     if (options.withOpening !== false) {
       const committed = applyCompletedTurn(
         session,
-        makeProposal("Fog curls across the stone quay.", "Stone Quay"),
+        makeProposal(
+          options.narration ?? "Fog curls across the stone quay.",
+          options.location ?? "Stone Quay",
+        ),
         {
-          turnId: "opening-turn",
-          inputId: "opening-input",
+          turnId: `opening-${id}`,
+          inputId: `opening-input-${id}`,
           playerAction: "",
           now: "2026-12-20T04:05:00.000Z",
         },
@@ -590,5 +608,166 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     expect(controller.session?.turns).toHaveLength(2);
 
     await controller.destroy();
+  });
+
+  it("isolates campaigns with identical NPC names, keeps workspace vaults untouched, and handles cold reload resume (#6104)", async () => {
+    const harness = makeHarness();
+    const storage = createMemoryStorage();
+    const createdVaults = new Set<string>();
+    const createVault = vi.fn(async () => {
+      const id = `solo-vault-${createdVaults.size + 1}`;
+      createdVaults.add(id);
+      return id;
+    });
+    const makeSaveStore = () =>
+      new SoloAdventureSaveStore({
+        storage,
+        repository: harness.repository,
+        createVault,
+        hasVault: async (id) => createdVaults.has(id),
+        isGuest: () => false,
+      });
+
+    const freshController = harness.createController({
+      saveStore: makeSaveStore(),
+    });
+    await freshController.boot();
+    expect(createVault).not.toHaveBeenCalled();
+    expect(freshController.savedAdventures).toEqual([]);
+    await freshController.destroy();
+
+    const saveStore = makeSaveStore();
+    const vaultA = await saveStore.provisionCampaignVault({
+      title: "Saltmere Harbor",
+      draftKey: "draft-a",
+    });
+    expect(
+      await saveStore.provisionCampaignVault({
+        title: "Saltmere Harbor",
+        draftKey: "draft-a",
+      }),
+    ).toBe(vaultA);
+    const vaultB = await saveStore.provisionCampaignVault({
+      title: "Glass Spire",
+      draftKey: "draft-b",
+    });
+    expect(vaultB).not.toBe(vaultA);
+
+    await harness.seedSession({
+      vaultId: vaultA,
+      sessionId: "sess-a",
+      title: "Saltmere Harbor",
+      narration: "Captain Vane waits on the rainy dock.",
+      location: "Rainy Dock",
+    });
+    await harness.seedSession({
+      vaultId: vaultB,
+      sessionId: "sess-b",
+      title: "Glass Spire",
+      narration: "Captain Vane guards the obsidian lift.",
+      location: "Obsidian Lift",
+    });
+    await harness.seedSession({
+      vaultId: "workspace-main",
+      sessionId: "ws-sess",
+      title: "Unrelated Workspace Campaign",
+      narration: "Secret workspace lore.",
+      location: "Citadel",
+    });
+
+    const c1 = harness.createController({ saveStore });
+    expect(await c1.openSession(vaultA, "sess-a")).toBe(true);
+    await c1.submitPlayAction("Question Captain Vane");
+    await c1.closeSession();
+    await c1.destroy();
+
+    const cReload = harness.createController({ saveStore: makeSaveStore() });
+    await cReload.boot();
+    expect(cReload.capabilities.continueAdventure?.title).toBe(
+      "Saltmere Harbor",
+    );
+    expect(cReload.savedAdventures.map((item) => item.vaultId)).not.toContain(
+      "workspace-main",
+    );
+    expect(await cReload.openSession(vaultA, "sess-a")).toBe(true);
+    expect(JSON.stringify(cReload.session)).not.toContain("obsidian lift");
+    expect(JSON.stringify(cReload.session)).not.toContain(
+      "Secret workspace lore",
+    );
+    await cReload.destroy();
+  });
+
+  it("surfaces unsaved progress on write failure, unavailable storage, missing saves, and guest mode (#6104)", async () => {
+    const harness = makeHarness();
+    const storage = createMemoryStorage();
+    const seeded = await harness.seedSession();
+    const saveStore = new SoloAdventureSaveStore({
+      storage,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    const controller = harness.createController({ saveStore });
+    await controller.openSession("vault-1", seeded.id);
+
+    const origSave = harness.repository.save.bind(harness.repository);
+    const saveSpy = vi.spyOn(harness.repository, "save").mockResolvedValueOnce({
+      ok: false,
+      error: new DOMException("Storage full", "QuotaExceededError"),
+    });
+    await controller.submitPlayAction("Open the iron chest");
+    expect(controller.hasUnsavedProgress).toBe(true);
+    expect(controller.effectiveRecovery?.kind).toBe("storage-write-failed");
+    expect(controller.manager.draft).toBe("Open the iron chest");
+    const onDisk = await harness.repository.load("vault-1", seeded.id);
+    if (onDisk.condition === "normal") {
+      expect(onDisk.session.revision).toBe(1);
+    }
+
+    saveSpy.mockImplementation(origSave);
+    await controller.retryRecovery();
+    expect(controller.hasUnsavedProgress).toBe(false);
+    expect(controller.session?.revision).toBe(2);
+    expect(controller.session?.turns).toHaveLength(2);
+    await controller.closeSession();
+    await controller.destroy();
+
+    let failBoot = true;
+    const storageErrController = harness.createController({
+      saveStore,
+      bootstrapStorage: async () => {
+        if (failBoot) throw new DOMException("Denied", "SecurityError");
+      },
+    });
+    await storageErrController.boot();
+    expect(storageErrController.status).toBe("error");
+    failBoot = false;
+    await storageErrController.retryBoot();
+    expect(storageErrController.status).toBe("ready");
+    await storageErrController.destroy();
+
+    const missingController = harness.createController({ saveStore });
+    expect(await missingController.openSession("vault-1", "deleted-sess")).toBe(
+      false,
+    );
+    expect(missingController.status).toBe("error");
+    expect(missingController.loadError).toContain("No replacement save");
+    const afterMissing = await harness.repository.list("vault-1");
+    expect(afterMissing.entries.map((e) => e.id)).toEqual([seeded.id]);
+    await missingController.destroy();
+
+    const listSpy = vi.spyOn(harness.repository, "list");
+    const guestController = harness.createController({
+      saveStore: new SoloAdventureSaveStore({
+        storage,
+        repository: harness.repository,
+        isGuest: () => true,
+      }),
+      isGuest: () => true,
+    });
+    listSpy.mockClear();
+    await guestController.boot();
+    expect(await guestController.openSession("vault-1", seeded.id)).toBe(false);
+    expect(listSpy).not.toHaveBeenCalled();
+    await guestController.destroy();
   });
 });

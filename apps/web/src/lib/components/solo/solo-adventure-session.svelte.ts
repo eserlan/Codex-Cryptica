@@ -31,8 +31,14 @@ import {
   type AdventureManagerDependencies,
 } from "#lib/stores/oracle/adventure-manager.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
+import {
+  SoloAdventureSaveStore,
+  SoloSaveError,
+  type SoloSavedAdventureItem,
+} from "./solo-adventure-saves.js";
 import {
   buildSoloRecoveryState,
   classifySoloAdventureError,
@@ -163,11 +169,53 @@ function createDefaultSoloSettings(): SoloAiSettingsPort {
   };
 }
 
-async function defaultBootstrapStorage(): Promise<void> {
+function wrapRepositoryForWriteErrors(
+  repo: AdventureSessionRepository,
+  onWriteStart: () => void,
+  onWriteError: (error: unknown) => void,
+): AdventureSessionRepository {
+  const trackedMethods = new Set(["save", "savePinned", "archive"]);
+  return new Proxy(repo, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      if (typeof prop === "string" && trackedMethods.has(prop)) {
+        return async (...args: unknown[]) => {
+          onWriteStart();
+          try {
+            const result = await Reflect.apply(value, target, args);
+            if (
+              result &&
+              typeof result === "object" &&
+              "ok" in result &&
+              "error" in result &&
+              result.ok === false
+            ) {
+              onWriteError(result.error);
+            }
+            return result;
+          } catch (cause) {
+            onWriteError(cause);
+            throw cause;
+          }
+        };
+      }
+      return value.bind(target);
+    },
+  });
+}
+
+async function defaultBootstrapStorage(hasTarget = false): Promise<void> {
   if (
     typeof navigator === "undefined" ||
     typeof navigator.storage?.getDirectory !== "function"
   ) {
+    if (hasTarget) {
+      throw new SoloSaveError(
+        "storage-unavailable",
+        "Local storage on this device is unavailable right now.",
+      );
+    }
     return;
   }
   await vaultRegistry.init({ createDefault: false });
@@ -217,6 +265,8 @@ export interface SoloAdventureSessionControllerDeps {
   requireApiKey?: () => boolean;
   bootstrapStorage?: () => Promise<void>;
   getDefaultVaultId?: () => string | null;
+  saveStore?: SoloAdventureSaveStore;
+  isGuest?: () => boolean;
 }
 
 function resolveOptionalManagerDeps(deps: SoloAdventureSessionControllerDeps) {
@@ -254,6 +304,36 @@ function buildCoreManagerDeps(
   };
 }
 
+function isMissingSessionError(cause: unknown): boolean {
+  if (!cause || typeof cause !== "object") return false;
+  const rec = cause as { name?: unknown; message?: unknown };
+  return (
+    String(rec.name ?? "") === "NotFoundError" ||
+    /NotFoundError|not found|vault-not-open/i.test(String(rec.message ?? ""))
+  );
+}
+
+function resolveControllerConfig(
+  deps: SoloAdventureSessionControllerDeps,
+  repository: AdventureSessionRepository,
+) {
+  const isGuest = deps.isGuest ?? (() => sessionModeStore.isGuestMode);
+  return {
+    authority: deps.authority ?? adventureControlAuthority,
+    policy: deps.policy ?? discoveryPolicyStore,
+    settings: deps.settings ?? createDefaultSoloSettings(),
+    isStorageAiEnabled: deps.isStorageAiEnabled ?? (() => isAIEnabled()),
+    isOnline:
+      deps.isOnline ??
+      (() => typeof navigator === "undefined" || navigator.onLine !== false),
+    requireApiKey: deps.requireApiKey ?? (() => false),
+    bootstrapStorage: deps.bootstrapStorage ?? defaultBootstrapStorage,
+    isGuest,
+    saveStore:
+      deps.saveStore ?? new SoloAdventureSaveStore({ repository, isGuest }),
+  };
+}
+
 /**
  * Binds the dedicated solo adventure view to `AdventureManager` and
  * `AdventureSessionRepository`, keeping manual `soloSessionStore` completely
@@ -266,6 +346,8 @@ export class SoloAdventureSessionController {
   status = $state<SoloAdventureShellStatus>("loading");
   loadError = $state<string | null>(null);
   recovery = $state<SoloRecoveryState | null>(null);
+  savedAdventures = $state<SoloSavedAdventureItem[]>([]);
+  missingSave = $state<SoloSessionIdentity | null>(null);
   activeEntry = $state<{
     vaultId: string;
     entry: AdventureArchiveEntry;
@@ -276,36 +358,46 @@ export class SoloAdventureSessionController {
   private readonly isStorageAiEnabled: () => boolean;
   private readonly isOnline: () => boolean;
   private readonly requireApiKey: () => boolean;
-  private readonly bootstrapStorage: () => Promise<void>;
-  private readonly getDefaultVaultId: () => string | null;
+  private readonly bootstrapStorage: (hasTarget?: boolean) => Promise<void>;
+  private readonly saveStore: SoloAdventureSaveStore;
+  private readonly isGuest: () => boolean;
 
   private disposed = false;
   private openRequest = 0;
   private boundVaultId: string | null = null;
   private activeSessionKey: string | null = null;
   private lastProviderError: unknown = null;
+  private lastSaveError: unknown = null;
   private lastBootOptions: SoloAdventureBootOptions = {};
   private destroyPromise: Promise<void> | null = null;
 
   constructor(deps: SoloAdventureSessionControllerDeps = {}) {
     this.repository = deps.repository ?? adventureSessionRepository;
-    const authority = deps.authority ?? adventureControlAuthority;
-    this.policy = deps.policy ?? discoveryPolicyStore;
-    this.settings = deps.settings ?? createDefaultSoloSettings();
-    this.isStorageAiEnabled = deps.isStorageAiEnabled ?? (() => isAIEnabled());
-    this.isOnline =
-      deps.isOnline ??
-      (() => typeof navigator === "undefined" || navigator.onLine !== false);
-    this.requireApiKey = deps.requireApiKey ?? (() => false);
-    this.bootstrapStorage = deps.bootstrapStorage ?? defaultBootstrapStorage;
-    this.getDefaultVaultId =
-      deps.getDefaultVaultId ?? (() => vaultRegistry.activeVaultId);
+    const config = resolveControllerConfig(deps, this.repository);
+    this.policy = config.policy;
+    this.settings = config.settings;
+    this.isStorageAiEnabled = config.isStorageAiEnabled;
+    this.isOnline = config.isOnline;
+    this.requireApiKey = config.requireApiKey;
+    this.bootstrapStorage = config.bootstrapStorage;
+    this.isGuest = config.isGuest;
+    this.saveStore = config.saveStore;
+
+    const trackedRepository = wrapRepositoryForWriteErrors(
+      this.repository,
+      () => {
+        this.lastSaveError = null;
+      },
+      (error) => {
+        this.lastSaveError = error;
+      },
+    );
 
     this.manager = new AdventureManager({
       ...buildCoreManagerDeps(
         deps,
-        this.repository,
-        authority,
+        trackedRepository,
+        config.authority,
         (vaultId) => !this.disposed && this.boundVaultId === vaultId,
       ),
       generation: this.wrapGeneration(
@@ -326,6 +418,10 @@ export class SoloAdventureSessionController {
 
   get hasPersonalKey() {
     return Boolean(this.settings.effectiveApiKey?.trim());
+  }
+
+  get hasUnsavedProgress(): boolean {
+    return this.effectiveRecovery?.kind === "storage-write-failed";
   }
 
   private isAiBlocked(): boolean {
@@ -441,7 +537,7 @@ export class SoloAdventureSessionController {
     rawMessage: string | null,
   ): SoloRecoveryState {
     return classifySoloAdventureError({
-      error: this.lastProviderError,
+      error: this.lastSaveError ?? this.lastProviderError,
       rawMessage,
       aiDisabled: this.policy.aiDisabled,
       storageAiEnabled: this.isStorageAiEnabled(),
@@ -454,6 +550,7 @@ export class SoloAdventureSessionController {
   private resetErrorState(): void {
     this.recovery = null;
     this.lastProviderError = null;
+    this.lastSaveError = null;
     this.manager.errorMessage = null;
     this.manager.oocErrorMessage = null;
     if (this.manager.phase === "error") {
@@ -507,24 +604,26 @@ export class SoloAdventureSessionController {
 
   private async tryBootstrapStorage(hasTarget: boolean): Promise<boolean> {
     try {
-      await this.bootstrapStorage();
+      await this.bootstrapStorage(hasTarget);
       return true;
     } catch {
       if (this.disposed) return false;
-      if (hasTarget) {
-        this.loadError =
-          "Unable to open storage for this solo adventure. Please try again.";
-        this.status = "error";
-        return false;
-      }
-      this.activeEntry = null;
-      this.status = "ready";
+      this.loadError =
+        "Local storage on this device is unavailable right now. Check browser storage permissions and try again.";
+      this.status = "error";
       return false;
     }
   }
 
   async boot(options: SoloAdventureBootOptions = {}): Promise<void> {
     if (this.disposed) return;
+    if (this.isGuest()) {
+      this.activeEntry = null;
+      this.savedAdventures = [];
+      this.missingSave = null;
+      this.status = "ready";
+      return;
+    }
     this.lastBootOptions = options;
     this.loadError = null;
     this.status = "loading";
@@ -538,30 +637,50 @@ export class SoloAdventureSessionController {
       await this.openSession(options.target.vaultId, options.target.sessionId);
       return;
     }
-    await this.refreshLibrary(options.vaultId);
+    await this.refreshLibrary();
   }
 
   async retryBoot(): Promise<void> {
     await this.boot(this.lastBootOptions);
   }
 
-  async refreshLibrary(vaultId?: string | null): Promise<void> {
-    if (this.disposed) return;
-    const resolvedVaultId = vaultId ?? this.getDefaultVaultId();
-    if (!resolvedVaultId) {
-      this.activeEntry = null;
-      if (!this.manager.session) this.status = "ready";
-      return;
-    }
-    const { effectiveActiveId, entries } =
-      await this.repository.list(resolvedVaultId);
-    if (this.disposed) return;
-    const entry =
-      entries.find(
-        (item) => item.id === effectiveActiveId && item.status === "active",
-      ) ?? null;
-    this.activeEntry = entry ? { vaultId: resolvedVaultId, entry } : null;
+  private applyLibraryListing(
+    listing: Awaited<ReturnType<SoloAdventureSaveStore["listSavedAdventures"]>>,
+  ): void {
+    this.savedAdventures = listing.items;
+    this.missingSave = listing.missingLastPlayed;
+    this.activeEntry = listing.continueItem
+      ? {
+          vaultId: listing.continueItem.vaultId,
+          entry: listing.continueItem.entry,
+        }
+      : null;
     if (!this.manager.session) this.status = "ready";
+  }
+
+  async refreshLibrary(): Promise<void> {
+    if (this.disposed || this.isGuest()) return;
+    try {
+      const listing = await this.saveStore.listSavedAdventures();
+      if (!this.disposed) this.applyLibraryListing(listing);
+    } catch (cause) {
+      if (this.disposed) return;
+      this.loadError =
+        cause instanceof SoloSaveError
+          ? cause.message
+          : "Unable to read your saved solo adventures right now.";
+      if (!this.manager.session) this.status = "error";
+    }
+  }
+
+  async exportBackup(vaultId: string, sessionId: string) {
+    return this.saveStore.exportSessionBackup(vaultId, sessionId);
+  }
+
+  dismissMissingSave(): void {
+    if (!this.missingSave) return;
+    this.saveStore.clearMissingLastPlayed(this.missingSave);
+    this.missingSave = null;
   }
 
   private isOpenCurrent(request: number): boolean {
@@ -575,11 +694,12 @@ export class SoloAdventureSessionController {
     );
   }
 
-  private failOpenSession(): false {
+  private failOpenSession(missing = false): false {
     this.boundVaultId = null;
     this.activeSessionKey = null;
-    this.loadError =
-      "Unable to open this solo adventure. Check that the saved session is still available on this device and try again.";
+    this.loadError = missing
+      ? "This saved adventure could not be found on this device. No replacement save was created."
+      : "Unable to open this solo adventure. Check that the saved session is still available on this device and try again.";
     this.status = "error";
     return false;
   }
@@ -607,8 +727,22 @@ export class SoloAdventureSessionController {
     return true;
   }
 
+  private finishOpenSession(vaultId: string, sessionId: string): boolean {
+    if (!this.matchesOpenedSession(vaultId, sessionId)) {
+      return this.failOpenSession();
+    }
+    this.missingSave = null;
+    this.saveStore.recordSessionOpened(
+      vaultId,
+      sessionId,
+      this.manager.session?.updatedAt,
+    );
+    this.status = "playing";
+    return true;
+  }
+
   async openSession(vaultId: string, sessionId: string): Promise<boolean> {
-    if (this.disposed) return false;
+    if (this.disposed || this.isGuest()) return false;
     if (
       this.matchesOpenedSession(vaultId, sessionId) &&
       !this.manager.readOnly
@@ -633,13 +767,11 @@ export class SoloAdventureSessionController {
         if (this.disposed) await this.manager.destroy().catch(() => {});
         return false;
       }
-      if (!this.matchesOpenedSession(vaultId, sessionId)) {
-        return this.failOpenSession();
-      }
-      this.status = "playing";
-      return true;
-    } catch {
-      return this.isOpenCurrent(request) ? this.failOpenSession() : false;
+      return this.finishOpenSession(vaultId, sessionId);
+    } catch (cause) {
+      return this.isOpenCurrent(request)
+        ? this.failOpenSession(isMissingSessionError(cause))
+        : false;
     }
   }
 
@@ -671,6 +803,22 @@ export class SoloAdventureSessionController {
     }
   }
 
+  private recordCommitIfAdvanced(prevRevision: number): void {
+    const current = this.manager.session;
+    if (
+      !this.disposed &&
+      current &&
+      current.revision > prevRevision &&
+      !this.lastSaveError
+    ) {
+      this.saveStore.markCampaignCommitted(
+        current.vaultId,
+        current.id,
+        current.updatedAt,
+      );
+    }
+  }
+
   async submitPlayAction(action?: string): Promise<void> {
     if (!this.canRunTurnAction()) return;
     const text = action ?? this.manager.draft;
@@ -678,9 +826,12 @@ export class SoloAdventureSessionController {
     this.manager.draft = text;
     if (!this.checkActionEligibility("play")) return;
 
+    const prevRevision = this.manager.session?.revision ?? -1;
     this.recovery = null;
     this.lastProviderError = null;
+    this.lastSaveError = null;
     await this.manager.submitAction(text, true);
+    this.recordCommitIfAdvanced(prevRevision);
     this.settlePhaseRecovery("play");
   }
 
@@ -691,9 +842,12 @@ export class SoloAdventureSessionController {
     this.manager.oocDraft = text;
     if (!this.checkActionEligibility("ooc")) return;
 
+    const prevRevision = this.manager.session?.revision ?? -1;
     this.recovery = null;
     this.lastProviderError = null;
+    this.lastSaveError = null;
     await this.manager.submitOocQuestion(text, true);
+    this.recordCommitIfAdvanced(prevRevision);
     if (!this.disposed && this.manager.oocErrorMessage) {
       this.recovery = this.classifyFailure("ooc", this.manager.oocErrorMessage);
     }
@@ -703,9 +857,12 @@ export class SoloAdventureSessionController {
     if (!this.canRetryOpening()) return;
     if (!this.checkActionEligibility("opening")) return;
 
+    const prevRevision = this.manager.session?.revision ?? -1;
     this.recovery = null;
     this.lastProviderError = null;
+    this.lastSaveError = null;
     await this.manager.retryOpening();
+    this.recordCommitIfAdvanced(prevRevision);
     this.settlePhaseRecovery("opening");
   }
 
@@ -802,15 +959,15 @@ export class SoloAdventureSessionController {
   }
 
   async closeSession(): Promise<void> {
-    const vaultId = this.manager.session?.vaultId ?? this.boundVaultId;
     this.openRequest += 1;
     this.recovery = null;
     this.lastProviderError = null;
+    this.lastSaveError = null;
     await this.manager.close();
     this.boundVaultId = null;
     this.activeSessionKey = null;
     this.lastBootOptions = { ...this.lastBootOptions, target: null };
-    await this.refreshLibrary(vaultId);
+    await this.refreshLibrary();
     this.status = "ready";
   }
 

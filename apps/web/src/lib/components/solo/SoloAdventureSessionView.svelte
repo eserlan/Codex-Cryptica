@@ -117,6 +117,15 @@
         {formatElapsedMinutes(elapsedMinutes)}
       </span>
     {/if}
+    {#if controller.hasUnsavedProgress}
+      <span
+        role="status"
+        data-testid="solo-unsaved-indicator"
+        class="rounded-full border border-theme-danger px-2 py-0.5 text-xs font-semibold text-theme-text"
+      >
+        Unsaved progress — retry below
+      </span>
+    {/if}
   </div>
 {/snippet}
 
