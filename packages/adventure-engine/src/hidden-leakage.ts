@@ -16,6 +16,11 @@ import {
 import { proposedPackageSecretTexts } from "./package-leakage";
 import { createSubstringMatcher } from "./adventure-json/term-matcher";
 import { authorisedRevealedSecretIds } from "./package-secret-authorization";
+import {
+  compilePackageTextGuard,
+  EMPTY_TEXT_GUARD,
+  matchesPackageTextGuard,
+} from "./package-leakage-guards";
 
 export function detectHiddenLeakage(
   sessionInput: AdventureSession,
@@ -171,21 +176,34 @@ export function createHiddenTextMatcher(
     options?.packageSecretTexts,
   );
   const hiddenById = storedHiddenSources(session);
-  const needles = new Set<string>();
+  const sessionNeedles = new Set<string>();
   for (const secret of hiddenById.values()) {
     if (secret.status !== "hidden" || revealedIds.has(secret.id)) continue;
     const needle = normalize(secret.text);
-    if (needle.length >= 3) needles.add(needle);
+    if (needle.length >= 3) sessionNeedles.add(needle);
   }
-  for (const extra of options?.extraHiddenTexts ?? []) {
-    const needle = normalize(extra);
-    if (needle.length >= 3) needles.add(needle);
-  }
-  if (needles.size === 0) return () => false;
-  const matches = createSubstringMatcher(needles);
+  const extraList = options?.extraHiddenTexts
+    ? [...options.extraHiddenTexts]
+    : [];
+  const packageGuard =
+    extraList.length > 0
+      ? compilePackageTextGuard(extraList)
+      : EMPTY_TEXT_GUARD;
+  const matchesSession =
+    sessionNeedles.size > 0 ? createSubstringMatcher(sessionNeedles) : null;
+  if (!matchesSession && packageGuard === EMPTY_TEXT_GUARD) return () => false;
   return (text: string) => {
     const normalized = normalize(text);
-    return normalized.length >= 3 && matches(normalized);
+    if (!normalized) return false;
+    if (
+      packageGuard !== EMPTY_TEXT_GUARD &&
+      matchesPackageTextGuard(packageGuard, normalized)
+    ) {
+      return true;
+    }
+    return Boolean(
+      matchesSession && normalized.length >= 3 && matchesSession(normalized),
+    );
   };
 }
 

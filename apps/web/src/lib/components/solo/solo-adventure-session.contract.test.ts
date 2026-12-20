@@ -1450,4 +1450,67 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
 
     await controller.destroy();
   });
+
+  it("fails closed when a pinned package cannot be loaded or manager reports package-unavailable (#6105)", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      vaultId: "vault-pin-missing",
+      sessionId: "sess-pin-missing",
+    });
+    const pinned = parseAdventureSession({
+      ...seeded,
+      packageProgress: {
+        sceneId: "scene-1",
+        revealedSecretIds: [],
+      },
+    });
+    const saved = await harness.repository.save(pinned.revision, pinned);
+    expect(saved.ok).toBe(true);
+
+    const saveStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: null,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    saveStore.registerSoloVault("vault-pin-missing");
+
+    const missingPkgController = harness.createController({ saveStore });
+    vi.spyOn(
+      missingPkgController.manager,
+      "loadSourcePackage",
+    ).mockResolvedValue(null);
+    expect(
+      await missingPkgController.openSession(
+        "vault-pin-missing",
+        "sess-pin-missing",
+      ),
+    ).toBe(false);
+    expect(missingPkgController.status).toBe("error");
+    expect(missingPkgController.session).toBeNull();
+    expect(missingPkgController.playerView).toBeNull();
+    expect(missingPkgController.loadError).toContain("unavailable");
+    await missingPkgController.destroy();
+
+    const unavailableController = harness.createController({ saveStore });
+    const origOpen = unavailableController.manager.open.bind(
+      unavailableController.manager,
+    );
+    vi.spyOn(unavailableController.manager, "open").mockImplementationOnce(
+      async (v, s, isCurrent) => {
+        await origOpen(v, s, isCurrent);
+        unavailableController.manager.phase = "package-unavailable";
+      },
+    );
+    expect(
+      await unavailableController.openSession(
+        "vault-pin-missing",
+        "sess-pin-missing",
+      ),
+    ).toBe(false);
+    expect(unavailableController.status).toBe("error");
+    expect(unavailableController.session).toBeNull();
+    expect(unavailableController.playerView).toBeNull();
+    await unavailableController.destroy();
+  });
 });

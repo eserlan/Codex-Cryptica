@@ -220,7 +220,7 @@ function collectPackageGmNotes(pkg: AdventureJsonV1, out: Set<string>): void {
     const raw = (record as { gmNotes?: unknown }).gmNotes;
     if (typeof raw !== "string") continue;
     const norm = normalizePhrase(raw);
-    if (norm.length >= MIN_PACKAGE_PHRASE_LEN) out.add(norm);
+    if (norm) out.add(norm);
   }
 }
 
@@ -245,7 +245,7 @@ function collectPackageGmOnlyPhrases(
   const phrases = new Set<string>();
   for (const raw of adventureJsonGmOnlyText(normalizedPkg, scope)) {
     const norm = normalizePhrase(raw);
-    if (norm.length >= MIN_PACKAGE_PHRASE_LEN) phrases.add(norm);
+    if (norm) phrases.add(norm);
   }
   collectPackageGmNotes(normalizedPkg, phrases);
   for (const revealed of revealedTexts) {
@@ -254,10 +254,20 @@ function collectPackageGmOnlyPhrases(
   return { phrases: [...phrases], packageSecretTexts };
 }
 
+function requiresSourcePackage(session: AdventureSession): boolean {
+  return Boolean(session.sourcePackage || session.packageProgress);
+}
+
 function buildTextGuard(
   session: AdventureSession,
   sourcePackage: AdventureJsonV1 | null | undefined,
 ): TextGuard {
+  if (requiresSourcePackage(session) && !sourcePackage) {
+    return {
+      isSafe: () => false,
+      safeText: () => null,
+    };
+  }
   const { phrases, packageSecretTexts } = collectPackageGmOnlyPhrases(
     sourcePackage,
     session,

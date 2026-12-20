@@ -731,8 +731,8 @@ export class SoloAdventureSessionController {
     this.boundVaultId = null;
     this.activeSessionKey = null;
     this.lastBootOptions = {};
-    this.sourcePackage = null;
     await this.manager.close().catch(() => {});
+    this.sourcePackage = null;
   }
 
   async boot(options: SoloAdventureBootOptions = {}): Promise<void> {
@@ -766,8 +766,8 @@ export class SoloAdventureSessionController {
       return;
     }
     if (this.manager.session) {
-      this.sourcePackage = null;
       await this.manager.close().catch(() => {});
+      this.sourcePackage = null;
       if (!this.isOpenCurrent(request)) return;
       this.boundVaultId = null;
       this.activeSessionKey = null;
@@ -915,8 +915,8 @@ export class SoloAdventureSessionController {
       this.manager.session &&
       !this.matchesOpenedSession(vaultId, sessionId)
     ) {
-      this.sourcePackage = null;
       await this.manager.close().catch(() => {});
+      this.sourcePackage = null;
       if (!this.isOpenCurrent(request, reloadToken)) return false;
     }
     this.boundVaultId = vaultId;
@@ -924,34 +924,59 @@ export class SoloAdventureSessionController {
     return true;
   }
 
-  private loadSourcePackageForOpen(
-    vaultId: string,
-    sessionId: string,
-    request: number,
-    reloadToken?: number,
-  ): void {
+  private async failUnavailablePackage(): Promise<false> {
+    await this.manager.close().catch(() => {});
     this.sourcePackage = null;
-    void this.manager
-      .loadSourcePackage()
-      .then((pkg) => {
-        if (
-          this.isOpenCurrent(request, reloadToken) &&
-          this.matchesOpenedSession(vaultId, sessionId)
-        ) {
-          this.sourcePackage = pkg;
-        }
-      })
-      .catch(() => {});
+    this.boundVaultId = null;
+    this.activeSessionKey = null;
+    this.loadError =
+      "The adventure package for this saved session is unavailable on this device.";
+    this.status = "error";
+    return false;
   }
 
-  private finishOpenSession(
+  private async loadSourcePackageForOpen(
     vaultId: string,
     sessionId: string,
     request: number,
     reloadToken?: number,
-  ): boolean {
+  ): Promise<boolean> {
+    const pkg = await this.manager.loadSourcePackage().catch(() => null);
+    if (
+      !this.isOpenCurrent(request, reloadToken) ||
+      !this.matchesOpenedSession(vaultId, sessionId)
+    ) {
+      return false;
+    }
+    this.sourcePackage = pkg;
+    const session = this.manager.session;
+    if ((session?.sourcePackage || session?.packageProgress) && !pkg) {
+      return this.failUnavailablePackage();
+    }
+    return true;
+  }
+
+  private async finishOpenSession(
+    vaultId: string,
+    sessionId: string,
+    request: number,
+    reloadToken?: number,
+  ): Promise<boolean> {
     if (!this.matchesOpenedSession(vaultId, sessionId)) {
       return this.failOpenSession();
+    }
+    if (this.manager.phase === "package-unavailable") {
+      return this.failUnavailablePackage();
+    }
+    if (
+      !(await this.loadSourcePackageForOpen(
+        vaultId,
+        sessionId,
+        request,
+        reloadToken,
+      ))
+    ) {
+      return false;
     }
     this.missingSave = null;
     this.saveStore.recordSessionOpened(
@@ -959,7 +984,6 @@ export class SoloAdventureSessionController {
       sessionId,
       this.manager.session?.updatedAt,
     );
-    this.loadSourcePackageForOpen(vaultId, sessionId, request, reloadToken);
     this.status = "playing";
     return true;
   }
@@ -1023,7 +1047,12 @@ export class SoloAdventureSessionController {
         if (this.disposed) await this.manager.destroy().catch(() => {});
         return false;
       }
-      return this.finishOpenSession(vaultId, sessionId, request, reloadToken);
+      return await this.finishOpenSession(
+        vaultId,
+        sessionId,
+        request,
+        reloadToken,
+      );
     } catch (cause) {
       return this.isOpenCurrent(request, reloadToken)
         ? this.failOpenSession(isMissingSessionError(cause))
@@ -1324,13 +1353,13 @@ export class SoloAdventureSessionController {
     this.lastProviderError = null;
     this.lastSaveError = null;
     this.closeError = null;
-    this.sourcePackage = null;
     let cleanupError: unknown = null;
     try {
       await this.manager.close();
     } catch (cause) {
       cleanupError = cause;
     }
+    this.sourcePackage = null;
     if (!this.isOpenCurrent(request)) return;
     this.boundVaultId = null;
     this.activeSessionKey = null;
@@ -1349,14 +1378,18 @@ export class SoloAdventureSessionController {
     this.disposed = true;
     this.openRequest += 1;
     this.cancelActiveReload();
-    this.sourcePackage = null;
     const key = this.manager.session
       ? sessionKey(this.manager.session.vaultId, this.manager.session.id)
       : this.activeSessionKey;
     this.boundVaultId = null;
     this.activeSessionKey = null;
 
-    const cleanup = this.manager.destroy().catch(() => {});
+    const cleanup = this.manager
+      .destroy()
+      .catch(() => {})
+      .finally(() => {
+        this.sourcePackage = null;
+      });
     this.destroyPromise = cleanup;
     if (key) {
       const tracked = cleanup.finally(() => {

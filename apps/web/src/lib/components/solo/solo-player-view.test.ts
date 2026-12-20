@@ -886,4 +886,158 @@ describe("deriveSoloPlayerView (#6105)", () => {
     );
     expect(after.transcript[2]?.narration).toBe(pkgSecret);
   });
+
+  it("blocks short (<4 char) package secrets using exact/boundary rules and allows them once revealed", () => {
+    const base = makeEmergentSession();
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-short",
+      title: "Harbor Mist",
+      scenes: [],
+      encounters: [],
+      clues: [],
+      secrets: [
+        { id: "sec-num", text: "42", visibility: "gm-only" },
+        { id: "sec-char", text: "X", visibility: "gm-only" },
+        { id: "sec-word", text: "Ash", visibility: "gm-only" },
+      ],
+    } as unknown as AdventureJsonV1;
+    const sessionWithShort: AdventureSession = {
+      ...base,
+      visibleState: {
+        ...base.visibleState,
+        knownFacts: [
+          ...base.visibleState.knownFacts,
+          { id: "kf-num", text: "Pier 42", source: "provisional" },
+          { id: "kf-char", text: "X", source: "provisional" },
+          { id: "kf-word", text: "Ash on the rail", source: "provisional" },
+          { id: "kf-safe", text: "Washing the deck", source: "provisional" },
+        ],
+      },
+      oocExchanges: [
+        {
+          id: "ooc-num",
+          kind: "ooc",
+          question: "Which pier?",
+          answer: "Dock 42",
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:20:00.000Z",
+          updatedAt: "2026-12-20T05:20:00.000Z",
+        },
+        {
+          id: "ooc-extra",
+          kind: "ooc",
+          question: "Extra?",
+          answer: "Extra lantern oil.",
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:21:00.000Z",
+          updatedAt: "2026-12-20T05:21:00.000Z",
+        },
+      ],
+    };
+
+    const hidden = deriveSoloPlayerView({
+      session: sessionWithShort,
+      sourcePackage: pkg,
+    });
+    expect(hidden.factsHere.map((f) => f.id)).not.toContain("kf-num");
+    expect(hidden.factsHere.map((f) => f.id)).not.toContain("kf-char");
+    expect(hidden.factsHere.map((f) => f.id)).not.toContain("kf-word");
+    expect(hidden.factsHere.map((f) => f.id)).toContain("kf-safe");
+    expect(hidden.oocExchanges.find((e) => e.id === "ooc-num")?.answer).toBe(
+      "I can't share hidden details about that.",
+    );
+    expect(hidden.oocExchanges.find((e) => e.id === "ooc-extra")?.answer).toBe(
+      "Extra lantern oil.",
+    );
+
+    const revealed = deriveSoloPlayerView({
+      session: {
+        ...sessionWithShort,
+        packageProgress: {
+          sceneId: "scene-1",
+          revealedSecretIds: ["sec-num", "sec-char", "sec-word"],
+        } as never,
+      },
+      sourcePackage: pkg,
+    });
+    expect(revealed.factsHere.map((f) => f.id)).toEqual(
+      expect.arrayContaining(["kf-num", "kf-char", "kf-word", "kf-safe"]),
+    );
+    expect(revealed.oocExchanges.find((e) => e.id === "ooc-num")?.answer).toBe(
+      "Dock 42",
+    );
+  });
+
+  it("fails closed when a package-backed session lacks its sourcePackage inventory", () => {
+    const base = makeEmergentSession();
+    const pinned: AdventureSession = {
+      ...base,
+      sourcePackage: {
+        id: "pkg-missing",
+        title: "Missing Package",
+        sha256: "abc123",
+      } as never,
+    };
+
+    const view = deriveSoloPlayerView({ session: pinned, sourcePackage: null });
+    expect(view.headerTitle).toBe("Solo adventure");
+    expect(view.factsHere).toEqual([]);
+    expect(view.transcript[0]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+    expect(view.oocExchanges.find((e) => e.id === "ooc-ok")?.answer).toBe(
+      "I can't share hidden details about that.",
+    );
+  });
+
+  it("stays under budget with 200 distinct >300-char package secrets across 500 turns", () => {
+    const base = makeEmergentSession();
+    const turns = Array.from({ length: 500 }, (_, i) => ({
+      ...base.turns[0]!,
+      id: `turn-long-${i}`,
+      sequence: i + 1,
+      playerAction: `Walk pier ${i + 1}`,
+      narration: `Lantern light glints on wet stone section ${i + 1}.`,
+    }));
+    const secrets = Array.from({ length: 200 }, (_, i) => ({
+      id: `long-sec-${i}`,
+      text: `${"x".repeat(260)}-phrase-${String(i).padStart(3, "0")}-${"y".repeat(50)}`,
+      visibility: "gm-only",
+    }));
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-long-scale",
+      title: "Harbor Mist",
+      scenes: [],
+      encounters: [],
+      clues: [],
+      secrets,
+    } as unknown as AdventureJsonV1;
+    const large: AdventureSession = {
+      ...base,
+      turns: [
+        ...turns,
+        {
+          ...base.turns[0]!,
+          id: "turn-long-leak",
+          sequence: 501,
+          playerAction: "Inspect box",
+          narration: `Contains ${secrets[150]!.text}`,
+        },
+      ],
+    };
+
+    const start = performance.now();
+    const view = deriveSoloPlayerView({ session: large, sourcePackage: pkg });
+    const elapsedMs = performance.now() - start;
+
+    expect(view.transcript).toHaveLength(501);
+    expect(view.transcript[500]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+    expect(elapsedMs).toBeLessThan(500);
+  });
 });

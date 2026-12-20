@@ -378,12 +378,16 @@ describe("hidden-state module contracts", () => {
     ];
 
     const matches = createHiddenTextMatcher(current, {
-      extraHiddenTexts: ["Extra secret phrase"],
+      extraHiddenTexts: ["Extra secret phrase", "x", "42"],
     });
     expect(matches("mentions vault cipher 77")).toBe(true);
     expect(matches("mentions midnight ambush plan")).toBe(true);
     expect(matches("mentions burn the drydock")).toBe(true);
     expect(matches("mentions extra secret phrase")).toBe(true);
+    expect(matches("x")).toBe(true);
+    expect(matches("extra")).toBe(false);
+    expect(matches("room 42")).toBe(true);
+    expect(matches("room 1420")).toBe(false);
     expect(matches("mentions opened gate code")).toBe(false);
     expect(matches("mentions revealed harbor pact")).toBe(false);
     expect(matches("hi")).toBe(false);
