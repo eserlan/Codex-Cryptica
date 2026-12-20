@@ -61,7 +61,7 @@
     {#if recovery.canEnableAi}
       <button
         type="button"
-        class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+        class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
         data-testid="solo-recovery-enable-ai"
         disabled={busy}
         onclick={onEnableAi}
@@ -73,7 +73,7 @@
     {#if recovery.canReload}
       <button
         type="button"
-        class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+        class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
         data-testid="solo-recovery-reload"
         disabled={busy}
         onclick={() => void onReload()}
@@ -85,7 +85,7 @@
     {#if recovery.canRetry}
       <button
         type="button"
-        class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+        class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
         data-testid="solo-recovery-retry"
         disabled={busy}
         onclick={() => void onRetry()}
@@ -154,7 +154,7 @@
           autocomplete="off"
           placeholder="Paste your API key…"
           data-testid="solo-recovery-api-key-input"
-          class="min-h-11 w-full rounded-md border border-theme-text/75 bg-theme-bg px-3 pr-11 text-sm text-theme-text placeholder:text-theme-text/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          class="min-h-11 w-full rounded-md border border-theme-text/75 bg-theme-bg px-3 pr-11 text-sm text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
           bind:value={keyInput}
           disabled={savingKey}
         />
@@ -174,7 +174,7 @@
       </div>
       <button
         type="submit"
-        class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+        class="inline-flex min-h-11 items-center justify-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
         data-testid="solo-recovery-save-key"
         disabled={savingKey || !keyInput.trim()}
       >

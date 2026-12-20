@@ -105,9 +105,9 @@ export interface AdventureScenarioGraph {
   shape?: AdventureShapeLabel;
 }
 
-/** "1 day", "3 hours": the travel cost as the canvas and prompts word it. */
+/** "1 day", "1 watch", "3 hours": the travel cost as the canvas and prompts word it. */
 export function travelCostLabel(cost: number, unit: string): string {
-  const one = cost === 1 && unit.endsWith("s") ? unit.slice(0, -1) : unit;
+  const one = cost === 1 ? unit.replace(/(?<=(?:ch|sh|x|s))es$|s$/, "") : unit;
   return `${cost} ${one}`;
 }
 

@@ -13,7 +13,10 @@ import { AdventureControlAuthority } from "#lib/services/adventure/adventure-con
 import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
-import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
+import {
+  SOLO_SAVE_INDEX_KEY,
+  SoloAdventureSaveStore,
+} from "./solo-adventure-saves.js";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 
@@ -294,11 +297,16 @@ function createHarness(shared: {
   );
   const saveStore = new SoloAdventureSaveStore({
     storage: shared.storage,
+    durableIndex: null,
     repository,
     createVault: async () => "vault-complete",
-    hasVault: async () => true,
+    hasVault: async (id) => id === "vault-complete",
     isGuest: () => false,
   });
+  shared.storage.setItem(
+    SOLO_SAVE_INDEX_KEY,
+    JSON.stringify({ version: 1, vaultIds: ["vault-complete"] }),
+  );
   const settings: SoloAiSettingsPort = {
     apiKey: null,
     effectiveApiKey: null,

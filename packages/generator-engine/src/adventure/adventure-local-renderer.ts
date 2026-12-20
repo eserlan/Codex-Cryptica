@@ -70,6 +70,8 @@ export interface RenderAdventureDocumentInput {
   coldOpen?: string;
   initialSituation: string;
   primaryObjective: string;
+  /** Code-built travel times (#6149), shown under the objective. */
+  routes?: string;
   hiddenTruth?: string;
   midpointTurn?: string;
   keyLocations: (RenderedLocationInput | string)[];
@@ -339,7 +341,11 @@ function renderContentMarkdown(input: RenderAdventureDocumentInput): string {
     input.coldOpen,
     input.initialSituation,
   );
-  const objectiveBody = clampSentenceBoundary(input.primaryObjective, 550);
+  const objective = clampSentenceBoundary(input.primaryObjective, 550);
+  const routes = input.routes?.trim();
+  const objectiveBody = routes
+    ? `${objective}\n\n**Routes:** ${routes}`
+    : objective;
   const locLines = input.keyLocations.map(formatLocationCard).filter(Boolean);
   const npcLines = input.npcs.map(formatNpcCard).filter(Boolean);
   const sec = (title: string, items: string[], trail = "\n") =>

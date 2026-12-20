@@ -49,6 +49,16 @@ export interface ShapeFingerprint {
   longestChain: number;
 }
 
+/** Minimum independent climax routes promised by the route-variety contract. */
+export function requiredClimaxRoutes(
+  shape: SkeletonShapeId,
+  places: number,
+): number {
+  if (shape === "siege") return places >= 5 ? 4 : places >= 4 ? 3 : 2;
+  if (shape === "clue-web" && places >= 5) return 3;
+  return 2;
+}
+
 const LANE_CAP = 4;
 
 const maxSize = (m: Map<string, Set<string>>) =>
@@ -168,9 +178,9 @@ export const SHAPE_RULES: Record<SkeletonShapeId, ShapeRule> = {
   "clue-web": {
     needs:
       "several two-way links between the middle places, two or more routes, and no locks",
-    matches: (fp) =>
+    matches: (fp, n) =>
       fp.lock === "none" &&
-      fp.lanes >= 2 &&
+      fp.lanes >= requiredClimaxRoutes("clue-web", n) &&
       fp.maxTwoWayDegree >= 1 &&
       fp.twoWayShare >= 15 &&
       // A web is never a single ring, so it cannot also be a loop. No upper
@@ -189,10 +199,10 @@ export const SHAPE_RULES: Record<SkeletonShapeId, ShapeRule> = {
   siege: {
     needs:
       "one-way links only, no locks, and several separate approaches that each lead straight to the objective",
-    matches: (fp) =>
+    matches: (fp, n) =>
       fp.lock === "none" &&
       fp.twoWayShare === 0 &&
-      fp.lanes >= 2 &&
+      fp.lanes >= requiredClimaxRoutes("siege", n) &&
       fp.longestChain <= 2,
   },
   funnel: {

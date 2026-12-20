@@ -22,7 +22,7 @@
     <div class="flex flex-wrap gap-3">
       <a
         href="{basePath()}/play/solo"
-        class="inline-flex min-h-11 items-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+        class="inline-flex min-h-11 items-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
       >
         Solo library
       </a>

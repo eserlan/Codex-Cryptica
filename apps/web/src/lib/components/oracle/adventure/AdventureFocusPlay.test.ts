@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/svelte";
-import type { ComponentProps } from "svelte";
+import { flushSync, type ComponentProps } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdventureFocusPlay from "./AdventureFocusPlay.svelte";
 import { recapToken } from "./adventure-journal-state.svelte.js";
@@ -1464,6 +1464,308 @@ describe("AdventureFocusPlay", () => {
         expect(body.style.maxHeight).toBe("");
       });
     });
+
+    describe("scroll-collapsing title row", () => {
+      function setupScrollMetrics({
+        scrollHeight = 1000,
+        clientHeight = 500,
+        headerHeight = 60,
+        reducedMotion = true,
+      } = {}) {
+        window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+          matches:
+            query.includes("639px") ||
+            (reducedMotion && query.includes("prefers-reduced-motion")),
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        })) as any;
+
+        const playViewport = screen.getByTestId("adventure-play-viewport");
+        const headerRow = screen.getByTestId("adventure-header-row");
+        const headerEl = headerRow.querySelector("header")!;
+        let scrollTop = 0;
+
+        Object.defineProperty(headerEl, "offsetHeight", {
+          configurable: true,
+          get: () => headerHeight,
+        });
+        headerEl.getBoundingClientRect = () =>
+          ({
+            height: headerHeight,
+            width: 390,
+            top: 0,
+            left: 0,
+            bottom: headerHeight,
+            right: 390,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          }) as DOMRect;
+        Object.defineProperty(playViewport, "scrollHeight", {
+          configurable: true,
+          get: () => scrollHeight,
+        });
+        Object.defineProperty(playViewport, "clientHeight", {
+          configurable: true,
+          get: () => {
+            const h = Number.parseFloat(headerRow.style.height);
+            return Number.isFinite(h)
+              ? clientHeight + (headerHeight - h)
+              : clientHeight;
+          },
+        });
+        Object.defineProperty(playViewport, "scrollTop", {
+          configurable: true,
+          get: () => scrollTop,
+          set: (v: number) => {
+            scrollTop = v;
+          },
+        });
+        // Sync baseline after overriding jsdom's zero-height layout getters.
+        playViewport.dispatchEvent(new Event("scroll"));
+
+        return {
+          playViewport,
+          headerRow,
+          headerEl,
+          chrome: screen.getByTestId("adventure-header-chrome"),
+          strip: screen.getByTestId("adventure-scene-strip-wrap"),
+          getScrollTop: () => scrollTop,
+          scrollTo: (top: number) => {
+            scrollTop = top;
+            playViewport.dispatchEvent(new Event("scroll"));
+            flushSync();
+          },
+          userScrollTo: (top: number) => {
+            playViewport.dispatchEvent(new Event("touchstart"));
+            scrollTop = top;
+            playViewport.dispatchEvent(new Event("scroll"));
+            flushSync();
+          },
+        };
+      }
+
+      it("hides only the title row on downward scroll, keeps location pinned, hands off focus, and restores on upward scroll, top, and focusin", async () => {
+        const m = sceneManager();
+        render(AdventureFocusPlay, { props: props({ manager: m }) });
+        const s = setupScrollMetrics();
+
+        const leaveBtn = screen.getByRole("button", {
+          name: "Leave adventure",
+        });
+        await waitFor(() => expect(document.activeElement).toBe(leaveBtn));
+
+        s.userScrollTo(150);
+        await waitFor(() =>
+          expect(s.headerRow.getAttribute("data-collapsed")).toBe("true"),
+        );
+        expect(s.headerRow.style.height).toBe("0px");
+        expect(s.chrome.className).toContain("pt-[env(safe-area-inset-top)]");
+        expect(s.strip.getAttribute("style") ?? "").toBe("");
+        expect(document.activeElement).toBe(s.playViewport);
+        expect(
+          screen
+            .getByTestId("adventure-play-surface")
+            .contains(document.activeElement),
+        ).toBe(true);
+        expect(s.getScrollTop()).toBe(90);
+
+        // First line reachable at top
+        s.userScrollTo(0);
+        await waitFor(() =>
+          expect(s.headerRow.getAttribute("data-collapsed")).toBe("false"),
+        );
+        expect(s.getScrollTop()).toBe(0);
+
+        // Hide again, then restore via upward scroll
+        s.userScrollTo(200);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+        expect(s.getScrollTop()).toBe(140);
+        s.userScrollTo(100);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("false");
+        expect(s.getScrollTop()).toBe(160);
+
+        // Hide at bottom, verify last line stays reachable and focusin restores
+        s.userScrollTo(500);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+        expect(s.getScrollTop()).toBe(440);
+        await fireEvent.focusIn(leaveBtn);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("false");
+        expect(s.getScrollTop()).toBe(500);
+      });
+
+      it("keeps title row visible for short adventures", () => {
+        render(AdventureFocusPlay, {
+          props: props({ manager: sceneManager() }),
+        });
+        const short = setupScrollMetrics({
+          scrollHeight: 580,
+          clientHeight: 500,
+        });
+        short.userScrollTo(80);
+        expect(short.headerRow.getAttribute("data-collapsed")).toBe("false");
+      });
+
+      it("keeps header state stable across rapid jitter", () => {
+        render(AdventureFocusPlay, {
+          props: props({ manager: sceneManager() }),
+        });
+        const s = setupScrollMetrics();
+        s.userScrollTo(150);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+        s.userScrollTo(80); // -10 from 90
+        s.userScrollTo(100); // +20
+        s.userScrollTo(85); // -15
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+      });
+
+      it("forces header visible in Journal and restores focus with reading position intact", async () => {
+        const m = sceneManager();
+        render(AdventureFocusPlay, { props: props({ manager: m }) });
+        const s = setupScrollMetrics();
+
+        s.userScrollTo(200);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+        expect(s.getScrollTop()).toBe(140);
+
+        const journalBtn = screen.getByTestId("adventure-journal-trigger");
+        await fireEvent.click(journalBtn);
+        await waitFor(() =>
+          expect(s.headerRow.getAttribute("data-collapsed")).toBe("false"),
+        );
+        expect(s.getScrollTop()).toBe(200);
+
+        // Scrolling viewport while Journal is open must not hide header
+        s.userScrollTo(350);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("false");
+
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(document.activeElement).toBe(journalBtn));
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("false");
+      });
+
+      it("ignores keyboard resize and arriving turns while reading history", async () => {
+        const m = sceneManager();
+        m.transcript = {
+          turns: [
+            { sequence: 1, playerAction: "Look", narration: "Rain falls." },
+          ],
+        };
+        const { rerender } = render(AdventureFocusPlay, {
+          props: props({ manager: m }),
+        });
+        const s = setupScrollMetrics();
+
+        // Keyboard open should not hide header
+        viewport.height = window.innerHeight - 300;
+        viewport.dispatchEvent(new Event("resize"));
+        await waitFor(() =>
+          expect(viewport.height).toBe(window.innerHeight - 300),
+        );
+        s.scrollTo(200);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("false");
+
+        // Close keyboard, allow scroll hide
+        viewport.height = window.innerHeight;
+        viewport.dispatchEvent(new Event("resize"));
+        s.userScrollTo(350);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+
+        // Arriving turn while hidden does not restore header
+        const next = sceneManager();
+        next.transcript = {
+          turns: [
+            { sequence: 1, playerAction: "Look", narration: "Rain falls." },
+            {
+              sequence: 2,
+              playerAction: "Wait",
+              narration: "A lantern flickers.",
+            },
+          ],
+        };
+        await rerender(props({ manager: next }));
+        s.scrollTo(100);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+      });
+
+      it("restores hidden header immediately for errors and recovery states and pauses for open drawers", async () => {
+        const m = sceneManager();
+        const { rerender } = render(AdventureFocusPlay, {
+          props: props({ manager: m }),
+        });
+        const s = setupScrollMetrics();
+
+        for (const mutate of [
+          (x: any) => {
+            x.readOnly = true;
+          },
+          (x: any) => {
+            x.phase = "error";
+          },
+          (x: any) => {
+            x.phase = "offline";
+          },
+          (x: any) => {
+            x.phase = "package-unavailable";
+          },
+          (x: any) => {
+            x.errorMessage = "Something went wrong";
+          },
+          (x: any) => {
+            x.oocErrorMessage = "Ask GM failed";
+          },
+        ]) {
+          s.userScrollTo(0);
+          await rerender(props({ manager: sceneManager() }));
+          s.userScrollTo(180);
+          expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+
+          const urgent = sceneManager();
+          mutate(urgent);
+          await rerender(props({ manager: urgent }));
+          await waitFor(() =>
+            expect(s.headerRow.getAttribute("data-collapsed")).toBe("false"),
+          );
+        }
+
+        // Open tools sheet forces header visible
+        await rerender(props({ manager: sceneManager() }));
+        s.userScrollTo(220);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("true");
+        await fireEvent.click(screen.getByTestId("adventure-tools-button"));
+        await waitFor(() =>
+          expect(s.headerRow.getAttribute("data-collapsed")).toBe("false"),
+        );
+        await fireEvent.keyDown(window, { key: "Escape" });
+
+        // Expanded scene details pauses hiding
+        const details = screen.getByTestId(
+          "adventure-scene-details",
+        ) as HTMLDetailsElement;
+        await fireEvent.click(details.querySelector("summary")!);
+        details.dispatchEvent(new Event("toggle"));
+        flushSync();
+        s.userScrollTo(350);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("false");
+        await fireEvent.click(details.querySelector("summary")!);
+        details.dispatchEvent(new Event("toggle"));
+        flushSync();
+
+        // Suggested actions overlay pauses hiding
+        const withActions = sceneManager();
+        withActions.session.turns = [
+          { id: "t1", kind: "opening", text: "Hi." },
+        ];
+        withActions.suggestedActions = ["Inspect gate"];
+        await rerender(props({ manager: withActions }));
+        await fireEvent.click(
+          screen.getByTestId("adventure-suggested-actions-toggle"),
+        );
+        s.userScrollTo(450);
+        expect(s.headerRow.getAttribute("data-collapsed")).toBe("false");
+      });
+    });
   });
 
   it("is not a dialog and stays in place on wider screens", () => {
@@ -1471,6 +1773,16 @@ describe("AdventureFocusPlay", () => {
     const surface = screen.getByTestId("adventure-play-surface");
     expect(surface.getAttribute("role")).toBeNull();
     expect(surface.parentElement).not.toBe(document.body);
+    const headerRow = screen.getByTestId("adventure-header-row");
+    const playViewport = screen.getByTestId("adventure-play-viewport");
+    Object.defineProperty(playViewport, "scrollHeight", { value: 1200 });
+    Object.defineProperty(playViewport, "clientHeight", { value: 500 });
+    Object.defineProperty(playViewport, "scrollTop", {
+      configurable: true,
+      value: 250,
+    });
+    playViewport.dispatchEvent(new Event("scroll"));
+    expect(headerRow.getAttribute("data-collapsed")).toBe("false");
   });
 
   it("opens provisional discovery review directly from the adventure header", async () => {

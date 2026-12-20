@@ -25,6 +25,7 @@ import {
   validateSkeleton,
 } from "./adventure-skeleton";
 import {
+  CLOCK_FIT,
   fitClockLength,
   placesBeforeClimax,
 } from "./adventure-skeleton-quality";
@@ -223,9 +224,43 @@ function fixActsOutOfScale(
   }
 }
 
+/**
+ * Costs scaled so the shortest route takes about half the clock, or
+ * undefined when rounding would make two different costs equal (and so blur
+ * a choice between routes) or still miss the band.
+ */
+function scaledCosts(s: Skeleton, route: number): number[] | undefined {
+  if (!s.links.every(hasValidCost)) return undefined;
+  const factor = (s.clock.length * CLOCK_FIT.target) / route;
+  const costs = s.links.map((l) => Math.max(1, Math.round(l.cost! * factor)));
+  const distinct = new Set(s.links.map((l) => l.cost)).size;
+  if (new Set(costs).size < distinct) return undefined;
+  const trial = shortestRouteCost({
+    ...s,
+    links: s.links.map((l, i) => ({ ...l, cost: costs[i] })),
+  });
+  if (trial === undefined) return undefined;
+  const share = trial / s.clock.length;
+  return share >= CLOCK_FIT.min && share <= CLOCK_FIT.max ? costs : undefined;
+}
+
+/**
+ * The clock is what the story promises ("before the sixth bell"), so fit the
+ * travel costs to it first; resize the clock only when the costs cannot fit.
+ */
 function fixClockFit(s: Skeleton, changes: string[]): void {
   const route = shortestRouteCost(s);
   if (route === undefined) return;
+  const costs = scaledCosts(s, route);
+  if (costs) {
+    s.links.forEach((l, i) => {
+      l.cost = costs[i];
+    });
+    changes.push(
+      `Scaled the travel costs so the shortest route (was ${route}) uses about half of the ${s.clock.length} ${s.clock.unit} on the clock.`,
+    );
+    return;
+  }
   const length = fitClockLength(route);
   changes.push(
     `Changed the clock from ${s.clock.length} to ${length} ${s.clock.unit} so the shortest route (${route}) uses about half of it.`,
