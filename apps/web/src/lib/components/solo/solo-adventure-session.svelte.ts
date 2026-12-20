@@ -268,6 +268,7 @@ export class SoloAdventureSessionController {
 
   status = $state<SoloAdventureShellStatus>("loading");
   loadError = $state<string | null>(null);
+  closeError = $state<string | null>(null);
   recovery = $state<SoloRecoveryState | null>(null);
   settingsLoadFailed = $state(false);
   reloading = $state(false);
@@ -603,6 +604,7 @@ export class SoloAdventureSessionController {
     this.recovery = null;
     this.lastProviderError = null;
     this.loadError = null;
+    this.closeError = null;
     this.activeEntry = null;
     this.boundVaultId = null;
     this.activeSessionKey = null;
@@ -621,6 +623,7 @@ export class SoloAdventureSessionController {
     const request = ++this.openRequest;
     this.lastBootOptions = options;
     this.loadError = null;
+    this.closeError = null;
     this.status = "loading";
 
     await this.tryInitSettings();
@@ -637,9 +640,9 @@ export class SoloAdventureSessionController {
     }
     if (this.manager.session) {
       await this.manager.close().catch(() => {});
+      if (!this.isOpenCurrent(request)) return;
       this.boundVaultId = null;
       this.activeSessionKey = null;
-      if (!this.isOpenCurrent(request)) return;
     }
     await this.refreshLibrary(options.vaultId, request);
   }
@@ -758,6 +761,7 @@ export class SoloAdventureSessionController {
       target: { vaultId, sessionId },
     };
     this.loadError = null;
+    this.closeError = null;
     this.recovery = null;
     this.status = "loading";
 
@@ -837,8 +841,8 @@ export class SoloAdventureSessionController {
     this.manager.draft = text;
     await this.ensureSettingsBeforeAction();
     if (
-      this.disposed ||
-      this.isGuestBlocked() ||
+      !this.canRunTurnAction() ||
+      Boolean(this.manager.session?.pendingRoll) ||
       !this.checkActionEligibility("play")
     ) {
       return;
@@ -856,11 +860,7 @@ export class SoloAdventureSessionController {
     if (!text.trim()) return;
     this.manager.oocDraft = text;
     await this.ensureSettingsBeforeAction();
-    if (
-      this.disposed ||
-      this.isGuestBlocked() ||
-      !this.checkActionEligibility("ooc")
-    ) {
+    if (!this.canRunTurnAction() || !this.checkActionEligibility("ooc")) {
       return;
     }
 
@@ -876,14 +876,29 @@ export class SoloAdventureSessionController {
     }
   }
 
+  async retryOocQuestion(exchangeId: string): Promise<void> {
+    if (!this.canRunTurnAction()) return;
+    await this.ensureSettingsBeforeAction();
+    if (!this.canRunTurnAction() || !this.checkActionEligibility("ooc")) {
+      return;
+    }
+
+    this.recovery = null;
+    this.lastProviderError = null;
+    await this.manager.retryOocQuestion(exchangeId);
+    if (
+      !this.disposed &&
+      !this.isGuestBlocked() &&
+      this.manager.oocErrorMessage
+    ) {
+      this.recovery = this.classifyFailure("ooc", this.manager.oocErrorMessage);
+    }
+  }
+
   async retryOpening(): Promise<void> {
     if (!this.canRetryOpening()) return;
     await this.ensureSettingsBeforeAction();
-    if (
-      this.disposed ||
-      this.isGuestBlocked() ||
-      !this.checkActionEligibility("opening")
-    ) {
+    if (!this.canRetryOpening() || !this.checkActionEligibility("opening")) {
       return;
     }
 
@@ -896,11 +911,7 @@ export class SoloAdventureSessionController {
   async resolvePendingRoll(): Promise<void> {
     if (!this.canResolvePendingRoll()) return;
     await this.ensureSettingsBeforeAction();
-    if (
-      this.disposed ||
-      this.isGuestBlocked() ||
-      !this.checkActionEligibility("roll")
-    ) {
+    if (!this.canResolvePendingRoll() || !this.checkActionEligibility("roll")) {
       return;
     }
 
@@ -1041,7 +1052,13 @@ export class SoloAdventureSessionController {
     this.cancelActiveReload();
     this.recovery = null;
     this.lastProviderError = null;
-    await this.manager.close();
+    this.closeError = null;
+    let cleanupError: unknown = null;
+    try {
+      await this.manager.close();
+    } catch (cause) {
+      cleanupError = cause;
+    }
     if (!this.isOpenCurrent(request)) return;
     this.boundVaultId = null;
     this.activeSessionKey = null;
@@ -1049,6 +1066,10 @@ export class SoloAdventureSessionController {
     await this.refreshLibrary(vaultId, request);
     if (!this.isOpenCurrent(request)) return;
     if (this.status !== "error") this.status = "ready";
+    if (cleanupError) {
+      this.closeError =
+        "Your progress is saved, though releasing session control hit a local storage error.";
+    }
   }
 
   destroy(): Promise<void> {

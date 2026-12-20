@@ -571,4 +571,88 @@ describe("SoloAdventureSessionView", () => {
 
     await controller.destroy();
   });
+
+  it("disables OOC retry while a roll mutation is pending and shows closeError notice after cleanup failure on exit", async () => {
+    const { repository, makeController } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Harbor Gate",
+      premise: "Pass the harbor gate.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Scout",
+      },
+      idGenerator: () => "session-ooc-retry",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    const opened = applyCompletedTurn(
+      session,
+      proposal("Rain hits the pier."),
+      {
+        turnId: "turn-ooc-0",
+        inputId: "input-ooc-0",
+        playerAction: "",
+        now: "2026-12-20T05:00:00.000Z",
+      },
+    );
+    if (!opened.ok) throw new Error("Failed to seed opening turn");
+    session = parseAdventureSession({
+      ...opened.value,
+      oocExchanges: [
+        {
+          id: "ooc-retry-1",
+          kind: "ooc",
+          afterTurnCount: 1,
+          question: "Is the tide rising?",
+          status: "failed",
+          errorMessage: "temporary error",
+          createdAt: "2026-12-20T05:01:00.000Z",
+          updatedAt: "2026-12-20T05:01:00.000Z",
+        },
+      ],
+    });
+    await repository.save(null, session);
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-ooc-retry");
+    const view = render(SoloAdventureSessionView, { controller });
+
+    const retryBtn = screen.getByTestId("solo-ooc-retry") as HTMLButtonElement;
+    expect(retryBtn.disabled).toBe(false);
+    controller.manager.rollMutationPending = true;
+    await waitFor(() => expect(retryBtn.disabled).toBe(true));
+    controller.manager.rollMutationPending = false;
+    await waitFor(() => expect(retryBtn.disabled).toBe(false));
+    view.unmount();
+
+    const shell = render(SoloAdventureShell, {
+      get status() {
+        return controller.status;
+      },
+      get noticeMessage() {
+        return controller.closeError;
+      },
+      get capabilities() {
+        return controller.capabilities;
+      },
+      onExitSession: () => controller.closeSession(),
+      activeView: createRawSnippet(() => ({
+        render: () => "<div data-testid='active-stub'></div>",
+      })),
+    });
+    vi.spyOn(controller.manager, "close").mockImplementationOnce(async () => {
+      throw new Error("lease release failed");
+    });
+    await fireEvent.click(screen.getByTestId("solo-exit-to-library"));
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-library-notice").textContent).toContain(
+        "progress is saved",
+      ),
+    );
+    expect(controller.status).toBe("ready");
+    shell.unmount();
+
+    await controller.destroy();
+  });
 });

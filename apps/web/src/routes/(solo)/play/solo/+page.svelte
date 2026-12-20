@@ -58,6 +58,7 @@
   capabilities={controller.capabilities}
   activeTitle={controller.activeTitle}
   errorMessage={controller.loadError}
+  noticeMessage={controller.closeError}
   onRetry={() => void controller.retryBoot()}
   onExitSession={() => controller.closeSession()}
 >

@@ -169,8 +169,10 @@
         {#if !manager.readOnly}
           <button
             type="button"
-            class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-            onclick={() => void manager.retryOocQuestion(exchange.id)}
+            data-testid="solo-ooc-retry"
+            class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+            disabled={busy}
+            onclick={() => void controller.retryOocQuestion(exchange.id)}
           >
             Retry
           </button>

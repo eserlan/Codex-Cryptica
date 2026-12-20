@@ -865,4 +865,52 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     await owner.destroy();
     await waiter.destroy();
   });
+
+  it("settles closeSession to the library with closeError on lease release failure, and blocks OOC retry during roll mutations", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      sessionId: "solo-close-ooc",
+    });
+    const withFailedOoc = parseAdventureSession({
+      ...seeded,
+      oocExchanges: [
+        {
+          id: "ooc-failed-1",
+          kind: "ooc",
+          afterTurnCount: 1,
+          question: "What lies past the gate?",
+          status: "failed",
+          errorMessage: "temporary failure",
+          createdAt: "2026-12-20T04:10:00.000Z",
+          updatedAt: "2026-12-20T04:10:00.000Z",
+        },
+      ],
+    });
+    const saved = await harness.repository.save(seeded.revision, withFailedOoc);
+    expect(saved.ok).toBe(true);
+
+    const controller = harness.createController();
+    expect(await controller.openSession("vault-1", withFailedOoc.id)).toBe(
+      true,
+    );
+
+    const saveSpy = vi.spyOn(harness.repository, "save");
+    controller.manager.rollMutationPending = true;
+    await controller.manager.retryOocQuestion("ooc-failed-1");
+    await controller.retryOocQuestion("ooc-failed-1");
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(harness.ooc.ask).not.toHaveBeenCalled();
+    controller.manager.rollMutationPending = false;
+
+    vi.spyOn(harness.authority, "release").mockRejectedValueOnce(
+      new Error("idb release failed"),
+    );
+    await controller.closeSession();
+    expect(controller.session).toBeNull();
+    expect(controller.status).toBe("ready");
+    expect(controller.capabilities.continueAdventure?.available).toBe(true);
+    expect(controller.closeError).toContain("progress is saved");
+
+    await controller.destroy();
+  });
 });
