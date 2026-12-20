@@ -33,6 +33,22 @@ export const PLACE_NAME_RULE =
 export const ONE_HOME_RULE =
   'State the hidden truth in full once, in hiddenTruth. In the GM note, faction secrets, clues and NPC entries refer to it in a few words ("the forged prophecy") instead of retelling it';
 
+/** A dilemma is told once, where it is set (#6149). */
+export const DILEMMA_HOME_RULE =
+  'State each dilemma in full once, in the "dilemma" of the place or person where it is set. Discoveries, beats, complications, the midpoint and the climax name it in a few words ("the heir\'s choice") instead of retelling both sides';
+
+/** One name for the clock, and what each step does (#6149). */
+export const CLOCK_NAME_RULE =
+  'Give the clock one name, such as "the alarm bell" or "the tide count", and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out';
+
+/** Whoever reacts at the midpoint can know what triggered it (#6149). */
+export const OBSERVABLE_TURN_RULE =
+  'Whoever reacts at the midpoint must have a way to know what set it off: they see it, someone tells them, or it happens in public. Never "when the party learns X, the villain acts"';
+
+/** Pronouns do not drift between sections (#6149). */
+export const PRONOUN_RULE =
+  "Give each person one set of pronouns and keep it in every section";
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
@@ -41,7 +57,11 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${CLOCK_UNITS_RULE}.
    - Do not give a person a name that restates their role (no "Bellkeeper" for a bell-keeper, no "Smith" for a smith).
    - ${PLACE_NAME_RULE}.
-   - ${ONE_HOME_RULE}.`;
+   - ${ONE_HOME_RULE}.
+   - ${DILEMMA_HOME_RULE}.
+   - ${CLOCK_NAME_RULE}.
+   - ${OBSERVABLE_TURN_RULE}.
+   - ${PRONOUN_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(

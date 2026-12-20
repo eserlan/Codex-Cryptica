@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   ADVENTURE_WRITING_RULES,
+  CLOCK_NAME_RULE,
+  DILEMMA_HOME_RULE,
+  OBSERVABLE_TURN_RULE,
+  PRONOUN_RULE,
   descriptivePlaceProblems,
   isDescriptivePlaceName,
   countTerms,
@@ -66,6 +70,17 @@ describe("place names and one home for the hidden truth", () => {
     expect(ADVENTURE_WRITING_RULES).toContain("proper name");
     expect(ADVENTURE_WRITING_RULES).toContain("Kettle Gate");
     expect(ADVENTURE_WRITING_RULES).toContain("hidden truth in full once");
+  });
+
+  it("puts the #6149 prose rules in the writing rules both routes share", () => {
+    for (const rule of [
+      DILEMMA_HOME_RULE,
+      CLOCK_NAME_RULE,
+      OBSERVABLE_TURN_RULE,
+      PRONOUN_RULE,
+    ]) {
+      expect(ADVENTURE_WRITING_RULES).toContain(rule);
+    }
   });
 
   it("flags descriptive place names", () => {

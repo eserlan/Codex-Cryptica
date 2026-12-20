@@ -21,7 +21,12 @@ import {
   applyStructureToCast,
   routesLine,
 } from "./adventure/adventure-structure-slots";
-import { NO_TRAVEL_TIMES_RULE } from "./adventure/adventure-writing-rules";
+import {
+  CLOCK_NAME_RULE,
+  DILEMMA_HOME_RULE,
+  NO_TRAVEL_TIMES_RULE,
+  OBSERVABLE_TURN_RULE,
+} from "./adventure/adventure-writing-rules";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
 import {
   buildAdventurePrompt,
@@ -408,6 +413,28 @@ describe("generateAdventureStaged", () => {
     expect(lastOf(sent, 3).message).toContain(
       "how many, what it looks like, or what it does first",
     );
+  });
+
+  it("asks for one clock name, a midpoint someone can see, one home per dilemma and fixed pronouns (#6149)", async () => {
+    const npcs = asArray(CAST.npcs).map((n) => ({
+      ...asRecord(n),
+      pronouns: "she/her",
+    }));
+    const { sent } = await run(fakeModel({ 2: [{ ...CAST, npcs }] }));
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(CLOCK_NAME_RULE);
+    expect(situation).toContain(OBSERVABLE_TURN_RULE);
+    // The old wording let a villain react to what the party learned in private.
+    expect(situation).not.toContain("something the party learns or does");
+    expect(lastOf(sent, 2).message).toContain('"pronouns": ""');
+    const consequences = lastOf(sent, 3).message;
+    expect(consequences).toContain(DILEMMA_HOME_RULE);
+    expect(consequences).toContain(CLOCK_NAME_RULE);
+    // Stage 3 sees the pronouns the cast gave, so it can keep them.
+    expect(consequences).toContain('"pronouns": "she/her"');
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("a person's pronouns change between sections");
+    expect(review).toContain("each dilemma is stated in full once");
   });
 
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {
