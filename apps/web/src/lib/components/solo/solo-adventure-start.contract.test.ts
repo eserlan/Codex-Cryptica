@@ -166,6 +166,7 @@ function makeHarness() {
   const createdVaults: string[] = [];
   const saveStore = new SoloAdventureSaveStore({
     storage,
+    durableIndex: null,
     repository,
     isGuest: () => false,
     createVault: async () => {

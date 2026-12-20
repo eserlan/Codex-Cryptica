@@ -54,6 +54,7 @@ export function renderAdventureScenarioToOutput(
     coldOpen: doc.lockedTruth.coldOpen,
     initialSituation: doc.lockedTruth.initialSituation,
     primaryObjective: doc.lockedTruth.primaryObjective,
+    routes: doc.lockedTruth.routes,
     hiddenTruth: doc.lockedTruth.hiddenTruth,
     midpointTurn: doc.lockedTruth.midpointTurn,
     keyLocations: doc.locations.map((l) => ({

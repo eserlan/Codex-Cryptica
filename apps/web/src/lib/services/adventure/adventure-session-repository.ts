@@ -44,9 +44,16 @@ export interface AdventureArchiveEntry {
   openThreadCount?: number;
 }
 
+export interface AdventureListOptions {
+  limit?: number;
+  offset?: number;
+}
+
 export interface AdventureListResult {
   effectiveActiveId: string | null;
   entries: AdventureArchiveEntry[];
+  hasMore?: boolean;
+  nextOffset?: number;
 }
 
 export type AdventureLoadResult =
@@ -308,18 +315,82 @@ export class AdventureSessionRepository {
     }
   }
 
-  async list(vaultId: string): Promise<AdventureListResult> {
-    const entries: AdventureArchiveEntry[] = [];
-    let directory: FileSystemDirectoryHandle;
-    try {
-      directory = await this.adventuresDirectory(vaultId);
-    } catch {
-      return { effectiveActiveId: null, entries: [] };
+  private async collectJsonHandles(
+    directory: FileSystemDirectoryHandle,
+  ): Promise<Array<[string, FileSystemFileHandle]>> {
+    const handles: Array<[string, FileSystemFileHandle]> = [];
+    for await (const [name, handle] of (directory as any).entries()) {
+      if (name.endsWith(".json") && handle.kind === "file") {
+        handles.push([name, handle as FileSystemFileHandle]);
+      }
     }
+    handles.sort((a, b) => a[0].localeCompare(b[0]));
+    return handles;
+  }
+
+  private async readPagedEntries(
+    vaultId: string,
+    directory: FileSystemDirectoryHandle,
+    options: AdventureListOptions,
+  ): Promise<{
+    entries: AdventureArchiveEntry[];
+    hasMore: boolean;
+    nextOffset: number;
+  }> {
+    const limit = Math.floor(options.limit!);
+    const offset = Math.max(0, Math.floor(options.offset ?? 0));
+    const handles = await this.collectJsonHandles(directory);
+    const slice = handles.slice(offset, offset + limit);
+    const entries: AdventureArchiveEntry[] = [];
+    for (const [name, handle] of slice) {
+      const entry = await this.readArchiveEntry(vaultId, name, handle);
+      if (entry) entries.push(entry);
+    }
+    return {
+      entries,
+      hasMore: offset + slice.length < handles.length,
+      nextOffset: offset + slice.length,
+    };
+  }
+
+  private async readAllEntries(
+    vaultId: string,
+    directory: FileSystemDirectoryHandle,
+  ): Promise<AdventureArchiveEntry[]> {
+    const entries: AdventureArchiveEntry[] = [];
     for await (const [name, handle] of (directory as any).entries()) {
       const entry = await this.readArchiveEntry(vaultId, name, handle);
       if (entry) entries.push(entry);
     }
+    return entries;
+  }
+
+  async list(
+    vaultId: string,
+    options?: AdventureListOptions,
+  ): Promise<AdventureListResult> {
+    let directory: FileSystemDirectoryHandle;
+    try {
+      directory = await this.adventuresDirectory(vaultId);
+    } catch {
+      return {
+        effectiveActiveId: null,
+        entries: [],
+        ...(options?.limit !== undefined
+          ? { hasMore: false, nextOffset: 0 }
+          : {}),
+      };
+    }
+    const hasLimit =
+      typeof options?.limit === "number" &&
+      Number.isFinite(options.limit) &&
+      options.limit > 0;
+    const paged = hasLimit
+      ? await this.readPagedEntries(vaultId, directory, options!)
+      : null;
+    const entries = paged
+      ? paged.entries
+      : await this.readAllEntries(vaultId, directory);
     const active = entries
       .filter((entry) => entry.status === "active" && entry.updatedAt)
       .sort((a, b) => b.updatedAt!.localeCompare(a.updatedAt!));
@@ -328,7 +399,13 @@ export class AdventureSessionRepository {
     entries.sort((a, b) =>
       (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
     );
-    return { effectiveActiveId, entries };
+    return {
+      effectiveActiveId,
+      entries,
+      ...(paged
+        ? { hasMore: paged.hasMore, nextOffset: paged.nextOffset }
+        : {}),
+    };
   }
 
   /** Strict pin scan used before deleting an approved package version. */

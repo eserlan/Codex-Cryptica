@@ -12,12 +12,17 @@ import {
 } from "./adventure-staged";
 import { CONSISTENCY_CHECKS } from "./adventure-consistency";
 import { generateAdventureGraphTopology } from "./adventure/adventure-graph-generator";
+import { parseAdventureScenarioDocument } from "./adventure/adventure-scenario-schema";
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
-import { applyStructureToCast } from "./adventure/adventure-structure-slots";
-import { SkeletonSchema } from "./adventure/adventure-skeleton";
+import {
+  applyStructureToCast,
+  routesLine,
+} from "./adventure/adventure-structure-slots";
+import { NO_TRAVEL_TIMES_RULE } from "./adventure/adventure-writing-rules";
+import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -1985,7 +1990,10 @@ describe("structure before prose (#6099)", () => {
       validBeforeRepair: true,
       repairCount: 0,
       retried: false,
+      premiseText: true,
     });
+    expect(structureStats(stats)!.score).toMatchObject({ shapeFit: true });
+    expect(structureStats(stats)!.score.choicePoints).toBeGreaterThan(0);
   });
 
   it("sends the structure model settings with that call only", async () => {
@@ -2054,9 +2062,13 @@ describe("structure before prose (#6099)", () => {
     );
     expect(result).not.toBeNull();
     expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
+    // The second reply could be read, so the built skeleton keeps its shape
+    // choice and its premise wording (#6119).
     expect(structureStats(stats)).toMatchObject({
       source: "built",
       retried: true,
+      shape: "hub-and-spokes",
+      premiseText: true,
     });
     expect(stats!.outcome).toBe("staged");
     expect(stats!.repairedStages).toContain("structure");
@@ -2240,6 +2252,57 @@ describe("structure before prose (#6099)", () => {
   it("tells the consistency check the structure is locked", async () => {
     const { sent } = await run();
     expect(lastOf(sent, 4).message).toContain("The structure is locked");
+  });
+
+  it("shows travel times from the structure, not the model's prose (#6149)", async () => {
+    const { result, sent } = await run();
+    const line =
+      "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway → Weir Mill, 2 hours (locked); Lantern Toll-House → Weir Mill, 3 hours. Fastest way to Weir Mill: 3 hours.";
+    const output = result!.output;
+    expect(output.content).toContain(
+      `## Primary Objective & Pressure\n${String(SITUATION.primaryObjective)}\n\n**Routes:** ${line}`,
+    );
+    expect(output.adventureScenario?.lockedTruth.routes).toBe(line);
+    // The line survives the Canvas save and load, which re-validates the document.
+    const saved = JSON.parse(JSON.stringify(output.adventureScenario));
+    expect(parseAdventureScenarioDocument(saved)?.lockedTruth.routes).toBe(
+      line,
+    );
+    saved.lockedTruth.routes = 3;
+    expect(parseAdventureScenarioDocument(saved)).toBeNull();
+    // Every writing stage is told to leave travel times to this line.
+    for (const stage of [1, 2, 3]) {
+      expect(lastOf(sent, stage).message).toContain(NO_TRAVEL_TIMES_RULE);
+    }
+    expect(lastOf(sent, 4).message).toContain(NO_TRAVEL_TIMES_RULE);
+  });
+
+  it("ignores model-authored routes in one-pass output", () => {
+    const assembled = assembleAdventure(SITUATION, CAST, CONSEQUENCES);
+    const parsed = parseAdventureResponseDetailed(
+      JSON.stringify({ ...assembled, routes: "Weir Mill, 3 days" }),
+      OPTIONS,
+    );
+    expect(parsed.output.content).not.toContain("**Routes:**");
+  });
+
+  it("leaves the routes out when a link has no cost", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const uncosted = {
+      ...skeleton,
+      links: skeleton.links.map(({ cost: _cost, ...l }) => l),
+    };
+    expect(routesLine(uncosted, names)).toBe("");
+    expect(routesLine({ ...skeleton, links: [] }, names)).toBe("");
+    // A unit named in the plural reads in the singular for one.
+    const days = { ...skeleton, clock: { unit: "days", length: 6 } };
+    expect(routesLine(days, names)).toContain("Ferry Causeway, 1 day;");
+    expect(routesLine(days, names)).toContain("Weir Mill: 3 days.");
   });
 
   it("keeps the skeleton's links and travel costs on the Adventure Canvas", async () => {

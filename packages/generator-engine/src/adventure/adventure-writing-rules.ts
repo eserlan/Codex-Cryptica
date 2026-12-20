@@ -18,6 +18,13 @@ export const COLD_OPEN_RULE =
 export const CLOCK_UNITS_RULE =
   "Give every clock or deadline a count or duration the GM can track, such as 'six hours', 'three alarm stages' or 'before dawn'. Never just 'each stage' or 'soon'";
 
+/**
+ * Staged runs only: travel times come from the structure's link costs, which
+ * code renders as the Routes line, so the prose never states its own.
+ */
+export const NO_TRAVEL_TIMES_RULE =
+  "Do not say how long a journey between two places takes, in hours, days or any other unit; the routes and their travel times are added from the map";
+
 /** Places are named like places; what they look like goes in the text. */
 export const PLACE_NAME_RULE =
   'Give every place a proper name, such as "Saint Orlen\'s Shrine" or "Kettle Gate", never a description such as "Murdered Priest\'s Forest Shrine" or "Cracked Mountain Border Keep". Put the description in the text, and use the short name every time';
