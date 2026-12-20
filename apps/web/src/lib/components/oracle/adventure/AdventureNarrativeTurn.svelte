@@ -7,6 +7,7 @@
     turn,
     roll,
     testId,
+    streaming = false,
   }: {
     /** A committed turn, or the in-progress one (same layout, so no jump). */
     turn: Pick<
@@ -15,9 +16,13 @@
     >;
     testId?: string;
     roll?: AdventureManager["rollHistory"][number]["resolvedRoll"];
+    /** Avoids last-resort length splitting during live streaming to prevent flicker. */
+    streaming?: boolean;
   } = $props();
 
-  let segments = $derived(splitNarrativeSegments(turn.narration));
+  let segments = $derived(
+    splitNarrativeSegments(turn.narration, { streaming }),
+  );
 </script>
 
 <article
@@ -39,14 +44,17 @@
       </p>
     </div>
   {/if}
-  <div class="max-w-prose space-y-2.5" data-testid="turn-narration">
-    <p class="text-xs font-semibold uppercase tracking-wide text-theme-text">
+  <div
+    class="max-w-prose space-y-[0.9em] text-left"
+    data-testid="turn-narration"
+  >
+    <p class="text-xs font-medium uppercase tracking-wider text-theme-text/85">
       Oracle
     </p>
     {#each segments as segment, index (index)}
       {#if segment.kind === "dialogue"}
         <blockquote
-          class="rounded-r-md border-l-2 border-theme-primary/50 bg-theme-surface/60 px-3.5 py-2 text-[15px] leading-7 text-theme-text"
+          class="border-l-2 border-theme-primary/40 pl-3.5 text-[1.0625rem] leading-[1.6] text-theme-text"
           data-segment="dialogue"
         >
           {#if segment.speaker}
@@ -60,7 +68,7 @@
         </blockquote>
       {:else}
         <p
-          class="whitespace-pre-wrap text-[15px] leading-7 text-theme-text"
+          class="whitespace-pre-wrap text-[1.0625rem] leading-[1.6] text-theme-text"
           data-segment="prose"
         >
           {segment.text}
