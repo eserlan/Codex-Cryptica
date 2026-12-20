@@ -609,4 +609,48 @@ describe("response patch normalization edge cases", () => {
       expect(required ?? []).not.toContain("esserStrikes");
     }
   });
+
+  it("preserves escaped paragraph breaks alongside structured fields in parseAdventureResponse", () => {
+    const narration = [
+      '"Bring the petition to the west gate before dusk," the guard says, tapping the wax seal.',
+      "He glances across the square at Ildra, who watches from beside the salt carts.",
+      '"The sergeant signs the outer tally first. Without that mark, the ledger room stays shut."',
+      '"And if the clerk is already inside?" the clerk calls back from the courthouse steps.',
+    ].join("\n\n");
+    const suggestedActions = [
+      "Walk to the west gate.",
+      "Speak with Ildra by the salt carts.",
+      "Approach the clerk on the steps.",
+    ];
+    const parsed = parseAdventureResponse(
+      JSON.stringify({
+        kind: "complete",
+        narration,
+        visiblePatch: {
+          knownFacts: {
+            add: [
+              {
+                text: "Petitions require the sergeant's mark at the west gate.",
+                source: "provisional",
+              },
+            ],
+          },
+        },
+        suggestedActions,
+      }),
+    );
+
+    expect(parsed.kind).toBe("complete");
+    if (parsed.kind === "complete") {
+      expect(parsed.narration).toBe(narration);
+      expect(parsed.narration.split("\n\n")).toHaveLength(4);
+      expect(parsed.visiblePatch.knownFacts.add).toEqual([
+        {
+          text: "Petitions require the sergeant's mark at the west gate.",
+          source: "provisional",
+        },
+      ]);
+      expect(parsed.suggestedActions).toEqual(suggestedActions);
+    }
+  });
 });
