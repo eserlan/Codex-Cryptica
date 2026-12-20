@@ -2981,14 +2981,14 @@ describe("staged adventure generation", () => {
     const generated = await svc.generateDraft(
       adventureRun({ instructions: "Keep it rainy." }),
     );
-    expect(complete).toHaveBeenCalledTimes(5);
+    expect(complete).toHaveBeenCalledTimes(6);
     expect(
       complete.mock.calls.every(([message]) =>
         message.includes("Keep it rainy."),
       ),
     ).toBe(true);
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
+      expect.objectContaining({ outcome: "staged", aiCalls: 6 }),
     );
     expect(generated.title).toBe("The Copper Ledger");
     expect(generated.content).toContain("Copper Market");
@@ -3067,7 +3067,7 @@ describe("staged adventure generation", () => {
       events.push(e as never);
     }
     expect(completeStream).not.toHaveBeenCalled();
-    expect(complete).toHaveBeenCalledTimes(5);
+    expect(complete).toHaveBeenCalledTimes(6);
     expect(events.find((e) => e.type === "draft")?.draft?.title).toBe(
       "The Copper Ledger",
     );
