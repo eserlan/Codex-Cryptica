@@ -34,9 +34,7 @@
   $effect(() => {
     if (isGuest) {
       untrack(() => {
-        if (controller.session) {
-          void controller.closeSession().catch(() => {});
-        }
+        void controller.enterGuestMode().catch(() => {});
       });
       return;
     }

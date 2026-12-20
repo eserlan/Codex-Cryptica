@@ -227,7 +227,12 @@
       {/each}
 
       {#if session?.pendingRoll}
-        <AdventureRollPrompt {manager} />
+        <AdventureRollPrompt
+          {manager}
+          manualResolve={true}
+          resolveDisabled={busy}
+          onResolveRoll={() => controller.resolvePendingRoll()}
+        />
       {/if}
 
       {#if manager.phase === "generating" && manager.streamedNarration}

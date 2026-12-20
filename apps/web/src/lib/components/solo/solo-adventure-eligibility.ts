@@ -16,6 +16,7 @@ export interface SoloAiPolicyPort {
 }
 
 export type SoloRecoveryKind =
+  | "guest-mode"
   | "ai-disabled"
   | "settings-unavailable"
   | "credentials"
@@ -75,6 +76,7 @@ export function parseSoloSessionIdentity(
 
 /** Checks existing AI policy, connectivity, and credentials before dispatching a request. */
 export function evaluateSoloAiEligibility(env: {
+  isGuest?: boolean;
   aiDisabled: boolean;
   storageAiEnabled?: boolean;
   settingsReady?: boolean;
@@ -83,6 +85,9 @@ export function evaluateSoloAiEligibility(env: {
   effectiveApiKey: string | null;
   requireApiKey?: boolean;
 }): SoloRecoveryKind | null {
+  if (env.isGuest) {
+    return "guest-mode";
+  }
   if (env.aiDisabled || env.storageAiEnabled === false) {
     return "ai-disabled";
   }
@@ -151,6 +156,13 @@ export function buildSoloRecoveryState(
   };
 
   switch (kind) {
+    case "guest-mode":
+      return {
+        ...base,
+        title: "Solo adventures unavailable in guest mode",
+        message:
+          "Leave guest mode to play solo adventures with the AI Game Master.",
+      };
     case "ai-disabled":
       return {
         ...base,

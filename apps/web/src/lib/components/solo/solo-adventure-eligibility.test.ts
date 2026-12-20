@@ -221,6 +221,7 @@ describe("solo-adventure-eligibility", () => {
 
     it("keeps recovery copy free of workspace or Settings navigation instructions", () => {
       const kinds = [
+        "guest-mode",
         "ai-disabled",
         "settings-unavailable",
         "credentials",
@@ -239,6 +240,29 @@ describe("solo-adventure-eligibility", () => {
         expect(state.message.toLowerCase()).not.toContain("open settings");
         expect(state.message.toLowerCase()).not.toContain("workspace");
       }
+      expect(
+        evaluateSoloAiEligibility({
+          isGuest: true,
+          aiDisabled: false,
+          settingsReady: false,
+          online: false,
+          connectionMode: "custom-key",
+          effectiveApiKey: null,
+        }),
+      ).toBe("guest-mode");
+      expect(
+        buildSoloRecoveryState("guest-mode", {
+          target: "play",
+          hasPersonalKey: true,
+        }),
+      ).toMatchObject({
+        kind: "guest-mode",
+        canEnableAi: false,
+        canConfigureKey: false,
+        canUseSharedAi: false,
+        canRetry: false,
+        canReload: false,
+      });
       expect(
         evaluateSoloAiEligibility({
           aiDisabled: false,

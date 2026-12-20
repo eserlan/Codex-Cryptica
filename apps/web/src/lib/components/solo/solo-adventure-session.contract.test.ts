@@ -224,6 +224,7 @@ function makeHarness() {
   function createController(overrides?: {
     settings?: SoloAiSettingsPort;
     bootstrapStorage?: () => Promise<void>;
+    isGuest?: () => boolean;
   }) {
     return new SoloAdventureSessionController({
       repository,
@@ -239,6 +240,7 @@ function makeHarness() {
       policy,
       settings: overrides?.settings ?? settings,
       isStorageAiEnabled: () => storageAiEnabled,
+      isGuest: overrides?.isGuest,
       isOnline: () => online,
       bootstrapStorage: overrides?.bootstrapStorage ?? (async () => {}),
       getDefaultVaultId: () => "vault-1",
@@ -694,5 +696,173 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     expect(controller.manager.draft).toBe("Keep this draft");
 
     await controller.destroy();
+  });
+
+  it("cancels pending boot/open and blocks AI actions when guest mode activates", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      sessionId: "solo-guest-roll",
+    });
+    const withRecordedRoll = parseAdventureSession({
+      ...seeded,
+      pendingRoll: {
+        id: "roll-guest-1",
+        inputId: "input-roll-guest-1",
+        playerAction: "Cross the plank",
+        uncertainty: "Will it hold?",
+        stakes: "A cold fall.",
+        sourceRecordIds: [],
+        resolutionStatus: "ready-to-resolve",
+        createdAt: "2026-12-20T04:06:00.000Z",
+        suppliedOutcome: { kind: "numeric", value: 15 },
+      },
+    });
+    const saved = await harness.repository.save(
+      seeded.revision,
+      withRecordedRoll,
+    );
+    expect(saved.ok).toBe(true);
+
+    let guest = false;
+    const controller = harness.createController({ isGuest: () => guest });
+    const loadGate = deferred<void>();
+    const origLoad = harness.repository.load.bind(harness.repository);
+    vi.spyOn(harness.repository, "load").mockImplementationOnce(
+      async (vaultId, sessionId) => {
+        await loadGate.promise;
+        return origLoad(vaultId, sessionId);
+      },
+    );
+
+    const bootPromise = controller.boot({
+      target: { vaultId: "vault-1", sessionId: withRecordedRoll.id },
+    });
+    await vi.waitFor(() =>
+      expect(harness.repository.load).toHaveBeenCalledOnce(),
+    );
+    guest = true;
+    await controller.enterGuestMode();
+    loadGate.resolve();
+    await bootPromise;
+
+    expect(controller.session).toBeNull();
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    const leaseCheck = await harness.authority.acquire({
+      vaultId: "vault-1",
+      sessionId: withRecordedRoll.id,
+    });
+    expect(leaseCheck.ok).toBe(true);
+    if (leaseCheck.ok) await harness.authority.release(leaseCheck.lease);
+
+    // Direct action dispatches stay blocked while guest mode is active.
+    await controller.submitPlayAction("Should be blocked");
+    await controller.submitAskGm("Should be blocked?");
+    await controller.resolvePendingRoll();
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    expect(harness.ooc.ask).not.toHaveBeenCalled();
+
+    await controller.destroy();
+  });
+
+  it("cancels in-flight reloadPreservingDraft when closeSession or enterGuestMode runs", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession();
+    const controller = harness.createController();
+    await controller.openSession("vault-1", seeded.id);
+
+    let releaseClose!: () => void;
+    const origClose = controller.manager.close.bind(controller.manager);
+    vi.spyOn(controller.manager, "close").mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        releaseClose = resolve;
+      });
+      return origClose();
+    });
+    const reloadOnExit = controller.reloadPreservingDraft();
+    expect(controller.reloading).toBe(true);
+    const exitPromise = controller.closeSession();
+    releaseClose();
+    expect(await reloadOnExit).toBe(false);
+    await exitPromise;
+    expect(controller.reloading).toBe(false);
+    expect(controller.session).toBeNull();
+    expect(controller.status).toBe("ready");
+
+    // Reopen and verify enterGuestMode also cancels an in-flight reload.
+    expect(await controller.openSession("vault-1", seeded.id)).toBe(true);
+    let releaseGuestClose!: () => void;
+    vi.spyOn(controller.manager, "close").mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        releaseGuestClose = resolve;
+      });
+      return origClose();
+    });
+    const reloadOnGuest = controller.reloadPreservingDraft();
+    const guestPromise = controller.enterGuestMode();
+    releaseGuestClose();
+    expect(await reloadOnGuest).toBe(false);
+    await guestPromise;
+    expect(controller.reloading).toBe(false);
+    expect(controller.session).toBeNull();
+
+    await controller.destroy();
+  });
+
+  it("leaves a persisted supplied roll pending on open and tryTakeControl until explicit resolvePendingRoll", async () => {
+    const harness = makeHarness();
+    const seeded = await harness.seedSession({
+      sessionId: "solo-manual-roll",
+    });
+    const withRecordedRoll = parseAdventureSession({
+      ...seeded,
+      pendingRoll: {
+        id: "roll-manual-1",
+        inputId: "input-roll-manual-1",
+        playerAction: "Climb the sea wall",
+        uncertainty: "Do the wet stones hold?",
+        stakes: "Sliding back into the surf.",
+        sourceRecordIds: [],
+        resolutionStatus: "ready-to-resolve",
+        createdAt: "2026-12-20T04:06:00.000Z",
+        suppliedOutcome: { kind: "numeric", value: 16 },
+      },
+    });
+    const saved = await harness.repository.save(
+      seeded.revision,
+      withRecordedRoll,
+    );
+    expect(saved.ok).toBe(true);
+
+    const owner = harness.createController();
+    const waiter = harness.createController();
+    expect(await owner.openSession("vault-1", withRecordedRoll.id)).toBe(true);
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    expect(owner.manager.phase).toBe("ready-to-resolve");
+    expect(owner.session?.pendingRoll?.suppliedOutcome).toEqual({
+      kind: "numeric",
+      value: 16,
+    });
+
+    expect(await waiter.openSession("vault-1", withRecordedRoll.id)).toBe(true);
+    expect(waiter.manager.readOnly).toBe(true);
+    await owner.closeSession();
+
+    expect(await waiter.tryTakeControl()).toBe(true);
+    expect(waiter.manager.readOnly).toBe(false);
+    expect(harness.generation.generate).not.toHaveBeenCalled();
+    expect(waiter.manager.phase).toBe("ready-to-resolve");
+    expect(waiter.session?.pendingRoll?.suppliedOutcome).toEqual({
+      kind: "numeric",
+      value: 16,
+    });
+
+    await waiter.resolvePendingRoll();
+    expect(harness.generation.generate).toHaveBeenCalledOnce();
+    expect(waiter.session?.pendingRoll).toBeNull();
+    expect(waiter.manager.phase).toBe("ready");
+    expect(waiter.session?.turns).toHaveLength(2);
+
+    await owner.destroy();
+    await waiter.destroy();
   });
 });

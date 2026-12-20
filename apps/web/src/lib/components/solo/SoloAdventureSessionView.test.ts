@@ -512,4 +512,63 @@ describe("SoloAdventureSessionView", () => {
 
     await controller.destroy();
   });
+
+  it("requires explicit resume to resolve a persisted recorded roll on open", async () => {
+    const { repository, makeController, generation } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Sea Wall Climb",
+      premise: "Scale the cliff.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Kestrel",
+        description: "Harbor scout",
+      },
+      idGenerator: () => "session-recorded-roll",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    const opened = applyCompletedTurn(
+      session,
+      proposal("Surf crashes below the wet ledge."),
+      {
+        turnId: "turn-0",
+        inputId: "input-0",
+        playerAction: "",
+        now: "2026-12-20T05:00:00.000Z",
+      },
+    );
+    if (!opened.ok) throw new Error("Failed to seed opening turn");
+    session = parseAdventureSession({
+      ...opened.value,
+      pendingRoll: {
+        id: "roll-resume-1",
+        inputId: "input-roll-resume-1",
+        playerAction: "Climb the wet ledge",
+        uncertainty: "Will your grip hold?",
+        stakes: "A bruised fall into the cove.",
+        sourceRecordIds: [],
+        resolutionStatus: "ready-to-resolve",
+        createdAt: "2026-12-20T05:00:00.000Z",
+        suppliedOutcome: { kind: "numeric", value: 14 },
+      },
+    });
+    await repository.save(null, session);
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-recorded-roll");
+    render(SoloAdventureSessionView, { controller });
+
+    expect(generation.generate).not.toHaveBeenCalled();
+    const resumeButton = screen.getByTestId("adventure-roll-resume-resolution");
+    expect(resumeButton.textContent?.trim()).toBe("Resume resolution");
+
+    await fireEvent.click(resumeButton);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("solo-turn")).toHaveLength(2),
+    );
+    expect(generation.generate).toHaveBeenCalledOnce();
+    expect(controller.session?.pendingRoll).toBeNull();
+
+    await controller.destroy();
+  });
 });
