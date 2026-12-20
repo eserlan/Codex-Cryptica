@@ -315,7 +315,8 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     const seed = buildSeedSession();
     const saved = await harness.repository.save(null, seed);
     expect(saved.ok).toBe(true);
-    await harness.controller.openSession(seed.vaultId, seed.id);
+    const opened = await harness.controller.openSession(seed.vaultId, seed.id);
+    expect(opened).toBe(true);
     harness.controller.manager.draft = "Check under the jetty planks";
 
     const navigate = vi.fn();
@@ -611,5 +612,90 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     expect(stayNav).not.toHaveBeenCalled();
     expect(harness.controller.session?.id).toBe(seed.id);
     expect(harness.controller.manager.draft).toBe("Still here after stay");
+  });
+
+  it("cancels roll-resolution generation when switch cancels during outcome save", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 30_000,
+      seq: 0,
+    };
+    const generation = {
+      generate: vi.fn(async () =>
+        makeProposal("Should not run", "None", "None", "Secret"),
+      ),
+    } as unknown as AdventureGenerationService;
+    const harness = createHarness(shared, generation);
+    const seed: AdventureSession = {
+      ...buildSeedSession(),
+      pendingRoll: {
+        id: "roll-1",
+        inputId: "in-roll-1",
+        playerAction: "Leap the gap",
+        uncertainty: "Wet stones may slip",
+        stakes: "Fall into the harbor",
+        resolutionStatus: "awaiting-outcome",
+        dice: {
+          expression: "1d20",
+          bands: [
+            { id: "fail", label: "Failure", minimum: 1, maximum: 10 },
+            { id: "pass", label: "Success", minimum: 11, maximum: 20 },
+          ],
+        },
+        createdAt: "2026-12-20T05:10:00.000Z",
+      },
+    };
+    const saved = await harness.repository.save(null, seed);
+    expect(saved.ok).toBe(true);
+    const opened = await harness.controller.openSession(seed.vaultId, seed.id);
+    expect(opened).toBe(true);
+    expect(harness.controller.manager.session?.pendingRoll?.inputId).toBe(
+      "in-roll-1",
+    );
+    expect(harness.controller.manager.readOnly).toBe(false);
+
+    let releaseSave!: () => void;
+    let markSaveStarted!: () => void;
+    const saveStarted = new Promise<void>((resolve) => {
+      markSaveStarted = resolve;
+    });
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    const origSave = harness.repository.save.bind(harness.repository);
+    vi.spyOn(harness.repository, "save").mockImplementationOnce(
+      async (expected, next) => {
+        markSaveStarted();
+        await saveGate;
+        return origSave(expected, next);
+      },
+    );
+
+    const recordPromise = harness.controller.manager.recordRollOutcome({
+      kind: "numeric",
+      value: 14,
+      label: "1d20 = 14",
+    });
+    await Promise.race([saveStarted, recordPromise]);
+    expect(harness.controller.manager.errorMessage).toBeNull();
+    expect(harness.controller.manager.rollMutationPending).toBe(true);
+
+    const nav = vi.fn();
+    const switchPromise = harness.controller.switchToFullAiGm(nav, {
+      mode: "cancel",
+    });
+    releaseSave();
+    await recordPromise;
+    const result = await switchPromise;
+    expect(result.ok).toBe(true);
+    expect(nav).toHaveBeenCalledOnce();
+    expect(generation.generate).not.toHaveBeenCalled();
+
+    const persisted = await harness.repository.load(seed.vaultId, seed.id);
+    expect(persisted.session?.pendingRoll?.suppliedOutcome?.kind).toBe(
+      "numeric",
+    );
   });
 });

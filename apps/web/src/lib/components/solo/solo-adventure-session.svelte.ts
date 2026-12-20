@@ -1320,12 +1320,18 @@ export class SoloAdventureSessionController {
     this.switchAttempt += 1;
   }
 
-  private async awaitRollMutationIfPending(attempt: number): Promise<void> {
+  private async awaitRollMutationIfPending(
+    attempt: number,
+    cancelMode = false,
+  ): Promise<void> {
     while (
       this.manager.rollMutationPending &&
       attempt === this.switchAttempt &&
       !this.disposed
     ) {
+      if (cancelMode && this.manager.phase === "generating") {
+        this.cancel();
+      }
       await new Promise((resolve) => setTimeout(resolve, 15));
     }
   }
@@ -1339,12 +1345,12 @@ export class SoloAdventureSessionController {
     if (mode === "cancel") {
       this.cancel();
       await this.activeTurnTask?.catch(() => {});
-      await this.awaitRollMutationIfPending(attempt);
+      await this.awaitRollMutationIfPending(attempt, true);
     } else {
       onWaitingChange?.(true);
       try {
         await this.activeTurnTask?.catch(() => {});
-        await this.awaitRollMutationIfPending(attempt);
+        await this.awaitRollMutationIfPending(attempt, false);
       } finally {
         onWaitingChange?.(false);
       }

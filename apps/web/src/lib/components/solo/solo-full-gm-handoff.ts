@@ -125,12 +125,20 @@ export async function executeReturnToSolo(input: {
     };
   }
 
+  const draftSnapshot = {
+    draft: manager.draft,
+    oocDraft: manager.oocDraft,
+    composerMode: manager.composerMode,
+  };
   try {
     await manager.close();
     await navigate(url);
     return { ok: true, url };
   } catch {
     await manager.open(session.vaultId, session.id).catch(() => {});
+    manager.draft = draftSnapshot.draft;
+    manager.oocDraft = draftSnapshot.oocDraft;
+    manager.composerMode = draftSnapshot.composerMode;
     return {
       ok: false,
       error: "Unable to return to solo play right now. Your progress is saved.",
