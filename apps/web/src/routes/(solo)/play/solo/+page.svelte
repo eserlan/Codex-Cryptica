@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { basePath } from "#lib/utils/base-path.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -99,6 +100,9 @@
     />
   {/snippet}
   {#snippet activeView()}
-    <SoloAdventureSessionView {controller} />
+    <SoloAdventureSessionView
+      {controller}
+      onNavigateToFullGm={(url) => goto(url)}
+    />
   {/snippet}
 </SoloAdventureShell>

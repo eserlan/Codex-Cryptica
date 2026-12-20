@@ -43,6 +43,8 @@ During play on `/play/solo`, selecting a suggested action immediately submits it
 
 Open the **Journal** button in the status bar on `/play/solo` to browse player-safe campaign state across four tabs: **Discoveries** (known facts, places, and people you can expand in place), **Situation** (current scene and active/resolved leads), **Recap** (elapsed time and recent story turns with **Show earlier turns** for long runs), and **Character** (your character details, inventory, conditions, resources, and dice presets). Closing the drawer restores your reading scroll position and returns focus to the **Journal** button.
 
+To inspect or manage the underlying adventure directly, open **Adventure options** (the three-dot menu in the `/play/solo` status bar) and choose **Open in full AI GM**. Codex displays a confirmation warning that full AI GM exposes world history and hidden secrets (with no import, promotion, or copying — both modes open the same saved session). If a turn or roll is still running, you can wait for it to finish before switching or cancel it; choosing **Stay in solo play** keeps your draft, scroll position, and focus in place. From full AI GM, choose **Return to solo** in the header to come back to `/play/solo` at the same turn.
+
 ## Choose how to start
 
 Open **Play → Let the Oracle run the game**. On mobile, **Play** is in the

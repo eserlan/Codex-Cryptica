@@ -16,6 +16,7 @@ import {
 
 export class AdventureRolls {
   private readonly state;
+  private cancelPendingRollResolution = false;
   /** Runs after a roll's resolution turn is saved (settles ESSER Strikes). */
   onRollResolved?: () => Promise<void>;
   constructor(private readonly runtime: AdventureRuntime) {
@@ -41,6 +42,10 @@ export class AdventureRolls {
     this.state.errorMessage = null;
     this.state.phase = "ready-to-resolve";
     onRecorded?.();
+    if (this.cancelPendingRollResolution) {
+      this.cancelPendingRollResolution = false;
+      return;
+    }
     await this.resolveRoll();
   }
 
@@ -57,6 +62,7 @@ export class AdventureRolls {
     )
       return;
     this.state.rollMutationPending = true;
+    this.cancelPendingRollResolution = false;
     try {
       await this.persistRecordedOutcome(
         this.state.session,
@@ -69,6 +75,7 @@ export class AdventureRolls {
           ? cause.message
           : "Unable to record the roll outcome.";
     } finally {
+      this.cancelPendingRollResolution = false;
       this.state.rollMutationPending = false;
     }
   }
@@ -186,6 +193,9 @@ export class AdventureRolls {
       this.runtime.oocController?.abort();
       this.state.oocErrorMessage = null;
       return;
+    }
+    if (this.state.rollMutationPending) {
+      this.cancelPendingRollResolution = true;
     }
     if (this.state.phase !== "generating") return;
     this.runtime.generationController?.abort();

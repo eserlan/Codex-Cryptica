@@ -18,6 +18,7 @@
   } from "./solo-adventure-artwork.svelte.js";
   import SoloAdventureComposer from "./SoloAdventureComposer.svelte";
   import SoloAdventureJournal from "./SoloAdventureJournal.svelte";
+  import SoloAdventureSecondaryMenu from "./SoloAdventureSecondaryMenu.svelte";
   import {
     deriveSoloPlayerJournal,
     type SoloStructuredCharacterInput,
@@ -32,10 +33,12 @@
     controller,
     statusActions,
     structuredCharacter = null,
+    onNavigateToFullGm,
   }: {
     controller: SoloAdventureSessionController;
     statusActions?: Snippet;
     structuredCharacter?: SoloStructuredCharacterInput | null;
+    onNavigateToFullGm?: (url: string) => void | Promise<void>;
   } = $props();
 
   const TRANSCRIPT_PAGE_SIZE = 40;
@@ -262,6 +265,13 @@
             overlayHost={rootEl}
             getScrollTop={() => playViewport?.scrollTop ?? 0}
             onCloseRestore={restoreStoryAfterPanel}
+          />
+          <SoloAdventureSecondaryMenu
+            {controller}
+            overlayHost={rootEl}
+            getScrollTop={() => playViewport?.scrollTop ?? 0}
+            onCloseRestore={restoreStoryAfterPanel}
+            {onNavigateToFullGm}
           />
         {/if}
         {#if statusActions}
