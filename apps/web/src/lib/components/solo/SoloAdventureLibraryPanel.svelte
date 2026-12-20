@@ -11,6 +11,7 @@
     missingSave = null,
     hasMore = false,
     loadingMore = false,
+    loadMoreError = null,
     onResume,
     onExportBackup,
     onDismissMissingSave,
@@ -21,6 +22,7 @@
     missingSave?: SoloSessionIdentity | null;
     hasMore?: boolean;
     loadingMore?: boolean;
+    loadMoreError?: string | null;
     onResume: (vaultId: string, sessionId: string) => void;
     onExportBackup: (vaultId: string, sessionId: string) => Promise<void>;
     onDismissMissingSave: () => void;
@@ -39,11 +41,20 @@
   const visibleItems = $derived(items.slice(0, visibleLimit));
   const hasHiddenLocal = $derived(items.length > visibleLimit);
   const canShowMore = $derived(hasHiddenLocal || hasMore);
+  const loadMoreLabel = $derived(
+    loadingMore
+      ? "Loading…"
+      : loadMoreError
+        ? "Try again"
+        : "Show more adventures",
+  );
 
   function handleShowMore(): void {
     const hadHiddenLocal = hasHiddenLocal;
-    visibleLimit += SOLO_LIBRARY_PAGE_SIZE;
-    if (!hadHiddenLocal && hasMore) {
+    if (hadHiddenLocal) {
+      visibleLimit += SOLO_LIBRARY_PAGE_SIZE;
+    } else if (hasMore) {
+      visibleLimit = items.length + SOLO_LIBRARY_PAGE_SIZE;
       void onLoadMore?.();
     }
   }
@@ -189,6 +200,15 @@
           {@render savedItemRow(item)}
         {/each}
       </ul>
+      {#if loadMoreError}
+        <p
+          role="alert"
+          data-testid="solo-load-more-error"
+          class="text-sm text-theme-text"
+        >
+          {loadMoreError}
+        </p>
+      {/if}
       {#if canShowMore}
         <button
           type="button"
@@ -197,7 +217,7 @@
           disabled={loadingMore}
           onclick={handleShowMore}
         >
-          {loadingMore ? "Loading…" : "Show more adventures"}
+          {loadMoreLabel}
         </button>
       {/if}
     </section>

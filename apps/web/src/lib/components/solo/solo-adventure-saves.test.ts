@@ -66,7 +66,7 @@ describe("SoloAdventureSaveStore", () => {
       continueItem: null,
       missingLastPlayed: null,
       hasMore: false,
-      nextOffset: 0,
+      nextCursor: null,
     });
     expect(createVault).not.toHaveBeenCalled();
     expect(list).not.toHaveBeenCalled();
@@ -269,7 +269,7 @@ describe("SoloAdventureSaveStore", () => {
       continueItem: null,
       missingLastPlayed: null,
       hasMore: false,
-      nextOffset: 0,
+      nextCursor: null,
     });
     await expect(
       guestStore.exportSessionBackup("v1", "s1"),
@@ -479,22 +479,26 @@ describe("SoloAdventureSaveStore", () => {
 
     const page1 = await store.listSavedAdventures();
     expect(list).toHaveBeenCalledTimes(SOLO_LIBRARY_PAGE_SIZE);
-    expect(list).toHaveBeenCalledWith(expect.any(String), {
-      limit: SOLO_VAULT_ENTRY_LIMIT,
-    });
+    for (const call of list.mock.calls as Array<
+      [string, { offset?: number; limit?: number }]
+    >) {
+      expect(call[1].offset).toBe(0);
+      expect(call[1].limit).toBeGreaterThan(0);
+      expect(call[1].limit).toBeLessThanOrEqual(SOLO_VAULT_ENTRY_LIMIT);
+    }
     expect(page1.items).toHaveLength(20);
     expect(page1.hasMore).toBe(true);
-    expect(page1.nextOffset).toBe(20);
+    expect(page1.nextCursor).toEqual({ vaultIndex: 20, entryOffset: 0 });
 
-    const page2 = await store.listSavedAdventures({ offset: page1.nextOffset });
+    const page2 = await store.listSavedAdventures({ cursor: page1.nextCursor });
     expect(page2.items).toHaveLength(20);
     expect(page2.hasMore).toBe(true);
-    expect(page2.nextOffset).toBe(40);
+    expect(page2.nextCursor).toEqual({ vaultIndex: 40, entryOffset: 0 });
 
-    const page3 = await store.listSavedAdventures({ offset: page2.nextOffset });
+    const page3 = await store.listSavedAdventures({ cursor: page2.nextCursor });
     expect(page3.items).toHaveLength(15);
     expect(page3.hasMore).toBe(false);
-    expect(page3.nextOffset).toBe(55);
+    expect(page3.nextCursor).toBeNull();
 
     const allIds = new Set(
       [...page1.items, ...page2.items, ...page3.items].map(
@@ -502,5 +506,70 @@ describe("SoloAdventureSaveStore", () => {
       ),
     );
     expect(allIds.size).toBe(55);
+  });
+
+  it("paginates entries inside a single vault via cursor and resolves lastPlayed beyond page 1", async () => {
+    const storage = createMemoryStorage();
+    const entries = Array.from({ length: 25 }, (_, i) => ({
+      id: `s-${String(i + 1).padStart(2, "0")}`,
+      title: `Entry ${i + 1}`,
+      status: "active" as const,
+      updatedAt: `2026-12-20T05:${String(i).padStart(2, "0")}:00.000Z`,
+      loadCondition: "normal" as const,
+    }));
+    const list = vi.fn(
+      async (
+        _vaultId: string,
+        options?: { offset?: number; limit?: number },
+      ) => {
+        const offset = options?.offset ?? 0;
+        const limit = options?.limit ?? entries.length;
+        const slice = entries.slice(offset, offset + limit);
+        return {
+          effectiveActiveId: "s-25",
+          entries: slice,
+          hasMore: offset + slice.length < entries.length,
+          nextOffset: offset + slice.length,
+        };
+      },
+    );
+    const load = vi.fn(async (_vaultId: string, sessionId: string) => ({
+      condition: "normal" as const,
+      session: makeFixture(
+        "solo-big",
+        sessionId,
+        "Entry 25",
+        "2026-12-20T05:24:00.000Z",
+      ),
+    }));
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository: { list, load },
+      isGuest: () => false,
+    });
+    store.registerSoloVault("solo-big");
+    store.recordSessionOpened("solo-big", "s-25", "2026-12-20T05:24:00.000Z");
+
+    expect(await store.isSoloVault("solo-big")).toBe(true);
+    expect(await store.isSoloVault("workspace-main")).toBe(false);
+
+    const page1 = await store.listSavedAdventures();
+    expect(page1.continueItem?.entry.id).toBe("s-25");
+    expect(page1.missingLastPlayed).toBeNull();
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).toEqual({ vaultIndex: 0, entryOffset: 20 });
+
+    const page2 = await store.listSavedAdventures({ cursor: page1.nextCursor });
+    expect(page2.items).toHaveLength(5);
+    expect(page2.items.map((item) => item.entry.id)).toEqual([
+      "s-25",
+      "s-24",
+      "s-23",
+      "s-22",
+      "s-21",
+    ]);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.nextCursor).toBeNull();
   });
 });

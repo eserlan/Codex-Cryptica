@@ -401,6 +401,38 @@
         {@render concurrentControlBanner()}
       {/if}
 
+      {#if controller.confirmExitWithUnsaved && controller.hasUnsavedProgress}
+        <section
+          role="alert"
+          data-testid="solo-unsaved-exit-confirm"
+          class="space-y-2 rounded-xl border border-theme-danger bg-theme-bg p-3 text-sm text-theme-text"
+        >
+          <p class="font-medium text-theme-text">
+            Your last turn wasn't saved yet. Leaving now discards this unsaved
+            draft.
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="solo-unsaved-exit-cancel"
+              class="inline-flex min-h-11 items-center rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+              onclick={() => controller.cancelUnsavedExit()}
+            >
+              Stay and retry
+            </button>
+            <button
+              type="button"
+              data-testid="solo-unsaved-exit-discard"
+              class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-surface px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+              onclick={() =>
+                void controller.closeSession({ discardUnsaved: true })}
+            >
+              Discard draft and leave
+            </button>
+          </div>
+        </section>
+      {/if}
+
       {#if recovery}
         <SoloAdventureRecovery
           {recovery}

@@ -38,6 +38,7 @@ import {
   SOLO_LIBRARY_PAGE_SIZE,
   SoloAdventureSaveStore,
   SoloSaveError,
+  type SoloLibraryCursor,
   type SoloSavedAdventureItem,
 } from "./solo-adventure-saves.js";
 import {
@@ -331,6 +332,8 @@ export class SoloAdventureSessionController {
   savedAdventures = $state<SoloSavedAdventureItem[]>([]);
   hasMoreSavedAdventures = $state(false);
   loadingMoreSavedAdventures = $state(false);
+  loadMoreError = $state<string | null>(null);
+  confirmExitWithUnsaved = $state(false);
   missingSave = $state<SoloSessionIdentity | null>(null);
   settingsLoadFailed = $state(false);
   reloading = $state(false);
@@ -358,7 +361,7 @@ export class SoloAdventureSessionController {
   private activeSessionKey: string | null = null;
   private lastProviderError: unknown = null;
   private lastSaveError: unknown = null;
-  private nextLibraryVaultOffset = 0;
+  private nextLibraryCursor: SoloLibraryCursor | null = null;
   private lastBootOptions: SoloAdventureBootOptions = {};
   private destroyPromise: Promise<void> | null = null;
 
@@ -597,6 +600,8 @@ export class SoloAdventureSessionController {
     this.recovery = null;
     this.lastProviderError = null;
     this.lastSaveError = null;
+    this.loadMoreError = null;
+    this.confirmExitWithUnsaved = false;
     this.manager.errorMessage = null;
     this.manager.oocErrorMessage = null;
     if (this.manager.phase === "error") {
@@ -696,7 +701,9 @@ export class SoloAdventureSessionController {
     this.savedAdventures = [];
     this.hasMoreSavedAdventures = false;
     this.loadingMoreSavedAdventures = false;
-    this.nextLibraryVaultOffset = 0;
+    this.loadMoreError = null;
+    this.confirmExitWithUnsaved = false;
+    this.nextLibraryCursor = null;
     this.missingSave = null;
     this.boundVaultId = null;
     this.activeSessionKey = null;
@@ -716,6 +723,8 @@ export class SoloAdventureSessionController {
     this.lastBootOptions = options;
     this.loadError = null;
     this.closeError = null;
+    this.loadMoreError = null;
+    this.confirmExitWithUnsaved = false;
     this.status = "loading";
 
     await this.tryInitSettings();
@@ -755,7 +764,8 @@ export class SoloAdventureSessionController {
   ): void {
     this.savedAdventures = listing.items;
     this.hasMoreSavedAdventures = listing.hasMore;
-    this.nextLibraryVaultOffset = listing.nextOffset;
+    this.nextLibraryCursor = listing.nextCursor;
+    this.loadMoreError = null;
     this.missingSave = listing.missingLastPlayed;
     this.activeEntry = listing.continueItem
       ? {
@@ -770,7 +780,7 @@ export class SoloAdventureSessionController {
     if (!this.isLibraryRequestCurrent(request)) return;
     try {
       const listing = await this.saveStore.listSavedAdventures({
-        offset: 0,
+        cursor: null,
         limit: SOLO_LIBRARY_PAGE_SIZE,
       });
       if (!this.isLibraryRequestCurrent(request)) return;
@@ -779,7 +789,7 @@ export class SoloAdventureSessionController {
       if (!this.isLibraryRequestCurrent(request)) return;
       this.activeEntry = null;
       this.hasMoreSavedAdventures = false;
-      this.nextLibraryVaultOffset = 0;
+      this.nextLibraryCursor = null;
       this.loadError =
         cause instanceof SoloSaveError
           ? cause.message
@@ -798,9 +808,10 @@ export class SoloAdventureSessionController {
     }
     const request = this.openRequest;
     this.loadingMoreSavedAdventures = true;
+    this.loadMoreError = null;
     try {
       const page = await this.saveStore.listSavedAdventures({
-        offset: this.nextLibraryVaultOffset,
+        cursor: this.nextLibraryCursor,
         limit: SOLO_LIBRARY_PAGE_SIZE,
       });
       if (!this.isOpenCurrent(request)) return;
@@ -815,7 +826,13 @@ export class SoloAdventureSessionController {
       });
       this.savedAdventures = [...this.savedAdventures, ...appended];
       this.hasMoreSavedAdventures = page.hasMore;
-      this.nextLibraryVaultOffset = page.nextOffset;
+      this.nextLibraryCursor = page.nextCursor;
+    } catch (cause) {
+      if (!this.isOpenCurrent(request)) return;
+      this.loadMoreError =
+        cause instanceof SoloSaveError
+          ? cause.message
+          : "Unable to load more saved adventures right now.";
     } finally {
       this.loadingMoreSavedAdventures = false;
     }
@@ -901,6 +918,19 @@ export class SoloAdventureSessionController {
     return this.openSessionInternal(vaultId, sessionId);
   }
 
+  private async verifySoloVaultAccess(
+    vaultId: string,
+    request: number,
+    reloadToken?: number,
+  ): Promise<boolean> {
+    const allowed = await this.saveStore
+      .isSoloVault(vaultId)
+      .catch(() => false);
+    if (!this.isOpenCurrent(request, reloadToken)) return false;
+    if (!allowed) return this.failOpenSession(true);
+    return true;
+  }
+
   private async openSessionInternal(
     vaultId: string,
     sessionId: string,
@@ -922,10 +952,15 @@ export class SoloAdventureSessionController {
     };
     this.loadError = null;
     this.closeError = null;
+    this.loadMoreError = null;
+    this.confirmExitWithUnsaved = false;
     this.recovery = null;
     this.status = "loading";
 
-    if (!(await this.prepareOpen(vaultId, sessionId, request, reloadToken))) {
+    if (
+      !(await this.verifySoloVaultAccess(vaultId, request, reloadToken)) ||
+      !(await this.prepareOpen(vaultId, sessionId, request, reloadToken))
+    ) {
       return false;
     }
     try {
@@ -998,6 +1033,7 @@ export class SoloAdventureSessionController {
       current.revision > prevRevision &&
       !this.lastSaveError
     ) {
+      this.confirmExitWithUnsaved = false;
       this.saveStore.markCampaignCommitted(
         current.vaultId,
         current.id,
@@ -1220,9 +1256,18 @@ export class SoloAdventureSessionController {
     }
   }
 
-  async closeSession(): Promise<void> {
+  cancelUnsavedExit(): void {
+    this.confirmExitWithUnsaved = false;
+  }
+
+  async closeSession(options?: { discardUnsaved?: boolean }): Promise<void> {
+    if (this.hasUnsavedProgress && !options?.discardUnsaved) {
+      this.confirmExitWithUnsaved = true;
+      return;
+    }
     const request = ++this.openRequest;
     this.cancelActiveReload();
+    this.confirmExitWithUnsaved = false;
     this.recovery = null;
     this.lastProviderError = null;
     this.lastSaveError = null;

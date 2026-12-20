@@ -778,4 +778,75 @@ describe("SoloAdventureSessionView", () => {
     await fireEvent.click(loadMore);
     expect(onLoadMore).toHaveBeenCalledOnce();
   });
+
+  it("prompts for confirmation before discarding an unsaved turn on exit and renders loadMoreError retry UI", async () => {
+    const { makeController, repository } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    const view = render(SoloAdventureSessionView, { controller });
+
+    vi.spyOn(repository, "save").mockResolvedValueOnce({
+      ok: false,
+      error: new DOMException("Storage full", "QuotaExceededError"),
+    });
+    const input = screen.getByTestId(
+      "solo-composer-input",
+    ) as HTMLTextAreaElement;
+    await fireEvent.input(input, { target: { value: "Lift the grate" } });
+    await fireEvent.click(screen.getByTestId("solo-composer-submit"));
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-unsaved-indicator")).toBeTruthy(),
+    );
+
+    await controller.closeSession();
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-unsaved-exit-confirm")).toBeTruthy(),
+    );
+    await fireEvent.click(screen.getByTestId("solo-unsaved-exit-cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("solo-unsaved-exit-confirm")).toBeNull(),
+    );
+    expect(controller.session).not.toBeNull();
+
+    await controller.closeSession();
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-unsaved-exit-confirm")).toBeTruthy(),
+    );
+    await fireEvent.click(screen.getByTestId("solo-unsaved-exit-discard"));
+    await waitFor(() => expect(controller.session).toBeNull());
+    view.unmount();
+    await controller.destroy();
+
+    const onLoadMore = vi.fn();
+    render(SoloAdventureLibraryPanel, {
+      items: [
+        {
+          vaultId: "vault-1",
+          isLastPlayed: true,
+          entry: {
+            id: "session-1",
+            title: "Harbor Watch",
+            status: "active",
+            updatedAt: new Date().toISOString(),
+            loadCondition: "normal",
+          },
+        },
+      ],
+      hasMore: true,
+      loadMoreError: "Unable to load more saved adventures right now.",
+      onResume: vi.fn(),
+      onExportBackup: vi.fn().mockResolvedValue(undefined),
+      onDismissMissingSave: vi.fn(),
+      onRetryLibrary: vi.fn(),
+      onLoadMore,
+    });
+
+    expect(screen.getByTestId("solo-load-more-error").textContent).toContain(
+      "Unable to load more",
+    );
+    const retryBtn = screen.getByTestId("solo-load-more-adventures");
+    expect(retryBtn.textContent?.trim()).toBe("Try again");
+    await fireEvent.click(retryBtn);
+    expect(onLoadMore).toHaveBeenCalledOnce();
+  });
 });

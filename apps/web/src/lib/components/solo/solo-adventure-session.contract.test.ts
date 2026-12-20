@@ -222,12 +222,24 @@ function makeHarness() {
     })),
   };
 
+  function createDefaultSaveStore(isGuest: () => boolean) {
+    const store = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: null,
+      repository,
+      isGuest,
+    });
+    if (!isGuest()) store.registerSoloVault("vault-1");
+    return store;
+  }
+
   function createController(overrides?: {
     settings?: SoloAiSettingsPort;
     saveStore?: SoloAdventureSaveStore;
     bootstrapStorage?: () => Promise<void>;
     isGuest?: () => boolean;
   }) {
+    const isGuest = overrides?.isGuest ?? (() => false);
     return new SoloAdventureSessionController({
       repository,
       authority,
@@ -242,8 +254,8 @@ function makeHarness() {
       policy,
       settings: overrides?.settings ?? settings,
       isStorageAiEnabled: () => storageAiEnabled,
-      isGuest: overrides?.isGuest ?? (() => false),
-      saveStore: overrides?.saveStore,
+      isGuest,
+      saveStore: overrides?.saveStore ?? createDefaultSaveStore(isGuest),
       isOnline: () => online,
       bootstrapStorage: overrides?.bootstrapStorage ?? (async () => {}),
       getDefaultVaultId: () => "vault-1",
@@ -1016,10 +1028,21 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
       "workspace-main",
     );
     const indexBeforeWorkspace = saveStore.readIndex();
-    // Opening an unregistered workspace session must never enroll its vault in the solo library.
-    expect(await cReload.openSession("workspace-main", "ws-sess")).toBe(true);
-    await cReload.submitPlayAction("Inspect the citadel gate");
-    await cReload.closeSession();
+    const repoSaveSpy = vi.spyOn(harness.repository, "save");
+    repoSaveSpy.mockClear();
+    // Opening an unregistered workspace session is blocked before touching disk or enrolling its vault.
+    expect(await cReload.openSession("workspace-main", "ws-sess")).toBe(false);
+    expect(cReload.status).toBe("error");
+    expect(cReload.session).toBeNull();
+    expect(repoSaveSpy).not.toHaveBeenCalled();
+    const workspaceOnDisk = await harness.repository.load(
+      "workspace-main",
+      "ws-sess",
+    );
+    if (workspaceOnDisk.condition === "normal") {
+      expect(workspaceOnDisk.session.revision).toBe(1);
+      expect(workspaceOnDisk.session.turns).toHaveLength(1);
+    }
     expect(saveStore.readIndex().vaultIds).not.toContain("workspace-main");
     expect(saveStore.readIndex().lastPlayed).toEqual(
       indexBeforeWorkspace.lastPlayed,
@@ -1041,9 +1064,11 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     const seeded = await harness.seedSession();
     const saveStore = new SoloAdventureSaveStore({
       storage,
+      durableIndex: null,
       repository: harness.repository,
       isGuest: () => false,
     });
+    saveStore.registerSoloVault("vault-1");
     const controller = harness.createController({ saveStore });
     await controller.openSession("vault-1", seeded.id);
 
@@ -1061,12 +1086,29 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
       expect(onDisk.session.revision).toBe(1);
     }
 
+    // Closing while unsaved requires explicit confirmation.
+    await controller.closeSession();
+    expect(controller.confirmExitWithUnsaved).toBe(true);
+    expect(controller.session).not.toBeNull();
+    controller.cancelUnsavedExit();
+    expect(controller.confirmExitWithUnsaved).toBe(false);
+
     saveSpy.mockImplementation(origSave);
     await controller.retryRecovery();
     expect(controller.hasUnsavedProgress).toBe(false);
     expect(controller.session?.revision).toBe(2);
     expect(controller.session?.turns).toHaveLength(2);
-    await controller.closeSession();
+
+    // Explicit discard exits cleanly when a later save fails.
+    saveSpy.mockResolvedValueOnce({
+      ok: false,
+      error: new DOMException("Storage full", "QuotaExceededError"),
+    });
+    await controller.submitPlayAction("Check the latch again");
+    expect(controller.hasUnsavedProgress).toBe(true);
+    await controller.closeSession({ discardUnsaved: true });
+    expect(controller.session).toBeNull();
+    expect(controller.confirmExitWithUnsaved).toBe(false);
     await controller.destroy();
 
     let failBoot = true;
@@ -1107,5 +1149,80 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     expect(await guestController.openSession("vault-1", seeded.id)).toBe(false);
     expect(listSpy).not.toHaveBeenCalled();
     await guestController.destroy();
+  });
+
+  it("retains loaded rows and sets loadMoreError when loadMoreSavedAdventures fails, then recovers on retry", async () => {
+    const harness = makeHarness();
+    const storage = createMemoryStorage();
+    const saveStore = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    const controller = harness.createController({ saveStore });
+    const listSpy = vi
+      .spyOn(saveStore, "listSavedAdventures")
+      .mockResolvedValueOnce({
+        items: [
+          {
+            vaultId: "vault-1",
+            isLastPlayed: true,
+            entry: {
+              id: "s-1",
+              title: "Page 1 Adventure",
+              status: "active",
+              updatedAt: "2026-12-20T05:00:00.000Z",
+              loadCondition: "normal",
+            },
+          },
+        ],
+        continueItem: null,
+        missingLastPlayed: null,
+        hasMore: true,
+        nextCursor: { vaultIndex: 0, entryOffset: 20 },
+      })
+      .mockRejectedValueOnce(new Error("permission denied"))
+      .mockResolvedValueOnce({
+        items: [
+          {
+            vaultId: "vault-1",
+            isLastPlayed: false,
+            entry: {
+              id: "s-2",
+              title: "Page 2 Adventure",
+              status: "active",
+              updatedAt: "2026-12-20T04:00:00.000Z",
+              loadCondition: "normal",
+            },
+          },
+        ],
+        continueItem: null,
+        missingLastPlayed: null,
+        hasMore: false,
+        nextCursor: null,
+      });
+
+    await controller.boot();
+    expect(controller.savedAdventures).toHaveLength(1);
+    expect(controller.hasMoreSavedAdventures).toBe(true);
+
+    await controller.loadMoreSavedAdventures();
+    expect(controller.loadMoreError).toBe(
+      "Unable to load more saved adventures right now.",
+    );
+    expect(controller.savedAdventures).toHaveLength(1);
+    expect(controller.hasMoreSavedAdventures).toBe(true);
+    expect(controller.loadingMoreSavedAdventures).toBe(false);
+
+    await controller.loadMoreSavedAdventures();
+    expect(controller.loadMoreError).toBeNull();
+    expect(controller.savedAdventures.map((i) => i.entry.id)).toEqual([
+      "s-1",
+      "s-2",
+    ]);
+    expect(controller.hasMoreSavedAdventures).toBe(false);
+    expect(listSpy).toHaveBeenCalledTimes(3);
+    await controller.destroy();
   });
 });

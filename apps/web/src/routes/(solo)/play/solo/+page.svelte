@@ -80,6 +80,7 @@
       missingSave={controller.missingSave}
       hasMore={controller.hasMoreSavedAdventures}
       loadingMore={controller.loadingMoreSavedAdventures}
+      loadMoreError={controller.loadMoreError}
       onResume={(vaultId, sessionId) =>
         void controller.openSession(vaultId, sessionId)}
       onExportBackup={handleExportBackup}

@@ -47,12 +47,17 @@ export interface SoloSavedAdventureItem {
   isLastPlayed: boolean;
 }
 
+export interface SoloLibraryCursor {
+  vaultIndex: number;
+  entryOffset: number;
+}
+
 export interface SoloLibraryListing {
   items: SoloSavedAdventureItem[];
   continueItem: SoloSavedAdventureItem | null;
   missingLastPlayed: SoloSessionIdentity | null;
   hasMore: boolean;
-  nextOffset: number;
+  nextCursor: SoloLibraryCursor | null;
 }
 
 export interface SoloDurableIndexPort {
@@ -289,9 +294,13 @@ function mergeIndexes(
   durable: SoloSaveIndex | null,
 ): SoloSaveIndex {
   if (!durable) return primary;
+  const seen = new Set(primary.vaultIds);
   const vaultIds = [...primary.vaultIds];
   for (const id of durable.vaultIds) {
-    if (!vaultIds.includes(id)) vaultIds.push(id);
+    if (!seen.has(id)) {
+      seen.add(id);
+      vaultIds.push(id);
+    }
   }
   return {
     version: 1,
@@ -302,6 +311,38 @@ function mergeIndexes(
       vaultIds,
     ),
     pendingVault: primary.pendingVault ?? durable.pendingVault,
+  };
+}
+
+function sortLibraryItems(
+  items: SoloSavedAdventureItem[],
+): SoloSavedAdventureItem[] {
+  return items.sort((a, b) => {
+    const aActiveLast = a.isLastPlayed && a.entry.status === "active" ? 1 : 0;
+    const bActiveLast = b.isLastPlayed && b.entry.status === "active" ? 1 : 0;
+    if (aActiveLast !== bActiveLast) return bActiveLast - aActiveLast;
+    return (b.entry.updatedAt ?? "").localeCompare(a.entry.updatedAt ?? "");
+  });
+}
+
+function archiveEntryFromLoad(
+  loaded: Exclude<
+    Awaited<ReturnType<AdventureSessionRepository["load"]>>,
+    { condition: "unreadable" }
+  >,
+): AdventureArchiveEntry {
+  const { session } = loaded;
+  const lastLocation = session.visibleState?.location?.text?.trim();
+  return {
+    id: session.id,
+    title: session.title,
+    status: session.status,
+    updatedAt: session.updatedAt,
+    loadCondition: loaded.condition,
+    revision: session.revision,
+    premise: session.premise,
+    ...(session.sourcePackage ? { sourcePackage: session.sourcePackage } : {}),
+    ...(lastLocation ? { lastLocation } : {}),
   };
 }
 
@@ -453,6 +494,18 @@ export class SoloAdventureSaveStore {
     });
   }
 
+  async isSoloVault(vaultId: string): Promise<boolean> {
+    if (this.isGuest() || !isSafeId(vaultId)) return false;
+    for (const pendingId of this.inMemoryPendingVaults.values()) {
+      if (pendingId === vaultId) return true;
+    }
+    const index = await this.readMergedIndex();
+    return (
+      index.vaultIds.includes(vaultId) ||
+      index.pendingVault?.vaultId === vaultId
+    );
+  }
+
   private async tryReusePendingVault(
     index: SoloSaveIndex,
     draftKey: string,
@@ -573,10 +626,16 @@ export class SoloAdventureSaveStore {
   private async listVaultEntries(
     vaultId: string,
     lastPlayed: SoloSaveIndex["lastPlayed"],
-  ): Promise<{ items: SoloSavedAdventureItem[]; hasMore: boolean }> {
+    options: { offset: number; limit: number },
+  ): Promise<{
+    items: SoloSavedAdventureItem[];
+    hasMore: boolean;
+    nextOffset: number;
+  }> {
     try {
       const result = await this.repository.list(vaultId, {
-        limit: SOLO_VAULT_ENTRY_LIMIT,
+        offset: options.offset,
+        limit: options.limit,
       });
       return {
         items: result.entries.map((entry) => ({
@@ -587,6 +646,7 @@ export class SoloAdventureSaveStore {
             lastPlayed?.sessionId === entry.id,
         })),
         hasMore: Boolean(result.hasMore),
+        nextOffset: result.nextOffset ?? options.offset + result.entries.length,
       };
     } catch (cause) {
       if (isPermissionError(cause)) {
@@ -596,13 +656,93 @@ export class SoloAdventureSaveStore {
           { cause },
         );
       }
-      return { items: [], hasMore: false };
+      return { items: [], hasMore: false, nextOffset: options.offset };
+    }
+  }
+
+  private async collectLibraryPage(
+    orderedVaultIds: string[],
+    lastPlayed: SoloSaveIndex["lastPlayed"],
+    cursor: SoloLibraryCursor,
+    pageLimit: number,
+  ): Promise<{
+    items: SoloSavedAdventureItem[];
+    nextCursor: SoloLibraryCursor | null;
+  }> {
+    const collected: SoloSavedAdventureItem[] = [];
+    let vaultIndex = Math.max(0, Math.floor(cursor.vaultIndex));
+    let entryOffset = Math.max(0, Math.floor(cursor.entryOffset));
+
+    while (
+      vaultIndex < orderedVaultIds.length &&
+      collected.length < pageLimit
+    ) {
+      const remaining = Math.min(
+        SOLO_VAULT_ENTRY_LIMIT,
+        pageLimit - collected.length,
+      );
+      const page = await this.listVaultEntries(
+        orderedVaultIds[vaultIndex],
+        lastPlayed,
+        { offset: entryOffset, limit: remaining },
+      );
+      collected.push(...page.items);
+      if (page.hasMore && page.nextOffset > entryOffset) {
+        return {
+          items: sortLibraryItems(collected),
+          nextCursor: { vaultIndex, entryOffset: page.nextOffset },
+        };
+      }
+      vaultIndex += 1;
+      entryOffset = 0;
+    }
+
+    const nextCursor =
+      vaultIndex < orderedVaultIds.length
+        ? { vaultIndex, entryOffset: 0 }
+        : null;
+    return { items: sortLibraryItems(collected), nextCursor };
+  }
+
+  private async resolveMissingLastPlayedOnPage1(
+    items: SoloSavedAdventureItem[],
+    lastPlayed: SoloSaveIndex["lastPlayed"],
+  ): Promise<{
+    items: SoloSavedAdventureItem[];
+    continueItem: SoloSavedAdventureItem | null;
+    missingLastPlayed: SoloSessionIdentity | null;
+  }> {
+    const initial = pickContinueItem(items, lastPlayed);
+    if (!lastPlayed || !initial.missingLastPlayed) {
+      return { items, ...initial };
+    }
+    try {
+      const loaded = await this.repository.load(
+        lastPlayed.vaultId,
+        lastPlayed.sessionId,
+      );
+      if (!loaded || loaded.condition === "unreadable") {
+        return { items, ...initial };
+      }
+      const entry = archiveEntryFromLoad(loaded);
+      const item: SoloSavedAdventureItem = {
+        vaultId: lastPlayed.vaultId,
+        entry,
+        isLastPlayed: true,
+      };
+      return {
+        items: sortLibraryItems([item, ...items]),
+        continueItem: entry.status === "active" ? item : initial.continueItem,
+        missingLastPlayed: null,
+      };
+    } catch {
+      return { items, ...initial };
     }
   }
 
   async listSavedAdventures(options?: {
     limit?: number;
-    offset?: number;
+    cursor?: SoloLibraryCursor | null;
   }): Promise<SoloLibraryListing> {
     if (this.isGuest()) {
       return {
@@ -610,7 +750,7 @@ export class SoloAdventureSaveStore {
         continueItem: null,
         missingLastPlayed: null,
         hasMore: false,
-        nextOffset: 0,
+        nextCursor: null,
       };
     }
     const index = await this.readMergedIndex();
@@ -623,39 +763,41 @@ export class SoloAdventureSaveStore {
         continueItem: null,
         missingLastPlayed: null,
         hasMore: false,
-        nextOffset: 0,
+        nextCursor: null,
       };
     }
 
-    const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+    const cursor = options?.cursor ?? { vaultIndex: 0, entryOffset: 0 };
     const limit = Math.max(
       1,
       Math.floor(options?.limit ?? SOLO_LIBRARY_PAGE_SIZE),
     );
-    const pageVaultIds = orderedVaultIds.slice(offset, offset + limit);
-    const results = await Promise.all(
-      pageVaultIds.map((vaultId) =>
-        this.listVaultEntries(vaultId, index.lastPlayed),
-      ),
+    const page = await this.collectLibraryPage(
+      orderedVaultIds,
+      index.lastPlayed,
+      cursor,
+      limit,
     );
-    const items = results
-      .flatMap((result) => result.items)
-      .sort((a, b) => {
-        const aActiveLast =
-          a.isLastPlayed && a.entry.status === "active" ? 1 : 0;
-        const bActiveLast =
-          b.isLastPlayed && b.entry.status === "active" ? 1 : 0;
-        if (aActiveLast !== bActiveLast) return bActiveLast - aActiveLast;
-        return (b.entry.updatedAt ?? "").localeCompare(a.entry.updatedAt ?? "");
-      });
-    const nextOffset = offset + pageVaultIds.length;
-    const anyVaultHasMore = results.some((result) => result.hasMore);
-    const hasMore = nextOffset < orderedVaultIds.length || anyVaultHasMore;
-    const { continueItem, missingLastPlayed } =
-      offset === 0
-        ? pickContinueItem(items, index.lastPlayed)
-        : { continueItem: null, missingLastPlayed: null };
-    return { items, continueItem, missingLastPlayed, hasMore, nextOffset };
+    if (options?.cursor) {
+      return {
+        items: page.items,
+        continueItem: null,
+        missingLastPlayed: null,
+        hasMore: page.nextCursor !== null,
+        nextCursor: page.nextCursor,
+      };
+    }
+    const resolved = await this.resolveMissingLastPlayedOnPage1(
+      page.items,
+      index.lastPlayed,
+    );
+    return {
+      items: resolved.items,
+      continueItem: resolved.continueItem,
+      missingLastPlayed: resolved.missingLastPlayed,
+      hasMore: page.nextCursor !== null,
+      nextCursor: page.nextCursor,
+    };
   }
 
   async exportSessionBackup(
