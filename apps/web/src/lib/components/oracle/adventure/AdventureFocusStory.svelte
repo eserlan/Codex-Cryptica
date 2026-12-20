@@ -25,6 +25,7 @@
   } = $props();
   let playViewport = $state<HTMLElement>();
   let pinnedToBottom = true;
+  let followingProgrammaticScroll = false;
   const pendingCompletion = $derived(completion.pending);
   const transcriptLength = $derived(manager.transcript?.turns.length ?? 0);
   const pendingRollId = $derived(manager.session?.pendingRoll?.id ?? null);
@@ -43,7 +44,39 @@
       playViewport.scrollHeight -
       playViewport.scrollTop -
       playViewport.clientHeight;
+    if (followingProgrammaticScroll) {
+      if (gap <= 64) followingProgrammaticScroll = false;
+      return;
+    }
     pinnedToBottom = gap <= 64;
+  }
+
+  function handleUserScrollIntent(event: Event): void {
+    if (
+      !playViewport ||
+      !(event.target instanceof Node) ||
+      !playViewport.contains(event.target)
+    ) {
+      return;
+    }
+    followingProgrammaticScroll = false;
+    handleViewportScroll();
+  }
+
+  function handleViewportKeydown(event: KeyboardEvent): void {
+    if (
+      [
+        "ArrowUp",
+        "ArrowDown",
+        "PageUp",
+        "PageDown",
+        "Home",
+        "End",
+        " ",
+      ].includes(event.key)
+    ) {
+      handleUserScrollIntent(event);
+    }
   }
 
   $effect.pre(() => {
@@ -57,10 +90,17 @@
         .matches
         ? "auto"
         : "smooth";
+      followingProgrammaticScroll = behavior === "smooth";
       playViewport.scrollTo?.({ top: playViewport.scrollHeight, behavior });
     });
   });
 </script>
+
+<svelte:window
+  onwheel={handleUserScrollIntent}
+  ontouchstart={handleUserScrollIntent}
+  onkeydown={handleViewportKeydown}
+/>
 
 <div
   class="flex min-h-0 min-w-0 flex-1 flex-col"

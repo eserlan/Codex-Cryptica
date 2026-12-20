@@ -229,6 +229,7 @@ describe("AdventureFocusStory", () => {
 
     // User scrolls up to read earlier narration.
     scrollTop = 100;
+    await fireEvent.wheel(viewport);
     await fireEvent.scroll(viewport);
     await rerender({
       ...options,
@@ -252,6 +253,45 @@ describe("AdventureFocusStory", () => {
     await waitFor(() =>
       expect(scrollTo).toHaveBeenCalledWith({ top: 1200, behavior: "smooth" }),
     );
+  });
+
+  it("keeps following through intermediate smooth-scroll events", async () => {
+    const options = props(manager());
+    const { rerender } = render(AdventureFocusStory, options);
+    const viewport = screen.getByTestId("adventure-play-viewport");
+    let scrollTop = 700;
+    const scrollTo = vi.fn(() => {
+      // A browser emits scroll events before a smooth scroll reaches its target.
+      scrollTop = 740;
+      void fireEvent.scroll(viewport);
+    });
+    Object.defineProperty(viewport, "scrollTo", { value: scrollTo });
+    Object.defineProperty(viewport, "scrollHeight", {
+      configurable: true,
+      value: 1200,
+    });
+    Object.defineProperty(viewport, "clientHeight", {
+      configurable: true,
+      value: 400,
+    });
+    Object.defineProperty(viewport, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled());
+    scrollTo.mockClear();
+
+    await rerender({
+      ...options,
+      manager: manager({
+        phase: "generating",
+        streamedNarration: "Another streamed update.",
+      }),
+    });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled());
   });
 });
 
