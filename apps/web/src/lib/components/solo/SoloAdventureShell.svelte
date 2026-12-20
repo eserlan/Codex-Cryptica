@@ -14,6 +14,7 @@
     guestReturnHref = `${basePath()}/play`,
     playHubHref = `${basePath()}/play`,
     errorMessage = null,
+    noticeMessage = null,
     onRetry,
     capabilities = {},
     activeTitle = "Solo adventure",
@@ -25,6 +26,7 @@
     guestReturnHref?: string;
     playHubHref?: string;
     errorMessage?: string | null;
+    noticeMessage?: string | null;
     onRetry?: () => void;
     capabilities?: SoloAdventureCapabilities;
     activeTitle?: string;
@@ -237,6 +239,15 @@
     bind:this={mainElement}
     class="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-6 focus:outline-none sm:py-10"
   >
+    {#if noticeMessage && status !== "loading"}
+      <p
+        role="alert"
+        data-testid="solo-library-notice"
+        class="rounded-xl border border-theme-danger bg-theme-surface px-4 py-3 text-sm text-theme-text"
+      >
+        {noticeMessage}
+      </p>
+    {/if}
     {#if status === "loading"}
       <section
         role="status"

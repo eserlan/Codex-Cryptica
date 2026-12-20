@@ -1,7 +1,17 @@
 <script lang="ts">
   import AdventureEsserCheck from "./AdventureEsserCheck.svelte";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
-  let { manager }: { manager: AdventureManager } = $props();
+  let {
+    manager,
+    manualResolve = false,
+    resolveDisabled = false,
+    onResolveRoll,
+  }: {
+    manager: AdventureManager;
+    manualResolve?: boolean;
+    resolveDisabled?: boolean;
+    onResolveRoll?: () => void | Promise<void>;
+  } = $props();
   let outcome = $state("");
   let recorded = $derived(
     Boolean(manager.session?.pendingRoll?.suppliedOutcome),
@@ -14,6 +24,55 @@
     manager.esserActive && Boolean(manager.session?.pendingRoll?.esserCheck),
   );
   let esserRollBlocked = $derived(actionsDisabled || manager.readOnly);
+  let resolveBlocked = $derived(
+    resolveDisabled || manager.oocGenerating || manager.rollMutationPending,
+  );
+  let retryDisabled = $derived(
+    resolveBlocked || manager.readOnly || manager.phase === "generating",
+  );
+  let showManualResume = $derived(
+    manualResolve && manager.phase !== "generating",
+  );
+  let manualResumeMessage = $derived(
+    manager.readOnly
+      ? "Result recorded. Take control to resolve it."
+      : "Result recorded and saved. Resume when you are ready for the Game Master to resolve it.",
+  );
+  let recordedStatusMessage = $derived(
+    showManualResume
+      ? manualResumeMessage
+      : "Result recorded. Oracle is resolving it.",
+  );
+  let recordedStatusClass = $derived(
+    manager.errorMessage
+      ? "hidden"
+      : showManualResume
+        ? "text-sm text-theme-text"
+        : "text-sm text-theme-secondary",
+  );
+  let recordedAction = $derived(
+    manager.errorMessage
+      ? {
+          label: "Retry resolution",
+          testId: "adventure-roll-retry-resolution",
+          disabled: retryDisabled,
+        }
+      : showManualResume && !manager.readOnly
+        ? {
+            label: "Resume resolution",
+            testId: "adventure-roll-resume-resolution",
+            disabled: resolveBlocked,
+          }
+        : null,
+  );
+  let recordedWrapperTestId = $derived(
+    !manager.errorMessage && showManualResume
+      ? "adventure-roll-pending-resume"
+      : undefined,
+  );
+  function handleResolveRoll(): void {
+    void (onResolveRoll ? onResolveRoll() : manager.resolveRoll());
+  }
   async function report() {
     if (outcome.trim())
       await manager.recordRollOutcome({ kind: "narrative", value: outcome });
@@ -111,18 +170,19 @@
          removing a focused element from the DOM mid-click silently exits
          native fullscreen in Chrome — see AdventureFocusPlay.svelte's
          Fullscreen toggle. -->
-    <div class={recorded ? "" : "hidden"}>
-      {#if manager.errorMessage}
+    <div
+      class={recorded ? "space-y-2" : "hidden"}
+      data-testid={recordedWrapperTestId}
+    >
+      <p class={recordedStatusClass}>{recordedStatusMessage}</p>
+      {#if recordedAction}
         <button
-          class="min-h-12 rounded-md bg-theme-primary px-4 py-2 text-theme-on-primary"
+          class="min-h-12 rounded-md bg-theme-primary px-4 py-2 font-medium text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
           type="button"
-          disabled={manager.oocGenerating || manager.rollMutationPending}
-          onclick={() => void manager.resolveRoll()}>Retry resolution</button
+          data-testid={recordedAction.testId}
+          disabled={recordedAction.disabled}
+          onclick={handleResolveRoll}>{recordedAction.label}</button
         >
-      {:else}
-        <p class="text-sm text-theme-secondary">
-          Result recorded. Oracle is resolving it.
-        </p>
       {/if}
     </div>
     <div class={recorded ? "hidden" : "space-y-2"}>
