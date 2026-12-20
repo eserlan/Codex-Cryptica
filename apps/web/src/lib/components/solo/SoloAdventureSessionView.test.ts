@@ -11,6 +11,8 @@ import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-c
 import { AdventureControlAuthority } from "#lib/services/adventure/adventure-control-lease.js";
 import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
+import SoloAdventureLibraryPanel from "./SoloAdventureLibraryPanel.svelte";
+import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
 import SoloAdventureShell from "./SoloAdventureShell.svelte";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
@@ -204,6 +206,23 @@ async function setup() {
     throw new Error(withOpening.error.map((e) => e.message).join("; "));
   await repository.save(null, parseAdventureSession(withOpening.value));
 
+  const storageMap = new Map<string, string>();
+  const saveStore = new SoloAdventureSaveStore({
+    storage: {
+      getItem: (key: string) => storageMap.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storageMap.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storageMap.delete(key);
+      },
+    },
+    durableIndex: null,
+    repository,
+    isGuest: () => false,
+  });
+  saveStore.registerSoloVault("vault-1");
+
   function makeController() {
     return new SoloAdventureSessionController({
       repository,
@@ -223,6 +242,7 @@ async function setup() {
       idGenerator: () => `id-${++seq}`,
       policy,
       settings,
+      saveStore,
       isStorageAiEnabled: () => true,
       isOnline: () => true,
       bootstrapStorage: async () => {},
@@ -654,5 +674,179 @@ describe("SoloAdventureSessionView", () => {
     shell.unmount();
 
     await controller.destroy();
+  });
+
+  it("displays an unsaved-progress indicator on storage write failure and renders library metadata/backup controls (#6104)", async () => {
+    const { makeController, repository } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    render(SoloAdventureSessionView, { controller });
+
+    const origSave = repository.save.bind(repository);
+    const saveSpy = vi.spyOn(repository, "save").mockResolvedValueOnce({
+      ok: false,
+      error: new DOMException("Storage full", "QuotaExceededError"),
+    });
+    const input = screen.getByTestId(
+      "solo-composer-input",
+    ) as HTMLTextAreaElement;
+    await fireEvent.input(input, { target: { value: "Check the quay gate" } });
+    await fireEvent.click(screen.getByTestId("solo-composer-submit"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-unsaved-indicator")).toBeTruthy(),
+    );
+    expect(input.value).toBe("Check the quay gate");
+    saveSpy.mockImplementation(origSave);
+    await fireEvent.click(screen.getByTestId("solo-recovery-retry"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("solo-unsaved-indicator")).toBeNull(),
+    );
+    await controller.destroy();
+
+    const onResume = vi.fn();
+    const onExportBackup = vi.fn().mockResolvedValue(undefined);
+    const onDismissMissingSave = vi.fn();
+    const onRetryLibrary = vi.fn();
+    render(SoloAdventureLibraryPanel, {
+      items: [
+        {
+          vaultId: "vault-1",
+          isLastPlayed: true,
+          entry: {
+            id: "session-1",
+            title: "Harbor Watch",
+            status: "active",
+            updatedAt: new Date().toISOString(),
+            loadCondition: "normal",
+            lastLocation: "Stone Quay",
+          },
+        },
+      ],
+      missingSave: { vaultId: "vault-old", sessionId: "gone" },
+      onResume,
+      onExportBackup,
+      onDismissMissingSave,
+      onRetryLibrary,
+    });
+
+    expect(screen.getByTestId("solo-device-storage-notice")).toBeTruthy();
+    expect(screen.getByTestId("solo-missing-save-notice")).toBeTruthy();
+    expect(
+      screen.getByTestId("solo-saved-adventures-list").textContent,
+    ).toContain("Stone Quay");
+    await fireEvent.click(screen.getByTestId("solo-backup-session-1"));
+    expect(onExportBackup).toHaveBeenCalledWith("vault-1", "session-1");
+    await fireEvent.click(screen.getByTestId("solo-resume-session-1"));
+    expect(onResume).toHaveBeenCalledWith("vault-1", "session-1");
+  });
+
+  it("paginates rendered saved adventure rows and invokes onLoadMore after revealing local items", async () => {
+    const items = Array.from({ length: 45 }, (_, idx) => ({
+      vaultId: `solo-${idx + 1}`,
+      isLastPlayed: idx === 0,
+      entry: {
+        id: `sess-${idx + 1}`,
+        title: `Run ${idx + 1}`,
+        status: "active" as const,
+        updatedAt: new Date().toISOString(),
+        loadCondition: "normal" as const,
+      },
+    }));
+    const onLoadMore = vi.fn();
+    render(SoloAdventureLibraryPanel, {
+      items,
+      hasMore: true,
+      onResume: vi.fn(),
+      onExportBackup: vi.fn().mockResolvedValue(undefined),
+      onDismissMissingSave: vi.fn(),
+      onRetryLibrary: vi.fn(),
+      onLoadMore,
+    });
+
+    const list = screen.getByTestId("solo-saved-adventures-list");
+    expect(list.querySelectorAll("li")).toHaveLength(20);
+    const loadMore = screen.getByTestId("solo-load-more-adventures");
+    await fireEvent.click(loadMore);
+    await waitFor(() => expect(list.querySelectorAll("li")).toHaveLength(40));
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    await fireEvent.click(loadMore);
+    await waitFor(() => expect(list.querySelectorAll("li")).toHaveLength(45));
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    await fireEvent.click(loadMore);
+    expect(onLoadMore).toHaveBeenCalledOnce();
+  });
+
+  it("prompts for confirmation before discarding an unsaved turn on exit and renders loadMoreError retry UI", async () => {
+    const { makeController, repository } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    const view = render(SoloAdventureSessionView, { controller });
+
+    vi.spyOn(repository, "save").mockResolvedValueOnce({
+      ok: false,
+      error: new DOMException("Storage full", "QuotaExceededError"),
+    });
+    const input = screen.getByTestId(
+      "solo-composer-input",
+    ) as HTMLTextAreaElement;
+    await fireEvent.input(input, { target: { value: "Lift the grate" } });
+    await fireEvent.click(screen.getByTestId("solo-composer-submit"));
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-unsaved-indicator")).toBeTruthy(),
+    );
+
+    await controller.closeSession();
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-unsaved-exit-confirm")).toBeTruthy(),
+    );
+    await fireEvent.click(screen.getByTestId("solo-unsaved-exit-cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("solo-unsaved-exit-confirm")).toBeNull(),
+    );
+    expect(controller.session).not.toBeNull();
+
+    await controller.closeSession();
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-unsaved-exit-confirm")).toBeTruthy(),
+    );
+    await fireEvent.click(screen.getByTestId("solo-unsaved-exit-discard"));
+    await waitFor(() => expect(controller.session).toBeNull());
+    view.unmount();
+    await controller.destroy();
+
+    const onLoadMore = vi.fn();
+    render(SoloAdventureLibraryPanel, {
+      items: [
+        {
+          vaultId: "vault-1",
+          isLastPlayed: true,
+          entry: {
+            id: "session-1",
+            title: "Harbor Watch",
+            status: "active",
+            updatedAt: new Date().toISOString(),
+            loadCondition: "normal",
+          },
+        },
+      ],
+      hasMore: true,
+      loadMoreError: "Unable to load more saved adventures right now.",
+      onResume: vi.fn(),
+      onExportBackup: vi.fn().mockResolvedValue(undefined),
+      onDismissMissingSave: vi.fn(),
+      onRetryLibrary: vi.fn(),
+      onLoadMore,
+    });
+
+    expect(screen.getByTestId("solo-load-more-error").textContent).toContain(
+      "Unable to load more",
+    );
+    const retryBtn = screen.getByTestId("solo-load-more-adventures");
+    expect(retryBtn.textContent?.trim()).toBe("Try again");
+    await fireEvent.click(retryBtn);
+    expect(onLoadMore).toHaveBeenCalledOnce();
   });
 });

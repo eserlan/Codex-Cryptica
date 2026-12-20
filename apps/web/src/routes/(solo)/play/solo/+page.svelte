@@ -5,12 +5,16 @@
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
   import SoloAdventureShell from "#lib/components/solo/SoloAdventureShell.svelte";
+  import SoloAdventureLibraryPanel from "#lib/components/solo/SoloAdventureLibraryPanel.svelte";
   import SoloAdventureSessionView from "#lib/components/solo/SoloAdventureSessionView.svelte";
+  import { downloadSoloBackupFile } from "#lib/components/solo/solo-adventure-saves.js";
   import { SoloAdventureSessionController } from "#lib/components/solo/solo-adventure-session.svelte.js";
   import { parseSoloSessionIdentity } from "#lib/components/solo/solo-adventure-eligibility.js";
   import { resolveSoloGuestReturnHref } from "#lib/components/solo/solo-adventure-menu.js";
 
-  const controller = new SoloAdventureSessionController();
+  const controller = new SoloAdventureSessionController({
+    isGuest: () => sessionModeStore.isGuestMode,
+  });
 
   const isGuest = $derived(sessionModeStore.isGuestMode);
   const guestReturnHref = $derived(
@@ -44,6 +48,14 @@
       void controller.boot({ target });
     });
   });
+
+  async function handleExportBackup(
+    vaultId: string,
+    sessionId: string,
+  ): Promise<void> {
+    const payload = await controller.exportBackup(vaultId, sessionId);
+    downloadSoloBackupFile(payload);
+  }
 </script>
 
 <svelte:head>
@@ -62,6 +74,21 @@
   onRetry={() => void controller.retryBoot()}
   onExitSession={() => controller.closeSession()}
 >
+  {#snippet libraryFooter()}
+    <SoloAdventureLibraryPanel
+      items={controller.savedAdventures}
+      missingSave={controller.missingSave}
+      hasMore={controller.hasMoreSavedAdventures}
+      loadingMore={controller.loadingMoreSavedAdventures}
+      loadMoreError={controller.loadMoreError}
+      onResume={(vaultId, sessionId) =>
+        void controller.openSession(vaultId, sessionId)}
+      onExportBackup={handleExportBackup}
+      onDismissMissingSave={() => controller.dismissMissingSave()}
+      onRetryLibrary={() => void controller.retryBoot()}
+      onLoadMore={() => void controller.loadMoreSavedAdventures()}
+    />
+  {/snippet}
   {#snippet activeView()}
     <SoloAdventureSessionView {controller} />
   {/snippet}

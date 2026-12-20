@@ -19,6 +19,7 @@
     capabilities = {},
     activeTitle = "Solo adventure",
     activeView,
+    libraryFooter,
     onExitSession,
   }: {
     status?: SoloAdventureShellStatus;
@@ -31,6 +32,7 @@
     capabilities?: SoloAdventureCapabilities;
     activeTitle?: string;
     activeView?: Snippet<[{ onExit: () => Promise<void> }]>;
+    libraryFooter?: Snippet;
     onExitSession?: () => void | Promise<void>;
   } = $props();
 
@@ -290,8 +292,10 @@
       </section>
     {:else if actions.length > 0}
       {@render actionMenu()}
+      {@render libraryFooter?.()}
     {:else}
       {@render emptyLibrary()}
+      {@render libraryFooter?.()}
     {/if}
   </main>
 {/snippet}

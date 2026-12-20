@@ -29,6 +29,14 @@ When the adventure has room, a **Current scene** panel sits beside the story
 with the location, situation, objectives and who is here. When it is narrow, a
 collapsible **Scene details** bar sits above the story instead.
 
+## Dedicated Solo Adventures library and backups
+
+Open `/play/solo` to use the dedicated Solo Adventures view without workspace panels. Your solo saves stay on this device in isolated browser storage, separate from workspace vaults, and are unavailable in guest mode.
+
+Returning to `/play/solo` lets you pick up where you left off with **Continue** or pick any saved entry under **Saved on this device** (**Resume**, or **Open record** for archived runs). Larger libraries show one page at a time; choose **Show more adventures** to load additional entries.
+
+Choose **Save backup** beside any saved adventure to download a `.solo-adventure.json` copy to your device. If device storage is full or a save is missing, Codex keeps your draft or reports the missing save without overwriting or replacing it.
+
 ## Choose how to start
 
 Open **Play → Let the Oracle run the game**. On mobile, **Play** is in the
