@@ -323,6 +323,10 @@ function mergeIndexes(
       vaultIds.push(id);
     }
   }
+  const mergedTokens = Object.entries({
+    ...(durable.launchedTokens ?? {}),
+    ...(primary.launchedTokens ?? {}),
+  }).slice(-MAX_LAUNCHED_TOKENS);
   return {
     version: 1,
     vaultIds,
@@ -332,6 +336,9 @@ function mergeIndexes(
       vaultIds,
     ),
     pendingVault: primary.pendingVault ?? durable.pendingVault,
+    ...(mergedTokens.length > 0
+      ? { launchedTokens: Object.fromEntries(mergedTokens) }
+      : {}),
   };
 }
 

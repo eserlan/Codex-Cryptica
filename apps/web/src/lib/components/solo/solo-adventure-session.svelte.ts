@@ -502,6 +502,8 @@ export class SoloAdventureSessionController {
   } | null = null;
   private pendingPackageOpening: {
     vaultId: string;
+    sessionId: string | null;
+    hash: string;
     pkg: AdventureJsonV1;
     ownerToken?: string;
   } | null = null;
@@ -887,6 +889,7 @@ export class SoloAdventureSessionController {
     this.guestBlocked = true;
     this.openRequest += 1;
     this.launchRequest += 1;
+    this.pendingPackageOpening = null;
     this.abortLaunchController();
     this.cancelActiveReload();
     this.abortActiveStart({ clearPending: true, closeView: true });
@@ -1398,7 +1401,15 @@ export class SoloAdventureSessionController {
         this.settlePhaseRecovery("opening");
         const pendingPkg = this.pendingPackageOpening;
         const current = this.manager.session;
-        if (pendingPkg && current && current.turns.length > 0) {
+        const matchesPending =
+          pendingPkg &&
+          current &&
+          current.turns.length > 0 &&
+          current.vaultId === pendingPkg.vaultId &&
+          (pendingPkg.sessionId === null ||
+            current.id === pendingPkg.sessionId) &&
+          current.sourcePackage?.hash === pendingPkg.hash;
+        if (matchesPending) {
           this.pendingPackageOpening = null;
           this.sourcePackage = pendingPkg.pkg;
           this.saveStore.markCampaignCommitted(
@@ -1722,6 +1733,7 @@ export class SoloAdventureSessionController {
   closeChooser(): void {
     this.launchRequest += 1;
     this.abortLaunchController();
+    this.pendingPackageOpening = null;
     this.chooserOpen = false;
     this.handoffPrompt = null;
     this.pendingLaunchConsent = null;
@@ -1737,21 +1749,42 @@ export class SoloAdventureSessionController {
 
   async retryPackageCheck(): Promise<boolean> {
     if (this.disposed) return false;
+    const beforeKey = this.activeSessionKey;
+    const beforeId = this.manager.session?.id ?? null;
     const ok = await this.manager.retryPackageCheck();
-    if (ok && !this.disposed) {
-      this.sourcePackage = await this.manager
-        .loadSourcePackage()
-        .catch(() => null);
+    if (
+      ok &&
+      !this.disposed &&
+      this.activeSessionKey === beforeKey &&
+      (this.manager.session?.id ?? null) === beforeId
+    ) {
+      const loaded = await this.manager.loadSourcePackage().catch(() => null);
+      if (
+        !this.disposed &&
+        this.activeSessionKey === beforeKey &&
+        (this.manager.session?.id ?? null) === beforeId
+      ) {
+        this.sourcePackage = loaded;
+      }
     }
     return ok;
   }
 
-  private async ensureAllSavedAdventuresLoaded(): Promise<void> {
-    while (this.hasMoreSavedAdventures && !this.disposed) {
+  private async ensureAllSavedAdventuresLoaded(): Promise<boolean> {
+    const MAX_SCAN_PAGES = 5;
+    let pages = 0;
+    while (
+      this.hasMoreSavedAdventures &&
+      !this.disposed &&
+      pages < MAX_SCAN_PAGES
+    ) {
+      pages += 1;
       const beforeCount = this.savedAdventures.length;
       await this.loadMoreSavedAdventures();
+      if (this.loadMoreError) return false;
       if (this.savedAdventures.length === beforeCount) break;
     }
+    return !this.loadMoreError;
   }
 
   private async handleIncomingLaunch(
@@ -1846,8 +1879,14 @@ export class SoloAdventureSessionController {
       launchToken?: number;
     } = {},
   ): Promise<boolean> {
-    await this.ensureAllSavedAdventuresLoaded();
+    const scanOk = await this.ensureAllSavedAdventuresLoaded();
     if (this.isLaunchStale(options.request, options.launchToken)) return false;
+    if (!scanOk) {
+      this.handoffError =
+        "Couldn't finish checking your saved adventures. Try again before launching.";
+      this.chooserOpen = true;
+      return false;
+    }
     const prepared = await preparePackageLaunchData(
       raw,
       this.savedAdventures,
@@ -2079,6 +2118,8 @@ export class SoloAdventureSessionController {
     if (!current || current.turns.length === 0) {
       this.pendingPackageOpening = {
         vaultId,
+        sessionId: current?.id ?? null,
+        hash: input.hash,
         pkg: input.pkg,
         ...(input.ownerToken ? { ownerToken: input.ownerToken } : {}),
       };
@@ -2767,6 +2808,7 @@ export class SoloAdventureSessionController {
 
     this.openRequest += 1;
     this.launchRequest += 1;
+    this.pendingPackageOpening = null;
     this.abortLaunchController();
     this.cancelActiveReload();
     this.abortStartController();
@@ -2905,6 +2947,7 @@ export class SoloAdventureSessionController {
     this.disposed = true;
     this.openRequest += 1;
     this.launchRequest += 1;
+    this.pendingPackageOpening = null;
     this.abortLaunchController();
     this.cancelActiveReload();
     this.startCancelReason = "abort";

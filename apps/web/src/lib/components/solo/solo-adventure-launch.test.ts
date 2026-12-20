@@ -67,6 +67,9 @@ describe("solo-adventure-launch", () => {
       "apiKey",
       "api_key",
       "api-key",
+      "access_token",
+      "authorization",
+      "gemini_api_key",
       "token",
       "secret",
     ]) {

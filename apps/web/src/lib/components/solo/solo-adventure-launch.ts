@@ -151,6 +151,9 @@ const FORBIDDEN_URL_KEYS = new Set([
   "credentials",
 ]);
 
+const FORBIDDEN_URL_KEY_PATTERN =
+  /(payload|pkg|package|apikey|key|token|secret|password|passwd|auth|cred|bearer)/;
+
 const GENERIC_SAFE_TEASER = "A prepared adventure ready to play in solo mode.";
 const MIN_GM_PHRASE_LEN = 4;
 
@@ -173,7 +176,10 @@ export function parseSoloLaunchIntent(
 ): SoloLaunchIntent | null {
   for (const rawKey of params.keys()) {
     const normalizedKey = rawKey.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (FORBIDDEN_URL_KEYS.has(normalizedKey)) {
+    if (
+      FORBIDDEN_URL_KEYS.has(normalizedKey) ||
+      FORBIDDEN_URL_KEY_PATTERN.test(normalizedKey)
+    ) {
       return {
         kind: "invalid",
         reason:
