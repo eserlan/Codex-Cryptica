@@ -36,6 +36,7 @@ export interface SoloPlayerPerson {
   id: string;
   name: string;
   aliases: string[];
+  linkedFactIds: string[];
   sourceRecordId?: string;
   presentHere: boolean;
 }
@@ -359,9 +360,10 @@ function projectKnownPeople(
   for (const person of session.people ?? []) {
     const name = guard.safeText(person.name);
     if (!name) continue;
-    const hasVisibleFact = person.linkedFactIds.some((id) =>
+    const linkedFactIds = person.linkedFactIds.filter((id) =>
       visibleFactIds.has(id),
     );
+    const hasVisibleFact = linkedFactIds.length > 0;
     const mentionedInPlay =
       activeIds.has(person.id) || mentionsToken(corpusLower, name);
     if (!hasVisibleFact && !mentionedInPlay) continue;
@@ -375,6 +377,7 @@ function projectKnownPeople(
       id: person.id,
       name,
       aliases,
+      linkedFactIds,
       ...(person.sourceRecordId
         ? { sourceRecordId: person.sourceRecordId }
         : {}),
@@ -470,6 +473,25 @@ function projectTranscript(
   });
 }
 
+function projectAnsweredOocExchange(
+  exchange: NonNullable<AdventureSession["oocExchanges"]>[number],
+  safeConflict: string | undefined,
+  guard: TextGuard,
+): SoloPlayerOocExchange {
+  const raw = typeof exchange.answer === "string" ? exchange.answer.trim() : "";
+  const answer = raw
+    ? (guard.safeText(exchange.answer) ?? SAFE_OOC_REDACTED_ANSWER)
+    : undefined;
+  return {
+    id: exchange.id,
+    question: exchange.question,
+    ...(answer ? { answer } : {}),
+    status: "answered",
+    afterTurnCount: exchange.afterTurnCount,
+    ...(safeConflict ? { conflictNotice: safeConflict } : {}),
+  };
+}
+
 function projectSingleOocExchange(
   exchange: NonNullable<AdventureSession["oocExchanges"]>[number],
   guard: TextGuard,
@@ -493,19 +515,7 @@ function projectSingleOocExchange(
       afterTurnCount: exchange.afterTurnCount,
     };
   }
-  const hasAnswer =
-    typeof exchange.answer === "string" && Boolean(exchange.answer.trim());
-  const answer = hasAnswer
-    ? (guard.safeText(exchange.answer) ?? SAFE_OOC_REDACTED_ANSWER)
-    : undefined;
-  return {
-    id: exchange.id,
-    question: exchange.question,
-    ...(answer ? { answer } : {}),
-    status: "answered",
-    afterTurnCount: exchange.afterTurnCount,
-    ...(safeConflict ? { conflictNotice: safeConflict } : {}),
-  };
+  return projectAnsweredOocExchange(exchange, safeConflict, guard);
 }
 
 function projectOocExchanges(

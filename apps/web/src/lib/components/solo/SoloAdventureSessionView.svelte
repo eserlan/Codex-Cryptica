@@ -17,6 +17,11 @@
     toTurnArtworkReveal,
   } from "./solo-adventure-artwork.svelte.js";
   import SoloAdventureComposer from "./SoloAdventureComposer.svelte";
+  import SoloAdventureJournal from "./SoloAdventureJournal.svelte";
+  import {
+    deriveSoloPlayerJournal,
+    type SoloStructuredCharacterInput,
+  } from "./solo-player-journal.js";
   import type { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
   import type {
     SoloPlayerOocExchange,
@@ -26,9 +31,11 @@
   let {
     controller,
     statusActions,
+    structuredCharacter = null,
   }: {
     controller: SoloAdventureSessionController;
     statusActions?: Snippet;
+    structuredCharacter?: SoloStructuredCharacterInput | null;
   } = $props();
 
   let rootEl = $state<HTMLElement>();
@@ -61,6 +68,15 @@
   const manager = $derived(controller.manager);
   const rawReveals = $derived(artwork.computeRawReveals(manager.session));
   const view = $derived(controller.projectPlayerView(rawReveals));
+  const journal = $derived(
+    view
+      ? deriveSoloPlayerJournal({
+          session: manager.session,
+          view,
+          structuredCharacter,
+        })
+      : null,
+  );
   const turns = $derived(view?.transcript ?? []);
   const oocExchanges = $derived(view?.oocExchanges ?? []);
   const locationText = $derived(view?.location ?? null);
@@ -146,6 +162,21 @@
     });
   }
 
+  function restoreStoryAfterPanel(savedScrollTop: number): void {
+    if (playViewport) {
+      playViewport.scrollTop = savedScrollTop;
+      pinnedToBottom = isNearViewportBottom(playViewport);
+    }
+    const composer = rootEl?.querySelector<HTMLTextAreaElement>(
+      "#solo-composer-input",
+    );
+    if (composer && !composer.disabled) {
+      composer.focus({ preventScroll: true });
+    } else {
+      playViewport?.focus({ preventScroll: true });
+    }
+  }
+
   $effect.pre(() => {
     const _event = visibleEventVersion;
     if (playViewport && pinnedToBottom) void followLatestContent();
@@ -193,9 +224,19 @@
         </span>
       {/if}
     </div>
-    {#if statusActions}
+    {#if journal || statusActions}
       <div class="flex shrink-0 items-center gap-2">
-        {@render statusActions()}
+        {#if journal}
+          <SoloAdventureJournal
+            {journal}
+            overlayHost={rootEl}
+            getScrollTop={() => playViewport?.scrollTop ?? 0}
+            onCloseRestore={restoreStoryAfterPanel}
+          />
+        {/if}
+        {#if statusActions}
+          {@render statusActions()}
+        {/if}
       </div>
     {/if}
   </div>
@@ -288,6 +329,7 @@
   <div
     bind:this={playViewport}
     onscroll={handleViewportScroll}
+    tabindex="-1"
     class="adventure-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-4 sm:py-6"
     aria-live="polite"
     aria-label="Adventure transcript"
