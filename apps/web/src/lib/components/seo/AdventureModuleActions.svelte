@@ -4,7 +4,6 @@
   import { resolve } from "$app/paths";
   import { dev } from "$app/env";
   import { basePath } from "#lib/utils/base-path.js";
-  import { buildSoloPendingLaunchUrl } from "#lib/components/solo/solo-adventure-launch.js";
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
   import type { AdventureExportCompileResult } from "#lib/services/adventure/compiled-adventure-package.js";
   import type { TextDownloader } from "#lib/services/adventure/compiled-adventure-package.js";
@@ -42,7 +41,8 @@
         ? window.location.assign(resolve("/(app)/adventure"))
         : goto(resolve("/(app)/adventure")),
     onNavigateSolo = () => {
-      const url = buildSoloPendingLaunchUrl(basePath());
+      const normalized = basePath().replace(/\/+$/, "");
+      const url = `${normalized}/play/solo?launch=pending`;
       return dev ? window.location.assign(url) : goto(url);
     },
   }: {
