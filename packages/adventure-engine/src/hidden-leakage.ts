@@ -121,6 +121,47 @@ export function detectHiddenTextLeakage(
   return findings;
 }
 
+function collectHiddenNeedles(
+  session: AdventureSession,
+  revealed: Set<string>,
+  proposed: Array<{
+    id: string;
+    text: string;
+    status: "hidden" | "revealed";
+  }> = [],
+): Array<{ secretId: string; needle: string }> {
+  const hiddenById = storedHiddenSources(session);
+  const needles: Array<{ secretId: string; needle: string }> = [];
+  for (const secret of [...hiddenById.values(), ...proposed]) {
+    if (
+      secret.status !== "hidden" ||
+      (!secret.id.startsWith("proposed-") && revealed.has(secret.id))
+    ) {
+      continue;
+    }
+    const needle = normalize(secret.text);
+    if (needle.length >= 3) {
+      needles.push({ secretId: secret.id, needle });
+    }
+  }
+  return needles;
+}
+
+/** Precomputes a reusable hidden-text leakage matcher once per session. */
+export function createHiddenTextLeakageMatcher(
+  sessionInput: AdventureSession,
+): (text: string) => boolean {
+  const session = ensureScenarioSecrets(sessionInput);
+  const needles = collectHiddenNeedles(session, new Set()).map(
+    (entry) => entry.needle,
+  );
+  if (needles.length === 0) return () => false;
+  return (text: string) => {
+    const normalized = normalize(text);
+    return needles.some((needle) => normalized.includes(needle));
+  };
+}
+
 function detectHiddenTextFields(
   session: AdventureSession,
   fields: Array<[string, string]>,
@@ -131,19 +172,12 @@ function detectHiddenTextFields(
     status: "hidden" | "revealed";
   }> = [],
 ): HiddenLeakageFinding[] {
-  const hiddenById = storedHiddenSources(session);
-  const hidden = [...hiddenById.values(), ...proposed].filter(
-    (secret) =>
-      secret.status === "hidden" &&
-      (secret.id.startsWith("proposed-") || !revealed.has(secret.id)),
-  );
+  const needles = collectHiddenNeedles(session, revealed, proposed);
   const findings: HiddenLeakageFinding[] = [];
-  for (const secret of hidden) {
-    const needle = normalize(secret.text);
-    if (needle.length < 3) continue;
+  for (const { secretId, needle } of needles) {
     for (const [field, value] of fields) {
       if (normalize(value).includes(needle)) {
-        findings.push({ field, secretId: secret.id });
+        findings.push({ field, secretId });
       }
     }
   }

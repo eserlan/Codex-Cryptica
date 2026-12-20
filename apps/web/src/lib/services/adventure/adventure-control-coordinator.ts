@@ -1,5 +1,6 @@
 import {
   adventureControlAuthority,
+  markLeaseUnloaded,
   type AdventureControlAuthority,
   type AdventureControlLease,
   type AdventureLeaseKey,
@@ -45,6 +46,7 @@ export class AdventureControlCoordinator {
   }
 
   private readonly onPageHide = () => {
+    if (this.lease) markLeaseUnloaded(this.lease);
     void this.stop();
   };
 

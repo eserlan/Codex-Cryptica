@@ -1,5 +1,5 @@
 import {
-  detectHiddenTextLeakage,
+  createHiddenTextLeakageMatcher,
   extractEstablishedItemCustody,
   type AdventureSession,
 } from "@codex/adventure-engine";
@@ -101,14 +101,16 @@ export function formatSoloNumericValue(value: number | null): string {
   return "Unknown";
 }
 
+type HiddenTextMatcher = (text: string) => boolean;
+
 function safeJournalText(
-  session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
   raw: string | undefined,
 ): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (session && detectHiddenTextLeakage(session, trimmed).length > 0) {
+  if (hasHiddenLeak?.(trimmed)) {
     return null;
   }
   return trimmed;
@@ -146,18 +148,18 @@ function normalizeInventoryName(raw: string): string {
 }
 
 function normalizeSheetInventory(
-  session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
   sheetItems: ReadonlyArray<SoloCharacterInventoryItem>,
   seen: Set<string>,
 ): SoloCharacterInventoryItem[] {
   const items: SoloCharacterInventoryItem[] = [];
   for (const entry of sheetItems) {
-    const name = safeJournalText(session, entry.name);
+    const name = safeJournalText(hasHiddenLeak, entry.name);
     if (!name) continue;
     const key = normalizeInventoryName(name);
     if (seen.has(key)) continue;
     seen.add(key);
-    const note = safeJournalText(session, entry.note) ?? undefined;
+    const note = safeJournalText(hasHiddenLeak, entry.note) ?? undefined;
     items.push({
       id: entry.id,
       name,
@@ -171,6 +173,7 @@ function normalizeSheetInventory(
 
 function extractPlayInventory(
   session: AdventureSession,
+  hasHiddenLeak: HiddenTextMatcher | null,
   view: SoloPlayerView,
   visibleFactIds: ReadonlySet<string>,
   seen: Set<string>,
@@ -179,7 +182,7 @@ function extractPlayInventory(
   const sanitized = buildSanitizedCustodySession(session, view, visibleFactIds);
   for (const entry of extractEstablishedItemCustody(sanitized)) {
     if (!entry.custodianKey.startsWith("hero:")) continue;
-    const name = safeJournalText(session, entry.item);
+    const name = safeJournalText(hasHiddenLeak, entry.item);
     if (!name) continue;
     const key = normalizeInventoryName(name);
     if (seen.has(key)) continue;
@@ -191,28 +194,29 @@ function extractPlayInventory(
 
 function mergeInventory(
   session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
   view: SoloPlayerView,
   visibleFactIds: ReadonlySet<string>,
   sheetItems: ReadonlyArray<SoloCharacterInventoryItem>,
 ): SoloCharacterInventoryItem[] {
   const seen = new Set<string>();
-  const items = normalizeSheetInventory(session, sheetItems, seen);
+  const items = normalizeSheetInventory(hasHiddenLeak, sheetItems, seen);
   if (!session) return items;
   return [
     ...items,
-    ...extractPlayInventory(session, view, visibleFactIds, seen),
+    ...extractPlayInventory(session, hasHiddenLeak, view, visibleFactIds, seen),
   ];
 }
 
 function normalizeSheetConditions(
-  session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
   sheetConditions: ReadonlyArray<SoloCharacterCondition>,
 ): SoloCharacterCondition[] {
   const out: SoloCharacterCondition[] = [];
   for (const cond of sheetConditions) {
-    const label = safeJournalText(session, cond.label);
+    const label = safeJournalText(hasHiddenLeak, cond.label);
     if (!label) continue;
-    const detail = safeJournalText(session, cond.detail) ?? undefined;
+    const detail = safeJournalText(hasHiddenLeak, cond.detail) ?? undefined;
     out.push({ id: cond.id, label, ...(detail ? { detail } : {}) });
   }
   return out;
@@ -220,13 +224,14 @@ function normalizeSheetConditions(
 
 function extractAppliedEsserConditions(
   session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
 ): SoloCharacterCondition[] {
   const out: SoloCharacterCondition[] = [];
   for (const entry of session?.esserLedger ?? []) {
     if (entry.status !== "applied" || entry.target !== "player") continue;
     const label =
       entry.action === "strike" ? "Applied strike" : "Applied recovery";
-    const detail = safeJournalText(session, entry.note ?? entry.reason);
+    const detail = safeJournalText(hasHiddenLeak, entry.note ?? entry.reason);
     out.push({
       id: `esser:${entry.id}`,
       label,
@@ -238,23 +243,24 @@ function extractAppliedEsserConditions(
 
 function buildConditions(
   session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
   sheetConditions: ReadonlyArray<SoloCharacterCondition>,
 ): SoloCharacterCondition[] {
   return [
-    ...normalizeSheetConditions(session, sheetConditions),
-    ...extractAppliedEsserConditions(session),
+    ...normalizeSheetConditions(hasHiddenLeak, sheetConditions),
+    ...extractAppliedEsserConditions(session, hasHiddenLeak),
   ];
 }
 
 function normalizeNumericFields(
-  session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
   fields: ReadonlyArray<SoloCharacterNumericField>,
 ): SoloCharacterNumericField[] {
   const out: SoloCharacterNumericField[] = [];
   for (const field of fields) {
-    const label = safeJournalText(session, field.label);
+    const label = safeJournalText(hasHiddenLeak, field.label);
     if (!label) continue;
-    const detail = safeJournalText(session, field.detail) ?? undefined;
+    const detail = safeJournalText(hasHiddenLeak, field.detail) ?? undefined;
     const value =
       typeof field.value === "number" && Number.isFinite(field.value)
         ? field.value
@@ -266,12 +272,13 @@ function normalizeNumericFields(
 
 function buildResources(
   session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
   sheetResources: ReadonlyArray<SoloCharacterNumericField>,
 ): SoloCharacterNumericField[] {
-  const resources = normalizeNumericFields(session, sheetResources);
+  const resources = normalizeNumericFields(hasHiddenLeak, sheetResources);
   const seen = new Set(resources.map((r) => r.label.toLowerCase()));
   for (const counter of session?.resourceCounters ?? []) {
-    const label = safeJournalText(session, counter.label);
+    const label = safeJournalText(hasHiddenLeak, counter.label);
     if (!label || seen.has(label.toLowerCase())) continue;
     seen.add(label.toLowerCase());
     const value =
@@ -285,11 +292,12 @@ function buildResources(
 
 function buildDicePresets(
   session: AdventureSession | null,
+  hasHiddenLeak: HiddenTextMatcher | null,
 ): Array<{ id: string; label: string; expression: string }> {
   const presets: Array<{ id: string; label: string; expression: string }> = [];
   for (const preset of session?.dicePresets ?? []) {
-    const label = safeJournalText(session, preset.label);
-    const expression = safeJournalText(session, preset.expression);
+    const label = safeJournalText(hasHiddenLeak, preset.label);
+    const expression = safeJournalText(hasHiddenLeak, preset.expression);
     if (label && expression) {
       presets.push({ id: preset.id, label, expression });
     }
@@ -316,26 +324,32 @@ export function deriveSoloPlayerJournal(
 ): SoloPlayerJournalData {
   const { session, view, structuredCharacter = null } = input;
   const visibleFactIds = new Set(view.provisionalFacts.map((fact) => fact.id));
+  const hasHiddenLeak = session
+    ? createHiddenTextLeakageMatcher(session)
+    : null;
 
   const abilities = normalizeNumericFields(
-    session,
+    hasHiddenLeak,
     structuredCharacter?.abilities ?? [],
   );
   const inventory = mergeInventory(
     session,
+    hasHiddenLeak,
     view,
     visibleFactIds,
     structuredCharacter?.inventory ?? [],
   );
   const conditions = buildConditions(
     session,
+    hasHiddenLeak,
     structuredCharacter?.conditions ?? [],
   );
   const resources = buildResources(
     session,
+    hasHiddenLeak,
     structuredCharacter?.resources ?? [],
   );
-  const dicePresets = buildDicePresets(session);
+  const dicePresets = buildDicePresets(session, hasHiddenLeak);
   const hasStructuredSheet =
     abilities.length > 0 || conditions.length > 0 || resources.length > 0;
 

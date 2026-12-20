@@ -20,6 +20,7 @@ export {
 } from "./package-leakage";
 export {
   type PreviewLeakageContext,
+  createHiddenTextLeakageMatcher,
   detectHiddenLeakage,
   detectHiddenTextLeakage,
   revealedSecretIds,

@@ -1,6 +1,6 @@
 import {
   buildAdventureRecap,
-  detectHiddenTextLeakage,
+  createHiddenTextLeakageMatcher,
   formatWorldElapsedMinutes,
   isRecordFieldGmOnly,
   projectPlayerPackageProgress,
@@ -245,11 +245,12 @@ function buildTextGuard(
   session: AdventureSession,
   sourcePackage: AdventureJsonV1 | null | undefined,
 ): TextGuard {
+  const hasHiddenLeak = createHiddenTextLeakageMatcher(session);
   const packagePhrases = collectPackageGmOnlyPhrases(sourcePackage);
   const isSafe = (value: string): boolean => {
     const trimmed = value.trim();
     if (!trimmed) return false;
-    if (detectHiddenTextLeakage(session, trimmed).length > 0) return false;
+    if (hasHiddenLeak(trimmed)) return false;
     if (packagePhrases.length === 0) return true;
     const lower = trimmed.toLowerCase();
     return !packagePhrases.some((phrase) => lower.includes(phrase));

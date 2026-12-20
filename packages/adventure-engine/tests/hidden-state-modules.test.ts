@@ -34,6 +34,7 @@ import {
   detectPackageTextLeakage,
 } from "../src/package-leakage";
 import {
+  createHiddenTextLeakageMatcher,
   detectHiddenTextLeakage,
   revealedSecretIds,
 } from "../src/hidden-leakage";
@@ -48,6 +49,7 @@ describe("hidden-state module contracts", () => {
         "SCENARIO_TRUTH_SECRET_ID",
         "classifyHiddenLeakageFinding",
         "constrainHiddenSecretVisibility",
+        "createHiddenTextLeakageMatcher",
         "detectHiddenLeakage",
         "detectHiddenTextLeakage",
         "detectPackageLeakage",
@@ -329,5 +331,28 @@ describe("hidden-state module contracts", () => {
       }),
     ).toContainEqual({ field: "root", secretId: "proposed-secret-0" });
     expect(detectHiddenTextLeakage(current, "Public view")).toEqual([]);
+  });
+
+  it("matches hidden secrets consistently via createHiddenTextLeakageMatcher", () => {
+    const current = session();
+    current.hiddenState.secrets.push(
+      { id: "hidden-long", text: "Stored secret", status: "hidden" },
+      { id: "revealed-long", text: "Open secret", status: "revealed" },
+      { id: "hidden-short", text: "ab", status: "hidden" },
+    );
+    const matches = createHiddenTextLeakageMatcher(current);
+    for (const sample of [
+      "We heard about stored secret yesterday.",
+      "Open secret is public now.",
+      "ab appears here.",
+      "Public view only.",
+    ]) {
+      expect(matches(sample)).toBe(
+        detectHiddenTextLeakage(current, sample).length > 0,
+      );
+    }
+    expect(matches("We heard about stored secret yesterday.")).toBe(true);
+    expect(matches("Open secret is public now.")).toBe(false);
+    expect(matches("ab appears here.")).toBe(false);
   });
 });
