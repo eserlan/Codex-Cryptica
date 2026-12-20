@@ -69,6 +69,15 @@ describe("withPremiseText", () => {
     expect(out.conclusions[1]!.statement).toBe(base.conclusions[1]!.statement);
   });
 
+  it("keeps each statement in its own slot when one is blank", () => {
+    const base = built();
+    const model = modelReply();
+    model.conclusions[0] = { ...model.conclusions[0]!, statement: "  " };
+    const out = withPremiseText(base, model, profile).skeleton;
+    expect(out.conclusions[0]!.statement).toBe(base.conclusions[0]!.statement);
+    expect(out.conclusions[1]!.statement).toBe("The abbot sold the relic 2");
+  });
+
   it("keeps a conclusion midpoint rather than the model's action", () => {
     const base = buildSkeleton("clue-web", "short-arc", seeded(7), {
       locations: 4,

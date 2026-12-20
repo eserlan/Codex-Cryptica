@@ -32,20 +32,21 @@ export function withPremiseText(
   model: Skeleton,
   profile: AdventureScaleProfile,
 ): FallbackSkeleton {
-  const statements = model.conclusions
-    .map((k) => k.statement.trim())
-    .filter(Boolean);
+  // Kept by position: the model's k1 words go to the code's k1, and a blank
+  // one leaves the menu wording in its slot rather than shifting the rest.
+  // Statements beyond the scale's count are dropped with their conclusions.
+  const statements = model.conclusions.map((k) => k.statement.trim());
   const needs = model.climax.objectiveNeeds.trim();
   const { trigger } = model.midpoint;
   const action = trigger.kind === "action" ? trigger.ref.trim() : "";
-  if (!statements.length && !needs && !action) {
+  if (!statements.some(Boolean) && !needs && !action) {
     return { skeleton: built, premiseText: false };
   }
   const worded: Skeleton = {
     ...built,
     conclusions: built.conclusions.map((k, i) => ({
       ...k,
-      statement: statements[i] ?? k.statement,
+      statement: statements[i] || k.statement,
     })),
     midpoint:
       built.midpoint.trigger.kind === "action" && action
