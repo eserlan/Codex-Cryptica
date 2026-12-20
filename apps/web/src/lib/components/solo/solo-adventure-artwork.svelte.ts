@@ -72,6 +72,10 @@ export class SoloAdventureArtwork {
     this.syncResources();
   }
 
+  sync(): void {
+    this.syncResources();
+  }
+
   private syncResources(): void {
     if (this.destroyed || !this.enabled) {
       this.teardownDisplay();
@@ -109,7 +113,7 @@ export class SoloAdventureArtwork {
     void defaultArtworkCatalogue
       .get()
       .then((assets) => {
-        if (!this.destroyed && assets) this.catalogue = assets;
+        if (!this.destroyed && this.enabled && assets) this.catalogue = assets;
       })
       .catch(() => {
         // Optional artwork catalogue; missing art never delays or blocks play.

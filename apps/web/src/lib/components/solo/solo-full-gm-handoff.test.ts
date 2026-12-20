@@ -126,7 +126,16 @@ describe("solo-full-gm-handoff", () => {
     expect(busy.close).not.toHaveBeenCalled();
     expect(navBusy).not.toHaveBeenCalled();
 
-    const failing = makeFakeManager();
+    const failing = makeFakeManager({
+      draft: "Unsent action",
+      oocDraft: "Unsent question",
+      composerMode: "ooc",
+    });
+    failing.close = vi.fn(async () => {
+      failing.draft = "";
+      failing.oocDraft = "";
+      failing.composerMode = "play";
+    });
     const navFail = vi.fn(async () => {
       throw new Error("router failed");
     });
@@ -138,6 +147,9 @@ describe("solo-full-gm-handoff", () => {
     expect(failedResult.ok).toBe(false);
     expect(failing.close).toHaveBeenCalledOnce();
     expect(failing.open).toHaveBeenCalledWith("vault-solo-42", "sess-42");
+    expect(failing.draft).toBe("Unsent action");
+    expect(failing.oocDraft).toBe("Unsent question");
+    expect(failing.composerMode).toBe("ooc");
 
     const idle = makeFakeManager();
     const navOk = vi.fn();

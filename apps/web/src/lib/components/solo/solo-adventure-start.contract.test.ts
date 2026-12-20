@@ -149,7 +149,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function makeHarness() {
+function makeHarness(settingsOverrides: Partial<SoloAiSettingsPort> = {}) {
   const root = createMemoryDirectory();
   const db = createMemoryDb();
   const storage = createMemoryStorage();
@@ -166,6 +166,7 @@ function makeHarness() {
   const createdVaults: string[] = [];
   const saveStore = new SoloAdventureSaveStore({
     storage,
+    durableIndex: null,
     repository,
     isGuest: () => false,
     createVault: async () => {
@@ -186,6 +187,7 @@ function makeHarness() {
     connectionMode: "system-proxy",
     setKey: vi.fn(async () => {}),
     clearKey: vi.fn(async () => {}),
+    ...settingsOverrides,
   };
   const generation = {
     generate: vi.fn(async () =>
@@ -247,6 +249,9 @@ describe("SoloAdventure start & Surprise me contract (#6107)", () => {
     await fireEvent.change(screen.getByTestId("solo-start-rules"), {
       target: { value: "classic-d20" },
     });
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
     await fireEvent.click(screen.getByTestId("solo-start-submit"));
 
     await waitFor(() => expect(controller.status).toBe("playing"));
@@ -281,6 +286,9 @@ describe("SoloAdventure start & Surprise me contract (#6107)", () => {
     h.generation.generate.mockReturnValueOnce(firstCall.promise);
 
     // Double-tap Surprise me: only ONE vault and ONE generation call should occur.
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
     const btn = screen.getByTestId("solo-start-surprise");
     await fireEvent.click(btn);
     await fireEvent.click(btn);
@@ -325,6 +333,281 @@ describe("SoloAdventure start & Surprise me contract (#6107)", () => {
     expect(listed.entries).toHaveLength(1);
     expect(controller.session?.turns).toHaveLength(1);
     expect(JSON.stringify(controller.playerView)).not.toContain(gmSecretTruth);
+    await controller.destroy();
+  });
+
+  it("requires AI preflight disclosure acknowledgement for custom, surprise, and retry launches", async () => {
+    const proxyHarness = makeHarness({ connectionMode: "system-proxy" });
+    const proxyController = proxyHarness.createController();
+    proxyController.openStartForm();
+    const { unmount } = render(SoloAdventureStartForm, {
+      controller: proxyController,
+    });
+
+    const disclosure = (
+      screen.getByTestId("solo-start-ai-disclosure").textContent ?? ""
+    ).replace(/\s+/g, " ");
+    expect(disclosure).toContain("adventure title");
+    expect(disclosure).toContain("premise");
+    expect(disclosure).toContain("character name");
+    expect(disclosure).toContain("character traits or background");
+    expect(disclosure).toContain(
+      "Google's Gemini API via Codex's shared AI proxy",
+    );
+    expect(
+      (screen.getByTestId("solo-start-submit") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId("solo-start-surprise") as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    proxyController.startDraft.characterName = "Bran Locke";
+    proxyController.startDraft.premise = "Recover the stolen harbor beacon.";
+    expect(await proxyController.startCustomAdventure()).toBe(false);
+    expect(await proxyController.startSurpriseAdventure()).toBe(false);
+    proxyController.recovery = {
+      kind: "provider-failure",
+      title: "Temporary issue",
+      message: "Try again.",
+      target: "opening",
+      canEnableAi: false,
+      canConfigureKey: false,
+      canUseSharedAi: false,
+      canRetry: true,
+      canReload: false,
+    };
+    await proxyController.retryRecovery();
+    expect(proxyHarness.createdVaults).toHaveLength(0);
+    expect(proxyHarness.generation.generate).not.toHaveBeenCalled();
+
+    unmount();
+    await proxyController.destroy();
+
+    const keyHarness = makeHarness({
+      connectionMode: "custom-key",
+      effectiveApiKey: "test-personal-key",
+    });
+    const keyController = keyHarness.createController();
+    keyController.openStartForm();
+    render(SoloAdventureStartForm, { controller: keyController });
+    expect(
+      screen.getByTestId("solo-start-ai-disclosure").textContent,
+    ).toContain("Google's Gemini API using your personal API key");
+    await keyController.destroy();
+  });
+
+  it("aborts start during the starting phase and cleans up the uncommitted session", async () => {
+    const h = makeHarness();
+    const controller = h.createController();
+    controller.openStartForm();
+    render(SoloAdventureStartForm, { controller });
+
+    const saveGate = deferred<void>();
+    const origSave = h.repository.save.bind(h.repository);
+    vi.spyOn(h.repository, "save").mockImplementationOnce(async (...args) => {
+      await saveGate.promise;
+      return origSave(...args);
+    });
+
+    await fireEvent.input(screen.getByTestId("solo-start-character-name"), {
+      target: { value: "Bran Locke" },
+    });
+    await fireEvent.input(screen.getByTestId("solo-start-premise"), {
+      target: { value: "Cross the flooded causeway before midnight." },
+    });
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+
+    await waitFor(() => expect(controller.manager.phase).toBe("starting"));
+    await fireEvent.click(screen.getByTestId("solo-start-cancel"));
+    saveGate.resolve();
+
+    await waitFor(() => expect(controller.starting).toBe(false));
+    await waitFor(() => expect(controller.manager.session).toBeNull());
+    expect(h.generation.generate).not.toHaveBeenCalled();
+    expect(controller.status).not.toBe("playing");
+    expect(h.createdVaults).toHaveLength(1);
+    const listed = await h.repository.list(h.createdVaults[0]!);
+    expect(listed.entries).toHaveLength(0);
+    await controller.destroy();
+  });
+
+  it("does not reuse a pending opening when premise past offset 64 or character notes change", async () => {
+    const h = makeHarness();
+    const controller = h.createController();
+    controller.openStartForm();
+    render(SoloAdventureStartForm, { controller });
+
+    const sharedPrefix =
+      "A lantern flickers above the salt-stained harbor gate while fog rolls";
+    const updatedPremise = `${sharedPrefix} out past the sunken iron beacon.`;
+    const updatedNotes = "Carries a forged harbor pass and a brass spyglass.";
+
+    const seenRequests: Array<{
+      session: { premise: string; playerCharacter: { description: string } };
+    }> = [];
+    h.generation.generate
+      .mockImplementationOnce(async (req: (typeof seenRequests)[number]) => {
+        seenRequests.push(req);
+        throw new Error("500 upstream");
+      })
+      .mockImplementationOnce(async (req: (typeof seenRequests)[number]) => {
+        seenRequests.push(req);
+        return openingProposal("Iron waves slap against the sunken beacon.");
+      });
+
+    await fireEvent.input(screen.getByTestId("solo-start-character-name"), {
+      target: { value: "Bran Locke" },
+    });
+    await fireEvent.input(screen.getByTestId("solo-start-premise"), {
+      target: { value: `${sharedPrefix} in from the eastern reefs.` },
+    });
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-recovery-retry")).toBeTruthy(),
+    );
+
+    controller.startDraft.premise = updatedPremise;
+    controller.startDraft.characterNotes = updatedNotes;
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+
+    await waitFor(() => expect(controller.status).toBe("playing"));
+    expect(seenRequests).toHaveLength(2);
+    expect(seenRequests[1]!.session.premise).toBe(updatedPremise);
+    expect(seenRequests[1]!.session.playerCharacter.description).toContain(
+      updatedNotes,
+    );
+    const listed = await h.repository.list(h.createdVaults[0]!);
+    expect(listed.entries).toHaveLength(1);
+    await controller.destroy();
+  });
+
+  it("reconciles a cancelled opening when saveOpening commits in flight without duplicating saves", async () => {
+    const h = makeHarness();
+    const controller = h.createController();
+    controller.openStartForm();
+    render(SoloAdventureStartForm, { controller });
+
+    const openingSaveEntered = deferred<void>();
+    const openingSaveGate = deferred<void>();
+    const origSave = h.repository.save.bind(h.repository);
+    let saveCalls = 0;
+    vi.spyOn(h.repository, "save").mockImplementation(async (...args) => {
+      saveCalls += 1;
+      if (saveCalls === 2) {
+        openingSaveEntered.resolve();
+        await openingSaveGate.promise;
+      }
+      return origSave(...args);
+    });
+
+    await fireEvent.input(screen.getByTestId("solo-start-character-name"), {
+      target: { value: "Bran Locke" },
+    });
+    await fireEvent.input(screen.getByTestId("solo-start-premise"), {
+      target: { value: "Hold the foghorn tower until the cutter arrives." },
+    });
+    await fireEvent.change(screen.getByTestId("solo-start-rules"), {
+      target: { value: "classic-d20" },
+    });
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+
+    await openingSaveEntered.promise;
+    await fireEvent.click(screen.getByTestId("solo-start-cancel"));
+
+    await waitFor(() => expect(controller.cancellingStart).toBe(true));
+    expect(screen.getByTestId("solo-start-cancelling")).toBeTruthy();
+    expect(
+      (screen.getByTestId("solo-start-submit") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId("solo-start-surprise") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(await controller.startCustomAdventure()).toBe(false);
+    expect(controller.effectiveRecovery).toBeNull();
+
+    openingSaveGate.resolve();
+
+    await waitFor(() => expect(controller.status).toBe("playing"));
+    expect(controller.cancellingStart).toBe(false);
+    expect(controller.startViewOpen).toBe(false);
+    expect(controller.startError).toBeNull();
+    expect(controller.session?.turns).toHaveLength(1);
+    expect(controller.session?.dicePresets).toEqual(
+      expect.arrayContaining([expect.objectContaining({ expression: "1d20" })]),
+    );
+    expect(h.createdVaults).toHaveLength(1);
+    const listed = await h.repository.list(h.createdVaults[0]!);
+    expect(listed.entries).toHaveLength(1);
+    await controller.destroy();
+
+    const reloaded = h.createController();
+    await reloaded.boot();
+    expect(reloaded.capabilities.continueAdventure?.available).toBe(true);
+    await reloaded.destroy();
+  });
+
+  it("blocks rapid restart until a cancelled start finishes unwinding and succeeds immediately after", async () => {
+    const h = makeHarness();
+    const controller = h.createController();
+    controller.openStartForm();
+    render(SoloAdventureStartForm, { controller });
+
+    const saveGate = deferred<void>();
+    const origSave = h.repository.save.bind(h.repository);
+    vi.spyOn(h.repository, "save").mockImplementationOnce(async (...args) => {
+      await saveGate.promise;
+      return origSave(...args);
+    });
+
+    await fireEvent.input(screen.getByTestId("solo-start-character-name"), {
+      target: { value: "Bran Locke" },
+    });
+    await fireEvent.input(screen.getByTestId("solo-start-premise"), {
+      target: { value: "Search the drowned quay for the brass signal key." },
+    });
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+
+    await waitFor(() => expect(controller.manager.phase).toBe("starting"));
+    await fireEvent.click(screen.getByTestId("solo-start-cancel"));
+
+    await waitFor(() => expect(controller.cancellingStart).toBe(true));
+    expect(
+      (screen.getByTestId("solo-start-submit") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId("solo-start-surprise") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(await controller.startCustomAdventure()).toBe(false);
+    expect(controller.effectiveRecovery).toBeNull();
+
+    saveGate.resolve();
+
+    await waitFor(() => expect(controller.cancellingStart).toBe(false));
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-start-error")).toBeTruthy(),
+    );
+    expect(
+      (screen.getByTestId("solo-start-submit") as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+    await waitFor(() => expect(controller.status).toBe("playing"));
+    expect(h.createdVaults).toHaveLength(1);
+    const listed = await h.repository.list(h.createdVaults[0]!);
+    expect(listed.entries).toHaveLength(1);
     await controller.destroy();
   });
 });

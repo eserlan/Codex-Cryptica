@@ -31,41 +31,26 @@ describe("AdventureFormFields Horizon mode toggle", () => {
     expect(screen.getByText(/Acts II–IV/i)).toBeTruthy();
   });
 
-  it("hides the toggle and forces prepMode back to full when One-Shot scale is active", async () => {
-    const props: {
-      theme: string;
-      archetype: string;
-      scale: string;
-      tone: string;
-      prepMode: "full" | "horizon";
-      seed: string;
-      campaignContext: string;
-    } = {
-      theme: "Classic Fantasy",
-      archetype: "Site Exploration",
-      scale: "Short Arc (2-3 Sessions)",
-      tone: "Grim & Tense",
-      prepMode: "horizon",
-      seed: "",
-      campaignContext: "",
-    };
-    render(AdventureFormFields, { props });
-
-    const toggle = screen.getByLabelText(
-      /Prep Act I Only \(Expand Later\)/i,
-    ) as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
-
-    const scaleSelect = screen.getByLabelText(
-      /Adventure Scale/i,
-    ) as HTMLSelectElement;
-    await fireEvent.change(scaleSelect, {
-      target: { value: "One-Shot (1 Session)" },
+  it("keeps an older One-Shot adventure in full prep: no toggle, and prepMode is full again when the scale changes", async () => {
+    render(AdventureFormFields, {
+      props: {
+        theme: "Classic Fantasy",
+        archetype: "Site Exploration",
+        scale: "One-Shot (Single Session)",
+        tone: "Grim & Tense",
+        prepMode: "horizon" as "full" | "horizon",
+        seed: "",
+        campaignContext: "",
+      },
     });
     expect(
       screen.queryByLabelText(/Prep Act I Only \(Expand Later\)/i),
     ).toBeNull();
 
+    // An older value shows as a custom entry, so pick the select by its id.
+    const scaleSelect = document.getElementById(
+      "adventure-scale-select",
+    ) as HTMLSelectElement;
     await fireEvent.change(scaleSelect, {
       target: { value: "Short Arc (2-3 Sessions)" },
     });
@@ -73,5 +58,32 @@ describe("AdventureFormFields Horizon mode toggle", () => {
       /Prep Act I Only \(Expand Later\)/i,
     ) as HTMLInputElement;
     expect(restoredToggle.checked).toBe(false);
+  });
+});
+
+describe("AdventureFormFields scale picker", () => {
+  it("offers no one-shot and points single sessions to the One-Shot Adventure Builder", () => {
+    render(AdventureFormFields, {
+      props: {
+        theme: "Classic Fantasy",
+        archetype: "Site Exploration",
+        scale: "Short Arc (2-3 Sessions)",
+        tone: "Grim & Tense",
+        prepMode: "full" as const,
+        seed: "",
+        campaignContext: "",
+      },
+    });
+    const options = Array.from(
+      (screen.getByLabelText(/Adventure Scale/i) as HTMLSelectElement).options,
+    ).map((o) => o.textContent ?? "");
+    expect(options.some((o) => /one-shot|single session/i.test(o))).toBe(false);
+    expect(options).toContain("Short Arc (2-3 Sessions)");
+    const link = screen.getByRole("link", {
+      name: /One-Shot Adventure Builder/i,
+    });
+    expect(link.getAttribute("href")).toBe(
+      "/generators/one-shot-adventure-generator",
+    );
   });
 });

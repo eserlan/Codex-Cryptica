@@ -146,6 +146,7 @@
     transition:fade={{ duration: 200 }}
     role="dialog"
     aria-modal="true"
+    aria-labelledby="canvas-registry-title"
     tabindex="-1"
   >
     <div
@@ -158,6 +159,7 @@
       >
         <div>
           <h2
+            id="canvas-registry-title"
             class="text-lg font-bold text-theme-text font-header uppercase tracking-widest flex items-center gap-2"
           >
             <span

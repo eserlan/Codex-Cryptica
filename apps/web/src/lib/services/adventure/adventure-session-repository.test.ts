@@ -788,4 +788,50 @@ describe("AdventureSessionRepository.list with several active adventures", () =>
       unsub();
     }
   });
+
+  it("reads only the requested slice when list() is called with pagination options", async () => {
+    const repository = new AdventureSessionRepository(
+      async () => ({}) as FileSystemDirectoryHandle,
+    );
+    const readIds: string[] = [];
+    (repository as any).adventuresDirectory = vi.fn(async () => ({
+      async *entries() {
+        for (const id of ["s-01", "s-02", "s-03", "s-04", "s-05"]) {
+          yield [`${id}.json`, { kind: "file" }];
+        }
+        yield ["notes.txt", { kind: "file" }];
+      },
+    }));
+    (repository as any).readFile = vi.fn(async (_v: string, id: string) => {
+      readIds.push(id);
+      return {
+        mode: "writable",
+        session: {
+          id,
+          title: `Session ${id}`,
+          status: "active",
+          updatedAt: `2026-01-01T00:00:0${id.slice(-1)}.000Z`,
+          revision: 1,
+          premise: "p",
+        },
+      };
+    });
+
+    const page1 = await repository.list("vault-1", { offset: 0, limit: 2 });
+    expect(page1.entries.map((entry) => entry.id)).toEqual(["s-02", "s-01"]);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextOffset).toBe(2);
+    expect(readIds).toEqual(["s-01", "s-02"]);
+
+    const page2 = await repository.list("vault-1", { offset: 2, limit: 2 });
+    expect(page2.entries.map((entry) => entry.id)).toEqual(["s-04", "s-03"]);
+    expect(page2.hasMore).toBe(true);
+    expect(page2.nextOffset).toBe(4);
+    expect(readIds).toEqual(["s-01", "s-02", "s-03", "s-04"]);
+
+    const page3 = await repository.list("vault-1", { offset: 4, limit: 2 });
+    expect(page3.entries.map((entry) => entry.id)).toEqual(["s-05"]);
+    expect(page3.hasMore).toBe(false);
+    expect(page3.nextOffset).toBe(5);
+  });
 });

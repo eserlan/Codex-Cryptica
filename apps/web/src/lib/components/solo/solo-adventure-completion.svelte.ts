@@ -141,11 +141,13 @@ export class SoloAdventureCompletionController {
     }
   }
 
-  private async acknowledgeSafely(eventId: string): Promise<void> {
+  private async acknowledgeSafely(eventId: string): Promise<boolean> {
     try {
       await this.getController().acknowledgeCompletion(eventId);
+      return true;
     } catch {
       this.errorMessage = ACK_ERROR_COPY;
+      return false;
     }
   }
 
@@ -153,7 +155,7 @@ export class SoloAdventureCompletionController {
     work: () => Promise<void>,
     fallbackError: string,
   ): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || this.getController().manager.oocGenerating) return;
     this.busy = true;
     this.errorMessage = null;
     try {
@@ -167,7 +169,7 @@ export class SoloAdventureCompletionController {
 
   continueExploring(eventId: string): Promise<void> {
     return this.runGuarded(async () => {
-      await this.acknowledgeSafely(eventId);
+      if (!(await this.acknowledgeSafely(eventId))) return;
       this.markDismissed(eventId);
       this.restoreStoryFocus();
     }, LEAVE_ERROR_COPY);
@@ -179,7 +181,7 @@ export class SoloAdventureCompletionController {
   ): Promise<void> {
     return this.runGuarded(async () => {
       await this.getController().launchContinuation(candidate);
-      await this.acknowledgeSafely(eventId);
+      if (!(await this.acknowledgeSafely(eventId))) return;
       this.markDismissed(eventId);
       this.restoreStoryFocus();
     }, LAUNCH_ERROR_COPY);
@@ -187,7 +189,7 @@ export class SoloAdventureCompletionController {
 
   startFreshAdventure(eventId: string): Promise<void> {
     return this.runGuarded(async () => {
-      await this.acknowledgeSafely(eventId);
+      if (!(await this.acknowledgeSafely(eventId))) return;
       await this.getController().closeSession();
       this.getController().openStartForm();
     }, LEAVE_ERROR_COPY);
@@ -195,7 +197,7 @@ export class SoloAdventureCompletionController {
 
   returnToLibrary(eventId: string): Promise<void> {
     return this.runGuarded(async () => {
-      await this.acknowledgeSafely(eventId);
+      if (!(await this.acknowledgeSafely(eventId))) return;
       await this.getController().closeSession();
     }, LEAVE_ERROR_COPY);
   }

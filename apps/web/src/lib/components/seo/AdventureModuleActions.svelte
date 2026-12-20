@@ -297,7 +297,7 @@
       </button>
       <button
         type="button"
-        class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-theme-text/75 bg-theme-bg px-3.5 py-2 text-xs font-semibold text-theme-text transition hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:border-theme-border"
+        class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-theme-text/75 bg-theme-bg px-3.5 py-2 text-xs font-semibold text-theme-text transition hover:bg-theme-primary/10 disabled:cursor-not-allowed"
         data-testid="play-adventure-solo"
         aria-busy={busy === "solo"}
         disabled={busy !== null}

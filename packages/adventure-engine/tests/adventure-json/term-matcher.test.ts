@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createBoundaryMatcher,
+  createSubstringMatcher,
   isFreeTextMatchableId,
 } from "../../src/adventure-json/term-matcher";
 
@@ -50,5 +51,48 @@ describe("createBoundaryMatcher", () => {
     } finally {
       String.prototype.toLocaleLowerCase = original;
     }
+  });
+});
+
+describe("createSubstringMatcher", () => {
+  it("matches case-insensitive substrings, handles empty terms, and supports terms > 256 chars", () => {
+    expect(createSubstringMatcher([])("anything")).toBe(false);
+
+    const longTerm = `long-secret-${"z".repeat(300)}`;
+    const matcher = createSubstringMatcher(["Hidden Dagger", longTerm]);
+
+    expect(matcher("She concealed the hidden dagger inside her cloak.")).toBe(
+      true,
+    );
+    expect(matcher("Prefixhidden daggerSuffix")).toBe(true);
+    expect(matcher(`Contains ${longTerm.toUpperCase()} verbatim`)).toBe(true);
+    expect(matcher("Only ordinary harbor chatter here.")).toBe(false);
+  });
+
+  it("matches 300 distinct >300-char terms in bounded time for both substring and boundary matchers", () => {
+    const sharedPrefix = "a".repeat(260);
+    const terms = Array.from(
+      { length: 300 },
+      (_, i) =>
+        `${sharedPrefix}-secret-${String(i).padStart(3, "0")}-${"b".repeat(45)}`,
+    );
+    const substringMatcher = createSubstringMatcher(terms);
+    const boundaryMatcher = createBoundaryMatcher(terms);
+    const target = terms[199]!;
+    const decoy = "Fog rolls across Stone Quay while bells echo softly.";
+
+    const start = performance.now();
+    let hits = 0;
+    for (let i = 0; i < 500; i += 1) {
+      if (substringMatcher(decoy)) hits += 1;
+      if (boundaryMatcher(decoy)) hits += 1;
+    }
+    const elapsedMs = performance.now() - start;
+
+    expect(hits).toBe(0);
+    expect(substringMatcher(`x${target}y`)).toBe(true);
+    expect(boundaryMatcher(`before ${target} after`)).toBe(true);
+    expect(boundaryMatcher(`before x${target} after`)).toBe(false);
+    expect(elapsedMs).toBeLessThan(500);
   });
 });

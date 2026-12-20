@@ -207,6 +207,7 @@ export class AdventureActions {
     if (
       !session ||
       this.state.readOnly ||
+      this.state.rollMutationPending ||
       this.state.phase === "generating" ||
       this.state.oocGenerating
     ) {

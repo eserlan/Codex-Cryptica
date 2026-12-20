@@ -15,6 +15,7 @@ import {
 } from "#lib/services/adventure/adventure-vault-promotion.js";
 import { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
+import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 
@@ -226,6 +227,22 @@ async function createContinuityHarness() {
   if (!saveSeed.ok) throw new Error("Failed to seed ferry session");
 
   function createSoloController() {
+    const storageMap = new Map<string, string>();
+    const saveStore = new SoloAdventureSaveStore({
+      storage: {
+        getItem: (key: string) => storageMap.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          storageMap.set(key, value);
+        },
+        removeItem: (key: string) => {
+          storageMap.delete(key);
+        },
+      },
+      durableIndex: null,
+      repository,
+      isGuest: () => false,
+    });
+    saveStore.registerSoloVault("vault-ferry");
     return new SoloAdventureSessionController({
       repository,
       authority,
@@ -235,6 +252,7 @@ async function createContinuityHarness() {
       summary,
       policy,
       settings,
+      saveStore,
       isStorageAiEnabled: () => true,
       isOnline: () => true,
       requireApiKey: () => false,

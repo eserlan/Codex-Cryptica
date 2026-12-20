@@ -207,6 +207,7 @@ function createHarness(
   );
   const saveStore = new SoloAdventureSaveStore({
     storage: shared.storage,
+    durableIndex: null,
     repository,
     createVault: async () => {
       const id = `vault-solo-${++shared.vaultSeq}`;
@@ -432,7 +433,7 @@ describe("SoloAdventure launch contract (#6112)", () => {
       isOnline: () => true,
     });
     await checkController.openSession(vaultId, sessionId);
-    expect(checkController.manager.phase).toBe("package-unavailable");
-    expect(checkController.status).toBe("playing");
+    expect(checkController.status).toBe("error");
+    expect(checkController.loadError).toContain("unavailable on this device");
   });
 });
