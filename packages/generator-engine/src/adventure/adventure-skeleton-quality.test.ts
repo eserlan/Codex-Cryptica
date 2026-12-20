@@ -357,10 +357,39 @@ describe("role-position", () => {
   });
 });
 
-describe("repair never fixes a shape mismatch", () => {
-  it("refuses a loop that is a line and returns the input", () => {
+describe("shape-mismatch repair", () => {
+  it("renames the shape when the links make exactly one other shape", () => {
     const s = make("loop", "short-arc", 4);
     for (const l of s.links) delete l.twoWay;
+    const result = expectRepaired(
+      s,
+      "short-arc",
+      "shape-mismatch",
+      "from loop to race",
+    );
+    expect(result.skeleton.shape).toBe("race");
+    expect(result.skeleton.links).toEqual(s.links);
+  });
+
+  it("renames every shape declared over another shape's links back to that shape", () => {
+    for (const built of ["siege", "heist", "funnel", "clue-web"] as const) {
+      const s = { ...make(built, "campaign-arc", 5), shape: "loop" as const };
+      const result = expectRepaired(s, "campaign-arc", "shape-mismatch", built);
+      expect(result.skeleton.shape).toBe(built);
+    }
+  });
+
+  it("refuses links that make two shapes at once", () => {
+    // Three places in a one-way triangle make both a race and a siege.
+    const s = { ...make("race", "one-shot", 3), shape: "loop" as const };
+    expectRefused(s, "one-shot", "shape-mismatch");
+  });
+
+  it("refuses links that make no shape", () => {
+    const s = make("loop", "short-arc", 4);
+    // A two-way line with a locked front door: no shape has that.
+    s.links = s.links.filter((l) => !(l.from === "n1" && l.to === "n4"));
+    s.links[0]!.gatedBy = s.clues[0]!.id;
     expectRefused(s, "short-arc", "shape-mismatch");
   });
 });

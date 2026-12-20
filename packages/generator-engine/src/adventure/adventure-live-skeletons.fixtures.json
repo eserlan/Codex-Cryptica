@@ -1,0 +1,2960 @@
+[
+  {
+    "run": "one-shot-1-fantasy-deadline-canon",
+    "scale": "one-shot",
+    "replies": [
+      {
+        "shape": "siege",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "The Shattered Crown is",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Drowned Merrow reveals the",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Cindervault is the dwarven",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 3
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 6
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 4
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 12
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The curse answers the"
+          },
+          {
+            "id": "k2",
+            "statement": "Cindervault’s forge-launch can reach"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c3",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n3",
+          "objectiveNeeds": "Abbess Corvina and the"
+        }
+      }
+    ]
+  },
+  {
+    "run": "one-shot-2-western-split-assets",
+    "scale": "one-shot",
+    "replies": [
+      {
+        "shape": "race",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Gilt Spur Saloon: meet",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Find: the buried Dunmore",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The railhead firing line:",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 2
+          },
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 1
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 2
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 4
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "Silver Mesa can claim"
+          },
+          {
+            "id": "k2",
+            "statement": "The ranch families and"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "clue",
+            "ref": "c4"
+          }
+        },
+        "climax": {
+          "at": "n3",
+          "objectiveNeeds": "All three deed fragments"
+        }
+      }
+    ]
+  },
+  {
+    "run": "one-shot-3-horror-social",
+    "scale": "one-shot",
+    "replies": [
+      {
+        "shape": "hub-and-spokes",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "The house’s entrance hall",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "The cathedral’s buried chapel",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The house’s sealed wedding",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 2,
+            "gatedBy": "c1",
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 3,
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "watches",
+          "length": 4
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The clergy’s rite made"
+          },
+          {
+            "id": "k2",
+            "statement": "The ghouls seek to"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c3",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "clue",
+            "ref": "c2"
+          }
+        },
+        "climax": {
+          "at": "n3",
+          "objectiveNeeds": "The party must bring"
+        }
+      },
+      {
+        "shape": "hub-and-spokes",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "The house’s entrance hall",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "The cathedral’s buried chapel",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The house’s sealed wedding",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 2,
+            "gatedBy": "c1",
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "watches",
+          "length": 4
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The clergy’s rite made"
+          },
+          {
+            "id": "k2",
+            "statement": "The ghouls seek to"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c3",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "clue",
+            "ref": "c2"
+          }
+        },
+        "climax": {
+          "at": "n3",
+          "objectiveNeeds": "The party must bring"
+        }
+      }
+    ]
+  },
+  {
+    "run": "one-shot-4-scifi-resource",
+    "scale": "one-shot",
+    "replies": [
+      {
+        "shape": "siege",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "The Perihelion's failing coolant",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "The abandoned survey vessel",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The research platform beneath",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 0.5
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 0.75
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 0.5
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 1.5
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The coolant failure was"
+          },
+          {
+            "id": "k2",
+            "statement": "The delegation offered coolant"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "clue",
+            "ref": "c4"
+          }
+        },
+        "climax": {
+          "at": "n3",
+          "objectiveNeeds": "Proof of the delegation's"
+        }
+      }
+    ]
+  },
+  {
+    "run": "one-shot-5-cyberpunk-cover-up",
+    "scale": "one-shot",
+    "replies": [
+      {
+        "shape": "funnel",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Enter the legitimate clinic",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Find: medic Imani Rusk,",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Reach the sealed bedside",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 0.17
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 0.33,
+            "gatedBy": "c1"
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 0.17,
+            "gatedBy": "c2"
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 0.67
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The cradle contains captured"
+          },
+          {
+            "id": "k2",
+            "statement": "The purge will copy"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k2"
+          }
+        },
+        "climax": {
+          "at": "n3",
+          "objectiveNeeds": "Bring Imani Rusk from"
+        }
+      },
+      {
+        "shape": "funnel",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Enter the legitimate clinic",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Find: medic Imani Rusk,",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Reach the sealed bedside",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 0.17
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 0.33,
+            "gatedBy": "c1"
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 0.17,
+            "gatedBy": "c1"
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 0.67
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The cradle contains captured"
+          },
+          {
+            "id": "k2",
+            "statement": "The purge will copy"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k2"
+          }
+        },
+        "climax": {
+          "at": "n3",
+          "objectiveNeeds": "Bring Imani Rusk from"
+        }
+      }
+    ]
+  },
+  {
+    "run": "short-1-fantasy-deadline-canon",
+    "scale": "short-arc",
+    "replies": [
+      {
+        "shape": "funnel",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "The Unadmitted Crossroads Inn",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "The Embervault City offers",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "The drowned village of",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The Queen's court is",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 1
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 1
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 1,
+            "gatedBy": "c1"
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 1.5
+          }
+        ],
+        "clock": {
+          "unit": "days",
+          "length": 3
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The court faction broke"
+          },
+          {
+            "id": "k2",
+            "statement": "The Saltmere Charter can"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k2"
+          }
+        },
+        "climax": {
+          "at": "n4",
+          "objectiveNeeds": "Abbess Corvina must bring"
+        }
+      }
+    ]
+  },
+  {
+    "run": "short-2-western-split-assets",
+    "scale": "short-arc",
+    "replies": [
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Gilt Spur Saloon: start",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Marshal Ada Reyes's office:",
+            "act": 1
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Three-Jurisdiction Crossing: learn which",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Coldwater Mine: recover the",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 3,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 4,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 3,
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 12
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The deed traces the"
+          },
+          {
+            "id": "k2",
+            "statement": "Rusk's crew has advanced"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "clue",
+            "ref": "c4"
+          }
+        },
+        "climax": {
+          "at": "n4",
+          "objectiveNeeds": "All three essential pieces"
+        }
+      },
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Gilt Spur Saloon: start",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Find: Marshal Ada Reyes",
+            "act": 1
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Three-Jurisdiction Crossing: learn which",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Coldwater Mine: recover the",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 3,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 4,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 3,
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 12
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The deed traces the"
+          },
+          {
+            "id": "k2",
+            "statement": "Rusk's crew has advanced"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "clue",
+            "ref": "c4"
+          }
+        },
+        "climax": {
+          "at": "n4",
+          "objectiveNeeds": "All three essential pieces"
+        }
+      }
+    ]
+  },
+  {
+    "run": "short-3-horror-social",
+    "scale": "short-arc",
+    "replies": [
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "The fogbound cemetery where",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "The Varga estate, whose",
+            "act": 1
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Find: the fugitive Varga",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The cathedral’s sealed lower",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 1,
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "watches",
+          "length": 3
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The bride’s ghoul pursuer"
+          },
+          {
+            "id": "k2",
+            "statement": "The clergy altered the"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n4",
+          "objectiveNeeds": "Bring the bride alive"
+        }
+      },
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "The fogbound cemetery where",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "The Varga estate, whose",
+            "act": 1
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Find: the fugitive Varga",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The cathedral’s sealed lower",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 1,
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "watches",
+          "length": 3
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The bride’s ghoul pursuer"
+          },
+          {
+            "id": "k2",
+            "statement": "The clergy altered the"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n4",
+          "objectiveNeeds": "Bring the bride alive"
+        }
+      }
+    ]
+  },
+  {
+    "run": "short-4-scifi-resource",
+    "scale": "short-arc",
+    "replies": [
+      {
+        "shape": "siege",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Perihelion, where the party",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "The derelict terraformer, where",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "The relay station, where",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The silent colony, where",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 1
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 2
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 2
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 1
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 6
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The distress pattern is"
+          },
+          {
+            "id": "k2",
+            "statement": "The relay crew found"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n4",
+          "objectiveNeeds": "A functioning coolant system"
+        }
+      }
+    ]
+  },
+  {
+    "run": "short-5-cyberpunk-cover-up",
+    "scale": "short-arc",
+    "replies": [
+      {
+        "shape": "heist",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Shelter the party and",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Let the party question",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "gate",
+            "purpose": "Provide a hidden route",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Confront the cordon at",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n4",
+            "cost": 3,
+            "gatedBy": "c1"
+          },
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 2
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 2
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 8
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The wipe converts erased"
+          },
+          {
+            "id": "k2",
+            "statement": "The cordon’s biometric checks"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c3",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n4",
+          "objectiveNeeds": "At least one Lot"
+        }
+      },
+      {
+        "shape": "heist",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Shelter the party and",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Let the party question",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "gate",
+            "purpose": "Provide a hidden route",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Confront the cordon at",
+            "act": 3
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n4",
+            "cost": 3,
+            "gatedBy": "c1"
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 1,
+            "gatedBy": "c1"
+          },
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 2
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 2
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 8
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The wipe converts erased"
+          },
+          {
+            "id": "k2",
+            "statement": "The cordon’s biometric checks"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c3",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n4",
+          "objectiveNeeds": "At least one Lot"
+        }
+      }
+    ]
+  },
+  {
+    "run": "campaign-1-fantasy-deadline-canon",
+    "scale": "campaign-arc",
+    "replies": [
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Roadside refuge where the",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Occupied market city where",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Dwarven vault-city where the",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Crossroads inn where rival",
+            "act": 3
+          },
+          {
+            "id": "n5",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Queen's court, where the",
+            "act": 4
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 3,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 3,
+            "twoWay": true
+          },
+          {
+            "from": "n4",
+            "to": "n5",
+            "cost": 2
+          },
+          {
+            "from": "n3",
+            "to": "n5",
+            "cost": 4
+          }
+        ],
+        "clock": {
+          "unit": "days",
+          "length": 12
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The Charter's original grant"
+          },
+          {
+            "id": "k2",
+            "statement": "A faction within the"
+          },
+          {
+            "id": "k3",
+            "statement": "The court can accept"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n4",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c5",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c6",
+            "at": "n4",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c7",
+            "at": "n2",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c8",
+            "at": "n3",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c9",
+            "at": "n4",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n5",
+          "objectiveNeeds": "The Saltmere Charter, intact"
+        }
+      }
+    ]
+  },
+  {
+    "run": "campaign-2-western-split-assets",
+    "scale": "campaign-arc",
+    "replies": [
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Gilt Spur Saloon: begin",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Marshal Ada Reyes’s office:",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Find: the third deed",
+            "act": 3
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "The Arroyo Assay Station:",
+            "act": 2
+          },
+          {
+            "id": "n5",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Morrow Junction Railhead: deliver",
+            "act": 4
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 8,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n4",
+            "cost": 10,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 12,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 7,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 9,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n5",
+            "cost": 14,
+            "twoWay": true
+          },
+          {
+            "from": "n4",
+            "to": "n5",
+            "cost": 16,
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 72
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The deed’s boundary marks"
+          },
+          {
+            "id": "k2",
+            "statement": "Bell plans to divert"
+          },
+          {
+            "id": "k3",
+            "statement": "The three-jurisdiction hearing can"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n4",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c5",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c6",
+            "at": "n4",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c7",
+            "at": "n2",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c8",
+            "at": "n3",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c9",
+            "at": "n4",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n5",
+          "objectiveNeeds": "All three intact deed"
+        }
+      },
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Gilt Spur Saloon: begin",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Marshal Ada Reyes’s office:",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Find: the third deed",
+            "act": 3
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Arroyo Assay Station: examine",
+            "act": 2
+          },
+          {
+            "id": "n5",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Morrow Junction Railhead: deliver",
+            "act": 4
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 8,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n4",
+            "cost": 10,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 12,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 7,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 9,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n5",
+            "cost": 14
+          },
+          {
+            "from": "n4",
+            "to": "n5",
+            "cost": 16
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 72
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The deed’s boundary marks"
+          },
+          {
+            "id": "k2",
+            "statement": "Bell plans to divert"
+          },
+          {
+            "id": "k3",
+            "statement": "The hearing can recognize"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n4",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c5",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c6",
+            "at": "n4",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c7",
+            "at": "n2",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c8",
+            "at": "n3",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c9",
+            "at": "n4",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k1"
+          }
+        },
+        "climax": {
+          "at": "n5",
+          "objectiveNeeds": "All three intact deed"
+        }
+      }
+    ]
+  },
+  {
+    "run": "campaign-3-horror-social",
+    "scale": "campaign-arc",
+    "replies": [
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Varga House is where",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "The Gloaming Opera holds",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Saint Orra's Sanitarium holds",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Cinderwick Village prospers on",
+            "act": 3
+          },
+          {
+            "id": "n5",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The Varga House's sealed",
+            "act": 4
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n5",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n5",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n4",
+            "to": "n5",
+            "cost": 2,
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "watches",
+          "length": 6
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The first Varga bride's"
+          },
+          {
+            "id": "k2",
+            "statement": "The ghouls were the"
+          },
+          {
+            "id": "k3",
+            "statement": "The truce can survive"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n5",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c5",
+            "at": "n4",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c6",
+            "at": "n5",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c7",
+            "at": "n2",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c8",
+            "at": "n3",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c9",
+            "at": "n4",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k2"
+          }
+        },
+        "climax": {
+          "at": "n5",
+          "objectiveNeeds": "The bride's testimony and"
+        }
+      },
+      {
+        "shape": "clue-web",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Varga House is where",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "The Gloaming Opera holds",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Saint Orra's Sanitarium holds",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Cinderwick Village prospers on",
+            "act": 3
+          },
+          {
+            "id": "n5",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Varga House's sealed memory",
+            "act": 4
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n2",
+            "to": "n5",
+            "cost": 2,
+            "twoWay": true
+          },
+          {
+            "from": "n3",
+            "to": "n5",
+            "cost": 1,
+            "twoWay": true
+          },
+          {
+            "from": "n4",
+            "to": "n5",
+            "cost": 2,
+            "twoWay": true
+          }
+        ],
+        "clock": {
+          "unit": "watches",
+          "length": 6
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The first Varga bride's"
+          },
+          {
+            "id": "k2",
+            "statement": "The ghouls were the"
+          },
+          {
+            "id": "k3",
+            "statement": "The truce can survive"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c5",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c6",
+            "at": "n4",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c7",
+            "at": "n2",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c8",
+            "at": "n3",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c9",
+            "at": "n4",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k2"
+          }
+        },
+        "climax": {
+          "at": "n5",
+          "objectiveNeeds": "The bride's testimony and"
+        }
+      }
+    ]
+  },
+  {
+    "run": "campaign-4-scifi-resource",
+    "scale": "campaign-arc",
+    "replies": [
+      {
+        "shape": "siege",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Perihelion: Find the alien",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Hesper Colony: Trace the",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Kestrel Elevator Station: Recover",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Nacre Terraformer: Cross its",
+            "act": 3
+          },
+          {
+            "id": "n5",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "The subterranean vault: Use",
+            "act": 4
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 1
+          },
+          {
+            "from": "n1",
+            "to": "n4",
+            "cost": 3
+          },
+          {
+            "from": "n2",
+            "to": "n5",
+            "cost": 4
+          },
+          {
+            "from": "n3",
+            "to": "n5",
+            "cost": 5
+          },
+          {
+            "from": "n4",
+            "to": "n5",
+            "cost": 3
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 12
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The colony’s distress call"
+          },
+          {
+            "id": "k2",
+            "statement": "Ilyra Senn sabotaged Perihelion"
+          },
+          {
+            "id": "k3",
+            "statement": "The alien seed can"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c5",
+            "at": "n3",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c6",
+            "at": "n4",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c7",
+            "at": "n1",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c8",
+            "at": "n2",
+            "supports": "k3",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c9",
+            "at": "n4",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "clue",
+            "ref": "c8"
+          }
+        },
+        "climax": {
+          "at": "n5",
+          "objectiveNeeds": "Bring the alien seed"
+        }
+      }
+    ]
+  },
+  {
+    "run": "campaign-5-cyberpunk-cover-up",
+    "scale": "campaign-arc",
+    "replies": [
+      {
+        "shape": "layered-descent",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Begin at the orbital",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Investigate the tunnels beneath",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Find: a Lot 9",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "gate",
+            "purpose": "Reach the arcology’s unlisted",
+            "act": 3
+          },
+          {
+            "id": "n5",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Confront the wipe process",
+            "act": 4
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 3
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 4
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 2
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 4
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 3
+          },
+          {
+            "from": "n3",
+            "to": "n5",
+            "cost": 5,
+            "gatedBy": "c5"
+          },
+          {
+            "from": "n4",
+            "to": "n5",
+            "cost": 5
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 24
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The wipe targets every"
+          },
+          {
+            "id": "k2",
+            "statement": "The trial’s shared memory"
+          },
+          {
+            "id": "k3",
+            "statement": "The original training signal"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c5",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c6",
+            "at": "n4",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c7",
+            "at": "n2",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c8",
+            "at": "n3",
+            "supports": "k3",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c9",
+            "at": "n4",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k2"
+          }
+        },
+        "climax": {
+          "at": "n5",
+          "objectiveNeeds": "The party must bring"
+        }
+      },
+      {
+        "shape": "layered-descent",
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "location",
+            "role": "entry",
+            "purpose": "Begin at the orbital",
+            "act": 1
+          },
+          {
+            "id": "n2",
+            "kind": "location",
+            "role": "waypoint",
+            "purpose": "Investigate the tunnels beneath",
+            "act": 2
+          },
+          {
+            "id": "n3",
+            "kind": "location",
+            "role": "approach",
+            "purpose": "Find: a Lot 9",
+            "act": 2
+          },
+          {
+            "id": "n4",
+            "kind": "location",
+            "role": "gate",
+            "purpose": "Reach the arcology’s unlisted",
+            "act": 3
+          },
+          {
+            "id": "n5",
+            "kind": "location",
+            "role": "objective",
+            "purpose": "Confront the wipe process",
+            "act": 4
+          }
+        ],
+        "links": [
+          {
+            "from": "n1",
+            "to": "n2",
+            "cost": 2
+          },
+          {
+            "from": "n2",
+            "to": "n3",
+            "cost": 3
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "cost": 3
+          },
+          {
+            "from": "n4",
+            "to": "n5",
+            "cost": 5,
+            "gatedBy": "c5"
+          },
+          {
+            "from": "n1",
+            "to": "n3",
+            "cost": 4
+          },
+          {
+            "from": "n2",
+            "to": "n4",
+            "cost": 5
+          },
+          {
+            "from": "n3",
+            "to": "n5",
+            "cost": 8
+          }
+        ],
+        "clock": {
+          "unit": "hours",
+          "length": 24
+        },
+        "conclusions": [
+          {
+            "id": "k1",
+            "statement": "The wipe targets every"
+          },
+          {
+            "id": "k2",
+            "statement": "The trial’s shared memory"
+          },
+          {
+            "id": "k3",
+            "statement": "The original training signal"
+          }
+        ],
+        "clues": [
+          {
+            "id": "c1",
+            "at": "n1",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c2",
+            "at": "n2",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c3",
+            "at": "n3",
+            "supports": "k1",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c4",
+            "at": "n1",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c5",
+            "at": "n2",
+            "supports": "k2",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c6",
+            "at": "n4",
+            "supports": "k2",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c7",
+            "at": "n2",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          },
+          {
+            "id": "c8",
+            "at": "n3",
+            "supports": "k3",
+            "foreshadowsMidpoint": true
+          },
+          {
+            "id": "c9",
+            "at": "n4",
+            "supports": "k3",
+            "foreshadowsMidpoint": false
+          }
+        ],
+        "midpoint": {
+          "trigger": {
+            "kind": "conclusion",
+            "ref": "k2"
+          }
+        },
+        "climax": {
+          "at": "n5",
+          "objectiveNeeds": "The party must bring"
+        }
+      }
+    ]
+  }
+]
