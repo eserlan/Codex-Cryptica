@@ -9,10 +9,10 @@ import { type Rng } from "../random-utils";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import {
   SKELETON_SHAPES,
-  buildRandomSkeleton,
   pickSkeletonShape,
   shapeLocationRange,
 } from "./adventure-shapes";
+import { buildFallbackSkeleton } from "./adventure-structure-fallback";
 import {
   type Skeleton,
   SkeletonSchema,
@@ -55,6 +55,11 @@ export interface StructureOutcome {
   repairs: string[];
   /** The model was asked a second time. */
   retried: boolean;
+  /**
+   * The conclusions and objective are the model's, written for this premise.
+   * False only when code built the skeleton and no reply could be read.
+   */
+  premiseText: boolean;
 }
 
 const MAX_ATTEMPTS = 2;
@@ -145,12 +150,6 @@ export interface StructureStageInput {
   onCall?: (attempt: number) => void;
 }
 
-function buildFallback(input: StructureStageInput): Skeleton {
-  const range = shapeLocationRange(input.profile);
-  const locations = Math.min(range.max, Math.max(range.min, input.locations));
-  return buildRandomSkeleton(input.profile.id, input.rng, { locations });
-}
-
 /** Marks the place where the objective's target is found, when it needs one. */
 function withFindBeat(input: StructureStageInput, s: Skeleton): Skeleton {
   return objectiveNeedsFind(input.situation) ? ensureFindBeat(s) : s;
@@ -173,6 +172,8 @@ export async function runStructureStage(
     suggested,
     input.locations,
   );
+  // The last reply that could be read, for the fallback's wording.
+  let lastRead: Skeleton | null = null;
   let feedback: DraftFeedback<Skeleton> = {
     attempt: 0,
     problems: [],
@@ -202,6 +203,7 @@ export async function runStructureStage(
       };
       continue;
     }
+    lastRead = skeleton;
     const problems = validateSkeleton(skeleton, profile);
     if (problems.length === 0) {
       return {
@@ -210,6 +212,7 @@ export async function runStructureStage(
         validBeforeRepair: true,
         repairs: [],
         retried: attempt > 0,
+        premiseText: true,
       };
     }
     const repaired = repairSkeleton(skeleton, profile);
@@ -220,6 +223,7 @@ export async function runStructureStage(
         validBeforeRepair: false,
         repairs: repaired.changes,
         retried: attempt > 0,
+        premiseText: true,
       };
     }
     feedback = {
@@ -228,11 +232,19 @@ export async function runStructureStage(
       previous: skeleton,
     };
   }
+  const fallback = buildFallbackSkeleton({
+    profile,
+    rng: input.rng,
+    locations: input.locations,
+    suggested,
+    model: lastRead,
+  });
   return {
-    skeleton: withFindBeat(input, buildFallback(input)),
+    skeleton: withFindBeat(input, fallback.skeleton),
     source: "built",
     validBeforeRepair: false,
     repairs: [],
     retried: true,
+    premiseText: fallback.premiseText,
   };
 }

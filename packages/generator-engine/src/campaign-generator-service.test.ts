@@ -2844,9 +2844,11 @@ describe("staged adventure generation", () => {
             act: 3,
           },
         ],
+        // A clue web needs some two-way links (#6119); the model's reply
+        // passes the checks first time, so the structure stage asks once.
         links: [
           { from: "n1", to: "n2", cost: 1, twoWay: true },
-          { from: "n2", to: "n3", cost: 2, twoWay: true },
+          { from: "n2", to: "n3", cost: 2 },
           { from: "n1", to: "n3", cost: 3 },
         ],
         clock: { unit: "hours", length: 12 },
