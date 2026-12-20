@@ -1,11 +1,12 @@
 import {
+  adventureJsonGmOnlyText,
+  authorisedPackageRevelationScope,
   authorisedRevealedSecretIds,
   buildAdventureRecap,
   collectRevealedSecretTexts,
   createHiddenTextMatcher,
   createSubstringMatcher,
   formatWorldElapsedMinutes,
-  isRecordFieldGmOnly,
   projectPlayerPackageProgress,
   selectAdventureContinuationCandidates,
   selectPendingAdventureCompletion,
@@ -163,6 +164,7 @@ interface TextGuard {
 const DEFAULT_HEADER_TITLE = "Solo adventure";
 const SAFE_OOC_FAILED_MESSAGE = "Couldn't answer that question right now.";
 const SAFE_OOC_REDACTED_ANSWER = "I can't share hidden details about that.";
+const SAFE_TURN_REDACTED_NARRATION = "Some details from this scene are hidden.";
 const MIN_PACKAGE_PHRASE_LEN = 4;
 
 /** Fail-closed visibility check: missing or unknown values default to hidden. */
@@ -174,28 +176,20 @@ function normalizePhrase(raw: string): string {
   return raw.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-function collectRecordFieldGmText(
-  record: {
-    visibility?: unknown;
-    gmNotes?: string;
-    fieldVisibility?: Record<string, string>;
-  },
-  fields: readonly string[],
-  out: Set<string>,
-): void {
-  const push = (raw: unknown) => {
-    if (typeof raw !== "string") return;
-    const norm = normalizePhrase(raw);
-    if (norm.length >= MIN_PACKAGE_PHRASE_LEN) out.add(norm);
+function normalizeSourcePackage(pkg: AdventureJsonV1): AdventureJsonV1 {
+  return {
+    ...pkg,
+    locations: pkg.locations ?? [],
+    actors: pkg.actors ?? [],
+    factions: pkg.factions ?? [],
+    scenes: pkg.scenes ?? [],
+    encounters: pkg.encounters ?? [],
+    clues: pkg.clues ?? [],
+    rumours: pkg.rumours ?? [],
+    items: pkg.items ?? [],
+    secrets: pkg.secrets ?? [],
+    endings: pkg.endings ?? [],
   };
-  const visible = isExplicitlyPlayerVisible(record.visibility);
-  push(record.gmNotes);
-  const bag = record as Record<string, unknown>;
-  for (const field of fields) {
-    if (!visible || isRecordFieldGmOnly(record as never, field)) {
-      push(bag[field]);
-    }
-  }
 }
 
 function collectPackageSecretTexts(
@@ -210,36 +204,23 @@ function collectPackageSecretTexts(
   return out;
 }
 
-function collectPackageSecretPhrases(
-  secrets: AdventureJsonV1["secrets"],
-  revealedIds: ReadonlySet<string>,
-  out: Set<string>,
-): void {
-  for (const secret of secrets ?? []) {
-    if (
-      revealedIds.has(secret.id) ||
-      isExplicitlyPlayerVisible((secret as { visibility?: unknown }).visibility)
-    ) {
-      continue;
-    }
-    const raw = secret.text;
+function collectPackageGmNotes(pkg: AdventureJsonV1, out: Set<string>): void {
+  const records = [
+    ...pkg.locations,
+    ...pkg.actors,
+    ...pkg.factions,
+    ...pkg.scenes,
+    ...pkg.encounters,
+    ...pkg.clues,
+    ...pkg.rumours,
+    ...pkg.items,
+    ...pkg.secrets,
+  ];
+  for (const record of records) {
+    const raw = (record as { gmNotes?: unknown }).gmNotes;
     if (typeof raw !== "string") continue;
     const norm = normalizePhrase(raw);
     if (norm.length >= MIN_PACKAGE_PHRASE_LEN) out.add(norm);
-  }
-}
-
-function collectPackageRecordPhrases(
-  records: ReadonlyArray<{
-    visibility?: unknown;
-    gmNotes?: string;
-    fieldVisibility?: Record<string, string>;
-  }>,
-  fields: readonly string[],
-  out: Set<string>,
-): void {
-  for (const record of records) {
-    collectRecordFieldGmText(record, fields, out);
   }
 }
 
@@ -248,7 +229,9 @@ function collectPackageGmOnlyPhrases(
   session: AdventureSession,
 ): { phrases: string[]; packageSecretTexts: Record<string, string> } {
   if (!pkg) return { phrases: [], packageSecretTexts: {} };
-  const packageSecretTexts = collectPackageSecretTexts(pkg);
+  const normalizedPkg = normalizeSourcePackage(pkg);
+  const packageSecretTexts = collectPackageSecretTexts(normalizedPkg);
+  const scope = authorisedPackageRevelationScope(session.packageProgress);
   const revealedIds = authorisedRevealedSecretIds(
     session,
     undefined,
@@ -260,18 +243,11 @@ function collectPackageGmOnlyPhrases(
     packageSecretTexts,
   );
   const phrases = new Set<string>();
-  collectPackageSecretPhrases(pkg.secrets, revealedIds, phrases);
-  collectPackageRecordPhrases(pkg.clues ?? [], ["text"], phrases);
-  collectPackageRecordPhrases(
-    pkg.scenes ?? [],
-    ["title", "summary", "body"],
-    phrases,
-  );
-  collectPackageRecordPhrases(
-    pkg.encounters ?? [],
-    ["title", "summary"],
-    phrases,
-  );
+  for (const raw of adventureJsonGmOnlyText(normalizedPkg, scope)) {
+    const norm = normalizePhrase(raw);
+    if (norm.length >= MIN_PACKAGE_PHRASE_LEN) phrases.add(norm);
+  }
+  collectPackageGmNotes(normalizedPkg, phrases);
   for (const revealed of revealedTexts) {
     phrases.delete(revealed);
   }
@@ -516,10 +492,15 @@ function projectTranscript(
     const suggestedActions = (turn.suggestedActions ?? [])
       .map((action) => guard.safeText(action))
       .filter((action): action is string => action !== null);
+    const hasNarration =
+      typeof turn.narration === "string" && Boolean(turn.narration.trim());
+    const narration = hasNarration
+      ? (guard.safeText(turn.narration) ?? SAFE_TURN_REDACTED_NARRATION)
+      : "";
     return {
       sequence: turn.sequence,
       playerAction: turn.playerAction,
-      narration: turn.narration,
+      narration,
       committedAt: turn.committedAt,
       ...(timeAdvance ? { timeAdvance } : {}),
       suggestedActions,

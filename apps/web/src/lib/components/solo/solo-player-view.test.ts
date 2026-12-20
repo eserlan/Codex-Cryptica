@@ -699,4 +699,191 @@ describe("deriveSoloPlayerView (#6105)", () => {
     expect(lastView.factsHere.map((f) => f.id)).not.toContain("kf-scale-hid");
     expect(elapsedMs).toBeLessThan(500);
   });
+
+  it("blocks canonical GM-only package fields like actor summaries and fieldVisibility motivations while respecting scene readAloud authorization", () => {
+    const base = makeEmergentSession();
+    const actorSummary = "Runs a smuggling ring beneath the lighthouse.";
+    const actorMotive = "Steal the harbor ledger before dawn.";
+    const sceneReadAloud = "Cold spray lashes the stone steps.";
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-canonical",
+      title: "Harbor Mist",
+      actors: [
+        {
+          id: "actor-hidden",
+          name: "Night Broker",
+          summary: actorSummary,
+          visibility: "gm-only",
+        },
+        {
+          id: "actor-visible",
+          name: "Harbor Clerk",
+          motivation: actorMotive,
+          visibility: "player-visible",
+          fieldVisibility: { motivation: "gm-only" },
+        },
+      ],
+      scenes: [
+        {
+          id: "scene-steps",
+          title: "Sea Steps",
+          summary: "Hidden stairway below the quay.",
+          readAloud: sceneReadAloud,
+          visibility: "gm-only",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      secrets: [],
+    } as unknown as AdventureJsonV1;
+
+    const sessionWithLeaks: AdventureSession = {
+      ...base,
+      visibleState: {
+        ...base.visibleState,
+        knownFacts: [
+          ...base.visibleState.knownFacts,
+          { id: "kf-actor", text: actorSummary, source: "provisional" },
+          { id: "kf-motive", text: actorMotive, source: "provisional" },
+          { id: "kf-readaloud", text: sceneReadAloud, source: "provisional" },
+        ],
+      },
+      turns: [
+        ...base.turns,
+        {
+          ...base.turns[0]!,
+          id: "turn-actor-leak",
+          sequence: 2,
+          playerAction: "Listen near the pier",
+          narration: `Whispers confirm: ${actorSummary}`,
+        },
+        {
+          ...base.turns[0]!,
+          id: "turn-readaloud",
+          sequence: 3,
+          playerAction: "Descend the steps",
+          narration: sceneReadAloud,
+        },
+      ],
+      oocExchanges: [
+        {
+          id: "ooc-actor",
+          kind: "ooc",
+          question: "Who is the broker?",
+          answer: actorSummary,
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:20:00.000Z",
+          updatedAt: "2026-12-20T05:20:00.000Z",
+        },
+        {
+          id: "ooc-motive",
+          kind: "ooc",
+          question: "What does the clerk want?",
+          answer: actorMotive,
+          status: "answered",
+          afterTurnCount: 1,
+          createdAt: "2026-12-20T05:21:00.000Z",
+          updatedAt: "2026-12-20T05:21:00.000Z",
+        },
+      ],
+    };
+
+    const unreached = deriveSoloPlayerView({
+      session: sessionWithLeaks,
+      sourcePackage: pkg,
+    });
+    expect(
+      unreached.oocExchanges.find((e) => e.id === "ooc-actor")?.answer,
+    ).toBe("I can't share hidden details about that.");
+    expect(
+      unreached.oocExchanges.find((e) => e.id === "ooc-motive")?.answer,
+    ).toBe("I can't share hidden details about that.");
+    expect(unreached.factsHere.map((f) => f.id)).not.toContain("kf-actor");
+    expect(unreached.factsHere.map((f) => f.id)).not.toContain("kf-motive");
+    expect(unreached.factsHere.map((f) => f.id)).not.toContain("kf-readaloud");
+    expect(unreached.transcript[1]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+    expect(unreached.transcript[2]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+
+    const reached = deriveSoloPlayerView({
+      session: {
+        ...sessionWithLeaks,
+        packageProgress: { sceneId: "scene-steps" } as never,
+      },
+      sourcePackage: pkg,
+    });
+    expect(reached.factsHere.map((f) => f.id)).toContain("kf-readaloud");
+    expect(reached.transcript[2]?.narration).toBe(sceneReadAloud);
+    expect(reached.transcript[1]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+  });
+
+  it("redacts hidden phrases in saved turn narration while preserving clean and revealed turns", () => {
+    const base = makeEmergentSession();
+    const pkgSecret = "The brass lantern conceals a cipher key.";
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-turn-guard",
+      title: "Harbor Mist",
+      scenes: [],
+      encounters: [],
+      clues: [],
+      secrets: [{ id: "sec-turn", text: pkgSecret, visibility: "gm-only" }],
+    } as unknown as AdventureJsonV1;
+
+    const withLeakedTurns: AdventureSession = {
+      ...base,
+      turns: [
+        base.turns[0]!,
+        {
+          ...base.turns[0]!,
+          id: "turn-session-secret",
+          sequence: 2,
+          playerAction: "Search the manifest",
+          narration:
+            "You discover: Hidden motive: poison the harbor master before dawn.",
+        },
+        {
+          ...base.turns[0]!,
+          id: "turn-pkg-secret",
+          sequence: 3,
+          playerAction: "Inspect the lantern",
+          narration: pkgSecret,
+        },
+      ],
+    };
+
+    const before = deriveSoloPlayerView({
+      session: withLeakedTurns,
+      sourcePackage: pkg,
+    });
+    expect(before.transcript[0]?.narration).toBe(base.turns[0]!.narration);
+    expect(before.transcript[1]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+    expect(before.transcript[2]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+
+    const after = deriveSoloPlayerView({
+      session: {
+        ...withLeakedTurns,
+        packageProgress: {
+          sceneId: "scene-1",
+          revealedSecretIds: ["sec-turn"],
+        } as never,
+      },
+      sourcePackage: pkg,
+    });
+    expect(after.transcript[1]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+    expect(after.transcript[2]?.narration).toBe(pkgSecret);
+  });
 });

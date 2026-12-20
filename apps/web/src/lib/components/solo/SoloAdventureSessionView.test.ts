@@ -904,10 +904,19 @@ describe("SoloAdventureSessionView", () => {
           },
         ],
       },
-      turns: loaded.session.turns.map((turn) => ({
-        ...turn,
-        dropped: ["diag-dropped-token"],
-      })),
+      turns: [
+        ...loaded.session.turns.map((turn) => ({
+          ...turn,
+          dropped: ["diag-dropped-token"],
+        })),
+        {
+          ...loaded.session.turns[0]!,
+          id: "turn-leaked-narration",
+          sequence: 2,
+          playerAction: "Check the ledger",
+          narration: "Hidden motive: poison the harbor master",
+        },
+      ],
       oocExchanges: [
         {
           id: "ooc-err",
@@ -961,6 +970,9 @@ describe("SoloAdventureSessionView", () => {
     expect(container.textContent).toContain("45m elapsed");
     expect(container.textContent).toContain(
       "Couldn't answer that question right now.",
+    );
+    expect(container.textContent).toContain(
+      "Some details from this scene are hidden.",
     );
     await controller.destroy();
   });
