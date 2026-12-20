@@ -63,7 +63,7 @@
 
   function actionClasses(action: SoloAdventureAction): string {
     return action.primary
-      ? "flex min-h-11 w-full items-start gap-3 rounded-lg bg-theme-primary px-4 py-3 text-left text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+      ? "flex min-h-11 w-full items-start gap-3 rounded-lg bg-theme-primary px-4 py-3 text-left text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
       : "flex min-h-11 w-full items-start gap-3 rounded-lg border border-theme-text/75 bg-theme-surface px-4 py-3 text-left text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary";
   }
 </script>
