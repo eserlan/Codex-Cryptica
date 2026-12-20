@@ -2844,8 +2844,10 @@ describe("staged adventure generation", () => {
             act: 3,
           },
         ],
+        // A clue web needs some two-way links (#6119); the model's reply
+        // passes the checks first time, so the structure stage asks once.
         links: [
-          { from: "n1", to: "n2", cost: 1 },
+          { from: "n1", to: "n2", cost: 1, twoWay: true },
           { from: "n2", to: "n3", cost: 2 },
           { from: "n1", to: "n3", cost: 3 },
         ],
@@ -2981,14 +2983,14 @@ describe("staged adventure generation", () => {
     const generated = await svc.generateDraft(
       adventureRun({ instructions: "Keep it rainy." }),
     );
-    expect(complete).toHaveBeenCalledTimes(6);
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(
       complete.mock.calls.every(([message]) =>
         message.includes("Keep it rainy."),
       ),
     ).toBe(true);
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "staged", aiCalls: 6 }),
+      expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
     );
     expect(generated.title).toBe("The Copper Ledger");
     expect(generated.content).toContain("Copper Market");
@@ -3067,7 +3069,7 @@ describe("staged adventure generation", () => {
       events.push(e as never);
     }
     expect(completeStream).not.toHaveBeenCalled();
-    expect(complete).toHaveBeenCalledTimes(6);
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(events.find((e) => e.type === "draft")?.draft?.title).toBe(
       "The Copper Ledger",
     );
