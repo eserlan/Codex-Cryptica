@@ -214,9 +214,18 @@
     <SoloAdventureRecovery
       {recovery}
       hasPersonalKey={controller.hasPersonalKey}
-      busy={controller.starting}
+      busy={controller.starting || controller.cancellingStart}
       {...recoveryHandlers}
     />
+  {:else if controller.cancellingStart}
+    <p
+      role="status"
+      aria-live="polite"
+      data-testid="solo-start-cancelling"
+      class="rounded-lg border border-theme-border bg-theme-bg px-3 py-2 text-sm text-theme-text"
+    >
+      Cancelling opening…
+    </p>
   {:else if controller.startError}
     <p
       role="alert"
@@ -246,7 +255,7 @@
         type="checkbox"
         data-testid="solo-start-ai-disclosure-checkbox"
         checked={controller.aiDisclosureAccepted}
-        disabled={controller.starting}
+        disabled={controller.starting || controller.cancellingStart}
         onchange={(event) =>
           controller.setAiDisclosureAccepted(event.currentTarget.checked)}
         class="mt-0.5 h-4 w-4 shrink-0 accent-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
@@ -265,7 +274,9 @@
       type="submit"
       data-testid="solo-start-submit"
       class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-theme-primary px-5 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
-      disabled={!controller.aiDisclosureAccepted || controller.starting}
+      disabled={!controller.aiDisclosureAccepted ||
+        controller.starting ||
+        controller.cancellingStart}
     >
       <span aria-hidden="true" class="icon-[lucide--feather] h-4 w-4"></span>
       <span>Start adventure</span>
@@ -274,7 +285,9 @@
       type="button"
       data-testid="solo-start-surprise"
       class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
-      disabled={!controller.aiDisclosureAccepted || controller.starting}
+      disabled={!controller.aiDisclosureAccepted ||
+        controller.starting ||
+        controller.cancellingStart}
       onclick={() => void controller.startSurpriseAdventure()}
     >
       <span aria-hidden="true" class="icon-[lucide--sparkles] h-4 w-4"></span>

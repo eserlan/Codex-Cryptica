@@ -487,4 +487,127 @@ describe("SoloAdventure start & Surprise me contract (#6107)", () => {
     expect(listed.entries).toHaveLength(1);
     await controller.destroy();
   });
+
+  it("reconciles a cancelled opening when saveOpening commits in flight without duplicating saves", async () => {
+    const h = makeHarness();
+    const controller = h.createController();
+    controller.openStartForm();
+    render(SoloAdventureStartForm, { controller });
+
+    const openingSaveEntered = deferred<void>();
+    const openingSaveGate = deferred<void>();
+    const origSave = h.repository.save.bind(h.repository);
+    let saveCalls = 0;
+    vi.spyOn(h.repository, "save").mockImplementation(async (...args) => {
+      saveCalls += 1;
+      if (saveCalls === 2) {
+        openingSaveEntered.resolve();
+        await openingSaveGate.promise;
+      }
+      return origSave(...args);
+    });
+
+    await fireEvent.input(screen.getByTestId("solo-start-character-name"), {
+      target: { value: "Bran Locke" },
+    });
+    await fireEvent.input(screen.getByTestId("solo-start-premise"), {
+      target: { value: "Hold the foghorn tower until the cutter arrives." },
+    });
+    await fireEvent.change(screen.getByTestId("solo-start-rules"), {
+      target: { value: "classic-d20" },
+    });
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+
+    await openingSaveEntered.promise;
+    await fireEvent.click(screen.getByTestId("solo-start-cancel"));
+
+    await waitFor(() => expect(controller.cancellingStart).toBe(true));
+    expect(screen.getByTestId("solo-start-cancelling")).toBeTruthy();
+    expect(
+      (screen.getByTestId("solo-start-submit") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId("solo-start-surprise") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(await controller.startCustomAdventure()).toBe(false);
+    expect(controller.effectiveRecovery).toBeNull();
+
+    openingSaveGate.resolve();
+
+    await waitFor(() => expect(controller.status).toBe("playing"));
+    expect(controller.cancellingStart).toBe(false);
+    expect(controller.startViewOpen).toBe(false);
+    expect(controller.startError).toBeNull();
+    expect(controller.session?.turns).toHaveLength(1);
+    expect(controller.session?.dicePresets).toEqual(
+      expect.arrayContaining([expect.objectContaining({ expression: "1d20" })]),
+    );
+    expect(h.createdVaults).toHaveLength(1);
+    const listed = await h.repository.list(h.createdVaults[0]!);
+    expect(listed.entries).toHaveLength(1);
+    await controller.destroy();
+
+    const reloaded = h.createController();
+    await reloaded.boot();
+    expect(reloaded.capabilities.continueAdventure?.available).toBe(true);
+    await reloaded.destroy();
+  });
+
+  it("blocks rapid restart until a cancelled start finishes unwinding and succeeds immediately after", async () => {
+    const h = makeHarness();
+    const controller = h.createController();
+    controller.openStartForm();
+    render(SoloAdventureStartForm, { controller });
+
+    const saveGate = deferred<void>();
+    const origSave = h.repository.save.bind(h.repository);
+    vi.spyOn(h.repository, "save").mockImplementationOnce(async (...args) => {
+      await saveGate.promise;
+      return origSave(...args);
+    });
+
+    await fireEvent.input(screen.getByTestId("solo-start-character-name"), {
+      target: { value: "Bran Locke" },
+    });
+    await fireEvent.input(screen.getByTestId("solo-start-premise"), {
+      target: { value: "Search the drowned quay for the brass signal key." },
+    });
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+
+    await waitFor(() => expect(controller.manager.phase).toBe("starting"));
+    await fireEvent.click(screen.getByTestId("solo-start-cancel"));
+
+    await waitFor(() => expect(controller.cancellingStart).toBe(true));
+    expect(
+      (screen.getByTestId("solo-start-submit") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId("solo-start-surprise") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(await controller.startCustomAdventure()).toBe(false);
+    expect(controller.effectiveRecovery).toBeNull();
+
+    saveGate.resolve();
+
+    await waitFor(() => expect(controller.cancellingStart).toBe(false));
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-start-error")).toBeTruthy(),
+    );
+    expect(
+      (screen.getByTestId("solo-start-submit") as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+    await waitFor(() => expect(controller.status).toBe("playing"));
+    expect(h.createdVaults).toHaveLength(1);
+    const listed = await h.repository.list(h.createdVaults[0]!);
+    expect(listed.entries).toHaveLength(1);
+    await controller.destroy();
+  });
 });
