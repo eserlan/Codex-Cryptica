@@ -90,6 +90,29 @@ export function isAdventureManagerBusy(
   );
 }
 
+export async function runConfirmedFullGmSwitch(input: {
+  switchFn: (
+    navigate: (url: string) => void | Promise<void>,
+    options: {
+      base?: string;
+      mode?: SoloSwitchMode;
+      onWaitingChange?: (waiting: boolean) => void;
+    },
+  ) => Promise<SoloSwitchResult>;
+  base: string;
+  mode: SoloSwitchMode;
+  onNavigate?: (url: string) => void | Promise<void>;
+  onWaitingChange?: (waiting: boolean) => void;
+}): Promise<SoloSwitchResult> {
+  const navigate =
+    input.onNavigate ?? ((url: string) => window.location.assign(url));
+  return input.switchFn(navigate, {
+    base: input.base,
+    mode: input.mode,
+    onWaitingChange: input.onWaitingChange,
+  });
+}
+
 /**
  * Releases the active full AI GM control lease and navigates back to the exact
  * same solo session. Attempts to reopen the session if closing or navigating fails.
