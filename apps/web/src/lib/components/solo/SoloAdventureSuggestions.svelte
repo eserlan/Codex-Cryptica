@@ -109,7 +109,7 @@
         </button>
       </div>
       <ul class="space-y-2">
-        {#each suggestions as suggestion (suggestion)}
+        {#each suggestions as suggestion, index (index)}
           <li>
             <button
               type="button"
@@ -169,7 +169,7 @@
         role="group"
         aria-label="Suggested actions"
       >
-        {#each suggestions as suggestion (suggestion)}
+        {#each suggestions as suggestion, index (index)}
           <button
             type="button"
             data-testid="solo-suggestion-chip"

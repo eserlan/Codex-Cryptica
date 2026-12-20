@@ -14,6 +14,7 @@ import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
+import SoloAdventureSuggestions from "./SoloAdventureSuggestions.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 import {
   SOLO_SAVE_INDEX_KEY,
@@ -554,5 +555,16 @@ describe("SoloAdventure reader (#6108)", () => {
     } finally {
       featureFlags.setOverride("adventureArtwork", false);
     }
+  });
+
+  it("renders duplicate suggestion strings without duplicate Svelte keys", () => {
+    render(SoloAdventureSuggestions, {
+      suggestions: ["Check the lock", "Check the lock", "Hail the watch"],
+      disabled: false,
+      visible: true,
+      phone: false,
+      onSelect: vi.fn(),
+    });
+    expect(screen.getAllByTestId("solo-suggestion-chip")).toHaveLength(3);
   });
 });
