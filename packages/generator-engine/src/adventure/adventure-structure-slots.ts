@@ -11,9 +11,10 @@ import {
   trimmedText as text,
   trimmedTexts as texts,
 } from "../adventure-name";
-import type {
-  AdventureShapeLabel,
-  StageStructure,
+import {
+  type AdventureShapeLabel,
+  type StageStructure,
+  travelCostLabel,
 } from "./adventure-scenario-graph";
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { SKELETON_SHAPES } from "./adventure-shapes";
@@ -192,8 +193,6 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
 }
 
 /** "1 hour", "3 hours": a unit named in the plural, made singular for 1. */
-const duration = (cost: number, unit: string) =>
-  `${cost} ${cost === 1 ? unit.replace(/s$/, "") : unit}`;
 
 /**
  * Every link's travel time and the fastest way to the climax, from the
@@ -208,13 +207,13 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
   const legs = s.links.map((l) => {
     const arrow = l.twoWay ? "↔" : "→";
     const lock = l.gatedBy ? " (locked)" : "";
-    return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}, ${duration(l.cost!, s.clock.unit)}${lock}`;
+    return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}, ${travelCostLabel(l.cost!, s.clock.unit)}${lock}`;
   });
   const fastest = shortestRouteCost(s);
   const tail =
     fastest === undefined
       ? ""
-      : ` Fastest way to ${nameOf(names, s.climax.at)}: ${duration(fastest, s.clock.unit)}.`;
+      : ` Fastest way to ${nameOf(names, s.climax.at)}: ${travelCostLabel(fastest, s.clock.unit)}.`;
   return `${legs.join("; ")}.${tail}`;
 }
 
