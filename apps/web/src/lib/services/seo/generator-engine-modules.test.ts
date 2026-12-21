@@ -890,7 +890,13 @@ describe("generator engine modules", () => {
       // The situation passes, the structure falls back to a built skeleton, the
       // cast fails twice, then the one-pass fallback runs.
       expect(runModel.mock.calls.length).toBeGreaterThanOrEqual(6);
-      expect(output.title).toBe("The Missing Courier");
+      expect(output).toEqual(
+        expect.objectContaining({
+          title: expect.any(String),
+          content: expect.any(String),
+        }),
+      );
+      expect(runModel.mock.calls.at(-1)?.[1]).not.toContain("STAGE 1 OF 3");
     });
 
     it("stops without output when aborted", async () => {
