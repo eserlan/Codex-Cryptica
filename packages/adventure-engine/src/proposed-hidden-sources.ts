@@ -1,4 +1,44 @@
+import { normalize } from "./hidden-leakage-fields";
+import { proposedPackageSecretTexts } from "./package-leakage";
 import type { AdventureSession, AdventureTurnProposal } from "./types";
+
+type CompleteProposal = Extract<AdventureTurnProposal, { kind: "complete" }>;
+
+/**
+ * Drops new player facts that repeat a private note filed in the same reply,
+ * such as a continuity commitment. The note stays private and the fact never
+ * reaches the player, so one duplicate line does not cost the whole turn.
+ * Narration, and every secret known before this turn, are still guarded.
+ */
+export function withoutRepeatedPrivateNotes(proposal: CompleteProposal): {
+  proposal: CompleteProposal;
+  dropped: string[];
+} {
+  const notes = [
+    ...(proposal.causalCommitments ?? []).map((entry) => entry.summary),
+    ...proposedPackageSecretTexts(proposal),
+  ]
+    .map(normalize)
+    .filter((note) => note.length >= 3);
+  const facts = proposal.visiblePatch.knownFacts;
+  const kept = facts.add.filter((fact) => {
+    const text = normalize(fact.text);
+    return !notes.some((note) => text.includes(note));
+  });
+  const count = facts.add.length - kept.length;
+  if (count === 0) return { proposal, dropped: [] };
+  return {
+    proposal: {
+      ...proposal,
+      visiblePatch: {
+        ...proposal.visiblePatch,
+        knownFacts: { ...facts, add: kept },
+      },
+    },
+    // Never quote the note: this list can be logged.
+    dropped: [`knownFacts: ${count} repeated a private note`],
+  };
+}
 
 /**
  * Materialization assigns new IDs after the leakage gate. Give proposed
