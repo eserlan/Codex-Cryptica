@@ -27,23 +27,53 @@ function names(v: unknown): string[] {
 const formatList = (items: readonly string[]) => {
   if (!items.some((item) => item.includes(","))) return items.join(", ");
   if (items.length === 1) return `"${items[0]}"`;
-  return items.join("; ");
+  return items
+    .map((item) =>
+      item.includes(";") || item.includes('"')
+        ? `"${item.replace(/"/g, '""')}"`
+        : item,
+    )
+    .join("; ");
 };
+
+function splitList(raw: string, separator: ";" | ","): string[] {
+  const items: string[] = [];
+  let item = "";
+  let quoted = false;
+  for (let index = 0; index < raw.length; index += 1) {
+    const char = raw[index]!;
+    if (char === '"') {
+      if (quoted && raw[index + 1] === '"') {
+        item += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+        item += char;
+      }
+    } else if (char === separator && !quoted) {
+      items.push(item);
+      item = "";
+    } else {
+      item += char;
+    }
+  }
+  items.push(item);
+  return items;
+}
 
 const labelledList = (clause: string, label: RegExp) => {
   const raw = clause
     .replace(label, "")
     .replace(/\.\s*$/, "")
     .trim();
-  const singleQuoted = /^"([^"]+)"$/.exec(raw);
-  if (singleQuoted) return [singleQuoted[1]!.trim()].filter(Boolean);
   const sep = raw.includes(";") ? ";" : ",";
-  return raw
-    .split(sep)
+  return splitList(raw, sep)
     .map((n) =>
       n
         .trim()
-        .replace(/^"([^"]+)"$/, "$1")
+        .replace(/^"([\s\S]*)"$/, (_match, value: string) =>
+          value.replace(/""/g, '"'),
+        )
         .trim(),
     )
     .filter(Boolean);
@@ -52,8 +82,8 @@ const labelledList = (clause: string, label: RegExp) => {
 /**
  * Reads the labelled clauses this helper writes back out of a clue line.
  * `foundAt` and `opens` are undefined when their label is absent, so callers
- * can fall back to guessing from prose. Names are split on commas only, so a
- * name with an internal period ("St. Orlen's Shrine") stays whole.
+ * can fall back to guessing from prose. A name with an internal period
+ * ("St. Orlen's Shrine") stays whole; quoted list items may contain separators.
  */
 export function readDiscoveryClauses(raw: string): {
   body: string;

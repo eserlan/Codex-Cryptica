@@ -59,6 +59,15 @@ describe("discoveryBodyWithPlaces", () => {
       opens: ["St. Orlen's Shrine"],
     });
   });
+
+  it("keeps semicolons and quotes inside place names during round-trip", () => {
+    const names = ['Vault, North; East "Annex"', "Old Mill"];
+    const line = discoveryBodyWithPlaces("A forged seal.", names, "");
+    expect(line).toBe(
+      'A forged seal. Found at: "Vault, North; East ""Annex"""; Old Mill.',
+    );
+    expect(readDiscoveryClauses(line).foundAt).toEqual(names);
+  });
 });
 
 describe("structured places are authoritative", () => {
