@@ -555,8 +555,9 @@
   <div
     bind:this={playViewport}
     onscroll={handleViewportScroll}
-    tabindex="-1"
-    class="adventure-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-4 sm:py-6"
+    tabindex="0"
+    role="region"
+    class="adventure-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary sm:px-4 sm:py-6"
     aria-live="polite"
     aria-label="Adventure transcript"
     data-testid="solo-session-transcript"

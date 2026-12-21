@@ -835,6 +835,17 @@ test.describe("Solo adventure on a phone", () => {
       ratio: 1,
     });
 
+    const libraryButton = page.getByTestId("solo-exit-to-library");
+    await libraryButton.focus();
+    for (let tab = 0; tab < 20; tab += 1) {
+      if (await story.evaluate((el) => el === document.activeElement)) break;
+      await page.keyboard.press("Tab");
+    }
+    await expect(story).toBeFocused();
+    await expect.poll(fromEnd).toBeLessThanOrEqual(64);
+    await page.keyboard.press("PageUp");
+    await expect.poll(fromEnd).toBeGreaterThan(150);
+
     const cdp = await page.context().newCDPSession(page);
     // Real touch events: a synthesized scroll gesture is a no-op in headless.
     const swipe = async (from: number, to: number) => {
