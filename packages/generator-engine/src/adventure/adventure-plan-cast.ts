@@ -132,11 +132,21 @@ export function withKeyPeople(
       living?.id ??
       (npcs.length < maxNpcs ? `p${npcs.length + 1}` : free.at(-1)?.id);
     if (!id) continue;
-    // Whoever already lives there keeps their clue; a newcomer brings none.
-    const person: PlanNpc = {
-      ...(living ?? { id, faction: patron.id, role: "informant", home }),
-      part,
-    };
+    // Keep a reused informant's clue only when it is found at their new home.
+    const heldClue = living?.holds
+      ? s.clues.find((clue) => clue.id === living.holds && clue.at === home)
+      : undefined;
+    const person: PlanNpc = living
+      ? (() => {
+          const { holds: _holds, ...reused } = living;
+          return {
+            ...reused,
+            home,
+            ...(heldClue ? { holds: heldClue.id } : {}),
+            part,
+          };
+        })()
+      : { id, faction: patron.id, role: "informant", home, part };
     npcs = npcs.some((p) => p.id === id)
       ? npcs.map((p) => (p.id === id ? person : p))
       : [...npcs, person];

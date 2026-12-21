@@ -318,6 +318,29 @@ describe("key people the objective hangs on", () => {
     expect(q.npcs.find((n) => people.has(n.id))!.home).toBe(place.id);
   });
 
+  it("moves a reused informant to the required home and drops a clue from its old home", () => {
+    const before = plan();
+    const informant = before.npcs.findLast((npc) => npc.role === "informant")!;
+    const clue = before.skeleton.clues.find(
+      (item) => item.id === informant.holds,
+    );
+    expect(clue).toBeDefined();
+
+    const { plan: after, people } = withKeyPeople(
+      before,
+      [YSELD],
+      before.npcs.length,
+    );
+    const assigned = after.npcs.find(
+      (npc) => people.get(npc.id) === YSELD.name,
+    )!;
+
+    expect(assigned.id).toBe(informant.id);
+    expect(assigned.home).toBe(before.skeleton.climax.at);
+    expect(assigned).not.toHaveProperty("holds");
+    expect(validateAdventurePlan(after, "campaign-arc")).toEqual([]);
+  });
+
   it("tells the cast who they are and keeps them off an item holder's slot", () => {
     const { plan: p, people } = withKeyPeople(plan(), [ILYRA, YSELD], 6);
     const names = assetNames(
