@@ -230,6 +230,52 @@ describe("AdventureCanvasPlayHud (#6028)", () => {
     );
   });
 
+  it("moves focus to returnFocusFallback when expanding the final act with no beats removes the entire HUD (#6063)", async () => {
+    const fallback = document.createElement("button");
+    fallback.type = "button";
+    fallback.textContent = "Canvas control";
+    document.body.appendChild(fallback);
+    try {
+      const clock = makeClock({ escalationBeats: [], nextHorizonAct: 2 });
+      const rendered = render(AdventureCanvasPlayHud, {
+        props: {
+          clock,
+          expansion: makeExpansion(),
+          returnFocusFallback: fallback,
+        },
+      });
+      const expansion = makeExpansion({
+        expandNextAct: vi.fn(async () => {
+          await rendered.rerender({
+            clock: makeClock({ escalationBeats: [], nextHorizonAct: null }),
+            expansion,
+            returnFocusFallback: fallback,
+          });
+          return true;
+        }),
+      });
+      await rendered.rerender({
+        clock,
+        expansion,
+        returnFocusFallback: fallback,
+      });
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: /Prep Next Act/ }),
+      );
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Expand Locally" }),
+      );
+
+      await waitFor(() =>
+        expect(screen.queryByTestId("adventure-canvas-play-hud")).toBeNull(),
+      );
+      expect(document.activeElement).toBe(fallback);
+    } finally {
+      fallback.remove();
+    }
+  });
+
   it("leaves Escape to a modal on top, keeping the brief and any expansion", async () => {
     const expansion = makeExpansion({ isExpanding: true });
     render(AdventureCanvasPlayHud, {

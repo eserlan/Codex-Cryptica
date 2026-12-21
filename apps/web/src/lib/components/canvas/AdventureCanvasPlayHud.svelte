@@ -30,10 +30,13 @@
     clock,
     expansion,
     isGuest = false,
+    returnFocusFallback = null,
   }: {
     clock: AdventurePlayClock;
     expansion: AdventurePlayExpansion;
     isGuest?: boolean;
+    /** Stable connected Canvas element focused when closing removes the entire HUD. */
+    returnFocusFallback?: HTMLElement | null;
   } = $props();
 
   let isPrepOpen = $state(false);
@@ -63,10 +66,14 @@
       prepTriggerEl.focus();
       return;
     }
-    const fallback = [clockForwardEl, clockBackEl].find(
+    const clockFallback = [clockForwardEl, clockBackEl].find(
       (el) => el?.isConnected && !el.disabled,
     );
-    (fallback ?? (hudEl?.isConnected ? hudEl : null))?.focus();
+    const target =
+      clockFallback ??
+      (hudEl?.isConnected ? hudEl : null) ??
+      (returnFocusFallback?.isConnected ? returnFocusFallback : null);
+    target?.focus();
   }
 
   async function expandNextAct(partyChoices: string, useAI: boolean) {
