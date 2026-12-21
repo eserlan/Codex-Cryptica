@@ -223,14 +223,59 @@ describe("runFillStage", () => {
     });
     // A bad step count is dropped; an unknown mover says nothing at all.
     for (const clockSteps of [null, 1, 2.5, "3", 13]) {
-      const out = await run({ clockMoves: "time", clockSteps });
+      const out = await run({ clockMoves: "events", clockSteps });
       expect(out.skeleton.clock).toEqual({
         ...plan.skeleton.clock,
-        moves: "time",
+        moves: "events",
       });
     }
     const unknown = await run({ clockMoves: "luck", clockSteps: 3 });
     expect(unknown.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
+  it("keeps how long a story unit lasts, but not for ordinary time (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const clockOf = async (unit: string, clockUnitLasts: unknown) =>
+      (
+        await runFillStage(
+          input(async () =>
+            replyFor(plan, "B", {
+              clock: { length: 3, unit },
+              clockMoves: "time",
+              clockUnitLasts,
+            }),
+          ),
+        )
+      ).skeleton.clock;
+    expect((await clockOf("bells", "about two hours.")).unitLasts).toBe(
+      "about two hours",
+    );
+    expect(await clockOf("days", "about two hours")).not.toHaveProperty(
+      "unitLasts",
+    );
+    for (const bad of [null, 2, "a while", `${"very ".repeat(9)}long hours`]) {
+      expect(await clockOf("bells", bad)).not.toHaveProperty("unitLasts");
+    }
+  });
+
+  it("does not invent a deadline the objective never states (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const clockFor = async (primaryObjective: string) =>
+      (
+        await runFillStage({
+          ...input(async () => replyFor(plan, "B", { clockMoves: "time" })),
+          situation: { primaryObjective },
+        })
+      ).skeleton.clock;
+    expect(
+      await clockFor(
+        "Expose the cover-up. Delay makes the record harder to find.",
+      ),
+    ).toEqual(plan.skeleton.clock);
+    expect(await clockFor("Reach the court before the solstice.")).toEqual({
+      ...plan.skeleton.clock,
+      moves: "time",
+    });
   });
 
   it("does not set travel times by a count that only events move (#6188)", async () => {
@@ -252,7 +297,7 @@ describe("runFillStage", () => {
     });
   });
 
-  it("drops how the count runs when the stated clock cannot fit (#6188)", async () => {
+  it("drops how the count runs if the stated clock is too short for the plan (#6188)", async () => {
     const plan = candidates()[1]!;
     const out = await runFillStage(
       input(async () =>

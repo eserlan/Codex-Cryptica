@@ -37,6 +37,8 @@ const PLAN_LETTERS = ["A", "B", "C"] as const;
 export interface PlanClock {
   length: number;
   unit: string;
+  /** How long one unit lasts, when it is not ordinary time. */
+  unitLasts?: string;
 }
 
 /**
@@ -59,7 +61,7 @@ export function fitPlanToClock(
   for (const step of CLOCK_STEP_SIZES) {
     const fitted: Skeleton = {
       ...s,
-      clock: { ...s.clock, length: clock.length, unit: clock.unit },
+      clock: { ...s.clock, ...clock },
       links: s.links.map((l) => ({
         ...l,
         cost: Math.max(
@@ -91,6 +93,19 @@ function readClock(v: unknown): PlanClock | undefined {
     : undefined;
 }
 const MAX_CLOCK_STEPS = 12;
+const MAX_UNIT_LASTS_CHARS = 40;
+const ORDINARY_TIME =
+  /\b(?:seconds?|minutes?|hours?|days?|nights?|dawns?|dusks?|sunsets?|sunrises?|weeks?|months?)\b/i;
+
+/** How long one bell or stage lasts, when the unit is not ordinary time and the reply gives one. */
+function readUnitLasts(value: unknown, unit: string): string | undefined {
+  const lasts = text(value).replace(/[.\s]+$/, "");
+  return !ORDINARY_TIME.test(unit) &&
+    ORDINARY_TIME.test(lasts) &&
+    lasts.length <= MAX_UNIT_LASTS_CHARS
+    ? lasts
+    : undefined;
+}
 
 /** How the situation's count runs (#6188); left out when the reply doesn't say. */
 function readClockRun(
@@ -202,12 +217,15 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. The threat is the power behind the hidden truth; the patron wants the party to succeed; a rival wants the same prize for itself.
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
 - "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. Otherwise "".
-- "clock": if the situation states a deadline as a count ("before the sixth bell", "within three days", "three dawns"), that count and unit: { "length": 6, "unit": "bells" }. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
-- "clockMoves": what moves the situation's deadline or count. "time" if it runs on as time passes, whatever the party does (a solstice, a tide, a countdown). "events" if it moves only when something happens (a broken promise, an injury, a loss of trust). null if there is no deadline or count.
-- "clockSteps": how many steps the count has when the situation gives a number ("three stages" is 3), otherwise null.
+- "clock": if the situation states a deadline as a count ("before the sixth bell", "within three days", "three dawns"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "bells" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
+- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a solstice, a tide, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
+- "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.
+- "clockUnitLasts": required when the unit in "clock" is a bell, stage, step, pulse, volley or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
 
 Return ONLY a JSON object:
-{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockSteps": null }`;
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockSteps": null, "clockUnitLasts": null }
+
+For a countdown of three bells, the clock fields would be: "clock": { "length": 3, "unit": "bells" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -308,13 +326,16 @@ export function readFill(
   };
   // Travel never spends a count that only events move, so it can't set travel times.
   const clock = clockRun.moves === "events" ? undefined : readClock(json.clock);
+  const unitLasts = clock && readUnitLasts(json.clockUnitLasts, clock.unit);
   return {
     plan: wordedPlan,
     skeleton: worded,
     problems,
     hasModelWording,
     hasPremiseWording,
-    ...(clock ? { clock } : {}),
+    ...(clock
+      ? { clock: { ...clock, ...(unitLasts ? { unitLasts } : {}) } }
+      : {}),
   };
 }
 
@@ -354,6 +375,26 @@ function withoutClockRun(plan: AdventurePlan): AdventurePlan {
     ...plan,
     skeleton: { ...plan.skeleton, clock: { unit, length } },
   };
+}
+
+const DEADLINE_WORDING =
+  /\b(?:before|until|deadline|by (?:dawn|dusk|noon|midnight|nightfall|sunset|sunrise)|runs? out|expires?)\b/i;
+
+/**
+ * An uncounted clock moved by time puts the plan's own length on the page, so
+ * the objective must really name a deadline: "delay makes it worse" is not one.
+ */
+function withoutInventedDeadline(
+  read: FillRead,
+  situation: Record<string, unknown>,
+): FillRead {
+  const run = read.plan?.skeleton.clock;
+  const uncounted = run?.moves === "time" && !run.steps && !read.clock;
+  return read.plan &&
+    uncounted &&
+    !DEADLINE_WORDING.test(text(situation.primaryObjective))
+    ? { ...read, plan: withoutClockRun(read.plan) }
+    : read;
 }
 
 /** The read plan, on the situation's clock when it fits, if it passes its checks. */
@@ -439,7 +480,10 @@ export async function runFillStage(
   };
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const reply = await requestFillReply(input, message, feedback, attempt);
-    const read = readFill(reply, candidates);
+    const read = withoutInventedDeadline(
+      readFill(reply, candidates),
+      input.situation,
+    );
     // Words never change links, but keep the code wording if they would fail.
     const usable = usablePlan(read, profile);
     const complete = !!usable && read.problems.length === 0;

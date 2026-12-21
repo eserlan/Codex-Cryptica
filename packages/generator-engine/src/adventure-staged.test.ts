@@ -2479,6 +2479,8 @@ describe("structure before prose (#6099)", () => {
     );
     expect(travelCostLabel(1, "hours")).toBe("1 hour");
     expect(travelCostLabel(1, "bells")).toBe("1 bell");
+    expect(travelCostLabel(0.5, "pulses")).toBe("half a pulse");
+    expect(travelCostLabel(1, "glasses")).toBe("1 glass");
     expect(travelCostLabel(2, "watches")).toBe("2 watches");
     expect(travelCostLabel(0.5, "days")).toBe("half a day");
     expect(travelCostLabel(0.5, "hours")).toBe("half an hour");
@@ -2507,6 +2509,14 @@ describe("structure before prose (#6099)", () => {
       );
     });
 
+    it("says how long a story unit lasts", () => {
+      expect(
+        line({ moves: "time", unit: "bells", unitLasts: "about two hours" }),
+      ).toContain(
+        "after the start at Lantern Toll-House. Each bell lasts about two hours. The fastest",
+      );
+    });
+
     it("leaves the steps out when each unit is a step or they can't be told apart", () => {
       expect(line({ moves: "time", steps: 6 })).not.toContain("steps come");
       expect(line({ moves: "time", steps: 12, length: 3.25 })).toContain(
@@ -2529,7 +2539,7 @@ describe("structure before prose (#6099)", () => {
 
     it("says travel does not advance a count that events move", () => {
       expect(line({ moves: "events", steps: 3 })).toBe(
-        "The count has 3 steps and moves only when the events it names happen. Travel and rest do not advance it.",
+        "The count has 3 steps and moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one.",
       );
       expect(line({ moves: "events" })).toMatch(/^The count moves only/);
     });

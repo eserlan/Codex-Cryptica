@@ -86,6 +86,8 @@ export const SkeletonSchema = z.object({
     moves: z.enum(["time", "events"]).optional(),
     /** How many steps the story's count has, such as 3 for "three stages". */
     steps: z.number().int().positive().optional(),
+    /** How long one unit lasts when it is not ordinary time: a bell, "about two hours". */
+    unitLasts: z.string().optional(),
   }),
   conclusions: z.array(
     z.object({ id: z.string().min(1), statement: z.string() }),
