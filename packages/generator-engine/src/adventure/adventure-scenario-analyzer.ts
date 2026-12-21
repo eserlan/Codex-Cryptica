@@ -5,10 +5,18 @@
 import { normName } from "../adventure-name";
 import type { AdventureEdgeType } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
+import { buildLocationRouteAdjacency } from "./adventure-route-independence";
 import {
-  buildLocationRouteAdjacency,
-  countIndependentCrucibleRoutes,
-} from "./adventure-route-independence";
+  type DirectedLink,
+  isGateBlocked,
+  projectToSkeleton,
+  reachSkippingNode,
+} from "./adventure-graph-projection";
+import {
+  blockedGatedLinks,
+  independentRoutesIntoClimax,
+  reachWithKeys,
+} from "./adventure-skeleton-graph";
 import type {
   AdventureScenarioEdge,
   AdventureScenarioGraph,
@@ -22,28 +30,12 @@ const PROGRESSION_EDGES = new Set<AdventureEdgeType>([
   "resolves_to",
 ]);
 
-function bfsSkippingNode(
+function toProgressionLinks(
   edges: readonly AdventureScenarioEdge[],
-  startId: string | undefined,
-  skipNodeId: string,
-): Set<string> {
-  const reached = new Set<string>(startId ? [startId] : []);
-  const queue = startId ? [startId] : [];
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
-    for (const e of edges) {
-      if (
-        e.from === cur &&
-        e.to !== skipNodeId &&
-        PROGRESSION_EDGES.has(e.type) &&
-        !reached.has(e.to)
-      ) {
-        reached.add(e.to);
-        queue.push(e.to);
-      }
-    }
-  }
-  return reached;
+): DirectedLink[] {
+  return edges
+    .filter((e) => PROGRESSION_EDGES.has(e.type))
+    .map((e) => ({ from: e.from, to: e.to }));
 }
 
 function buildRequiresMap(
@@ -75,58 +67,61 @@ function buildRequiresMap(
   return map;
 }
 
-function canAdvanceEdge(
-  e: AdventureScenarioEdge,
-  visited: Set<string>,
-  nodeMap: Map<string, AdventureScenarioNode>,
-  requiresByNode: Map<string, string[]>,
-): boolean {
-  if (!visited.has(e.from) || visited.has(e.to)) return false;
-  if (e.type === "threatens") return nodeMap.get(e.to)?.kind === "threat";
-  if (!PROGRESSION_EDGES.has(e.type)) return false;
-  const target = nodeMap.get(e.to);
-  if (!target) return false;
-  const reqs = requiresByNode.get(e.to) ?? [];
-  const gated = Boolean(target.gatedBy?.trim()) || reqs.length > 0;
-  return !gated || reqs.some((reqId) => visited.has(reqId));
-}
-
 function computeFixedPointReachability(
   graph: AdventureScenarioGraph,
+  nodeIds: readonly string[],
+  links: readonly DirectedLink[],
   situationId: string | undefined,
   nodeMap: Map<string, AdventureScenarioNode>,
   requiresByNode: Map<string, string[]>,
-): Set<string> {
-  const visited = new Set<string>(situationId ? [situationId] : []);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const e of graph.edges) {
-      if (canAdvanceEdge(e, visited, nodeMap, requiresByNode)) {
-        visited.add(e.to);
-        changed = true;
-      }
-    }
+): { visited: Set<string>; keys: Set<string>; blockedTargets: Set<string> } {
+  if (!situationId) {
+    return { visited: new Set(), keys: new Set(), blockedTargets: new Set() };
   }
-  return visited;
+  const gatedNodeIds = new Set(
+    graph.nodes.filter((n) => Boolean(n.gatedBy?.trim())).map((n) => n.id),
+  );
+  // Include `threatens` edges targeting threats in the same fixed point so
+  // progression leaving a threatened threat node (e.g. `resolves_to` outcome)
+  // is discovered alongside progression edges.
+  const reachabilityLinks: DirectedLink[] = [
+    ...links,
+    ...graph.edges
+      .filter(
+        (e) => e.type === "threatens" && nodeMap.get(e.to)?.kind === "threat",
+      )
+      .map((e) => ({ from: e.from, to: e.to })),
+  ];
+  const projected = projectToSkeleton({
+    nodeIds,
+    entryId: situationId,
+    links: reachabilityLinks,
+    requiresByNode,
+    gatedNodeIds,
+  });
+  const { reach: visited, keys } = reachWithKeys(projected);
+  const blockedTargets = new Set(blockedGatedLinks(projected).map((l) => l.to));
+  return { visited, keys, blockedTargets };
 }
 
 function collectSoftlockCycles(
-  graph: AdventureScenarioGraph,
+  nodeIds: readonly string[],
+  links: readonly DirectedLink[],
   situationId: string | undefined,
   nodeMap: Map<string, AdventureScenarioNode>,
   requiresByNode: Map<string, string[]>,
   visited: Set<string>,
+  keys: Set<string>,
+  blockedTargets: Set<string>,
   hard: string[],
 ): ScenarioGraphAnalysis["softlockCycles"] {
   const cycles: ScenarioGraphAnalysis["softlockCycles"] = [];
   for (const [locId, reqs] of requiresByNode.entries()) {
     const loc = nodeMap.get(locId);
-    if (!loc) continue;
-    const withoutLoc = bfsSkippingNode(graph.edges, situationId, locId);
-    if (reqs.some((reqId) => withoutLoc.has(reqId) && visited.has(reqId))) {
+    if (!loc || !isGateBlocked(locId, situationId, keys, blockedTargets)) {
       continue;
     }
+    const withoutLoc = reachSkippingNode(nodeIds, links, situationId, locId);
     for (const reqId of reqs) {
       if (withoutLoc.has(reqId) && visited.has(reqId)) continue;
       const blockerTitle = nodeMap.get(reqId)?.title ?? reqId;
@@ -144,7 +139,8 @@ function collectSoftlockCycles(
 }
 
 function findChokepointLocations(
-  edges: readonly AdventureScenarioEdge[],
+  nodeIds: readonly string[],
+  links: readonly DirectedLink[],
   situationId: string | undefined,
   locationNodes: readonly AdventureScenarioNode[],
   crucibleLocationIds: readonly string[],
@@ -155,7 +151,12 @@ function findChokepointLocations(
   for (const candidate of locationNodes) {
     if (crucibleLocationIds.includes(candidate.id)) continue;
     if (candidate.isEntry && entryCount === 1) continue;
-    const reached = bfsSkippingNode(edges, situationId, candidate.id);
+    const reached = reachSkippingNode(
+      nodeIds,
+      links,
+      situationId,
+      candidate.id,
+    );
     if (
       crucibleLocationIds.some(
         (cId) => baselineReached.has(cId) && !reached.has(cId),
@@ -187,9 +188,20 @@ function pushCrucibleRouteFindings(
   nodeMap: Map<string, AdventureScenarioNode>,
   hard: string[],
 ): void {
+  const locIds = [...locAdj.keys()];
+  const locLinks: DirectedLink[] = [];
+  for (const [from, targets] of locAdj.entries()) {
+    for (const to of targets) locLinks.push({ from, to });
+  }
   for (const cId of crucibleLocationIds) {
     if (!baselineReached.has(cId)) continue;
-    if (countIndependentCrucibleRoutes(locAdj, sourceId, cId) < 2) {
+    const projected = projectToSkeleton({
+      nodeIds: locIds,
+      entryId: sourceId,
+      climaxId: cId,
+      links: locLinks,
+    });
+    if (!sourceId || independentRoutesIntoClimax(projected) < 2) {
       const title = nodeMap.get(cId)?.title ?? cId;
       hard.push(
         `Crucible location "${title}" relies on a single independent route; add an alternate route or second location opening "${title}".`,
@@ -213,6 +225,8 @@ function pushChokepointFindings(
 
 function checkCrucibleRedundancy(
   graph: AdventureScenarioGraph,
+  nodeIds: readonly string[],
+  links: readonly DirectedLink[],
   situationId: string | undefined,
   locationNodes: readonly AdventureScenarioNode[],
   entryLocationIds: readonly string[],
@@ -225,7 +239,7 @@ function checkCrucibleRedundancy(
   if (locationNodes.length < 3 || crucibleLocationIds.length === 0) {
     return { crucibleLocationIds, chokepointLocationIds: [] };
   }
-  const baselineReached = bfsSkippingNode(graph.edges, situationId, "");
+  const baselineReached = reachSkippingNode(nodeIds, links, situationId);
   const locAdj = buildLocationRouteAdjacency(
     graph,
     situationId,
@@ -241,7 +255,8 @@ function checkCrucibleRedundancy(
     hard,
   );
   const chokepointLocationIds = findChokepointLocations(
-    graph.edges,
+    nodeIds,
+    links,
     situationId,
     locationNodes,
     crucibleLocationIds,
@@ -346,6 +361,8 @@ export function analyzeScenarioGraph(
 ): ScenarioGraphAnalysis {
   const hard: string[] = [];
   const soft: string[] = [];
+  const nodeIds = graph.nodes.map((n) => n.id);
+  const links = toProgressionLinks(graph.edges);
   const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
   const situation = graph.nodes.find((n) => n.kind === "situation");
   if (!situation) hard.push("Scenario graph is missing a root situation node.");
@@ -377,8 +394,10 @@ export function analyzeScenarioGraph(
     );
   }
 
-  const visited = computeFixedPointReachability(
+  const { visited, keys, blockedTargets } = computeFixedPointReachability(
     graph,
+    nodeIds,
+    links,
     situation?.id,
     nodeMap,
     requiresByNode,
@@ -399,16 +418,21 @@ export function analyzeScenarioGraph(
   }
 
   const softlockCycles = collectSoftlockCycles(
-    graph,
+    nodeIds,
+    links,
     situation?.id,
     nodeMap,
     requiresByNode,
     visited,
+    keys,
+    blockedTargets,
     hard,
   );
   const { crucibleLocationIds, chokepointLocationIds } =
     checkCrucibleRedundancy(
       graph,
+      nodeIds,
+      links,
       situation?.id,
       locationNodes,
       entryLocationIds,
