@@ -3,9 +3,10 @@ import { seeded } from "../business-test-helpers";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
 import type { AdventurePlan } from "./adventure-plan";
 import { validateSkeleton } from "./adventure-skeleton";
-import { locationNodes } from "./adventure-skeleton-graph";
+import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
 import {
   buildFillCandidates,
+  fitPlanToClock,
   readFill,
   runFillStage,
 } from "./adventure-structure-fill";
@@ -159,6 +160,51 @@ describe("runFillStage", () => {
     expect(out.validBeforeRepair).toBe(false);
   });
 
+  it("puts the plan on the situation's deadline when the reply gives one", async () => {
+    const plan = candidates()[1]!;
+    const messages: string[] = [];
+    const out = await runFillStage(
+      input(async (_s, m) => {
+        messages.push(m);
+        return replyFor(plan, "B", { clock: { length: 3, unit: "dawns" } });
+      }),
+    );
+    expect(messages[0]).toContain(
+      "never change the deadline to match the plan",
+    );
+    expect(out.skeleton.clock).toEqual({ length: 3, unit: "dawns" });
+    // Same places and links, travel times fitted to the three dawns.
+    expect(out.skeleton.links.map((l) => [l.from, l.to])).toEqual(
+      plan.skeleton.links.map((l) => [l.from, l.to]),
+    );
+    const share = shortestRouteCost(out.skeleton)! / 3;
+    expect(share).toBeGreaterThanOrEqual(0.3);
+    expect(share).toBeLessThanOrEqual(0.8);
+    expect(validateSkeleton(out.skeleton, CAMPAIGN)).toEqual([]);
+    expect(out.validBeforeRepair).toBe(true);
+  });
+
+  it("keeps the code-built clock when the reply's clock is missing or unusable", async () => {
+    const plan = candidates()[1]!;
+    for (const clock of [
+      null,
+      [],
+      { length: 0, unit: "days" },
+      { length: -3, unit: "days" },
+      { length: "3", unit: "days" },
+      { length: 4 },
+      { length: 4, unit: "   " },
+      { length: 366, unit: "days" },
+      { length: 4, unit: "x".repeat(25) },
+    ]) {
+      const out = await runFillStage(
+        input(async () => replyFor(plan, "B", { clock })),
+      );
+      expect(out.skeleton.clock).toEqual(plan.skeleton.clock);
+      expect(out.skeleton.links).toEqual(plan.skeleton.links);
+    }
+  });
+
   it("falls back to the first plan with code wording when no reply can be read", async () => {
     const out = await runFillStage(input(async () => "not json"));
     expect(out).toMatchObject({ premiseText: false, retried: true });
@@ -248,5 +294,30 @@ describe("runFillStage", () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow();
+  });
+});
+
+describe("fitPlanToClock", () => {
+  const plan = () => buildFillCandidates(CAMPAIGN, seeded(4), 0)[0]!.skeleton;
+
+  it("scales travel times in half-unit steps to fit the clock", () => {
+    const fitted = fitPlanToClock(
+      plan(),
+      { length: 6, unit: "bells" },
+      CAMPAIGN,
+    )!;
+    expect(fitted.clock).toEqual({ length: 6, unit: "bells" });
+    for (const l of fitted.links) {
+      expect(l.cost! * 2).toBe(Math.round(l.cost! * 2));
+      expect(l.cost).toBeGreaterThanOrEqual(0.5);
+    }
+    expect(validateSkeleton(fitted, CAMPAIGN)).toEqual([]);
+  });
+
+  it("refuses a clock too short for the plan's routes", () => {
+    // Half a unit per link is the floor, so a one-unit clock cannot hold the route.
+    expect(fitPlanToClock(plan(), { length: 1, unit: "days" }, CAMPAIGN)).toBe(
+      undefined,
+    );
   });
 });

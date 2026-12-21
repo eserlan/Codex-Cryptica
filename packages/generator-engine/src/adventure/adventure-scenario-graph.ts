@@ -107,8 +107,10 @@ export interface AdventureScenarioGraph {
 
 /** "1 day", "1 watch", "3 hours": the travel cost as the canvas and prompts word it. */
 export function travelCostLabel(cost: number, unit: string): string {
-  const one = cost === 1 ? unit.replace(/(?<=(?:ch|sh|x|s))es$|s$/, "") : unit;
-  return `${cost} ${one}`;
+  const singular = unit.replace(/(?<=(?:ch|sh|x|s))es$|s$/, "");
+  if (cost === 0.5)
+    return `half ${/^(?:[aeiou]|hour)/i.test(singular) ? "an" : "a"} ${singular}`;
+  return `${cost} ${cost === 1 ? singular : unit}`;
 }
 
 export interface ScenarioGraphAnalysis {
