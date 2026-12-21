@@ -53,7 +53,6 @@ import {
 } from "./adventure/adventure-scenario-graph";
 import {
   type StageModelSettings,
-  type StructureMode,
   type StructureOutcome,
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
@@ -134,8 +133,8 @@ export interface AdventureStagedDeps {
   ) => Promise<string>;
   /** Model settings for the structure call only. Defaults to `STRUCTURE_STAGE_MODEL`. */
   structureModel?: StageModelSettings;
-  /** How the plan is made: the model designs it (default) or fills a code-built one (#6147). */
-  structureMode?: StructureMode;
+  /** The structure stage; injectable for tests. Defaults to `runStructureStage`. */
+  structureStage?: typeof runStructureStage;
   signal?: AbortSignal;
   rng?: Rng;
   /** Caller-supplied context (vault, naming, instructions) placed before every stage. */
@@ -173,11 +172,11 @@ export interface AdventureStagedStats {
 }
 
 export interface AdventureStructureStats {
-  /** "built" means code built the skeleton after the model's attempts failed. */
+  /** "built" means no reply could be used, so the plan keeps its code wording. */
   source: StructureOutcome["source"];
   shape: string;
+  /** The first structure reply picked a plan and gave all its wording. */
   validBeforeRepair: boolean;
-  repairCount: number;
   retried: boolean;
   /** The conclusions and objective were written for this premise by the model. */
   premiseText: boolean;
@@ -204,7 +203,6 @@ export function adventureStatsLog(stats: AdventureStagedStats) {
     structure: stats.structure && {
       source: stats.structure.source,
       shape: stats.structure.shape,
-      repairCount: stats.structure.repairCount,
     },
     consistency: stats.consistency,
   };
@@ -349,7 +347,6 @@ interface StructureInput {
   prefix: string;
   situation: Json;
   profile: AdventureScaleProfile;
-  locations: number;
   /** Places the situation's assets are at; a filled plan has at least this many. */
   assetPlaces: number;
   rng: Rng;
@@ -446,24 +443,22 @@ function withPlanPeople(
   return applyPlanToCast(placed, plan, slotNames(placed), names.people);
 }
 
-/** The structure stage: ask, repair, or build one in code; record what happened. */
+/** The structure stage: code builds the plan, the model words it; record what happened. */
 async function runStructure(
   deps: AdventureStagedDeps,
   run: StagedRunState,
   input: StructureInput,
 ): Promise<StructureOutcome> {
   const { stats, progress } = run;
-  const outcome = await runStructureStage({
+  const outcome = await (deps.structureStage ?? runStructureStage)({
     complete: deps.complete,
     system: input.prompt.systemInstruction,
     briefing: input.prompt.briefing,
     contextPrefix: input.prefix,
     situation: input.situation,
     profile: input.profile,
-    locations: input.locations,
     rng: input.rng,
     settings: deps.structureModel,
-    mode: deps.structureMode,
     minPlaces: input.assetPlaces,
     signal: deps.signal,
     onCall: (attempt) => {
@@ -479,7 +474,6 @@ async function runStructure(
     source: outcome.source,
     shape: outcome.skeleton.shape,
     validBeforeRepair: outcome.validBeforeRepair,
-    repairCount: outcome.repairs.length,
     retried: outcome.retried,
     premiseText: outcome.premiseText,
     score: skeletonScore(outcome.skeleton),
@@ -559,19 +553,12 @@ async function runStaged(
 
   const assets = assetsOf(contract);
   const assetPlaces = distinctNames(assets.map((a) => a.place)).length;
-  const wantedLocations = clampRange(
-    Math.max(scaleProfile.keyLocations.target, assetPlaces),
-    scaleProfile.keyLocations.min,
-    scaleProfile.keyLocations.max,
-  );
-
   // Structure before prose: places, links, clues and climax are fixed here.
   const { skeleton, plan } = await runStructure(deps, run, {
     prompt,
     prefix,
     situation: contract,
     profile: scaleProfile,
-    locations: wantedLocations,
     assetPlaces,
     rng,
   });

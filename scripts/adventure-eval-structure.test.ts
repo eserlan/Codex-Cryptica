@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdventureStructureStats } from "../packages/generator-engine/src/adventure-staged";
 import {
-  structureModeFrom,
   structureSettingsFrom,
   structureStageRows,
   withCallSettings,
@@ -10,10 +9,9 @@ import {
 const stats = (
   patch: Partial<AdventureStructureStats> = {},
 ): AdventureStructureStats => ({
-  source: "model",
+  source: "filled",
   shape: "heist",
   validBeforeRepair: true,
-  repairCount: 0,
   retried: false,
   premiseText: true,
   score: {
@@ -134,21 +132,7 @@ describe("structureSettingsFrom", () => {
   });
 });
 
-describe("structureModeFrom", () => {
-  it("keeps the engine default when the flag is not given", () => {
-    expect(structureModeFrom(undefined)).toBeUndefined();
-  });
-
-  it("accepts design and fill, and refuses anything else", () => {
-    expect(structureModeFrom("fill")).toBe("fill");
-    expect(structureModeFrom("design")).toBe("design");
-    expect(() => structureModeFrom("build")).toThrow(
-      "--structure-mode must be design or fill",
-    );
-  });
-});
-
-describe("structureStageRows in fill mode", () => {
+describe("structureStageRows by source", () => {
   it("adds a row for plans built in code and worded by the model", () => {
     const rows = structureStageRows([
       stats({ source: "filled" }),
@@ -158,9 +142,10 @@ describe("structureStageRows in fill mode", () => {
     expect(rows["structure: code-built fallback"]).toBe("50%");
   });
 
-  it("shows 0% when the model designed every plan", () => {
-    expect(
-      structureStageRows([stats()])["structure: code plan, model wording"],
-    ).toBe("0%");
+  it("shows 100% and no fallback when the model words every plan", () => {
+    const rows = structureStageRows([stats(), stats()]);
+    expect(rows["structure: code plan, model wording"]).toBe("100%");
+    expect(rows["structure: code-built fallback"]).toBe("0%");
+    expect(rows["structure: complete first reply"]).toBe("100%");
   });
 });

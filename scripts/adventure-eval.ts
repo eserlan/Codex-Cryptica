@@ -12,7 +12,6 @@
  *   bun scripts/adventure-eval.ts --scale short --runs 3
  *   ... --markdown report.md --json raw.json --concurrency 3
  *   ... --structure-model luna-fast --structure-effort medium   # structure call only
- *   ... --structure-mode fill   # code builds the plan, the model words it (#6147)
  *
  * The JSON keeps each run's structure replies, so changed skeleton rules can
  * be replayed against real model output without a new run (#6119).
@@ -40,7 +39,6 @@ import { AB_CASES, type ProxyComplete } from "./adventure-ab";
 import {
   structureStageRows,
   withCallSettings,
-  structureModeFrom,
   structureSettingsFrom,
   type StructureAwareComplete,
 } from "./adventure-eval-structure";
@@ -161,7 +159,6 @@ export function runLocal(c: EvalCase): EvalRun {
 /** Model settings for the structure call only; set from the command line. */
 let structureSettings: StageModelSettings | undefined;
 /** How the plan is made; set from the command line. */
-let structureMode: "design" | "fill" | undefined;
 
 async function generate(c: EvalCase, complete: ProxyComplete) {
   const run = emptyRun(c);
@@ -181,7 +178,6 @@ async function generate(c: EvalCase, complete: ProxyComplete) {
         run.stopProblems = s.stopProblems;
       },
       structureModel: structureSettings,
-      structureMode,
     });
     run.structureReplies = (
       complete as Partial<StructureAwareComplete>
@@ -377,7 +373,6 @@ function cliOptions() {
       json: { type: "string" },
       "structure-model": { type: "string" },
       "structure-effort": { type: "string" },
-      "structure-mode": { type: "string" },
     },
   }).values;
 }
@@ -440,7 +435,6 @@ async function main() {
     cli["structure-model"],
     cli["structure-effort"],
   );
-  structureMode = structureModeFrom(cli["structure-mode"]);
   const cases = evalCases(chosenScales(cli.scale), positive("runs", cli.runs));
   const runs = await runAll(cases, cli);
   await writeOutputs(runs, cli);

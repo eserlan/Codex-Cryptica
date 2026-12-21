@@ -3,8 +3,8 @@
  *
  * A skeleton names the places, how far apart they are (in clock units), what
  * the party can learn and where, when the story turns and where it ends. Code
- * checks it with `validateSkeleton` and fixes the repairable faults with
- * `repairSkeleton` (adventure-skeleton-repair.ts) before any text is written.
+ * builds it (adventure-graph-builder.ts) and checks it with `validateSkeleton`
+ * before any text is written.
  */
 
 import { z } from "zod";

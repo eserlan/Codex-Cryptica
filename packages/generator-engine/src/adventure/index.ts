@@ -5,7 +5,6 @@ export * from "./adventure-flow-layout";
 export * from "./adventure-scale";
 export * from "./adventure-shapes";
 export * from "./adventure-skeleton";
-export * from "./adventure-skeleton-repair";
 export * from "./adventure-scenario-graph";
 export * from "./adventure-scenario-types";
 export * from "./adventure-play-state";

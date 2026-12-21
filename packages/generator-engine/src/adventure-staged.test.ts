@@ -30,9 +30,13 @@ import {
 } from "./adventure/adventure-writing-rules";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
 import {
-  CLOCK_FROM_DEADLINE_RULE,
-  SIDE_TRIP_RULE,
+  STRUCTURE_STAGE_MODEL,
+  runStructureStage,
 } from "./adventure/adventure-structure-stage";
+import {
+  ensureFindBeat,
+  objectiveNeedsFind,
+} from "./adventure/adventure-find-target";
 import { travelCostLabel } from "./adventure/adventure-scenario-graph";
 import {
   buildAdventurePrompt,
@@ -346,12 +350,40 @@ const OPTIONS: AdventureGeneratorOptions = {
   tone: "Grim",
 };
 
+/**
+ * Most tests here keep one fixed plan, so their stage replies always fit it.
+ * This stand-in for the structure stage makes one call and uses the fake
+ * model's structure reply (SKELETON unless a test gives another) as the
+ * plan. Tests that pass `fill: true` run the real stage (#6147).
+ */
+const fixedStructure: typeof runStructureStage = async (input) => {
+  input.onCall?.(0);
+  const reply = await input.complete(
+    input.system,
+    `${input.contextPrefix}${input.briefing}\n\nSTRUCTURE STAGE: a fixed plan for tests\n\nEstablished so far (fixed):\n${JSON.stringify(input.situation, null, 2)}`,
+    input.settings ?? STRUCTURE_STAGE_MODEL,
+  );
+  const skeleton = SkeletonSchema.parse(JSON.parse(reply));
+  return {
+    skeleton: objectiveNeedsFind(input.situation)
+      ? ensureFindBeat(skeleton)
+      : skeleton,
+    source: "filled",
+    validBeforeRepair: true,
+    retried: false,
+    premiseText: true,
+  };
+};
+
 async function run(
   model = fakeModel(),
   options: AdventureGeneratorOptions = OPTIONS,
-  extra: {
+  {
+    fill,
+    ...extra
+  }: {
     signal?: AbortSignal;
-    structureMode?: "design" | "fill";
+    fill?: boolean;
     rng?: () => number;
   } = {},
 ) {
@@ -366,6 +398,7 @@ async function run(
       onProgress: (s) => progress.push(s),
       onStats: (s) => (stats = s),
       now: () => (clock += 250),
+      ...(fill ? {} : { structureStage: fixedStructure }),
       ...extra,
     },
   );
@@ -711,6 +744,7 @@ describe("generateAdventureStaged", () => {
       generateAdventureStaged(buildAdventurePrompt(OPTIONS), OPTIONS, {
         complete,
         signal: controller.signal,
+        structureStage: fixedStructure,
         onStats: () => (reported = true),
       }),
     ).rejects.toThrow();
@@ -1813,6 +1847,7 @@ describe("final consistency check", () => {
       generateAdventureStaged(buildAdventurePrompt(OPTIONS), OPTIONS, {
         complete,
         signal: controller.signal,
+        structureStage: fixedStructure,
         onStats: (s) => (stats = s),
       }),
     ).rejects.toThrow();
@@ -2034,69 +2069,18 @@ describe("adventure cover (#6072)", () => {
 
 describe("structure before prose (#6099)", () => {
   const nodes = SKELETON.nodes as Json[];
-  const bad = (patch: Json): Json => ({ ...SKELETON, ...patch });
   const structureStats = (stats?: AdventureStagedStats) => stats?.structure;
 
-  it("asks for the structure after the situation and offers the shape menu", async () => {
-    const { sent, stats } = await run();
-    expect(sent.map((s) => s.stage).slice(0, 3)).toEqual([1, 0, 2]);
-    const message = lastOf(sent, 0).message;
-    for (const id of ["clue-web", "hub-and-spokes", "siege", "heist"]) {
-      expect(message).toContain(`- ${id}:`);
-    }
-    expect(message).toMatch(/Suggested: [a-z-]+\./);
-    expect(message).toContain("The Tithe of Lantern Ford");
-    // The model is told about two-way links and what each shape's links need (#6119).
-    expect(message).toContain('"twoWay"');
-    expect(message).toContain("Links: a ring of two-way links");
-    expect(structureStats(stats)).toMatchObject({
-      source: "model",
-      shape: "hub-and-spokes",
-      validBeforeRepair: true,
-      repairCount: 0,
-      retried: false,
-      premiseText: true,
-    });
-    expect(structureStats(stats)!.score).toMatchObject({ shapeFit: true });
-    expect(structureStats(stats)!.score.choicePoints).toBeGreaterThan(0);
-  });
-
-  it("tells the structure stage that a deadline the situation states is the clock (#6149)", async () => {
-    const { sent } = await run();
-    const message = lastOf(sent, 0).message;
-    expect(message).toContain(CLOCK_FROM_DEADLINE_RULE);
-    expect(message).not.toContain(
-      "Use the clock's unit named in the situation",
-    );
-  });
-
-  it("asks for a side trip when the plan has four places or more, not at three (#6147)", async () => {
-    const short = lastOf((await run()).sent, 0).message;
-    expect(short).toMatch(/^- 4 places/m);
-    expect(short).toContain(SIDE_TRIP_RULE);
-    expect(short).toContain("a shape with more approaches");
-    const oneShot = lastOf(
-      (
-        await run(fakeModel(), {
-          ...OPTIONS,
-          scale: "One-Shot (Single Session)",
-        })
-      ).sent,
-      0,
-    ).message;
-    expect(oneShot).toMatch(/^- 3 places/m);
-    expect(oneShot).not.toContain(SIDE_TRIP_RULE);
-  });
-
   it("sends the structure model settings with that call only", async () => {
-    const { sent } = await run();
+    const { sent } = await run(fakeModel(), OPTIONS, { fill: true });
     expect(lastOf(sent, 0).settings).toEqual({
       reasoningEffort: "low",
       modelKeyOverride: "luna-fast",
     });
-    for (const stage of [1, 2, 3, 4]) {
-      expect(lastOf(sent, stage).settings).toBeUndefined();
-    }
+    // The writing stages keep the proxy defaults.
+    const writing = sent.filter((s) => s.stage !== 0);
+    expect(writing.map((s) => s.stage)).toEqual(expect.arrayContaining([1, 2]));
+    for (const s of writing) expect(s.settings).toBeUndefined();
   });
 
   it("uses the caller's structure model settings when given", async () => {
@@ -2109,96 +2093,10 @@ describe("structure before prose (#6099)", () => {
     expect(lastOf(model.sent, 0).settings).toEqual(settings);
   });
 
-  it("repairs a fixable skeleton without asking again", async () => {
-    const uncosted = bad({
-      links: (SKELETON.links as Json[]).map(({ cost: _cost, ...l }) => l),
-    });
-    const { result, stats, sent } = await run(fakeModel({ 0: [uncosted] }));
-    expect(result).not.toBeNull();
-    expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
-    expect(structureStats(stats)).toMatchObject({
-      source: "repaired",
-      validBeforeRepair: false,
-    });
-    expect(structureStats(stats)!.repairCount).toBeGreaterThan(0);
-    expect(stats!.repairedStages).toEqual([]);
-  });
-
-  it("asks once more, naming the problem, when repair cannot fix the skeleton", async () => {
-    const moved = bad({ climax: { at: "n2", objectiveNeeds: "x" } });
-    const { result, stats, sent } = await run(
-      fakeModel({ 0: [moved, SKELETON] }),
-    );
-    expect(result).not.toBeNull();
-    expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
-    expect(lastOf(sent, 0).message).toContain(
-      "the climax must be at the objective place",
-    );
-    expect(structureStats(stats)).toMatchObject({
-      source: "model",
-      retried: true,
-    });
-    expect(stats!.repairedStages).toEqual(["structure"]);
-  });
-
   const ONE_SHOT: AdventureGeneratorOptions = {
     ...OPTIONS,
     scale: "One-Shot (Single Session)",
   };
-
-  it("builds a skeleton in code when the model never gives a usable one", async () => {
-    // Three places at One-Shot, so the fixtures' slots fit whatever shape is drawn.
-    const { result, stats, sent } = await run(
-      fakeModel({ 0: ["not json", bad({ nodes: [] })] }),
-      ONE_SHOT,
-    );
-    expect(result).not.toBeNull();
-    expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
-    // The second reply could be read, so the built skeleton keeps its shape
-    // choice and its premise wording (#6119).
-    expect(structureStats(stats)).toMatchObject({
-      source: "built",
-      retried: true,
-      shape: "hub-and-spokes",
-      premiseText: true,
-    });
-    expect(stats!.outcome).toBe("staged");
-    expect(stats!.repairedStages).toContain("structure");
-  });
-
-  it("asks again when the model names a shape that is not on the menu", async () => {
-    const { result, stats, sent } = await run(
-      fakeModel({ 0: [bad({ shape: "mystery-box" }), SKELETON] }),
-    );
-    expect(result).not.toBeNull();
-    expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
-    expect(structureStats(stats)).toMatchObject({
-      source: "model",
-      retried: true,
-    });
-  });
-
-  it("builds a skeleton in code when the model keeps naming an unknown shape", async () => {
-    const { result, stats } = await run(
-      fakeModel({ 0: [bad({ shape: "mystery-box" }), bad({ shape: "x" })] }),
-      ONE_SHOT,
-    );
-    expect(result).not.toBeNull();
-    expect(structureStats(stats)!.source).toBe("built");
-  });
-
-  it("moves a place whose act is outside the scale instead of asking again", async () => {
-    const outOfScale = bad({
-      nodes: nodes.map((n, i) => (i === 1 ? { ...n, act: 4 } : n)),
-    });
-    const { result, stats, sent } = await run(
-      fakeModel({ 0: [outOfScale] }),
-      ONE_SHOT,
-    );
-    expect(result).not.toBeNull();
-    expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
-    expect(structureStats(stats)!.source).toBe("repaired");
-  });
 
   it("still builds a skeleton in code when the structure call fails", async () => {
     const model = fakeModel();
@@ -2209,6 +2107,7 @@ describe("structure before prose (#6099)", () => {
     const { result, stats } = await run(
       { complete, sent: model.sent },
       ONE_SHOT,
+      { fill: true },
     );
     expect(result).not.toBeNull();
     expect(structureStats(stats)!.source).toBe("built");
@@ -2236,7 +2135,7 @@ describe("structure before prose (#6099)", () => {
     const { result, stats, sent } = await run(
       fakeModel({ 0: [FILL_REPLY] }),
       ONE_SHOT,
-      { structureMode: "fill" },
+      { fill: true },
     );
     expect(result).not.toBeNull();
     expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
@@ -2249,7 +2148,6 @@ describe("structure before prose (#6099)", () => {
     expect(structureStats(stats)).toMatchObject({
       source: "filled",
       validBeforeRepair: true,
-      repairCount: 0,
       retried: false,
       premiseText: true,
     });
@@ -2289,7 +2187,7 @@ describe("structure before prose (#6099)", () => {
         });
       };
       const { sent } = await run({ complete, sent: model.sent }, ONE_SHOT, {
-        structureMode: "fill",
+        fill: true,
         rng: seeded(SEED),
       });
       // The stub's later stages do not fit every plan, so check the cast the
@@ -2317,7 +2215,7 @@ describe("structure before prose (#6099)", () => {
     const { result, stats, sent } = await run(
       fakeModel({ 0: ["not json", "still not json"] }),
       ONE_SHOT,
-      { structureMode: "fill" },
+      { fill: true },
     );
     expect(result).not.toBeNull();
     expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
@@ -2336,7 +2234,7 @@ describe("structure before prose (#6099)", () => {
     const { stats } = await run(
       fakeModel({ 0: [partial, FILL_REPLY] }),
       ONE_SHOT,
-      { structureMode: "fill" },
+      { fill: true },
     );
     expect(structureStats(stats)).toMatchObject({
       source: "filled",
@@ -2357,7 +2255,7 @@ describe("structure before prose (#6099)", () => {
     const { stats } = await run(
       fakeModel({ 0: [placeOnly, placeOnly] }),
       ONE_SHOT,
-      { structureMode: "fill" },
+      { fill: true },
     );
     expect(structureStats(stats)).toMatchObject({
       source: "filled",
@@ -2377,7 +2275,7 @@ describe("structure before prose (#6099)", () => {
     const { stats } = await run(
       fakeModel({ 0: [noWords, noWords] }),
       ONE_SHOT,
-      { structureMode: "fill" },
+      { fill: true },
     );
     expect(structureStats(stats)).toMatchObject({
       source: "built",
@@ -2405,22 +2303,6 @@ describe("structure before prose (#6099)", () => {
     ).rejects.toThrow();
     expect(reported).toBe(false);
     expect(model.sent.map((s) => s.stage)).toEqual([1, 0]);
-  });
-
-  it("asks again when the structure's links point back towards the entry", async () => {
-    const backwards = bad({
-      links: [
-        { from: "n2", to: "n1", cost: 1 },
-        { from: "n3", to: "n2", cost: 2 },
-        { from: "n3", to: "n1", cost: 3 },
-      ],
-    });
-    const { sent, stats } = await run(fakeModel({ 0: [backwards, SKELETON] }));
-    expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
-    expect(structureStats(stats)).toMatchObject({
-      source: "model",
-      retried: true,
-    });
   });
 
   it("retries Stage 2 naming the slot when a place is missing", async () => {
