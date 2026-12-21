@@ -1513,4 +1513,82 @@ describe("SoloAdventureSessionController cross-layer contract", () => {
     expect(unavailableController.playerView).toBeNull();
     await unavailableController.destroy();
   });
+
+  it("does not clobber a newly opened session when an older failUnavailablePackage() cleanup finishes late (#6151)", async () => {
+    const harness = makeHarness();
+    const seededA = await harness.seedSession({
+      vaultId: "vault-race-a",
+      sessionId: "sess-race-a",
+      title: "Broken Package Run",
+    });
+    const pinnedA = parseAdventureSession({
+      ...seededA,
+      packageProgress: {
+        sceneId: "scene-1",
+        revealedSecretIds: [],
+      },
+    });
+    expect((await harness.repository.save(pinnedA.revision, pinnedA)).ok).toBe(
+      true,
+    );
+    await harness.seedSession({
+      vaultId: "vault-race-b",
+      sessionId: "sess-race-b",
+      title: "Healthy Second Run",
+    });
+
+    const saveStore = new SoloAdventureSaveStore({
+      storage: createMemoryStorage(),
+      durableIndex: null,
+      repository: harness.repository,
+      isGuest: () => false,
+    });
+    saveStore.registerSoloVault("vault-race-a");
+    saveStore.registerSoloVault("vault-race-b");
+
+    const controller = harness.createController({ saveStore });
+    vi.spyOn(controller.manager, "loadSourcePackage").mockResolvedValue(null);
+
+    let releaseFirstClose!: () => void;
+    let firstCloseStarted!: () => void;
+    const firstCloseReady = new Promise<void>((resolve) => {
+      firstCloseStarted = resolve;
+    });
+    const origClose = controller.manager.close.bind(controller.manager);
+    let closeCalls = 0;
+    vi.spyOn(controller.manager, "close").mockImplementation(async () => {
+      closeCalls += 1;
+      if (closeCalls === 1) {
+        firstCloseStarted();
+        await new Promise<void>((resolve) => {
+          releaseFirstClose = resolve;
+        });
+        return;
+      }
+      return origClose();
+    });
+
+    const openA = controller.openSession("vault-race-a", "sess-race-a");
+    await firstCloseReady;
+
+    const openBResult = await controller.openSession(
+      "vault-race-b",
+      "sess-race-b",
+    );
+    expect(openBResult).toBe(true);
+    expect(controller.status).toBe("playing");
+    expect(controller.boundVaultId).toBe("vault-race-b");
+    expect(controller.session?.id).toBe("sess-race-b");
+
+    releaseFirstClose();
+    expect(await openA).toBe(false);
+
+    expect(controller.status).toBe("playing");
+    expect(controller.boundVaultId).toBe("vault-race-b");
+    expect(controller.session?.id).toBe("sess-race-b");
+    expect(controller.loadError).toBeNull();
+    expect(controller.playerView?.headerTitle).toBe("Healthy Second Run");
+
+    await controller.destroy();
+  });
 });

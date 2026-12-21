@@ -11,6 +11,7 @@ import type { SoloSessionIdentity } from "./solo-adventure-eligibility.js";
 export const SOLO_SAVE_INDEX_KEY = "codex_solo_adventure_library_v1";
 export const SOLO_LIBRARY_PAGE_SIZE = 20;
 export const SOLO_VAULT_ENTRY_LIMIT = 20;
+export const SOLO_LIBRARY_VAULT_PROBE_BUDGET = 25;
 const SOLO_DURABLE_INDEX_FILENAME = "solo-adventure-library.json";
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,160}$/;
@@ -73,6 +74,7 @@ export interface SoloAdventureSaveStoreDeps {
   createVault?: (name: string) => Promise<string>;
   hasVault?: (vaultId: string) => Promise<boolean>;
   isGuest?: () => boolean;
+  vaultProbeBudget?: number;
 }
 
 function createStrictLocalStorage(): StorageLike {
@@ -444,6 +446,7 @@ export class SoloAdventureSaveStore {
   private readonly createVault: (name: string) => Promise<string>;
   private readonly hasVault: (vaultId: string) => Promise<boolean>;
   private readonly isGuest: () => boolean;
+  private readonly vaultProbeBudget: number;
   private readonly inMemoryPendingVaults = new Map<string, string>();
 
   constructor(deps: SoloAdventureSaveStoreDeps = {}) {
@@ -457,6 +460,10 @@ export class SoloAdventureSaveStore {
       deps.createVault ?? ((name) => vaultRegistry.createVault(name));
     this.hasVault = deps.hasVault ?? defaultHasVault;
     this.isGuest = deps.isGuest ?? (() => sessionModeStore.isGuestMode);
+    this.vaultProbeBudget = Math.max(
+      1,
+      Math.floor(deps.vaultProbeBudget ?? SOLO_LIBRARY_VAULT_PROBE_BUDGET),
+    );
   }
 
   readIndex(): SoloSaveIndex {
@@ -733,11 +740,14 @@ export class SoloAdventureSaveStore {
     const collected: SoloSavedAdventureItem[] = [];
     let vaultIndex = Math.max(0, Math.floor(cursor.vaultIndex));
     let entryOffset = Math.max(0, Math.floor(cursor.entryOffset));
+    let probedVaults = 0;
 
     while (
       vaultIndex < orderedVaultIds.length &&
-      collected.length < pageLimit
+      collected.length < pageLimit &&
+      probedVaults < this.vaultProbeBudget
     ) {
+      probedVaults += 1;
       const remaining = Math.min(
         SOLO_VAULT_ENTRY_LIMIT,
         pageLimit - collected.length,

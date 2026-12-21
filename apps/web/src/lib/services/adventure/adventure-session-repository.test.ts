@@ -789,14 +789,23 @@ describe("AdventureSessionRepository.list with several active adventures", () =>
     }
   });
 
-  it("reads only the requested slice when list() is called with pagination options", async () => {
+  it("orders paginated list() chronologically and enumerates a vault once across pages until invalidated", async () => {
     const repository = new AdventureSessionRepository(
       async () => ({}) as FileSystemDirectoryHandle,
     );
     const readIds: string[] = [];
+    let enumerationCount = 0;
+    const files = new Map<string, string>([
+      ["s-01", "2026-01-01T00:00:01.000Z"],
+      ["s-02", "2026-01-01T00:00:05.000Z"],
+      ["s-03", "2026-01-01T00:00:02.000Z"],
+      ["s-04", "2026-01-01T00:00:04.000Z"],
+      ["s-05", "2026-01-01T00:00:03.000Z"],
+    ]);
     (repository as any).adventuresDirectory = vi.fn(async () => ({
       async *entries() {
-        for (const id of ["s-01", "s-02", "s-03", "s-04", "s-05"]) {
+        enumerationCount += 1;
+        for (const id of files.keys()) {
           yield [`${id}.json`, { kind: "file" }];
         }
         yield ["notes.txt", { kind: "file" }];
@@ -810,7 +819,7 @@ describe("AdventureSessionRepository.list with several active adventures", () =>
           id,
           title: `Session ${id}`,
           status: "active",
-          updatedAt: `2026-01-01T00:00:0${id.slice(-1)}.000Z`,
+          updatedAt: files.get(id)!,
           revision: 1,
           premise: "p",
         },
@@ -818,20 +827,148 @@ describe("AdventureSessionRepository.list with several active adventures", () =>
     });
 
     const page1 = await repository.list("vault-1", { offset: 0, limit: 2 });
-    expect(page1.entries.map((entry) => entry.id)).toEqual(["s-02", "s-01"]);
+    expect(page1.entries.map((entry) => entry.id)).toEqual(["s-02", "s-04"]);
+    expect(page1.effectiveActiveId).toBe("s-02");
     expect(page1.hasMore).toBe(true);
     expect(page1.nextOffset).toBe(2);
-    expect(readIds).toEqual(["s-01", "s-02"]);
+    expect(enumerationCount).toBe(1);
+    expect(readIds).toHaveLength(5);
 
     const page2 = await repository.list("vault-1", { offset: 2, limit: 2 });
-    expect(page2.entries.map((entry) => entry.id)).toEqual(["s-04", "s-03"]);
+    expect(page2.entries.map((entry) => entry.id)).toEqual(["s-05", "s-03"]);
     expect(page2.hasMore).toBe(true);
     expect(page2.nextOffset).toBe(4);
-    expect(readIds).toEqual(["s-01", "s-02", "s-03", "s-04"]);
+    expect(enumerationCount).toBe(1);
+    expect(readIds).toHaveLength(5);
 
     const page3 = await repository.list("vault-1", { offset: 4, limit: 2 });
-    expect(page3.entries.map((entry) => entry.id)).toEqual(["s-05"]);
+    expect(page3.entries.map((entry) => entry.id)).toEqual(["s-01"]);
     expect(page3.hasMore).toBe(false);
     expect(page3.nextOffset).toBe(5);
+    expect(enumerationCount).toBe(1);
+    expect(readIds).toHaveLength(5);
+
+    // Explicitly invalidating cache forces fresh enumeration on subsequent cached reads.
+    files.set("s-06", "2026-01-01T00:00:09.000Z");
+    repository.invalidateListCache("vault-1");
+    const refreshed = await repository.list("vault-1", {
+      offset: 0,
+      limit: 2,
+      useCache: true,
+    });
+    expect(refreshed.entries.map((entry) => entry.id)).toEqual([
+      "s-06",
+      "s-02",
+    ]);
+    expect(enumerationCount).toBe(2);
+  });
+
+  it("invalidates the cached summary list on save and delete", async () => {
+    const files = new Map<string, string>();
+    let enumerations = 0;
+    const adventuresDir = {
+      async getFileHandle(name: string, opts?: { create?: boolean }) {
+        if (!files.has(name) && !opts?.create) {
+          const err = new Error("NotFoundError");
+          err.name = "NotFoundError";
+          throw err;
+        }
+        return {
+          getFile: async () => ({ text: async () => files.get(name) ?? "" }),
+          createWritable: async () => {
+            let next = "";
+            return {
+              write: async (chunk: string) => {
+                next = chunk;
+              },
+              close: async () => {
+                files.set(name, next);
+              },
+              abort: async () => {},
+            };
+          },
+        };
+      },
+      async removeEntry(name: string) {
+        files.delete(name);
+      },
+      async *entries() {
+        enumerations += 1;
+        for (const name of files.keys()) yield [name, { kind: "file" }];
+      },
+    };
+    const root = {
+      getDirectoryHandle: async () => ({
+        getDirectoryHandle: async () => adventuresDir,
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    const repo = new AdventureSessionRepository(async () => root);
+    const s1 = {
+      ...initialSession({
+        vaultId: "vault-1",
+        title: "First",
+        premise: "Explore",
+        playerCharacter: {
+          kind: "provisional",
+          name: "Mara",
+          description: "Guide",
+        },
+        now: "2026-01-01T00:00:01.000Z",
+        idGenerator: () => "sess-1",
+      }),
+      status: "archived" as const,
+    };
+    expect((await repo.save(null, s1)).ok).toBe(true);
+    enumerations = 0;
+
+    const beforeSave = await repo.list("vault-1", {
+      offset: 0,
+      limit: 10,
+      useCache: true,
+    });
+    expect(beforeSave.entries.map((e) => e.id)).toEqual(["sess-1"]);
+    expect(enumerations).toBe(1);
+
+    const cachedRepeat = await repo.list("vault-1", {
+      offset: 0,
+      limit: 10,
+      useCache: true,
+    });
+    expect(cachedRepeat.entries.map((e) => e.id)).toEqual(["sess-1"]);
+    expect(enumerations).toBe(1);
+
+    const s2 = initialSession({
+      vaultId: "vault-1",
+      title: "Second",
+      premise: "Newer",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Guide",
+      },
+      now: "2026-01-01T00:00:05.000Z",
+      idGenerator: () => "sess-2",
+    });
+    expect((await repo.save(null, s2)).ok).toBe(true);
+    enumerations = 0;
+
+    const afterSave = await repo.list("vault-1", {
+      offset: 0,
+      limit: 10,
+      useCache: true,
+    });
+    expect(afterSave.entries.map((e) => e.id)).toEqual(["sess-2", "sess-1"]);
+    expect(enumerations).toBe(1);
+
+    expect((await repo.deleteArchived("vault-1", "sess-1", 0)).ok).toBe(true);
+    enumerations = 0;
+    const afterDelete = await repo.list("vault-1", {
+      offset: 0,
+      limit: 10,
+      useCache: true,
+    });
+    expect(afterDelete.entries.map((e) => e.id)).toEqual(["sess-2"]);
+    expect(enumerations).toBe(1);
   });
 });
