@@ -363,6 +363,7 @@
       <AdventureCanvasPlayHud
         clock={escalationClock}
         expansion={adventureExpansion}
+        returnFocusFallback={canvasExportElement}
       />
     {/snippet}
 

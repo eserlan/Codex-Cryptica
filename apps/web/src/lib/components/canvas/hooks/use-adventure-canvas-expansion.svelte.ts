@@ -351,14 +351,14 @@ export function useAdventureCanvasExpansion({
     useAI = true,
   ): Promise<boolean> {
     if (!canStartExpansion("next-act", useAI)) return false;
-    const next = findNextHorizonAct(logic.nodes);
+    const canvas = getCanvas();
+    const scenarioDoc = tryResolveScenarioDoc(canvas, currentScopeKey());
+    if (!scenarioDoc) return false;
+    const next = findNextHorizonAct(logic.nodes, scenarioDoc.climaxSetPieces);
     if (!next) {
       setScopedError("Every Act on this Canvas is already detailed.");
       return false;
     }
-    const canvas = getCanvas();
-    const scenarioDoc = tryResolveScenarioDoc(canvas, currentScopeKey());
-    if (!scenarioDoc) return false;
     return runExpansion(
       canvas,
       scenarioDoc,

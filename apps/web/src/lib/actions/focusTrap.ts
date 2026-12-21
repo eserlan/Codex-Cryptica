@@ -92,7 +92,7 @@ export function focusTrap(
     destroy() {
       destroyed = true;
       node.removeEventListener("keydown", handleKeydown);
-      if (triggerEl && isVisible(triggerEl)) {
+      if (triggerEl && triggerEl.isConnected && isVisible(triggerEl)) {
         triggerEl.focus();
       }
     },
