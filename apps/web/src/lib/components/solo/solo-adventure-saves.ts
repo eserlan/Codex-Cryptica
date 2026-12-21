@@ -915,8 +915,7 @@ export class SoloAdventureSaveStore {
     lastPlayed: SoloSaveIndex["lastPlayed"],
   ): Promise<SoloSavedAdventureItem[]> {
     try {
-      // Fresh read avoids missing cross-tab reactivations (e.g. resumeArchived in another tab).
-      const listed = await this.repository.list(vaultId);
+      const listed = await this.repository.list(vaultId, { useCache: true });
       const found: SoloSavedAdventureItem[] = [];
       for (const entry of listed.entries) {
         if (
@@ -948,6 +947,7 @@ export class SoloAdventureSaveStore {
 
   async findActiveAdventuresByPackageId(
     packageId: string,
+    options?: { shouldContinue?: () => boolean },
   ): Promise<SoloSavedAdventureItem[]> {
     if (this.isGuest() || !packageId.trim()) return [];
     const index = await this.readMergedIndex();
@@ -956,6 +956,9 @@ export class SoloAdventureSaveStore {
       : index.vaultIds;
     const matches: SoloSavedAdventureItem[] = [];
     for (const vaultId of orderedVaultIds) {
+      if (options?.shouldContinue && !options.shouldContinue()) {
+        return [];
+      }
       matches.push(
         ...(await this.collectVaultPackageMatches(
           vaultId,

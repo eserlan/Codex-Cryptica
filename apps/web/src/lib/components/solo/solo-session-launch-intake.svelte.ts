@@ -182,6 +182,10 @@ export async function prepareAndLaunchPackage(
   try {
     indexedMatches = await this.saveStore.findActiveAdventuresByPackageId(
       prevalidated.pkg.id,
+      {
+        shouldContinue: () =>
+          !this.isLaunchStale(options.request, options.launchToken),
+      },
     );
   } catch {
     if (this.isLaunchStale(options.request, options.launchToken)) return false;

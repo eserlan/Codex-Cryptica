@@ -191,9 +191,25 @@ export async function openSessionInternal(
   reloadToken?: number,
 ): Promise<boolean> {
   if (this.disposed || this.isGuestBlocked()) return false;
+  this.cancelledHandoffOpenRequest = null;
   if (this.matchesOpenedSession(vaultId, sessionId) && !this.manager.readOnly) {
-    this.status = "playing";
-    return true;
+    const request = ++this.openRequest;
+    const openedSession = this.manager.session;
+    const packageReady =
+      !(openedSession?.sourcePackage || openedSession?.packageProgress) ||
+      Boolean(this.sourcePackage);
+    if (packageReady) {
+      this.status = "playing";
+      return true;
+    }
+    this.status = "loading";
+    return finishOpenSession.call(
+      this,
+      vaultId,
+      sessionId,
+      request,
+      reloadToken,
+    );
   }
 
   const request = ++this.openRequest;

@@ -617,5 +617,49 @@ describe("SoloAdventure launch contract (#6112)", () => {
     ).toBe(true);
     expect(otherTab.controller.manager.readOnly).toBe(false);
     await otherTab.controller.destroy();
+
+    // Cancelling during package load then reopening the SAME session before that load settles keeps the session open
+    const fourth = createHarness(shared);
+    await fourth.controller.boot({
+      incomingLaunch: { kind: "published", packageId: "the-last-grind" },
+    });
+    let releaseFirstPkgLoad!: () => void;
+    let firstPkgLoadStarted!: () => void;
+    const firstPkgLoadReady = new Promise<void>((resolve) => {
+      firstPkgLoadStarted = resolve;
+    });
+    const origLoadPkg4 = fourth.controller.manager.loadSourcePackage.bind(
+      fourth.controller.manager,
+    );
+    vi.spyOn(
+      fourth.controller.manager,
+      "loadSourcePackage",
+    ).mockImplementationOnce(async () => {
+      firstPkgLoadStarted();
+      await new Promise<void>((resolve) => {
+        releaseFirstPkgLoad = resolve;
+      });
+      return origLoadPkg4();
+    });
+
+    const firstResume = fourth.controller.confirmHandoffResume();
+    await firstPkgLoadReady;
+    fourth.controller.dismissHandoff();
+
+    // Immediately reopen the SAME session before the cancelled loadSourcePackage() resolves
+    const reopenOk = await fourth.controller.openSession(
+      targetVaultId,
+      targetSessionId,
+    );
+    expect(reopenOk).toBe(true);
+    expect(fourth.controller.status).toBe("playing");
+    expect(fourth.controller.sourcePackage).not.toBeNull();
+
+    releaseFirstPkgLoad();
+    expect(await firstResume).toBe(false);
+    expect(fourth.controller.status).toBe("playing");
+    expect(fourth.controller.manager.session?.id).toBe(targetSessionId);
+    expect(fourth.controller.manager.readOnly).toBe(false);
+    await fourth.controller.destroy();
   });
 });
