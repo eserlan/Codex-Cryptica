@@ -72,4 +72,41 @@ describe("useAdventureNodeSelection with $state nodes (#6061)", () => {
     await expect(first).resolves.toBe(false);
     expect(dataOf(logic).playState).toBe("failed");
   });
+
+  it("writes the undone node back through onRestored", async () => {
+    const logic = makeStateLogic([Promise.resolve(false)]);
+    const onNodeSaved = vi.fn();
+    const onRestored = vi.fn(() => {
+      // The canvas record is rebuilt from the already-restored nodes.
+      expect(dataOf(logic).playState).toBeUndefined();
+    });
+    await useAdventureNodeSelection(logic, { onNodeSaved, onRestored }).save(
+      edit("resolved"),
+    );
+
+    expect(onRestored).toHaveBeenCalledTimes(1);
+    expect(onNodeSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not undo into another canvas opened before the save failed", async () => {
+    let fail!: (ok: boolean) => void;
+    const logic = makeStateLogic([
+      new Promise<boolean>((resolve) => (fail = resolve)),
+    ]);
+    let scope = "vault-a:gm:canvas-1";
+    const onRestored = vi.fn();
+    const result = useAdventureNodeSelection(logic, {
+      onNodeSaved: vi.fn(),
+      getScope: () => scope,
+      onRestored,
+    }).save(edit("resolved"));
+
+    // canvas-2 opens with a node that reuses the id and the same value.
+    scope = "vault-a:gm:canvas-2";
+    fail(false);
+
+    await expect(result).resolves.toBe(false);
+    expect(dataOf(logic).playState).toBe("resolved");
+    expect(onRestored).not.toHaveBeenCalled();
+  });
 });

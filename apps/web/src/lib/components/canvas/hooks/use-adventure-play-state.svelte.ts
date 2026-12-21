@@ -246,10 +246,23 @@ export function useAdventurePlayState({
     return true;
   }
 
+  /**
+   * Writes the live nodes, edges and synced scenario back into the shared
+   * canvas record, so an undone edit stays undone on reopen (#6061).
+   */
+  function restoreCanvasFromNodes(): boolean {
+    if (vault.isGuest) return false;
+    const canvas = getCanvas();
+    if (!canvas?.id) return false;
+    writeCanvas(canvas.id, vault.canvases[canvas.id] ?? canvas, logic.nodes);
+    return true;
+  }
+
   return {
     setNodePlayState,
     cycleNodePlayState,
     setNodeOutcomeNote,
     syncScenarioFromNodes,
+    restoreCanvasFromNodes,
   };
 }

@@ -238,6 +238,30 @@ describe("useAdventurePlayState", () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
+  it("restoreCanvasFromNodes writes live nodes into the shared record, not for guests", () => {
+    const { hook, logic, vault, canvasRegistry } = makeFixture({
+      withScenario: true,
+    });
+    logic.nodes = logic.nodes.map((n) =>
+      n.id === "node-npc-1"
+        ? { ...n, data: { ...n.data, playState: "failed" } }
+        : n,
+    );
+    expect(hook.restoreCanvasFromNodes()).toBe(true);
+    const stored = vault.canvases["canvas-1"]!.nodes.find(
+      (n) => n.id === "node-npc-1",
+    ) as { data?: Record<string, unknown> };
+    expect(stored.data?.playState).toBe("failed");
+    expect(canvasRegistry.canvases["canvas-1"]).toBe(
+      vault.canvases["canvas-1"],
+    );
+
+    const guest = makeFixture({ isGuest: true });
+    const before = guest.vault.canvases["canvas-1"];
+    expect(guest.hook.restoreCanvasFromNodes()).toBe(false);
+    expect(guest.vault.canvases["canvas-1"]).toBe(before);
+  });
+
   it("keeps pending saves apart when another canvas reuses the node id", async () => {
     const settle: Array<(ok: boolean) => void> = [];
     const { hook, logic, vault, canvas, setCanvas, notify } = makeFixture({

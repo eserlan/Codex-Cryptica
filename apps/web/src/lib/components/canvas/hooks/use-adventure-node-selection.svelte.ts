@@ -7,6 +7,10 @@ export function useAdventureNodeSelection(
   options: {
     /** Runs after an existing node is edited, before the immediate save. */
     onNodeSaved?: () => void;
+    /** Current Vault + canvas identity; a failed save undoes only in its own. */
+    getScope?: () => string;
+    /** Writes restored nodes back to the canvas record after an undo. */
+    onRestored?: () => void;
   } = {},
 ) {
   let selectedId = $state<string | null>(null);
@@ -52,8 +56,10 @@ export function useAdventureNodeSelection(
       logic.handleSaveAdventureNode(flowNode);
     } else {
       const nodeId = updatedNode.id;
-      const edit = (edits.get(nodeId) ?? 0) + 1;
-      edits.set(nodeId, edit);
+      const scope = options.getScope?.() ?? "";
+      const editKey = `${scope}\u0000${nodeId}`;
+      const edit = (edits.get(editKey) ?? 0) + 1;
+      edits.set(editKey, edit);
       const previous = logic.nodes.find((n) => n.id === nodeId)?.data;
       const applied = { ...(previous as any), ...updatedNode.data };
       logic.nodes = logic.nodes.map((n) =>
@@ -64,8 +70,16 @@ export function useAdventureNodeSelection(
         onNodeSaved();
         selectedId = null;
         return logic.saveNow().then((saved) => {
-          if (!saved && edits.get(nodeId) === edit) {
-            restore(nodeId, previous, applied, onNodeSaved);
+          const current =
+            edits.get(editKey) === edit &&
+            (options.getScope?.() ?? "") === scope;
+          if (!saved && current) {
+            restore(
+              nodeId,
+              previous,
+              applied,
+              options.onRestored ?? onNodeSaved,
+            );
           }
           return saved;
         });
@@ -77,13 +91,13 @@ export function useAdventureNodeSelection(
 
   /**
    * Undo a drawer edit whose save failed (#6061), unless the node was edited
-   * again since, then re-sync the scenario metadata from the restored node.
+   * again since, then write the restored node back to the canvas record.
    */
   function restore(
     nodeId: string,
     previous: unknown,
     applied: unknown,
-    resync: () => void,
+    writeBack: () => void,
   ) {
     const live = logic.nodes.find((n) => n.id === nodeId);
     // Compare values, not identity: node data may come back as a state proxy.
@@ -93,7 +107,7 @@ export function useAdventureNodeSelection(
     logic.nodes = logic.nodes.map((n) =>
       n.id === nodeId ? { ...n, data: previous as Record<string, unknown> } : n,
     );
-    resync();
+    writeBack();
   }
 
   return {
