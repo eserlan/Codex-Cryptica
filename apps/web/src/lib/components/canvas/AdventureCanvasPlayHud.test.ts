@@ -197,6 +197,39 @@ describe("AdventureCanvasPlayHud (#6028)", () => {
     expect(expansion.abort).not.toHaveBeenCalled();
   });
 
+  it("moves focus to a connected Escalation Clock control when expanding the final act removes the trigger (#6063)", async () => {
+    const clock = makeClock({ nextHorizonAct: 2 });
+    const rendered = render(AdventureCanvasPlayHud, {
+      props: { clock, expansion: makeExpansion() },
+    });
+    const expansion = makeExpansion({
+      expandNextAct: vi.fn(async () => {
+        await rendered.rerender({
+          clock: makeClock({ nextHorizonAct: null }),
+          expansion,
+        });
+        return true;
+      }),
+    });
+    await rendered.rerender({ clock, expansion });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Prep Next Act/ }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand Locally" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("adventure-next-act-popover")).toBeNull(),
+    );
+    expect(screen.queryByRole("button", { name: /Prep Next Act/ })).toBeNull();
+    expect(document.activeElement?.isConnected).toBe(true);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Advance Escalation Clock" }),
+    );
+  });
+
   it("leaves Escape to a modal on top, keeping the brief and any expansion", async () => {
     const expansion = makeExpansion({ isExpanding: true });
     render(AdventureCanvasPlayHud, {

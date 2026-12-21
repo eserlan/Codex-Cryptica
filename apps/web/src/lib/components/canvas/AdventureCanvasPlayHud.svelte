@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { ResolvedEscalationBeat } from "generator-engine/adventure/adventure-play-state";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import AdventureNextActPopover from "./AdventureNextActPopover.svelte";
@@ -37,6 +38,9 @@
 
   let isPrepOpen = $state(false);
   let prepTriggerEl = $state<HTMLButtonElement | null>(null);
+  let clockBackEl = $state<HTMLButtonElement | null>(null);
+  let clockForwardEl = $state<HTMLButtonElement | null>(null);
+  let hudEl = $state<HTMLDivElement | null>(null);
 
   const total = $derived(clock.escalationBeats.length);
   const step = $derived(clock.escalationStep);
@@ -54,25 +58,45 @@
     isPrepOpen = true;
   }
 
+  function restoreFocusAfterClose() {
+    if (prepTriggerEl?.isConnected) {
+      prepTriggerEl.focus();
+      return;
+    }
+    const fallback = [clockForwardEl, clockBackEl].find(
+      (el) => el?.isConnected && !el.disabled,
+    );
+    (fallback ?? (hudEl?.isConnected ? hudEl : null))?.focus();
+  }
+
   async function expandNextAct(partyChoices: string, useAI: boolean) {
     const act = nextAct;
     const ok = await expansion.expandNextAct(partyChoices, useAI);
     if (ok && act) {
       notificationStore.notify(`Act ${act} expanded on the Canvas.`, "success");
+      if (nextAct === null) {
+        isPrepOpen = false;
+        await tick();
+        restoreFocusAfterClose();
+      }
     }
     return ok;
   }
 
-  function closePrep() {
+  async function closePrep() {
     if (expansion.isExpanding) expansion.abort();
     else expansion.clearExpansionError();
     isPrepOpen = false;
+    await tick();
+    restoreFocusAfterClose();
   }
 </script>
 
 {#if isVisible}
   <div
-    class="max-w-xs space-y-2 rounded-xl border border-theme-text/75 bg-theme-surface/95 p-2 shadow-lg backdrop-blur-md"
+    bind:this={hudEl}
+    tabindex="-1"
+    class="max-w-xs space-y-2 rounded-xl border border-theme-text/75 bg-theme-surface/95 p-2 shadow-lg backdrop-blur-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
     data-testid="adventure-canvas-play-hud"
   >
     {#if showClock}
@@ -94,6 +118,7 @@
             Escalation {step}/{total}
           </span>
           <button
+            bind:this={clockBackEl}
             type="button"
             class={stepButtonClass}
             onclick={() => clock.setEscalationStep(step - 1)}
@@ -105,6 +130,7 @@
             ></span>
           </button>
           <button
+            bind:this={clockForwardEl}
             type="button"
             class={stepButtonClass}
             onclick={() => clock.setEscalationStep(step + 1)}
