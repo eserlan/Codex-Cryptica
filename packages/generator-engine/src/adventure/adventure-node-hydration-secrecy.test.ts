@@ -268,6 +268,9 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
       "> and lets it happen.",
       "> **Mood:** Wary.",
       "",
+      "> **Secret:** The priest took the key",
+      "and hid it below the chapel.",
+      "",
       "Public closing line.",
     ].join("\n");
     const { content, lore } = sanitizeHydratedContentAndLore(
@@ -280,6 +283,7 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
       "lets it happen",
       "harbour tithe",
       "abbot",
+      "hid it below the chapel",
     ]) {
       expect(content).not.toContain(secret);
       expect(lore).toContain(secret);

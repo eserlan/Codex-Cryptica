@@ -110,7 +110,12 @@ function continuesSecretBlock(secretLine: string, next: string): boolean {
   if (!next.trim()) return false;
   const secret = quoteShape(secretLine);
   const shape = quoteShape(next);
-  if (shape.depth !== secret.depth || !shape.body.trim()) return false;
+  if (!shape.body.trim()) return false;
+  // CommonMark permits paragraph continuation lines inside a blockquote to
+  // omit their `>` marker. Keep those lines with the secret until a blank line
+  // or a new block ends the quote paragraph.
+  const lazyQuoteContinuation = secret.depth > 0 && shape.depth === 0;
+  if (shape.depth !== secret.depth && !lazyQuoteContinuation) return false;
   if (/^\s*#{1,6}\s/.test(shape.body)) return false;
   if (
     leadingWhitespaceCount(shape.body) > leadingWhitespaceCount(secret.body)
