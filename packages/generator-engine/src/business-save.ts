@@ -11,6 +11,7 @@ import {
   type BusinessRelationship,
   type BusinessRelationshipLabel,
 } from "./business-state";
+import { businessGeneratorOutput } from "./business-output";
 
 export interface BusinessEntityDraft {
   type: "faction" | "character";
@@ -207,17 +208,27 @@ function hasSecretContent(secret: string): boolean {
     .some((line) => line.trim().length > 0);
 }
 
+/** Whether the page shows anything other than the generated output. */
+function differsFromGenerated(
+  doc: BusinessDocument,
+  shown: ShownBusinessText,
+): boolean {
+  const generated = businessGeneratorOutput(doc);
+  const sameLabels =
+    shown.labels === undefined ||
+    JSON.stringify([...shown.labels].sort()) ===
+      JSON.stringify([...generated.labels].sort());
+  return (
+    shown.title !== generated.title ||
+    shown.content !== generated.content ||
+    (shown.lore ?? "").trim() !== generated.lore.trim() ||
+    !sameLabels
+  );
+}
+
 /** The business entry's text: what the page shows, with secrets in lore. */
 function businessEntryText(doc: BusinessDocument, shown?: ShownBusinessText) {
-  const refined =
-    shown !== undefined &&
-    (shown.title !== doc.identity.name ||
-      shown.content !== renderBusinessContent(doc) ||
-      (shown.lore ?? "").trim() !== "" ||
-      (shown.labels !== undefined &&
-        JSON.stringify([
-          ...new Set([...DEFAULT_BUSINESS_LABELS, ...shown.labels]),
-        ]) !== JSON.stringify(DEFAULT_BUSINESS_LABELS)));
+  const refined = shown !== undefined && differsFromGenerated(doc, shown);
   const originalSecret = `## Secret\n${doc.secret}`;
   if (!refined) {
     return {

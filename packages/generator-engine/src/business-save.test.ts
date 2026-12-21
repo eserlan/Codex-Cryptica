@@ -4,6 +4,7 @@ import {
   buildBusinessImportDrafts,
 } from "./business-save";
 import { renderBusinessContent } from "./business-state";
+import { businessGeneratorOutput } from "./business-output";
 import { generateBusinessLocal } from "./business-local";
 import { seeded } from "./business-test-helpers";
 import type { BusinessDocument, BusinessRelationship } from "./business-state";
@@ -294,7 +295,7 @@ describe("buildBusinessImportDrafts with refined text (#5772)", () => {
       title: d.identity.name,
       content: renderBusinessContent(d),
       lore: "",
-      labels: ["business", "business-generator"],
+      labels: businessGeneratorOutput(d).labels,
     };
 
     const loreOnly = businessOf(
@@ -308,7 +309,7 @@ describe("buildBusinessImportDrafts with refined text (#5772)", () => {
     const labelsOnly = businessOf(
       buildBusinessImportDrafts(d, undefined, {
         ...original,
-        labels: ["business", "business-generator", "smithy"],
+        labels: [...original.labels, "smithy"],
       }),
     );
     expect(labelsOnly.labels).toContain("smithy");
@@ -327,12 +328,9 @@ describe("buildBusinessImportDrafts with refined text (#5772)", () => {
 
   it("saves the generated document when the shown text is unrefined", () => {
     const d = doc();
-    const shown = {
-      title: d.identity.name,
-      content: renderBusinessContent(d),
-      lore: "",
-      labels: ["business", "business-generator"],
-    };
+    // Exactly what the page shows before any refinement, genre label included.
+    const { title, content, lore, labels } = businessGeneratorOutput(d);
+    const shown = { title, content: content ?? "", lore, labels };
     expect(buildBusinessImportDrafts(d, undefined, shown)).toEqual(
       buildBusinessImportDrafts(d),
     );
