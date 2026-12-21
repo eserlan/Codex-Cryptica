@@ -396,10 +396,14 @@ export class AdventureSessionRepository {
       return null;
     }
     const entries = await this.readAllEntries(vaultId, directory);
-    this.vaultSummaryCache.set(vaultId, {
-      revision: readCrossTabVaultRevision(vaultId),
-      entries,
-    });
+    if (readCrossTabVaultRevision(vaultId) === currentRevision) {
+      this.vaultSummaryCache.set(vaultId, {
+        revision: currentRevision,
+        entries,
+      });
+    } else {
+      this.vaultSummaryCache.delete(vaultId);
+    }
     return entries;
   }
 

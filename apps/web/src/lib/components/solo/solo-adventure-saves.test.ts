@@ -870,5 +870,44 @@ describe("SoloAdventureSaveStore", () => {
     expect(reactivated.map((item) => item.entry.id)).toEqual([
       "sess-reactivated",
     ]);
+
+    // Also verify a concurrent cross-tab mutation DURING a scan does not poison the cache
+    const archivedAgain = await tabBRepo.save(1, {
+      ...archivedSession,
+      status: "archived",
+      revision: 2,
+      updatedAt: "2026-12-20T06:00:00.000Z",
+    });
+    expect(archivedAgain.ok).toBe(true);
+
+    let reactivatedDuringScan = false;
+    const origGetFileHandle = adventuresDir.getFileHandle.bind(adventuresDir);
+    adventuresDir.getFileHandle = async (name, opts) => {
+      const handle = await origGetFileHandle(name, opts);
+      if (name === "sess-reactivated.json" && !reactivatedDuringScan) {
+        reactivatedDuringScan = true;
+        const raw = await (await handle.getFile()).text();
+        // Tab B reactivates the session while Tab A has already read the archived bytes
+        await tabBRepo.save(2, {
+          ...archivedSession,
+          status: "active",
+          revision: 3,
+          updatedAt: "2026-12-20T07:00:00.000Z",
+        });
+        return {
+          ...handle,
+          getFile: async () => ({ text: async () => raw }),
+        };
+      }
+      return handle;
+    };
+
+    // First scan saw pre-mutation archived bytes, so it must NOT poison cache with post-mutation revision
+    await tabARepo.list("solo-cross-tab");
+    const afterMidScanMutation =
+      await store.findActiveAdventuresByPackageId("the-last-grind");
+    expect(afterMidScanMutation.map((item) => item.entry.id)).toEqual([
+      "sess-reactivated",
+    ]);
   });
 });

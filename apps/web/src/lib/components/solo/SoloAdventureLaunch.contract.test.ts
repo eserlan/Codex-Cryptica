@@ -661,5 +661,64 @@ describe("SoloAdventure launch contract (#6112)", () => {
     expect(fourth.controller.manager.session?.id).toBe(targetSessionId);
     expect(fourth.controller.manager.readOnly).toBe(false);
     await fourth.controller.destroy();
+
+    // Reopening the same session while cancelled-resume close() is in flight awaits cleanup and stays open
+    const fifth = createHarness(shared);
+    await fifth.controller.boot({
+      incomingLaunch: { kind: "published", packageId: "the-last-grind" },
+    });
+    let releaseClose!: () => void;
+    let closeStarted!: () => void;
+    const closeReady = new Promise<void>((resolve) => {
+      closeStarted = resolve;
+    });
+    const origClose5 = fifth.controller.manager.close.bind(
+      fifth.controller.manager,
+    );
+    vi.spyOn(fifth.controller.manager, "close").mockImplementationOnce(
+      async () => {
+        closeStarted();
+        await new Promise<void>((resolve) => {
+          releaseClose = resolve;
+        });
+        return origClose5();
+      },
+    );
+    let releasePkg5!: () => void;
+    let pkg5Started!: () => void;
+    const pkg5Ready = new Promise<void>((resolve) => {
+      pkg5Started = resolve;
+    });
+    const origLoadPkg5 = fifth.controller.manager.loadSourcePackage.bind(
+      fifth.controller.manager,
+    );
+    vi.spyOn(
+      fifth.controller.manager,
+      "loadSourcePackage",
+    ).mockImplementationOnce(async () => {
+      pkg5Started();
+      await new Promise<void>((resolve) => {
+        releasePkg5 = resolve;
+      });
+      return origLoadPkg5();
+    });
+
+    const resume5 = fifth.controller.confirmHandoffResume();
+    await pkg5Ready;
+    fifth.controller.dismissHandoff();
+    releasePkg5();
+    await closeReady;
+
+    const reopenDuringClose = fifth.controller.openSession(
+      targetVaultId,
+      targetSessionId,
+    );
+    releaseClose();
+    expect(await resume5).toBe(false);
+    expect(await reopenDuringClose).toBe(true);
+    expect(fifth.controller.status).toBe("playing");
+    expect(fifth.controller.manager.session?.id).toBe(targetSessionId);
+    expect(fifth.controller.manager.readOnly).toBe(false);
+    await fifth.controller.destroy();
   });
 });

@@ -192,6 +192,17 @@ export async function openSessionInternal(
 ): Promise<boolean> {
   if (this.disposed || this.isGuestBlocked()) return false;
   this.cancelledHandoffOpenRequest = null;
+  if (this.pendingResumeCleanup) {
+    const beforeCleanup = this.openRequest;
+    await this.pendingResumeCleanup;
+    if (
+      this.disposed ||
+      this.isGuestBlocked() ||
+      this.openRequest !== beforeCleanup
+    ) {
+      return false;
+    }
+  }
   if (this.matchesOpenedSession(vaultId, sessionId) && !this.manager.readOnly) {
     const request = ++this.openRequest;
     const openedSession = this.manager.session;

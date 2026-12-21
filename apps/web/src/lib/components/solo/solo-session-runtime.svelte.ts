@@ -155,6 +155,7 @@ export class SoloAdventureSessionController {
   switchAttempt = 0;
   launchRequest = 0;
   cancelledHandoffOpenRequest: number | null = null;
+  pendingResumeCleanup: Promise<void> | null = null;
   launchAbortController: AbortController | null = null;
   pendingOpening: {
     draftKey: string;

@@ -302,16 +302,26 @@ async function cleanupCancelledResume(
     return;
   }
   const cancelledReq = controller.cancelledHandoffOpenRequest;
-  await controller.manager.close().catch(() => {});
-  if (
-    controller.disposed ||
-    (cancelledReq !== null && controller.openRequest === cancelledReq)
-  ) {
-    controller.sourcePackage = null;
-    controller.boundVaultId = null;
-    controller.activeSessionKey = null;
-    if (!controller.disposed && controller.status === "playing") {
-      controller.status = "ready";
+  const cleanup = (async () => {
+    await controller.manager.close().catch(() => {});
+    if (
+      controller.disposed ||
+      (cancelledReq !== null && controller.openRequest === cancelledReq)
+    ) {
+      controller.sourcePackage = null;
+      controller.boundVaultId = null;
+      controller.activeSessionKey = null;
+      if (!controller.disposed && controller.status === "playing") {
+        controller.status = "ready";
+      }
+    }
+  })();
+  controller.pendingResumeCleanup = cleanup;
+  try {
+    await cleanup;
+  } finally {
+    if (controller.pendingResumeCleanup === cleanup) {
+      controller.pendingResumeCleanup = null;
     }
   }
 }
