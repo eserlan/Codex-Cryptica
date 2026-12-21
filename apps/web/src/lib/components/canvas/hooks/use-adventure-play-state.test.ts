@@ -60,14 +60,27 @@ function makeFixture(
   };
   const logic = { nodes, edges: [] };
   const notify = vi.fn();
+  let current: Canvas = canvas;
   const hook = useAdventurePlayState({
     vault,
     canvasRegistry,
     logic,
-    getCanvas: () => canvas,
+    getCanvas: () => current,
     notify,
   });
-  return { hook, vault, canvasRegistry, logic, notify, saveCanvas, canvas };
+  const setCanvas = (next: Canvas) => {
+    current = next;
+  };
+  return {
+    hook,
+    vault,
+    canvasRegistry,
+    logic,
+    notify,
+    saveCanvas,
+    canvas,
+    setCanvas,
+  };
 }
 
 const dataOf = (logic: { nodes: Node[] }, id: string) =>
@@ -222,6 +235,33 @@ describe("useAdventurePlayState", () => {
     await Promise.all([first, second]);
     // Not "resolved": that value never reached disk either.
     expect(dataOf(logic, "node-npc-1").playState).toBe("active");
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps pending saves apart when another canvas reuses the node id", async () => {
+    const settle: Array<(ok: boolean) => void> = [];
+    const { hook, logic, vault, canvas, setCanvas, notify } = makeFixture({
+      save: () => new Promise<boolean>((resolve) => settle.push(resolve)),
+    });
+    // Save A on canvas-1, still pending.
+    const a = hook.setNodePlayState("node-loc-1", "resolved");
+
+    // Switch to canvas-2, whose node shares the id but has its own state.
+    const other: Canvas = { ...canvas, id: "canvas-2", slug: "canvas-2" };
+    vault.canvases["canvas-2"] = other;
+    setCanvas(other);
+    logic.nodes = logic.nodes.map((n) =>
+      n.id === "node-loc-1"
+        ? { ...n, data: { ...n.data, playState: "failed" } }
+        : n,
+    );
+    const b = hook.setNodePlayState("node-loc-1", "active");
+
+    settle[0]!(true);
+    settle[1]!(false);
+    await Promise.all([a, b]);
+    // B rolls back to canvas-2's own value, not to A's "resolved".
+    expect(dataOf(logic, "node-loc-1").playState).toBe("failed");
     expect(notify).toHaveBeenCalledTimes(1);
   });
 

@@ -1,5 +1,6 @@
 import type { AdventureNode as AdventureNodeGraph } from "generator-engine";
 import type { CanvasLogic } from "./canvas-logic-type";
+import { isSameValue } from "./adventure-canvas-persistence";
 
 export function useAdventureNodeSelection(
   logic: CanvasLogic,
@@ -9,6 +10,8 @@ export function useAdventureNodeSelection(
   } = {},
 ) {
   let selectedId = $state<string | null>(null);
+  /** Drawer edits per node, so only the newest failed save is undone. */
+  const edits = new Map<string, number>();
 
   const selectedNode = $derived.by(() => {
     if (!selectedId) return null;
@@ -49,6 +52,8 @@ export function useAdventureNodeSelection(
       logic.handleSaveAdventureNode(flowNode);
     } else {
       const nodeId = updatedNode.id;
+      const edit = (edits.get(nodeId) ?? 0) + 1;
+      edits.set(nodeId, edit);
       const previous = logic.nodes.find((n) => n.id === nodeId)?.data;
       const applied = { ...(previous as any), ...updatedNode.data };
       logic.nodes = logic.nodes.map((n) =>
@@ -59,7 +64,9 @@ export function useAdventureNodeSelection(
         onNodeSaved();
         selectedId = null;
         return logic.saveNow().then((saved) => {
-          if (!saved) restore(nodeId, previous, applied, onNodeSaved);
+          if (!saved && edits.get(nodeId) === edit) {
+            restore(nodeId, previous, applied, onNodeSaved);
+          }
           return saved;
         });
       }
@@ -79,7 +86,10 @@ export function useAdventureNodeSelection(
     resync: () => void,
   ) {
     const live = logic.nodes.find((n) => n.id === nodeId);
-    if (!live || live.data !== applied || previous === undefined) return;
+    // Compare values, not identity: node data may come back as a state proxy.
+    if (!live || previous === undefined || !isSameValue(live.data, applied)) {
+      return;
+    }
     logic.nodes = logic.nodes.map((n) =>
       n.id === nodeId ? { ...n, data: previous as Record<string, unknown> } : n,
     );
