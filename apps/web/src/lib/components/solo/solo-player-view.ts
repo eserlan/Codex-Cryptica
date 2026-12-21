@@ -168,6 +168,59 @@ const SAFE_OOC_FAILED_MESSAGE = "Couldn't answer that question right now.";
 const SAFE_OOC_REDACTED_ANSWER = "I can't share hidden details about that.";
 const SAFE_TURN_REDACTED_NARRATION = "Some details from this scene are hidden.";
 const MIN_PACKAGE_PHRASE_LEN = 4;
+const MAX_PACKAGE_SCOPE_CACHE = 16;
+const MAX_SESSION_PROJECTION_CACHE = 8;
+const MAX_GUARD_SAFE_CACHE = 4096;
+
+const FAIL_CLOSED_GUARD: TextGuard = {
+  isSafe: () => false,
+  safeText: () => null,
+};
+
+const EMPTY_GUARD_SESSION = {
+  hiddenState: { secrets: [], gmThreads: [] },
+  turns: [],
+} as unknown as AdventureSession;
+
+interface StaticPackageCache {
+  normalizedPkg: AdventureJsonV1;
+  packageSecretTexts: Record<string, string>;
+  gmNotes: readonly string[];
+  scopePhrases: Map<string, readonly string[]>;
+  compiledGuards: Map<string, (text: string) => boolean>;
+}
+
+interface SessionProjectionCache {
+  sourcePackage: AdventureJsonV1 | null;
+  packageGuardKey: string;
+  revealedIdsKey: string;
+  hiddenDigest: string;
+  scenarioCollectionRef: AdventureSession["scenarioCollection"];
+  historicalAnchorRef: AdventureSession["historicalAnchor"];
+  guard: TextGuard;
+  turns: readonly CommittedAdventureTurn[];
+  projectedTranscript: SoloPlayerTurn[];
+  turnCorpusChunks: string[];
+  turnCorpusLower: string;
+}
+
+const packageGuardCaches = new WeakMap<AdventureJsonV1, StaticPackageCache>();
+const sessionProjectionCaches = new Map<string, SessionProjectionCache>();
+
+function setBoundedMapEntry<K, V>(
+  map: Map<K, V>,
+  key: K,
+  value: V,
+  maxSize: number,
+): void {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
 
 /** Fail-closed visibility check: missing or unknown values default to hidden. */
 function isExplicitlyPlayerVisible(value: unknown): value is "player-visible" {
@@ -226,65 +279,155 @@ function collectPackageGmNotes(pkg: AdventureJsonV1, out: Set<string>): void {
   }
 }
 
-function collectPackageGmOnlyPhrases(
-  pkg: AdventureJsonV1 | null | undefined,
-  session: AdventureSession,
-): { phrases: string[]; packageSecretTexts: Record<string, string> } {
-  if (!pkg) return { phrases: [], packageSecretTexts: {} };
+function getStaticPackageCache(pkg: AdventureJsonV1): StaticPackageCache {
+  const cached = packageGuardCaches.get(pkg);
+  if (cached) return cached;
   const normalizedPkg = normalizeSourcePackage(pkg);
   const packageSecretTexts = collectPackageSecretTexts(normalizedPkg);
+  const gmNoteSet = new Set<string>();
+  collectPackageGmNotes(normalizedPkg, gmNoteSet);
+  const created: StaticPackageCache = {
+    normalizedPkg,
+    packageSecretTexts,
+    gmNotes: [...gmNoteSet],
+    scopePhrases: new Map(),
+    compiledGuards: new Map(),
+  };
+  packageGuardCaches.set(pkg, created);
+  return created;
+}
+
+function sortedKey(values: Iterable<string>): string {
+  return [...values].sort().join("\0");
+}
+
+function getCachedScopePhrases(
+  cache: StaticPackageCache,
+  session: AdventureSession,
+): { scopeKey: string; basePhrases: readonly string[] } {
   const scope = authorisedPackageRevelationScope(session.packageProgress);
-  const revealedIds = authorisedRevealedSecretIds(
-    session,
-    undefined,
-    packageSecretTexts,
-  );
-  const revealedTexts = collectRevealedSecretTexts(
-    revealedIds,
-    session,
-    packageSecretTexts,
-  );
-  const phrases = new Set<string>();
-  for (const raw of adventureJsonGmOnlyText(normalizedPkg, scope)) {
+  const scopeKey = sortedKey(scope.revealedReadAloudSceneIds ?? []);
+  const cached = cache.scopePhrases.get(scopeKey);
+  if (cached) return { scopeKey, basePhrases: cached };
+  const phrases = new Set<string>(cache.gmNotes);
+  for (const raw of adventureJsonGmOnlyText(cache.normalizedPkg, scope)) {
     const norm = normalizePhrase(raw);
     if (norm) phrases.add(norm);
   }
-  collectPackageGmNotes(normalizedPkg, phrases);
-  for (const revealed of revealedTexts) {
-    phrases.delete(revealed);
+  const list = [...phrases];
+  setBoundedMapEntry(
+    cache.scopePhrases,
+    scopeKey,
+    list,
+    MAX_PACKAGE_SCOPE_CACHE,
+  );
+  return { scopeKey, basePhrases: list };
+}
+
+function getCachedPackageMatcher(
+  pkg: AdventureJsonV1 | null | undefined,
+  session: AdventureSession,
+): {
+  packageMatcher: ((text: string) => boolean) | null;
+  packageSecretTexts: Record<string, string>;
+  revealedIdsKey: string;
+  packageGuardKey: string;
+} {
+  if (!pkg) {
+    const revealedIds = authorisedRevealedSecretIds(session);
+    return {
+      packageMatcher: null,
+      packageSecretTexts: {},
+      revealedIdsKey: sortedKey(revealedIds),
+      packageGuardKey: "",
+    };
   }
-  return { phrases: [...phrases], packageSecretTexts };
+  const cache = getStaticPackageCache(pkg);
+  const { scopeKey, basePhrases } = getCachedScopePhrases(cache, session);
+  const revealedIds = authorisedRevealedSecretIds(
+    session,
+    undefined,
+    cache.packageSecretTexts,
+  );
+  const revealedIdsKey = sortedKey(revealedIds);
+  const revealedTexts = collectRevealedSecretTexts(
+    revealedIds,
+    session,
+    cache.packageSecretTexts,
+  );
+  const revealedTextsKey = sortedKey(revealedTexts);
+  const packageGuardKey = `${scopeKey}\x1f${revealedTextsKey}`;
+  const cachedMatcher = cache.compiledGuards.get(packageGuardKey);
+  if (cachedMatcher) {
+    return {
+      packageMatcher: cachedMatcher,
+      packageSecretTexts: cache.packageSecretTexts,
+      revealedIdsKey,
+      packageGuardKey,
+    };
+  }
+  const filteredPhrases =
+    revealedTexts.size > 0
+      ? basePhrases.filter((phrase) => !revealedTexts.has(phrase))
+      : basePhrases;
+  const compiled = createHiddenTextMatcher(EMPTY_GUARD_SESSION, {
+    extraHiddenTexts: filteredPhrases,
+  });
+  setBoundedMapEntry(
+    cache.compiledGuards,
+    packageGuardKey,
+    compiled,
+    MAX_PACKAGE_SCOPE_CACHE,
+  );
+  return {
+    packageMatcher: compiled,
+    packageSecretTexts: cache.packageSecretTexts,
+    revealedIdsKey,
+    packageGuardKey,
+  };
+}
+
+function buildHiddenSourcesDigest(session: AdventureSession): string {
+  const parts: string[] = [];
+  for (const secret of session.hiddenState.secrets) {
+    parts.push(`s:${secret.id}:${secret.status}:${secret.text}`);
+  }
+  for (const thread of session.hiddenState.gmThreads) {
+    parts.push(`t:${thread.id}:${thread.status}:${thread.text}`);
+  }
+  for (const commitment of session.causalCommitments ?? []) {
+    parts.push(`c:${commitment.id}:${commitment.summary}`);
+  }
+  for (const item of session.scenarioCollection?.items ?? []) {
+    parts.push(`sc:${item.id}:${item.revealedSecretIds.join(",")}`);
+  }
+  if (session.historicalAnchor) {
+    parts.push(`ha:${session.historicalAnchor.revealedFactIds.join(",")}`);
+  }
+  return parts.join("\x1e");
 }
 
 function requiresSourcePackage(session: AdventureSession): boolean {
   return Boolean(session.sourcePackage || session.packageProgress);
 }
 
-function buildTextGuard(
-  session: AdventureSession,
-  sourcePackage: AdventureJsonV1 | null | undefined,
+function createTextGuardFromMatchers(
+  packageMatcher: ((text: string) => boolean) | null,
+  sessionMatcher: (text: string) => boolean,
 ): TextGuard {
-  if (requiresSourcePackage(session) && !sourcePackage) {
-    return {
-      isSafe: () => false,
-      safeText: () => null,
-    };
-  }
-  const { phrases, packageSecretTexts } = collectPackageGmOnlyPhrases(
-    sourcePackage,
-    session,
-  );
-  const matchesHidden = createHiddenTextMatcher(session, {
-    extraHiddenTexts: phrases,
-    packageSecretTexts,
-  });
   const safeCache = new Map<string, boolean>();
   const isSafe = (value: string): boolean => {
     const trimmed = value.trim();
     if (!trimmed) return false;
     const cached = safeCache.get(trimmed);
     if (cached !== undefined) return cached;
-    const safe = !matchesHidden(trimmed);
+    const safe = !(
+      (packageMatcher ? packageMatcher(trimmed) : false) ||
+      sessionMatcher(trimmed)
+    );
+    if (safeCache.size >= MAX_GUARD_SAFE_CACHE) {
+      safeCache.clear();
+    }
     safeCache.set(trimmed, safe);
     return safe;
   };
@@ -295,6 +438,190 @@ function buildTextGuard(
       const trimmed = value.trim();
       return trimmed && isSafe(trimmed) ? trimmed : null;
     },
+  };
+}
+
+function countSharedTurnPrefix(
+  prev: readonly CommittedAdventureTurn[],
+  next: readonly CommittedAdventureTurn[],
+): number {
+  const limit = Math.min(prev.length, next.length);
+  let i = 0;
+  while (i < limit && prev[i] === next[i]) {
+    i += 1;
+  }
+  return i;
+}
+
+function buildTurnCorpusChunk(
+  turn: CommittedAdventureTurn,
+  guard: TextGuard,
+): string {
+  const parts: string[] = [];
+  const safeAction = guard.safeText(turn.playerAction);
+  if (safeAction) parts.push(safeAction);
+  const safeNarration = guard.safeText(turn.narration);
+  if (safeNarration) parts.push(safeNarration);
+  return parts.join("\n").toLowerCase();
+}
+
+function matchesCachedGuardInputs(
+  cached: SessionProjectionCache,
+  session: AdventureSession,
+  sourcePackage: AdventureJsonV1 | null,
+  packageGuardKey: string,
+  revealedIdsKey: string,
+  hiddenDigest: string,
+): boolean {
+  return (
+    cached.sourcePackage === sourcePackage &&
+    cached.packageGuardKey === packageGuardKey &&
+    cached.revealedIdsKey === revealedIdsKey &&
+    cached.hiddenDigest === hiddenDigest &&
+    cached.scenarioCollectionRef === session.scenarioCollection &&
+    cached.historicalAnchorRef === session.historicalAnchor
+  );
+}
+
+function extendCachedSessionProjection(
+  cached: SessionProjectionCache,
+  session: AdventureSession,
+): {
+  guard: TextGuard;
+  transcript: SoloPlayerTurn[];
+  turnCorpusLower: string;
+} {
+  const sharedLen = countSharedTurnPrefix(cached.turns, session.turns);
+  if (sharedLen === session.turns.length && sharedLen === cached.turns.length) {
+    return {
+      guard: cached.guard,
+      transcript: [...cached.projectedTranscript],
+      turnCorpusLower: cached.turnCorpusLower,
+    };
+  }
+  const addedTurns = session.turns.slice(sharedLen);
+  const addedTranscript = projectTranscript(addedTurns, cached.guard);
+  const addedChunks = addedTurns.map((turn) =>
+    buildTurnCorpusChunk(turn, cached.guard),
+  );
+  const projectedTranscript = [
+    ...cached.projectedTranscript.slice(0, sharedLen),
+    ...addedTranscript,
+  ];
+  const turnCorpusChunks = [
+    ...cached.turnCorpusChunks.slice(0, sharedLen),
+    ...addedChunks,
+  ];
+  const turnCorpusLower = joinIncrementalTurnCorpus(
+    cached.turnCorpusLower,
+    cached.turns.length,
+    sharedLen,
+    addedChunks,
+    turnCorpusChunks,
+  );
+  setBoundedMapEntry(
+    sessionProjectionCaches,
+    session.id,
+    {
+      ...cached,
+      turns: [...session.turns],
+      projectedTranscript,
+      turnCorpusChunks,
+      turnCorpusLower,
+    },
+    MAX_SESSION_PROJECTION_CACHE,
+  );
+  return {
+    guard: cached.guard,
+    transcript: [...projectedTranscript],
+    turnCorpusLower,
+  };
+}
+
+function joinIncrementalTurnCorpus(
+  prevCorpus: string,
+  prevTurnCount: number,
+  sharedLen: number,
+  addedChunks: readonly string[],
+  allChunks: readonly string[],
+): string {
+  if (sharedLen !== prevTurnCount) {
+    return allChunks.filter(Boolean).join("\n");
+  }
+  const addedText = addedChunks.filter(Boolean).join("\n");
+  if (prevCorpus && addedText) return `${prevCorpus}\n${addedText}`;
+  return prevCorpus || addedText;
+}
+
+function resolveSessionProjection(
+  session: AdventureSession,
+  sourcePackage: AdventureJsonV1 | null,
+): {
+  guard: TextGuard;
+  transcript: SoloPlayerTurn[];
+  turnCorpusLower: string;
+} {
+  if (requiresSourcePackage(session) && !sourcePackage) {
+    return {
+      guard: FAIL_CLOSED_GUARD,
+      transcript: projectTranscript(session.turns, FAIL_CLOSED_GUARD),
+      turnCorpusLower: "",
+    };
+  }
+  const {
+    packageMatcher,
+    packageSecretTexts,
+    revealedIdsKey,
+    packageGuardKey,
+  } = getCachedPackageMatcher(sourcePackage, session);
+  const hiddenDigest = buildHiddenSourcesDigest(session);
+  const cached = sessionProjectionCaches.get(session.id);
+
+  if (
+    cached &&
+    matchesCachedGuardInputs(
+      cached,
+      session,
+      sourcePackage,
+      packageGuardKey,
+      revealedIdsKey,
+      hiddenDigest,
+    )
+  ) {
+    return extendCachedSessionProjection(cached, session);
+  }
+
+  const sessionMatcher = createHiddenTextMatcher(session, {
+    packageSecretTexts,
+  });
+  const guard = createTextGuardFromMatchers(packageMatcher, sessionMatcher);
+  const projectedTranscript = projectTranscript(session.turns, guard);
+  const turnCorpusChunks = session.turns.map((turn) =>
+    buildTurnCorpusChunk(turn, guard),
+  );
+  const turnCorpusLower = turnCorpusChunks.filter(Boolean).join("\n");
+  setBoundedMapEntry(
+    sessionProjectionCaches,
+    session.id,
+    {
+      sourcePackage,
+      packageGuardKey,
+      revealedIdsKey,
+      hiddenDigest,
+      scenarioCollectionRef: session.scenarioCollection,
+      historicalAnchorRef: session.historicalAnchor,
+      guard,
+      turns: [...session.turns],
+      projectedTranscript,
+      turnCorpusChunks,
+      turnCorpusLower,
+    },
+    MAX_SESSION_PROJECTION_CACHE,
+  );
+  return {
+    guard,
+    transcript: [...projectedTranscript],
+    turnCorpusLower,
   };
 }
 
@@ -334,12 +661,11 @@ function collectVisibleStateTexts(
   ];
 }
 
-function collectRawCorpusValues(
+function collectNonTurnCorpusValues(
   session: AdventureSession,
   visibleFacts: readonly SoloPlayerFact[],
 ): unknown[] {
   return [
-    ...session.turns.flatMap((turn) => [turn.playerAction, turn.narration]),
     ...collectVisibleStateTexts(session.visibleState),
     ...visibleFacts.flatMap((fact) => [fact.name, fact.summary]),
     ...(session.oocExchanges ?? [])
@@ -349,15 +675,20 @@ function collectRawCorpusValues(
 }
 
 function buildCommittedCorpus(
+  turnCorpusLower: string,
   session: AdventureSession,
   visibleFacts: readonly SoloPlayerFact[],
   guard: TextGuard,
 ): string {
-  return collectRawCorpusValues(session, visibleFacts)
+  const nonTurnLower = collectNonTurnCorpusValues(session, visibleFacts)
     .map((value) => guard.safeText(value))
     .filter((safe): safe is string => safe !== null)
     .join("\n")
     .toLowerCase();
+  if (turnCorpusLower && nonTurnLower) {
+    return `${turnCorpusLower}\n${nonTurnLower}`;
+  }
+  return turnCorpusLower || nonTurnLower;
 }
 
 function projectProvisionalFacts(
@@ -998,12 +1329,20 @@ export function deriveSoloPlayerView(
   input: DeriveSoloPlayerViewInput,
 ): SoloPlayerView {
   const { session, sourcePackage = null, artworkReveals = null } = input;
-  const guard = buildTextGuard(session, sourcePackage);
+  const { guard, transcript, turnCorpusLower } = resolveSessionProjection(
+    session,
+    sourcePackage,
+  );
   const recap = buildAdventureRecap(session);
 
   const provisionalFacts = projectProvisionalFacts(session, guard);
   const visibleFactIds = new Set(provisionalFacts.map((fact) => fact.id));
-  const corpusLower = buildCommittedCorpus(session, provisionalFacts, guard);
+  const corpusLower = buildCommittedCorpus(
+    turnCorpusLower,
+    session,
+    provisionalFacts,
+    guard,
+  );
   const mentionsInCorpus = createTokenMatcher(corpusLower);
   const knownPeople = projectKnownPeople(
     session,
@@ -1049,7 +1388,7 @@ export function deriveSoloPlayerView(
         ? formatWorldElapsedMinutes(elapsedMinutes)
         : null,
     playerCharacter: projectPlayerCharacter(session.playerCharacter, guard),
-    transcript: projectTranscript(session.turns, guard),
+    transcript,
     oocExchanges: projectOocExchanges(session, guard),
     knownPeople,
     knownPlaces,

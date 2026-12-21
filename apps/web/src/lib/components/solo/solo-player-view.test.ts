@@ -1040,4 +1040,166 @@ describe("deriveSoloPlayerView (#6105)", () => {
     );
     expect(elapsedMs).toBeLessThan(500);
   });
+
+  it("caches compiled package guard and incrementally projects appended turns across repeated updates (#6151)", () => {
+    const base = makeEmergentSession();
+    let gmNotesReads = 0;
+    let initialTurnSuggestedReads = 0;
+
+    const initialTurns = Array.from({ length: 120 }, (_, i) => {
+      const turn = {
+        ...base.turns[0]!,
+        id: `turn-inc-${i}`,
+        sequence: i + 1,
+        playerAction: `Inspect dock ${i + 1}`,
+        narration: `Fog curls around dock ${i + 1}.`,
+      };
+      Object.defineProperty(turn, "suggestedActions", {
+        enumerable: true,
+        get() {
+          initialTurnSuggestedReads += 1;
+          return [`Check pier ${i + 1}`];
+        },
+      });
+      return turn;
+    });
+
+    const locations = Array.from({ length: 150 }, (_, i) => {
+      const rec: Record<string, unknown> = {
+        id: `loc-heavy-${i}`,
+        name: `Hidden Vault ${i}`,
+        visibility: "gm-only",
+      };
+      Object.defineProperty(rec, "gmNotes", {
+        enumerable: true,
+        get() {
+          gmNotesReads += 1;
+          return `GM-only vault code obsidian-cipher-${String(i).padStart(3, "0")}`;
+        },
+      });
+      return rec;
+    });
+
+    const revealableSecretText = "The sunken bell lies beneath North Pier.";
+    const pkg = {
+      schemaVersion: 1,
+      id: "pkg-inc-cache",
+      title: "Harbor Mist",
+      locations,
+      actors: [],
+      factions: [],
+      scenes: [],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [
+        {
+          id: "sec-bell",
+          text: revealableSecretText,
+          visibility: "gm-only",
+        },
+      ],
+      endings: [],
+    } as unknown as AdventureJsonV1;
+
+    let session: AdventureSession = {
+      ...base,
+      id: "sess-inc-cache-1",
+      packageProgress: {
+        sceneId: "scene-start",
+        revealedSecretIds: [],
+      },
+      turns: initialTurns,
+    };
+
+    const start = performance.now();
+    const firstView = deriveSoloPlayerView({ session, sourcePackage: pkg });
+    expect(firstView.transcript).toHaveLength(120);
+    expect(gmNotesReads).toBe(150);
+    expect(initialTurnSuggestedReads).toBe(120);
+
+    // 40 incremental turn updates must reuse both the compiled package guard
+    // and the projected historical turns without re-scanning old turns or gmNotes.
+    for (let step = 0; step < 40; step += 1) {
+      const seq = 121 + step;
+      session = {
+        ...session,
+        turns: [
+          ...session.turns,
+          {
+            ...base.turns[0]!,
+            id: `turn-appended-${step}`,
+            sequence: seq,
+            playerAction: `Follow lantern ${step}`,
+            narration:
+              step === 10
+                ? "Leaked GM-only vault code obsidian-cipher-042 in narration"
+                : step === 20
+                  ? revealableSecretText
+                  : `Calm tide on step ${step}.`,
+          },
+        ],
+      };
+      const view = deriveSoloPlayerView({ session, sourcePackage: pkg });
+      expect(view.transcript).toHaveLength(seq);
+      if (step === 10) {
+        expect(view.transcript[seq - 1]?.narration).toBe(
+          "Some details from this scene are hidden.",
+        );
+      }
+      if (step === 20) {
+        expect(view.transcript[seq - 1]?.narration).toBe(
+          "Some details from this scene are hidden.",
+        );
+      }
+    }
+    const elapsedMs = performance.now() - start;
+
+    expect(gmNotesReads).toBe(150);
+    expect(initialTurnSuggestedReads).toBe(120);
+    expect(elapsedMs).toBeLessThan(500);
+
+    // Revealing a package secret invalidates the guard and un-redacts authorized text.
+    const revealedSession: AdventureSession = {
+      ...session,
+      packageProgress: {
+        sceneId: "scene-start",
+        revealedSecretIds: ["sec-bell"],
+      },
+    };
+    const revealedView = deriveSoloPlayerView({
+      session: revealedSession,
+      sourcePackage: pkg,
+    });
+    expect(revealedView.transcript[140]?.narration).toBe(revealableSecretText);
+    expect(revealedView.transcript[130]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+    expect(gmNotesReads).toBe(150);
+
+    // Adding a new hidden session secret invalidates session guard without re-reading package gmNotes.
+    const tightenedSession: AdventureSession = {
+      ...revealedSession,
+      hiddenState: {
+        ...revealedSession.hiddenState,
+        secrets: [
+          ...revealedSession.hiddenState.secrets,
+          {
+            id: "sec-late",
+            text: "Calm tide on step 5",
+            status: "hidden",
+          },
+        ],
+      },
+    };
+    const tightenedView = deriveSoloPlayerView({
+      session: tightenedSession,
+      sourcePackage: pkg,
+    });
+    expect(tightenedView.transcript[125]?.narration).toBe(
+      "Some details from this scene are hidden.",
+    );
+    expect(gmNotesReads).toBe(150);
+  });
 });

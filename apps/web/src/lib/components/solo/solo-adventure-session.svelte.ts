@@ -1108,8 +1108,27 @@ export class SoloAdventureSessionController {
     return true;
   }
 
-  private async failUnavailablePackage(): Promise<false> {
+  private async failUnavailablePackage(
+    vaultId: string,
+    sessionId: string,
+    request: number,
+    reloadToken?: number,
+  ): Promise<false> {
+    if (
+      !this.isOpenCurrent(request, reloadToken) ||
+      !this.matchesOpenedSession(vaultId, sessionId)
+    ) {
+      return false;
+    }
+    const expectedKey = sessionKey(vaultId, sessionId);
     await this.manager.close().catch(() => {});
+    if (
+      !this.isOpenCurrent(request, reloadToken) ||
+      this.activeSessionKey !== expectedKey ||
+      this.boundVaultId !== vaultId
+    ) {
+      return false;
+    }
     this.sourcePackage = null;
     this.boundVaultId = null;
     this.activeSessionKey = null;
@@ -1135,7 +1154,12 @@ export class SoloAdventureSessionController {
     this.sourcePackage = pkg;
     const session = this.manager.session;
     if ((session?.sourcePackage || session?.packageProgress) && !pkg) {
-      return this.failUnavailablePackage();
+      return this.failUnavailablePackage(
+        vaultId,
+        sessionId,
+        request,
+        reloadToken,
+      );
     }
     return true;
   }
@@ -1150,7 +1174,12 @@ export class SoloAdventureSessionController {
       return this.failOpenSession();
     }
     if (this.manager.phase === "package-unavailable") {
-      return this.failUnavailablePackage();
+      return this.failUnavailablePackage(
+        vaultId,
+        sessionId,
+        request,
+        reloadToken,
+      );
     }
     if (
       !(await this.loadSourcePackageForOpen(

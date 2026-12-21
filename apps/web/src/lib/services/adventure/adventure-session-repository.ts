@@ -47,6 +47,7 @@ export interface AdventureArchiveEntry {
 export interface AdventureListOptions {
   limit?: number;
   offset?: number;
+  useCache?: boolean;
 }
 
 export interface AdventureListResult {
@@ -158,6 +159,10 @@ function extractPlayerVisibleResumeSummary(
 
 export class AdventureSessionRepository {
   private readonly writes = new Map<string, Promise<void>>();
+  private readonly vaultSummaryCache = new Map<
+    string,
+    AdventureArchiveEntry[]
+  >();
   private rootResolver: AdventureVaultRootResolver;
   private readonly idGenerator: IdGenerator;
   private readonly clock: Clock;
@@ -187,6 +192,15 @@ export class AdventureSessionRepository {
 
   setRootResolver(resolveVaultRoot: AdventureVaultRootResolver): void {
     this.rootResolver = resolveVaultRoot;
+    this.invalidateListCache();
+  }
+
+  invalidateListCache(vaultId?: string): void {
+    if (vaultId !== undefined) {
+      this.vaultSummaryCache.delete(vaultId);
+      return;
+    }
+    this.vaultSummaryCache.clear();
   }
 
   setApprovedPackageLookup(
@@ -315,44 +329,6 @@ export class AdventureSessionRepository {
     }
   }
 
-  private async collectJsonHandles(
-    directory: FileSystemDirectoryHandle,
-  ): Promise<Array<[string, FileSystemFileHandle]>> {
-    const handles: Array<[string, FileSystemFileHandle]> = [];
-    for await (const [name, handle] of (directory as any).entries()) {
-      if (name.endsWith(".json") && handle.kind === "file") {
-        handles.push([name, handle as FileSystemFileHandle]);
-      }
-    }
-    handles.sort((a, b) => a[0].localeCompare(b[0]));
-    return handles;
-  }
-
-  private async readPagedEntries(
-    vaultId: string,
-    directory: FileSystemDirectoryHandle,
-    options: AdventureListOptions,
-  ): Promise<{
-    entries: AdventureArchiveEntry[];
-    hasMore: boolean;
-    nextOffset: number;
-  }> {
-    const limit = Math.floor(options.limit!);
-    const offset = Math.max(0, Math.floor(options.offset ?? 0));
-    const handles = await this.collectJsonHandles(directory);
-    const slice = handles.slice(offset, offset + limit);
-    const entries: AdventureArchiveEntry[] = [];
-    for (const [name, handle] of slice) {
-      const entry = await this.readArchiveEntry(vaultId, name, handle);
-      if (entry) entries.push(entry);
-    }
-    return {
-      entries,
-      hasMore: offset + slice.length < handles.length,
-      nextOffset: offset + slice.length,
-    };
-  }
-
   private async readAllEntries(
     vaultId: string,
     directory: FileSystemDirectoryHandle,
@@ -362,49 +338,73 @@ export class AdventureSessionRepository {
       const entry = await this.readArchiveEntry(vaultId, name, handle);
       if (entry) entries.push(entry);
     }
+    entries.sort((a, b) =>
+      (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
+    );
     return entries;
+  }
+
+  private async resolveSortedSummaries(
+    vaultId: string,
+    allowCache: boolean,
+  ): Promise<AdventureArchiveEntry[] | null> {
+    if (allowCache) {
+      const cached = this.vaultSummaryCache.get(vaultId);
+      if (cached) return cached;
+    }
+    let directory: FileSystemDirectoryHandle;
+    try {
+      directory = await this.adventuresDirectory(vaultId);
+    } catch {
+      this.vaultSummaryCache.delete(vaultId);
+      return null;
+    }
+    const entries = await this.readAllEntries(vaultId, directory);
+    this.vaultSummaryCache.set(vaultId, entries);
+    return entries;
+  }
+
+  private findEffectiveActiveId(
+    sortedEntries: readonly AdventureArchiveEntry[],
+  ): string | null {
+    // Several adventures can be active at once; entries are sorted descending by updatedAt.
+    for (const entry of sortedEntries) {
+      if (entry.status === "active" && entry.updatedAt) {
+        return entry.id;
+      }
+    }
+    return null;
   }
 
   async list(
     vaultId: string,
     options?: AdventureListOptions,
   ): Promise<AdventureListResult> {
-    let directory: FileSystemDirectoryHandle;
-    try {
-      directory = await this.adventuresDirectory(vaultId);
-    } catch {
-      return {
-        effectiveActiveId: null,
-        entries: [],
-        ...(options?.limit !== undefined
-          ? { hasMore: false, nextOffset: 0 }
-          : {}),
-      };
-    }
     const hasLimit =
       typeof options?.limit === "number" &&
       Number.isFinite(options.limit) &&
       options.limit > 0;
-    const paged = hasLimit
-      ? await this.readPagedEntries(vaultId, directory, options!)
-      : null;
-    const entries = paged
-      ? paged.entries
-      : await this.readAllEntries(vaultId, directory);
-    const active = entries
-      .filter((entry) => entry.status === "active" && entry.updatedAt)
-      .sort((a, b) => b.updatedAt!.localeCompare(a.updatedAt!));
-    // Several adventures can be active at once; this is the most recently played.
-    const effectiveActiveId = active[0]?.id ?? null;
-    entries.sort((a, b) =>
-      (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
-    );
+    const offset = hasLimit ? Math.max(0, Math.floor(options?.offset ?? 0)) : 0;
+    const allowCache = (hasLimit && offset > 0) || options?.useCache === true;
+    const sorted = await this.resolveSortedSummaries(vaultId, allowCache);
+    if (!sorted) {
+      return {
+        effectiveActiveId: null,
+        entries: [],
+        ...(hasLimit ? { hasMore: false, nextOffset: 0 } : {}),
+      };
+    }
+    const effectiveActiveId = this.findEffectiveActiveId(sorted);
+    if (!hasLimit) {
+      return { effectiveActiveId, entries: [...sorted] };
+    }
+    const limit = Math.floor(options!.limit!);
+    const slice = sorted.slice(offset, offset + limit);
     return {
       effectiveActiveId,
-      entries,
-      ...(paged
-        ? { hasMore: paged.hasMore, nextOffset: paged.nextOffset }
-        : {}),
+      entries: slice,
+      hasMore: offset + slice.length < sorted.length,
+      nextOffset: offset + slice.length,
     };
   }
 
@@ -489,6 +489,7 @@ export class AdventureSessionRepository {
     try {
       await writable.write(JSON.stringify(session));
       await writable.close();
+      this.invalidateListCache(session.vaultId);
       emitOpfsMutation({
         type: "put",
         vaultId: session.vaultId,
@@ -708,6 +709,7 @@ export class AdventureSessionRepository {
     try {
       const directory = await this.adventuresDirectory(vaultId);
       await directory.removeEntry(`${sessionId}.json`);
+      this.invalidateListCache(vaultId);
       emitOpfsMutation({
         type: "delete",
         vaultId,

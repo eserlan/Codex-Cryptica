@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import {
   formatSoloLastPlayed,
   SOLO_LIBRARY_PAGE_SIZE,
+  SOLO_LIBRARY_VAULT_PROBE_BUDGET,
   SOLO_SAVE_INDEX_KEY,
   SOLO_VAULT_ENTRY_LIMIT,
   SoloAdventureSaveStore,
@@ -571,5 +573,140 @@ describe("SoloAdventureSaveStore", () => {
     ]);
     expect(page2.hasMore).toBe(false);
     expect(page2.nextCursor).toBeNull();
+  });
+
+  it("bounds empty-vault probes per page request for sparse libraries (#6148)", async () => {
+    const storage = createMemoryStorage();
+    const list = vi.fn(async (vaultId: string) => {
+      if (vaultId === "solo-empty-20") {
+        return {
+          effectiveActiveId: "sess-deep",
+          entries: [
+            {
+              id: "sess-deep",
+              title: "Deep Vault Adventure",
+              status: "active" as const,
+              updatedAt: "2026-12-20T06:00:00.000Z",
+              loadCondition: "normal" as const,
+            },
+          ],
+          hasMore: false,
+          nextOffset: 1,
+        };
+      }
+      return {
+        effectiveActiveId: null,
+        entries: [],
+        hasMore: false,
+        nextOffset: 0,
+      };
+    });
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository: { list, load: vi.fn() },
+      isGuest: () => false,
+    });
+    for (let i = 0; i < 80; i += 1) {
+      store.registerSoloVault(`solo-empty-${String(i).padStart(2, "0")}`);
+    }
+
+    const page1 = await store.listSavedAdventures();
+    expect(list).toHaveBeenCalledTimes(SOLO_LIBRARY_VAULT_PROBE_BUDGET);
+    expect(page1.items).toEqual([]);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).toEqual({
+      vaultIndex: SOLO_LIBRARY_VAULT_PROBE_BUDGET,
+      entryOffset: 0,
+    });
+
+    const page2 = await store.listSavedAdventures({ cursor: page1.nextCursor });
+    expect(list).toHaveBeenCalledTimes(SOLO_LIBRARY_VAULT_PROBE_BUDGET * 2);
+    expect(page2.items).toEqual([]);
+    expect(page2.hasMore).toBe(true);
+    expect(page2.nextCursor).toEqual({
+      vaultIndex: SOLO_LIBRARY_VAULT_PROBE_BUDGET * 2,
+      entryOffset: 0,
+    });
+
+    const page3 = await store.listSavedAdventures({ cursor: page2.nextCursor });
+    expect(list).toHaveBeenCalledTimes(SOLO_LIBRARY_VAULT_PROBE_BUDGET * 3);
+    expect(page3.items.map((item) => item.entry.id)).toEqual(["sess-deep"]);
+    expect(page3.hasMore).toBe(true);
+    expect(page3.nextCursor).toEqual({
+      vaultIndex: SOLO_LIBRARY_VAULT_PROBE_BUDGET * 3,
+      entryOffset: 0,
+    });
+
+    const page4 = await store.listSavedAdventures({ cursor: page3.nextCursor });
+    expect(list).toHaveBeenCalledTimes(80);
+    expect(page4.hasMore).toBe(false);
+    expect(page4.nextCursor).toBeNull();
+  });
+
+  it("paginates a large single vault chronologically with a single directory enumeration across pages (#6148)", async () => {
+    const storage = createMemoryStorage();
+    const files = new Map<string, string>();
+    for (let i = 0; i < 25; i += 1) {
+      // Deliberately invert filename order vs updatedAt so filename sorting would fail.
+      const id = `a-${String(25 - i).padStart(2, "0")}`;
+      const session = makeFixture(
+        "solo-chrono",
+        id,
+        `Chrono ${i + 1}`,
+        `2026-12-20T05:${String(i).padStart(2, "0")}:00.000Z`,
+      );
+      files.set(`${id}.json`, JSON.stringify(session));
+    }
+    let directoryEnumerations = 0;
+    const adventuresDir = {
+      async getFileHandle(name: string) {
+        if (!files.has(name)) {
+          throw new DOMException("missing", "NotFoundError");
+        }
+        return {
+          getFile: async () => ({ text: async () => files.get(name) ?? "" }),
+        };
+      },
+      async *entries() {
+        directoryEnumerations += 1;
+        for (const name of files.keys()) {
+          yield [name, { kind: "file" }];
+        }
+      },
+    };
+    const root = {
+      getDirectoryHandle: async () => ({
+        getDirectoryHandle: async () => adventuresDir,
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    const repository = new AdventureSessionRepository(async () => root);
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository,
+      isGuest: () => false,
+    });
+    store.registerSoloVault("solo-chrono");
+
+    const page1 = await store.listSavedAdventures();
+    expect(page1.items).toHaveLength(SOLO_LIBRARY_PAGE_SIZE);
+    expect(page1.items[0]?.entry.id).toBe("a-01");
+    expect(page1.items[19]?.entry.id).toBe("a-20");
+    expect(page1.hasMore).toBe(true);
+    expect(directoryEnumerations).toBe(1);
+
+    const page2 = await store.listSavedAdventures({ cursor: page1.nextCursor });
+    expect(page2.items.map((item) => item.entry.id)).toEqual([
+      "a-21",
+      "a-22",
+      "a-23",
+      "a-24",
+      "a-25",
+    ]);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.nextCursor).toBeNull();
+    expect(directoryEnumerations).toBe(1);
   });
 });
