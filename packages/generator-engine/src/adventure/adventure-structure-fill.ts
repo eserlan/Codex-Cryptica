@@ -122,6 +122,19 @@ function readClockRun(
   return { moves, ...(counted ? { steps } : {}) };
 }
 
+/** The reply's clock fields: the story's own count, and how it runs. */
+function readClockFields(json: Record<string, unknown>): {
+  clock?: PlanClock;
+  run: ReturnType<typeof readClockRun>;
+} {
+  const run = readClockRun(json);
+  // Travel never spends a count that only events move, so it can't set travel times.
+  const clock = run.moves === "events" ? undefined : readClock(json.clock);
+  if (!clock) return { run };
+  const unitLasts = readUnitLasts(json.clockUnitLasts, clock.unit);
+  return { run, clock: { ...clock, ...(unitLasts ? { unitLasts } : {}) } };
+}
+
 const MAX_ATTEMPTS = 2;
 
 /** Three whole plans with different shapes, in seeded order. */
@@ -289,7 +302,7 @@ export function readFill(
       ? ['"midpointAction" is empty, but this plan\'s midpoint is an action']
       : []),
   ];
-  const clockRun = readClockRun(json);
+  const { clock, run: clockRun } = readClockFields(json);
   const worded: Skeleton = {
     ...plan,
     clock: { ...plan.clock, ...clockRun },
@@ -324,18 +337,13 @@ export function readFill(
       text(factions[f.id]) ? { ...f, brief: text(factions[f.id]) } : f,
     ),
   };
-  // Travel never spends a count that only events move, so it can't set travel times.
-  const clock = clockRun.moves === "events" ? undefined : readClock(json.clock);
-  const unitLasts = clock && readUnitLasts(json.clockUnitLasts, clock.unit);
   return {
     plan: wordedPlan,
     skeleton: worded,
     problems,
     hasModelWording,
     hasPremiseWording,
-    ...(clock
-      ? { clock: { ...clock, ...(unitLasts ? { unitLasts } : {}) } }
-      : {}),
+    ...(clock ? { clock } : {}),
   };
 }
 
