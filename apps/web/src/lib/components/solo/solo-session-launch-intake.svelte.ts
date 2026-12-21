@@ -26,7 +26,7 @@ function cancelInFlightHandoffResume(
 ): void {
   controller.launchRequest += 1;
   if (controller.resumingHandoff) {
-    controller.openRequest += 1;
+    controller.cancelledHandoffOpenRequest = ++controller.openRequest;
     controller.resumingHandoff = false;
     if (controller.status === "loading") {
       controller.status = "ready";
@@ -282,6 +282,36 @@ export async function launchPremiseStarter(
   return this.runStartFlow(seed);
 }
 
+async function cleanupCancelledResume(
+  controller: SoloAdventureSessionController,
+  vaultId: string,
+  sessionId: string,
+): Promise<void> {
+  const ownsCancelledOpen =
+    controller.disposed ||
+    (controller.cancelledHandoffOpenRequest !== null &&
+      controller.openRequest === controller.cancelledHandoffOpenRequest);
+  if (
+    !ownsCancelledOpen ||
+    !controller.matchesOpenedSession(vaultId, sessionId)
+  ) {
+    return;
+  }
+  const cancelledReq = controller.cancelledHandoffOpenRequest;
+  await controller.manager.close().catch(() => {});
+  if (
+    controller.disposed ||
+    (cancelledReq !== null && controller.openRequest === cancelledReq)
+  ) {
+    controller.sourcePackage = null;
+    controller.boundVaultId = null;
+    controller.activeSessionKey = null;
+    if (!controller.disposed && controller.status === "playing") {
+      controller.status = "ready";
+    }
+  }
+}
+
 export async function confirmHandoffResume(
   this: SoloAdventureSessionController,
 ): Promise<boolean> {
@@ -291,6 +321,7 @@ export async function confirmHandoffResume(
   const prompt = this.handoffPrompt;
   if (!prompt) return false;
   const launchToken = ++this.launchRequest;
+  this.cancelledHandoffOpenRequest = null;
   this.resumingHandoff = true;
   this.handoffError = null;
   try {
@@ -299,21 +330,11 @@ export async function confirmHandoffResume(
       prompt.match.item.entry.id,
     );
     if (this.isLaunchStale(undefined, launchToken)) {
-      if (
-        ok &&
-        this.matchesOpenedSession(
-          prompt.match.item.vaultId,
-          prompt.match.item.entry.id,
-        )
-      ) {
-        await this.manager.close().catch(() => {});
-        this.sourcePackage = null;
-        this.boundVaultId = null;
-        this.activeSessionKey = null;
-        if (!this.disposed && this.status === "playing") {
-          this.status = "ready";
-        }
-      }
+      await cleanupCancelledResume(
+        this,
+        prompt.match.item.vaultId,
+        prompt.match.item.entry.id,
+      );
       return false;
     }
     if (!ok) {

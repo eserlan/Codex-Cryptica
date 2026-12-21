@@ -570,5 +570,52 @@ describe("SoloAdventure launch contract (#6112)", () => {
     expect(await resumePromise).toBe(false);
     expect(second.controller.status).toBe("ready");
     expect(second.controller.session).toBeNull();
+
+    // Cancelling during post-activation loadSourcePackage() also releases manager session & lease
+    const third = createHarness(shared);
+    await third.controller.boot({
+      incomingLaunch: { kind: "published", packageId: "the-last-grind" },
+    });
+    expect(third.controller.handoffPrompt?.match.item.entry.id).toBe(
+      targetSessionId,
+    );
+
+    let releasePkgLoad!: () => void;
+    let pkgLoadStarted!: () => void;
+    const pkgLoadReady = new Promise<void>((resolve) => {
+      pkgLoadStarted = resolve;
+    });
+    const origLoadPkg = third.controller.manager.loadSourcePackage.bind(
+      third.controller.manager,
+    );
+    vi.spyOn(
+      third.controller.manager,
+      "loadSourcePackage",
+    ).mockImplementationOnce(async () => {
+      pkgLoadStarted();
+      await new Promise<void>((resolve) => {
+        releasePkgLoad = resolve;
+      });
+      return origLoadPkg();
+    });
+
+    const lateCancelResume = third.controller.confirmHandoffResume();
+    await pkgLoadReady;
+    // Manager has already activated session and acquired lease here
+    expect(third.controller.manager.session?.id).toBe(targetSessionId);
+    third.controller.dismissHandoff();
+    releasePkgLoad();
+
+    expect(await lateCancelResume).toBe(false);
+    expect(third.controller.status).toBe("ready");
+    expect(third.controller.manager.session).toBeNull();
+
+    // Another tab can immediately acquire write control (lease was released)
+    const otherTab = createHarness(shared);
+    expect(
+      await otherTab.controller.openSession(targetVaultId, targetSessionId),
+    ).toBe(true);
+    expect(otherTab.controller.manager.readOnly).toBe(false);
+    await otherTab.controller.destroy();
   });
 });

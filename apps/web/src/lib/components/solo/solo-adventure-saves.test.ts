@@ -759,7 +759,7 @@ describe("SoloAdventureSaveStore", () => {
     expect(matches).toHaveLength(1);
     expect(matches[0]?.vaultId).toBe("solo-v-000");
     expect(matches[0]?.entry.id).toBe("sess-target");
-    expect(list).toHaveBeenCalledWith("solo-v-000", { useCache: true });
+    expect(list).toHaveBeenCalledWith("solo-v-000");
 
     const direct = await store.findSavedAdventureByIdentity({
       vaultId: "solo-v-000",
@@ -772,5 +772,74 @@ describe("SoloAdventureSaveStore", () => {
         sessionId: "sess-target",
       }),
     ).toBeNull();
+  });
+
+  it("detects cross-tab archived->active reactivation during findActiveAdventuresByPackageId (#6163)", async () => {
+    const storage = createMemoryStorage();
+    const files = new Map<string, string>();
+    const archivedSession = {
+      ...makeFixture(
+        "solo-cross-tab",
+        "sess-reactivated",
+        "Reactivated Run",
+        "2026-12-20T04:00:00.000Z",
+      ),
+      status: "archived" as const,
+      sourcePackage: {
+        formatVersion: "adventure-json/v1" as const,
+        packageId: "the-last-grind",
+        version: "1.0.0",
+        hash: "b".repeat(64),
+      },
+    };
+    files.set("sess-reactivated.json", JSON.stringify(archivedSession));
+    const adventuresDir = {
+      async getFileHandle(name: string) {
+        if (!files.has(name)) {
+          throw new DOMException("missing", "NotFoundError");
+        }
+        return {
+          getFile: async () => ({ text: async () => files.get(name) ?? "" }),
+        };
+      },
+      async *entries() {
+        for (const name of files.keys()) yield [name, { kind: "file" }];
+      },
+    };
+    const root = {
+      getDirectoryHandle: async () => ({
+        getDirectoryHandle: async () => adventuresDir,
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    const repository = new AdventureSessionRepository(async () => root);
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository,
+      isGuest: () => false,
+    });
+    store.registerSoloVault("solo-cross-tab");
+
+    await store.listSavedAdventures();
+    expect(
+      await store.findActiveAdventuresByPackageId("the-last-grind"),
+    ).toEqual([]);
+
+    files.set(
+      "sess-reactivated.json",
+      JSON.stringify({
+        ...archivedSession,
+        status: "active",
+        revision: 1,
+        updatedAt: "2026-12-20T05:00:00.000Z",
+      }),
+    );
+
+    const reactivated =
+      await store.findActiveAdventuresByPackageId("the-last-grind");
+    expect(reactivated.map((item) => item.entry.id)).toEqual([
+      "sess-reactivated",
+    ]);
   });
 });

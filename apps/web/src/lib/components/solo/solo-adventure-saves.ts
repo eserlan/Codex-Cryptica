@@ -915,7 +915,8 @@ export class SoloAdventureSaveStore {
     lastPlayed: SoloSaveIndex["lastPlayed"],
   ): Promise<SoloSavedAdventureItem[]> {
     try {
-      const listed = await this.repository.list(vaultId, { useCache: true });
+      // Fresh read avoids missing cross-tab reactivations (e.g. resumeArchived in another tab).
+      const listed = await this.repository.list(vaultId);
       const found: SoloSavedAdventureItem[] = [];
       for (const entry of listed.entries) {
         if (
