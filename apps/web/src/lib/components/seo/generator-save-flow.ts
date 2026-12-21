@@ -171,6 +171,14 @@ export async function saveGeneratorOutput(
       selectedNodeIds,
       mapImageDataUrl,
       status: data.status,
+      // Carries an accepted refinement into the overview note (#5773).
+      shown: {
+        title: data.title,
+        summary: data.summary,
+        content: data.content ?? "",
+        lore: data.lore,
+        labels: data.labels,
+      },
     });
     return commitBatchSave(
       drafts,

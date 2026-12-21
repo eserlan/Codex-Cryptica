@@ -56,6 +56,67 @@ export interface BuildPointCrawlSaveDraftsOptions {
   mapImageDataUrl?: string;
   /** Entity status to assign (defaults to "active"). */
   status?: "active" | "draft";
+  /**
+   * The text the page shows (#5773). When it differs from the generated
+   * crawl, an accepted refinement is on the page, so the overview note saves
+   * that text; the location entries stay as generated.
+   */
+  shown?: ShownPointCrawlText;
+}
+
+export interface ShownPointCrawlText {
+  title: string;
+  summary?: string;
+  content: string;
+  lore?: string;
+  labels?: readonly string[];
+}
+
+function pointCrawlLabels(crawl: PointCrawlNetwork): string[] {
+  return [
+    "point-crawl",
+    "point-crawl-generator",
+    crawl.scale.toLowerCase().replace(/\s+/g, "-"),
+    "imported-draft",
+  ];
+}
+
+/** Whether the page shows anything other than the generated crawl. */
+function isRefined(crawl: PointCrawlNetwork, shown: ShownPointCrawlText) {
+  const sorted = (labels: readonly string[]) =>
+    JSON.stringify([...labels].sort());
+  return (
+    shown.title !== crawl.title ||
+    (shown.summary ?? crawl.premise) !== crawl.premise ||
+    shown.content !== renderPointCrawlMarkdown(crawl) ||
+    (shown.lore ?? "").trim() !== renderPointCrawlGmSheet(crawl).trim() ||
+    (shown.labels !== undefined &&
+      sorted(shown.labels) !== sorted(pointCrawlLabels(crawl)))
+  );
+}
+
+/** The overview note's text: generated, or the refined text the page shows. */
+function overviewText(
+  crawl: PointCrawlNetwork,
+  filtered: PointCrawlNetwork,
+  shown: ShownPointCrawlText | undefined,
+) {
+  const generated = {
+    title: crawl.title,
+    summary: crawl.premise,
+    content: renderPointCrawlMarkdown(filtered),
+    lore: renderPointCrawlGmSheet(filtered),
+    labels: pointCrawlLabels(crawl),
+  };
+  if (!shown || !isRefined(crawl, shown)) return generated;
+  return {
+    title: shown.title,
+    summary: shown.summary ?? crawl.premise,
+    content: shown.content,
+    // An emptied GM sheet keeps the generated one, so GM material isn't lost.
+    lore: shown.lore?.trim() || generated.lore,
+    labels: [...new Set([...generated.labels, ...(shown.labels ?? [])])],
+  };
 }
 
 function buildLocationContent(node: PointCrawlNode): string {
@@ -100,6 +161,56 @@ function buildLocationLore(
   }
 
   return lines.join("\n").trim();
+}
+
+/** The crawl cut down to the selected locations and the routes between them. */
+function filterPointCrawl(
+  crawl: PointCrawlNetwork,
+  selectedSet: ReadonlySet<string>,
+  selectedNodes: PointCrawlNode[],
+  activeRoutes: PointCrawlRoute[],
+): PointCrawlNetwork {
+  return {
+    ...crawl,
+    pointCount: selectedNodes.length,
+    nodes: selectedNodes,
+    routes: activeRoutes,
+    adventurePlan: crawl.adventurePlan
+      ? {
+          ...crawl.adventurePlan,
+          discoveries: crawl.adventurePlan.discoveries
+            .filter((entry) => selectedSet.has(entry.nodeId))
+            .map((entry) => ({
+              ...entry,
+              enablesOutcomeIds: entry.enablesOutcomeIds.filter((id) =>
+                crawl.adventurePlan!.outcomes.some(
+                  (outcome) => outcome.id === id,
+                ),
+              ),
+            })),
+          outcomes: crawl.adventurePlan.outcomes.map((outcome) => ({
+            ...outcome,
+            requirementDiscoveryIds: outcome.requirementDiscoveryIds.filter(
+              (id) =>
+                crawl.adventurePlan!.discoveries.some(
+                  (entry) => entry.id === id && selectedSet.has(entry.nodeId),
+                ),
+            ),
+            requirementRouteIds: outcome.requirementRouteIds.filter((id) =>
+              activeRoutes.some((route) => route.id === id),
+            ),
+          })),
+          detourPayoffs: crawl.adventurePlan.detourPayoffs.filter((entry) =>
+            selectedSet.has(entry.nodeId),
+          ),
+          ...(crawl.adventurePlan.clock &&
+          crawl.adventurePlan.clock.startsAt !== "crawl-start" &&
+          !selectedSet.has(crawl.adventurePlan.clock.startsAt.nodeId)
+            ? { clock: undefined }
+            : {}),
+        }
+      : undefined,
+  };
 }
 
 export function buildPointCrawlSaveDrafts(
@@ -175,66 +286,26 @@ export function buildPointCrawlSaveDrafts(
     },
   );
 
-  let masterTitle = crawl.title.trim() || "Point Crawl Network";
+  const filteredCrawl = filterPointCrawl(
+    crawl,
+    selectedSet,
+    selectedNodes,
+    activeRoutes,
+  );
+  const overview = overviewText(crawl, filteredCrawl, options.shown);
+  let masterTitle = overview.title.trim() || "Point Crawl Network";
   if (usedTitles.has(masterTitle.toLowerCase())) {
     masterTitle = `${masterTitle} (Point Crawl Overview)`;
   }
-
-  const filteredCrawl: PointCrawlNetwork = {
-    ...crawl,
-    pointCount: selectedNodes.length,
-    nodes: selectedNodes,
-    routes: activeRoutes,
-    adventurePlan: crawl.adventurePlan
-      ? {
-          ...crawl.adventurePlan,
-          discoveries: crawl.adventurePlan.discoveries
-            .filter((entry) => selectedSet.has(entry.nodeId))
-            .map((entry) => ({
-              ...entry,
-              enablesOutcomeIds: entry.enablesOutcomeIds.filter((id) =>
-                crawl.adventurePlan!.outcomes.some(
-                  (outcome) => outcome.id === id,
-                ),
-              ),
-            })),
-          outcomes: crawl.adventurePlan.outcomes.map((outcome) => ({
-            ...outcome,
-            requirementDiscoveryIds: outcome.requirementDiscoveryIds.filter(
-              (id) =>
-                crawl.adventurePlan!.discoveries.some(
-                  (entry) => entry.id === id && selectedSet.has(entry.nodeId),
-                ),
-            ),
-            requirementRouteIds: outcome.requirementRouteIds.filter((id) =>
-              activeRoutes.some((route) => route.id === id),
-            ),
-          })),
-          detourPayoffs: crawl.adventurePlan.detourPayoffs.filter((entry) =>
-            selectedSet.has(entry.nodeId),
-          ),
-          ...(crawl.adventurePlan.clock &&
-          crawl.adventurePlan.clock.startsAt !== "crawl-start" &&
-          !selectedSet.has(crawl.adventurePlan.clock.startsAt.nodeId)
-            ? { clock: undefined }
-            : {}),
-        }
-      : undefined,
-  };
 
   const masterNoteDraft: PointCrawlBatchSaveDraft = {
     type: "note",
     kind: "point-crawl",
     title: masterTitle,
-    summary: crawl.premise,
-    content: renderPointCrawlMarkdown(filteredCrawl),
-    lore: renderPointCrawlGmSheet(filteredCrawl),
-    labels: [
-      "point-crawl",
-      "point-crawl-generator",
-      crawl.scale.toLowerCase().replace(/\s+/g, "-"),
-      "imported-draft",
-    ],
+    summary: overview.summary,
+    content: overview.content,
+    lore: overview.lore,
+    labels: overview.labels,
     status,
     relationships: locationDrafts.map((loc, idx) => ({
       title: loc.title,
