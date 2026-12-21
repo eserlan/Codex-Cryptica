@@ -105,6 +105,7 @@ Establish only:
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${NO_TRAVEL_TIMES_RULE};
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events;
 - "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere. ${OBSERVABLE_TURN_RULE};
+- "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody;
 ${assetGuidance}`,
     `{
   "title": "Evocative, specific title for this adventure.",
@@ -115,6 +116,7 @@ ${assetGuidance}`,
   "primaryObjective": "One clear objective with explicit success conditions and the pressure that makes inaction costly.",
   "hiddenTruth": "The GM-only underlying truth beneath the crisis.",
   "midpointTurn": "The irreversible escalation or reversal at the midpoint.",
+  "keyPeople": [{ "name": "", "part": "protect | persuade" }],
   "assets": [
     { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty" }
   ]

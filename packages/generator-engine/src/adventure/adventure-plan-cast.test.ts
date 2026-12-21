@@ -11,10 +11,13 @@ import {
   assetNames,
   castPeopleBlock,
   checkCastPeople,
+  keyPeopleOf,
   withFindPerson,
   withFixedNames,
+  withKeyPeople,
 } from "./adventure-plan-cast";
-import { locationNodes } from "./adventure-skeleton-graph";
+import { ADVENTURE_SCALE_PROFILES } from "./adventure-scale";
+import { entryNode, locationNodes } from "./adventure-skeleton-graph";
 
 const plan = (seed = 3): AdventurePlan =>
   buildAdventurePlan("campaign-arc", seeded(seed));
@@ -255,5 +258,86 @@ describe("assetNames", () => {
       ],
     };
     expect(withFixedNames(cast, "keyLocations", fixed)).toEqual(cast);
+  });
+});
+
+describe("key people the objective hangs on", () => {
+  const ILYRA = { name: "Ilyra Fen", part: "protect" as const };
+  const YSELD = { name: "Commander Yseld", part: "persuade" as const };
+
+  it("reads at most two named people and drops what it can't use", () => {
+    expect(
+      keyPeopleOf({
+        keyPeople: [
+          ILYRA,
+          { name: "the party", part: "protect" },
+          { name: "", part: "protect" },
+          { name: "Serev Durn", part: "defeat" },
+          { name: "ilyra fen", part: "persuade" },
+          YSELD,
+          { name: "Third Person", part: "protect" },
+        ],
+      }),
+    ).toEqual([ILYRA, YSELD]);
+    expect(keyPeopleOf({})).toEqual([]);
+    expect(keyPeopleOf({ keyPeople: "Ilyra" })).toEqual([]);
+  });
+
+  it("always gives both a slot, in a plan that is still valid", () => {
+    for (const scale of ["short-arc", "campaign-arc"] as const) {
+      const { max } = ADVENTURE_SCALE_PROFILES[scale].npcs;
+      for (let seed = 1; seed <= 40; seed++) {
+        const before = buildAdventurePlan(scale, seeded(seed));
+        const { plan: p, people } = withKeyPeople(before, [ILYRA, YSELD], max);
+        const at = (name: string) =>
+          p.npcs.find((q) => people.get(q.id) === name)?.home;
+        expect(at("Ilyra Fen")).toBe(entryNode(p.skeleton)!.id);
+        expect(at("Commander Yseld")).toBe(p.skeleton.climax.at);
+        expect(validateAdventurePlan(p, scale)).toEqual([]);
+      }
+    }
+  });
+
+  it("meets someone to protect where the objective's target is found", () => {
+    const p = plan();
+    const place = locationNodes(p.skeleton).find(
+      (n) => n.role !== "entry" && n.id !== p.skeleton.climax.at,
+    )!;
+    const marked = {
+      ...p,
+      skeleton: {
+        ...p.skeleton,
+        nodes: p.skeleton.nodes.map((n) =>
+          n.id === place.id
+            ? { ...n, purpose: `${FIND_PURPOSE_PREFIX} ${n.purpose}` }
+            : n,
+        ),
+      },
+    };
+    const { plan: q, people } = withKeyPeople(marked, [ILYRA], 6);
+    expect(q.npcs.find((n) => people.has(n.id))!.home).toBe(place.id);
+  });
+
+  it("tells the cast who they are and keeps them off an item holder's slot", () => {
+    const { plan: p, people } = withKeyPeople(plan(), [ILYRA, YSELD], 6);
+    const names = assetNames(
+      p,
+      [{ place: "The Vault", heldBy: "Bruni" }],
+      people,
+    );
+    expect([...names.people.values()]).toEqual(
+      expect.arrayContaining(["Ilyra Fen", "Commander Yseld", "Bruni"]),
+    );
+    const block = castPeopleBlock(p, names);
+    expect(block).toContain("whom the party must keep safe");
+    expect(block).toContain("whose decision the objective hangs on");
+    expect(block).toContain('is "Commander Yseld"');
+  });
+
+  it("leaves the plan alone when the objective hangs on nobody", () => {
+    const p = plan();
+    const out = withKeyPeople(p, [], 6);
+    expect(out.plan.npcs).toBe(p.npcs);
+    expect(out.people.size).toBe(0);
   });
 });
