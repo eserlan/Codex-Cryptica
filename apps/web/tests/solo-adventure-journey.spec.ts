@@ -429,6 +429,19 @@ async function submitSoloAction(page: Page, actionText: string): Promise<void> {
   await page.getByTestId("solo-composer-submit").click();
 }
 
+async function selectSoloMode(
+  page: Page,
+  mode: "play" | "ooc",
+  phone: boolean,
+): Promise<void> {
+  if (phone) {
+    await page.getByTestId("adventure-mobile-mode-trigger").click();
+    await page.getByTestId(`adventure-mobile-mode-${mode}`).click();
+    return;
+  }
+  await page.getByTestId(`solo-mode-${mode}`).click();
+}
+
 async function startNewSoloAdventure(
   page: Page,
   title: string,
@@ -500,7 +513,7 @@ test.describe("Solo Adventure Journey (#6113)", () => {
       const elapsedBeforeOoc = (
         await page.getByTestId("solo-elapsed-time").textContent()
       )?.trim();
-      await page.getByTestId("solo-mode-ooc").click();
+      await selectSoloMode(page, "ooc", viewport.name.startsWith("phone-"));
       await submitSoloAction(page, "What did Ferryman Orin hand me?");
       await expect(page.getByTestId("solo-ooc-exchange")).toBeVisible({
         timeout: 20_000,
@@ -551,7 +564,7 @@ test.describe("Solo Adventure Journey (#6113)", () => {
       await expect(sessionView).toContainText("Ferryman Orin");
       await assertNoCanary(sessionView, CANARY_GM_SECRET);
 
-      await page.getByTestId("solo-mode-play").click();
+      await selectSoloMode(page, "play", viewport.name.startsWith("phone-"));
       await submitSoloAction(page, "Ring the harbor bell");
       const completionPanel = page.getByTestId("solo-completion-panel");
       await expect(completionPanel).toBeVisible({ timeout: 20_000 });
