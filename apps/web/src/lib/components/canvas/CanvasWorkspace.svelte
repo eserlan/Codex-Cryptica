@@ -50,6 +50,7 @@
   import { useCanvasDossier } from "./hooks/use-canvas-dossier.svelte";
   import { useDelveRoomSelection } from "./hooks/use-delve-room-selection.svelte";
   import { useAdventureNodeSelection } from "./hooks/use-adventure-node-selection.svelte";
+  import { AdventureSaveCoordinator } from "./hooks/adventure-save-coordinator";
   import { useAdventureCanvasExpansion } from "./hooks/use-adventure-canvas-expansion.svelte";
   import { useAdventureNodeHydration } from "./hooks/use-adventure-node-hydration.svelte";
   import { useAdventurePlayState } from "./hooks/use-adventure-play-state.svelte";
@@ -103,15 +104,18 @@
   });
 
   const roomSelection = useDelveRoomSelection(logic);
+  // One owner for drawer and play-state undo per workspace (#6180).
+  const adventureSaves = new AdventureSaveCoordinator(() => adventureCanvasKey);
   const adventurePlayState = useAdventurePlayState({
     vault,
     canvasRegistry,
     logic,
     getCanvas: () => source.canvas,
+    saves: adventureSaves,
   });
   const adventureSelection = useAdventureNodeSelection(logic, {
     onNodeSaved: () => adventurePlayState.syncScenarioFromNodes(),
-    getScope: () => adventureCanvasKey,
+    saves: adventureSaves,
     onRestored: () => adventurePlayState.restoreCanvasFromNodes(),
   });
   const edgeEditor = useEdgeAttributeEditor(logic);
@@ -158,12 +162,14 @@
         adventureExpansion.abort();
         adventureHydration.abort();
         adventureSelection.close();
+        adventureSaves.invalidate();
       });
     }
   });
   onDestroy(() => {
     adventureExpansion.abort();
     adventureHydration.abort();
+    adventureSaves.invalidate();
   });
   const dossier = useCanvasDossier({
     logic,
