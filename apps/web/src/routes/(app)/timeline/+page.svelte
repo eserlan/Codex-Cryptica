@@ -190,6 +190,8 @@
                     class="group flex items-center gap-1.5 text-lg font-bold text-theme-text hover:text-theme-primary transition-colors"
                     onclick={() => (showYearPicker = !showYearPicker)}
                     title="Jump to year"
+                    aria-haspopup="dialog"
+                    aria-expanded={showYearPicker}
                   >
                     {timelineStore.calendarMonthView.title}
                     <span
