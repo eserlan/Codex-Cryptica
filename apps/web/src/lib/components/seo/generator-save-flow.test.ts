@@ -557,6 +557,34 @@ describe("generator save flows", () => {
     expect(staged).not.toContain("## Overview & Sensory Signature");
   });
 
+  it("saves an accepted business refinement, with its secret kept GM-only (#5772)", async () => {
+    const generated = businessOutput();
+    const canary = "CANARY the smith melts down stolen bells";
+    const refined: GeneratorOutput = {
+      ...generated,
+      title: "The Bell & Hammer",
+      content: `## Identity\nRefined forge text.\n\n## Secret\n${canary}`,
+      lore: "",
+    };
+    const store = vi.fn();
+    await saveGeneratorOutput(
+      refined,
+      getGeneratorDocumentLayout(refined),
+      "business",
+      { store, track: vi.fn(), countRelatedEntities: () => 0 },
+    );
+
+    const staged = JSON.parse(store.mock.calls[0][1]);
+    const business = staged.find((d: { type: string }) => d.type === "faction");
+    expect(business.title).toBe("The Bell & Hammer");
+    expect(business.content).toContain("Refined forge text.");
+    expect(business.content).not.toContain(canary);
+    expect(business.lore).toContain(canary);
+    expect(staged.some((d: { type: string }) => d.type === "character")).toBe(
+      true,
+    );
+  });
+
   it.each(["artifact", "world"])(
     "keeps magic-system GM secrets out of the saved Note content when model labels also include %s",
     async (extraLabel) => {
