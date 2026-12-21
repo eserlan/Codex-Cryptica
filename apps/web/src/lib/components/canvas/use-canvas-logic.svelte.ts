@@ -160,8 +160,11 @@ export function createCanvasLogic(
       lastModified: systemClock.now(),
     });
 
-    return vault
-      .saveCanvas(currentCanvasId, { explicitVaultId: currentVaultId })
+    // Promise.resolve: a sync throw or a non-promise result still settles.
+    return Promise.resolve()
+      .then(() =>
+        vault.saveCanvas(currentCanvasId, { explicitVaultId: currentVaultId }),
+      )
       .then(async (result) => {
         if (result === false) return false;
         await canvasRegistry.touch(currentCanvasId);
