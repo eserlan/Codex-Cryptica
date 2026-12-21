@@ -12,6 +12,7 @@
     hasMore = false,
     loadingMore = false,
     loadMoreError = null,
+    hasContinueCard = false,
     onResume,
     onExportBackup,
     onDismissMissingSave,
@@ -23,6 +24,8 @@
     hasMore?: boolean;
     loadingMore?: boolean;
     loadMoreError?: string | null;
+    /** True when the top Continue CTA already opens the last-played adventure. */
+    hasContinueCard?: boolean;
     onResume: (vaultId: string, sessionId: string) => void;
     onExportBackup: (vaultId: string, sessionId: string) => Promise<void>;
     onDismissMissingSave: () => void;
@@ -48,6 +51,17 @@
         ? "Try again"
         : "Show more adventures",
   );
+
+  function rowMetaLabel(isContinued: boolean, lastPlayed: string): string {
+    if (isContinued && lastPlayed) return `Current · ${lastPlayed}`;
+    return isContinued ? "Current" : lastPlayed;
+  }
+
+  function isContinuedRow(item: SoloSavedAdventureItem): boolean {
+    return (
+      hasContinueCard && item.isLastPlayed && item.entry.status !== "archived"
+    );
+  }
 
   function handleShowMore(): void {
     const hadHiddenLocal = hasHiddenLocal;
@@ -116,6 +130,8 @@
 {#snippet savedItemRow(item: SoloSavedAdventureItem)}
   {@const lastPlayed = formatSoloLastPlayed(item.entry.updatedAt)}
   {@const readable = item.entry.loadCondition !== "unreadable"}
+  {@const isContinued = isContinuedRow(item)}
+  {@const metaLabel = rowMetaLabel(isContinued, lastPlayed)}
   <li
     class="space-y-3 rounded-xl border border-theme-border bg-theme-surface p-4"
   >
@@ -124,8 +140,8 @@
         <h3 class="font-header text-base font-bold text-theme-text">
           {item.entry.title}
         </h3>
-        {#if lastPlayed}
-          <span class="text-xs text-theme-text">{lastPlayed}</span>
+        {#if metaLabel}
+          <span class="text-xs text-theme-text">{metaLabel}</span>
         {/if}
       </div>
       {#if item.entry.lastLocation}
@@ -150,14 +166,16 @@
 
     <div class="flex flex-wrap gap-2">
       {#if readable}
-        <button
-          type="button"
-          class="inline-flex min-h-11 items-center justify-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-          data-testid="solo-resume-{item.entry.id}"
-          onclick={() => onResume(item.vaultId, item.entry.id)}
-        >
-          {item.entry.status === "archived" ? "Open record" : "Resume"}
-        </button>
+        {#if !isContinued}
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center justify-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+            data-testid="solo-resume-{item.entry.id}"
+            onclick={() => onResume(item.vaultId, item.entry.id)}
+          >
+            {item.entry.status === "archived" ? "Open record" : "Resume"}
+          </button>
+        {/if}
         <button
           type="button"
           class="inline-flex min-h-11 items-center justify-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
