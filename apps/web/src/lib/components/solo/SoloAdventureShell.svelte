@@ -191,13 +191,15 @@
 
 {#snippet activeShell()}
   <header
-    class="flex shrink-0 items-center gap-3 border-b border-theme-border bg-theme-surface px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:px-4"
+    class="flex shrink-0 items-center gap-2 border-b border-theme-border bg-theme-surface px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:gap-3 sm:px-4"
     data-testid="solo-active-header"
   >
     <button
       type="button"
-      class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-3 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
+      class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-2.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed sm:px-3"
       data-testid="solo-exit-to-library"
+      aria-label="Solo library"
+      title="Solo library"
       disabled={exiting}
       onclick={() => void handleExitToLibrary()}
     >
@@ -205,7 +207,7 @@
         aria-hidden="true"
         class="icon-[lucide--arrow-left] h-4 w-4 shrink-0"
       ></span>
-      <span>Solo library</span>
+      <span class="hidden sm:inline">Solo library</span>
     </button>
     <h1
       class="font-header min-w-0 flex-1 truncate text-base font-bold text-theme-text sm:text-lg"

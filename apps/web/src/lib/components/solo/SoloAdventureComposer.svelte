@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { MAX_TEXT_CHARS } from "@codex/adventure-engine";
+  import AdventureMobileModeMenu from "#lib/components/oracle/adventure/AdventureMobileModeMenu.svelte";
+  import AdventurePendingGenerationRow from "#lib/components/oracle/adventure/AdventurePendingGenerationRow.svelte";
   import {
     buildSoloRecoveryHandlers,
     type SoloAdventureSessionController,
@@ -34,11 +36,13 @@
   const manager = $derived(controller.manager);
   const isOocMode = $derived(manager.composerMode === "ooc");
   const activeDraft = $derived(isOocMode ? manager.oocDraft : manager.draft);
+  const generating = $derived(
+    manager.phase === "generating" || Boolean(manager.oocGenerating),
+  );
   const busy = $derived(
     controller.reloading ||
       controller.completionMutationPending ||
-      manager.phase === "generating" ||
-      Boolean(manager.oocGenerating) ||
+      generating ||
       Boolean(manager.rollMutationPending),
   );
   const awaitingOpening = $derived(
@@ -113,26 +117,32 @@
     }
   }
 
-  async function handleSuggestionSelect(suggestion: string): Promise<void> {
-    const pending = controller.submitPlayAction(suggestion);
-    await tick();
-    if (cancelButton?.isConnected) {
+  function focusAfterSuggestionStart(): void {
+    if (generating && cancelButton?.isConnected) {
       cancelButton.focus();
     } else if (textarea?.isConnected && !textarea.disabled) {
       textarea.focus();
     } else if (playModeButton?.isConnected) {
       playModeButton.focus();
     }
-    await pending;
-    await tick();
-    if (
-      !busy &&
-      document.activeElement === document.body &&
-      textarea?.isConnected &&
-      !textarea.disabled
-    ) {
+  }
+
+  function restoreComposerFocusAfterSuggestion(): void {
+    const focusLost =
+      document.activeElement === document.body ||
+      document.activeElement === cancelButton;
+    if (!busy && focusLost && textarea?.isConnected && !textarea.disabled) {
       textarea.focus();
     }
+  }
+
+  async function handleSuggestionSelect(suggestion: string): Promise<void> {
+    const pending = controller.submitPlayAction(suggestion);
+    await tick();
+    focusAfterSuggestionStart();
+    await pending;
+    await tick();
+    restoreComposerFocusAfterSuggestion();
   }
 
   function handleSubmit(event: SubmitEvent): void {
@@ -191,7 +201,11 @@
 {/snippet}
 
 {#snippet modeRow()}
-  <div class="flex flex-wrap items-center justify-between gap-2">
+  <div
+    class={phone
+      ? "hidden"
+      : "flex flex-wrap items-center justify-between gap-2"}
+  >
     <div
       class="inline-flex items-center gap-1 rounded-lg border border-theme-text/75 bg-theme-bg p-0.5"
       role="group"
@@ -224,31 +238,31 @@
         <span>Ask GM</span>
       </button>
     </div>
-
-    {#if busy && !manager.rollMutationPending}
-      <div
-        class="flex items-center gap-2 text-sm text-theme-text"
-        data-testid="solo-generating-status"
-      >
-        <span role="status">
-          {manager.oocGenerating ? "GM is answering…" : "Writing…"}
-        </span>
-        <button
-          bind:this={cancelButton}
-          type="button"
-          class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-          data-testid="solo-composer-cancel"
-          onclick={() => controller.cancel()}
-        >
-          Cancel
-        </button>
-      </div>
-    {/if}
   </div>
 {/snippet}
 
+{#snippet pendingGenerationRow()}
+  <AdventurePendingGenerationRow
+    active={generating}
+    oocGenerating={Boolean(manager.oocGenerating)}
+    draft={manager.draft ?? ""}
+    oocDraft={manager.oocDraft ?? ""}
+    rowTestId="solo-generating-status"
+    cancelTestId="solo-composer-cancel"
+    bind:cancelButton
+    onCancel={() => controller.cancel()}
+  />
+{/snippet}
+
 {#snippet composerInputRow()}
-  <div class="flex items-end gap-2">
+  <div class="flex min-w-0 items-end gap-2">
+    <AdventureMobileModeMenu
+      mode={isOocMode ? "ooc" : "play"}
+      visible={phone && !busy && !manager.readOnly && !awaitingOpening}
+      {overlayHost}
+      onSelect={selectMode}
+      onTabExit={() => void tick().then(() => textarea?.focus())}
+    />
     <label class="sr-only" for="solo-composer-input">
       {isOocMode
         ? "Ask the GM a question (out of character)"
@@ -257,10 +271,10 @@
     <textarea
       bind:this={textarea}
       id="solo-composer-input"
-      rows="2"
+      rows={phone ? 1 : 2}
       maxlength={MAX_TEXT_CHARS}
       data-testid="solo-composer-input"
-      class="min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:bg-theme-surface"
+      class="min-h-[50px] min-w-0 flex-1 resize-none rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:bg-theme-surface sm:min-h-11"
       placeholder={isOocMode
         ? phone
           ? "Ask the GM…"
@@ -282,7 +296,8 @@
     <button
       type="submit"
       data-testid="solo-composer-submit"
-      class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+      aria-label={isOocMode ? "Submit question to GM" : "Submit action"}
+      class="inline-flex min-h-[50px] min-w-[50px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-3 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed sm:min-h-11 sm:min-w-11 sm:px-4"
       disabled={inputDisabled || !activeDraft.trim()}
     >
       <span
@@ -291,15 +306,15 @@
           ? "icon-[lucide--message-circle-question] h-4 w-4"
           : "icon-[lucide--send] h-4 w-4"}
       ></span>
-      <span>{isOocMode ? "Ask" : "Send"}</span>
+      <span class="hidden sm:inline">{isOocMode ? "Ask" : "Send"}</span>
     </button>
   </div>
 {/snippet}
 
 <div
-  class="shrink-0 border-t border-theme-border bg-theme-surface px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-4"
+  class="shrink-0 border-t border-theme-border bg-theme-surface px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-3 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
 >
-  <div class="mx-auto max-w-3xl space-y-2.5">
+  <div class="mx-auto max-w-3xl space-y-2">
     {#if manager.readOnly && status === "active"}
       {@render concurrentControlBanner()}
     {/if}
@@ -373,16 +388,19 @@
       data-testid="solo-session-composer"
       onsubmit={handleSubmit}
     >
-      {@render modeRow()}
-      {#if isOocMode}
-        <p
-          class="text-xs font-medium text-theme-text"
-          data-testid="solo-ooc-hint"
-        >
-          Out of character · No game time elapsed · No story changes
-        </p>
-      {/if}
-      {@render composerInputRow()}
+      {@render pendingGenerationRow()}
+      <div class={generating ? "hidden" : "space-y-2"}>
+        {@render modeRow()}
+        {#if isOocMode}
+          <p
+            class="text-xs font-medium text-theme-text"
+            data-testid="solo-ooc-hint"
+          >
+            Out of character · No game time elapsed · No story changes
+          </p>
+        {/if}
+        {@render composerInputRow()}
+      </div>
     </form>
   </div>
 </div>

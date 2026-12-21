@@ -1,11 +1,12 @@
 <!-- fallow-ignore-file css-broken-reference -- overflow-y-auto is a valid Tailwind utility; the class check misreads it. -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import { MAX_TEXT_CHARS } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import AdventureControlRetry from "./AdventureControlRetry.svelte";
   import AdventureMobileModeMenu from "./AdventureMobileModeMenu.svelte";
   import AdventurePackageUnavailable from "./AdventurePackageUnavailable.svelte";
+  import AdventurePendingGenerationRow from "./AdventurePendingGenerationRow.svelte";
   import AdventureSuggestedActions from "./AdventureSuggestedActions.svelte";
 
   let {
@@ -54,22 +55,6 @@
   let textarea = $state<HTMLTextAreaElement>();
   let cancelButton = $state<HTMLButtonElement>();
   let typing = $state(false);
-  const generationMessages = [
-    "The Oracle traces the threads of consequence…",
-    "Fate gathers around your choice…",
-    "The world shifts in answer to your action…",
-    "The next turn of the tale is taking shape…",
-  ];
-  let generationMessageIndex = $state(0);
-
-  onMount(() => {
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const interval = window.setInterval(() => {
-      generationMessageIndex =
-        (generationMessageIndex + 1) % generationMessages.length;
-    }, 2_800);
-    return () => window.clearInterval(interval);
-  });
 
   async function focusCancelAfterSuggestion(): Promise<void> {
     await tick();
@@ -231,54 +216,17 @@
 {/snippet}
 
 {#snippet pendingGenerationRow()}
-  <div
-    class={busy ? "flex items-center justify-between gap-3 py-1" : "hidden"}
-    data-testid="adventure-pending-generation-row"
-  >
-    <div class="min-w-0">
-      <p
-        class="flex items-center gap-2 text-sm text-theme-text"
-        aria-hidden="true"
-        data-testid="adventure-generating-message"
-      >
-        <span
-          class="icon-[lucide--sparkles] h-4 w-4 shrink-0 motion-safe:animate-pulse"
-          aria-hidden="true"
-        ></span>
-        {manager.rollMutationPending
-          ? "Recording roll outcome…"
-          : manager.oocGenerating
-            ? "GM is answering (out of character)…"
-            : generationMessages[generationMessageIndex]}
-      </p>
-      {#if busy}
-        <span class="sr-only" role="status">
-          {manager.rollMutationPending
-            ? "Recording roll outcome…"
-            : manager.oocGenerating
-              ? "GM is answering (out of character)…"
-              : "Oracle is responding…"}
-        </span>
-      {/if}
-      {#if manager.oocGenerating && manager.oocDraft?.trim()}
-        <p class="truncate text-xs text-theme-text" title={manager.oocDraft}>
-          Asking GM: {manager.oocDraft}
-        </p>
-      {:else if !manager.oocGenerating && manager.draft?.trim()}
-        <p class="truncate text-xs text-theme-text" title={manager.draft}>
-          Playing: {manager.draft}
-        </p>
-      {/if}
-    </div>
-    {#if !manager.rollMutationPending}
-      <button
-        bind:this={cancelButton}
-        class="min-h-11 rounded-md border border-theme-text/75 px-3 text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
-        type="button"
-        onclick={() => manager.cancel()}>Cancel</button
-      >
-    {/if}
-  </div>
+  <AdventurePendingGenerationRow
+    active={busy}
+    oocGenerating={Boolean(manager.oocGenerating)}
+    rollMutationPending={Boolean(manager.rollMutationPending)}
+    draft={manager.draft ?? ""}
+    oocDraft={manager.oocDraft ?? ""}
+    rowTestId="adventure-pending-generation-row"
+    messageTestId="adventure-generating-message"
+    bind:cancelButton
+    onCancel={() => manager.cancel()}
+  />
 {/snippet}
 
 {#snippet dockExtrasContent()}

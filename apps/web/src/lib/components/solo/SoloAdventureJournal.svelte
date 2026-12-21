@@ -537,7 +537,7 @@
   onclick={openJournal}
 >
   <span class="icon-[lucide--book-open] h-4 w-4" aria-hidden="true"></span>
-  <span>Journal</span>
+  <span class="hidden sm:inline">Journal</span>
 </button>
 
 {#if expanded}

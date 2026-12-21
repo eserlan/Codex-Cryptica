@@ -4,6 +4,7 @@
   import AdventureNarrativeTurn from "#lib/components/oracle/adventure/AdventureNarrativeTurn.svelte";
   import AdventureRollPrompt from "#lib/components/oracle/adventure/AdventureRollPrompt.svelte";
   import { computeTurnSceneTransitions } from "#lib/components/oracle/adventure/adventure-scene-transitions.js";
+  import { AdventureHeaderScroll } from "#lib/components/oracle/adventure/adventure-header-scroll.svelte.js";
   import { bodyPortal } from "#lib/components/oracle/adventure/adventure-phone-surface.js";
   import AdventureArtworkLightbox from "#lib/components/oracle/adventure/artwork/AdventureArtworkLightbox.svelte";
   import {
@@ -49,6 +50,9 @@
   let playViewport = $state<HTMLElement>();
   let phone = $state(false);
   let visibleTurnLimit = $state(TRANSCRIPT_PAGE_SIZE);
+  let sceneDetailsOpen = $state(false);
+  let sceneDetailsEl = $state<HTMLDetailsElement>();
+  let sceneSummaryEl = $state<HTMLElement>();
   let pinnedToBottom = true;
   let followingProgrammaticScroll = false;
 
@@ -155,6 +159,29 @@
   const visibleEventVersion = $derived(
     `${turns.length}:${manager.phase}:${manager.session?.pendingRoll?.id ?? ""}:${manager.streamedNarration?.length ?? 0}:${oocExchanges.map((item) => `${item.id}:${item.status}`).join(",")}:${completion.pending?.eventId ?? ""}`,
   );
+  const keyboardVersion = $derived(
+    `${keyboard.keyboardOpen ? "1" : "0"}:${keyboard.visibleHeight}:${keyboard.offsetTop}:${keyboard.inset}`,
+  );
+  const headerScroll = new AdventureHeaderScroll(() => ({
+    enabled: phone && Boolean(manager.session),
+    sessionId: manager.session?.id ?? null,
+    forceVisible:
+      Boolean(controller.hasUnsavedProgress) ||
+      controller.switchingToFullGm ||
+      manager.readOnly,
+    paused: sceneDetailsOpen || artworkLightbox.show,
+    hasOpenOverlay: () => hasOpenModalDialog(),
+    contentVersion: visibleEventVersion,
+    keyboardVersion,
+  }));
+
+  function handleSceneDetailsKeydown(event: KeyboardEvent): void {
+    if (event.key === "Escape" && sceneDetailsEl?.open) {
+      event.preventDefault();
+      sceneDetailsEl.open = false;
+      sceneSummaryEl?.focus();
+    }
+  }
 
   function hasOpenModalDialog(): boolean {
     if (artworkLightbox.show) return true;
@@ -203,6 +230,10 @@
   function isNearViewportBottom(el: HTMLElement): boolean {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= 64;
   }
+
+  $effect(() => {
+    headerScroll.viewportElement = playViewport;
+  });
 
   function handleViewportScroll(): void {
     if (!playViewport) return;
@@ -256,69 +287,166 @@
   onkeydown={handleWindowKeydown}
 />
 
-{#snippet statusBar()}
-  <div
-    class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-theme-border bg-theme-surface px-3 py-2 text-xs text-theme-text sm:px-4 sm:text-sm"
-    data-testid="solo-session-status"
-  >
-    <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-      {#if locationText}
-        <span class="inline-flex min-w-0 items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            class="icon-[lucide--map-pin] h-4 w-4 shrink-0 text-theme-primary"
-          ></span>
-          <span
-            class="truncate font-medium"
-            data-testid="solo-session-location"
-          >
-            {locationText}
-          </span>
-        </span>
-      {/if}
-      <span data-testid="solo-turn-count">
-        {turns.length}
-        {turns.length === 1 ? "turn" : "turns"}
-      </span>
-      {#if elapsedLabel}
-        <span data-testid="solo-elapsed-time">
-          {elapsedLabel} elapsed
-        </span>
-      {/if}
-      {#if controller.hasUnsavedProgress}
+{#snippet desktopStatusMeta()}
+  <div class="hidden min-w-0 flex-wrap items-center gap-x-4 gap-y-1 sm:flex">
+    {#if locationText}
+      <span class="inline-flex min-w-0 items-center gap-1.5">
         <span
-          role="status"
-          data-testid="solo-unsaved-indicator"
-          class="rounded-full border border-theme-danger px-2 py-0.5 text-xs font-semibold text-theme-text"
-        >
-          Unsaved progress — retry below
+          aria-hidden="true"
+          class="icon-[lucide--map-pin] h-4 w-4 shrink-0 text-theme-primary"
+        ></span>
+        <span class="truncate font-medium" data-testid="solo-session-location">
+          {locationText}
         </span>
+      </span>
+    {/if}
+    <span data-testid="solo-turn-count">
+      {turns.length}
+      {turns.length === 1 ? "turn" : "turns"}
+    </span>
+    {#if elapsedLabel}
+      <span data-testid="solo-elapsed-time">
+        {elapsedLabel} elapsed
+      </span>
+    {/if}
+    {#if controller.hasUnsavedProgress}
+      <span
+        role="status"
+        data-testid="solo-unsaved-indicator"
+        class="rounded-full border border-theme-danger px-2 py-0.5 text-xs font-semibold text-theme-text"
+      >
+        Unsaved progress — retry below
+      </span>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet phoneStatusMeta()}
+  <div class="flex min-w-0 flex-1 items-center gap-2 sm:hidden">
+    <span class="truncate text-xs font-medium text-theme-text">
+      {turns.length}
+      {turns.length === 1 ? "turn" : "turns"}{elapsedLabel
+        ? ` · ${elapsedLabel}`
+        : ""}
+    </span>
+    {#if controller.hasUnsavedProgress}
+      <span
+        role="status"
+        class="shrink-0 rounded-full border border-theme-danger px-2 py-0.5 text-xs font-semibold text-theme-text"
+      >
+        Unsaved
+      </span>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet statusActionsRow()}
+  {#if journal || controller.switchingToFullGm || statusActions}
+    <div class="flex shrink-0 items-center gap-2">
+      {#if journal}
+        <SoloAdventureJournal
+          {journal}
+          overlayHost={rootEl}
+          getScrollTop={() => playViewport?.scrollTop ?? 0}
+          onCloseRestore={restoreStoryAfterPanel}
+        />
+      {/if}
+      {#if journal || controller.switchingToFullGm}
+        <SoloAdventureSecondaryMenu
+          {controller}
+          overlayHost={rootEl}
+          getScrollTop={() => playViewport?.scrollTop ?? 0}
+          onCloseRestore={restoreStoryAfterPanel}
+          {onNavigateToFullGm}
+        />
+      {/if}
+      {#if statusActions}
+        {@render statusActions()}
       {/if}
     </div>
-    {#if journal || controller.switchingToFullGm || statusActions}
-      <div class="flex shrink-0 items-center gap-2">
-        {#if journal}
-          <SoloAdventureJournal
-            {journal}
-            overlayHost={rootEl}
-            getScrollTop={() => playViewport?.scrollTop ?? 0}
-            onCloseRestore={restoreStoryAfterPanel}
-          />
+  {/if}
+{/snippet}
+
+{#snippet phoneSceneDetails()}
+  {#if phone && (locationText || view?.situation || elapsedLabel)}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <details
+      bind:this={sceneDetailsEl}
+      class="group border-b border-theme-border bg-theme-surface/60 sm:hidden"
+      data-testid="solo-scene-details"
+      ontoggle={() => (sceneDetailsOpen = Boolean(sceneDetailsEl?.open))}
+      onkeydown={handleSceneDetailsKeydown}
+    >
+      <summary
+        bind:this={sceneSummaryEl}
+        aria-label={`Scene details: ${locationText ?? "Current situation"}`}
+        title={locationText ?? "Current situation"}
+        class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 text-xs text-theme-text transition-colors hover:bg-theme-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-theme-primary [&::-webkit-details-marker]:hidden"
+      >
+        <span
+          class="icon-[lucide--map-pin] h-3.5 w-3.5 shrink-0 text-theme-primary"
+          aria-hidden="true"
+        ></span>
+        <span class="min-w-0 flex-1 truncate font-medium">
+          {locationText ?? "Current situation"}
+        </span>
+        <span
+          class="icon-[lucide--chevron-down] h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
+          aria-hidden="true"
+        ></span>
+      </summary>
+      <div
+        class="max-h-[min(32dvh,16rem)] space-y-1.5 overflow-y-auto overscroll-contain border-t border-theme-border bg-theme-surface px-3 py-2.5 text-sm text-theme-text"
+      >
+        {#if locationText}
+          <p class="break-words">
+            <span class="font-semibold">Location:</span>
+            {locationText}
+          </p>
         {/if}
-        {#if journal || controller.switchingToFullGm}
-          <SoloAdventureSecondaryMenu
-            {controller}
-            overlayHost={rootEl}
-            getScrollTop={() => playViewport?.scrollTop ?? 0}
-            onCloseRestore={restoreStoryAfterPanel}
-            {onNavigateToFullGm}
-          />
+        {#if view?.situation}
+          <p class="break-words">{view.situation}</p>
         {/if}
-        {#if statusActions}
-          {@render statusActions()}
+        {#if elapsedLabel}
+          <p class="text-xs">{elapsedLabel} elapsed</p>
         {/if}
       </div>
-    {/if}
+    </details>
+  {/if}
+{/snippet}
+
+{#snippet statusBar()}
+  {@const isCollapsed = phone && headerScroll.hidden}
+  <div class="shrink-0 bg-theme-surface" data-testid="solo-session-chrome">
+    <div
+      bind:this={headerScroll.collapseWrapElement}
+      data-testid="solo-status-row"
+      data-collapsed={isCollapsed ? "true" : "false"}
+      class={[
+        "flex flex-col justify-end",
+        phone && (headerScroll.hidden || headerScroll.animating)
+          ? "overflow-hidden"
+          : "",
+        isCollapsed ? "pointer-events-none" : "",
+      ]}
+      style:height={phone && headerScroll.heightPx !== null
+        ? `${headerScroll.heightPx}px`
+        : undefined}
+      onfocusin={() => {
+        if (phone) headerScroll.handleHeaderFocusIn();
+      }}
+    >
+      <div
+        bind:this={headerScroll.headerElement}
+        class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-theme-border bg-theme-surface px-3 py-1.5 text-xs text-theme-text sm:px-4 sm:py-2 sm:text-sm"
+        data-testid="solo-session-status"
+      >
+        {@render desktopStatusMeta()}
+        {@render phoneStatusMeta()}
+        {@render statusActionsRow()}
+      </div>
+    </div>
+    {@render phoneSceneDetails()}
   </div>
 {/snippet}
 
