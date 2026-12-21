@@ -26,6 +26,7 @@
   let dialogOpen = $state(false);
   let switching = $state(false);
   let waitingForTurn = $state(false);
+  let navigating = $state(false);
   let errorMessage = $state<string | null>(null);
   let triggerButton = $state<HTMLButtonElement>();
   let firstMenuItem = $state<HTMLButtonElement>();
@@ -65,15 +66,18 @@
     menuOpen = false;
     errorMessage = null;
     waitingForTurn = false;
+    navigating = false;
     dialogOpen = true;
   }
 
   function handleStay(): void {
+    if (navigating) return;
     confirmToken += 1;
     controller.cancelPendingSwitch();
     dialogOpen = false;
     switching = false;
     waitingForTurn = false;
+    navigating = false;
     errorMessage = null;
     const restoreTop = savedScrollTop;
     void tick().then(() => {
@@ -83,7 +87,7 @@
   }
 
   async function handleConfirm(mode: SoloSwitchMode): Promise<void> {
-    if (switching && mode !== "cancel") return;
+    if (navigating || (switching && mode !== "cancel")) return;
     const token = ++confirmToken;
     switching = true;
     errorMessage = null;
@@ -97,6 +101,9 @@
         onWaitingChange: (waiting) => {
           if (token === confirmToken) waitingForTurn = waiting;
         },
+        onNavigateStart: () => {
+          if (token === confirmToken) navigating = true;
+        },
       });
       if (token === confirmToken && !result.ok && !result.cancelled) {
         errorMessage =
@@ -106,6 +113,7 @@
     } finally {
       if (token === confirmToken) {
         waitingForTurn = false;
+        navigating = false;
         switching = false;
       }
     }
@@ -161,6 +169,7 @@
   busy={controller.isTurnInFlight}
   {switching}
   {waitingForTurn}
+  {navigating}
   {errorMessage}
   {overlayHost}
   onStay={handleStay}

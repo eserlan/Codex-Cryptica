@@ -19,8 +19,10 @@ export interface SoloCompletionRecap {
 const MAX_HIGHLIGHTS = 3;
 const LAUNCH_ERROR_COPY =
   "Couldn't start that related adventure right now. Your completed ending is still here — try again or continue exploring.";
+const READ_ONLY_LAUNCH_COPY =
+  "This adventure is currently read-only, so a related adventure can't be started here.";
 const ACK_ERROR_COPY =
-  "Dismissed for this view, but saving that acknowledgement failed.";
+  "Couldn't save that ending acknowledgement. Your ending summary is still open — try again.";
 const LEAVE_ERROR_COPY =
   "Unable to leave this ending right now. Your progress is still saved.";
 
@@ -143,7 +145,11 @@ export class SoloAdventureCompletionController {
 
   private async acknowledgeSafely(eventId: string): Promise<boolean> {
     try {
-      await this.getController().acknowledgeCompletion(eventId);
+      const outcome = await this.getController().acknowledgeCompletion(eventId);
+      if (outcome === "failed") {
+        this.errorMessage = ACK_ERROR_COPY;
+        return false;
+      }
       return true;
     } catch {
       this.errorMessage = ACK_ERROR_COPY;
@@ -155,7 +161,15 @@ export class SoloAdventureCompletionController {
     work: () => Promise<void>,
     fallbackError: string,
   ): Promise<void> {
-    if (this.busy || this.getController().manager.oocGenerating) return;
+    const controller = this.getController();
+    if (
+      this.busy ||
+      controller.completionMutationPending ||
+      controller.isTurnInFlight ||
+      controller.manager.oocGenerating
+    ) {
+      return;
+    }
     this.busy = true;
     this.errorMessage = null;
     try {
@@ -180,6 +194,10 @@ export class SoloAdventureCompletionController {
     candidate: AdventureContinuationCandidate,
   ): Promise<void> {
     return this.runGuarded(async () => {
+      if (this.getController().manager.readOnly) {
+        this.errorMessage = READ_ONLY_LAUNCH_COPY;
+        return;
+      }
       await this.getController().launchContinuation(candidate);
       if (!(await this.acknowledgeSafely(eventId))) return;
       this.markDismissed(eventId);

@@ -610,4 +610,70 @@ describe("SoloAdventure start & Surprise me contract (#6107)", () => {
     expect(listed.entries).toHaveLength(1);
     await controller.destroy();
   });
+
+  it("reconciles cancellation during post-commit applySeedDicePresets without duplicating presets (#6153)", async () => {
+    const h = makeHarness();
+    const controller = h.createController();
+    controller.openStartForm();
+    render(SoloAdventureStartForm, { controller });
+
+    const surpriseBtn = screen.getByTestId(
+      "solo-start-surprise",
+    ) as HTMLButtonElement;
+    expect(surpriseBtn.className).not.toContain("disabled:border-theme-border");
+    expect(surpriseBtn.className).toContain("border-theme-text/75");
+
+    const presetGate = deferred<void>();
+    let presetStarted!: () => void;
+    const presetReady = new Promise<void>((resolve) => {
+      presetStarted = resolve;
+    });
+    const origAddPreset = controller.manager.addDicePreset.bind(
+      controller.manager,
+    );
+    let addCalls = 0;
+    vi.spyOn(controller.manager, "addDicePreset").mockImplementation(
+      async (label, expression) => {
+        addCalls += 1;
+        if (addCalls === 1) {
+          presetStarted();
+          await presetGate.promise;
+        }
+        return origAddPreset(label, expression);
+      },
+    );
+
+    await fireEvent.input(screen.getByTestId("solo-start-character-name"), {
+      target: { value: "Tamsin Reed" },
+    });
+    await fireEvent.input(screen.getByTestId("solo-start-premise"), {
+      target: { value: "Investigate the flooded bell tower before dusk." },
+    });
+    await fireEvent.click(
+      screen.getByTestId("solo-start-ai-disclosure-checkbox"),
+    );
+    // Select d20 preset system so seed.dicePresets is non-empty
+    await fireEvent.change(screen.getByTestId("solo-start-rules"), {
+      target: { value: "classic-d20" },
+    });
+
+    await fireEvent.click(screen.getByTestId("solo-start-submit"));
+    await presetReady;
+
+    // User cancels while applySeedDicePresets is awaiting on an already-committed opening
+    await fireEvent.click(screen.getByTestId("solo-start-cancel"));
+    presetGate.resolve();
+
+    // Committed opening resumes cleanly without duplicating the already-applied preset
+    await waitFor(() => expect(controller.status).toBe("playing"));
+    const presets = controller.session?.dicePresets ?? [];
+    const uniqueKeys = new Set(
+      presets.map(
+        (p) =>
+          `${p.label.trim().toLowerCase()}::${p.expression.trim().toLowerCase()}`,
+      ),
+    );
+    expect(presets.length).toBe(uniqueKeys.size);
+    await controller.destroy();
+  });
 });

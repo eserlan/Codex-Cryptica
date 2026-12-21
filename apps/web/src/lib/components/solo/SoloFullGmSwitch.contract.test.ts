@@ -462,6 +462,7 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     expect(target).toEqual({
       identity: { vaultId: seed.vaultId, sessionId: seed.id },
       fromSolo: true,
+      skipAutoResumeRoll: false,
     });
 
     // Open exact same vault, session, and revision inside full AI GM manager
@@ -691,11 +692,124 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     const result = await switchPromise;
     expect(result.ok).toBe(true);
     expect(nav).toHaveBeenCalledOnce();
+    const targetUrl = nav.mock.calls[0]![0] as string;
+    expect(targetUrl).toContain("resumeRoll=0");
     expect(generation.generate).not.toHaveBeenCalled();
 
     const persisted = await harness.repository.load(seed.vaultId, seed.id);
     expect(persisted.session?.pendingRoll?.suppliedOutcome?.kind).toBe(
       "numeric",
     );
+
+    // Full AI GM target open respects skipAutoResumeRoll and does not restart AI generation
+    const parsedTarget = parseFullAiGmTarget(
+      new URL(targetUrl, "https://codex.local").searchParams,
+    );
+    expect(parsedTarget?.skipAutoResumeRoll).toBe(true);
+    const fullGmManager = createFullGmManager(shared, generation);
+    await fullGmManager.switchTo(seed.vaultId, seed.id, {
+      autoResumeRecordedRoll: !parsedTarget!.skipAutoResumeRoll,
+    });
+    expect(fullGmManager.session?.id).toBe(seed.id);
+    expect(fullGmManager.phase).toBe("ready-to-resolve");
+    expect(generation.generate).not.toHaveBeenCalled();
+    await fullGmManager.destroy();
+  });
+
+  it("awaits active reloadPreservingDraft() during Wait switch and disables Stay once navigation starts (#6159)", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 40_000,
+      seq: 0,
+    };
+    const harness = createHarness(shared);
+    const seed = buildSeedSession();
+    await harness.repository.save(null, seed);
+    await harness.controller.openSession(seed.vaultId, seed.id);
+
+    // 1. Wait mode awaits active reloadPreservingDraft() before closing for switch
+    let releaseReloadOpen!: () => void;
+    let reloadOpenStarted!: () => void;
+    const reloadOpenReady = new Promise<void>((resolve) => {
+      reloadOpenStarted = resolve;
+    });
+    const origOpen = harness.controller.manager.open.bind(
+      harness.controller.manager,
+    );
+    vi.spyOn(harness.controller.manager, "open").mockImplementationOnce(
+      async (v, s, isCurrent) => {
+        reloadOpenStarted();
+        await new Promise<void>((resolve) => {
+          releaseReloadOpen = resolve;
+        });
+        return origOpen(v, s, isCurrent);
+      },
+    );
+
+    const reloadPromise = harness.controller.reloadPreservingDraft();
+    await reloadOpenReady;
+    expect(harness.controller.reloading).toBe(true);
+
+    const waitNav = vi.fn();
+    let closedDuringReload = false;
+    const origClose = harness.controller.manager.close.bind(
+      harness.controller.manager,
+    );
+    vi.spyOn(harness.controller.manager, "close").mockImplementation(
+      async () => {
+        if (harness.controller.reloading) closedDuringReload = true;
+        return origClose();
+      },
+    );
+    const switchPromise = harness.controller.switchToFullAiGm(waitNav, {
+      mode: "wait",
+    });
+    await Promise.resolve();
+    expect(waitNav).not.toHaveBeenCalled();
+    releaseReloadOpen();
+    await reloadPromise;
+    const switchResult = await switchPromise;
+    expect(closedDuringReload).toBe(false);
+    expect(switchResult.ok).toBe(true);
+    expect(waitNav).toHaveBeenCalledOnce();
+
+    // 2. Stay button is disabled once navigate() starts & backdrop uses dark blur
+    await harness.controller.openSession(seed.vaultId, seed.id);
+    let releaseNav!: () => void;
+    let navStarted!: () => void;
+    const navReady = new Promise<void>((resolve) => {
+      navStarted = resolve;
+    });
+    const slowNav = vi.fn(async () => {
+      navStarted();
+      await new Promise<void>((resolve) => {
+        releaseNav = resolve;
+      });
+    });
+
+    const { unmount } = render(SoloAdventureSessionView, {
+      props: { controller: harness.controller, onNavigateToFullGm: slowNav },
+    });
+    await fireEvent.click(screen.getByTestId("solo-secondary-menu-trigger"));
+    await fireEvent.click(screen.getByTestId("solo-menu-open-full-gm"));
+    const dialog = await screen.findByTestId("solo-full-gm-confirm-dialog");
+    const backdrop = dialog.parentElement?.querySelector(
+      'button[aria-label="Stay in solo play"]',
+    );
+    expect(backdrop?.className).toContain("bg-black/85");
+    expect(backdrop?.className).toContain("backdrop-blur-md");
+
+    await fireEvent.click(screen.getByTestId("solo-full-gm-confirm"));
+    await navReady;
+    await waitFor(() => {
+      expect(
+        (screen.getByTestId("solo-full-gm-stay") as HTMLButtonElement).disabled,
+      ).toBe(true);
+    });
+    releaseNav();
+    await waitFor(() => expect(slowNav).toHaveBeenCalledOnce());
+    unmount();
   });
 });

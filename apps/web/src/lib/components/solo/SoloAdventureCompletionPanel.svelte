@@ -29,6 +29,7 @@
   let exploreOpen = $state(false);
   let switching = $state(false);
   let waitingForTurn = $state(false);
+  let navigating = $state(false);
   let switchError = $state<string | null>(null);
   let savedScrollTop = 0;
   let confirmToken = 0;
@@ -52,22 +53,25 @@
     savedScrollTop = getScrollTop ? getScrollTop() : 0;
     switchError = null;
     waitingForTurn = false;
+    navigating = false;
     exploreOpen = true;
   }
 
   function stayInSolo(): void {
+    if (navigating) return;
     confirmToken += 1;
     controller.cancelPendingSwitch();
     exploreOpen = false;
     switching = false;
     waitingForTurn = false;
+    navigating = false;
     switchError = null;
     const restoreTop = savedScrollTop;
     void tick().then(() => onCloseRestore?.(restoreTop));
   }
 
   async function confirmExploreWorld(mode: SoloSwitchMode): Promise<void> {
-    if (switching && mode !== "cancel") return;
+    if (navigating || (switching && mode !== "cancel")) return;
     const token = ++confirmToken;
     switching = true;
     switchError = null;
@@ -81,6 +85,9 @@
         onWaitingChange: (waiting) => {
           if (token === confirmToken) waitingForTurn = waiting;
         },
+        onNavigateStart: () => {
+          if (token === confirmToken) navigating = true;
+        },
       });
       if (token === confirmToken && !result.ok && !result.cancelled) {
         switchError =
@@ -90,6 +97,7 @@
     } finally {
       if (token === confirmToken) {
         waitingForTurn = false;
+        navigating = false;
         switching = false;
       }
     }
@@ -230,7 +238,9 @@
           type="button"
           class={`${primaryBtn} shrink-0`}
           data-testid={`solo-completion-launch-${candidate.id}`}
-          disabled={completion.busy}
+          disabled={completion.busy ||
+            controller.completionMutationPending ||
+            controller.manager.readOnly}
           onclick={() => void completion.launchRelated(eventId, candidate)}
         >
           <span aria-hidden="true" class="icon-[lucide--play] h-4 w-4"></span>
@@ -295,17 +305,6 @@
     aria-describedby={`solo-completion-epilogue-${pending.eventId}`}
     data-testid="solo-completion-panel"
     tabindex="-1"
-    onkeydown={(event) => {
-      if (
-        event.key === "Escape" &&
-        !completion.busy &&
-        !controller.manager.oocGenerating
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        void completion.continueExploring(pending.eventId);
-      }
-    }}
     class="space-y-4 rounded-xl border border-theme-border bg-theme-surface p-4 text-theme-text shadow-md sm:p-5"
   >
     <div class="sr-only" aria-live="polite" aria-atomic="true">
@@ -323,6 +322,17 @@
     >
       {pending.epilogue}
     </p>
+    {#if controller.manager.readOnly}
+      <p
+        role="status"
+        data-testid="solo-completion-readonly-notice"
+        class="rounded-lg border border-theme-border bg-theme-bg px-3 py-2 text-xs text-theme-text"
+      >
+        This adventure is open read-only. Starting a related adventure is
+        unavailable, and continuing only hides this summary for the current
+        view.
+      </p>
+    {/if}
     {@render recapBlock(pending.worldImpacts, pending.unresolvedConsequences)}
     {#if completion.errorMessage}
       <p
@@ -345,6 +355,7 @@
   busy={controller.isTurnInFlight}
   {switching}
   {waitingForTurn}
+  {navigating}
   errorMessage={switchError}
   {overlayHost}
   heading="Explore your world in full AI GM?"

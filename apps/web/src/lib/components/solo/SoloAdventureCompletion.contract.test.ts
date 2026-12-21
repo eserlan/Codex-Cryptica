@@ -463,4 +463,119 @@ describe("SoloAdventureCompletion contract (#6111)", () => {
     });
     view2.unmount();
   });
+
+  it("serializes completion writes with composer/play actions, handles Escape with modal precedence, and clarifies read-only/failure copy (#6160)", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 15_000,
+      seq: 0,
+    };
+    const { controller, repository } = createHarness(shared);
+    const seed = buildCompletedSeed();
+    await repository.save(null, seed);
+    await controller.openSession(seed.vaultId, seed.id);
+
+    const view = render(SoloAdventureSessionView, {
+      props: { controller },
+    });
+    await screen.findByTestId("solo-completion-panel");
+    const completionEventId = controller.playerView!.completion!.eventId;
+
+    // 1. Escape closes modal dialog first without dismissing completion panel
+    await fireEvent.click(screen.getByTestId("solo-completion-explore-world"));
+    await screen.findByTestId("solo-full-gm-confirm-dialog");
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByTestId("solo-full-gm-confirm-dialog")).toBeNull();
+    });
+    expect(screen.getByTestId("solo-completion-panel")).toBeTruthy();
+
+    // 2. Failed acknowledgeCompletion returns "failed" and copy does not claim dismissal
+    vi.spyOn(repository, "save").mockResolvedValueOnce({
+      ok: false,
+      error: new Error("disk-full"),
+    });
+    await fireEvent.click(screen.getByTestId("solo-completion-continue"));
+    const ackErr = await screen.findByTestId("solo-completion-error");
+    expect(ackErr.textContent).not.toContain("Dismissed for this view");
+    expect(screen.getByTestId("solo-completion-panel")).toBeTruthy();
+
+    // 3. Pending completion write disables composer and blocks concurrent submitPlayAction
+    let releaseAckSave!: () => void;
+    let ackSaveStarted!: () => void;
+    const ackSaveReady = new Promise<void>((resolve) => {
+      ackSaveStarted = resolve;
+    });
+    const origSave = repository.save.bind(repository);
+    vi.spyOn(repository, "save").mockImplementationOnce(
+      async (expected, next) => {
+        ackSaveStarted();
+        await new Promise<void>((resolve) => {
+          releaseAckSave = resolve;
+        });
+        return origSave(expected, next);
+      },
+    );
+    const submitSpy = vi.spyOn(controller.manager, "submitAction");
+    // Trigger via persistent window Escape (no modal dialog open)
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await ackSaveReady;
+    expect(controller.completionMutationPending).toBe(true);
+    await waitFor(() => {
+      expect(
+        (screen.getByTestId("solo-composer-input") as HTMLTextAreaElement)
+          .disabled,
+      ).toBe(true);
+    });
+    await controller.submitPlayAction("Should be blocked while saving ack");
+    expect(submitSpy).not.toHaveBeenCalled();
+
+    releaseAckSave();
+    await waitFor(() => {
+      expect(controller.completionMutationPending).toBe(false);
+      expect(screen.queryByTestId("solo-completion-panel")).toBeNull();
+    });
+
+    // Re-acknowledging an already-acknowledged event returns "noop"
+    expect(await controller.acknowledgeCompletion(completionEventId)).toBe(
+      "noop",
+    );
+    view.unmount();
+
+    // 4. Read-only active session (lease held by another tab) explains read-only state and disables sequel launch
+    const readOnlySeed: AdventureSession = {
+      ...buildCompletedSeed(),
+      id: "sess-complete-ro",
+      status: "active",
+      acknowledgedOutcomeIds: [],
+    };
+    await repository.save(null, readOnlySeed);
+    const otherTabAuthority = new AdventureControlAuthority(
+      shared.db as never,
+      { now: () => shared.clockMs },
+      { uuid: () => "other-tab-lease" },
+    );
+    const heldLease = await otherTabAuthority.acquire({
+      vaultId: readOnlySeed.vaultId,
+      sessionId: readOnlySeed.id,
+    });
+    expect(heldLease.ok).toBe(true);
+    await controller.openSession(readOnlySeed.vaultId, readOnlySeed.id);
+    expect(controller.manager.readOnly).toBe(true);
+    expect(await controller.acknowledgeCompletion(completionEventId)).toBe(
+      "noop",
+    );
+
+    const roView = render(SoloAdventureSessionView, {
+      props: { controller },
+    });
+    await screen.findByTestId("solo-completion-panel");
+    expect(
+      screen.getByTestId("solo-completion-readonly-notice").textContent,
+    ).toContain("read-only");
+    expect(screen.queryByTestId("solo-completion-related-list")).toBeNull();
+    roView.unmount();
+  });
 });

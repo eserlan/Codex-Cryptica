@@ -474,6 +474,12 @@ export class SoloAdventureSessionController {
   private openRequest = 0;
   private reloadRequest = 0;
   private activeReloadToken: number | null = null;
+  private activeReloadTask: Promise<boolean> | null = null;
+  private activeReloadIdentity: SoloSessionIdentity | null = null;
+  completionMutationPending = $state(false);
+  switchingToFullGm = $state(false);
+  private completionMutationTask: Promise<unknown> | null = null;
+  private cancelledRecordedRollId: string | null = null;
   private settingsInitSucceeded = false;
   private boundVaultId: string | null = null;
   private activeSessionKey: string | null = null;
@@ -818,6 +824,7 @@ export class SoloAdventureSessionController {
   private isBusy(): boolean {
     return (
       this.reloading ||
+      this.completionMutationPending ||
       this.manager.phase === "generating" ||
       Boolean(this.manager.oocGenerating) ||
       Boolean(this.manager.rollMutationPending)
@@ -1244,6 +1251,7 @@ export class SoloAdventureSessionController {
     this.closeError = null;
     this.loadMoreError = null;
     this.confirmExitWithUnsaved = false;
+    this.cancelledRecordedRollId = null;
     this.recovery = null;
     this.status = "loading";
 
@@ -1338,7 +1346,12 @@ export class SoloAdventureSessionController {
   }
 
   get isTurnInFlight(): boolean {
-    return Boolean(this.activeTurnTask) || this.isBusy();
+    return (
+      Boolean(this.activeTurnTask) ||
+      Boolean(this.activeReloadTask) ||
+      Boolean(this.completionMutationTask) ||
+      this.isBusy()
+    );
   }
 
   private async runTrackedTurn(
@@ -1491,13 +1504,18 @@ export class SoloAdventureSessionController {
   ): Promise<boolean> {
     if (!this.isTurnInFlight) return true;
     if (mode === "cancel") {
+      this.cancelActiveReload();
       this.cancel();
+      await this.activeReloadTask?.catch(() => {});
       await this.activeTurnTask?.catch(() => {});
+      await this.completionMutationTask?.catch(() => {});
       await this.awaitRollMutationIfPending(attempt, true);
     } else {
       onWaitingChange?.(true);
       try {
+        await this.activeReloadTask?.catch(() => {});
         await this.activeTurnTask?.catch(() => {});
+        await this.completionMutationTask?.catch(() => {});
         await this.awaitRollMutationIfPending(attempt, false);
       } finally {
         onWaitingChange?.(false);
@@ -1535,26 +1553,40 @@ export class SoloAdventureSessionController {
     },
     base: string,
     navigate: (url: string) => void | Promise<void>,
+    options: {
+      skipAutoResumeRoll?: boolean;
+      onNavigateStart?: () => void;
+      allowClosedSession?: boolean;
+    } = {},
   ): Promise<SoloSwitchResult> {
     const failedMessage =
       "Couldn't open full AI GM right now. Your adventure is still open and saved.";
     const live = this.manager.session;
-    if (!live) return { ok: false, error: failedMessage };
+    if (!live && !options.allowClosedSession) {
+      return { ok: false, error: failedMessage };
+    }
 
     let url: string;
     try {
-      url = buildFullAiGmUrl(base, identity);
+      url = buildFullAiGmUrl(base, identity, {
+        skipAutoResumeRoll: options.skipAutoResumeRoll,
+      });
     } catch {
       return { ok: false, error: failedMessage };
     }
 
-    this.saveStore.recordSessionOpened(live.vaultId, live.id, live.updatedAt);
+    if (live) {
+      this.saveStore.recordSessionOpened(live.vaultId, live.id, live.updatedAt);
+    }
     try {
-      await this.manager.close();
+      if (live) {
+        await this.manager.close();
+      }
       if (attempt !== this.switchAttempt || this.disposed) {
         await this.recoverAfterFailedSwitch(identity, draftSnapshot);
         return { ok: false, cancelled: true };
       }
+      options.onNavigateStart?.();
       await navigate(url);
       return { ok: true, url };
     } catch {
@@ -1569,10 +1601,14 @@ export class SoloAdventureSessionController {
       base?: string;
       mode?: SoloSwitchMode;
       onWaitingChange?: (waiting: boolean) => void;
+      onNavigateStart?: () => void;
     } = {},
   ): Promise<SoloSwitchResult> {
     const initial = this.manager.session;
-    if (this.disposed || this.isGuestBlocked() || !initial) {
+    const identity: SoloSessionIdentity | null = initial
+      ? { vaultId: initial.vaultId, sessionId: initial.id }
+      : this.activeReloadIdentity;
+    if (this.disposed || this.isGuestBlocked() || !identity) {
       return {
         ok: false,
         error: "No active solo adventure to open in full AI GM.",
@@ -1580,25 +1616,40 @@ export class SoloAdventureSessionController {
     }
 
     const attempt = ++this.switchAttempt;
-    const identity: SoloSessionIdentity = {
-      vaultId: initial.vaultId,
-      sessionId: initial.id,
-    };
+    this.switchingToFullGm = true;
+    const mode = options.mode ?? "wait";
+    const wasReloading = Boolean(this.activeReloadTask);
     const draftSnapshot = this.captureDraftSnapshot();
-    const settled = await this.settleInFlightForSwitch(
-      options.mode ?? "wait",
-      attempt,
-      options.onWaitingChange,
-    );
-    if (!settled) return { ok: false, cancelled: true };
+    try {
+      const settled = await this.settleInFlightForSwitch(
+        mode,
+        attempt,
+        options.onWaitingChange,
+      );
+      if (!settled) return { ok: false, cancelled: true };
 
-    return this.performFullAiGmNavigate(
-      attempt,
-      identity,
-      draftSnapshot,
-      options.base ?? "",
-      navigate,
-    );
+      const pendingRoll = this.manager.session?.pendingRoll;
+      const skipAutoResumeRoll = Boolean(
+        pendingRoll?.suppliedOutcome &&
+        (mode === "cancel" || this.cancelledRecordedRollId === pendingRoll.id),
+      );
+      return await this.performFullAiGmNavigate(
+        attempt,
+        identity,
+        draftSnapshot,
+        options.base ?? "",
+        navigate,
+        {
+          skipAutoResumeRoll,
+          onNavigateStart: options.onNavigateStart,
+          allowClosedSession: wasReloading && mode === "cancel",
+        },
+      );
+    } finally {
+      if (attempt === this.switchAttempt) {
+        this.switchingToFullGm = false;
+      }
+    }
   }
 
   async resolvePendingRoll(): Promise<void> {
@@ -1607,6 +1658,7 @@ export class SoloAdventureSessionController {
     if (!this.canResolvePendingRoll() || !this.checkActionEligibility("roll")) {
       return;
     }
+    this.cancelledRecordedRollId = null;
 
     await this.runTrackedTurn(
       () => this.manager.resolveRoll(),
@@ -1615,6 +1667,15 @@ export class SoloAdventureSessionController {
   }
 
   cancel(): void {
+    const pendingRoll = this.manager.session?.pendingRoll;
+    if (
+      pendingRoll?.id &&
+      (pendingRoll.suppliedOutcome ||
+        this.manager.phase === "generating" ||
+        this.manager.rollMutationPending)
+    ) {
+      this.cancelledRecordedRollId = pendingRoll.id;
+    }
     this.manager.cancel();
     this.lastProviderError = null;
     this.recovery = null;
@@ -1645,24 +1706,36 @@ export class SoloAdventureSessionController {
 
     const token = ++this.reloadRequest;
     this.activeReloadToken = token;
+    this.activeReloadIdentity = identity;
     this.reloading = true;
+    const task = (async () => {
+      try {
+        const snapshot = this.captureDraftSnapshot();
+        await this.manager.close().catch(() => {});
+        if (!this.isReloadCurrent(token)) return false;
+        const ok = await this.openSessionInternal(
+          identity.vaultId,
+          identity.sessionId,
+          token,
+        );
+        if (!this.isReloadCurrent(token)) return false;
+        this.restoreDraftSnapshot(snapshot);
+        if (ok) this.recovery = null;
+        return ok;
+      } finally {
+        if (this.activeReloadToken === token) {
+          this.activeReloadToken = null;
+          this.reloading = false;
+        }
+      }
+    })();
+    this.activeReloadTask = task;
     try {
-      const snapshot = this.captureDraftSnapshot();
-      await this.manager.close().catch(() => {});
-      if (!this.isReloadCurrent(token)) return false;
-      const ok = await this.openSessionInternal(
-        identity.vaultId,
-        identity.sessionId,
-        token,
-      );
-      if (!this.isReloadCurrent(token)) return false;
-      this.restoreDraftSnapshot(snapshot);
-      if (ok) this.recovery = null;
-      return ok;
+      return await task;
     } finally {
-      if (this.activeReloadToken === token) {
-        this.activeReloadToken = null;
-        this.reloading = false;
+      if (this.activeReloadTask === task) {
+        this.activeReloadTask = null;
+        this.activeReloadIdentity = null;
       }
     }
   }
@@ -1726,25 +1799,65 @@ export class SoloAdventureSessionController {
     if (wasStarting) this.manager.cancel();
   }
 
+  private async runCompletionMutation<T>(work: () => Promise<T>): Promise<T> {
+    if (this.isTurnInFlight) {
+      throw new Error("adventure-session-busy");
+    }
+    this.completionMutationPending = true;
+    const task = work();
+    this.completionMutationTask = task;
+    try {
+      return await task;
+    } finally {
+      if (this.completionMutationTask === task) {
+        this.completionMutationTask = null;
+        this.completionMutationPending = false;
+      }
+    }
+  }
+
   async launchContinuation(
     candidate: AdventureContinuationCandidate,
   ): Promise<AdventureSession> {
-    const updated = await this.manager.launchContinuation(candidate);
-    if (!this.disposed) {
-      this.saveStore.markCampaignCommitted(
-        updated.vaultId,
-        updated.id,
-        updated.updatedAt,
-      );
+    if (this.disposed || this.manager.readOnly || !this.manager.session) {
+      throw new Error("adventure-session-read-only");
     }
-    return updated;
+    return this.runCompletionMutation(async () => {
+      const updated = await this.manager.launchContinuation(candidate);
+      if (!this.disposed) {
+        this.saveStore.markCampaignCommitted(
+          updated.vaultId,
+          updated.id,
+          updated.updatedAt,
+        );
+      }
+      return updated;
+    });
   }
 
-  async acknowledgeCompletion(eventId: string): Promise<void> {
-    if (this.disposed || this.manager.readOnly) return;
-    const prevRevision = this.manager.session?.revision ?? -1;
-    await this.manager.acknowledgeCompletion(eventId);
-    this.recordCommitIfAdvanced(prevRevision);
+  async acknowledgeCompletion(
+    eventId: string,
+  ): Promise<"persisted" | "noop" | "failed"> {
+    const session = this.manager.session;
+    if (this.disposed || !session || this.manager.readOnly) return "noop";
+    if (session.acknowledgedOutcomeIds?.includes(eventId)) return "noop";
+    if (this.isTurnInFlight) return "failed";
+    try {
+      return await this.runCompletionMutation(async () => {
+        const prevRevision = this.manager.session?.revision ?? -1;
+        this.lastSaveError = null;
+        await this.manager.acknowledgeCompletion(eventId);
+        if (this.lastSaveError) return "failed";
+        const current = this.manager.session;
+        if (current && current.revision > prevRevision) {
+          this.recordCommitIfAdvanced(prevRevision);
+          return "persisted";
+        }
+        return "noop";
+      });
+    } catch {
+      return "failed";
+    }
   }
 
   openChooser(): void {
@@ -2362,8 +2475,18 @@ export class SoloAdventureSessionController {
 
   private async applySeedDicePresets(
     seed: SoloResolvedStartSeed,
+    token?: number,
   ): Promise<void> {
     for (const preset of seed.dicePresets) {
+      if (token !== undefined && this.isStartCancelled(token)) break;
+      const targetLabel = preset.label.trim().toLowerCase();
+      const targetExpr = preset.expression.trim().toLowerCase();
+      const alreadyExists = (this.manager.session?.dicePresets ?? []).some(
+        (existing) =>
+          existing.label.trim().toLowerCase() === targetLabel &&
+          existing.expression.trim().toLowerCase() === targetExpr,
+      );
+      if (alreadyExists) continue;
       await this.manager
         .addDicePreset(preset.label, preset.expression)
         .catch(() => {});
@@ -2578,19 +2701,24 @@ export class SoloAdventureSessionController {
     session: NonNullable<AdventureManager["session"]>,
     token: number,
   ): Promise<boolean> {
-    await this.applySeedDicePresets(seed);
+    await this.applySeedDicePresets(seed, token);
     if (this.isStartCancelled(token)) {
-      if (this.disposed || this.isGuestBlocked()) {
-        await this.manager.close().catch(() => {});
-      }
+      const latestSession = this.manager.session ?? session;
+      await this.finalizeCommittedOnCancel(
+        seed,
+        { vaultId, sessionId: latestSession.id },
+        latestSession,
+        this.startCancelReason,
+      );
       return false;
     }
+    const latestSession = this.manager.session ?? session;
     this.saveStore.markCampaignCommitted(
       vaultId,
-      session.id,
-      session.updatedAt,
+      latestSession.id,
+      latestSession.updatedAt,
     );
-    this.commitStartViewState(vaultId, session.id);
+    this.commitStartViewState(vaultId, latestSession.id);
     return true;
   }
 
@@ -2946,6 +3074,8 @@ export class SoloAdventureSessionController {
     }
     const request = ++this.openRequest;
     this.cancelActiveReload();
+    await this.completionMutationTask?.catch(() => {});
+    if (!this.isOpenCurrent(request)) return;
     this.confirmExitWithUnsaved = false;
     this.recovery = null;
     this.lastProviderError = null;
