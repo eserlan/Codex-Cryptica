@@ -136,12 +136,19 @@
       aria-haspopup="dialog"
       aria-expanded={sheetOpen}
       aria-controls={sheetId}
-      class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
+      class="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-xs font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
       {disabled}
       onclick={openSheet}
     >
-      <span aria-hidden="true" class="icon-[lucide--sparkles] h-4 w-4"></span>
+      <span
+        aria-hidden="true"
+        class="icon-[lucide--list-checks] h-3.5 w-3.5 shrink-0"
+      ></span>
       <span>{triggerText}</span>
+      <span
+        aria-hidden="true"
+        class="icon-[lucide--chevron-up] h-3.5 w-3.5 shrink-0"
+      ></span>
     </button>
   </div>
   {#if sheetOpen}
