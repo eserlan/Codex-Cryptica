@@ -776,3 +776,76 @@ test.describe("Solo Adventure Journey (#6113)", () => {
     await expect(page.locator("main")).toBeVisible({ timeout: 15_000 });
   });
 });
+
+test.describe("Solo adventure on a phone", () => {
+  test.use({
+    viewport: { width: 412, height: 700 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("a long story scrolls by touch and never pushes the composer away", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await installSoloAiMock(page);
+    await page.goto("/play/solo");
+    await startNewSoloAdventure(
+      page,
+      "Long Tide",
+      "Mara Vale",
+      "The harbor bell stopped ringing before dusk.",
+    );
+    const turnCount = page.getByTestId("solo-session-status");
+    for (let turn = 2; turn <= 6; turn += 1) {
+      await submitSoloAction(page, `I look along the pier, stretch ${turn}.`);
+      await expect(turnCount).toContainText(`${turn} turns`, {
+        timeout: 20_000,
+      });
+    }
+
+    const story = page.getByTestId("solo-session-transcript");
+    const fromEnd = () =>
+      story.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    // The page is exactly one screen tall; only the story inside it is longer.
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight,
+      ),
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await story.evaluate((el) => el.scrollHeight - el.clientHeight),
+    ).toBeGreaterThan(200);
+    // The newest reply is followed, with the message box still in reach.
+    await expect.poll(fromEnd).toBeLessThanOrEqual(64);
+    await expect(page.getByTestId("solo-composer-input")).toBeInViewport({
+      ratio: 1,
+    });
+
+    const cdp = await page.context().newCDPSession(page);
+    // Real touch events: a synthesized scroll gesture is a no-op in headless.
+    const swipe = async (from: number, to: number) => {
+      const send = (
+        type: "touchStart" | "touchMove" | "touchEnd",
+        y?: number,
+      ) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: y === undefined ? [] : [{ x: 200, y }],
+        });
+      await send("touchStart", from);
+      for (let step = 1; step <= 10; step += 1) {
+        await send("touchMove", from + ((to - from) * step) / 10);
+        await page.waitForTimeout(16);
+      }
+      await send("touchEnd");
+    };
+    await swipe(250, 520);
+    await expect.poll(fromEnd).toBeGreaterThan(150);
+    await swipe(520, 150);
+    await expect.poll(fromEnd).toBeLessThanOrEqual(64);
+    await expect(page.getByTestId("solo-composer-submit")).toBeInViewport({
+      ratio: 1,
+    });
+  });
+});
