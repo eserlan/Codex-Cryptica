@@ -127,9 +127,15 @@ export async function saveGeneratorOutput(
     const { buildBusinessImportDrafts } =
       await import("generator-engine/business-save");
     // The public page hands over the business and its people; outside parties
-    // stay in the text (no vault here to match them against).
+    // stay in the text (no vault here to match them against). The shown text
+    // carries an accepted refinement into the business entry (#5772).
     return commitBatchSave(
-      buildBusinessImportDrafts(data.business),
+      buildBusinessImportDrafts(data.business, undefined, {
+        title: data.title,
+        content: data.content,
+        lore: data.lore,
+        labels: data.labels,
+      }),
       "generator-business",
       generatorType,
       dependencies,

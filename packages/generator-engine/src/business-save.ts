@@ -11,6 +11,7 @@ import {
   type BusinessRelationship,
   type BusinessRelationshipLabel,
 } from "./business-state";
+import { businessGeneratorOutput } from "./business-output";
 
 export interface BusinessEntityDraft {
   type: "faction" | "character";
@@ -164,9 +165,103 @@ export function buildBusinessSavePlan(
  * The public-page handoff: the business and the ticked people as import drafts
  * for the existing ImportDraft flow. Outside parties stay in the text (R7).
  */
+/** The text the page shows for a business; an accepted refinement changes it. */
+export interface ShownBusinessText {
+  title: string;
+  content: string;
+  lore?: string;
+  labels?: readonly string[];
+}
+
+const DEFAULT_BUSINESS_LABELS = ["business", "business-generator"];
+
+/**
+ * Splits `Secret` sections out of shown content, so GM-only text never
+ * reaches the player-facing entry. A section runs to the next heading of the
+ * same or a higher level.
+ */
+function splitSecretSections(content: string): {
+  player: string;
+  secret: string;
+} {
+  const player: string[] = [];
+  const secret: string[] = [];
+  let secretLevel = 0;
+  for (const line of content.split("\n")) {
+    const heading = /^\s*(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) {
+      const level = heading[1]!.length;
+      if (secretLevel && level <= secretLevel) secretLevel = 0;
+      if (!secretLevel && /^(?:\*\*)?secrets?\b/i.test(heading[2]!)) {
+        secretLevel = level;
+      }
+    }
+    (secretLevel ? secret : player).push(line);
+  }
+  return { player: player.join("\n").trim(), secret: secret.join("\n").trim() };
+}
+
+function hasSecretContent(secret: string): boolean {
+  return secret
+    .split("\n")
+    .slice(1)
+    .some((line) => line.trim().length > 0);
+}
+
+/** Whether the page shows anything other than the generated output. */
+function differsFromGenerated(
+  doc: BusinessDocument,
+  shown: ShownBusinessText,
+): boolean {
+  const generated = businessGeneratorOutput(doc);
+  const sameLabels =
+    shown.labels === undefined ||
+    JSON.stringify([...shown.labels].sort()) ===
+      JSON.stringify([...generated.labels].sort());
+  return (
+    shown.title !== generated.title ||
+    shown.content !== generated.content ||
+    (shown.lore ?? "").trim() !== generated.lore.trim() ||
+    !sameLabels
+  );
+}
+
+/** The business entry's text: what the page shows, with secrets in lore. */
+function businessEntryText(doc: BusinessDocument, shown?: ShownBusinessText) {
+  const refined = shown !== undefined && differsFromGenerated(doc, shown);
+  const originalSecret = `## Secret\n${doc.secret}`;
+  if (!refined) {
+    return {
+      title: doc.identity.name,
+      content: renderBusinessContent(doc, { includeSecret: false }),
+      lore: stripBusinessMarkdownImages(originalSecret),
+      labels: DEFAULT_BUSINESS_LABELS,
+    };
+  }
+  // A refinement may reword or drop the secret; keep it GM-only either way.
+  const { player, secret } = splitSecretSections(shown.content);
+  return {
+    title: shown.title,
+    content: stripBusinessMarkdownImages(player),
+    lore: stripBusinessMarkdownImages(
+      [hasSecretContent(secret) ? secret : originalSecret, shown.lore?.trim()]
+        .filter(Boolean)
+        .join("\n\n"),
+    ),
+    labels: [...new Set([...DEFAULT_BUSINESS_LABELS, ...(shown.labels ?? [])])],
+  };
+}
+
+/**
+ * Drafts for the public page's save (#5772): the business, its ticked people,
+ * and links between them. When `shown` differs from the generated document,
+ * an accepted refinement is on the page, so the business entry saves that
+ * text; the people stay as generated.
+ */
 export function buildBusinessImportDrafts(
   doc: BusinessDocument,
   tickedPersonIds?: readonly string[],
+  shown?: ShownBusinessText,
 ): unknown[] {
   const ticked = new Set(
     tickedPersonIds ?? [doc.leadership.id, ...doc.staff.map((p) => p.id)],
@@ -181,10 +276,7 @@ export function buildBusinessImportDrafts(
   return [
     {
       type: "faction",
-      title: doc.identity.name,
-      content: renderBusinessContent(doc, { includeSecret: false }),
-      lore: stripBusinessMarkdownImages(`## Secret\n${doc.secret}`),
-      labels: ["business", "business-generator"],
+      ...businessEntryText(doc, shown),
       status: "active",
       relationships: personLinks,
     },

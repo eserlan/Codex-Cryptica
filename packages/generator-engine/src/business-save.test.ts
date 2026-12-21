@@ -3,6 +3,8 @@ import {
   buildBusinessSavePlan,
   buildBusinessImportDrafts,
 } from "./business-save";
+import { renderBusinessContent } from "./business-state";
+import { businessGeneratorOutput } from "./business-output";
 import { generateBusinessLocal } from "./business-local";
 import { seeded } from "./business-test-helpers";
 import type { BusinessDocument, BusinessRelationship } from "./business-state";
@@ -231,5 +233,106 @@ describe("buildBusinessImportDrafts (public handoff)", () => {
     const character = drafts.find((draft) => draft.type === "character");
     expect(character?.content).toContain("Keeps watch tracking");
     expect(character?.content).not.toContain("https://");
+  });
+});
+
+describe("buildBusinessImportDrafts with refined text (#5772)", () => {
+  type Draft = {
+    type: string;
+    title: string;
+    content: string;
+    lore?: string;
+    labels: string[];
+    relationships?: unknown[];
+  };
+  const businessOf = (drafts: unknown[]) =>
+    (drafts as Draft[]).find((x) => x.type === "faction")!;
+
+  it("saves the refined title, content, lore and labels, with the secret in lore", () => {
+    const d = doc();
+    const drafts = buildBusinessImportDrafts(d, undefined, {
+      title: "The Ember & Anvil",
+      content:
+        "## Identity\nA refined forge.\n\n## Secret\nThe owner fences relics.\n\n## Hooks\n- Find the relic.",
+      lore: "Refinement note for the GM.",
+      labels: ["business", "smithy"],
+    });
+    const business = businessOf(drafts);
+    expect(business.title).toBe("The Ember & Anvil");
+    expect(business.content).toContain("A refined forge.");
+    expect(business.content).toContain("Find the relic.");
+    expect(business.content).not.toContain("fences relics");
+    expect(business.content).not.toContain("## Secret");
+    expect(business.lore).toContain("The owner fences relics.");
+    expect(business.lore).toContain("Refinement note for the GM.");
+    expect(business.labels).toEqual([
+      "business",
+      "business-generator",
+      "smithy",
+    ]);
+    // The people stay as generated and linked.
+    expect(drafts.filter((x) => (x as Draft).type === "character").length).toBe(
+      1 + d.staff.length,
+    );
+    expect(business.relationships).toHaveLength(1 + d.staff.length);
+  });
+
+  it("keeps the generated secret GM-only when the refinement drops it", () => {
+    const d = doc({ secret: "The licence is forged." });
+    const business = businessOf(
+      buildBusinessImportDrafts(d, undefined, {
+        title: d.identity.name,
+        content: "## Identity\nShorter refined text.",
+      }),
+    );
+    expect(business.content).toBe("## Identity\nShorter refined text.");
+    expect(business.lore).toBe("## Secret\nThe licence is forged.");
+  });
+
+  it("saves lore-only and label-only refinements", () => {
+    const d = doc();
+    const original = {
+      title: d.identity.name,
+      content: renderBusinessContent(d),
+      lore: "",
+      labels: businessGeneratorOutput(d).labels,
+    };
+
+    const loreOnly = businessOf(
+      buildBusinessImportDrafts(d, undefined, {
+        ...original,
+        lore: "Accepted GM note.",
+      }),
+    );
+    expect(loreOnly.lore).toContain("Accepted GM note.");
+
+    const labelsOnly = businessOf(
+      buildBusinessImportDrafts(d, undefined, {
+        ...original,
+        labels: [...original.labels, "smithy"],
+      }),
+    );
+    expect(labelsOnly.labels).toContain("smithy");
+  });
+
+  it("preserves the generated secret when a refined Secret section has no body", () => {
+    const d = doc({ secret: "The licence is forged." });
+    const business = businessOf(
+      buildBusinessImportDrafts(d, undefined, {
+        title: d.identity.name,
+        content: "## Identity\nUpdated text.\n\n## Secret",
+      }),
+    );
+    expect(business.lore).toBe("## Secret\nThe licence is forged.");
+  });
+
+  it("saves the generated document when the shown text is unrefined", () => {
+    const d = doc();
+    // Exactly what the page shows before any refinement, genre label included.
+    const { title, content, lore, labels } = businessGeneratorOutput(d);
+    const shown = { title, content: content ?? "", lore, labels };
+    expect(buildBusinessImportDrafts(d, undefined, shown)).toEqual(
+      buildBusinessImportDrafts(d),
+    );
   });
 });
