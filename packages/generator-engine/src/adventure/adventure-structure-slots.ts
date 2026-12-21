@@ -19,7 +19,7 @@ import {
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
-import { shortestRouteCost } from "./adventure-skeleton-graph";
+import { entryNode, shortestRouteCost } from "./adventure-skeleton-graph";
 
 type Json = Record<string, unknown>;
 
@@ -50,11 +50,23 @@ function holderName(names: SlotNames, id: string): string {
   return nameOf(names, id) || id;
 }
 
-/** Stage 2 message block: one slot per place. */
+/** Stage 2 message block: one slot per place, plus the fixed links between them. */
 export function castStructureBlock(s: Skeleton): string {
   const places = locationNodes(s)
     .map((n) => `- ${n.id} (${n.role}, act ${n.act}): ${n.purpose}`)
     .join("\n");
+  const links = s.links
+    .map((l) => {
+      const arrow = l.twoWay ? "↔" : "→";
+      const lock = l.gatedBy
+        ? ` (locked until clue ${l.gatedBy} is found)`
+        : "";
+      return `- ${l.from} ${arrow} ${l.to}${lock}`;
+    })
+    .join("\n");
+  const linksBlock = links
+    ? `\n- The links between places are fixed. Leave every "connectsTo" as [] and every "gatedBy" as ""; code fills them in. Set "isEntry" true only for the entry. Do not describe connections between places that are not listed here, and do not describe locked links as open or passable:\n${links}`
+    : `\n- The links between places are fixed. Leave every "connectsTo" as [] and every "gatedBy" as ""; code fills them in. Set "isEntry" true only for the entry.`;
   const find = findBeatNode(s);
   const findLine = find
     ? `\n- The objective's target is found at ${find.id}. Write the person who is it, or who holds it, as an npc whose "operatesAt" is that place's name, so the party can reach them before the climax.`
@@ -62,8 +74,7 @@ export function castStructureBlock(s: Skeleton): string {
   return `
 LOCKED STRUCTURE. The shape is "${s.shape}" and the clock is ${s.clock.length} ${s.clock.unit}. This is fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
-${places}
-- The links between places are fixed. Leave every "connectsTo" as [] and every "gatedBy" as ""; code fills them in. Set "isEntry" true only for the entry.
+${places}${linksBlock}
 - Keep travel out of the descriptions: do not say how far or how long it is between places.${findLine}
 `;
 }
@@ -115,6 +126,88 @@ function opensFor(s: Skeleton, names: SlotNames, id: string): string | null {
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x) => b.some((y) => sameName(x, y)));
 
+const TRAVEL_DURATION_RE =
+  /\b(?:travel|journey|trek|march|walk|ride|sail|hike|climb)\s+(?:takes?\s+)?(?:about\s+|roughly\s+|nearly\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|half(?:\s+an?)?)\s+(?:hour|hours|day|days|watch|watches|dawn|dawns|bell|bells|night|nights|week|weeks)\b/i;
+const DIRECT_LINK_RE =
+  /\b(?:leads?\s+(?:directly\s+|straight\s+)?to|connects?\s+to|opens?\s+onto|(?:path|trail|road|bridge|tunnel|stairway|passage|door|gate)\s+(?:directly\s+|straight\s+)?to|directly\s+from|straight\s+to)\b/i;
+const OPEN_ROUTE_RE =
+  /\b(?:open|passable|clear|unblocked|unguarded|shortcut|direct\s+path|easy\s+path)\b/i;
+const BLOCKED_ROUTE_RE =
+  /\b(?:not\s+open|locked|sealed|gated|blocked|closed|impassable|barred|until)\b/i;
+
+function sentencesOf(loc: Json): string[] {
+  return [loc.description, loc.hazard, loc.leverage, loc.dilemma]
+    .map(text)
+    .filter(Boolean)
+    .flatMap((part) => part.split(/(?<=[.!?])\s+/));
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function mentionsPlace(sentence: string, name: string): boolean {
+  if (!name) return false;
+  return new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(sentence);
+}
+
+/** Soft checks for location prose contradicting the fixed links, locks or travel-time rule. */
+function checkCastLocationProse(
+  places: Json[],
+  s: Skeleton,
+  names: SlotNames,
+): string[] {
+  const problems: string[] = [];
+  const locIds = locationNodes(s).map((n) => n.id);
+  const locSet = new Set(locIds);
+  const linkedPairs = new Set<string>();
+  for (const l of s.links) {
+    linkedPairs.add(`${l.from}->${l.to}`);
+    linkedPairs.add(`${l.to}->${l.from}`);
+  }
+  places.forEach((loc, i) => {
+    const slot = text(loc.slot);
+    if (!locSet.has(slot)) return;
+    const sentences = sentencesOf(loc);
+    if (sentences.some((line) => TRAVEL_DURATION_RE.test(line))) {
+      problems.push(
+        `keyLocations[${i}] states a travel duration; leave travel times out of location prose`,
+      );
+    }
+    const outgoingLocked = s.links.filter(
+      (l) => l.gatedBy && (l.from === slot || (l.twoWay && l.to === slot)),
+    );
+    for (const l of outgoingLocked) {
+      const otherId = l.from === slot ? l.to : l.from;
+      const otherName = nameOf(names, otherId);
+      const contradicts = sentences.some(
+        (line) =>
+          mentionsPlace(line, otherName) &&
+          OPEN_ROUTE_RE.test(line) &&
+          !BLOCKED_ROUTE_RE.test(line),
+      );
+      if (contradicts) {
+        problems.push(
+          `keyLocations[${i}] describes the locked route to "${otherName}" as open or passable; it is locked until clue ${l.gatedBy} is found`,
+        );
+      }
+    }
+    for (const otherId of locIds) {
+      if (otherId === slot || linkedPairs.has(`${slot}->${otherId}`)) continue;
+      const otherName = nameOf(names, otherId);
+      const invents = sentences.some(
+        (line) => mentionsPlace(line, otherName) && DIRECT_LINK_RE.test(line),
+      );
+      if (invents) {
+        problems.push(
+          `keyLocations[${i}] describes a direct connection to "${otherName}", which is not linked to "${nameOf(names, slot)}" in the fixed routes`,
+        );
+      }
+    }
+  });
+  return problems;
+}
+
 /** Slots the cast left empty, doubled or invented: soft, so the stage is retried. */
 export function checkCastSlots(cast: Json, s: Skeleton): string[] {
   const problems: string[] = [];
@@ -139,7 +232,9 @@ export function checkCastSlots(cast: Json, s: Skeleton): string[] {
       );
     }
   });
-  problems.push(...checkFindBeatCast(cast, s, slotNames(cast)));
+  const names = slotNames(cast);
+  problems.push(...checkCastLocationProse(places, s, names));
+  problems.push(...checkFindBeatCast(cast, s, names));
   return problems;
 }
 
@@ -213,10 +308,15 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
     return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}, ${travelCostLabel(l.cost!, s.clock.unit)}${lock}`;
   });
   const fastest = shortestRouteCost(s);
+  const entry = entryNode(s);
+  const from = entry ? ` from ${nameOf(names, entry.id)}` : "";
+  const openNote = s.links.some((l) => Boolean(l.gatedBy))
+    ? " (assuming locked links are open)"
+    : "";
   const tail =
     fastest === undefined
       ? ""
-      : ` Fastest way to ${nameOf(names, s.climax.at)}: ${travelCostLabel(fastest, s.clock.unit)}.`;
+      : ` Fastest route${from} to ${nameOf(names, s.climax.at)}${openNote}: ${travelCostLabel(fastest, s.clock.unit)}.`;
   return `${legs.join("; ")}.${tail}`;
 }
 
