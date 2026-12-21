@@ -81,31 +81,26 @@ function computeFixedPointReachability(
   const gatedNodeIds = new Set(
     graph.nodes.filter((n) => Boolean(n.gatedBy?.trim())).map((n) => n.id),
   );
+  // Include `threatens` edges targeting threats in the same fixed point so
+  // progression leaving a threatened threat node (e.g. `resolves_to` outcome)
+  // is discovered alongside progression edges.
+  const reachabilityLinks: DirectedLink[] = [
+    ...links,
+    ...graph.edges
+      .filter(
+        (e) => e.type === "threatens" && nodeMap.get(e.to)?.kind === "threat",
+      )
+      .map((e) => ({ from: e.from, to: e.to })),
+  ];
   const projected = projectToSkeleton({
     nodeIds,
     entryId: situationId,
-    links,
+    links: reachabilityLinks,
     requiresByNode,
     gatedNodeIds,
   });
   const { reach: visited, keys } = reachWithKeys(projected);
   const blockedTargets = new Set(blockedGatedLinks(projected).map((l) => l.to));
-  // `threatens` edges reveal threats reachable from any visited node (no skeleton equivalent).
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const e of graph.edges) {
-      if (
-        e.type === "threatens" &&
-        visited.has(e.from) &&
-        !visited.has(e.to) &&
-        nodeMap.get(e.to)?.kind === "threat"
-      ) {
-        visited.add(e.to);
-        grew = true;
-      }
-    }
-  }
   return { visited, keys, blockedTargets };
 }
 

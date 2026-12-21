@@ -27,15 +27,21 @@ function buildBoth(
   }>,
   edges: EdgeDef[],
 ): { canvas: AdventureCanvasDocument; scenario: AdventureScenarioGraph } {
+  const now = "2026-12-21T00:00:00.000Z";
   const canvas: AdventureCanvasDocument = {
-    version: 1,
-    updatedAt: 0,
+    id: "contract-canvas",
+    title: "Contract Test",
+    summary: "Cross-validator contract test",
+    genre: "fantasy",
+    createdAt: now,
+    updatedAt: now,
     nodes: nodes.map((n, i) => ({
       id: n.id,
-      type: n.kind === "discovery" ? "clue" : n.kind,
+      type: n.kind,
       position: { x: i * 100, y: 0 },
       data: {
         title: n.title,
+        type: n.kind,
         summary: n.title,
         ...(n.gatedBy ? { gatedBy: n.gatedBy } : {}),
       },
@@ -52,6 +58,9 @@ function buildBoth(
       id: n.id,
       kind: n.kind,
       title: n.title,
+      act: 1,
+      tier: n.isEntry ? "entry" : "core",
+      detailState: "detailed",
       ...(n.isEntry ? { isEntry: true } : {}),
       ...(n.gatedBy ? { gatedBy: n.gatedBy } : {}),
     })),
@@ -70,7 +79,7 @@ describe("graph validator contract (#6128)", () => {
       [
         { id: "sit", kind: "situation", title: "Start" },
         { id: "vault", kind: "location", title: "Vault", isEntry: true },
-        { id: "key", kind: "discovery", title: "Vault Key" },
+        { id: "key", kind: "clue", title: "Vault Key" },
         { id: "end", kind: "outcome", title: "Win" },
       ],
       [
@@ -96,9 +105,9 @@ describe("graph validator contract (#6128)", () => {
       [
         { id: "sit", kind: "situation", title: "Start" },
         { id: "hall", kind: "location", title: "Hall", isEntry: true },
-        { id: "key-a", kind: "discovery", title: "Spare Key" },
+        { id: "key-a", kind: "clue", title: "Spare Key" },
         { id: "vault", kind: "location", title: "Vault" },
-        { id: "key-b", kind: "discovery", title: "Inside Key" },
+        { id: "key-b", kind: "clue", title: "Inside Key" },
         { id: "end", kind: "outcome", title: "Win" },
       ],
       [
@@ -147,7 +156,7 @@ describe("graph validator contract (#6128)", () => {
         { id: "sit", kind: "situation", title: "Start" },
         { id: "entry", kind: "location", title: "Gate", isEntry: true },
         { id: "study", kind: "location", title: "Study" },
-        { id: "key", kind: "discovery", title: "Seal" },
+        { id: "key", kind: "clue", title: "Seal" },
         { id: "vault", kind: "location", title: "Vault" },
         { id: "end", kind: "outcome", title: "Success" },
       ],
@@ -174,5 +183,26 @@ describe("graph validator contract (#6128)", () => {
     ).toHaveLength(0);
     expect(scenarioAnalysis.softlockCycles).toHaveLength(0);
     expect(scenarioAnalysis.unreachableNodeIds).toEqual([]);
+  });
+
+  it("keeps outcomes reachable through a threatened threat node in analyzeScenarioGraph", () => {
+    const { scenario } = buildBoth(
+      [
+        { id: "sit", kind: "situation", title: "Start" },
+        { id: "hall", kind: "location", title: "Hall", isEntry: true },
+        { id: "doom", kind: "threat", title: "Flood" },
+        { id: "end", kind: "outcome", title: "Ruin" },
+      ],
+      [
+        { id: "e1", from: "sit", to: "hall", type: "leads_to" },
+        { id: "e2", from: "sit", to: "doom", type: "threatens" },
+        { id: "e3", from: "doom", to: "end", type: "resolves_to" },
+      ],
+    );
+    const scenarioAnalysis = analyzeScenarioGraph(scenario, undefined, {
+      requireOppositionWeb: false,
+    });
+    expect(scenarioAnalysis.unreachableNodeIds).toEqual([]);
+    expect(scenarioAnalysis.hard).toEqual([]);
   });
 });
