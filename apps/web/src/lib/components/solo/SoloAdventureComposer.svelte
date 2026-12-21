@@ -32,6 +32,24 @@
   let typing = $state(false);
   let retryingControl = $state(false);
   let controlMessage = $state<string | null>(null);
+  let wasGenerating = false;
+
+  $effect(() => {
+    const active = generating;
+    if (active && !wasGenerating) {
+      wasGenerating = true;
+      void tick().then(() => {
+        if (generating && cancelButton?.isConnected) {
+          cancelButton.focus();
+        }
+      });
+    } else if (!active && wasGenerating) {
+      wasGenerating = false;
+      void tick().then(() => {
+        restoreComposerFocusAfterSuggestion();
+      });
+    }
+  });
 
   const manager = $derived(controller.manager);
   const isOocMode = $derived(manager.composerMode === "ooc");
@@ -71,6 +89,27 @@
   );
   const recovery = $derived(controller.effectiveRecovery);
   const recoveryHandlers = $derived(buildSoloRecoveryHandlers(controller));
+  const inputLabel = $derived(
+    isOocMode ? "Ask the GM a question (out of character)" : "What do you do?",
+  );
+  const inputPlaceholder = $derived(
+    isOocMode
+      ? phone
+        ? "Ask the GM…"
+        : "Ask the GM a question…"
+      : phone
+        ? "Your action…"
+        : "What do you do?",
+  );
+  const submitLabel = $derived(
+    isOocMode ? "Submit question to GM" : "Submit action",
+  );
+  const submitText = $derived(isOocMode ? "Ask" : "Send");
+  const submitIconClass = $derived(
+    isOocMode
+      ? "icon-[lucide--message-circle-question] h-4 w-4"
+      : "icon-[lucide--send] h-4 w-4",
+  );
 
   function resizeTextarea(el: HTMLTextAreaElement, minHeight: number): void {
     el.style.height = "auto";
@@ -264,9 +303,7 @@
       onTabExit={() => void tick().then(() => textarea?.focus())}
     />
     <label class="sr-only" for="solo-composer-input">
-      {isOocMode
-        ? "Ask the GM a question (out of character)"
-        : "What do you do?"}
+      {inputLabel}
     </label>
     <textarea
       bind:this={textarea}
@@ -275,13 +312,7 @@
       maxlength={MAX_TEXT_CHARS}
       data-testid="solo-composer-input"
       class="min-h-[50px] min-w-0 flex-1 resize-none rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-base leading-relaxed text-theme-text placeholder:text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:bg-theme-surface sm:min-h-11"
-      placeholder={isOocMode
-        ? phone
-          ? "Ask the GM…"
-          : "Ask the GM a question…"
-        : phone
-          ? "Your action…"
-          : "What do you do?"}
+      placeholder={inputPlaceholder}
       value={activeDraft}
       disabled={inputDisabled}
       onfocus={() => (typing = true)}
@@ -296,17 +327,13 @@
     <button
       type="submit"
       data-testid="solo-composer-submit"
-      aria-label={isOocMode ? "Submit question to GM" : "Submit action"}
+      aria-label={submitLabel}
+      title={submitLabel}
       class="inline-flex min-h-[50px] min-w-[50px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-theme-primary px-3 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed sm:min-h-11 sm:min-w-11 sm:px-4"
       disabled={inputDisabled || !activeDraft.trim()}
     >
-      <span
-        aria-hidden="true"
-        class={isOocMode
-          ? "icon-[lucide--message-circle-question] h-4 w-4"
-          : "icon-[lucide--send] h-4 w-4"}
-      ></span>
-      <span class="hidden sm:inline">{isOocMode ? "Ask" : "Send"}</span>
+      <span aria-hidden="true" class={submitIconClass}></span>
+      <span class="hidden sm:inline">{submitText}</span>
     </button>
   </div>
 {/snippet}

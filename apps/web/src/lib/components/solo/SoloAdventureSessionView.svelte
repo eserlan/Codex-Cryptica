@@ -162,6 +162,16 @@
   const keyboardVersion = $derived(
     `${keyboard.keyboardOpen ? "1" : "0"}:${keyboard.visibleHeight}:${keyboard.offsetTop}:${keyboard.inset}`,
   );
+  const hasPhoneSceneDetails = $derived(
+    phone && Boolean(locationText || view?.situation || elapsedLabel),
+  );
+
+  $effect(() => {
+    if (!hasPhoneSceneDetails && sceneDetailsOpen) {
+      sceneDetailsOpen = false;
+    }
+  });
+
   const headerScroll = new AdventureHeaderScroll(() => ({
     enabled: phone && Boolean(manager.session),
     sessionId: manager.session?.id ?? null,
@@ -169,7 +179,9 @@
       Boolean(controller.hasUnsavedProgress) ||
       controller.switchingToFullGm ||
       manager.readOnly,
-    paused: sceneDetailsOpen || artworkLightbox.show,
+    paused:
+      (sceneDetailsOpen && Boolean(sceneDetailsEl?.open)) ||
+      artworkLightbox.show,
     hasOpenOverlay: () => hasOpenModalDialog(),
     contentVersion: visibleEventVersion,
     keyboardVersion,
@@ -422,6 +434,7 @@
       bind:this={headerScroll.collapseWrapElement}
       data-testid="solo-status-row"
       data-collapsed={isCollapsed ? "true" : "false"}
+      inert={isCollapsed}
       class={[
         "flex flex-col justify-end",
         phone && (headerScroll.hidden || headerScroll.animating)
