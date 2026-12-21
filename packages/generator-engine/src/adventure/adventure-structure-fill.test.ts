@@ -186,7 +186,17 @@ describe("runFillStage", () => {
 
   it("keeps the code-built clock when the reply's clock is missing or unusable", async () => {
     const plan = candidates()[1]!;
-    for (const clock of [null, { length: 0, unit: "days" }, { length: 4 }]) {
+    for (const clock of [
+      null,
+      [],
+      { length: 0, unit: "days" },
+      { length: -3, unit: "days" },
+      { length: "3", unit: "days" },
+      { length: 4 },
+      { length: 4, unit: "   " },
+      { length: 366, unit: "days" },
+      { length: 4, unit: "x".repeat(25) },
+    ]) {
       const out = await runFillStage(
         input(async () => replyFor(plan, "B", { clock })),
       );

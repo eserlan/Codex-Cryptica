@@ -65,12 +65,20 @@ export function fitPlanToClock(
   return validateSkeleton(fitted, profile).length === 0 ? fitted : undefined;
 }
 
-/** The reply's clock, when it gives a positive length and a unit. */
+/** Bounds on a deadline the reply states: a year of days, a short unit word. */
+const MAX_CLOCK_LENGTH = 365;
+const MAX_CLOCK_UNIT_CHARS = 24;
+
+/** The reply's clock, when it gives a length in bounds and a short unit. */
 function readClock(v: unknown): PlanClock | undefined {
   const c = record(v);
   const length = typeof c.length === "number" ? c.length : Number.NaN;
   const unit = text(c.unit);
-  return Number.isFinite(length) && length > 0 && unit
+  return Number.isFinite(length) &&
+    length > 0 &&
+    length <= MAX_CLOCK_LENGTH &&
+    unit &&
+    unit.length <= MAX_CLOCK_UNIT_CHARS
     ? { length, unit }
     : undefined;
 }
