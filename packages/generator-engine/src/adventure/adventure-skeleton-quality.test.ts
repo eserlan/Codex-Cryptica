@@ -6,7 +6,6 @@ import {
   type SkeletonProblemCode,
   validateSkeleton,
 } from "./adventure-skeleton";
-import { repairSkeleton } from "./adventure-skeleton-repair";
 import { CLOCK_FIT, fitClockLength } from "./adventure-skeleton-quality";
 import { shortestRouteCost } from "./adventure-skeleton-graph";
 import type { AdventureScaleId } from "./adventure-scale";
@@ -20,42 +19,13 @@ const make = (
 const codes = (s: Skeleton, scale: AdventureScaleId) =>
   validateSkeleton(s, scale).map((p) => p.code);
 
-/**
- * A fixer fixes the fault, says what it changed, leaves its input alone and
- * does nothing the second time.
- */
-function expectRepaired(
+/** The validator names the fault. */
+function expectFlagged(
   broken: Skeleton,
   scale: AdventureScaleId,
   code: SkeletonProblemCode,
-  words: string,
 ) {
   expect(codes(broken, scale)).toContain(code);
-  const before = JSON.stringify(broken);
-  const result = repairSkeleton(broken, scale);
-  expect(JSON.stringify(broken)).toBe(before);
-  expect(result.ok).toBe(true);
-  expect(result.changes.length).toBeGreaterThan(0);
-  expect(result.changes.join(" ")).toContain(words);
-  expect(validateSkeleton(result.skeleton, scale)).toEqual([]);
-  const again = repairSkeleton(result.skeleton, scale);
-  expect(again.changes).toEqual([]);
-  expect(again.skeleton).toEqual(result.skeleton);
-  return result;
-}
-
-/** A skeleton the repair refuses: input untouched, no changes, the problem named. */
-function expectRefused(
-  broken: Skeleton,
-  scale: AdventureScaleId,
-  code: SkeletonProblemCode,
-) {
-  const before = JSON.stringify(broken);
-  const result = repairSkeleton(broken, scale);
-  expect(JSON.stringify(broken)).toBe(before);
-  expect(result.ok).toBe(false);
-  expect(result.changes).toEqual([]);
-  expect(result.problems.map((p) => p.code)).toContain(code);
 }
 
 describe("clock-fit", () => {
@@ -96,56 +66,12 @@ describe("clock-fit", () => {
     );
   });
 
-  /** Each link's cost rank among the distinct costs. */
-  const costRanks = (s: Skeleton) => {
-    const sorted = [...new Set(s.links.map((l) => l.cost!))].sort(
-      (a, b) => a - b,
-    );
-    return s.links.map((l) => sorted.indexOf(l.cost!));
-  };
-
-  it("repairs a long clock and a short clock by scaling the travel costs, keeping the clock (#6149)", () => {
-    for (const times of [5, 1]) {
-      const s = siege();
-      s.clock.length = shortestRouteCost(s)! * times;
-      const r = expectRepaired(
-        s,
-        "short-arc",
-        "clock-fit",
-        "Scaled the travel costs",
-      );
-      expect(r.skeleton.clock).toEqual(s.clock);
-      expect(costRanks(r.skeleton)).toEqual(costRanks(s));
-    }
-  });
-
-  it("resizes the clock when scaling would make two different costs equal", () => {
-    const s = siege();
-    s.links.forEach((l, i) => {
-      l.cost = i + 1;
-    });
-    s.clock.length = 1;
-    const r = expectRepaired(s, "short-arc", "clock-fit", "Changed the clock");
-    expect(r.skeleton.links).toEqual(s.links);
-    expect(r.skeleton.clock.length).toBe(fitClockLength(shortestRouteCost(s)!));
-  });
-
   it("fits any route cost inside the band", () => {
     for (let route = 1; route <= 200; route++) {
       const share = route / fitClockLength(route);
       expect(share).toBeGreaterThanOrEqual(CLOCK_FIT.min);
       expect(share).toBeLessThanOrEqual(CLOCK_FIT.max);
     }
-  });
-
-  it("never makes two different link costs equal to fit the clock", () => {
-    const s = siege();
-    s.clock.length = 500;
-    const result = repairSkeleton(s, "short-arc");
-    expect(costRanks(result.skeleton)).toEqual(costRanks(s));
-    expect(new Set(result.skeleton.links.map((l) => l.cost)).size).toBe(
-      new Set(s.links.map((l) => l.cost)).size,
-    );
   });
 });
 
@@ -173,22 +99,13 @@ describe("act-order", () => {
     expect(codes(s, "short-arc")).not.toContain("act-order");
   });
 
-  it("repairs by recomputing acts from route depth", () => {
-    const s = race();
-    s.nodes[1]!.act = 3;
-    s.nodes[2]!.act = 2;
-    const result = expectRepaired(s, "short-arc", "act-order", "never go back");
-    const acts = result.skeleton.nodes.map((n) => n.act);
-    expect(acts).toEqual([1, 2, 3, 3]);
-  });
-
-  it("refuses when a one-way link leads back towards the entry", () => {
+  it("flags a one-way link back towards the entry", () => {
     const s = race();
     s.links.push({ from: "n3", to: "n2", cost: 1 });
     s.nodes[1]!.act = 2;
     s.nodes[2]!.act = 1;
     expect(codes(s, "short-arc")).toContain("act-order");
-    expectRefused(s, "short-arc", "act-order");
+    expectFlagged(s, "short-arc", "act-order");
   });
 });
 
@@ -231,11 +148,11 @@ describe("dead-end", () => {
     expect(problem?.message).toContain("cannot be reached");
   });
 
-  it("is refused, not repaired", () => {
+  it("is flagged", () => {
     const s = siege();
     s.links = s.links.filter((l) => !(l.from === "n3" && l.to === "n5"));
     s.clues.filter((c) => c.at === "n3").forEach((c) => (c.at = "n2"));
-    expectRefused(s, "campaign-arc", "dead-end");
+    expectFlagged(s, "campaign-arc", "dead-end");
   });
 });
 
@@ -265,11 +182,11 @@ describe("no-choice", () => {
     expect(codes(s, "short-arc")).toContain("no-choice");
   });
 
-  it("is refused, not repaired", () => {
+  it("is flagged", () => {
     const s = siege();
     for (const l of s.links) l.cost = 2;
     s.clues.forEach((c) => (c.at = "n1"));
-    expectRefused(s, "short-arc", "no-choice");
+    expectFlagged(s, "short-arc", "no-choice");
   });
 });
 
@@ -297,18 +214,6 @@ describe("objective-clues", () => {
     )!;
     expect(problem.message).toContain("conclusion k1");
     expect(problem.message).toContain(s.climax.objectiveNeeds);
-  });
-
-  it("repairs by moving the stranded clue to a place that can be reached", () => {
-    const result = expectRepaired(
-      strandedOne(),
-      "short-arc",
-      "objective-clues",
-      "before the climax",
-    );
-    const k1 = result.skeleton.clues.filter((c) => c.supports === "k1");
-    expect(k1.every((c) => c.at !== "n4")).toBe(true);
-    expect(new Set(k1.map((c) => c.at)).size).toBe(2);
   });
 });
 
@@ -370,46 +275,25 @@ describe("role-position", () => {
     expect(problem?.message).toContain("the gate n2");
   });
 
-  it("is refused, not repaired", () => {
+  it("is flagged", () => {
     const s = make("race", "short-arc", 4);
     s.links.push({ from: "n3", to: "n1", cost: 1 });
-    expectRefused(s, "short-arc", "role-position");
+    expectFlagged(s, "short-arc", "role-position");
   });
 });
 
-describe("shape-mismatch repair", () => {
-  it("renames the shape when the links make exactly one other shape", () => {
-    const s = make("loop", "short-arc", 4);
-    for (const l of s.links) delete l.twoWay;
-    const result = expectRepaired(
-      s,
-      "short-arc",
-      "shape-mismatch",
-      "from loop to race",
-    );
-    expect(result.skeleton.shape).toBe("race");
-    expect(result.skeleton.links).toEqual(s.links);
-  });
-
-  it("renames every shape declared over another shape's links back to that shape", () => {
-    for (const built of ["siege", "heist", "funnel", "clue-web"] as const) {
-      const s = { ...make(built, "campaign-arc", 5), shape: "loop" as const };
-      const result = expectRepaired(s, "campaign-arc", "shape-mismatch", built);
-      expect(result.skeleton.shape).toBe(built);
-    }
-  });
-
-  it("refuses links that make two shapes at once", () => {
+describe("shape-mismatch", () => {
+  it("flags links that make two shapes at once", () => {
     // Three places in a one-way triangle make both a race and a siege.
     const s = { ...make("race", "one-shot", 3), shape: "loop" as const };
-    expectRefused(s, "one-shot", "shape-mismatch");
+    expectFlagged(s, "one-shot", "shape-mismatch");
   });
 
-  it("refuses links that make no shape", () => {
+  it("flags links that make no shape", () => {
     const s = make("loop", "short-arc", 4);
     // A two-way line with a locked front door: no shape has that.
     s.links = s.links.filter((l) => !(l.from === "n1" && l.to === "n4"));
     s.links[0]!.gatedBy = s.clues[0]!.id;
-    expectRefused(s, "short-arc", "shape-mismatch");
+    expectFlagged(s, "short-arc", "shape-mismatch");
   });
 });

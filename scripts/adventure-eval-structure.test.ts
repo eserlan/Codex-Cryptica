@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdventureStructureStats } from "../packages/generator-engine/src/adventure-staged";
 import {
-  structureModeFrom,
   structureSettingsFrom,
   structureStageRows,
   withCallSettings,
@@ -13,7 +12,6 @@ const stats = (
   source: "model",
   shape: "heist",
   validBeforeRepair: true,
-  repairCount: 0,
   retried: false,
   premiseText: true,
   score: {
@@ -131,20 +129,6 @@ describe("structureSettingsFrom", () => {
       reasoningEffort: "low",
       modelKeyOverride: "gemini-4-hydrogen",
     });
-  });
-});
-
-describe("structureModeFrom", () => {
-  it("keeps the engine default when the flag is not given", () => {
-    expect(structureModeFrom(undefined)).toBeUndefined();
-  });
-
-  it("accepts design and fill, and refuses anything else", () => {
-    expect(structureModeFrom("fill")).toBe("fill");
-    expect(structureModeFrom("design")).toBe("design");
-    expect(() => structureModeFrom("build")).toThrow(
-      "--structure-mode must be design or fill",
-    );
   });
 });
 

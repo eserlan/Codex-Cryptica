@@ -8,10 +8,7 @@ import {
   findBeatNode,
   objectiveNeedsFind,
 } from "./adventure-find-target";
-import {
-  structureMessage,
-  runStructureStage,
-} from "./adventure-structure-stage";
+import { runStructureStage } from "./adventure-structure-stage";
 import {
   castStructureBlock,
   checkCastSlots,
@@ -106,36 +103,7 @@ describe("ensureFindBeat", () => {
 describe("the find beat in the stages", () => {
   const mark = () => ensureFindBeat(skeleton());
 
-  it("asks the structure stage for the beat only when the objective needs it", () => {
-    const ask = (situation: Record<string, unknown>) =>
-      structureMessage("", "", situation, profile, "loop", 4);
-    expect(ask(HEIR)).toContain('start that place\'s "purpose" with "Find:"');
-    expect(ask(HEIST)).not.toContain("Find:");
-  });
-
-  it("states the numeric route targets for the requested place count", () => {
-    const message = structureMessage("", "", {}, profile, "siege", 5);
-    expect(message).toContain(
-      "siege needs 4 independent routes into the objective; clue-web needs 3",
-    );
-  });
-
-  it("marks the beat on a skeleton the model gave without one", async () => {
-    const model = skeleton();
-    const out = await runStructureStage({
-      complete: async () => JSON.stringify(model),
-      system: "",
-      briefing: "",
-      contextPrefix: "",
-      situation: HEIR,
-      profile,
-      locations: 4,
-      rng: seeded(1),
-    });
-    expect(findBeatNode(out.skeleton)).toBeDefined();
-  });
-
-  it("marks the beat on the code-built fallback too", async () => {
+  it("marks the beat on the plan when the objective needs it", async () => {
     const out = await runStructureStage({
       complete: async () => "not json",
       system: "",
@@ -143,7 +111,6 @@ describe("the find beat in the stages", () => {
       contextPrefix: "",
       situation: HEIR,
       profile,
-      locations: 4,
       rng: seeded(1),
     });
     expect(out.source).toBe("built");
@@ -152,13 +119,12 @@ describe("the find beat in the stages", () => {
 
   it("leaves other objectives unmarked", async () => {
     const out = await runStructureStage({
-      complete: async () => JSON.stringify(skeleton()),
+      complete: async () => "not json",
       system: "",
       briefing: "",
       contextPrefix: "",
       situation: HEIST,
       profile,
-      locations: 4,
       rng: seeded(1),
     });
     expect(findBeatNode(out.skeleton)).toBeUndefined();

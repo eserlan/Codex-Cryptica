@@ -72,9 +72,6 @@ function pickFindPlace(s: Skeleton): SkeletonNode | undefined {
   return candidates.reduce((best, n) => (n.act >= best.act ? n : best));
 }
 
-/** Structure-stage rule, added only when the objective needs a find beat. */
-export const FIND_BEAT_RULE = `- The objective asks the party to find, rescue or recover someone or something. Exactly one place before the climax (never the objective place) must be where they are located or caught up with: start that place's "purpose" with "${FIND_PURPOSE_PREFIX}" and say who or what is found there.`;
-
 /** Cast check: someone who holds or is the target must be at the find place. */
 export function checkFindBeatCast(
   cast: Record<string, unknown>,
