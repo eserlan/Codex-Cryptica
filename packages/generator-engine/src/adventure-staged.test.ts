@@ -20,6 +20,8 @@ import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
 import {
   applyStructureToCast,
+  castStructureBlock,
+  checkCastSlots,
   routesLine,
 } from "./adventure/adventure-structure-slots";
 import {
@@ -2404,7 +2406,7 @@ describe("structure before prose (#6099)", () => {
   it("shows travel times from the structure, not the model's prose (#6149)", async () => {
     const { result, sent } = await run();
     const line =
-      "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway → Weir Mill, 2 hours (locked); Lantern Toll-House → Weir Mill, 3 hours. Fastest way to Weir Mill: 3 hours.";
+      "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway → Weir Mill, 2 hours (locked); Lantern Toll-House → Weir Mill, 3 hours. Fastest route from Lantern Toll-House to Weir Mill (assuming locked links are open): 3 hours.";
     const output = result!.output;
     expect(output.content).toContain(
       `## Primary Objective & Pressure\n${String(SITUATION.primaryObjective)}\n\n**Routes:** ${line}`,
@@ -2449,17 +2451,125 @@ describe("structure before prose (#6099)", () => {
     // A unit named in the plural reads in the singular for one.
     const days = { ...skeleton, clock: { unit: "days", length: 6 } };
     expect(routesLine(days, names)).toContain("Ferry Causeway, 1 day;");
-    expect(routesLine(days, names)).toContain("Weir Mill: 3 days.");
+    expect(routesLine(days, names)).toContain(
+      "Weir Mill (assuming locked links are open): 3 days.",
+    );
     // "watches" is one "watch", not "watche" (seen in the #6149 eval).
     const watches = { ...skeleton, clock: { unit: "watches", length: 6 } };
     expect(routesLine(watches, names)).toContain("Ferry Causeway, 1 watch;");
-    expect(routesLine(watches, names)).toContain("Weir Mill: 3 watches.");
+    expect(routesLine(watches, names)).toContain(
+      "Weir Mill (assuming locked links are open): 3 watches.",
+    );
     expect(travelCostLabel(1, "hours")).toBe("1 hour");
     expect(travelCostLabel(1, "bells")).toBe("1 bell");
     expect(travelCostLabel(2, "watches")).toBe("2 watches");
     expect(travelCostLabel(0.5, "days")).toBe("half a day");
     expect(travelCostLabel(0.5, "hours")).toBe("half an hour");
     expect(travelCostLabel(1.5, "days")).toBe("1.5 days");
+  });
+
+  it("omits the locked-link assumption in routesLine when no links are locked (#6172)", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const unlocked = {
+      ...skeleton,
+      links: skeleton.links.map(({ gatedBy: _gatedBy, ...l }) => l),
+    };
+    const line = routesLine(unlocked, names);
+    expect(line).toContain(
+      "Fastest route from Lantern Toll-House to Weir Mill: 3 hours.",
+    );
+    expect(line).not.toContain("assuming locked links are open");
+  });
+
+  it("lists fixed links and locks in castStructureBlock (#6172)", () => {
+    const skeleton = SKELETON as unknown as Skeleton;
+    const block = castStructureBlock(skeleton);
+    expect(block).toContain("n1 ↔ n2");
+    expect(block).toContain("n2 → n3 (locked until clue c2 is found)");
+    expect(block).toContain("n1 → n3");
+    expect(block).toContain(
+      "Do not describe connections between places that are not listed here",
+    );
+  });
+
+  it("flags location prose that contradicts fixed links, locks or travel-time rule (#6172)", () => {
+    const base = {
+      ...(SKELETON as unknown as Skeleton),
+      nodes: [
+        ...(SKELETON as unknown as Skeleton).nodes,
+        {
+          id: "n4",
+          kind: "location" as const,
+          role: "lead" as const,
+          act: 2 as const,
+          purpose: "Isolated archive",
+        },
+      ],
+    };
+    const withPlace = (i: number, patch: Record<string, unknown>) => ({
+      ...CAST,
+      keyLocations: [
+        ...CAST.keyLocations.map((loc, idx) =>
+          idx === i ? { ...loc, ...patch } : loc,
+        ),
+        {
+          slot: "n4",
+          name: "Salt Archive",
+          description: "A damp vault of sealed ledgers.",
+          hazard: "Rot",
+          leverage: "Keys",
+          dilemma: "Stay or burn it.",
+          connectsTo: [],
+          isEntry: false,
+          gatedBy: "",
+          act: 2,
+        },
+      ],
+    });
+    // Clean prose passes without prose-route warnings.
+    expect(checkCastSlots(withPlace(1, {}), base)).toEqual([]);
+    // Locked leg described as open/passable without negation.
+    expect(
+      checkCastSlots(
+        withPlace(1, {
+          description: "A clear path runs across to Weir Mill.",
+        }),
+        base,
+      ).join("\n"),
+    ).toContain('describes the locked route to "Weir Mill" as open');
+    // Negated description of the same locked leg is allowed.
+    expect(
+      checkCastSlots(
+        withPlace(1, {
+          description:
+            "The road to Weir Mill is sealed and not open until the manifest is found.",
+        }),
+        base,
+      ),
+    ).toEqual([]);
+    // Invented connection to an unlinked place.
+    expect(
+      checkCastSlots(
+        withPlace(0, {
+          description: "A stone tunnel leads directly to Salt Archive.",
+        }),
+        base,
+      ).join("\n"),
+    ).toContain('describes a direct connection to "Salt Archive"');
+    // Explicit travel duration in location prose.
+    expect(
+      checkCastSlots(
+        withPlace(0, {
+          description: "The march takes three days along the river.",
+        }),
+        base,
+      ).join("\n"),
+    ).toContain("states a travel duration");
   });
 
   it("keeps the skeleton's links and travel costs on the Adventure Canvas", async () => {
