@@ -709,4 +709,68 @@ describe("SoloAdventureSaveStore", () => {
     expect(page2.nextCursor).toBeNull();
     expect(directoryEnumerations).toBe(1);
   });
+
+  it("finds active package matches across all registered solo vaults without UI pagination limits (#6163)", async () => {
+    const storage = createMemoryStorage();
+    const list = vi.fn(async (vaultId: string) => {
+      if (vaultId === "solo-v-000") {
+        return {
+          effectiveActiveId: "sess-target",
+          entries: [
+            {
+              id: "sess-target",
+              title: "Deep Package Run",
+              status: "active" as const,
+              updatedAt: "2026-12-20T04:00:00.000Z",
+              loadCondition: "normal" as const,
+              sourcePackage: {
+                formatVersion: "adventure-json/v1" as const,
+                packageId: "the-last-grind",
+                version: "1.0.0",
+                hash: "a".repeat(64),
+              },
+            },
+          ],
+        };
+      }
+      return { effectiveActiveId: null, entries: [] };
+    });
+    const load = vi.fn(async (vaultId: string, sessionId: string) => ({
+      condition: "normal" as const,
+      session: makeFixture(
+        vaultId,
+        sessionId,
+        "Deep Package Run",
+        "2026-12-20T04:00:00.000Z",
+      ),
+    }));
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository: { list, load },
+      isGuest: () => false,
+    });
+    for (let i = 0; i < 120; i += 1) {
+      store.registerSoloVault(`solo-v-${String(i).padStart(3, "0")}`);
+    }
+
+    const matches =
+      await store.findActiveAdventuresByPackageId("the-last-grind");
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.vaultId).toBe("solo-v-000");
+    expect(matches[0]?.entry.id).toBe("sess-target");
+    expect(list).toHaveBeenCalledWith("solo-v-000", { useCache: true });
+
+    const direct = await store.findSavedAdventureByIdentity({
+      vaultId: "solo-v-000",
+      sessionId: "sess-target",
+    });
+    expect(direct?.entry.id).toBe("sess-target");
+    expect(
+      await store.findSavedAdventureByIdentity({
+        vaultId: "unrelated-workspace",
+        sessionId: "sess-target",
+      }),
+    ).toBeNull();
+  });
 });

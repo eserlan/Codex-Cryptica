@@ -871,6 +871,101 @@ export class SoloAdventureSaveStore {
     };
   }
 
+  async findSavedAdventureByIdentity(
+    identity: SoloSessionIdentity,
+  ): Promise<SoloSavedAdventureItem | null> {
+    if (
+      this.isGuest() ||
+      !isSafeId(identity.vaultId) ||
+      !isSafeId(identity.sessionId)
+    ) {
+      return null;
+    }
+    const index = await this.readMergedIndex();
+    if (!index.vaultIds.includes(identity.vaultId)) return null;
+    try {
+      const loaded = await this.repository.load(
+        identity.vaultId,
+        identity.sessionId,
+      );
+      if (!loaded || loaded.condition === "unreadable") return null;
+      const entry = archiveEntryFromLoad(loaded);
+      return {
+        vaultId: identity.vaultId,
+        entry,
+        isLastPlayed:
+          index.lastPlayed?.vaultId === identity.vaultId &&
+          index.lastPlayed?.sessionId === entry.id,
+      };
+    } catch (cause) {
+      if (isPermissionError(cause)) {
+        throw new SoloSaveError(
+          "storage-permission",
+          "Browser storage permissions blocked reading your solo library.",
+          { cause },
+        );
+      }
+      return null;
+    }
+  }
+
+  private async collectVaultPackageMatches(
+    vaultId: string,
+    packageId: string,
+    lastPlayed: SoloSaveIndex["lastPlayed"],
+  ): Promise<SoloSavedAdventureItem[]> {
+    try {
+      const listed = await this.repository.list(vaultId, { useCache: true });
+      const found: SoloSavedAdventureItem[] = [];
+      for (const entry of listed.entries) {
+        if (
+          entry.status === "active" &&
+          entry.loadCondition !== "unreadable" &&
+          entry.sourcePackage?.packageId === packageId
+        ) {
+          found.push({
+            vaultId,
+            entry,
+            isLastPlayed:
+              lastPlayed?.vaultId === vaultId &&
+              lastPlayed?.sessionId === entry.id,
+          });
+        }
+      }
+      return found;
+    } catch (cause) {
+      if (isPermissionError(cause)) {
+        throw new SoloSaveError(
+          "storage-permission",
+          "Browser storage permissions blocked reading your solo library.",
+          { cause },
+        );
+      }
+      return [];
+    }
+  }
+
+  async findActiveAdventuresByPackageId(
+    packageId: string,
+  ): Promise<SoloSavedAdventureItem[]> {
+    if (this.isGuest() || !packageId.trim()) return [];
+    const index = await this.readMergedIndex();
+    const orderedVaultIds = index.lastPlayed
+      ? promoteUniqueId(index.vaultIds, index.lastPlayed.vaultId)
+      : index.vaultIds;
+    const matches: SoloSavedAdventureItem[] = [];
+    for (const vaultId of orderedVaultIds) {
+      matches.push(
+        ...(await this.collectVaultPackageMatches(
+          vaultId,
+          packageId,
+          index.lastPlayed,
+        )),
+      );
+    }
+    return sortLibraryItems(matches);
+  }
+
   async exportSessionBackup(
     vaultId: string,
     sessionId: string,

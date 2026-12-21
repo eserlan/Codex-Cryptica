@@ -111,22 +111,3 @@ export function dismissMissingSave(this: SoloAdventureSessionController): void {
   this.saveStore.clearMissingLastPlayed(this.missingSave);
   this.missingSave = null;
 }
-
-export async function ensureAllSavedAdventuresLoaded(
-  this: SoloAdventureSessionController,
-): Promise<boolean> {
-  const MAX_SCAN_PAGES = 5;
-  let pages = 0;
-  while (
-    this.hasMoreSavedAdventures &&
-    !this.disposed &&
-    pages < MAX_SCAN_PAGES
-  ) {
-    pages += 1;
-    const beforeCount = this.savedAdventures.length;
-    await this.loadMoreSavedAdventures();
-    if (this.loadMoreError) return false;
-    if (this.savedAdventures.length === beforeCount) break;
-  }
-  return !this.loadMoreError;
-}

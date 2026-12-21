@@ -15,7 +15,14 @@
 
   let { controller }: { controller: SoloAdventureSessionController } = $props();
 
-  const busy = $derived(Boolean(controller.launchingId) || controller.starting);
+  const busy = $derived(
+    Boolean(controller.launchingId) ||
+      controller.starting ||
+      controller.resumingHandoff,
+  );
+  const cancelDisabled = $derived(
+    Boolean(controller.launchingId) || controller.starting,
+  );
   const recovery = $derived(controller.effectiveRecovery);
   const recoveryHandlers = $derived(buildSoloRecoveryHandlers(controller));
 
@@ -65,7 +72,7 @@
         disabled={busy}
         onclick={() => void controller.confirmHandoffResume()}
       >
-        Resume saved adventure
+        {controller.resumingHandoff ? "Opening…" : "Resume saved adventure"}
       </button>
       <button
         type="button"
@@ -80,7 +87,7 @@
         type="button"
         class={outlinedBtn}
         data-testid="solo-handoff-cancel"
-        disabled={busy}
+        disabled={cancelDisabled}
         onclick={() => controller.dismissHandoff()}
       >
         Cancel

@@ -504,4 +504,71 @@ describe("SoloAdventure launch contract (#6112)", () => {
     expect(aborted.generate).not.toHaveBeenCalled();
     expect(aborted.controller.status).toBe("ready");
   });
+
+  it("cancels a slow confirmHandoffResume via dismissHandoff/closeChooser and matches active package saves beyond 100 entries (#6163)", async () => {
+    const shared = makeShared();
+
+    // Seed an active package run first
+    const first = createHarness(shared);
+    first.controller.setAiDisclosureAccepted(true);
+    expect(
+      await first.controller.launchPublishedAdventure("the-last-grind"),
+    ).toBe(true);
+    const targetVaultId = first.controller.session!.vaultId;
+    const targetSessionId = first.controller.session!.id;
+    await first.controller.closeSession();
+
+    // Seed 110 newer unrelated solo vaults so the active package run sits past 100 saves
+    const bulkStore = createHarness(shared);
+    for (let i = 0; i < 110; i += 1) {
+      const vaultId = `vault-bulk-${String(i).padStart(3, "0")}`;
+      const dir = createMemoryDirectory();
+      shared.vaultDirs.set(vaultId, dir);
+      bulkStore.saveStore.registerSoloVault(vaultId);
+    }
+
+    // Re-launching the package still finds the active run via indexed lookup without draining UI pagination
+    const second = createHarness(shared);
+    await second.controller.boot({
+      incomingLaunch: { kind: "published", packageId: "the-last-grind" },
+    });
+    expect(second.controller.handoffPrompt?.match.item.vaultId).toBe(
+      targetVaultId,
+    );
+    expect(second.controller.handoffPrompt?.match.item.entry.id).toBe(
+      targetSessionId,
+    );
+    expect(second.controller.savedAdventures.length).toBeLessThanOrEqual(20);
+
+    // Pausing open during confirmHandoffResume and cancelling via dismissHandoff never opens the session
+    let releaseOpen!: () => void;
+    let openStarted!: () => void;
+    const openReady = new Promise<void>((resolve) => {
+      openStarted = resolve;
+    });
+    const origOpen = second.controller.manager.open.bind(
+      second.controller.manager,
+    );
+    vi.spyOn(second.controller.manager, "open").mockImplementationOnce(
+      async (v, s, isCurrent) => {
+        openStarted();
+        await new Promise<void>((resolve) => {
+          releaseOpen = resolve;
+        });
+        return origOpen(v, s, isCurrent);
+      },
+    );
+
+    const resumePromise = second.controller.confirmHandoffResume();
+    await openReady;
+    expect(second.controller.resumingHandoff).toBe(true);
+    second.controller.dismissHandoff();
+    expect(second.controller.resumingHandoff).toBe(false);
+    expect(second.controller.handoffPrompt).toBeNull();
+    releaseOpen();
+
+    expect(await resumePromise).toBe(false);
+    expect(second.controller.status).toBe("ready");
+    expect(second.controller.session).toBeNull();
+  });
 });

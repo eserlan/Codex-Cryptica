@@ -72,6 +72,11 @@ describe("solo-adventure-launch", () => {
       "gemini_api_key",
       "token",
       "secret",
+      "redirect",
+      "state",
+      "utm_source",
+      "data",
+      "debug",
     ]) {
       const parsed = parseSoloLaunchIntent(
         new URLSearchParams({ [forbidden]: "super-secret-value-123" }),
@@ -79,6 +84,13 @@ describe("solo-adventure-launch", () => {
       expect(parsed?.kind).toBe("invalid");
       expect(JSON.stringify(parsed)).not.toContain("super-secret-value-123");
     }
+
+    // Allowed session identity keys without launch/published return null (no launch intent)
+    expect(
+      parseSoloLaunchIntent(
+        new URLSearchParams({ vault: "vault-1", session: "sess-1" }),
+      ),
+    ).toBeNull();
 
     expect(buildSoloPendingLaunchUrl("/codex/")).toBe(
       "/codex/play/solo?launch=pending",
@@ -146,6 +158,27 @@ describe("solo-adventure-launch", () => {
     expect(safeLocCard.teaser).toBe("A quiet mountain road.");
     expect(JSON.stringify(safeLocCard)).not.toContain("Hidden Vault of Ash");
 
+    // Strip short (<4 char) GM-only actor names via word-boundary match without blocking superstrings
+    const shortTermPkg: AdventureJsonV1 = {
+      ...(minimalRaw as unknown as AdventureJsonV1),
+      title: "Hunt for Vex",
+      premise: {
+        background: "A vexing mist settles over the ridge.",
+        hook: "Track down Vex before the ferry sails.",
+      },
+      actors: [
+        {
+          id: "act-vex",
+          name: "Vex",
+          visibility: "gm-only",
+        } as unknown as AdventureJsonV1["actors"][number],
+      ],
+    };
+    const safeShortCard = projectSpoilerSafePackageCard(shortTermPkg);
+    expect(safeShortCard.title).toBe("Prepared adventure");
+    expect(safeShortCard.teaser).toBe("A vexing mist settles over the ridge.");
+    expect(JSON.stringify(safeShortCard)).not.toMatch(/\bVex\b/);
+
     expect(validateIncomingAdventurePackage({ invalid: true }).ok).toBe(false);
     expect(
       validateIncomingAdventurePackage({
@@ -176,6 +209,20 @@ describe("solo-adventure-launch", () => {
   it("handles fetch failures cleanly and builds emergent premise starter seeds", async () => {
     const missing = await fetchPublishedAdventurePackage("unknown", "");
     expect(missing.ok).toBe(false);
+
+    const fetchSpy = vi.fn(
+      async () => new Response(JSON.stringify(minimalRaw), { status: 200 }),
+    );
+    const fetchedOk = await fetchPublishedAdventurePackage(
+      "minimal-watchtower",
+      "/app/",
+      fetchSpy,
+    );
+    expect(fetchedOk.ok).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/app/schemas/adventure-json/examples/minimal.v1.json",
+      { referrerPolicy: "no-referrer" },
+    );
 
     const netFail = await fetchPublishedAdventurePackage(
       "the-last-grind",

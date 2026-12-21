@@ -48,6 +48,7 @@ export async function enterGuestMode(
   this.guestBlocked = true;
   this.openRequest += 1;
   this.launchRequest += 1;
+  this.resumingHandoff = false;
   this.pendingPackageOpening = null;
   this.abortLaunchController();
   this.cancelActiveReload();
@@ -162,6 +163,7 @@ export function destroy(this: SoloAdventureSessionController): Promise<void> {
   this.disposed = true;
   this.openRequest += 1;
   this.launchRequest += 1;
+  this.resumingHandoff = false;
   this.pendingPackageOpening = null;
   this.abortLaunchController();
   this.cancelActiveReload();
