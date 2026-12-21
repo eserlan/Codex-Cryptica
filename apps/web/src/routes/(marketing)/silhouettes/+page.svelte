@@ -395,7 +395,7 @@
                 data-testid="genre-filter-{chip.id}"
                 onclick={() => (selectedGenre = chip.id)}
                 class="px-3 py-1 rounded-full whitespace-nowrap transition-colors cursor-pointer {isActive
-                  ? 'bg-theme-accent text-theme-accent-contrast font-semibold shadow-xs'
+                  ? 'bg-theme-accent text-theme-on-primary font-semibold shadow-xs'
                   : 'bg-theme-base text-theme-muted hover:text-theme-primary hover:bg-theme-border/40 border border-theme-border/60'}"
               >
                 {chip.label}
@@ -484,7 +484,7 @@
             <button
               type="button"
               onclick={clearAllFilters}
-              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-theme-accent text-theme-accent-contrast hover:opacity-90 transition-opacity cursor-pointer"
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-theme-accent text-theme-on-primary hover:brightness-110 transition-opacity cursor-pointer"
             >
               <span
                 aria-hidden="true"
@@ -517,7 +517,7 @@
                 <!-- Selection Checkmark Badge -->
                 {#if isSelected}
                   <div
-                    class="absolute top-2 right-2 w-4 h-4 rounded-full bg-theme-accent text-theme-accent-contrast flex items-center justify-center shadow-xs"
+                    class="absolute top-2 right-2 w-4 h-4 rounded-full bg-theme-accent text-theme-on-primary flex items-center justify-center shadow-xs"
                   >
                     <span
                       aria-hidden="true"
@@ -692,7 +692,7 @@
               <button
                 type="button"
                 onclick={handleDownloadSvg}
-                class="w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-theme-accent text-theme-accent-contrast hover:opacity-90 transition-opacity flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                class="w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-theme-accent text-theme-on-primary hover:brightness-110 transition-opacity flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <span aria-hidden="true" class="icon-[lucide--download] h-4 w-4"
                 ></span>
@@ -780,7 +780,7 @@
         <div class="pt-2 flex flex-wrap gap-3 items-center">
           <a
             href="{basePath()}/free-rpg-campaign-manager"
-            class="px-5 py-2.5 rounded-xl text-xs font-bold bg-theme-accent text-theme-accent-contrast hover:opacity-90 transition-opacity flex items-center gap-2 shadow-md"
+            class="px-5 py-2.5 rounded-xl text-xs font-bold bg-theme-accent text-theme-on-primary hover:brightness-110 transition-opacity flex items-center gap-2 shadow-md"
           >
             <span aria-hidden="true" class="icon-[lucide--castle] h-4 w-4"
             ></span>

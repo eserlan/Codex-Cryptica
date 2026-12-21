@@ -12,7 +12,8 @@
   --color-theme-primary: var(--color-accent-primary);
   --color-theme-on-primary: var(--color-bg-primary);
   --color-theme-secondary: var(--color-accent-dim);
-  --color-theme-accent: var(--color-accent-secondary);
+  /* Themes set no secondary accent; their own accent fails text contrast in 11 of 38 themes (#6061), so accents use primary. */
+  --color-theme-accent: var(--color-accent-primary);
   --color-theme-danger: var(--color-danger);
   --color-theme-warning: var(--color-warning);
   --color-theme-border: var(--color-border-primary);

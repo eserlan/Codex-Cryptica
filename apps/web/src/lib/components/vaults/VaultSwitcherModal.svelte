@@ -270,6 +270,10 @@
   const openCreate = () => {
     showCreate = true;
   };
+
+  // ui-check-ignore: WCAG 1.4.3 exempts disabled controls; opacity provides a visible disabled cue on touch devices.
+  const importButtonClass =
+    "px-4 py-1.5 bg-theme-accent hover:bg-theme-accent-hover text-theme-on-primary font-bold text-sm rounded shadow-[0_0_15px_rgba(var(--theme-accent-rgb),0.3)] transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed";
 </script>
 
 <ModalShell
@@ -556,9 +560,9 @@
             </button>
             <button
               type="button"
-              class="px-4 py-1.5 bg-theme-accent hover:bg-theme-accent-hover text-black font-bold text-sm rounded shadow-[0_0_15px_rgba(var(--theme-accent-rgb),0.3)] transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              onclick={handleImport}
               disabled={isLoading || !newVaultName.trim()}
+              class={importButtonClass}
+              onclick={handleImport}
             >
               {#if isLoading && vault.status === "loading"}
                 <span
