@@ -4,6 +4,7 @@ import { resolveAdventureScaleProfile } from "./adventure-scale";
 import type { AdventurePlan } from "./adventure-plan";
 import { validateSkeleton } from "./adventure-skeleton";
 import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
+import { travelCostLabel } from "./adventure-scenario-graph";
 import {
   buildFillCandidates,
   fitPlanToClock,
@@ -205,6 +206,17 @@ describe("runFillStage", () => {
     }
   });
 
+  it("records clockNotFitted when a stated clock cannot fit (#6174)", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () =>
+        replyFor(plan, "B", { clock: { length: 0.5, unit: "bells" } }),
+      ),
+    );
+    expect(out.clockNotFitted).toBe(true);
+    expect(out.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
   it("falls back to the first plan with code wording when no reply can be read", async () => {
     const out = await runFillStage(input(async () => "not json"));
     expect(out).toMatchObject({ premiseText: false, retried: true });
@@ -314,10 +326,30 @@ describe("fitPlanToClock", () => {
     expect(validateSkeleton(fitted, CAMPAIGN)).toEqual([]);
   });
 
-  it("refuses a clock too short for the plan's routes", () => {
-    // Half a unit per link is the floor, so a one-unit clock cannot hold the route.
-    expect(fitPlanToClock(plan(), { length: 1, unit: "days" }, CAMPAIGN)).toBe(
-      undefined,
-    );
+  it("fits a one-unit deadline using quarter-unit steps (#6174)", () => {
+    const fitted = fitPlanToClock(
+      plan(),
+      { length: 1, unit: "bells" },
+      CAMPAIGN,
+    )!;
+    expect(fitted.clock).toEqual({ length: 1, unit: "bells" });
+    for (const l of fitted.links) {
+      expect(l.cost! * 4).toBe(Math.round(l.cost! * 4));
+      expect(l.cost).toBeGreaterThanOrEqual(0.25);
+    }
+    expect(validateSkeleton(fitted, CAMPAIGN)).toEqual([]);
+  });
+
+  it("refuses a clock too short even for quarter-unit steps", () => {
+    expect(
+      fitPlanToClock(plan(), { length: 0.5, unit: "days" }, CAMPAIGN),
+    ).toBe(undefined);
+  });
+
+  it("words quarter-unit travel costs naturally (#6174)", () => {
+    expect(travelCostLabel(0.25, "bells")).toBe("a quarter of a bell");
+    expect(travelCostLabel(0.25, "hours")).toBe("a quarter of an hour");
+    expect(travelCostLabel(0.75, "days")).toBe("three quarters of a day");
+    expect(travelCostLabel(0.75, "hours")).toBe("three quarters of an hour");
   });
 });
