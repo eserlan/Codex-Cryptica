@@ -1,4 +1,5 @@
 import { classifyApiError } from "@codex/ai-engine/api-error-classifier";
+import { TURN_REJECTED_COPY } from "#lib/stores/oracle/adventure-turn-retry.js";
 
 export interface SoloAiSettingsPort {
   readonly apiKey: string | null;
@@ -26,6 +27,9 @@ export type SoloRecoveryKind =
   | "safety"
   | "revision-conflict"
   | "storage-write-failed"
+  | "turn-rejected"
+  | "connection-lost"
+  | "sources-unavailable"
   | "provider-failure";
 
 export type SoloRecoveryTarget = "play" | "ooc" | "opening" | "roll";
@@ -268,6 +272,27 @@ export function buildSoloRecoveryState(
         message: `Your latest turn couldn't be saved to this device. Check available storage space or site permissions and try again — nothing was overwritten. ${draftNote(options.target)}`,
         canRetry: true,
       };
+    case "turn-rejected":
+      return {
+        ...base,
+        title: "The GM lost the thread",
+        message: `The AI Game Master's reply didn't fit the story, so it wasn't used. ${draftNote(options.target)} Try again, or put it another way.`,
+        canRetry: true,
+      };
+    case "connection-lost":
+      return {
+        ...base,
+        title: "Connection lost",
+        message: `The connection dropped before the AI Game Master could answer. ${draftNote(options.target)} Check your signal and try again.`,
+        canRetry: true,
+      };
+    case "sources-unavailable":
+      return {
+        ...base,
+        title: "Couldn't prepare your turn",
+        message: `Something this adventure relies on couldn't be loaded, so nothing was sent to the AI Game Master. ${draftNote(options.target)} Try again.`,
+        canRetry: true,
+      };
     case "provider-failure":
       return {
         ...base,
@@ -277,6 +302,10 @@ export function buildSoloRecoveryState(
       };
   }
 }
+
+/** What browsers say when a request or a reply is cut off part-way. */
+const CONNECTION_PATTERN =
+  /failed to fetch|fetch failed|load failed|networkerror|network error|network connection was lost|interaction-stream-incomplete/i;
 
 function extractRawErrorText(
   error: unknown,
@@ -289,6 +318,18 @@ function extractRawErrorText(
         ? error
         : "";
   return `${errorText}\n${rawMessage ?? ""}`.trim();
+}
+
+/** Failures that are not the AI's: a refused reply, a source that won't load, a cut connection. */
+function turnFailureKind(
+  error: unknown,
+  rawMessage: string | null | undefined,
+  rawText: string,
+): SoloRecoveryKind | null {
+  if (rawMessage === TURN_REJECTED_COPY) return "turn-rejected";
+  if (error instanceof Error && error.name === "AdventureGroundingError")
+    return "sources-unavailable";
+  return CONNECTION_PATTERN.test(rawText) ? "connection-lost" : null;
 }
 
 /** Classifies runtime, policy, and provider errors into safe in-shell recovery states. */
@@ -323,6 +364,9 @@ export function classifySoloAdventureError(input: {
   if (!input.online || /^offline$/i.test(rawText)) {
     return buildSoloRecoveryState("offline", opts);
   }
+
+  const turnFailure = turnFailureKind(input.error, input.rawMessage, rawText);
+  if (turnFailure) return buildSoloRecoveryState(turnFailure, opts);
 
   const classified = classifyApiError(input.error ?? input.rawMessage ?? "");
   if (classified.type === "offline") {

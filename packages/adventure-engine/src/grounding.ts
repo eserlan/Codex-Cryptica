@@ -99,3 +99,30 @@ export function requiredGroundingSources(
       !seen.has(reference.recordId) && Boolean(seen.add(reference.recordId)),
   );
 }
+
+/**
+ * References a turn can go on without when the Vault doesn't hold them. In a
+ * session that plays an adventure package, the current place may be the
+ * package's own record: its details come from the package, and it has no Vault
+ * record to find. Anything the player chose stays required.
+ */
+export function optionalGroundingRecordIds(
+  session: AdventureSession,
+): ReadonlySet<string> {
+  if (!session.sourcePackage) return new Set();
+  const here = session.places?.find(
+    (place) => place.id === session.currentPlaceId,
+  );
+  const optional = new Set(
+    [
+      session.visibleState?.location?.sourceRecordId,
+      here?.sourceRecordId,
+    ].filter((id): id is string => Boolean(id)),
+  );
+  for (const chosen of session.sourceRecords) optional.delete(chosen.recordId);
+  if (session.playerCharacter.kind === "canonical")
+    optional.delete(session.playerCharacter.recordId);
+  if (session.worldEntry?.location.kind === "canonical")
+    optional.delete(session.worldEntry.location.recordId);
+  return optional;
+}
