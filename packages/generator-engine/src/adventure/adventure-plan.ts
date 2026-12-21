@@ -52,6 +52,8 @@ export interface PlanNpc {
   home: string;
   /** A clue found at their home that they are the source of. */
   holds?: string;
+  /** Set on someone the objective hangs on: to be kept safe, or won over. */
+  part?: "protect" | "persuade";
 }
 
 export interface AdventurePlan {
@@ -280,9 +282,13 @@ function oneNpcProblems(p: PlanNpc, ctx: NpcContext): PlanProblem[] {
     ];
   }
   const out: PlanProblem[] = [];
-  // Everyone but the antagonist must be met before the climax, and not at it.
+  // Everyone but the antagonist must be met before the climax, and not at it,
+  // except the person whose decision the climax turns on.
   const metBefore = ctx.reach.has(p.home) && p.home !== s.climax.at;
-  if (p.role !== "antagonist" && !metBefore) {
+  const waitsAtClimax =
+    p.role === "antagonist" ||
+    (p.part === "persuade" && p.home === s.climax.at);
+  if (!waitsAtClimax && !metBefore) {
     out.push(
       problem(
         "npc-unreachable",

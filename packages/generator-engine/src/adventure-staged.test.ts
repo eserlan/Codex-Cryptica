@@ -23,6 +23,7 @@ import {
   castStructureBlock,
   checkCastSlots,
   routesLine,
+  structureOf,
 } from "./adventure/adventure-structure-slots";
 import {
   CLOCK_NAME_RULE,
@@ -2477,6 +2478,42 @@ describe("structure before prose (#6099)", () => {
     expect(travelCostLabel(0.5, "days")).toBe("half a day");
     expect(travelCostLabel(0.5, "hours")).toBe("half an hour");
     expect(travelCostLabel(1.5, "days")).toBe("1.5 days");
+  });
+
+  it("shows a way back from a place nothing leads out of", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+      ["n4", "Lift Station"],
+    ]);
+    const base = SKELETON as unknown as Skeleton;
+    const skeleton: Skeleton = {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        { ...base.nodes[1]!, id: "n4", role: "waypoint" as const },
+      ],
+      links: [...base.links, { from: "n2", to: "n4", cost: 1 }],
+    };
+    const line = routesLine(skeleton, names);
+    expect(line).toContain("Ferry Causeway ↔ Lift Station, 1 hour");
+    // The climax is an end, so the way there stays one-way.
+    expect(line).toContain("Ferry Causeway → Weir Mill");
+    expect(castStructureBlock(skeleton)).toContain("n2 ↔ n4");
+    const cast = applyStructureToCast(
+      {
+        keyLocations: [...names].map(([slot, name]) => ({ slot, name })),
+      },
+      skeleton,
+    );
+    const lift = (cast.keyLocations as Json[]).find(
+      (l) => l.name === "Lift Station",
+    )!;
+    expect(lift.connectsTo).toEqual(["Ferry Causeway"]);
+    expect(
+      structureOf(skeleton, names).links.find((l) => l.to === "Lift Station"),
+    ).toMatchObject({ twoWay: true });
   });
 
   it("omits the locked-link assumption in routesLine when no links are locked (#6172)", () => {

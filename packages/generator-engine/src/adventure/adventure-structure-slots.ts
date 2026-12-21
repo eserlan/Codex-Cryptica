@@ -50,12 +50,25 @@ function holderName(names: SlotNames, id: string): string {
   return nameOf(names, id) || id;
 }
 
+/**
+ * The links as the party travels them: a place nothing leads out of, such as a
+ * side trip, can always be left the way they came. Only the climax is an end.
+ */
+function travelLinks(s: Skeleton): Skeleton["links"] {
+  const left = new Set(
+    s.links.flatMap((l) => (l.twoWay ? [l.from, l.to] : [l.from])),
+  );
+  return s.links.map((l) =>
+    l.to === s.climax.at || left.has(l.to) ? l : { ...l, twoWay: true },
+  );
+}
+
 /** Stage 2 message block: one slot per place, plus the fixed links between them. */
 export function castStructureBlock(s: Skeleton): string {
   const places = locationNodes(s)
     .map((n) => `- ${n.id} (${n.role}, act ${n.act}): ${n.purpose}`)
     .join("\n");
-  const links = s.links
+  const links = travelLinks(s)
     .map((l) => {
       const arrow = l.twoWay ? "↔" : "→";
       const lock = l.gatedBy
@@ -247,6 +260,7 @@ export function unfilledSlots(cast: Json, s: Skeleton): string[] {
 /** The cast with the skeleton's entry and links written into its places. */
 export function applyStructureToCast(cast: Json, s: Skeleton): Json {
   const names = slotNames(cast);
+  const links = travelLinks(s);
   const places = asArray(cast.keyLocations).map((raw) => {
     const e = asRecord(raw);
     const node = locationNodes(s).find((n) => n.id === text(e.slot));
@@ -257,7 +271,7 @@ export function applyStructureToCast(cast: Json, s: Skeleton): Json {
     return {
       ...e,
       isEntry: node.role === "entry",
-      connectsTo: s.links.flatMap((l) =>
+      connectsTo: links.flatMap((l) =>
         l.from === node.id
           ? [nameOf(names, l.to)]
           : l.twoWay && l.to === node.id
@@ -281,7 +295,7 @@ export function shapeLabelOf(s: Skeleton): AdventureShapeLabel {
 export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   return {
     shape: shapeLabelOf(s),
-    links: s.links.map((l) => ({
+    links: travelLinks(s).map((l) => ({
       from: nameOf(names, l.from),
       to: nameOf(names, l.to),
       cost: l.cost ?? 1,
@@ -302,7 +316,7 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
   if (s.links.length === 0 || s.links.some((l) => !(l.cost && l.cost > 0))) {
     return "";
   }
-  const legs = s.links.map((l) => {
+  const legs = travelLinks(s).map((l) => {
     const arrow = l.twoWay ? "↔" : "→";
     const lock = l.gatedBy ? " (locked)" : "";
     return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}, ${travelCostLabel(l.cost!, s.clock.unit)}${lock}`;

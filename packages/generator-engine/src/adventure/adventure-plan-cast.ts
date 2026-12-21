@@ -9,7 +9,7 @@
 import { sameName, trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
 import { findBeatNode } from "./adventure-find-target";
-import { locationNodes } from "./adventure-skeleton-graph";
+import { entryNode, locationNodes } from "./adventure-skeleton-graph";
 import { npcHolderName } from "./adventure-staged-route-hints";
 import { namesBySlot } from "./adventure-structure-slots";
 import type {
@@ -80,6 +80,121 @@ export function withFindPerson(
   };
 }
 
+/** Someone the objective cannot succeed without, named by the situation. */
+export interface KeyPerson {
+  name: string;
+  part: NonNullable<PlanNpc["part"]>;
+}
+
+const MAX_KEY_PEOPLE = 2;
+const MAX_NAME_CHARS = 60;
+
+function keyPersonHome(
+  plan: AdventurePlan,
+  part: KeyPerson["part"],
+): string | undefined {
+  return part === "persuade"
+    ? plan.skeleton.climax.at
+    : (findBeatNode(plan.skeleton)?.id ?? entryNode(plan.skeleton)?.id);
+}
+
+function availableInformants(
+  npcs: readonly PlanNpc[],
+  assigned: ReadonlyMap<string, string>,
+): PlanNpc[] {
+  return npcs.filter(
+    (npc) => npc.role === "informant" && !assigned.has(npc.id),
+  );
+}
+
+function keyPersonSlot(
+  npcs: readonly PlanNpc[],
+  informants: readonly PlanNpc[],
+  home: string,
+  maxNpcs: number,
+): string | undefined {
+  const resident = informants.find((npc) => npc.home === home);
+  return (
+    resident?.id ??
+    (npcs.length < maxNpcs ? `p${npcs.length + 1}` : informants.at(-1)?.id)
+  );
+}
+
+function keyPersonNpc(
+  living: PlanNpc | undefined,
+  id: string,
+  patronId: string,
+  home: string,
+  part: KeyPerson["part"],
+  plan: AdventurePlan,
+): PlanNpc {
+  if (!living) return { id, faction: patronId, role: "informant", home, part };
+
+  const heldClue = living.holds
+    ? plan.skeleton.clues.find(
+        (clue) => clue.id === living.holds && clue.at === home,
+      )
+    : undefined;
+  const { holds: _holds, ...reused } = living;
+  return { ...reused, home, ...(heldClue ? { holds: heldClue.id } : {}), part };
+}
+
+function replaceOrAppendNpc(
+  npcs: readonly PlanNpc[],
+  person: PlanNpc,
+): PlanNpc[] {
+  return npcs.some((npc) => npc.id === person.id)
+    ? npcs.map((npc) => (npc.id === person.id ? person : npc))
+    : [...npcs, person];
+}
+
+/** The people the objective hangs on, as the situation named them. */
+export function keyPeopleOf(situation: Json): KeyPerson[] {
+  const people: KeyPerson[] = [];
+  for (const raw of asArray(situation.keyPeople)) {
+    const { name: rawName, part } = asRecord(raw);
+    const name = npcHolderName(text(rawName));
+    if (!name || name.length > MAX_NAME_CHARS) continue;
+    if (part !== "protect" && part !== "persuade") continue;
+    if (!people.some((p) => sameName(p.name, name)))
+      people.push({ name, part });
+  }
+  return people.slice(0, MAX_KEY_PEOPLE);
+}
+
+/**
+ * The plan with a slot for each person the objective hangs on, so they always
+ * get an npcs entry. Someone to protect is met where the target is found, else
+ * at the start; someone to persuade is at the climax. They join the plan while
+ * the scale has room, else take over an informant's slot.
+ */
+export function withKeyPeople(
+  plan: AdventurePlan,
+  keyPeople: readonly KeyPerson[],
+  maxNpcs: number,
+): { plan: AdventurePlan; people: Map<string, string> } {
+  const patron = plan.factions.find((f) => f.stance === "patron");
+  const people = new Map<string, string>();
+  let npcs = plan.npcs;
+  for (const { name, part } of keyPeople) {
+    const home = keyPersonHome(plan, part);
+    if (!home || !patron) continue;
+    const free = availableInformants(npcs, people);
+    const living = free.find((npc) => npc.home === home);
+    const id = keyPersonSlot(npcs, free, home, maxNpcs);
+    if (!id) continue;
+    const person = keyPersonNpc(living, id, patron.id, home, part, plan);
+    npcs = replaceOrAppendNpc(npcs, person);
+    people.set(id, name);
+  }
+  return { plan: { ...plan, npcs }, people };
+}
+
+const PART_TEXT: Record<NonNullable<PlanNpc["part"]>, string> = {
+  protect: "the person the objective is about, whom the party must keep safe",
+  persuade: "the person whose decision the objective hangs on, still undecided",
+};
+
 function personLine(plan: AdventurePlan, p: PlanNpc): string {
   const { skeleton: s } = plan;
   const clue = p.holds ? s.clues.find((c) => c.id === p.holds) : undefined;
@@ -89,7 +204,8 @@ function personLine(plan: AdventurePlan, p: PlanNpc): string {
   const source = conclusion
     ? `; the source of the clue there that shows ${conclusion.id} ("${conclusion.statement}")`
     : "";
-  return `- ${p.id}: ${ROLE_TEXT[p.role]}, of ${p.faction}, met at place slot ${p.home}${source}`;
+  const role = p.part ? PART_TEXT[p.part] : ROLE_TEXT[p.role];
+  return `- ${p.id}: ${role}, of ${p.faction}, met at place slot ${p.home}${source}`;
 }
 
 const factionLine = (f: PlanFaction) =>
@@ -110,11 +226,13 @@ const hasName = (names: Map<string, string>, name: string) =>
 /**
  * Give each place and holder the situation's items name a slot (#6147): an
  * item's place goes to a free place slot, the climax last, and its holder
- * to someone who lives there, else an informant, else anyone left.
+ * to someone who lives there, else an informant, else anyone left. `named`
+ * holds the slots already taken by {@link withKeyPeople}.
  */
 export function assetNames(
   plan: AdventurePlan,
   assets: readonly { place: string; heldBy: string }[],
+  named: ReadonlyMap<string, string> = new Map(),
 ): PlanNames {
   const { skeleton: s } = plan;
   const climax = s.climax.at;
@@ -123,7 +241,7 @@ export function assetNames(
     ...locationNodes(s).filter((n) => n.id === climax),
   ].map((n) => n.id);
   const places = new Map<string, string>();
-  const people = new Map<string, string>();
+  const people = new Map<string, string>(named);
   for (const a of assets) {
     if (!a.place || hasName(places, a.place)) continue;
     const free = slots.find((id) => !places.has(id));
