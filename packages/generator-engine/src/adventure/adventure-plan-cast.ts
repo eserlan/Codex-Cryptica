@@ -89,6 +89,65 @@ export interface KeyPerson {
 const MAX_KEY_PEOPLE = 2;
 const MAX_NAME_CHARS = 60;
 
+function keyPersonHome(
+  plan: AdventurePlan,
+  part: KeyPerson["part"],
+): string | undefined {
+  return part === "persuade"
+    ? plan.skeleton.climax.at
+    : (findBeatNode(plan.skeleton)?.id ?? entryNode(plan.skeleton)?.id);
+}
+
+function availableInformants(
+  npcs: readonly PlanNpc[],
+  assigned: ReadonlyMap<string, string>,
+): PlanNpc[] {
+  return npcs.filter(
+    (npc) => npc.role === "informant" && !assigned.has(npc.id),
+  );
+}
+
+function keyPersonSlot(
+  npcs: readonly PlanNpc[],
+  informants: readonly PlanNpc[],
+  home: string,
+  maxNpcs: number,
+): string | undefined {
+  const resident = informants.find((npc) => npc.home === home);
+  return (
+    resident?.id ??
+    (npcs.length < maxNpcs ? `p${npcs.length + 1}` : informants.at(-1)?.id)
+  );
+}
+
+function keyPersonNpc(
+  living: PlanNpc | undefined,
+  id: string,
+  patronId: string,
+  home: string,
+  part: KeyPerson["part"],
+  plan: AdventurePlan,
+): PlanNpc {
+  if (!living) return { id, faction: patronId, role: "informant", home, part };
+
+  const heldClue = living.holds
+    ? plan.skeleton.clues.find(
+        (clue) => clue.id === living.holds && clue.at === home,
+      )
+    : undefined;
+  const { holds: _holds, ...reused } = living;
+  return { ...reused, home, ...(heldClue ? { holds: heldClue.id } : {}), part };
+}
+
+function replaceOrAppendNpc(
+  npcs: readonly PlanNpc[],
+  person: PlanNpc,
+): PlanNpc[] {
+  return npcs.some((npc) => npc.id === person.id)
+    ? npcs.map((npc) => (npc.id === person.id ? person : npc))
+    : [...npcs, person];
+}
+
 /** The people the objective hangs on, as the situation named them. */
 export function keyPeopleOf(situation: Json): KeyPerson[] {
   const people: KeyPerson[] = [];
@@ -114,42 +173,18 @@ export function withKeyPeople(
   keyPeople: readonly KeyPerson[],
   maxNpcs: number,
 ): { plan: AdventurePlan; people: Map<string, string> } {
-  const { skeleton: s } = plan;
   const patron = plan.factions.find((f) => f.stance === "patron");
   const people = new Map<string, string>();
   let npcs = plan.npcs;
   for (const { name, part } of keyPeople) {
-    const home =
-      part === "persuade"
-        ? s.climax.at
-        : (findBeatNode(s)?.id ?? entryNode(s)?.id);
+    const home = keyPersonHome(plan, part);
     if (!home || !patron) continue;
-    const free = npcs.filter(
-      (p) => p.role === "informant" && !people.has(p.id),
-    );
-    const living = free.find((p) => p.home === home);
-    const id =
-      living?.id ??
-      (npcs.length < maxNpcs ? `p${npcs.length + 1}` : free.at(-1)?.id);
+    const free = availableInformants(npcs, people);
+    const living = free.find((npc) => npc.home === home);
+    const id = keyPersonSlot(npcs, free, home, maxNpcs);
     if (!id) continue;
-    // Keep a reused informant's clue only when it is found at their new home.
-    const heldClue = living?.holds
-      ? s.clues.find((clue) => clue.id === living.holds && clue.at === home)
-      : undefined;
-    const person: PlanNpc = living
-      ? (() => {
-          const { holds: _holds, ...reused } = living;
-          return {
-            ...reused,
-            home,
-            ...(heldClue ? { holds: heldClue.id } : {}),
-            part,
-          };
-        })()
-      : { id, faction: patron.id, role: "informant", home, part };
-    npcs = npcs.some((p) => p.id === id)
-      ? npcs.map((p) => (p.id === id ? person : p))
-      : [...npcs, person];
+    const person = keyPersonNpc(living, id, patron.id, home, part, plan);
+    npcs = replaceOrAppendNpc(npcs, person);
     people.set(id, name);
   }
   return { plan: { ...plan, npcs }, people };
