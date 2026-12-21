@@ -221,7 +221,11 @@ export async function launchContinuation(
   return this.runCompletionMutation(async () => {
     const updated = await this.manager.launchContinuation(candidate);
     if (!this.disposed) {
-      this.saveStore.markCampaignCommitted(updated.vaultId, updated.id, updated.updatedAt);
+      this.saveStore.markCampaignCommitted(
+        updated.vaultId,
+        updated.id,
+        updated.updatedAt,
+      );
     }
     return updated;
   });

@@ -154,10 +154,14 @@ export async function applySeedDicePresets(
     if (token !== undefined && this.isStartCancelled(token)) break;
     const targetLabel = preset.label.trim().toLowerCase();
     const targetExpr = preset.expression.trim().toLowerCase();
-    if ((this.manager.session?.dicePresets ?? []).some((existing) =>
-      existing.label.trim().toLowerCase() === targetLabel &&
-      existing.expression.trim().toLowerCase() === targetExpr
-    )) continue;
+    if (
+      (this.manager.session?.dicePresets ?? []).some(
+        (existing) =>
+          existing.label.trim().toLowerCase() === targetLabel &&
+          existing.expression.trim().toLowerCase() === targetExpr,
+      )
+    )
+      continue;
     await this.manager
       .addDicePreset(preset.label, preset.expression)
       .catch(() => {});

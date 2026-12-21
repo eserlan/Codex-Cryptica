@@ -285,7 +285,6 @@ export class SoloAdventureSessionController {
   declare launchContinuation: typeof turns.launchContinuation;
   declare acknowledgeCompletion: typeof turns.acknowledgeCompletion;
   declare runCompletionMutation: typeof turns.runCompletionMutation;
-  declare runCompletionMutation: typeof turns.runCompletionMutation;
   declare isOpenCurrent: typeof opening.isOpenCurrent;
   declare matchesOpenedSession: typeof opening.matchesOpenedSession;
   declare failOpenSession: typeof opening.failOpenSession;
