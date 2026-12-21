@@ -264,13 +264,13 @@
       {#if step === "SELECT_SOURCE" || step === "SELECT_TARGET"}
         <button
           onclick={handleNext}
-          class="px-4 py-1 bg-theme-accent text-theme-bg font-bold rounded text-micro uppercase font-header tracking-widest hover:opacity-80 active:scale-95 transition-all"
+          class="px-4 py-1 bg-theme-accent text-theme-on-primary font-bold rounded text-micro uppercase font-header tracking-widest hover:brightness-110 active:scale-95 transition-all"
           >Next</button
         >
       {:else if step === "REVIEW"}
         <button
           onclick={handleMerge}
-          class="px-4 py-1 bg-theme-accent text-theme-bg font-bold rounded text-micro uppercase font-header tracking-widest hover:opacity-80 active:scale-95 transition-all"
+          class="px-4 py-1 bg-theme-accent text-theme-on-primary font-bold rounded text-micro uppercase font-header tracking-widest hover:brightness-110 active:scale-95 transition-all"
           >Confirm Merge</button
         >
       {/if}

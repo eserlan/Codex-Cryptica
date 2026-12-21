@@ -125,6 +125,13 @@
       ),
     ),
   );
+
+  // ui-check-ignore: WCAG 1.4.3 exempts disabled controls; opacity provides a visible disabled cue on touch devices.
+  const drawActionClass =
+    "flex items-center gap-1.5 px-3 py-1.5 rounded text-micro font-bold tracking-widest transition-all bg-theme-accent/10 text-theme-text border border-theme-accent hover:bg-theme-accent hover:text-theme-on-primary group relative disabled:opacity-50";
+  // ui-check-ignore: WCAG 1.4.3 exempts disabled controls; opacity provides a visible disabled cue on touch devices.
+  const loreActionClass =
+    "flex items-center gap-1.5 px-2 py-1 rounded text-micro font-bold tracking-widest transition-all bg-theme-accent/10 text-theme-text border border-theme-accent hover:bg-theme-accent hover:text-theme-on-primary max-w-[250px] disabled:opacity-50 disabled:cursor-not-allowed";
 </script>
 
 <div
@@ -277,7 +284,7 @@
                 <button
                   onclick={() => oracle.drawMessage(message.id)}
                   disabled={message.isDrawing || oracle.isLoading}
-                  class="flex items-center gap-1.5 px-3 py-1.5 rounded text-micro font-bold tracking-widest transition-all bg-theme-accent/10 text-theme-accent border border-theme-accent/30 hover:bg-theme-accent hover:text-black group relative disabled:opacity-50"
+                  class={drawActionClass}
                   aria-label="Draw visualization for this message"
                   aria-busy={message.isDrawing}
                 >
@@ -496,7 +503,7 @@
                     onclick={copyToLore}
                     disabled={controller.activeAction !== null}
                     aria-busy={controller.activeAction === "lore"}
-                    class="flex items-center gap-1.5 px-2 py-1 rounded text-micro font-bold tracking-widest transition-all bg-theme-accent/10 text-theme-accent border border-theme-accent/30 hover:bg-theme-accent hover:text-black max-w-[250px] disabled:opacity-50 disabled:cursor-not-allowed"
+                    class={loreActionClass}
                     title="Save to {(targetEntity || activeEntity!).title}"
                   >
                     {#if controller.activeAction === "lore"}

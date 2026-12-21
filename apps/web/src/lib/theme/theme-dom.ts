@@ -177,9 +177,9 @@ function applyCoreColorTokens(
     "--color-accent-primary-rgb",
     hexToRgb(tokens.primary),
   );
-  root.style.setProperty("--color-theme-accent-rgb", hexToRgb(tokens.accent));
+  root.style.setProperty("--color-theme-accent-rgb", hexToRgb(tokens.primary));
   root.style.setProperty("--theme-primary-rgb", hexToRgb(tokens.primary));
-  root.style.setProperty("--theme-accent-rgb", hexToRgb(tokens.accent));
+  root.style.setProperty("--theme-accent-rgb", hexToRgb(tokens.primary));
   root.style.setProperty("--color-text-primary", tokens.text);
   const metaText = tokens.metaText ?? tokens.secondary;
   root.style.setProperty("--color-text-muted", metaText);
@@ -231,7 +231,7 @@ const SEMANTIC_TOKEN_MAP: ReadonlyArray<
   ["--link", "link", "primary"],
   ["--icon-interactive", "iconActive", "primary"],
   ["--border-interactive", "selectedBorder", "primary"],
-  ["--color-theme-accent", "accent", "accent"],
+  ["--color-theme-accent", "primary", "primary"],
   ["--theme-title-ink", "titleInk", "text"],
   ["--theme-section-title", "sectionTitle", "secondary"],
   ["--theme-meta-text", "metaText", "secondary"],
@@ -242,7 +242,7 @@ const SEMANTIC_TOKEN_MAP: ReadonlyArray<
   ["--theme-action-bg", "actionBg", "primary"],
   ["--theme-action-hover", "actionHover", "secondary"],
   ["--theme-action-text", "actionText", "background"],
-  ["--color-oracle-primary", "accent", "accent"],
+  ["--color-oracle-primary", "primary", "primary"],
 ];
 
 const MIXED_TOKEN_MAP: ReadonlyArray<

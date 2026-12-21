@@ -245,7 +245,7 @@
         <div class="ml-auto flex items-center gap-1 text-xs">
           <button
             class="px-2 py-0.5 rounded transition-colors {voiceMode === 'entity'
-              ? 'bg-theme-accent text-white'
+              ? 'bg-theme-accent text-theme-on-primary'
               : 'text-theme-muted hover:text-theme-text'}"
             onclick={() => (voiceMode = "entity")}
             aria-pressed={voiceMode === "entity"}
@@ -255,7 +255,7 @@
           <button
             class="px-2 py-0.5 rounded transition-colors {voiceMode ===
             'scholar'
-              ? 'bg-theme-accent text-white'
+              ? 'bg-theme-accent text-theme-on-primary'
               : 'text-theme-muted hover:text-theme-text'}"
             onclick={() => (voiceMode = "scholar")}
             aria-pressed={voiceMode === "scholar"}
@@ -340,7 +340,7 @@
                 Cancel
               </button>
               <button
-                class="px-2.5 py-1 text-xs rounded bg-theme-accent text-white font-medium hover:opacity-90 transition-opacity flex items-center gap-1"
+                class="px-2.5 py-1 text-xs rounded bg-theme-accent text-theme-on-primary font-medium hover:brightness-110 transition-opacity flex items-center gap-1"
                 onclick={handleSynthesize}
                 disabled={!editableTranscript.trim() || isRevising}
               >
@@ -520,7 +520,7 @@
                   Cancel
                 </button>
                 <button
-                  class="px-2.5 py-1 text-xs rounded bg-theme-accent text-white font-medium hover:opacity-90 transition-opacity flex items-center gap-1"
+                  class="px-2.5 py-1 text-xs rounded bg-theme-accent text-theme-on-primary font-medium hover:brightness-110 transition-opacity flex items-center gap-1"
                   onclick={handleSynthesize}
                   disabled={!editableTranscript.trim() || isRevising}
                 >
@@ -549,7 +549,7 @@
               <button
                 class="px-3 py-1 rounded transition-colors {voiceMode ===
                 'entity'
-                  ? 'bg-theme-accent text-white'
+                  ? 'bg-theme-accent text-theme-on-primary'
                   : 'bg-theme-surface text-theme-muted hover:text-theme-text border border-theme-border'}"
                 onclick={() => (voiceMode = "entity")}
                 aria-pressed={voiceMode === "entity"}
@@ -559,7 +559,7 @@
               <button
                 class="px-3 py-1 rounded transition-colors {voiceMode ===
                 'scholar'
-                  ? 'bg-theme-accent text-white'
+                  ? 'bg-theme-accent text-theme-on-primary'
                   : 'bg-theme-surface text-theme-muted hover:text-theme-text border border-theme-border'}"
                 onclick={() => (voiceMode = "scholar")}
                 aria-pressed={voiceMode === "scholar"}
@@ -570,7 +570,7 @@
 
             <div class="flex items-center gap-2">
               <button
-                class="flex items-center gap-2 px-4 py-1.5 rounded bg-theme-accent text-white text-xs font-medium hover:opacity-90 transition-opacity"
+                class="flex items-center gap-2 px-4 py-1.5 rounded bg-theme-accent text-theme-on-primary text-xs font-medium hover:brightness-110 transition-opacity"
                 onclick={handleGenerate}
                 disabled={isRevising}
               >
@@ -623,7 +623,7 @@
           Cancel
         </button>
         <button
-          class="px-3 py-1.5 text-xs rounded bg-theme-accent text-white hover:opacity-90"
+          class="px-3 py-1.5 text-xs rounded bg-theme-accent text-theme-on-primary hover:brightness-110"
           onclick={confirmOverwrite}
         >
           Replace

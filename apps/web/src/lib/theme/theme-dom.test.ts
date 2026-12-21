@@ -84,6 +84,32 @@ describe("theme-dom", () => {
     setItemSpy.mockRestore();
   });
 
+  it("keeps the runtime accent fill on the primary token in light and dark Workspace", () => {
+    for (const theme of [THEMES.workspace, WORKSPACE_DARK]) {
+      applyThemeTokensToDocument({
+        theme,
+        worldThemeId: "workspace",
+        appearance: theme.id.endsWith("_dark")
+          ? "neutral-dark"
+          : "neutral-light",
+        appearanceChoice: theme.id.endsWith("_dark")
+          ? "neutral-dark"
+          : "neutral-light",
+      });
+
+      const root = document.documentElement;
+      const primary = theme.tokens.primary;
+      const rgb = primary
+        .slice(1)
+        .match(/.{2}/g)!
+        .map((channel) => Number.parseInt(channel, 16))
+        .join(", ");
+      expect(root.style.getPropertyValue("--color-theme-accent")).toBe(primary);
+      expect(root.style.getPropertyValue("--color-theme-accent-rgb")).toBe(rgb);
+      expect(root.style.getPropertyValue("--theme-accent-rgb")).toBe(rgb);
+    }
+  });
+
   it("falls back to DEFAULT_THEME for invalid preview themes", () => {
     applyPublicThemePreview("invalid_genre", "neutral-light", "neutral-light");
 

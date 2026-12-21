@@ -160,3 +160,48 @@ describe("Chrome danger contract", () => {
     }
   });
 });
+
+describe("Theme token sources (#6061)", () => {
+  /** `--color-theme-x: var(--y)` pairs in the @theme block. */
+  async function themeTokenSources() {
+    const css = await readFile(appCssPath, "utf8");
+    const start = css.indexOf("@theme {");
+    const block = css.slice(start, css.indexOf("\n}", start));
+    return [
+      ...block.matchAll(/(--color-theme-[\w-]+):\s*var\((--[\w-]+)\)/g),
+    ].map(([, token, source]) => ({ token: token!, source: source! }));
+  }
+
+  /** Variables a theme sets at runtime, or app.css declares outside @theme. */
+  async function definedVariables() {
+    const css = await readFile(appCssPath, "utf8");
+    const dom = await readFile(
+      resolve(process.cwd(), "src/lib/theme/theme-dom.ts"),
+      "utf8",
+    );
+    const start = css.indexOf("@theme {");
+    const outsideTheme =
+      css.slice(0, start) + css.slice(css.indexOf("\n}", start));
+    return new Set([
+      ...[...outsideTheme.matchAll(/(--[\w-]+)\s*:/g)].map(([, v]) => v!),
+      ...[...dom.matchAll(/setProperty\(\s*["'](--[\w-]+)["']/g)].map(
+        ([, v]) => v!,
+      ),
+    ]);
+  }
+
+  it("points every theme colour token at a variable something sets", async () => {
+    const pairs = await themeTokenSources();
+    const defined = await definedVariables();
+    expect(pairs.length).toBeGreaterThan(5);
+    expect(pairs.filter(({ source }) => !defined.has(source))).toEqual([]);
+  });
+
+  it("gives theme-accent the primary colour, which themes always set", async () => {
+    const pairs = await themeTokenSources();
+    expect(pairs).toContainEqual({
+      token: "--color-theme-accent",
+      source: "--color-accent-primary",
+    });
+  });
+});
