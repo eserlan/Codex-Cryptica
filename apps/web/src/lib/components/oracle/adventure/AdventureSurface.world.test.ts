@@ -444,7 +444,9 @@ describe("AdventureSurface targeted solo handoff (#6110)", () => {
     });
 
     await waitFor(() => {
-      expect(switchTo).toHaveBeenCalledWith("vault-1", "solo-sess-9");
+      expect(switchTo).toHaveBeenCalledWith("vault-1", "solo-sess-9", {
+        autoResumeRecordedRoll: true,
+      });
     });
     expect(openActive).not.toHaveBeenCalled();
   });
