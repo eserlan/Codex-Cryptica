@@ -20,7 +20,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
     activeVaultId: "vault-1",
     canvases: {},
     allEntities: [],
-    saveCanvas: vi.fn(),
+    saveCanvas: vi.fn().mockResolvedValue(true),
   },
 }));
 
