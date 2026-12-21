@@ -82,6 +82,43 @@ export function useAdventurePlayState({
   getCanvas,
   notify = (message, level) => notificationStore.notify(message, level),
 }: UseAdventurePlayStateDeps) {
+  /**
+   * Unconfirmed play-state saves per node (#6061): the newest save's revision
+   * and the last value known to be on disk. Only the newest save may roll back,
+   * and it rolls back to that value, never to an older unsaved one.
+   */
+  const pending = new Map<
+    string,
+    { rev: number; baseline: Record<string, unknown> }
+  >();
+
+  function beginSave(nodeId: string, previous: Record<string, unknown>) {
+    const open = pending.get(nodeId);
+    const entry = {
+      rev: (open?.rev ?? 0) + 1,
+      baseline: open?.baseline ?? previous,
+    };
+    pending.set(nodeId, entry);
+    return entry;
+  }
+
+  /** Settles a save; returns the value to roll back to, or null for none. */
+  function settleSave(
+    nodeId: string,
+    rev: number,
+    applied: Record<string, unknown>,
+    saved: boolean,
+  ) {
+    const current = pending.get(nodeId);
+    if (current?.rev !== rev) {
+      // A newer save owns the node; a confirmed value becomes its baseline.
+      if (saved && current) current.baseline = applied;
+      return null;
+    }
+    pending.delete(nodeId);
+    return saved ? null : current.baseline;
+  }
+
   function writeCanvas(canvasId: string, base: Canvas, nodes: Node[]) {
     const updated: Canvas = {
       ...base,
@@ -151,19 +188,22 @@ export function useAdventurePlayState({
     const capturedVaultId = vault.activeVaultId ?? null;
     const previous = { ...(node.data ?? {}) } as Record<string, unknown>;
     const applied = applyPatch(previous, patch);
+    const { rev } = beginSave(nodeId, previous);
     logic.nodes = logic.nodes.map((n) =>
       n.id === nodeId ? { ...n, data: applied } : n,
     );
     writeCanvas(canvasId, vault.canvases[canvasId] ?? canvas, logic.nodes);
 
-    if (await saveCanvasSafely(canvasId, capturedVaultId)) return true;
+    const saved = await saveCanvasSafely(canvasId, capturedVaultId);
+    const baseline = settleSave(nodeId, rev, applied, saved);
+    if (!baseline) return saved;
 
     // Never revert into a different Vault or Canvas opened mid-save.
     const sameScope =
       (vault.activeVaultId ?? null) === capturedVaultId &&
       getCanvas()?.id === canvasId;
     if (sameScope) {
-      revertNode(canvasId, nodeId, previous, applied);
+      revertNode(canvasId, nodeId, baseline, applied);
       notify(SAVE_FAILED, "error");
     }
     return false;

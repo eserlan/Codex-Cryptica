@@ -4,6 +4,7 @@ import { vaultRegistry } from "./vault-registry.svelte";
 import * as vaultIO from "./vault/io";
 import { getVaultDir } from "../utils/opfs";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+import { updateLastInternalChange } from "./vault/registry";
 
 vi.mock("./vault-registry.svelte", () => ({
   vaultRegistry: {
@@ -29,6 +30,11 @@ vi.mock("../utils/opfs", () => ({
   readOpfsBlob: vi.fn().mockResolvedValue(new Blob()),
   getDirHandle: vi.fn().mockResolvedValue({ kind: "directory" }),
   isNotFoundError: vi.fn().mockReturnValue(false),
+}));
+
+vi.mock("./vault/registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./vault/registry")>()),
+  updateLastInternalChange: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Mock confirm for deletion
@@ -64,6 +70,50 @@ describe("CanvasRegistryStore", () => {
     expect(canvas.id).toBeDefined();
 
     expect(vaultIO.saveCanvasToDisk).toHaveBeenCalled();
+  });
+
+  it("reports a written canvas as saved when only the change record fails (#6061)", async () => {
+    const id = "canvas-bookkeeping";
+    canvasRegistry.canvases[id] = {
+      id,
+      name: "C",
+      slug: "c",
+      nodes: [],
+      edges: [],
+    };
+    vi.mocked(updateLastInternalChange).mockRejectedValueOnce(new Error("idb"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notify = vi.spyOn(notificationStore, "notify");
+
+    await expect(canvasRegistry.saveCanvas(id)).resolves.toBe(true);
+    expect(vaultIO.saveCanvasToDisk).toHaveBeenCalledTimes(1);
+    expect(canvasRegistry.status).toBe("idle");
+    expect(warn).toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed canvas file write as not saved and skips the change record", async () => {
+    const id = "canvas-write-fails";
+    canvasRegistry.canvases[id] = {
+      id,
+      name: "C",
+      slug: "c",
+      nodes: [],
+      edges: [],
+    };
+    vi.mocked(vaultIO.saveCanvasToDisk).mockRejectedValueOnce(
+      new Error("quota"),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const notify = vi.spyOn(notificationStore, "notify");
+
+    await expect(canvasRegistry.saveCanvas(id)).resolves.toBe(false);
+    expect(updateLastInternalChange).not.toHaveBeenCalled();
+    expect(canvasRegistry.status).toBe("error");
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringContaining("Failed"),
+      "error",
+    );
   });
 
   it("should generate unique slugs for name collisions", async () => {

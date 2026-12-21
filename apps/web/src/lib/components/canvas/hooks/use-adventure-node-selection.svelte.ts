@@ -36,7 +36,8 @@ export function useAdventureNodeSelection(
     logic.handleCancelDraftAdventureNode();
   }
 
-  function save(updatedNode: AdventureNodeGraph) {
+  /** Resolves false when an existing node's edit failed to save and was undone. */
+  function save(updatedNode: AdventureNodeGraph): Promise<boolean> | void {
     if (logic.draftAdventureNode) {
       const flowNode = {
         ...logic.draftAdventureNode,
@@ -47,19 +48,42 @@ export function useAdventureNodeSelection(
       };
       logic.handleSaveAdventureNode(flowNode);
     } else {
+      const nodeId = updatedNode.id;
+      const previous = logic.nodes.find((n) => n.id === nodeId)?.data;
+      const applied = { ...(previous as any), ...updatedNode.data };
       logic.nodes = logic.nodes.map((n) =>
-        n.id === updatedNode.id
-          ? { ...n, data: { ...(n.data as any), ...updatedNode.data } }
-          : n,
+        n.id === nodeId ? { ...n, data: applied } : n,
       );
       if (options.onNodeSaved) {
-        options.onNodeSaved();
-        logic.saveNow();
-      } else {
-        logic.flushSave();
+        const onNodeSaved = options.onNodeSaved;
+        onNodeSaved();
+        selectedId = null;
+        return logic.saveNow().then((saved) => {
+          if (!saved) restore(nodeId, previous, applied, onNodeSaved);
+          return saved;
+        });
       }
+      logic.flushSave();
     }
     selectedId = null;
+  }
+
+  /**
+   * Undo a drawer edit whose save failed (#6061), unless the node was edited
+   * again since, then re-sync the scenario metadata from the restored node.
+   */
+  function restore(
+    nodeId: string,
+    previous: unknown,
+    applied: unknown,
+    resync: () => void,
+  ) {
+    const live = logic.nodes.find((n) => n.id === nodeId);
+    if (!live || live.data !== applied || previous === undefined) return;
+    logic.nodes = logic.nodes.map((n) =>
+      n.id === nodeId ? { ...n, data: previous as Record<string, unknown> } : n,
+    );
+    resync();
   }
 
   return {

@@ -200,6 +200,41 @@ describe("useAdventurePlayState", () => {
     expect(dataOf(logic, "node-loc-1").playState).toBe("resolved");
   });
 
+  it("keeps a newer edit that set the same value when an older save fails (#6061)", async () => {
+    // Saves settle in order; the older one fails after the newer one started.
+    const results = [false, true, true];
+    const { hook, logic, notify } = makeFixture({
+      save: async () => results.shift()!,
+    });
+    const first = hook.setNodePlayState("node-loc-1", "active");
+    const second = hook.setNodePlayState("node-loc-1", "resolved");
+    const third = hook.setNodePlayState("node-loc-1", "active");
+    await expect(first).resolves.toBe(false);
+    await Promise.all([second, third]);
+    expect(dataOf(logic, "node-loc-1").playState).toBe("active");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("rolls back to the last saved value when every pending save fails (#6061)", async () => {
+    const { hook, logic, notify } = makeFixture({ save: async () => false });
+    const first = hook.setNodePlayState("node-npc-1", "resolved");
+    const second = hook.setNodePlayState("node-npc-1", "failed");
+    await Promise.all([first, second]);
+    // Not "resolved": that value never reached disk either.
+    expect(dataOf(logic, "node-npc-1").playState).toBe("active");
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("rolls back only to a value an older save confirmed (#6061)", async () => {
+    const results = [true, false];
+    const { hook, logic } = makeFixture({ save: async () => results.shift()! });
+    await Promise.all([
+      hook.setNodePlayState("node-npc-1", "resolved"),
+      hook.setNodePlayState("node-npc-1", "failed"),
+    ]);
+    expect(dataOf(logic, "node-npc-1").playState).toBe("resolved");
+  });
+
   it("ignores unknown nodes and syncScenarioFromNodes updates metadata only when a scenario exists", async () => {
     const { hook, saveCanvas, logic, vault } = makeFixture({
       withScenario: true,
