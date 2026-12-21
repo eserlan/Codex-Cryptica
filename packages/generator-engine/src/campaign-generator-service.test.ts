@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { seeded } from "./business-test-helpers";
 import {
   CampaignGeneratorService,
   assertValidLanguageFallback,
@@ -2736,6 +2737,15 @@ describe("staged dungeon generation", () => {
 });
 
 describe("staged adventure generation", () => {
+  // The staged route builds its plan with Math.random (#6147); a fixed seed
+  // gives a plan these stage replies fit, so the call counts are exact.
+  beforeEach(() => {
+    vi.spyOn(Math, "random").mockImplementation(seeded(1));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const location = (
     name: string,
     extra: Partial<{
@@ -2782,6 +2792,11 @@ describe("staged adventure generation", () => {
     text: `${title} by the tide.`,
     involves: ["Mara Venn"],
   });
+  const CAST_NAMES = ["Iko Brand", "Mara Venn", "Ada Quill", "Tobin Reed"];
+  const CAST_AGENDAS = [
+    "Burn the ledger before the audit",
+    "Sell the ledger to the highest bidder",
+  ];
   const stageReply = (message: string) => {
     if (message.includes("FINAL CHECK: adventure consistency")) {
       return {
@@ -2819,51 +2834,23 @@ describe("staged adventure generation", () => {
       };
     }
     if (message.includes("STRUCTURE STAGE")) {
+      // A fill reply (#6147): pick plan A and word it; ids it does not have are ignored.
       return {
-        shape: "clue-web",
-        nodes: [
-          {
-            id: "n1",
-            kind: "location",
-            role: "entry",
-            purpose: "Start",
-            act: 1,
-          },
-          {
-            id: "n2",
-            kind: "location",
-            role: "waypoint",
-            purpose: "Clues",
-            act: 2,
-          },
-          {
-            id: "n3",
-            kind: "location",
-            role: "objective",
-            purpose: "End",
-            act: 3,
-          },
-        ],
-        // A clue web needs some two-way links (#6119); the model's reply
-        // passes the checks first time, so the structure stage asks once.
-        links: [
-          { from: "n1", to: "n2", cost: 1, twoWay: true },
-          { from: "n2", to: "n3", cost: 2 },
-          { from: "n1", to: "n3", cost: 3 },
-        ],
-        clock: { unit: "hours", length: 12 },
-        conclusions: [
-          { id: "k1", statement: "The courier was set up" },
-          { id: "k2", statement: "The watch is bought" },
-        ],
-        clues: [
-          { id: "c1", at: "n1", supports: "k1", foreshadowsMidpoint: true },
-          { id: "c2", at: "n2", supports: "k1", foreshadowsMidpoint: false },
-          { id: "c3", at: "n2", supports: "k2", foreshadowsMidpoint: true },
-          { id: "c4", at: "n1", supports: "k2", foreshadowsMidpoint: false },
-        ],
-        midpoint: { trigger: { kind: "conclusion", ref: "k1" } },
-        climax: { at: "n3", objectiveNeeds: "the ledger" },
+        plan: "A",
+        places: Object.fromEntries(
+          [1, 2, 3, 4, 5, 6].map((i) => [`n${i}`, `a harbour place ${i}`]),
+        ),
+        conclusions: Object.fromEntries(
+          [1, 2, 3].map((i) => [`k${i}`, `Mara Venn hid ledger page ${i}`]),
+        ),
+        factions: {
+          f1: "the dock gang",
+          f2: "the harbour watch",
+          f3: "the guild",
+        },
+        objectiveNeeds: "the Copper Ledger",
+        midpointAction: "the bell is rung",
+        clock: null,
       };
     }
     if (message.includes("STAGE 2 OF 3")) {
@@ -2876,18 +2863,18 @@ describe("staged adventure generation", () => {
           location("Salt Stair", { connectsTo: ["Copper Market"] }),
           location("Bell Wharf", { connectsTo: ["Salt Stair"] }),
         ],
-        npcs: [
-          npc("Mara Venn", {
-            operatesAt: "Copper Market",
-            opposes: "Iko Brand",
-            agenda: "Sell the ledger to the highest bidder",
+        // One npc per person slot the plan fixes (#6147); code writes where
+        // each operates and whom they oppose.
+        npcs: [...message.matchAll(/^- (p\d+): /gm)].map(([, slot], i) => ({
+          ...npc(CAST_NAMES[i] ?? `Courier ${i + 1}`, {
+            operatesAt: "",
+            opposes: "",
+            agenda: CAST_AGENDAS[i % CAST_AGENDAS.length]!,
           }),
-          npc("Iko Brand", {
-            operatesAt: "Salt Stair",
-            opposes: "Mara Venn",
-            agenda: "Burn the ledger before the audit",
-          }),
-        ],
+          // One dilemma, as the cast check asks for.
+          ...(i > 0 ? { dilemma: "" } : {}),
+          slot,
+        })),
       };
     }
     return {
@@ -2983,14 +2970,14 @@ describe("staged adventure generation", () => {
     const generated = await svc.generateDraft(
       adventureRun({ instructions: "Keep it rainy." }),
     );
-    expect(complete).toHaveBeenCalledTimes(7);
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(
       complete.mock.calls.every(([message]) =>
         message.includes("Keep it rainy."),
       ),
     ).toBe(true);
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "staged", aiCalls: 7 }),
+      expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
     );
     expect(generated.title).toBe("The Copper Ledger");
     expect(generated.content).toContain("Copper Market");
@@ -3069,7 +3056,7 @@ describe("staged adventure generation", () => {
       events.push(e as never);
     }
     expect(completeStream).not.toHaveBeenCalled();
-    expect(complete).toHaveBeenCalledTimes(7);
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(events.find((e) => e.type === "draft")?.draft?.title).toBe(
       "The Copper Ledger",
     );
