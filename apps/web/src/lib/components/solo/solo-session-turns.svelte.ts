@@ -9,6 +9,7 @@ import type { SoloAdventureSessionController } from "./solo-session-runtime.svel
 export function isBusy(this: SoloAdventureSessionController): boolean {
   return (
     this.reloading ||
+    this.completionMutationPending ||
     this.manager.phase === "generating" ||
     Boolean(this.manager.oocGenerating) ||
     Boolean(this.manager.rollMutationPending)
@@ -187,6 +188,7 @@ export async function resolvePendingRoll(
   if (!this.canResolvePendingRoll() || !this.checkActionEligibility("roll")) {
     return;
   }
+  this.cancelledRecordedRollId = null;
 
   await this.runTrackedTurn(
     () => this.manager.resolveRoll(),
@@ -195,6 +197,15 @@ export async function resolvePendingRoll(
 }
 
 export function cancel(this: SoloAdventureSessionController): void {
+  const pendingRoll = this.manager.session?.pendingRoll;
+  if (
+    pendingRoll?.id &&
+    (pendingRoll.suppliedOutcome ||
+      this.manager.phase === "generating" ||
+      this.manager.rollMutationPending)
+  ) {
+    this.cancelledRecordedRollId = pendingRoll.id;
+  }
   this.manager.cancel();
   this.lastProviderError = null;
   this.recovery = null;
@@ -204,25 +215,64 @@ export async function launchContinuation(
   this: SoloAdventureSessionController,
   candidate: AdventureContinuationCandidate,
 ): Promise<AdventureSession> {
-  const updated = await this.manager.launchContinuation(candidate);
-  if (!this.disposed) {
-    this.saveStore.markCampaignCommitted(
-      updated.vaultId,
-      updated.id,
-      updated.updatedAt,
-    );
+  if (this.disposed || this.manager.readOnly || !this.manager.session) {
+    throw new Error("adventure-session-read-only");
   }
-  return updated;
+  return this.runCompletionMutation(async () => {
+    const updated = await this.manager.launchContinuation(candidate);
+    if (!this.disposed) {
+      this.saveStore.markCampaignCommitted(
+        updated.vaultId,
+        updated.id,
+        updated.updatedAt,
+      );
+    }
+    return updated;
+  });
 }
 
 export async function acknowledgeCompletion(
   this: SoloAdventureSessionController,
   eventId: string,
-): Promise<void> {
-  if (this.disposed || this.manager.readOnly) return;
-  const prevRevision = this.manager.session?.revision ?? -1;
-  await this.manager.acknowledgeCompletion(eventId);
-  this.recordCommitIfAdvanced(prevRevision);
+): Promise<"persisted" | "noop" | "failed"> {
+  const session = this.manager.session;
+  if (this.disposed || !session || this.manager.readOnly) return "noop";
+  if (session.acknowledgedOutcomeIds?.includes(eventId)) return "noop";
+  if (this.isTurnInFlight) return "failed";
+  try {
+    return await this.runCompletionMutation(async () => {
+      const prevRevision = this.manager.session?.revision ?? -1;
+      this.lastSaveError = null;
+      await this.manager.acknowledgeCompletion(eventId);
+      if (this.lastSaveError) return "failed";
+      const current = this.manager.session;
+      if (current && current.revision > prevRevision) {
+        this.recordCommitIfAdvanced(prevRevision);
+        return "persisted";
+      }
+      return "noop";
+    });
+  } catch {
+    return "failed";
+  }
+}
+
+export async function runCompletionMutation<T>(
+  this: SoloAdventureSessionController,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (this.isTurnInFlight) throw new Error("adventure-session-busy");
+  this.completionMutationPending = true;
+  const task = work();
+  this.completionMutationTask = task;
+  try {
+    return await task;
+  } finally {
+    if (this.completionMutationTask === task) {
+      this.completionMutationTask = null;
+      this.completionMutationPending = false;
+    }
+  }
 }
 
 function finishRetriedOpening(this: SoloAdventureSessionController): void {

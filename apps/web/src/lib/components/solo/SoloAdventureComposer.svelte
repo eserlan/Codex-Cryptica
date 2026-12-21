@@ -36,6 +36,7 @@
   const activeDraft = $derived(isOocMode ? manager.oocDraft : manager.draft);
   const busy = $derived(
     controller.reloading ||
+      controller.completionMutationPending ||
       manager.phase === "generating" ||
       Boolean(manager.oocGenerating) ||
       Boolean(manager.rollMutationPending),

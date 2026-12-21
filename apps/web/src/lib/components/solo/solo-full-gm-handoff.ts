@@ -8,6 +8,7 @@ import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
 export interface FullAiGmTarget {
   identity: SoloSessionIdentity;
   fromSolo: boolean;
+  skipAutoResumeRoll: boolean;
 }
 
 export type SoloSwitchMode = "wait" | "cancel";
@@ -38,9 +39,11 @@ function normalizeBase(base: string): string {
 export function buildFullAiGmUrl(
   base: string,
   identity: SoloSessionIdentity,
+  options?: { skipAutoResumeRoll?: boolean },
 ): string {
   const safe = requireValidIdentity(identity);
-  return `${normalizeBase(base)}/adventure?vault=${encodeURIComponent(safe.vaultId)}&session=${encodeURIComponent(safe.sessionId)}&from=solo`;
+  const resumeSuffix = options?.skipAutoResumeRoll ? "&resumeRoll=0" : "";
+  return `${normalizeBase(base)}/adventure?vault=${encodeURIComponent(safe.vaultId)}&session=${encodeURIComponent(safe.sessionId)}&from=solo${resumeSuffix}`;
 }
 
 /** Builds a validated return URL pointing straight back to the solo reader. */
@@ -58,7 +61,11 @@ export function parseFullAiGmTarget(
 ): FullAiGmTarget | null {
   const identity = parseSoloSessionIdentity(params);
   if (!identity) return null;
-  return { identity, fromSolo: params.get("from") === "solo" };
+  return {
+    identity,
+    fromSolo: params.get("from") === "solo",
+    skipAutoResumeRoll: params.get("resumeRoll") === "0",
+  };
 }
 
 /** Returns true when `vaultId` belongs to the solo adventure save library. */
@@ -97,12 +104,14 @@ export async function runConfirmedFullGmSwitch(input: {
       base?: string;
       mode?: SoloSwitchMode;
       onWaitingChange?: (waiting: boolean) => void;
+      onNavigateStart?: () => void;
     },
   ) => Promise<SoloSwitchResult>;
   base: string;
   mode: SoloSwitchMode;
   onNavigate?: (url: string) => void | Promise<void>;
   onWaitingChange?: (waiting: boolean) => void;
+  onNavigateStart?: () => void;
 }): Promise<SoloSwitchResult> {
   const navigate =
     input.onNavigate ?? ((url: string) => window.location.assign(url));
@@ -110,6 +119,7 @@ export async function runConfirmedFullGmSwitch(input: {
     base: input.base,
     mode: input.mode,
     onWaitingChange: input.onWaitingChange,
+    onNavigateStart: input.onNavigateStart,
   });
 }
 

@@ -12,6 +12,7 @@
     busy = false,
     switching = false,
     waitingForTurn = false,
+    navigating = false,
     errorMessage = null,
     overlayHost,
     heading = "Open in full AI GM?",
@@ -22,6 +23,7 @@
     busy?: boolean;
     switching?: boolean;
     waitingForTurn?: boolean;
+    navigating?: boolean;
     errorMessage?: string | null;
     overlayHost?: HTMLElement;
     heading?: string;
@@ -38,7 +40,8 @@
   });
 
   function handleWindowKey(event: KeyboardEvent): void {
-    if (!open || event.key !== "Escape" || event.defaultPrevented) return;
+    if (!open || navigating || event.key !== "Escape" || event.defaultPrevented)
+      return;
     event.preventDefault();
     event.stopPropagation();
     onStay();
@@ -104,7 +107,10 @@
       type="button"
       class={outlinedClass}
       data-testid="solo-full-gm-stay"
-      onclick={onStay}
+      disabled={navigating}
+      onclick={() => {
+        if (!navigating) onStay();
+      }}
     >
       Stay in solo play
     </button>
@@ -157,9 +163,12 @@
   >
     <button
       type="button"
-      class="absolute inset-0 bg-theme-bg/80"
+      class="absolute inset-0 bg-black/85 backdrop-blur-md"
       aria-label="Stay in solo play"
-      onclick={onStay}
+      disabled={navigating}
+      onclick={() => {
+        if (!navigating) onStay();
+      }}
     ></button>
     <div
       bind:this={dialogEl}

@@ -51,25 +51,72 @@
   let exiting = $state(false);
   let exitError = $state<string | null>(null);
   let mainElement = $state<HTMLElement>();
+  let subpageHeadingElement = $state<HTMLHeadingElement>();
   let wasChooserOpen = false;
+  let wasStartFormOpen = false;
+  let wasPlaying = false;
+
+  function focusLibraryDestination(preferredSelector?: string): void {
+    void tick().then(() => {
+      const preferred = preferredSelector
+        ? mainElement?.querySelector<HTMLElement>(preferredSelector)
+        : null;
+      if (preferred) {
+        preferred.focus();
+        return;
+      }
+      const firstAction = mainElement?.querySelector<HTMLElement>(
+        '[data-testid="solo-adventure-menu"] button',
+      );
+      if (firstAction) {
+        firstAction.focus();
+      } else {
+        mainElement?.focus({ preventScroll: true });
+      }
+    });
+  }
 
   $effect(() => {
     const open = showChooser && Boolean(chooserView);
     if (open && !wasChooserOpen) {
       wasChooserOpen = true;
-      void tick().then(() => mainElement?.focus({ preventScroll: true }));
+      void tick().then(() =>
+        (subpageHeadingElement ?? mainElement)?.focus({ preventScroll: true }),
+      );
     } else if (!open && wasChooserOpen) {
       wasChooserOpen = false;
-      void tick().then(() => {
-        const trigger = mainElement?.querySelector<HTMLElement>(
-          '[data-testid="solo-action-choose-adventure"]',
-        );
-        if (trigger) {
-          trigger.focus();
-        } else {
-          mainElement?.focus({ preventScroll: true });
-        }
-      });
+      if (status !== "playing" && !showStartForm) {
+        focusLibraryDestination('[data-testid="solo-action-choose-adventure"]');
+      }
+    }
+  });
+
+  $effect(() => {
+    const open = status !== "playing" && showStartForm && Boolean(startView);
+    if (open && !wasStartFormOpen) {
+      wasStartFormOpen = true;
+      void tick().then(() =>
+        (subpageHeadingElement ?? mainElement)?.focus({ preventScroll: true }),
+      );
+    } else if (!open && wasStartFormOpen) {
+      wasStartFormOpen = false;
+      if (status !== "playing" && !showChooser) {
+        focusLibraryDestination('[data-testid="solo-action-start-new"]');
+      }
+    }
+  });
+
+  $effect(() => {
+    const playing = status === "playing";
+    if (playing) {
+      wasPlaying = true;
+      return;
+    }
+    if (wasPlaying) {
+      wasPlaying = false;
+      if (!showStartForm && !showChooser) {
+        focusLibraryDestination();
+      }
     }
   });
 
@@ -357,7 +404,9 @@
       <span>Solo library</span>
     </button>
     <h1
-      class="font-header min-w-0 flex-1 truncate text-base font-bold text-theme-text sm:text-lg"
+      bind:this={subpageHeadingElement}
+      tabindex="-1"
+      class="font-header min-w-0 flex-1 truncate text-base font-bold text-theme-text focus:outline-none sm:text-lg"
     >
       {heading}
     </h1>

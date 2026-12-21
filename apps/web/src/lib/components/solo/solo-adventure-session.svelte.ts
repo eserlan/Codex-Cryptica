@@ -71,6 +71,8 @@ type PublicSession = Pick<
   | "useSharedAi"
   | "launchContinuation"
   | "acknowledgeCompletion"
+  | "completionMutationPending"
+  | "switchingToFullGm"
   | "openChooser"
   | "closeChooser"
   | "dismissHandoff"

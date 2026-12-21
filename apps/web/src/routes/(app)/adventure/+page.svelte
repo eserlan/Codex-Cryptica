@@ -27,6 +27,15 @@
   }
 
   function syncTargetVault(nextVaultId: string | null): void {
+    if (!nextVaultId) {
+      vaultSwitchError = null;
+      return;
+    }
+    if (sessionModeStore.isGuestMode) {
+      vaultSwitchError =
+        "Saved solo adventures aren't available in guest mode. Leave guest mode to open this adventure.";
+      return;
+    }
     if (!canSwitchToVault(nextVaultId)) return;
     if (vault.activeVaultId === nextVaultId) {
       vaultSwitchError = null;
@@ -77,6 +86,7 @@
   <AdventureSurface
     targetSession={target?.identity ?? null}
     fromSolo={Boolean(target?.fromSolo)}
+    skipAutoResumeRoll={Boolean(target?.skipAutoResumeRoll)}
     {vaultSwitchError}
     onNavigateToSolo={(url) => goto(url)}
   />

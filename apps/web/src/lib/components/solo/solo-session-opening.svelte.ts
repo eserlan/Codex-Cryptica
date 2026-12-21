@@ -252,13 +252,21 @@ export async function reloadPreservingDraft(
 
   const token = ++this.reloadRequest;
   this.activeReloadToken = token;
+  this.activeReloadIdentity = identity;
   this.reloading = true;
-  try {
-    return await reloadSessionDraft.call(this, identity, token);
-  } finally {
+  const task = reloadSessionDraft.call(this, identity, token).finally(() => {
     if (this.activeReloadToken === token) {
       this.activeReloadToken = null;
       this.reloading = false;
+    }
+  });
+  this.activeReloadTask = task;
+  try {
+    return await task;
+  } finally {
+    if (this.activeReloadTask === task) {
+      this.activeReloadTask = null;
+      this.activeReloadIdentity = null;
     }
   }
 }

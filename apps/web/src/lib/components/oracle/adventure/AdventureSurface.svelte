@@ -48,12 +48,14 @@
     onCreatureImportBusyChange = () => {},
     targetSession = null,
     fromSolo = false,
+    skipAutoResumeRoll = false,
     vaultSwitchError = null,
     onNavigateToSolo,
   }: {
     onCreatureImportBusyChange?: (busy: boolean) => void;
     targetSession?: SoloSessionIdentity | null;
     fromSolo?: boolean;
+    skipAutoResumeRoll?: boolean;
     vaultSwitchError?: string | null;
     onNavigateToSolo?: (url: string) => void | Promise<void>;
   } = $props();
@@ -346,6 +348,7 @@
     currentVaultId: string,
     target: SoloSessionIdentity | null,
     request: number,
+    skipRollAutoResume: boolean,
   ): void {
     const targetKey = target ? `${target.vaultId}:${target.sessionId}` : null;
     const openTargeted =
@@ -354,7 +357,9 @@
     const task = openTargeted
       ? (() => {
           consumedTargetKey = targetKey;
-          return manager.switchTo(currentVaultId, target!.sessionId);
+          return manager.switchTo(currentVaultId, target!.sessionId, {
+            autoResumeRecordedRoll: !skipRollAutoResume,
+          });
         })()
       : manager.openActive(currentVaultId);
     void untrack(() => task)
@@ -368,16 +373,28 @@
     const currentVaultId = vaultId;
     const target = targetSession;
     const switchErr = vaultSwitchError;
+    const skipRollAutoResume = skipAutoResumeRoll;
+    const isGuest = vault.isGuest;
     // On a reload the Vault's storage handle does not exist until it has
     // finished initialising; an earlier lookup reports "no adventures" and the
     // start screen would win. Wait, then this effect re-runs.
     const vaultReady = oracle.vault.isInitialized;
     const request = ++activeRestoreRequest;
+    if (target && (isGuest || switchErr)) {
+      restoringActiveAdventure = false;
+      return;
+    }
     restoringActiveAdventure = true;
     if (!vaultReady || !adventure) return;
-    if (target && target.vaultId !== currentVaultId && !switchErr) return;
+    if (target && target.vaultId !== currentVaultId) return;
     untrack(() =>
-      restoreSessionForVault(adventure!, currentVaultId, target, request),
+      restoreSessionForVault(
+        adventure!,
+        currentVaultId,
+        target,
+        request,
+        skipRollAutoResume,
+      ),
     );
   });
 
@@ -475,6 +492,23 @@
         Loading adventure mode…
       </p>
     {/if}
+  {:else if targetSession && vault.isGuest && !vaultSwitchError}
+    <div
+      class="space-y-3 rounded-xl border border-theme-danger bg-theme-surface p-4 text-sm text-theme-text"
+      role="alert"
+      data-testid="adventure-target-guest-error"
+    >
+      <p>
+        Saved solo adventures aren't available in guest mode. Leave guest mode
+        to open this adventure.
+      </p>
+      <a
+        href="{basePath()}/play/solo"
+        class="inline-flex min-h-11 items-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      >
+        Back to solo adventures
+      </a>
+    </div>
   {:else if restoringActiveAdventure}
     <div
       class="flex items-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm text-theme-text"

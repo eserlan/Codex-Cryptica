@@ -102,6 +102,7 @@
   const oocExchanges = $derived(view?.oocExchanges ?? []);
   const busy = $derived(
     controller.reloading ||
+      controller.completionMutationPending ||
       manager.phase === "generating" ||
       Boolean(manager.oocGenerating) ||
       Boolean(manager.rollMutationPending),
@@ -154,6 +155,29 @@
   const visibleEventVersion = $derived(
     `${turns.length}:${manager.phase}:${manager.session?.pendingRoll?.id ?? ""}:${manager.streamedNarration?.length ?? 0}:${oocExchanges.map((item) => `${item.id}:${item.status}`).join(",")}:${completion.pending?.eventId ?? ""}`,
   );
+
+  function hasOpenModalDialog(): boolean {
+    if (artworkLightbox.show) return true;
+    const selector = '[role="dialog"][aria-modal="true"]'; // ui-check-ignore: CSS selector querying open modal dialogs for Escape precedence, not dialog markup
+    return Boolean(document.querySelector(selector));
+  }
+
+  function handleWindowKeydown(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const pending = completion.pending;
+    if (
+      !pending ||
+      completion.busy ||
+      controller.completionMutationPending ||
+      manager.oocGenerating ||
+      hasOpenModalDialog()
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    void completion.continueExploring(pending.eventId);
+  }
 
   function safeSceneTransition(sequence: number): string | null {
     const label = sceneTransitions.get(sequence)?.trim();
@@ -226,7 +250,11 @@
   });
 </script>
 
-<svelte:window onwheel={releaseAutoFollow} ontouchstart={releaseAutoFollow} />
+<svelte:window
+  onwheel={releaseAutoFollow}
+  ontouchstart={releaseAutoFollow}
+  onkeydown={handleWindowKeydown}
+/>
 
 {#snippet statusBar()}
   <div
@@ -267,7 +295,7 @@
         </span>
       {/if}
     </div>
-    {#if journal || statusActions}
+    {#if journal || controller.switchingToFullGm || statusActions}
       <div class="flex shrink-0 items-center gap-2">
         {#if journal}
           <SoloAdventureJournal
@@ -276,6 +304,8 @@
             getScrollTop={() => playViewport?.scrollTop ?? 0}
             onCloseRestore={restoreStoryAfterPanel}
           />
+        {/if}
+        {#if journal || controller.switchingToFullGm}
           <SoloAdventureSecondaryMenu
             {controller}
             overlayHost={rootEl}

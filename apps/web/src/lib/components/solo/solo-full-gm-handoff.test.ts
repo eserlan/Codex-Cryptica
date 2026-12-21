@@ -56,6 +56,25 @@ describe("solo-full-gm-handoff", () => {
     expect(parsed).toEqual({
       identity: { vaultId: "vault-solo-1", sessionId: "sess-abc" },
       fromSolo: true,
+      skipAutoResumeRoll: false,
+    });
+
+    const noAutoResumeUrl = buildFullAiGmUrl(
+      "/app/",
+      { vaultId: "vault-solo-1", sessionId: "sess-abc" },
+      { skipAutoResumeRoll: true },
+    );
+    expect(noAutoResumeUrl).toBe(
+      "/app/adventure?vault=vault-solo-1&session=sess-abc&from=solo&resumeRoll=0",
+    );
+    expect(
+      parseFullAiGmTarget(
+        new URL(noAutoResumeUrl, "https://codex.local").searchParams,
+      ),
+    ).toEqual({
+      identity: { vaultId: "vault-solo-1", sessionId: "sess-abc" },
+      fromSolo: true,
+      skipAutoResumeRoll: true,
     });
 
     const returnUrl = buildReturnToSoloUrl("/app", {
@@ -72,6 +91,7 @@ describe("solo-full-gm-handoff", () => {
     expect(plainTarget).toEqual({
       identity: { vaultId: "vault-solo-1", sessionId: "sess-abc" },
       fromSolo: false,
+      skipAutoResumeRoll: false,
     });
   });
 

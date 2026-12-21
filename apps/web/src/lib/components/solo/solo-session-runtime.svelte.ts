@@ -128,6 +128,12 @@ export class SoloAdventureSessionController {
   openRequest = 0;
   reloadRequest = 0;
   activeReloadToken: number | null = null;
+  activeReloadTask: Promise<boolean> | null = null;
+  activeReloadIdentity: SoloSessionIdentity | null = null;
+  completionMutationPending = $state(false);
+  switchingToFullGm = $state(false);
+  completionMutationTask: Promise<unknown> | null = null;
+  cancelledRecordedRollId: string | null = null;
   settingsInitSucceeded = false;
   boundVaultId: string | null = null;
   activeSessionKey: string | null = null;
@@ -229,7 +235,12 @@ export class SoloAdventureSessionController {
   }
 
   get isTurnInFlight(): boolean {
-    return Boolean(this.activeTurnTask) || this.isBusy();
+    return (
+      Boolean(this.activeTurnTask) ||
+      Boolean(this.activeReloadTask) ||
+      Boolean(this.completionMutationTask) ||
+      this.isBusy()
+    );
   }
 
   declare isAiBlocked: typeof ai.isAiBlocked;
@@ -273,6 +284,7 @@ export class SoloAdventureSessionController {
   declare cancel: typeof turns.cancel;
   declare launchContinuation: typeof turns.launchContinuation;
   declare acknowledgeCompletion: typeof turns.acknowledgeCompletion;
+  declare runCompletionMutation: typeof turns.runCompletionMutation;
   declare isOpenCurrent: typeof opening.isOpenCurrent;
   declare matchesOpenedSession: typeof opening.matchesOpenedSession;
   declare failOpenSession: typeof opening.failOpenSession;

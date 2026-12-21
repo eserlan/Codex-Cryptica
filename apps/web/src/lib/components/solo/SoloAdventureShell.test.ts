@@ -174,4 +174,55 @@ describe("SoloAdventureShell", () => {
     expect(alert.textContent).toContain("progress is still saved");
     expect(screen.getByTestId("fixture-story")).toBeTruthy();
   });
+
+  it("moves focus to the start view heading on open and back to library actions on close or exit (#6153, #6160)", async () => {
+    const startSnippet = createRawSnippet(() => ({
+      render: () => `<div data-testid="fixture-start-form">Start form</div>`,
+    }));
+    const capabilities = {
+      startNew: { available: true, onSelect: vi.fn() },
+    };
+    const { rerender } = render(SoloAdventureShell, {
+      status: "ready",
+      capabilities,
+      showStartForm: false,
+      startView: startSnippet,
+    });
+
+    await rerender({
+      status: "ready",
+      capabilities,
+      showStartForm: true,
+      startView: startSnippet,
+    });
+    const startHeader = await screen.findByTestId("solo-start-header");
+    const startHeading = startHeader.querySelector("h1");
+    await waitFor(() => expect(document.activeElement).toBe(startHeading));
+
+    await rerender({
+      status: "ready",
+      capabilities,
+      showStartForm: false,
+      startView: startSnippet,
+    });
+    const startAction = await screen.findByTestId("solo-action-start-new");
+    await waitFor(() => expect(document.activeElement).toBe(startAction));
+
+    // Transitioning from playing straight to library (e.g. completion Return to library) focuses library action
+    await rerender({
+      status: "playing",
+      capabilities,
+      activeView: activeSnippet(),
+      showStartForm: false,
+      startView: startSnippet,
+    });
+    await rerender({
+      status: "ready",
+      capabilities,
+      showStartForm: false,
+      startView: startSnippet,
+    });
+    const returnedAction = await screen.findByTestId("solo-action-start-new");
+    await waitFor(() => expect(document.activeElement).toBe(returnedAction));
+  });
 });

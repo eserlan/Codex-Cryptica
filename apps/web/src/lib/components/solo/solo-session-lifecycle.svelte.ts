@@ -130,6 +130,8 @@ export async function closeSession(
   }
   const request = ++this.openRequest;
   this.cancelActiveReload();
+  await this.completionMutationTask?.catch(() => {});
+  if (!this.isOpenCurrent(request)) return;
   this.confirmExitWithUnsaved = false;
   this.recovery = null;
   this.lastProviderError = null;
