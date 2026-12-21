@@ -1251,7 +1251,9 @@ export class SoloAdventureSessionController {
     this.closeError = null;
     this.loadMoreError = null;
     this.confirmExitWithUnsaved = false;
-    this.cancelledRecordedRollId = null;
+    if (reloadToken === undefined) {
+      this.cancelledRecordedRollId = null;
+    }
     this.recovery = null;
     this.status = "loading";
 
@@ -1595,6 +1597,27 @@ export class SoloAdventureSessionController {
     }
   }
 
+  private async shouldSkipAutoResumeRoll(
+    identity: SoloSessionIdentity,
+    mode: SoloSwitchMode,
+  ): Promise<boolean> {
+    const liveSession = this.manager.session;
+    const pendingRoll = liveSession
+      ? liveSession.pendingRoll
+      : await this.repository
+          .load(identity.vaultId, identity.sessionId)
+          .then((loaded) =>
+            loaded.condition !== "unreadable"
+              ? loaded.session.pendingRoll
+              : undefined,
+          )
+          .catch(() => undefined);
+    return Boolean(
+      pendingRoll?.suppliedOutcome &&
+      (mode === "cancel" || this.cancelledRecordedRollId === pendingRoll.id),
+    );
+  }
+
   async switchToFullAiGm(
     navigate: (url: string) => void | Promise<void>,
     options: {
@@ -1628,11 +1651,13 @@ export class SoloAdventureSessionController {
       );
       if (!settled) return { ok: false, cancelled: true };
 
-      const pendingRoll = this.manager.session?.pendingRoll;
-      const skipAutoResumeRoll = Boolean(
-        pendingRoll?.suppliedOutcome &&
-        (mode === "cancel" || this.cancelledRecordedRollId === pendingRoll.id),
+      const skipAutoResumeRoll = await this.shouldSkipAutoResumeRoll(
+        identity,
+        mode,
       );
+      if (attempt !== this.switchAttempt || this.disposed) {
+        return { ok: false, cancelled: true };
+      }
       return await this.performFullAiGmNavigate(
         attempt,
         identity,
