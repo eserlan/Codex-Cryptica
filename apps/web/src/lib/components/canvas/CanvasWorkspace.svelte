@@ -111,6 +111,8 @@
   });
   const adventureSelection = useAdventureNodeSelection(logic, {
     onNodeSaved: () => adventurePlayState.syncScenarioFromNodes(),
+    getScope: () => adventureCanvasKey,
+    onRestored: () => adventurePlayState.restoreCanvasFromNodes(),
   });
   const edgeEditor = useEdgeAttributeEditor(logic);
   const areaEnhancement = useCanvasAreaEnhancement({

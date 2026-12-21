@@ -60,14 +60,27 @@ function makeFixture(
   };
   const logic = { nodes, edges: [] };
   const notify = vi.fn();
+  let current: Canvas = canvas;
   const hook = useAdventurePlayState({
     vault,
     canvasRegistry,
     logic,
-    getCanvas: () => canvas,
+    getCanvas: () => current,
     notify,
   });
-  return { hook, vault, canvasRegistry, logic, notify, saveCanvas, canvas };
+  const setCanvas = (next: Canvas) => {
+    current = next;
+  };
+  return {
+    hook,
+    vault,
+    canvasRegistry,
+    logic,
+    notify,
+    saveCanvas,
+    canvas,
+    setCanvas,
+  };
 }
 
 const dataOf = (logic: { nodes: Node[] }, id: string) =>
@@ -198,6 +211,92 @@ describe("useAdventurePlayState", () => {
     const second = hook.setNodePlayState("node-loc-1", "resolved");
     await Promise.all([first, second]);
     expect(dataOf(logic, "node-loc-1").playState).toBe("resolved");
+  });
+
+  it("keeps a newer edit that set the same value when an older save fails (#6061)", async () => {
+    // Saves settle in order; the older one fails after the newer one started.
+    const results = [false, true, true];
+    const { hook, logic, notify } = makeFixture({
+      save: async () => results.shift()!,
+    });
+    const first = hook.setNodePlayState("node-loc-1", "active");
+    const second = hook.setNodePlayState("node-loc-1", "resolved");
+    const third = hook.setNodePlayState("node-loc-1", "active");
+    await expect(first).resolves.toBe(false);
+    await Promise.all([second, third]);
+    expect(dataOf(logic, "node-loc-1").playState).toBe("active");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("rolls back to the last saved value when every pending save fails (#6061)", async () => {
+    const { hook, logic, notify } = makeFixture({ save: async () => false });
+    const first = hook.setNodePlayState("node-npc-1", "resolved");
+    const second = hook.setNodePlayState("node-npc-1", "failed");
+    await Promise.all([first, second]);
+    // Not "resolved": that value never reached disk either.
+    expect(dataOf(logic, "node-npc-1").playState).toBe("active");
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("restoreCanvasFromNodes writes live nodes into the shared record, not for guests", () => {
+    const { hook, logic, vault, canvasRegistry } = makeFixture({
+      withScenario: true,
+    });
+    logic.nodes = logic.nodes.map((n) =>
+      n.id === "node-npc-1"
+        ? { ...n, data: { ...n.data, playState: "failed" } }
+        : n,
+    );
+    expect(hook.restoreCanvasFromNodes()).toBe(true);
+    const stored = vault.canvases["canvas-1"]!.nodes.find(
+      (n) => n.id === "node-npc-1",
+    ) as { data?: Record<string, unknown> };
+    expect(stored.data?.playState).toBe("failed");
+    expect(canvasRegistry.canvases["canvas-1"]).toBe(
+      vault.canvases["canvas-1"],
+    );
+
+    const guest = makeFixture({ isGuest: true });
+    const before = guest.vault.canvases["canvas-1"];
+    expect(guest.hook.restoreCanvasFromNodes()).toBe(false);
+    expect(guest.vault.canvases["canvas-1"]).toBe(before);
+  });
+
+  it("keeps pending saves apart when another canvas reuses the node id", async () => {
+    const settle: Array<(ok: boolean) => void> = [];
+    const { hook, logic, vault, canvas, setCanvas, notify } = makeFixture({
+      save: () => new Promise<boolean>((resolve) => settle.push(resolve)),
+    });
+    // Save A on canvas-1, still pending.
+    const a = hook.setNodePlayState("node-loc-1", "resolved");
+
+    // Switch to canvas-2, whose node shares the id but has its own state.
+    const other: Canvas = { ...canvas, id: "canvas-2", slug: "canvas-2" };
+    vault.canvases["canvas-2"] = other;
+    setCanvas(other);
+    logic.nodes = logic.nodes.map((n) =>
+      n.id === "node-loc-1"
+        ? { ...n, data: { ...n.data, playState: "failed" } }
+        : n,
+    );
+    const b = hook.setNodePlayState("node-loc-1", "active");
+
+    settle[0]!(true);
+    settle[1]!(false);
+    await Promise.all([a, b]);
+    // B rolls back to canvas-2's own value, not to A's "resolved".
+    expect(dataOf(logic, "node-loc-1").playState).toBe("failed");
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("rolls back only to a value an older save confirmed (#6061)", async () => {
+    const results = [true, false];
+    const { hook, logic } = makeFixture({ save: async () => results.shift()! });
+    await Promise.all([
+      hook.setNodePlayState("node-npc-1", "resolved"),
+      hook.setNodePlayState("node-npc-1", "failed"),
+    ]);
+    expect(dataOf(logic, "node-npc-1").playState).toBe("resolved");
   });
 
   it("ignores unknown nodes and syncScenarioFromNodes updates metadata only when a scenario exists", async () => {
