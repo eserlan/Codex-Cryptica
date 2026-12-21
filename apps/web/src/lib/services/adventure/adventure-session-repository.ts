@@ -91,10 +91,18 @@ function isSafeSessionId(value: string): boolean {
 const MAX_RECAP_SNIPPET_CHARS = 140;
 const MAX_VISIBLE_OPEN_THREADS = 2;
 const VAULT_MUTATION_KEY_PREFIX = "codex_adventure_vault_rev_v1:";
-const processVaultRevisions = new Map<string, string>();
+const TAB_REVISION_ID =
+  typeof globalThis.crypto?.randomUUID === "function"
+    ? globalThis.crypto.randomUUID()
+    : Math.random().toString(36).slice(2);
 let vaultRevisionCounter = 0;
 
-function readCrossTabVaultRevision(vaultId: string): string {
+/**
+ * Reads the shared cross-tab vault revision token. Returns `null` when
+ * `localStorage` is unavailable or throws so callers bypass summary-cache reuse
+ * instead of serving stale entries that another tab may have mutated.
+ */
+function readCrossTabVaultRevision(vaultId: string): string | null {
   try {
     if (typeof globalThis.localStorage !== "undefined") {
       return (
@@ -104,14 +112,20 @@ function readCrossTabVaultRevision(vaultId: string): string {
       );
     }
   } catch {
-    // Fall back to in-process revision tracking when localStorage is unavailable.
+    return null;
   }
-  return processVaultRevisions.get(vaultId) ?? "";
+  return null;
+}
+
+function nextCrossTabVaultRevision(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now()}:${TAB_REVISION_ID}:${++vaultRevisionCounter}`;
 }
 
 function bumpCrossTabVaultRevision(vaultId: string): void {
-  const next = `${Date.now()}:${++vaultRevisionCounter}`;
-  processVaultRevisions.set(vaultId, next);
+  const next = nextCrossTabVaultRevision();
   try {
     if (typeof globalThis.localStorage !== "undefined") {
       globalThis.localStorage.setItem(
@@ -382,7 +396,7 @@ export class AdventureSessionRepository {
     allowCache: boolean,
   ): Promise<AdventureArchiveEntry[] | null> {
     const currentRevision = readCrossTabVaultRevision(vaultId);
-    if (allowCache) {
+    if (allowCache && currentRevision !== null) {
       const cached = this.vaultSummaryCache.get(vaultId);
       if (cached && cached.revision === currentRevision) {
         return cached.entries;
@@ -396,7 +410,10 @@ export class AdventureSessionRepository {
       return null;
     }
     const entries = await this.readAllEntries(vaultId, directory);
-    if (readCrossTabVaultRevision(vaultId) === currentRevision) {
+    if (
+      currentRevision !== null &&
+      readCrossTabVaultRevision(vaultId) === currentRevision
+    ) {
       this.vaultSummaryCache.set(vaultId, {
         revision: currentRevision,
         entries,
