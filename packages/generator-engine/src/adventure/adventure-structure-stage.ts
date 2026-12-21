@@ -43,6 +43,8 @@ export interface StructureOutcome {
    * False only when no reply could be read.
    */
   premiseText: boolean;
+  /** The reply stated a clock that could not be fitted, so the code-built clock was kept. */
+  clockNotFitted?: boolean;
   /** The whole plan, factions and people, when it is sound as a graph. */
   plan?: AdventurePlan;
 }
@@ -102,6 +104,7 @@ export async function runStructureStage(
     validBeforeRepair: filled.validBeforeRepair,
     retried: filled.retried,
     premiseText: filled.premiseText,
+    ...(filled.clockNotFitted ? { clockNotFitted: true } : {}),
   };
 }
 

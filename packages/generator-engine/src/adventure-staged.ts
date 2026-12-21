@@ -180,6 +180,8 @@ export interface AdventureStructureStats {
   retried: boolean;
   /** The conclusions and objective were written for this premise by the model. */
   premiseText: boolean;
+  /** True when the reply stated a clock that could not be fitted, so the code-built clock was kept. */
+  clockNotFitted?: boolean;
   /** How much room the final skeleton gives the party; for evaluations. */
   score: SkeletonScore;
 }
@@ -476,6 +478,7 @@ async function runStructure(
     validBeforeRepair: outcome.validBeforeRepair,
     retried: outcome.retried,
     premiseText: outcome.premiseText,
+    ...(outcome.clockNotFitted ? { clockNotFitted: true } : {}),
     score: skeletonScore(outcome.skeleton),
   };
   if (outcome.retried) stats.repairedStages.push("structure");
