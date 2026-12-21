@@ -11,6 +11,7 @@ import {
   ensureScenarioSecrets,
   scenarioEventSecretId,
 } from "./hidden-state";
+import { withoutRepeatedPrivateNotes } from "./proposed-hidden-sources";
 import { applyScenarioTimePressures, applyTimeAdvance } from "./world-time";
 import {
   MAX_DURABLE_STATE_CHARS,
@@ -316,7 +317,9 @@ export function applyCompletedTurn(
       "A completed turn requires a complete proposal.",
     );
   }
-  const proposal = constrainHiddenSecretVisibility(session, parsedProposal);
+  const { proposal, dropped: repeatedNotes } = withoutRepeatedPrivateNotes(
+    constrainHiddenSecretVisibility(session, parsedProposal),
+  );
   const proposalError = completedTurnProposalError(session, proposal, meta);
   if (proposalError) return proposalError;
   const materialized = materializeTurnState(
@@ -337,7 +340,7 @@ export function applyCompletedTurn(
     meta.packageSecretTexts,
   );
   if (revealError) return error(revealError.code, revealError.message);
-  const dropped = [...materialized.dropped];
+  const dropped = [...repeatedNotes, ...materialized.dropped];
   const clock = resolveClock(session, proposal, meta.turnId, dropped);
   const { timeAdvance } = clock;
   const packageSceneMoved = resolvePackageProgress(

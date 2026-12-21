@@ -223,7 +223,7 @@ describe("causal commitments", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("rejects a belief-testimony commitment copied verbatim into public facts", () => {
+  it("keeps the turn but drops a public fact that copies its private commitment", () => {
     const current = session();
     const testimony = "Wick says Tobiah paid him to keep the lever set.";
     const leaky = withCommitments([
@@ -237,11 +237,58 @@ describe("causal commitments", () => {
       { text: testimony, source: "provisional" },
     ];
 
-    const result = applyCompletedTurn(current, leaky, meta, now, () => "c-1");
+    const other = "The mill wheel is still.";
+    leaky.visiblePatch.knownFacts.add.push({
+      text: other,
+      source: "provisional",
+    });
 
+    let id = 0;
+    const result = applyCompletedTurn(
+      current,
+      leaky,
+      meta,
+      now,
+      () => `c-${++id}`,
+    );
+
+    if (!result.ok) throw new Error("Expected turn");
+    // The commitment is kept, privately; nothing the player sees repeats it.
+    expect(commitmentsOf(result.value)[0].summary).toBe(testimony);
+    expect(JSON.stringify(result.value.visibleState)).not.toContain(testimony);
+    expect(JSON.stringify(result.value.turns[0]!.visiblePatch)).not.toContain(
+      testimony,
+    );
+    expect(JSON.stringify(result.value.visibleState)).toContain(other);
+    expect(current).toEqual(session());
+  });
+
+  it("still rejects narration that copies the commitment when the fact does too", () => {
+    const leaky = withCommitments([motive()]);
+    leaky.narration = SUMMARY;
+    leaky.visiblePatch.knownFacts.add = [
+      { text: SUMMARY, source: "provisional" },
+    ];
+    const result = applyCompletedTurn(session(), leaky, meta, now, () => "c-1");
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors[0]?.code).toBe("hidden-leakage");
-    expect(current).toEqual(session());
+  });
+
+  it("still rejects a real package secret in a public fact", () => {
+    const secret = "Tobiah filed the sluice pin.";
+    const leaky = withCommitments([motive()]);
+    leaky.visiblePatch.knownFacts.add = [
+      { text: secret, source: "provisional" },
+    ];
+    const result = applyCompletedTurn(
+      session(),
+      leaky,
+      { ...meta, packageGmOnlyText: [secret] },
+      now,
+      () => "c-1",
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0]?.code).toBe("hidden-leakage");
   });
 
   it("behaves exactly as before when a proposal has no causal commitments", () => {

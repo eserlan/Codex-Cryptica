@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TURN_REJECTED_COPY } from "#lib/stores/oracle/adventure-turn-retry.js";
 import {
   buildSoloRecoveryState,
   classifySoloAdventureError,
@@ -219,6 +220,43 @@ describe("solo-adventure-eligibility", () => {
       expect(unknownFailure.message).toContain("draft");
     });
 
+    it("tells a refused reply and a dropped connection apart from an AI failure", () => {
+      const refused = classifySoloAdventureError({
+        ...baseInput,
+        error: null,
+        rawMessage: TURN_REJECTED_COPY,
+      });
+      expect(refused).toMatchObject({ kind: "turn-rejected", canRetry: true });
+      expect(refused.title).not.toContain("unavailable");
+      for (const message of [
+        "Failed to fetch",
+        "Load failed",
+        "NetworkError when attempting to fetch resource.",
+        "network error",
+        "interaction-stream-incomplete",
+      ]) {
+        expect(
+          classifySoloAdventureError({
+            ...baseInput,
+            error: new TypeError(message),
+          }),
+        ).toMatchObject({ kind: "connection-lost", canRetry: true });
+      }
+      const unprepared = Object.assign(new Error("lookup"), {
+        name: "AdventureGroundingError",
+      });
+      expect(
+        classifySoloAdventureError({ ...baseInput, error: unprepared }),
+      ).toMatchObject({ kind: "sources-unavailable", canRetry: true });
+      // The service answering with an error is still an AI failure.
+      expect(
+        classifySoloAdventureError({
+          ...baseInput,
+          error: new Error("[OracleProxy] Interaction failed: Unknown error"),
+        }).kind,
+      ).toBe("provider-failure");
+    });
+
     it("keeps recovery copy free of workspace or Settings navigation instructions", () => {
       const kinds = [
         "guest-mode",
@@ -230,6 +268,9 @@ describe("solo-adventure-eligibility", () => {
         "offline",
         "safety",
         "revision-conflict",
+        "turn-rejected",
+        "connection-lost",
+        "sources-unavailable",
         "provider-failure",
       ] as const;
       for (const kind of kinds) {
