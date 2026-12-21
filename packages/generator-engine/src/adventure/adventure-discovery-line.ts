@@ -24,19 +24,66 @@ function names(v: unknown): string[] {
   return out;
 }
 
-const labelledList = (clause: string, label: RegExp) =>
-  clause
+const formatList = (items: readonly string[]) => {
+  if (!items.some((item) => item.includes(","))) return items.join(", ");
+  if (items.length === 1) return `"${items[0]}"`;
+  return items
+    .map((item) =>
+      item.includes(";") || item.includes('"')
+        ? `"${item.replace(/"/g, '""')}"`
+        : item,
+    )
+    .join("; ");
+};
+
+function splitList(raw: string, separator: ";" | ","): string[] {
+  const items: string[] = [];
+  let item = "";
+  let quoted = false;
+  for (let index = 0; index < raw.length; index += 1) {
+    const char = raw[index]!;
+    if (char === '"') {
+      if (quoted && raw[index + 1] === '"') {
+        item += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+        item += char;
+      }
+    } else if (char === separator && !quoted) {
+      items.push(item);
+      item = "";
+    } else {
+      item += char;
+    }
+  }
+  items.push(item);
+  return items;
+}
+
+const labelledList = (clause: string, label: RegExp) => {
+  const raw = clause
     .replace(label, "")
     .replace(/\.\s*$/, "")
-    .split(",")
-    .map((n) => n.trim())
+    .trim();
+  const sep = raw.includes(";") ? ";" : ",";
+  return splitList(raw, sep)
+    .map((n) =>
+      n
+        .trim()
+        .replace(/^"([\s\S]*)"$/, (_match, value: string) =>
+          value.replace(/""/g, '"'),
+        )
+        .trim(),
+    )
     .filter(Boolean);
+};
 
 /**
  * Reads the labelled clauses this helper writes back out of a clue line.
  * `foundAt` and `opens` are undefined when their label is absent, so callers
- * can fall back to guessing from prose. Names are split on commas only, so a
- * name with an internal period ("St. Orlen's Shrine") stays whole.
+ * can fall back to guessing from prose. A name with an internal period
+ * ("St. Orlen's Shrine") stays whole; quoted list items may contain separators.
  */
 export function readDiscoveryClauses(raw: string): {
   body: string;
@@ -69,7 +116,7 @@ export function discoveryBodyWithPlaces(
   if (places.length > 0) main = main.replace(FOUND_AT_CLAUSE, "");
   if (unlocks.length > 0) main = main.replace(OPENS_CLAUSE, "");
   const parts = [main.trim()];
-  if (places.length > 0) parts.push(`Found at: ${places.join(", ")}.`);
-  if (unlocks.length > 0) parts.push(`Opens: ${unlocks.join(", ")}.`);
+  if (places.length > 0) parts.push(`Found at: ${formatList(places)}.`);
+  if (unlocks.length > 0) parts.push(`Opens: ${formatList(unlocks)}.`);
   return parts.filter(Boolean).join(" ");
 }

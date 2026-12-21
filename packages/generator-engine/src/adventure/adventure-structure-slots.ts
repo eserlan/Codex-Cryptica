@@ -69,7 +69,7 @@ export function castStructureBlock(s: Skeleton): string {
     : `\n- The links between places are fixed. Leave every "connectsTo" as [] and every "gatedBy" as ""; code fills them in. Set "isEntry" true only for the entry.`;
   const find = findBeatNode(s);
   const findLine = find
-    ? `\n- The objective's target is found at ${find.id}. Write the person who is it, or who holds it, as an npc whose "operatesAt" is that place's name, so the party can reach them before the climax.`
+    ? `\n- The objective's target is found at ${find.id}. Write the person who is it, or who holds it, as an npc with "holdsTarget": true and "operatesAt" set to that place's name, so the party can reach them before the climax.`
     : "";
   return `
 LOCKED STRUCTURE. The shape is "${s.shape}" and the clock is ${s.clock.length} ${s.clock.unit}. This is fixed by an earlier step; fill it in, do not redesign it.

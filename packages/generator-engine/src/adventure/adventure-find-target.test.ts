@@ -142,13 +142,34 @@ describe("the find beat in the stages", () => {
       npcs: [{ name: "Ilyra", operatesAt: "Place elsewhere" }],
     };
     const problems = checkCastSlots(without, s);
-    expect(problems.join("\n")).toContain(`operatesAt" is "Place ${find.id}"`);
+    expect(problems.join("\n")).toContain(
+      `"holdsTarget": true and "operatesAt": "Place ${find.id}"`,
+    );
+    const withResidentOnly = {
+      keyLocations,
+      npcs: [{ name: "Innkeeper", operatesAt: `Place ${find.id}` }],
+    };
+    expect(checkCastSlots(withResidentOnly, s).join("\n")).toContain(
+      `"holdsTarget": true`,
+    );
     const withHeir = {
       keyLocations,
-      npcs: [{ name: "Ilyra", operatesAt: `Place ${find.id}` }],
+      npcs: [
+        { name: "Innkeeper", operatesAt: `Place ${find.id}` },
+        { name: "Ilyra", operatesAt: `Place ${find.id}`, holdsTarget: true },
+      ],
     };
     expect(checkCastSlots(withHeir, s)).toEqual([]);
     expect(checkFindBeatCast(withHeir, s, slotNames(withHeir))).toEqual([]);
+    // Named target identity also satisfies the check when passed explicitly.
+    expect(
+      checkFindBeatCast(
+        withResidentOnly,
+        s,
+        slotNames(withResidentOnly),
+        "Innkeeper",
+      ),
+    ).toEqual([]);
   });
 
   it("asks nothing of the cast when no place is marked", () => {

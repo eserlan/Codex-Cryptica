@@ -72,21 +72,31 @@ function pickFindPlace(s: Skeleton): SkeletonNode | undefined {
   return candidates.reduce((best, n) => (n.act >= best.act ? n : best));
 }
 
-/** Cast check: someone who holds or is the target must be at the find place. */
+/**
+ * Cast check: the NPC who is or holds the objective's target must be at the
+ * find place (`holdsTarget: true`), or match `targetName` when supplied. An
+ * unrelated resident at the same place does not satisfy this check (#6121).
+ */
 export function checkFindBeatCast(
   cast: Record<string, unknown>,
   s: Skeleton,
   names: ReadonlyMap<string, string>,
+  targetName?: string,
 ): string[] {
   const node = findBeatNode(s);
   const place = node ? names.get(node.id) : undefined;
   if (!node || !place) return [];
-  const here = asArray(cast.npcs)
+  const npcsAtPlace = asArray(cast.npcs)
     .map(asRecord)
-    .some((n) => sameName(text(n.operatesAt), place));
-  return here
+    .filter((n) => sameName(text(n.operatesAt), place));
+  const hasTarget = npcsAtPlace.some(
+    (n) =>
+      n.holdsTarget === true ||
+      Boolean(targetName && sameName(text(n.name), targetName)),
+  );
+  return hasTarget
     ? []
     : [
-        `the objective's target is found at "${place}" (slot ${node.id}); write the person who is or holds it as an npc whose "operatesAt" is "${place}"`,
+        `the objective's target is found at "${place}" (slot ${node.id}); write the person who is or holds it as an npc with "holdsTarget": true and "operatesAt": "${place}"`,
       ];
 }
