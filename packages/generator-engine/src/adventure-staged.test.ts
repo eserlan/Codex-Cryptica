@@ -115,11 +115,13 @@ const npc = (
     operatesAt: string;
     opposes: string;
     agenda: string;
+    holdsTarget: boolean;
   }> = {},
 ) => ({
   name,
   operatesAt: extra.operatesAt ?? "Weir Mill",
   opposes: extra.opposes ?? "Mira Tallow",
+  ...(extra.holdsTarget ? { holdsTarget: true } : {}),
   role: "Mill guildmaster",
   agenda: extra.agenda ?? `Advance ${name}'s faction`,
   tactic: "Deploys armed watchmen along the sluice.",
@@ -154,6 +156,7 @@ const CAST: Json = {
       operatesAt: "Ferry Causeway",
       opposes: "Oren Pell",
       agenda: "Break both factions and claim the ferry charter",
+      holdsTarget: true,
     }),
   ],
 };

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { assembleAdventure } from "../adventure-staged";
-import { discoveryBodyWithPlaces } from "./adventure-discovery-line";
+import {
+  discoveryBodyWithPlaces,
+  readDiscoveryClauses,
+} from "./adventure-discovery-line";
 import { coerceScenarioConsequence } from "./adventure-scenario-markdown";
 import { renderAdventureScenarioToOutput } from "./adventure-scenario-renderer";
 import type { AdventureScenarioDocument } from "./adventure-scenario-types";
@@ -29,6 +32,32 @@ describe("discoveryBodyWithPlaces", () => {
     );
     const once = discoveryBodyWithPlaces("A seal.", ["Kettle Gate"], "Mill");
     expect(discoveryBodyWithPlaces(once, ["Kettle Gate"], "Mill")).toBe(once);
+  });
+
+  it("uses semicolons when a place name contains a comma and round-trips cleanly (#6121)", () => {
+    const line = discoveryBodyWithPlaces(
+      "A forged seal.",
+      ["Kettle Gate, Lower Ward", "Old Mill"],
+      "Shrine, Upper Vault",
+    );
+    expect(line).toBe(
+      'A forged seal. Found at: Kettle Gate, Lower Ward; Old Mill. Opens: "Shrine, Upper Vault".',
+    );
+    expect(readDiscoveryClauses(line)).toEqual({
+      body: "A forged seal.",
+      foundAt: ["Kettle Gate, Lower Ward", "Old Mill"],
+      opens: ["Shrine, Upper Vault"],
+    });
+    // Existing comma-free lists remain comma-separated and readable.
+    expect(
+      readDiscoveryClauses(
+        "A forged seal. Found at: Kettle Gate, Old Mill. Opens: St. Orlen's Shrine.",
+      ),
+    ).toEqual({
+      body: "A forged seal.",
+      foundAt: ["Kettle Gate", "Old Mill"],
+      opens: ["St. Orlen's Shrine"],
+    });
   });
 });
 

@@ -24,13 +24,30 @@ function names(v: unknown): string[] {
   return out;
 }
 
-const labelledList = (clause: string, label: RegExp) =>
-  clause
+const formatList = (items: readonly string[]) => {
+  if (!items.some((item) => item.includes(","))) return items.join(", ");
+  if (items.length === 1) return `"${items[0]}"`;
+  return items.join("; ");
+};
+
+const labelledList = (clause: string, label: RegExp) => {
+  const raw = clause
     .replace(label, "")
     .replace(/\.\s*$/, "")
-    .split(",")
-    .map((n) => n.trim())
+    .trim();
+  const singleQuoted = /^"([^"]+)"$/.exec(raw);
+  if (singleQuoted) return [singleQuoted[1]!.trim()].filter(Boolean);
+  const sep = raw.includes(";") ? ";" : ",";
+  return raw
+    .split(sep)
+    .map((n) =>
+      n
+        .trim()
+        .replace(/^"([^"]+)"$/, "$1")
+        .trim(),
+    )
     .filter(Boolean);
+};
 
 /**
  * Reads the labelled clauses this helper writes back out of a clue line.
@@ -69,7 +86,7 @@ export function discoveryBodyWithPlaces(
   if (places.length > 0) main = main.replace(FOUND_AT_CLAUSE, "");
   if (unlocks.length > 0) main = main.replace(OPENS_CLAUSE, "");
   const parts = [main.trim()];
-  if (places.length > 0) parts.push(`Found at: ${places.join(", ")}.`);
-  if (unlocks.length > 0) parts.push(`Opens: ${unlocks.join(", ")}.`);
+  if (places.length > 0) parts.push(`Found at: ${formatList(places)}.`);
+  if (unlocks.length > 0) parts.push(`Opens: ${formatList(unlocks)}.`);
   return parts.filter(Boolean).join(" ");
 }
