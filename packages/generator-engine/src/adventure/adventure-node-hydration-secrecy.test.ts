@@ -228,6 +228,72 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
     ).toContain('Leaked GM-only field content: "Survivor"');
   });
 
+  it("matches a sensitive term across punctuation and markup boundaries (#6055)", () => {
+    const npc = mkNode("n-smuggler", "npc", {
+      title: "Maren Holt",
+      secret: "smuggle crown",
+    });
+    const ctx = collectNodeHydrationContext({
+      node: npc,
+      nodes: [npc],
+      edges: [],
+      genre: "Fantasy",
+    });
+    const leak = 'Leaked GM-only field content: "smuggle crown"';
+    for (const prose of [
+      "She plans to smuggle-crown jewels out.",
+      "Rumour says smuggle_crown is her codename.",
+      "She will **smuggle** crown silver tonight.",
+    ]) {
+      expect(findPlayerContentLeaks(prose, ctx)).toContain(leak);
+    }
+    // Word boundaries still hold: no match inside longer words.
+    expect(
+      findPlayerContentLeaks("The smugglers crowned a new captain.", ctx),
+    ).not.toContain(leak);
+  });
+
+  it("relocates a whole multi-line secret quote or list item (#6055)", () => {
+    // The shape of the response in the #6044 finding: continuation lines with
+    // no indentation after a Secret line.
+    const response = [
+      "### Public Face",
+      "Calm customs clerk.",
+      "",
+      "- **Secret:** She skims the harbour tithe",
+      "and hides it in the chapel crypt.",
+      "- **Look:** Ink-stained cuffs.",
+      "",
+      "> **Secret:** The abbot knows,",
+      "> and lets it happen.",
+      "> **Mood:** Wary.",
+      "",
+      "Public closing line.",
+    ].join("\n");
+    const { content, lore } = sanitizeHydratedContentAndLore(
+      response,
+      "### GM Notes\nBase note.",
+    );
+
+    for (const secret of [
+      "chapel crypt",
+      "lets it happen",
+      "harbour tithe",
+      "abbot",
+    ]) {
+      expect(content).not.toContain(secret);
+      expect(lore).toContain(secret);
+    }
+    for (const kept of [
+      "Calm customs clerk.",
+      "Ink-stained cuffs.",
+      "Wary.",
+      "Public closing line.",
+    ]) {
+      expect(content).toContain(kept);
+    }
+  });
+
   it.each(GM_LABEL_CASES)(
     "extracts and detects GM-only label ($name)",
     ({ snippet, expectedInLore }) => {
