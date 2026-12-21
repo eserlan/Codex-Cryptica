@@ -67,12 +67,12 @@ describe("useAdventureNodeSelection", () => {
     );
 
     await expect(result).resolves.toBe(false);
-    expect(raw.nodes[0].data).toBe(original);
+    expect(raw.nodes[0].data).toEqual(original);
     // Synced once with the edit, then again from the restored node.
     expect(synced).toEqual(["resolved", undefined]);
   });
 
-  it("keeps a newer edit when an older drawer save fails", async () => {
+  it("undoes only the failed fields and keeps a newer edit to another field (#6180)", async () => {
     const { logic, raw } = makeLogic(false);
     const onNodeSaved = vi.fn();
     const result = useAdventureNodeSelection(logic, { onNodeSaved }).save(
@@ -84,8 +84,12 @@ describe("useAdventureNodeSelection", () => {
     }));
 
     await expect(result).resolves.toBe(false);
-    expect((raw.nodes[0].data as any).title).toBe("Mill (burnt)");
-    expect(onNodeSaved).toHaveBeenCalledTimes(1);
+    const data = raw.nodes[0].data as any;
+    expect(data.title).toBe("Mill (burnt)");
+    expect(data.playState).toBeUndefined();
+    expect(data.outcomeNote).toBeUndefined();
+    // No onRestored given, so the scenario sync writes the undo back.
+    expect(onNodeSaved).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the debounced flush when no sync hook is given and skips the sync for drafts", () => {

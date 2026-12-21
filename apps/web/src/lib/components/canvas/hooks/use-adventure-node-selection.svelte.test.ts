@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Node } from "@xyflow/svelte";
 import type { AdventureNode } from "generator-engine";
 import { useAdventureNodeSelection } from "./use-adventure-node-selection.svelte";
+import { AdventureSaveCoordinator } from "./adventure-save-coordinator";
 import type { CanvasLogic } from "./canvas-logic-type";
 
 /** Logic whose nodes live in real `$state`, so node data comes back proxied. */
@@ -97,7 +98,7 @@ describe("useAdventureNodeSelection with $state nodes (#6061)", () => {
     const onRestored = vi.fn();
     const result = useAdventureNodeSelection(logic, {
       onNodeSaved: vi.fn(),
-      getScope: () => scope,
+      saves: new AdventureSaveCoordinator(() => scope),
       onRestored,
     }).save(edit("resolved"));
 
