@@ -741,6 +741,87 @@ describe("SoloAdventureSessionView", () => {
     expect(onResume).toHaveBeenCalledWith("vault-1", "session-1");
   });
 
+  it("omits the duplicate Resume button on the last-played save when Continue is shown", () => {
+    render(SoloAdventureLibraryPanel, {
+      hasContinueCard: true,
+      items: [
+        {
+          vaultId: "vault-1",
+          isLastPlayed: true,
+          entry: {
+            id: "session-current",
+            title: "The Last Grind",
+            status: "active",
+            updatedAt: new Date().toISOString(),
+            loadCondition: "normal",
+            lastLocation: "The Ferry Landing",
+          },
+        },
+        {
+          vaultId: "vault-2",
+          isLastPlayed: false,
+          entry: {
+            id: "session-other",
+            title: "Older Run",
+            status: "active",
+            updatedAt: new Date().toISOString(),
+            loadCondition: "normal",
+          },
+        },
+      ],
+      onResume: vi.fn(),
+      onExportBackup: vi.fn().mockResolvedValue(undefined),
+      onDismissMissingSave: vi.fn(),
+      onRetryLibrary: vi.fn(),
+    });
+
+    expect(screen.queryByTestId("solo-resume-session-current")).toBeNull();
+    expect(screen.getByTestId("solo-backup-session-current")).toBeTruthy();
+    expect(
+      screen.getByTestId("solo-saved-adventures-list").textContent,
+    ).toContain("Current");
+    expect(screen.getByTestId("solo-resume-session-other")).toBeTruthy();
+  });
+
+  it("does not label an unreadable last-played save Current when Continue falls back", () => {
+    render(SoloAdventureLibraryPanel, {
+      hasContinueCard: true,
+      items: [
+        {
+          vaultId: "vault-1",
+          isLastPlayed: true,
+          entry: {
+            id: "session-unreadable",
+            title: "Unreadable Run",
+            status: "active",
+            updatedAt: new Date().toISOString(),
+            loadCondition: "unreadable",
+          },
+        },
+        {
+          vaultId: "vault-2",
+          isLastPlayed: false,
+          entry: {
+            id: "session-fallback",
+            title: "Readable Run",
+            status: "active",
+            updatedAt: new Date().toISOString(),
+            loadCondition: "normal",
+          },
+        },
+      ],
+      onResume: vi.fn(),
+      onExportBackup: vi.fn().mockResolvedValue(undefined),
+      onDismissMissingSave: vi.fn(),
+      onRetryLibrary: vi.fn(),
+    });
+
+    const list = screen.getByTestId("solo-saved-adventures-list");
+    expect(list.textContent).not.toContain("Current");
+    expect(list.textContent).toContain("This save could not be read");
+    expect(screen.getByTestId("solo-resume-session-fallback")).toBeTruthy();
+  });
+
   it("paginates rendered saved adventure rows and invokes onLoadMore after revealing local items", async () => {
     const items = Array.from({ length: 45 }, (_, idx) => ({
       vaultId: `solo-${idx + 1}`,
