@@ -59,7 +59,10 @@
 
   function isContinuedRow(item: SoloSavedAdventureItem): boolean {
     return (
-      hasContinueCard && item.isLastPlayed && item.entry.status !== "archived"
+      hasContinueCard &&
+      item.isLastPlayed &&
+      item.entry.status !== "archived" &&
+      item.entry.loadCondition !== "unreadable"
     );
   }
 
