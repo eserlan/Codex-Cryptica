@@ -288,13 +288,50 @@ describe("buildBusinessImportDrafts with refined text (#5772)", () => {
     expect(business.lore).toBe("## Secret\nThe licence is forged.");
   });
 
+  it("saves lore-only and label-only refinements", () => {
+    const d = doc();
+    const original = {
+      title: d.identity.name,
+      content: renderBusinessContent(d),
+      lore: "",
+      labels: ["business", "business-generator"],
+    };
+
+    const loreOnly = businessOf(
+      buildBusinessImportDrafts(d, undefined, {
+        ...original,
+        lore: "Accepted GM note.",
+      }),
+    );
+    expect(loreOnly.lore).toContain("Accepted GM note.");
+
+    const labelsOnly = businessOf(
+      buildBusinessImportDrafts(d, undefined, {
+        ...original,
+        labels: ["business", "business-generator", "smithy"],
+      }),
+    );
+    expect(labelsOnly.labels).toContain("smithy");
+  });
+
+  it("preserves the generated secret when a refined Secret section has no body", () => {
+    const d = doc({ secret: "The licence is forged." });
+    const business = businessOf(
+      buildBusinessImportDrafts(d, undefined, {
+        title: d.identity.name,
+        content: "## Identity\nUpdated text.\n\n## Secret",
+      }),
+    );
+    expect(business.lore).toBe("## Secret\nThe licence is forged.");
+  });
+
   it("saves the generated document when the shown text is unrefined", () => {
     const d = doc();
     const shown = {
       title: d.identity.name,
       content: renderBusinessContent(d),
       lore: "",
-      labels: ["business", "business-generator", "classic-fantasy"],
+      labels: ["business", "business-generator"],
     };
     expect(buildBusinessImportDrafts(d, undefined, shown)).toEqual(
       buildBusinessImportDrafts(d),

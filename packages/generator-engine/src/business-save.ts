@@ -200,12 +200,24 @@ function splitSecretSections(content: string): {
   return { player: player.join("\n").trim(), secret: secret.join("\n").trim() };
 }
 
+function hasSecretContent(secret: string): boolean {
+  return secret
+    .split("\n")
+    .slice(1)
+    .some((line) => line.trim().length > 0);
+}
+
 /** The business entry's text: what the page shows, with secrets in lore. */
 function businessEntryText(doc: BusinessDocument, shown?: ShownBusinessText) {
   const refined =
     shown !== undefined &&
     (shown.title !== doc.identity.name ||
-      shown.content !== renderBusinessContent(doc));
+      shown.content !== renderBusinessContent(doc) ||
+      (shown.lore ?? "").trim() !== "" ||
+      (shown.labels !== undefined &&
+        JSON.stringify([
+          ...new Set([...DEFAULT_BUSINESS_LABELS, ...shown.labels]),
+        ]) !== JSON.stringify(DEFAULT_BUSINESS_LABELS)));
   const originalSecret = `## Secret\n${doc.secret}`;
   if (!refined) {
     return {
@@ -221,7 +233,7 @@ function businessEntryText(doc: BusinessDocument, shown?: ShownBusinessText) {
     title: shown.title,
     content: stripBusinessMarkdownImages(player),
     lore: stripBusinessMarkdownImages(
-      [secret || originalSecret, shown.lore?.trim()]
+      [hasSecretContent(secret) ? secret : originalSecret, shown.lore?.trim()]
         .filter(Boolean)
         .join("\n\n"),
     ),
