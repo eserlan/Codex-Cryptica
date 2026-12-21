@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onOpfsMutation, type OpfsMutationEvent } from "#lib/utils/opfs.js";
 import { parseAdventureSession } from "@codex/adventure-engine";
 import { AdventureSessionRepository } from "./adventure-session-repository";
@@ -622,6 +622,35 @@ describe("AdventureSessionRepository v3 persistence", () => {
 });
 
 describe("AdventureSessionRepository.list with several active adventures", () => {
+  let originalLocalStorage: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalLocalStorage = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, String(value));
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    if (originalLocalStorage) {
+      Object.defineProperty(globalThis, "localStorage", originalLocalStorage);
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    }
+  });
   it("keeps every active adventure playable and picks the most recent", async () => {
     const repository = new AdventureSessionRepository(async () => {
       throw new Error("not used");
@@ -970,5 +999,60 @@ describe("AdventureSessionRepository.list with several active adventures", () =>
     });
     expect(afterDelete.entries.map((e) => e.id)).toEqual(["sess-2"]);
     expect(enumerations).toBe(1);
+  });
+
+  it("bypasses summary cache reuse when localStorage access throws (#6169)", async () => {
+    let enumerations = 0;
+    const files = new Map<string, string>([
+      ["s-01", "2026-01-01T00:00:01.000Z"],
+    ]);
+    const repository = new AdventureSessionRepository(
+      async () => ({}) as FileSystemDirectoryHandle,
+    );
+    (repository as any).adventuresDirectory = vi.fn(async () => ({
+      async *entries() {
+        enumerations += 1;
+        for (const id of files.keys()) {
+          yield [`${id}.json`, { kind: "file" }];
+        }
+      },
+    }));
+    (repository as any).readFile = vi.fn(async (_v: string, id: string) => ({
+      mode: "writable",
+      session: {
+        id,
+        title: `Session ${id}`,
+        status: "active",
+        updatedAt: files.get(id)!,
+        revision: 1,
+        premise: "p",
+      },
+    }));
+
+    // Seed cache while storage works.
+    await repository.list("vault-1", { offset: 0, limit: 2, useCache: true });
+    expect(enumerations).toBe(1);
+
+    const original = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("Access denied", "SecurityError");
+      },
+    });
+    try {
+      await repository.list("vault-1", { offset: 0, limit: 2, useCache: true });
+      await repository.list("vault-1", { offset: 0, limit: 2, useCache: true });
+      expect(enumerations).toBe(3);
+    } finally {
+      if (original) {
+        Object.defineProperty(globalThis, "localStorage", original);
+      } else {
+        delete (globalThis as Record<string, unknown>).localStorage;
+      }
+    }
   });
 });
