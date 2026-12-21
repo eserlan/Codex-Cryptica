@@ -11,6 +11,7 @@
   import SoloAdventureSessionView from "#lib/components/solo/SoloAdventureSessionView.svelte";
   import SoloAdventureStartForm from "#lib/components/solo/SoloAdventureStartForm.svelte";
   import { parseSoloLaunchIntent } from "#lib/components/solo/solo-adventure-launch.js";
+  import { buildReturnToSoloUrl } from "#lib/components/solo/solo-full-gm-handoff.js";
   import { downloadSoloBackupFile } from "#lib/components/solo/solo-adventure-saves.js";
   import { SoloAdventureSessionController } from "#lib/components/solo/solo-adventure-session.svelte.js";
   import { parseSoloSessionIdentity } from "#lib/components/solo/solo-adventure-eligibility.js";
@@ -59,6 +60,23 @@
     untrack(() => {
       void controller.boot({ target, incomingLaunch });
     });
+  });
+
+  $effect(() => {
+    const active = controller.session;
+    if (
+      typeof window === "undefined" ||
+      controller.status !== "playing" ||
+      !active ||
+      !new URLSearchParams(window.location.search).has("launch")
+    ) {
+      return;
+    }
+    const resumeUrl = buildReturnToSoloUrl(basePath(), {
+      vaultId: active.vaultId,
+      sessionId: active.id,
+    });
+    window.history.replaceState(window.history.state, "", resumeUrl);
   });
 
   async function handleExportBackup(
