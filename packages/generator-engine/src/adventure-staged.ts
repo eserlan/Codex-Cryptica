@@ -76,6 +76,8 @@ import {
   type PlanNames,
   applyPlanToCast,
   assetNames,
+  keyPeopleOf,
+  withKeyPeople,
   castPeopleBlock,
   checkCastPeople,
   withFixedNames,
@@ -377,10 +379,17 @@ async function runCast(
   run: StagedRunState,
   input: CastInput,
 ): Promise<Json | null> {
-  const { prompt, prefix, contract, profile, prepMode, avoid, skeleton, plan } =
+  const { prompt, prefix, contract, profile, prepMode, avoid, skeleton } =
     input;
+  // The people the objective hangs on get a slot before anyone else.
+  const key =
+    input.plan &&
+    withKeyPeople(input.plan, keyPeopleOf(contract), profile.npcs.max);
+  const plan = key?.plan;
   // Where the situation's items are and who holds them, given to slots.
-  const names = plan ? assetNames(plan, assetsOf(contract)) : undefined;
+  const names = plan
+    ? assetNames(plan, assetsOf(contract), key?.people)
+    : undefined;
   const counts: CastCounts = {
     locations: locationNodes(skeleton).length,
     // A plan fixes its people; otherwise the scale's target.
