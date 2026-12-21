@@ -1,5 +1,6 @@
 import {
   AdventureJsonV1Schema,
+  adventureJsonGmOnlyText,
   computeAdventureJsonHash,
   entrySceneId as resolveEntrySceneId,
   validateAdventureJson,
@@ -8,6 +9,7 @@ import {
 import {
   SOLO_READY_CHARACTERS,
   SOLO_RULES_OPTIONS,
+  SOLO_THEME_OPTIONS,
   type SoloResolvedStartSeed,
   type SoloRulesId,
   type SoloThemeId,
@@ -50,6 +52,15 @@ export interface SoloSpoilerSafePackageCard {
 export interface SoloPackageSaveMatch {
   kind: "same-version" | "changed-version";
   item: SoloSavedAdventureItem;
+}
+
+export interface SoloPendingConsentLaunch {
+  pkg: AdventureJsonV1;
+  hash: string;
+  entrySceneId: string;
+  card: SoloSpoilerSafePackageCard;
+  ownerToken?: string;
+  forceFresh?: boolean;
 }
 
 export interface SoloPendingLaunchPrompt {
@@ -140,6 +151,9 @@ const FORBIDDEN_URL_KEYS = new Set([
   "credentials",
 ]);
 
+const FORBIDDEN_URL_KEY_PATTERN =
+  /(payload|pkg|package|apikey|key|token|secret|password|passwd|auth|cred|bearer)/;
+
 const GENERIC_SAFE_TEASER = "A prepared adventure ready to play in solo mode.";
 const MIN_GM_PHRASE_LEN = 4;
 
@@ -161,7 +175,11 @@ export function parseSoloLaunchIntent(
   params: Pick<URLSearchParams, "get" | "has" | "keys">,
 ): SoloLaunchIntent | null {
   for (const rawKey of params.keys()) {
-    if (FORBIDDEN_URL_KEYS.has(rawKey.toLowerCase())) {
+    const normalizedKey = rawKey.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (
+      FORBIDDEN_URL_KEYS.has(normalizedKey) ||
+      FORBIDDEN_URL_KEY_PATTERN.test(normalizedKey)
+    ) {
       return {
         kind: "invalid",
         reason:
@@ -233,6 +251,9 @@ function collectGmPhrasesFromRecords(
 
 function collectPackageGmPhrases(pkg: AdventureJsonV1): string[] {
   const out = new Set<string>();
+  for (const text of adventureJsonGmOnlyText(pkg)) {
+    pushGmPhrase(text, out);
+  }
   for (const secret of pkg.secrets ?? []) {
     pushGmPhrase(secret.text, out);
   }
@@ -388,10 +409,15 @@ export function buildPremiseStarterSeed(
   const rules =
     SOLO_RULES_OPTIONS.find((item) => item.id === starter.rules) ??
     SOLO_RULES_OPTIONS[0]!;
+  const themeLabel =
+    SOLO_THEME_OPTIONS.find((item) => item.id === starter.theme)?.label ??
+    starter.theme;
   return {
     draftKey: `premise:${starter.id}`,
     title: starter.title,
-    premise: starter.premise,
+    premise: themeLabel
+      ? `${starter.premise}\n\nTone: ${themeLabel}.`
+      : starter.premise,
     playerCharacter: {
       kind: "provisional",
       name: preset.name,

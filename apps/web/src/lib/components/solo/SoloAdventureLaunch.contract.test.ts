@@ -207,6 +207,7 @@ function createHarness(
   );
   const saveStore = new SoloAdventureSaveStore({
     storage: shared.storage,
+    durableIndex: null,
     repository,
     createVault: async () => {
       const id = `vault-solo-${++shared.vaultSeq}`;
@@ -302,7 +303,19 @@ describe("SoloAdventure launch contract (#6112)", () => {
       expect(pkgCard.textContent).not.toContain(secretText);
     }
 
-    // Launch published package directly into solo play
+    // Unacknowledged launch must NOT call AI generation
+    await fireEvent.click(
+      screen.getByTestId("solo-catalog-play-the-last-grind"),
+    );
+    await waitFor(() => {
+      expect(first.controller.handoffError).toContain("AI disclosure");
+    });
+    expect(first.generate).not.toHaveBeenCalled();
+
+    // Acknowledge AI disclosure and launch published package into solo play
+    await fireEvent.click(
+      screen.getByTestId("solo-catalog-ai-disclosure-checkbox"),
+    );
     await fireEvent.click(
       screen.getByTestId("solo-catalog-play-the-last-grind"),
     );
@@ -358,6 +371,7 @@ describe("SoloAdventure launch contract (#6112)", () => {
     const intent = parseSoloLaunchIntent(
       new URLSearchParams({ launch: "pending" }),
     );
+    first.controller.setAiDisclosureAccepted(true);
     await first.controller.boot({ incomingLaunch: intent });
     expect(first.controller.status).toBe("playing");
     expect(first.generate).toHaveBeenCalledOnce();
@@ -366,12 +380,7 @@ describe("SoloAdventure launch contract (#6112)", () => {
     const expectedHash = await computeAdventureJsonHash(compiled.package);
     expect(first.controller.session?.sourcePackage?.hash).toBe(expectedHash);
 
-    // Simulate refresh at ?launch=pending with the same ownerToken still present
-    first.pendingPackages.stage(
-      compiled.package,
-      "adventure-generator",
-      "tok-gen-1",
-    );
+    // Simulate refresh at ?launch=pending WITHOUT restaging the cleared payload
     const refreshed = createHarness(shared);
     await refreshed.controller.boot({ incomingLaunch: intent });
     expect(refreshed.controller.status).toBe("playing");
@@ -394,7 +403,8 @@ describe("SoloAdventure launch contract (#6112)", () => {
     );
     expect(bad.controller.handoffError).not.toContain("secret-key-999");
 
-    // Start a real package run, then delete its stored package file -> package-unavailable
+    // Start a real package run, then delete its stored package file -> fails closed
+    bad.controller.setAiDisclosureAccepted(true);
     await bad.controller.launchPublishedAdventure("the-last-grind");
     expect(bad.controller.status).toBe("playing");
     const vaultId = bad.controller.session!.vaultId;
@@ -432,7 +442,66 @@ describe("SoloAdventure launch contract (#6112)", () => {
       isOnline: () => true,
     });
     await checkController.openSession(vaultId, sessionId);
-    expect(checkController.manager.phase).toBe("package-unavailable");
-    expect(checkController.status).toBe("playing");
+    expect(checkController.status).toBe("error");
+    expect(checkController.loadError).toContain("unavailable on this device");
+  });
+
+  it("gates pending handoff and premise starters on AI disclosure and aborts launch on closeChooser", async () => {
+    const shared = makeShared();
+    const generated = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+    }) as GeneratorOutput;
+    const compiled = await compileAdventureForExport(generated);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    // 1. ?launch=pending before disclosure keeps pendingLaunchConsent without calling AI
+    const gated = createHarness(shared);
+    gated.pendingPackages.stage(
+      compiled.package,
+      "adventure-generator",
+      "tok-consent-1",
+    );
+    await gated.controller.boot({ incomingLaunch: { kind: "pending" } });
+    expect(gated.generate).not.toHaveBeenCalled();
+    expect(gated.controller.chooserOpen).toBe(true);
+    expect(gated.controller.pendingLaunchConsent?.pkg.id).toBe(
+      compiled.package.id,
+    );
+
+    // Premise starter without disclosure also stays in chooser without calling AI
+    const premiseBlocked =
+      await gated.controller.launchPremiseStarter("iron-road");
+    expect(premiseBlocked).toBe(false);
+    expect(gated.controller.chooserOpen).toBe(true);
+    expect(gated.generate).not.toHaveBeenCalled();
+
+    // Accepting disclosure and continuing starts the staged generated package
+    gated.controller.setAiDisclosureAccepted(true);
+    const launched = await gated.controller.continuePendingPackageLaunch();
+    expect(launched).toBe(true);
+    expect(gated.controller.status).toBe("playing");
+    expect(gated.generate).toHaveBeenCalledOnce();
+
+    // 2. Closing chooser during an in-flight published fetch aborts without starting
+    let releaseFetch!: (val: { ok: true; raw: unknown }) => void;
+    const fetchGate = new Promise<{ ok: true; raw: unknown }>((resolve) => {
+      releaseFetch = resolve;
+    });
+    const aborted = createHarness(shared, {
+      fetchPublished: () => fetchGate,
+    });
+    await aborted.controller.boot();
+    aborted.controller.openChooser();
+    aborted.controller.setAiDisclosureAccepted(true);
+    const launchPromise =
+      aborted.controller.launchPublishedAdventure("the-last-grind");
+    aborted.controller.closeChooser();
+    releaseFetch({ ok: true, raw: referenceRaw });
+    expect(await launchPromise).toBe(false);
+    expect(aborted.generate).not.toHaveBeenCalled();
+    expect(aborted.controller.status).toBe("ready");
   });
 });

@@ -70,6 +70,49 @@ function reachesClimax(s: Skeleton, from: string, avoid?: string): boolean {
   return reachableFrom(adj, from).has(s.climax.at);
 }
 
+/** Places on at least one route from the entry to the climax that visits no place twice. */
+function onSomeRoute(
+  adj: Map<string, Set<string>>,
+  from: string,
+  climax: string,
+): Set<string> {
+  const on = new Set<string>();
+  const walk = (at: string, path: string[]) => {
+    if (at === climax) {
+      for (const p of path) on.add(p);
+      return;
+    }
+    for (const next of adj.get(at) ?? []) {
+      if (!path.includes(next)) walk(next, [...path, next]);
+    }
+  };
+  walk(from, [from]);
+  return on;
+}
+
+/**
+ * Side trips (#6147): places the party can reach that lie on no route from
+ * the entry to the climax, so going there is a detour for whatever it holds.
+ * A two-way spoke counts even though the party can walk back from it, and so
+ * does a one-way dead end that holds a clue.
+ */
+export function sideTrips(s: Skeleton): string[] {
+  const entry = entryNode(s);
+  if (!entry) return [];
+  const adj = skeletonAdjacency(s);
+  const fromEntry = reachableFrom(adj, entry.id);
+  const routes = onSomeRoute(adj, entry.id, s.climax.at);
+  return locationNodes(s)
+    .filter(
+      (n) =>
+        n.id !== s.climax.at &&
+        n.id !== entry.id &&
+        fromEntry.has(n.id) &&
+        !routes.has(n.id),
+    )
+    .map((n) => n.id);
+}
+
 export function deadEndProblems(s: Skeleton): SkeletonProblem[] {
   const entry = entryNode(s);
   if (!entry) return [];
@@ -103,15 +146,21 @@ function optionKey(s: Skeleton, from: string, to: string): string {
   return [link?.cost ?? "", link?.gatedBy ?? "", clues.join("+")].join("|");
 }
 
-export function noChoiceProblems(s: Skeleton): SkeletonProblem[] {
+/** Places with two ways on towards the climax that differ in cost, lock or clues. */
+export function choicePoints(s: Skeleton): string[] {
   const adj = skeletonAdjacency(s);
-  const hasChoice = locationNodes(s).some((n) => {
-    const ways = [...(adj.get(n.id) ?? [])].filter(
-      (to) => to === s.climax.at || reachesClimax(s, to, n.id),
-    );
-    return new Set(ways.map((to) => optionKey(s, n.id, to))).size >= 2;
-  });
-  return hasChoice
+  return locationNodes(s)
+    .filter((n) => {
+      const ways = [...(adj.get(n.id) ?? [])].filter(
+        (to) => to === s.climax.at || reachesClimax(s, to, n.id),
+      );
+      return new Set(ways.map((to) => optionKey(s, n.id, to))).size >= 2;
+    })
+    .map((n) => n.id);
+}
+
+export function noChoiceProblems(s: Skeleton): SkeletonProblem[] {
+  return choicePoints(s).length > 0
     ? []
     : [
         problem(

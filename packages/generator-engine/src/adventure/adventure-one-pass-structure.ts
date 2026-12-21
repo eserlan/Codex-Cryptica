@@ -81,6 +81,7 @@ ${places}
 Routes between places (fixed):
 ${routes}
 Conclusions and where their clues are found: write one entry in "structure.discoveries" for each conclusion, with "foundAt" set to the exact names of the places at those slots, and name the place it unlocks in "opens" when a route above is locked until it. Say the same thing in every place it is found, and in the "discoveries" text name the places the clue is found at and the place it opens.
+Each conclusion below is only the question it answers. Write its discovery as the specific answer for this adventure: who, what or where, in this premise's own terms, never the question itself.
 ${conclusions}
 The climax happens at ${s.climax.at}: climaxSetPieces[0].location must be that place's name. The objective needs: ${s.climax.objectiveNeeds}.
 The midpoint is set off by ${trigger}, never by arriving somewhere.`;

@@ -18,6 +18,13 @@ export const COLD_OPEN_RULE =
 export const CLOCK_UNITS_RULE =
   "Give every clock or deadline a count or duration the GM can track, such as 'six hours', 'three alarm stages' or 'before dawn'. Never just 'each stage' or 'soon'";
 
+/**
+ * Staged runs only: travel times come from the structure's link costs, which
+ * code renders as the Routes line, so the prose never states its own.
+ */
+export const NO_TRAVEL_TIMES_RULE =
+  "Do not say how long a journey between two places takes, in hours, days or any other unit; the routes and their travel times are added from the map";
+
 /** Places are named like places; what they look like goes in the text. */
 export const PLACE_NAME_RULE =
   'Give every place a proper name, such as "Saint Orlen\'s Shrine" or "Kettle Gate", never a description such as "Murdered Priest\'s Forest Shrine" or "Cracked Mountain Border Keep". Put the description in the text, and use the short name every time';
@@ -25,6 +32,22 @@ export const PLACE_NAME_RULE =
 /** The hidden truth is told once; everything else points at it. */
 export const ONE_HOME_RULE =
   'State the hidden truth in full once, in hiddenTruth. In the GM note, faction secrets, clues and NPC entries refer to it in a few words ("the forged prophecy") instead of retelling it';
+
+/** A dilemma is told once, where it is set (#6149). */
+export const DILEMMA_HOME_RULE =
+  'State each dilemma in full once, in the "dilemma" of the place or person where it is set. Discoveries, beats, complications, the midpoint and the climax name it in a few words ("the heir\'s choice") instead of retelling both sides';
+
+/** One name for the clock, and what each step does (#6149). */
+export const CLOCK_NAME_RULE =
+  'Give the clock one name, such as "the alarm bell" or "the tide count", and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out';
+
+/** Whoever reacts at the midpoint can know what triggered it (#6149). */
+export const OBSERVABLE_TURN_RULE =
+  'Whoever reacts at the midpoint must have a way to know what set it off: they see it, someone tells them, or it happens in public. Never "when the party learns X, the villain acts"';
+
+/** Pronouns do not drift between sections (#6149). */
+export const PRONOUN_RULE =
+  "Give each person one set of pronouns and keep it in every section";
 
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
@@ -34,7 +57,11 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${CLOCK_UNITS_RULE}.
    - Do not give a person a name that restates their role (no "Bellkeeper" for a bell-keeper, no "Smith" for a smith).
    - ${PLACE_NAME_RULE}.
-   - ${ONE_HOME_RULE}.`;
+   - ${ONE_HOME_RULE}.
+   - ${DILEMMA_HOME_RULE}.
+   - ${CLOCK_NAME_RULE}.
+   - ${OBSERVABLE_TURN_RULE}.
+   - ${PRONOUN_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(

@@ -77,11 +77,8 @@
     errorMessage = null;
     const restoreTop = savedScrollTop;
     void tick().then(() => {
-      if (onCloseRestore) {
-        onCloseRestore(restoreTop);
-      } else {
-        triggerButton?.focus();
-      }
+      onCloseRestore?.(restoreTop);
+      triggerButton?.focus();
     });
   }
 

@@ -4,7 +4,6 @@
   import { resolve } from "$app/paths";
   import { dev } from "$app/env";
   import { basePath } from "#lib/utils/base-path.js";
-  import { buildSoloPendingLaunchUrl } from "#lib/components/solo/solo-adventure-launch.js";
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
   import type { AdventureExportCompileResult } from "#lib/services/adventure/compiled-adventure-package.js";
   import type { TextDownloader } from "#lib/services/adventure/compiled-adventure-package.js";
@@ -42,7 +41,8 @@
         ? window.location.assign(resolve("/(app)/adventure"))
         : goto(resolve("/(app)/adventure")),
     onNavigateSolo = () => {
-      const url = buildSoloPendingLaunchUrl(basePath());
+      const normalized = basePath().replace(/\/+$/, "");
+      const url = `${normalized}/play/solo?launch=pending`;
       return dev ? window.location.assign(url) : goto(url);
     },
   }: {
@@ -297,7 +297,7 @@
       </button>
       <button
         type="button"
-        class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-theme-text/75 bg-theme-bg px-3.5 py-2 text-xs font-semibold text-theme-text transition hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:border-theme-border"
+        class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-theme-text/75 bg-theme-bg px-3.5 py-2 text-xs font-semibold text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
         data-testid="play-adventure-solo"
         aria-busy={busy === "solo"}
         disabled={busy !== null}

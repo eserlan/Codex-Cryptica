@@ -2,7 +2,7 @@
 /**
  * Adventure quality evaluation (#6099).
  *
- * Generates adventures at each scale through the real staged route and
+ * Generates adventures at each offered scale through the real staged route and
  * measures them: countable structure and prose metrics, and optionally an
  * LLM rubric. Each case uses a seeded random stream, so two runs of the same
  * command resolve the same genre, archetype and tone.
@@ -11,6 +11,11 @@
  *   bun scripts/adventure-eval.ts --runs 10 --judge       # needs a proxy
  *   bun scripts/adventure-eval.ts --scale short --runs 3
  *   ... --markdown report.md --json raw.json --concurrency 3
+ *   ... --structure-model luna-fast --structure-effort medium   # structure call only
+ *   ... --structure-mode fill   # code builds the plan, the model words it (#6147)
+ *
+ * The JSON keeps each run's structure replies, so changed skeleton rules can
+ * be replayed against real model output without a new run (#6119).
  *
  * A proxy run needs `bun run dev:proxy` with a provider key in
  * apps/workers/oracle-proxy/.dev.vars, as in scripts/adventure-ab.ts, and
@@ -24,10 +29,21 @@ import {
   generateAdventureLocal,
   type AdventureGeneratorOptions,
 } from "../packages/generator-engine/src/public-adventure";
-import { generateAdventureStaged } from "../packages/generator-engine/src/adventure-staged";
+import {
+  generateAdventureStaged,
+  type AdventureStructureStats,
+} from "../packages/generator-engine/src/adventure-staged";
+import type { StageModelSettings } from "../packages/generator-engine/src/adventure/adventure-structure-stage";
 import { resolveAdventureScaleProfile } from "../packages/generator-engine/src/adventure/adventure-scale";
 import type { PublicGeneratorOutput } from "../packages/generator-engine/src/public-generator-types";
-import { AB_CASES, proxyComplete, type ProxyComplete } from "./adventure-ab";
+import { AB_CASES, type ProxyComplete } from "./adventure-ab";
+import {
+  structureStageRows,
+  withCallSettings,
+  structureModeFrom,
+  structureSettingsFrom,
+  type StructureAwareComplete,
+} from "./adventure-eval-structure";
 import { sessionTokenFromEnv } from "./idea-pattern-ab";
 import {
   measureAdventure,
@@ -57,6 +73,12 @@ export interface EvalRun {
   lore: string;
   metrics: AdventureMetrics | null;
   judge: JudgeResult | null;
+  /** How the structure stage went and the final skeleton's score. */
+  structure?: AdventureStructureStats;
+  /** The stage a fallen-back run stopped at. */
+  stoppedAt?: string;
+  /** The model's structure replies, for replaying against changed rules. */
+  structureReplies?: string[];
   error?: string;
 }
 
@@ -134,6 +156,11 @@ export function runLocal(c: EvalCase): EvalRun {
   );
 }
 
+/** Model settings for the structure call only; set from the command line. */
+let structureSettings: StageModelSettings | undefined;
+/** How the plan is made; set from the command line. */
+let structureMode: "design" | "fill" | undefined;
+
 async function generate(c: EvalCase, complete: ProxyComplete) {
   const run = emptyRun(c);
   try {
@@ -147,8 +174,15 @@ async function generate(c: EvalCase, complete: ProxyComplete) {
         run.elapsedMs = s.elapsedMs;
         run.remainingIssues = s.remainingIssues;
         run.repairedStages = s.repairedStages;
+        run.structure = s.structure;
+        run.stoppedAt = s.stoppedAt;
       },
+      structureModel: structureSettings,
+      structureMode,
     });
+    run.structureReplies = (
+      complete as Partial<StructureAwareComplete>
+    ).structureReplies;
     if (result) return filled(run, result.output);
     // A failed call looks like an unreadable reply to the staged route.
     return complete.failures > 0
@@ -252,6 +286,22 @@ function rubricRows(verdicts: JudgeResult[]): Record<string, string> {
 }
 
 /** One column of the report, per scale. Errored runs are only counted. */
+/** Each value with how often it occurs, most common first. */
+function tally(values: readonly string[]): Array<[string, number]> {
+  const counts = new Map<string, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
+/** Where fallen-back runs stopped, most common first: "cast 2, situation 1". */
+export function stoppedAtRow(runs: readonly EvalRun[]): string {
+  const stages = runs
+    .filter((r) => r.fellBack)
+    .map((r) => r.stoppedAt ?? "unknown");
+  const counts = tally(stages).map(([stage, n]) => `${stage} ${n}`);
+  return counts.length ? counts.join(", ") : "-";
+}
+
 export function summariseRuns(runs: EvalRun[]): Record<string, string> {
   const ok = runs.filter((r) => !r.error);
   const measured = ok.flatMap((r) => (r.metrics ? [r.metrics] : []));
@@ -259,11 +309,15 @@ export function summariseRuns(runs: EvalRun[]): Record<string, string> {
     "adventures measured": String(measured.length),
     "errors (excluded)": String(runs.length - ok.length),
     "fell back": pct(ok.filter((r) => r.fellBack).length, ok.length),
+    "fell back at": stoppedAtRow(ok),
     "median AI calls": String(median(ok.map((r) => r.calls))),
     "median seconds": String(
       Math.round(median(ok.map((r) => r.elapsedMs)) / 1000),
     ),
     ...structureRows(measured),
+    ...structureStageRows(
+      ok.flatMap((r) => (r.structure ? [r.structure] : [])),
+    ),
     ...rubricRows(ok.flatMap((r) => (r.judge ? [r.judge] : []))),
   };
 }
@@ -318,14 +372,24 @@ function cliOptions() {
       local: { type: "boolean", default: false },
       markdown: { type: "string" },
       json: { type: "string" },
+      "structure-model": { type: "string" },
+      "structure-effort": { type: "string" },
+      "structure-mode": { type: "string" },
     },
   }).values;
 }
 
 type Cli = ReturnType<typeof cliOptions>;
 
+/**
+ * The picker no longer offers a one-shot (the One-Shot Adventure Builder does
+ * single sessions), so a default run covers the scales users can choose.
+ * `--scale one-shot` still measures the old profile.
+ */
+export const DEFAULT_SCALES: readonly Scale[] = ["short", "campaign"];
+
 function chosenScales(scale: string | undefined): readonly Scale[] {
-  if (!scale) return SCALES;
+  if (!scale) return DEFAULT_SCALES;
   if (!SCALES.includes(scale as Scale)) {
     throw new Error(`--scale must be one of ${SCALES.join(", ")}`);
   }
@@ -344,7 +408,7 @@ async function runAll(cases: EvalCase[], cli: Cli): Promise<EvalRun[]> {
   if (cli.local) return cases.map(runLocal);
   const sessionToken = await sessionTokenFromEnv(cli.proxy);
   const connect = (modelKey?: string) => () =>
-    proxyComplete(cli.proxy, fetch, { sessionToken, modelKey });
+    withCallSettings(cli.proxy, { sessionToken, modelKey });
   const judge = cli.judge ? connect(cli["judge-model"]) : null;
   return pool(cases, positive("concurrency", cli.concurrency), async (c) => {
     const run = await runLive(c, connect(), judge);
@@ -369,6 +433,11 @@ function reportErrors(runs: EvalRun[]): void {
 
 async function main() {
   const cli = cliOptions();
+  structureSettings = structureSettingsFrom(
+    cli["structure-model"],
+    cli["structure-effort"],
+  );
+  structureMode = structureModeFrom(cli["structure-mode"]);
   const cases = evalCases(chosenScales(cli.scale), positive("runs", cli.runs));
   const runs = await runAll(cases, cli);
   await writeOutputs(runs, cli);

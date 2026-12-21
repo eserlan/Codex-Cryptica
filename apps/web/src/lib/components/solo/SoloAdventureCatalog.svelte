@@ -20,9 +20,9 @@
   const recoveryHandlers = $derived(buildSoloRecoveryHandlers(controller));
 
   const primaryBtn =
-    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed";
+    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed";
   const outlinedBtn =
-    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border";
+    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed";
 </script>
 
 {#snippet handoffBanner(prompt: SoloPendingLaunchPrompt)}
@@ -217,7 +217,67 @@
 
   {#if controller.handoffPrompt}
     {@render handoffBanner(controller.handoffPrompt)}
+  {:else if controller.pendingLaunchConsent}
+    <section
+      class="space-y-3 rounded-xl border border-theme-border bg-theme-surface p-4 text-theme-text shadow-sm"
+      data-testid="solo-consent-launch-card"
+    >
+      <div class="space-y-1">
+        <span
+          class="rounded-full border border-theme-border bg-theme-bg px-2.5 py-0.5 text-xs font-semibold text-theme-text"
+        >
+          Ready to launch
+        </span>
+        <h2 class="font-header text-lg font-bold text-theme-text">
+          {controller.pendingLaunchConsent.card.title}
+        </h2>
+        <p class="text-sm leading-relaxed text-theme-text">
+          {controller.pendingLaunchConsent.card.teaser}
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class={primaryBtn}
+          data-testid="solo-consent-continue"
+          disabled={busy || !controller.aiDisclosureAccepted}
+          onclick={() => void controller.continuePendingPackageLaunch()}
+        >
+          {busy
+            ? "Opening…"
+            : `Start ${controller.pendingLaunchConsent.card.title}`}
+        </button>
+        <button
+          type="button"
+          class={outlinedBtn}
+          data-testid="solo-consent-cancel"
+          disabled={busy}
+          onclick={() => controller.dismissHandoff()}
+        >
+          Cancel
+        </button>
+      </div>
+    </section>
   {/if}
+
+  <label
+    class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-theme-border bg-theme-surface p-3 text-xs leading-relaxed text-theme-text"
+    data-testid="solo-catalog-ai-disclosure"
+  >
+    <input
+      type="checkbox"
+      class="mt-0.5 h-4 w-4 shrink-0 accent-theme-primary"
+      data-testid="solo-catalog-ai-disclosure-checkbox"
+      checked={controller.aiDisclosureAccepted}
+      onchange={(event) =>
+        controller.setAiDisclosureAccepted(event.currentTarget.checked)}
+    />
+    <span>
+      I understand that starting sends the adventure title, premise, and
+      selected adventure context to the configured AI provider to generate the
+      opening scene.
+    </span>
+  </label>
 
   <section class="space-y-3" data-testid="solo-catalog-packages">
     <div class="space-y-1">

@@ -61,7 +61,18 @@ describe("solo-adventure-launch", () => {
         ?.kind,
     ).toBe("invalid");
 
-    for (const forbidden of ["payload", "pkg", "apiKey", "token", "secret"]) {
+    for (const forbidden of [
+      "payload",
+      "pkg",
+      "apiKey",
+      "api_key",
+      "api-key",
+      "access_token",
+      "authorization",
+      "gemini_api_key",
+      "token",
+      "secret",
+    ]) {
       const parsed = parseSoloLaunchIntent(
         new URLSearchParams({ [forbidden]: "super-secret-value-123" }),
       );
@@ -113,6 +124,27 @@ describe("solo-adventure-launch", () => {
     expect(safeCard.title).toBe("Prepared adventure");
     expect(safeCard.teaser).toBe("Harbor intrigue.");
     expect(JSON.stringify(safeCard)).not.toContain("Secret Cult Plot");
+
+    // Strip GM-only location names and fieldVisibility-hidden location descriptions
+    const leakyLocationPkg: AdventureJsonV1 = {
+      ...(minimalRaw as unknown as AdventureJsonV1),
+      premise: {
+        background: "A quiet mountain road.",
+        hook: "Find the Hidden Vault of Ash before the storm.",
+      },
+      locations: [
+        {
+          id: "loc-secret",
+          name: "Hidden Vault of Ash",
+          description: "Beneath the chapel floor lies a sealed obsidian door.",
+          visibility: "gm-only",
+          fieldVisibility: { description: "gm-only" },
+        },
+      ],
+    };
+    const safeLocCard = projectSpoilerSafePackageCard(leakyLocationPkg);
+    expect(safeLocCard.teaser).toBe("A quiet mountain road.");
+    expect(JSON.stringify(safeLocCard)).not.toContain("Hidden Vault of Ash");
 
     expect(validateIncomingAdventurePackage({ invalid: true }).ok).toBe(false);
     expect(

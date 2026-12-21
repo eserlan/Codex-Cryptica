@@ -15,7 +15,10 @@ import { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import type { AdventureGenerationService } from "#lib/stores/oracle/adventure-generation.svelte.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
-import { SoloAdventureSaveStore } from "./solo-adventure-saves.js";
+import {
+  SOLO_SAVE_INDEX_KEY,
+  SoloAdventureSaveStore,
+} from "./solo-adventure-saves.js";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 import {
@@ -225,11 +228,16 @@ function createHarness(
   );
   const saveStore = new SoloAdventureSaveStore({
     storage: shared.storage,
+    durableIndex: null,
     repository,
     createVault: async () => "vault-switch",
-    hasVault: async () => true,
+    hasVault: async (id) => id === "vault-switch",
     isGuest: () => false,
   });
+  shared.storage.setItem(
+    SOLO_SAVE_INDEX_KEY,
+    JSON.stringify({ version: 1, vaultIds: ["vault-switch"] }),
+  );
   const settings: SoloAiSettingsPort = {
     apiKey: null,
     effectiveApiKey: null,
@@ -307,7 +315,8 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     const seed = buildSeedSession();
     const saved = await harness.repository.save(null, seed);
     expect(saved.ok).toBe(true);
-    await harness.controller.openSession(seed.vaultId, seed.id);
+    const opened = await harness.controller.openSession(seed.vaultId, seed.id);
+    expect(opened).toBe(true);
     harness.controller.manager.draft = "Check under the jetty planks";
 
     const navigate = vi.fn();
@@ -333,7 +342,9 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     });
     await waitFor(() => {
       expect(viewport.scrollTop).toBe(185);
-      expect(document.activeElement?.id).toBe("solo-composer-input");
+      expect(document.activeElement?.getAttribute("data-testid")).toBe(
+        "solo-secondary-menu-trigger",
+      );
     });
 
     expect(navigate).not.toHaveBeenCalled();
@@ -533,5 +544,158 @@ describe("Solo -> full AI GM explicit switch contract (#6110)", () => {
     // Only one session exists in the vault — no import, copy, or promotion
     const listed = await reloaded.repository.list(seed.vaultId);
     expect(listed.entries.map((e) => e.id)).toEqual([seed.id]);
+  });
+
+  it("waits for rollMutationPending and cancels navigation when Stay fires during close()", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 20_000,
+      seq: 0,
+    };
+    const harness = createHarness(shared);
+    const seed = buildSeedSession();
+    await harness.repository.save(null, seed);
+    await harness.controller.openSession(seed.vaultId, seed.id);
+    harness.controller.manager.draft = "Keep this draft";
+
+    // 1. Wait mode blocks close until rollMutationPending clears
+    harness.controller.manager.rollMutationPending = true;
+    const waitNav = vi.fn();
+    let closedEarly = false;
+    const origClose = harness.controller.manager.close.bind(
+      harness.controller.manager,
+    );
+    vi.spyOn(harness.controller.manager, "close").mockImplementation(
+      async () => {
+        if (harness.controller.manager.rollMutationPending) closedEarly = true;
+        return origClose();
+      },
+    );
+
+    const waitSwitch = harness.controller.switchToFullAiGm(waitNav, {
+      mode: "wait",
+    });
+    await Promise.resolve();
+    expect(waitNav).not.toHaveBeenCalled();
+    harness.controller.manager.rollMutationPending = false;
+    const waitResult = await waitSwitch;
+    expect(closedEarly).toBe(false);
+    expect(waitResult.ok).toBe(true);
+    expect(waitNav).toHaveBeenCalledOnce();
+
+    // Reopen for cancel-during-close check
+    await harness.controller.openSession(seed.vaultId, seed.id);
+    harness.controller.manager.draft = "Still here after stay";
+
+    let resolveClose!: () => void;
+    const closePromise = new Promise<void>((resolve) => {
+      resolveClose = resolve;
+    });
+    vi.spyOn(harness.controller.manager, "close").mockImplementation(
+      async () => {
+        await closePromise;
+        return origClose();
+      },
+    );
+
+    const stayNav = vi.fn();
+    const cancelSwitch = harness.controller.switchToFullAiGm(stayNav, {
+      mode: "wait",
+    });
+    await Promise.resolve();
+    harness.controller.cancelPendingSwitch();
+    resolveClose();
+    const cancelResult = await cancelSwitch;
+    expect(cancelResult).toEqual({ ok: false, cancelled: true });
+    expect(stayNav).not.toHaveBeenCalled();
+    expect(harness.controller.session?.id).toBe(seed.id);
+    expect(harness.controller.manager.draft).toBe("Still here after stay");
+  });
+
+  it("cancels roll-resolution generation when switch cancels during outcome save", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 30_000,
+      seq: 0,
+    };
+    const generation = {
+      generate: vi.fn(async () =>
+        makeProposal("Should not run", "None", "None", "Secret"),
+      ),
+    } as unknown as AdventureGenerationService;
+    const harness = createHarness(shared, generation);
+    const seed: AdventureSession = {
+      ...buildSeedSession(),
+      pendingRoll: {
+        id: "roll-1",
+        inputId: "in-roll-1",
+        playerAction: "Leap the gap",
+        uncertainty: "Wet stones may slip",
+        stakes: "Fall into the harbor",
+        resolutionStatus: "awaiting-outcome",
+        dice: {
+          expression: "1d20",
+          bands: [
+            { id: "fail", label: "Failure", minimum: 1, maximum: 10 },
+            { id: "pass", label: "Success", minimum: 11, maximum: 20 },
+          ],
+        },
+        createdAt: "2026-12-20T05:10:00.000Z",
+      },
+    };
+    const saved = await harness.repository.save(null, seed);
+    expect(saved.ok).toBe(true);
+    const opened = await harness.controller.openSession(seed.vaultId, seed.id);
+    expect(opened).toBe(true);
+    expect(harness.controller.manager.session?.pendingRoll?.inputId).toBe(
+      "in-roll-1",
+    );
+    expect(harness.controller.manager.readOnly).toBe(false);
+
+    let releaseSave!: () => void;
+    let markSaveStarted!: () => void;
+    const saveStarted = new Promise<void>((resolve) => {
+      markSaveStarted = resolve;
+    });
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    const origSave = harness.repository.save.bind(harness.repository);
+    vi.spyOn(harness.repository, "save").mockImplementationOnce(
+      async (expected, next) => {
+        markSaveStarted();
+        await saveGate;
+        return origSave(expected, next);
+      },
+    );
+
+    const recordPromise = harness.controller.manager.recordRollOutcome({
+      kind: "numeric",
+      value: 14,
+      label: "1d20 = 14",
+    });
+    await Promise.race([saveStarted, recordPromise]);
+    expect(harness.controller.manager.errorMessage).toBeNull();
+    expect(harness.controller.manager.rollMutationPending).toBe(true);
+
+    const nav = vi.fn();
+    const switchPromise = harness.controller.switchToFullAiGm(nav, {
+      mode: "cancel",
+    });
+    releaseSave();
+    await recordPromise;
+    const result = await switchPromise;
+    expect(result.ok).toBe(true);
+    expect(nav).toHaveBeenCalledOnce();
+    expect(generation.generate).not.toHaveBeenCalled();
+
+    const persisted = await harness.repository.load(seed.vaultId, seed.id);
+    expect(persisted.session?.pendingRoll?.suppliedOutcome?.kind).toBe(
+      "numeric",
+    );
   });
 });

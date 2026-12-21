@@ -44,9 +44,9 @@
   );
 
   const primaryBtn =
-    "inline-flex min-h-11 items-center gap-1.5 rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed";
+    "inline-flex min-h-11 items-center gap-1.5 rounded-md bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed";
   const outlinedBtn =
-    "inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border";
+    "inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed";
 
   function openExploreDialog(): void {
     savedScrollTop = getScrollTop ? getScrollTop() : 0;
@@ -121,7 +121,7 @@
     <button
       type="button"
       data-testid="solo-completion-dismiss"
-      class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text/75 bg-theme-bg text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+      class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-theme-text/75 bg-theme-bg text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
       aria-label="Dismiss adventure completion"
       disabled={completion.busy}
       onclick={() => void completion.continueExploring(eventId)}
@@ -142,8 +142,8 @@
         <div
           class="inline-flex items-baseline gap-1 rounded-full border border-theme-border bg-theme-bg px-2.5 py-1 text-xs text-theme-text"
         >
-          <dd class="font-bold tabular-nums">{stat.value}</dd>
           <dt>{stat.label}</dt>
+          <dd class="font-bold tabular-nums">{stat.value}</dd>
         </div>
       {/each}
     </dl>
@@ -294,6 +294,18 @@
     aria-labelledby={`solo-completion-heading-${pending.eventId}`}
     aria-describedby={`solo-completion-epilogue-${pending.eventId}`}
     data-testid="solo-completion-panel"
+    tabindex="-1"
+    onkeydown={(event) => {
+      if (
+        event.key === "Escape" &&
+        !completion.busy &&
+        !controller.manager.oocGenerating
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        void completion.continueExploring(pending.eventId);
+      }
+    }}
     class="space-y-4 rounded-xl border border-theme-border bg-theme-surface p-4 text-theme-text shadow-md sm:p-5"
   >
     <div class="sr-only" aria-live="polite" aria-atomic="true">

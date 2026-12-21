@@ -68,7 +68,7 @@
   async function pick(suggestion: string, closeAfter: boolean): Promise<void> {
     if (disabled || submitting) return;
     submitting = true;
-    if (closeAfter) closeSheet();
+    if (closeAfter) sheetOpen = false;
     try {
       await onSelect(suggestion);
     } finally {
@@ -109,12 +109,12 @@
         </button>
       </div>
       <ul class="space-y-2">
-        {#each suggestions as suggestion (suggestion)}
+        {#each suggestions as suggestion, index (index)}
           <li>
             <button
               type="button"
               data-testid="solo-suggestion-chip"
-              class="flex min-h-11 w-full items-center rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-left text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+              class="flex min-h-11 w-full items-center rounded-lg border border-theme-text/75 bg-theme-bg px-3 py-2 text-left text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
               {disabled}
               onclick={() => void pick(suggestion, true)}
             >
@@ -136,7 +136,7 @@
       aria-haspopup="dialog"
       aria-expanded={sheetOpen}
       aria-controls={sheetId}
-      class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+      class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-bg px-3 py-1.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
       {disabled}
       onclick={openSheet}
     >
@@ -169,11 +169,11 @@
         role="group"
         aria-label="Suggested actions"
       >
-        {#each suggestions as suggestion (suggestion)}
+        {#each suggestions as suggestion, index (index)}
           <button
             type="button"
             data-testid="solo-suggestion-chip"
-            class="inline-flex min-h-11 max-w-full items-center rounded-full border border-theme-text/75 bg-theme-bg px-3.5 py-2 text-left text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-theme-border"
+            class="inline-flex min-h-11 max-w-full items-center rounded-full border border-theme-text/75 bg-theme-bg px-3.5 py-2 text-left text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
             {disabled}
             onclick={() => void pick(suggestion, false)}
           >

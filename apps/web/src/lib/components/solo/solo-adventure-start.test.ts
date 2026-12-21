@@ -4,6 +4,7 @@ import {
   selectAdventureForPlay,
 } from "generator-engine";
 import {
+  areSoloStartSeedsEqual,
   buildSoloSurpriseSeed,
   createDefaultSoloStartDraft,
   resolveSoloCustomStart,
@@ -49,6 +50,40 @@ describe("solo-adventure-start (#6107)", () => {
 
     const retry = resolveSoloCustomStart(draft);
     expect(retry.ok && retry.seed.draftKey).toBe(resolved.seed.draftKey);
+    expect(retry.ok && areSoloStartSeedsEqual(resolved.seed, retry.seed)).toBe(
+      true,
+    );
+  });
+
+  it("distinguishes seeds when premise past offset 64, notes, theme, or rules change", () => {
+    const sharedPrefix =
+      "A lantern flickers above the salt-stained harbor gate while fog rolls";
+    const baseDraft = {
+      ...createDefaultSoloStartDraft(),
+      title: "Harbor Gate",
+      characterName: "Mara Vale",
+      characterNotes: "Knows every rope bridge.",
+      premise: `${sharedPrefix} in from the eastern reefs.`,
+      themeId: "fantasy" as const,
+      rulesId: "story-first" as const,
+    };
+    const base = resolveSoloCustomStart(baseDraft);
+    expect(base.ok).toBe(true);
+    if (!base.ok) return;
+
+    const variants = [
+      { ...baseDraft, premise: `${sharedPrefix} out past the sunken beacon.` },
+      { ...baseDraft, characterNotes: "Carries a forged harbor pass." },
+      { ...baseDraft, themeId: "scifi" as const },
+      { ...baseDraft, rulesId: "classic-d20" as const },
+    ];
+    for (const variantDraft of variants) {
+      const variant = resolveSoloCustomStart(variantDraft);
+      expect(variant.ok).toBe(true);
+      if (!variant.ok) continue;
+      expect(variant.seed.draftKey).not.toBe(base.seed.draftKey);
+      expect(areSoloStartSeedsEqual(base.seed, variant.seed)).toBe(false);
+    }
   });
 
   it("accepts a ready-made character preset and rejects blank character or premise", () => {

@@ -25,6 +25,7 @@ export function existingIds(session: AdventureSession): Set<string> {
     ...(session.causalCommitments?.map((entry) => entry.id) ?? []),
     ...session.turns.map((turn) => turn.id),
     ...(session.places?.map((place) => place.id) ?? []),
+    ...(session.people?.map((person) => person.id) ?? []),
     ...(session.scenarioCollection?.items.flatMap(scenarioItemIdentityIds) ??
       []),
   ]);

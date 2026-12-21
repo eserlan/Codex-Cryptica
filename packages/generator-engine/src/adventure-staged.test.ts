@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   adventureStatsLog,
   assembleAdventure,
-  checkCast,
-  checkConsequences,
+  checkCast as checkCastAt,
+  checkConsequences as checkConsequencesAt,
   checkSituation,
   generateAdventureStaged,
   sameName,
@@ -12,12 +12,27 @@ import {
 } from "./adventure-staged";
 import { CONSISTENCY_CHECKS } from "./adventure-consistency";
 import { generateAdventureGraphTopology } from "./adventure/adventure-graph-generator";
+import { parseAdventureScenarioDocument } from "./adventure/adventure-scenario-schema";
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
-import { applyStructureToCast } from "./adventure/adventure-structure-slots";
-import { SkeletonSchema } from "./adventure/adventure-skeleton";
+import {
+  applyStructureToCast,
+  routesLine,
+} from "./adventure/adventure-structure-slots";
+import {
+  CLOCK_NAME_RULE,
+  DILEMMA_HOME_RULE,
+  NO_TRAVEL_TIMES_RULE,
+  OBSERVABLE_TURN_RULE,
+} from "./adventure/adventure-writing-rules";
+import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
+import {
+  CLOCK_FROM_DEADLINE_RULE,
+  SIDE_TRIP_RULE,
+} from "./adventure/adventure-structure-stage";
+import { travelCostLabel } from "./adventure/adventure-scenario-graph";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -300,6 +315,29 @@ const lastOf = (
   stage: number,
 ) => sent.filter((s) => s.stage === stage).at(-1)!;
 
+/**
+ * The stage checks were written against the one-shot counts. The staged
+ * route always passes the scale, and an omitted scale now means Short Arc,
+ * so these unit tests name the one-shot profile unless they pass another.
+ */
+const ONE_SHOT_PROFILE = resolveAdventureScaleProfile(
+  "One-Shot (Single Session)",
+);
+const checkCast = (
+  ...[d, situation, avoid, profile = ONE_SHOT_PROFILE, ...rest]: Parameters<
+    typeof checkCastAt
+  >
+) => checkCastAt(d, situation, avoid, profile, ...rest);
+const checkConsequences = (
+  ...[
+    d,
+    established,
+    assembled,
+    profile = ONE_SHOT_PROFILE,
+    ...rest
+  ]: Parameters<typeof checkConsequencesAt>
+) => checkConsequencesAt(d, established, assembled, profile, ...rest);
+
 const OPTIONS: AdventureGeneratorOptions = {
   themeId: "fantasy",
   archetype: "Investigation & Mystery",
@@ -310,7 +348,7 @@ const OPTIONS: AdventureGeneratorOptions = {
 async function run(
   model = fakeModel(),
   options: AdventureGeneratorOptions = OPTIONS,
-  extra: { signal?: AbortSignal } = {},
+  extra: { signal?: AbortSignal; structureMode?: "design" | "fill" } = {},
 ) {
   const progress: StagedProgressStep[][] = [];
   let stats: AdventureStagedStats | undefined;
@@ -403,6 +441,28 @@ describe("generateAdventureStaged", () => {
     expect(lastOf(sent, 3).message).toContain(
       "how many, what it looks like, or what it does first",
     );
+  });
+
+  it("asks for one clock name, a midpoint someone can see, one home per dilemma and fixed pronouns (#6149)", async () => {
+    const npcs = asArray(CAST.npcs).map((n) => ({
+      ...asRecord(n),
+      pronouns: "she/her",
+    }));
+    const { sent } = await run(fakeModel({ 2: [{ ...CAST, npcs }] }));
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(CLOCK_NAME_RULE);
+    expect(situation).toContain(OBSERVABLE_TURN_RULE);
+    // The old wording let a villain react to what the party learned in private.
+    expect(situation).not.toContain("something the party learns or does");
+    expect(lastOf(sent, 2).message).toContain('"pronouns": ""');
+    const consequences = lastOf(sent, 3).message;
+    expect(consequences).toContain(DILEMMA_HOME_RULE);
+    expect(consequences).toContain(CLOCK_NAME_RULE);
+    // Stage 3 sees the pronouns the cast gave, so it can keep them.
+    expect(consequences).toContain('"pronouns": "she/her"');
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("a person's pronouns change between sections");
+    expect(review).toContain("each dilemma is stated in full once");
   });
 
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {
@@ -1985,7 +2045,37 @@ describe("structure before prose (#6099)", () => {
       validBeforeRepair: true,
       repairCount: 0,
       retried: false,
+      premiseText: true,
     });
+    expect(structureStats(stats)!.score).toMatchObject({ shapeFit: true });
+    expect(structureStats(stats)!.score.choicePoints).toBeGreaterThan(0);
+  });
+
+  it("tells the structure stage that a deadline the situation states is the clock (#6149)", async () => {
+    const { sent } = await run();
+    const message = lastOf(sent, 0).message;
+    expect(message).toContain(CLOCK_FROM_DEADLINE_RULE);
+    expect(message).not.toContain(
+      "Use the clock's unit named in the situation",
+    );
+  });
+
+  it("asks for a side trip when the plan has four places or more, not at three (#6147)", async () => {
+    const short = lastOf((await run()).sent, 0).message;
+    expect(short).toMatch(/^- 4 places/m);
+    expect(short).toContain(SIDE_TRIP_RULE);
+    expect(short).toContain("a shape with more approaches");
+    const oneShot = lastOf(
+      (
+        await run(fakeModel(), {
+          ...OPTIONS,
+          scale: "One-Shot (Single Session)",
+        })
+      ).sent,
+      0,
+    ).message;
+    expect(oneShot).toMatch(/^- 3 places/m);
+    expect(oneShot).not.toContain(SIDE_TRIP_RULE);
   });
 
   it("sends the structure model settings with that call only", async () => {
@@ -2054,9 +2144,13 @@ describe("structure before prose (#6099)", () => {
     );
     expect(result).not.toBeNull();
     expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
+    // The second reply could be read, so the built skeleton keeps its shape
+    // choice and its premise wording (#6119).
     expect(structureStats(stats)).toMatchObject({
       source: "built",
       retried: true,
+      shape: "hub-and-spokes",
+      premiseText: true,
     });
     expect(stats!.outcome).toBe("staged");
     expect(stats!.repairedStages).toContain("structure");
@@ -2108,6 +2202,112 @@ describe("structure before prose (#6099)", () => {
     );
     expect(result).not.toBeNull();
     expect(structureStats(stats)!.source).toBe("built");
+  });
+
+  /** A fill reply that words plan A; extra ids are ignored. */
+  const FILL_REPLY = {
+    plan: "A",
+    places: Object.fromEntries(
+      [1, 2, 3, 4, 5, 6].map((i) => [`n${i}`, `the ford's place ${i}`]),
+    ),
+    conclusions: Object.fromEntries(
+      [1, 2, 3, 4].map((i) => [`k${i}`, `the miller took tithe ${i}`]),
+    ),
+    objectiveNeeds: "the lantern's true wick",
+    midpointAction: "the ford floods",
+  };
+
+  it("fills a code-built plan in fill mode, in one structure call (#6147)", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 0: [FILL_REPLY] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
+    expect(lastOf(sent, 0).message).toContain("PLAN A:");
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      validBeforeRepair: true,
+      repairCount: 0,
+      retried: false,
+      premiseText: true,
+    });
+    expect(stats!.outcome).toBe("staged");
+  });
+
+  it("uses a code-worded plan in fill mode when no reply can be read", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 0: ["not json", "still not json"] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
+    expect(lastOf(sent, 0).message).toContain(
+      "the reply was not a JSON object",
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "built",
+      premiseText: false,
+      retried: true,
+    });
+  });
+
+  it("records first-reply validity when fill wording is completed on retry", async () => {
+    const partial = { ...FILL_REPLY, objectiveNeeds: "" };
+    const { stats } = await run(
+      fakeModel({ 0: [partial, FILL_REPLY] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      validBeforeRepair: false,
+      retried: true,
+      premiseText: true,
+    });
+  });
+
+  it("keeps place-only wording out of the premise-text metric", async () => {
+    const placeOnly = {
+      ...FILL_REPLY,
+      places: { n1: "the ford's old tollhouse" },
+      conclusions: {},
+      objectiveNeeds: "",
+      midpointAction: "",
+    };
+    const { stats } = await run(
+      fakeModel({ 0: [placeOnly, placeOnly] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      premiseText: false,
+      retried: true,
+    });
+  });
+
+  it("classifies a selected plan with no model wording as built", async () => {
+    const noWords = {
+      plan: "A",
+      places: {},
+      conclusions: {},
+      objectiveNeeds: "",
+      midpointAction: "",
+    };
+    const { stats } = await run(
+      fakeModel({ 0: [noWords, noWords] }),
+      ONE_SHOT,
+      { structureMode: "fill" },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "built",
+      validBeforeRepair: false,
+      retried: true,
+      premiseText: false,
+    });
   });
 
   it("stops when cancelled during the structure stage", async () => {
@@ -2240,6 +2440,64 @@ describe("structure before prose (#6099)", () => {
   it("tells the consistency check the structure is locked", async () => {
     const { sent } = await run();
     expect(lastOf(sent, 4).message).toContain("The structure is locked");
+  });
+
+  it("shows travel times from the structure, not the model's prose (#6149)", async () => {
+    const { result, sent } = await run();
+    const line =
+      "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway → Weir Mill, 2 hours (locked); Lantern Toll-House → Weir Mill, 3 hours. Fastest way to Weir Mill: 3 hours.";
+    const output = result!.output;
+    expect(output.content).toContain(
+      `## Primary Objective & Pressure\n${String(SITUATION.primaryObjective)}\n\n**Routes:** ${line}`,
+    );
+    expect(output.adventureScenario?.lockedTruth.routes).toBe(line);
+    // The line survives the Canvas save and load, which re-validates the document.
+    const saved = JSON.parse(JSON.stringify(output.adventureScenario));
+    expect(parseAdventureScenarioDocument(saved)?.lockedTruth.routes).toBe(
+      line,
+    );
+    saved.lockedTruth.routes = 3;
+    expect(parseAdventureScenarioDocument(saved)).toBeNull();
+    // Every writing stage is told to leave travel times to this line.
+    for (const stage of [1, 2, 3]) {
+      expect(lastOf(sent, stage).message).toContain(NO_TRAVEL_TIMES_RULE);
+    }
+    expect(lastOf(sent, 4).message).toContain(NO_TRAVEL_TIMES_RULE);
+  });
+
+  it("ignores model-authored routes in one-pass output", () => {
+    const assembled = assembleAdventure(SITUATION, CAST, CONSEQUENCES);
+    const parsed = parseAdventureResponseDetailed(
+      JSON.stringify({ ...assembled, routes: "Weir Mill, 3 days" }),
+      OPTIONS,
+    );
+    expect(parsed.output.content).not.toContain("**Routes:**");
+  });
+
+  it("leaves the routes out when a link has no cost", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const uncosted = {
+      ...skeleton,
+      links: skeleton.links.map(({ cost: _cost, ...l }) => l),
+    };
+    expect(routesLine(uncosted, names)).toBe("");
+    expect(routesLine({ ...skeleton, links: [] }, names)).toBe("");
+    // A unit named in the plural reads in the singular for one.
+    const days = { ...skeleton, clock: { unit: "days", length: 6 } };
+    expect(routesLine(days, names)).toContain("Ferry Causeway, 1 day;");
+    expect(routesLine(days, names)).toContain("Weir Mill: 3 days.");
+    // "watches" is one "watch", not "watche" (seen in the #6149 eval).
+    const watches = { ...skeleton, clock: { unit: "watches", length: 6 } };
+    expect(routesLine(watches, names)).toContain("Ferry Causeway, 1 watch;");
+    expect(routesLine(watches, names)).toContain("Weir Mill: 3 watches.");
+    expect(travelCostLabel(1, "hours")).toBe("1 hour");
+    expect(travelCostLabel(1, "bells")).toBe("1 bell");
+    expect(travelCostLabel(2, "watches")).toBe("2 watches");
   });
 
   it("keeps the skeleton's links and travel costs on the Adventure Canvas", async () => {

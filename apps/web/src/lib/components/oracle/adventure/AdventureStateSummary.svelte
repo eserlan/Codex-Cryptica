@@ -6,11 +6,13 @@
     variant = "strip",
     maxExpandedHeightPx,
     media,
+    onDetailsToggle,
   }: {
     manager: AdventureManager;
     variant?: "strip" | "panel";
     maxExpandedHeightPx?: number;
     media?: Snippet;
+    onDetailsToggle?: (open: boolean) => void;
   } = $props();
   const uid = $props.id();
   const headingId = `adventure-state-heading-${uid}`;
@@ -116,6 +118,7 @@
       bind:this={detailsEl}
       class="group border-b border-theme-border/60 bg-theme-surface/35"
       data-testid="adventure-scene-details"
+      ontoggle={() => onDetailsToggle?.(Boolean(detailsEl?.open))}
       onkeydown={handleDetailsKeydown}
     >
       <summary

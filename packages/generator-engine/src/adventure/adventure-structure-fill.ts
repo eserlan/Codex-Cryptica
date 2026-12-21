@@ -1,0 +1,326 @@
+/**
+ * The structure stage in fill mode (#6147 PR B). Code builds three varied
+ * plans with different shapes (adventure-graph-builder.ts); the model picks
+ * the one that suits the premise and writes its words: what each place is,
+ * the conclusions, what the objective needs and the midpoint action. The
+ * model never draws links, so there is nothing to repair: an unreadable or
+ * incomplete reply is asked again, and after that the first plan is used
+ * with code wording.
+ */
+
+import { type Rng } from "../random-utils";
+import {
+  type DraftFeedback,
+  isAbort,
+  readJsonObject,
+  throwIfAborted,
+  withRetryFeedback,
+} from "../staged-runtime";
+import {
+  SIDE_TRIP_PURPOSE,
+  buildVariedSkeleton,
+} from "./adventure-graph-builder";
+import type { AdventureScaleProfile } from "./adventure-scale";
+import { SKELETON_SHAPES, SKELETON_SHAPE_IDS } from "./adventure-shapes";
+import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
+import { locationNodes } from "./adventure-skeleton-graph";
+import { travelCostLabel } from "./adventure-scenario-graph";
+
+const PLAN_LETTERS = ["A", "B", "C"] as const;
+const MAX_ATTEMPTS = 2;
+
+/** Three plans with different shapes, in seeded order. */
+export function buildFillCandidates(
+  profile: AdventureScaleProfile,
+  rng: Rng,
+  minPlaces: number,
+): Skeleton[] {
+  const shapes = [...SKELETON_SHAPE_IDS];
+  const picked = PLAN_LETTERS.map(() => {
+    const i = Math.floor(rng() * shapes.length);
+    return shapes.splice(i, 1)[0]!;
+  });
+  return picked.map((shape) =>
+    buildVariedSkeleton(profile.id, rng, { shape, minPlaces }),
+  );
+}
+
+function planText(letter: string, s: Skeleton): string {
+  const info = SKELETON_SHAPES.find((x) => x.id === s.shape)!;
+  const places = locationNodes(s)
+    .map((n) => {
+      const tag =
+        n.purpose === SIDE_TRIP_PURPOSE
+          ? "optional side trip"
+          : n.id === s.climax.at
+            ? "objective, where the climax happens"
+            : n.role;
+      return `  - ${n.id} (${tag}, act ${n.act})`;
+    })
+    .join("\n");
+  const routes = s.links
+    .map(
+      (l) =>
+        `${l.from} ${l.twoWay ? "↔" : "→"} ${l.to} (${travelCostLabel(l.cost ?? 1, s.clock.unit)}${l.gatedBy ? `, locked until clue ${l.gatedBy} is found` : ""})`,
+    )
+    .join("; ");
+  const conclusions = s.conclusions
+    .map((k) => {
+      const clues = s.clues.filter((c) => c.supports === k.id);
+      const at = clues.map((c) => c.at);
+      const leads = clues.some((c) => c.foreshadowsMidpoint)
+        ? " (leads towards the midpoint)"
+        : "";
+      return `  - ${k.id}, found from clues at ${at.join(", ")}${leads}`;
+    })
+    .join("\n");
+  const { kind, ref } = s.midpoint.trigger;
+  const midpoint =
+    kind === "action"
+      ? 'an action the party takes: write it in "midpointAction"'
+      : kind === "conclusion"
+        ? `the party working out ${ref}`
+        : `the party finding clue ${ref}`;
+  return `PLAN ${letter}: ${info.label} (${info.description})
+Places:
+${places}
+Routes: ${routes}
+Conclusions the party can work out:
+${conclusions}
+Midpoint: set off by ${midpoint}.
+Climax at ${s.climax.at}. Clock: ${s.clock.length} ${s.clock.unit}.`;
+}
+
+function fillMessage(
+  briefing: string,
+  contextPrefix: string,
+  situation: Record<string, unknown>,
+  candidates: readonly Skeleton[],
+): string {
+  const plans = candidates
+    .map((s, i) => planText(PLAN_LETTERS[i]!, s))
+    .join("\n\n");
+  return `${contextPrefix}${briefing}
+
+STRUCTURE STAGE: choose a plan and put this adventure's words on it. The plans are fixed: do not add, remove or relink places.
+
+Established so far (fixed):
+${JSON.stringify(situation, null, 2)}
+
+${plans}
+
+Choose the plan whose shape suits this premise best. Then, for that plan only:
+- "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Use no names yet; later steps name places.
+- "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party.
+- "objectiveNeeds": what the party must bring or know to succeed at the objective.
+- "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. Otherwise "".
+
+Return ONLY a JSON object:
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "objectiveNeeds": "", "midpointAction": "" }`;
+}
+
+const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : {};
+
+interface FillRead {
+  skeleton?: Skeleton;
+  problems: string[];
+  hasModelWording: boolean;
+  hasPremiseWording: boolean;
+}
+
+/** Put the reply's words on its chosen plan, and list what is missing. */
+export function readFill(
+  reply: string,
+  candidates: readonly Skeleton[],
+): FillRead {
+  const json = readJsonObject(reply);
+  if (!json)
+    return {
+      problems: ["the reply was not a JSON object"],
+      hasModelWording: false,
+      hasPremiseWording: false,
+    };
+  const index = PLAN_LETTERS.indexOf(text(json.plan).toUpperCase() as "A");
+  const plan = candidates[index];
+  if (!plan) {
+    return {
+      problems: [
+        `"plan" must be one of ${PLAN_LETTERS.slice(0, candidates.length).join(", ")}`,
+      ],
+      hasModelWording: false,
+      hasPremiseWording: false,
+    };
+  }
+  const places = record(json.places);
+  const conclusions = record(json.conclusions);
+  const needs = text(json.objectiveNeeds);
+  const action = text(json.midpointAction);
+  const problems = [
+    ...locationNodes(plan)
+      .filter((n) => !text(places[n.id]))
+      .map((n) => `"places" has no line for ${n.id}`),
+    ...plan.conclusions
+      .filter((k) => !text(conclusions[k.id]))
+      .map((k) => `"conclusions" has no statement for ${k.id}`),
+    ...(needs ? [] : ['"objectiveNeeds" is empty']),
+    ...(plan.midpoint.trigger.kind === "action" && !action
+      ? ['"midpointAction" is empty, but this plan\'s midpoint is an action']
+      : []),
+  ];
+  const worded: Skeleton = {
+    ...plan,
+    nodes: plan.nodes.map((n) => ({
+      ...n,
+      purpose: text(places[n.id]) || n.purpose,
+    })),
+    conclusions: plan.conclusions.map((k) => ({
+      ...k,
+      statement: text(conclusions[k.id]) || k.statement,
+    })),
+    midpoint:
+      plan.midpoint.trigger.kind === "action" && action
+        ? { trigger: { kind: "action", ref: action } }
+        : plan.midpoint,
+    climax: {
+      ...plan.climax,
+      objectiveNeeds: needs || plan.climax.objectiveNeeds,
+    },
+  };
+  const hasModelWording =
+    locationNodes(plan).some((n) => !!text(places[n.id])) ||
+    plan.conclusions.some((k) => !!text(conclusions[k.id])) ||
+    !!needs ||
+    (plan.midpoint.trigger.kind === "action" && !!action);
+  const hasPremiseWording =
+    plan.conclusions.some((k) => !!text(conclusions[k.id])) || !!needs;
+  return { skeleton: worded, problems, hasModelWording, hasPremiseWording };
+}
+
+export interface FillStageInput {
+  complete: (system: string, message: string) => Promise<string>;
+  system: string;
+  briefing: string;
+  contextPrefix: string;
+  situation: Record<string, unknown>;
+  profile: AdventureScaleProfile;
+  /** The fewest places a plan has: the situation's asset places need them. */
+  minPlaces: number;
+  rng: Rng;
+  signal?: AbortSignal;
+  onCall?: (attempt: number) => void;
+}
+
+export interface FillOutcome {
+  skeleton: Skeleton;
+  /** The model supplied any wording for the plan. */
+  hasModelWording: boolean;
+  /** The model supplied conclusions or objective wording for the premise. */
+  premiseText: boolean;
+  /** The first reply selected a plan and supplied all required wording. */
+  validBeforeRepair: boolean;
+  retried: boolean;
+}
+
+function isUsableFill(read: FillRead, profile: AdventureScaleProfile): boolean {
+  return (
+    !!read.skeleton && validateSkeleton(read.skeleton, profile).length === 0
+  );
+}
+
+async function requestFillReply(
+  input: FillStageInput,
+  message: string,
+  feedback: DraftFeedback<unknown>,
+  attempt: number,
+): Promise<string> {
+  throwIfAborted(input.signal);
+  input.onCall?.(attempt);
+  let reply = "";
+  try {
+    reply = await input.complete(
+      input.system,
+      withRetryFeedback(message, feedback.problems, feedback.previous),
+    );
+  } catch (err) {
+    throwIfAborted(input.signal);
+    if (isAbort(err)) throw err;
+  }
+  throwIfAborted(input.signal);
+  return reply;
+}
+
+/**
+ * Ask the model to choose and word a plan, once more naming what is missing,
+ * then use the best reply read so far or the first plan with code wording.
+ */
+export async function runFillStage(
+  input: FillStageInput,
+): Promise<FillOutcome> {
+  const { profile } = input;
+  const candidates = buildFillCandidates(profile, input.rng, input.minPlaces);
+  const message = fillMessage(
+    input.briefing,
+    input.contextPrefix,
+    input.situation,
+    candidates,
+  );
+  let best: Skeleton | undefined;
+  let bestMissingCount = Number.POSITIVE_INFINITY;
+  let bestHasModelWording = false;
+  let bestHasPremiseWording = false;
+  let validBeforeRepair = false;
+  let feedback: DraftFeedback<unknown> = {
+    attempt: 0,
+    problems: [],
+    previous: null,
+  };
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const reply = await requestFillReply(input, message, feedback, attempt);
+    const read = readFill(reply, candidates);
+    // Words never change links, but keep the code wording if they would fail.
+    const usable = isUsableFill(read, profile) ? read.skeleton : undefined;
+    const complete = !!usable && read.problems.length === 0;
+    if (attempt === 0) {
+      validBeforeRepair = complete;
+    }
+    if (complete && usable) {
+      return {
+        skeleton: usable,
+        hasModelWording: read.hasModelWording,
+        premiseText: read.hasPremiseWording,
+        validBeforeRepair,
+        retried: attempt > 0,
+      };
+    }
+    if (usable && read.problems.length < bestMissingCount) {
+      best = usable;
+      bestMissingCount = read.problems.length;
+      bestHasModelWording = read.hasModelWording;
+      bestHasPremiseWording = read.hasPremiseWording;
+    }
+    feedback = {
+      attempt: attempt + 1,
+      problems: read.problems,
+      previous: null,
+    };
+  }
+  return best
+    ? {
+        skeleton: best,
+        hasModelWording: bestHasModelWording,
+        premiseText: bestHasPremiseWording,
+        validBeforeRepair,
+        retried: true,
+      }
+    : {
+        skeleton: candidates[0]!,
+        hasModelWording: false,
+        premiseText: false,
+        validBeforeRepair,
+        retried: true,
+      };
+}

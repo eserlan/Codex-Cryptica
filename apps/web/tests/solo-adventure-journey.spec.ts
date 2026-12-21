@@ -443,6 +443,7 @@ async function startNewSoloAdventure(
     await options.locator("summary").click();
   }
   await page.getByTestId("solo-start-title").fill(title);
+  await page.getByTestId("solo-start-ai-disclosure-checkbox").check();
   await page.getByTestId("solo-start-submit").click();
   await expect(page.getByTestId("solo-session-view")).toBeVisible({
     timeout: 20_000,
@@ -592,6 +593,7 @@ test.describe("Solo Adventure Journey (#6113)", () => {
       PUBLISHED_SECRET,
     );
 
+    await page.getByTestId("solo-catalog-ai-disclosure-checkbox").check();
     await page.getByTestId("solo-catalog-play-the-last-grind").click();
     await expect(page.getByTestId("solo-session-view")).toBeVisible({
       timeout: 20_000,
@@ -678,6 +680,12 @@ test.describe("Solo Adventure Journey (#6113)", () => {
     await page.waitForURL(/\/play\/solo\?launch=pending$/, { timeout: 20_000 });
     const handoffUrl = new URL(page.url());
     expect([...handoffUrl.searchParams.keys()]).toEqual(["launch"]);
+
+    await expect(page.getByTestId("solo-consent-launch-card")).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByTestId("solo-catalog-ai-disclosure-checkbox").check();
+    await page.getByTestId("solo-consent-continue").click();
 
     await expect(page.getByTestId("solo-session-view")).toBeVisible({
       timeout: 20_000,

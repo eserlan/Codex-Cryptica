@@ -40,6 +40,12 @@ function storageFailure(cause: unknown): AdventureStartFailure | null {
   return null;
 }
 
+function createAbortError(): Error {
+  const err = new Error("Adventure start cancelled.");
+  err.name = "AbortError";
+  return err;
+}
+
 /** Tags an opening failure with the stage it happened in. */
 class OpeningStageError extends Error {
   constructor(
@@ -90,6 +96,7 @@ export class AdventureOpening {
     startSceneId?: string;
     scenarioSeed?: ScenarioState;
     worldEntry?: WorldEntryContext;
+    signal?: AbortSignal;
   }): Promise<AdventureSession> {
     if (!input.premise.trim() || !input.title.trim()) {
       throw new Error("premise-and-title-required");
@@ -97,16 +104,18 @@ export class AdventureOpening {
     // Validate with the reader's schema before archiving anything or writing,
     // so an invalid seed can never be saved and then fail to load.
     if (this.state.starting) throw new Error("start-in-progress");
-    const { startSceneId, ...sessionInput } = input;
+    const { startSceneId, signal, ...sessionInput } = input;
     const validated = this.validatedNewSession(sessionInput);
     this.state.starting = true;
     try {
+      if (signal?.aborted) throw createAbortError();
       try {
         this.runtime.deps.warmArtworkCatalogue();
       } catch {
         // Artwork warming is optional and non-blocking.
       }
       const created = await this.withStartScene(validated, startSceneId);
+      if (signal?.aborted) throw createAbortError();
       this.runtime.activeRestoreRequest += 1;
       this.state.composerMode = "play";
       this.state.oocDraft = "";
@@ -116,17 +125,30 @@ export class AdventureOpening {
       this.state.errorMessage = null;
       this.state.errorCause = null;
       const saved = await this.persistNewAdventure(created);
+      if (signal?.aborted) {
+        await this.cleanupAbortedStart(saved);
+        throw createAbortError();
+      }
       await this.takeControlOfNewAdventure(saved);
-      await this.startOpeningIfOnline(saved);
+      if (signal?.aborted) {
+        await this.cleanupAbortedStart(saved);
+        throw createAbortError();
+      }
+      const openingStarted = await this.startOpeningIfOnline(saved, signal);
+      if (signal?.aborted && !openingStarted) {
+        await this.cleanupAbortedStart(saved);
+        throw createAbortError();
+      }
       return this.state.session ?? saved;
     } finally {
       this.state.starting = false;
     }
   }
 
-  async retryOpening(): Promise<void> {
+  async retryOpening(signal?: AbortSignal): Promise<void> {
     const session = this.state.session;
     if (
+      signal?.aborted ||
       !session ||
       session.turns.length ||
       session.pendingRoll ||
@@ -136,7 +158,7 @@ export class AdventureOpening {
       return;
     this.state.errorMessage = null;
     this.state.errorCause = null;
-    await this.startOpeningIfOnline(session);
+    await this.startOpeningIfOnline(session, signal);
   }
 
   /** Loads the pinned package before anything is saved and starts at the chosen start candidate, else the entry scene. */
@@ -220,30 +242,73 @@ export class AdventureOpening {
     this.state.phase = "ready";
   }
 
-  private async startOpeningIfOnline(session: AdventureSession) {
-    if (this.state.readOnly) return;
+  private async startOpeningIfOnline(
+    session: AdventureSession,
+    externalSignal?: AbortSignal,
+  ): Promise<boolean> {
+    if (this.state.readOnly || externalSignal?.aborted) return false;
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       this.state.phase = "offline";
-      return;
+      return false;
     }
-    await this.generateOpening(session);
+    return this.generateOpening(session, externalSignal);
   }
 
-  private async generateOpening(session: AdventureSession): Promise<void> {
+  private async generateOpening(
+    session: AdventureSession,
+    externalSignal?: AbortSignal,
+  ): Promise<boolean> {
     if (
+      externalSignal?.aborted ||
       !this.state.lease ||
-      !(await this.runtime.deps.authority.verify(this.state.lease))
-    )
-      return;
+      !(await this.runtime.deps.authority.verify(this.state.lease)) ||
+      externalSignal?.aborted
+    ) {
+      return false;
+    }
     const signal = this.runtime.startTurnGeneration();
+    const onAbort = () => this.runtime.generationController?.abort();
+    if (externalSignal?.aborted) {
+      onAbort();
+    } else {
+      externalSignal?.addEventListener("abort", onAbort, { once: true });
+    }
     try {
-      if (!(await this.runtime.packageStillAvailable(signal))) return;
+      if (!(await this.runtime.packageStillAvailable(signal))) return true;
       await this.persistOpeningTurn(session, signal);
     } catch (cause) {
       if (!signal.aborted)
         await this.handleFailedOpening(session, cause, signal);
     } finally {
+      externalSignal?.removeEventListener("abort", onAbort);
       this.runtime.endTurnGeneration(signal);
+    }
+    return true;
+  }
+
+  private async cleanupAbortedStart(session: AdventureSession): Promise<void> {
+    const capturedLease = this.state.lease;
+    if (this.state.session?.id === session.id) {
+      this.state.session = null;
+      this.state.readOnly = false;
+      this.state.streamedNarration = "";
+      this.state.errorMessage = null;
+      this.state.errorCause = null;
+      this.state.phase = "idle";
+    }
+    await this.runtime.deps.coordinator.stop().catch(() => {});
+    if (capturedLease) {
+      await this.runtime.deps.authority.release(capturedLease).catch(() => {});
+      this.state.lease = null;
+    }
+    const archived = await this.runtime.deps.repository
+      .archive(session.vaultId, session.id, session.revision)
+      .catch(() => null);
+    if (archived?.ok) {
+      void this.runtime.deps.clearGenerationInteraction(session.id);
+      await this.runtime.deps.repository
+        .deleteArchived(session.vaultId, session.id, archived.session.revision)
+        .catch(() => {});
     }
   }
 

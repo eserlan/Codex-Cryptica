@@ -1,5 +1,5 @@
 import {
-  createHiddenTextLeakageMatcher,
+  createHiddenTextMatcher,
   extractEstablishedItemCustody,
   type AdventureSession,
 } from "@codex/adventure-engine";
@@ -101,16 +101,16 @@ export function formatSoloNumericValue(value: number | null): string {
   return "Unknown";
 }
 
-type HiddenTextMatcher = (text: string) => boolean;
+type HiddenTextPredicate = (text: string) => boolean;
 
 function safeJournalText(
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
   raw: string | undefined,
 ): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (hasHiddenLeak?.(trimmed)) {
+  if (isHiddenText(trimmed)) {
     return null;
   }
   return trimmed;
@@ -126,7 +126,7 @@ function buildSanitizedCustodySession(
     ...session,
     visibleState: {
       ...session.visibleState,
-      knownFacts: view.factsHere.map((fact) => ({
+      knownFacts: view.knownFacts.map((fact) => ({
         id: fact.id,
         text: fact.text,
         source: "provisional" as const,
@@ -148,18 +148,18 @@ function normalizeInventoryName(raw: string): string {
 }
 
 function normalizeSheetInventory(
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
   sheetItems: ReadonlyArray<SoloCharacterInventoryItem>,
   seen: Set<string>,
 ): SoloCharacterInventoryItem[] {
   const items: SoloCharacterInventoryItem[] = [];
   for (const entry of sheetItems) {
-    const name = safeJournalText(hasHiddenLeak, entry.name);
+    const name = safeJournalText(isHiddenText, entry.name);
     if (!name) continue;
     const key = normalizeInventoryName(name);
     if (seen.has(key)) continue;
     seen.add(key);
-    const note = safeJournalText(hasHiddenLeak, entry.note) ?? undefined;
+    const note = safeJournalText(isHiddenText, entry.note) ?? undefined;
     items.push({
       id: entry.id,
       name,
@@ -173,7 +173,7 @@ function normalizeSheetInventory(
 
 function extractPlayInventory(
   session: AdventureSession,
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
   view: SoloPlayerView,
   visibleFactIds: ReadonlySet<string>,
   seen: Set<string>,
@@ -182,7 +182,7 @@ function extractPlayInventory(
   const sanitized = buildSanitizedCustodySession(session, view, visibleFactIds);
   for (const entry of extractEstablishedItemCustody(sanitized)) {
     if (!entry.custodianKey.startsWith("hero:")) continue;
-    const name = safeJournalText(hasHiddenLeak, entry.item);
+    const name = safeJournalText(isHiddenText, entry.item);
     if (!name) continue;
     const key = normalizeInventoryName(name);
     if (seen.has(key)) continue;
@@ -194,29 +194,29 @@ function extractPlayInventory(
 
 function mergeInventory(
   session: AdventureSession | null,
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
   view: SoloPlayerView,
   visibleFactIds: ReadonlySet<string>,
   sheetItems: ReadonlyArray<SoloCharacterInventoryItem>,
 ): SoloCharacterInventoryItem[] {
   const seen = new Set<string>();
-  const items = normalizeSheetInventory(hasHiddenLeak, sheetItems, seen);
+  const items = normalizeSheetInventory(isHiddenText, sheetItems, seen);
   if (!session) return items;
   return [
     ...items,
-    ...extractPlayInventory(session, hasHiddenLeak, view, visibleFactIds, seen),
+    ...extractPlayInventory(session, isHiddenText, view, visibleFactIds, seen),
   ];
 }
 
 function normalizeSheetConditions(
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
   sheetConditions: ReadonlyArray<SoloCharacterCondition>,
 ): SoloCharacterCondition[] {
   const out: SoloCharacterCondition[] = [];
   for (const cond of sheetConditions) {
-    const label = safeJournalText(hasHiddenLeak, cond.label);
+    const label = safeJournalText(isHiddenText, cond.label);
     if (!label) continue;
-    const detail = safeJournalText(hasHiddenLeak, cond.detail) ?? undefined;
+    const detail = safeJournalText(isHiddenText, cond.detail) ?? undefined;
     out.push({ id: cond.id, label, ...(detail ? { detail } : {}) });
   }
   return out;
@@ -224,43 +224,45 @@ function normalizeSheetConditions(
 
 function extractAppliedEsserConditions(
   session: AdventureSession | null,
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
 ): SoloCharacterCondition[] {
-  const out: SoloCharacterCondition[] = [];
+  const activeStrikes: SoloCharacterCondition[] = [];
   for (const entry of session?.esserLedger ?? []) {
     if (entry.status !== "applied" || entry.target !== "player") continue;
-    const label =
-      entry.action === "strike" ? "Applied strike" : "Applied recovery";
-    const detail = safeJournalText(hasHiddenLeak, entry.note ?? entry.reason);
-    out.push({
-      id: `esser:${entry.id}`,
-      label,
-      ...(detail ? { detail } : {}),
-    });
+    if (entry.action === "strike") {
+      const detail = safeJournalText(isHiddenText, entry.note ?? entry.reason);
+      activeStrikes.push({
+        id: `esser:${entry.id}`,
+        label: "Applied strike",
+        ...(detail ? { detail } : {}),
+      });
+    } else {
+      activeStrikes.pop();
+    }
   }
-  return out;
+  return activeStrikes;
 }
 
 function buildConditions(
   session: AdventureSession | null,
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
   sheetConditions: ReadonlyArray<SoloCharacterCondition>,
 ): SoloCharacterCondition[] {
   return [
-    ...normalizeSheetConditions(hasHiddenLeak, sheetConditions),
-    ...extractAppliedEsserConditions(session, hasHiddenLeak),
+    ...normalizeSheetConditions(isHiddenText, sheetConditions),
+    ...extractAppliedEsserConditions(session, isHiddenText),
   ];
 }
 
 function normalizeNumericFields(
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
   fields: ReadonlyArray<SoloCharacterNumericField>,
 ): SoloCharacterNumericField[] {
   const out: SoloCharacterNumericField[] = [];
   for (const field of fields) {
-    const label = safeJournalText(hasHiddenLeak, field.label);
+    const label = safeJournalText(isHiddenText, field.label);
     if (!label) continue;
-    const detail = safeJournalText(hasHiddenLeak, field.detail) ?? undefined;
+    const detail = safeJournalText(isHiddenText, field.detail) ?? undefined;
     const value =
       typeof field.value === "number" && Number.isFinite(field.value)
         ? field.value
@@ -272,13 +274,13 @@ function normalizeNumericFields(
 
 function buildResources(
   session: AdventureSession | null,
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
   sheetResources: ReadonlyArray<SoloCharacterNumericField>,
 ): SoloCharacterNumericField[] {
-  const resources = normalizeNumericFields(hasHiddenLeak, sheetResources);
+  const resources = normalizeNumericFields(isHiddenText, sheetResources);
   const seen = new Set(resources.map((r) => r.label.toLowerCase()));
   for (const counter of session?.resourceCounters ?? []) {
-    const label = safeJournalText(hasHiddenLeak, counter.label);
+    const label = safeJournalText(isHiddenText, counter.label);
     if (!label || seen.has(label.toLowerCase())) continue;
     seen.add(label.toLowerCase());
     const value =
@@ -292,12 +294,12 @@ function buildResources(
 
 function buildDicePresets(
   session: AdventureSession | null,
-  hasHiddenLeak: HiddenTextMatcher | null,
+  isHiddenText: HiddenTextPredicate,
 ): Array<{ id: string; label: string; expression: string }> {
   const presets: Array<{ id: string; label: string; expression: string }> = [];
   for (const preset of session?.dicePresets ?? []) {
-    const label = safeJournalText(hasHiddenLeak, preset.label);
-    const expression = safeJournalText(hasHiddenLeak, preset.expression);
+    const label = safeJournalText(isHiddenText, preset.label);
+    const expression = safeJournalText(isHiddenText, preset.expression);
     if (label && expression) {
       presets.push({ id: preset.id, label, expression });
     }
@@ -323,33 +325,33 @@ export function deriveSoloPlayerJournal(
   input: DeriveSoloPlayerJournalInput,
 ): SoloPlayerJournalData {
   const { session, view, structuredCharacter = null } = input;
+  const isHiddenText: HiddenTextPredicate = session
+    ? createHiddenTextMatcher(session)
+    : () => false;
   const visibleFactIds = new Set(view.provisionalFacts.map((fact) => fact.id));
-  const hasHiddenLeak = session
-    ? createHiddenTextLeakageMatcher(session)
-    : null;
 
   const abilities = normalizeNumericFields(
-    hasHiddenLeak,
+    isHiddenText,
     structuredCharacter?.abilities ?? [],
   );
   const inventory = mergeInventory(
     session,
-    hasHiddenLeak,
+    isHiddenText,
     view,
     visibleFactIds,
     structuredCharacter?.inventory ?? [],
   );
   const conditions = buildConditions(
     session,
-    hasHiddenLeak,
+    isHiddenText,
     structuredCharacter?.conditions ?? [],
   );
   const resources = buildResources(
     session,
-    hasHiddenLeak,
+    isHiddenText,
     structuredCharacter?.resources ?? [],
   );
-  const dicePresets = buildDicePresets(session, hasHiddenLeak);
+  const dicePresets = buildDicePresets(session, isHiddenText);
   const hasStructuredSheet =
     abilities.length > 0 || conditions.length > 0 || resources.length > 0;
 
@@ -363,7 +365,7 @@ export function deriveSoloPlayerJournal(
     elapsedLabel: view.elapsedLabel,
     activeObjectives: view.objectives,
     activeLeads: view.leads.filter((lead) => lead.status === "open"),
-    resolvedLeads: view.leads.filter((lead) => lead.status !== "open"),
+    resolvedLeads: view.leads.filter((lead) => lead.status === "resolved"),
     recapTurns: view.transcript,
     character: {
       name: view.playerCharacter.name,
