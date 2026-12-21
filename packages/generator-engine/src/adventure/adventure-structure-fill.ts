@@ -42,10 +42,12 @@ export interface PlanClock {
 /**
  * Put a plan on the situation's own clock (#6147): scale the travel costs so
  * the shortest route takes about {@link CLOCK_FIT.target} of it, in half-unit
- * steps. Without this, a code-built clock of "14 days" sits beside a deadline
- * of "three dawns". Returns undefined when the scaled plan fails its checks,
- * so the caller keeps the code-built clock.
+ * steps first and falling back to quarter-unit steps for tight (e.g. one-unit)
+ * deadlines (#6174). Returns undefined when no step size passes validation, so
+ * the caller keeps the code-built clock and records `clockNotFitted`.
  */
+const CLOCK_STEP_SIZES = [0.5, 0.25] as const;
+
 export function fitPlanToClock(
   s: Skeleton,
   clock: PlanClock,
@@ -54,15 +56,21 @@ export function fitPlanToClock(
   const route = shortestRouteCost(s);
   if (!route) return undefined;
   const factor = (clock.length * CLOCK_FIT.target) / route;
-  const fitted: Skeleton = {
-    ...s,
-    clock: { length: clock.length, unit: clock.unit },
-    links: s.links.map((l) => ({
-      ...l,
-      cost: Math.max(0.5, Math.round((l.cost ?? 1) * factor * 2) / 2),
-    })),
-  };
-  return validateSkeleton(fitted, profile).length === 0 ? fitted : undefined;
+  for (const step of CLOCK_STEP_SIZES) {
+    const fitted: Skeleton = {
+      ...s,
+      clock: { length: clock.length, unit: clock.unit },
+      links: s.links.map((l) => ({
+        ...l,
+        cost: Math.max(
+          step,
+          Math.round(((l.cost ?? 1) * factor) / step) * step,
+        ),
+      })),
+    };
+    if (validateSkeleton(fitted, profile).length === 0) return fitted;
+  }
+  return undefined;
 }
 
 /** Bounds on a deadline the reply states: a year of days, a short unit word. */
@@ -313,18 +321,22 @@ export interface FillOutcome {
   /** The first reply selected a plan and supplied all required wording. */
   validBeforeRepair: boolean;
   retried: boolean;
+  /** True when the reply stated a clock that could not be fitted, so the code-built clock was kept. */
+  clockNotFitted?: boolean;
 }
 
 /** The read plan, on the situation's clock when it fits, if it passes its checks. */
 function usablePlan(
   read: FillRead,
   profile: AdventureScaleProfile,
-): AdventurePlan | undefined {
+): { plan: AdventurePlan; clockNotFitted: boolean } | undefined {
   if (!read.plan || validateSkeleton(read.plan.skeleton, profile).length > 0)
     return undefined;
-  const fitted =
-    read.clock && fitPlanToClock(read.plan.skeleton, read.clock, profile);
-  return fitted ? { ...read.plan, skeleton: fitted } : read.plan;
+  if (!read.clock) return { plan: read.plan, clockNotFitted: false };
+  const fitted = fitPlanToClock(read.plan.skeleton, read.clock, profile);
+  return fitted
+    ? { plan: { ...read.plan, skeleton: fitted }, clockNotFitted: false }
+    : { plan: read.plan, clockNotFitted: true };
 }
 
 async function requestFillReply(
@@ -349,6 +361,25 @@ async function requestFillReply(
   return reply;
 }
 
+function toFillOutcome(
+  plan: AdventurePlan,
+  hasModelWording: boolean,
+  premiseText: boolean,
+  validBeforeRepair: boolean,
+  retried: boolean,
+  clockNotFitted: boolean,
+): FillOutcome {
+  return {
+    skeleton: plan.skeleton,
+    plan,
+    hasModelWording,
+    premiseText,
+    validBeforeRepair,
+    retried,
+    ...(clockNotFitted ? { clockNotFitted: true } : {}),
+  };
+}
+
 /**
  * Ask the model to choose and word a plan, once more naming what is missing,
  * then use the best reply read so far or the first plan with code wording.
@@ -365,6 +396,7 @@ export async function runFillStage(
     candidates,
   );
   let best: AdventurePlan | undefined;
+  let bestClockNotFitted = false;
   let bestMissingCount = Number.POSITIVE_INFINITY;
   let bestHasModelWording = false;
   let bestHasPremiseWording = false;
@@ -384,17 +416,18 @@ export async function runFillStage(
       validBeforeRepair = complete;
     }
     if (complete && usable) {
-      return {
-        skeleton: usable.skeleton,
-        plan: usable,
-        hasModelWording: read.hasModelWording,
-        premiseText: read.hasPremiseWording,
+      return toFillOutcome(
+        usable.plan,
+        read.hasModelWording,
+        read.hasPremiseWording,
         validBeforeRepair,
-        retried: attempt > 0,
-      };
+        attempt > 0,
+        usable.clockNotFitted,
+      );
     }
     if (usable && read.problems.length < bestMissingCount) {
-      best = usable;
+      best = usable.plan;
+      bestClockNotFitted = usable.clockNotFitted;
       bestMissingCount = read.problems.length;
       bestHasModelWording = read.hasModelWording;
       bestHasPremiseWording = read.hasPremiseWording;
@@ -406,20 +439,20 @@ export async function runFillStage(
     };
   }
   return best
-    ? {
-        skeleton: best.skeleton,
-        plan: best,
-        hasModelWording: bestHasModelWording,
-        premiseText: bestHasPremiseWording,
+    ? toFillOutcome(
+        best,
+        bestHasModelWording,
+        bestHasPremiseWording,
         validBeforeRepair,
-        retried: true,
-      }
-    : {
-        skeleton: candidates[0]!.skeleton,
-        plan: candidates[0]!,
-        hasModelWording: false,
-        premiseText: false,
+        true,
+        bestClockNotFitted,
+      )
+    : toFillOutcome(
+        candidates[0]!,
+        false,
+        false,
         validBeforeRepair,
-        retried: true,
-      };
+        true,
+        false,
+      );
 }

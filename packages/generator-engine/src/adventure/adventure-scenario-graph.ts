@@ -105,11 +105,13 @@ export interface AdventureScenarioGraph {
   shape?: AdventureShapeLabel;
 }
 
-/** "1 day", "1 watch", "3 hours": the travel cost as the canvas and prompts word it. */
+/** "1 day", "1 watch", "3 hours", "a quarter of a bell": the travel cost as the canvas and prompts word it. */
 export function travelCostLabel(cost: number, unit: string): string {
   const singular = unit.replace(/(?<=(?:ch|sh|x|s))es$|s$/, "");
-  if (cost === 0.5)
-    return `half ${/^(?:[aeiou]|hour)/i.test(singular) ? "an" : "a"} ${singular}`;
+  const article = /^(?:[aeiou]|hour)/i.test(singular) ? "an" : "a";
+  if (cost === 0.25) return `a quarter of ${article} ${singular}`;
+  if (cost === 0.5) return `half ${article} ${singular}`;
+  if (cost === 0.75) return `three quarters of ${article} ${singular}`;
   return `${cost} ${cost === 1 ? singular : unit}`;
 }
 

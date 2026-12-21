@@ -2287,6 +2287,14 @@ describe("structure before prose (#6099)", () => {
     });
   });
 
+  it("propagates clockNotFitted from fill through runStructureStage to stats.structure (#6174)", async () => {
+    const tightClock = { ...FILL_REPLY, clock: { length: 0.2, unit: "bells" } };
+    const { stats } = await run(fakeModel({ 0: [tightClock] }), ONE_SHOT, {
+      fill: true,
+    });
+    expect(structureStats(stats)?.clockNotFitted).toBe(true);
+  });
+
   it("stops when cancelled during the structure stage", async () => {
     const controller = new AbortController();
     const model = fakeModel();
