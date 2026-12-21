@@ -177,21 +177,23 @@ describe("AdventureCanvasPlayHud (#6028)", () => {
     expect(field.value).toBe("Lost the ledger");
   });
 
-  it("closes the popover on Escape and on Cancel", async () => {
+  it("closes the popover on Escape and on Cancel, restoring focus to the trigger (#6063)", async () => {
     const expansion = makeExpansion();
     render(AdventureCanvasPlayHud, {
       props: { clock: makeClock(), expansion },
     });
-    const open = () =>
-      fireEvent.click(screen.getByRole("button", { name: /Prep Next Act/ }));
+    const trigger = screen.getByRole("button", { name: /Prep Next Act/ });
+    const open = () => fireEvent.click(trigger);
 
     await open();
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("adventure-next-act-popover")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
 
     await open();
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByTestId("adventure-next-act-popover")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
     expect(expansion.abort).not.toHaveBeenCalled();
   });
 

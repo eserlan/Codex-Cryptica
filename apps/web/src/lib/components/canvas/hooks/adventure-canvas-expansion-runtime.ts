@@ -40,29 +40,76 @@ const NEXT_ACT_EXPANDABLE_TYPES = new Set([
   "threat",
 ]);
 
+export interface ClimaxSetPieceLike {
+  act?: number;
+  detailState?: string;
+}
+
 export interface NextHorizonActTarget {
   act: 2 | 3 | 4;
-  /** First live Flow node of that Act, used as the expansion baseline anchor. */
+  /** Live Flow node used as the expansion baseline anchor. */
   anchorNodeId: string;
 }
 
-/**
- * Earliest Act (II–IV) that still holds an unexpanded Horizon node on the
- * live Canvas, or `null` when every Act is detailed.
- */
-export function findNextHorizonAct(
+function isExpandableAct(act: unknown): act is 2 | 3 | 4 {
+  return act === 2 || act === 3 || act === 4;
+}
+
+function pickAnchorNodeId(
+  nodes: readonly Node[],
+  act: 2 | 3 | 4,
+): string | undefined {
+  return (
+    nodes.find((n) => ((n.data ?? {}) as Record<string, unknown>).act === act)
+      ?.id ?? nodes[0]?.id
+  );
+}
+
+function earliestNodeHorizonAct(
   nodes: readonly Node[],
 ): NextHorizonActTarget | null {
   let best: NextHorizonActTarget | null = null;
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
-    const act = data.act;
-    if (act !== 2 && act !== 3 && act !== 4) continue;
-    if (data.detailState !== "horizon") continue;
+    if (!isExpandableAct(data.act) || data.detailState !== "horizon") continue;
     if (!NEXT_ACT_EXPANDABLE_TYPES.has(String(data.type ?? node.type ?? ""))) {
       continue;
     }
-    if (!best || act < best.act) best = { act, anchorNodeId: node.id };
+    if (!best || data.act < best.act) {
+      best = { act: data.act, anchorNodeId: node.id };
+    }
   }
   return best;
+}
+
+function earliestClimaxHorizonAct(
+  nodes: readonly Node[],
+  climaxSetPieces: readonly ClimaxSetPieceLike[],
+  current: NextHorizonActTarget | null,
+): NextHorizonActTarget | null {
+  let best = current;
+  for (const piece of climaxSetPieces) {
+    if (!isExpandableAct(piece.act) || piece.detailState !== "horizon")
+      continue;
+    if (best && piece.act >= best.act) continue;
+    const anchorNodeId = pickAnchorNodeId(nodes, piece.act);
+    if (anchorNodeId) best = { act: piece.act, anchorNodeId };
+  }
+  return best;
+}
+
+/**
+ * Earliest Act (II–IV) that still holds an unexpanded Horizon node on the
+ * live Canvas or an unexpanded Horizon climax set piece (#6063), or `null`
+ * when every Act is detailed.
+ */
+export function findNextHorizonAct(
+  nodes: readonly Node[],
+  climaxSetPieces: readonly ClimaxSetPieceLike[] = [],
+): NextHorizonActTarget | null {
+  return earliestClimaxHorizonAct(
+    nodes,
+    climaxSetPieces,
+    earliestNodeHorizonAct(nodes),
+  );
 }

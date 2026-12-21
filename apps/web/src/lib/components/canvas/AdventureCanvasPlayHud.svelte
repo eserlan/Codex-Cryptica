@@ -36,6 +36,7 @@
   } = $props();
 
   let isPrepOpen = $state(false);
+  let prepTriggerEl = $state<HTMLButtonElement | null>(null);
 
   const total = $derived(clock.escalationBeats.length);
   const step = $derived(clock.escalationStep);
@@ -133,15 +134,19 @@
         brief={clock.synthesizedBrief}
         isExpanding={expansion.isExpanding}
         error={expansion.expansionError}
+        returnFocusTarget={prepTriggerEl}
         onExpand={expandNextAct}
         onClose={closePrep}
       />
-    {:else if nextAct}
+    {/if}
+    {#if nextAct}
       <button
+        bind:this={prepTriggerEl}
         type="button"
-        onclick={openPrep}
-        disabled={expansion.isExpanding}
+        onclick={() => (isPrepOpen ? closePrep() : openPrep())}
+        disabled={expansion.isExpanding && !isPrepOpen}
         aria-haspopup="dialog"
+        aria-expanded={isPrepOpen}
         class="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-surface px-3 text-xs font-semibold text-theme-text hover:bg-theme-primary hover:text-theme-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed md:min-h-8"
       >
         <span class="icon-[lucide--layers] h-3.5 w-3.5" aria-hidden="true"
