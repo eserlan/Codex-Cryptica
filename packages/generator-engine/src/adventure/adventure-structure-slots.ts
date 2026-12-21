@@ -320,6 +320,43 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
   return `${legs.join("; ")}.${tail}`;
 }
 
+const roundTo = (value: number, step: number) =>
+  Math.round(value / step) * step;
+
+/** "The 3 steps come 5.5, 10.5 and 16 days in.", evenly spread; empty when each unit is a step. */
+function clockStepsText({ steps, length, unit }: Skeleton["clock"]): string {
+  if (!steps || steps < 2 || steps === length) return "";
+  const step = length >= steps ? 0.5 : 0.25;
+  const at = Array.from({ length: steps }, (_, i) =>
+    i === steps - 1 ? length : roundTo((length * (i + 1)) / steps, step),
+  );
+  // Too many steps for the clock to tell apart: better no times than equal ones.
+  if (new Set(at).size < steps) return "";
+  return ` The ${steps} steps come ${at.slice(0, -1).join(", ")} and ${length} ${unit} in.`;
+}
+
+/**
+ * How the countdown runs (#6188), from the skeleton's clock: where it starts,
+ * when its steps fall, and what the party has to spare. A count moved by
+ * events says so instead, since travel never spends it. Empty when the
+ * structure stage didn't say what moves the count.
+ */
+export function clockLine(s: Skeleton, names: SlotNames): string {
+  const { moves, steps, length, unit } = s.clock;
+  if (moves === "events") {
+    const count = steps ? `The count has ${steps} steps and` : "The count";
+    return `${count} moves only when the events it names happen. Travel and rest do not advance it.`;
+  }
+  const entry = entryNode(s);
+  const fastest = shortestRouteCost(s);
+  if (moves !== "time" || !entry || fastest === undefined) return "";
+  const slack = roundTo(length - fastest, 0.25);
+  if (slack <= 0) return "";
+  const step = slack < 1 ? 0.25 : 0.5;
+  const delay = Math.max(step, roundTo(slack / 4, step));
+  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.`;
+}
+
 /** One discovery per conclusion, at the right places, and the climax where it belongs. */
 export function checkConsequenceSlots(
   d: Json,

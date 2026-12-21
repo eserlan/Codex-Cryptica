@@ -206,6 +206,67 @@ describe("runFillStage", () => {
     }
   });
 
+  it("reads how the count runs, and keeps it on a fitted clock (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const run = (extra: object) =>
+      runFillStage(input(async () => replyFor(plan, "B", extra)));
+    const fitted = await run({
+      clock: { length: 6, unit: "hours" },
+      clockMoves: "time",
+      clockSteps: 3,
+    });
+    expect(fitted.skeleton.clock).toEqual({
+      length: 6,
+      unit: "hours",
+      moves: "time",
+      steps: 3,
+    });
+    // A bad step count is dropped; an unknown mover says nothing at all.
+    for (const clockSteps of [null, 1, 2.5, "3", 13]) {
+      const out = await run({ clockMoves: "time", clockSteps });
+      expect(out.skeleton.clock).toEqual({
+        ...plan.skeleton.clock,
+        moves: "time",
+      });
+    }
+    const unknown = await run({ clockMoves: "luck", clockSteps: 3 });
+    expect(unknown.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
+  it("does not set travel times by a count that only events move (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () =>
+        replyFor(plan, "B", {
+          clock: { length: 3, unit: "trust marks" },
+          clockMoves: "events",
+          clockSteps: 3,
+        }),
+      ),
+    );
+    expect(out.skeleton.links).toEqual(plan.skeleton.links);
+    expect(out.skeleton.clock).toEqual({
+      ...plan.skeleton.clock,
+      moves: "events",
+      steps: 3,
+    });
+  });
+
+  it("drops how the count runs when the stated clock cannot fit (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () =>
+        replyFor(plan, "B", {
+          clock: { length: 0.5, unit: "bells" },
+          clockMoves: "time",
+          clockSteps: 3,
+        }),
+      ),
+    );
+    expect(out.clockNotFitted).toBe(true);
+    expect(out.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
   it("records clockNotFitted when a stated clock cannot fit (#6174)", async () => {
     const plan = candidates()[1]!;
     const out = await runFillStage(

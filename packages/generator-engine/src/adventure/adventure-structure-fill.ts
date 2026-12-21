@@ -59,7 +59,7 @@ export function fitPlanToClock(
   for (const step of CLOCK_STEP_SIZES) {
     const fitted: Skeleton = {
       ...s,
-      clock: { length: clock.length, unit: clock.unit },
+      clock: { ...s.clock, length: clock.length, unit: clock.unit },
       links: s.links.map((l) => ({
         ...l,
         cost: Math.max(
@@ -90,6 +90,23 @@ function readClock(v: unknown): PlanClock | undefined {
     ? { length, unit }
     : undefined;
 }
+const MAX_CLOCK_STEPS = 12;
+
+/** How the situation's count runs (#6188); left out when the reply doesn't say. */
+function readClockRun(
+  json: Record<string, unknown>,
+): Pick<Skeleton["clock"], "moves" | "steps"> {
+  const moves = text(json.clockMoves);
+  if (moves !== "time" && moves !== "events") return {};
+  const steps = json.clockSteps;
+  const counted =
+    typeof steps === "number" &&
+    Number.isInteger(steps) &&
+    steps > 1 &&
+    steps <= MAX_CLOCK_STEPS;
+  return { moves, ...(counted ? { steps } : {}) };
+}
+
 const MAX_ATTEMPTS = 2;
 
 /** Three whole plans with different shapes, in seeded order. */
@@ -185,10 +202,12 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. The threat is the power behind the hidden truth; the patron wants the party to succeed; a rival wants the same prize for itself.
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
 - "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. Otherwise "".
-- "clock": if the situation states a deadline as a count ("before the sixth bell", "within three days", "three dawns"), that count and unit: { "length": 6, "unit": "bells" }. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, null, and the plan's clock is kept.
+- "clock": if the situation states a deadline as a count ("before the sixth bell", "within three days", "three dawns"), that count and unit: { "length": 6, "unit": "bells" }. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
+- "clockMoves": what moves the situation's deadline or count. "time" if it runs on as time passes, whatever the party does (a solstice, a tide, a countdown). "events" if it moves only when something happens (a broken promise, an injury, a loss of trust). null if there is no deadline or count.
+- "clockSteps": how many steps the count has when the situation gives a number ("three stages" is 3), otherwise null.
 
 Return ONLY a JSON object:
-{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null }`;
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockSteps": null }`;
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -252,8 +271,10 @@ export function readFill(
       ? ['"midpointAction" is empty, but this plan\'s midpoint is an action']
       : []),
   ];
+  const clockRun = readClockRun(json);
   const worded: Skeleton = {
     ...plan,
+    clock: { ...plan.clock, ...clockRun },
     nodes: plan.nodes.map((n) => ({
       ...n,
       purpose: text(places[n.id]) || n.purpose,
@@ -285,7 +306,8 @@ export function readFill(
       text(factions[f.id]) ? { ...f, brief: text(factions[f.id]) } : f,
     ),
   };
-  const clock = readClock(json.clock);
+  // Travel never spends a count that only events move, so it can't set travel times.
+  const clock = clockRun.moves === "events" ? undefined : readClock(json.clock);
   return {
     plan: wordedPlan,
     skeleton: worded,
@@ -325,6 +347,15 @@ export interface FillOutcome {
   clockNotFitted?: boolean;
 }
 
+/** The plan's own clock is not the one the story states, so say nothing of how it runs. */
+function withoutClockRun(plan: AdventurePlan): AdventurePlan {
+  const { unit, length } = plan.skeleton.clock;
+  return {
+    ...plan,
+    skeleton: { ...plan.skeleton, clock: { unit, length } },
+  };
+}
+
 /** The read plan, on the situation's clock when it fits, if it passes its checks. */
 function usablePlan(
   read: FillRead,
@@ -336,7 +367,7 @@ function usablePlan(
   const fitted = fitPlanToClock(read.plan.skeleton, read.clock, profile);
   return fitted
     ? { plan: { ...read.plan, skeleton: fitted }, clockNotFitted: false }
-    : { plan: read.plan, clockNotFitted: true };
+    : { plan: withoutClockRun(read.plan), clockNotFitted: true };
 }
 
 async function requestFillReply(

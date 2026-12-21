@@ -22,6 +22,7 @@ import {
   applyStructureToCast,
   castStructureBlock,
   checkCastSlots,
+  clockLine,
   routesLine,
 } from "./adventure/adventure-structure-slots";
 import {
@@ -2440,10 +2441,15 @@ describe("structure before prose (#6099)", () => {
   it("ignores model-authored routes in one-pass output", () => {
     const assembled = assembleAdventure(SITUATION, CAST, CONSEQUENCES);
     const parsed = parseAdventureResponseDetailed(
-      JSON.stringify({ ...assembled, routes: "Weir Mill, 3 days" }),
+      JSON.stringify({
+        ...assembled,
+        routes: "Weir Mill, 3 days",
+        clock: "Three days",
+      }),
       OPTIONS,
     );
     expect(parsed.output.content).not.toContain("**Routes:**");
+    expect(parsed.output.content).not.toContain("**Clock:**");
   });
 
   it("leaves the routes out when a link has no cost", () => {
@@ -2477,6 +2483,95 @@ describe("structure before prose (#6099)", () => {
     expect(travelCostLabel(0.5, "days")).toBe("half a day");
     expect(travelCostLabel(0.5, "hours")).toBe("half an hour");
     expect(travelCostLabel(1.5, "days")).toBe("1.5 days");
+  });
+
+  describe("clockLine (#6188)", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const line = (clock: Partial<Skeleton["clock"]>) =>
+      clockLine(
+        { ...skeleton, clock: { unit: "hours", length: 6, ...clock } },
+        names,
+      );
+
+    it("says when time runs out, when the steps fall and what is spare", () => {
+      expect(line({ moves: "time", steps: 3 })).toBe(
+        "Time runs out 6 hours after the start at Lantern Toll-House. The 3 steps come 2, 4 and 6 hours in. The fastest route leaves 3 hours to spare. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends 1 hour.",
+      );
+      expect(line({ moves: "time", steps: 3, length: 5 })).toContain(
+        "The 3 steps come 1.5, 3.5 and 5 hours in.",
+      );
+    });
+
+    it("leaves the steps out when each unit is a step or they can't be told apart", () => {
+      expect(line({ moves: "time", steps: 6 })).not.toContain("steps come");
+      expect(line({ moves: "time", steps: 12, length: 3.25 })).toContain(
+        "12 steps come",
+      );
+      const short = {
+        ...skeleton,
+        links: skeleton.links.map((l) => ({ ...l, cost: 0.25 })),
+      };
+      expect(
+        clockLine(
+          {
+            ...short,
+            clock: { unit: "bells", length: 1, moves: "time", steps: 12 },
+          },
+          names,
+        ),
+      ).not.toContain("steps come");
+    });
+
+    it("says travel does not advance a count that events move", () => {
+      expect(line({ moves: "events", steps: 3 })).toBe(
+        "The count has 3 steps and moves only when the events it names happen. Travel and rest do not advance it.",
+      );
+      expect(line({ moves: "events" })).toMatch(/^The count moves only/);
+    });
+
+    it("says nothing when the mover is unknown or there is no time to spare", () => {
+      expect(line({})).toBe("");
+      expect(line({ moves: "time", length: 3 })).toBe("");
+      expect(
+        clockLine(
+          {
+            ...skeleton,
+            links: skeleton.links.map(({ cost: _cost, ...l }) => l),
+            clock: { unit: "hours", length: 6, moves: "time" },
+          },
+          names,
+        ),
+      ).toBe("");
+    });
+  });
+
+  it("shows the clock line under the routes and keeps it on the saved document (#6188)", async () => {
+    const { result } = await run(
+      fakeModel({
+        0: [
+          {
+            ...SKELETON,
+            clock: { unit: "hours", length: 6, moves: "time", steps: 3 },
+          },
+        ],
+      }),
+    );
+    const output = result!.output;
+    const clock = output.adventureScenario!.lockedTruth.clock!;
+    expect(clock).toContain("Time runs out 6 hours after the start");
+    expect(output.content).toContain(`\n\n**Clock:** ${clock}\n`);
+    const saved = JSON.parse(JSON.stringify(output.adventureScenario));
+    expect(parseAdventureScenarioDocument(saved)?.lockedTruth.clock).toBe(
+      clock,
+    );
+    // Documents saved before the clock line still load.
+    delete saved.lockedTruth.clock;
+    expect(parseAdventureScenarioDocument(saved)).not.toBeNull();
   });
 
   it("omits the locked-link assumption in routesLine when no links are locked (#6172)", () => {
