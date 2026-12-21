@@ -109,4 +109,42 @@ describe("useAdventureNodeSelection with $state nodes (#6061)", () => {
     expect(dataOf(logic).playState).toBe("resolved");
     expect(onRestored).not.toHaveBeenCalled();
   });
+
+  it("undoes to the saved data when two pending drawer saves both fail", async () => {
+    let failFirst!: (ok: boolean) => void;
+    const logic = makeStateLogic([
+      new Promise<boolean>((resolve) => (failFirst = resolve)),
+      Promise.resolve(false),
+    ]);
+    const selection = useAdventureNodeSelection(logic, {
+      onNodeSaved: vi.fn(),
+    });
+    const first = selection.save(edit("resolved"));
+    const second = selection.save(edit("failed"));
+    failFirst(false);
+    await Promise.all([first, second]);
+
+    // Neither edit reached disk, so neither stays on screen.
+    expect(dataOf(logic).playState).toBeUndefined();
+  });
+
+  it("undoes to an older edit that a save confirmed", async () => {
+    // Canvas saves are queued, so they settle oldest first.
+    let first!: (ok: boolean) => void;
+    let second!: (ok: boolean) => void;
+    const logic = makeStateLogic([
+      new Promise<boolean>((resolve) => (first = resolve)),
+      new Promise<boolean>((resolve) => (second = resolve)),
+    ]);
+    const selection = useAdventureNodeSelection(logic, {
+      onNodeSaved: vi.fn(),
+    });
+    const a = selection.save(edit("resolved"));
+    const b = selection.save(edit("failed"));
+    first(true);
+    await a;
+    second(false);
+    await b;
+    expect(dataOf(logic).playState).toBe("resolved");
+  });
 });

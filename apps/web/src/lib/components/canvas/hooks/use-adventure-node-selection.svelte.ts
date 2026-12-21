@@ -14,8 +14,12 @@ export function useAdventureNodeSelection(
   } = {},
 ) {
   let selectedId = $state<string | null>(null);
-  /** Drawer edits per node, so only the newest failed save is undone. */
-  const edits = new Map<string, number>();
+  /**
+   * Unconfirmed drawer saves per scope and node: the newest save's number and
+   * the last data known to be on disk. Only the newest failed save undoes,
+   * and it goes back to that data, never to an older unsaved edit.
+   */
+  const pending = new Map<string, { edit: number; baseline: unknown }>();
 
   const selectedNode = $derived.by(() => {
     if (!selectedId) return null;
@@ -58,9 +62,10 @@ export function useAdventureNodeSelection(
       const nodeId = updatedNode.id;
       const scope = options.getScope?.() ?? "";
       const editKey = `${scope}\u0000${nodeId}`;
-      const edit = (edits.get(editKey) ?? 0) + 1;
-      edits.set(editKey, edit);
       const previous = logic.nodes.find((n) => n.id === nodeId)?.data;
+      const open = pending.get(editKey);
+      const edit = (open?.edit ?? 0) + 1;
+      pending.set(editKey, { edit, baseline: open ? open.baseline : previous });
       const applied = { ...(previous as any), ...updatedNode.data };
       logic.nodes = logic.nodes.map((n) =>
         n.id === nodeId ? { ...n, data: applied } : n,
@@ -70,13 +75,11 @@ export function useAdventureNodeSelection(
         onNodeSaved();
         selectedId = null;
         return logic.saveNow().then((saved) => {
-          const current =
-            edits.get(editKey) === edit &&
-            (options.getScope?.() ?? "") === scope;
-          if (!saved && current) {
+          const undo = settle(editKey, edit, applied, saved);
+          if (undo && (options.getScope?.() ?? "") === scope) {
             restore(
               nodeId,
-              previous,
+              undo.data,
               applied,
               options.onRestored ?? onNodeSaved,
             );
@@ -87,6 +90,18 @@ export function useAdventureNodeSelection(
       logic.flushSave();
     }
     selectedId = null;
+  }
+
+  /** Settles a save; returns the data to undo to, or null for no undo. */
+  function settle(key: string, edit: number, applied: unknown, saved: boolean) {
+    const current = pending.get(key);
+    if (current?.edit !== edit) {
+      // A newer save owns the node; confirmed data becomes its baseline.
+      if (saved && current) current.baseline = applied;
+      return null;
+    }
+    pending.delete(key);
+    return saved ? null : { data: current.baseline };
   }
 
   /**
