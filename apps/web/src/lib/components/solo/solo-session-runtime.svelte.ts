@@ -90,6 +90,7 @@ export class SoloAdventureSessionController {
   pendingLaunchConsent = $state.raw<SoloPendingConsentLaunch | null>(null);
   handoffError = $state<string | null>(null);
   launchingId = $state<string | null>(null);
+  resumingHandoff = $state(false);
   cancellingStart = $state(false);
   aiDisclosureAccepted = $state(false);
 
@@ -153,6 +154,8 @@ export class SoloAdventureSessionController {
   activeTurnTask: Promise<void> | null = null;
   switchAttempt = 0;
   launchRequest = 0;
+  cancelledHandoffOpenRequest: number | null = null;
+  pendingResumeCleanup: Promise<void> | null = null;
   launchAbortController: AbortController | null = null;
   pendingOpening: {
     draftKey: string;
@@ -305,7 +308,6 @@ export class SoloAdventureSessionController {
   declare loadMoreSavedAdventures: typeof library.loadMoreSavedAdventures;
   declare exportBackup: typeof library.exportBackup;
   declare dismissMissingSave: typeof library.dismissMissingSave;
-  declare ensureAllSavedAdventuresLoaded: typeof library.ensureAllSavedAdventuresLoaded;
   declare cancelPendingSwitch: typeof gmSwitch.cancelPendingSwitch;
   declare awaitRollMutationIfPending: typeof gmSwitch.awaitRollMutationIfPending;
   declare settleInFlightForSwitch: typeof gmSwitch.settleInFlightForSwitch;

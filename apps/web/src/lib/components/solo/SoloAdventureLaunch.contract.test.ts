@@ -504,4 +504,221 @@ describe("SoloAdventure launch contract (#6112)", () => {
     expect(aborted.generate).not.toHaveBeenCalled();
     expect(aborted.controller.status).toBe("ready");
   });
+
+  it("cancels a slow confirmHandoffResume via dismissHandoff/closeChooser and matches active package saves beyond 100 entries (#6163)", async () => {
+    const shared = makeShared();
+
+    // Seed an active package run first
+    const first = createHarness(shared);
+    first.controller.setAiDisclosureAccepted(true);
+    expect(
+      await first.controller.launchPublishedAdventure("the-last-grind"),
+    ).toBe(true);
+    const targetVaultId = first.controller.session!.vaultId;
+    const targetSessionId = first.controller.session!.id;
+    await first.controller.closeSession();
+
+    // Seed 110 newer unrelated solo vaults so the active package run sits past 100 saves
+    const bulkStore = createHarness(shared);
+    for (let i = 0; i < 110; i += 1) {
+      const vaultId = `vault-bulk-${String(i).padStart(3, "0")}`;
+      const dir = createMemoryDirectory();
+      shared.vaultDirs.set(vaultId, dir);
+      bulkStore.saveStore.registerSoloVault(vaultId);
+    }
+
+    // Re-launching the package still finds the active run via indexed lookup without draining UI pagination
+    const second = createHarness(shared);
+    await second.controller.boot({
+      incomingLaunch: { kind: "published", packageId: "the-last-grind" },
+    });
+    expect(second.controller.handoffPrompt?.match.item.vaultId).toBe(
+      targetVaultId,
+    );
+    expect(second.controller.handoffPrompt?.match.item.entry.id).toBe(
+      targetSessionId,
+    );
+    expect(second.controller.savedAdventures.length).toBeLessThanOrEqual(20);
+
+    // Pausing open during confirmHandoffResume and cancelling via dismissHandoff never opens the session
+    let releaseOpen!: () => void;
+    let openStarted!: () => void;
+    const openReady = new Promise<void>((resolve) => {
+      openStarted = resolve;
+    });
+    const origOpen = second.controller.manager.open.bind(
+      second.controller.manager,
+    );
+    vi.spyOn(second.controller.manager, "open").mockImplementationOnce(
+      async (v, s, isCurrent) => {
+        openStarted();
+        await new Promise<void>((resolve) => {
+          releaseOpen = resolve;
+        });
+        return origOpen(v, s, isCurrent);
+      },
+    );
+
+    const resumePromise = second.controller.confirmHandoffResume();
+    await openReady;
+    expect(second.controller.resumingHandoff).toBe(true);
+    second.controller.dismissHandoff();
+    expect(second.controller.resumingHandoff).toBe(false);
+    expect(second.controller.handoffPrompt).toBeNull();
+    releaseOpen();
+
+    expect(await resumePromise).toBe(false);
+    expect(second.controller.status).toBe("ready");
+    expect(second.controller.session).toBeNull();
+
+    // Cancelling during post-activation loadSourcePackage() also releases manager session & lease
+    const third = createHarness(shared);
+    await third.controller.boot({
+      incomingLaunch: { kind: "published", packageId: "the-last-grind" },
+    });
+    expect(third.controller.handoffPrompt?.match.item.entry.id).toBe(
+      targetSessionId,
+    );
+
+    let releasePkgLoad!: () => void;
+    let pkgLoadStarted!: () => void;
+    const pkgLoadReady = new Promise<void>((resolve) => {
+      pkgLoadStarted = resolve;
+    });
+    const origLoadPkg = third.controller.manager.loadSourcePackage.bind(
+      third.controller.manager,
+    );
+    vi.spyOn(
+      third.controller.manager,
+      "loadSourcePackage",
+    ).mockImplementationOnce(async () => {
+      pkgLoadStarted();
+      await new Promise<void>((resolve) => {
+        releasePkgLoad = resolve;
+      });
+      return origLoadPkg();
+    });
+
+    const lateCancelResume = third.controller.confirmHandoffResume();
+    await pkgLoadReady;
+    // Manager has already activated session and acquired lease here
+    expect(third.controller.manager.session?.id).toBe(targetSessionId);
+    third.controller.dismissHandoff();
+    releasePkgLoad();
+
+    expect(await lateCancelResume).toBe(false);
+    expect(third.controller.status).toBe("ready");
+    expect(third.controller.manager.session).toBeNull();
+
+    // Another tab can immediately acquire write control (lease was released)
+    const otherTab = createHarness(shared);
+    expect(
+      await otherTab.controller.openSession(targetVaultId, targetSessionId),
+    ).toBe(true);
+    expect(otherTab.controller.manager.readOnly).toBe(false);
+    await otherTab.controller.destroy();
+
+    // Cancelling during package load then reopening the SAME session before that load settles keeps the session open
+    const fourth = createHarness(shared);
+    await fourth.controller.boot({
+      incomingLaunch: { kind: "published", packageId: "the-last-grind" },
+    });
+    let releaseFirstPkgLoad!: () => void;
+    let firstPkgLoadStarted!: () => void;
+    const firstPkgLoadReady = new Promise<void>((resolve) => {
+      firstPkgLoadStarted = resolve;
+    });
+    const origLoadPkg4 = fourth.controller.manager.loadSourcePackage.bind(
+      fourth.controller.manager,
+    );
+    vi.spyOn(
+      fourth.controller.manager,
+      "loadSourcePackage",
+    ).mockImplementationOnce(async () => {
+      firstPkgLoadStarted();
+      await new Promise<void>((resolve) => {
+        releaseFirstPkgLoad = resolve;
+      });
+      return origLoadPkg4();
+    });
+
+    const firstResume = fourth.controller.confirmHandoffResume();
+    await firstPkgLoadReady;
+    fourth.controller.dismissHandoff();
+
+    // Immediately reopen the SAME session before the cancelled loadSourcePackage() resolves
+    const reopenOk = await fourth.controller.openSession(
+      targetVaultId,
+      targetSessionId,
+    );
+    expect(reopenOk).toBe(true);
+    expect(fourth.controller.status).toBe("playing");
+    expect(fourth.controller.sourcePackage).not.toBeNull();
+
+    releaseFirstPkgLoad();
+    expect(await firstResume).toBe(false);
+    expect(fourth.controller.status).toBe("playing");
+    expect(fourth.controller.manager.session?.id).toBe(targetSessionId);
+    expect(fourth.controller.manager.readOnly).toBe(false);
+    await fourth.controller.destroy();
+
+    // Reopening the same session while cancelled-resume close() is in flight awaits cleanup and stays open
+    const fifth = createHarness(shared);
+    await fifth.controller.boot({
+      incomingLaunch: { kind: "published", packageId: "the-last-grind" },
+    });
+    let releaseClose!: () => void;
+    let closeStarted!: () => void;
+    const closeReady = new Promise<void>((resolve) => {
+      closeStarted = resolve;
+    });
+    const origClose5 = fifth.controller.manager.close.bind(
+      fifth.controller.manager,
+    );
+    vi.spyOn(fifth.controller.manager, "close").mockImplementationOnce(
+      async () => {
+        closeStarted();
+        await new Promise<void>((resolve) => {
+          releaseClose = resolve;
+        });
+        return origClose5();
+      },
+    );
+    let releasePkg5!: () => void;
+    let pkg5Started!: () => void;
+    const pkg5Ready = new Promise<void>((resolve) => {
+      pkg5Started = resolve;
+    });
+    const origLoadPkg5 = fifth.controller.manager.loadSourcePackage.bind(
+      fifth.controller.manager,
+    );
+    vi.spyOn(
+      fifth.controller.manager,
+      "loadSourcePackage",
+    ).mockImplementationOnce(async () => {
+      pkg5Started();
+      await new Promise<void>((resolve) => {
+        releasePkg5 = resolve;
+      });
+      return origLoadPkg5();
+    });
+
+    const resume5 = fifth.controller.confirmHandoffResume();
+    await pkg5Ready;
+    fifth.controller.dismissHandoff();
+    releasePkg5();
+    await closeReady;
+
+    const reopenDuringClose = fifth.controller.openSession(
+      targetVaultId,
+      targetSessionId,
+    );
+    releaseClose();
+    expect(await resume5).toBe(false);
+    expect(await reopenDuringClose).toBe(true);
+    expect(fifth.controller.status).toBe("playing");
+    expect(fifth.controller.manager.session?.id).toBe(targetSessionId);
+    expect(fifth.controller.manager.readOnly).toBe(false);
+    await fifth.controller.destroy();
+  });
 });

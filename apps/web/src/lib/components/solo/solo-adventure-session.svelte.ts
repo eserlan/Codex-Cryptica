@@ -35,6 +35,7 @@ type PublicSession = Pick<
   | "pendingLaunchConsent"
   | "handoffError"
   | "launchingId"
+  | "resumingHandoff"
   | "cancellingStart"
   | "aiDisclosureAccepted"
   | "session"

@@ -2,6 +2,7 @@ import { type SoloSessionIdentity } from "./solo-adventure-eligibility.js";
 import {
   buildPremiseStarterSeed,
   preparePackageLaunchData,
+  validateIncomingAdventurePackage,
   type SoloLaunchIntent,
 } from "./solo-adventure-launch.js";
 import type { SoloAdventureSessionController } from "./solo-session-runtime.svelte.js";
@@ -20,8 +21,21 @@ export function abortLaunchController(
   this.launchAbortController = null;
 }
 
+function cancelInFlightHandoffResume(
+  controller: SoloAdventureSessionController,
+): void {
+  controller.launchRequest += 1;
+  if (controller.resumingHandoff) {
+    controller.cancelledHandoffOpenRequest = ++controller.openRequest;
+    controller.resumingHandoff = false;
+    if (controller.status === "loading") {
+      controller.status = "ready";
+    }
+  }
+}
+
 export function closeChooser(this: SoloAdventureSessionController): void {
-  this.launchRequest += 1;
+  cancelInFlightHandoffResume(this);
   this.abortLaunchController();
   this.pendingPackageOpening = null;
   this.chooserOpen = false;
@@ -32,6 +46,7 @@ export function closeChooser(this: SoloAdventureSessionController): void {
 }
 
 export function dismissHandoff(this: SoloAdventureSessionController): void {
+  cancelInFlightHandoffResume(this);
   this.handoffPrompt = null;
   this.pendingLaunchConsent = null;
   this.handoffError = null;
@@ -77,18 +92,19 @@ export async function tryResumeSavedLaunch(
   request?: number,
 ): Promise<boolean> {
   if (!identity) return false;
-  const hasMatch = () =>
-    this.savedAdventures.some(
-      (item) =>
-        item.vaultId === identity.vaultId &&
-        item.entry.id === identity.sessionId &&
-        item.entry.loadCondition !== "unreadable",
-    );
-  if (!hasMatch()) {
-    await this.ensureAllSavedAdventuresLoaded();
+  const cachedMatch = this.savedAdventures.some(
+    (item) =>
+      item.vaultId === identity.vaultId &&
+      item.entry.id === identity.sessionId &&
+      item.entry.loadCondition !== "unreadable",
+  );
+  if (!cachedMatch) {
+    const directMatch = await this.saveStore
+      .findSavedAdventureByIdentity(identity)
+      .catch(() => null);
     if (request !== undefined && !this.isOpenCurrent(request)) return false;
+    if (!directMatch) return false;
   }
-  if (!hasMatch()) return false;
   return this.openSession(identity.vaultId, identity.sessionId);
 }
 
@@ -156,17 +172,32 @@ export async function prepareAndLaunchPackage(
     launchToken?: number;
   } = {},
 ): Promise<boolean> {
-  const scanOk = await this.ensureAllSavedAdventuresLoaded();
-  if (this.isLaunchStale(options.request, options.launchToken)) return false;
-  if (!scanOk) {
+  const prevalidated = validateIncomingAdventurePackage(raw);
+  if (!prevalidated.ok) {
+    this.handoffError = prevalidated.error;
+    this.chooserOpen = true;
+    return false;
+  }
+  let indexedMatches;
+  try {
+    indexedMatches = await this.saveStore.findActiveAdventuresByPackageId(
+      prevalidated.pkg.id,
+      {
+        shouldContinue: () =>
+          !this.isLaunchStale(options.request, options.launchToken),
+      },
+    );
+  } catch {
+    if (this.isLaunchStale(options.request, options.launchToken)) return false;
     this.handoffError =
       "Couldn't finish checking your saved adventures. Try again before launching.";
     this.chooserOpen = true;
     return false;
   }
+  if (this.isLaunchStale(options.request, options.launchToken)) return false;
   const prepared = await preparePackageLaunchData(
     raw,
-    this.savedAdventures,
+    indexedMatches,
     source,
     options.ownerToken,
   );
@@ -255,39 +286,90 @@ export async function launchPremiseStarter(
   return this.runStartFlow(seed);
 }
 
+async function cleanupCancelledResume(
+  controller: SoloAdventureSessionController,
+  vaultId: string,
+  sessionId: string,
+): Promise<void> {
+  const ownsCancelledOpen =
+    controller.disposed ||
+    (controller.cancelledHandoffOpenRequest !== null &&
+      controller.openRequest === controller.cancelledHandoffOpenRequest);
+  if (
+    !ownsCancelledOpen ||
+    !controller.matchesOpenedSession(vaultId, sessionId)
+  ) {
+    return;
+  }
+  const cancelledReq = controller.cancelledHandoffOpenRequest;
+  const cleanup = (async () => {
+    await controller.manager.close().catch(() => {});
+    if (
+      controller.disposed ||
+      (cancelledReq !== null && controller.openRequest === cancelledReq)
+    ) {
+      controller.sourcePackage = null;
+      controller.boundVaultId = null;
+      controller.activeSessionKey = null;
+      if (!controller.disposed && controller.status === "playing") {
+        controller.status = "ready";
+      }
+    }
+  })();
+  controller.pendingResumeCleanup = cleanup;
+  try {
+    await cleanup;
+  } finally {
+    if (controller.pendingResumeCleanup === cleanup) {
+      controller.pendingResumeCleanup = null;
+    }
+  }
+}
+
 export async function confirmHandoffResume(
   this: SoloAdventureSessionController,
 ): Promise<boolean> {
-  if (
-    this.disposed ||
-    this.isGuestBlocked() ||
-    this.launchingId ||
-    this.starting ||
-    this.startInFlight
-  ) {
+  if (isHandoffBusy(this)) {
     return false;
   }
   const prompt = this.handoffPrompt;
   if (!prompt) return false;
-  const ok = await this.openSession(
-    prompt.match.item.vaultId,
-    prompt.match.item.entry.id,
-  );
-  if (this.disposed) return false;
-  if (!ok) {
-    this.handoffError =
-      this.loadError ??
-      "Could not open your saved adventure. You can still start a fresh run.";
-    this.chooserOpen = true;
-    return false;
+  const launchToken = ++this.launchRequest;
+  this.cancelledHandoffOpenRequest = null;
+  this.resumingHandoff = true;
+  this.handoffError = null;
+  try {
+    const ok = await this.openSession(
+      prompt.match.item.vaultId,
+      prompt.match.item.entry.id,
+    );
+    if (this.isLaunchStale(undefined, launchToken)) {
+      await cleanupCancelledResume(
+        this,
+        prompt.match.item.vaultId,
+        prompt.match.item.entry.id,
+      );
+      return false;
+    }
+    if (!ok) {
+      this.handoffError =
+        this.loadError ??
+        "Could not open your saved adventure. You can still start a fresh run.";
+      this.chooserOpen = true;
+      return false;
+    }
+    if (prompt.ownerToken) {
+      this.pendingPackages.clearIfOwned(prompt.ownerToken);
+    }
+    this.handoffPrompt = null;
+    this.pendingLaunchConsent = null;
+    this.chooserOpen = false;
+    return true;
+  } finally {
+    if (launchToken === this.launchRequest) {
+      this.resumingHandoff = false;
+    }
   }
-  if (prompt.ownerToken) {
-    this.pendingPackages.clearIfOwned(prompt.ownerToken);
-  }
-  this.handoffPrompt = null;
-  this.pendingLaunchConsent = null;
-  this.chooserOpen = false;
-  return true;
 }
 
 export async function confirmHandoffFresh(
@@ -337,6 +419,7 @@ function isHandoffBusy(controller: SoloAdventureSessionController): boolean {
     controller.disposed ||
     controller.isGuestBlocked() ||
     controller.launchingId ||
+    controller.resumingHandoff ||
     controller.starting ||
     controller.startInFlight,
   );

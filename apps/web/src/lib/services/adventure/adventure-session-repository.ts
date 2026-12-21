@@ -90,6 +90,39 @@ function isSafeSessionId(value: string): boolean {
 
 const MAX_RECAP_SNIPPET_CHARS = 140;
 const MAX_VISIBLE_OPEN_THREADS = 2;
+const VAULT_MUTATION_KEY_PREFIX = "codex_adventure_vault_rev_v1:";
+const processVaultRevisions = new Map<string, string>();
+let vaultRevisionCounter = 0;
+
+function readCrossTabVaultRevision(vaultId: string): string {
+  try {
+    if (typeof globalThis.localStorage !== "undefined") {
+      return (
+        globalThis.localStorage.getItem(
+          `${VAULT_MUTATION_KEY_PREFIX}${vaultId}`,
+        ) ?? ""
+      );
+    }
+  } catch {
+    // Fall back to in-process revision tracking when localStorage is unavailable.
+  }
+  return processVaultRevisions.get(vaultId) ?? "";
+}
+
+function bumpCrossTabVaultRevision(vaultId: string): void {
+  const next = `${Date.now()}:${++vaultRevisionCounter}`;
+  processVaultRevisions.set(vaultId, next);
+  try {
+    if (typeof globalThis.localStorage !== "undefined") {
+      globalThis.localStorage.setItem(
+        `${VAULT_MUTATION_KEY_PREFIX}${vaultId}`,
+        next,
+      );
+    }
+  } catch {
+    // Best-effort cross-tab signal; local cache is already cleared.
+  }
+}
 
 function trimRecapText(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim();
@@ -161,7 +194,7 @@ export class AdventureSessionRepository {
   private readonly writes = new Map<string, Promise<void>>();
   private readonly vaultSummaryCache = new Map<
     string,
-    AdventureArchiveEntry[]
+    { revision: string; entries: AdventureArchiveEntry[] }
   >();
   private rootResolver: AdventureVaultRootResolver;
   private readonly idGenerator: IdGenerator;
@@ -348,9 +381,12 @@ export class AdventureSessionRepository {
     vaultId: string,
     allowCache: boolean,
   ): Promise<AdventureArchiveEntry[] | null> {
+    const currentRevision = readCrossTabVaultRevision(vaultId);
     if (allowCache) {
       const cached = this.vaultSummaryCache.get(vaultId);
-      if (cached) return cached;
+      if (cached && cached.revision === currentRevision) {
+        return cached.entries;
+      }
     }
     let directory: FileSystemDirectoryHandle;
     try {
@@ -360,7 +396,14 @@ export class AdventureSessionRepository {
       return null;
     }
     const entries = await this.readAllEntries(vaultId, directory);
-    this.vaultSummaryCache.set(vaultId, entries);
+    if (readCrossTabVaultRevision(vaultId) === currentRevision) {
+      this.vaultSummaryCache.set(vaultId, {
+        revision: currentRevision,
+        entries,
+      });
+    } else {
+      this.vaultSummaryCache.delete(vaultId);
+    }
     return entries;
   }
 
@@ -489,6 +532,7 @@ export class AdventureSessionRepository {
     try {
       await writable.write(JSON.stringify(session));
       await writable.close();
+      bumpCrossTabVaultRevision(session.vaultId);
       this.invalidateListCache(session.vaultId);
       emitOpfsMutation({
         type: "put",
@@ -709,6 +753,7 @@ export class AdventureSessionRepository {
     try {
       const directory = await this.adventuresDirectory(vaultId);
       await directory.removeEntry(`${sessionId}.json`);
+      bumpCrossTabVaultRevision(vaultId);
       this.invalidateListCache(vaultId);
       emitOpfsMutation({
         type: "delete",

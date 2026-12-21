@@ -140,22 +140,19 @@ export const SOLO_PREMISE_STARTERS: ReadonlyArray<SoloPremiseStarter> = [
   },
 ];
 
-const FORBIDDEN_URL_KEYS = new Set([
-  "payload",
-  "pkg",
-  "package",
-  "apikey",
-  "key",
-  "token",
-  "secret",
-  "credentials",
+const ALLOWED_SOLO_URL_KEYS = new Set([
+  "vault",
+  "session",
+  "launch",
+  "published",
 ]);
-
-const FORBIDDEN_URL_KEY_PATTERN =
-  /(payload|pkg|package|apikey|key|token|secret|password|passwd|auth|cred|bearer)/;
 
 const GENERIC_SAFE_TEASER = "A prepared adventure ready to play in solo mode.";
 const MIN_GM_PHRASE_LEN = 4;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function normalizeBase(base: string): string {
   return base.replace(/\/+$/, "");
@@ -175,11 +172,7 @@ export function parseSoloLaunchIntent(
   params: Pick<URLSearchParams, "get" | "has" | "keys">,
 ): SoloLaunchIntent | null {
   for (const rawKey of params.keys()) {
-    const normalizedKey = rawKey.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (
-      FORBIDDEN_URL_KEYS.has(normalizedKey) ||
-      FORBIDDEN_URL_KEY_PATTERN.test(normalizedKey)
-    ) {
+    if (!ALLOWED_SOLO_URL_KEYS.has(rawKey)) {
       return {
         kind: "invalid",
         reason:
@@ -221,10 +214,24 @@ export function buildSoloPublishedLaunchUrl(
   return `${normalizeBase(base)}/play/solo?published=${encodeURIComponent(packageId)}`;
 }
 
-function pushGmPhrase(raw: unknown, out: Set<string>): void {
+interface PackageGmTermSet {
+  longPhrases: string[];
+  shortTermMatchers: RegExp[];
+}
+
+function pushGmTerm(
+  raw: unknown,
+  longOut: Set<string>,
+  shortOut: Set<string>,
+): void {
   if (typeof raw !== "string") return;
   const norm = raw.trim().toLowerCase();
-  if (norm.length >= MIN_GM_PHRASE_LEN) out.add(norm);
+  if (!norm) return;
+  if (norm.length >= MIN_GM_PHRASE_LEN) {
+    longOut.add(norm);
+  } else {
+    shortOut.add(norm);
+  }
 }
 
 function collectGmPhrasesFromRecords(
@@ -236,61 +243,78 @@ function collectGmPhrasesFromRecords(
     summary?: string;
     text?: string;
   }>,
-  out: Set<string>,
+  longOut: Set<string>,
+  shortOut: Set<string>,
 ): void {
   for (const record of records) {
-    pushGmPhrase(record.gmNotes, out);
+    pushGmTerm(record.gmNotes, longOut, shortOut);
     if (record.visibility !== "player-visible") {
-      pushGmPhrase(record.name, out);
-      pushGmPhrase(record.title, out);
-      pushGmPhrase(record.summary, out);
-      pushGmPhrase(record.text, out);
+      pushGmTerm(record.name, longOut, shortOut);
+      pushGmTerm(record.title, longOut, shortOut);
+      pushGmTerm(record.summary, longOut, shortOut);
+      pushGmTerm(record.text, longOut, shortOut);
     }
   }
 }
 
-function collectPackageGmPhrases(pkg: AdventureJsonV1): string[] {
-  const out = new Set<string>();
+function collectPackageGmTerms(pkg: AdventureJsonV1): PackageGmTermSet {
+  const longOut = new Set<string>();
+  const shortOut = new Set<string>();
   for (const text of adventureJsonGmOnlyText(pkg)) {
-    pushGmPhrase(text, out);
+    pushGmTerm(text, longOut, shortOut);
   }
   for (const secret of pkg.secrets ?? []) {
-    pushGmPhrase(secret.text, out);
+    pushGmTerm(secret.text, longOut, shortOut);
   }
-  collectGmPhrasesFromRecords(pkg.clues ?? [], out);
-  collectGmPhrasesFromRecords(pkg.scenes ?? [], out);
-  collectGmPhrasesFromRecords(pkg.encounters ?? [], out);
-  collectGmPhrasesFromRecords(pkg.actors ?? [], out);
-  return [...out];
+  collectGmPhrasesFromRecords(pkg.locations ?? [], longOut, shortOut);
+  collectGmPhrasesFromRecords(pkg.actors ?? [], longOut, shortOut);
+  collectGmPhrasesFromRecords(pkg.factions ?? [], longOut, shortOut);
+  collectGmPhrasesFromRecords(pkg.scenes ?? [], longOut, shortOut);
+  collectGmPhrasesFromRecords(pkg.encounters ?? [], longOut, shortOut);
+  collectGmPhrasesFromRecords(pkg.clues ?? [], longOut, shortOut);
+  collectGmPhrasesFromRecords(pkg.rumours ?? [], longOut, shortOut);
+  collectGmPhrasesFromRecords(pkg.items ?? [], longOut, shortOut);
+  const shortTermMatchers = [...shortOut].map(
+    (term) =>
+      new RegExp(
+        `(?<![\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`,
+        "iu",
+      ),
+  );
+  return { longPhrases: [...longOut], shortTermMatchers };
 }
 
 function sanitizeCardText(
   candidate: string | undefined,
-  gmPhrases: readonly string[],
+  gmTerms: PackageGmTermSet,
   fallback: string,
 ): string {
   const trimmed = candidate?.trim() ?? "";
   if (!trimmed) return fallback;
   const lower = trimmed.toLowerCase();
-  return gmPhrases.some((phrase) => lower.includes(phrase))
-    ? fallback
-    : trimmed;
+  if (gmTerms.longPhrases.some((phrase) => lower.includes(phrase))) {
+    return fallback;
+  }
+  if (gmTerms.shortTermMatchers.some((pattern) => pattern.test(lower))) {
+    return fallback;
+  }
+  return trimmed;
 }
 
 /** Projects an Adventure JSON v1 package into a strictly spoiler-safe card. */
 export function projectSpoilerSafePackageCard(
   pkg: AdventureJsonV1,
 ): SoloSpoilerSafePackageCard {
-  const gmPhrases = collectPackageGmPhrases(pkg);
-  const title = sanitizeCardText(pkg.title, gmPhrases, "Prepared adventure");
-  const hook = sanitizeCardText(pkg.premise.hook, gmPhrases, "");
-  const background = sanitizeCardText(pkg.premise.background, gmPhrases, "");
+  const gmTerms = collectPackageGmTerms(pkg);
+  const title = sanitizeCardText(pkg.title, gmTerms, "Prepared adventure");
+  const hook = sanitizeCardText(pkg.premise.hook, gmTerms, "");
+  const background = sanitizeCardText(pkg.premise.background, gmTerms, "");
   const teaser = hook || background || GENERIC_SAFE_TEASER;
   const themes = (pkg.premise.theme ?? []).filter((t) =>
-    Boolean(sanitizeCardText(t, gmPhrases, "")),
+    Boolean(sanitizeCardText(t, gmTerms, "")),
   );
   const tone = pkg.premise.tone
-    ? sanitizeCardText(pkg.premise.tone, gmPhrases, "") || undefined
+    ? sanitizeCardText(pkg.premise.tone, gmTerms, "") || undefined
     : undefined;
   const visibleScenes = pkg.scenes.filter(
     (scene) => scene.visibility === "player-visible",
@@ -380,7 +404,7 @@ export async function fetchPublishedAdventurePackage(
   }
   const url = `${normalizeBase(base)}${entry.assetPath}`;
   try {
-    const response = await fetchImpl(url);
+    const response = await fetchImpl(url, { referrerPolicy: "no-referrer" });
     if (!response.ok) {
       return {
         ok: false,

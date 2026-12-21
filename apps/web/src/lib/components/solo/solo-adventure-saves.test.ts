@@ -709,4 +709,205 @@ describe("SoloAdventureSaveStore", () => {
     expect(page2.nextCursor).toBeNull();
     expect(directoryEnumerations).toBe(1);
   });
+
+  it("finds active package matches across all registered solo vaults without UI pagination limits (#6163)", async () => {
+    const storage = createMemoryStorage();
+    const list = vi.fn(async (vaultId: string) => {
+      if (vaultId === "solo-v-000") {
+        return {
+          effectiveActiveId: "sess-target",
+          entries: [
+            {
+              id: "sess-target",
+              title: "Deep Package Run",
+              status: "active" as const,
+              updatedAt: "2026-12-20T04:00:00.000Z",
+              loadCondition: "normal" as const,
+              sourcePackage: {
+                formatVersion: "adventure-json/v1" as const,
+                packageId: "the-last-grind",
+                version: "1.0.0",
+                hash: "a".repeat(64),
+              },
+            },
+          ],
+        };
+      }
+      return { effectiveActiveId: null, entries: [] };
+    });
+    const load = vi.fn(async (vaultId: string, sessionId: string) => ({
+      condition: "normal" as const,
+      session: makeFixture(
+        vaultId,
+        sessionId,
+        "Deep Package Run",
+        "2026-12-20T04:00:00.000Z",
+      ),
+    }));
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository: { list, load },
+      isGuest: () => false,
+    });
+    for (let i = 0; i < 120; i += 1) {
+      store.registerSoloVault(`solo-v-${String(i).padStart(3, "0")}`);
+    }
+
+    const matches =
+      await store.findActiveAdventuresByPackageId("the-last-grind");
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.vaultId).toBe("solo-v-000");
+    expect(matches[0]?.entry.id).toBe("sess-target");
+    expect(list).toHaveBeenCalledWith("solo-v-000", { useCache: true });
+
+    // Cancellation stops scanning immediately instead of probing all remaining vaults
+    list.mockClear();
+    let probes = 0;
+    const aborted = await store.findActiveAdventuresByPackageId(
+      "the-last-grind",
+      {
+        shouldContinue: () => {
+          probes += 1;
+          return probes <= 2;
+        },
+      },
+    );
+    expect(aborted).toEqual([]);
+    expect(list).toHaveBeenCalledTimes(2);
+
+    const direct = await store.findSavedAdventureByIdentity({
+      vaultId: "solo-v-000",
+      sessionId: "sess-target",
+    });
+    expect(direct?.entry.id).toBe("sess-target");
+    expect(
+      await store.findSavedAdventureByIdentity({
+        vaultId: "unrelated-workspace",
+        sessionId: "sess-target",
+      }),
+    ).toBeNull();
+  });
+
+  it("detects cross-tab archived->active reactivation during findActiveAdventuresByPackageId (#6163)", async () => {
+    const storage = createMemoryStorage();
+    const files = new Map<string, string>();
+    const archivedSession = {
+      ...makeFixture(
+        "solo-cross-tab",
+        "sess-reactivated",
+        "Reactivated Run",
+        "2026-12-20T04:00:00.000Z",
+      ),
+      status: "archived" as const,
+      sourcePackage: {
+        formatVersion: "adventure-json/v1" as const,
+        packageId: "the-last-grind",
+        version: "1.0.0",
+        hash: "b".repeat(64),
+      },
+    };
+    files.set("sess-reactivated.json", JSON.stringify(archivedSession));
+    const adventuresDir = {
+      async getFileHandle(name: string, opts?: { create?: boolean }) {
+        if (!files.has(name) && !opts?.create) {
+          throw new DOMException("missing", "NotFoundError");
+        }
+        return {
+          getFile: async () => ({ text: async () => files.get(name) ?? "" }),
+          createWritable: async () => {
+            let next = "";
+            return {
+              write: async (chunk: string) => {
+                next = chunk;
+              },
+              close: async () => {
+                files.set(name, next);
+              },
+              abort: async () => {},
+            };
+          },
+        };
+      },
+      async *entries() {
+        for (const name of files.keys()) yield [name, { kind: "file" }];
+      },
+    };
+    const root = {
+      getDirectoryHandle: async () => ({
+        getDirectoryHandle: async () => adventuresDir,
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    const tabARepo = new AdventureSessionRepository(async () => root);
+    const tabBRepo = new AdventureSessionRepository(async () => root);
+    const store = new SoloAdventureSaveStore({
+      storage,
+      durableIndex: null,
+      repository: tabARepo,
+      isGuest: () => false,
+    });
+    store.registerSoloVault("solo-cross-tab");
+
+    // Populate Tab A's summary cache while the session is archived
+    await store.listSavedAdventures();
+    expect(
+      await store.findActiveAdventuresByPackageId("the-last-grind"),
+    ).toEqual([]);
+
+    // Tab B reactivates the archived session via its own repository instance
+    const reactivatedSave = await tabBRepo.save(archivedSession.revision, {
+      ...archivedSession,
+      status: "active",
+      revision: 1,
+      updatedAt: "2026-12-20T05:00:00.000Z",
+    });
+    expect(reactivatedSave.ok).toBe(true);
+
+    // Tab A's cached lookup automatically invalidates via cross-tab revision bump
+    const reactivated =
+      await store.findActiveAdventuresByPackageId("the-last-grind");
+    expect(reactivated.map((item) => item.entry.id)).toEqual([
+      "sess-reactivated",
+    ]);
+
+    // Also verify a concurrent cross-tab mutation DURING a scan does not poison the cache
+    const archivedAgain = await tabBRepo.save(1, {
+      ...archivedSession,
+      status: "archived",
+      revision: 2,
+      updatedAt: "2026-12-20T06:00:00.000Z",
+    });
+    expect(archivedAgain.ok).toBe(true);
+
+    let reactivatedDuringScan = false;
+    const origGetFileHandle = adventuresDir.getFileHandle.bind(adventuresDir);
+    adventuresDir.getFileHandle = async (name, opts) => {
+      const handle = await origGetFileHandle(name, opts);
+      if (name === "sess-reactivated.json" && !reactivatedDuringScan) {
+        reactivatedDuringScan = true;
+        const raw = await (await handle.getFile()).text();
+        // Tab B reactivates the session while Tab A has already read the archived bytes
+        await tabBRepo.save(2, {
+          ...archivedSession,
+          status: "active",
+          revision: 3,
+          updatedAt: "2026-12-20T07:00:00.000Z",
+        });
+        return {
+          ...handle,
+          getFile: async () => ({ text: async () => raw }),
+        };
+      }
+      return handle;
+    };
+
+    // First scan saw pre-mutation archived bytes, so it must NOT poison cache with post-mutation revision
+    await tabARepo.list("solo-cross-tab");
+    const afterMidScanMutation =
+      await store.findActiveAdventuresByPackageId("the-last-grind");
+    expect(afterMidScanMutation.map((item) => item.entry.id)).toEqual([
+      "sess-reactivated",
+    ]);
+  });
 });
