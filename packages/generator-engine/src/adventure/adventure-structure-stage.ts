@@ -26,6 +26,8 @@ import {
 } from "./adventure-find-target";
 import { repairSkeleton } from "./adventure-skeleton-repair";
 import { runFillStage } from "./adventure-structure-fill";
+import { type AdventurePlan, validateAdventurePlan } from "./adventure-plan";
+import { withFindPerson } from "./adventure-plan-cast";
 import { requiredClimaxRoutes } from "./adventure-shape-fingerprint";
 import {
   type DraftFeedback,
@@ -76,6 +78,8 @@ export interface StructureOutcome {
    * False only when code built the skeleton and no reply could be read.
    */
   premiseText: boolean;
+  /** In fill mode: the whole plan, factions and people, sound as a graph. */
+  plan?: AdventurePlan;
 }
 
 const MAX_ATTEMPTS = 2;
@@ -194,8 +198,17 @@ async function runFilled(
     signal: input.signal,
     onCall: input.onCall,
   });
+  const skeleton = withFindBeat(input, filled.skeleton);
+  const plan = withFindPerson(
+    { ...filled.plan, skeleton },
+    input.profile.npcs.max,
+  );
+  // The find beat only rewords a place, so the plan stays sound; if it ever
+  // did not, the cast falls back to writing its own people.
+  const sound = validateAdventurePlan(plan, input.profile.id).length === 0;
   return {
-    skeleton: withFindBeat(input, filled.skeleton),
+    skeleton,
+    ...(sound ? { plan } : {}),
     source: filled.hasModelWording ? "filled" : "built",
     validBeforeRepair: filled.validBeforeRepair,
     repairs: [],
