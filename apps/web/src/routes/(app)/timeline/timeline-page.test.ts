@@ -163,6 +163,18 @@ describe("timeline/+page", () => {
     expect(screen.queryByTestId("timeline-empty-cta")).toBeNull();
   });
 
+  it("announces whether the year picker dialog is open", async () => {
+    timelineStoreMock.filteredCalendarEntries = [{ entityId: "evt-1" }];
+    render(TimelinePage);
+
+    const trigger = screen.getByRole("button", { name: "Month 3, 1024" });
+    expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    await fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("omits the create CTA in guest mode while keeping Clear filters when filtered", async () => {
     sessionModeStoreMock.isGuestMode = true;
     const { unmount } = render(TimelinePage);
