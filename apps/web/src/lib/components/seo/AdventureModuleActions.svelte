@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { dev } from "$app/env";
+  import { basePath } from "#lib/utils/base-path.js";
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
   import type { AdventureExportCompileResult } from "#lib/services/adventure/compiled-adventure-package.js";
   import type { TextDownloader } from "#lib/services/adventure/compiled-adventure-package.js";
@@ -39,6 +40,11 @@
       dev
         ? window.location.assign(resolve("/(app)/adventure"))
         : goto(resolve("/(app)/adventure")),
+    onNavigateSolo = () => {
+      const normalized = basePath().replace(/\/+$/, "");
+      const url = `${normalized}/play/solo?launch=pending`;
+      return dev ? window.location.assign(url) : goto(url);
+    },
   }: {
     output: GeneratorOutput;
     slug: string;
@@ -59,9 +65,10 @@
     onClearOwnedPending?: (ownerToken: string) => void | Promise<void>;
     onUnregisterServiceWorkers?: () => Promise<void>;
     onNavigate?: () => unknown;
+    onNavigateSolo?: () => unknown;
   } = $props();
 
-  let busy = $state<"export" | "play" | null>(null);
+  let busy = $state<"export" | "play" | "solo" | null>(null);
   let errorMessage = $state<string | null>(null);
   let statusMessage = $state<string | null>(null);
   let actionRun = 0;
@@ -152,7 +159,7 @@
   }
 
   async function runCompiledAction(
-    mode: "export" | "play",
+    mode: "export" | "play" | "solo",
     fallbackError: string,
     execute: (
       compiled: Extract<Awaited<ReturnType<typeof onCompile>>, { ok: true }>,
@@ -205,35 +212,51 @@
     );
   }
 
+  function handleStagedNavigation(
+    mode: "play" | "solo",
+    navigateFn: () => unknown,
+    fallbackError: string,
+  ): Promise<void> {
+    return runCompiledAction(mode, fallbackError, async (compiled, origin) => {
+      activePlayOrigin = origin;
+      const staged = await stageForOrigin(compiled.package, origin);
+      if (isStale(origin)) {
+        if (staged.ok) await cleanupOwnedPending(origin.ownerToken);
+        return;
+      }
+      if (!staged.ok) {
+        errorMessage = staged.error;
+        return;
+      }
+      await cleanupServiceWorkersBestEffort();
+      if (isStale(origin)) {
+        await cleanupOwnedPending(origin.ownerToken);
+        return;
+      }
+      origin.handedOff = true;
+      try {
+        await navigateFn();
+      } catch (cause) {
+        origin.handedOff = false;
+        await cleanupOwnedPending(origin.ownerToken);
+        throw cause;
+      }
+    });
+  }
+
   function handleSaveAndPlay(): Promise<void> {
-    return runCompiledAction(
+    return handleStagedNavigation(
       "play",
+      onNavigate,
       "Could not open Adventure Mode right now. Try Export .v1.json instead.",
-      async (compiled, origin) => {
-        activePlayOrigin = origin;
-        const staged = await stageForOrigin(compiled.package, origin);
-        if (isStale(origin)) {
-          if (staged.ok) await cleanupOwnedPending(origin.ownerToken);
-          return;
-        }
-        if (!staged.ok) {
-          errorMessage = staged.error;
-          return;
-        }
-        await cleanupServiceWorkersBestEffort();
-        if (isStale(origin)) {
-          await cleanupOwnedPending(origin.ownerToken);
-          return;
-        }
-        origin.handedOff = true;
-        try {
-          await onNavigate();
-        } catch (cause) {
-          origin.handedOff = false;
-          await cleanupOwnedPending(origin.ownerToken);
-          throw cause;
-        }
-      },
+    );
+  }
+
+  function handlePlayInSolo(): Promise<void> {
+    return handleStagedNavigation(
+      "solo",
+      onNavigateSolo,
+      "Could not open Solo Adventure Mode right now. Try Export .v1.json instead.",
     );
   }
 </script>
@@ -271,6 +294,22 @@
             : "icon-[lucide--download] h-4 w-4"}
         ></span>
         {busy === "export" ? "Compiling…" : "Export .v1.json"}
+      </button>
+      <button
+        type="button"
+        class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-theme-text/75 bg-theme-bg px-3.5 py-2 text-xs font-semibold text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
+        data-testid="play-adventure-solo"
+        aria-busy={busy === "solo"}
+        disabled={busy !== null}
+        onclick={() => void handlePlayInSolo()}
+      >
+        <span
+          aria-hidden="true"
+          class={busy === "solo"
+            ? "icon-[lucide--loader-2] h-4 w-4 animate-spin"
+            : "icon-[lucide--book-open-text] h-4 w-4"}
+        ></span>
+        {busy === "solo" ? "Preparing…" : "Play this adventure"}
       </button>
       <button
         type="button"

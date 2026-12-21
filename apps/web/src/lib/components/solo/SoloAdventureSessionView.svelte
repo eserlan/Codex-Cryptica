@@ -431,6 +431,39 @@
         />
       {/if}
 
+      {#if manager.phase === "package-unavailable"}
+        <section
+          role="alert"
+          data-testid="solo-package-unavailable"
+          class="space-y-3 rounded-xl border border-theme-danger bg-theme-surface p-4 text-sm text-theme-text"
+        >
+          <p class="font-semibold">
+            This adventure's package is missing or changed on this device.
+          </p>
+          <p>
+            Your story history is preserved read-only. Re-check storage or
+            return to your solo library to start another adventure.
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+              data-testid="solo-package-recheck"
+              onclick={() => void controller.retryPackageCheck()}
+            >
+              Check again
+            </button>
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center rounded-md border border-theme-text/75 bg-theme-bg px-3 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+              onclick={() => void controller.closeSession()}
+            >
+              Return to solo library
+            </button>
+          </div>
+        </section>
+      {/if}
+
       <SoloAdventureCompletionPanel
         {controller}
         {completion}

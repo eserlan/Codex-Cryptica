@@ -189,6 +189,7 @@ describe("(solo)/play/solo route", () => {
       "/codex/play",
     );
     expect(screen.getByTestId("solo-action-start-new")).toBeTruthy();
+    expect(screen.getByTestId("solo-action-choose-adventure")).toBeTruthy();
     expect(screen.getByTestId("solo-action-surprise-me")).toBeTruthy();
     expect(screen.queryByTestId("solo-adventure-empty")).toBeNull();
   });

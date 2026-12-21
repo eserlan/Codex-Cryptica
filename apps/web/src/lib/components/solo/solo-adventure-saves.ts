@@ -39,6 +39,7 @@ interface SoloSaveIndex {
   vaultIds: string[];
   lastPlayed: { vaultId: string; sessionId: string; updatedAt?: string } | null;
   pendingVault: { key: string; vaultId: string } | null;
+  launchedTokens?: Record<string, SoloSessionIdentity>;
 }
 
 export interface SoloSavedAdventureItem {
@@ -223,6 +224,24 @@ function normalizeLastPlayed(raw: unknown): SoloSaveIndex["lastPlayed"] {
   };
 }
 
+const MAX_LAUNCHED_TOKENS = 10;
+
+function normalizeLaunchedTokens(
+  raw: unknown,
+): Record<string, SoloSessionIdentity> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const entries: Array<[string, SoloSessionIdentity]> = [];
+  for (const [token, value] of Object.entries(raw)) {
+    if (!isSafeId(token) || !value || typeof value !== "object") continue;
+    const rec = value as { vaultId?: unknown; sessionId?: unknown };
+    if (isSafeId(rec.vaultId) && isSafeId(rec.sessionId)) {
+      entries.push([token, { vaultId: rec.vaultId, sessionId: rec.sessionId }]);
+    }
+  }
+  if (entries.length === 0) return undefined;
+  return Object.fromEntries(entries.slice(-MAX_LAUNCHED_TOKENS));
+}
+
 function normalizePendingVault(raw: unknown): SoloSaveIndex["pendingVault"] {
   if (!raw || typeof raw !== "object") return null;
   const rec = raw as { key?: unknown; vaultId?: unknown };
@@ -264,11 +283,13 @@ function parseIndexJson(raw: string | null): SoloSaveIndex {
       rawLastPlayed && vaultIds.includes(rawLastPlayed.vaultId)
         ? rawLastPlayed
         : null;
+    const launchedTokens = normalizeLaunchedTokens(parsed.launchedTokens);
     return {
       version: 1,
       vaultIds,
       lastPlayed,
       pendingVault: normalizePendingVault(parsed.pendingVault),
+      ...(launchedTokens ? { launchedTokens } : {}),
     };
   } catch {
     return emptyIndex();
@@ -302,6 +323,10 @@ function mergeIndexes(
       vaultIds.push(id);
     }
   }
+  const mergedTokens = Object.entries({
+    ...(durable.launchedTokens ?? {}),
+    ...(primary.launchedTokens ?? {}),
+  }).slice(-MAX_LAUNCHED_TOKENS);
   return {
     version: 1,
     vaultIds,
@@ -311,6 +336,9 @@ function mergeIndexes(
       vaultIds,
     ),
     pendingVault: primary.pendingVault ?? durable.pendingVault,
+    ...(mergedTokens.length > 0
+      ? { launchedTokens: Object.fromEntries(mergedTokens) }
+      : {}),
   };
 }
 
@@ -610,6 +638,39 @@ export class SoloAdventureSaveStore {
     updatedAt?: string,
   ): void {
     this.recordSessionOpened(vaultId, sessionId, updatedAt);
+  }
+
+  getLaunchedTokenSession(ownerToken: string): SoloSessionIdentity | null {
+    if (!isSafeId(ownerToken)) return null;
+    return this.readIndex().launchedTokens?.[ownerToken] ?? null;
+  }
+
+  getLastLaunchedTokenSession(): SoloSessionIdentity | null {
+    const entries = Object.values(this.readIndex().launchedTokens ?? {});
+    return entries.at(-1) ?? null;
+  }
+
+  recordLaunchedToken(ownerToken: string, identity: SoloSessionIdentity): void {
+    if (
+      this.isGuest() ||
+      !isSafeId(ownerToken) ||
+      !isSafeId(identity.vaultId) ||
+      !isSafeId(identity.sessionId)
+    ) {
+      return;
+    }
+    const index = this.readIndex();
+    const nextEntries = Object.entries({
+      ...(index.launchedTokens ?? {}),
+      [ownerToken]: {
+        vaultId: identity.vaultId,
+        sessionId: identity.sessionId,
+      },
+    }).slice(-MAX_LAUNCHED_TOKENS);
+    this.writeIndexBestEffort({
+      ...index,
+      launchedTokens: Object.fromEntries(nextEntries),
+    });
   }
 
   clearMissingLastPlayed(identity: SoloSessionIdentity): void {

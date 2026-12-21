@@ -23,6 +23,9 @@
     showStartForm = false,
     startView,
     onCloseStartForm,
+    showChooser = false,
+    chooserView,
+    onCloseChooser,
     onExitSession,
   }: {
     status?: SoloAdventureShellStatus;
@@ -39,12 +42,36 @@
     showStartForm?: boolean;
     startView?: Snippet;
     onCloseStartForm?: () => void;
+    showChooser?: boolean;
+    chooserView?: Snippet;
+    onCloseChooser?: () => void;
     onExitSession?: () => void | Promise<void>;
   } = $props();
 
   let exiting = $state(false);
   let exitError = $state<string | null>(null);
   let mainElement = $state<HTMLElement>();
+  let wasChooserOpen = false;
+
+  $effect(() => {
+    const open = showChooser && Boolean(chooserView);
+    if (open && !wasChooserOpen) {
+      wasChooserOpen = true;
+      void tick().then(() => mainElement?.focus({ preventScroll: true }));
+    } else if (!open && wasChooserOpen) {
+      wasChooserOpen = false;
+      void tick().then(() => {
+        const trigger = mainElement?.querySelector<HTMLElement>(
+          '[data-testid="solo-action-choose-adventure"]',
+        );
+        if (trigger) {
+          trigger.focus();
+        } else {
+          mainElement?.focus({ preventScroll: true });
+        }
+      });
+    }
+  });
 
   const actions = $derived(deriveSoloLibraryActions(capabilities));
 
@@ -306,16 +333,22 @@
   </main>
 {/snippet}
 
-{#snippet startShell()}
+{#snippet subpageShell(
+  heading: string,
+  headerTestId: string,
+  backTestId: string,
+  onBack: (() => void) | undefined,
+  body: Snippet,
+)}
   <header
     class="flex shrink-0 items-center gap-3 border-b border-theme-border bg-theme-surface px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:px-4"
-    data-testid="solo-start-header"
+    data-testid={headerTestId}
   >
     <button
       type="button"
       class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-3 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-      data-testid="solo-start-back"
-      onclick={() => onCloseStartForm?.()}
+      data-testid={backTestId}
+      onclick={() => onBack?.()}
     >
       <span
         aria-hidden="true"
@@ -326,7 +359,7 @@
     <h1
       class="font-header min-w-0 flex-1 truncate text-base font-bold text-theme-text sm:text-lg"
     >
-      Start a new adventure
+      {heading}
     </h1>
   </header>
   <main
@@ -335,7 +368,7 @@
     bind:this={mainElement}
     class="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-6 focus:outline-none sm:py-10"
   >
-    {@render startView?.()}
+    {@render body()}
   </main>
 {/snippet}
 
@@ -344,7 +377,21 @@
 {:else if status === "playing"}
   {@render activeShell()}
 {:else if showStartForm && startView}
-  {@render startShell()}
+  {@render subpageShell(
+    "Start a new adventure",
+    "solo-start-header",
+    "solo-start-back",
+    onCloseStartForm,
+    startView,
+  )}
+{:else if showChooser && chooserView}
+  {@render subpageShell(
+    "Choose an adventure",
+    "solo-chooser-header",
+    "solo-chooser-back",
+    onCloseChooser,
+    chooserView,
+  )}
 {:else}
   {@render libraryHeader()}
   {@render libraryBody()}
