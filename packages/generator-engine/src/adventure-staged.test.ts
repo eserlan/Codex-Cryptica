@@ -2575,6 +2575,9 @@ describe("structure before prose (#6099)", () => {
     expect(travelCostLabel(1, "hours")).toBe("1 hour");
     expect(travelCostLabel(1, "bells")).toBe("1 bell");
     expect(travelCostLabel(2, "watches")).toBe("2 watches");
+    expect(travelCostLabel(0.5, "days")).toBe("half a day");
+    expect(travelCostLabel(0.5, "hours")).toBe("half an hour");
+    expect(travelCostLabel(1.5, "days")).toBe("1.5 days");
   });
 
   it("keeps the skeleton's links and travel costs on the Adventure Canvas", async () => {

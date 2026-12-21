@@ -28,10 +28,52 @@ import {
 import type { AdventureScaleProfile } from "./adventure-scale";
 import { SKELETON_SHAPES, SKELETON_SHAPE_IDS } from "./adventure-shapes";
 import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
-import { locationNodes } from "./adventure-skeleton-graph";
+import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
+import { CLOCK_FIT } from "./adventure-skeleton-quality";
 import { travelCostLabel } from "./adventure-scenario-graph";
 
 const PLAN_LETTERS = ["A", "B", "C"] as const;
+
+export interface PlanClock {
+  length: number;
+  unit: string;
+}
+
+/**
+ * Put a plan on the situation's own clock (#6147): scale the travel costs so
+ * the shortest route takes about {@link CLOCK_FIT.target} of it, in half-unit
+ * steps. Without this, a code-built clock of "14 days" sits beside a deadline
+ * of "three dawns". Returns undefined when the scaled plan fails its checks,
+ * so the caller keeps the code-built clock.
+ */
+export function fitPlanToClock(
+  s: Skeleton,
+  clock: PlanClock,
+  profile: AdventureScaleProfile,
+): Skeleton | undefined {
+  const route = shortestRouteCost(s);
+  if (!route) return undefined;
+  const factor = (clock.length * CLOCK_FIT.target) / route;
+  const fitted: Skeleton = {
+    ...s,
+    clock: { length: clock.length, unit: clock.unit },
+    links: s.links.map((l) => ({
+      ...l,
+      cost: Math.max(0.5, Math.round((l.cost ?? 1) * factor * 2) / 2),
+    })),
+  };
+  return validateSkeleton(fitted, profile).length === 0 ? fitted : undefined;
+}
+
+/** The reply's clock, when it gives a positive length and a unit. */
+function readClock(v: unknown): PlanClock | undefined {
+  const c = record(v);
+  const length = typeof c.length === "number" ? c.length : Number.NaN;
+  const unit = text(c.unit);
+  return Number.isFinite(length) && length > 0 && unit
+    ? { length, unit }
+    : undefined;
+}
 const MAX_ATTEMPTS = 2;
 
 /** Three whole plans with different shapes, in seeded order. */
@@ -127,9 +169,10 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. The threat is the power behind the hidden truth; the patron wants the party to succeed; a rival wants the same prize for itself.
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
 - "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. Otherwise "".
+- "clock": if the situation states a deadline as a count ("before the sixth bell", "within three days", "three dawns"), that count and unit: { "length": 6, "unit": "bells" }. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, null, and the plan's clock is kept.
 
 Return ONLY a JSON object:
-{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "" }`;
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null }`;
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -145,6 +188,8 @@ interface FillRead {
   problems: string[];
   hasModelWording: boolean;
   hasPremiseWording: boolean;
+  /** The situation's deadline as the reply gave it, for {@link fitPlanToClock}. */
+  clock?: PlanClock;
 }
 
 /** Put the reply's words on its chosen plan, and list what is missing. */
@@ -224,12 +269,14 @@ export function readFill(
       text(factions[f.id]) ? { ...f, brief: text(factions[f.id]) } : f,
     ),
   };
+  const clock = readClock(json.clock);
   return {
     plan: wordedPlan,
     skeleton: worded,
     problems,
     hasModelWording,
     hasPremiseWording,
+    ...(clock ? { clock } : {}),
   };
 }
 
@@ -260,10 +307,16 @@ export interface FillOutcome {
   retried: boolean;
 }
 
-function isUsableFill(read: FillRead, profile: AdventureScaleProfile): boolean {
-  return (
-    !!read.skeleton && validateSkeleton(read.skeleton, profile).length === 0
-  );
+/** The read plan, on the situation's clock when it fits, if it passes its checks. */
+function usablePlan(
+  read: FillRead,
+  profile: AdventureScaleProfile,
+): AdventurePlan | undefined {
+  if (!read.plan || validateSkeleton(read.plan.skeleton, profile).length > 0)
+    return undefined;
+  const fitted =
+    read.clock && fitPlanToClock(read.plan.skeleton, read.clock, profile);
+  return fitted ? { ...read.plan, skeleton: fitted } : read.plan;
 }
 
 async function requestFillReply(
@@ -317,7 +370,7 @@ export async function runFillStage(
     const reply = await requestFillReply(input, message, feedback, attempt);
     const read = readFill(reply, candidates);
     // Words never change links, but keep the code wording if they would fail.
-    const usable = isUsableFill(read, profile) ? read.plan : undefined;
+    const usable = usablePlan(read, profile);
     const complete = !!usable && read.problems.length === 0;
     if (attempt === 0) {
       validBeforeRepair = complete;
