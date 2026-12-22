@@ -402,6 +402,38 @@ describe("solo-session-adapters artwork catalogue wiring", () => {
 
     await disabled.controller.closeSession();
     await disabled.controller.destroy();
+
+    // Non-empty cached catalogue while adventureArtwork flag is disabled
+    vi.restoreAllMocks();
+    mockArtworkState(false, true);
+    vi.spyOn(defaultArtworkCatalogue, "peek").mockReturnValue([
+      makeAsset("forest-cached-disabled", "forest"),
+    ]);
+    const cachedDisabledGet = vi.spyOn(defaultArtworkCatalogue, "get");
+
+    const cachedDisabled = await createSoloHarness();
+    expect(
+      await cachedDisabled.controller.openSession("vault-solo", "sess-solo"),
+    ).toBe(true);
+    await cachedDisabled.controller.submitPlayAction("Inspect the ridge");
+
+    expect(cachedDisabledGet).not.toHaveBeenCalled();
+    expect(cachedDisabled.controller.lastSaveError).toBeNull();
+    expect(cachedDisabled.controller.recovery).toBeNull();
+    expect(cachedDisabled.controller.session?.revision).toBe(2);
+    expect(cachedDisabled.controller.session?.turns).toHaveLength(1);
+    expect(cachedDisabled.controller.session?.artwork).toBeUndefined();
+    const cachedDisabledReloaded = await cachedDisabled.repository.load(
+      "vault-solo",
+      "sess-solo",
+    );
+    expect(cachedDisabledReloaded.condition).toBe("normal");
+    if (cachedDisabledReloaded.condition !== "normal")
+      throw new Error("Expected normal load");
+    expect(cachedDisabledReloaded.session.artwork).toBeUndefined();
+
+    await cachedDisabled.controller.closeSession();
+    await cachedDisabled.controller.destroy();
   });
 
   it("skips warming when artwork is disabled or catalogue is already loaded", async () => {

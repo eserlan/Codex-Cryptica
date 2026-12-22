@@ -69,12 +69,32 @@ describe("adventure dependency defaults", () => {
 
   it("resolves artwork catalogue synchronously when peeked or disabled, and bounds cold waits", async () => {
     const asset = { id: "forest-1" } as any;
+    const peekedGet = vi.fn();
     const peeked = createDefaultArtworkCatalogueResolver({
-      catalogue: { peek: () => [asset], get: vi.fn() },
-      isFlagEnabled: () => false,
-      isArtworkEnabled: () => false,
+      catalogue: { peek: () => [asset], get: peekedGet },
+      isFlagEnabled: () => true,
+      isArtworkEnabled: () => true,
     });
     expect(peeked()).toEqual([asset]);
+    expect(peekedGet).not.toHaveBeenCalled();
+
+    const cachedFlagOffGet = vi.fn();
+    const cachedFlagOff = createDefaultArtworkCatalogueResolver({
+      catalogue: { peek: () => [asset], get: cachedFlagOffGet },
+      isFlagEnabled: () => false,
+      isArtworkEnabled: () => true,
+    });
+    expect(cachedFlagOff()).toEqual([]);
+    expect(cachedFlagOffGet).not.toHaveBeenCalled();
+
+    const cachedPrefOffGet = vi.fn();
+    const cachedPrefOff = createDefaultArtworkCatalogueResolver({
+      catalogue: { peek: () => [asset], get: cachedPrefOffGet },
+      isFlagEnabled: () => true,
+      isArtworkEnabled: () => false,
+    });
+    expect(cachedPrefOff()).toEqual([]);
+    expect(cachedPrefOffGet).not.toHaveBeenCalled();
 
     const disabledGet = vi.fn();
     const disabled = createDefaultArtworkCatalogueResolver({
