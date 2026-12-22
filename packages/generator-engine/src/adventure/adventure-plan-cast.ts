@@ -15,7 +15,7 @@ import {
   objectiveNeedsFind,
 } from "./adventure-find-target";
 import { entryNode, locationNodes } from "./adventure-skeleton-graph";
-import { npcHolderName } from "./adventure-staged-route-hints";
+import { isPartyName, npcHolderName } from "./adventure-staged-route-hints";
 import { namesBySlot } from "./adventure-structure-slots";
 import type {
   AdventurePlan,
@@ -156,6 +156,23 @@ function replaceOrAppendNpc(
 function personName(value: unknown): string {
   const name = npcHolderName(text(value));
   return name.length <= MAX_NAME_CHARS ? name : "";
+}
+
+/**
+ * Why a situation's villain cannot be used, when {@link personName} would drop
+ * it unsaid. "" and "none" are real answers: a flood has no name to give.
+ */
+export function villainProblem(villain: unknown): string | undefined {
+  const name = text(villain);
+  if (
+    typeof villain !== "string" ||
+    (villain !== "" && !name) ||
+    isPartyName(name)
+  )
+    return 'include "villain": the name of the person who leads the threat, or "" when no person leads it';
+  return npcHolderName(name).length > MAX_NAME_CHARS
+    ? `"villain" must be a name only, at most ${MAX_NAME_CHARS} characters, with no description`
+    : undefined;
 }
 
 /** The people the objective hangs on, as the situation named them. */

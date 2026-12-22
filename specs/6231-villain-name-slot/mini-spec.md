@@ -22,7 +22,8 @@ The situation stage names the villain, and the plan puts that name on the antago
 ### Acceptance Criteria
 
 - [x] A situation without a `villain` field gets one soft problem that says what to write. So does one where it is `null`, a number, a list or an object.
-- [x] `villain: ""` gets no problem, because a flood, beast or machine has no name to give.
+- [x] A `villain` that is blank, over 60 characters or the players' party gets one soft problem, because the plan would silently drop it.
+- [x] `villain: ""` or "none" gets no problem, because a flood, beast or machine has no name to give.
 - [x] A named villain gets no problem.
 - [x] A planned name on another slot gets a soft problem naming the person, the slot it is on and the slot it belongs on.
 - [x] A planned name on its own slot passes, with or without a title ("Sheriff Orson Venn" for "Orson Venn").
@@ -36,8 +37,8 @@ The situation stage names the villain, and the plan puts that name on the antago
 ### Architecture & Touchpoints
 
 - **Affected Files** (in `packages/generator-engine/src/` unless a full path is given):
-  - `adventure/adventure-staged-checks.ts`: `checkSituation` adds a soft problem when `typeof d.villain !== "string"`.
-  - `adventure/adventure-plan-cast.ts`: a small helper finds misplaced planned names, and `checkCastPeople` includes its results. The signature does not change.
+  - `adventure/adventure-staged-checks.ts`: `checkSituation` adds the soft problem from `villainProblem`.
+  - `adventure/adventure-plan-cast.ts`: `villainProblem` sits beside `personName`, so both use the same length limit. A small helper finds misplaced planned names, and `checkCastPeople` includes its results. The signature does not change.
   - `adventure/adventure-plan-cast.test.ts` and `adventure-staged.test.ts`: tests and fixtures. The shared `SITUATION` fixture has no `villain`.
   - Possibly fixtures in `adventure-consistency.test.ts`, `campaign-generator-service.test.ts` and `apps/web/src/lib/services/seo/generator-engine-modules.test.ts`, if they reach the staged route (Task 4).
 - **Data Contracts & State Flow**:
@@ -48,6 +49,7 @@ The situation stage names the villain, and the plan puts that name on the antago
 ### Problem text
 
 - `include "villain": the name of the person who leads the threat, or "" when no person leads it`
+- `"villain" must be a name only, at most 60 characters, with no description`
 - `"Orson Venn" is the antagonist and belongs on person slot p1, not p3; give p3 another name`
 
 The role text comes from `PART_TEXT` for a key person and `ROLE_TEXT` for anyone else, as in `planPeopleText`.

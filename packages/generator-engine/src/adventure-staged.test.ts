@@ -3630,6 +3630,8 @@ describe("the villain's name reaches the right person (#6231)", () => {
     ["a number", { ...SITUATION, villain: 7 }],
     ["a list", { ...SITUATION, villain: ["Oren Pell"] }],
     ["an object", { ...SITUATION, villain: { name: "Oren Pell" } }],
+    ["blank", { ...SITUATION, villain: "  " }],
+    ["the players' party", { ...SITUATION, villain: "the party" }],
   ])("asks for the villain when it is %s", (_label, situation) => {
     expect(checkSituation(situation, OPTIONS, [])).toEqual({
       hard: [],
@@ -3637,7 +3639,23 @@ describe("the villain's name reaches the right person (#6231)", () => {
     });
   });
 
-  it.each(["", "Oren Pell"])("accepts the villain %j", (villain) => {
+  it("asks for the name alone when the villain is too long to be one", () => {
+    const villain = `Oren Pell, ${"x".repeat(50)}`;
+    expect(checkSituation({ ...SITUATION, villain }, OPTIONS, [])).toEqual({
+      hard: [],
+      soft: [
+        '"villain" must be a name only, at most 60 characters, with no description',
+      ],
+    });
+  });
+
+  it.each([
+    "",
+    "None; the river itself",
+    "Oren Pell",
+    " Oren Pell ",
+    "O".repeat(60),
+  ])("accepts the villain %j", (villain) => {
     expect(checkSituation({ ...SITUATION, villain }, OPTIONS, []).soft).toEqual(
       [],
     );

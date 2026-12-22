@@ -30,6 +30,7 @@ import {
 } from "./adventure-scenario-graph";
 import { descriptivePlaceProblems } from "./adventure-writing-rules";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
+import { villainProblem } from "./adventure-plan-cast";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
   type LabelledText,
@@ -129,12 +130,8 @@ export function checkSituation(
     soft.push(`include ${softMissing.join(", ")} for stronger table craft`);
   }
 
-  // "" is a real answer: a flood or a machine has no name to give.
-  if (typeof d.villain !== "string") {
-    soft.push(
-      'include "villain": the name of the person who leads the threat, or "" when no person leads it',
-    );
-  }
+  const villain = villainProblem(d.villain);
+  if (villain) soft.push(villain);
 
   const assets = assetsOf(d);
   assets.forEach((a, i) => {
