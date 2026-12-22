@@ -130,7 +130,7 @@ describe("feature flags worker endpoint (/api/flags)", () => {
       new Request("https://oracle-proxy.test/api/flags"),
       makeEnv({
         FEATURE_FLAGS: {
-          get: async () => JSON.stringify({ adventureArtwork: "true" }),
+          get: async () => JSON.stringify({ adventureArtwork: "false" }),
         },
       }),
     );
@@ -138,7 +138,7 @@ describe("feature flags worker endpoint (/api/flags)", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       env: "prod",
-      flags: { ...DEFAULT_FEATURE_FLAGS, adventureArtwork: false },
+      flags: { ...DEFAULT_FEATURE_FLAGS, adventureArtwork: true },
       source: "kv",
     });
   });
