@@ -1,5 +1,8 @@
 import {
+  isArtworkCue,
   isKnownArtworkCue,
+  lookupArtworkAlias,
+  NON_CUE_META_LABELS,
   normalizeArtworkCue,
   normalizeKnownArtworkCue,
 } from "./cues";
@@ -158,14 +161,17 @@ function resolveGeneratorCue(
   raw: string,
   allowSpaceToKebab: boolean,
 ): string | undefined {
-  const direct = normalizeArtworkCue(raw);
-  if (direct) return direct;
-  if (!allowSpaceToKebab) return undefined;
   const trimmed = raw.trim();
-  if (!/^[a-zA-Z0-9-]+(?:\s+[a-zA-Z0-9-]+)*$/.test(trimmed)) {
-    return undefined;
+  if (!trimmed) return undefined;
+  if (!allowSpaceToKebab && /\s/.test(trimmed)) {
+    const aliased = lookupArtworkAlias(trimmed);
+    if (aliased === undefined) return undefined;
+    const target = aliased.trim().toLowerCase();
+    return isArtworkCue(target) && !NON_CUE_META_LABELS.has(target)
+      ? target
+      : undefined;
   }
-  return normalizeArtworkCue(trimmed.toLowerCase().replace(/\s+/g, "-"));
+  return normalizeArtworkCue(trimmed);
 }
 
 function isBlockedVisualCue(
