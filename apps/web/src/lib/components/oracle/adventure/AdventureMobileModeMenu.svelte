@@ -184,7 +184,7 @@
           ></span>
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold">Play</span>
-            <span class="block text-xs text-theme-text/85">
+            <span class="block text-xs text-theme-text">
               Act in character
             </span>
           </span>
@@ -210,7 +210,7 @@
           ></span>
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold">Ask GM</span>
-            <span class="block text-xs text-theme-text/85">
+            <span class="block text-xs text-theme-text">
               Out of character · no turn elapsed
             </span>
           </span>
