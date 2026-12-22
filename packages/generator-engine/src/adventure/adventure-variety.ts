@@ -5,7 +5,13 @@
  */
 
 import { forAdventureGenreTables } from "../public-adventure-constants";
+import { statesDeadline } from "../campaign-context";
 import { pickFrom, pickRandomItems, type Rng } from "../random-utils";
+import {
+  type ToneEffect,
+  clocksFor,
+  toneEffect,
+} from "./adventure-variety-tables";
 
 /** How many initials an adventure's names are steered towards. */
 export const NAME_INITIAL_COUNT = 5;
@@ -14,19 +20,30 @@ const NAME_INITIALS = [..."ABCDEFGHIJKLMNOPRSTUVWYZ"];
 export interface AdventureVariety {
   /** The story angle; absent when the user's own situation is the story. */
   angle?: string;
+  /** What the tone does to the plot; absent for a tone we cannot place. */
+  tone?: ToneEffect;
+  /** What a clock would count; absent when the situation states a deadline. */
+  clock?: string;
   /** Initials to prefer for the names the model invents. */
   initials: string[];
 }
 
 /** Draw what sets this adventure apart. A given situation needs no angle. */
 export function drawAdventureVariety(
-  genre: string,
-  hasSeed: boolean,
+  { genre, tone, seed = "" }: { genre: string; tone: string; seed?: string },
   rng: Rng,
 ): AdventureVariety {
-  const angle = pickFrom(forAdventureGenreTables(genre).angles, rng);
+  const tables = forAdventureGenreTables(genre);
+  const angle = pickFrom(tables.angles, rng);
+  const clock = pickFrom(clocksFor(tables), rng);
+  const effect = toneEffect(tone);
   const initials = pickRandomItems(NAME_INITIALS, NAME_INITIAL_COUNT, rng);
-  return { ...(hasSeed ? {} : { angle }), initials };
+  return {
+    ...(seed.trim() ? {} : { angle }),
+    ...(statesDeadline(seed) ? {} : { clock }),
+    ...(effect ? { tone: effect } : {}),
+    initials,
+  };
 }
 
 /** The prompt text for a draw; the user's own input always comes first. */
@@ -35,6 +52,16 @@ export function adventureVarietyBlock(variety: AdventureVariety): string {
     ...(variety.angle
       ? [
           `- Story angle: ${variety.angle}. Build the premise on this instead of the genre's most familiar plot, and let it decide who opposes the party and why. Keep to the archetype and tone. Put it in your own words.`,
+        ]
+      : []),
+    ...(variety.tone
+      ? [
+          `- What the tone does to the plot: at stake is ${variety.tone.stakes}. The opposition is ${variety.tone.opposition}. As for how it can end, ${variety.tone.ending}.`,
+        ]
+      : []),
+    ...(variety.clock
+      ? [
+          `- If the pressure needs a clock, count ${variety.clock}: something the party can see change, not a sound that marks the hour.`,
         ]
       : []),
     `- Names you invent: vary their length, rhythm and origin to suit the setting, and start most of them with ${variety.initials.join(", ")}. No two people or places share an initial.`,
