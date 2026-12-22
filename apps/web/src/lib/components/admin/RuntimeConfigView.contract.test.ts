@@ -6,7 +6,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import RuntimeConfigView from "./RuntimeConfigView.svelte";
 import { RuntimeConfigService } from "#lib/services/admin/runtime-config.js";
+import { DEFAULT_FEATURE_FLAGS } from "#lib/stores/feature-flags.svelte.js";
 import { handleAdminRoutes } from "../../../../../workers/oracle-proxy/src/admin-routes";
+import { DEFAULT_FEATURE_FLAGS as WORKER_FLAG_DEFAULTS } from "../../../../../workers/oracle-proxy/src/feature-flags";
 import type { AdminArtworkEnv } from "../../../../../workers/oracle-proxy/src/admin-artwork-http";
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
 
@@ -146,7 +148,7 @@ describe("runtime flags and variables tab", () => {
     const { store } = setup();
     await flag("Production");
     store.set("flags:prod", {
-      value: '{"adventureArtwork":true}',
+      value: '{"adventureArtwork":false}',
       metadata: { updatedAt: "2999-01-01T00:00:00.000Z" },
     });
     await fireEvent.click(await flag("Production"));
@@ -161,8 +163,12 @@ describe("runtime flags and variables tab", () => {
             name: "adventureArtwork in Production",
           }) as HTMLInputElement
         ).checked,
-      ).toBe(true),
+      ).toBe(false),
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("gives shared flags the same default in the worker and the web app", () => {
+    expect(WORKER_FLAG_DEFAULTS).toMatchObject(DEFAULT_FEATURE_FLAGS);
   });
 });

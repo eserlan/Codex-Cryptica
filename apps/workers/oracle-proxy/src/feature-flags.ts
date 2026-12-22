@@ -15,7 +15,7 @@ export interface KVNamespaceLike {
 }
 
 export const DEFAULT_FEATURE_FLAGS = {
-  adventureArtwork: false,
+  adventureArtwork: true,
   artworkDemandTelemetry: false,
   npcAncestryConflicts: false,
 } as const;
