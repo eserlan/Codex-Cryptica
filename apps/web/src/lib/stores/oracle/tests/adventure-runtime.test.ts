@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { AdventureState } from "../adventure-state.svelte";
 import {
   DEFAULT_CATALOGUE_COMMIT_WAIT_MS,
@@ -69,12 +70,32 @@ describe("adventure dependency defaults", () => {
 
   it("resolves artwork catalogue synchronously when peeked or disabled, and bounds cold waits", async () => {
     const asset = { id: "forest-1" } as any;
+    const peekedGet = vi.fn();
     const peeked = createDefaultArtworkCatalogueResolver({
-      catalogue: { peek: () => [asset], get: vi.fn() },
-      isFlagEnabled: () => false,
-      isArtworkEnabled: () => false,
+      catalogue: { peek: () => [asset], get: peekedGet },
+      isFlagEnabled: () => true,
+      isArtworkEnabled: () => true,
     });
     expect(peeked()).toEqual([asset]);
+    expect(peekedGet).not.toHaveBeenCalled();
+
+    const cachedFlagOffGet = vi.fn();
+    const cachedFlagOff = createDefaultArtworkCatalogueResolver({
+      catalogue: { peek: () => [asset], get: cachedFlagOffGet },
+      isFlagEnabled: () => false,
+      isArtworkEnabled: () => true,
+    });
+    expect(cachedFlagOff()).toEqual([]);
+    expect(cachedFlagOffGet).not.toHaveBeenCalled();
+
+    const cachedPrefOffGet = vi.fn();
+    const cachedPrefOff = createDefaultArtworkCatalogueResolver({
+      catalogue: { peek: () => [asset], get: cachedPrefOffGet },
+      isFlagEnabled: () => true,
+      isArtworkEnabled: () => false,
+    });
+    expect(cachedPrefOff()).toEqual([]);
+    expect(cachedPrefOffGet).not.toHaveBeenCalled();
 
     const disabledGet = vi.fn();
     const disabled = createDefaultArtworkCatalogueResolver({
@@ -163,7 +184,15 @@ describe("AdventureRuntime", () => {
       turns: [{ id: "turn-1" }],
     } as typeof original;
     const save = vi.spyOn(deps.repository, "save");
-    const saved = await runtime.saveTurn(original, next);
+    const flagSpy = vi
+      .spyOn(featureFlags, "isEnabled")
+      .mockImplementation((flag) => flag === "adventureArtwork");
+    let saved: typeof original;
+    try {
+      saved = await runtime.saveTurn(original, next);
+    } finally {
+      flagSpy.mockRestore();
+    }
     expect(saved.artwork).toMatchObject({
       associations: [
         {
@@ -217,7 +246,15 @@ describe("AdventureRuntime", () => {
       places: [{ id: "place-1", name: "Forest" }],
       turns: [{ id: "turn-1" }],
     } as typeof original;
-    const saved = await runtime.saveTurn(original, next);
+    const flagSpy = vi
+      .spyOn(featureFlags, "isEnabled")
+      .mockImplementation((flag) => flag === "adventureArtwork");
+    let saved: typeof original;
+    try {
+      saved = await runtime.saveTurn(original, next);
+    } finally {
+      flagSpy.mockRestore();
+    }
     expect(saved.artwork?.associations[0]?.association.automatic?.assetId).toBe(
       "forest-1",
     );

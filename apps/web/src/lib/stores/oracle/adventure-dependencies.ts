@@ -140,9 +140,9 @@ export function createDefaultArtworkCatalogueResolver(
   const waitMs = deps.waitMs ?? DEFAULT_CATALOGUE_COMMIT_WAIT_MS;
 
   return () => {
+    if (!isFlagEnabled() || !isArtworkEnabled()) return [];
     const peeked = catalogue.peek();
     if (peeked !== null) return peeked;
-    if (!isFlagEnabled() || !isArtworkEnabled()) return [];
     return waitForArtworkCatalogue(catalogue, waitMs);
   };
 }
