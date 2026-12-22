@@ -21,7 +21,7 @@ Write mini-specs to `specs/<issue-or-feature-slug>/mini-spec.md` unless the user
 8. **Bounded responsibility (Constitution XIV)**: Avoid growing files beyond 500 lines; decompose when approaching review triggers.
 9. **PR slice budget and review escalation**: Follow the `AGENTS.md` rule (`<= 15–20` non-mechanical files and one UI/persistence surface per PR; escalate review-fix loops after 2 rounds). Slice in Section 3 at plan time, not after review.
 10. **Cross-layer contract test**: When a feature crosses package, worker or proxy boundaries, or touches persisted schemas or GM-only secrecy rules, include at least one real cross-layer contract test, not only isolated mocked unit tests.
-11. **Blast-radius caller check**: When changing a shared helper, contract, or default feature flag, grep/query callers and tests outside the edited package (e.g. `apps/web` consumers of `packages/*`) and list any impacted files or tests in Section 2 before implementation, so scoped `pr-gate` runs do not miss cross-workspace regressions.
+11. **Blast-radius caller check**: When changing a shared helper, contract, or default feature flag, grep/query callers and tests outside the edited package (e.g. `apps/web` consumers of `packages/*`) and list any impacted files or tests in Section 2 before implementation. Because `pr-gate` (`scripts/test-changed.mjs`) only runs tests for changed paths and co-located counterparts, require the plan to either update/add the impacted consumer tests so they are selected or explicitly run those listed tests in the Verification gate so cross-workspace regressions are caught.
 12. **Discovery pages**: If the work adds or repositions a public discovery page, plan the registry entry and `bun scripts/discovery-audit.mjs` (Constitution XIII).
 13. **Constitution**: Check the plan against [`.specify/memory/constitution.md`](../.specify/memory/constitution.md); the constitution wins on conflict.
 
@@ -35,6 +35,7 @@ Write mini-specs to `specs/<issue-or-feature-slug>/mini-spec.md` unless the user
 
 ```bash
 bun run test:changed
+# plus any impacted cross-workspace consumer tests listed in Section 2 (not auto-selected by test:changed)
 bun run lint:changed
 bunx svelte-check --tsconfig ./tsconfig.json --threshold error # in apps/web, or the affected workspace
 bun run fallow:audit
