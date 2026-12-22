@@ -140,7 +140,7 @@
   </tr>
 {/snippet}
 
-<div class="mt-3" data-testid="runtime-config">
+<div class="mt-3 font-body" data-testid="runtime-config">
   <div class="flex items-start justify-between gap-4">
     <p class="text-xs text-theme-text">
       Changes save straight away, in production too. They reach new page loads
