@@ -71,6 +71,11 @@ import {
   drawVillainDrivers,
   villainDriversLine,
 } from "./adventure/adventure-writing-rules";
+import {
+  type AdventureVariety,
+  adventureVarietyBlock,
+  drawAdventureVariety,
+} from "./adventure/adventure-variety";
 import { ADVENTURE_CONTENT_RULES } from "./adventure/adventure-content-rules";
 import {
   ONE_PASS_SLOT_FIELD,
@@ -151,6 +156,8 @@ export interface AdventurePrompt {
   skeleton: Skeleton;
   /** Candidate villain drivers drawn for Stage 1 and one-pass (#6217). */
   villainDrivers?: string[];
+  /** The story angle and names drawn for this adventure (#6227). */
+  variety?: AdventureVariety;
 }
 
 /**
@@ -448,7 +455,7 @@ function formatAdventureSeeds(
               ]
             : []),
         ]),
-    `- ${profile.keyLocations.min}-${profile.keyLocations.max} key locations (seed types): ${adventure.keyLocations.join(", ")}`,
+    `- ${profile.keyLocations.min}-${profile.keyLocations.max} key locations. One could be: ${adventure.keyLocations[0]}`,
     ``,
     `Structure — fixed. Honour these exactly for ${profile.label}.`,
     `- EXACTLY one in-medias-res Cold Open + Initial Situation (<= 550 chars total).`,
@@ -555,9 +562,16 @@ ${formatAdventureSeeds(
   );
   const villainDrivers = drawVillainDrivers(rng);
   const driversLine = villainDriversLine(villainDrivers);
+  const variety = drawAdventureVariety(
+    adventure.genre,
+    Boolean(options.seed?.trim()),
+    rng,
+  );
   const userMessage = `${briefing}${horizonDirective}
 
 ${onePassStructureBlock(skeleton)}${driversLine ? `\n\n${driversLine}` : ""}
+
+${adventureVarietyBlock(variety)}
 
 Required JSON schema:
 {
@@ -619,6 +633,7 @@ Required JSON schema:
     resolved: adventure,
     skeleton,
     villainDrivers,
+    variety,
   };
 }
 
