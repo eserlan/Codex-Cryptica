@@ -7,11 +7,19 @@
 
 import { asArray, asRecord } from "../llm-response-utils";
 import { normName, sameName, trimmedText as text } from "../adventure-name";
+import {
+  MAX_VISUAL_CUES,
+  parseCategorizedVisualCues,
+  type VisualCueGroups,
+} from "../visual-cues-field";
 
 type Json = Record<string, unknown>;
 
 const MAX_COVER_CUES = 5;
 const MAX_COVER_CUE_CHARS = 60;
+const PLACE_CUE_CATEGORIES = ["primary", "setting", "mood", "time"] as const;
+const MAX_COVER_PRIMARY_CUES = 2;
+const MAX_COVER_GROUP_CUES = 4;
 
 /**
  * The cover location: the first climax set piece's location that matches a
@@ -62,18 +70,78 @@ export function coverCues(
   return out;
 }
 
-/** The output fields for the cover: `coverLocation` and, when any survive, `visualCues`. */
+/**
+ * A location's grouped place cues (`primary`, `setting`, `mood`, `time`),
+ * parsed strictly, stripped of established names before capping (`primary` <= 2,
+ * others <= 4), and deduplicated across categories.
+ */
+export function coverCueGroups(
+  location: Json | undefined,
+  blockedNames: readonly string[],
+): VisualCueGroups | undefined {
+  const parsed = parseCategorizedVisualCues(location?.visualCues);
+  if (!parsed) return undefined;
+  const seen = new Set<string>();
+  const groups: VisualCueGroups = {};
+  let hasAny = false;
+  for (const category of PLACE_CUE_CATEGORIES) {
+    const values = parsed[category];
+    if (!values?.length) continue;
+    const cap =
+      category === "primary" ? MAX_COVER_PRIMARY_CUES : MAX_COVER_GROUP_CUES;
+    const kept = values
+      .filter(
+        (cue) =>
+          !seen.has(cue) &&
+          !blockedNames.some((name) => containsName(cue, name)),
+      )
+      .slice(0, cap);
+    if (kept.length > 0) {
+      for (const cue of kept) seen.add(cue);
+      groups[category] = kept;
+      hasAny = true;
+    }
+  }
+  return hasAny ? groups : undefined;
+}
+
+function flattenPlaceCueGroups(groups: VisualCueGroups): string[] {
+  const flat: string[] = [];
+  for (const category of PLACE_CUE_CATEGORIES) {
+    const values = groups[category];
+    if (values) flat.push(...values);
+  }
+  return [...new Set(flat)].slice(0, MAX_VISUAL_CUES);
+}
+
+/**
+ * The output fields for the cover: `coverLocation` and, when any survive,
+ * `visualCues` (plus `visualCueGroups` when grouped place cues are provided).
+ */
 export function adventureCoverFields(
   cast: Json,
   consequences: Json,
   blockedNames: readonly string[] = [],
-): { coverLocation?: string; visualCues?: string[] } {
+): {
+  coverLocation?: string;
+  visualCues?: string[];
+  visualCueGroups?: VisualCueGroups;
+} {
   const location = pickCoverLocation(cast, consequences);
   if (!location) return {};
   const castNames = ["keyLocations", "npcs"].flatMap((key) =>
     asArray(cast[key]).map((x) => text(asRecord(x).name)),
   );
-  const cues = coverCues(location, [...castNames, ...blockedNames]);
+  const allBlocked = [...castNames, ...blockedNames];
+  const groups = coverCueGroups(location, allBlocked);
+  if (groups) {
+    const visualCues = flattenPlaceCueGroups(groups);
+    return {
+      coverLocation: text(location.name),
+      ...(visualCues.length > 0 ? { visualCues, visualCueGroups: groups } : {}),
+    };
+  }
+  const cues = coverCues(location, allBlocked);
   return {
     coverLocation: text(location.name),
     ...(cues.length > 0 ? { visualCues: cues } : {}),

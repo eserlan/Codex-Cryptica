@@ -2045,16 +2045,57 @@ describe("adventure cover (#6072)", () => {
     ],
   });
 
-  it("asks Stage 2 for visual cues that name no one", async () => {
+  it("asks Stage 2 for grouped visual cues that name no one", async () => {
     const { sent } = await run();
     const stage2 = lastOf(sent, 2).message;
-    expect(stage2).toContain('"visualCues": ["3-5 short visual phrases');
+    expect(stage2).toContain('"visualCues": { "primary": [');
+    expect(stage2).toContain('"setting": [');
+    expect(stage2).toContain('"mood": [');
+    expect(stage2).toContain('"time": [');
     expect(stage2).toContain("never name a person or place");
   });
 
-  it("carries the climax location's cleaned cues on a staged output", async () => {
+  it("carries grouped visualCueGroups and flattened visualCues for the climax location", async () => {
+    const GROUPED_CAST = withCues({
+      "Lantern Toll-House": {
+        primary: ["toll-house"],
+        setting: ["bridge"],
+      },
+      "Weir Mill": {
+        primary: [
+          "watermill",
+          "stone-bridge",
+          "black fire staining low clouds",
+        ],
+        features: ["rotting-timbers"],
+        setting: ["riverbank", "oren-pell"],
+        mood: ["tense"],
+        time: ["fog", "dusk"],
+      },
+    });
+    const { result, stats } = await run(fakeModel({ 2: [GROUPED_CAST] }));
+    expect(result!.output.coverLocation).toBe("Weir Mill");
+    expect(result!.output.visualCueGroups).toEqual({
+      primary: ["watermill", "stone-bridge"],
+      setting: ["riverbank"],
+      mood: ["tense"],
+      time: ["fog", "dusk"],
+    });
+    expect(result!.output.visualCues).toEqual([
+      "watermill",
+      "stone-bridge",
+      "riverbank",
+      "tense",
+      "fog",
+      "dusk",
+    ]);
+    expect(stats).toMatchObject({ aiCalls: 5, repairedStages: [] });
+  });
+
+  it("preserves flat-list visualCues without visualCueGroups for backward compatibility", async () => {
     const { result, stats } = await run(fakeModel({ 2: [CUED_CAST] }));
     expect(result!.output.coverLocation).toBe("Weir Mill");
+    expect(result!.output.visualCueGroups).toBeUndefined();
     expect(result!.output.visualCues).toEqual([
       "churning millrace",
       "moss-dark timbers",
@@ -2075,6 +2116,34 @@ describe("adventure cover (#6072)", () => {
     expect(lastOf(sent, 2).message).toContain("HORIZON PREP MODE");
     expect(result!.output.coverLocation).toBe("Weir Mill");
     expect(result!.output.visualCues).toContain("churning millrace");
+  });
+
+  it("stages a cast with all-blocked or invalid grouped cues with no retry and no cue fields", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({
+        2: [
+          withCues({
+            "Weir Mill": {
+              primary: ["weir-mill", "black fire staining low clouds"],
+              setting: ["oren-pell"],
+            },
+          }),
+        ],
+      }),
+    );
+    expect(result).not.toBeNull();
+    expect(result!.output.coverLocation).toBe("Weir Mill");
+    expect(result!.output.visualCues).toBeUndefined();
+    expect(result!.output.visualCueGroups).toBeUndefined();
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      aiCalls: 5,
+      repairedStages: [],
+    });
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(1);
+    const check = checkCast(CAST, SITUATION, []);
+    expect(check.hard).toEqual([]);
+    expect(check.soft.join(" ")).not.toMatch(/visualCues|cue/i);
   });
 
   it("stages a cast without cues with no retry and no visualCues", async () => {

@@ -62,7 +62,7 @@ export interface PublicGeneratorOutput {
    * (climax, else entry, else first). Its cleaned cues are `visualCues`.
    */
   coverLocation?: string;
-  /** Categorized portrait cues when reported by the NPC generator. */
+  /** Categorized visual cues when reported by the NPC or staged adventure generator. */
   visualCueGroups?: VisualCueGroups;
   status: "active" | "draft";
   /** The model was unavailable and the engine fell back to local tables. */
