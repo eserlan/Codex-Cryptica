@@ -5,6 +5,7 @@ import {
   parseAdventureResponseDetailed,
 } from "../public-adventure";
 import { generateAdventureGraphTopology } from "./adventure-graph-generator";
+import { onePassStructureBlock } from "./adventure-one-pass-structure";
 import { parseAdventureScenarioDocument } from "./adventure-scenario-schema";
 import { locationNodes, type Skeleton } from "./adventure-skeleton";
 
@@ -273,5 +274,98 @@ describe("one-pass output to canvas document (#6099)", () => {
     const doc = generateAdventureGraphTopology(output, { now: () => 1 });
     expect(doc.metadata?.shape).toBeUndefined();
     expect(doc.edges.some((e) => /^\d+ \w+/.test(e.label ?? ""))).toBe(false);
+  });
+});
+
+describe("one-pass climax approaches (#6212)", () => {
+  const threeApproach: Skeleton = {
+    shape: "hub-and-spokes",
+    nodes: [
+      { id: "n1", kind: "location", role: "entry", purpose: "Start", act: 1 },
+      {
+        id: "n2",
+        kind: "location",
+        role: "waypoint",
+        purpose: "Causeway",
+        act: 2,
+      },
+      {
+        id: "n4",
+        kind: "location",
+        role: "approach",
+        purpose: "Stair",
+        act: 2,
+      },
+      { id: "n3", kind: "location", role: "objective", purpose: "End", act: 3 },
+    ],
+    links: [
+      { from: "n1", to: "n2", cost: 1, twoWay: true },
+      { from: "n2", to: "n3", cost: 1, gatedBy: "c2" },
+      { from: "n1", to: "n3", cost: 3 },
+      { from: "n1", to: "n4", cost: 2 },
+      { from: "n3", to: "n4", cost: 2, twoWay: true },
+    ],
+    clock: { unit: "hours", length: 6 },
+    conclusions: [{ id: "k1", statement: "Who cut the ledger" }],
+    clues: [
+      { id: "c1", at: "n1", supports: "k1", foreshadowsMidpoint: false },
+      { id: "c2", at: "n2", supports: "k1", foreshadowsMidpoint: true },
+    ],
+    midpoint: { trigger: { kind: "conclusion", ref: "k1" } },
+    climax: { at: "n3", objectiveNeeds: "the sealed ledger" },
+  };
+
+  it("lists all three approaches and the fastest route in onePassStructureBlock", () => {
+    const block = onePassStructureBlock(threeApproach);
+    expect(block).toContain(
+      "Places linking into n3: n2 (fastest route), n1, n4. Do not describe arrival as coming from only some of these; you may leave arrival out because the routes line covers it.",
+    );
+  });
+
+  it("flags partial approach mentions via parseAdventureResponseDetailed while accepting all or none", () => {
+    const { resolved } = build(11);
+    const partial = parseAdventureResponseDetailed(
+      followingReply(threeApproach, (r) => {
+        (r.climaxSetPieces as Record<string, unknown>[])[0]!.situation =
+          "Both factions charge in from Pitch Market.";
+      }),
+      OPTIONS,
+      seededRng(5),
+      resolved,
+      threeApproach,
+    );
+    expect(partial.rejected).toBe(false);
+    expect(
+      partial.problems.some((p) =>
+        p.includes(
+          "climaxSetPieces[0] names some approaches (Pitch Market) but omits Lantern Gate, Tide Vault",
+        ),
+      ),
+    ).toBe(true);
+
+    const allMentioned = parseAdventureResponseDetailed(
+      followingReply(threeApproach, (r) => {
+        (r.climaxSetPieces as Record<string, unknown>[])[0]!.situation =
+          "Factions converge from Pitch Market, Lantern Gate, and Tide Vault.";
+      }),
+      OPTIONS,
+      seededRng(5),
+      resolved,
+      threeApproach,
+    );
+    expect(
+      allMentioned.problems.some((p) => p.includes("names some approaches")),
+    ).toBe(false);
+
+    const noneMentioned = parseAdventureResponseDetailed(
+      followingReply(threeApproach),
+      OPTIONS,
+      seededRng(5),
+      resolved,
+      threeApproach,
+    );
+    expect(
+      noneMentioned.problems.some((p) => p.includes("names some approaches")),
+    ).toBe(false);
   });
 });
