@@ -2,7 +2,8 @@
  * Link layouts for the shape menu (#6119). Each builder returns the links of
  * one shape for `n` places: place 0 is the entry, place n - 1 the objective,
  * and every link is written lower index first. Costs and locks' keys are
- * added by `buildSkeleton`.
+ * added by `buildSkeleton`. A way round a lock is marked long, so the locked way
+ * is always the quicker one and its key is worth finding.
  *
  *   loop            ring of two-way links round every place
  *   hub-and-spokes  two-way hub ↔ spokes, locked hub → objective, a back alley
@@ -27,7 +28,7 @@ export interface LinkSpec {
   twoWay?: true;
   /** Locked until the shape's key clue is found. */
   locked?: true;
-  /** A long way round: costs double. */
+  /** A long way round, or a way past a lock: never as quick as a route without one. */
   long?: true;
 }
 
@@ -47,13 +48,17 @@ export const loop = (n: number): LinkSpec[] => [
 
 export const hubAndSpokes = (n: number): LinkSpec[] =>
   n === 3
-    ? [link(0, 1, { twoWay: true }), link(1, 2, { locked: true }), link(0, 2)]
+    ? [
+        link(0, 1, { twoWay: true }),
+        link(1, 2, { locked: true }),
+        link(0, 2, { long: true }),
+      ]
     : [
         link(0, 1, { twoWay: true }),
         ...range(2, n - 2).map((i) => link(1, i, { twoWay: true })),
         link(1, n - 1, { locked: true }),
         link(0, n - 2),
-        link(n - 2, n - 1),
+        link(n - 2, n - 1, { long: true }),
       ];
 
 export const heist = (n: number): LinkSpec[] => {
@@ -61,7 +66,7 @@ export const heist = (n: number): LinkSpec[] => {
     return [
       link(0, 1, { locked: true }),
       link(1, 2),
-      link(0, 2, { twoWay: true }),
+      link(0, 2, { twoWay: true, long: true }),
     ];
   }
   // From five places, place 2 is a side trip off the entry (#6147) and the
@@ -109,16 +114,24 @@ export const siege = (n: number): LinkSpec[] =>
       ];
 
 export const funnel = (n: number): LinkSpec[] => {
-  if (n === 3) return [link(0, 1), link(1, 2, { locked: true }), link(0, 2)];
+  if (n === 3) {
+    return [
+      link(0, 1),
+      link(1, 2, { locked: true }),
+      link(0, 2, { long: true }),
+    ];
+  }
   const wide = [link(0, 1), link(0, 2)];
-  if (n === 4) return [...wide, link(1, 3), link(2, 3, { locked: true })];
+  if (n === 4) {
+    return [...wide, link(1, 3, { long: true }), link(2, 3, { locked: true })];
+  }
   return [
     ...wide,
     link(1, 3),
     link(2, 3),
     ...range(3, n - 3).map((i) => link(i, i + 1)),
     link(n - 2, n - 1, { locked: true }),
-    link(1, n - 1),
+    link(1, n - 1, { long: true }),
   ];
 };
 
@@ -127,8 +140,10 @@ export const layered = (n: number): LinkSpec[] => {
     link(i, i + 1),
     ...(i + 2 < n ? [link(i, i + 2)] : []),
   ]);
-  const lock = n === 3 ? [1, 2] : [n - 3, n - 2];
-  return links.map((l) =>
-    l.from === lock[0] && l.to === lock[1] ? { ...l, locked: true } : l,
-  );
+  const [above, below] = n === 3 ? [1, 2] : [n - 3, n - 2];
+  return links.map((l) => {
+    if (l.from === above && l.to === below) return { ...l, locked: true };
+    // A shaft past the locked level is the slow way down.
+    return l.from <= above! && l.to >= below! ? { ...l, long: true } : l;
+  });
 };

@@ -171,6 +171,46 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
     });
   }
 
+  it("puts a lock on the way in to the locked place, from the generated text alone", async () => {
+    const output = generateAdventureLocal({
+      genre: "Fantasy",
+      scale: "One-Shot (Single Session)",
+      seed: "Flooded Dock",
+    });
+    const locked = output.adventureScenario!.locations.find((l) => l.gatedBy)!;
+    const text = String(output.content);
+    expect(text).toContain(`**Way In:** Locked; needs ${locked.gatedBy}`);
+
+    const gates = async (content: string) => {
+      const compiled = await compileAdventureToJsonV1({
+        title: output.title,
+        summary: output.summary,
+        content,
+        lore: output.lore,
+      });
+      if (!compiled.ok) throw new Error(compiled.reason);
+      const { locations } = compiled.package;
+      const nameOf = new Map(locations.map((l) => [l.id, l.name]));
+      return locations.flatMap((l) =>
+        (l.connections ?? [])
+          .filter((c) => c.travelConditions?.length)
+          .map((c) => nameOf.get(c.targetLocationId)),
+      );
+    };
+    const current = await gates(text);
+    expect(current.length).toBeGreaterThan(0);
+    expect(new Set(current)).toEqual(new Set([locked.name]));
+
+    // Adventures saved before this line existed print the lock after the connections.
+    const older = text.replace(
+      /\*\*Way In:\*\* Locked; needs ([^\n]+)(?:\n\s*- \*\*Connections:\*\* ([^\n]+))?/g,
+      (_line, key, connections = "Local approaches") =>
+        `**Connections:** ${connections} (Gated by: ${key})`,
+    );
+    expect(older).toContain("(Gated by:");
+    expect(await gates(older)).toEqual(current);
+  });
+
   it("keeps hidden-truth phrases repeated inside threat descriptions out of player-safe retrieval", async () => {
     const generated = generateAdventureLocal({
       themeId: "fantasy",

@@ -77,6 +77,8 @@ export const SkeletonSchema = z.object({
       gatedBy: z.string().min(1).optional(),
       /** The party can travel the link both ways. Absent means one-way, from → to. */
       twoWay: z.boolean().optional(),
+      /** A long way round: every route that uses it costs more than the quickest route without one. */
+      long: z.boolean().optional(),
     }),
   ),
   clock: z.object({
@@ -136,7 +138,8 @@ export type SkeletonProblemCode =
   | "dead-end"
   | "no-choice"
   | "objective-clues"
-  | "role-position";
+  | "role-position"
+  | "long-way";
 
 export interface SkeletonProblem {
   code: SkeletonProblemCode;

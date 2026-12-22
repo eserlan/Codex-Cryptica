@@ -12,6 +12,7 @@ import {
   runFillStage,
 } from "./adventure-structure-fill";
 
+const ONE_SHOT = resolveAdventureScaleProfile("one-shot");
 const CAMPAIGN = resolveAdventureScaleProfile("Campaign Arc (4-6 Sessions)");
 
 /** A complete reply for the chosen plan: a line for every place, conclusion and faction. */
@@ -109,6 +110,27 @@ describe("readFill", () => {
 });
 
 describe("runFillStage", () => {
+  it("shows which way is long, but no travel times that would change later", async () => {
+    const messages: string[] = [];
+    await runFillStage({
+      complete: async (_system, message) => {
+        messages.push(message);
+        return "";
+      },
+      system: "",
+      briefing: "",
+      contextPrefix: "",
+      situation: {},
+      profile: ONE_SHOT,
+      minPlaces: 0,
+      rng: seeded(4),
+    });
+    const routes = messages[0]!.match(/^Routes: .*$/gm)!;
+    expect(routes).toHaveLength(3);
+    expect(routes.join("\n")).toContain("long way round");
+    expect(routes.join("\n")).not.toMatch(/\b(hour|day|watch)/);
+  });
+
   const input = (complete: (s: string, m: string) => Promise<string>) => ({
     complete,
     system: "system",
@@ -450,6 +472,25 @@ describe("fitPlanToClock", () => {
       expect(l.cost).toBeGreaterThanOrEqual(0.25);
     }
     expect(validateSkeleton(fitted, CAMPAIGN)).toEqual([]);
+  });
+
+  it("keeps every lock on the quickest way in, on any clock", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      for (const p of buildFillCandidates(ONE_SHOT, seeded(seed), 0)) {
+        for (const length of [1, 3, 24]) {
+          const s = fitPlanToClock(
+            p.skeleton,
+            { length, unit: "pulses" },
+            ONE_SHOT,
+          )!;
+          const open = s.links.filter((l) => !l.gatedBy);
+          if (open.length === s.links.length) continue;
+          const wayRound = shortestRouteCost({ ...s, links: open })!;
+          expect(wayRound).toBeGreaterThan(shortestRouteCost(s)!);
+          expect(wayRound).toBeLessThanOrEqual(length);
+        }
+      }
+    }
   });
 
   it("refuses a clock too short even for quarter-unit steps", () => {
