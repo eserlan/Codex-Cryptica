@@ -81,7 +81,8 @@ export interface StageStructureLink {
   from: string;
   to: string;
   cost: number;
-  unit: string;
+  /** The clock's unit. Absent when travel times mean nothing in this story. */
+  unit?: string;
   locked?: boolean;
   twoWay?: boolean;
 }
@@ -151,7 +152,7 @@ function addStructureLinkEdges(
     if (!from || !to) continue;
     const edge = {
       type: "leads_to" as const,
-      label: `${travelCostLabel(link.cost, link.unit)}${link.locked ? " · locked" : ""}`,
+      label: `${link.unit ? travelCostLabel(link.cost, link.unit) : "leads to"}${link.locked ? " · locked" : ""}`,
       cost: link.cost,
     };
     addUniqueEdge(edges, { from: from.id, to: to.id, ...edge });

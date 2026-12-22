@@ -90,7 +90,7 @@ export function castStructureBlock(s: Skeleton): string {
     ? `\n- The objective's target is found at ${find.id}. Write the person who is it, or who holds it, as an npc with "holdsTarget": true and "operatesAt" set to that place's name, so the party can reach them before the climax.`
     : "";
   return `
-LOCKED STRUCTURE. The shape is "${s.shape}" and the clock is ${s.clock.length} ${s.clock.unit}. This is fixed by an earlier step; fill it in, do not redesign it.
+LOCKED STRUCTURE. The shape is "${s.shape}"${hasTravelTimes(s) ? ` and the clock is ${s.clock.length} ${s.clock.unit}` : ""}. This is fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
 ${places}${linksBlock}
 - Keep travel out of the descriptions: do not say how far or how long it is between places.${findLine}
@@ -315,6 +315,13 @@ export function shapeLabelOf(s: Skeleton): AdventureShapeLabel {
   return { id: s.shape, label: info?.label ?? s.shape };
 }
 
+/**
+ * Whether travel times mean anything. Costs are scaled to the plan's own
+ * clock; a count that events move replaces that clock, which left journeys
+ * such as 54 hours across one district.
+ */
+const hasTravelTimes = (s: Skeleton) => s.clock.moves !== "events";
+
 /** Links between place names, with their cost, for the scenario graph. */
 export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   return {
@@ -323,7 +330,7 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
       from: nameOf(names, l.from),
       to: nameOf(names, l.to),
       cost: l.cost ?? 1,
-      unit: s.clock.unit,
+      ...(hasTravelTimes(s) ? { unit: s.clock.unit } : {}),
       ...(l.gatedBy ? { locked: true } : {}),
       ...(l.twoWay ? { twoWay: true } : {}),
     })),
@@ -334,16 +341,18 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
  * Every link's travel time and the fastest way to the climax, from the
  * skeleton's costs (#6149). The prose is told not to state travel times, so
  * this line is the only place they appear and they always agree with the map.
+ * Without meaningful times it lists the links and the quickest way in.
  * Empty when a link has no cost.
  */
 export function routesLine(s: Skeleton, names: SlotNames): string {
   if (s.links.length === 0 || s.links.some((l) => !(l.cost && l.cost > 0))) {
     return "";
   }
+  const timed = hasTravelTimes(s);
   const legs = travelLinks(s).map((l) => {
     const arrow = l.twoWay ? "↔" : "→";
     const lock = l.gatedBy ? " (locked)" : "";
-    return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}, ${travelCostLabel(l.cost!, s.clock.unit)}${lock}`;
+    return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}${timed ? `, ${travelCostLabel(l.cost!, s.clock.unit)}` : ""}${lock}`;
   });
   const fastest = shortestRouteCost(s);
   const entry = entryNode(s);
@@ -351,6 +360,13 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
   const openNote = s.links.some((l) => Boolean(l.gatedBy))
     ? " (assuming locked links are open)"
     : "";
+  if (!timed) {
+    const via = climaxApproaches(s).fastest;
+    const quickest = via
+      ? ` Quickest way into ${nameOf(names, s.climax.at)}${openNote}: from ${nameOf(names, via)}.`
+      : "";
+    return `${legs.join("; ")}.${quickest}`;
+  }
   const tail =
     fastest === undefined
       ? ""

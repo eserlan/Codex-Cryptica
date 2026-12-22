@@ -157,4 +157,32 @@ describe("clampSentenceBoundary", () => {
     expect(clamped.length).toBeLessThanOrEqual(550);
     expect(clamped).toContain("Second sentence builds tension quickly.");
   });
+
+  it("does not end on a title or an initial", () => {
+    const first = "Orlov is using the emergency to trap residents inside.";
+    for (const name of ["Dr. Sera Anik", "Capt. Vane", "J. Vale", "St. Orm"]) {
+      const text = `${first} You are in the hospital when ${name} begs you for help before the gates seal.`;
+      expect(clampSentenceBoundary(text, 105)).toBe(first);
+    }
+  });
+
+  it("keeps a sentence that really ends within the limit", () => {
+    const cases = [
+      ["Was it Dr. Anik who ran? She did", "Was it Dr. Anik who ran?"],
+      ["He said “run.” Then the lights failed", "He said “run.”"],
+      [
+        "The gate opens at 5.5 bells. Then it shuts",
+        "The gate opens at 5.5 bells.",
+      ],
+    ] as const;
+    for (const [text, kept] of cases) {
+      expect(clampSentenceBoundary(text, kept.length + 3)).toBe(kept);
+    }
+  });
+
+  it("marks the cut when no sentence ends in range", () => {
+    const clamped = clampSentenceBoundary(`Dr. ${"word ".repeat(40)}`, 60);
+    expect(clamped.endsWith("…")).toBe(true);
+    expect(clamped.length).toBeLessThanOrEqual(60);
+  });
 });
