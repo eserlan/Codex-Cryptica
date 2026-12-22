@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import { GeneratorShareCreateSchema } from "schema";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue";
 import { createGeneratorPageSharing } from "./generator-page-sharing";
 
@@ -150,6 +151,24 @@ describe("generator page sharing", () => {
       "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
     );
     expect(input.metadata.silhouette).toEqual(expect.any(String));
+  });
+
+  it("trims a long summary and labels to what the share API accepts", async () => {
+    const deps = createDeps();
+    const summary = "The party must cross the burning pass. ".repeat(10).trim();
+    await createGeneratorPageSharing(deps).prepareCurrentOutputShare({
+      title: "The Pass",
+      summary,
+      labels: ["adventure", "x".repeat(60)],
+      content: "## Details\nA pass.",
+    });
+
+    const input = deps.createShare.mock.calls[0][0];
+    expect(GeneratorShareCreateSchema.safeParse(input).success).toBe(true);
+    const { description } = input.metadata;
+    expect(description.length).toBeLessThanOrEqual(280);
+    expect(description.endsWith("…")).toBe(true);
+    expect(summary.startsWith(`${description.slice(0, -1)} `)).toBe(true);
   });
 
   it("uses content as the fallback description and omits non-allowlisted images", async () => {

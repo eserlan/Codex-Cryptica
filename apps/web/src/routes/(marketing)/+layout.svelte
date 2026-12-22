@@ -8,6 +8,7 @@
   import { safeJsonLd } from "#lib/utils/json-ld.js";
   import { attributionStore } from "#lib/services/analytics/attribution.js";
   import MarketingShell from "#lib/components/seo/MarketingShell.svelte";
+  import NotificationToast from "#lib/components/layout/NotificationToast.svelte";
   import { appearanceStore } from "#lib/stores/appearance.svelte.js";
   import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
   import {
@@ -120,3 +121,4 @@
 <MarketingShell>
   {@render children()}
 </MarketingShell>
+<NotificationToast />

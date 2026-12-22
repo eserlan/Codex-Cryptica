@@ -14,9 +14,8 @@
     class:border-theme-primary={notification.type === "success"}
     class:text-theme-primary={notification.type === "success"}
     class:border-blue-500={notification.type === "info"}
-    class:text-theme-text={notification.type === "info"}
+    class:text-theme-text={notification.type !== "success"}
     class:border-red-500={notification.type === "error"}
-    class:text-red-500={notification.type === "error"}
     style:box-shadow="var(--theme-glow)"
     transition:fade
   >
@@ -34,6 +33,7 @@
     <span
       class="icon-[lucide--alert-circle] h-5 w-5 shrink-0"
       aria-hidden="true"
+      class:text-red-500={notification.type === "error"}
       class:hidden={notification.type !== "error"}
     ></span>
     <span class="font-body text-sm font-medium">{notification.message}</span>
