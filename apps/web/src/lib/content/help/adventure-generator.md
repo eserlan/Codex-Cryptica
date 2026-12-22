@@ -1,19 +1,8 @@
 ---
 id: adventure-generator
 title: Adventure Generator & Horizon Prep
-description: Prepare one-shots, short arcs, and multi-session campaigns upfront or act by act with progressive Horizon expansion.
-tags:
-  [
-    generator,
-    adventure,
-    horizon,
-    campaign,
-    one-shot,
-    canvas,
-    prep,
-    hydrate,
-    vault,
-  ]
+description: Prepare short arcs and multi-session campaigns upfront or act by act with progressive Horizon expansion.
+tags: [generator, adventure, horizon, campaign, canvas, prep, hydrate, vault]
 rank: 22
 ---
 
@@ -25,9 +14,10 @@ The **Adventure Generator** drafts non-linear tabletop scenarios organised aroun
 
 Pick the scale that matches your table schedule:
 
-- **One-Shot (1 Session):** Compact single-session scenarios built with full details upfront so every location, lead, and threat is ready to run straight away.
 - **Short Arc (2–3 Sessions):** Adds multi-act pacing, faction webs, and a stronger midpoint turn.
 - **Campaign Arc (4–6 Sessions):** Expands into four acts with rival agendas, interlocking gates, and multi-path climax Crucibles.
+
+For a single session, use the **One-Shot Adventure Builder** instead: it plans the night in timed scenes with a GM cheat sheet. One-shot adventures you made here earlier still open as before.
 
 ### Horizon Mode (`Prep Act I Only`)
 
@@ -36,8 +26,6 @@ For **Short Arc** and **Campaign Arc** adventures, you can enable **Prep Act I O
 1. **Locks global truth:** Sets the title, throughline, cold open, initial situation, objective, hidden truth, midpoint turn, and at least three faction agendas upfront.
 2. **Details Act I in full:** Writes complete four-beat cards (situation, hazard/tactic, leverage, and dilemma) for every opening location, NPC, clue, and threat.
 3. **Sketches later acts on the horizon (Acts II–III for Short Arc, Acts II–IV for Campaign Arc):** Creates lightweight Horizon cards showing each node's **hook**, **stakes**, optional **gate**, and owning **faction** without inventing rigid later prose too early.
-
-One-Shot scenarios stay in full-prep mode so everything needed for the night is ready upfront.
 
 ### Expanding Acts & Nodes as You Play
 

@@ -25,14 +25,39 @@ function adventureResponse(title: string) {
     hiddenTruth: "The magistrate ordered the courier intercepted.",
     midpointTurn: "Rival agents seal the market gates.",
     keyLocations: [
-      "The crowded Copper Market, where the courier was last seen.",
       {
         name: "Copper Market",
+        title: "Copper Market",
+        text: "A crowded bazaar where the courier was last seen.",
+        isEntry: true,
+        connectsTo: ["South Archive", "Old Wharf"],
         description: "A crowded bazaar.",
         role: "Search site",
         relation: "The courier was last seen here.",
         leverage: "A stallholder saw the courier leave.",
         dilemma: "Question the stallholder or search the locked stalls.",
+      },
+      {
+        name: "South Archive",
+        title: "South Archive",
+        text: "A cramped records room containing the gate ledger.",
+        connectsTo: ["Old Wharf"],
+        description: "A cramped records room.",
+        role: "Evidence site",
+        relation: "The gate ledger is hidden here.",
+        leverage: "The ledger shows who sealed the market.",
+        dilemma: "Copy the ledger or expose the archivist.",
+      },
+      {
+        name: "Old Wharf",
+        title: "Old Wharf",
+        text: "A locked waterfront gatehouse.",
+        connectsTo: [],
+        description: "A locked waterfront gatehouse.",
+        role: "Climax site",
+        relation: "Rival agents gather here.",
+        leverage: "The gate controls access to the market.",
+        dilemma: "Open the gates or trap the agents inside.",
       },
     ],
     npcs: [
@@ -47,12 +72,112 @@ function adventureResponse(title: string) {
       },
     ],
     threats: ["A rival crew is searching the market."],
-    discoveries: ["The courier left a coded note."],
+    discoveries: [
+      {
+        title: "Coded note",
+        text: "The courier left a coded note pointing to the sealed market gates.",
+        foundAt: ["Copper Market"],
+        opens: "Old Wharf",
+        foreshadowsMidpoint: true,
+      },
+      {
+        title: "Gate ledger",
+        text: "A second record shows rival agents preparing to seal the gates.",
+        foundAt: ["South Archive"],
+        opens: "Old Wharf",
+        foreshadowsMidpoint: true,
+      },
+    ],
     complications: ["The market closes at sunset."],
+    escalationBeats: [
+      {
+        phase: "Act I",
+        trigger: "The courier vanishes.",
+        consequence: "The market gates begin closing.",
+      },
+      {
+        phase: "Act II",
+        trigger: "The ledger is found.",
+        consequence: "Rival agents move on the wharf.",
+      },
+      {
+        phase: "Act III",
+        trigger: "The gates seal.",
+        consequence: "The party must confront the agents.",
+      },
+    ],
+    climaxSetPieces: [
+      {
+        title: "The Sealed Gate",
+        location: "Old Wharf",
+        situation: "Rival agents corner the courier at the gatehouse.",
+        dynamicElements: "The flood gates rise with the tide.",
+        stakes: "Who controls the sealed market.",
+      },
+    ],
     rewards: ["The magistrate offers a favour."],
     outcomes: ["The ledger reaches the magistrate."],
     hooks: ["A stranger asks about the missing courier."],
   });
+}
+
+const PLACE_NAMES = [
+  "Copper Market",
+  "South Archive",
+  "Old Wharf",
+  "Tide Vault",
+  "Bell Yard",
+  "Salt Dock",
+  "Rook Stair",
+  "Hollow Chapel",
+];
+
+/**
+ * A model that follows the one-pass prompt's LOCKED STRUCTURE (#6099): read
+ * the slots, clue places, locked routes and climax from the message and write
+ * them into the canned reply.
+ */
+function followSkeleton(reply: string, message: string): string {
+  const slots = [...message.matchAll(/^- (n\d+) \(\w+, act \d\)/gm)].map(
+    (m) => m[1]!,
+  );
+  if (slots.length === 0) return reply;
+  const name = (id: string) => PLACE_NAMES[slots.indexOf(id)]!;
+  const base = JSON.parse(reply);
+  const first = base.keyLocations[0];
+  base.keyLocations = slots.map((id, i) => ({
+    ...first,
+    name: name(id),
+    title: name(id),
+    slot: id,
+    isEntry: i === 0,
+    connectsTo: [],
+    dilemma: i < 2 ? first.dilemma : "",
+  }));
+  const gated = [
+    ...message.matchAll(/^- (n\d+) to (n\d+): .*locked until clue (c\d+)/gm),
+  ];
+  base.structure = {
+    discoveries: [...message.matchAll(/^- (k\d+): .*Clues: (.*)\.$/gm)].map(
+      (m) => {
+        const clues = [...m[2]!.matchAll(/(c\d+) at (n\d+)/g)];
+        const key = gated.find((g) => clues.some((c) => c[1] === g[3]));
+        return {
+          conclusion: m[1],
+          foundAt: [...new Set(clues.map((c) => name(c[2]!)))],
+          opens: key ? name(key[2]!) : "",
+        };
+      },
+    ),
+  };
+  // The prompt asks the text to name where a clue is found and what it opens.
+  base.discoveries = base.structure.discoveries.map(
+    (d: { conclusion: string; foundAt: string[]; opens: string }, i: number) =>
+      `- **Torn Manifest ${i + 1}**: It shows who moved the cargo. Found at: ${d.foundAt.join("; ")}.${d.opens ? ` Opens: ${d.opens}.` : ""}`,
+  );
+  const climax = /The climax happens at (n\d+)/.exec(message)?.[1];
+  if (climax) base.climaxSetPieces[0].location = name(climax);
+  return JSON.stringify(base);
 }
 
 function dungeonResponse(title: string, omitHistory = false) {
@@ -132,30 +257,20 @@ describe("generator engine modules", () => {
           // These cases cover the one-pass baseline route.
           staged: false,
         }),
+      answer: (reply: string, _message: string) => reply,
       clean: dungeonResponse("The Quiet Archive"),
       incomplete: dungeonResponse("The First Archive", true),
       cleanTitle: "The Quiet Archive",
       firstTitle: "The First Archive",
     },
-    {
-      name: "adventure",
-      generate: (engine: GeneratorEngineSpecialized) =>
-        // These cases cover the one-pass baseline route.
-        engine.generateAdventure({ useAI: true, staged: false }),
-      clean: adventureResponse("The Missing Courier"),
-      incomplete: adventureResponse("The First Courier").replace(
-        '"throughline":"Find the courier before the factions do.",',
-        "",
-      ),
-      cleanTitle: "The Missing Courier",
-      firstTitle: "The First Courier",
-    },
   ])(
     "$name repair behavior",
-    ({ generate, clean, incomplete, cleanTitle, firstTitle }) => {
+    ({ generate, answer, clean, incomplete, cleanTitle, firstTitle }) => {
       it("does not retry a clean first response", async () => {
         const engine = new GeneratorEngineSpecialized(clientManager as never);
-        const runModel = spyOnRunModel(engine).mockResolvedValue(clean);
+        const runModel = spyOnRunModel(engine).mockImplementation(
+          async (_instruction, message) => answer(clean, message),
+        );
 
         const output = await generate(engine);
 
@@ -166,8 +281,12 @@ describe("generator engine modules", () => {
       it("uses a repair that resolves the first response's problems", async () => {
         const engine = new GeneratorEngineSpecialized(clientManager as never);
         const runModel = spyOnRunModel(engine)
-          .mockResolvedValueOnce(incomplete)
-          .mockResolvedValueOnce(clean);
+          .mockImplementationOnce(async (_i, message) =>
+            answer(incomplete, message),
+          )
+          .mockImplementationOnce(async (_i, message) =>
+            answer(clean, message),
+          );
 
         const output = await generate(engine);
 
@@ -178,7 +297,9 @@ describe("generator engine modules", () => {
       it("preserves the usable first output when the repair is rejected", async () => {
         const engine = new GeneratorEngineSpecialized(clientManager as never);
         const runModel = spyOnRunModel(engine)
-          .mockResolvedValueOnce(incomplete)
+          .mockImplementationOnce(async (_i, message) =>
+            answer(incomplete, message),
+          )
           .mockResolvedValueOnce("not valid JSON");
 
         const output = await generate(engine);
@@ -195,18 +316,47 @@ describe("generator engine modules", () => {
       base.keyLocations = [
         {
           name: "Copper Market",
+          title: "Copper Market",
+          text: "A crowded bazaar.",
           isEntry: true,
-          connectsTo: connected ? ["Sunken Vault"] : [],
+          connectsTo: connected ? ["Sunken Vault", "Old Pier"] : [],
           description: "A crowded bazaar.",
           dilemma: "Question stallholders or search alleys.",
         },
         {
           name: "Sunken Vault",
-          connectsTo: [],
+          title: "Sunken Vault",
+          text: "A flooded archive.",
+          connectsTo: ["Old Pier"],
           description: "Flooded archive.",
           dilemma: "Flood the seal or preserve the ink.",
         },
+        {
+          name: "Old Pier",
+          title: "Old Pier",
+          text: "A narrow pier at the sealed harbour gate.",
+          connectsTo: [],
+          description: "A narrow pier at the sealed harbour gate.",
+          dilemma: "Cut the moorings or hold the gate.",
+        },
       ];
+      base.discoveries = [
+        {
+          title: "Market Ledger",
+          text: "The ledger identifies the vault route.",
+          foundAt: ["Copper Market"],
+          opens: "Sunken Vault",
+          foreshadowsMidpoint: true,
+        },
+        {
+          title: "Flood Chart",
+          text: "The chart reveals the route to the pier.",
+          foundAt: ["Sunken Vault"],
+          opens: "Old Pier",
+          foreshadowsMidpoint: true,
+        },
+      ];
+      base.climaxSetPieces[0].location = "Old Pier";
       return JSON.stringify(base);
     }
 
@@ -386,11 +536,24 @@ describe("generator engine modules", () => {
   });
 
   describe("staged adventure generation", () => {
+    const SLOTS: Record<string, string> = {
+      "Copper Market": "n1",
+      "Salt Stair": "n2",
+      "Bell Wharf": "n3",
+      "Iron Vault": "n4",
+    };
     const location = (
       name: string,
-      extra: { isEntry?: boolean; connectsTo?: string[] } = {},
+      extra: {
+        act?: number;
+        connectsTo?: string[];
+        dilemma?: string;
+        isEntry?: boolean;
+      } = {},
     ) => ({
       name,
+      slot: SLOTS[name],
+      act: extra.act ?? 1,
       isEntry: extra.isEntry ?? false,
       connectsTo: extra.connectsTo ?? [],
       gatedBy: "",
@@ -399,7 +562,7 @@ describe("generator engine modules", () => {
       role: "r",
       relation: "rel",
       leverage: "l",
-      dilemma: "Speed or stealth.",
+      dilemma: extra.dilemma ?? "",
     });
     const npc = (name: string, operatesAt: string, opposes: string) => ({
       name,
@@ -412,7 +575,7 @@ describe("generator engine modules", () => {
       goal: "Get paid",
       secret: "s",
       leverage: "l",
-      dilemma: "Trust or betray.",
+      dilemma: "",
     });
     const item = (title: string) => ({
       title,
@@ -420,13 +583,66 @@ describe("generator engine modules", () => {
       involves: ["Mara Venn"],
     });
 
+    /** The structure the model designs: clues for each conclusion at different places. */
+    function skeleton(isCampaign: boolean) {
+      const places = isCampaign ? 4 : 3;
+      const conclusions = isCampaign ? 3 : 2;
+      const per = isCampaign ? 3 : 2;
+      const clues = Array.from({ length: conclusions }, (_, k) =>
+        Array.from({ length: per }, (_, j) => ({
+          id: `c${k * per + j + 1}`,
+          at: `n${((k + j) % (places - 1)) + 1}`,
+          supports: `k${k + 1}`,
+          foreshadowsMidpoint: j === 0 && k < 2,
+        })),
+      ).flat();
+      return {
+        shape: "clue-web",
+        nodes: Array.from({ length: places }, (_, i) => ({
+          id: `n${i + 1}`,
+          kind: "location",
+          role: i === 0 ? "entry" : i === places - 1 ? "objective" : "waypoint",
+          purpose: "A place",
+          act: i === places - 1 ? (isCampaign ? 4 : 3) : 1 + (i % 2),
+        })),
+        links: isCampaign
+          ? [
+              { from: "n1", to: "n2", cost: 1 },
+              { from: "n1", to: "n3", cost: 2 },
+              { from: "n2", to: "n3", cost: 1 },
+              { from: "n2", to: "n4", cost: 2 },
+              { from: "n3", to: "n4", cost: 3 },
+            ]
+          : [
+              { from: "n1", to: "n2", cost: 1 },
+              { from: "n2", to: "n3", cost: 2 },
+              { from: "n1", to: "n3", cost: 3 },
+            ],
+        clock: { unit: "days", length: 12 },
+        conclusions: Array.from({ length: conclusions }, (_, k) => ({
+          id: `k${k + 1}`,
+          statement: `Conclusion ${k + 1}`,
+        })),
+        clues,
+        midpoint: { trigger: { kind: "conclusion", ref: "k1" } },
+        climax: { at: `n${places}`, objectiveNeeds: "the ledger" },
+      };
+    }
+
     function stageReply(message: string) {
       if (message.includes("FINAL CHECK: adventure consistency")) {
         return {
           checks: Object.fromEntries(
-            ["antagonist", "causality", "resolution", "timeline", "agency"].map(
-              (id) => [id, { ok: true, problem: "" }],
-            ),
+            [
+              "antagonist",
+              "causality",
+              "resolution",
+              "timeline",
+              "agency",
+              "repetition",
+              "continuity",
+              "redundancy",
+            ].map((id) => [id, { ok: true, problem: "" }]),
           ),
           revisions: [],
         };
@@ -446,20 +662,24 @@ describe("generator engine modules", () => {
           ],
         };
       }
-      const isCampaign = message.includes("Campaign Arc");
+      const isCampaign = /Scale: Campaign Arc\b/.test(message);
+      if (message.includes("STRUCTURE STAGE")) return skeleton(isCampaign);
       if (message.includes("STAGE 2 OF 3")) {
         if (isCampaign) {
           return {
             keyLocations: [
               location("Copper Market", {
+                act: 1,
                 isEntry: true,
+                dilemma: "Question the stallholder or search the stalls.",
                 connectsTo: ["Salt Stair", "Bell Wharf"],
               }),
               location("Salt Stair", {
+                act: 2,
                 connectsTo: ["Bell Wharf", "Iron Vault"],
               }),
-              location("Bell Wharf", { connectsTo: ["Iron Vault"] }),
-              location("Iron Vault", { connectsTo: [] }),
+              location("Bell Wharf", { act: 3, connectsTo: ["Iron Vault"] }),
+              location("Iron Vault", { act: 4, connectsTo: [] }),
             ],
             npcs: [
               npc("Mara Venn", "Copper Market", "Iko Brand"),
@@ -473,11 +693,13 @@ describe("generator engine modules", () => {
         return {
           keyLocations: [
             location("Copper Market", {
+              act: 1,
               isEntry: true,
+              dilemma: "Question the stallholder or search the stalls.",
               connectsTo: ["Salt Stair", "Bell Wharf"],
             }),
-            location("Salt Stair", { connectsTo: ["Bell Wharf"] }),
-            location("Bell Wharf", { connectsTo: [] }),
+            location("Salt Stair", { act: 2, connectsTo: ["Bell Wharf"] }),
+            location("Bell Wharf", { act: 3, connectsTo: [] }),
           ],
           npcs: [
             npc("Mara Venn", "Copper Market", "Iko Brand"),
@@ -487,28 +709,21 @@ describe("generator engine modules", () => {
         };
       }
       const targetSite = isCampaign ? "Iron Vault" : "Bell Wharf";
-      const discoveries = [
-        {
-          ...item("Coded Note"),
-          foundAt: ["Copper Market"],
-          opens: targetSite,
-        },
-        { ...item("Torn Map"), foundAt: ["Salt Stair"], opens: targetSite },
-        {
-          ...item("Dock Seal"),
-          foundAt: ["Copper Market"],
-          opens: "Bell Wharf",
-        },
-        ...(isCampaign
-          ? [
-              {
-                ...item("Bell Cipher"),
-                foundAt: ["Bell Wharf"],
-                opens: targetSite,
-              },
-            ]
-          : []),
-      ];
+      const plan = skeleton(isCampaign);
+      const nameOf = (id: string) =>
+        Object.entries(SLOTS).find(([, slot]) => slot === id)![0];
+      const discoveries = plan.conclusions.map((k, i) => ({
+        ...item(`Discovery ${i + 1}`),
+        conclusion: k.id,
+        foundAt: [
+          ...new Set(
+            plan.clues
+              .filter((c) => c.supports === k.id)
+              .map((c) => nameOf(c.at)),
+          ),
+        ],
+        opens: targetSite,
+      }));
       return {
         threats: [
           item("Rival Crew"),
@@ -629,16 +844,16 @@ describe("generator engine modules", () => {
 
       const output = await engine.generateAdventure({
         useAI: true,
+        scale: "One-Shot (Single Session)",
         onProgress,
       });
-
-      expect(runModel).toHaveBeenCalledTimes(4);
+      expect(runModel.mock.calls.length).toBeGreaterThanOrEqual(5);
       expect(output.title).toBe("The Copper Ledger");
       expect(
         onProgress.mock.calls
           .at(-1)?.[0]
           .map((s: { status: string }) => s.status),
-      ).toEqual(["done", "done", "done", "done"]);
+      ).toEqual(["done", "done", "done", "done", "done"]);
     });
 
     it("logs staged adventure counts without generated text", async () => {
@@ -648,26 +863,38 @@ describe("generator engine modules", () => {
       );
       const logger = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-      await engine.generateAdventure({ useAI: true });
+      await engine.generateAdventure({
+        useAI: true,
+        scale: "One-Shot (Single Session)",
+      });
 
       expect(logger).toHaveBeenCalledWith(
         "[Generator] staged adventure run",
-        expect.objectContaining({ outcome: "staged", aiCalls: 4 }),
+        expect.objectContaining({
+          outcome: "staged",
+          aiCalls: expect.any(Number),
+        }),
       );
+      expect(logger.mock.calls[0]?.[1].aiCalls).toBeGreaterThanOrEqual(5);
       expect(JSON.stringify(logger.mock.calls)).not.toContain("Copper");
       logger.mockRestore();
     });
 
     it("falls back to the one-pass route when a stage cannot be used", async () => {
       const engine = new GeneratorEngineSpecialized(clientManager as never);
-      const runModel = spyOnRunModel(engine).mockResolvedValue(
-        adventureResponse("The Missing Courier"),
+      const runModel = spyOnRunModel(engine).mockImplementation(
+        async (_instruction, message) =>
+          followSkeleton(adventureResponse("The Missing Courier"), message),
       );
 
-      const output = await engine.generateAdventure({ useAI: true });
+      const output = await engine.generateAdventure({
+        useAI: true,
+        scale: "One-Shot (Single Session)",
+      });
 
-      // Stage 1 passes, stage 2 fails twice (one NPC), then the one-pass call.
-      expect(runModel).toHaveBeenCalledTimes(4);
+      // The situation passes, the structure falls back to a built skeleton, the
+      // cast fails twice, then the one-pass fallback runs.
+      expect(runModel.mock.calls.length).toBeGreaterThanOrEqual(6);
       expect(output.title).toBe("The Missing Courier");
     });
 

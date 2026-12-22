@@ -5,7 +5,7 @@ import type { AdventureNode } from "generator-engine";
 import { useAdventureNodeSelection } from "./use-adventure-node-selection.svelte";
 import type { CanvasLogic } from "./canvas-logic-type";
 
-function makeLogic() {
+function makeLogic(saved = true) {
   const calls: string[] = [];
   const logic = {
     nodes: [
@@ -18,7 +18,10 @@ function makeLogic() {
     ],
     draftAdventureNode: null,
     flushSave: vi.fn(() => calls.push("flush")),
-    saveNow: vi.fn(() => calls.push("saveNow")),
+    saveNow: vi.fn(async () => {
+      calls.push("saveNow");
+      return saved;
+    }),
     handleSaveAdventureNode: vi.fn(),
     handleCancelDraftAdventureNode: vi.fn(),
   };
@@ -38,7 +41,7 @@ const edited: AdventureNode = {
 };
 
 describe("useAdventureNodeSelection", () => {
-  it("syncs the scenario and saves immediately after editing an existing node", () => {
+  it("syncs the scenario and saves immediately after editing an existing node", async () => {
     const { logic, raw, calls } = makeLogic();
     const onNodeSaved = vi.fn(() => {
       calls.push("sync");
@@ -46,10 +49,47 @@ describe("useAdventureNodeSelection", () => {
       expect((raw.nodes[0].data as any).playState).toBe("resolved");
     });
     const selection = useAdventureNodeSelection(logic, { onNodeSaved });
-    selection.save(edited);
+    await expect(selection.save(edited)).resolves.toBe(true);
 
     expect(calls).toEqual(["sync", "saveNow"]);
     expect((raw.nodes[0].data as any).outcomeNote).toBe("Saved the miller");
+  });
+
+  it("undoes the edit and re-syncs the scenario when the save fails (#6061)", async () => {
+    const { logic, raw } = makeLogic(false);
+    const original = raw.nodes[0].data;
+    const synced: unknown[] = [];
+    const onNodeSaved = vi.fn(() =>
+      synced.push((raw.nodes[0].data as any).playState),
+    );
+    const result = useAdventureNodeSelection(logic, { onNodeSaved }).save(
+      edited,
+    );
+
+    await expect(result).resolves.toBe(false);
+    expect(raw.nodes[0].data).toEqual(original);
+    // Synced once with the edit, then again from the restored node.
+    expect(synced).toEqual(["resolved", undefined]);
+  });
+
+  it("undoes only the failed fields and keeps a newer edit to another field (#6180)", async () => {
+    const { logic, raw } = makeLogic(false);
+    const onNodeSaved = vi.fn();
+    const result = useAdventureNodeSelection(logic, { onNodeSaved }).save(
+      edited,
+    );
+    raw.nodes = raw.nodes.map((n) => ({
+      ...n,
+      data: { ...n.data, title: "Mill (burnt)" },
+    }));
+
+    await expect(result).resolves.toBe(false);
+    const data = raw.nodes[0].data as any;
+    expect(data.title).toBe("Mill (burnt)");
+    expect(data.playState).toBeUndefined();
+    expect(data.outcomeNote).toBeUndefined();
+    // No onRestored given, so the scenario sync writes the undo back.
+    expect(onNodeSaved).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the debounced flush when no sync hook is given and skips the sync for drafts", () => {

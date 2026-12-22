@@ -272,4 +272,54 @@ describe("prompt-compaction (#5204)", () => {
       }),
     ).toThrow("state-budget-exceeded");
   });
+
+  it("preserves a previously met NPC's linked promise in full when referenced by alias under compaction (#6106)", () => {
+    const s = session();
+    const promiseText =
+      "Promised two silver coins for crossing once the storm subsides at dusk. " +
+      "p".repeat(260);
+    s.people = [
+      {
+        id: "person-orin",
+        name: "Ferryman Orin",
+        aliases: ["Silver-Oar"],
+        linkedFactIds: ["prov-orin-promise"],
+      },
+    ];
+    s.visibleState.activeCharacters = [];
+    s.provisionalFacts = [
+      {
+        id: "prov-orin-promise",
+        kind: "event",
+        name: "Crossing agreement",
+        summary: promiseText,
+        visibility: "player-visible",
+      },
+      ...Array.from({ length: 45 }, (_, i) => ({
+        id: `prov-filler-${i}`,
+        kind: "clue" as const,
+        name: `Unrelated rumor ${i}: ${"n".repeat(450)}`,
+        summary: `Filler detail ${i}: ${"d".repeat(520)}`,
+        introducedOnTurnId: `turn-${i}`,
+        provenance: "play" as const,
+        visibility: "player-visible" as const,
+      })),
+    ];
+
+    const prompt = buildAdventurePrompt({
+      session: s,
+      phase: "action",
+      playerAction: "Find Silver-Oar to settle the fare",
+      anchors: [],
+      relevant: [],
+    });
+
+    const parsedState = JSON.parse(prompt.state) as {
+      provisionalFacts: Array<{ id: string; summary: string }>;
+    };
+    const retained = parsedState.provisionalFacts.find(
+      (fact) => fact.id === "prov-orin-promise",
+    );
+    expect(retained?.summary).toBe(promiseText);
+  });
 });

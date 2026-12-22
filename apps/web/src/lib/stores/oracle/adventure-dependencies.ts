@@ -82,6 +82,8 @@ export interface AdventureManagerDependencies {
   isVaultCurrent?: (vaultId: string) => boolean;
   /** Native ESSER adjudication (#5841); inert outside ESSER vaults. */
   esser?: AdventureEsserPort;
+  /** Whether opening a session with a recorded pending roll auto-dispatches AI resolution (defaults to true). */
+  autoResumeRecordedRoll?: boolean;
 }
 
 let vaultSwitchSubscriptionSeq = 0;
@@ -138,9 +140,9 @@ export function createDefaultArtworkCatalogueResolver(
   const waitMs = deps.waitMs ?? DEFAULT_CATALOGUE_COMMIT_WAIT_MS;
 
   return () => {
+    if (!isFlagEnabled() || !isArtworkEnabled()) return [];
     const peeked = catalogue.peek();
     if (peeked !== null) return peeked;
-    if (!isFlagEnabled() || !isArtworkEnabled()) return [];
     return waitForArtworkCatalogue(catalogue, waitMs);
   };
 }
@@ -193,6 +195,7 @@ export function resolveAdventureDependencies(
     subscribeVaultSwitch = defaultSubscribeVaultSwitch,
     isVaultCurrent = isAdventureVaultCurrent,
     esser = defaultAdventureEsserPort,
+    autoResumeRecordedRoll = true,
   } = dependencies;
   return {
     repository,
@@ -215,5 +218,6 @@ export function resolveAdventureDependencies(
     subscribeVaultSwitch,
     isVaultCurrent,
     esser,
+    autoResumeRecordedRoll,
   };
 }

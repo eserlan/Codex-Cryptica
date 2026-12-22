@@ -3,7 +3,7 @@
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { focusTrap } from "#lib/actions/focusTrap.js";
   import { containTab, portalTo } from "./adventure-phone-surface.js";
-  import AdventureStateSummary from "./AdventureStateSummary.svelte";
+  import AdventureRecapPanel from "./AdventureRecapPanel.svelte";
 
   let {
     manager,
@@ -107,16 +107,7 @@
         </button>
       </div>
       <div class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
-        {#if manager.session && manager.recap}
-          <AdventureStateSummary {manager} variant="panel" />
-        {:else}
-          <p
-            class="text-sm text-theme-text"
-            data-testid="adventure-recap-empty"
-          >
-            No recap entries yet. Take a turn to build your adventure journal.
-          </p>
-        {/if}
+        <AdventureRecapPanel {manager} />
       </div>
     </div>
   </div>

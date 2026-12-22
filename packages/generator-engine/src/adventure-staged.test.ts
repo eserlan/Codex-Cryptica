@@ -1,9 +1,11 @@
+import { asArray, asRecord } from "./llm-response-utils";
+import { seeded } from "./business-test-helpers";
 import { describe, expect, it } from "vitest";
 import {
   adventureStatsLog,
   assembleAdventure,
-  checkCast,
-  checkConsequences,
+  checkCast as checkCastAt,
+  checkConsequences as checkConsequencesAt,
   checkSituation,
   generateAdventureStaged,
   sameName,
@@ -11,10 +13,35 @@ import {
 } from "./adventure-staged";
 import { CONSISTENCY_CHECKS } from "./adventure-consistency";
 import { generateAdventureGraphTopology } from "./adventure/adventure-graph-generator";
+import { parseAdventureScenarioDocument } from "./adventure/adventure-scenario-schema";
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
 import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
+import {
+  applyStructureToCast,
+  castStructureBlock,
+  checkCastSlots,
+  clockLine,
+  routesLine,
+  structureOf,
+} from "./adventure/adventure-structure-slots";
+import {
+  CLOCK_NAME_RULE,
+  DILEMMA_HOME_RULE,
+  NO_TRAVEL_TIMES_RULE,
+  OBSERVABLE_TURN_RULE,
+} from "./adventure/adventure-writing-rules";
+import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
+import {
+  STRUCTURE_STAGE_MODEL,
+  runStructureStage,
+} from "./adventure/adventure-structure-stage";
+import {
+  ensureFindBeat,
+  objectiveNeedsFind,
+} from "./adventure/adventure-find-target";
+import { travelCostLabel } from "./adventure/adventure-scenario-graph";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -57,6 +84,12 @@ const SITUATION: Json = {
   ],
 };
 
+const SLOTS: Record<string, string> = {
+  "Lantern Toll-House": "n1",
+  "Ferry Causeway": "n2",
+  "Weir Mill": "n3",
+};
+
 const location = (
   name: string,
   extra: Partial<{
@@ -66,6 +99,7 @@ const location = (
   }> = {},
 ) => ({
   name,
+  slot: SLOTS[name] ?? "",
   isEntry: extra.isEntry ?? false,
   connectsTo: extra.connectsTo ?? [],
   gatedBy: extra.gatedBy ?? "",
@@ -83,11 +117,13 @@ const npc = (
     operatesAt: string;
     opposes: string;
     agenda: string;
+    holdsTarget: boolean;
   }> = {},
 ) => ({
   name,
   operatesAt: extra.operatesAt ?? "Weir Mill",
   opposes: extra.opposes ?? "Mira Tallow",
+  ...(extra.holdsTarget ? { holdsTarget: true } : {}),
   role: "Mill guildmaster",
   agenda: extra.agenda ?? `Advance ${name}'s faction`,
   tactic: "Deploys armed watchmen along the sluice.",
@@ -122,6 +158,7 @@ const CAST: Json = {
       operatesAt: "Ferry Causeway",
       opposes: "Oren Pell",
       agenda: "Break both factions and claim the ferry charter",
+      holdsTarget: true,
     }),
   ],
 };
@@ -136,18 +173,16 @@ const CONSEQUENCES: Json = {
   threats: [entry("Guild Bravos"), entry("River Patrol")],
   discoveries: [
     {
-      ...entry("Sluice Ledger", ["Lantern Toll-House", "Weir Mill"]),
-      foundAt: ["Lantern Toll-House"],
+      ...entry("Sluice Ledger", ["Lantern Toll-House", "Ferry Causeway"]),
+      conclusion: "k1",
+      foundAt: ["Lantern Toll-House", "Ferry Causeway"],
       opens: "Weir Mill",
+      foreshadowsMidpoint: true,
     },
     {
-      ...entry("Clerk's Ink", ["Ferry Causeway", "Weir Mill"]),
-      foundAt: ["Ferry Causeway"],
-      opens: "Weir Mill",
-    },
-    {
-      ...entry("Ferry Manifesto", ["Ferry Causeway"]),
-      foundAt: ["Ferry Causeway"],
+      ...entry("Ferry Manifesto", ["Ferry Causeway", "Lantern Toll-House"]),
+      conclusion: "k2",
+      foundAt: ["Ferry Causeway", "Lantern Toll-House"],
       opens: "Sera Rook",
       // The ferry folk's manifesto sets up their midnight causeway seizure.
       foreshadowsMidpoint: true,
@@ -216,6 +251,34 @@ const CONSEQUENCES: Json = {
   ],
 };
 
+/** The structure the fake model designs for the Lantern Ford premise. */
+const SKELETON: Json = {
+  shape: "hub-and-spokes",
+  nodes: [
+    { id: "n1", kind: "location", role: "entry", purpose: "Start", act: 1 },
+    { id: "n2", kind: "location", role: "waypoint", purpose: "Clues", act: 2 },
+    { id: "n3", kind: "location", role: "objective", purpose: "End", act: 3 },
+  ],
+  links: [
+    { from: "n1", to: "n2", cost: 1, twoWay: true },
+    { from: "n2", to: "n3", cost: 2, gatedBy: "c2" },
+    { from: "n1", to: "n3", cost: 3 },
+  ],
+  clock: { unit: "hours", length: 6 },
+  conclusions: [
+    { id: "k1", statement: "The guild fouled the ford" },
+    { id: "k2", statement: "The ferry folk will seize the causeway" },
+  ],
+  clues: [
+    { id: "c1", at: "n1", supports: "k1", foreshadowsMidpoint: true },
+    { id: "c2", at: "n2", supports: "k1", foreshadowsMidpoint: false },
+    { id: "c3", at: "n2", supports: "k2", foreshadowsMidpoint: true },
+    { id: "c4", at: "n1", supports: "k2", foreshadowsMidpoint: false },
+  ],
+  midpoint: { trigger: { kind: "conclusion", ref: "k1" } },
+  climax: { at: "n3", objectiveNeeds: "both assay halves" },
+};
+
 /**
  * A model that answers each stage from `replies[stage][attempt]`, falling
  * back to the clean reply, and records every message it was sent.
@@ -229,29 +292,63 @@ const ALL_CONSISTENT: Json = {
 };
 
 function fakeModel(
-  replies: Partial<Record<1 | 2 | 3 | 4, (string | Json)[]>> = {},
+  replies: Partial<Record<0 | 1 | 2 | 3 | 4, (string | Json)[]>> = {},
 ) {
-  const sent: { stage: number; message: string }[] = [];
+  const sent: { stage: number; message: string; settings?: unknown }[] = [];
+  // Stage 0 is the structure stage, which runs between stages 1 and 2.
   const clean: Record<number, Json> = {
+    0: SKELETON,
     1: SITUATION,
     2: CAST,
     3: CONSEQUENCES,
     4: ALL_CONSISTENT,
   };
-  const complete = async (_system: string, message: string) => {
+  const complete = async (
+    _system: string,
+    message: string,
+    settings?: unknown,
+  ) => {
     const stage = message.includes("FINAL CHECK: adventure consistency")
       ? 4
-      : Number(message.match(/STAGE (\d) OF 3/)?.[1]);
+      : message.includes("STRUCTURE STAGE")
+        ? 0
+        : Number(message.match(/STAGE (\d) OF 3/)?.[1]);
     const attempt = sent.filter((s) => s.stage === stage).length;
-    sent.push({ stage, message });
-    const reply = replies[stage as 1 | 2 | 3 | 4]?.[attempt] ?? clean[stage];
+    sent.push({ stage, message, settings });
+    const reply =
+      replies[stage as 0 | 1 | 2 | 3 | 4]?.[attempt] ?? clean[stage];
     return typeof reply === "string" ? reply : JSON.stringify(reply);
   };
   return { complete, sent };
 }
 
-const lastOf = (sent: { stage: number; message: string }[], stage: number) =>
-  sent.filter((s) => s.stage === stage).at(-1)!;
+const lastOf = (
+  sent: { stage: number; message: string; settings?: unknown }[],
+  stage: number,
+) => sent.filter((s) => s.stage === stage).at(-1)!;
+
+/**
+ * The stage checks were written against the one-shot counts. The staged
+ * route always passes the scale, and an omitted scale now means Short Arc,
+ * so these unit tests name the one-shot profile unless they pass another.
+ */
+const ONE_SHOT_PROFILE = resolveAdventureScaleProfile(
+  "One-Shot (Single Session)",
+);
+const checkCast = (
+  ...[d, situation, avoid, profile = ONE_SHOT_PROFILE, ...rest]: Parameters<
+    typeof checkCastAt
+  >
+) => checkCastAt(d, situation, avoid, profile, ...rest);
+const checkConsequences = (
+  ...[
+    d,
+    established,
+    assembled,
+    profile = ONE_SHOT_PROFILE,
+    ...rest
+  ]: Parameters<typeof checkConsequencesAt>
+) => checkConsequencesAt(d, established, assembled, profile, ...rest);
 
 const OPTIONS: AdventureGeneratorOptions = {
   themeId: "fantasy",
@@ -260,10 +357,42 @@ const OPTIONS: AdventureGeneratorOptions = {
   tone: "Grim",
 };
 
+/**
+ * Most tests here keep one fixed plan, so their stage replies always fit it.
+ * This stand-in for the structure stage makes one call and uses the fake
+ * model's structure reply (SKELETON unless a test gives another) as the
+ * plan. Tests that pass `fill: true` run the real stage (#6147).
+ */
+const fixedStructure: typeof runStructureStage = async (input) => {
+  input.onCall?.(0);
+  const reply = await input.complete(
+    input.system,
+    `${input.contextPrefix}${input.briefing}\n\nSTRUCTURE STAGE: a fixed plan for tests\n\nEstablished so far (fixed):\n${JSON.stringify(input.situation, null, 2)}`,
+    input.settings ?? STRUCTURE_STAGE_MODEL,
+  );
+  const skeleton = SkeletonSchema.parse(JSON.parse(reply));
+  return {
+    skeleton: objectiveNeedsFind(input.situation)
+      ? ensureFindBeat(skeleton)
+      : skeleton,
+    source: "filled",
+    validBeforeRepair: true,
+    retried: false,
+    premiseText: true,
+  };
+};
+
 async function run(
   model = fakeModel(),
   options: AdventureGeneratorOptions = OPTIONS,
-  extra: { signal?: AbortSignal } = {},
+  {
+    fill,
+    ...extra
+  }: {
+    signal?: AbortSignal;
+    fill?: boolean;
+    rng?: () => number;
+  } = {},
 ) {
   const progress: StagedProgressStep[][] = [];
   let stats: AdventureStagedStats | undefined;
@@ -276,6 +405,7 @@ async function run(
       onProgress: (s) => progress.push(s),
       onStats: (s) => (stats = s),
       now: () => (clock += 250),
+      ...(fill ? {} : { structureStage: fixedStructure }),
       ...extra,
     },
   );
@@ -301,9 +431,13 @@ describe("generateAdventureStaged", () => {
     }
     expect(output.lore).toContain("### Possible Outcomes");
     expect(output.content).toContain("**Guild Bravos**: Guild Bravos happens");
+    // The clue's places and what it opens reach the page (#6099).
+    expect(output.content).toMatch(
+      /\*\*Sluice Ledger\*\*:[^\n]*Found at: Lantern Toll-House, Ferry Causeway\. Opens: Weir Mill\./,
+    );
     expect(stats).toMatchObject({
       outcome: "staged",
-      aiCalls: 4,
+      aiCalls: 5,
       repairedStages: [],
       elapsedMs: 250,
       consistency: {
@@ -314,6 +448,7 @@ describe("generateAdventureStaged", () => {
       },
     });
     expect(progress[0].map((s) => s.status)).toEqual([
+      "pending",
       "pending",
       "pending",
       "pending",
@@ -334,20 +469,45 @@ describe("generateAdventureStaged", () => {
 
   it("passes each stage's validated output to the stages after it", async () => {
     const { sent } = await run();
-    expect(sent.map((s) => s.stage)).toEqual([1, 2, 3, 4]);
+    expect(sent.map((s) => s.stage)).toEqual([1, 0, 2, 3, 4]);
     expect(sent[0].message).not.toContain("Established in earlier stages");
     expect(sent[1].message).toContain('"place": "Weir Mill"');
-    expect(sent[2].message).toContain('"name": "Mira Tallow"');
-    expect(sent[2].message).toContain("Recover both halves of the assay");
+    expect(lastOf(sent, 2).message).toContain('"place": "Weir Mill"');
+    expect(lastOf(sent, 3).message).toContain('"name": "Mira Tallow"');
+    expect(lastOf(sent, 3).message).toContain(
+      "Recover both halves of the assay",
+    );
   });
 
   it("asks Stage 1 for a read-aloud cold open and Stage 3 for runnable threats (#6081)", async () => {
     const { sent } = await run();
     expect(sent[0].message).toContain("second person ('you'), present tense");
     expect(sent[0].message).toContain('"initialSituation": the GM\'s note');
-    expect(sent[2].message).toContain(
+    expect(lastOf(sent, 3).message).toContain(
       "how many, what it looks like, or what it does first",
     );
+  });
+
+  it("asks for one clock name, a midpoint someone can see, one home per dilemma and fixed pronouns (#6149)", async () => {
+    const npcs = asArray(CAST.npcs).map((n) => ({
+      ...asRecord(n),
+      pronouns: "she/her",
+    }));
+    const { sent } = await run(fakeModel({ 2: [{ ...CAST, npcs }] }));
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(CLOCK_NAME_RULE);
+    expect(situation).toContain(OBSERVABLE_TURN_RULE);
+    // The old wording let a villain react to what the party learned in private.
+    expect(situation).not.toContain("something the party learns or does");
+    expect(lastOf(sent, 2).message).toContain('"pronouns": ""');
+    const consequences = lastOf(sent, 3).message;
+    expect(consequences).toContain(DILEMMA_HOME_RULE);
+    expect(consequences).toContain(CLOCK_NAME_RULE);
+    // Stage 3 sees the pronouns the cast gave, so it can keep them.
+    expect(consequences).toContain('"pronouns": "she/her"');
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("a person's pronouns change between sections");
+    expect(review).toContain("each dilemma is stated in full once");
   });
 
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {
@@ -400,10 +560,10 @@ describe("generateAdventureStaged", () => {
     const { result, stats, sent } = await run(fakeModel({ 2: [missingToll] }));
     expect(result).not.toBeNull();
     expect(stats!.repairedStages).toEqual(["cast"]);
-    expect(sent[2].message).toContain(
+    expect(lastOf(sent, 2).message).toContain(
       '"Second assay half" is at "Lantern Toll-House", which needs its own keyLocations card',
     );
-    expect(sent[2].message).toContain('"name": "Old Chapel"');
+    expect(lastOf(sent, 2).message).toContain('"name": "Old Chapel"');
   });
 
   it("falls back when the target location never appears", async () => {
@@ -433,10 +593,16 @@ describe("generateAdventureStaged", () => {
     expect(stats).toMatchObject({
       outcome: "fell-back",
       stoppedAt: "cast",
-      aiCalls: 3,
+      aiCalls: 4,
     });
-    expect(sent.map((s) => s.stage)).toEqual([1, 2, 2]);
+    // What the last cast draft still got wrong is kept for evaluations.
+    expect(stats!.stopProblems!.length).toBeGreaterThan(0);
+    expect(stats!.stopProblems!.join(" ")).toContain(
+      "needs its own keyLocations card",
+    );
+    expect(sent.map((s) => s.stage)).toEqual([1, 0, 2, 2]);
     expect(progress.at(-1)!.map((s) => s.status)).toEqual([
+      "done",
       "done",
       "fallback",
       "skipped",
@@ -560,7 +726,7 @@ describe("generateAdventureStaged", () => {
     const { result, stats, sent } = await run(
       fakeModel({ 3: [noClock, "not json"] }),
     );
-    expect(sent.map((s) => s.stage)).toEqual([1, 2, 3, 3, 4]);
+    expect(sent.map((s) => s.stage)).toEqual([1, 0, 2, 3, 3, 4]);
     expect(result).not.toBeNull();
     expect(result!.output.lore).toContain("Ferry Strike");
     expect(stats!.repairedStages).toEqual(["consequences"]);
@@ -585,11 +751,12 @@ describe("generateAdventureStaged", () => {
       generateAdventureStaged(buildAdventurePrompt(OPTIONS), OPTIONS, {
         complete,
         signal: controller.signal,
+        structureStage: fixedStructure,
         onStats: () => (reported = true),
       }),
     ).rejects.toThrow();
     expect(reported).toBe(false);
-    expect(model.sent.map((s) => s.stage)).toEqual([1, 2]);
+    expect(model.sent.map((s) => s.stage)).toEqual([1, 0, 2]);
   });
 
   it("puts the caller's context before every stage", async () => {
@@ -645,6 +812,20 @@ describe("stage checks", () => {
       hard: [],
       soft: [],
     });
+  });
+
+  it("does not ask a single stage to vary repeated words", () => {
+    const warning = "the warning";
+    const result = checkSituation(
+      {
+        ...SITUATION,
+        summary: `${warning}, ${warning} and ${warning}.`,
+        initialSituation: `${warning} again, then ${warning} once more.`,
+      },
+      OPTIONS,
+      [],
+    );
+    expect(result).toEqual({ hard: [], soft: [] });
   });
 
   it("rejects assets spread over too many places", () => {
@@ -707,6 +888,20 @@ describe("stage checks", () => {
       [],
     );
     expect(result.hard).toEqual([]);
+  });
+
+  it("softly flags place names that read as descriptions", () => {
+    const keyLocations = asArray(CAST.keyLocations).map((l, i) =>
+      i === 0 ? { ...asRecord(l), name: "Murdered Priest's Forest Shrine" } : l,
+    );
+    const flagged = checkCast({ ...CAST, keyLocations }, SITUATION, []);
+    expect(flagged.soft.join("\n")).toContain(
+      "Murdered Priest's Forest Shrine",
+    );
+    expect(flagged.soft.join("\n")).toContain("proper name");
+    expect(checkCast(CAST, SITUATION, []).soft.join("\n")).not.toContain(
+      "read as descriptions",
+    );
   });
 
   it("flags duplicate names but not a missing dilemma", () => {
@@ -1123,6 +1318,16 @@ describe("Stage 3 content rules (#6080)", () => {
     involves,
   });
 
+  it("keeps the midpoint flag on the scenario's discovery cards (#6099)", async () => {
+    const { result } = await run();
+    const cards = result!.output.adventureScenario!.discoveries;
+    expect(cards.map((c) => c.foreshadowsMidpoint ?? false)).toEqual(
+      (CONSEQUENCES.discoveries as Json[]).map((d) =>
+        Boolean(d.foreshadowsMidpoint),
+      ),
+    );
+  });
+
   it("sends every content rule to Stage 3", async () => {
     const { sent } = await run();
     const stage3 = lastOf(sent, 3).message;
@@ -1172,11 +1377,11 @@ describe("Stage 3 content rules (#6080)", () => {
     const stringly = {
       ...noMidpointClue,
       discoveries: [
-        {
-          ...(noMidpointClue.discoveries as Json[])[0],
+        ...(noMidpointClue.discoveries as Json[]).slice(0, 2).map((d) => ({
+          ...d,
           foreshadowsMidpoint: "true",
-        },
-        ...(noMidpointClue.discoveries as Json[]).slice(1),
+        })),
+        ...(noMidpointClue.discoveries as Json[]).slice(2),
       ],
     };
     const result = checkConsequences(
@@ -1203,6 +1408,79 @@ describe("Stage 3 content rules (#6080)", () => {
     ]);
   });
 
+  const onlyAt = (places: string[]): Json => ({
+    ...CONSEQUENCES,
+    discoveries: (CONSEQUENCES.discoveries as Json[]).map((d) => ({
+      ...d,
+      foreshadowsMidpoint: places.includes(d.title as string),
+    })),
+  });
+  const twoPlaces =
+    'make two discoveries found at different places lead to or foreshadow the established "midpointTurn", and set "foreshadowsMidpoint" to true on both';
+
+  it("asks for a second midpoint clue elsewhere when only one place sets it up", () => {
+    // Clerk's Ink and Ferry Manifesto are both found at the Ferry Causeway.
+    for (const titles of [
+      ["Ferry Manifesto"],
+      ["Clerk's Ink", "Ferry Manifesto"],
+    ]) {
+      const result = checkConsequences(
+        onlyAt(titles),
+        established,
+        () => [],
+        undefined,
+        context,
+      );
+      expect(result.hard).toEqual([]);
+      expect(midpointWarning(result.soft)).toEqual([twoPlaces]);
+    }
+  });
+
+  it("asks for only one midpoint clue when every discovery is in one place", () => {
+    const onePlace: Json = {
+      ...CONSEQUENCES,
+      discoveries: (CONSEQUENCES.discoveries as Json[]).map((d, i) => ({
+        ...d,
+        foundAt: ["Ferry Causeway"],
+        foreshadowsMidpoint: i === 0,
+      })),
+    };
+    const result = checkConsequences(
+      onePlace,
+      established,
+      () => [],
+      undefined,
+      context,
+    );
+    expect(midpointWarning(result.soft)).toEqual([]);
+  });
+
+  it("accepts midpoint clues whose later foundAt places differ", () => {
+    const multiLocation: Json = {
+      ...CONSEQUENCES,
+      discoveries: [
+        {
+          ...(CONSEQUENCES.discoveries as Json[])[0],
+          foundAt: ["Ferry Causeway", "Weir Mill"],
+          foreshadowsMidpoint: true,
+        },
+        {
+          ...(CONSEQUENCES.discoveries as Json[])[1],
+          foundAt: ["Ferry Causeway", "Lantern Toll-House"],
+          foreshadowsMidpoint: true,
+        },
+      ],
+    };
+    const result = checkConsequences(
+      multiLocation,
+      established,
+      () => [],
+      undefined,
+      context,
+    );
+    expect(midpointWarning(result.soft)).toEqual([]);
+  });
+
   it("skips the midpoint check when the situation has no midpoint turn", () => {
     const result = checkConsequences(
       noMidpointClue,
@@ -1214,15 +1492,17 @@ describe("Stage 3 content rules (#6080)", () => {
     expect(midpointWarning(result.soft)).toEqual([]);
   });
 
-  it("retries Stage 3 when no discovery sets up the midpoint", async () => {
-    const { result, stats, sent } = await run(
-      fakeModel({ 3: [noMidpointClue] }),
-    );
+  it("sets the midpoint flags from the structure, not from the model", async () => {
+    const unflagged = {
+      ...CONSEQUENCES,
+      discoveries: (CONSEQUENCES.discoveries as Json[]).map((d) => ({
+        ...d,
+        foreshadowsMidpoint: false,
+      })),
+    };
+    const { result, stats } = await run(fakeModel({ 3: [unflagged] }));
     expect(result).not.toBeNull();
-    expect(stats!.repairedStages).toEqual(["consequences"]);
-    expect(lastOf(sent, 3).message).toContain(
-      'set its "foreshadowsMidpoint" to true',
-    );
+    expect(stats!.repairedStages).toEqual([]);
   });
 
   it("keeps distinct complications without a repeat warning", () => {
@@ -1408,7 +1688,7 @@ describe("final consistency check", () => {
     expect(result!.output.content).toBe(plain.result!.output.content);
     expect(stats).toMatchObject({
       outcome: "staged",
-      aiCalls: 5,
+      aiCalls: 6,
       consistency: { result: "unavailable" },
     });
     expect(progress.at(-1)!.at(-1)).toMatchObject({
@@ -1438,7 +1718,7 @@ describe("final consistency check", () => {
     );
     expect(result!.output.lore).toContain("burning the Weir Mill's ledger");
     expect(stats).toMatchObject({
-      aiCalls: 5,
+      aiCalls: 6,
       consistency: { result: "revised", appliedRevisions: 1 },
     });
   });
@@ -1449,7 +1729,7 @@ describe("final consistency check", () => {
     );
     expect(sent.filter((call) => call.stage === 4)).toHaveLength(2);
     expect(stats).toMatchObject({
-      aiCalls: 5,
+      aiCalls: 6,
       consistency: { result: "unchanged", flaggedChecks: 0 },
     });
     expect(progress.at(-1)!.at(-1)).toMatchObject({
@@ -1461,7 +1741,7 @@ describe("final consistency check", () => {
   it("reports unavailable after two structurally incomplete replies", async () => {
     const { stats, progress } = await run(fakeModel({ 4: [{}, {}] }));
     expect(stats).toMatchObject({
-      aiCalls: 5,
+      aiCalls: 6,
       consistency: { result: "unavailable" },
     });
     expect(progress.at(-1)!.at(-1)).toMatchObject({
@@ -1574,6 +1854,7 @@ describe("final consistency check", () => {
       generateAdventureStaged(buildAdventurePrompt(OPTIONS), OPTIONS, {
         complete,
         signal: controller.signal,
+        structureStage: fixedStructure,
         onStats: (s) => (stats = s),
       }),
     ).rejects.toThrow();
@@ -1594,26 +1875,6 @@ describe("Phase 1 graph-first staged validation", () => {
     expect(
       result!.output.adventureGraph!.edges.some((e) => e.type === "opposes"),
     ).toBe(true);
-  });
-
-  it("rejects and repairs a disconnected location map in Stage 2", async () => {
-    const disconnectedCast = {
-      ...CAST,
-      keyLocations: [
-        location("Lantern Toll-House", {
-          isEntry: true,
-          connectsTo: ["Ferry Causeway"],
-        }),
-        location("Ferry Causeway", { connectsTo: [] }),
-        location("Weir Mill", { connectsTo: [] }),
-      ],
-    };
-    const { result, stats, sent } = await run(
-      fakeModel({ 2: [disconnectedCast] }),
-    );
-    expect(result).not.toBeNull();
-    expect(stats?.repairedStages).toContain("cast");
-    expect(lastOf(sent, 2).message).toContain("disconnected keyLocations");
   });
 
   it("rejects and repairs a key-behind-lock softlock in Stage 3", async () => {
@@ -1661,164 +1922,6 @@ describe("Phase 1 graph-first staged validation", () => {
       true,
     );
     expect(check.hard.some((h) => h.includes("write 5-6 npcs"))).toBe(true);
-  });
-
-  it("accepts an actor-key route without repair when a reachable NPC holds leverage opening the gated location", async () => {
-    const actorKeyCast: Json = {
-      ...CAST,
-      npcs: [
-        npc("Oren Pell", {
-          operatesAt: "Weir Mill",
-          opposes: "Mira Tallow",
-          agenda: "Seize the ford toll monopoly",
-        }),
-        {
-          ...npc("Mira Tallow", {
-            operatesAt: "Lantern Toll-House",
-            opposes: "Sera Rook",
-            agenda: "Expose the guild to the magistrate",
-          }),
-          leverage: "Holds the Sluice Key and can unlock Weir Mill.",
-        },
-        npc("Sera Rook", {
-          operatesAt: "Ferry Causeway",
-          opposes: "Oren Pell",
-          agenda: "Break both factions and claim the ferry charter",
-        }),
-      ],
-    };
-    const actorKeyConsequences: Json = {
-      ...CONSEQUENCES,
-      discoveries: [
-        {
-          ...entry("Sluice Ledger", ["Lantern Toll-House", "Mira Tallow"]),
-          foundAt: ["Lantern Toll-House"],
-          opens: "Mira Tallow",
-        },
-        {
-          ...entry("Clerk's Ink", ["Ferry Causeway", "Mira Tallow"]),
-          foundAt: ["Ferry Causeway"],
-          opens: "Mira Tallow",
-        },
-        {
-          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
-          foundAt: ["Ferry Causeway"],
-          opens: "Sera Rook",
-          foreshadowsMidpoint: true,
-        },
-      ],
-    };
-    const { result, stats } = await run(
-      fakeModel({ 2: [actorKeyCast], 3: [actorKeyConsequences] }),
-    );
-    expect(result).not.toBeNull();
-    expect(stats?.outcome).toBe("staged");
-    expect(stats?.repairedStages ?? []).not.toContain("consequences");
-    expect(
-      result!.output.adventureGraph!.edges.some(
-        (e) => e.from === "loc-2" && e.to === "npc-1" && e.type === "requires",
-      ),
-    ).toBe(true);
-  });
-
-  it("rejects and repairs when the only NPC gate key operates inside the gated location", async () => {
-    const trappedActorCast: Json = {
-      ...CAST,
-      npcs: [
-        {
-          ...npc("Oren Pell", {
-            operatesAt: "Weir Mill",
-            opposes: "Mira Tallow",
-            agenda: "Seize the ford toll monopoly",
-          }),
-          leverage: "Holds the Sluice Key to unlock Weir Mill.",
-        },
-        npc("Mira Tallow", {
-          operatesAt: "Lantern Toll-House",
-          opposes: "Sera Rook",
-          agenda: "Expose the guild to the magistrate",
-        }),
-        npc("Sera Rook", {
-          operatesAt: "Ferry Causeway",
-          opposes: "Oren Pell",
-          agenda: "Break both factions and claim the ferry charter",
-        }),
-      ],
-    };
-    const trappedConsequences: Json = {
-      ...CONSEQUENCES,
-      discoveries: [
-        {
-          ...entry("Sluice Ledger", ["Lantern Toll-House"]),
-          foundAt: ["Lantern Toll-House"],
-          opens: "Mira Tallow",
-        },
-        {
-          ...entry("Clerk's Ink", ["Ferry Causeway"]),
-          foundAt: ["Ferry Causeway"],
-          opens: "Sera Rook",
-        },
-        {
-          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
-          foundAt: ["Ferry Causeway"],
-          opens: "Sera Rook",
-        },
-      ],
-    };
-    const { result, stats, sent } = await run(
-      fakeModel({ 2: [trappedActorCast], 3: [trappedConsequences] }),
-    );
-    expect(result).not.toBeNull();
-    expect(stats?.repairedStages).toContain("consequences");
-    expect(lastOf(sent, 3).message).toMatch(/softlock|unreachable/i);
-  });
-
-  it("rejects Stage 3 and falls back when a qualifying Crucible depends on a chokepoint or fake multi-clue route", async () => {
-    const linearCast: Json = {
-      ...CAST,
-      keyLocations: [
-        location("Lantern Toll-House", {
-          isEntry: true,
-          connectsTo: ["Ferry Causeway"],
-        }),
-        location("Ferry Causeway", { connectsTo: ["Weir Mill"] }),
-        location("Weir Mill", { gatedBy: "Sluice Key" }),
-      ],
-    };
-    const sameBottleneckConsequences: Json = {
-      ...CONSEQUENCES,
-      discoveries: [
-        {
-          ...entry("Sluice Ledger", ["Ferry Causeway", "Weir Mill"]),
-          foundAt: ["Ferry Causeway"],
-          opens: "Weir Mill",
-        },
-        {
-          ...entry("Clerk's Ink", ["Ferry Causeway", "Weir Mill"]),
-          foundAt: ["Ferry Causeway"],
-          opens: "Weir Mill",
-        },
-        {
-          ...entry("Ferry Manifesto", ["Ferry Causeway"]),
-          foundAt: ["Ferry Causeway"],
-          opens: "Sera Rook",
-        },
-      ],
-    };
-    const { result, stats, sent } = await run(
-      fakeModel({
-        2: [linearCast],
-        3: [sameBottleneckConsequences, sameBottleneckConsequences],
-      }),
-    );
-    expect(result).toBeNull();
-    expect(stats).toMatchObject({
-      outcome: "fell-back",
-      stoppedAt: "consequences",
-    });
-    expect(lastOf(sent, 3).message).toMatch(
-      /passes through|independent way in/i,
-    );
   });
 });
 
@@ -1888,37 +1991,6 @@ describe("staged fallbacks seen in live runs", () => {
       "A discovery is a route: the party travels from where it is found",
     );
   });
-
-  it("tells Stage 3 how to add a second route to the climax", async () => {
-    // A chain: Toll-House → Causeway → Mill, with every clue at the Causeway.
-    const chain = {
-      ...CAST,
-      keyLocations: [
-        location("Lantern Toll-House", {
-          isEntry: true,
-          connectsTo: ["Ferry Causeway"],
-        }),
-        location("Ferry Causeway", { connectsTo: ["Weir Mill"] }),
-        location("Weir Mill", { gatedBy: "Sluice Key" }),
-      ],
-    };
-    const oneWayIn = {
-      ...CONSEQUENCES,
-      discoveries: (CONSEQUENCES.discoveries as Json[]).map((d) => ({
-        ...d,
-        foundAt: ["Ferry Causeway"],
-      })),
-    };
-    const { result, sent } = await run(
-      fakeModel({ 2: [chain], 3: [oneWayIn] }),
-    );
-    expect(result).not.toBeNull();
-    const retry = lastOf(sent, 3).message;
-    expect(retry).toContain(
-      'The climax location "Weir Mill" has only one independent way in',
-    );
-    expect(retry).not.toContain("relies on a single independent route");
-  });
 });
 
 describe("adventure cover (#6072)", () => {
@@ -1954,7 +2026,7 @@ describe("adventure cover (#6072)", () => {
       "moss-dark timbers",
       "fog over floodwater",
     ]);
-    expect(stats).toMatchObject({ aiCalls: 4, repairedStages: [] });
+    expect(stats).toMatchObject({ aiCalls: 5, repairedStages: [] });
   });
 
   it("carries the cover in horizon prep mode too", async () => {
@@ -1980,7 +2052,7 @@ describe("adventure cover (#6072)", () => {
     expect(result!.output.visualCues).toBeUndefined();
     expect(stats).toMatchObject({
       outcome: "staged",
-      aiCalls: 4,
+      aiCalls: 5,
       repairedStages: [],
     });
     expect(sent.filter((s) => s.stage === 2)).toHaveLength(1);
@@ -1999,5 +2071,690 @@ describe("adventure cover (#6072)", () => {
     const local = generateAdventureLocal(OPTIONS);
     expect(local.coverLocation).toBeUndefined();
     expect(local.visualCues).toBeUndefined();
+  });
+});
+
+describe("structure before prose (#6099)", () => {
+  const nodes = SKELETON.nodes as Json[];
+  const structureStats = (stats?: AdventureStagedStats) => stats?.structure;
+
+  it("sends the structure model settings with that call only", async () => {
+    const { sent } = await run(fakeModel(), OPTIONS, { fill: true });
+    expect(lastOf(sent, 0).settings).toEqual({
+      reasoningEffort: "low",
+      modelKeyOverride: "luna-fast",
+    });
+    // The writing stages keep the proxy defaults.
+    const writing = sent.filter((s) => s.stage !== 0);
+    expect(writing.map((s) => s.stage)).toEqual(expect.arrayContaining([1, 2]));
+    for (const s of writing) expect(s.settings).toBeUndefined();
+  });
+
+  it("uses the caller's structure model settings when given", async () => {
+    const model = fakeModel();
+    const settings = { reasoningEffort: "medium", modelKeyOverride: "other" };
+    await generateAdventureStaged(buildAdventurePrompt(OPTIONS), OPTIONS, {
+      complete: model.complete,
+      structureModel: settings as never,
+    });
+    expect(lastOf(model.sent, 0).settings).toEqual(settings);
+  });
+
+  const ONE_SHOT: AdventureGeneratorOptions = {
+    ...OPTIONS,
+    scale: "One-Shot (Single Session)",
+  };
+
+  it("still builds a skeleton in code when the structure call fails", async () => {
+    const model = fakeModel();
+    const complete = async (system: string, message: string, s?: unknown) => {
+      if (message.includes("STRUCTURE STAGE")) throw new Error("proxy down");
+      return model.complete(system, message, s as never);
+    };
+    const { result, stats } = await run(
+      { complete, sent: model.sent },
+      ONE_SHOT,
+      { fill: true },
+    );
+    expect(result).not.toBeNull();
+    expect(structureStats(stats)!.source).toBe("built");
+  });
+
+  /** A fill reply that words plan A; extra ids are ignored. */
+  const FILL_REPLY = {
+    plan: "A",
+    places: Object.fromEntries(
+      [1, 2, 3, 4, 5, 6].map((i) => [`n${i}`, `the ford's place ${i}`]),
+    ),
+    conclusions: Object.fromEntries(
+      [1, 2, 3, 4].map((i) => [`k${i}`, `the miller took tithe ${i}`]),
+    ),
+    factions: {
+      f1: "the toll guild",
+      f2: "the ferry folk",
+      f3: "the magistrate",
+    },
+    objectiveNeeds: "the lantern's true wick",
+    midpointAction: "the ford floods",
+  };
+
+  it("fills a code-built plan in fill mode, in one structure call (#6147)", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 0: [FILL_REPLY] }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
+    expect(lastOf(sent, 0).message).toContain("PLAN A:");
+    // The cast is told the plan's factions and people, keyed to ids.
+    const castMessage = lastOf(sent, 2).message;
+    expect(castMessage).toContain("PEOPLE (fixed by code");
+    expect(castMessage).toContain("- p1: the antagonist, of f1");
+    expect(castMessage).toContain("the toll guild");
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      validBeforeRepair: true,
+      retried: false,
+      premiseText: true,
+    });
+    expect(stats!.outcome).toBe("staged");
+  });
+
+  it.each([1, 2, 3, 5, 8, 13])(
+    "places and opposes the plan's people in fill mode from the cast's slots (#6147), seed %i",
+    async (SEED) => {
+      const pool = ["Oren Pell", "Mira Tallow", "Sera Rook", "Tam Hollis"];
+      const placeOf = Object.fromEntries(
+        Object.entries(SLOTS).map(([name, slot]) => [slot, name]),
+      );
+      const people: { id: string; role: string; home: string }[] = [];
+      const model = fakeModel({ 0: [FILL_REPLY] });
+      const complete = async (system: string, message: string, s?: unknown) => {
+        if (!message.includes("STAGE 2 OF 3")) {
+          return model.complete(system, message, s as never);
+        }
+        model.sent.push({ stage: 2, message });
+        people.length = 0;
+        for (const m of message.matchAll(
+          /^- (p\d+): (the party's \w+|the \w+|an \w+)[^,]*, of f\d, met at place slot (n\d+)/gm,
+        )) {
+          people.push({ id: m[1]!, role: m[2]!, home: m[3]! });
+        }
+        return JSON.stringify({
+          ...CAST,
+          npcs: people.map((p, i) => ({
+            ...npc(pool[i]!),
+            // One dilemma, as the cast check asks for, and no more.
+            ...(i > 0 ? { dilemma: "" } : {}),
+            slot: p.id,
+            operatesAt: "",
+            opposes: "",
+          })),
+        });
+      };
+      const { sent } = await run({ complete, sent: model.sent }, ONE_SHOT, {
+        fill: true,
+        rng: seeded(SEED),
+      });
+      // The stub's later stages do not fit every plan, so check the cast the
+      // consequences stage was given rather than the finished adventure.
+      expect(people.length).toBeGreaterThanOrEqual(2);
+      // The established cast the next stage sees has code-written places and opponents.
+      const message = lastOf(sent, 3).message;
+      const json = message.slice(
+        message.indexOf("{", message.indexOf("Established in earlier stages")),
+        message.indexOf("\n\nWrite "),
+      );
+      const npcs = (JSON.parse(json) as { npcs: Json[] }).npcs;
+      const bySlot = (id: string) => npcs.find((e) => e.slot === id)!;
+      const antagonist = people.find((p) => p.role === "the antagonist")!;
+      const ally = people.find((p) => p.role === "the party's ally")!;
+      for (const p of people) {
+        expect(bySlot(p.id).operatesAt).toBe(placeOf[p.home]);
+      }
+      expect(bySlot(antagonist.id).opposes).toBe(bySlot(ally.id).name);
+      expect(bySlot(ally.id).opposes).toBe(bySlot(antagonist.id).name);
+    },
+  );
+
+  it("uses a code-worded plan in fill mode when no reply can be read", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 0: ["not json", "still not json"] }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 0)).toHaveLength(2);
+    expect(lastOf(sent, 0).message).toContain(
+      "the reply was not a JSON object",
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "built",
+      premiseText: false,
+      retried: true,
+    });
+  });
+
+  it("records first-reply validity when fill wording is completed on retry", async () => {
+    const partial = { ...FILL_REPLY, objectiveNeeds: "" };
+    const { stats } = await run(
+      fakeModel({ 0: [partial, FILL_REPLY] }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      validBeforeRepair: false,
+      retried: true,
+      premiseText: true,
+    });
+  });
+
+  it("keeps place-only wording out of the premise-text metric", async () => {
+    const placeOnly = {
+      ...FILL_REPLY,
+      places: { n1: "the ford's old tollhouse" },
+      conclusions: {},
+      objectiveNeeds: "",
+      midpointAction: "",
+    };
+    const { stats } = await run(
+      fakeModel({ 0: [placeOnly, placeOnly] }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "filled",
+      premiseText: false,
+      retried: true,
+    });
+  });
+
+  it("classifies a selected plan with no model wording as built", async () => {
+    const noWords = {
+      plan: "A",
+      places: {},
+      conclusions: {},
+      objectiveNeeds: "",
+      midpointAction: "",
+    };
+    const { stats } = await run(
+      fakeModel({ 0: [noWords, noWords] }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    expect(structureStats(stats)).toMatchObject({
+      source: "built",
+      validBeforeRepair: false,
+      retried: true,
+      premiseText: false,
+    });
+  });
+
+  it("propagates clockNotFitted from fill through runStructureStage to stats.structure (#6174)", async () => {
+    const tightClock = { ...FILL_REPLY, clock: { length: 0.2, unit: "bells" } };
+    const { stats } = await run(fakeModel({ 0: [tightClock] }), ONE_SHOT, {
+      fill: true,
+    });
+    expect(structureStats(stats)?.clockNotFitted).toBe(true);
+  });
+
+  it("stops when cancelled during the structure stage", async () => {
+    const controller = new AbortController();
+    const model = fakeModel();
+    const complete = async (system: string, message: string, s?: unknown) => {
+      const reply = await model.complete(system, message, s as never);
+      if (message.includes("STRUCTURE STAGE")) controller.abort();
+      return reply;
+    };
+    let reported = false;
+    await expect(
+      generateAdventureStaged(buildAdventurePrompt(OPTIONS), OPTIONS, {
+        complete,
+        signal: controller.signal,
+        onStats: () => (reported = true),
+      }),
+    ).rejects.toThrow();
+    expect(reported).toBe(false);
+    expect(model.sent.map((s) => s.stage)).toEqual([1, 0]);
+  });
+
+  it("retries Stage 2 naming the slot when a place is missing", async () => {
+    const dropped = {
+      ...CAST,
+      keyLocations: (CAST.keyLocations as Json[]).map((l) =>
+        l.name === "Weir Mill" ? { ...l, slot: "" } : l,
+      ),
+    };
+    const { result, stats, sent } = await run(fakeModel({ 2: [dropped] }));
+    expect(result).not.toBeNull();
+    expect(stats!.repairedStages).toEqual(["cast"]);
+    expect(lastOf(sent, 2).message).toContain("place slot n3 (objective)");
+  });
+
+  it("retries Stage 2 when it invents a place outside the slots", async () => {
+    const invented = {
+      ...CAST,
+      keyLocations: [
+        ...(CAST.keyLocations as Json[]),
+        { ...location("Old Chapel"), slot: "" },
+      ],
+    };
+    const { sent } = await run(fakeModel({ 2: [invented] }));
+    expect(lastOf(sent, 2).message).toContain("invents a place");
+  });
+
+  it("writes the skeleton's links into the cast, whatever the model wrote", async () => {
+    const tangled = {
+      ...CAST,
+      keyLocations: (CAST.keyLocations as Json[]).map((l) => ({
+        ...l,
+        connectsTo: ["Weir Mill"],
+      })),
+    };
+    const { result } = await run(fakeModel({ 2: [tangled] }));
+    const structuredCast = applyStructureToCast(
+      CAST,
+      SkeletonSchema.parse(SKELETON),
+    ) as { keyLocations: { slot: string; connectsTo: string[] }[] };
+    expect(
+      structuredCast.keyLocations.find((place) => place.slot === "n2")!
+        .connectsTo,
+    ).toContain("Lantern Toll-House");
+    const links = result!.output.adventureGraph!.edges.filter(
+      (e) => e.type === "leads_to" && e.cost !== undefined,
+    );
+    expect(links).toHaveLength(nodes.length + 1);
+  });
+
+  it("retries Stage 3 naming the conclusion when a clue is placed wrongly", async () => {
+    const misplaced = {
+      ...CONSEQUENCES,
+      discoveries: (CONSEQUENCES.discoveries as Json[]).map((d, i) =>
+        i === 0 ? { ...d, foundAt: ["Weir Mill"] } : d,
+      ),
+    };
+    const { result, stats, sent } = await run(fakeModel({ 3: [misplaced] }));
+    expect(result).not.toBeNull();
+    expect(stats!.repairedStages).toEqual(["consequences"]);
+    expect(lastOf(sent, 3).message).toContain(
+      "the discovery for conclusion k1 must be found at exactly",
+    );
+  });
+
+  it("retries Stage 3 when a clue is dropped or the climax moves", async () => {
+    const broken = {
+      ...CONSEQUENCES,
+      discoveries: (CONSEQUENCES.discoveries as Json[]).slice(0, 1),
+      climaxSetPieces: [
+        {
+          ...(CONSEQUENCES.climaxSetPieces as Json[])[0],
+          location: "Ferry Causeway",
+        },
+      ],
+    };
+    const { sent } = await run(fakeModel({ 3: [broken] }));
+    const message = lastOf(sent, 3).message;
+    expect(message).toContain("conclusion k2 needs exactly one discovery");
+    expect(message).toContain("the climax cannot move");
+  });
+
+  it("marks the discoveries that set up the midpoint on the scenario document", async () => {
+    const { result } = await run();
+    const marked = result!.output.adventureScenario!.discoveries.filter(
+      (d) => d.foreshadowsMidpoint,
+    );
+    expect(marked.map((d) => d.title)).toEqual([
+      "Sluice Ledger",
+      "Ferry Manifesto",
+    ]);
+  });
+
+  it("tells the consistency check the structure is locked", async () => {
+    const { sent } = await run();
+    expect(lastOf(sent, 4).message).toContain("The structure is locked");
+  });
+
+  it("shows travel times from the structure, not the model's prose (#6149)", async () => {
+    const { result, sent } = await run();
+    const line =
+      "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway → Weir Mill, 2 hours (locked); Lantern Toll-House → Weir Mill, 3 hours. Fastest route from Lantern Toll-House to Weir Mill (assuming locked links are open): 3 hours.";
+    const output = result!.output;
+    expect(output.content).toContain(
+      `## Primary Objective & Pressure\n${String(SITUATION.primaryObjective)}\n\n**Routes:** ${line}`,
+    );
+    expect(output.adventureScenario?.lockedTruth.routes).toBe(line);
+    // The line survives the Canvas save and load, which re-validates the document.
+    const saved = JSON.parse(JSON.stringify(output.adventureScenario));
+    expect(parseAdventureScenarioDocument(saved)?.lockedTruth.routes).toBe(
+      line,
+    );
+    saved.lockedTruth.routes = 3;
+    expect(parseAdventureScenarioDocument(saved)).toBeNull();
+    // Every writing stage is told to leave travel times to this line.
+    for (const stage of [1, 2, 3]) {
+      expect(lastOf(sent, stage).message).toContain(NO_TRAVEL_TIMES_RULE);
+    }
+    expect(lastOf(sent, 4).message).toContain(NO_TRAVEL_TIMES_RULE);
+  });
+
+  it("ignores model-authored routes in one-pass output", () => {
+    const assembled = assembleAdventure(SITUATION, CAST, CONSEQUENCES);
+    const parsed = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...assembled,
+        routes: "Weir Mill, 3 days",
+        clock: "Three days",
+      }),
+      OPTIONS,
+    );
+    expect(parsed.output.content).not.toContain("**Routes:**");
+    expect(parsed.output.content).not.toContain("**Clock:**");
+  });
+
+  it("leaves the routes out when a link has no cost", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const uncosted = {
+      ...skeleton,
+      links: skeleton.links.map(({ cost: _cost, ...l }) => l),
+    };
+    expect(routesLine(uncosted, names)).toBe("");
+    expect(routesLine({ ...skeleton, links: [] }, names)).toBe("");
+    // A unit named in the plural reads in the singular for one.
+    const days = { ...skeleton, clock: { unit: "days", length: 6 } };
+    expect(routesLine(days, names)).toContain("Ferry Causeway, 1 day;");
+    expect(routesLine(days, names)).toContain(
+      "Weir Mill (assuming locked links are open): 3 days.",
+    );
+    // "watches" is one "watch", not "watche" (seen in the #6149 eval).
+    const watches = { ...skeleton, clock: { unit: "watches", length: 6 } };
+    expect(routesLine(watches, names)).toContain("Ferry Causeway, 1 watch;");
+    expect(routesLine(watches, names)).toContain(
+      "Weir Mill (assuming locked links are open): 3 watches.",
+    );
+    expect(travelCostLabel(1, "hours")).toBe("1 hour");
+    expect(travelCostLabel(1, "bells")).toBe("1 bell");
+    expect(travelCostLabel(0.5, "pulses")).toBe("half a pulse");
+    expect(travelCostLabel(1, "glasses")).toBe("1 glass");
+    expect(travelCostLabel(2, "watches")).toBe("2 watches");
+    expect(travelCostLabel(0.5, "days")).toBe("half a day");
+    expect(travelCostLabel(0.5, "hours")).toBe("half an hour");
+    expect(travelCostLabel(1.5, "days")).toBe("1.5 days");
+  });
+
+  describe("clockLine (#6188)", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const line = (clock: Partial<Skeleton["clock"]>) =>
+      clockLine(
+        { ...skeleton, clock: { unit: "hours", length: 6, ...clock } },
+        names,
+      );
+
+    it("says when time runs out, when the steps fall and what is spare", () => {
+      expect(line({ moves: "time", steps: 3 })).toBe(
+        "Time runs out 6 hours after the start at Lantern Toll-House. The 3 steps come 2, 4 and 6 hours in. The fastest route leaves 3 hours to spare. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends 1 hour.",
+      );
+      expect(line({ moves: "time", steps: 3, length: 5 })).toContain(
+        "The 3 steps come 1.5, 3.5 and 5 hours in.",
+      );
+    });
+
+    it("says how long a story unit lasts", () => {
+      expect(
+        line({ moves: "time", unit: "bells", unitLasts: "about two hours" }),
+      ).toContain(
+        "after the start at Lantern Toll-House. Each bell lasts about two hours. The fastest",
+      );
+    });
+
+    it("leaves the steps out when each unit is a step or they can't be told apart", () => {
+      expect(line({ moves: "time", steps: 6 })).not.toContain("steps come");
+      expect(line({ moves: "time", steps: 12, length: 3.25 })).toContain(
+        "12 steps come",
+      );
+      const short = {
+        ...skeleton,
+        links: skeleton.links.map((l) => ({ ...l, cost: 0.25 })),
+      };
+      expect(
+        clockLine(
+          {
+            ...short,
+            clock: { unit: "bells", length: 1, moves: "time", steps: 12 },
+          },
+          names,
+        ),
+      ).not.toContain("steps come");
+    });
+
+    it("says travel does not advance a count that events move", () => {
+      expect(line({ moves: "events", steps: 3 })).toBe(
+        "The count has 3 steps and moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one.",
+      );
+      expect(line({ moves: "events" })).toMatch(/^The count moves only/);
+    });
+
+    it("says nothing when the mover is unknown or there is no time to spare", () => {
+      expect(line({})).toBe("");
+      expect(line({ moves: "time", length: 3 })).toBe("");
+      expect(
+        clockLine(
+          {
+            ...skeleton,
+            links: skeleton.links.map(({ cost: _cost, ...l }) => l),
+            clock: { unit: "hours", length: 6, moves: "time" },
+          },
+          names,
+        ),
+      ).toBe("");
+    });
+  });
+
+  it("shows the clock line under the routes and keeps it on the saved document (#6188)", async () => {
+    const { result } = await run(
+      fakeModel({
+        0: [
+          {
+            ...SKELETON,
+            clock: { unit: "hours", length: 6, moves: "time", steps: 3 },
+          },
+        ],
+      }),
+    );
+    const output = result!.output;
+    const clock = output.adventureScenario!.lockedTruth.clock!;
+    expect(clock).toContain("Time runs out 6 hours after the start");
+    expect(output.content).toContain(`\n\n**Clock:** ${clock}\n`);
+    const saved = JSON.parse(JSON.stringify(output.adventureScenario));
+    expect(parseAdventureScenarioDocument(saved)?.lockedTruth.clock).toBe(
+      clock,
+    );
+    // Documents saved before the clock line still load.
+    delete saved.lockedTruth.clock;
+    expect(parseAdventureScenarioDocument(saved)).not.toBeNull();
+  });
+
+  it("shows a way back from a place nothing leads out of", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+      ["n4", "Lift Station"],
+    ]);
+    const base = SKELETON as unknown as Skeleton;
+    const skeleton: Skeleton = {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        { ...base.nodes[1]!, id: "n4", role: "waypoint" as const },
+      ],
+      links: [...base.links, { from: "n2", to: "n4", cost: 1 }],
+    };
+    const line = routesLine(skeleton, names);
+    expect(line).toContain("Ferry Causeway ↔ Lift Station, 1 hour");
+    // The climax is an end, so the way there stays one-way.
+    expect(line).toContain("Ferry Causeway → Weir Mill");
+    expect(castStructureBlock(skeleton)).toContain("n2 ↔ n4");
+    const cast = applyStructureToCast(
+      {
+        keyLocations: [...names].map(([slot, name]) => ({ slot, name })),
+      },
+      skeleton,
+    );
+    const lift = (cast.keyLocations as Json[]).find(
+      (l) => l.name === "Lift Station",
+    )!;
+    expect(lift.connectsTo).toEqual(["Ferry Causeway"]);
+    expect(
+      structureOf(skeleton, names).links.find((l) => l.to === "Lift Station"),
+    ).toMatchObject({ twoWay: true });
+  });
+
+  it("omits the locked-link assumption in routesLine when no links are locked (#6172)", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const unlocked = {
+      ...skeleton,
+      links: skeleton.links.map(({ gatedBy: _gatedBy, ...l }) => l),
+    };
+    const line = routesLine(unlocked, names);
+    expect(line).toContain(
+      "Fastest route from Lantern Toll-House to Weir Mill: 3 hours.",
+    );
+    expect(line).not.toContain("assuming locked links are open");
+  });
+
+  it("lists fixed links and locks in castStructureBlock (#6172)", () => {
+    const skeleton = SKELETON as unknown as Skeleton;
+    const block = castStructureBlock(skeleton);
+    expect(block).toContain("n1 ↔ n2");
+    expect(block).toContain("n2 → n3 (locked until clue c2 is found)");
+    expect(block).toContain("n1 → n3");
+    expect(block).toContain(
+      "Do not describe connections between places that are not listed here",
+    );
+  });
+
+  it("flags location prose that contradicts fixed links, locks or travel-time rule (#6172)", () => {
+    const base = {
+      ...(SKELETON as unknown as Skeleton),
+      nodes: [
+        ...(SKELETON as unknown as Skeleton).nodes,
+        {
+          id: "n4",
+          kind: "location" as const,
+          role: "lead" as const,
+          act: 2 as const,
+          purpose: "Isolated archive",
+        },
+      ],
+    };
+    const withPlace = (i: number, patch: Record<string, unknown>) => ({
+      ...CAST,
+      keyLocations: [
+        ...CAST.keyLocations.map((loc, idx) =>
+          idx === i ? { ...loc, ...patch } : loc,
+        ),
+        {
+          slot: "n4",
+          name: "Salt Archive",
+          description: "A damp vault of sealed ledgers.",
+          hazard: "Rot",
+          leverage: "Keys",
+          dilemma: "Stay or burn it.",
+          connectsTo: [],
+          isEntry: false,
+          gatedBy: "",
+          act: 2,
+        },
+      ],
+    });
+    // Clean prose passes without prose-route warnings.
+    expect(checkCastSlots(withPlace(1, {}), base)).toEqual([]);
+    // Locked leg described as open/passable without negation.
+    expect(
+      checkCastSlots(
+        withPlace(1, {
+          description: "A clear path runs across to Weir Mill.",
+        }),
+        base,
+      ).join("\n"),
+    ).toContain('describes the locked route to "Weir Mill" as open');
+    // Negated description of the same locked leg is allowed.
+    expect(
+      checkCastSlots(
+        withPlace(1, {
+          description:
+            "The road to Weir Mill is sealed and not open until the manifest is found.",
+        }),
+        base,
+      ),
+    ).toEqual([]);
+    // Invented connection to an unlinked place.
+    expect(
+      checkCastSlots(
+        withPlace(0, {
+          description: "A stone tunnel leads directly to Salt Archive.",
+        }),
+        base,
+      ).join("\n"),
+    ).toContain('describes a direct connection to "Salt Archive"');
+    // Explicit travel duration in location prose.
+    expect(
+      checkCastSlots(
+        withPlace(0, {
+          description: "The march takes three days along the river.",
+        }),
+        base,
+      ).join("\n"),
+    ).toContain("states a travel duration");
+  });
+
+  it("keeps the skeleton's links and travel costs on the Adventure Canvas", async () => {
+    const { result } = await run();
+    const doc = generateAdventureGraphTopology(result!.output, {
+      now: () => 1,
+    });
+    const scenario = (
+      doc.metadata as {
+        scenarioGraph: {
+          nodes: { id: string; title: string }[];
+          edges: { from: string; to: string; type: string; cost?: number }[];
+        };
+      }
+    ).scenarioGraph;
+    const title = (id: string) =>
+      scenario.nodes.find((n) => n.id === id)!.title;
+    const travel = scenario.edges
+      .filter((e) => e.cost !== undefined)
+      .map((e) => `${title(e.from)}>${title(e.to)}:${e.cost}`)
+      .sort();
+    expect(travel).toEqual([
+      "Ferry Causeway>Lantern Toll-House:1",
+      "Ferry Causeway>Weir Mill:2",
+      "Lantern Toll-House>Ferry Causeway:1",
+      "Lantern Toll-House>Weir Mill:3",
+    ]);
+    const labels = doc.edges.map((e) => e.label ?? "");
+    expect(labels.some((l) => l === "1 hour")).toBe(true);
+    expect(labels.some((l) => l === "2 hours · locked")).toBe(true);
+    expect(labels.some((l) => l === "3 hours")).toBe(true);
+    // The shape reaches the canvas document too.
+    expect(doc.metadata?.shape?.id).toBe("hub-and-spokes");
   });
 });

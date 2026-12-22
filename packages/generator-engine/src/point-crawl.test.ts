@@ -17,6 +17,7 @@ import {
   parsePointCrawlNetwork,
   pointCrawlConfig,
   pointCrawlNodeRoleSymbol,
+  pointCrawlToOutput,
   reachableNodesBfs,
   regeneratePointCrawlPart,
   regeneratePointCrawlPartLocal,
@@ -834,5 +835,63 @@ describe("Multi-Entity Vault Save Draft Builder (T024)", () => {
     expect(
       changed.routes.every((route) => route.terrain === "rewritten terrain"),
     ).toBe(true);
+  });
+});
+
+describe("buildPointCrawlSaveDrafts with refined text (#5773)", () => {
+  const crawl = () => generatePointCrawlNetworkLocal({ pointCount: 6 });
+  const overviewOf = (drafts: Array<{ type: string }>) =>
+    drafts.find((d) => d.type === "note") as unknown as {
+      title: string;
+      content: string;
+      lore: string;
+      labels: string[];
+      summary?: string;
+    };
+
+  it("saves the refined overview text and keeps the locations as generated", () => {
+    const c = crawl();
+    const plain = buildPointCrawlSaveDrafts(c);
+    const drafts = buildPointCrawlSaveDrafts(c, {
+      shown: {
+        title: "The Drowned Reach",
+        summary: "A refined premise.",
+        content: "## Overview\nRefined player text.",
+        lore: "## GM Notes\nRefined GM text.",
+        labels: ["point-crawl", "swamp"],
+      },
+    });
+    const overview = overviewOf(drafts);
+    expect(overview.title).toBe("The Drowned Reach");
+    expect(overview.summary).toBe("A refined premise.");
+    expect(overview.content).toBe("## Overview\nRefined player text.");
+    expect(overview.lore).toBe("## GM Notes\nRefined GM text.");
+    expect(overview.labels).toContain("swamp");
+    expect(overview.labels).toContain("point-crawl-generator");
+    // Locations are unchanged by an overview refinement.
+    expect(drafts.filter((d) => d.type === "location")).toEqual(
+      plain.filter((d) => d.type === "location"),
+    );
+  });
+
+  it("keeps the generated GM sheet when a refinement empties the lore", () => {
+    const c = crawl();
+    const overview = overviewOf(
+      buildPointCrawlSaveDrafts(c, {
+        shown: { title: c.title, content: "Refined text.", lore: "" },
+      }),
+    );
+    expect(overview.content).toBe("Refined text.");
+    expect(overview.lore).toBe(overviewOf(buildPointCrawlSaveDrafts(c)).lore);
+    expect(overview.lore.length).toBeGreaterThan(0);
+  });
+
+  it("saves the generated crawl when the shown text is unrefined", () => {
+    const c = crawl();
+    const { title, summary, content, lore, labels } = pointCrawlToOutput(c);
+    const shown = { title, summary, content: content ?? "", lore, labels };
+    expect(buildPointCrawlSaveDrafts(c, { shown })).toEqual(
+      buildPointCrawlSaveDrafts(c),
+    );
   });
 });

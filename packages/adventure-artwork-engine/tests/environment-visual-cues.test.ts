@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
+import {
+  MAX_VISUAL_CUES,
+  normalizeArtworkCue,
+  normalizeKnownArtworkCue,
+} from "../src/cues";
 import { projectEnvironmentVisualCues } from "../src/environment-visual-cues";
+import {
+  currentVisualContextCues,
+  partitionVisualCues,
+} from "../src/visual-cues";
 import { matchArtwork } from "../src/matching";
 import { seedArtwork } from "../src/catalogue/seed";
 
@@ -105,6 +114,109 @@ describe("committed environment cues", () => {
         state("You pray.", null, []),
       ).atmosphere,
     ).toBeUndefined();
+  });
+
+  it("normalizes multi-word structured cues to kebab-case while keeping normalizeKnownArtworkCue strict", () => {
+    expect(normalizeArtworkCue("stone bridge")).toBe("stone-bridge");
+    expect(normalizeArtworkCue("  Stone   Bridge  ")).toBe("stone-bridge");
+    expect(normalizeArtworkCue("Tavern Keeper")).toBe("innkeeper");
+    expect(normalizeArtworkCue("stone bridge!")).toBeUndefined();
+    expect(normalizeArtworkCue("")).toBeUndefined();
+    expect(normalizeArtworkCue("table card")).toBeUndefined();
+    expect(normalizeArtworkCue("a".repeat(65))).toBeUndefined();
+    expect(normalizeKnownArtworkCue("stone bridge")).toBeUndefined();
+    expect(normalizeKnownArtworkCue("Tavern Keeper")).toBe("innkeeper");
+  });
+
+  it("merges non-empty situation.cues with location.cues while preserving explicit empty clear and undefined fallback", () => {
+    const merged = projectEnvironmentVisualCues(place, {
+      location: {
+        text: "By the stone bridge",
+        placeId: "p1",
+        cues: ["dusk", "mist"],
+      },
+      situation: {
+        text: "Mist thickens",
+        placeId: "p1",
+        cues: ["mist", "storm"],
+      },
+    });
+    expect(merged.atmosphere).toMatchObject({
+      rawCues: ["mist", "storm", "dusk"],
+      cues: {
+        primaryCues: ["fog", "storm", "dusk"],
+        timeCues: ["fog", "storm", "dusk"],
+      },
+    });
+
+    const cleared = projectEnvironmentVisualCues(place, {
+      location: { text: "By the stone bridge", placeId: "p1", cues: ["dusk"] },
+      situation: { text: "Skies clear", placeId: "p1", cues: [] },
+    });
+    expect(cleared.atmosphere).toBeUndefined();
+
+    const fallback = projectEnvironmentVisualCues(place, {
+      location: { text: "By the stone bridge", placeId: "p1", cues: ["dusk"] },
+      situation: { text: "You wait", placeId: "p1" },
+    });
+    expect(fallback.atmosphere?.rawCues).toEqual(["dusk"]);
+
+    const capped = projectEnvironmentVisualCues(place, {
+      location: {
+        text: "Stormy bridge",
+        placeId: "p1",
+        cues: Array.from({ length: 12 }, (_, i) => `loc-mood-${i}`),
+      },
+      situation: {
+        text: "More weather",
+        placeId: "p1",
+        cues: Array.from({ length: 12 }, (_, i) => `sit-mood-${i}`),
+      },
+    });
+    expect(capped.atmosphere?.rawCues).toHaveLength(MAX_VISUAL_CUES);
+
+    const partitioned = partitionVisualCues("location", [
+      "stone bridge",
+      "interior",
+      "exterior",
+    ]);
+    expect(partitioned.primaryCues).toEqual(["stone-bridge"]);
+    expect(partitioned.settingCues).toEqual(["interior", "exterior"]);
+  });
+
+  it("merges active situation and location cues in currentVisualContextCues while preserving clears", () => {
+    expect(
+      currentVisualContextCues("p1", {
+        location: { placeId: "p1", cues: ["night", "stone bridge"] },
+        situation: { placeId: "p1", cues: ["mist", "stone-bridge"] },
+      }),
+    ).toEqual(["mist", "stone-bridge", "night"]);
+
+    expect(
+      currentVisualContextCues("p1", {
+        location: { placeId: "p1", cues: ["night"] },
+        situation: { placeId: "p1", cues: [] },
+      }),
+    ).toEqual([]);
+
+    expect(
+      currentVisualContextCues("p1", {
+        location: { placeId: "p1", cues: ["dusk"] },
+        situation: { placeId: "other", cues: ["storm"] },
+      }),
+    ).toEqual(["dusk"]);
+
+    const capped = currentVisualContextCues("p1", {
+      location: {
+        placeId: "p1",
+        cues: Array.from({ length: 10 }, (_, i) => `loc-${i}`),
+      },
+      situation: {
+        placeId: "p1",
+        cues: Array.from({ length: 12 }, (_, i) => `sit-${i}`),
+      },
+    });
+    expect(capped).toHaveLength(MAX_VISUAL_CUES);
   });
 });
 

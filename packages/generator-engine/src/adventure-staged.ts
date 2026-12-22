@@ -27,7 +27,11 @@ import {
 import { asArray, asRecord, asString } from "./llm-response-utils";
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { type Rng, defaultRng } from "./random-utils";
-import { StagedProgress, type StagedProgressStep } from "./staged-progress";
+import {
+  FIXING_DETAIL,
+  StagedProgress,
+  type StagedProgressStep,
+} from "./staged-progress";
 import {
   type CheckedDraft,
   type DraftCheck,
@@ -39,10 +43,50 @@ import {
   finishStagedAdventure,
 } from "./adventure/adventure-staged-review";
 import {
+  type AdventureScaleProfile,
   resolveAdventurePrepMode,
   resolveAdventureScaleProfile,
 } from "./adventure/adventure-scale";
-import { buildScenarioGraphFromStages } from "./adventure/adventure-scenario-graph";
+import {
+  type StageStructure,
+  buildScenarioGraphFromStages,
+} from "./adventure/adventure-scenario-graph";
+import {
+  type StageModelSettings,
+  type StructureOutcome,
+  runStructureStage,
+} from "./adventure/adventure-structure-stage";
+import {
+  applyStructureToCast,
+  applyStructureToConsequences,
+  castStructureBlock,
+  checkCastSlots,
+  checkConsequenceSlots,
+  consequencesStructureBlock,
+  clockLine,
+  routesLine,
+  slotNames,
+  structureOf,
+  unfilledSlots,
+} from "./adventure/adventure-structure-slots";
+import { discoveryBodyWithPlaces } from "./adventure/adventure-discovery-line";
+import type { AdventurePlan } from "./adventure/adventure-plan";
+import type { AdventurePrepMode } from "./adventure/adventure-scenario-types";
+import {
+  type PlanNames,
+  applyPlanToCast,
+  assetNames,
+  keyPeopleOf,
+  withKeyPeople,
+  castPeopleBlock,
+  checkCastPeople,
+  withFixedNames,
+} from "./adventure/adventure-plan-cast";
+import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
+import {
+  type SkeletonScore,
+  skeletonScore,
+} from "./adventure/adventure-skeleton-score";
 import { npcHolderName } from "./adventure/adventure-staged-route-hints";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
 import { renderAdventureScenarioToOutput } from "./adventure/adventure-scenario-renderer";
@@ -72,10 +116,28 @@ export {
   type ConsequenceCounts,
 };
 
-export type AdventureStageId = "situation" | "cast" | "consequences" | "review";
+export type AdventureStageId =
+  | "situation"
+  | "structure"
+  | "cast"
+  | "consequences"
+  | "review";
 
 export interface AdventureStagedDeps {
-  complete: (systemInstruction: string, userMessage: string) => Promise<string>;
+  /**
+   * Ask the model. `settings` is passed only for the structure call, so a
+   * caller can pick its model and reasoning effort; the writing stages use
+   * the proxy defaults.
+   */
+  complete: (
+    systemInstruction: string,
+    userMessage: string,
+    settings?: StageModelSettings,
+  ) => Promise<string>;
+  /** Model settings for the structure call only. Defaults to `STRUCTURE_STAGE_MODEL`. */
+  structureModel?: StageModelSettings;
+  /** The structure stage; injectable for tests. Defaults to `runStructureStage`. */
+  structureStage?: typeof runStructureStage;
   signal?: AbortSignal;
   rng?: Rng;
   /** Caller-supplied context (vault, naming, instructions) placed before every stage. */
@@ -96,13 +158,35 @@ export interface AdventureStagedStats {
   outcome: "staged" | "fell-back";
   /** The step that gave up, when `outcome` is "fell-back". */
   stoppedAt?: AdventureStageId | "assembly";
+  /**
+   * What the last draft of the step that gave up still got wrong; for
+   * evaluations. Kept out of `adventureStatsLog`, which logs no text.
+   */
+  stopProblems?: string[];
   aiCalls: number;
   elapsedMs: number;
   repairedStages: AdventureStageId[];
   /** Problems the final document still has, from the one-pass checks. */
   remainingIssues: string[];
+  /** What the structure stage produced; absent when the run stopped before it. */
+  structure?: AdventureStructureStats;
   /** What the final consistency check did; absent when it never ran. */
   consistency?: AdventureConsistencyStats;
+}
+
+export interface AdventureStructureStats {
+  /** "built" means no reply could be used, so the plan keeps its code wording. */
+  source: StructureOutcome["source"];
+  shape: string;
+  /** The first structure reply picked a plan and gave all its wording. */
+  validBeforeRepair: boolean;
+  retried: boolean;
+  /** The conclusions and objective were written for this premise by the model. */
+  premiseText: boolean;
+  /** True when the reply stated a clock that could not be fitted, so the code-built clock was kept. */
+  clockNotFitted?: boolean;
+  /** How much room the final skeleton gives the party; for evaluations. */
+  score: SkeletonScore;
 }
 
 export interface AdventureConsistencyStats {
@@ -121,6 +205,10 @@ export function adventureStatsLog(stats: AdventureStagedStats) {
     elapsedMs: stats.elapsedMs,
     repairedStageCount: stats.repairedStages.length,
     remainingIssueCount: stats.remainingIssues.length,
+    structure: stats.structure && {
+      source: stats.structure.source,
+      shape: stats.structure.shape,
+    },
     consistency: stats.consistency,
   };
 }
@@ -146,11 +234,25 @@ function entryLines(v: unknown): string[] {
     .filter(Boolean);
 }
 
+/** Clue lines keep the places they are found at and the place they open. */
+function discoveryLines(v: unknown): string[] {
+  return asArray(v)
+    .map(asRecord)
+    .map((e) => {
+      const title = text(e.title).replace(/\*\*/g, "");
+      const body = discoveryBodyWithPlaces(text(e.text), e.foundAt, e.opens);
+      return title && body ? `**${title}**: ${body}` : title || body;
+    })
+    .filter(Boolean);
+}
+
 /** The three stages as one document in the one-pass response shape. */
 export function assembleAdventure(
   situation: Json,
   cast: Json,
   consequences: Json,
+  routes = "",
+  clock = "",
 ): Json {
   return {
     title: text(situation.title),
@@ -159,6 +261,8 @@ export function assembleAdventure(
     ...(text(situation.coldOpen) ? { coldOpen: text(situation.coldOpen) } : {}),
     initialSituation: text(situation.initialSituation),
     primaryObjective: text(situation.primaryObjective),
+    ...(routes ? { routes } : {}),
+    ...(clock ? { clock } : {}),
     ...(text(situation.hiddenTruth)
       ? { hiddenTruth: text(situation.hiddenTruth) }
       : {}),
@@ -168,7 +272,7 @@ export function assembleAdventure(
     keyLocations: asArray(cast.keyLocations),
     npcs: asArray(cast.npcs),
     threats: entryLines(consequences.threats),
-    discoveries: entryLines(consequences.discoveries),
+    discoveries: discoveryLines(consequences.discoveries),
     escalationBeats: asArray(consequences.escalationBeats),
     climaxSetPieces: asArray(consequences.climaxSetPieces),
     complications: entryLines(consequences.complications),
@@ -202,12 +306,13 @@ function establishedNames(
 
 const PROGRESS_STEPS: ReadonlyArray<{ id: AdventureStageId; label: string }> = [
   { id: "situation", label: "Situation, objective and stakes" },
+  { id: "structure", label: "Places, routes and clues" },
   { id: "cast", label: "Places, people and factions" },
   { id: "consequences", label: "Threats, clues and outcomes" },
   { id: "review", label: "Consistency check" },
 ];
 
-function runStage(
+async function runStage(
   deps: AdventureStagedDeps,
   run: StagedRunState,
   id: AdventureStageId,
@@ -215,16 +320,183 @@ function runStage(
   message: string,
   check: (data: Json) => DraftCheck,
 ): Promise<CheckedDraft<Json> | null> {
-  return runCheckedStage(
+  // The last draft's hard problems, recorded when the stage gives up.
+  let last: string[] = ["no reply could be read"];
+  const outcome = await runCheckedStage(
     deps.complete,
     run,
-    { id, system, message, check },
+    {
+      id,
+      system,
+      message,
+      check: (data) => {
+        const found = check(data);
+        last = found.hard;
+        return found;
+      },
+    },
     deps.signal,
   );
+  if (!outcome) run.stats.stopProblems = last;
+  return outcome;
 }
+
+/** Told to the consistency review: the skeleton is not up for revision. */
+const STRUCTURE_LOCK_NOTE = `
+
+The structure is locked: which places exist, how they link, what each link costs, which people hold which clues, and where the climax happens. Do not revise any of that; fix only wording and contradictions inside the text.`;
 
 const clampRange = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
+
+interface StructureInput {
+  prompt: AdventurePrompt;
+  prefix: string;
+  situation: Json;
+  profile: AdventureScaleProfile;
+  /** Places the situation's assets are at; a filled plan has at least this many. */
+  assetPlaces: number;
+  rng: Rng;
+}
+
+interface CastInput {
+  prompt: AdventurePrompt;
+  prefix: string;
+  contract: Json;
+  profile: AdventureScaleProfile;
+  prepMode: AdventurePrepMode;
+  avoid: string[];
+  skeleton: Skeleton;
+  plan: AdventurePlan | undefined;
+}
+
+/**
+ * The cast stage: one place per slot, and one person per plan slot when
+ * there is a plan. Null when the stage is unusable or a place slot is unnamed.
+ */
+async function runCast(
+  deps: AdventureStagedDeps,
+  run: StagedRunState,
+  input: CastInput,
+): Promise<Json | null> {
+  const { prompt, prefix, contract, profile, prepMode, avoid, skeleton } =
+    input;
+  // The people the objective hangs on get a slot before anyone else.
+  const key =
+    input.plan &&
+    withKeyPeople(input.plan, keyPeopleOf(contract), profile.npcs.max);
+  const plan = key?.plan;
+  // Where the situation's items are and who holds them, given to slots.
+  const names = plan
+    ? assetNames(plan, assetsOf(contract), key?.people)
+    : undefined;
+  const counts: CastCounts = {
+    locations: locationNodes(skeleton).length,
+    // A plan fixes its people; otherwise the scale's target.
+    npcs:
+      plan?.npcs.length ??
+      clampRange(
+        Math.max(
+          profile.npcs.target,
+          skeleton.nodes.length - locationNodes(skeleton).length,
+        ),
+        profile.npcs.min,
+        profile.npcs.max,
+      ),
+  };
+  const cast = await runStage(
+    deps,
+    run,
+    "cast",
+    run.system,
+    castMessage(
+      prompt,
+      prefix,
+      contract,
+      counts,
+      profile,
+      prepMode,
+      castStructureBlock(skeleton) + (plan ? castPeopleBlock(plan, names) : ""),
+    ),
+    (raw) => {
+      const d = withPlanPeople(raw, plan, names);
+      const found = checkCast(
+        applyStructureToCast(d, skeleton),
+        contract,
+        avoid,
+        profile,
+        prepMode,
+      );
+      return {
+        hard: found.hard,
+        soft: [
+          ...found.soft,
+          ...checkCastSlots(d, skeleton),
+          ...(plan ? checkCastPeople(raw, plan) : []),
+        ],
+      };
+    },
+  );
+  if (!cast) return null;
+  // A slot with no name cannot carry the structure; use the one-pass route.
+  if (unfilledSlots(cast.data, skeleton).length > 0) return null;
+  return applyStructureToCast(withPlanPeople(cast.data, plan, names), skeleton);
+}
+
+/**
+ * The cast with the plan's people placed and opposed, and the situation's
+ * fixed names on their slots, when there is a plan.
+ */
+function withPlanPeople(
+  cast: Json,
+  plan: AdventurePlan | undefined,
+  names: PlanNames | undefined,
+): Json {
+  if (!plan || !names) return cast;
+  const placed = withFixedNames(cast, "keyLocations", names.places);
+  return applyPlanToCast(placed, plan, slotNames(placed), names.people);
+}
+
+/** The structure stage: code builds the plan, the model words it; record what happened. */
+async function runStructure(
+  deps: AdventureStagedDeps,
+  run: StagedRunState,
+  input: StructureInput,
+): Promise<StructureOutcome> {
+  const { stats, progress } = run;
+  const outcome = await (deps.structureStage ?? runStructureStage)({
+    complete: deps.complete,
+    system: input.prompt.systemInstruction,
+    briefing: input.prompt.briefing,
+    contextPrefix: input.prefix,
+    situation: input.situation,
+    profile: input.profile,
+    rng: input.rng,
+    settings: deps.structureModel,
+    minPlaces: input.assetPlaces,
+    signal: deps.signal,
+    onCall: (attempt) => {
+      stats.aiCalls++;
+      progress.set(
+        "structure",
+        "active",
+        attempt > 0 ? FIXING_DETAIL : undefined,
+      );
+    },
+  });
+  stats.structure = {
+    source: outcome.source,
+    shape: outcome.skeleton.shape,
+    validBeforeRepair: outcome.validBeforeRepair,
+    retried: outcome.retried,
+    premiseText: outcome.premiseText,
+    ...(outcome.clockNotFitted ? { clockNotFitted: true } : {}),
+    score: skeletonScore(outcome.skeleton),
+  };
+  if (outcome.retried) stats.repairedStages.push("structure");
+  progress.set("structure", "done");
+  return outcome;
+}
 
 /**
  * Run the staged route. Resolves `null` when a stage is unusable or the
@@ -295,41 +567,49 @@ async function runStaged(
   const contract = normalizeAssetHolders(situation.data);
 
   const assets = assetsOf(contract);
-  const counts: CastCounts = {
-    locations: clampRange(
-      Math.max(
-        scaleProfile.keyLocations.target,
-        distinctNames(assets.map((a) => a.place)).length,
-      ),
-      scaleProfile.keyLocations.min,
-      scaleProfile.keyLocations.max,
-    ),
-    npcs: clampRange(
-      scaleProfile.npcs.target,
-      scaleProfile.npcs.min,
-      scaleProfile.npcs.max,
-    ),
-  };
-  const cast = await runStage(
-    deps,
-    run,
-    "cast",
-    system,
-    castMessage(prompt, prefix, contract, counts, scaleProfile, prepMode),
-    (d) => checkCast(d, contract, avoid, scaleProfile, prepMode),
-  );
-  if (!cast) return stop("cast");
+  const assetPlaces = distinctNames(assets.map((a) => a.place)).length;
+  // Structure before prose: places, links, clues and climax are fixed here.
+  const { skeleton, plan } = await runStructure(deps, run, {
+    prompt,
+    prefix,
+    situation: contract,
+    profile: scaleProfile,
+    assetPlaces,
+    rng,
+  });
 
-  const established = establishedNames(contract, cast.data, options);
+  const castData = await runCast(deps, run, {
+    prompt,
+    prefix,
+    contract,
+    profile: scaleProfile,
+    prepMode,
+    avoid,
+    skeleton,
+    plan,
+  });
+  if (!castData) return stop("cast");
+  const names = slotNames(castData);
+  const structure: StageStructure = structureOf(skeleton, names);
+  const routes = routesLine(skeleton, names);
+  const clock = clockLine(skeleton, names);
+
+  const established = establishedNames(contract, castData, options);
+  const conclusions = skeleton.conclusions.length;
   const consequenceCounts: ConsequenceCounts = {
     threats: scaleProfile.threats.target,
-    discoveries: scaleProfile.discoveries.target,
+    discoveries: conclusions,
     complications: scaleProfile.complications.target,
     rewards: scaleProfile.rewards.target,
     outcomes: scaleProfile.outcomes.target,
     hooks: scaleProfile.hooks.target,
     escalationBeats: scaleProfile.escalationBeats.target,
     climaxSetPieces: scaleProfile.climaxSetPieces.target,
+  };
+  // One discovery per conclusion, so the list length is the skeleton's.
+  const consequenceProfile = {
+    ...scaleProfile,
+    discoveries: { target: conclusions, min: conclusions, max: conclusions },
   };
   const consequences = await runStage(
     deps,
@@ -339,36 +619,54 @@ async function runStaged(
     consequencesMessage(
       prompt,
       prefix,
-      { ...contract, ...cast.data },
+      { ...contract, ...castData },
       consequenceCounts,
       scaleProfile,
       prepMode,
+      consequencesStructureBlock(skeleton, names),
     ),
-    (d) =>
-      checkConsequences(
-        d,
+    (d) => {
+      const fixed = applyStructureToConsequences(d, skeleton, names);
+      const found = checkConsequences(
+        fixed,
         established,
         () =>
           parseAdventureResponseWithGraph(
-            JSON.stringify(assembleAdventure(contract, cast.data, d)),
+            JSON.stringify(assembleAdventure(contract, castData, fixed)),
             options,
             rng,
             resolved,
-            buildScenarioGraphFromStages(contract, cast.data, d, scaleProfile),
+            buildScenarioGraphFromStages(
+              contract,
+              castData,
+              fixed,
+              scaleProfile,
+              structure,
+            ),
           ).problems,
-        scaleProfile,
-        { situation: contract, cast: cast.data },
-      ),
+        consequenceProfile,
+        { situation: contract, cast: castData, structure },
+      );
+      return {
+        hard: found.hard,
+        soft: [...found.soft, ...checkConsequenceSlots(d, skeleton, names)],
+      };
+    },
   );
   if (!consequences) return stop("consequences");
+  const consequenceData = applyStructureToConsequences(
+    consequences.data,
+    skeleton,
+    names,
+  );
 
   return finishStagedAdventure(
     deps,
     run,
     {
       situation: contract,
-      cast: cast.data,
-      consequences: consequences.data,
+      cast: castData,
+      consequences: consequenceData,
     },
     (parts) => {
       const graph = buildScenarioGraphFromStages(
@@ -376,10 +674,17 @@ async function runStaged(
         parts.cast,
         parts.consequences,
         scaleProfile,
+        structure,
       );
       const parsed = parseAdventureResponseWithGraph(
         JSON.stringify(
-          assembleAdventure(parts.situation, parts.cast, parts.consequences),
+          assembleAdventure(
+            parts.situation,
+            parts.cast,
+            parts.consequences,
+            routes,
+            clock,
+          ),
         ),
         options,
         rng,
@@ -394,6 +699,8 @@ async function runStaged(
           options,
           graph,
           scaleProfile,
+          routes,
+          clock,
         });
         const rendered = renderAdventureScenarioToOutput(doc);
         parsed.output = {
@@ -411,5 +718,6 @@ async function runStaged(
     },
     `${prefix}${prompt.briefing}`,
     established,
+    STRUCTURE_LOCK_NOTE,
   );
 }

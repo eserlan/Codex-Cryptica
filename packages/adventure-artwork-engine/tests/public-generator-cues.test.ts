@@ -232,4 +232,22 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       }),
     ).toEqual(["wolf", "dire-wolf"]);
   });
+
+  it("rejects unmapped multi-word non-monster visualCues unless allowSpaceToKebab is enabled while keeping space-separated aliases", () => {
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        curatedFields: ["Void Stalker"],
+        visualCues: ["old road", "wire glasses", "Tavern Keeper", "scarred"],
+      }),
+    ).toEqual(["void-stalker", "innkeeper", "scarred"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        visualCues: ["old road", "wire glasses", "Tavern Keeper", "scarred"],
+        allowSpaceToKebab: true,
+      }),
+    ).toEqual(["old-road", "wire-glasses", "innkeeper", "scarred"]);
+  });
 });

@@ -1,0 +1,461 @@
+import { describe, expect, it } from "vitest";
+import { seeded } from "../business-test-helpers";
+import { resolveAdventureScaleProfile } from "./adventure-scale";
+import type { AdventurePlan } from "./adventure-plan";
+import { validateSkeleton } from "./adventure-skeleton";
+import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
+import { travelCostLabel } from "./adventure-scenario-graph";
+import {
+  buildFillCandidates,
+  fitPlanToClock,
+  readFill,
+  runFillStage,
+} from "./adventure-structure-fill";
+
+const CAMPAIGN = resolveAdventureScaleProfile("Campaign Arc (4-6 Sessions)");
+
+/** A complete reply for the chosen plan: a line for every place, conclusion and faction. */
+function replyFor(chosen: AdventurePlan, letter: string, extra: object = {}) {
+  const plan = chosen.skeleton;
+  return JSON.stringify({
+    plan: letter,
+    places: Object.fromEntries(
+      locationNodes(plan).map((n) => [
+        n.id,
+        `the ${n.id} of the drowned abbey`,
+      ]),
+    ),
+    conclusions: Object.fromEntries(
+      plan.conclusions.map((k) => [k.id, `the abbess forged ${k.id}`]),
+    ),
+    factions: Object.fromEntries(
+      chosen.factions.map((f) => [f.id, `the ${f.stance} order of the abbey`]),
+    ),
+    objectiveNeeds: "the abbey's true charter",
+    midpointAction:
+      plan.midpoint.trigger.kind === "action" ? "the bell tower falls" : "",
+    ...extra,
+  });
+}
+
+describe("buildFillCandidates", () => {
+  it("builds three valid plans with different shapes, the same for the same seed", () => {
+    const plans = buildFillCandidates(CAMPAIGN, seeded(4), 0);
+    expect(plans).toHaveLength(3);
+    expect(new Set(plans.map((p) => p.skeleton.shape)).size).toBe(3);
+    for (const p of plans) {
+      expect(validateSkeleton(p.skeleton, CAMPAIGN)).toEqual([]);
+      expect(p.npcs.length).toBeGreaterThan(0);
+    }
+    expect(buildFillCandidates(CAMPAIGN, seeded(4), 0)).toEqual(plans);
+  });
+
+  it("gives every plan at least the places the assets need", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      for (const p of buildFillCandidates(CAMPAIGN, seeded(seed), 6)) {
+        expect(locationNodes(p.skeleton).length).toBeGreaterThanOrEqual(6);
+      }
+    }
+  });
+});
+
+describe("readFill", () => {
+  const plans = buildFillCandidates(CAMPAIGN, seeded(2), 0);
+
+  it("puts the words on the chosen plan and keeps its links", () => {
+    const { skeleton, plan, problems } = readFill(
+      replyFor(plans[1]!, "B"),
+      plans,
+    );
+    expect(problems).toEqual([]);
+    expect(skeleton!.links).toEqual(plans[1]!.skeleton.links);
+    expect(skeleton!.shape).toBe(plans[1]!.skeleton.shape);
+    // The factions are worded; the people stay as code placed them.
+    expect(plan!.factions[0]!.brief).toBe(
+      `the ${plans[1]!.factions[0]!.stance} order of the abbey`,
+    );
+    expect(plan!.npcs).toEqual(plans[1]!.npcs);
+    expect(skeleton!.nodes[0]!.purpose).toBe("the n1 of the drowned abbey");
+    expect(skeleton!.conclusions[0]!.statement).toBe("the abbess forged k1");
+    expect(skeleton!.climax.objectiveNeeds).toBe("the abbey's true charter");
+  });
+
+  it("lists what is missing and keeps code wording in those slots", () => {
+    const plan = plans[0]!.skeleton;
+    const reply = JSON.parse(replyFor(plans[0]!, "A"));
+    delete reply.places.n1;
+    delete reply.factions.f2;
+    reply.objectiveNeeds = "";
+    const read = readFill(JSON.stringify(reply), plans);
+    const { skeleton, problems } = read;
+    expect(problems).toContain('"places" has no line for n1');
+    expect(problems).toContain('"factions" has no line for f2');
+    expect(read.plan!.factions[1]!.brief).toBeUndefined();
+    expect(problems).toContain('"objectiveNeeds" is empty');
+    expect(skeleton!.nodes[0]!.purpose).toBe(plan.nodes[0]!.purpose);
+    expect(skeleton!.climax.objectiveNeeds).toBe(plan.climax.objectiveNeeds);
+  });
+
+  it("refuses an unknown plan and a reply that is not JSON", () => {
+    expect(readFill(replyFor(plans[0]!, "D"), plans)).toEqual({
+      problems: ['"plan" must be one of A, B, C'],
+      hasModelWording: false,
+      hasPremiseWording: false,
+    });
+    expect(readFill("no json here", plans).problems).toEqual([
+      "the reply was not a JSON object",
+    ]);
+  });
+});
+
+describe("runFillStage", () => {
+  const input = (complete: (s: string, m: string) => Promise<string>) => ({
+    complete,
+    system: "system",
+    briefing: "A charter must reach the queen.",
+    contextPrefix: "",
+    situation: { title: "The Drowned Charter" },
+    profile: CAMPAIGN,
+    minPlaces: 0,
+    rng: seeded(9),
+  });
+  const candidates = () => buildFillCandidates(CAMPAIGN, seeded(9), 0);
+
+  it("uses the model's words on its chosen plan in one call", async () => {
+    const plan = candidates()[2]!;
+    const messages: string[] = [];
+    const out = await runFillStage(
+      input(async (_s, m) => {
+        messages.push(m);
+        return replyFor(plan, "C");
+      }),
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("PLAN A:");
+    expect(messages[0]).toContain("PLAN C:");
+    // The conclusions that lead to the midpoint are marked, and must set up its turn.
+    expect(messages[0]).toContain("(leads towards the midpoint)");
+    expect(messages[0]).toContain("must point at the midpoint turn");
+    expect(out).toMatchObject({ premiseText: true, retried: false });
+    expect(out.validBeforeRepair).toBe(true);
+    expect(out.skeleton.links).toEqual(plan.skeleton.links);
+    expect(out.plan.npcs).toEqual(plan.npcs);
+    expect(messages[0]).toContain('"factions"');
+    // Factions get no proper names here, so later checks never meet an unknown name.
+    expect(messages[0]).toContain("without proper names");
+  });
+
+  it("asks again naming what was missing, then accepts the complete reply", async () => {
+    const plan = candidates()[0]!;
+    const messages: string[] = [];
+    const out = await runFillStage(
+      input(async (_s, m) => {
+        messages.push(m);
+        return messages.length === 1
+          ? replyFor(plan, "A", { objectiveNeeds: "" })
+          : replyFor(plan, "A");
+      }),
+    );
+    expect(messages[1]).toContain('"objectiveNeeds" is empty');
+    expect(out).toMatchObject({ premiseText: true, retried: true });
+    expect(out.validBeforeRepair).toBe(false);
+  });
+
+  it("puts the plan on the situation's deadline when the reply gives one", async () => {
+    const plan = candidates()[1]!;
+    const messages: string[] = [];
+    const out = await runFillStage(
+      input(async (_s, m) => {
+        messages.push(m);
+        return replyFor(plan, "B", { clock: { length: 3, unit: "dawns" } });
+      }),
+    );
+    expect(messages[0]).toContain(
+      "never change the deadline to match the plan",
+    );
+    expect(out.skeleton.clock).toEqual({ length: 3, unit: "dawns" });
+    // Same places and links, travel times fitted to the three dawns.
+    expect(out.skeleton.links.map((l) => [l.from, l.to])).toEqual(
+      plan.skeleton.links.map((l) => [l.from, l.to]),
+    );
+    const share = shortestRouteCost(out.skeleton)! / 3;
+    expect(share).toBeGreaterThanOrEqual(0.3);
+    expect(share).toBeLessThanOrEqual(0.8);
+    expect(validateSkeleton(out.skeleton, CAMPAIGN)).toEqual([]);
+    expect(out.validBeforeRepair).toBe(true);
+  });
+
+  it("keeps the code-built clock when the reply's clock is missing or unusable", async () => {
+    const plan = candidates()[1]!;
+    for (const clock of [
+      null,
+      [],
+      { length: 0, unit: "days" },
+      { length: -3, unit: "days" },
+      { length: "3", unit: "days" },
+      { length: 4 },
+      { length: 4, unit: "   " },
+      { length: 366, unit: "days" },
+      { length: 4, unit: "x".repeat(25) },
+    ]) {
+      const out = await runFillStage(
+        input(async () => replyFor(plan, "B", { clock })),
+      );
+      expect(out.skeleton.clock).toEqual(plan.skeleton.clock);
+      expect(out.skeleton.links).toEqual(plan.skeleton.links);
+    }
+  });
+
+  it("reads how the count runs, and keeps it on a fitted clock (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const run = (extra: object) =>
+      runFillStage(input(async () => replyFor(plan, "B", extra)));
+    const fitted = await run({
+      clock: { length: 6, unit: "hours" },
+      clockMoves: "time",
+      clockSteps: 3,
+    });
+    expect(fitted.skeleton.clock).toEqual({
+      length: 6,
+      unit: "hours",
+      moves: "time",
+      steps: 3,
+    });
+    // A bad step count is dropped; an unknown mover says nothing at all.
+    for (const clockSteps of [null, 1, 2.5, "3", 13]) {
+      const out = await run({ clockMoves: "events", clockSteps });
+      expect(out.skeleton.clock).toEqual({
+        ...plan.skeleton.clock,
+        moves: "events",
+      });
+    }
+    const unknown = await run({ clockMoves: "luck", clockSteps: 3 });
+    expect(unknown.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
+  it("keeps how long a story unit lasts, but not for ordinary time (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const clockOf = async (unit: string, clockUnitLasts: unknown) =>
+      (
+        await runFillStage(
+          input(async () =>
+            replyFor(plan, "B", {
+              clock: { length: 3, unit },
+              clockMoves: "time",
+              clockUnitLasts,
+            }),
+          ),
+        )
+      ).skeleton.clock;
+    expect((await clockOf("bells", "about two hours.")).unitLasts).toBe(
+      "about two hours",
+    );
+    expect(await clockOf("days", "about two hours")).not.toHaveProperty(
+      "unitLasts",
+    );
+    for (const bad of [null, 2, "a while", `${"very ".repeat(9)}long hours`]) {
+      expect(await clockOf("bells", bad)).not.toHaveProperty("unitLasts");
+    }
+  });
+
+  it("does not invent a deadline the objective never states (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const clockFor = async (primaryObjective: string) =>
+      (
+        await runFillStage({
+          ...input(async () => replyFor(plan, "B", { clockMoves: "time" })),
+          situation: { primaryObjective },
+        })
+      ).skeleton.clock;
+    expect(
+      await clockFor(
+        "Expose the cover-up. Delay makes the record harder to find.",
+      ),
+    ).toEqual(plan.skeleton.clock);
+    expect(await clockFor("Reach the court before the solstice.")).toEqual({
+      ...plan.skeleton.clock,
+      moves: "time",
+    });
+  });
+
+  it("does not set travel times by a count that only events move (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () =>
+        replyFor(plan, "B", {
+          clock: { length: 3, unit: "trust marks" },
+          clockMoves: "events",
+          clockSteps: 3,
+        }),
+      ),
+    );
+    expect(out.skeleton.links).toEqual(plan.skeleton.links);
+    expect(out.skeleton.clock).toEqual({
+      ...plan.skeleton.clock,
+      moves: "events",
+      steps: 3,
+    });
+  });
+
+  it("drops how the count runs if the stated clock is too short for the plan (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () =>
+        replyFor(plan, "B", {
+          clock: { length: 0.5, unit: "bells" },
+          clockMoves: "time",
+          clockSteps: 3,
+        }),
+      ),
+    );
+    expect(out.clockNotFitted).toBe(true);
+    expect(out.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
+  it("records clockNotFitted when a stated clock cannot fit (#6174)", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () =>
+        replyFor(plan, "B", { clock: { length: 0.5, unit: "bells" } }),
+      ),
+    );
+    expect(out.clockNotFitted).toBe(true);
+    expect(out.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
+  it("falls back to the first plan with code wording when no reply can be read", async () => {
+    const out = await runFillStage(input(async () => "not json"));
+    expect(out).toMatchObject({ premiseText: false, retried: true });
+    expect(out.validBeforeRepair).toBe(false);
+    expect(out.skeleton).toEqual(candidates()[0]!.skeleton);
+    expect(out.plan).toEqual(candidates()[0]);
+  });
+
+  it("keeps the best partial reply over code wording", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () => replyFor(plan, "B", { objectiveNeeds: "" })),
+    );
+    expect(out.premiseText).toBe(true);
+    expect(out.validBeforeRepair).toBe(false);
+    expect(out.skeleton.links).toEqual(plan.skeleton.links);
+    expect(out.skeleton.nodes[0]!.purpose).toBe("the n1 of the drowned abbey");
+  });
+
+  it("keeps a more complete first partial when the retry is weaker", async () => {
+    const plan = candidates()[1]!;
+    let calls = 0;
+    const out = await runFillStage(
+      input(async () => {
+        calls += 1;
+        if (calls === 1) {
+          const reply = JSON.parse(replyFor(plan, "B"));
+          delete reply.conclusions[plan.skeleton.conclusions[0]!.id];
+          return JSON.stringify(reply);
+        }
+        return JSON.stringify({ plan: "B", places: {}, conclusions: {} });
+      }),
+    );
+    expect(calls).toBe(2);
+    expect(out.skeleton.climax.objectiveNeeds).toBe("the abbey's true charter");
+    expect(out.hasModelWording).toBe(true);
+  });
+
+  it("counts place-only wording as filled without claiming premise text", async () => {
+    const plan = candidates()[0]!;
+    const out = await runFillStage(
+      input(async () =>
+        JSON.stringify({
+          plan: "A",
+          places: {
+            [locationNodes(plan.skeleton)[0]!.id]: "the drowned abbey",
+          },
+          conclusions: {},
+          objectiveNeeds: "",
+          midpointAction: "",
+        }),
+      ),
+    );
+    expect(out.hasModelWording).toBe(true);
+    expect(out.premiseText).toBe(false);
+  });
+
+  it("classifies a selected plan with no model wording as built", async () => {
+    const plan = candidates()[0]!;
+    const out = await runFillStage(
+      input(async () =>
+        JSON.stringify({
+          plan: "A",
+          places: {},
+          conclusions: {},
+          objectiveNeeds: "",
+          midpointAction: "",
+        }),
+      ),
+    );
+    expect(out).toMatchObject({
+      premiseText: false,
+      validBeforeRepair: false,
+      retried: true,
+    });
+    expect(out.skeleton).toEqual(plan.skeleton);
+  });
+
+  it("stops when cancelled", async () => {
+    const controller = new AbortController();
+    await expect(
+      runFillStage({
+        ...input(async () => {
+          controller.abort();
+          throw new DOMException("aborted", "AbortError");
+        }),
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("fitPlanToClock", () => {
+  const plan = () => buildFillCandidates(CAMPAIGN, seeded(4), 0)[0]!.skeleton;
+
+  it("scales travel times in half-unit steps to fit the clock", () => {
+    const fitted = fitPlanToClock(
+      plan(),
+      { length: 6, unit: "bells" },
+      CAMPAIGN,
+    )!;
+    expect(fitted.clock).toEqual({ length: 6, unit: "bells" });
+    for (const l of fitted.links) {
+      expect(l.cost! * 2).toBe(Math.round(l.cost! * 2));
+      expect(l.cost).toBeGreaterThanOrEqual(0.5);
+    }
+    expect(validateSkeleton(fitted, CAMPAIGN)).toEqual([]);
+  });
+
+  it("fits a one-unit deadline using quarter-unit steps (#6174)", () => {
+    const fitted = fitPlanToClock(
+      plan(),
+      { length: 1, unit: "bells" },
+      CAMPAIGN,
+    )!;
+    expect(fitted.clock).toEqual({ length: 1, unit: "bells" });
+    for (const l of fitted.links) {
+      expect(l.cost! * 4).toBe(Math.round(l.cost! * 4));
+      expect(l.cost).toBeGreaterThanOrEqual(0.25);
+    }
+    expect(validateSkeleton(fitted, CAMPAIGN)).toEqual([]);
+  });
+
+  it("refuses a clock too short even for quarter-unit steps", () => {
+    expect(
+      fitPlanToClock(plan(), { length: 0.5, unit: "days" }, CAMPAIGN),
+    ).toBe(undefined);
+  });
+
+  it("words quarter-unit travel costs naturally (#6174)", () => {
+    expect(travelCostLabel(0.25, "bells")).toBe("a quarter of a bell");
+    expect(travelCostLabel(0.25, "hours")).toBe("a quarter of an hour");
+    expect(travelCostLabel(0.75, "days")).toBe("three quarters of a day");
+    expect(travelCostLabel(0.75, "hours")).toBe("three quarters of an hour");
+  });
+});

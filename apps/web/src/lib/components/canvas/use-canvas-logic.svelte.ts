@@ -81,12 +81,13 @@ export function createCanvasLogic(
     }
   }
 
-  function saveNow() {
+  /** Saves at once; resolves false when the canvas was not written. */
+  function saveNow(): Promise<boolean> {
     if (saveTimer !== null) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    untrack(() => saveCanvas());
+    return untrack(() => saveCanvas());
   }
 
   function debouncedSave() {
@@ -105,7 +106,7 @@ export function createCanvasLogic(
   async function saveCanvas(
     explicitVaultId?: string,
     explicitCanvasId?: string,
-  ) {
+  ): Promise<boolean> {
     const currentVaultId =
       explicitVaultId || targetVaultId || vault.activeVaultId;
     const currentCanvasId = explicitCanvasId || targetCanvasId;
@@ -127,7 +128,7 @@ export function createCanvasLogic(
       debugStore.warn(
         "[CanvasLogic] saveCanvas called for deleted or uninitialized canvas; skipping.",
       );
-      return;
+      return false;
     }
 
     const canvasNodes = flowNodesToCanvasNodes(currentNodes);
@@ -159,10 +160,17 @@ export function createCanvasLogic(
       lastModified: systemClock.now(),
     });
 
-    await vault.saveCanvas(currentCanvasId, {
-      explicitVaultId: currentVaultId,
-    });
-    await canvasRegistry.touch(currentCanvasId);
+    // Promise.resolve: a sync throw or a non-promise result still settles.
+    return Promise.resolve()
+      .then(() =>
+        vault.saveCanvas(currentCanvasId, { explicitVaultId: currentVaultId }),
+      )
+      .then(async (result) => {
+        if (result === false) return false;
+        await canvasRegistry.touch(currentCanvasId);
+        return true;
+      })
+      .catch(() => false);
   }
 
   // Mutations

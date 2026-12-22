@@ -40,6 +40,7 @@ import {
 import { AdventureArtworkSession } from "#lib/services/adventure/artwork/adventure-artwork-session.js";
 import { assignCommittedPlaceArtwork } from "#lib/services/adventure/artwork/committed-place-artwork.js";
 import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 
 /**
  * #5112: builds the committed-turn generation descriptor from the actual
@@ -586,7 +587,8 @@ export class AdventureRuntime {
         next,
         catalogue,
         themeStore.worldThemeId,
-        artworkPreferences.enabled,
+        featureFlags.isEnabled("adventureArtwork") &&
+          artworkPreferences.enabled,
       );
     } catch {
       // Artwork is supplementary and cannot reject a valid narrative turn.

@@ -15,7 +15,10 @@ import {
   synthesizeCanvasPlayStateBrief,
 } from "generator-engine/adventure/adventure-play-state";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
-import { findNextHorizonAct } from "./adventure-canvas-expansion-runtime";
+import {
+  type ClimaxSetPieceLike,
+  findNextHorizonAct,
+} from "./adventure-canvas-expansion-runtime";
 
 export interface UseAdventureEscalationClockDeps {
   vault: {
@@ -124,7 +127,13 @@ export function useAdventureEscalationClock({
       metadata?.escalationStep ?? scenarioOf(metadata)?.escalationStep;
     return clampEscalationStep(raw, escalationBeats.length);
   });
-  const nextHorizonAct = $derived(findNextHorizonAct(logic.nodes)?.act ?? null);
+  const nextHorizonAct = $derived.by(() => {
+    const raw = scenarioOf(getCanvas()?.metadata)?.climaxSetPieces;
+    const climaxSetPieces = Array.isArray(raw)
+      ? (raw as readonly ClimaxSetPieceLike[])
+      : [];
+    return findNextHorizonAct(logic.nodes, climaxSetPieces)?.act ?? null;
+  });
   const synthesizedBrief = $derived(
     synthesizeCanvasPlayStateBrief({
       nodes: flowNodes,

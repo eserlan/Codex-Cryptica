@@ -11,6 +11,7 @@ import {
   AdminSharesService,
   type AdminShareListItem,
 } from "#lib/services/admin/admin-shares.js";
+import { RuntimeConfigService } from "#lib/services/admin/runtime-config.js";
 import {
   VaultInventoryService,
   type VaultInventoryRow,
@@ -60,12 +61,16 @@ function setup() {
   return { inventory, console, shares };
 }
 
-async function loadConsole(services: ReturnType<typeof setup>) {
+async function loadConsole(
+  services: ReturnType<typeof setup>,
+  extra: { configService?: RuntimeConfigService } = {},
+) {
   render(VaultInventory, {
     props: {
       service: services.inventory,
       consoleService: services.console,
       sharesService: services.shares,
+      ...extra,
     },
   });
   await fireEvent.input(screen.getByLabelText("Admin token"), {
@@ -74,6 +79,43 @@ async function loadConsole(services: ReturnType<typeof setup>) {
   await fireEvent.click(screen.getByRole("button", { name: "Load" }));
   await screen.findAllByTestId("inventory-row");
 }
+
+describe("admin console: flags", () => {
+  it("opens the Flags tab with the console token", async () => {
+    const services = setup();
+    const configService = new RuntimeConfigService(vi.fn(), "https://w.test");
+    const load = vi.spyOn(configService, "load").mockResolvedValue({
+      settings: [
+        {
+          kind: "flags",
+          name: "adventureArtwork",
+          type: "boolean",
+          default: false,
+          description: "Shows artwork.",
+        },
+      ],
+      environments: {
+        staging: {
+          flags: { overrides: {}, updatedAt: null },
+          variables: { overrides: {}, updatedAt: null },
+        },
+        prod: {
+          flags: { overrides: { adventureArtwork: true }, updatedAt: null },
+          variables: { overrides: {}, updatedAt: null },
+        },
+      },
+    });
+    await loadConsole(services, { configService });
+    await fireEvent.click(screen.getByRole("button", { name: "Flags" }));
+    const production = await screen.findByRole("switch", {
+      name: "adventureArtwork in Production",
+    });
+    expect((production as HTMLInputElement).checked).toBe(true);
+    expect(load).toHaveBeenCalledOnce();
+    expect(load.mock.calls[0]?.[0]).toBe("admin");
+    expect(load.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
+  });
+});
 
 describe("admin console: backups", () => {
   it("keeps delete disabled until the title is typed, then removes the row", async () => {
@@ -144,16 +186,14 @@ describe("admin console: backups", () => {
     const cancelNavigation = vi.fn();
     guard?.({ cancel: cancelNavigation });
     expect(cancelNavigation).toHaveBeenCalledOnce();
-    expect(
-      await screen.findByText(/Finish the pending backup action/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Finish the pending action/)).toBeTruthy();
     finishReissue({ ownerCode: "NEW-CODE-123" });
 
     expect((await screen.findByTestId("new-owner-code")).textContent).toBe(
       "NEW-CODE-123",
     );
     // The "finish first" notice no longer applies once the action settled.
-    expect(screen.queryByText(/Finish the pending backup action/)).toBeNull();
+    expect(screen.queryByText(/Finish the pending action/)).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText("NEW-CODE-123")).toBeNull();
     await fireEvent.click(
@@ -429,6 +469,14 @@ describe("admin console: reports and log", () => {
           target: { kind: "artwork", id: "alias:warrior" },
           actor: "Mira",
         },
+        {
+          schemaVersion: 1,
+          id: "4",
+          at,
+          action: "config.flag",
+          target: { kind: "config", id: "prod/adventureArtwork" },
+          change: { from: "false", to: "true" },
+        },
       ],
       cursor: null,
     });
@@ -443,6 +491,11 @@ describe("admin console: reports and log", () => {
     );
     expect(within(rows[1]).queryByTestId("audit-actor")).toBeNull();
     expect(rows[2].textContent).toContain("Updated artwork cue alias");
+    expect(within(rows[2]).queryByTestId("audit-change")).toBeNull();
+    expect(rows[3].textContent).toContain("Changed flag");
+    expect(within(rows[3]).getByTestId("audit-change").textContent).toBe(
+      "false → true",
+    );
   });
 
   const report: AdminReport = {

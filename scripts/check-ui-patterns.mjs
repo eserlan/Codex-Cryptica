@@ -71,7 +71,8 @@ const TOKEN_FOR = {
   muted: (t) => t.mutedOverride ?? t.metaText ?? t.secondary,
   primary: (t) => t.primary,
   secondary: (t) => t.secondary,
-  accent: (t) => t.accent,
+  // app.css maps --color-theme-accent to the primary colour (#6061).
+  accent: (t) => t.primary,
   "on-primary": (t) => t.onPrimaryOverride ?? t.background,
   bg: (t) => t.background,
   surface: (t) => t.surface,

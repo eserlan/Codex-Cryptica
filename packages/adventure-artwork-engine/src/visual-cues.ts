@@ -12,6 +12,8 @@ import {
   isTransientArtworkCue,
   isNpcPersonCue,
   lookupArtworkAlias,
+  MAX_VISUAL_CUES,
+  normalizeArtworkCue,
   normalizeArtworkCues,
   resolveArtworkSynonym,
   type ArtworkAliases,
@@ -190,20 +192,35 @@ export interface VisibleArtworkContext {
   situation?: { placeId?: string; cues?: readonly string[] };
 }
 
-/** An explicit empty cue list clears stale place weather and mood. */
+function activeContextCues(
+  placeId: string | undefined,
+  fact: { placeId?: string; cues?: readonly string[] } | undefined,
+): readonly string[] | undefined {
+  return fact && (!fact.placeId || fact.placeId === placeId)
+    ? fact.cues
+    : undefined;
+}
+
+/** An explicit empty cue list clears stale place weather and mood.
+ * Non-empty situation cues merge with active location cues. */
 export function currentVisualContextCues(
   placeId: string | undefined,
   state: VisibleArtworkContext | undefined,
 ): readonly string[] | undefined {
-  for (const fact of [state?.situation, state?.location]) {
-    if (
-      fact &&
-      (!fact.placeId || fact.placeId === placeId) &&
-      fact.cues !== undefined
-    )
-      return fact.cues;
+  const situationCues = activeContextCues(placeId, state?.situation);
+  const locationCues = activeContextCues(placeId, state?.location);
+  if (situationCues === undefined) return locationCues;
+  if (situationCues.length === 0) return [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of [...situationCues, ...(locationCues ?? [])]) {
+    const key = normalizeArtworkCue(raw) ?? raw.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(raw);
+    if (result.length >= MAX_VISUAL_CUES) break;
   }
-  return undefined;
+  return result;
 }
 
 export function applyCurrentVisualContext(

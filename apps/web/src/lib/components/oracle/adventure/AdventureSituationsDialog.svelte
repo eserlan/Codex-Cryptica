@@ -17,7 +17,7 @@
     onAction,
   }: {
     manager: AdventureManager;
-    variant?: "header" | "playbar" | "sheet";
+    variant?: "header" | "playbar" | "sheet" | "panel";
     overlayHost?: HTMLElement;
     onAction?: () => void;
   } = $props();
@@ -93,7 +93,9 @@
   }}
 />
 
-{#if variant === "sheet"}
+{#if variant === "panel"}
+  <!-- Embedded in the Journal: no trigger of its own. -->
+{:else if variant === "sheet"}
   <button
     bind:this={triggerButton}
     type="button"
@@ -147,7 +149,78 @@
   </button>
 {/if}
 
-{#if expanded}
+{#snippet situationsContent()}
+  <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+    {#if error}
+      <p
+        role="alert"
+        /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+        class="rounded-md border border-theme-danger/30 bg-theme-danger/10 p-2 text-xs text-theme-danger"
+      >
+        {error}
+      </p>
+    {/if}
+
+    {#if scenarios.length > 0}
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-theme-border bg-theme-bg/50 p-3"
+      >
+        <div class="min-w-0 flex-1">
+          <p class="text-xs font-semibold text-theme-text">Gather Rumours</p>
+          <p class="text-helper text-theme-text">
+            Ask locals, bartenders, or travellers about recent happenings.
+          </p>
+        </div>
+        <button
+          type="button"
+          /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+          class="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-theme-border px-3 text-xs font-medium text-theme-text hover:bg-theme-primary/10 disabled:opacity-50"
+          disabled={locked}
+          onclick={() => void lookForRumours()}
+        >
+          <span class="icon-[lucide--ear] h-3.5 w-3.5" aria-hidden="true"
+          ></span>
+          {busy ? "Asking…" : "Look for local rumours"}
+        </button>
+      </div>
+
+      <AdventureScenarioControls {manager} />
+    {:else}
+      <div
+        class="space-y-3 rounded-lg border border-theme-border/60 bg-theme-bg/40 p-6 text-center"
+      >
+        <span
+          class="icon-[lucide--compass] mx-auto block h-8 w-8 text-theme-text"
+          aria-hidden="true"
+        ></span>
+        <p class="text-sm font-medium text-theme-text">
+          No situations heard yet
+        </p>
+        <p class="mx-auto max-w-xs text-xs text-theme-text">
+          Ask around for rumours, explore unfamiliar landmarks, or question
+          locals to uncover ongoing events in this region.
+        </p>
+        <button
+          type="button"
+          /* ui-check-ignore: Existing styling preserved while moving this panel into the Journal. */
+          class="inline-flex items-center gap-1.5 rounded-md bg-theme-primary px-3 py-2 text-xs font-semibold text-theme-on-primary hover:bg-theme-primary/90 disabled:opacity-50"
+          disabled={locked}
+          onclick={() => void lookForRumours()}
+        >
+          <span class="icon-[lucide--ear] h-3.5 w-3.5" aria-hidden="true"
+          ></span>
+          Look for local rumours
+        </button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#if variant === "panel"}
+  <div class="flex min-h-0 flex-1 flex-col" id="adventure-situations-dialog">
+    {@render situationsContent()}
+  </div>
+{:else if expanded}
   <div
     class="absolute inset-0 z-40"
     data-testid="adventure-situations-overlay"
@@ -204,69 +277,7 @@
         </button>
       </header>
 
-      <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {#if error}
-          <p
-            role="alert"
-            class="rounded-md border border-theme-danger/30 bg-theme-danger/10 p-2 text-xs text-theme-danger"
-          >
-            {error}
-          </p>
-        {/if}
-
-        {#if scenarios.length > 0}
-          <div
-            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-theme-border bg-theme-bg/50 p-3"
-          >
-            <div class="min-w-0 flex-1">
-              <p class="text-xs font-semibold text-theme-text">
-                Gather Rumours
-              </p>
-              <p class="text-helper text-theme-text">
-                Ask locals, bartenders, or travellers about recent happenings.
-              </p>
-            </div>
-            <button
-              type="button"
-              class="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-theme-border px-3 text-xs font-medium text-theme-text hover:bg-theme-primary/10 disabled:opacity-50"
-              disabled={locked}
-              onclick={() => void lookForRumours()}
-            >
-              <span class="icon-[lucide--ear] h-3.5 w-3.5" aria-hidden="true"
-              ></span>
-              {busy ? "Asking…" : "Look for local rumours"}
-            </button>
-          </div>
-
-          <AdventureScenarioControls {manager} />
-        {:else}
-          <div
-            class="space-y-3 rounded-lg border border-theme-border/60 bg-theme-bg/40 p-6 text-center"
-          >
-            <span
-              class="icon-[lucide--compass] mx-auto block h-8 w-8 text-theme-text"
-              aria-hidden="true"
-            ></span>
-            <p class="text-sm font-medium text-theme-text">
-              No situations heard yet
-            </p>
-            <p class="mx-auto max-w-xs text-xs text-theme-text">
-              Ask around for rumours, explore unfamiliar landmarks, or question
-              locals to uncover ongoing events in this region.
-            </p>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-md bg-theme-primary px-3 py-2 text-xs font-semibold text-theme-on-primary hover:bg-theme-primary/90 disabled:opacity-50"
-              disabled={locked}
-              onclick={() => void lookForRumours()}
-            >
-              <span class="icon-[lucide--ear] h-3.5 w-3.5" aria-hidden="true"
-              ></span>
-              Look for local rumours
-            </button>
-          </div>
-        {/if}
-      </div>
+      {@render situationsContent()}
     </div>
   </div>
 {/if}

@@ -374,3 +374,18 @@ describe("AdventureScenarioControls", () => {
     expect(addSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("AdventureScenarioControls instance ids", () => {
+  it("gives every rendered copy unique ids so each label controls its own field", () => {
+    const m = manager([heard, { ...heard, id: "lead-2" }], "lead-1");
+    render(AdventureScenarioControls, { props: { manager: m } });
+    render(AdventureScenarioControls, { props: { manager: m } });
+
+    const ids = [...document.querySelectorAll("[id]")].map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const label of document.querySelectorAll("label[for]")) {
+      const target = document.getElementById(label.getAttribute("for") ?? "");
+      expect(target).toBeTruthy();
+    }
+  });
+});

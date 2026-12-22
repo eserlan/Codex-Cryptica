@@ -342,6 +342,9 @@ function toDiscoveryCard(
     opens,
     involves: texts(record.involves),
   };
+  if (String(record.foreshadowsMidpoint).trim().toLowerCase() === "true") {
+    card.foreshadowsMidpoint = true;
+  }
   if (detailState === "horizon") {
     card.horizon = readSketch(
       record.horizon,

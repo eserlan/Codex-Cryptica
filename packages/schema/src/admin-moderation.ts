@@ -44,6 +44,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "share.hide",
   "share.feature",
   "share.unfeature",
+  "config.flag",
+  "config.variable",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
@@ -58,7 +60,14 @@ export type AdminModerationReason = (typeof ADMIN_MODERATION_REASONS)[number];
 
 export const AdminAuditTargetSchema = z
   .object({
-    kind: z.enum(["backup", "published", "report", "artwork", "share"]),
+    kind: z.enum([
+      "backup",
+      "published",
+      "report",
+      "artwork",
+      "share",
+      "config",
+    ]),
     id: z.string().trim().min(1).max(256),
     title: z.string().max(300).optional(),
   })
@@ -80,6 +89,11 @@ export const AdminAuditEntrySchema = z
     sha256: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    // Old and new value, for runtime flag and variable changes.
+    change: z
+      .object({ from: z.string().max(100), to: z.string().max(100) })
+      .strict()
       .optional(),
   })
   .strict();

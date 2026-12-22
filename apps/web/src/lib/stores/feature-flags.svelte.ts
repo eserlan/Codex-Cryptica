@@ -2,7 +2,7 @@ import { IS_STAGING } from "#lib/config/index.js";
 import { resolveOracleProxyUrl } from "#lib/config/oracle-proxy.js";
 
 export const DEFAULT_FEATURE_FLAGS = {
-  adventureArtwork: false,
+  adventureArtwork: true,
   artworkDemandTelemetry: false,
 } as const;
 

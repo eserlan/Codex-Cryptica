@@ -2,6 +2,7 @@ import {
   isTransientArtworkCue,
   isSceneCue,
   MAX_VISUAL_CUES,
+  normalizeArtworkCue,
   normalizeArtworkCues,
   normalizeKnownArtworkCue,
   normalizeKnownArtworkCues,
@@ -121,20 +122,37 @@ function legacyAtmosphere(fact: EnvironmentFact | undefined): string[] {
   );
 }
 
+function explicitAtmosphereInput(
+  situation: EnvironmentFact | undefined,
+  location: EnvironmentFact | undefined,
+): readonly string[] | undefined {
+  if (situation?.cues === undefined) return location?.cues;
+  if (situation.cues.length === 0) return [];
+  return [...situation.cues, ...(location?.cues ?? [])];
+}
+
+function collectAtmosphereCues(values: readonly string[]): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values) {
+    const cue = normalizeKnownArtworkCue(raw);
+    if (cue && !isTransientArtworkCue(cue)) continue;
+    const key = cue ?? normalizeArtworkCue(raw) ?? raw.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(raw);
+    if (result.length >= MAX_VISUAL_CUES) break;
+  }
+  return result;
+}
+
 function atmosphereRaw(
   place: EnvironmentPlace | null,
   situation: EnvironmentFact | undefined,
   location: EnvironmentFact | undefined,
 ): string[] {
-  const explicit = situation?.cues ?? location?.cues;
-  if (explicit !== undefined) {
-    return explicit
-      .filter((raw) => {
-        const cue = normalizeKnownArtworkCue(raw);
-        return !cue || isTransientArtworkCue(cue);
-      })
-      .slice(0, MAX_VISUAL_CUES);
-  }
+  const explicit = explicitAtmosphereInput(situation, location);
+  if (explicit !== undefined) return collectAtmosphereCues(explicit);
   const legacy = legacyAtmosphere(situation ?? location);
   return legacy.length
     ? legacy

@@ -1,0 +1,192 @@
+/**
+ * Graph helpers for adventure skeletons (#6119). Links run forward (from → to)
+ * unless a link is `twoWay`, which the party can also travel backwards. Every
+ * reachability, route and lock check goes through `skeletonAdjacency`, so a
+ * skeleton with no two-way links behaves exactly as it did before.
+ */
+
+import { countIndependentCrucibleRoutes } from "./adventure-route-independence";
+import type {
+  Skeleton,
+  SkeletonLink,
+  SkeletonNode,
+} from "./adventure-skeleton";
+
+export const locationNodes = (s: Skeleton): SkeletonNode[] =>
+  s.nodes.filter((n) => n.kind === "location");
+
+export const entryNode = (s: Skeleton): SkeletonNode | undefined =>
+  locationNodes(s).find((n) => n.role === "entry");
+
+export const hasValidCost = (link: SkeletonLink): boolean =>
+  typeof link.cost === "number" && Number.isFinite(link.cost) && link.cost > 0;
+
+/**
+ * Directed adjacency over the skeleton's location nodes: the way the party can
+ * travel. A one-way link adds from → to; a two-way link adds both directions.
+ */
+export function skeletonAdjacency(
+  s: Skeleton,
+  usable: (link: SkeletonLink) => boolean = () => true,
+): Map<string, Set<string>> {
+  const adj = new Map<string, Set<string>>();
+  for (const n of locationNodes(s)) adj.set(n.id, new Set());
+  for (const l of s.links) {
+    if (!usable(l) || !adj.has(l.from) || !adj.has(l.to)) continue;
+    adj.get(l.from)!.add(l.to);
+    if (l.twoWay) adj.get(l.to)!.add(l.from);
+  }
+  return adj;
+}
+
+/** Everything reachable from `start`. A `stop` place is reached but not left. */
+export function reachableFrom(
+  adj: Map<string, Set<string>>,
+  start: string,
+  stop?: string,
+): Set<string> {
+  const seen = new Set<string>([start]);
+  const queue = [start];
+  while (queue.length > 0) {
+    const here = queue.shift()!;
+    if (here === stop && here !== start) continue;
+    for (const next of adj.get(here) ?? []) {
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return seen;
+}
+
+/** How many separate ways (up to `cap`) lead from the entry into the climax. */
+export function independentRoutesIntoClimax(s: Skeleton, cap = 2): number {
+  const entry = entryNode(s);
+  return entry
+    ? countIndependentCrucibleRoutes(
+        skeletonAdjacency(s),
+        entry.id,
+        s.climax.at,
+        cap,
+      )
+    : 0;
+}
+
+/**
+ * What the party can reach and which keys they can hold. Explores outwards: a
+ * link locked by a clue opens once that clue's place is reachable. With
+ * `beforeClimax`, the climax is a stop: nothing found there opens anything.
+ */
+export function reachWithKeys(
+  s: Skeleton,
+  beforeClimax = false,
+): { reach: Set<string>; keys: Set<string> } {
+  const entry = entryNode(s);
+  const keys = new Set<string>();
+  if (!entry) return { reach: new Set(), keys };
+  const stop = beforeClimax ? s.climax.at : undefined;
+  let reach = new Set<string>([entry.id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    reach = reachableFrom(
+      skeletonAdjacency(s, (l) => !l.gatedBy || keys.has(l.gatedBy)),
+      entry.id,
+      stop,
+    );
+    for (const c of s.clues) {
+      if (reach.has(c.at) && c.at !== stop && !keys.has(c.id)) {
+        keys.add(c.id);
+        grew = true;
+      }
+    }
+  }
+  return { reach, keys };
+}
+
+/** Links whose key can only be found behind a lock. */
+export function blockedGatedLinks(s: Skeleton): SkeletonLink[] {
+  const { keys } = reachWithKeys(s);
+  return entryNode(s)
+    ? s.links.filter((l) => l.gatedBy && !keys.has(l.gatedBy))
+    : [];
+}
+
+/** The cheapest link from one place to another, either way for a two-way link. */
+export function cheapestLink(
+  s: Skeleton,
+  from: string,
+  to: string,
+): SkeletonLink | undefined {
+  return s.links
+    .filter(
+      (l) =>
+        (l.from === from && l.to === to) ||
+        (l.twoWay && l.from === to && l.to === from),
+    )
+    .sort((a, b) => (a.cost ?? Infinity) - (b.cost ?? Infinity))[0];
+}
+
+/** Places with the fewest-hops distance from the entry, travelling as the party can. */
+export function hopsFromEntry(s: Skeleton): Map<string, number> {
+  const entry = entryNode(s);
+  const hops = new Map<string, number>();
+  if (!entry) return hops;
+  hops.set(entry.id, 0);
+  const adj = skeletonAdjacency(s);
+  for (const queue = [entry.id]; queue.length > 0;) {
+    const here = queue.shift()!;
+    for (const next of adj.get(here) ?? []) {
+      if (hops.has(next)) continue;
+      hops.set(next, hops.get(here)! + 1);
+      queue.push(next);
+    }
+  }
+  return hops;
+}
+
+/** Who each place is linked to, ignoring direction, over the links `include` picks. */
+export function undirectedNeighbours(
+  s: Skeleton,
+  include: (l: SkeletonLink) => boolean = () => true,
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const add = (a: string, b: string) =>
+    out.set(a, (out.get(a) ?? new Set()).add(b));
+  for (const l of s.links.filter(include)) {
+    add(l.from, l.to);
+    add(l.to, l.from);
+  }
+  return out;
+}
+
+/** The unvisited place with the lowest known cost. */
+function nearest(
+  best: ReadonlyMap<string, number>,
+  done: ReadonlySet<string>,
+): string | undefined {
+  const open = [...best].filter(([id]) => !done.has(id));
+  return open.sort((a, b) => a[1] - b[1])[0]?.[0];
+}
+
+/**
+ * Cost of the cheapest route from the entry to the climax, treating locks as
+ * open (the party is expected to find the key first). Undefined when there is
+ * no route or a link has no cost.
+ */
+export function shortestRouteCost(s: Skeleton): number | undefined {
+  const entry = entryNode(s);
+  if (!entry || !s.links.every(hasValidCost)) return undefined;
+  const adj = skeletonAdjacency(s);
+  const best = new Map<string, number>([[entry.id, 0]]);
+  const done = new Set<string>();
+  for (let here = nearest(best, done); here; here = nearest(best, done)) {
+    done.add(here);
+    for (const next of adj.get(here) ?? []) {
+      const cost = best.get(here)! + (cheapestLink(s, here, next)?.cost ?? 0);
+      if (cost < (best.get(next) ?? Infinity)) best.set(next, cost);
+    }
+  }
+  return best.get(s.climax.at);
+}

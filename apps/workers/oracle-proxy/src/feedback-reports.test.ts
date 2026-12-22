@@ -330,6 +330,25 @@ describe("limits and abuse", () => {
     expect(statuses.at(-1)).toBe(429);
   });
 
+  it.each([
+    ["vars:prod", { feedbackHourlyLimit: 2 }, [201, 201, 429]],
+    ["vars:prod", { feedbackDailyLimit: 1 }, [201, 429, 429]],
+    ["vars:staging", { feedbackHourlyLimit: 1 }, [201, 201, 201]],
+  ])("applies limits from %s %j", async (key, stored, expected) => {
+    const env = makeEnv({
+      FEATURE_FLAGS: {
+        get: async (name) => (name === key ? JSON.stringify(stored) : null),
+      },
+    });
+    const statuses: number[] = [];
+    for (let i = 0; i < expected.length; i++) {
+      const { d } = deps(githubFake());
+      const report = req(body({ submissionId: crypto.randomUUID() }));
+      statuses.push((await run(report, env, d)).status);
+    }
+    expect(statuses).toEqual(expected);
+  });
+
   it("does not count a refused report against the next hour", async () => {
     const gh = githubFake();
     const env = makeEnv();

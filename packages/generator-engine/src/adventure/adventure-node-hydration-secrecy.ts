@@ -88,6 +88,43 @@ function isForbiddenOperationalLine(line: string): boolean {
     .some((part) => FORBIDDEN_LINE_PATTERN.test(part.trim()));
 }
 
+/** A line split into its blockquote depth and the text inside the quote. */
+function quoteShape(line: string): { depth: number; body: string } {
+  const quote = /^\s*(?:>[ \t]?)+/.exec(line);
+  if (!quote) return { depth: 0, body: line };
+  return {
+    depth: (quote[0].match(/>/g) ?? []).length,
+    body: line.slice(quote[0].length),
+  };
+}
+
+/** A line that starts its own Markdown block, or its own `Label:` line. */
+const NEW_BLOCK_START =
+  /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|`{3}|~{3}|\||(?:[-*_]\s*){3,}$|(?:\*\*|__)?[\p{Lu}][^:\n]{0,40}?(?:\*\*|__)?\s*:)/u;
+
+/**
+ * Whether `next` belongs to the marked secret's block (#6055): a nested line,
+ * or a lazy continuation of the same paragraph, list item or quote.
+ */
+function continuesSecretBlock(secretLine: string, next: string): boolean {
+  if (!next.trim()) return false;
+  const secret = quoteShape(secretLine);
+  const shape = quoteShape(next);
+  if (!shape.body.trim()) return false;
+  // CommonMark permits paragraph continuation lines inside a blockquote to
+  // omit their `>` marker. Keep those lines with the secret until a blank line
+  // or a new block ends the quote paragraph.
+  const lazyQuoteContinuation = secret.depth > 0 && shape.depth === 0;
+  if (shape.depth !== secret.depth && !lazyQuoteContinuation) return false;
+  if (/^\s*#{1,6}\s/.test(shape.body)) return false;
+  if (
+    leadingWhitespaceCount(shape.body) > leadingWhitespaceCount(secret.body)
+  ) {
+    return true;
+  }
+  return !NEW_BLOCK_START.test(shape.body);
+}
+
 /**
  * Removes forbidden GM-only operational lines (`Knowledge & Secrets`, `Secret`,
  * `Leverage`, `Hidden Truth`, `Midpoint Turn`, `Dilemma`, `Agenda`, `Tactic`,
@@ -109,18 +146,9 @@ export function stripForbiddenNpcTableCardSecrets(
       continue;
     }
 
-    const baseIndent = leadingWhitespaceCount(line);
     const block: string[] = [line.trim()];
-    while (i + 1 < lines.length) {
-      const next = lines[i + 1]!;
-      if (
-        !next.trim() ||
-        /^\s*#{1,6}\s+/.test(next) ||
-        leadingWhitespaceCount(next) <= baseIndent
-      ) {
-        break;
-      }
-      block.push(next.trimEnd());
+    while (i + 1 < lines.length && continuesSecretBlock(line, lines[i + 1]!)) {
+      block.push(lines[i + 1]!.trimEnd());
       i++;
     }
     relocated.push(block.join("\n").trim());

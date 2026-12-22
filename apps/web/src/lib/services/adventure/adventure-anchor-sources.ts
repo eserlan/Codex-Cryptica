@@ -1,4 +1,5 @@
 import {
+  optionalGroundingRecordIds,
   requiredGroundingSources,
   selectGroundingCandidates,
   type AdventureSession,
@@ -15,7 +16,9 @@ export async function verifyRequiredSources(
   resolver: AdventureSourceResolver,
   session: AdventureSession,
 ): Promise<void> {
+  const optional = optionalGroundingRecordIds(session);
   for (const reference of requiredGroundingSources(session)) {
+    if (optional.has(reference.recordId)) continue;
     if (!(await resolver.getById(session.vaultId, reference.recordId))) {
       throw new Error("required-source-unavailable");
     }
@@ -29,13 +32,17 @@ export async function resolveAnchors(
   const policy = await createPeriodPolicy(resolver, session);
   const excerpts: ResolvedSourceExcerpt[] = [];
   const references = requiredGroundingSources(session);
+  const optional = optionalGroundingRecordIds(session);
   selectGroundingCandidates(
     references.map((reference) => reference.recordId),
     [],
   );
   for (const reference of references) {
     const record = await resolver.getById(session.vaultId, reference.recordId);
-    if (!record) throw new Error("required-source-unavailable");
+    if (!record) {
+      if (optional.has(reference.recordId)) continue;
+      throw new Error("required-source-unavailable");
+    }
     const { content, lore } = sourceExcerpt(
       record,
       policy,

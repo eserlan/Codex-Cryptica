@@ -14,6 +14,7 @@
     brief = "",
     isExpanding = false,
     error = null,
+    returnFocusTarget = null,
     onExpand,
     onClose,
   }: {
@@ -21,6 +22,7 @@
     brief?: string;
     isExpanding?: boolean;
     error?: string | null;
+    returnFocusTarget?: HTMLElement | null;
     onExpand: (partyChoices: string, useAI: boolean) => Promise<boolean>;
     onClose: () => void;
   } = $props();
@@ -56,7 +58,7 @@
   role="dialog"
   aria-label={`Prep Act ${act}`}
   tabindex="-1"
-  use:focusTrap
+  use:focusTrap={returnFocusTarget}
   class="w-80 max-w-[calc(100vw-2rem)] space-y-2.5 rounded-xl border border-theme-text/75 bg-theme-surface p-3 shadow-xl"
   data-testid="adventure-next-act-popover"
 >

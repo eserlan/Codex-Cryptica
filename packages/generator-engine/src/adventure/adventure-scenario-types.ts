@@ -78,6 +78,8 @@ export interface AdventureDiscoveryCard {
   foundAt: string[];
   opens: string;
   involves: string[];
+  /** Set when this discovery leads to the midpoint turn (#6099). */
+  foreshadowsMidpoint?: boolean;
   horizon?: AdventureHorizonSketch;
   expandedFromPlayContext?: string;
 }
@@ -108,6 +110,10 @@ export interface AdventureLockedTruth {
   coldOpen: string;
   initialSituation: string;
   primaryObjective: string;
+  /** Every link's travel time and the fastest way to the climax, from the structure. */
+  routes?: string;
+  /** How the countdown runs, from the structure's clock (#6188). */
+  clock?: string;
   hiddenTruth: string;
   midpointTurn: string;
   assets: Array<{

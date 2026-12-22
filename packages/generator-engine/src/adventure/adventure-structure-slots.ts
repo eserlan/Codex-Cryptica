@@ -1,0 +1,444 @@
+/**
+ * Fixed slots from the skeleton (#6099): what Stages 2 and 3 are told, how
+ * their answers are checked against it, and how the skeleton's links, clue
+ * places and climax are written into their output. One home per fact: the
+ * skeleton owns structure, the stages own prose.
+ */
+
+import { asArray, asRecord } from "../llm-response-utils";
+import {
+  sameName,
+  trimmedText as text,
+  trimmedTexts as texts,
+} from "../adventure-name";
+import {
+  type AdventureShapeLabel,
+  type StageStructure,
+  singularUnit,
+  travelCostLabel,
+} from "./adventure-scenario-graph";
+import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
+import { SKELETON_SHAPES } from "./adventure-shapes";
+import { type Skeleton, locationNodes } from "./adventure-skeleton";
+import { entryNode, shortestRouteCost } from "./adventure-skeleton-graph";
+
+type Json = Record<string, unknown>;
+
+/** Skeleton slot id to the name the cast gave it. */
+export type SlotNames = ReadonlyMap<string, string>;
+
+/** Names the cast gave each slot, read from the `slot` field of its entries. */
+export function slotNames(cast: Json): Map<string, string> {
+  return namesBySlot(cast.keyLocations);
+}
+
+/** The first name given to each slot in a list of entries with "slot" and "name". */
+export function namesBySlot(list: unknown): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const entry of asArray(list)) {
+    const e = asRecord(entry);
+    const slot = text(e.slot);
+    const name = text(e.name);
+    if (slot && name && !names.has(slot)) names.set(slot, name);
+  }
+  return names;
+}
+
+const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
+
+/** The name the cast gave the place where a clue is found. */
+function holderName(names: SlotNames, id: string): string {
+  return nameOf(names, id) || id;
+}
+
+/**
+ * The links as the party travels them: a place nothing leads out of, such as a
+ * side trip, can always be left the way they came. Only the climax is an end.
+ */
+function travelLinks(s: Skeleton): Skeleton["links"] {
+  const left = new Set(
+    s.links.flatMap((l) => (l.twoWay ? [l.from, l.to] : [l.from])),
+  );
+  return s.links.map((l) =>
+    l.to === s.climax.at || left.has(l.to) ? l : { ...l, twoWay: true },
+  );
+}
+
+/** Stage 2 message block: one slot per place, plus the fixed links between them. */
+export function castStructureBlock(s: Skeleton): string {
+  const places = locationNodes(s)
+    .map((n) => `- ${n.id} (${n.role}, act ${n.act}): ${n.purpose}`)
+    .join("\n");
+  const links = travelLinks(s)
+    .map((l) => {
+      const arrow = l.twoWay ? "↔" : "→";
+      const lock = l.gatedBy
+        ? ` (locked until clue ${l.gatedBy} is found)`
+        : "";
+      return `- ${l.from} ${arrow} ${l.to}${lock}`;
+    })
+    .join("\n");
+  const linksBlock = links
+    ? `\n- The links between places are fixed. Leave every "connectsTo" as [] and every "gatedBy" as ""; code fills them in. Set "isEntry" true only for the entry. Do not describe connections between places that are not listed here, and do not describe locked links as open or passable:\n${links}`
+    : `\n- The links between places are fixed. Leave every "connectsTo" as [] and every "gatedBy" as ""; code fills them in. Set "isEntry" true only for the entry.`;
+  const find = findBeatNode(s);
+  const findLine = find
+    ? `\n- The objective's target is found at ${find.id}. Write the person who is it, or who holds it, as an npc with "holdsTarget": true and "operatesAt" set to that place's name, so the party can reach them before the climax.`
+    : "";
+  return `
+LOCKED STRUCTURE. The shape is "${s.shape}" and the clock is ${s.clock.length} ${s.clock.unit}. This is fixed by an earlier step; fill it in, do not redesign it.
+- Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
+${places}${linksBlock}
+- Keep travel out of the descriptions: do not say how far or how long it is between places.${findLine}
+`;
+}
+
+/** Stage 3 message block: one discovery per conclusion, at fixed places. */
+export function consequencesStructureBlock(
+  s: Skeleton,
+  names: SlotNames,
+): string {
+  const lines = s.conclusions.map((k) => {
+    const found = foundAtFor(s, names, k.id).join(", ");
+    const opens = opensFor(s, names, k.id);
+    const foreshadows = foreshadowsFor(s, k.id);
+    return `- conclusion ${k.id}: "${k.statement}". Found at: ${found}.${opens ? ` It opens "${opens}", which is locked until the party learns this.` : ""}${foreshadows ? " It leads towards the midpoint." : ""}`;
+  });
+  return `
+LOCKED STRUCTURE. Fixed by an earlier step; fill it in, do not redesign it.
+- Write exactly one discovery for each conclusion, set its "conclusion" to the id, and set "foundAt" to exactly the names listed (spelled exactly). Do not write any other discovery. Say the same thing in every place it is found; do not restate it in other sections.
+${lines.join("\n")}
+- climaxSetPieces[0].location must be "${nameOf(names, s.climax.at)}". The objective needs: ${s.climax.objectiveNeeds}.
+- The midpoint is set off by ${triggerText(s)}. Do not set it off by arriving somewhere.
+`;
+}
+
+function triggerText(s: Skeleton): string {
+  const { kind, ref } = s.midpoint.trigger;
+  if (kind === "clue") return `finding clue ${ref}`;
+  if (kind === "conclusion") return `working out conclusion ${ref}`;
+  return `this action: ${ref}`;
+}
+
+const cluesFor = (s: Skeleton, conclusionId: string) =>
+  s.clues.filter((c) => c.supports === conclusionId);
+
+function foundAtFor(s: Skeleton, names: SlotNames, id: string): string[] {
+  return [...new Set(cluesFor(s, id).map((c) => holderName(names, c.at)))];
+}
+
+const foreshadowsFor = (s: Skeleton, id: string) =>
+  cluesFor(s, id).some((c) => c.foreshadowsMidpoint);
+
+/** The place a conclusion unlocks, when one of its clues is the key to a link. */
+function opensFor(s: Skeleton, names: SlotNames, id: string): string | null {
+  const keys = new Set(cluesFor(s, id).map((c) => c.id));
+  const link = s.links.find((l) => l.gatedBy && keys.has(l.gatedBy));
+  return link ? nameOf(names, link.to) : null;
+}
+
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x) => b.some((y) => sameName(x, y)));
+
+const TRAVEL_DURATION_RE =
+  /\b(?:travel|journey|trek|march|walk|ride|sail|hike|climb)\s+(?:takes?\s+)?(?:about\s+|roughly\s+|nearly\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|half(?:\s+an?)?)\s+(?:hour|hours|day|days|watch|watches|dawn|dawns|bell|bells|night|nights|week|weeks)\b/i;
+const DIRECT_LINK_RE =
+  /\b(?:leads?\s+(?:directly\s+|straight\s+)?to|connects?\s+to|opens?\s+onto|(?:path|trail|road|bridge|tunnel|stairway|passage|door|gate)\s+(?:directly\s+|straight\s+)?to|directly\s+from|straight\s+to)\b/i;
+const OPEN_ROUTE_RE =
+  /\b(?:open|passable|clear|unblocked|unguarded|shortcut|direct\s+path|easy\s+path)\b/i;
+const BLOCKED_ROUTE_RE =
+  /\b(?:not\s+open|locked|sealed|gated|blocked|closed|impassable|barred|until)\b/i;
+
+function sentencesOf(loc: Json): string[] {
+  return [loc.description, loc.hazard, loc.leverage, loc.dilemma]
+    .map(text)
+    .filter(Boolean)
+    .flatMap((part) => part.split(/(?<=[.!?])\s+/));
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function mentionsPlace(sentence: string, name: string): boolean {
+  if (!name) return false;
+  return new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(sentence);
+}
+
+/** Soft checks for location prose contradicting the fixed links, locks or travel-time rule. */
+function checkCastLocationProse(
+  places: Json[],
+  s: Skeleton,
+  names: SlotNames,
+): string[] {
+  const problems: string[] = [];
+  const locIds = locationNodes(s).map((n) => n.id);
+  const locSet = new Set(locIds);
+  const linkedPairs = new Set<string>();
+  for (const l of s.links) {
+    linkedPairs.add(`${l.from}->${l.to}`);
+    linkedPairs.add(`${l.to}->${l.from}`);
+  }
+  places.forEach((loc, i) => {
+    const slot = text(loc.slot);
+    if (!locSet.has(slot)) return;
+    const sentences = sentencesOf(loc);
+    if (sentences.some((line) => TRAVEL_DURATION_RE.test(line))) {
+      problems.push(
+        `keyLocations[${i}] states a travel duration; leave travel times out of location prose`,
+      );
+    }
+    const outgoingLocked = s.links.filter(
+      (l) => l.gatedBy && (l.from === slot || (l.twoWay && l.to === slot)),
+    );
+    for (const l of outgoingLocked) {
+      const otherId = l.from === slot ? l.to : l.from;
+      const otherName = nameOf(names, otherId);
+      const contradicts = sentences.some(
+        (line) =>
+          mentionsPlace(line, otherName) &&
+          OPEN_ROUTE_RE.test(line) &&
+          !BLOCKED_ROUTE_RE.test(line),
+      );
+      if (contradicts) {
+        problems.push(
+          `keyLocations[${i}] describes the locked route to "${otherName}" as open or passable; it is locked until clue ${l.gatedBy} is found`,
+        );
+      }
+    }
+    for (const otherId of locIds) {
+      if (otherId === slot || linkedPairs.has(`${slot}->${otherId}`)) continue;
+      const otherName = nameOf(names, otherId);
+      const invents = sentences.some(
+        (line) => mentionsPlace(line, otherName) && DIRECT_LINK_RE.test(line),
+      );
+      if (invents) {
+        problems.push(
+          `keyLocations[${i}] describes a direct connection to "${otherName}", which is not linked to "${nameOf(names, slot)}" in the fixed routes`,
+        );
+      }
+    }
+  });
+  return problems;
+}
+
+/** Slots the cast left empty, doubled or invented: soft, so the stage is retried. */
+export function checkCastSlots(cast: Json, s: Skeleton): string[] {
+  const problems: string[] = [];
+  const places = asArray(cast.keyLocations).map(asRecord);
+  const slotCount = (list: Json[], id: string) =>
+    list.filter((e) => text(e.slot) === id).length;
+  for (const n of locationNodes(s)) {
+    const count = slotCount(places, n.id);
+    if (count === 0) {
+      problems.push(
+        `place slot ${n.id} (${n.role}) has no keyLocations entry; write one with "slot": "${n.id}"`,
+      );
+    } else if (count > 1) {
+      problems.push(`place slot ${n.id} is used ${count} times; use it once`);
+    }
+  }
+  const known = new Set(locationNodes(s).map((n) => n.id));
+  places.forEach((p, i) => {
+    if (!known.has(text(p.slot))) {
+      problems.push(
+        `keyLocations[${i}] invents a place; use only the slots given, each with its "slot"`,
+      );
+    }
+  });
+  const names = slotNames(cast);
+  problems.push(...checkCastLocationProse(places, s, names));
+  problems.push(...checkFindBeatCast(cast, s, names));
+  return problems;
+}
+
+/** Slots with no usable name, so the skeleton cannot be applied. */
+export function unfilledSlots(cast: Json, s: Skeleton): string[] {
+  const names = slotNames(cast);
+  return s.nodes.filter((n) => !names.has(n.id)).map((n) => n.id);
+}
+
+/** The cast with the skeleton's entry and links written into its places. */
+export function applyStructureToCast(cast: Json, s: Skeleton): Json {
+  const names = slotNames(cast);
+  const links = travelLinks(s);
+  const places = asArray(cast.keyLocations).map((raw) => {
+    const e = asRecord(raw);
+    const node = locationNodes(s).find((n) => n.id === text(e.slot));
+    if (!node) return e;
+    const inbound = s.links.filter((l) => l.to === node.id);
+    const locked =
+      inbound.length > 0 && inbound.every((l) => Boolean(l.gatedBy));
+    return {
+      ...e,
+      isEntry: node.role === "entry",
+      connectsTo: links.flatMap((l) =>
+        l.from === node.id
+          ? [nameOf(names, l.to)]
+          : l.twoWay && l.to === node.id
+            ? [nameOf(names, l.from)]
+            : [],
+      ),
+      gatedBy: locked ? "a clue found elsewhere" : "",
+      act: node.act,
+    };
+  });
+  return { ...cast, keyLocations: places };
+}
+
+/** The shape's id and plain label, for the canvas. */
+export function shapeLabelOf(s: Skeleton): AdventureShapeLabel {
+  const info = SKELETON_SHAPES.find((x) => x.id === s.shape);
+  return { id: s.shape, label: info?.label ?? s.shape };
+}
+
+/** Links between place names, with their cost, for the scenario graph. */
+export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
+  return {
+    shape: shapeLabelOf(s),
+    links: travelLinks(s).map((l) => ({
+      from: nameOf(names, l.from),
+      to: nameOf(names, l.to),
+      cost: l.cost ?? 1,
+      unit: s.clock.unit,
+      ...(l.gatedBy ? { locked: true } : {}),
+      ...(l.twoWay ? { twoWay: true } : {}),
+    })),
+  };
+}
+
+/**
+ * Every link's travel time and the fastest way to the climax, from the
+ * skeleton's costs (#6149). The prose is told not to state travel times, so
+ * this line is the only place they appear and they always agree with the map.
+ * Empty when a link has no cost.
+ */
+export function routesLine(s: Skeleton, names: SlotNames): string {
+  if (s.links.length === 0 || s.links.some((l) => !(l.cost && l.cost > 0))) {
+    return "";
+  }
+  const legs = travelLinks(s).map((l) => {
+    const arrow = l.twoWay ? "↔" : "→";
+    const lock = l.gatedBy ? " (locked)" : "";
+    return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}, ${travelCostLabel(l.cost!, s.clock.unit)}${lock}`;
+  });
+  const fastest = shortestRouteCost(s);
+  const entry = entryNode(s);
+  const from = entry ? ` from ${nameOf(names, entry.id)}` : "";
+  const openNote = s.links.some((l) => Boolean(l.gatedBy))
+    ? " (assuming locked links are open)"
+    : "";
+  const tail =
+    fastest === undefined
+      ? ""
+      : ` Fastest route${from} to ${nameOf(names, s.climax.at)}${openNote}: ${travelCostLabel(fastest, s.clock.unit)}.`;
+  return `${legs.join("; ")}.${tail}`;
+}
+
+const roundTo = (value: number, step: number) =>
+  Math.round(value / step) * step;
+
+/** "The 3 steps come 5.5, 10.5 and 16 days in.", evenly spread; empty when each unit is a step. */
+function clockStepsText({ steps, length, unit }: Skeleton["clock"]): string {
+  if (!steps || steps < 2 || steps === length) return "";
+  const step = length >= steps ? 0.5 : 0.25;
+  const at = Array.from({ length: steps }, (_, i) =>
+    i === steps - 1 ? length : roundTo((length * (i + 1)) / steps, step),
+  );
+  // Too many steps for the clock to tell apart: better no times than equal ones.
+  if (new Set(at).size < steps) return "";
+  return ` The ${steps} steps come ${at.slice(0, -1).join(", ")} and ${length} ${unit} in.`;
+}
+
+/**
+ * How the countdown runs (#6188), from the skeleton's clock: where it starts,
+ * when its steps fall, and what the party has to spare. A count moved by
+ * events says so instead, since travel never spends it. Empty when the
+ * structure stage didn't say what moves the count.
+ */
+export function clockLine(s: Skeleton, names: SlotNames): string {
+  const { moves, steps, length, unit, unitLasts } = s.clock;
+  if (moves === "events") {
+    const count = steps ? `The count has ${steps} steps and` : "The count";
+    return `${count} moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one.`;
+  }
+  const entry = entryNode(s);
+  const fastest = shortestRouteCost(s);
+  if (moves !== "time" || !entry || fastest === undefined) return "";
+  const slack = roundTo(length - fastest, 0.25);
+  if (slack <= 0) return "";
+  const lasts = unitLasts
+    ? ` Each ${singularUnit(unit)} lasts ${unitLasts}.`
+    : "";
+  const step = slack < 1 ? 0.25 : 0.5;
+  const delay = Math.max(step, roundTo(slack / 4, step));
+  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.`;
+}
+
+/** One discovery per conclusion, at the right places, and the climax where it belongs. */
+export function checkConsequenceSlots(
+  d: Json,
+  s: Skeleton,
+  names: SlotNames,
+): string[] {
+  const problems: string[] = [];
+  const found = asArray(d.discoveries).map(asRecord);
+  const ids = new Set(s.conclusions.map((k) => k.id));
+  for (const k of s.conclusions) {
+    const own = found.filter((e) => text(e.conclusion) === k.id);
+    if (own.length !== 1) {
+      problems.push(
+        `conclusion ${k.id} needs exactly one discovery with "conclusion": "${k.id}" (got ${own.length}); it must not be dropped or split`,
+      );
+      continue;
+    }
+    const want = foundAtFor(s, names, k.id);
+    if (!sameSet(texts(own[0]!.foundAt), want)) {
+      problems.push(
+        `the discovery for conclusion ${k.id} must be found at exactly: ${want.join(", ")}`,
+      );
+    }
+    const opens = opensFor(s, names, k.id);
+    if (opens && !sameName(text(own[0]!.opens), opens)) {
+      problems.push(
+        `the discovery for conclusion ${k.id} must open "${opens}", which it unlocks`,
+      );
+    }
+  }
+  found.forEach((e, i) => {
+    if (!ids.has(text(e.conclusion))) {
+      problems.push(
+        `discoveries[${i}] invents a discovery; write one per conclusion only`,
+      );
+    }
+  });
+  const first = asRecord(asArray(d.climaxSetPieces)[0]);
+  const climax = nameOf(names, s.climax.at);
+  if (!sameName(text(first.location), climax)) {
+    problems.push(
+      `climaxSetPieces[0].location must be "${climax}", the objective place; the climax cannot move`,
+    );
+  }
+  return problems;
+}
+
+/** The consequences with each discovery's places, key and midpoint flag from the skeleton. */
+export function applyStructureToConsequences(
+  d: Json,
+  s: Skeleton,
+  names: SlotNames,
+): Json {
+  const discoveries = asArray(d.discoveries).map((raw) => {
+    const e = asRecord(raw);
+    const k = s.conclusions.find((c) => c.id === text(e.conclusion));
+    if (!k) return e;
+    const opens = opensFor(s, names, k.id);
+    return {
+      ...e,
+      foundAt: foundAtFor(s, names, k.id),
+      foreshadowsMidpoint: foreshadowsFor(s, k.id),
+      ...(opens ? { opens } : {}),
+    };
+  });
+  return { ...d, discoveries };
+}

@@ -58,6 +58,8 @@ const AdventureScenarioDocumentSchema = z
         coldOpen: z.string(),
         initialSituation: z.string(),
         primaryObjective: z.string(),
+        routes: z.string().optional(),
+        clock: z.string().optional(),
         hiddenTruth: z.string(),
         midpointTurn: z.string(),
         assets: z.array(
@@ -85,6 +87,7 @@ const AdventureScenarioDocumentSchema = z
     graph: z.object({
       nodes: z.array(ScenarioGraphNodeSchema),
       edges: z.array(ScenarioGraphEdgeSchema),
+      shape: z.object({ id: z.string(), label: z.string() }).optional(),
     }),
     playUpdates: z.array(
       z

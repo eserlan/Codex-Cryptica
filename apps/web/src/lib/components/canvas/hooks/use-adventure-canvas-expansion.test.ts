@@ -7,6 +7,7 @@ import {
   generateAdventureGraphTopology,
 } from "generator-engine/adventure";
 import type { AdventureNode } from "generator-engine/adventure/adventure-graph-types";
+import type { AdventureScenarioDocument } from "generator-engine/adventure";
 import { synthesizeCanvasPlayStateBrief } from "generator-engine/adventure/adventure-play-state";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import {
@@ -1300,11 +1301,22 @@ describe("useAdventureCanvasExpansion.expandNextAct (#6028)", () => {
 
   it("reports an error when every Act is already detailed", async () => {
     const expandHorizon = vi.fn();
-    const { logic, expansion } = setupNextAct({ expandHorizon });
+    const { logic, canvas, expansion } = setupNextAct({ expandHorizon });
     logic.nodes = logic.nodes.map((n) => ({
       ...n,
       data: { ...n.data, detailState: "detailed" },
     }));
+    // A climax still in outline keeps its Act open (#6063), so finish it too.
+    const scenario = canvas.metadata!
+      .adventureScenario as AdventureScenarioDocument;
+    expect(scenario.climaxSetPieces.length).toBeGreaterThan(0);
+    canvas.metadata!.adventureScenario = {
+      ...scenario,
+      climaxSetPieces: scenario.climaxSetPieces.map((piece) => ({
+        ...piece,
+        detailState: "detailed",
+      })),
+    };
     expect(await expansion.expandNextAct("", false)).toBe(false);
     expect(expansion.expansionError).toContain("already detailed");
     expect(expandHorizon).not.toHaveBeenCalled();

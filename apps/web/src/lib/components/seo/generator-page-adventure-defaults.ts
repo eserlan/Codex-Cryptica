@@ -165,7 +165,7 @@ export function createAdventureDefaults(
     adventure: {
       genre: factionConfig.themes[0],
       archetype: adventureConfig.archetypes[0],
-      scale: adventureConfig.scales[1],
+      scale: adventureConfig.scales[0],
       tone: adventureConfig.tones[0],
       prepMode: "full" as const,
       seed: "",

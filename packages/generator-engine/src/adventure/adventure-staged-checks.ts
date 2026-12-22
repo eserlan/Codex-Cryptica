@@ -23,9 +23,11 @@ import {
   resolveAdventureScaleProfile,
 } from "./adventure-scale";
 import {
+  type StageStructure,
   analyzeScenarioGraph,
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
+import { descriptivePlaceProblems } from "./adventure-writing-rules";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
@@ -426,6 +428,13 @@ export function checkCast(
     }
   }
 
+  soft.push(
+    ...descriptivePlaceProblems(
+      locationNames,
+      assetsOf(situation).map((a) => a.place),
+    ),
+  );
+
   checkStage2Graph(
     locations,
     npcs,
@@ -464,6 +473,8 @@ const isConsequenceProblem = (problem: string) =>
 export interface Stage3GraphContext {
   situation: Json;
   cast: Json;
+  /** Links the structure stage fixed; the midpoint is then checked by the skeleton. */
+  structure?: StageStructure;
 }
 
 function checkConsequenceLists(
@@ -641,7 +652,15 @@ function checkRepeatedEntries(d: Json, soft: string[]): void {
 const isTrue = (value: unknown) =>
   value === true || (typeof value === "string" && /^true$/i.test(value.trim()));
 
-/** The midpoint turn must be set up by at least one discovery. */
+/** Places where a discovery is found, normalised. */
+const foundPlaces = (entry: Json) =>
+  texts(entry.foundAt).map(normName).filter(Boolean);
+
+/**
+ * The midpoint turn must be set up by discoveries (#6080): two found at
+ * different places when the discoveries span more than one place, so the
+ * party can reach the turn by more than one road. Soft: retried, never fatal.
+ */
 function checkMidpointClue(
   d: Json,
   stageContext: Stage3GraphContext | undefined,
@@ -651,12 +670,33 @@ function checkMidpointClue(
   if (!midpoint) return;
   const discoveries = asArray(d.discoveries).map(asRecord);
   if (discoveries.length === 0) return;
-  if (discoveries.some((entry) => isTrue(entry.foreshadowsMidpoint))) return;
-  soft.push(
-    // Name the field, not its text: the midpoint is model output and is
-    // already in the established context Stage 3 receives.
-    'make at least one discovery lead to or foreshadow the established "midpointTurn" and set its "foreshadowsMidpoint" to true',
+  const foreshadowing = discoveries.filter((entry) =>
+    isTrue(entry.foreshadowsMidpoint),
   );
+  // Name the field, not its text: the midpoint is model output and is
+  // already in the established context Stage 3 receives.
+  if (foreshadowing.length === 0) {
+    soft.push(
+      'make at least one discovery lead to or foreshadow the established "midpointTurn" and set its "foreshadowsMidpoint" to true',
+    );
+    return;
+  }
+  const places = (entries: Json[]) =>
+    new Set(entries.flatMap(foundPlaces)).size;
+  const hasDistinctForeshadowingPlaces = foreshadowing.some((entry, index) =>
+    foreshadowing
+      .slice(index + 1)
+      .some((other) =>
+        foundPlaces(entry).some((place) =>
+          foundPlaces(other).some((otherPlace) => place !== otherPlace),
+        ),
+      ),
+  );
+  if (places(discoveries) >= 2 && !hasDistinctForeshadowingPlaces) {
+    soft.push(
+      'make two discoveries found at different places lead to or foreshadow the established "midpointTurn", and set "foreshadowsMidpoint" to true on both',
+    );
+  }
 }
 
 /** Stage 3: consequences, escalation, climax crucible & full graph invariants. */
@@ -680,7 +720,7 @@ export function checkConsequences(
     soft,
   );
   checkRepeatedEntries(d, soft);
-  checkMidpointClue(d, stageContext, soft);
+  if (!stageContext?.structure) checkMidpointClue(d, stageContext, soft);
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {
@@ -689,6 +729,7 @@ export function checkConsequences(
       stageContext.cast,
       d,
       scaleProfile,
+      stageContext.structure,
     );
     const analysis = analyzeScenarioGraph(graph, scaleProfile);
     hard.push(...analysis.hard.map(stage3RouteProblem));

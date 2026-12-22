@@ -14,6 +14,13 @@ import {
   constrainHiddenSecretVisibility,
 } from "./proposed-hidden-sources";
 import { proposedPackageSecretTexts } from "./package-leakage";
+import { createSubstringMatcher } from "./adventure-json/term-matcher";
+import { authorisedRevealedSecretIds } from "./package-secret-authorization";
+import {
+  compilePackageTextGuard,
+  EMPTY_TEXT_GUARD,
+  matchesPackageTextGuard,
+} from "./package-leakage-guards";
 
 export function detectHiddenLeakage(
   sessionInput: AdventureSession,
@@ -148,6 +155,56 @@ function detectHiddenTextFields(
     }
   }
   return findings;
+}
+
+/**
+ * Compiles a reveal-aware hidden-text matcher once for repeated projection checks.
+ * Excludes secrets authorized via `hiddenState`, `packageProgress.revealedSecretIds`,
+ * or committed `turn.revealedSecretIds`.
+ */
+export function createHiddenTextMatcher(
+  sessionInput: AdventureSession,
+  options?: {
+    extraHiddenTexts?: Iterable<string>;
+    packageSecretTexts?: Readonly<Record<string, string>>;
+  },
+): (text: string) => boolean {
+  const session = ensureScenarioSecrets(sessionInput);
+  const revealedIds = authorisedRevealedSecretIds(
+    session,
+    undefined,
+    options?.packageSecretTexts,
+  );
+  const hiddenById = storedHiddenSources(session);
+  const sessionNeedles = new Set<string>();
+  for (const secret of hiddenById.values()) {
+    if (secret.status !== "hidden" || revealedIds.has(secret.id)) continue;
+    const needle = normalize(secret.text);
+    if (needle.length >= 3) sessionNeedles.add(needle);
+  }
+  const extraList = options?.extraHiddenTexts
+    ? [...options.extraHiddenTexts]
+    : [];
+  const packageGuard =
+    extraList.length > 0
+      ? compilePackageTextGuard(extraList)
+      : EMPTY_TEXT_GUARD;
+  const matchesSession =
+    sessionNeedles.size > 0 ? createSubstringMatcher(sessionNeedles) : null;
+  if (!matchesSession && packageGuard === EMPTY_TEXT_GUARD) return () => false;
+  return (text: string) => {
+    const normalized = normalize(text);
+    if (!normalized) return false;
+    if (
+      packageGuard !== EMPTY_TEXT_GUARD &&
+      matchesPackageTextGuard(packageGuard, normalized)
+    ) {
+      return true;
+    }
+    return Boolean(
+      matchesSession && normalized.length >= 3 && matchesSession(normalized),
+    );
+  };
 }
 
 export function revealedSecretIds(

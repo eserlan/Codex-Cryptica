@@ -1,0 +1,144 @@
+<script lang="ts">
+  import { onMount, untrack } from "svelte";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import { basePath } from "#lib/utils/base-path.js";
+  import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+  import { guestVault } from "#lib/stores/guest-vault.svelte.js";
+  import SoloAdventureShell from "#lib/components/solo/SoloAdventureShell.svelte";
+  import SoloAdventureCatalog from "#lib/components/solo/SoloAdventureCatalog.svelte";
+  import SoloAdventureLibraryPanel from "#lib/components/solo/SoloAdventureLibraryPanel.svelte";
+  import SoloAdventureSessionView from "#lib/components/solo/SoloAdventureSessionView.svelte";
+  import SoloAdventureStartForm from "#lib/components/solo/SoloAdventureStartForm.svelte";
+  import { parseSoloLaunchIntent } from "#lib/components/solo/solo-adventure-launch.js";
+  import { buildReturnToSoloUrl } from "#lib/components/solo/solo-full-gm-handoff.js";
+  import { downloadSoloBackupFile } from "#lib/components/solo/solo-adventure-saves.js";
+  import { SoloAdventureSessionController } from "#lib/components/solo/solo-adventure-session.svelte.js";
+  import { parseSoloSessionIdentity } from "#lib/components/solo/solo-adventure-eligibility.js";
+  import { resolveSoloGuestReturnHref } from "#lib/components/solo/solo-adventure-menu.js";
+
+  const controller = new SoloAdventureSessionController({
+    isGuest: () => sessionModeStore.isGuestMode,
+  });
+
+  const isGuest = $derived(sessionModeStore.isGuestMode);
+  const guestReturnHref = $derived(
+    resolveSoloGuestReturnHref(basePath(), guestVault.publishId),
+  );
+  const targetIdentity = $derived(
+    parseSoloSessionIdentity(page.url.searchParams),
+  );
+  const targetKey = $derived(
+    targetIdentity
+      ? `${targetIdentity.vaultId}:${targetIdentity.sessionId}`
+      : "",
+  );
+  const launchIntent = $derived(parseSoloLaunchIntent(page.url.searchParams));
+  const launchKey = $derived(
+    launchIntent
+      ? `${launchIntent.kind}:${launchIntent.kind === "published" ? launchIntent.packageId : ""}`
+      : "",
+  );
+
+  onMount(() => {
+    return () => {
+      void controller.destroy();
+    };
+  });
+
+  $effect(() => {
+    if (isGuest) {
+      untrack(() => {
+        void controller.enterGuestMode().catch(() => {});
+      });
+      return;
+    }
+    const _key = targetKey;
+    const _launch = launchKey;
+    const target = untrack(() => targetIdentity);
+    const incomingLaunch = untrack(() => launchIntent);
+    untrack(() => {
+      void controller.boot({ target, incomingLaunch });
+    });
+  });
+
+  $effect(() => {
+    const active = controller.session;
+    if (
+      typeof window === "undefined" ||
+      controller.status !== "playing" ||
+      !active ||
+      !new URLSearchParams(window.location.search).has("launch")
+    ) {
+      return;
+    }
+    const resumeUrl = buildReturnToSoloUrl(basePath(), {
+      vaultId: active.vaultId,
+      sessionId: active.id,
+    });
+    window.history.replaceState(window.history.state, "", resumeUrl);
+  });
+
+  async function handleExportBackup(
+    vaultId: string,
+    sessionId: string,
+  ): Promise<void> {
+    const payload = await controller.exportBackup(vaultId, sessionId);
+    downloadSoloBackupFile(payload);
+  }
+</script>
+
+<svelte:head>
+  <title
+    >{controller.playerView?.pageTitle ??
+      "Solo Adventures | Codex Cryptica"}</title
+  >
+</svelte:head>
+
+<SoloAdventureShell
+  status={controller.status}
+  {isGuest}
+  {guestReturnHref}
+  playHubHref="{basePath()}/play"
+  capabilities={controller.capabilities}
+  activeTitle={controller.activeTitle}
+  errorMessage={controller.loadError}
+  noticeMessage={controller.closeError}
+  showStartForm={controller.startViewOpen}
+  onCloseStartForm={() => controller.closeStartForm()}
+  showChooser={controller.chooserOpen}
+  onCloseChooser={() => controller.closeChooser()}
+  onRetry={() => void controller.retryBoot()}
+  onExitSession={() => controller.closeSession()}
+>
+  {#snippet startView()}
+    <SoloAdventureStartForm {controller} />
+  {/snippet}
+  {#snippet chooserView()}
+    <SoloAdventureCatalog {controller} />
+  {/snippet}
+  {#snippet libraryFooter()}
+    <SoloAdventureLibraryPanel
+      items={controller.savedAdventures}
+      missingSave={controller.missingSave}
+      hasMore={controller.hasMoreSavedAdventures}
+      loadingMore={controller.loadingMoreSavedAdventures}
+      loadMoreError={controller.loadMoreError}
+      hasContinueCard={Boolean(
+        controller.capabilities.continueAdventure?.available,
+      )}
+      onResume={(vaultId, sessionId) =>
+        void controller.openSession(vaultId, sessionId)}
+      onExportBackup={handleExportBackup}
+      onDismissMissingSave={() => controller.dismissMissingSave()}
+      onRetryLibrary={() => void controller.retryBoot()}
+      onLoadMore={() => void controller.loadMoreSavedAdventures()}
+    />
+  {/snippet}
+  {#snippet activeView()}
+    <SoloAdventureSessionView
+      {controller}
+      onNavigateToFullGm={(url) => goto(url)}
+    />
+  {/snippet}
+</SoloAdventureShell>

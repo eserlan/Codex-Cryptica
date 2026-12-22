@@ -7,6 +7,7 @@ import type {
   AdventureHorizonSketch,
   AdventureScenarioDocument,
 } from "./adventure-scenario-types";
+import { discoveryBodyWithPlaces } from "./adventure-discovery-line";
 import {
   formatSingleClimaxPiece,
   renderAdventureOutput,
@@ -53,6 +54,8 @@ export function renderAdventureScenarioToOutput(
     coldOpen: doc.lockedTruth.coldOpen,
     initialSituation: doc.lockedTruth.initialSituation,
     primaryObjective: doc.lockedTruth.primaryObjective,
+    routes: doc.lockedTruth.routes,
+    clock: doc.lockedTruth.clock,
     hiddenTruth: doc.lockedTruth.hiddenTruth,
     midpointTurn: doc.lockedTruth.midpointTurn,
     keyLocations: doc.locations.map((l) => ({
@@ -108,8 +111,12 @@ export function renderAdventureScenarioToOutput(
       formatScenarioCardBullet(
         d.title,
         d.detailState === "horizon"
-          ? `Act ${d.act} Horizon lead awaiting play expansion.`
-          : d.text,
+          ? discoveryBodyWithPlaces(
+              `Act ${d.act} Horizon lead awaiting play expansion.`,
+              d.foundAt,
+              d.opens,
+            )
+          : discoveryBodyWithPlaces(d.text, d.foundAt, d.opens),
         d.detailState,
         d.act,
         d.horizon,

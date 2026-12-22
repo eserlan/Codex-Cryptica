@@ -11,7 +11,7 @@
   let {
     theme = $bindable(factionConfig.themes[0]),
     archetype = $bindable(adventureConfig.archetypes[0]),
-    scale = $bindable(adventureConfig.scales[1]),
+    scale = $bindable(adventureConfig.scales[0]),
     tone = $bindable(adventureConfig.tones[0]),
     prepMode = $bindable<"full" | "horizon">("full"),
     seed = $bindable(""),
@@ -104,6 +104,14 @@
   inputClass={selectClass}
   customPlaceholder="Enter custom scale"
 />
+<p class="text-xs text-theme-text leading-relaxed -mt-1">
+  Running a single session? Use the
+  <a
+    href="/generators/one-shot-adventure-generator"
+    class="font-semibold text-theme-text underline underline-offset-2 hover:decoration-2"
+    >One-Shot Adventure Builder</a
+  >.
+</p>
 
 {#if supportsHorizonMode}
   <label

@@ -86,7 +86,8 @@ export const ADVENTURE_SCALE_PROFILES: Record<
     acts: [1, 2, 3],
     actFraming:
       "Act I (Flashpoint & Opening Web) -> Act II (Midpoint Turn & Cross-Faction Escalation) -> Act III (Convergence & Climax Crucible).",
-    keyLocations: { target: 4, min: 3, max: 4 },
+    // Up to five places so mid-size plans vary in size (#6147).
+    keyLocations: { target: 4, min: 3, max: 5 },
     npcs: { target: 4, min: 3, max: 5 },
     minDistinctAgendas: 3,
     threats: { target: 3, min: 2, max: 3 },
@@ -138,10 +139,12 @@ export function resolveAdventureScaleProfile(
   ) {
     return ADVENTURE_SCALE_PROFILES["campaign-arc"];
   }
-  if (normalized.includes("short") || normalized.includes("2-3")) {
-    return ADVENTURE_SCALE_PROFILES["short-arc"];
+  if (/\b(?:one[- ]?shot|single[- ]session|1[- ]session)\b/.test(normalized)) {
+    return ADVENTURE_SCALE_PROFILES["one-shot"];
   }
-  return ADVENTURE_SCALE_PROFILES["one-shot"];
+  // Short Arc is the default: the picker no longer offers a one-shot, which
+  // is the One-Shot Adventure Builder's job, but older ones still resolve.
+  return ADVENTURE_SCALE_PROFILES["short-arc"];
 }
 
 /**

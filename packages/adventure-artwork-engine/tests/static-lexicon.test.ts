@@ -49,7 +49,7 @@ describe("static-lexicon & open kebab-case cues (#5977)", () => {
     expect(isArtworkCue("Not Valid")).toBe(false);
     expect(normalizeArtworkCue("table-card")).toBeUndefined();
     expect(normalizeArtworkCue("Not Valid!")).toBeUndefined();
-    expect(normalizeArtworkCue("old road")).toBeUndefined();
+    expect(normalizeArtworkCue("old road")).toBe("old-road");
     for (const meta of NON_CUE_META_LABELS) {
       expect(normalizeArtworkCue(meta)).toBeUndefined();
       expect(isKnownArtworkCue(meta)).toBe(false);
@@ -154,8 +154,9 @@ describe("static-lexicon & open kebab-case cues (#5977)", () => {
       expect(isNpcPersonCue(cue)).toBe(false);
     }
 
-    // Negative / invalid cues remain rejected
-    expect(normalizeArtworkCue("old road")).toBeUndefined();
+    // Multi-word freeform cues normalize to kebab-case; punctuation and unknown lexicon words in strict mode remain rejected
+    expect(normalizeArtworkCue("old road")).toBe("old-road");
+    expect(normalizeArtworkCue("old road!")).toBeUndefined();
     expect(normalizeKnownArtworkCue("shift-change")).toBeUndefined();
   });
 

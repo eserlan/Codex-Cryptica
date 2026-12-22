@@ -289,6 +289,10 @@ export const HELP_ARTICLE_METADATA = [
     title: "Admin Artwork Curation",
   },
   {
+    id: "admin-runtime-config",
+    title: "Admin Flags and Variables",
+  },
+  {
     id: "hex-crawl-mode",
     title: "Hex Crawl Mode",
   },

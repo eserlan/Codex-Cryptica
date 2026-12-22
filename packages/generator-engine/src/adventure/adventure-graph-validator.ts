@@ -16,6 +16,13 @@ import type {
   AdventureGraphValidationWarning,
   AdventureNode,
 } from "./adventure-graph-types";
+import {
+  type DirectedLink,
+  isGateBlocked,
+  projectToSkeleton,
+  reachSkippingNode,
+} from "./adventure-graph-projection";
+import { blockedGatedLinks, reachWithKeys } from "./adventure-skeleton-graph";
 
 const PROGRESSION_EDGES = new Set<AdventureEdgeType | undefined>([
   undefined,
@@ -24,30 +31,10 @@ const PROGRESSION_EDGES = new Set<AdventureEdgeType | undefined>([
   "resolves_to",
 ]);
 
-function bfsReachable(
-  startId: string,
-  edges: readonly AdventureEdge[],
-  skipNodeId?: string,
-): Set<string> {
-  const visited = new Set<string>();
-  if (startId === skipNodeId) return visited;
-  visited.add(startId);
-  const queue = [startId];
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
-    for (const edge of edges) {
-      if (
-        edge.source === cur &&
-        PROGRESSION_EDGES.has(edge.type) &&
-        edge.target !== skipNodeId &&
-        !visited.has(edge.target)
-      ) {
-        visited.add(edge.target);
-        queue.push(edge.target);
-      }
-    }
-  }
-  return visited;
+function toProgressionLinks(edges: readonly AdventureEdge[]): DirectedLink[] {
+  return edges
+    .filter((edge) => PROGRESSION_EDGES.has(edge.type))
+    .map((edge) => ({ from: edge.source, to: edge.target }));
 }
 
 function checkSingleNodeWarnings(
@@ -103,50 +90,76 @@ function collectNodeWarnings(
   );
 }
 
+function indexRequiresEdges(edges: readonly AdventureEdge[]) {
+  const bySource = new Map<string, AdventureEdge[]>();
+  const targetIds = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (edge.type !== "requires") continue;
+    bySource.set(edge.source, [...(bySource.get(edge.source) ?? []), edge]);
+    targetIds.set(edge.source, [
+      ...(targetIds.get(edge.source) ?? []),
+      edge.target,
+    ]);
+  }
+  return { bySource, targetIds };
+}
+
+function softlockWarningsFor(
+  lockedNode: AdventureNode,
+  reqEdges: readonly AdventureEdge[],
+  nodeById: Map<string, AdventureNode>,
+): AdventureGraphValidationWarning[] {
+  const warnings: AdventureGraphValidationWarning[] = [];
+  for (const edge of reqEdges) {
+    const keyNode = nodeById.get(edge.target);
+    if (!keyNode) continue;
+    warnings.push({
+      id: `warn-key-behind-lock-${edge.id}`,
+      nodeId: lockedNode.id,
+      edgeId: edge.id,
+      severity: "warning",
+      message: `Key-Behind-Lock Softlock: '${lockedNode.data.title}' requires '${keyNode.data.title}', which cannot be reached without entering '${lockedNode.data.title}'.`,
+    });
+  }
+  return warnings;
+}
+
 function collectKeyBehindLockWarnings(
+  nodeIds: readonly string[],
   situationId: string | undefined,
   edges: readonly AdventureEdge[],
+  links: readonly DirectedLink[],
   nodeById: Map<string, AdventureNode>,
 ): AdventureGraphValidationWarning[] {
   if (!situationId) return [];
+  const { bySource, targetIds } = indexRequiresEdges(edges);
+  if (bySource.size === 0) return [];
+  const projected = projectToSkeleton({
+    nodeIds,
+    entryId: situationId,
+    links,
+    requiresByNode: targetIds,
+  });
+  const blockedTargets = new Set(blockedGatedLinks(projected).map((l) => l.to));
+  const { keys } = reachWithKeys(projected);
   const warnings: AdventureGraphValidationWarning[] = [];
-  const requiresBySource = new Map<string, AdventureEdge[]>();
-  for (const edge of edges) {
-    if (edge.type !== "requires") continue;
-    const list = requiresBySource.get(edge.source) ?? [];
-    list.push(edge);
-    requiresBySource.set(edge.source, list);
-  }
-  for (const [sourceId, reqEdges] of requiresBySource.entries()) {
+  for (const [sourceId, reqEdges] of bySource.entries()) {
     const lockedNode = nodeById.get(sourceId);
-    if (!lockedNode) continue;
-    const reachableWithoutLock = bfsReachable(
-      situationId,
-      edges,
-      lockedNode.id,
-    );
-    const hasReachableKey = reqEdges.some(
-      (e) => nodeById.has(e.target) && reachableWithoutLock.has(e.target),
-    );
-    if (hasReachableKey) continue;
-    for (const edge of reqEdges) {
-      const keyNode = nodeById.get(edge.target);
-      if (!keyNode) continue;
-      warnings.push({
-        id: `warn-key-behind-lock-${edge.id}`,
-        nodeId: lockedNode.id,
-        edgeId: edge.id,
-        severity: "warning",
-        message: `Key-Behind-Lock Softlock: '${lockedNode.data.title}' requires '${keyNode.data.title}', which cannot be reached without entering '${lockedNode.data.title}'.`,
-      });
+    if (
+      !lockedNode ||
+      !isGateBlocked(sourceId, situationId, keys, blockedTargets)
+    ) {
+      continue;
     }
+    warnings.push(...softlockWarningsFor(lockedNode, reqEdges, nodeById));
   }
   return warnings;
 }
 
 function collectBottleneckWarnings(
   nodes: readonly AdventureNode[],
-  edges: readonly AdventureEdge[],
+  nodeIds: readonly string[],
+  links: readonly DirectedLink[],
   situationId: string | undefined,
   reachableFromSit: Set<string> | null,
 ): AdventureGraphValidationWarning[] {
@@ -158,7 +171,12 @@ function collectBottleneckWarnings(
   if (locationNodes.length === 0 || reachableOutcomeIds.length === 0) return [];
   const warnings: AdventureGraphValidationWarning[] = [];
   for (const loc of locationNodes) {
-    const reachableWithoutLoc = bfsReachable(situationId, edges, loc.id);
+    const reachableWithoutLoc = reachSkippingNode(
+      nodeIds,
+      links,
+      situationId,
+      loc.id,
+    );
     if (reachableOutcomeIds.some((oId) => reachableWithoutLoc.has(oId))) {
       continue;
     }
@@ -182,6 +200,8 @@ export function validateAdventureGraph(
   document: AdventureCanvasDocument,
 ): AdventureGraphValidationWarning[] {
   const { nodes, edges } = document;
+  const nodeIds = nodes.map((n) => n.id);
+  const links = toProgressionLinks(edges);
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const incomingEdges = new Map<string, string[]>();
   const outgoingEdges = new Map<string, string[]>();
@@ -195,7 +215,7 @@ export function validateAdventureGraph(
 
   const situationNode = nodes.find((n) => n.type === "situation");
   const reachableFromSit = situationNode
-    ? bfsReachable(situationNode.id, edges)
+    ? reachSkippingNode(nodeIds, links, situationNode.id)
     : null;
 
   const horizonCount = nodes.filter(
@@ -219,10 +239,17 @@ export function validateAdventureGraph(
       outgoingEdges,
       reachableFromSit,
     ),
-    ...collectKeyBehindLockWarnings(situationNode?.id, edges, nodeById),
+    ...collectKeyBehindLockWarnings(
+      nodeIds,
+      situationNode?.id,
+      edges,
+      links,
+      nodeById,
+    ),
     ...collectBottleneckWarnings(
       nodes,
-      edges,
+      nodeIds,
+      links,
       situationNode?.id,
       reachableFromSit,
     ),

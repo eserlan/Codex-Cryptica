@@ -310,14 +310,6 @@ export class CanvasRegistryStore {
       try {
         const vaultDir = await getVaultDir(vaultRegistry.rootHandle!, vaultId);
         await saveCanvasToDisk(vaultDir, id, data);
-
-        await updateLastInternalChange(vaultId, {
-          kind: "canvas",
-          ids: [id],
-        });
-
-        this.status = "idle";
-        return true;
       } catch (err) {
         console.error("[CanvasRegistryStore] Failed to save canvas", id, err);
         this.status = "error";
@@ -327,6 +319,22 @@ export class CanvasRegistryStore {
         );
         return false;
       }
+      // The file is written, so the save succeeded: callers that roll back on
+      // false must not drop state that is already on disk (#6061).
+      try {
+        await updateLastInternalChange(vaultId, {
+          kind: "canvas",
+          ids: [id],
+        });
+      } catch (err) {
+        console.warn(
+          "[CanvasRegistryStore] Canvas saved but change record failed",
+          id,
+          err,
+        );
+      }
+      this.status = "idle";
+      return true;
     });
 
     const pending: PendingCanvasSave = {

@@ -9,20 +9,26 @@ export const HTML_COMMENT_REGEX = /<!--([\s\S]*?)(?:-->|$)/g;
 const STANDALONE_HTML_COMMENT_LINE_REGEX =
   /^[ \t]*<!--([\s\S]*?)(?:-->|$)[ \t]*$/gm;
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * One canonical token form for sensitive-term comparison (#6055): lower case,
+ * every run of punctuation, markup or spacing becomes one space, so
+ * `smuggle-crown`, `smuggle_crown` and `**smuggle** crown` all compare equal.
+ */
+function canonicalTermForm(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 }
 
 export function matchesWholeTerm(
   normalizedHaystack: string,
   normalizedTerm: string,
 ): boolean {
-  if (!normalizedHaystack || !normalizedTerm) return false;
-  const pattern = new RegExp(
-    `(?:^|[^a-z0-9])${escapeRegExp(normalizedTerm)}(?:$|[^a-z0-9])`,
-    "i",
-  );
-  return pattern.test(normalizedHaystack);
+  const term = canonicalTermForm(normalizedTerm);
+  if (!term) return false;
+  return ` ${canonicalTermForm(normalizedHaystack)} `.includes(` ${term} `);
 }
 
 export function leadingWhitespaceCount(line: string): number {

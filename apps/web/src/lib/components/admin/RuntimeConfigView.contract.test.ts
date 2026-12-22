@@ -1,0 +1,168 @@
+/**
+ * Cross-layer contract: the Flags tab drives the real worker admin router
+ * through `RuntimeConfigService`, backed by an in-memory KV and R2 bucket.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import RuntimeConfigView from "./RuntimeConfigView.svelte";
+import { RuntimeConfigService } from "#lib/services/admin/runtime-config.js";
+import { handleAdminRoutes } from "../../../../../workers/oracle-proxy/src/admin-routes";
+import type { AdminArtworkEnv } from "../../../../../workers/oracle-proxy/src/admin-artwork-http";
+import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
+
+const TOKEN = "admin-secret";
+
+function setup(seed: Record<string, string> = {}) {
+  const store = new Map<string, { value: string; metadata: unknown }>(
+    Object.entries(seed).map(([k, value]) => [k, { value, metadata: null }]),
+  );
+  const kv = {
+    get: async (key: string) => store.get(key)?.value ?? null,
+    getWithMetadata: async (key: string) =>
+      store.get(key) ?? { value: null, metadata: null },
+    put: vi.fn(
+      async (key: string, value: string, options?: { metadata?: unknown }) => {
+        store.set(key, { value, metadata: options?.metadata ?? null });
+      },
+    ),
+  };
+  const env = {
+    BUCKET: new Bucket(),
+    CLOUD_BACKUP_ADMIN_TOKEN: TOKEN,
+    FEATURE_FLAGS: kv,
+  } as unknown as AdminArtworkEnv;
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    return (await handleAdminRoutes(
+      new Request(url, init),
+      env,
+      url.pathname,
+    ))!;
+  }) as typeof fetch;
+  const onbusychange = vi.fn();
+  render(RuntimeConfigView, {
+    props: {
+      service: new RuntimeConfigService(fetchImpl, "https://w.test"),
+      token: TOKEN,
+      onbusychange,
+    },
+  });
+  const stored = (key: string) => JSON.parse(store.get(key)?.value ?? "{}");
+  return { kv, store, stored, onbusychange };
+}
+
+const flag = (env: string) =>
+  screen.findByRole("switch", {
+    name: `npcAncestryConflicts in ${env}`,
+  }) as Promise<HTMLInputElement>;
+
+describe("runtime flags and variables tab", () => {
+  it("aborts the initial config request when the view unmounts", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const fetchImpl = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      requestSignal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    }) as unknown as typeof fetch;
+    const view = render(RuntimeConfigView, {
+      props: {
+        service: new RuntimeConfigService(fetchImpl, "https://w.test"),
+        token: TOKEN,
+      },
+    });
+
+    await waitFor(() => expect(requestSignal).toBeDefined());
+    view.unmount();
+
+    expect(requestSignal?.aborted).toBe(true);
+  });
+
+  it("turns a flag on in one environment only, then resets it", async () => {
+    const { stored, onbusychange } = setup();
+    await fireEvent.click(await flag("Production"));
+    await screen.findByText(
+      "Saved. npcAncestryConflicts is now on in Production.",
+    );
+    expect((await flag("Production")).checked).toBe(true);
+    expect((await flag("Staging")).checked).toBe(false);
+    expect(stored("flags:prod")).toEqual({ npcAncestryConflicts: true });
+    expect(stored("flags:staging")).toEqual({});
+    expect(onbusychange.mock.calls).toEqual([[true], [false]]);
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Reset npcAncestryConflicts in Production to default",
+      }),
+    );
+    await waitFor(async () =>
+      expect((await flag("Production")).checked).toBe(false),
+    );
+    expect(stored("flags:prod")).toEqual({});
+  });
+
+  it("saves a number and a choice without losing the earlier one", async () => {
+    const { stored } = setup();
+    const limit = await screen.findByLabelText(
+      "feedbackHourlyLimit in Staging",
+    );
+    await fireEvent.input(limit, { target: { value: "9" } });
+    await fireEvent.submit(limit.closest("form")!);
+    await screen.findByText("Saved. feedbackHourlyLimit is now 9 in Staging.");
+
+    await fireEvent.change(
+      screen.getByLabelText("artworkImageModel in Staging"),
+      { target: { value: "gpt-image-2.6-flare" } },
+    );
+    await screen.findByText(/artworkImageModel is now gpt-image-2.6-flare/);
+    expect(stored("vars:staging")).toEqual({
+      feedbackHourlyLimit: 9,
+      artworkImageModel: "gpt-image-2.6-flare",
+    });
+  });
+
+  it("keeps showing the saved value when a save fails", async () => {
+    const { kv } = setup();
+    kv.put.mockRejectedValue(new Error("KV down"));
+    await fireEvent.click(await flag("Production"));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Nothing was changed",
+    );
+    expect((await flag("Production")).checked).toBe(false);
+  });
+
+  it("refuses an out-of-range number and says why", async () => {
+    const { kv } = setup();
+    const limit = await screen.findByLabelText(
+      "feedbackHourlyLimit in Production",
+    );
+    await fireEvent.input(limit, { target: { value: "500" } });
+    await fireEvent.submit(limit.closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "not allowed",
+    );
+    expect(kv.put).not.toHaveBeenCalled();
+  });
+
+  it("asks for a reload after someone else saved, and recovers", async () => {
+    const { store } = setup();
+    await flag("Production");
+    store.set("flags:prod", {
+      value: '{"adventureArtwork":true}',
+      metadata: { updatedAt: "2999-01-01T00:00:00.000Z" },
+    });
+    await fireEvent.click(await flag("Production"));
+    expect((await screen.findByRole("alert")).textContent).toContain("Reload");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reload settings" }),
+    );
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("switch", {
+            name: "adventureArtwork in Production",
+          }) as HTMLInputElement
+        ).checked,
+      ).toBe(true),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

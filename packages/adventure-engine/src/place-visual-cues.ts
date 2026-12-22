@@ -29,22 +29,12 @@ export function enrichPlaceCues(
 ): Place {
   const durable = durablePlaceCues(incoming);
   const existing = place.cues ?? [];
-  const stableKeys = new Set(durablePlaceCues(existing).map(cueKey));
-  // A wholly different description could refer to another place. Require an
-  // overlapping anchor to refine a previously described location.
-  if (stableKeys.size && !durable.some((cue) => stableKeys.has(cueKey(cue))))
-    return place;
   const keys = new Set(existing.map(cueKey));
   const cues = [...existing];
   for (const cue of durable) {
     const key = cueKey(cue);
     if (cues.length >= MAX_VISUAL_CUES) break;
     if (keys.has(key)) continue;
-    if (
-      (key === "interior" && keys.has("exterior")) ||
-      (key === "exterior" && keys.has("interior"))
-    )
-      continue;
     keys.add(key);
     cues.push(cue);
   }

@@ -13,10 +13,12 @@
     reveal,
     display,
     resolve,
+    alwaysShowCards = false,
   }: {
     reveal: TurnArtworkReveal;
     display: ArtworkDisplayService;
     resolve: (path: string) => Promise<string | undefined> | string | undefined;
+    alwaysShowCards?: boolean;
   } = $props();
 
   const noop = () => {};
@@ -125,9 +127,25 @@
   />
 {/snippet}
 
-{#if hasArtwork}
+{#snippet compactCallouts()}
   <div
-    class="space-y-2.5 pt-1 @4xl:hidden"
+    class="hidden flex-wrap items-center pt-1 @4xl:flex"
+    data-testid="adventure-turn-artwork-compact"
+  >
+    {#if reveal.location}
+      {@render locationCallout(reveal.location)}
+    {/if}
+    {#each characters as npc (npc.id)}
+      {@render npcCallout(npc)}
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet fullArtworkCards()}
+  <div
+    class={alwaysShowCards
+      ? "space-y-2.5 pt-1"
+      : "space-y-2.5 pt-1 @4xl:hidden"}
     data-testid="adventure-turn-artwork"
   >
     {#if reveal.location}
@@ -141,15 +159,11 @@
       </div>
     {/if}
   </div>
-  <div
-    class="hidden flex-wrap items-center pt-1 @4xl:flex"
-    data-testid="adventure-turn-artwork-compact"
-  >
-    {#if reveal.location}
-      {@render locationCallout(reveal.location)}
-    {/if}
-    {#each characters as npc (npc.id)}
-      {@render npcCallout(npc)}
-    {/each}
-  </div>
+{/snippet}
+
+{#if hasArtwork}
+  {@render fullArtworkCards()}
+  {#if !alwaysShowCards}
+    {@render compactCallouts()}
+  {/if}
 {/if}

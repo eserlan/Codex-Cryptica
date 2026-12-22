@@ -21,7 +21,11 @@ import {
   flowEdgeToCanvasEdge,
   flowNodesToCanvasNodes,
 } from "../canvas-workspace-helpers";
-import { isSameValue } from "./adventure-canvas-persistence";
+import {
+  AdventureSaveCoordinator,
+  undoFields,
+  type NodeData,
+} from "./adventure-save-coordinator";
 
 export interface UseAdventurePlayStateDeps {
   vault: {
@@ -36,6 +40,8 @@ export interface UseAdventurePlayStateDeps {
   canvasRegistry: { canvases: Record<string, Canvas> };
   logic: { nodes: Node[]; edges: Edge[] };
   getCanvas: () => Canvas | undefined;
+  /** Shared with drawer edits so one save owns each node's undo (#6180). */
+  saves?: AdventureSaveCoordinator;
   notify?: (message: string, level: "success" | "error" | "info") => void;
 }
 
@@ -80,6 +86,9 @@ export function useAdventurePlayState({
   canvasRegistry,
   logic,
   getCanvas,
+  saves = new AdventureSaveCoordinator(
+    () => `${vault.activeVaultId ?? ""}\u0000${getCanvas()?.id ?? ""}`,
+  ),
   notify = (message, level) => notificationStore.notify(message, level),
 }: UseAdventurePlayStateDeps) {
   function writeCanvas(canvasId: string, base: Canvas, nodes: Node[]) {
@@ -94,27 +103,24 @@ export function useAdventurePlayState({
     return updated;
   }
 
+  /** Field-level undo of a failed save; true when the node changed. */
   function revertNode(
     canvasId: string,
     nodeId: string,
-    previous: Record<string, unknown>,
-    applied: Record<string, unknown>,
-  ) {
+    baseline: NodeData,
+    applied: NodeData,
+  ): boolean {
     let changed = false;
     logic.nodes = logic.nodes.map((n) => {
       if (n.id !== nodeId) return n;
-      const live = { ...(n.data ?? {}) } as Record<string, unknown>;
-      for (const key of ["playState", "outcomeNote"]) {
-        // Only undo our own write; keep anything newer.
-        if (!isSameValue(live[key], applied[key])) continue;
-        if (previous[key] === undefined) delete live[key];
-        else live[key] = previous[key];
-        changed = true;
-      }
-      return changed ? { ...n, data: live } : n;
+      const undone = undoFields({ ...(n.data ?? {}) }, baseline, applied);
+      if (!undone) return n;
+      changed = true;
+      return { ...n, data: undone };
     });
     const base = vault.canvases[canvasId] ?? getCanvas();
     if (changed && base) writeCanvas(canvasId, base, logic.nodes);
+    return changed;
   }
 
   async function saveCanvasSafely(
@@ -151,21 +157,19 @@ export function useAdventurePlayState({
     const capturedVaultId = vault.activeVaultId ?? null;
     const previous = { ...(node.data ?? {}) } as Record<string, unknown>;
     const applied = applyPatch(previous, patch);
+    const ticket = saves.begin(nodeId, previous, applied);
     logic.nodes = logic.nodes.map((n) =>
       n.id === nodeId ? { ...n, data: applied } : n,
     );
     writeCanvas(canvasId, vault.canvases[canvasId] ?? canvas, logic.nodes);
 
-    if (await saveCanvasSafely(canvasId, capturedVaultId)) return true;
-
-    // Never revert into a different Vault or Canvas opened mid-save.
-    const sameScope =
-      (vault.activeVaultId ?? null) === capturedVaultId &&
-      getCanvas()?.id === canvasId;
-    if (sameScope) {
-      revertNode(canvasId, nodeId, previous, applied);
-      notify(SAVE_FAILED, "error");
-    }
+    const saved = await saveCanvasSafely(canvasId, capturedVaultId);
+    // Null when it saved, a newer save owns the node, or the Vault, canvas
+    // or workspace changed mid-save: never revert into another one.
+    const baseline = saves.settle(ticket, saved);
+    if (!baseline) return saved;
+    revertNode(canvasId, nodeId, baseline, applied);
+    notify(SAVE_FAILED, "error");
     return false;
   }
 
@@ -204,10 +208,23 @@ export function useAdventurePlayState({
     return true;
   }
 
+  /**
+   * Writes the live nodes, edges and synced scenario back into the shared
+   * canvas record, so an undone edit stays undone on reopen (#6061).
+   */
+  function restoreCanvasFromNodes(): boolean {
+    if (vault.isGuest) return false;
+    const canvas = getCanvas();
+    if (!canvas?.id) return false;
+    writeCanvas(canvas.id, vault.canvases[canvas.id] ?? canvas, logic.nodes);
+    return true;
+  }
+
   return {
     setNodePlayState,
     cycleNodePlayState,
     setNodeOutcomeNote,
     syncScenarioFromNodes,
+    restoreCanvasFromNodes,
   };
 }

@@ -183,6 +183,7 @@
     <span class="sr-only">Oracle is writing…</span>
     <AdventureNarrativeTurn
       testId="adventure-stream-preview"
+      streaming={true}
       turn={{
         playerAction:
           manager.session?.pendingRoll?.playerAction ?? manager.draft ?? "",

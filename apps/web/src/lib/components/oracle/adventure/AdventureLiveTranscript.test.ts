@@ -171,8 +171,8 @@ describe("AdventureLiveTranscript", () => {
     expect(preview.textContent).toContain("Go into the alehouse");
     expect(preview.textContent).toContain("Oracle");
     const text = screen.getByText("The door sticks, then gives.");
-    expect(text.className).toContain("text-[15px]");
-    expect(text.className).toContain("leading-7");
+    expect(text.className).toContain("text-[1.0625rem]");
+    expect(text.className).toContain("leading-[1.6]");
     expect(screen.getByText("Oracle is writing…")).toBeTruthy();
   });
 

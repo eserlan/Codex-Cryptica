@@ -44,9 +44,17 @@ export interface AdventureArchiveEntry {
   openThreadCount?: number;
 }
 
+export interface AdventureListOptions {
+  limit?: number;
+  offset?: number;
+  useCache?: boolean;
+}
+
 export interface AdventureListResult {
   effectiveActiveId: string | null;
   entries: AdventureArchiveEntry[];
+  hasMore?: boolean;
+  nextOffset?: number;
 }
 
 export type AdventureLoadResult =
@@ -82,6 +90,53 @@ function isSafeSessionId(value: string): boolean {
 
 const MAX_RECAP_SNIPPET_CHARS = 140;
 const MAX_VISIBLE_OPEN_THREADS = 2;
+const VAULT_MUTATION_KEY_PREFIX = "codex_adventure_vault_rev_v1:";
+const TAB_REVISION_ID =
+  typeof globalThis.crypto?.randomUUID === "function"
+    ? globalThis.crypto.randomUUID()
+    : Math.random().toString(36).slice(2);
+let vaultRevisionCounter = 0;
+
+/**
+ * Reads the shared cross-tab vault revision token. Returns `null` when
+ * `localStorage` is unavailable or throws so callers bypass summary-cache reuse
+ * instead of serving stale entries that another tab may have mutated.
+ */
+function readCrossTabVaultRevision(vaultId: string): string | null {
+  try {
+    if (typeof globalThis.localStorage !== "undefined") {
+      return (
+        globalThis.localStorage.getItem(
+          `${VAULT_MUTATION_KEY_PREFIX}${vaultId}`,
+        ) ?? ""
+      );
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function nextCrossTabVaultRevision(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now()}:${TAB_REVISION_ID}:${++vaultRevisionCounter}`;
+}
+
+function bumpCrossTabVaultRevision(vaultId: string): void {
+  const next = nextCrossTabVaultRevision();
+  try {
+    if (typeof globalThis.localStorage !== "undefined") {
+      globalThis.localStorage.setItem(
+        `${VAULT_MUTATION_KEY_PREFIX}${vaultId}`,
+        next,
+      );
+    }
+  } catch {
+    // Best-effort cross-tab signal; local cache is already cleared.
+  }
+}
 
 function trimRecapText(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim();
@@ -151,6 +206,10 @@ function extractPlayerVisibleResumeSummary(
 
 export class AdventureSessionRepository {
   private readonly writes = new Map<string, Promise<void>>();
+  private readonly vaultSummaryCache = new Map<
+    string,
+    { revision: string; entries: AdventureArchiveEntry[] }
+  >();
   private rootResolver: AdventureVaultRootResolver;
   private readonly idGenerator: IdGenerator;
   private readonly clock: Clock;
@@ -180,6 +239,15 @@ export class AdventureSessionRepository {
 
   setRootResolver(resolveVaultRoot: AdventureVaultRootResolver): void {
     this.rootResolver = resolveVaultRoot;
+    this.invalidateListCache();
+  }
+
+  invalidateListCache(vaultId?: string): void {
+    if (vaultId !== undefined) {
+      this.vaultSummaryCache.delete(vaultId);
+      return;
+    }
+    this.vaultSummaryCache.clear();
   }
 
   setApprovedPackageLookup(
@@ -308,27 +376,96 @@ export class AdventureSessionRepository {
     }
   }
 
-  async list(vaultId: string): Promise<AdventureListResult> {
+  private async readAllEntries(
+    vaultId: string,
+    directory: FileSystemDirectoryHandle,
+  ): Promise<AdventureArchiveEntry[]> {
     const entries: AdventureArchiveEntry[] = [];
-    let directory: FileSystemDirectoryHandle;
-    try {
-      directory = await this.adventuresDirectory(vaultId);
-    } catch {
-      return { effectiveActiveId: null, entries: [] };
-    }
     for await (const [name, handle] of (directory as any).entries()) {
       const entry = await this.readArchiveEntry(vaultId, name, handle);
       if (entry) entries.push(entry);
     }
-    const active = entries
-      .filter((entry) => entry.status === "active" && entry.updatedAt)
-      .sort((a, b) => b.updatedAt!.localeCompare(a.updatedAt!));
-    // Several adventures can be active at once; this is the most recently played.
-    const effectiveActiveId = active[0]?.id ?? null;
     entries.sort((a, b) =>
       (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
     );
-    return { effectiveActiveId, entries };
+    return entries;
+  }
+
+  private async resolveSortedSummaries(
+    vaultId: string,
+    allowCache: boolean,
+  ): Promise<AdventureArchiveEntry[] | null> {
+    const currentRevision = readCrossTabVaultRevision(vaultId);
+    if (allowCache && currentRevision !== null) {
+      const cached = this.vaultSummaryCache.get(vaultId);
+      if (cached && cached.revision === currentRevision) {
+        return cached.entries;
+      }
+    }
+    let directory: FileSystemDirectoryHandle;
+    try {
+      directory = await this.adventuresDirectory(vaultId);
+    } catch {
+      this.vaultSummaryCache.delete(vaultId);
+      return null;
+    }
+    const entries = await this.readAllEntries(vaultId, directory);
+    if (
+      currentRevision !== null &&
+      readCrossTabVaultRevision(vaultId) === currentRevision
+    ) {
+      this.vaultSummaryCache.set(vaultId, {
+        revision: currentRevision,
+        entries,
+      });
+    } else {
+      this.vaultSummaryCache.delete(vaultId);
+    }
+    return entries;
+  }
+
+  private findEffectiveActiveId(
+    sortedEntries: readonly AdventureArchiveEntry[],
+  ): string | null {
+    // Several adventures can be active at once; entries are sorted descending by updatedAt.
+    for (const entry of sortedEntries) {
+      if (entry.status === "active" && entry.updatedAt) {
+        return entry.id;
+      }
+    }
+    return null;
+  }
+
+  async list(
+    vaultId: string,
+    options?: AdventureListOptions,
+  ): Promise<AdventureListResult> {
+    const hasLimit =
+      typeof options?.limit === "number" &&
+      Number.isFinite(options.limit) &&
+      options.limit > 0;
+    const offset = hasLimit ? Math.max(0, Math.floor(options?.offset ?? 0)) : 0;
+    const allowCache = (hasLimit && offset > 0) || options?.useCache === true;
+    const sorted = await this.resolveSortedSummaries(vaultId, allowCache);
+    if (!sorted) {
+      return {
+        effectiveActiveId: null,
+        entries: [],
+        ...(hasLimit ? { hasMore: false, nextOffset: 0 } : {}),
+      };
+    }
+    const effectiveActiveId = this.findEffectiveActiveId(sorted);
+    if (!hasLimit) {
+      return { effectiveActiveId, entries: [...sorted] };
+    }
+    const limit = Math.floor(options!.limit!);
+    const slice = sorted.slice(offset, offset + limit);
+    return {
+      effectiveActiveId,
+      entries: slice,
+      hasMore: offset + slice.length < sorted.length,
+      nextOffset: offset + slice.length,
+    };
   }
 
   /** Strict pin scan used before deleting an approved package version. */
@@ -412,6 +549,8 @@ export class AdventureSessionRepository {
     try {
       await writable.write(JSON.stringify(session));
       await writable.close();
+      bumpCrossTabVaultRevision(session.vaultId);
+      this.invalidateListCache(session.vaultId);
       emitOpfsMutation({
         type: "put",
         vaultId: session.vaultId,
@@ -631,6 +770,8 @@ export class AdventureSessionRepository {
     try {
       const directory = await this.adventuresDirectory(vaultId);
       await directory.removeEntry(`${sessionId}.json`);
+      bumpCrossTabVaultRevision(vaultId);
+      this.invalidateListCache(vaultId);
       emitOpfsMutation({
         type: "delete",
         vaultId,

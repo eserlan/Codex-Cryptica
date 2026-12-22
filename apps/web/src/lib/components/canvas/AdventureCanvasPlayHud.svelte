@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { ResolvedEscalationBeat } from "generator-engine/adventure/adventure-play-state";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import AdventureNextActPopover from "./AdventureNextActPopover.svelte";
@@ -29,13 +30,20 @@
     clock,
     expansion,
     isGuest = false,
+    returnFocusFallback = null,
   }: {
     clock: AdventurePlayClock;
     expansion: AdventurePlayExpansion;
     isGuest?: boolean;
+    /** Stable connected Canvas element focused when closing removes the entire HUD. */
+    returnFocusFallback?: HTMLElement | null;
   } = $props();
 
   let isPrepOpen = $state(false);
+  let prepTriggerEl = $state<HTMLButtonElement | null>(null);
+  let clockBackEl = $state<HTMLButtonElement | null>(null);
+  let clockForwardEl = $state<HTMLButtonElement | null>(null);
+  let hudEl = $state<HTMLDivElement | null>(null);
 
   const total = $derived(clock.escalationBeats.length);
   const step = $derived(clock.escalationStep);
@@ -53,25 +61,49 @@
     isPrepOpen = true;
   }
 
+  function restoreFocusAfterClose() {
+    if (prepTriggerEl?.isConnected) {
+      prepTriggerEl.focus();
+      return;
+    }
+    const clockFallback = [clockForwardEl, clockBackEl].find(
+      (el) => el?.isConnected && !el.disabled,
+    );
+    const target =
+      clockFallback ??
+      (hudEl?.isConnected ? hudEl : null) ??
+      (returnFocusFallback?.isConnected ? returnFocusFallback : null);
+    target?.focus();
+  }
+
   async function expandNextAct(partyChoices: string, useAI: boolean) {
     const act = nextAct;
     const ok = await expansion.expandNextAct(partyChoices, useAI);
     if (ok && act) {
       notificationStore.notify(`Act ${act} expanded on the Canvas.`, "success");
+      if (nextAct === null) {
+        isPrepOpen = false;
+        await tick();
+        restoreFocusAfterClose();
+      }
     }
     return ok;
   }
 
-  function closePrep() {
+  async function closePrep() {
     if (expansion.isExpanding) expansion.abort();
     else expansion.clearExpansionError();
     isPrepOpen = false;
+    await tick();
+    restoreFocusAfterClose();
   }
 </script>
 
 {#if isVisible}
   <div
-    class="max-w-xs space-y-2 rounded-xl border border-theme-text/75 bg-theme-surface/95 p-2 shadow-lg backdrop-blur-md"
+    bind:this={hudEl}
+    tabindex="-1"
+    class="max-w-xs space-y-2 rounded-xl border border-theme-text/75 bg-theme-surface/95 p-2 shadow-lg backdrop-blur-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
     data-testid="adventure-canvas-play-hud"
   >
     {#if showClock}
@@ -93,6 +125,7 @@
             Escalation {step}/{total}
           </span>
           <button
+            bind:this={clockBackEl}
             type="button"
             class={stepButtonClass}
             onclick={() => clock.setEscalationStep(step - 1)}
@@ -104,6 +137,7 @@
             ></span>
           </button>
           <button
+            bind:this={clockForwardEl}
             type="button"
             class={stepButtonClass}
             onclick={() => clock.setEscalationStep(step + 1)}
@@ -133,15 +167,19 @@
         brief={clock.synthesizedBrief}
         isExpanding={expansion.isExpanding}
         error={expansion.expansionError}
+        returnFocusTarget={prepTriggerEl}
         onExpand={expandNextAct}
         onClose={closePrep}
       />
-    {:else if nextAct}
+    {/if}
+    {#if nextAct}
       <button
+        bind:this={prepTriggerEl}
         type="button"
-        onclick={openPrep}
-        disabled={expansion.isExpanding}
+        onclick={() => (isPrepOpen ? closePrep() : openPrep())}
+        disabled={expansion.isExpanding && !isPrepOpen}
         aria-haspopup="dialog"
+        aria-expanded={isPrepOpen}
         class="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border border-theme-text/75 bg-theme-surface px-3 text-xs font-semibold text-theme-text hover:bg-theme-primary hover:text-theme-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed md:min-h-8"
       >
         <span class="icon-[lucide--layers] h-3.5 w-3.5" aria-hidden="true"

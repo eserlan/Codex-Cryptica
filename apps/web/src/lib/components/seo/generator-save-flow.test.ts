@@ -6,6 +6,8 @@ import {
   businessGeneratorOutput as businessGeneratorOutputFor,
   generateBusinessLocal,
   generateMagicSystemLocal,
+  generatePointCrawlNetworkLocal,
+  pointCrawlToOutput,
 } from "generator-engine";
 import { SeoImportService } from "#lib/services/seo/import-handler.js";
 import type { SessionEntity } from "generator-engine";
@@ -555,6 +557,68 @@ describe("generator save flows", () => {
     expect(staged).toContain("[[Refined Craft]]");
     expect(staged).not.toContain(`[[${generated.title}]]`);
     expect(staged).not.toContain("## Overview & Sensory Signature");
+  });
+
+  it("saves an accepted point-crawl refinement on the overview note (#5773)", async () => {
+    const generated = pointCrawlToOutput(
+      generatePointCrawlNetworkLocal({ pointCount: 6 }),
+    ) as GeneratorOutput;
+    const canary = "CANARY the ferryman is the drowned king";
+    const refined: GeneratorOutput = {
+      ...generated,
+      title: "The Drowned Reach",
+      content: "## Overview\nRefined player text.",
+      lore: `## GM Notes\n${canary}`,
+    };
+    const store = vi.fn();
+    await saveGeneratorOutput(
+      refined,
+      getGeneratorDocumentLayout(refined),
+      "point-crawl",
+      { store, track: vi.fn(), countRelatedEntities: () => 0 },
+    );
+
+    const staged = JSON.parse(store.mock.calls[0][1]);
+    const overview = staged.find((d: { type: string }) => d.type === "note");
+    expect(overview.title).toBe("The Drowned Reach");
+    expect(overview.content).toBe("## Overview\nRefined player text.");
+    expect(overview.lore).toContain(canary);
+    expect(
+      staged.every(
+        (d: { content?: string }) => !(d.content ?? "").includes(canary),
+      ),
+    ).toBe(true);
+    expect(
+      staged.filter((d: { type: string }) => d.type === "location"),
+    ).toHaveLength(6);
+  });
+
+  it("saves an accepted business refinement, with its secret kept GM-only (#5772)", async () => {
+    const generated = businessOutput();
+    const canary = "CANARY the smith melts down stolen bells";
+    const refined: GeneratorOutput = {
+      ...generated,
+      title: "The Bell & Hammer",
+      content: `## Identity\nRefined forge text.\n\n## Secret\n${canary}`,
+      lore: "",
+    };
+    const store = vi.fn();
+    await saveGeneratorOutput(
+      refined,
+      getGeneratorDocumentLayout(refined),
+      "business",
+      { store, track: vi.fn(), countRelatedEntities: () => 0 },
+    );
+
+    const staged = JSON.parse(store.mock.calls[0][1]);
+    const business = staged.find((d: { type: string }) => d.type === "faction");
+    expect(business.title).toBe("The Bell & Hammer");
+    expect(business.content).toContain("Refined forge text.");
+    expect(business.content).not.toContain(canary);
+    expect(business.lore).toContain(canary);
+    expect(staged.some((d: { type: string }) => d.type === "character")).toBe(
+      true,
+    );
   });
 
   it.each(["artifact", "world"])(

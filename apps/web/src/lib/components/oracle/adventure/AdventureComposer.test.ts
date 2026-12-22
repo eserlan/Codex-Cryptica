@@ -20,35 +20,132 @@ function manager(
 }
 
 describe("AdventureComposer", () => {
-  it("shows two 44px phone modes in the input row, not another row", () => {
+  it("shows a compact labelled phone mode selector in the input row and opens an explicit menu", async () => {
     const m = manager("ready");
     m.composerMode = "play";
+    m.setComposerMode = vi.fn();
     render(AdventureComposer, { props: { manager: m, phone: true } });
 
     const row = screen.getByTestId("adventure-free-action");
     const modes = screen.getByTestId("adventure-mobile-mode-switch");
-    const play = screen.getByTestId("adventure-mobile-mode-play");
-    const ask = screen.getByTestId("adventure-mobile-mode-ooc");
+    const trigger = screen.getByTestId("adventure-mobile-mode-trigger");
 
     expect(row.contains(modes)).toBe(true);
     expect(modes.className).not.toBe("hidden");
     expect(screen.getByTestId("adventure-composer-mode-bar").className).toBe(
       "hidden",
     );
-    expect(modes.getAttribute("aria-label")).toBe("Composer mode");
-    expect(play.getAttribute("aria-label")).toBe("Play (in character)");
-    expect(ask.getAttribute("aria-label")).toBe("Ask GM (out of character)");
-    expect(play.getAttribute("aria-pressed")).toBe("true");
-    expect(ask.getAttribute("aria-pressed")).toBe("false");
-    expect(play.className).toContain("min-h-11");
-    expect(ask.className).toContain("min-w-11");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Composer mode: Play (in character)",
+    );
+    expect(trigger.textContent?.trim()).toBe("Play");
+    expect(trigger.className).toContain("min-h-[50px]");
+    expect(trigger.className).toContain("min-w-11");
+    expect(
+      trigger.querySelector(".icon-\\[lucide--chevron-down\\]"),
+    ).toBeTruthy();
     expect(modes.querySelector("select")).toBeNull();
-    expect(row.contains(screen.getByLabelText("What do you do?"))).toBe(true);
-    const send = screen.getByTestId("adventure-submit-button");
-    expect(row.contains(send)).toBe(true);
+    expect(screen.queryByTestId("adventure-mobile-mode-menu")).toBeNull();
+
+    const field = screen.getByLabelText(
+      "What do you do?",
+    ) as HTMLTextAreaElement;
+    expect(row.contains(field)).toBe(true);
+    expect(field.placeholder).toBe("Your action…");
+    expect(field.className).toContain("border-theme-text/75");
+    expect(field.className).not.toContain("border-theme-primary");
+    expect(row.contains(screen.getByTestId("adventure-submit-button"))).toBe(
+      true,
+    );
+
+    // Opening the menu reveals both choices with the active option checked and never cycles or submits.
+    await fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByTestId("adventure-mobile-mode-menu");
+    expect(menu.getAttribute("role")).toBe("menu");
+    const play = screen.getByTestId("adventure-mobile-mode-play");
+    const ask = screen.getByTestId("adventure-mobile-mode-ooc");
+    expect(play.getAttribute("role")).toBe("menuitemradio");
+    expect(ask.getAttribute("role")).toBe("menuitemradio");
+    expect(play.getAttribute("aria-checked")).toBe("true");
+    expect(ask.getAttribute("aria-checked")).toBe("false");
+    expect(m.setComposerMode).not.toHaveBeenCalled();
+    expect(m.submitAction).not.toHaveBeenCalled();
+
+    // Escape from a focused option is cancelled by the menu before a phone surface can act on it.
+    const playOption = screen.getByTestId("adventure-mobile-mode-play");
+    playOption.focus();
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    playOption.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    await waitFor(() => {
+      expect(screen.queryByTestId("adventure-mobile-mode-menu")).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    });
+    expect(m.setComposerMode).not.toHaveBeenCalled();
+    expect(m.submitAction).not.toHaveBeenCalled();
+
+    // Dismissing via backdrop click also leaves mode unchanged and restores focus.
+    await fireEvent.click(trigger);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Close mode menu" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("adventure-mobile-mode-menu")).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    });
+    expect(m.setComposerMode).not.toHaveBeenCalled();
+    expect(m.submitAction).not.toHaveBeenCalled();
+
+    // Clicking the trigger again closes without cycling or submitting.
+    await fireEvent.click(trigger);
+    expect(screen.getByTestId("adventure-mobile-mode-menu")).toBeTruthy();
+    await fireEvent.click(trigger);
+    expect(screen.queryByTestId("adventure-mobile-mode-menu")).toBeNull();
+    expect(m.setComposerMode).not.toHaveBeenCalled();
+    expect(m.submitAction).not.toHaveBeenCalled();
   });
 
-  it("preserves phone drafts and routes Ask GM submissions", async () => {
+  it("supports keyboard navigation between Play and Ask GM options", async () => {
+    const m = manager("ready");
+    m.composerMode = "play";
+    m.setComposerMode = vi.fn();
+    render(AdventureComposer, {
+      props: { manager: m, phone: true },
+    });
+
+    const trigger = screen.getByTestId("adventure-mobile-mode-trigger");
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const play = screen.getByTestId("adventure-mobile-mode-play");
+    const ask = screen.getByTestId("adventure-mobile-mode-ooc");
+    await waitFor(() => expect(document.activeElement).toBe(play));
+
+    const menu = screen.getByTestId("adventure-mobile-mode-menu");
+    await fireEvent.keyDown(menu, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(ask));
+
+    await fireEvent.keyDown(menu, { key: "Home" });
+    await waitFor(() => expect(document.activeElement).toBe(play));
+
+    await fireEvent.keyDown(menu, { key: "End" });
+    await waitFor(() => expect(document.activeElement).toBe(ask));
+
+    const textarea = screen.getByLabelText("What do you do?");
+    await fireEvent.keyDown(play, { key: "Tab" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("adventure-mobile-mode-menu")).toBeNull(),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(textarea));
+    expect(m.setComposerMode).not.toHaveBeenCalled();
+  });
+
+  it("preserves phone drafts, keeps mode label visible, updates placeholder/border, and routes Ask GM submissions", async () => {
     const m = manager("ready");
     m.composerMode = "play";
     m.oocDraft = "What do the marks mean?";
@@ -63,7 +160,11 @@ describe("AdventureComposer", () => {
       target: { value: "Inspect the grain ledger" },
     });
     expect(m.draft).toBe("Inspect the grain ledger");
+    expect(
+      screen.getByTestId("adventure-mobile-mode-trigger").textContent?.trim(),
+    ).toBe("Play");
 
+    await fireEvent.click(screen.getByTestId("adventure-mobile-mode-trigger"));
     await fireEvent.click(screen.getByTestId("adventure-mobile-mode-ooc"));
     expect(m.setComposerMode).toHaveBeenCalledWith("ooc");
     const oocManager = { ...m, composerMode: "ooc" };
@@ -73,14 +174,30 @@ describe("AdventureComposer", () => {
       "Ask the GM a question (out of character)…",
     ) as HTMLTextAreaElement;
     expect(oocField.value).toBe("What do the marks mean?");
-    const ask = screen.getByTestId("adventure-mobile-mode-ooc");
-    expect(ask.getAttribute("aria-pressed")).toBe("true");
+    expect(oocField.placeholder).toBe("Ask the GM…");
+    expect(oocField.className).toContain("border-theme-primary");
+    await waitFor(() => expect(document.activeElement).toBe(oocField));
+
+    const trigger = screen.getByTestId("adventure-mobile-mode-trigger");
+    expect(trigger.textContent?.trim()).toBe("Ask GM");
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Composer mode: Ask GM (out of character)",
+    );
+
+    await fireEvent.click(trigger);
+    expect(
+      screen
+        .getByTestId("adventure-mobile-mode-ooc")
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    await fireEvent.keyDown(window, { key: "Escape" });
 
     await fireEvent.input(oocField, {
       target: { value: "Is that board public knowledge?" },
     });
     expect(oocManager.oocDraft).toBe("Is that board public knowledge?");
     expect(oocManager.draft).toBe("Inspect the grain ledger");
+    expect(trigger.textContent?.trim()).toBe("Ask GM");
 
     // A plain-object test double needs a prop refresh after a draft mutation.
     const updated = { ...oocManager };
@@ -94,6 +211,7 @@ describe("AdventureComposer", () => {
     );
     expect(m.submitAction).not.toHaveBeenCalled();
 
+    await fireEvent.click(trigger);
     await fireEvent.click(screen.getByTestId("adventure-mobile-mode-play"));
     expect(m.setComposerMode).toHaveBeenCalledWith("play");
     await rerender({
@@ -107,7 +225,7 @@ describe("AdventureComposer", () => {
     expect(updated.oocDraft).toBe("Is that board public knowledge?");
   });
 
-  it("keeps modes available with the keyboard while hiding suggestions", async () => {
+  it("keeps mode selector available with the keyboard while hiding suggestions", async () => {
     const m = manager("ready");
     m.composerMode = "play";
     m.suggestedActions = ["Look around"];
@@ -122,19 +240,19 @@ describe("AdventureComposer", () => {
     const field = screen.getByLabelText("What do you do?");
     await fireEvent.focus(field);
     expect(suggestions.className).toBe("hidden");
-    expect(screen.getByTestId("adventure-mobile-mode-ooc")).toBeTruthy();
+    expect(screen.getByTestId("adventure-mobile-mode-trigger")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Submit action" })).toBeTruthy();
   });
 
-  it("matches the mobile mode switch, textarea, and submit button baseline height on phone", async () => {
+  it("matches the mobile mode trigger, textarea, and submit button baseline height on phone", async () => {
     const m = manager("ready");
     render(AdventureComposer, { props: { manager: m, phone: true } });
 
-    const modes = screen.getByTestId("adventure-mobile-mode-switch");
+    const trigger = screen.getByTestId("adventure-mobile-mode-trigger");
     const field = screen.getByLabelText("What do you do?");
     const send = screen.getByTestId("adventure-submit-button");
 
-    expect(modes.className).toContain("min-h-[50px]");
+    expect(trigger.className).toContain("min-h-[50px]");
     expect(field.className).toContain("min-h-[50px]");
     expect(send.className).toContain("min-h-[50px]");
     expect(send.className).toContain("min-w-[50px]");
@@ -155,7 +273,7 @@ describe("AdventureComposer", () => {
     await waitFor(() => expect(field.style.height).toBe("44px"));
   });
 
-  it("preserves desktop mode controls without showing the phone switch", () => {
+  it("preserves desktop mode controls without showing the phone menu", () => {
     const m = manager("ready");
     m.composerMode = "play";
     render(AdventureComposer, { props: { manager: m, phone: false } });
@@ -168,7 +286,7 @@ describe("AdventureComposer", () => {
     expect(screen.getByTestId("adventure-mode-ooc")).toBeTruthy();
   });
 
-  it("allows Ask GM during a roll and blocks the switch when read-only", async () => {
+  it("allows Ask GM during a roll and closes/hides the menu when read-only", async () => {
     const m = manager("awaiting-roll");
     m.composerMode = "play";
     m.oocDraft = "What does this saving throw represent?";
@@ -184,6 +302,7 @@ describe("AdventureComposer", () => {
     ) as HTMLTextAreaElement;
     expect(playField.disabled).toBe(true);
 
+    await fireEvent.click(screen.getByTestId("adventure-mobile-mode-trigger"));
     await fireEvent.click(screen.getByTestId("adventure-mobile-mode-ooc"));
     const oocManager = { ...m, composerMode: "ooc" };
     await rerender({ manager: oocManager, phone: true });
@@ -192,11 +311,15 @@ describe("AdventureComposer", () => {
     ) as HTMLTextAreaElement;
     expect(askField.disabled).toBe(false);
 
+    await fireEvent.click(screen.getByTestId("adventure-mobile-mode-trigger"));
+    expect(screen.getByTestId("adventure-mobile-mode-menu")).toBeTruthy();
+
     await rerender({
       manager: { ...oocManager, readOnly: true },
       phone: true,
     });
     expect(modes.className).toBe("hidden");
+    expect(screen.queryByTestId("adventure-mobile-mode-menu")).toBeNull();
     expect(askField.disabled).toBe(true);
   });
 

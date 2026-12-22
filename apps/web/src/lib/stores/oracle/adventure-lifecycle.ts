@@ -41,6 +41,7 @@ export class AdventureLifecycle {
     vaultId: string,
     sessionId: string,
     isCurrent?: () => boolean,
+    options?: { autoResumeRecordedRoll?: boolean },
   ): Promise<void> {
     const request = isCurrent ? null : ++this.runtime.activeRestoreRequest;
     const isRequestCurrent =
@@ -68,7 +69,10 @@ export class AdventureLifecycle {
       return;
     }
     this.activateOpenedSession(opened.session, opened.readOnly, opened.lease);
-    await this.resumeRecordedRollIfNeeded(isRequestCurrent);
+    await this.resumeRecordedRollIfNeeded(
+      isRequestCurrent,
+      options?.autoResumeRecordedRoll,
+    );
   }
 
   /** Shows a package session whose pinned package fails its check, read-only. */
@@ -242,8 +246,14 @@ export class AdventureLifecycle {
         : "ready";
   }
 
-  private async resumeRecordedRollIfNeeded(isCurrent: () => boolean) {
+  private async resumeRecordedRollIfNeeded(
+    isCurrent: () => boolean,
+    autoResumeOverride?: boolean,
+  ) {
+    const shouldAutoResume =
+      autoResumeOverride ?? this.runtime.deps.autoResumeRecordedRoll;
     if (
+      shouldAutoResume &&
       !this.state.readOnly &&
       this.state.session?.pendingRoll?.suppliedOutcome &&
       this.state.lease &&
@@ -284,7 +294,11 @@ export class AdventureLifecycle {
    * Moves from the adventure being played to another one: releases control of
    * the current adventure first, so its lease and coordinator do not leak.
    */
-  async switchTo(vaultId: string, sessionId: string): Promise<void> {
+  async switchTo(
+    vaultId: string,
+    sessionId: string,
+    options?: { autoResumeRecordedRoll?: boolean },
+  ): Promise<void> {
     if (
       this.state.session?.vaultId === vaultId &&
       this.state.session.id === sessionId
@@ -292,7 +306,7 @@ export class AdventureLifecycle {
       return;
     }
     if (this.state.session) await this.close();
-    await this.open(vaultId, sessionId);
+    await this.open(vaultId, sessionId, undefined, options);
   }
 
   async openActive(vaultId: string): Promise<boolean> {

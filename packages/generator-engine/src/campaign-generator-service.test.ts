@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { seeded } from "./business-test-helpers";
 import {
   CampaignGeneratorService,
   assertValidLanguageFallback,
@@ -2736,6 +2737,15 @@ describe("staged dungeon generation", () => {
 });
 
 describe("staged adventure generation", () => {
+  // The staged route builds its plan with Math.random (#6147); a fixed seed
+  // gives a plan these stage replies fit, so the call counts are exact.
+  beforeEach(() => {
+    vi.spyOn(Math, "random").mockImplementation(seeded(1));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const location = (
     name: string,
     extra: Partial<{
@@ -2744,6 +2754,9 @@ describe("staged adventure generation", () => {
     }> = {},
   ) => ({
     name,
+    slot: { "Copper Market": "n1", "Salt Stair": "n2", "Bell Wharf": "n3" }[
+      name
+    ],
     isEntry: extra.isEntry ?? false,
     connectsTo: extra.connectsTo ?? [],
     description: "Lamplit stone.",
@@ -2776,9 +2789,14 @@ describe("staged adventure generation", () => {
   });
   const item = (title: string) => ({
     title,
-    text: `${title} before sunset.`,
+    text: `${title} by the tide.`,
     involves: ["Mara Venn"],
   });
+  const CAST_NAMES = ["Iko Brand", "Mara Venn", "Ada Quill", "Tobin Reed"];
+  const CAST_AGENDAS = [
+    "Burn the ledger before the audit",
+    "Sell the ledger to the highest bidder",
+  ];
   const stageReply = (message: string) => {
     if (message.includes("FINAL CHECK: adventure consistency")) {
       return {
@@ -2800,7 +2818,7 @@ describe("staged adventure generation", () => {
     if (message.includes("STAGE 1 OF 3")) {
       return {
         title: "The Copper Ledger",
-        summary: "A courier carries a ledger.",
+        summary: "A courier carries a stolen book.",
         throughline: "A fence hid the ledger before sunset.",
         coldOpen:
           "Rain hammers the Copper Market as a dying courier drops the ledger.",
@@ -2815,6 +2833,26 @@ describe("staged adventure generation", () => {
         ],
       };
     }
+    if (message.includes("STRUCTURE STAGE")) {
+      // A fill reply (#6147): pick plan A and word it; ids it does not have are ignored.
+      return {
+        plan: "A",
+        places: Object.fromEntries(
+          [1, 2, 3, 4, 5, 6].map((i) => [`n${i}`, `a harbour place ${i}`]),
+        ),
+        conclusions: Object.fromEntries(
+          [1, 2, 3].map((i) => [`k${i}`, `Mara Venn hid ledger page ${i}`]),
+        ),
+        factions: {
+          f1: "the dock gang",
+          f2: "the harbour watch",
+          f3: "the guild",
+        },
+        objectiveNeeds: "the Copper Ledger",
+        midpointAction: "the bell is rung",
+        clock: null,
+      };
+    }
     if (message.includes("STAGE 2 OF 3")) {
       return {
         keyLocations: [
@@ -2823,19 +2861,22 @@ describe("staged adventure generation", () => {
             connectsTo: ["Salt Stair"],
           }),
           location("Salt Stair", { connectsTo: ["Copper Market"] }),
+          location("Bell Wharf", { connectsTo: ["Salt Stair"] }),
         ],
-        npcs: [
-          npc("Mara Venn", {
-            operatesAt: "Copper Market",
-            opposes: "Iko Brand",
-            agenda: "Sell the ledger to the highest bidder",
+        // One npc per person slot the plan fixes (#6147); code writes where
+        // each operates and whom they oppose.
+        npcs: [...message.matchAll(/^- (p\d+): /gm)].map(([, slot], i) => ({
+          ...npc(CAST_NAMES[i] ?? `Courier ${i + 1}`, {
+            operatesAt: "",
+            opposes: "",
+            agenda: CAST_AGENDAS[i % CAST_AGENDAS.length]!,
           }),
-          npc("Iko Brand", {
-            operatesAt: "Salt Stair",
-            opposes: "Mara Venn",
-            agenda: "Burn the ledger before the audit",
-          }),
-        ],
+          // One dilemma, as the cast check asks for.
+          ...(i > 0 ? { dilemma: "" } : {}),
+          // The objective recovers something, so whoever holds it is marked (#6121).
+          holdsTarget: true,
+          slot,
+        })),
       };
     }
     return {
@@ -2843,15 +2884,18 @@ describe("staged adventure generation", () => {
       discoveries: [
         {
           ...item("Coded Note"),
-          foundAt: ["Copper Market"],
-          opens: "Salt Stair",
+          conclusion: "k1",
+          foundAt: ["Copper Market", "Salt Stair"],
+          opens: "Bell Wharf",
           foreshadowsMidpoint: true,
           involves: ["Copper Market", "Salt Stair"],
         },
         {
           ...item("Torn Map"),
-          foundAt: ["Copper Market"],
-          opens: "Copper Market",
+          conclusion: "k2",
+          foundAt: ["Salt Stair", "Copper Market"],
+          opens: "Bell Wharf",
+          foreshadowsMidpoint: true,
           involves: ["Copper Market"],
         },
       ],
@@ -2877,12 +2921,12 @@ describe("staged adventure generation", () => {
       ],
       climaxSetPieces: [
         {
-          title: "Showdown on Salt Stair",
-          location: "Salt Stair",
+          title: "Showdown at Bell Wharf",
+          location: "Bell Wharf",
           situation: "Both factions corner the couriers above the tide.",
           dynamicElements: "Slick steps and swinging crane hooks.",
           stakes: "Who walks away with the Copper Ledger.",
-          involves: ["Salt Stair", "Iko Brand"],
+          involves: ["Bell Wharf", "Iko Brand"],
         },
       ],
       complications: [item("Closing Bell"), item("Watch Patrol")],
@@ -2928,14 +2972,14 @@ describe("staged adventure generation", () => {
     const generated = await svc.generateDraft(
       adventureRun({ instructions: "Keep it rainy." }),
     );
-    expect(complete).toHaveBeenCalledTimes(4);
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(
       complete.mock.calls.every(([message]) =>
         message.includes("Keep it rainy."),
       ),
     ).toBe(true);
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "staged", aiCalls: 4 }),
+      expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
     );
     expect(generated.title).toBe("The Copper Ledger");
     expect(generated.content).toContain("Copper Market");
@@ -3014,7 +3058,7 @@ describe("staged adventure generation", () => {
       events.push(e as never);
     }
     expect(completeStream).not.toHaveBeenCalled();
-    expect(complete).toHaveBeenCalledTimes(4);
+    expect(complete).toHaveBeenCalledTimes(5);
     expect(events.find((e) => e.type === "draft")?.draft?.title).toBe(
       "The Copper Ledger",
     );

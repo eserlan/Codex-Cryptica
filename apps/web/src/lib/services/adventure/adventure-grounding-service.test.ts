@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { AdventureContextService } from "./adventure-context-service";
+import { contextResolver } from "./adventure-context-fixtures";
 import { AdventureGroundingService } from "./adventure-grounding-service";
 import {
   completeProposal,
@@ -68,6 +70,84 @@ describe("AdventureGroundingService package context", () => {
       ).toBe(true);
     },
   );
+
+  describe("with the real Vault lookup", () => {
+    const LANDING = "loc-ferry-landing";
+    /** After an opening that places the party at the package's own location. */
+    const atPackagePlace = () => {
+      const current = packageSession("ros-scene-1-landing");
+      current.sourceRecords = [];
+      current.visibleState.location = {
+        id: "location-1",
+        text: "The Ferry Landing",
+        source: "canonical",
+        sourceRecordId: LANDING,
+      } as never;
+      return current;
+    };
+    const act = async (
+      current: ReturnType<typeof session>,
+      resolver = contextResolver(),
+    ) => {
+      const transport = { generate: vi.fn(async () => completeProposal) };
+      await new AdventureGroundingService(
+        new AdventureContextService(resolver),
+        async () => {},
+        () => undefined,
+        referencePackageCache(),
+      )
+        .wrap(transport)
+        .generate({
+          session: current,
+          phase: "action",
+          playerAction: "Ask about the mill",
+          anchors: [],
+          relevant: [],
+        });
+      return (transport.generate.mock.calls[0] as unknown[])[0] as any;
+    };
+
+    it("plays on from a package place the Vault doesn't hold", async () => {
+      const sent = await act(atPackagePlace());
+      expect(sent.anchors).toEqual([]);
+      expect(sent.adventurePackage.playerSafe[0].id).toBe(
+        "ros-scene-1-landing",
+      );
+    });
+
+    it("still grounds the place when the Vault does hold it", async () => {
+      const sent = await act(
+        atPackagePlace(),
+        contextResolver({
+          getById: async (vaultId, id) =>
+            id === LANDING
+              ? ({ id, vaultId, title: "Landing", text: "A jetty." } as never)
+              : null,
+        }),
+      );
+      expect(sent.anchors.map((a: any) => a.recordId)).toEqual([LANDING]);
+    });
+
+    it("still stops when a source the player chose is missing", async () => {
+      const chosen = atPackagePlace();
+      chosen.sourceRecords = [
+        {
+          recordId: LANDING,
+          role: "anchor",
+          recordType: "location",
+          availability: "available",
+          displayName: "Landing",
+        },
+      ];
+      await expect(act(chosen)).rejects.toThrow("Unable to load world context");
+    });
+
+    it("still stops for a missing place in a session without a package", async () => {
+      const plain = atPackagePlace();
+      delete plain.sourcePackage;
+      await expect(act(plain)).rejects.toThrow("Unable to load world context");
+    });
+  });
 
   it("falls back to the entry scene when there is no progress yet", async () => {
     const transport = { generate: vi.fn(async () => completeProposal) };

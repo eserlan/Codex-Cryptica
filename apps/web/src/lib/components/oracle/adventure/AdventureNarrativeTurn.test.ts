@@ -84,4 +84,61 @@ describe("AdventureNarrativeTurn", () => {
     await fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
   });
+
+  it("uses scalable 17px/1.6 left-aligned reading typography, subdued Oracle label, and boxless dialogue", () => {
+    const { container } = render(AdventureNarrativeTurn, {
+      props: {
+        turn: {
+          playerAction: "Ask the guard.",
+          narration: [
+            "Rain hits the awning.",
+            '"Show the seal," the guard says.',
+          ].join("\n\n"),
+        },
+      },
+    });
+
+    const wrapper = screen.getByTestId("turn-narration");
+    expect(wrapper.className).toContain("space-y-[0.9em]");
+    expect(wrapper.className).toContain("text-left");
+
+    const label = screen.getByText("Oracle");
+    expect(label.className).toContain("text-xs");
+    expect(label.className).toContain("font-medium");
+    expect(label.className).toContain("text-theme-text/85");
+
+    const prose = container.querySelector('[data-segment="prose"]')!;
+    expect(prose.className).toContain("text-[1.0625rem]");
+    expect(prose.className).toContain("leading-[1.6]");
+
+    const dialogue = container.querySelector('[data-segment="dialogue"]')!;
+    expect(dialogue.className).toContain("text-[1.0625rem]");
+    expect(dialogue.className).toContain("leading-[1.6]");
+    expect(dialogue.className).not.toContain("bg-theme-surface");
+  });
+
+  it("formats an unbroken market square turn without mutating turn.narration and skips length splits while streaming", () => {
+    const original =
+      '"Bring the petition to the west gate," the guard says. He glances at Ildra. "The sergeant signs first." "And the clerk?" the clerk asks.';
+    const turn = { playerAction: "Listen.", narration: original };
+
+    const { container } = render(AdventureNarrativeTurn, {
+      props: { turn },
+    });
+    expect(turn.narration).toBe(original);
+    expect(
+      container.querySelectorAll('[data-segment="dialogue"]'),
+    ).toHaveLength(3);
+
+    const longUnbroken = `${"Rain slicks the cobbles of the market square beside the damp petition board. ".repeat(7).trim()}`;
+    const streamed = render(AdventureNarrativeTurn, {
+      props: {
+        turn: { playerAction: "Wait.", narration: longUnbroken },
+        streaming: true,
+      },
+    });
+    expect(
+      streamed.container.querySelectorAll('[data-segment="prose"]'),
+    ).toHaveLength(1);
+  });
 });

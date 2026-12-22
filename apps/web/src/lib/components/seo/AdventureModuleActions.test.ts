@@ -192,4 +192,40 @@ describe("AdventureModuleActions", () => {
     const stagedToken = onStagePending.mock.calls[0]![2];
     expect(onClearOwnedPending).toHaveBeenCalledWith(stagedToken);
   });
+
+  it("stages the compiled package and navigates into solo play on Play this adventure while keeping export/full module actions", async () => {
+    const fullOutput = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+    }) as GeneratorOutput;
+    const onStagePending = vi.fn((_pkg: unknown, _slug: string) => ({
+      ok: true as const,
+    }));
+    const onUnregisterServiceWorkers = vi.fn(async () => {});
+    const onNavigateSolo = vi.fn(async () => {});
+
+    render(AdventureModuleActions, {
+      props: {
+        output: fullOutput,
+        slug: "adventure-generator",
+        onStagePending,
+        onUnregisterServiceWorkers,
+        onNavigateSolo,
+      },
+    });
+
+    expect(screen.getByTestId("export-adventure-v1-json")).toBeTruthy();
+    expect(screen.getByTestId("save-play-full-module")).toBeTruthy();
+
+    await fireEvent.click(screen.getByTestId("play-adventure-solo"));
+
+    await waitFor(
+      () => {
+        expect(onStagePending).toHaveBeenCalledTimes(1);
+        expect(onNavigateSolo).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 5000 },
+    );
+  });
 });

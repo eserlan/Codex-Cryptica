@@ -20,7 +20,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
     activeVaultId: "vault-1",
     canvases: {},
     allEntities: [],
-    saveCanvas: vi.fn(),
+    saveCanvas: vi.fn().mockResolvedValue(true),
   },
 }));
 
@@ -116,6 +116,27 @@ describe("createCanvasLogic idGenerator dependency injection", () => {
     expect(mockEngine.drawings).toHaveLength(2);
     expect(logic.nodes).toEqual([]);
     expect(logic.edges).toEqual([]);
+  });
+
+  it("saveNow resolves whether the canvas was written (#6061)", async () => {
+    const canvas = {
+      id: "canvas-now",
+      name: "N",
+      slug: "canvas-now",
+      nodes: [],
+      edges: [],
+    };
+    (vault as any).canvases = { "canvas-now": canvas };
+    (canvasRegistry as any).allCanvases = [canvas];
+    const logic = createCanvasLogic(() => mockEngine as CanvasStore);
+    logic.initializeCanvas("canvas-now");
+
+    vi.mocked(vault.saveCanvas).mockResolvedValueOnce(true);
+    await expect(logic.saveNow()).resolves.toBe(true);
+    vi.mocked(vault.saveCanvas).mockResolvedValueOnce(false);
+    await expect(logic.saveNow()).resolves.toBe(false);
+    vi.mocked(vault.saveCanvas).mockRejectedValueOnce(new Error("disk"));
+    await expect(logic.saveNow()).resolves.toBe(false);
   });
 
   it("removes a clicked drawing and leaves an unknown drawing unchanged", async () => {
