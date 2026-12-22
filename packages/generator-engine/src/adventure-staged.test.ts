@@ -30,14 +30,19 @@ import {
   structureOf,
 } from "./adventure/adventure-structure-slots";
 import { climaxApproaches } from "./adventure/adventure-skeleton-graph";
-import { consequencesMessage } from "./adventure/adventure-staged-prompts";
+import {
+  castMessage,
+  consequencesMessage,
+} from "./adventure/adventure-staged-prompts";
 import {
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
+  VILLAIN_MOTIVE_RULE,
   VILLAIN_OPPOSITION_RULE,
 } from "./adventure/adventure-writing-rules";
+import { selectAdventureForPlay } from "./adventure-play-selection";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
 import {
   STRUCTURE_STAGE_MODEL,
@@ -526,6 +531,158 @@ describe("generateAdventureStaged", () => {
     expect(review).toContain(
       "completing the primary objective also gives the antagonist what they want, mark this check failed",
     );
+  });
+
+  it("offers seeded villain drivers in Stage 1 only and places villainMotive before opening/objective (#6217)", async () => {
+    const prompt = buildAdventurePrompt(OPTIONS, seeded(5));
+    expect(prompt.systemInstruction).toContain(VILLAIN_MOTIVE_RULE);
+    const { sent } = await run(fakeModel(), OPTIONS, { rng: seeded(5) });
+    const stage1Prompt = lastOf(sent, 1).message;
+    expect(stage1Prompt).toContain("Candidate villain drivers");
+    expect(stage1Prompt).toContain(
+      "never a separate section or read-aloud text",
+    );
+    expect(stage1Prompt).toContain("GIVEN SITUATION");
+    expect(stage1Prompt).toMatch(/greedy.*cruel.*monstrous/i);
+    expect(stage1Prompt).toMatch(/flood.*beast.*machine/i);
+
+    const schemaPart = stage1Prompt.split(
+      "Return ONLY a JSON object with exactly these fields, and no others:",
+    )[1]!;
+    const throughlineIdx = schemaPart.indexOf('"throughline"');
+    const motiveIdx = schemaPart.indexOf('"villainMotive"');
+    const coldOpenIdx = schemaPart.indexOf('"coldOpen"');
+    const initialIdx = schemaPart.indexOf('"initialSituation"');
+    const objectiveIdx = schemaPart.indexOf('"primaryObjective"');
+    expect(motiveIdx).toBeGreaterThan(throughlineIdx);
+    expect(motiveIdx).toBeLessThan(coldOpenIdx);
+    expect(motiveIdx).toBeLessThan(initialIdx);
+    expect(motiveIdx).toBeLessThan(objectiveIdx);
+
+    // Stages 2-4 do not repeat the candidate driver suggestions.
+    expect(lastOf(sent, 2).message).not.toContain("Candidate villain drivers");
+    expect(lastOf(sent, 3).message).not.toContain("Candidate villain drivers");
+    expect(lastOf(sent, 4).message).not.toContain("Candidate villain drivers");
+
+    // Prompt's drawn drivers match Stage 1 when using the same prompt.
+    const stage1ForPrompt = await (async () => {
+      const m = fakeModel();
+      await generateAdventureStaged(prompt, OPTIONS, {
+        complete: m.complete,
+        structureStage: fixedStructure,
+      });
+      return lastOf(m.sent, 1).message;
+    })();
+    for (const driver of prompt.villainDrivers ?? []) {
+      expect(stage1ForPrompt).toContain(driver);
+    }
+  });
+
+  it("allows omitting or emptying villainMotive without checkSituation or stage retries (#6217)", async () => {
+    expect(checkSituation(SITUATION, OPTIONS, [])).toEqual({
+      hard: [],
+      soft: [],
+    });
+    expect(
+      checkSituation({ ...SITUATION, villainMotive: "" }, OPTIONS, []),
+    ).toEqual({ hard: [], soft: [] });
+
+    const { result, stats, sent } = await run(
+      fakeModel({ 1: [{ ...SITUATION, villainMotive: "" }] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats!.repairedStages).toEqual([]);
+    expect(lastOf(sent, 2).message).not.toContain("Villain Motive Move");
+    expect(lastOf(sent, 3).message).not.toContain("Villain Motive Clue");
+  });
+
+  it("gates Stage 2/3 motive prompts on non-empty string villainMotive (#6217)", () => {
+    const prompt = buildAdventurePrompt(OPTIONS, seeded(5));
+    const counts = { locations: 3, npcs: 3 };
+    const consCounts = {
+      threats: 2,
+      discoveries: 2,
+      complications: 2,
+      rewards: 2,
+      outcomes: 3,
+      hooks: 2,
+      escalationBeats: 3,
+      climaxSetPieces: 1,
+    };
+
+    const withMotive = {
+      ...SITUATION,
+      villainMotive: "Oren wants to buy back his drowned brother's mill.",
+    };
+    const stage2With = castMessage(
+      prompt,
+      "",
+      withMotive,
+      counts,
+      ONE_SHOT_PROFILE,
+    );
+    expect(stage2With).toContain("Villain Motive Move");
+    expect(stage2With).toContain("tactic");
+
+    const stage3With = consequencesMessage(
+      prompt,
+      "",
+      { ...withMotive, ...CAST },
+      consCounts,
+      ONE_SHOT_PROFILE,
+    );
+    expect(stage3With).toContain("Reword one planned discovery");
+    expect(stage3With).toContain("do not add extra discoveries");
+    expect(stage3With).toContain("climaxSetPieces[0]");
+    expect(stage3With).toMatch(/bargain|doubt|split among followers/i);
+
+    for (const empty of [undefined, "", "   ", null, { reason: "x" }]) {
+      const sit =
+        empty === undefined
+          ? SITUATION
+          : { ...SITUATION, villainMotive: empty };
+      const s2 = castMessage(prompt, "", sit, counts, ONE_SHOT_PROFILE);
+      const s3 = consequencesMessage(
+        prompt,
+        "",
+        { ...sit, ...CAST },
+        consCounts,
+        ONE_SHOT_PROFILE,
+      );
+      expect(s2).not.toContain("Villain Motive Move");
+      expect(s3).not.toContain("Reword one planned discovery");
+      expect(s3).not.toContain("climaxSetPieces[0]");
+    }
+  });
+
+  it("carries canary villainMotive into Stage 2/3 prompts yet strips it from all rendered/play outputs (#6217)", async () => {
+    const canary = "CANARY_SECRET_MOTIVE_6217";
+    const sitWithCanary = { ...SITUATION, villainMotive: canary };
+
+    const assembled = assembleAdventure(sitWithCanary, CAST, CONSEQUENCES);
+    const assembledStr = JSON.stringify(assembled);
+    expect(assembledStr).not.toContain(canary);
+    expect(assembledStr).not.toContain("villainMotive");
+
+    const { result, stats, sent } = await run(
+      fakeModel({ 1: [sitWithCanary] }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats!.repairedStages).toEqual([]);
+
+    expect(lastOf(sent, 2).message).toContain(canary);
+    expect(lastOf(sent, 2).message).toContain("Villain Motive Move");
+    expect(lastOf(sent, 3).message).toContain(canary);
+    expect(lastOf(sent, 3).message).toContain("Reword one planned discovery");
+    expect(lastOf(sent, 4).message).toContain(canary);
+
+    const outputStr = JSON.stringify(result!.output);
+    expect(outputStr).not.toContain(canary);
+    expect(outputStr).not.toContain("villainMotive");
+
+    const play = selectAdventureForPlay(result!.output);
+    expect(JSON.stringify(play.playerVisible)).not.toContain(canary);
+    expect(JSON.stringify(play.playerVisible)).not.toContain("villainMotive");
   });
 
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {

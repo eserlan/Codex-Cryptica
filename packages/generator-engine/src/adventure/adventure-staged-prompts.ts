@@ -24,11 +24,19 @@ import {
   PRONOUN_RULE,
   THREAT_DETAIL_RULE,
   VILLAIN_OPPOSITION_RULE,
+  villainDriversLine,
 } from "./adventure-writing-rules";
 import { STAGE3_CONTENT_RULES } from "./adventure-content-rules";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 
 type Json = Record<string, unknown>;
+
+function hasVillainMotive(established: Json): boolean {
+  return (
+    typeof established.villainMotive === "string" &&
+    established.villainMotive.trim().length > 0
+  );
+}
 
 export interface CastCounts {
   locations: number;
@@ -90,6 +98,10 @@ export function situationMessage(
   const assetGuidance = assetCentric
     ? `- Every objective asset (cargo, evidence, prisoners, relics, VIPs) with the named place it is in right now and who holds it, if anyone. Keep them to at most ${profile.maxAssetPlaces} places and ${profile.maxAssetHolders} holders. If assets are split, state that allocation explicitly in initialSituation.`
     : `- This premise is NOT a split-MacGuffin fetch quest: return "assets": [] unless the user's GIVEN SITUATION explicitly introduces physical custody items or captives to recover.`;
+  const driversLine = villainDriversLine(prompt.villainDrivers ?? []);
+  const driversGuidance = driversLine
+    ? driversLine
+    : "If the user's GIVEN SITUATION already gives the villain a reason, that reason wins. Greedy, cruel and monstrous motives remain valid; leave empty or omit for a non-person threat (a flood, beast or machine).";
 
   return stageMessage(
     prompt,
@@ -101,6 +113,7 @@ ${ambition}
 
 Establish only:
 - the title and a ONE-sentence throughline that governs everything else;
+- optional internal GM-only "villainMotive": one sentence in the villain's own terms before writing the opening and objective — never a separate section or read-aloud text. ${driversGuidance}
 - "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE};
 - "initialSituation": the GM's note: who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${NO_TRAVEL_TIMES_RULE};
@@ -112,6 +125,7 @@ ${assetGuidance}`,
   "title": "Evocative, specific title for this adventure.",
   "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
   "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective.",
+  "villainMotive": "Optional (GM-only): one sentence in the villain's own terms (not necessarily sympathetic; greedy, cruel and monstrous remain valid), or empty/omitted for a flood, beast or machine.",
   "coldOpen": "2 vivid in-medias-res sentences putting the party straight into immediate tension.",
   "initialSituation": "1-2 sentences establishing the inciting crisis and PC stake.",
   "primaryObjective": "One clear objective with explicit success conditions and the pressure that makes inaction costly.",
@@ -138,6 +152,9 @@ export function castMessage(
     prepMode === "horizon" && profile.id !== "one-shot"
       ? `\n${buildHorizonModeDirective(profile)}\n`
       : "";
+  const villainMoveBullet = hasVillainMotive(situation)
+    ? `\n- Villain Motive Move: give the main villain or threat NPC a "tactic" that only someone with the established "villainMotive" would make; keep "villainMotive" GM-only — do not copy it verbatim into public fields or add a motive section.`
+    : "";
   return stageMessage(
     prompt,
     contextPrefix,
@@ -154,7 +171,7 @@ export function castMessage(
   - The party (the players' characters) is never an npcs entry.
 - Asset Custody (if Stage 1 assets is non-empty):
   - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name, unless it is "the party".
-- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage".
+- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage".${villainMoveBullet}
 - ${NO_TRAVEL_TIMES_RULE}.
 - Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "". This is the dilemma's one full statement; later sections only name it.
 - Pronouns: give every NPC "pronouns" (for example "she/her", "he/him" or "they/them"; a faction is "they/them"). ${PRONOUN_RULE}.
@@ -208,6 +225,13 @@ export function consequencesMessage(
       ? `\n- Horizon Mode: assign "act" (1..${profile.acts.at(-1) ?? 3}) and "detailState": "detailed" (Act 1) or "horizon" (Acts 2+) with { "hook", "stakes" } on Act 2+ entries.\n`
       : "";
   const locked = structureBlock.trim().length > 0;
+  const villainConsequenceBullets = hasVillainMotive(established)
+    ? `
+- Villain Motive Clue & Climax Option:
+  - Reword one planned discovery so the party can learn why the villain acts before the climax — do not add extra discoveries.
+  - Optionally give the party another option in climaxSetPieces[0] (a bargain, doubt or split among followers) when it fits the established "villainMotive".
+  - Keep "villainMotive" internal GM-only: out of read-aloud text, and never add a separate motive section.`
+    : "";
   return stageMessage(
     prompt,
     contextPrefix,
@@ -225,7 +249,7 @@ ${buildActFraming(profile)}${horizonNote}${structureBlock}
 - Escalation beats: ${OBSERVABLE_TURN_RULE}. Refer to each NPC by their established "pronouns".
 - ${NO_TRAVEL_TIMES_RULE}.
 - Complications add decisions, costs or shifted relationships, not just difficulty.
-- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.
+- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.${villainConsequenceBullets}
 - Content Rules:
 ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
   - Set "foreshadowsMidpoint": true on the discoveries that lead to the established midpointTurn, and false on the rest. When discoveries are found in more than one place, at least two of them, found at different places, must foreshadow it.`,
