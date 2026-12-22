@@ -6,7 +6,7 @@
  */
 
 import { asArray, asRecord } from "../llm-response-utils";
-import { normName, sameName, trimmedText as text } from "../adventure-name";
+import { findNamed, normName, trimmedText as text } from "../adventure-name";
 import {
   MAX_VISUAL_CUES,
   parseCategorizedVisualCues,
@@ -33,10 +33,9 @@ export function pickCoverLocation(
     .map(asRecord)
     .filter((l) => text(l.name));
   for (const piece of asArray(consequences.climaxSetPieces).map(asRecord)) {
-    const at = text(piece.location);
-    const match =
-      locations.find((l) => normName(text(l.name)) === normName(at)) ??
-      locations.find((l) => sameName(text(l.name), at));
+    const match = findNamed(locations, text(piece.location), (l) =>
+      text(l.name),
+    );
     if (match) return match;
   }
   return locations.find((l) => l.isEntry === true) ?? locations[0];

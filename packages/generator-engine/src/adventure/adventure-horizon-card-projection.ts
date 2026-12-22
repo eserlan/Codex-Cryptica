@@ -5,7 +5,7 @@
  * outcomes while pruning cards whose corresponding graph nodes were deleted.
  */
 
-import { sameName } from "../adventure-name";
+import { findNamed } from "../adventure-name";
 import type { AdventureNode, AdventureNodeData } from "./adventure-graph-types";
 import type {
   AdventureScenarioEdge,
@@ -35,13 +35,10 @@ function matchExistingCard<T extends { id: string }>(
     usedCardIds.add(direct.id);
     return direct;
   }
-  const byTitle = cards.find(
-    (c) =>
-      !usedCardIds.has(c.id) &&
-      sameName(
-        String((c as Record<string, unknown>)[fallbackTitleKey] ?? ""),
-        gn.title,
-      ),
+  const byTitle = findNamed(
+    cards.filter((c) => !usedCardIds.has(c.id)),
+    gn.title,
+    (c) => String((c as Record<string, unknown>)[fallbackTitleKey] ?? ""),
   );
   if (byTitle) usedCardIds.add(byTitle.id);
   return byTitle;

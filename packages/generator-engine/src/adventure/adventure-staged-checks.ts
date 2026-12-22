@@ -5,6 +5,7 @@
 import { asArray, asRecord } from "../llm-response-utils";
 import {
   collectBannedOrReusedNameProblems,
+  findNamed,
   normName,
   sameName,
   trimmedText as text,
@@ -178,7 +179,7 @@ function buildConnectsAdjacency(
   locations.forEach((loc, i) => {
     const fromKey = normName(text(loc.name));
     for (const target of texts(loc.connectsTo)) {
-      const matched = locationNames.find((ln) => sameName(ln, target));
+      const matched = findNamed(locationNames, target, (ln) => ln);
       if (!matched) {
         hard.push(
           `keyLocations[${i}].connectsTo names "${target}", which is not in keyLocations`,

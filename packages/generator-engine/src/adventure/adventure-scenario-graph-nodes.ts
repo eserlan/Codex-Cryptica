@@ -2,7 +2,7 @@
  * Scenario Graph Node Coercion & Gate-Key Helpers (Phase 1/2).
  */
 
-import { normName, sameName, trimmedText as text } from "../adventure-name";
+import { findNamed, normName, trimmedText as text } from "../adventure-name";
 import {
   addUniqueScenarioEdge as addUniqueEdge,
   findScenarioNodesMentionedIn as findNodesMentionedIn,
@@ -54,9 +54,10 @@ export function findNodeByName(
   name: string,
   kinds?: readonly AdventureScenarioNodeKind[],
 ): AdventureScenarioNode | undefined {
-  if (!name.trim()) return undefined;
-  return nodes.find(
-    (n) => (!kinds || kinds.includes(n.kind)) && sameName(n.title, name),
+  return findNamed(
+    kinds ? nodes.filter((n) => kinds.includes(n.kind)) : nodes,
+    name,
+    (n) => n.title,
   );
 }
 
@@ -64,12 +65,13 @@ export function toLocationNode(
   loc: Json,
   idx: number,
   hasExplicitEntry: boolean,
+  /** The climax places, by the exact names the locations have. */
   crucibleNames: readonly string[],
   finalAct: 1 | 2 | 3 | 4,
 ): AdventureScenarioNode {
   const name = text(loc.name) || `Location ${idx + 1}`;
   const gatedBy = text(loc.gatedBy) || undefined;
-  const isCrucible = crucibleNames.some((cn) => sameName(cn, name));
+  const isCrucible = crucibleNames.includes(name);
   const isEntry =
     loc.isEntry === true || (!hasExplicitEntry && idx === 0 && !gatedBy);
   const tier: AdventureScenarioTier = isCrucible

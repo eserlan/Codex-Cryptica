@@ -1,7 +1,8 @@
 /**
  * What is drawn anew for each adventure so that two of the same genre do not
- * tell the same story (#6227). Drawn once per prompt and given to the first
- * stage and the one-pass route, which are where the premise is decided.
+ * tell the same story (#6227). Drawn once per prompt: angle, tone, clock and
+ * initials go to the first stage and the one-pass route, and initials also go
+ * to Stage 2 where locations and NPCs are named.
  */
 
 import { forAdventureGenreTables } from "../public-adventure-constants";
@@ -64,7 +65,7 @@ export function adventureVarietyBlock(variety: AdventureVariety): string {
           `- If the pressure needs a clock, count ${variety.clock}: something the party can see change, not a sound that marks the hour.`,
         ]
       : []),
-    `- Names you invent: vary their length, rhythm and origin to suit the setting, and start most of them with ${variety.initials.join(", ")}. No two people or places share an initial.`,
+    `- Names you invent: vary their length, rhythm and origin to suit the setting, start most of them with ${variety.initials.join(", ")}, and spread them across those letters rather than clustering on one.`,
   ];
   return `What sets this adventure apart. The user's situation, special instructions and campaign context come first: where one of these lines does not fit them, bend it or leave it out.
 ${lines.join("\n")}`;
