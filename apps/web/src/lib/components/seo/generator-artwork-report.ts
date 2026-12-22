@@ -246,6 +246,7 @@ export class GeneratorArtworkReporter {
     return (
       !this.runs.has(run) &&
       !signal.aborted &&
+      batch.telemetryAllowed !== false &&
       batch.subjects.some((subject) => subject.cues.length > 0)
     );
   }
