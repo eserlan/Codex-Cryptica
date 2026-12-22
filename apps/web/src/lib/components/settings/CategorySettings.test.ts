@@ -66,6 +66,23 @@ describe("CategorySettings", () => {
     ).not.toBeNull();
   });
 
+  it("shows a visible keyboard focus indicator on category delete buttons", () => {
+    render(CategorySettings);
+
+    for (const label of ["NPC", "Location"]) {
+      const deleteButton = screen.getByRole("button", {
+        name: `Delete category ${label}`,
+      });
+
+      expect(deleteButton.classList.contains("focus-visible:ring-2")).toBe(
+        true,
+      );
+      expect(
+        deleteButton.classList.contains("focus-visible:ring-theme-primary"),
+      ).toBe(true);
+    }
+  });
+
   it("leaves no text or colour input without an accessible name", () => {
     const { container } = render(CategorySettings);
     const inputs = container.querySelectorAll<HTMLInputElement>(
