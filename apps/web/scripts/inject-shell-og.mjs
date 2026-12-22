@@ -27,6 +27,10 @@
  * `<title>` in the document, so a static one would freeze dynamic page titles.
  * Link previews read `og:title`/`og:description` anyway.
  *
+ * Routes in `SHELL_PAGES` also get their own copy of the shell with their own
+ * tags. A shell-only route is otherwise served as `404.html`, so previewers
+ * got a 404 status and the generic image. The copy boots the same app.
+ *
  * Must run before the build script's `cp build/index.html build/404.html` so
  * the 404 copy inherits the tags. Idempotent — re-running is a no-op.
  *
@@ -35,7 +39,7 @@
  * direct-run guard is a thin CLI wrapper around it.
  */
 
-import { readFileSync, writeFileSync } from "fs";
+import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -56,6 +60,27 @@ export const DEFAULT_SHELL_META = {
   url: "https://codexcryptica.com/",
   siteName: "Codex Cryptica",
 };
+
+/** App-shell routes that get their own file, so they serve 200 and own tags. */
+export const SHELL_PAGES = [
+  {
+    file: "play/solo.html",
+    meta: {
+      ...DEFAULT_SHELL_META,
+      title: "Solo Adventures | Codex Cryptica",
+      description:
+        "Play a tabletop-style adventure on your own. Pick a ready-made adventure or start your own, choose what to do each turn, and let the AI game master run the world.",
+      image: "https://assets.codexcryptica.com/og/solo-play.jpg",
+      imageAlt:
+        "A lone adventurer with a lantern stands under a stone arch, facing three paths: a ruined tower, a misty forest and a bridge to a lamplit village",
+      imageWidth: "1200",
+      imageHeight: "630",
+      url: "https://codexcryptica.com/play/solo",
+      // Matches the noindex set by `(solo)/+layout.svelte`.
+      noindex: true,
+    },
+  },
+];
 
 /** Marker so a re-run recognises its own output regardless of tag contents. */
 const MARKER =
@@ -78,6 +103,7 @@ export function buildOgBlock(meta = DEFAULT_SHELL_META) {
   const e = escapeAttribute;
   return [
     `\t${MARKER}`,
+    ...(meta.noindex ? [`\t<meta name="robots" content="noindex" />`] : []),
     `\t<link rel="canonical" href="${e(meta.url)}" data-shell-canonical />`,
     `\t<meta property="og:type" content="website" />`,
     `\t<meta property="og:site_name" content="${e(meta.siteName)}" />`,
@@ -124,8 +150,10 @@ const __filename = fileURLToPath(import.meta.url);
 
 // Only run the CLI when executed directly, so tests can import the helpers.
 if (process.argv[1] && resolve(process.argv[1]) === __filename) {
-  const shellFile = resolve(dirname(__filename), "../build/index.html");
-  const { status, html } = injectShellOg(readFileSync(shellFile, "utf-8"));
+  const buildDir = resolve(dirname(__filename), "../build");
+  const shellFile = resolve(buildDir, "index.html");
+  const shell = readFileSync(shellFile, "utf-8");
+  const { status, html } = injectShellOg(shell);
 
   if (status === "already-present") {
     console.log("[shell-og] build/index.html already has OG tags — skipping.");
@@ -135,6 +163,13 @@ if (process.argv[1] && resolve(process.argv[1]) === __filename) {
     );
     process.exit(1);
   } else {
+    // Copies come from the untagged shell, so each page has one set of tags.
+    for (const { file, meta } of SHELL_PAGES) {
+      const target = resolve(buildDir, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, injectShellOg(shell, meta).html);
+      console.log(`[shell-og] Wrote build/${file} with its own OG tags.`);
+    }
     writeFileSync(shellFile, html);
     console.log(
       "[shell-og] Injected fallback OG/Twitter tags into build/index.html.",

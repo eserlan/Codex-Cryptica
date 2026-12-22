@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_SHELL_META,
+  SHELL_PAGES,
   buildOgBlock,
   escapeAttribute,
   injectShellOg,
@@ -51,6 +52,28 @@ describe("buildOgBlock", () => {
     expect(block).toContain(
       'name="twitter:card" content="summary_large_image"',
     );
+  });
+});
+
+describe("SHELL_PAGES", () => {
+  it("gives /play/solo its own image and URL, once, and keeps it unindexed", () => {
+    const page = SHELL_PAGES.find(({ file }) => file === "play/solo.html");
+    const { status, html } = injectShellOg(SHELL, page.meta);
+
+    expect(status).toBe("injected");
+    expect(html.match(/property="og:image"/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<meta property="og:image" content="https://assets.codexcryptica.com/og/solo-play.jpg" />',
+    );
+    expect(html).toContain(
+      '<meta property="og:url" content="https://codexcryptica.com/play/solo" />',
+    );
+    expect(html).toContain('<meta name="robots" content="noindex" />');
+    expect(html).not.toContain(DEFAULT_SHELL_META.image);
+  });
+
+  it("does not mark the default shell as noindex", () => {
+    expect(injectShellOg(SHELL).html).not.toContain('name="robots"');
   });
 });
 
