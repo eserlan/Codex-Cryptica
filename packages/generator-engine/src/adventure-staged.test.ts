@@ -37,8 +37,10 @@ import {
 import {
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
+  MIDPOINT_NOT_YET_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
+  TACTIC_NO_SPOILER_RULE,
   VILLAIN_MOTIVE_RULE,
   VILLAIN_OPPOSITION_RULE,
 } from "./adventure/adventure-writing-rules";
@@ -535,6 +537,59 @@ describe("generateAdventureStaged", () => {
     expect(review).toContain(
       "completing the primary objective also gives the antagonist what they want, mark this check failed",
     );
+  });
+
+  it("carries midpoint timing and non-spoiler tactic rules and retries spoiling tactics softly (#6233)", async () => {
+    const spoilingSituation = {
+      ...SITUATION,
+      assets: [
+        {
+          name: "Root key",
+          status: "essential",
+          place: "Lantern Toll-House",
+          heldBy: "Mira Tallow",
+        },
+      ],
+      midpointTurn:
+        "When the root key opens a local service channel, it broadcasts its location to the hunters.",
+    };
+    const spoilingCast = {
+      ...CAST,
+      npcs: asArray(CAST.npcs).map((entry, i) =>
+        i === 1
+          ? {
+              ...asRecord(entry),
+              tactic:
+                "Warn the party that the root key broadcasts its location when it opens a local service channel.",
+            }
+          : entry,
+      ),
+    };
+    const { result, stats, sent } = await run(
+      fakeModel({
+        1: [spoilingSituation],
+        2: [spoilingCast, spoilingCast],
+      }),
+    );
+
+    expect(result).not.toBeNull();
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["cast"],
+    });
+    expect(lastOf(sent, 1).message).toContain(MIDPOINT_NOT_YET_RULE);
+    const stage2Prompt = lastOf(sent, 2).message;
+    expect(stage2Prompt).toContain(TACTIC_NO_SPOILER_RULE);
+    expect(stage2Prompt).toContain(
+      "may hint at hiddenTruth or midpointTurn, never state them",
+    );
+    expect(stage2Prompt).toContain(
+      'npcs[1].tactic appears to state "midpointTurn" outright',
+    );
+    const feedbackBlock = stage2Prompt
+      .split("Your previous answer for this stage was not usable:\n")[1]!
+      .split("\nPrevious answer:")[0]!;
+    expect(feedbackBlock).not.toContain("broadcasts its location");
   });
 
   it("offers seeded villain drivers in Stage 1 only and places villainMotive before opening/objective (#6217)", async () => {
@@ -1142,6 +1197,75 @@ describe("stage checks", () => {
     expect(checkCast(CAST, SITUATION, []).soft.join("\n")).not.toContain(
       "read as descriptions",
     );
+  });
+
+  it("softly flags NPC tactics that state midpointTurn or hiddenTruth without echoing twist text (#6233)", () => {
+    const situation = {
+      ...SITUATION,
+      assets: [
+        {
+          name: "Root key",
+          status: "essential",
+          place: "Lantern Toll-House",
+          heldBy: "Mira Tallow",
+        },
+      ],
+      midpointTurn:
+        "When the root key opens a local service channel, it broadcasts its location to the hunters.",
+    };
+    const spoilingMidpoint = {
+      ...CAST,
+      npcs: asArray(CAST.npcs).map((entry, i) =>
+        i === 1
+          ? {
+              ...asRecord(entry),
+              tactic:
+                "Warn the party that the root key broadcasts its location when it opens a local service channel.",
+            }
+          : entry,
+      ),
+    };
+    const midpointCheck = checkCast(spoilingMidpoint, situation, []);
+    expect(midpointCheck.hard).toEqual([]);
+    expect(midpointCheck.soft).toEqual([
+      'npcs[1].tactic appears to state "midpointTurn" outright; move that knowledge into "secret" and keep only a hint or surrounding action in "tactic"',
+    ]);
+    expect(midpointCheck.soft.join("\n")).not.toContain("broadcasts");
+
+    const spoilingTruth = {
+      ...CAST,
+      npcs: asArray(CAST.npcs).map((entry, i) =>
+        i === 0
+          ? {
+              ...asRecord(entry),
+              tactic:
+                "Tells the council that Oren Pell poisoned the ford under a secret pact with the magistrate's clerk.",
+            }
+          : entry,
+      ),
+    };
+    const truthCheck = checkCast(spoilingTruth, situation, []);
+    expect(truthCheck.hard).toEqual([]);
+    expect(truthCheck.soft).toEqual([
+      'npcs[0].tactic appears to state "hiddenTruth" outright; move that knowledge into "secret" and keep only a hint or surrounding action in "tactic"',
+    ]);
+    expect(truthCheck.soft.join("\n")).not.toContain("poisoned");
+
+    const hintingCast = {
+      ...CAST,
+      npcs: asArray(CAST.npcs).map((entry, i) =>
+        i === 1
+          ? {
+              ...asRecord(entry),
+              tactic:
+                "Protects the root key and warns the party not to plug it into any local terminal.",
+            }
+          : entry,
+      ),
+    };
+    const cleanHint = checkCast(hintingCast, situation, []);
+    expect(cleanHint.hard).toEqual([]);
+    expect(cleanHint.soft).toEqual([]);
   });
 
   it("flags duplicate names but not a missing dilemma", () => {

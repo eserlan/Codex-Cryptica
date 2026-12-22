@@ -77,6 +77,14 @@ export const VILLAIN_OPPOSITION_RULE =
 export const VILLAIN_MOTIVE_RULE =
   'When the threat is a person or faction, establish a one-sentence GM-only "villainMotive" in their own terms before writing the opening and objective, letting it drive a specific villain tactic/move, one reworded existing clue (no extra discoveries), and an optional climax option (bargain, doubt or follower split) where it fits; greedy, cruel and monstrous motives remain valid, never add a motive section or read-aloud reveal, and leave it empty or omitted for a flood, beast or machine';
 
+/** The midpoint trigger must not already be happening in the opening (#6233). */
+export const MIDPOINT_NOT_YET_RULE =
+  'The midpoint trigger must be something that has not happened, and is not happening, in "coldOpen" or "initialSituation". If the opening already shows that action or state, pick a later trigger';
+
+/** An NPC's active tactic must not give away the midpoint or hidden truth (#6233). */
+export const TACTIC_NO_SPOILER_RULE =
+  'An NPC\'s "tactic" must not state "hiddenTruth" or what causes "midpointTurn". Put that knowledge in "secret"; the "tactic" may only hint at it or act around it';
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
@@ -91,7 +99,9 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${OBSERVABLE_TURN_RULE}.
    - ${PRONOUN_RULE}.
    - ${VILLAIN_OPPOSITION_RULE}.
-   - ${VILLAIN_MOTIVE_RULE}.`;
+   - ${VILLAIN_MOTIVE_RULE}.
+   - ${MIDPOINT_NOT_YET_RULE}.
+   - ${TACTIC_NO_SPOILER_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(

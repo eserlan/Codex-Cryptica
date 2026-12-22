@@ -20,8 +20,13 @@ import {
   NPC_MOTIVATIONS,
   forAdventureGenreTables,
 } from "./public-adventure-constants";
-import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
 import {
+  MIDPOINT_CLUE_RULE,
+  STAGE3_CONTENT_RULES,
+} from "./adventure/adventure-content-rules";
+import {
+  MIDPOINT_NOT_YET_RULE,
+  TACTIC_NO_SPOILER_RULE,
   VILLAIN_DRIVER_COUNT,
   VILLAIN_MOTIVE_RULE,
   VILLAIN_OPPOSITION_RULE,
@@ -969,6 +974,19 @@ describe("campaign context", () => {
   it("requires villain opposition in the one-pass system instruction (#6211)", () => {
     const prompt = buildAdventurePrompt({}, seededRng(5));
     expect(prompt.systemInstruction).toContain(VILLAIN_OPPOSITION_RULE);
+  });
+
+  it("carries midpoint timing, non-spoiler tactic and refined clue rules in the one-pass system instruction (#6233)", () => {
+    const prompt = buildAdventurePrompt({ genre: "Fantasy" });
+    expect(prompt.systemInstruction).toContain(MIDPOINT_NOT_YET_RULE);
+    expect(prompt.systemInstruction).toContain(TACTIC_NO_SPOILER_RULE);
+    expect(prompt.systemInstruction).toContain(MIDPOINT_CLUE_RULE);
+    expect(prompt.systemInstruction).toContain(
+      "lead to or foreshadow the midpoint turn",
+    );
+    expect(prompt.systemInstruction).toContain(
+      "without stating the hidden truth or what causes the midpoint turn outright",
+    );
   });
 
   it("offers three seeded villain drivers outside briefing and places optional villainMotive before opening/objective (#6217)", () => {
