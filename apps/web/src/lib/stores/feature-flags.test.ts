@@ -174,9 +174,13 @@ describe("FeatureFlagsStore", () => {
       readBuildEnv: () => undefined,
     });
 
-    expect(store.isEnabled("adventureArtwork")).toBe(false);
+    expect(store.isEnabled("adventureArtwork")).toBe(
+      DEFAULT_FEATURE_FLAGS.adventureArtwork,
+    );
     await expect(store.refresh(controller.signal)).resolves.toBe(false);
-    expect(store.isEnabled("adventureArtwork")).toBe(false);
+    expect(store.isEnabled("adventureArtwork")).toBe(
+      DEFAULT_FEATURE_FLAGS.adventureArtwork,
+    );
   });
 
   it("ignores retired remote flags such as identityDemandTelemetry safely", async () => {
