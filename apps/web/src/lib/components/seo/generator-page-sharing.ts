@@ -2,7 +2,11 @@ import {
   resolveAdventureCover,
   resolveLibraryArt,
 } from "#lib/services/library-artwork";
-import { isAllowedPortraitAssetUrl, isAllowedPublicAssetUrl } from "schema";
+import {
+  GENERATOR_SHARE_LIMITS,
+  isAllowedPortraitAssetUrl,
+  isAllowedPublicAssetUrl,
+} from "schema";
 import { ADVENTURE_COVER_SLUGS } from "./generator-adventure-cover";
 
 import type { SessionEntity } from "generator-engine/session-hub-helpers";
@@ -102,14 +106,16 @@ function resolveShareImageFields(
   );
 }
 
+/** The server rejects a share whose description is over the limit. */
 function buildShareDescription(document: GeneratorShareDocument): string {
-  return (
-    document.summary ||
-    document.content
-      .replace(/[#*_\n]/g, " ")
-      .trim()
-      .slice(0, 280)
-  );
+  const max = GENERATOR_SHARE_LIMITS.maxDescriptionLength;
+  const text = (
+    document.summary || document.content.replace(/[#*_\n]/g, " ")
+  ).trim();
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
 
 export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
@@ -152,7 +158,11 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
       metadata: {
         description: buildShareDescription(document),
         theme: worldTheme,
-        labels: document.labels?.slice(0, 8),
+        labels: document.labels
+          ?.slice(0, GENERATOR_SHARE_LIMITS.maxLabels)
+          .map((label) =>
+            label.slice(0, GENERATOR_SHARE_LIMITS.maxLabelLength),
+          ),
         generatorPath: deps.getCanonicalPath() || "/generators",
         ...resolveShareImageFields(asset, deps.getOgImage(), isAdventure),
         silhouette: glyph?.id,
