@@ -3,6 +3,26 @@
  * at the table rather than a strategy brief.
  */
 
+import { NPC_MOTIVATIONS } from "../public-adventure-constants";
+import { defaultRng, pickRandomItems, type Rng } from "../random-utils";
+
+/** Number of candidate villain drivers drawn per adventure (#6217). */
+export const VILLAIN_DRIVER_COUNT = 3;
+
+/** Draw three distinct candidate villain drivers from NPC_MOTIVATIONS (#6217). */
+export function drawVillainDrivers(rng: Rng = defaultRng): string[] {
+  return pickRandomItems(NPC_MOTIVATIONS, VILLAIN_DRIVER_COUNT, rng);
+}
+
+/**
+ * Format drawn candidate villain drivers for Stage 1 and one-pass prompts (#6217).
+ * Returns an empty string when no drivers were drawn.
+ */
+export function villainDriversLine(drivers: readonly string[]): string {
+  if (drivers.length === 0) return "";
+  return `Candidate villain drivers (pick one or blend them only when writing "villainMotive"; if the user's GIVEN SITUATION already gives the villain a reason, that reason wins and ignore these): ${drivers.join(", ")}. A villain need not be sympathetic — greedy, cruel and monstrous motives remain valid. For a non-person threat (a flood, beast or machine), leave "villainMotive" empty or omit it.`;
+}
+
 /** Most times one distinctive word may appear across a whole adventure. */
 export const MAX_KEY_TERM_USES = 4;
 
@@ -53,6 +73,10 @@ export const PRONOUN_RULE =
 export const VILLAIN_OPPOSITION_RULE =
   "Give the villain something specific to lose if the party succeeds. If both need the same act, state how the villain's version differs (who controls it, who pays, and what happens afterwards)";
 
+/** Give the villain a motive before opening/objective, carried as a move, clue and optional climax option (#6217). */
+export const VILLAIN_MOTIVE_RULE =
+  'When the threat is a person or faction, establish a one-sentence GM-only "villainMotive" in their own terms before writing the opening and objective, letting it drive a specific villain tactic/move, one reworded existing clue (no extra discoveries), and an optional climax option (bargain, doubt or follower split) where it fits; greedy, cruel and monstrous motives remain valid, never add a motive section or read-aloud reveal, and leave it empty or omitted for a flood, beast or machine';
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
@@ -66,7 +90,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${CLOCK_NAME_RULE}.
    - ${OBSERVABLE_TURN_RULE}.
    - ${PRONOUN_RULE}.
-   - ${VILLAIN_OPPOSITION_RULE}.`;
+   - ${VILLAIN_OPPOSITION_RULE}.
+   - ${VILLAIN_MOTIVE_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(

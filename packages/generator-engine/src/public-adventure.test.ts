@@ -16,9 +16,17 @@ import {
   resolveEntityType,
 } from "./campaign-generator-registry";
 import { ADVENTURE_GENRE_TABLES } from "./adventure/genres";
-import { forAdventureGenreTables } from "./public-adventure-constants";
+import {
+  NPC_MOTIVATIONS,
+  forAdventureGenreTables,
+} from "./public-adventure-constants";
 import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
-import { VILLAIN_OPPOSITION_RULE } from "./adventure/adventure-writing-rules";
+import {
+  VILLAIN_DRIVER_COUNT,
+  VILLAIN_MOTIVE_RULE,
+  VILLAIN_OPPOSITION_RULE,
+} from "./adventure/adventure-writing-rules";
+import { selectAdventureForPlay } from "./adventure-play-selection";
 
 function seededRng(seed = 1): () => number {
   let s = seed >>> 0;
@@ -961,6 +969,72 @@ describe("campaign context", () => {
   it("requires villain opposition in the one-pass system instruction (#6211)", () => {
     const prompt = buildAdventurePrompt({}, seededRng(5));
     expect(prompt.systemInstruction).toContain(VILLAIN_OPPOSITION_RULE);
+  });
+
+  it("offers three seeded villain drivers outside briefing and places optional villainMotive before opening/objective (#6217)", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    const again = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.villainDrivers).toHaveLength(VILLAIN_DRIVER_COUNT);
+    expect(new Set(prompt.villainDrivers).size).toBe(3);
+    for (const driver of prompt.villainDrivers ?? []) {
+      expect(NPC_MOTIVATIONS).toContain(driver);
+    }
+    expect(prompt.villainDrivers).toEqual(again.villainDrivers);
+    expect(prompt.skeleton).toEqual(again.skeleton);
+
+    expect(prompt.systemInstruction).toContain(VILLAIN_MOTIVE_RULE);
+    for (const driver of prompt.villainDrivers ?? []) {
+      expect(prompt.userMessage).toContain(driver);
+    }
+    expect(prompt.briefing).not.toContain("Candidate villain drivers");
+    expect(prompt.userMessage).toContain("GIVEN SITUATION");
+    expect(prompt.userMessage).toMatch(/wins/i);
+    expect(prompt.userMessage).toMatch(/greedy.*cruel.*monstrous/i);
+    expect(prompt.userMessage).toMatch(/flood.*beast.*machine/i);
+
+    const schemaPart = prompt.userMessage.split("Required JSON schema:")[1]!;
+    const throughlineIdx = schemaPart.indexOf('"throughline"');
+    const motiveIdx = schemaPart.indexOf('"villainMotive"');
+    const coldOpenIdx = schemaPart.indexOf('"coldOpen"');
+    const initialIdx = schemaPart.indexOf('"initialSituation"');
+    const objectiveIdx = schemaPart.indexOf('"primaryObjective"');
+    expect(throughlineIdx).toBeGreaterThan(-1);
+    expect(motiveIdx).toBeGreaterThan(throughlineIdx);
+    expect(motiveIdx).toBeLessThan(coldOpenIdx);
+    expect(motiveIdx).toBeLessThan(initialIdx);
+    expect(motiveIdx).toBeLessThan(objectiveIdx);
+    expect(schemaPart).toMatch(/"villainMotive":\s*"Optional \(GM-only\)/i);
+  });
+
+  it("accepts omitted or empty villainMotive and strips canary villainMotive from all outputs (#6217)", () => {
+    const omitted = parseAdventureResponseDetailed(VALID_AI_RESPONSE, {
+      genre: "Fantasy",
+    });
+    expect(omitted.rejected).toBe(false);
+    expect(omitted.output.aiFallback).toBeUndefined();
+
+    const emptyMotive = parseAdventureResponseDetailed(
+      JSON.stringify({ ...JSON.parse(VALID_AI_RESPONSE), villainMotive: "" }),
+      { genre: "Fantasy" },
+    );
+    expect(emptyMotive.rejected).toBe(false);
+
+    const canary = "CANARY_SECRET_MOTIVE_6217";
+    const withCanary = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        villainMotive: canary,
+      }),
+      { genre: "Fantasy" },
+    );
+    expect(withCanary.rejected).toBe(false);
+    const serialized = JSON.stringify(withCanary.output);
+    expect(serialized).not.toContain(canary);
+    expect(serialized).not.toContain("villainMotive");
+
+    const play = selectAdventureForPlay(withCanary.output);
+    expect(JSON.stringify(play.playerVisible)).not.toContain(canary);
+    expect(JSON.stringify(play.playerVisible)).not.toContain("villainMotive");
   });
 });
 

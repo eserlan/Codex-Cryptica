@@ -68,6 +68,8 @@ import {
   ADVENTURE_WRITING_RULES,
   COLD_OPEN_RULE,
   THREAT_DETAIL_RULE,
+  drawVillainDrivers,
+  villainDriversLine,
 } from "./adventure/adventure-writing-rules";
 import { ADVENTURE_CONTENT_RULES } from "./adventure/adventure-content-rules";
 import {
@@ -147,6 +149,8 @@ export interface AdventurePrompt {
    * to `parseAdventureResponseDetailed` so the reply is checked against it.
    */
   skeleton: Skeleton;
+  /** Candidate villain drivers drawn for Stage 1 and one-pass (#6217). */
+  villainDrivers?: string[];
 }
 
 /**
@@ -549,15 +553,18 @@ ${formatAdventureSeeds(
     adventure.keyLocations.length,
     rng,
   );
+  const villainDrivers = drawVillainDrivers(rng);
+  const driversLine = villainDriversLine(villainDrivers);
   const userMessage = `${briefing}${horizonDirective}
 
-${onePassStructureBlock(skeleton)}
+${onePassStructureBlock(skeleton)}${driversLine ? `\n\n${driversLine}` : ""}
 
 Required JSON schema:
 {
   "title": "Evocative, specific title for this adventure.",
   "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
   "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective. Write this before the fields below and keep them all consistent with it.",
+  "villainMotive": "Optional (GM-only): one sentence in the villain's own terms before writing coldOpen, initialSituation and primaryObjective (not necessarily sympathetic; greedy, cruel and monstrous remain valid), or empty/omitted for a flood, beast or machine.",
   "coldOpen": "2 sentences in-medias-res Cold Open putting the party in the middle of immediate tension (<= 550 chars combined with initialSituation): ${COLD_OPEN_RULE}.",
   "initialSituation": "1-2 sentences establishing who set events in motion, why action is urgent now, and the party's stake.",
   "primaryObjective": "One clear objective with explicit success conditions and the pressure/deadline that makes inaction costly (<= 550 chars).",
@@ -611,6 +618,7 @@ Required JSON schema:
     briefing,
     resolved: adventure,
     skeleton,
+    villainDrivers,
   };
 }
 
