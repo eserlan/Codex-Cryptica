@@ -2873,6 +2873,8 @@ describe("staged adventure generation", () => {
           }),
           // One dilemma, as the cast check asks for.
           ...(i > 0 ? { dilemma: "" } : {}),
+          // The objective recovers something, so whoever holds it is marked (#6121).
+          holdsTarget: true,
           slot,
         })),
       };
