@@ -70,7 +70,11 @@
       placeholder: "e.g. tavern, interior",
     },
     { key: "mood", label: "Mood cues", placeholder: "e.g. ominous" },
-    { key: "time", label: "Time cues", placeholder: "e.g. night" },
+    {
+      key: "time",
+      label: "Time / lighting / weather",
+      placeholder: "e.g. night, candlelit, rain",
+    },
     { key: "excludes", label: "Excludes", placeholder: "e.g. modern-gear" },
   ];
 </script>

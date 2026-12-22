@@ -293,7 +293,7 @@
         />
       </label>
       <label class="flex flex-col gap-1">
-        <span>Time cues</span>
+        <span>Time / lighting / weather</span>
         <input
           bind:value={timeInput}
           class="rounded border border-theme-text bg-theme-bg px-2 py-1 font-mono text-theme-text"

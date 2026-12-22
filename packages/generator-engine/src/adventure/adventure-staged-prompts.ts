@@ -175,7 +175,7 @@ export function castMessage(
 - ${NO_TRAVEL_TIMES_RULE}.
 - Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "". This is the dilemma's one full statement; later sections only name it.
 - Pronouns: give every NPC "pronouns" (for example "she/her", "he/him" or "they/them"; a faction is "they/them"). ${PRONOUN_RULE}.
-- Visual Cues: each location's "visualCues" describe only what the place looks like (terrain, architecture, light, weather) using 1–2 word lowercase kebab-case cues (no poetic phrases or sentences) and never name a person or place.`,
+- Visual Cues: each location's "visualCues" use 1–2 word lowercase kebab-case cues (no poetic phrases, sentences, or non-visual plot/status words like hidden, secret, forbidden, or cursed) and never name a person or place; keep primary, setting, and time cues to strictly visible physical traits (place type, terrain, architecture, light, weather) while using mood for atmosphere or tone.`,
     `{
   "keyLocations": [
     {
@@ -189,7 +189,7 @@ export function castMessage(
       "hazard": "Interactive set-piece or environmental hazard.",
       "leverage": "",
       "dilemma": "",
-      "visualCues": { "primary": ["1–2 short, reusable 1–2 word lowercase kebab-case cues for the kind of place (e.g. tavern, lighthouse, stone-bridge, mountain-pass; no synonym stacking and no one-off poetic phrases)"], "setting": ["environment, terrain, or architecture cues when relevant (e.g. interior, exterior, cliffside, harbour, forest, ruin)"], "mood": ["atmosphere or tone cues when relevant (e.g. ominous, quiet, tense, eerie)"], "time": ["canonical single-token time, lighting, or weather cues when relevant (e.g. night, dusk, candlelit, lanternlit, rain, fog, overcast) — omit empty categories, hyphenate two-word cues, must agree with the description, no names"] }
+      "visualCues": { "primary": ["1–2 short, reusable 1–2 word lowercase kebab-case cues for the kind of place (e.g. tavern, lighthouse, stone-bridge, mountain-pass; no synonym stacking and no one-off poetic phrases)"], "setting": ["strictly visible environment, terrain, or architectural traits when relevant (e.g. interior, exterior, underground, cramped, industrial, cliffside, harbour, forest, ruin; avoid non-visual plot/status words like hidden, secret, forbidden, cursed)"], "mood": ["atmosphere or tone cues when relevant (e.g. ominous, quiet, tense, eerie)"], "time": ["canonical single-token time, lighting, or weather cues when relevant (e.g. night, dusk, candlelit, lanternlit, rain, fog, overcast) — omit empty categories, hyphenate two-word cues, must agree with the description, no names"] }
     }
   ],
   "npcs": [
