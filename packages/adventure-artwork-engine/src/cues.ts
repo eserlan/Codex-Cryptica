@@ -169,11 +169,11 @@ export function normalizeArtworkCue(
       ? undefined
       : target;
   }
-  if (/\s/.test(collapsed)) return undefined;
-  if (!isArtworkCue(collapsed) || NON_CUE_META_LABELS.has(collapsed)) {
+  const slug = collapsed.replace(/ /g, "-");
+  if (!isArtworkCue(slug) || NON_CUE_META_LABELS.has(slug)) {
     return undefined;
   }
-  return collapsed;
+  return slug;
 }
 
 /** Strict static-lexicon normalization for noisy prose, names, and untrusted UI labels. */
