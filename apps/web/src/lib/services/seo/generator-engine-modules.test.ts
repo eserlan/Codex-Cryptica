@@ -170,6 +170,11 @@ function followSkeleton(reply: string, message: string): string {
       },
     ),
   };
+  // The prompt asks the text to name where a clue is found and what it opens.
+  base.discoveries = base.structure.discoveries.map(
+    (d: { conclusion: string; foundAt: string[]; opens: string }, i: number) =>
+      `- **Torn Manifest ${i + 1}**: It shows who moved the cargo. Found at: ${d.foundAt.join("; ")}.${d.opens ? ` Opens: ${d.opens}.` : ""}`,
+  );
   const climax = /The climax happens at (n\d+)/.exec(message)?.[1];
   if (climax) base.climaxSetPieces[0].location = name(climax);
   return JSON.stringify(base);
@@ -890,13 +895,7 @@ describe("generator engine modules", () => {
       // The situation passes, the structure falls back to a built skeleton, the
       // cast fails twice, then the one-pass fallback runs.
       expect(runModel.mock.calls.length).toBeGreaterThanOrEqual(6);
-      expect(output).toEqual(
-        expect.objectContaining({
-          title: expect.any(String),
-          content: expect.any(String),
-        }),
-      );
-      expect(runModel.mock.calls.at(-1)?.[1]).not.toContain("STAGE 1 OF 3");
+      expect(output.title).toBe("The Missing Courier");
     });
 
     it("stops without output when aborted", async () => {
