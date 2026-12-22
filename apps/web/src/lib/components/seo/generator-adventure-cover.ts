@@ -1,4 +1,7 @@
-import { sanitizePublicGeneratorCues } from "@codex/adventure-artwork-engine";
+import {
+  normalizeArtworkCue,
+  sanitizePublicGeneratorCues,
+} from "@codex/adventure-artwork-engine";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type { ValidSlug } from "./generator-slugs";
 
@@ -15,11 +18,17 @@ export const ADVENTURE_COVER_SLUGS: ReadonlySet<string> = new Set<ValidSlug>([
 const MAX_COVER_CUES = 5;
 const MAX_COVER_CUE_CHARS = 60;
 const MAX_CAST_NAMES = 48;
+const MAX_GROUPED_PRIMARY_CUES = 2;
+const MAX_GROUPED_CATEGORY_CUES = 4;
+const GROUP_CATEGORY_LIMIT = 16;
 
 export interface AdventureCoverSubject {
   type: "location";
   cues: string[];
   demographicCues: [];
+  settingCues?: string[];
+  moodCues?: string[];
+  timeCues?: string[];
 }
 
 function stringsFrom(value: unknown, limit: number, maxChars: number) {
@@ -55,18 +64,79 @@ export function adventureUserText(form: unknown): string[] {
   );
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function projectGroupedCoverSubjects(
+  groups: Record<string, unknown>,
+  output: GeneratorOutput,
+  userText: readonly string[],
+): AdventureCoverSubject[] {
+  const blockedNames = [output.coverLocation, ...castNames(output)];
+  const generatedText = [
+    output.title,
+    output.summary,
+    output.content,
+    output.lore,
+  ];
+  const seen = new Set<string>();
+
+  const scrubGroup = (raw: unknown, max: number): string[] => {
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+    const scrubbed = sanitizePublicGeneratorCues({
+      type: "location",
+      visualCues: raw,
+      allowSpaceToKebab: true,
+      title: output.title,
+      blockedNames,
+      generatedText,
+      userText,
+      limit: GROUP_CATEGORY_LIMIT,
+    })
+      .filter((cue) => normalizeArtworkCue(cue) !== undefined && !seen.has(cue))
+      .slice(0, max);
+    for (const cue of scrubbed) seen.add(cue);
+    return scrubbed;
+  };
+
+  const primary = scrubGroup(groups.primary, MAX_GROUPED_PRIMARY_CUES);
+  if (primary.length === 0) return [];
+  const settingCues = scrubGroup(groups.setting, MAX_GROUPED_CATEGORY_CUES);
+  const moodCues = scrubGroup(groups.mood, MAX_GROUPED_CATEGORY_CUES);
+  const timeCues = scrubGroup(groups.time, MAX_GROUPED_CATEGORY_CUES);
+
+  return [
+    {
+      type: "location",
+      cues: primary,
+      demographicCues: [],
+      ...(settingCues.length > 0 ? { settingCues } : {}),
+      ...(moodCues.length > 0 ? { moodCues } : {}),
+      ...(timeCues.length > 0 ? { timeCues } : {}),
+    },
+  ];
+}
+
 /**
  * Projects an adventure result to at most one location subject for the image
- * signal. Cover phrases are sent whole as kebab-case cues, like other
- * generators' visual cues, so imagery the library lacks can be reported
- * (#6072 follow-up). Any phrase containing the title, cover location, a cast
- * name, a capitalised prose name or the user's typed text is dropped. An
- * output without usable cues yields no subject.
+ * signal. When `output.visualCueGroups` is present, forwards scrubbed grouped
+ * cues (`cues`, `settingCues`, `moodCues`, `timeCues`); otherwise falls back
+ * to flat `output.visualCues` (#6072). Any phrase containing the title, cover
+ * location, a cast name, a capitalised prose name or the user's typed text is
+ * dropped. An output without usable primary cues yields no subject.
  */
 export function projectAdventureCoverSubjects(
   output: GeneratorOutput,
   userText: readonly string[],
 ): AdventureCoverSubject[] {
+  if (isPlainRecord(output.visualCueGroups)) {
+    return projectGroupedCoverSubjects(
+      output.visualCueGroups,
+      output,
+      userText,
+    );
+  }
   const phrases = stringsFrom(
     output.visualCues,
     MAX_COVER_CUES,

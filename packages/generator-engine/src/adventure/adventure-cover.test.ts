@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   adventureCoverFields,
+  coverCueGroups,
   coverCues,
   pickCoverLocation,
 } from "./adventure-cover";
@@ -144,6 +145,105 @@ describe("coverCues", () => {
   });
 });
 
+describe("coverCueGroups", () => {
+  const blocked = ["Weir Mill", "Oren Pell", "The Ferry Folk"];
+  const groups = (visualCues: unknown, names = blocked) =>
+    coverCueGroups({ name: "Weir Mill", visualCues }, names);
+
+  it("sorts primary/setting/mood/time and ignores demographics/features", () => {
+    expect(
+      groups({
+        primary: ["mill", "waterwheel"],
+        demographics: ["female"],
+        features: ["mossy"],
+        setting: ["riverbank", "wooden-bridge"],
+        mood: ["tense", "eerie"],
+        time: ["fog", "dusk"],
+      }),
+    ).toEqual({
+      primary: ["mill", "waterwheel"],
+      setting: ["riverbank", "wooden-bridge"],
+      mood: ["tense", "eerie"],
+      time: ["fog", "dusk"],
+    });
+  });
+
+  it("drops 3+ word one-off phrases, >24 char strings, digits, apostrophes, and invalid tokens", () => {
+    expect(
+      groups({
+        primary: [
+          "black fire staining low clouds",
+          "Oren's mill",
+          "sector-7",
+          "a".repeat(25),
+          "stone tower",
+        ],
+        setting: ["too many words here", "cliffside"],
+        mood: ["123", "ominous"],
+        time: ["at the stroke of midnight", "night"],
+      }),
+    ).toEqual({
+      primary: ["stone-tower"],
+      setting: ["cliffside"],
+      mood: ["ominous"],
+      time: ["night"],
+    });
+  });
+
+  it("filters blocked names (including hyphenated cues matching spaced names) before capping", () => {
+    expect(
+      groups({
+        primary: [
+          "weir-mill",
+          "oren-pell",
+          "stone-bridge",
+          "watchtower",
+          "keep",
+        ],
+        setting: [
+          "ferry-folk",
+          "riverbank",
+          "culvert",
+          "sluice-gate",
+          "canal",
+          "dock",
+        ],
+      }),
+    ).toEqual({
+      primary: ["stone-bridge", "watchtower"],
+      setting: ["riverbank", "culvert", "sluice-gate", "canal"],
+    });
+  });
+
+  it("deduplicates across groups in priority order (primary -> setting -> mood -> time)", () => {
+    expect(
+      groups({
+        primary: ["lighthouse", "fog"],
+        setting: ["fog", "cliffside", "sea"],
+        mood: ["fog", "cliffside", "ominous"],
+        time: ["fog", "ominous", "dusk"],
+      }),
+    ).toEqual({
+      primary: ["lighthouse", "fog"],
+      setting: ["cliffside", "sea"],
+      mood: ["ominous"],
+      time: ["dusk"],
+    });
+  });
+
+  it("omits empty categories and returns undefined when nothing survives or input is flat", () => {
+    expect(
+      groups({
+        primary: ["weir-mill"],
+        setting: ["oren-pell"],
+        features: ["scarred"],
+      }),
+    ).toBeUndefined();
+    expect(groups(["mill", "fog"])).toBeUndefined();
+    expect(coverCueGroups(undefined, blocked)).toBeUndefined();
+  });
+});
+
 describe("adventureCoverFields", () => {
   const cast = {
     keyLocations: [
@@ -185,5 +285,71 @@ describe("adventureCoverFields", () => {
 
   it("returns nothing without locations", () => {
     expect(adventureCoverFields({}, climax("Weir Mill"))).toEqual({});
+  });
+
+  it("emits visualCueGroups and flattened visualCues for grouped location cues", () => {
+    const groupedCast = {
+      keyLocations: [
+        place("Weir Mill", {
+          visualCues: {
+            primary: ["weir-mill", "watermill", "stone-bridge", "keep"],
+            demographics: ["adult"],
+            features: ["mossy"],
+            setting: [
+              "oren-pell",
+              "riverbank",
+              "sluice-gate",
+              "wooden-dock",
+              "canal",
+              "millpond",
+            ],
+            mood: ["tense", "weir-mill"],
+            time: ["fog", "dusk", "tense"],
+          },
+        }),
+      ],
+      npcs: [{ name: "Oren Pell" }],
+    };
+
+    expect(adventureCoverFields(groupedCast, climax("Weir Mill"))).toEqual({
+      coverLocation: "Weir Mill",
+      visualCueGroups: {
+        primary: ["watermill", "stone-bridge"],
+        setting: ["riverbank", "sluice-gate", "wooden-dock", "canal"],
+        mood: ["tense"],
+        time: ["fog", "dusk"],
+      },
+      visualCues: [
+        "watermill",
+        "stone-bridge",
+        "riverbank",
+        "sluice-gate",
+        "wooden-dock",
+        "canal",
+        "tense",
+        "fog",
+        "dusk",
+      ],
+    });
+  });
+
+  it("omits both visualCueGroups and visualCues when grouped cues are all blocked or empty", () => {
+    expect(
+      adventureCoverFields(
+        {
+          keyLocations: [
+            place("Weir Mill", {
+              visualCues: {
+                primary: ["weir-mill"],
+                setting: ["oren-pell"],
+                features: ["mossy"],
+              },
+            }),
+          ],
+          npcs: [{ name: "Oren Pell" }],
+        },
+        climax("Weir Mill"),
+      ),
+    ).toEqual({ coverLocation: "Weir Mill" });
   });
 });
