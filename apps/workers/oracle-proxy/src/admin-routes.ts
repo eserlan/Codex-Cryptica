@@ -36,6 +36,10 @@ import {
   handleAdminShareModerate,
   handleAdminSharesList,
 } from "./admin-shares";
+import {
+  handleAdminRuntimeConfigRead,
+  handleAdminRuntimeConfigUpdate,
+} from "./admin-runtime-config";
 import { json } from "./cloud-backup-http";
 import type { CloudBackupEnv } from "./cloud-backup-storage";
 
@@ -65,6 +69,8 @@ import type { CloudBackupEnv } from "./cloud-backup-storage";
  *   GET    /api/admin/shares
  *   PATCH  /api/admin/shares/{shareId}
  *   DELETE /api/admin/shares/{shareId}
+ *   GET    /api/admin/config
+ *   PUT    /api/admin/config/{env}/{kind}/{name}
  *
  * The token is checked before the path is matched, so a wrong token and an
  * unknown path give the same 404.
@@ -257,6 +263,25 @@ function routeShares(
   return notFound(request);
 }
 
+function routeConfig(
+  request: Request,
+  env: AdminArtworkEnv,
+  envName: string | undefined,
+  rest: readonly string[],
+) {
+  if (envName === undefined) {
+    return byMethod(request, {
+      GET: () => handleAdminRuntimeConfigRead(request, env),
+    });
+  }
+  const [kind, name, ...extra] = rest;
+  if (!kind || !name || extra.length > 0) return notFound(request);
+  return byMethod(request, {
+    PUT: () =>
+      handleAdminRuntimeConfigUpdate(request, env, { envName, kind, name }),
+  });
+}
+
 function isValidSectionId(section: string | undefined, id: string): boolean {
   if (section === "shares") {
     return id.length <= MAX_SHARE_ID_LENGTH && SHARE_ID_PATTERN.test(id);
@@ -297,6 +322,12 @@ const SECTION_ROUTES = {
     id: string | undefined,
     rest: readonly string[],
   ) => routeShares(request, env, id, rest),
+  config: (
+    request: Request,
+    env: AdminArtworkEnv,
+    id: string | undefined,
+    rest: readonly string[],
+  ) => routeConfig(request, env, id, rest),
 } as const;
 
 async function dispatchAdminRoute(

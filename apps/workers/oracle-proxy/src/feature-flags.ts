@@ -3,6 +3,15 @@ import type { Env } from "./env";
 
 export interface KVNamespaceLike {
   get(key: string): Promise<string | null>;
+  /** Used by the operator console only, so read-only callers can omit them. */
+  getWithMetadata?(
+    key: string,
+  ): Promise<{ value: string | null; metadata: unknown }>;
+  put?(
+    key: string,
+    value: string,
+    options?: { metadata?: Record<string, string> },
+  ): Promise<void>;
 }
 
 export const DEFAULT_FEATURE_FLAGS = {

@@ -17,13 +17,12 @@ import {
   type ParsedFeedbackReport,
 } from "feedback-engine";
 import { getCorsHeaders, isOriginAllowed, type CorsEnv } from "./cors";
+import { resolveFlagEnvironment, type KVNamespaceLike } from "./feature-flags";
 import { hmacHex } from "./hmac";
 import { releaseQuota, reserveQuota } from "./r2-quota";
+import { readRuntimeVariables } from "./runtime-variables";
 import { readJson } from "./template-directory-shared";
 
-/** Reports one source may send per hour and per day (FR-016). */
-const HOURLY_REPORT_LIMIT = 5;
-const DAILY_REPORT_LIMIT = 20;
 const GITHUB_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 export interface RateLimiterLike {
@@ -36,6 +35,7 @@ export interface FeedbackEnv extends CorsEnv {
   FEEDBACK_GITHUB_REPO?: string;
   FEEDBACK_HASH_KEY?: string;
   FEEDBACK_RATE_LIMITER?: RateLimiterLike;
+  FEATURE_FLAGS?: KVNamespaceLike;
 }
 
 export interface FeedbackDeps {
@@ -331,16 +331,19 @@ async function reserveQuotas(
   kind: FeedbackKind,
 ): Promise<Response | null> {
   const { bucket } = config;
+  // Reports one source may send per hour and per day (FR-016).
+  const { feedbackHourlyLimit, feedbackDailyLimit } =
+    await readRuntimeVariables(ctx.env, resolveFlagEnvironment(ctx.request));
   let hourReserved = false;
   try {
     if (
-      (await reserveQuota(bucket, keys.hour, HOURLY_REPORT_LIMIT)) === "full"
+      (await reserveQuota(bucket, keys.hour, feedbackHourlyLimit)) === "full"
     ) {
       await deleteMarker(bucket, markerKey);
       return limited(ctx, kind, "3600");
     }
     hourReserved = true;
-    if ((await reserveQuota(bucket, keys.day, DAILY_REPORT_LIMIT)) === "full") {
+    if ((await reserveQuota(bucket, keys.day, feedbackDailyLimit)) === "full") {
       await releaseQuota(bucket, keys.hour);
       hourReserved = false;
       await deleteMarker(bucket, markerKey);

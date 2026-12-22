@@ -47,6 +47,8 @@
     "share.hide": "Hidden share",
     "share.feature": "Featured share",
     "share.unfeature": "Unfeatured share",
+    "config.flag": "Changed flag",
+    "config.variable": "Changed variable",
   };
 
   async function load(next: string | null) {
@@ -92,6 +94,9 @@
           </td>
           <td class="px-2 py-1 text-theme-text">
             {entry.reason ?? ""}
+            {#if entry.change}<span data-testid="audit-change"
+                >{entry.change.from} → {entry.change.to}</span
+              >{/if}
             {#if entry.actor}<span data-testid="audit-actor"
                 >by {entry.actor}</span
               >{/if}

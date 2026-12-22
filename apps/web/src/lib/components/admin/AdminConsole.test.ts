@@ -429,6 +429,14 @@ describe("admin console: reports and log", () => {
           target: { kind: "artwork", id: "alias:warrior" },
           actor: "Mira",
         },
+        {
+          schemaVersion: 1,
+          id: "4",
+          at,
+          action: "config.flag",
+          target: { kind: "config", id: "prod/adventureArtwork" },
+          change: { from: "false", to: "true" },
+        },
       ],
       cursor: null,
     });
@@ -443,6 +451,11 @@ describe("admin console: reports and log", () => {
     );
     expect(within(rows[1]).queryByTestId("audit-actor")).toBeNull();
     expect(rows[2].textContent).toContain("Updated artwork cue alias");
+    expect(within(rows[2]).queryByTestId("audit-change")).toBeNull();
+    expect(rows[3].textContent).toContain("Changed flag");
+    expect(within(rows[3]).getByTestId("audit-change").textContent).toBe(
+      "false → true",
+    );
   });
 
   const report: AdminReport = {
