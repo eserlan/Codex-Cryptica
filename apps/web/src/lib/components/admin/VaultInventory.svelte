@@ -14,6 +14,7 @@
   import BackupDetailPanel from "./BackupDetailPanel.svelte";
   import PublishedWorldPanel from "./PublishedWorldPanel.svelte";
   import ReportsInbox from "./ReportsInbox.svelte";
+  import RuntimeConfigView from "./RuntimeConfigView.svelte";
   import SharedResultsView from "./SharedResultsView.svelte";
   import VaultInventoryTable from "./VaultInventoryTable.svelte";
   import {
@@ -25,6 +26,7 @@
   import { ArtworkCatalogueService } from "#lib/services/admin/artwork-catalogue.js";
   import { ArtworkGapsService } from "#lib/services/admin/artwork-gaps.js";
   import { ArtworkStudioService } from "#lib/services/admin/artwork-studio.js";
+  import { RuntimeConfigService } from "#lib/services/admin/runtime-config.js";
   import {
     VaultInventoryError,
     VaultInventoryService,
@@ -42,6 +44,7 @@
     catalogueService = new ArtworkCatalogueService(),
     studioService = new ArtworkStudioService(),
     aliasesService = new ArtworkAliasesService(),
+    configService = new RuntimeConfigService(),
   }: {
     service?: VaultInventoryService;
     consoleService?: AdminConsoleService;
@@ -50,9 +53,16 @@
     catalogueService?: ArtworkCatalogueService;
     studioService?: ArtworkStudioService;
     aliasesService?: ArtworkAliasesService;
+    configService?: RuntimeConfigService;
   } = $props();
 
-  type Tab = VaultInventoryKind | "shares" | "reports" | "artwork" | "log";
+  type Tab =
+    | VaultInventoryKind
+    | "shares"
+    | "reports"
+    | "artwork"
+    | "flags"
+    | "log";
 
   const tabs: { id: Tab; label: string; icon: string }[] = [
     {
@@ -68,6 +78,7 @@
     },
     { id: "reports", label: "Reports", icon: "icon-[lucide--flag]" },
     { id: "artwork", label: "Artwork", icon: "icon-[lucide--image]" },
+    { id: "flags", label: "Flags", icon: "icon-[lucide--toggle-right]" },
     { id: "log", label: "Log", icon: "icon-[lucide--scroll-text]" },
   ];
 
@@ -85,8 +96,7 @@
   let panelBusy = $state(false);
   let notice = $state("");
 
-  const LEAVE_NOTICE =
-    "Finish the pending backup action before leaving this page.";
+  const LEAVE_NOTICE = "Finish the pending action before leaving this page.";
 
   beforeNavigate((navigation) => {
     if (!panelBusy) return;
@@ -306,6 +316,12 @@
       {studioService}
       {aliasesService}
       token={activeToken}
+    />
+  {:else if loaded && activeTab === "flags"}
+    <RuntimeConfigView
+      service={configService}
+      token={activeToken}
+      onbusychange={setPanelBusy}
     />
   {:else if loaded && activeTab === "log"}
     <AdminAuditLog service={consoleService} token={activeToken} />
