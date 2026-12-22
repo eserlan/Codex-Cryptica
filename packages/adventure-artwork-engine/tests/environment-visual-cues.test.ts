@@ -5,7 +5,10 @@ import {
   normalizeKnownArtworkCue,
 } from "../src/cues";
 import { projectEnvironmentVisualCues } from "../src/environment-visual-cues";
-import { partitionVisualCues } from "../src/visual-cues";
+import {
+  currentVisualContextCues,
+  partitionVisualCues,
+} from "../src/visual-cues";
 import { matchArtwork } from "../src/matching";
 import { seedArtwork } from "../src/catalogue/seed";
 
@@ -179,6 +182,41 @@ describe("committed environment cues", () => {
     ]);
     expect(partitioned.primaryCues).toEqual(["stone-bridge"]);
     expect(partitioned.settingCues).toEqual(["interior", "exterior"]);
+  });
+
+  it("merges active situation and location cues in currentVisualContextCues while preserving clears", () => {
+    expect(
+      currentVisualContextCues("p1", {
+        location: { placeId: "p1", cues: ["night", "stone bridge"] },
+        situation: { placeId: "p1", cues: ["mist", "stone-bridge"] },
+      }),
+    ).toEqual(["mist", "stone-bridge", "night"]);
+
+    expect(
+      currentVisualContextCues("p1", {
+        location: { placeId: "p1", cues: ["night"] },
+        situation: { placeId: "p1", cues: [] },
+      }),
+    ).toEqual([]);
+
+    expect(
+      currentVisualContextCues("p1", {
+        location: { placeId: "p1", cues: ["dusk"] },
+        situation: { placeId: "other", cues: ["storm"] },
+      }),
+    ).toEqual(["dusk"]);
+
+    const capped = currentVisualContextCues("p1", {
+      location: {
+        placeId: "p1",
+        cues: Array.from({ length: 10 }, (_, i) => `loc-${i}`),
+      },
+      situation: {
+        placeId: "p1",
+        cues: Array.from({ length: 12 }, (_, i) => `sit-${i}`),
+      },
+    });
+    expect(capped).toHaveLength(MAX_VISUAL_CUES);
   });
 });
 
