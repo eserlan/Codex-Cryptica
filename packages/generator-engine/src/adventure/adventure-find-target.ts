@@ -21,6 +21,15 @@ const FOUND = new RegExp(
   `\\b(?:${FIND_VERBS})\\b(.*?)(?=[.,;:]|\\b(?:and|then|to|before|so)\\b|$)`,
   "gi",
 );
+/** A find verb in either case, so what follows it can be matched as lowercase. */
+const FIND_VERB_CASED = FIND_VERBS.split("|")
+  .map((v) => `[${v[0]!.toUpperCase()}${v[0]}]${v.slice(1)}`)
+  .join("|");
+/** Further verbs sharing the find verb's object: "locate, free and protect X". */
+const SHARED_VERBS = new RegExp(
+  `\\b(${FIND_VERB_CASED})(?:(?:\\s*,)?\\s+(?:and\\s+then|and|then)\\s+\\p{Ll}+(?:\\s+(?:back|down|out|up|over|home)\\b)?|\\s*,\\s*\\p{Ll}+)+`,
+  "gu",
+);
 
 export function objectiveNeedsFind(
   situation: Record<string, unknown>,
@@ -34,7 +43,11 @@ export function objectiveFinds(
   name: string,
 ): boolean {
   const words = name.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w));
-  return [...text(situation.primaryObjective).matchAll(FOUND)].some((m) => {
+  const objective = text(situation.primaryObjective).replace(
+    SHARED_VERBS,
+    "$1",
+  );
+  return [...objective.matchAll(FOUND)].some((m) => {
     const target = new Set<string>(m[1]!.match(/[\p{L}\p{N}-]+/gu));
     return words.some((w) => target.has(w));
   });

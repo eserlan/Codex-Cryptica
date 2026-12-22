@@ -8,7 +8,7 @@
 
 import { asArray, asRecord } from "../llm-response-utils";
 import {
-  sameName,
+  findNamed,
   trimmedText as text,
   trimmedTexts as texts,
 } from "../adventure-name";
@@ -31,7 +31,7 @@ export function resolveGraphNodeRef(
   const lower = trimmed.toLowerCase();
   return (
     nodes.find((n) => n.id === trimmed || n.id.toLowerCase() === lower) ??
-    nodes.find((n) => sameName(n.title, trimmed))
+    findNamed(nodes, trimmed, (n) => n.title)
   );
 }
 

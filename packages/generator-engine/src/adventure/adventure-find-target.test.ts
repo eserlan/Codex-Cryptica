@@ -73,6 +73,33 @@ describe("objectiveFinds", () => {
     expect(finds("Persuade Mira Sen.", "Mira Sen")).toBe(false);
     expect(objectiveFinds({}, "Mira Sen")).toBe(false);
   });
+
+  it("is true when coordinated verbs share the person", () => {
+    for (const objective of [
+      "Find and persuade Imani Rusk to testify.",
+      "Locate, free and protect Imani Rusk.",
+      "Find, then persuade Imani Rusk.",
+      "Track down, and then bring back Imani Rusk.",
+    ]) {
+      expect([objective, finds(objective, "Imani Rusk")]).toEqual([
+        objective,
+        true,
+      ]);
+    }
+  });
+
+  it("is false for a person who is only persuaded", () => {
+    for (const objective of [
+      "Find the ledger and persuade Imani Rusk.",
+      "Find and burn the ledger, then persuade Imani Rusk.",
+      "Persuade and protect Imani Rusk.",
+    ]) {
+      expect([objective, finds(objective, "Imani Rusk")]).toEqual([
+        objective,
+        false,
+      ]);
+    }
+  });
 });
 
 describe("ensureFindBeat", () => {

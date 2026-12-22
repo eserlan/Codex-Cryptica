@@ -595,8 +595,12 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
 
     // Inline Edit & Save with expectedRevision
     await fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByLabelText("Time cues")).toBeNull();
     await fireEvent.input(screen.getByLabelText("Alt text"), {
       target: { value: "Veteran watch captain portrait." },
+    });
+    await fireEvent.input(screen.getByLabelText("Time / lighting / weather"), {
+      target: { value: "night, lanternlit" },
     });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.queryByRole("alert")?.textContent).toBeUndefined();
@@ -606,6 +610,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
         expect.objectContaining({
           id: "npc-fantasy-guard-01",
           alt: "Veteran watch captain portrait.",
+          timeCues: ["night", "lanternlit"],
         }),
         { reviewer: "Mira", expectedRevision: 2 },
       );
@@ -1426,9 +1431,12 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     expect((screen.getByLabelText("Mood cues") as HTMLInputElement).value).toBe(
       "neon-lit, tense, ominous, quiet",
     );
-    expect((screen.getByLabelText("Time cues") as HTMLInputElement).value).toBe(
-      "night, rain, foggy, midnight",
-    );
+    expect(screen.queryByLabelText("Time cues")).toBeNull();
+    const timeInput = screen.getByLabelText(
+      "Time / lighting / weather",
+    ) as HTMLInputElement;
+    expect(timeInput.value).toBe("night, rain, foggy, midnight");
+    expect(timeInput.placeholder).toBe("e.g. night, candlelit, rain");
     expect(screen.getByRole("alert").textContent).toContain(
       "Too many cues (34/24 max)",
     );
