@@ -3,9 +3,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { selectIllustration } from "@codex/adventure-artwork-engine";
-import { validateOpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
+import {
+  ArtworkGapReportSchema,
+  validateOpenCatalogueAsset,
+} from "@codex/adventure-artwork-engine/gaps-contract";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { ArtworkCatalogueLoader } from "#lib/services/adventure/artwork/artwork-catalogue-loader";
 import {
@@ -29,6 +32,8 @@ import {
   nextFreeId,
   suggestedAlt,
 } from "#lib/services/admin/artwork-studio";
+import { cueInputsFromSeed } from "#lib/services/admin/artwork-studio-flow";
+import { adventureCoverFields } from "generator-engine/adventure/adventure-cover";
 import worker from "../../../../../workers/oracle-proxy/src/index";
 import type { Env } from "../../../../../workers/oracle-proxy/src/env";
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
@@ -840,87 +845,276 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
     }
   });
 
-  it("keeps staged adventure cover cues local until telemetry consent exists (#6072)", async () => {
-    const forms = {
-      adventure: { genre: "Sci-Fi", seed: "", campaignContext: "" },
-    } as never;
-    const staged = {
-      title: "The Drowned Lantern",
-      summary: "Smugglers hide a relic under the harbour.",
-      content:
-        "## Overview\nCaptain Orsa Pell runs the quays at Saltmere Docks.",
-      lore: "Only Pell knows.",
-      labels: ["adventure"],
-      status: "draft",
-      coverLocation: "Saltmere Docks",
-      visualCues: [
-        "fog-bound harbour quays",
-        "glowing magma cleft",
-        "Pell's moonlit ruins",
-        "Saltmere docks",
-      ],
-      adventureScenario: {
-        locations: [{ name: "Saltmere Docks" }],
-        npcs: [{ name: "Orsa Pell" }],
-      },
-    } as unknown as GeneratorOutput;
+  it("sends one name-free location signal for a staged adventure cover: capture -> reporter payload -> ArtworkGapReportSchema -> D1 (#6072)", async () => {
+    const { sqlite, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const catalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+      const forms = {
+        adventure: { genre: "Sci-Fi", seed: "", campaignContext: "" },
+      } as never;
+      const staged = {
+        title: "The Drowned Lantern",
+        summary: "Smugglers hide a relic under the harbour.",
+        content:
+          "## Overview\nCaptain Orsa Pell runs the quays at Saltmere Docks.",
+        lore: "Only Pell knows.",
+        labels: ["adventure"],
+        status: "draft",
+        coverLocation: "Saltmere Docks",
+        visualCues: [
+          "fog-bound harbour quays",
+          "glowing magma cleft",
+          "Pell's moonlit ruins",
+          "Saltmere docks",
+        ],
+        adventureScenario: {
+          locations: [{ name: "Saltmere Docks" }],
+          npcs: [{ name: "Orsa Pell" }],
+        },
+      } as unknown as GeneratorOutput;
 
-    const batch = captureGenerator("adventure-generator", forms, "Sci-Fi")!(
-      staged,
-    )!;
-    expect(batch.subjects).toHaveLength(1);
-    expect(batch.subjects[0]?.type).toBe("location");
+      const batch = captureGenerator("adventure-generator", forms, "Sci-Fi")!(
+        staged,
+      )!;
+      expect(batch.subjects).toHaveLength(1);
+      expect(batch.subjects[0]?.type).toBe("location");
 
-    const post = vi.fn(async () => new Response(null, { status: 204 }));
-    const reporter = new GeneratorArtworkReporter({
-      enabled: async () => true,
-      catalogue: async () => [],
-      url: () => "https://proxy.test",
-      wait: async () => {},
-      post,
-    });
-    await reporter.report({}, batch, new AbortController().signal);
-    expect(post).not.toHaveBeenCalled();
+      const bodies: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => catalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          bodies.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBeLessThan(300);
+          return res;
+        },
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+
+      expect(bodies).toHaveLength(1);
+      const report = ArtworkGapReportSchema.parse(bodies[0]);
+      expect(report.type).toBe("location");
+      expect(report.genre).toBe("science-fiction");
+      const sent = JSON.stringify(report).toLowerCase();
+      for (const name of ["pell", "orsa", "saltmere", "drowned", "lantern"]) {
+        expect(sent).not.toContain(name);
+      }
+      expect([
+        ...report.requestedCues,
+        ...(report.settingCues ?? []),
+        ...(report.moodCues ?? []),
+        ...(report.timeCues ?? []),
+      ]).toEqual(
+        // Words the library does not know yet still reach the gap log.
+        expect.arrayContaining([
+          "fog-bound-harbour-quays",
+          "glowing-magma-cleft",
+        ]),
+      );
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=location",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      const gaps = (await gapsRes.json()) as {
+        items: Array<{ type: string; genre: string; requestedCues: string[] }>;
+      };
+      expect(gaps.items).toHaveLength(1);
+      expect(gaps.items[0]).toMatchObject({
+        type: "location",
+        genre: "science-fiction",
+      });
+      expect(gaps.items[0]!.requestedCues).toEqual(report.requestedCues);
+    } finally {
+      sqlite.close();
+    }
   });
 
-  it("keeps grouped adventure cover cues local until telemetry consent exists (#6215)", async () => {
-    const forms = {
-      adventure: {
-        genre: "Classic Fantasy",
-        seed: "",
-        campaignContext: "",
-      },
-    } as never;
-    const staged = {
-      title: "The Drowned Lantern",
-      summary: "Smugglers hide a relic beneath the pier.",
-      content: "## Overview\nCaptain Orsa Pell watches Saltmere Docks.",
-      visualCueGroups: {
-        primary: ["lighthouse", "saltglass-estuary"],
-        setting: ["harbour-wall"],
-      },
-      adventureScenario: {
-        locations: [{ name: "Saltmere Docks" }],
-        npcs: [{ name: "Orsa Pell" }],
-      },
-    } as unknown as GeneratorOutput;
-    const batch = captureGenerator(
-      "adventure-generator",
-      forms,
-      "Classic Fantasy",
-    )!(staged)!;
-    expect(batch.telemetryAllowed).toBe(false);
-    expect(batch.subjects[0]?.cues).toEqual(["lighthouse"]);
+  it("propagates grouped adventure place cues end-to-end: adventureCoverFields -> capture -> report -> D1 0017 -> admin list -> Studio seed & inputs -> validateOpenCatalogueAsset (#6215)", async () => {
+    const { sqlite, bucket, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const catalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
 
-    const post = vi.fn(async () => new Response(null, { status: 204 }));
-    const reporter = new GeneratorArtworkReporter({
-      enabled: async () => true,
-      catalogue: async () => [],
-      url: () => "https://proxy.test",
-      wait: async () => {},
-      post,
-    });
-    await reporter.report({}, batch, new AbortController().signal);
-    expect(post).not.toHaveBeenCalled();
+      const cast = {
+        keyLocations: [
+          {
+            name: "Saltmere Docks",
+            visualCues: {
+              primary: [
+                "saltmere-docks",
+                "lighthouse",
+                "stone-pier",
+                "black fire staining low clouds",
+              ],
+              features: ["barnacled-piles"],
+              setting: ["oren-pell", "harbour-wall", "sea-cave"],
+              mood: ["eerie", "tense"],
+              time: ["fog", "dusk"],
+            },
+          },
+        ],
+        npcs: [{ name: "Orsa Pell" }],
+      };
+      const consequences = {
+        climaxSetPieces: [{ title: "High Tide", location: "Saltmere Docks" }],
+      };
+      const coverFields = adventureCoverFields(cast, consequences, [
+        "Oren Pell",
+      ]);
+
+      const staged = {
+        title: "The Drowned Lantern",
+        summary: "Smugglers hide a relic beneath the pier.",
+        content: "## Overview\nCaptain Orsa Pell watches Saltmere Docks.",
+        lore: "Only Pell knows.",
+        labels: ["adventure"],
+        status: "draft",
+        ...coverFields,
+        adventureScenario: {
+          locations: [{ name: "Saltmere Docks" }],
+          npcs: [{ name: "Orsa Pell" }],
+        },
+      } as unknown as GeneratorOutput;
+
+      const forms = {
+        adventure: {
+          genre: "Classic Fantasy",
+          seed: "",
+          campaignContext: "",
+        },
+      } as never;
+      const batch = captureGenerator(
+        "adventure-generator",
+        forms,
+        "Classic Fantasy",
+      )!(staged)!;
+      expect(batch.subjects).toEqual([
+        {
+          type: "location",
+          cues: ["lighthouse", "stone-pier"],
+          demographicCues: [],
+          settingCues: ["harbour-wall", "sea-cave"],
+          moodCues: ["eerie", "tense"],
+          timeCues: ["fog", "dusk"],
+        },
+      ]);
+
+      const bodies: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => catalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          bodies.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBeLessThan(300);
+          return res;
+        },
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+      expect(bodies).toHaveLength(1);
+      const report = ArtworkGapReportSchema.parse(bodies[0]);
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=location",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(gapsRes.status).toBe(200);
+      const gapsJson = (await gapsRes.json()) as {
+        items: Array<{
+          gapKey: string;
+          environment: "production" | "staging";
+          genre: "fantasy";
+          type: "location";
+          requestedCues: string[];
+          demographicCues: string[];
+          featureCues: string[];
+          settingCues: string[];
+          moodCues: string[];
+          timeCues: string[];
+          matchedAssetId: string | null;
+          outcome: "missing" | "fallback" | "partial";
+          identityHints: null;
+          status: "open" | "resolved" | "ignored";
+          hits: number;
+          firstSeenAt: string;
+          lastSeenAt: string;
+        }>;
+      };
+      expect(gapsJson.items).toHaveLength(1);
+      const gap = gapsJson.items[0]!;
+      expect(gap.requestedCues).toEqual(report.requestedCues);
+      expect(gap.settingCues).toEqual(["harbour-wall", "sea-cave"]);
+      expect(gap.moodCues).toEqual(["eerie", "tense"]);
+      expect(gap.timeCues).toEqual(["dusk", "fog"]);
+
+      const serialized = JSON.stringify(gap).toLowerCase();
+      for (const forbidden of [
+        "saltmere",
+        "docks",
+        "pell",
+        "orsa",
+        "oren",
+        "drowned",
+        "lantern",
+        "black-fire",
+        "staining",
+        "barnacled",
+      ]) {
+        expect(serialized).not.toContain(forbidden);
+      }
+
+      const seed = gapToStudioSeed(gap);
+      const inputs = cueInputsFromSeed(seed);
+      expect(inputs.primary).toBe("lighthouse, stone-pier");
+      expect(inputs.setting).toBe("harbour-wall, sea-cave");
+      expect(inputs.mood).toBe("eerie, tense");
+      expect(inputs.time).toBe("dusk, fog");
+
+      const assetId = nextFreeId(seed, new Set());
+      const previewKey = `adventure-artwork/${assetId}-preview-aaaaaaaaaaaa.webp`;
+      const displayKey = `adventure-artwork/${assetId}-display-bbbbbbbbbbbb.webp`;
+      await bucket.put(previewKey, new Uint8Array(1200));
+      await bucket.put(displayKey, new Uint8Array(4000));
+
+      const asset = buildStudioCatalogueAsset({
+        seed,
+        id: assetId,
+        alt: "Stone pier and lighthouse along a harbour wall and sea cave at dusk in eerie fog.",
+        prompt: "Painterly fantasy coastal lighthouse and stone pier at dusk.",
+        date: "2026-12-22",
+        preview: {
+          key: previewKey,
+          url: `https://assets.codexcryptica.com/${previewKey}`,
+          width: 320,
+          height: 180,
+          bytes: 1200,
+          sha256: "a".repeat(64),
+          existed: false,
+        },
+        display: {
+          key: displayKey,
+          url: `https://assets.codexcryptica.com/${displayKey}`,
+          width: 1280,
+          height: 720,
+          bytes: 4000,
+          sha256: "b".repeat(64),
+          existed: false,
+        },
+      });
+      expect(validateOpenCatalogueAsset(asset)).toMatchObject({ ok: true });
+    } finally {
+      sqlite.close();
+    }
   });
 });

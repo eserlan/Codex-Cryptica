@@ -69,8 +69,6 @@ export interface PublicGeneratorSubject {
 export interface PublicGeneratorBatch {
   genre: string;
   subjects: PublicGeneratorSubject[];
-  /** Adventure cover cues are local-only until an informed telemetry opt-in exists. */
-  telemetryAllowed?: boolean;
 }
 
 function single(genre: unknown, type: PublicSubjectType, ...fields: unknown[]) {
@@ -552,10 +550,6 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
       };
     });
 
-    return {
-      genre,
-      subjects,
-      ...(ADVENTURE_COVER_SLUGS.has(slug) ? { telemetryAllowed: false } : {}),
-    };
+    return { genre, subjects };
   };
 }
