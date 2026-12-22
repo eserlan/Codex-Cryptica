@@ -12,7 +12,11 @@
  */
 
 import { asArray, asRecord } from "../llm-response-utils";
-import { trimmedText as text, trimmedTexts as texts } from "../adventure-name";
+import {
+  findNamed,
+  trimmedText as text,
+  trimmedTexts as texts,
+} from "../adventure-name";
 import type {
   AdventureEdgeType,
   AdventureNodePlayState,
@@ -220,9 +224,10 @@ export function buildScenarioGraphFromStages(
   const rawOutcomes = asArray(consequences.outcomes);
   const rawClimaxes = asArray(consequences.climaxSetPieces).map(asRecord);
 
-  const crucibleNames = rawClimaxes
-    .map((c) => text(c.location))
-    .filter(Boolean);
+  const crucibleNames = rawClimaxes.flatMap((c) => {
+    const site = findNamed(rawLocations, text(c.location), (l) => text(l.name));
+    return site ? [text(site.name)] : [];
+  });
 
   const hasExplicitEntry = rawLocations.some((l) => l.isEntry === true);
   const locationNodes = rawLocations.map((loc, idx) =>
