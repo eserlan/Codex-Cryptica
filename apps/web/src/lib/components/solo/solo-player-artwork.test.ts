@@ -112,6 +112,114 @@ describe("player artwork", () => {
       selection: { alt: "Portrait of Orin" },
     });
   });
+  it("retains public catalogue scene, atmosphere, and location reveals without leaking blocked names", () => {
+    const session = playerSession();
+    session.turns = [
+      { ...playerTurn(), narration: "Mist settles over the stone bridge." },
+    ];
+    const makeCatalogueSelection = (
+      type: "scene" | "atmosphere" | "location",
+      id: string,
+      alt: string,
+    ) =>
+      ({
+        kind: "catalogue" as const,
+        subjectKey: `${type}:${id}`,
+        alt,
+        asset: {
+          id,
+          type,
+          genre: "fantasy",
+          tags: [],
+          review: { status: "approved" },
+          provenance: { attribution: "Codex" },
+        },
+      }) as unknown as NonNullable<TurnArtworkReveal["location"]>["selection"];
+
+    const output = projectArtworkByTurn(
+      session,
+      new Map([
+        [
+          1,
+          {
+            location: {
+              name: "Scene illustration",
+              selection: makeCatalogueSelection(
+                "scene",
+                "scene-1",
+                "Misty ritual",
+              ),
+            },
+            npcs: [],
+          },
+        ],
+      ]),
+      [],
+      [],
+      () => false,
+      playerGuard(),
+    );
+    expect(output[1].location).toMatchObject({
+      kind: "location",
+      name: "Scene illustration",
+      alt: "Misty ritual",
+    });
+
+    const blockedLocation = projectArtworkByTurn(
+      session,
+      new Map([
+        [
+          1,
+          {
+            location: {
+              name: "Secret Vault",
+              selection: makeCatalogueSelection(
+                "location",
+                "loc-1",
+                "Secret Vault",
+              ),
+            },
+            npcs: [],
+          },
+        ],
+      ]),
+      [],
+      [],
+      (text) => text.includes("Secret Vault"),
+      playerGuard(),
+    );
+    expect(blockedLocation[1].location).toMatchObject({
+      kind: "location",
+      name: "Location illustration",
+      alt: "Location illustration",
+    });
+
+    const atmosphere = projectArtworkByTurn(
+      session,
+      new Map([
+        [
+          1,
+          {
+            location: {
+              name: "Atmosphere illustration",
+              selection: makeCatalogueSelection("atmosphere", "atmo-1", "Mist"),
+            },
+            npcs: [],
+          },
+        ],
+      ]),
+      [],
+      [],
+      () => false,
+      playerGuard(),
+    );
+    expect(atmosphere[1].location).toMatchObject({
+      kind: "location",
+      name: "Atmosphere illustration",
+      alt: "Mist",
+    });
+  });
+
   it("does not emit empty or uncommitted artwork", () => {
     const session = playerSession();
     expect(
