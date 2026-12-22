@@ -49,11 +49,11 @@ describe("player progress", () => {
           id: "safe",
           lead: "Find the bell",
           goal: "Hidden goal",
-          status: "active",
+          status: "open",
           focused: true,
           lastUpdate: "Keep looking",
         },
-        { id: "hidden", lead: "Hidden lead", status: "active", focused: false },
+        { id: "hidden", lead: "Hidden lead", status: "open", focused: false },
       ],
     };
     expect(projectLeads(recap, playerGuard())).toEqual([
@@ -61,7 +61,7 @@ describe("player progress", () => {
         id: "safe",
         source: "scenario",
         title: "Find the bell",
-        status: "active",
+        status: "open",
         focused: true,
         note: "Keep looking",
       },

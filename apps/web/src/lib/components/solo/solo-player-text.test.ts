@@ -4,6 +4,7 @@ import {
   createTokenMatcher,
   isExplicitlyPlayerVisible,
   setBoundedMapEntry,
+  safeTextValues,
 } from "./solo-player-text.js";
 
 describe("player text guards", () => {
@@ -37,6 +38,15 @@ describe("player text guards", () => {
       ["a", 3],
       ["c", 4],
     ]);
+  });
+  it("filters text lists while preserving safe order and trimming values", () => {
+    const guard = createTextGuardFromMatchers(null, (text) =>
+      text.includes("hidden"),
+    );
+    expect(
+      safeTextValues([" first ", "hidden", null, " ", "second", 3], guard),
+    ).toEqual(["first", "second"]);
+    expect(safeTextValues([], guard)).toEqual([]);
   });
   it("requires explicit player visibility", () => {
     expect(isExplicitlyPlayerVisible("player-visible")).toBe(true);

@@ -6,11 +6,20 @@ import type {
   SoloPlayerTurn,
   SoloPlayerOocExchange,
 } from "./solo-player-types.js";
-import type { TextGuard } from "./solo-player-text.js";
+import { safeTextValues, type TextGuard } from "./solo-player-text.js";
 
 const SAFE_OOC_FAILED_MESSAGE = "Couldn't answer that question right now.";
 const SAFE_OOC_REDACTED_ANSWER = "I can't share hidden details about that.";
 const SAFE_TURN_REDACTED_NARRATION = "Some details from this scene are hidden.";
+
+function redactHiddenText(
+  value: unknown,
+  guard: TextGuard,
+  redacted: string,
+): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  return guard.safeText(value) ?? redacted;
+}
 
 export function projectTranscript(
   turns: readonly CommittedAdventureTurn[],
@@ -22,14 +31,10 @@ export function projectTranscript(
       turn.timeAdvance && safeCause
         ? { minutes: turn.timeAdvance.minutes, cause: safeCause }
         : undefined;
-    const suggestedActions = (turn.suggestedActions ?? [])
-      .map((action) => guard.safeText(action))
-      .filter((action): action is string => action !== null);
-    const hasNarration =
-      typeof turn.narration === "string" && Boolean(turn.narration.trim());
-    const narration = hasNarration
-      ? (guard.safeText(turn.narration) ?? SAFE_TURN_REDACTED_NARRATION)
-      : "";
+    const suggestedActions = safeTextValues(turn.suggestedActions ?? [], guard);
+    const narration =
+      redactHiddenText(turn.narration, guard, SAFE_TURN_REDACTED_NARRATION) ??
+      "";
     return {
       sequence: turn.sequence,
       playerAction: turn.playerAction,
@@ -45,11 +50,11 @@ function projectSingleOocExchange(
   exchange: NonNullable<AdventureSession["oocExchanges"]>[number],
   guard: TextGuard,
 ): SoloPlayerOocExchange {
+  const identity = { id: exchange.id, question: exchange.question };
   const safeConflict = guard.safeText(exchange.conflictNotice) ?? undefined;
   if (exchange.status === "failed") {
     return {
-      id: exchange.id,
-      question: exchange.question,
+      ...identity,
       status: "failed",
       afterTurnCount: exchange.afterTurnCount,
       ...(safeConflict ? { conflictNotice: safeConflict } : {}),
@@ -58,20 +63,18 @@ function projectSingleOocExchange(
   }
   if (exchange.status === "pending") {
     return {
-      id: exchange.id,
-      question: exchange.question,
+      ...identity,
       status: "pending",
       afterTurnCount: exchange.afterTurnCount,
     };
   }
-  const hasAnswer =
-    typeof exchange.answer === "string" && Boolean(exchange.answer.trim());
-  const answer = hasAnswer
-    ? (guard.safeText(exchange.answer) ?? SAFE_OOC_REDACTED_ANSWER)
-    : undefined;
+  const answer = redactHiddenText(
+    exchange.answer,
+    guard,
+    SAFE_OOC_REDACTED_ANSWER,
+  );
   return {
-    id: exchange.id,
-    question: exchange.question,
+    ...identity,
     ...(answer ? { answer } : {}),
     status: "answered",
     afterTurnCount: exchange.afterTurnCount,

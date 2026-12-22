@@ -41,6 +41,29 @@ function sanitizeArtworkSelection(
   return cleaned as SoloPlayerArtworkSelection;
 }
 
+function buildArtworkItem(
+  id: string,
+  kind: SoloPlayerArtworkItem["kind"],
+  name: string,
+  rawSelection: SoloPlayerArtworkSelection,
+  matchesBlockedTerm: (text: string) => boolean,
+  guard: TextGuard,
+): SoloPlayerArtworkItem {
+  const selection = sanitizeArtworkSelection(
+    rawSelection,
+    name,
+    matchesBlockedTerm,
+    guard,
+  );
+  const alt =
+    isArtworkTextSafe(
+      (selection as { alt?: unknown }).alt,
+      matchesBlockedTerm,
+      guard,
+    ) ?? name;
+  return { id, kind, name, alt, title: name, selection };
+}
+
 function isAllowedName(
   candidate: string,
   allowedNamesLower: ReadonlySet<string>,
@@ -66,19 +89,16 @@ function projectCharacterArtworkList(
     const name = guard.safeText(entry.name);
     if (!name) continue;
     if (!isAllowedName(name, allowedCharacterNames, turnCorpusLower)) continue;
-    const selection = sanitizeArtworkSelection(
-      entry.selection,
-      name,
-      matchesBlockedTerm,
-      guard,
-    );
-    const alt =
-      isArtworkTextSafe(
-        (selection as { alt?: unknown }).alt,
+    out.push(
+      buildArtworkItem(
+        entry.id,
+        kind,
+        name,
+        entry.selection,
         matchesBlockedTerm,
         guard,
-      ) ?? name;
-    out.push({ id: entry.id, kind, name, alt, title: name, selection });
+      ),
+    );
   }
   return out;
 }
@@ -123,26 +143,14 @@ function projectLocationArtwork(
   if (!placeName || !isAllowedName(placeName, allowedPlaces, turnCorpusLower)) {
     return undefined;
   }
-  const selection = sanitizeArtworkSelection(
-    reveal.selection,
+  return buildArtworkItem(
+    `location:${sequence}`,
+    "location",
     placeName,
+    reveal.selection,
     matchesBlockedTerm,
     guard,
   );
-  const alt =
-    isArtworkTextSafe(
-      (selection as { alt?: unknown }).alt,
-      matchesBlockedTerm,
-      guard,
-    ) ?? placeName;
-  return {
-    id: `location:${sequence}`,
-    kind: "location",
-    name: placeName,
-    alt,
-    title: placeName,
-    selection,
-  };
 }
 
 function projectTurnArtwork(

@@ -64,6 +64,54 @@ describe("player artwork", () => {
     ]);
     expect(selection.description).toBe("Private details");
   });
+  it("shares sanitization across locations and monsters without changing safe metadata", () => {
+    const session = playerSession();
+    session.turns = [
+      { ...playerTurn(), narration: "Orin watches Stone Quay." },
+    ];
+    const selection = {
+      kind: "vault" as const,
+      name: "Stone Quay",
+      image: "quay.png",
+      alt: "Hidden location",
+      subjectKey: "place:quay",
+    };
+    const reveal: TurnArtworkReveal = {
+      location: { name: "Stone Quay", selection },
+      npcs: [],
+      monsters: [
+        {
+          id: "orin",
+          name: "Orin",
+          reason: "entered",
+          selection: { ...selection, name: "Orin", alt: "Portrait of Orin" },
+        },
+      ],
+    };
+    const output = projectArtworkByTurn(
+      session,
+      new Map([[1, reveal]]),
+      [],
+      [],
+      () => false,
+      playerGuard(),
+    );
+    expect(output[1].location).toEqual({
+      id: "location:1",
+      kind: "location",
+      name: "Stone Quay",
+      alt: "Stone Quay",
+      title: "Stone Quay",
+      selection: { ...selection, alt: "Stone Quay" },
+    });
+    expect(output[1].monsters[0]).toMatchObject({
+      id: "orin",
+      kind: "monster",
+      name: "Orin",
+      alt: "Portrait of Orin",
+      selection: { alt: "Portrait of Orin" },
+    });
+  });
   it("does not emit empty or uncommitted artwork", () => {
     const session = playerSession();
     expect(

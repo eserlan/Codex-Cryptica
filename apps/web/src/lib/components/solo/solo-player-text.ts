@@ -80,3 +80,13 @@ export function mentionsToken(corpusLower: string, term: string): boolean {
     "iu",
   ).test(corpusLower);
 }
+
+/** Keep only non-blank text accepted by the current player-visibility guard. */
+export function safeTextValues(
+  values: readonly unknown[],
+  guard: TextGuard,
+): string[] {
+  return values
+    .map((value) => guard.safeText(value))
+    .filter((value): value is string => value !== null);
+}

@@ -19,6 +19,27 @@ describe("package guard", () => {
     );
     expect(pkg).not.toHaveProperty("locations");
   });
+  it("retains supplied collections and tolerates null legacy collections", () => {
+    const pkg = {
+      locations: [
+        {
+          id: "quay",
+          name: "Stone Quay",
+          visibility: "player-visible",
+          gmNotes: "Hidden pier cache",
+        },
+      ],
+      actors: null,
+      secrets: [],
+    } as unknown as AdventureJsonV1;
+    const matcher = getCachedPackageMatcher(
+      pkg,
+      playerSession(),
+    ).packageMatcher;
+    expect(matcher?.("Hidden pier cache")).toBe(true);
+    expect(matcher?.("Stone Quay")).toBe(false);
+    expect(pkg.actors).toBeNull();
+  });
   it("has no package matcher for emergent sessions", () => {
     expect(getCachedPackageMatcher(null, playerSession())).toMatchObject({
       packageMatcher: null,

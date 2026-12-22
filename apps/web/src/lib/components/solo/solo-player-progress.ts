@@ -13,7 +13,7 @@ import type {
   SoloPlayerCompletion,
   SoloPlayerCharacterView,
 } from "./solo-player-types.js";
-import type { TextGuard } from "./solo-player-text.js";
+import { safeTextValues, type TextGuard } from "./solo-player-text.js";
 
 export function projectDiscoveries(
   sourcePackage: AdventureJsonV1 | null | undefined,
@@ -116,12 +116,11 @@ export function projectCompletion(
   const heading = guard.safeText(pending.heading);
   const epilogue = guard.safeText(pending.epilogue);
   if (!heading || !epilogue) return null;
-  const worldImpacts = pending.worldImpacts
-    .map((item) => guard.safeText(item))
-    .filter((item): item is string => item !== null);
-  const unresolvedConsequences = pending.unresolvedConsequences
-    .map((item) => guard.safeText(item))
-    .filter((item): item is string => item !== null);
+  const worldImpacts = safeTextValues(pending.worldImpacts, guard);
+  const unresolvedConsequences = safeTextValues(
+    pending.unresolvedConsequences,
+    guard,
+  );
   const continuations = selectAdventureContinuationCandidates(session, {
     sourceOutcomeId: pending.eventId,
   })

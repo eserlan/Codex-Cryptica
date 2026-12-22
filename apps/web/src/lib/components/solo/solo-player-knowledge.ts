@@ -5,6 +5,7 @@ import type {
   SoloPlayerPlace,
 } from "./solo-player-types.js";
 import {
+  safeTextValues,
   isExplicitlyPlayerVisible,
   mentionsToken,
   type TextGuard,
@@ -44,9 +45,10 @@ export function buildCommittedCorpus(
   visibleFacts: readonly SoloPlayerFact[],
   guard: TextGuard,
 ): string {
-  const nonTurnLower = collectNonTurnCorpusValues(session, visibleFacts)
-    .map((value) => guard.safeText(value))
-    .filter((safe): safe is string => safe !== null)
+  const nonTurnLower = safeTextValues(
+    collectNonTurnCorpusValues(session, visibleFacts),
+    guard,
+  )
     .join("\n")
     .toLowerCase();
   if (turnCorpusLower && nonTurnLower) {
@@ -108,11 +110,9 @@ export function projectKnownPeople(
     const hasVisibleFact = linkedFactIds.length > 0;
     const mentionedInPlay = activeIds.has(person.id) || mentionsInCorpus(name);
     if (!hasVisibleFact && !mentionedInPlay) continue;
-    const aliases = person.aliases
-      .map((alias) => guard.safeText(alias))
-      .filter(
-        (alias): alias is string => alias !== null && mentionsInCorpus(alias),
-      );
+    const aliases = safeTextValues(person.aliases, guard).filter(
+      mentionsInCorpus,
+    );
     result.push({
       id: person.id,
       name,
@@ -159,11 +159,9 @@ export function projectKnownPlaces(
     const name = guard.safeText(place.name);
     if (!name) continue;
     const relation = guard.safeText(place.relation) ?? undefined;
-    const aliases = (place.aliases ?? [])
-      .map((alias) => guard.safeText(alias))
-      .filter(
-        (alias): alias is string => alias !== null && mentionsInCorpus(alias),
-      );
+    const aliases = safeTextValues(place.aliases ?? [], guard).filter(
+      mentionsInCorpus,
+    );
     places.push({
       id: place.id,
       name,

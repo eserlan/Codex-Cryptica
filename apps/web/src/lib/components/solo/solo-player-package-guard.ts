@@ -28,19 +28,23 @@ function normalizePhrase(raw: string): string {
   return raw.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+function recordsOrEmpty<T>(records: T[] | null | undefined): T[] {
+  return records ?? [];
+}
+
 function normalizeSourcePackage(pkg: AdventureJsonV1): AdventureJsonV1 {
   return {
     ...pkg,
-    locations: pkg.locations ?? [],
-    actors: pkg.actors ?? [],
-    factions: pkg.factions ?? [],
-    scenes: pkg.scenes ?? [],
-    encounters: pkg.encounters ?? [],
-    clues: pkg.clues ?? [],
-    rumours: pkg.rumours ?? [],
-    items: pkg.items ?? [],
-    secrets: pkg.secrets ?? [],
-    endings: pkg.endings ?? [],
+    locations: recordsOrEmpty(pkg.locations),
+    actors: recordsOrEmpty(pkg.actors),
+    factions: recordsOrEmpty(pkg.factions),
+    scenes: recordsOrEmpty(pkg.scenes),
+    encounters: recordsOrEmpty(pkg.encounters),
+    clues: recordsOrEmpty(pkg.clues),
+    rumours: recordsOrEmpty(pkg.rumours),
+    items: recordsOrEmpty(pkg.items),
+    secrets: recordsOrEmpty(pkg.secrets),
+    endings: recordsOrEmpty(pkg.endings),
   };
 }
 
