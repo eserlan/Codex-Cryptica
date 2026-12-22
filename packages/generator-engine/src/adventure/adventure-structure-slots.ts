@@ -79,7 +79,8 @@ export function castStructureBlock(s: Skeleton): string {
       const lock = l.gatedBy
         ? ` (locked until clue ${l.gatedBy} is found)`
         : "";
-      return `- ${l.from} ${arrow} ${l.to}${lock}`;
+      const long = l.long ? " (the long way round)" : "";
+      return `- ${l.from} ${arrow} ${l.to}${long}${lock}`;
     })
     .join("\n");
   const linksBlock = links

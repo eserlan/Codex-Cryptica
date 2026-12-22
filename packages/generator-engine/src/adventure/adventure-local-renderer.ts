@@ -148,16 +148,18 @@ function formatFourBeatLocationCard(
   const baseConnections = loc.connectsTo?.length
     ? loc.connectsTo.map(stripEmdashes).join(", ")
     : loc.relation;
-  const gateSuffix = loc.gatedBy
-    ? ` (Gated by: ${stripEmdashes(loc.gatedBy)})`
-    : "";
-  const connections =
-    baseConnections || loc.gatedBy
-      ? `${baseConnections ? stripEmdashes(baseConnections) : "Local approaches"}${gateSuffix}`
-      : undefined;
   const bullets = pushLabeledBullets([
     ["Set-Piece / Hazard", loc.hazard],
-    ["Connections", connections],
+    // The lock is on the way in to this place, not on its connections. The
+    // adventure compiler (extract-markdown-sections.ts) reads this line back.
+    [
+      "Way In",
+      loc.gatedBy ? `Locked; needs ${stripEmdashes(loc.gatedBy)}` : undefined,
+    ],
+    [
+      "Connections",
+      baseConnections ? stripEmdashes(baseConnections) : undefined,
+    ],
     ["Leverage", loc.leverage],
     ["Dilemma", loc.dilemma],
   ]);

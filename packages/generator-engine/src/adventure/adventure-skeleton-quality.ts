@@ -51,6 +51,69 @@ export function clockFitProblems(s: Skeleton): SkeletonProblem[] {
   ];
 }
 
+/** Smaller than any travel cost step, so a tie counts as too short. */
+const TIE = 1e-6;
+
+/** Whether some route that uses a long way round is as quick as the quickest route without one. */
+function longWayIsQuick(s: Skeleton): boolean {
+  if (!s.links.some((l) => l.long)) return false;
+  const direct = shortestRouteCost({
+    ...s,
+    links: s.links.filter((l) => !l.long),
+  });
+  const any = shortestRouteCost({
+    ...s,
+    links: s.links.map((l) =>
+      l.long && l.cost ? { ...l, cost: l.cost - TIE } : l,
+    ),
+  });
+  return direct !== undefined && any !== undefined && any < direct;
+}
+
+const changeLongCosts = (s: Skeleton, by: number): Skeleton => ({
+  ...s,
+  links: s.links.map((l) =>
+    l.long && l.cost && l.cost + by > 0 ? { ...l, cost: l.cost + by } : l,
+  ),
+});
+
+/** Whether a party that never finds a key runs out of time on the way round. */
+function wayRoundMissesClock(s: Skeleton): boolean {
+  const open = shortestRouteCost({
+    ...s,
+    links: s.links.filter((l) => !l.gatedBy),
+  });
+  return open !== undefined && open > s.clock.length;
+}
+
+/**
+ * Raise the cost of the long ways round until each is slower than the quickest
+ * route without one, then lower them again as far as that allows while the way
+ * round a lock would run out the clock.
+ */
+export function fitLongWays(s: Skeleton, step = 1): Skeleton {
+  let out = s;
+  while (longWayIsQuick(out)) out = changeLongCosts(out, step);
+  const longCost = (x: Skeleton) =>
+    x.links.reduce((sum, l) => sum + (l.long ? (l.cost ?? 0) : 0), 0);
+  while (wayRoundMissesClock(out)) {
+    const shorter = changeLongCosts(out, -step);
+    if (longCost(shorter) >= longCost(out) || longWayIsQuick(shorter)) break;
+    out = shorter;
+  }
+  return out;
+}
+
+const longWayProblems = (s: Skeleton): SkeletonProblem[] =>
+  longWayIsQuick(s)
+    ? [
+        problem(
+          "long-way",
+          "a way marked as the long way round is as quick as the quickest route without it",
+        ),
+      ]
+    : [];
+
 export function actOrderProblems(s: Skeleton): SkeletonProblem[] {
   const act = new Map(s.nodes.map((n) => [n.id, n.act]));
   return s.links
@@ -257,6 +320,7 @@ export const qualityProblems = (
   need: number,
 ): SkeletonProblem[] => [
   ...clockFitProblems(s),
+  ...longWayProblems(s),
   ...actOrderProblems(s),
   ...deadEndProblems(s),
   ...noChoiceProblems(s),

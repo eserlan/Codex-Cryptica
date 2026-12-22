@@ -100,10 +100,15 @@ function withExtraRoute(
     .filter((n) => n.id !== climax && !linked.has(n.id))
     .flatMap((n): Skeleton[] => {
       // A long way round, so it is a real alternative rather than a shortcut.
-      const into: SkeletonLink = { from: n.id, to: climax, cost };
+      const into: SkeletonLink = {
+        from: n.id,
+        to: climax,
+        cost,
+        long: true,
+      };
       // A separate route also needs its own way out of the entry, so offer
       // the pair as well when the entry does not already lead there.
-      const out: SkeletonLink = { from: entry, to: n.id, cost };
+      const out: SkeletonLink = { from: entry, to: n.id, cost, long: true };
       const pairs =
         n.id === entry || fromEntry.has(n.id)
           ? [[into]]

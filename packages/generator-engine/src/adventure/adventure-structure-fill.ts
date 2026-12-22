@@ -29,8 +29,8 @@ import type { AdventureScaleProfile } from "./adventure-scale";
 import { SKELETON_SHAPES, SKELETON_SHAPE_IDS } from "./adventure-shapes";
 import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
 import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
-import { CLOCK_FIT } from "./adventure-skeleton-quality";
-import { travelCostLabel } from "./adventure-scenario-graph";
+import { CLOCK_FIT, fitLongWays } from "./adventure-skeleton-quality";
+import { NO_TRAVEL_TIMES_RULE } from "./adventure-writing-rules";
 
 const PLAN_LETTERS = ["A", "B", "C"] as const;
 
@@ -59,7 +59,7 @@ export function fitPlanToClock(
   if (!route) return undefined;
   const factor = (clock.length * CLOCK_FIT.target) / route;
   for (const step of CLOCK_STEP_SIZES) {
-    const fitted: Skeleton = {
+    const scaled: Skeleton = {
       ...s,
       clock: { ...s.clock, ...clock },
       links: s.links.map((l) => ({
@@ -70,6 +70,7 @@ export function fitPlanToClock(
         ),
       })),
     };
+    const fitted = fitLongWays(scaled, step);
     if (validateSkeleton(fitted, profile).length === 0) return fitted;
   }
   return undefined;
@@ -170,11 +171,15 @@ function planText(letter: string, plan: AdventurePlan): string {
       return `  - ${n.id} (${tag}, act ${n.act})`;
     })
     .join("\n");
+  // No travel times: they are fitted to the story's deadline after this reply.
   const routes = s.links
-    .map(
-      (l) =>
-        `${l.from} ${l.twoWay ? "↔" : "→"} ${l.to} (${travelCostLabel(l.cost ?? 1, s.clock.unit)}${l.gatedBy ? `, locked until clue ${l.gatedBy} is found` : ""})`,
-    )
+    .map((l) => {
+      const notes = [
+        ...(l.long ? ["long way round"] : []),
+        ...(l.gatedBy ? [`locked until clue ${l.gatedBy} is found`] : []),
+      ];
+      return `${l.from} ${l.twoWay ? "↔" : "→"} ${l.to}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+    })
     .join("; ");
   const conclusions = s.conclusions
     .map((k) => {
@@ -234,6 +239,7 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a solstice, a tide, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
 - "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.
 - "clockUnitLasts": required when the unit in "clock" is a bell, stage, step, pulse, volley or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
+- ${NO_TRAVEL_TIMES_RULE}.
 
 Return ONLY a JSON object:
 { "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockSteps": null, "clockUnitLasts": null }

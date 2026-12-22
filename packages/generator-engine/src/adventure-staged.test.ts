@@ -2931,6 +2931,17 @@ describe("structure before prose (#6099)", () => {
     expect(line).not.toContain("assuming locked links are open");
   });
 
+  it("tells the cast which way is the long one", () => {
+    const [first, ...rest] = SKELETON.links;
+    const line = `${first!.from} ${first!.twoWay ? "↔" : "→"} ${first!.to} (the long way round)`;
+    const long = {
+      ...SKELETON,
+      links: [{ ...first!, long: true }, ...rest],
+    };
+    expect(castStructureBlock(long)).toContain(line);
+    expect(castStructureBlock(SKELETON)).not.toContain("long way round");
+  });
+
   it("lists fixed links and locks in castStructureBlock (#6172)", () => {
     const skeleton = SKELETON as unknown as Skeleton;
     const block = castStructureBlock(skeleton);

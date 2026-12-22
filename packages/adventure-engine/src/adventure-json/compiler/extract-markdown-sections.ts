@@ -124,6 +124,12 @@ function readHorizon(
   return result;
 }
 
+/** The lock on a place's own "Way In" line: "Locked; needs the brass key". */
+function parseWayIn(raw: string | undefined): string | undefined {
+  return raw?.match(/^Locked; needs\s+(.+?)\.?$/i)?.[1]?.trim();
+}
+
+/** Older adventures print the lock after the connections: "(Gated by: ...)". */
 function parseConnections(raw: string | undefined): {
   connectsTo: string[];
   gatedBy?: string;
@@ -214,7 +220,11 @@ function buildLocationFromBlock(
   const horizon = readHorizon(block.subBullets, node);
   const isHorizon =
     parsed.horizonAct !== undefined || node?.detailState === "horizon";
-  const gatedBy = parsedConn.gatedBy || node?.gatedBy || horizon?.gate;
+  const gatedBy =
+    firstPresent(
+      parseWayIn(block.subBullets.get("way in")),
+      parsedConn.gatedBy,
+    ) || firstPresent(node?.gatedBy, horizon?.gate);
   const sub = block.subBullets;
   return {
     ...pickLocationIdentity(node, parsed, idx, gatedBy),
