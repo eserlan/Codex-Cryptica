@@ -22,7 +22,8 @@ import type {
 type Json = Record<string, unknown>;
 
 const STANCE_TEXT: Record<FactionStance, string> = {
-  threat: "the threat: the power behind the crisis",
+  threat:
+    "the threat: the power behind the crisis; loses if the party succeeds",
   patron: "the patron: wants the party to succeed",
   rival: "the rival: wants the same prize for itself",
 };

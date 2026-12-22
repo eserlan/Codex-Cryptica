@@ -143,6 +143,12 @@ describe("runFillStage", () => {
     expect(messages[0]).toContain('"factions"');
     // Factions get no proper names here, so later checks never meet an unknown name.
     expect(messages[0]).toContain("without proper names");
+    expect(messages[0]).toContain(
+      "The threat is the power behind the hidden truth and loses something specific if the party succeeds;",
+    );
+    expect(messages[0].toLowerCase()).not.toContain(
+      "the threat is the power behind the hidden truth;",
+    );
   });
 
   it("asks again naming what was missing, then accepts the complete reply", async () => {

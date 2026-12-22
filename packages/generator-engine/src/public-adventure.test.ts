@@ -18,6 +18,7 @@ import {
 import { ADVENTURE_GENRE_TABLES } from "./adventure/genres";
 import { forAdventureGenreTables } from "./public-adventure-constants";
 import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
+import { VILLAIN_OPPOSITION_RULE } from "./adventure/adventure-writing-rules";
 
 function seededRng(seed = 1): () => number {
   let s = seed >>> 0;
@@ -955,6 +956,11 @@ describe("campaign context", () => {
     expect(prompt.userMessage).toContain(
       "how many, what it looks like, or what it does first",
     );
+  });
+
+  it("requires villain opposition in the one-pass system instruction (#6211)", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain(VILLAIN_OPPOSITION_RULE);
   });
 });
 
