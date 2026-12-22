@@ -6,7 +6,6 @@ import {
   isNpcGenderCue,
   isNpcGenericRoleCue,
   isNpcPersonCue,
-  isSettingCue,
   lookupArtworkAlias,
   NON_CUE_META_LABELS,
   normalizeArtworkCue,
@@ -48,20 +47,14 @@ function isKnownPersonCompound(
 function normalizeCompoundLabel(
   collapsed: string,
   aliases?: ArtworkAliases,
-): string[] | undefined {
-  if (!/\s/.test(collapsed)) return undefined;
+): string[] {
   if (!/^[a-z -]+$/.test(collapsed)) return [];
   const words = extractVisualCueTokens([collapsed], aliases);
   const known = words.map((word) => normalizeKnownArtworkCue(word, aliases));
-  if (known.every((cue) => cue !== undefined)) {
-    return isKnownPersonCompound(known)
-      ? known.filter((cue): cue is string => cue !== undefined)
-      : [];
+  if (known.every((cue) => cue !== undefined) && isKnownPersonCompound(known)) {
+    return known.filter((cue): cue is string => cue !== undefined);
   }
-  const hasSettingWithoutPerson =
-    known.some((cue) => cue !== undefined && isSettingCue(cue)) &&
-    !known.some((cue) => cue !== undefined && isNpcPersonCue(cue));
-  return hasSettingWithoutPerson ? [] : undefined;
+  return [];
 }
 
 function normalizeStructuredLabel(
@@ -77,8 +70,7 @@ function normalizeStructuredLabel(
       ? [target]
       : [];
   }
-  const compound = normalizeCompoundLabel(collapsed, aliases);
-  if (compound) return compound;
+  if (/\s/.test(collapsed)) return normalizeCompoundLabel(collapsed, aliases);
   const exact = normalizeArtworkCue(collapsed, aliases);
   return exact ? [exact] : [];
 }
