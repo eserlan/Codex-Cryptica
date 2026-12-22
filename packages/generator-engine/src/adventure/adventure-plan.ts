@@ -54,6 +54,8 @@ export interface PlanNpc {
   holds?: string;
   /** Set on someone the objective hangs on: to be kept safe, or won over. */
   part?: "protect" | "persuade";
+  /** Their name, when the situation gives one: the villain and the key people. */
+  name?: string;
 }
 
 export interface AdventurePlan {

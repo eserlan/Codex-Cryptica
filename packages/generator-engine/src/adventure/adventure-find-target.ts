@@ -3,73 +3,85 @@
  * rescue or recover someone or something, a place before the climax must be
  * where that target is located or caught up with; otherwise the adventure
  * jumps from "they are loose" to "they are captured" with no scene between.
- * The skeleton marks that place with a purpose that starts with "Find:".
+ * The skeleton names that place in `findAt`, before any prose is written.
  */
 
 import { asArray, asRecord } from "../llm-response-utils";
 import { sameName, trimmedText as text } from "../adventure-name";
 import { type Skeleton, type SkeletonNode } from "./adventure-skeleton";
+import { climaxApproaches, locationNodes } from "./adventure-skeleton-graph";
+import { sideTrips } from "./adventure-skeleton-quality";
 
 /** Verbs in the objective that mean a target must be located first. */
 const FIND_VERBS =
-  /\b(find|finds|locate|rescue|recover|retrieve|track down|catch up with|free)\b/i;
-
-export const FIND_PURPOSE_PREFIX = "Find:";
+  "find|finds|locate|rescue|recover|retrieve|track down|catch up with|free";
+const FINDS = new RegExp(`\\b(?:${FIND_VERBS})\\b`, "i");
+/** What each find verb asks for: the words up to the end of its clause. */
+const FOUND = new RegExp(
+  `\\b(?:${FIND_VERBS})\\b(.*?)(?=[.,;:]|\\b(?:and|then|to|before|so)\\b|$)`,
+  "gi",
+);
 
 export function objectiveNeedsFind(
   situation: Record<string, unknown>,
 ): boolean {
-  return FIND_VERBS.test(text(situation.primaryObjective));
+  return FINDS.test(text(situation.primaryObjective));
 }
 
-const isFindPlace = (n: SkeletonNode) =>
-  n.kind === "location" &&
-  n.purpose.trim().toLowerCase().startsWith(FIND_PURPOSE_PREFIX.toLowerCase());
+/** Whether the objective asks the party to find this person: "Find Imani Rusk and persuade her". */
+export function objectiveFinds(
+  situation: Record<string, unknown>,
+  name: string,
+): boolean {
+  const words = name.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w));
+  return [...text(situation.primaryObjective).matchAll(FOUND)].some((m) => {
+    const target = new Set<string>(m[1]!.match(/[\p{L}\p{N}-]+/gu));
+    return words.some((w) => target.has(w));
+  });
+}
 
 /** The place before the climax where the target is located, if one is marked. */
 export function findBeatNode(s: Skeleton): SkeletonNode | undefined {
-  return s.nodes.find((n) => isFindPlace(n) && n.id !== s.climax.at);
+  return locationNodes(s).find(
+    (n) => n.id === s.findAt && n.id !== s.climax.at,
+  );
 }
 
-const stripMarker = (purpose: string) =>
-  purpose.replace(/^\s*find:\s*/i, "").trim();
+/** The skeleton with a find place before the climax; one it already has is kept. */
+export function ensureFindBeat(s: Skeleton): Skeleton {
+  if (findBeatNode(s)) return s;
+  const findAt = pickFindPlace(s)?.id;
+  return findAt ? { ...s, findAt } : s;
+}
 
 /**
- * The skeleton with exactly one find place before the climax. The first valid
- * marker the model gave is kept and every other marker (extra ones, or one on
- * the climax) is removed; with no valid marker, the latest place before the
- * climax is marked, so the party meets the target just ahead of the final scene.
+ * The place just ahead of the final scene: on the quickest way in where there
+ * is one, else a place that leads there, else the latest. Never a side trip,
+ * which the party may skip, and the entry only when there is nowhere else.
  */
-export function ensureFindBeat(s: Skeleton): Skeleton {
-  const keep = findBeatNode(s) ?? pickFindPlace(s);
-  const marked = s.nodes.filter(isFindPlace).length;
-  if (!keep) return s;
-  if (findBeatNode(s) === keep && marked === 1) return s;
-  return {
-    ...s,
-    nodes: s.nodes.map((n) => {
-      if (n.id === keep.id) {
-        return isFindPlace(n)
-          ? n
-          : {
-              ...n,
-              purpose:
-                `${FIND_PURPOSE_PREFIX} the party locates or catches up with what the objective asks them to find. ${n.purpose}`.trim(),
-            };
-      }
-      return isFindPlace(n) ? { ...n, purpose: stripMarker(n.purpose) } : n;
-    }),
-  };
-}
-
 function pickFindPlace(s: Skeleton): SkeletonNode | undefined {
-  const before = s.nodes.filter(
-    (n) => n.kind === "location" && n.id !== s.climax.at,
+  const { ids, fastest } = climaxApproaches(s);
+  const optional = new Set(sideTrips(s));
+  const before = locationNodes(s).filter((n) => n.id !== s.climax.at);
+  const rank = (n: SkeletonNode) =>
+    n.role === "entry"
+      ? 0
+      : optional.has(n.id)
+        ? 1
+        : n.id === fastest
+          ? 4
+          : ids.includes(n.id)
+            ? 3
+            : 2;
+  return before.reduce<SkeletonNode | undefined>(
+    (best, n) =>
+      !best ||
+      rank(n) > rank(best) ||
+      (rank(n) === rank(best) && n.act >= best.act)
+        ? n
+        : best,
+    undefined,
   );
-  const pool = before.filter((n) => n.role !== "entry");
-  const candidates = pool.length > 0 ? pool : before;
-  if (candidates.length === 0) return undefined;
-  return candidates.reduce((best, n) => (n.act >= best.act ? n : best));
 }
 
 /**

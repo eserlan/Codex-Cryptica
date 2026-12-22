@@ -2489,6 +2489,64 @@ describe("structure before prose (#6099)", () => {
     },
   );
 
+  it.each([1, 2, 3, 5, 8, 13])(
+    "keeps the villain and the person to find in one place from structure to review, seed %i",
+    async (seed) => {
+      const situation = {
+        ...SITUATION,
+        assets: [],
+        primaryObjective:
+          "Find Imani Rusk and persuade her to testify about the ford before the sixth bell.",
+        villain: "Soren Pell",
+        keyPeople: [{ name: "Imani Rusk", part: "persuade" }],
+      };
+      const model = fakeModel({ 0: [FILL_REPLY], 1: [situation] });
+      const complete = async (system: string, message: string, s?: unknown) => {
+        const reply = await model.complete(system, message, s as never);
+        if (!message.includes("STAGE 2 OF 3")) return reply;
+        // The model names nobody itself: the plan's names must win.
+        const slots = [...message.matchAll(/^- (p\d+): /gm)].map((m) => m[1]!);
+        return JSON.stringify({
+          ...CAST,
+          npcs: slots.map((slot, i) => ({
+            ...npc(["Una Marsh", "Tam Hollis", "Bree Colt", "Ivo Reed"][i]!),
+            ...(i > 0 ? { dilemma: "" } : {}),
+            slot,
+          })),
+        });
+      };
+      const { sent } = await run({ complete, sent: model.sent }, ONE_SHOT, {
+        fill: true,
+        rng: seeded(seed),
+      });
+
+      const plan = lastOf(sent, 0).message.split("PLAN B:")[0]!;
+      const find = plan.match(/- (n\d) \([^)]*where the party finds who/)![1]!;
+      const climax = plan.match(/- (n\d) \([^)]*where the climax happens/)![1]!;
+      expect(find).not.toBe(climax);
+      expect(plan).toMatch(new RegExp(`"Imani Rusk", .*, at ${find}$`, "m"));
+      expect(plan).toContain(`"Soren Pell", the antagonist, at ${climax}`);
+
+      const placeOf = Object.fromEntries(
+        Object.entries(SLOTS).map(([name, slot]) => [slot, name]),
+      );
+      const later = lastOf(sent, 3).message;
+      expect(later).toContain(
+        `finds "Imani Rusk" at "${placeOf[find]}", not at "${placeOf[climax]}"`,
+      );
+      expect(later).toMatch(
+        /First met in person in the final scene[^\n]*"Soren Pell"/,
+      );
+    },
+  );
+
+  it("gives the consistency review the same facts, routes and clock", async () => {
+    const { sent } = await run();
+    const review = sent.find((s) => s.stage === 4);
+    expect(review?.message).toContain("- Routes: ");
+    expect(review?.message).toContain('Under "continuity", also fail');
+  });
+
   it("uses a code-worded plan in fill mode when no reply can be read", async () => {
     const { result, stats, sent } = await run(
       fakeModel({ 0: ["not json", "still not json"] }),
@@ -3066,9 +3124,7 @@ describe("structure before prose (#6099)", () => {
     const threeApproach: Skeleton = {
       ...base,
       nodes: [
-        ...base.nodes.map((n) =>
-          n.id === "n2" ? { ...n, purpose: "Find: Clues" } : n,
-        ),
+        ...base.nodes,
         {
           id: "n4",
           kind: "location",

@@ -56,6 +56,7 @@ import {
   type StructureOutcome,
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
+import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
   applyStructureToCast,
   applyStructureToConsequences,
@@ -64,6 +65,7 @@ import {
   checkConsequenceSlots,
   consequencesStructureBlock,
   clockLine,
+  namesBySlot,
   routesLine,
   slotNames,
   structureOf,
@@ -76,8 +78,6 @@ import {
   type PlanNames,
   applyPlanToCast,
   assetNames,
-  keyPeopleOf,
-  withKeyPeople,
   castPeopleBlock,
   checkCastPeople,
   withFixedNames,
@@ -346,6 +346,10 @@ const STRUCTURE_LOCK_NOTE = `
 
 The structure is locked: which places exist, how they link, what each link costs, which people hold which clues, and where the climax happens. Do not revise any of that; fix only wording and contradictions inside the text.`;
 
+/** The locked facts the text must agree with; a section that breaks one fails "continuity". */
+const structureNote = (facts: string, routes: string, clock: string): string =>
+  `${STRUCTURE_LOCK_NOTE} Under "continuity", also fail any section that contradicts these facts, and reword it to fit:\n${facts}${[routes && `- Routes: ${routes}`, clock && `- Clock: ${clock}`].filter(Boolean).join("\n")}`;
+
 const clampRange = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
 
@@ -381,15 +385,9 @@ async function runCast(
 ): Promise<Json | null> {
   const { prompt, prefix, contract, profile, prepMode, avoid, skeleton } =
     input;
-  // The people the objective hangs on get a slot before anyone else.
-  const key =
-    input.plan &&
-    withKeyPeople(input.plan, keyPeopleOf(contract), profile.npcs.max);
-  const plan = key?.plan;
+  const { plan } = input;
   // Where the situation's items are and who holds them, given to slots.
-  const names = plan
-    ? assetNames(plan, assetsOf(contract), key?.people)
-    : undefined;
+  const names = plan ? assetNames(plan, assetsOf(contract)) : undefined;
   const counts: CastCounts = {
     locations: locationNodes(skeleton).length,
     // A plan fixes its people; otherwise the scale's target.
@@ -593,6 +591,9 @@ async function runStaged(
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
   const clock = clockLine(skeleton, names);
+  const facts = plan
+    ? storyFactsBlock(plan, names, namesBySlot(castData.npcs))
+    : "";
 
   const established = establishedNames(contract, castData, options);
   const conclusions = skeleton.conclusions.length;
@@ -623,7 +624,7 @@ async function runStaged(
       consequenceCounts,
       scaleProfile,
       prepMode,
-      consequencesStructureBlock(skeleton, names),
+      consequencesStructureBlock(skeleton, names) + facts,
     ),
     (d) => {
       const fixed = applyStructureToConsequences(d, skeleton, names);
@@ -718,6 +719,6 @@ async function runStaged(
     },
     `${prefix}${prompt.briefing}`,
     established,
-    STRUCTURE_LOCK_NOTE,
+    structureNote(facts, routes, clock),
   );
 }

@@ -111,6 +111,8 @@ export const SkeletonSchema = z.object({
     }),
   }),
   climax: z.object({ at: z.string().min(1), objectiveNeeds: z.string() }),
+  /** The place before the climax where the party finds who or what the objective asks for. */
+  findAt: z.string().min(1).optional(),
 });
 
 export type Skeleton = z.infer<typeof SkeletonSchema>;

@@ -216,6 +216,38 @@ export function shortestRouteCost(s: Skeleton): number | undefined {
   return shortestRouteState(s)?.best.get(s.climax.at);
 }
 
+export interface QuickestPath {
+  cost: number;
+  /** The links travelled, in order. */
+  links: SkeletonLink[];
+}
+
+/** The quickest way between two places, over the links `usable` allows. */
+export function quickestPath(
+  s: Skeleton,
+  from: string,
+  to: string,
+  usable: (l: SkeletonLink) => boolean = () => true,
+): QuickestPath | undefined {
+  const best = new Map<string, QuickestPath>([[from, { cost: 0, links: [] }]]);
+  const links = s.links.filter((l) => usable(l) && hasValidCost(l));
+  const relax = (a: string, b: string, l: SkeletonLink) => {
+    const here = best.get(a);
+    const cost = here ? here.cost + l.cost! : Infinity;
+    if (!here || cost >= (best.get(b)?.cost ?? Infinity)) return false;
+    best.set(b, { cost, links: [...here.links, l] });
+    return true;
+  };
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const l of links) {
+      if (relax(l.from, l.to, l)) grew = true;
+      if (l.twoWay && relax(l.to, l.from, l)) grew = true;
+    }
+  }
+  return best.get(to);
+}
+
 function inboundApproach(
   l: SkeletonLink,
   climaxAt: string,

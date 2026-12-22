@@ -6,9 +6,12 @@
  */
 
 import {
+  type QuickestPath,
   cheapestLink,
   entryNode,
+  hasValidCost,
   locationNodes,
+  quickestPath,
   reachWithKeys,
   reachableFrom,
   shortestRouteCost,
@@ -17,6 +20,7 @@ import {
 } from "./adventure-skeleton-graph";
 import type {
   Skeleton,
+  SkeletonLink,
   SkeletonProblem,
   SkeletonProblemCode,
 } from "./adventure-skeleton";
@@ -51,61 +55,112 @@ export function clockFitProblems(s: Skeleton): SkeletonProblem[] {
   ];
 }
 
-/** Smaller than any travel cost step, so a tie counts as too short. */
-const TIE = 1e-6;
-
-/** Whether some route that uses a long way round is as quick as the quickest route without one. */
-function longWayIsQuick(s: Skeleton): boolean {
-  if (!s.links.some((l) => l.long)) return false;
-  const direct = shortestRouteCost({
-    ...s,
-    links: s.links.filter((l) => !l.long),
-  });
-  const any = shortestRouteCost({
-    ...s,
-    links: s.links.map((l) =>
-      l.long && l.cost ? { ...l, cost: l.cost - TIE } : l,
-    ),
-  });
-  return direct !== undefined && any !== undefined && any < direct;
+/** The quickest route without a long way round, or the quickest there is. */
+function directCost(s: Skeleton): number | undefined {
+  const entry = entryNode(s)?.id;
+  if (!entry || s.links.some((l) => !hasValidCost(l))) return undefined;
+  const { at } = s.climax;
+  return (
+    quickestPath(s, entry, at, (l) => !l.long) ?? quickestPath(s, entry, at)
+  )?.cost;
 }
 
-const changeLongCosts = (s: Skeleton, by: number): Skeleton => ({
+/** Cost of the quickest route to the climax that uses this link. */
+function costThrough(s: Skeleton, link: SkeletonLink): number {
+  const entry = entryNode(s)!.id;
+  const along = (from: string, to: string) => {
+    const there = quickestPath(s, entry, from)?.cost ?? Infinity;
+    const onward = quickestPath(s, to, s.climax.at)?.cost ?? Infinity;
+    return there + link.cost! + onward;
+  };
+  const out = along(link.from, link.to);
+  return link.twoWay ? Math.min(out, along(link.to, link.from)) : out;
+}
+
+/** Long ways round that are as quick as the quickest route without one. */
+function quickLongWays(s: Skeleton, direct: number): SkeletonLink[] {
+  return s.links.filter((l) => l.long && costThrough(s, l) <= direct);
+}
+
+const withCost = (s: Skeleton, link: SkeletonLink, cost: number): Skeleton => ({
   ...s,
-  links: s.links.map((l) =>
-    l.long && l.cost && l.cost + by > 0 ? { ...l, cost: l.cost + by } : l,
-  ),
+  links: s.links.map((l) => (l === link ? { ...l, cost } : l)),
 });
 
-/** Whether a party that never finds a key runs out of time on the way round. */
-function wayRoundMissesClock(s: Skeleton): boolean {
-  const open = shortestRouteCost({
-    ...s,
-    links: s.links.filter((l) => !l.gatedBy),
-  });
-  return open !== undefined && open > s.clock.length;
+/**
+ * Routes a party must have time for: one that never opens a lock, and one that
+ * calls at each place on its way to the climax. A place out of reach has no
+ * point, least of all the one where the objective's target is found.
+ */
+function routesToFit(s: Skeleton): QuickestPath[] {
+  const entry = entryNode(s);
+  if (!entry) return [];
+  const { at } = s.climax;
+  const calls = locationNodes(s)
+    .filter((n) => n !== entry && n.id !== at)
+    .map((n) => {
+      const there = quickestPath(s, entry.id, n.id);
+      const onward = quickestPath(s, n.id, at);
+      return there && onward
+        ? {
+            cost: there.cost + onward.cost,
+            links: [...there.links, ...onward.links],
+          }
+        : undefined;
+    });
+  return [quickestPath(s, entry.id, at, (l) => !l.gatedBy), ...calls].filter(
+    (r) => r !== undefined,
+  );
+}
+
+/** Whether some route the party must have time for takes longer than the clock. */
+export const missesClock = (s: Skeleton): boolean =>
+  routesToFit(s).some((r) => r.cost > s.clock.length);
+
+/** Shorten one link of a route that overruns, without making a new quickest route. */
+function shortenOverrun(
+  s: Skeleton,
+  direct: number,
+  step: number,
+): Skeleton | undefined {
+  for (const route of routesToFit(s)) {
+    const over = route.cost - s.clock.length;
+    if (over <= 0) continue;
+    const longest = [...route.links].sort((a, b) => b.cost! - a.cost!);
+    for (const link of longest) {
+      const spare = costThrough(s, link) - direct - (link.long ? step : 0);
+      const cut = Math.min(
+        Math.ceil(over / step) * step,
+        link.cost! - step,
+        spare,
+      );
+      if (cut >= step) return withCost(s, link, link.cost! - cut);
+    }
+  }
+  return undefined;
 }
 
 /**
- * Raise the cost of the long ways round until each is slower than the quickest
- * route without one, then lower them again as far as that allows while the way
- * round a lock would run out the clock.
+ * Travel costs that keep the plan's promises: every long way round is slower
+ * than the quickest route without one, and the party has time to call at any
+ * place where the clock allows it. The quickest route keeps its cost, and so
+ * does the clock's fit.
  */
-export function fitLongWays(s: Skeleton, step = 1): Skeleton {
+export function balanceRoutes(s: Skeleton, step = 1): Skeleton {
+  const direct = directCost(s);
+  if (direct === undefined) return s;
   let out = s;
-  while (longWayIsQuick(out)) out = changeLongCosts(out, step);
-  const longCost = (x: Skeleton) =>
-    x.links.reduce((sum, l) => sum + (l.long ? (l.cost ?? 0) : 0), 0);
-  while (wayRoundMissesClock(out)) {
-    const shorter = changeLongCosts(out, -step);
-    if (longCost(shorter) >= longCost(out) || longWayIsQuick(shorter)) break;
-    out = shorter;
+  for (let link; (link = quickLongWays(out, direct)[0]);) {
+    const short = direct - costThrough(out, link) + step;
+    out = withCost(out, link, link.cost! + short);
   }
+  for (let next; (next = shortenOverrun(out, direct, step));) out = next;
   return out;
 }
 
-const longWayProblems = (s: Skeleton): SkeletonProblem[] =>
-  longWayIsQuick(s)
+function longWayProblems(s: Skeleton): SkeletonProblem[] {
+  const direct = directCost(s);
+  return direct !== undefined && quickLongWays(s, direct).length > 0
     ? [
         problem(
           "long-way",
@@ -113,6 +168,7 @@ const longWayProblems = (s: Skeleton): SkeletonProblem[] =>
         ),
       ]
     : [];
+}
 
 export function actOrderProblems(s: Skeleton): SkeletonProblem[] {
   const act = new Map(s.nodes.map((n) => [n.id, n.act]));
