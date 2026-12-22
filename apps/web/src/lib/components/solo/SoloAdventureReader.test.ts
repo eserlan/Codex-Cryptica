@@ -14,6 +14,7 @@ import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
+import { tick } from "svelte";
 import SoloAdventureSuggestions from "./SoloAdventureSuggestions.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 import {
@@ -531,6 +532,27 @@ describe("SoloAdventure reader (#6108)", () => {
       phoneTurn.resolve(makeProposal("Mist parts at the gate.", "Gatehouse"));
       await waitFor(() =>
         expect(phone.controller.session?.turns).toHaveLength(3),
+      );
+
+      // The field is not refocused, so no keyboard opens over the new story
+      // text and the next suggestions are on screen.
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("group", { name: "Your next action" }),
+        ),
+      );
+      expect(screen.getByTestId("solo-suggestions-sheet-trigger")).toBeTruthy();
+
+      // Focus alone keeps them; a draft being typed hides them.
+      const input = screen.getByTestId("solo-composer-input");
+      input.focus();
+      await tick();
+      expect(screen.getByTestId("solo-suggestions-sheet-trigger")).toBeTruthy();
+      await fireEvent.input(input, { target: { value: "Open the gate" } });
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId("solo-suggestions-sheet-trigger"),
+        ).toBeNull(),
       );
       await phone.controller.destroy();
     } finally {
