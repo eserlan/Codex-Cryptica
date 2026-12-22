@@ -226,8 +226,12 @@ function buildCoreManagerDeps(
     confirmGenerationInteraction:
       deps.confirmGenerationInteraction ?? confirmDefaultGenerationInteraction,
     context: deps.context ?? createEmptyContextService(),
-    artworkCatalogue: deps.artworkCatalogue ?? (() => []),
-    warmArtworkCatalogue: deps.warmArtworkCatalogue ?? (() => {}),
+    ...(deps.artworkCatalogue
+      ? { artworkCatalogue: deps.artworkCatalogue }
+      : {}),
+    ...(deps.warmArtworkCatalogue
+      ? { warmArtworkCatalogue: deps.warmArtworkCatalogue }
+      : {}),
     createVaultToolExecutor:
       deps.createVaultToolExecutor ?? createIsolatedVaultToolExecutor,
     subscribeVaultSwitch: () => () => {},
