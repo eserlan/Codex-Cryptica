@@ -1,6 +1,7 @@
 import { describe, test, expect } from "vitest";
 import type { ArtworkAsset } from "../src/catalogue";
 import { seedArtwork } from "../src/catalogue/seed";
+import { AWAITING_ART_GENRES, COVER_STAND_INS } from "../src/genres";
 import { selectFallbackCover, selectIllustration } from "../src/library";
 
 const tavern = { type: "location", title: "River Tavern" };
@@ -448,6 +449,50 @@ describe("selectFallbackCover (#6092)", () => {
       "Saltspire",
     );
     expect(a?.id).toBe(b?.id);
+  });
+
+  test("uses a checked stand-in when a genre has no atmosphere art", () => {
+    const titles = ["The Flood Has a Price", "Saltspire", "Last Light", "x"];
+    for (const title of titles) {
+      const cover = selectFallbackCover(
+        seedArtwork,
+        "Cyberpunk / Corporate",
+        title,
+      );
+      expect(COVER_STAND_INS.cyberpunk).toContain(cover!.id);
+    }
+  });
+
+  test("prefers the genre's own art over a stand-in once it exists", () => {
+    const own = {
+      ...seedArtwork.find((asset) => asset.id === "atmo-neutral-rain-01")!,
+      id: "atmo-cyberpunk-rain-01",
+      genres: ["cyberpunk"],
+    } as ArtworkAsset;
+    expect(
+      selectFallbackCover([...seedArtwork, own], "cyberpunk", "x")?.id,
+    ).toBe(own.id);
+  });
+
+  test("falls back to neutral when the stand-ins are missing", () => {
+    const without = seedArtwork.filter(
+      (asset) => !COVER_STAND_INS.cyberpunk!.includes(asset.id),
+    );
+    expect(selectFallbackCover(without, "cyberpunk", "x")?.genres).toContain(
+      "neutral",
+    );
+  });
+
+  test("every stand-in is a wide non-NPC image, and only Western lacks one", () => {
+    for (const id of Object.values(COVER_STAND_INS).flat()) {
+      const asset = seedArtwork.find((candidate) => candidate.id === id);
+      expect(asset && asset.type !== "npc").toBe(true);
+      const { width, height } = asset!.variants.display;
+      expect(width).toBeGreaterThan(height);
+    }
+    expect(AWAITING_ART_GENRES.filter((g) => !COVER_STAND_INS[g])).toEqual([
+      "western",
+    ]);
   });
 
   test("falls back to neutral when the genre has no atmosphere, and to null when none exist", () => {
