@@ -563,8 +563,7 @@ ${formatAdventureSeeds(
   const villainDrivers = drawVillainDrivers(rng);
   const driversLine = villainDriversLine(villainDrivers);
   const variety = drawAdventureVariety(
-    adventure.genre,
-    Boolean(options.seed?.trim()),
+    { genre: adventure.genre, tone: adventure.tone, seed: options.seed },
     rng,
   );
   const userMessage = `${briefing}${horizonDirective}

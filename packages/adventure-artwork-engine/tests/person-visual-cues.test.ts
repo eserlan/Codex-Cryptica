@@ -112,3 +112,14 @@ it("keeps explicit featureCues, settingCues, moodCues, and timeCues out of prima
     timeCues: ["night"],
   });
 });
+
+it("treats an unknown multi-word phrase as unmapped, not as a person's role", () => {
+  // The shared normaliser keeps such phrases for places; here they may be names.
+  expect(
+    projectPersonVisualCues({
+      structuredCues: ["Mira Vale", "silver hair", "ledger-keeper"],
+    }).primaryCues,
+  ).toEqual(["ledger-keeper"]);
+  expect(hasUnmappedPersonCue(["Mira Vale"])).toBe(true);
+  expect(hasUnmappedPersonCue(["ledger-keeper"])).toBe(false);
+});
