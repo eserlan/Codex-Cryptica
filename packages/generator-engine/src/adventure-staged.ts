@@ -569,18 +569,14 @@ async function runStaged(
   const assets = assetsOf(contract);
   const assetPlaces = distinctNames(assets.map((a) => a.place)).length;
   // Structure before prose: places, links, clues and climax are fixed here.
-  const { skeleton, plan, clockRule, clockNotFitted } = await runStructure(
-    deps,
-    run,
-    {
-      prompt,
-      prefix,
-      situation: contract,
-      profile: scaleProfile,
-      assetPlaces,
-      rng,
-    },
-  );
+  const { skeleton, plan } = await runStructure(deps, run, {
+    prompt,
+    prefix,
+    situation: contract,
+    profile: scaleProfile,
+    assetPlaces,
+    rng,
+  });
 
   const castData = await runCast(deps, run, {
     prompt,
@@ -596,7 +592,7 @@ async function runStaged(
   const names = slotNames(castData);
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
-  const clock = clockLine(skeleton, clockRule, clockNotFitted);
+  const clock = clockLine(skeleton, names);
 
   const established = establishedNames(contract, castData, options);
   const conclusions = skeleton.conclusions.length;

@@ -170,6 +170,11 @@ function followSkeleton(reply: string, message: string): string {
       },
     ),
   };
+  // The prompt asks the text to name where a clue is found and what it opens.
+  base.discoveries = base.structure.discoveries.map(
+    (d: { conclusion: string; foundAt: string[]; opens: string }, i: number) =>
+      `- **Torn Manifest ${i + 1}**: It shows who moved the cargo. Found at: ${d.foundAt.join("; ")}.${d.opens ? ` Opens: ${d.opens}.` : ""}`,
+  );
   const climax = /The climax happens at (n\d+)/.exec(message)?.[1];
   if (climax) base.climaxSetPieces[0].location = name(climax);
   return JSON.stringify(base);

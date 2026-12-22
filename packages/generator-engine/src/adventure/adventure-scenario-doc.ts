@@ -98,7 +98,6 @@ export function buildScenarioDocumentFromStages(params: {
   scaleProfile?: AdventureScaleProfile;
   /** Travel times from the structure, rendered by code (#6149). */
   routes?: string;
-  /** Countdown rule from the structure, rendered by code (#6188). */
   clock?: string;
 }): AdventureScenarioDocument {
   const { situation, cast, consequences, options, graph } = params;

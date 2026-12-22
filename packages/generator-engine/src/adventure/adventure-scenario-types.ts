@@ -112,7 +112,7 @@ export interface AdventureLockedTruth {
   primaryObjective: string;
   /** Every link's travel time and the fastest way to the climax, from the structure. */
   routes?: string;
-  /** How the countdown runs, from the plan's clock and fill reply (#6188). */
+  /** How the countdown runs, from the structure's clock (#6188). */
   clock?: string;
   hiddenTruth: string;
   midpointTurn: string;

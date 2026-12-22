@@ -79,7 +79,16 @@ export const SkeletonSchema = z.object({
       twoWay: z.boolean().optional(),
     }),
   ),
-  clock: z.object({ unit: z.string().min(1), length: z.number().positive() }),
+  clock: z.object({
+    unit: z.string().min(1),
+    length: z.number().positive(),
+    /** What moves the story's count: time passing, or events such as a broken promise. */
+    moves: z.enum(["time", "events"]).optional(),
+    /** How many steps the story's count has, such as 3 for "three stages". */
+    steps: z.number().int().positive().optional(),
+    /** How long one unit lasts when it is not ordinary time: a bell, "about two hours". */
+    unitLasts: z.string().optional(),
+  }),
   conclusions: z.array(
     z.object({ id: z.string().min(1), statement: z.string() }),
   ),

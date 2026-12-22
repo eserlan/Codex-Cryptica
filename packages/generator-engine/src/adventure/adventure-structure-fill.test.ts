@@ -206,27 +206,110 @@ describe("runFillStage", () => {
     }
   });
 
-  it("reads clockRule when valid and ignores invalid clockRule values (#6188)", async () => {
+  it("reads how the count runs, and keeps it on a fitted clock (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const run = (extra: object) =>
+      runFillStage(input(async () => replyFor(plan, "B", extra)));
+    const fitted = await run({
+      clock: { length: 6, unit: "hours" },
+      clockMoves: "time",
+      clockSteps: 3,
+    });
+    expect(fitted.skeleton.clock).toEqual({
+      length: 6,
+      unit: "hours",
+      moves: "time",
+      steps: 3,
+    });
+    // A bad step count is dropped; an unknown mover says nothing at all.
+    for (const clockSteps of [null, 1, 2.5, "3", 13]) {
+      const out = await run({ clockMoves: "events", clockSteps });
+      expect(out.skeleton.clock).toEqual({
+        ...plan.skeleton.clock,
+        moves: "events",
+      });
+    }
+    const unknown = await run({ clockMoves: "luck", clockSteps: 3 });
+    expect(unknown.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
+  it("keeps how long a story unit lasts, but not for ordinary time (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const clockOf = async (unit: string, clockUnitLasts: unknown) =>
+      (
+        await runFillStage(
+          input(async () =>
+            replyFor(plan, "B", {
+              clock: { length: 3, unit },
+              clockMoves: "time",
+              clockUnitLasts,
+            }),
+          ),
+        )
+      ).skeleton.clock;
+    expect((await clockOf("bells", "about two hours.")).unitLasts).toBe(
+      "about two hours",
+    );
+    expect(await clockOf("days", "about two hours")).not.toHaveProperty(
+      "unitLasts",
+    );
+    for (const bad of [null, 2, "a while", `${"very ".repeat(9)}long hours`]) {
+      expect(await clockOf("bells", bad)).not.toHaveProperty("unitLasts");
+    }
+  });
+
+  it("does not invent a deadline the objective never states (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const clockFor = async (primaryObjective: string) =>
+      (
+        await runFillStage({
+          ...input(async () => replyFor(plan, "B", { clockMoves: "time" })),
+          situation: { primaryObjective },
+        })
+      ).skeleton.clock;
+    expect(
+      await clockFor(
+        "Expose the cover-up. Delay makes the record harder to find.",
+      ),
+    ).toEqual(plan.skeleton.clock);
+    expect(await clockFor("Reach the court before the solstice.")).toEqual({
+      ...plan.skeleton.clock,
+      moves: "time",
+    });
+  });
+
+  it("does not set travel times by a count that only events move (#6188)", async () => {
     const plan = candidates()[1]!;
     const out = await runFillStage(
       input(async () =>
         replyFor(plan, "B", {
-          clockRule: { movesBy: "time", steps: 3, starts: "at dusk" },
+          clock: { length: 3, unit: "trust marks" },
+          clockMoves: "events",
+          clockSteps: 3,
         }),
       ),
     );
-    expect(out.clockRule).toEqual({
-      movesBy: "time",
+    expect(out.skeleton.links).toEqual(plan.skeleton.links);
+    expect(out.skeleton.clock).toEqual({
+      ...plan.skeleton.clock,
+      moves: "events",
       steps: 3,
-      starts: "at dusk",
     });
+  });
 
-    const bad = await runFillStage(
+  it("drops how the count runs if the stated clock is too short for the plan (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
       input(async () =>
-        replyFor(plan, "B", { clockRule: { movesBy: "maybe", steps: 1 } }),
+        replyFor(plan, "B", {
+          clock: { length: 0.5, unit: "bells" },
+          clockMoves: "time",
+          clockSteps: 3,
+        }),
       ),
     );
-    expect(bad.clockRule).toBeUndefined();
+    expect(out.clockNotFitted).toBe(true);
+    expect(out.skeleton.clock).toEqual(plan.skeleton.clock);
   });
 
   it("records clockNotFitted when a stated clock cannot fit (#6174)", async () => {

@@ -34,10 +34,9 @@ describe("parseJudgeReply", () => {
 });
 
 describe("judgeMessage", () => {
-  it("tells the judge that Routes and Clock lines are calculated by code (#6188)", () => {
-    const msg = judgeMessage("Adventure text", "Lore text");
-    expect(msg).toContain(
-      "**Routes:** and **Clock:** lines are calculated by code",
-    );
+  it("tells the judge the calculated lines add up (#6188)", () => {
+    const message = judgeMessage("the content", "the lore");
+    expect(message).toContain('"Routes" and "Clock" lines are calculated');
+    expect(message).toContain("Do report prose that conflicts with them");
   });
 });

@@ -72,7 +72,7 @@ export interface RenderAdventureDocumentInput {
   primaryObjective: string;
   /** Code-built travel times (#6149), shown under the objective. */
   routes?: string;
-  /** Code-built countdown rule (#6188), shown next to routes. */
+  /** How the countdown runs, from the structure's clock (#6188). */
   clock?: string;
   hiddenTruth?: string;
   midpointTurn?: string;
@@ -346,13 +346,11 @@ function renderContentMarkdown(input: RenderAdventureDocumentInput): string {
   const objective = clampSentenceBoundary(input.primaryObjective, 550);
   const routes = input.routes?.trim();
   const clock = input.clock?.trim();
-  const metaLines = [
-    routes ? `**Routes:** ${routes}` : "",
-    clock ? `**Clock:** ${clock}` : "",
-  ].filter(Boolean);
-  const objectiveBody = metaLines.length
-    ? `${objective}\n\n${metaLines.join("\n")}`
-    : objective;
+  const objectiveBody = [
+    objective,
+    ...(routes ? [`**Routes:** ${routes}`] : []),
+    ...(clock ? [`**Clock:** ${clock}`] : []),
+  ].join("\n\n");
   const locLines = input.keyLocations.map(formatLocationCard).filter(Boolean);
   const npcLines = input.npcs.map(formatNpcCard).filter(Boolean);
   const sec = (title: string, items: string[], trail = "\n") =>

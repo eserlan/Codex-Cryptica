@@ -32,7 +32,7 @@ export function judgeMessage(content: string, lore: string): string {
 - earnedMidpoint: the midpoint turn follows from what the players found or did, not from simply arriving somewhere.
 - climaxStaging: the climax happens where the primary objective can actually be achieved, and a GM can picture the scene.
 - geography: places differ in purpose, travel between them matters, and routes offer a real choice.
-- consistency: no fact, timeline or physical detail contradicts another.
+- consistency: no fact, timeline or physical detail contradicts another. The "Routes" and "Clock" lines are calculated by code and their sums are correct, locked links included; do not dispute their arithmetic. Do report prose that conflicts with them.
 - gmUsability: a GM can run it from the page without reconstructing the plot.
 - novelty: the premise and set pieces avoid the obvious.
 
