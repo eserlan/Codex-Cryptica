@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  partitionVisualCues,
+  projectEnvironmentVisualCues,
+} from "@codex/adventure-artwork-engine";
+import {
   applyCompletedTurn,
   buildAdventurePrompt,
   buildAdventureRecap,
   isHere,
   MAX_PLACES,
+  MAX_VISUAL_CUES,
   parseAdventureSession,
   parseTurnProposal,
   projectVisibleState,
   type AdventureSession,
   type CompletedTurnProposal,
 } from "../src";
+import { enrichPlaceCues } from "../src/place-visual-cues";
 import { meta, proposal, session } from "./reducer-fixtures";
 
 let counter = 0;
@@ -458,7 +464,7 @@ describe("what the model and the player see", () => {
     expect(
       withoutOverwriteResult.value.places?.find((p) => p.id === created?.id)
         ?.cues,
-    ).toEqual(["harbour", "city"]);
+    ).toEqual(["harbour", "city", "ruins", "forest"]);
 
     const untaggedCurrent = commit(
       start,
@@ -784,5 +790,99 @@ describe("what the model and the player see", () => {
     expect(backResult.value.visibleState.location?.text).toBe(
       "Lower village (below Tiny village)",
     );
+  });
+
+  it("enriches places with non-overlapping durable cues, preserves hybrid interior+exterior, and caps at MAX_VISUAL_CUES", () => {
+    const refined = enrichPlaceCues(
+      { id: "p-post", name: "Post-house", cues: ["post-house"] },
+      ["bridge", "arch", "post-house", "ambush", "fog"],
+    );
+    expect(refined.cues).toEqual(["post-house", "bridge", "arch"]);
+
+    const hybridSameCall = enrichPlaceCues(
+      { id: "p-yard", name: "Covered Yard" },
+      ["courtyard", "interior", "exterior"],
+    );
+    expect(hybridSameCall.cues).toEqual(["courtyard", "interior", "exterior"]);
+
+    const hybridAddedLater = enrichPlaceCues(
+      { id: "p-bridge", name: "Covered Bridge", cues: ["bridge", "interior"] },
+      ["exterior", "river"],
+    );
+    expect(hybridAddedLater.cues).toEqual([
+      "bridge",
+      "interior",
+      "exterior",
+      "river",
+    ]);
+
+    const capped = enrichPlaceCues(
+      { id: "p-cap", name: "Sprawling Ruins", cues: ["ruins"] },
+      Array.from({ length: 20 }, (_, i) => `feature-${i}`),
+    );
+    expect(capped.cues).toHaveLength(MAX_VISUAL_CUES);
+  });
+
+  it("projects multi-word refined place cues and merged atmosphere cues across adventure-engine and adventure-artwork-engine", () => {
+    const turn1 = commit(
+      placedSession(),
+      turn({
+        moveTo: {
+          name: "Old Post-House",
+          cues: ["stone bridge", "interior"],
+        },
+      }),
+    );
+    const placeId = turn1.currentPlaceId!;
+
+    const refineProposal = turn({
+      placeCues: ["exterior", "covered-arch", "ambush"],
+    });
+    refineProposal.visiblePatch.location = {
+      text: "Old Post-House, by the stone bridge",
+      source: "provisional",
+      cues: ["dusk"],
+    };
+    refineProposal.visiblePatch.situation = {
+      text: "Mist rises off the canal.",
+      source: "provisional",
+      cues: ["mist"],
+    };
+    const turn2 = applyCompletedTurn(
+      turn1,
+      refineProposal,
+      { ...meta, turnId: "turn-2", inputId: "input-2" },
+      meta.now,
+      nextId,
+    );
+    expect(turn2.ok).toBe(true);
+    if (!turn2.ok) return;
+
+    const currentPlace =
+      turn2.value.places?.find((p) => p.id === placeId) ?? null;
+    expect(currentPlace?.cues).toEqual([
+      "stone bridge",
+      "interior",
+      "exterior",
+      "covered-arch",
+    ]);
+
+    const env = projectEnvironmentVisualCues(
+      currentPlace,
+      turn2.value.visibleState,
+    );
+    expect(env.atmosphere).toMatchObject({
+      rawCues: ["mist", "dusk"],
+      cues: {
+        timeCues: ["fog", "dusk"],
+        settingCues: ["interior", "exterior"],
+      },
+    });
+    const locationCues = partitionVisualCues(
+      "location",
+      currentPlace?.cues ?? [],
+    );
+    expect(locationCues.primaryCues).toEqual(["stone-bridge", "covered-arch"]);
+    expect(locationCues.settingCues).toEqual(["interior", "exterior"]);
   });
 });
