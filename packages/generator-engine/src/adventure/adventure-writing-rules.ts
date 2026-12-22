@@ -49,6 +49,10 @@ export const OBSERVABLE_TURN_RULE =
 export const PRONOUN_RULE =
   "Give each person one set of pronouns and keep it in every section";
 
+/** The villain opposes the party's objective, not just their presence (#6211). */
+export const VILLAIN_OPPOSITION_RULE =
+  "Give the villain something specific to lose if the party succeeds. If both need the same act, state how the villain's version differs (who controls it, who pays, and what happens afterwards)";
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
@@ -61,7 +65,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${DILEMMA_HOME_RULE}.
    - ${CLOCK_NAME_RULE}.
    - ${OBSERVABLE_TURN_RULE}.
-   - ${PRONOUN_RULE}.`;
+   - ${PRONOUN_RULE}.
+   - ${VILLAIN_OPPOSITION_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(

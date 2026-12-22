@@ -22,15 +22,21 @@ import {
   applyStructureToCast,
   castStructureBlock,
   checkCastSlots,
+  checkConsequenceSlots,
+  climaxApproachesLine,
   clockLine,
+  consequencesStructureBlock,
   routesLine,
   structureOf,
 } from "./adventure/adventure-structure-slots";
+import { climaxApproaches } from "./adventure/adventure-skeleton-graph";
+import { consequencesMessage } from "./adventure/adventure-staged-prompts";
 import {
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
+  VILLAIN_OPPOSITION_RULE,
 } from "./adventure/adventure-writing-rules";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
 import {
@@ -508,6 +514,18 @@ describe("generateAdventureStaged", () => {
     const review = lastOf(sent, 4).message;
     expect(review).toContain("a person's pronouns change between sections");
     expect(review).toContain("each dilemma is stated in full once");
+  });
+
+  it("asks for villain opposition to the party objective across stages (#6211)", async () => {
+    const { sent } = await run();
+    expect(lastOf(sent, 1).message).toContain(VILLAIN_OPPOSITION_RULE);
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain(
+      "why would the antagonist stop the party at the climax",
+    );
+    expect(review).toContain(
+      "completing the primary objective also gives the antagonist what they want, mark this check failed",
+    );
   });
 
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {
@@ -1985,9 +2003,25 @@ describe("staged fallbacks seen in live runs", () => {
     );
   });
 
-  it("tells Stage 3 up front that a discovery is a route", async () => {
-    const { sent } = await run(fakeModel());
-    expect(lastOf(sent, 3).message).toContain(
+  it("tells Stage 3 up front that a discovery is a route when structure is unlocked", () => {
+    const counts = {
+      threats: ONE_SHOT_PROFILE.threats.target,
+      discoveries: ONE_SHOT_PROFILE.discoveries.target,
+      complications: ONE_SHOT_PROFILE.complications.target,
+      rewards: ONE_SHOT_PROFILE.rewards.target,
+      outcomes: ONE_SHOT_PROFILE.outcomes.target,
+      hooks: ONE_SHOT_PROFILE.hooks.target,
+      escalationBeats: ONE_SHOT_PROFILE.escalationBeats.target,
+      climaxSetPieces: ONE_SHOT_PROFILE.climaxSetPieces.target,
+    };
+    const message = consequencesMessage(
+      buildAdventurePrompt(OPTIONS),
+      "",
+      { ...SITUATION, ...CAST },
+      counts,
+      ONE_SHOT_PROFILE,
+    );
+    expect(message).toContain(
       "A discovery is a route: the party travels from where it is found",
     );
   });
@@ -2146,11 +2180,22 @@ describe("structure before prose (#6099)", () => {
     );
     expect(result).not.toBeNull();
     expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
-    expect(lastOf(sent, 0).message).toContain("PLAN A:");
+    const fillPrompt = lastOf(sent, 0).message;
+    expect(fillPrompt).toContain("PLAN A:");
+    expect(fillPrompt).toContain(
+      "loses something specific if the party succeeds",
+    );
+    expect(fillPrompt).not.toContain(
+      "The threat is the power behind the hidden truth;",
+    );
     // The cast is told the plan's factions and people, keyed to ids.
     const castMessage = lastOf(sent, 2).message;
     expect(castMessage).toContain("PEOPLE (fixed by code");
     expect(castMessage).toContain("- p1: the antagonist, of f1");
+    expect(castMessage).toContain(
+      "the threat: the power behind the crisis; loses if the party succeeds",
+    );
+    expect(castMessage).not.toContain("the power behind the crisis)");
     expect(castMessage).toContain("the toll guild");
     expect(structureStats(stats)).toMatchObject({
       source: "filled",
@@ -2756,5 +2801,300 @@ describe("structure before prose (#6099)", () => {
     expect(labels.some((l) => l === "3 hours")).toBe(true);
     // The shape reaches the canvas document too.
     expect(doc.metadata?.shape?.id).toBe("hub-and-spokes");
+  });
+
+  describe("climax approaches (#6212)", () => {
+    const base = SKELETON as unknown as Skeleton;
+    const threeApproach: Skeleton = {
+      ...base,
+      nodes: [
+        ...base.nodes.map((n) =>
+          n.id === "n2" ? { ...n, purpose: "Find: Clues" } : n,
+        ),
+        {
+          id: "n4",
+          kind: "location",
+          role: "approach",
+          purpose: "Stair",
+          act: 2,
+        },
+      ],
+      links: [
+        { from: "n1", to: "n2", cost: 1, twoWay: true },
+        { from: "n2", to: "n3", cost: 1, gatedBy: "c2" },
+        { from: "n1", to: "n3", cost: 3 },
+        { from: "n1", to: "n4", cost: 2 },
+        { from: "n3", to: "n4", cost: 2, twoWay: true },
+      ],
+    };
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+      ["n4", "Rook Stair"],
+    ]);
+
+    it("finds all inbound climax approaches including twoWay links and identifies the fastest", () => {
+      expect(climaxApproaches(threeApproach)).toEqual({
+        ids: ["n2", "n1", "n4"],
+        fastest: "n2",
+      });
+      // Tied shortest routes pick deterministically without failing.
+      const tied: Skeleton = {
+        ...threeApproach,
+        links: threeApproach.links.map((l) =>
+          l.from === "n1" && l.to === "n3" ? { ...l, cost: 2 } : l,
+        ),
+      };
+      expect(climaxApproaches(tied).ids).toEqual(["n2", "n1", "n4"]);
+      expect(["n1", "n2"]).toContain(climaxApproaches(tied).fastest);
+      // Uncosted link leaves fastest undefined while keeping all approaches.
+      const uncosted: Skeleton = {
+        ...threeApproach,
+        links: threeApproach.links.map(({ cost: _cost, ...l }) => l),
+      };
+      expect(climaxApproaches(uncosted)).toEqual({
+        ids: ["n2", "n1", "n4"],
+      });
+      // Entry at climax leaves fastest undefined.
+      const entryAtClimax: Skeleton = {
+        ...threeApproach,
+        nodes: threeApproach.nodes.map((n) =>
+          n.id === "n3"
+            ? { ...n, role: "entry" }
+            : n.id === "n1"
+              ? { ...n, role: "waypoint" }
+              : n,
+        ),
+      };
+      expect(climaxApproaches(entryAtClimax)).toEqual({
+        ids: ["n2", "n1", "n4"],
+      });
+      // Unreachable climax leaves fastest undefined while keeping approaches.
+      const unreachable: Skeleton = {
+        ...threeApproach,
+        links: [
+          { from: "n2", to: "n3", cost: 1 },
+          { from: "n4", to: "n3", cost: 2 },
+        ],
+      };
+      expect(climaxApproaches(unreachable)).toEqual({
+        ids: ["n2", "n4"],
+      });
+    });
+
+    it("lists all three quoted approaches and arrival guidance in consequencesStructureBlock", () => {
+      const block = consequencesStructureBlock(threeApproach, names);
+      expect(block).toContain(
+        '- Places linking into "Weir Mill": "Ferry Causeway" (fastest route), "Lantern Toll-House", "Rook Stair". Do not describe arrival as coming from only some of these; you may leave arrival out because the routes line covers it.',
+      );
+      // Single approach omits the "only some" clause.
+      const single: Skeleton = {
+        ...base,
+        links: [
+          { from: "n1", to: "n2", cost: 1 },
+          { from: "n2", to: "n3", cost: 2 },
+        ],
+      };
+      expect(climaxApproachesLine(single, names)).toBe(
+        '- Places linking into "Weir Mill": "Ferry Causeway" (fastest route).',
+      );
+      // Zero approaches returns empty.
+      expect(climaxApproachesLine({ ...base, links: [] }, names)).toBe("");
+    });
+
+    it("drops legacy two-route instructions in consequencesMessage only when structureBlock is non-empty", () => {
+      const counts = {
+        threats: ONE_SHOT_PROFILE.threats.target,
+        discoveries: ONE_SHOT_PROFILE.discoveries.target,
+        complications: ONE_SHOT_PROFILE.complications.target,
+        rewards: ONE_SHOT_PROFILE.rewards.target,
+        outcomes: ONE_SHOT_PROFILE.outcomes.target,
+        hooks: ONE_SHOT_PROFILE.hooks.target,
+        escalationBeats: ONE_SHOT_PROFILE.escalationBeats.target,
+        climaxSetPieces: ONE_SHOT_PROFILE.climaxSetPieces.target,
+      };
+      const locked = consequencesMessage(
+        buildAdventurePrompt(OPTIONS),
+        "",
+        { ...SITUATION, ...CAST },
+        counts,
+        ONE_SHOT_PROFILE,
+        "full",
+        consequencesStructureBlock(threeApproach, names),
+      );
+      expect(locked).not.toContain(
+        "at least 2 distinct routes or clue unlocks converging on it",
+      );
+      expect(locked).not.toContain("A discovery is a route:");
+
+      const unlocked = consequencesMessage(
+        buildAdventurePrompt(OPTIONS),
+        "",
+        { ...SITUATION, ...CAST },
+        counts,
+        ONE_SHOT_PROFILE,
+        "full",
+        "",
+      );
+      expect(unlocked).toContain(
+        "at least 2 distinct routes or clue unlocks converging on it",
+      );
+      expect(unlocked).toContain("A discovery is a route:");
+    });
+
+    it("flags partial approach mentions in climaxSetPieces[0] and accepts all or none", () => {
+      const withProse = (patch: Partial<Record<string, unknown>>): Json => ({
+        ...CONSEQUENCES,
+        climaxSetPieces: [
+          {
+            title: "Showdown at Weir Mill",
+            location: "Weir Mill",
+            situation: "All factions clash above the floodgate.",
+            dynamicElements: "Rising water.",
+            stakes: "Control of the ford.",
+            involves: ["Weir Mill", "Lantern Toll-House"],
+            ...patch,
+          },
+        ],
+      });
+      // None mentioned (climax name, location, and involves are ignored).
+      expect(
+        checkConsequenceSlots(
+          withProse({
+            involves: ["Weir Mill", "Lantern Toll-House", "Ferry Causeway"],
+          }),
+          threeApproach,
+          names,
+        ),
+      ).toEqual([]);
+      // Case-insensitive duplicate approach names deduplicate cleanly.
+      const dupNames = new Map([
+        ["n1", "north gate"],
+        ["n2", "North Gate"],
+        ["n3", "Weir Mill"],
+        ["n4", "Rook Stair"],
+      ]);
+      expect(
+        checkConsequenceSlots(
+          {
+            ...withProse({ situation: "They storm through North Gate." }),
+            discoveries: [
+              {
+                conclusion: "k1",
+                foundAt: ["North Gate", "north gate"],
+                opens: "Weir Mill",
+              },
+              {
+                conclusion: "k2",
+                foundAt: ["north gate", "North Gate"],
+                opens: "Sera Rook",
+              },
+            ],
+          },
+          threeApproach,
+          dupNames,
+        ),
+      ).toEqual([
+        "climaxSetPieces[0] names some approaches (North Gate) but omits Rook Stair; name every approach or leave arrival out since the routes line covers it",
+      ]);
+      // 1 of 3 mentioned.
+      const oneOfThree = checkConsequenceSlots(
+        withProse({ situation: "The party arrives from Ferry Causeway." }),
+        threeApproach,
+        names,
+      );
+      expect(oneOfThree).toEqual([
+        "climaxSetPieces[0] names some approaches (Ferry Causeway) but omits Lantern Toll-House, Rook Stair; name every approach or leave arrival out since the routes line covers it",
+      ]);
+      // 2 of 3 mentioned across title + stakes.
+      const twoOfThree = checkConsequenceSlots(
+        withProse({
+          title: "Assault via Rook Stair",
+          stakes: "Hold Lantern Toll-House and the ford.",
+        }),
+        threeApproach,
+        names,
+      );
+      expect(twoOfThree).toEqual([
+        "climaxSetPieces[0] names some approaches (Lantern Toll-House, Rook Stair) but omits Ferry Causeway; name every approach or leave arrival out since the routes line covers it",
+      ]);
+      // All 3 mentioned.
+      expect(
+        checkConsequenceSlots(
+          withProse({
+            situation:
+              "Approaches open from Ferry Causeway, Lantern Toll-House, and Rook Stair.",
+          }),
+          threeApproach,
+          names,
+        ),
+      ).toEqual([]);
+
+      // Substring overlap: "North Gate" must not match "Gate", and climax "Weir Mill" must not match "Mill".
+      const gateNames = new Map([
+        ["n1", "North Gate"],
+        ["n2", "Gate"],
+        ["n3", "Weir Mill"],
+        ["n4", "Mill"],
+      ]);
+      const gateProblem = checkConsequenceSlots(
+        {
+          ...withProse({
+            title: "Showdown at Weir Mill",
+            situation: "The vanguard storms through the North Gate.",
+          }),
+          discoveries: [
+            {
+              conclusion: "k1",
+              foundAt: ["North Gate", "Gate"],
+              opens: "Weir Mill",
+            },
+            {
+              conclusion: "k2",
+              foundAt: ["Gate", "North Gate"],
+              opens: "Sera Rook",
+            },
+          ],
+        },
+        threeApproach,
+        gateNames,
+      );
+      expect(gateProblem).toEqual([
+        "climaxSetPieces[0] names some approaches (North Gate) but omits Gate, Mill; name every approach or leave arrival out since the routes line covers it",
+      ]);
+    });
+
+    it("retries Stage 3 softly when climax prose mentions only one of three approaches", async () => {
+      const castFour = {
+        ...CAST,
+        keyLocations: [
+          ...(CAST.keyLocations as Json[]),
+          { ...location("Rook Stair"), slot: "n4" },
+        ],
+      };
+      const partialConsequences = {
+        ...CONSEQUENCES,
+        climaxSetPieces: [
+          {
+            ...(CONSEQUENCES.climaxSetPieces as Json[])[0],
+            situation: "The party rushes in from Ferry Causeway.",
+          },
+        ],
+      };
+      const { result, stats, sent } = await run(
+        fakeModel({
+          0: [threeApproach as unknown as Json],
+          2: [castFour],
+          3: [partialConsequences, CONSEQUENCES],
+        }),
+      );
+      expect(result).not.toBeNull();
+      expect(stats!.repairedStages).toEqual(["consequences"]);
+      const retryPrompt = lastOf(sent, 3).message;
+      expect(retryPrompt).toContain(
+        "climaxSetPieces[0] names some approaches (Ferry Causeway) but omits Lantern Toll-House, Rook Stair",
+      );
+    });
   });
 });

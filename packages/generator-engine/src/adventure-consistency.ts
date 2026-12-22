@@ -385,7 +385,7 @@ ${JSON.stringify(parts, null, 2)}
 
 Read it as the GM who has to run it, and test eight things:
 ${NO_TRAVEL_TIMES_RULE}.
-1. antagonist: Are the antagonist's goals, methods and victory conditions compatible with each other? The antagonist is the main opposing person or faction in the threats and npcs.
+1. antagonist: Are the antagonist's goals, methods and victory conditions compatible with each other, and why would the antagonist stop the party at the climax? If the party completing the primary objective also gives the antagonist what they want, mark this check failed. The antagonist is the main opposing person or faction in the threats and npcs.
 2. causality: Does the history explain how the important people and objects (the assets) reached where they are now?
 3. resolution: Can every outcome be reached through what the adventure establishes: its places, people, assets, discoveries and leverage?
 4. timeline: Can the primary objective plausibly be achieved within its deadline or pressure? Does every clock give a count or duration the GM can track, rather than "each stage" or "soon"?

@@ -113,6 +113,23 @@ describe("readConsistencyReview", () => {
     expect(r.dropped[0]).toContain("does not fix a failed check");
   });
 
+  it("drops an antagonist revision when check 1 passed", () => {
+    const r = review(
+      [
+        {
+          fixes: "antagonist",
+          target: "npcs[0].goal",
+          text: "Keep the toll and drive the party out.",
+        },
+      ],
+      failing("timeline"),
+    );
+    expect(r.revisions).toEqual([]);
+    expect(r.dropped[0]).toContain(
+      'does not fix a failed check ("antagonist")',
+    );
+  });
+
   it("drops revisions to locked or missing fields", () => {
     const r = review([
       { fixes: "timeline", target: "title", text: "A New Title" },
@@ -353,6 +370,12 @@ describe("consistencyTask", () => {
     );
     expect(task).toContain("do not add new places, people, objects or history");
     expect(task).toContain("Recover the assay before the audit at dawn.");
+    expect(task).toContain(
+      "why would the antagonist stop the party at the climax",
+    );
+    expect(task).toContain(
+      "completing the primary objective also gives the antagonist what they want, mark this check failed",
+    );
   });
 });
 

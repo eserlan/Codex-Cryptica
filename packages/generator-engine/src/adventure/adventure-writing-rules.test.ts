@@ -5,6 +5,7 @@ import {
   DILEMMA_HOME_RULE,
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
+  VILLAIN_OPPOSITION_RULE,
   descriptivePlaceProblems,
   isDescriptivePlaceName,
   countTerms,
@@ -72,12 +73,13 @@ describe("place names and one home for the hidden truth", () => {
     expect(ADVENTURE_WRITING_RULES).toContain("hidden truth in full once");
   });
 
-  it("puts the #6149 prose rules in the writing rules both routes share", () => {
+  it("puts the #6149 and #6211 prose rules in the writing rules both routes share", () => {
     for (const rule of [
       DILEMMA_HOME_RULE,
       CLOCK_NAME_RULE,
       OBSERVABLE_TURN_RULE,
       PRONOUN_RULE,
+      VILLAIN_OPPOSITION_RULE,
     ]) {
       expect(ADVENTURE_WRITING_RULES).toContain(rule);
     }

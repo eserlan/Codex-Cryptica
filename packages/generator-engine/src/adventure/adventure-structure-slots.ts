@@ -20,7 +20,11 @@ import {
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
-import { entryNode, shortestRouteCost } from "./adventure-skeleton-graph";
+import {
+  climaxApproaches,
+  entryNode,
+  shortestRouteCost,
+} from "./adventure-skeleton-graph";
 
 type Json = Record<string, unknown>;
 
@@ -93,6 +97,23 @@ ${places}${linksBlock}
 `;
 }
 
+/** Prompt line listing every climax approach and marking the fastest route. */
+export function climaxApproachesLine(s: Skeleton, names?: SlotNames): string {
+  const { ids, fastest } = climaxApproaches(s);
+  if (!ids.length) return "";
+  const fmt = (id: string) =>
+    `${names ? `"${nameOf(names, id)}"` : id}${id === fastest ? " (fastest route)" : ""}`;
+  const ordered = fastest
+    ? [fastest, ...ids.filter((id) => id !== fastest)]
+    : ids;
+  const climax = names ? `"${nameOf(names, s.climax.at)}"` : s.climax.at;
+  const tail =
+    ids.length > 1
+      ? " Do not describe arrival as coming from only some of these; you may leave arrival out because the routes line covers it."
+      : "";
+  return `${names ? "- " : ""}Places linking into ${climax}: ${ordered.map(fmt).join(", ")}.${tail}`;
+}
+
 /** Stage 3 message block: one discovery per conclusion, at fixed places. */
 export function consequencesStructureBlock(
   s: Skeleton,
@@ -104,11 +125,12 @@ export function consequencesStructureBlock(
     const foreshadows = foreshadowsFor(s, k.id);
     return `- conclusion ${k.id}: "${k.statement}". Found at: ${found}.${opens ? ` It opens "${opens}", which is locked until the party learns this.` : ""}${foreshadows ? " It leads towards the midpoint." : ""}`;
   });
+  const approaches = climaxApproachesLine(s, names);
   return `
 LOCKED STRUCTURE. Fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one discovery for each conclusion, set its "conclusion" to the id, and set "foundAt" to exactly the names listed (spelled exactly). Do not write any other discovery. Say the same thing in every place it is found; do not restate it in other sections.
 ${lines.join("\n")}
-- climaxSetPieces[0].location must be "${nameOf(names, s.climax.at)}". The objective needs: ${s.climax.objectiveNeeds}.
+- climaxSetPieces[0].location must be "${nameOf(names, s.climax.at)}". The objective needs: ${s.climax.objectiveNeeds}.${approaches ? `\n${approaches}` : ""}
 - The midpoint is set off by ${triggerText(s)}. Do not set it off by arriving somewhere.
 `;
 }
@@ -160,10 +182,11 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function mentionsPlace(sentence: string, name: string): boolean {
-  if (!name) return false;
-  return new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(sentence);
-}
+const wordPattern = (value: string, flags = "i") =>
+  new RegExp(`\\b${escapeRegExp(value)}\\b`, flags);
+
+const mentionsPlace = (sentence: string, name: string) =>
+  Boolean(name) && wordPattern(name).test(sentence);
 
 /** Soft checks for location prose contradicting the fixed links, locks or travel-time rule. */
 function checkCastLocationProse(
@@ -375,6 +398,33 @@ export function clockLine(s: Skeleton, names: SlotNames): string {
   return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.`;
 }
 
+/** Soft checks: climax prose must name all approaches or leave arrival out. */
+function checkClimaxApproaches(first: Json, s: Skeleton, names: SlotNames) {
+  const seen = new Set<string>();
+  const approachNames = climaxApproaches(s)
+    .ids.map((id) => nameOf(names, id))
+    .filter(
+      (n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()),
+    );
+  const { title, situation, dynamicElements, stakes } = first;
+  const prose = texts([title, situation, dynamicElements, stakes]).join(" ");
+  if (approachNames.length < 2 || !prose) return [];
+  const climax = nameOf(names, s.climax.at);
+  let hay = climax ? prose.replace(wordPattern(climax, "gi"), " ") : prose;
+  const matched = new Set<string>();
+  for (const name of [...approachNames].sort((a, b) => b.length - a.length)) {
+    let hit = false;
+    hay = hay.replace(wordPattern(name, "gi"), () => ((hit = true), " "));
+    if (hit) matched.add(name);
+  }
+  const mentioned = approachNames.filter((n) => matched.has(n));
+  if (!mentioned.length || mentioned.length === approachNames.length) return [];
+  const missing = approachNames.filter((n) => !matched.has(n));
+  return [
+    `climaxSetPieces[0] names some approaches (${mentioned.join(", ")}) but omits ${missing.join(", ")}; name every approach or leave arrival out since the routes line covers it`,
+  ];
+}
+
 /** One discovery per conclusion, at the right places, and the climax where it belongs. */
 export function checkConsequenceSlots(
   d: Json,
@@ -419,6 +469,7 @@ export function checkConsequenceSlots(
       `climaxSetPieces[0].location must be "${climax}", the objective place; the climax cannot move`,
     );
   }
+  problems.push(...checkClimaxApproaches(first, s, names));
   return problems;
 }
 
