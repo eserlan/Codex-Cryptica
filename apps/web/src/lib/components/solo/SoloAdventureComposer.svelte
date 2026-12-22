@@ -26,6 +26,7 @@
     status?: string;
   } = $props();
 
+  let composerRoot = $state<HTMLDivElement>();
   let textarea = $state<HTMLTextAreaElement>();
   let cancelButton = $state<HTMLButtonElement>();
   let playModeButton = $state<HTMLButtonElement>();
@@ -79,13 +80,15 @@
       awaitingOpening ||
       (!isOocMode && playBlockedByRoll),
   );
+  // On phones, suggestions make way for the keyboard or a draft being typed.
+  // Focus alone must not hide them: the field can keep focus with no keyboard.
   const suggestionsVisible = $derived(
     !isOocMode &&
       !busy &&
       !awaitingOpening &&
       !playBlockedByRoll &&
       !manager.readOnly &&
-      !(phone && (keyboardOpen || typing)),
+      !(phone && (keyboardOpen || (typing && activeDraft.trim()))),
   );
   const recovery = $derived(controller.effectiveRecovery);
   const recoveryHandlers = $derived(buildSoloRecoveryHandlers(controller));
@@ -156,13 +159,20 @@
     }
   }
 
+  /** Returns false when the composer has nothing to take focus right now. */
+  function focusComposer(): boolean {
+    // On phones, focusing the field would open the keyboard over the story.
+    const target = phone ? composerRoot : textarea;
+    if (!target || (!phone && inputDisabled)) return false;
+    target.focus({ preventScroll: phone });
+    return true;
+  }
+
   function focusAfterSuggestionStart(): void {
     if (generating && cancelButton?.isConnected) {
       cancelButton.focus();
-    } else if (textarea?.isConnected && !textarea.disabled) {
-      textarea.focus();
-    } else if (playModeButton?.isConnected) {
-      playModeButton.focus();
+    } else if (!focusComposer()) {
+      playModeButton?.focus();
     }
   }
 
@@ -170,9 +180,7 @@
     const focusLost =
       document.activeElement === document.body ||
       document.activeElement === cancelButton;
-    if (!busy && focusLost && textarea?.isConnected && !textarea.disabled) {
-      textarea.focus();
-    }
+    if (!busy && focusLost) focusComposer();
   }
 
   async function handleSuggestionSelect(suggestion: string): Promise<void> {
@@ -339,7 +347,12 @@
 {/snippet}
 
 <div
-  class="shrink-0 border-t border-theme-border bg-theme-surface px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-3 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+  bind:this={composerRoot}
+  tabindex="-1"
+  role="group"
+  aria-label="Your next action"
+  data-testid="solo-composer-dock"
+  class="shrink-0 border-t border-theme-border bg-theme-surface outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-3 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
 >
   <div class="mx-auto max-w-3xl space-y-2">
     {#if manager.readOnly && status === "active"}

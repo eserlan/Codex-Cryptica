@@ -834,6 +834,11 @@ test.describe("Solo adventure on a phone", () => {
     await expect(page.getByTestId("solo-composer-input")).toBeInViewport({
       ratio: 1,
     });
+    // A finished turn leaves the suggestions in reach, not a focused field.
+    await expect(page.getByTestId("solo-composer-input")).not.toBeFocused();
+    await expect(
+      page.getByTestId("solo-suggestions-sheet-trigger"),
+    ).toBeInViewport({ ratio: 1 });
 
     const libraryButton = page.getByTestId("solo-exit-to-library");
     await libraryButton.focus();
@@ -866,8 +871,11 @@ test.describe("Solo adventure on a phone", () => {
     };
     await swipe(250, 520);
     await expect.poll(fromEnd).toBeGreaterThan(150);
-    await swipe(520, 150);
-    await expect.poll(fromEnd).toBeLessThanOrEqual(64);
+    // How far one swipe carries depends on momentum, so swipe until the end.
+    await expect(async () => {
+      await swipe(520, 150);
+      await expect.poll(fromEnd, { timeout: 1_000 }).toBeLessThanOrEqual(64);
+    }).toPass({ timeout: 10_000 });
     await expect(page.getByTestId("solo-composer-submit")).toBeInViewport({
       ratio: 1,
     });
