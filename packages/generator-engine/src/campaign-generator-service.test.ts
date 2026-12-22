@@ -2828,6 +2828,7 @@ describe("staged adventure generation", () => {
           "Iko Brand hired Mara Venn to fake the theft before the audit.",
         midpointTurn:
           "The harbour watch seals Salt Stair, forcing a race before sunset.",
+        villain: "",
         assets: [
           { name: "Ledger", status: "essential", place: "Copper Market" },
         ],

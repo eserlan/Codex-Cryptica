@@ -129,6 +129,13 @@ export function checkSituation(
     soft.push(`include ${softMissing.join(", ")} for stronger table craft`);
   }
 
+  // "" is a real answer: a flood or a machine has no name to give.
+  if (typeof d.villain !== "string") {
+    soft.push(
+      'include "villain": the name of the person who leads the threat, or "" when no person leads it',
+    );
+  }
+
   const assets = assetsOf(d);
   assets.forEach((a, i) => {
     if (!a.name || !a.place) {
