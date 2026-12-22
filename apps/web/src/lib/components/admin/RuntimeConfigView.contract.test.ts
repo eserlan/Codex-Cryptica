@@ -57,6 +57,25 @@ const flag = (env: string) =>
   }) as Promise<HTMLInputElement>;
 
 describe("runtime flags and variables tab", () => {
+  it("aborts the initial config request when the view unmounts", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const fetchImpl = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      requestSignal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    }) as unknown as typeof fetch;
+    const view = render(RuntimeConfigView, {
+      props: {
+        service: new RuntimeConfigService(fetchImpl, "https://w.test"),
+        token: TOKEN,
+      },
+    });
+
+    await waitFor(() => expect(requestSignal).toBeDefined());
+    view.unmount();
+
+    expect(requestSignal?.aborted).toBe(true);
+  });
+
   it("turns a flag on in one environment only, then resets it", async () => {
     const { stored, onbusychange } = setup();
     await fireEvent.click(await flag("Production"));

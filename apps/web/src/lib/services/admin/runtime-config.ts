@@ -10,8 +10,10 @@ import { AdminConsoleService } from "./admin-console";
 
 /** Client for runtime flags and variables (docs/plans/admin-runtime-config.mini-spec.md). */
 export class RuntimeConfigService extends AdminConsoleService {
-  load(token: string): Promise<RuntimeConfigResponse> {
-    return this.call<RuntimeConfigResponse>("/api/admin/config", token);
+  load(token: string, signal?: AbortSignal): Promise<RuntimeConfigResponse> {
+    return this.call<RuntimeConfigResponse>("/api/admin/config", token, {
+      signal,
+    });
   }
 
   /**

@@ -111,7 +111,9 @@ describe("admin console: flags", () => {
       name: "adventureArtwork in Production",
     });
     expect((production as HTMLInputElement).checked).toBe(true);
-    expect(load).toHaveBeenCalledExactlyOnceWith("admin");
+    expect(load).toHaveBeenCalledOnce();
+    expect(load.mock.calls[0]?.[0]).toBe("admin");
+    expect(load.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
   });
 });
 

@@ -39,27 +39,33 @@
   let saving = $state(false);
   let error = $state("");
   let notice = $state("");
+  let loadController: AbortController | null = null;
 
   function messageOf(cause: unknown, fallback: string): string {
     return cause instanceof AdminConsoleError ? cause.message : fallback;
   }
 
-  async function load() {
+  async function load(signal = loadController?.signal) {
     if (loading || saving) return;
     loading = true;
     error = "";
     notice = "";
     try {
-      config = await service.load(token);
+      config = await service.load(token, signal);
     } catch (cause) {
+      if (signal?.aborted) return;
       error = messageOf(cause, "Could not load the settings.");
     } finally {
-      loading = false;
+      if (!signal?.aborted) loading = false;
     }
   }
 
   // Not an effect: load() reads the busy state, so an effect would reload on every save.
-  onMount(() => void load());
+  onMount(() => {
+    loadController = new AbortController();
+    void load();
+    return () => loadController?.abort();
+  });
 
   function overrideOf(
     env: RuntimeConfigEnvironment,
