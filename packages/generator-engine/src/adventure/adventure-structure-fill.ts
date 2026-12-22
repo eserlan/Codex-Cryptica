@@ -107,7 +107,7 @@ const MAX_UNIT_LASTS_CHARS = 40;
 const ORDINARY_TIME =
   /\b(?:seconds?|minutes?|hours?|days?|nights?|dawns?|dusks?|sunsets?|sunrises?|weeks?|months?)\b/i;
 
-/** How long one bell or stage lasts, when the unit is not ordinary time and the reply gives one. */
+/** How long one stage or round lasts, when the unit is not ordinary time and the reply gives one. */
 function readUnitLasts(value: unknown, unit: string): string | undefined {
   const lasts = text(value).replace(/[.\s]+$/, "");
   return !ORDINARY_TIME.test(unit) &&
@@ -249,16 +249,16 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. The threat is the power behind the hidden truth and loses something specific if the party succeeds; the patron wants the party to succeed; a rival wants the same prize for itself.
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
 - "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. Otherwise "".
-- "clock": if the situation states a deadline as a count ("before the sixth bell", "within three days", "three dawns"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "bells" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
-- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a solstice, a tide, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
+- "clock": if the situation states a deadline as a count ("before the sixth hour", "within three days", "three stages"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "hours" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
+- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
 - "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.
-- "clockUnitLasts": required when the unit in "clock" is a bell, stage, step, pulse, volley or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
+- "clockUnitLasts": required when the unit in "clock" is a stage, step, round or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
 - ${NO_TRAVEL_TIMES_RULE}.
 
 Return ONLY a JSON object:
 { "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockSteps": null, "clockUnitLasts": null }
 
-For a countdown of three bells, the clock fields would be: "clock": { "length": 3, "unit": "bells" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
+For a countdown of three stages, the clock fields would be: "clock": { "length": 3, "unit": "stages" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");

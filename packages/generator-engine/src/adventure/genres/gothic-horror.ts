@@ -1,7 +1,21 @@
 import type { AdventureGenreTables } from "../genre-types";
 
 export const gothicHorrorAdventureTables: AdventureGenreTables = {
-  hint: "Focus on old houses with memories, bloodlines that don't end cleanly, the clergy that has made arrangements with the wrong parties, and the slow realisation that the monster is also the victim.",
+  hint: "Isolated houses, stifling manners and buried guilt, where the past is a presence and dread builds slowly.",
+  angles: [
+    "a widow has advertised for guests to attend a dinner at which her husband died, exactly as before",
+    "a portrait painter's sitters grow healthier as the paintings sicken",
+    "the new governess is the fourth to arrive this month, and the children remember all of them",
+    "a house has added a room for a person who has not yet been invited",
+    "a village keeps one lamp lit for a traveller, and tonight somebody has answered it",
+    "the family doctor has been treating a patient who has no name, no pulse and excellent conversation",
+    "twin sisters have not spoken in years because one of them drowned and neither will admit which",
+    "a bride has arrived for a wedding that was called off a century ago",
+    "the sleepwalkers of the parish are all walking to the same field, and digging",
+    "an heirless man is being slowly replaced at his own table by a very courteous stranger",
+    "the snowed-in guests of a mountain hotel have each confessed to the same murder",
+    "a composer's unfinished piece makes listeners remember a crime they did not commit",
+  ],
   archetypes: [
     "Investigation & Mystery",
     "Hunt & Pursuit",

@@ -6,8 +6,16 @@
  * makes it obvious at a glance when a genre is missing content.
  */
 export interface AdventureGenreTables {
-  /** Steering sentence for the AI prompt. */
+  /**
+   * What the genre feels like, for the AI prompt. It goes into every prompt, so
+   * it names no plot, person or object: those repeat in every adventure (#6227).
+   */
   hint: string;
+  /**
+   * Story angles, one drawn per adventure (#6227). Each is a situation that any
+   * archetype can use, and no two share a cause or a kind of opponent.
+   */
+  angles: string[];
   /** Adventure archetypes / types offered for this genre. */
   archetypes: string[];
   /** Tones offered for this genre. */

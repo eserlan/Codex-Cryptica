@@ -36,7 +36,7 @@ export const COLD_OPEN_RULE =
 
 /** A clock the GM can run: counted, not vague. */
 export const CLOCK_UNITS_RULE =
-  "Give every clock or deadline a count or duration the GM can track, such as 'six hours', 'three alarm stages' or 'before dawn'. Never just 'each stage' or 'soon'";
+  "Give every clock or deadline a count or duration the GM can track, such as 'six hours', 'three stages' or 'before dawn'. Never just 'each stage' or 'soon'";
 
 /**
  * Staged runs only: travel times come from the structure's link costs, which
@@ -59,7 +59,7 @@ export const DILEMMA_HOME_RULE =
 
 /** One name for the clock, and what each step does (#6149). */
 export const CLOCK_NAME_RULE =
-  'Give the clock one name, such as "the alarm bell" or "the tide count", and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out';
+  "Give the clock one name that belongs to this premise, and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out";
 
 /** Whoever reacts at the midpoint can know what triggered it (#6149). */
 export const OBSERVABLE_TURN_RULE =
@@ -83,7 +83,7 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Vary your vocabulary: use no distinctive word (for example a key noun such as "resonance" or "breach") more than ${MAX_KEY_TERM_USES} times in the whole adventure.
    - Give every threat ${THREAT_DETAIL_RULE}.
    - ${CLOCK_UNITS_RULE}.
-   - Do not give a person a name that restates their role (no "Bellkeeper" for a bell-keeper, no "Smith" for a smith).
+   - Do not give a person a name that restates their role (no "Millward" for a miller, no "Smith" for a smith).
    - ${PLACE_NAME_RULE}.
    - ${ONE_HOME_RULE}.
    - ${DILEMMA_HOME_RULE}.

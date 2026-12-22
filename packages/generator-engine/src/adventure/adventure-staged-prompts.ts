@@ -27,6 +27,7 @@ import {
   villainDriversLine,
 } from "./adventure-writing-rules";
 import { STAGE3_CONTENT_RULES } from "./adventure-content-rules";
+import { adventureVarietyBlock } from "./adventure-variety";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 
 type Json = Record<string, unknown>;
@@ -110,7 +111,7 @@ export function situationMessage(
     null,
     `Write the situation that the rest of the adventure must build on.
 ${ambition}
-
+${prompt.variety ? `\n${adventureVarietyBlock(prompt.variety)}\n` : ""}
 Establish only:
 - the title and a ONE-sentence throughline that governs everything else;
 - "villain": the proper name of the one person who leads the threat, never an organisation or a title. They face the party in the final scene; use this name wherever the text means them. Leave it empty when the threat is not led by a person (a flood, beast or machine);

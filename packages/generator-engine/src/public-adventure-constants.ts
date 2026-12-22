@@ -103,10 +103,6 @@ export const adventureConfig = {
   tonesByGenre: byGenre("tones"),
 };
 
-export const ADVENTURE_GENRE_HINTS: Record<string, string> = Object.fromEntries(
-  Object.entries(ADVENTURE_GENRE_TABLES).map(([label, t]) => [label, t.hint]),
-);
-
 export const ADVENTURE_SAMPLE_TITLES_BY_GENRE = byGenre("sampleTitles");
 export const ADVENTURE_INCITING_ACTORS_BY_GENRE = byGenre("incitingActors");
 export const ADVENTURE_OBJECTIVE_TYPES_BY_GENRE = byGenre("objectiveTypes");
