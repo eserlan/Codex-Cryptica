@@ -130,6 +130,103 @@ describe("checkCastPeople", () => {
   });
 });
 
+describe("checkCastPeople with names the plan fixed (#6231)", () => {
+  const base = plan();
+  const antagonist = role(base, "antagonist");
+  const ally = role(base, "ally");
+  const rival = role(base, "rival");
+  const named = (names: Record<string, string>): AdventurePlan => ({
+    ...base,
+    npcs: base.npcs.map((q) => (names[q.id] ? { ...q, name: names[q.id] } : q)),
+  });
+  const villainPlan = named({ [antagonist.id]: "Orson Venn" });
+  const castNamed = (names: Record<string, string>) => ({
+    npcs: castFor(base).npcs.map((e) => ({
+      ...e,
+      name: names[e.slot] ?? e.name,
+    })),
+  });
+  const misplaced = (name: string, who: string, own: string, on: string) =>
+    `"${name}" is ${who} and belongs on person slot ${own}, not ${on}; give ${on} another name`;
+
+  it.each(["Orson Venn", "Sheriff Orson Venn"])(
+    "passes %j on its own slot",
+    (name) => {
+      const cast = castNamed({ [antagonist.id]: name });
+      expect(checkCastPeople(cast, villainPlan)).toEqual([]);
+    },
+  );
+
+  it("reports a planned name on another slot", () => {
+    const cast = castNamed({ [ally.id]: "Sheriff Orson Venn" });
+    expect(checkCastPeople(cast, villainPlan)).toEqual([
+      misplaced("Orson Venn", "the antagonist", antagonist.id, ally.id),
+    ]);
+  });
+
+  it("leaves a planned name that appears nowhere to code", () => {
+    expect(checkCastPeople(castFor(base), villainPlan)).toEqual([]);
+  });
+
+  it("reports both of two swapped names, with a key person's part", () => {
+    const p = named({
+      [antagonist.id]: "Orson Venn",
+      [ally.id]: "Imani Rusk",
+    });
+    p.npcs = p.npcs.map((q) =>
+      q.id === ally.id ? { ...q, part: "protect" as const } : q,
+    );
+    const cast = castNamed({
+      [antagonist.id]: "Imani Rusk",
+      [ally.id]: "Orson Venn",
+    });
+    expect(checkCastPeople(cast, p)).toEqual(
+      expect.arrayContaining([
+        misplaced("Orson Venn", "the antagonist", antagonist.id, ally.id),
+        misplaced(
+          "Imani Rusk",
+          "the person the objective is about, whom the party must keep safe",
+          ally.id,
+          antagonist.id,
+        ),
+      ]),
+    );
+    expect(checkCastPeople(cast, p)).toHaveLength(2);
+  });
+
+  it("passes a group named after the villain beside the villain", () => {
+    const cast = castNamed({
+      [antagonist.id]: "Orson Venn",
+      [ally.id]: "Orson Venn's Riders",
+    });
+    expect(checkCastPeople(cast, villainPlan).join("\n")).not.toContain(
+      "belongs on person slot",
+    );
+  });
+
+  it("reports the empty slot and the misplaced name together", () => {
+    const cast = {
+      npcs: castNamed({ [rival.id]: "Orson Venn" }).npcs.filter(
+        (e) => e.slot !== antagonist.id,
+      ),
+    };
+    expect(checkCastPeople(cast, villainPlan)).toEqual([
+      `person slot ${antagonist.id} (the antagonist) has no npcs entry; write one with "slot": "${antagonist.id}"`,
+      misplaced("Orson Venn", "the antagonist", antagonist.id, rival.id),
+    ]);
+  });
+
+  it("leaves an item holder where the cast put them", () => {
+    const names = assetNames(base, [
+      { place: "Weir Mill", heldBy: "Oren Pell" },
+    ]);
+    const [slot] = [...names.people.keys()];
+    const other = base.npcs.find((q) => q.id !== slot)!;
+    const cast = castNamed({ [other.id]: "Oren Pell" });
+    expect(checkCastPeople(cast, base)).toEqual([]);
+  });
+});
+
 describe("withFindPerson", () => {
   /** A plan whose find place is a middle place nobody lives at. */
   function planWithEmptyFindPlace(): AdventurePlan {

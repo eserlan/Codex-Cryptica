@@ -15,7 +15,7 @@ import {
   objectiveNeedsFind,
 } from "./adventure-find-target";
 import { entryNode, locationNodes } from "./adventure-skeleton-graph";
-import { npcHolderName } from "./adventure-staged-route-hints";
+import { isPartyName, npcHolderName } from "./adventure-staged-route-hints";
 import { namesBySlot } from "./adventure-structure-slots";
 import type {
   AdventurePlan,
@@ -156,6 +156,23 @@ function replaceOrAppendNpc(
 function personName(value: unknown): string {
   const name = npcHolderName(text(value));
   return name.length <= MAX_NAME_CHARS ? name : "";
+}
+
+/**
+ * Why a situation's villain cannot be used, when {@link personName} would drop
+ * it unsaid. "" and "none" are real answers: a flood has no name to give.
+ */
+export function villainProblem(villain: unknown): string | undefined {
+  const name = text(villain);
+  if (
+    typeof villain !== "string" ||
+    (villain !== "" && !name) ||
+    isPartyName(name)
+  )
+    return 'include "villain": the name of the person who leads the threat, or "" when no person leads it';
+  return npcHolderName(name).length > MAX_NAME_CHARS
+    ? `"villain" must be a name only, at most ${MAX_NAME_CHARS} characters, with no description`
+    : undefined;
 }
 
 /** The people the objective hangs on, as the situation named them. */
@@ -413,7 +430,33 @@ export function withFixedNames(
   return { ...cast, [list]: entries };
 }
 
-/** Person slots the cast left empty, doubled or invented: soft, so the stage is retried. */
+/** Names the plan fixed that the cast put on another person's slot. */
+function misplacedNameProblems(
+  entries: readonly Json[],
+  plan: AdventurePlan,
+): string[] {
+  const known = new Set(plan.npcs.map((p) => p.id));
+  return plan.npcs.flatMap((p) => {
+    const { name } = p;
+    if (!name) return [];
+    const holders = entries
+      .filter((e) => sameName(text(e.name), name))
+      .map((e) => text(e.slot));
+    // Own slot first: "Orson Venn's Riders" elsewhere also matches.
+    if (holders.includes(p.id)) return [];
+    const other = holders.find((slot) => known.has(slot));
+    if (!other) return [];
+    const role = p.part ? PART_TEXT[p.part] : ROLE_TEXT[p.role];
+    return [
+      `"${name}" is ${role} and belongs on person slot ${p.id}, not ${other}; give ${other} another name`,
+    ];
+  });
+}
+
+/**
+ * Person slots the cast left empty, doubled or invented, and fixed names on the
+ * wrong one: soft, so the stage is retried.
+ */
 export function checkCastPeople(cast: Json, plan: AdventurePlan): string[] {
   const entries = asArray(cast.npcs).map(asRecord);
   const problems: string[] = [];
@@ -439,5 +482,6 @@ export function checkCastPeople(cast: Json, plan: AdventurePlan): string[] {
   if (names.some((n, i) => names.findIndex((m) => sameName(m, n)) !== i)) {
     problems.push("two npcs entries share a name; give each person their own");
   }
+  problems.push(...misplacedNameProblems(entries, plan));
   return problems;
 }

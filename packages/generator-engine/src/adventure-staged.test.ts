@@ -85,6 +85,7 @@ const SITUATION: Json = {
     "Oren Pell poisoned the ford under secret pact with the magistrate's clerk.",
   midpointTurn:
     "At midnight, the ferry folk seize the causeway and threaten to burn the mill.",
+  villain: "",
   assets: [
     {
       name: "First assay half",
@@ -3614,4 +3615,120 @@ describe("structure before prose (#6099)", () => {
       );
     });
   });
+});
+
+describe("the villain's name reaches the right person (#6231)", () => {
+  const VILLAIN_TEXT =
+    'include "villain": the name of the person who leads the threat, or "" when no person leads it';
+  const SWAP_TEXT =
+    '"Oren Pell" is the antagonist and belongs on person slot p1, not p2; give p2 another name';
+  const { villain: _villain, ...NO_VILLAIN } = SITUATION;
+
+  it.each([
+    ["missing", NO_VILLAIN],
+    ["null", { ...SITUATION, villain: null }],
+    ["a number", { ...SITUATION, villain: 7 }],
+    ["a list", { ...SITUATION, villain: ["Oren Pell"] }],
+    ["an object", { ...SITUATION, villain: { name: "Oren Pell" } }],
+    ["blank", { ...SITUATION, villain: "  " }],
+    ["the players' party", { ...SITUATION, villain: "the party" }],
+  ])("asks for the villain when it is %s", (_label, situation) => {
+    expect(checkSituation(situation, OPTIONS, [])).toEqual({
+      hard: [],
+      soft: [VILLAIN_TEXT],
+    });
+  });
+
+  it("asks for the name alone when the villain is too long to be one", () => {
+    const villain = `Oren Pell, ${"x".repeat(50)}`;
+    expect(checkSituation({ ...SITUATION, villain }, OPTIONS, [])).toEqual({
+      hard: [],
+      soft: [
+        '"villain" must be a name only, at most 60 characters, with no description',
+      ],
+    });
+  });
+
+  it.each([
+    "",
+    "None; the river itself",
+    "Oren Pell",
+    " Oren Pell ",
+    "O".repeat(60),
+  ])("accepts the villain %j", (villain) => {
+    expect(checkSituation({ ...SITUATION, villain }, OPTIONS, []).soft).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    ["the retry fixes it", [NO_VILLAIN]],
+    ["the retry does not", [NO_VILLAIN, NO_VILLAIN]],
+  ])("retries a situation without a villain: %s", async (_label, replies) => {
+    const { result, stats, sent } = await run(fakeModel({ 1: replies }));
+    expect(sent.filter((s) => s.stage === 1)).toHaveLength(2);
+    expect(lastOf(sent, 1).message).toContain(VILLAIN_TEXT);
+    expect(result).not.toBeNull();
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["situation"],
+    });
+  });
+
+  /** The fixed skeleton with a plan that names the antagonist. */
+  const namedPlanStructure: typeof runStructureStage = async (input) => ({
+    ...(await fixedStructure(input)),
+    plan: {
+      skeleton: SkeletonSchema.parse(SKELETON),
+      factions: [
+        { id: "f1", stance: "threat", stakes: ["n1", "n3"] },
+        { id: "f2", stance: "patron", stakes: ["n1", "n3"] },
+        { id: "f3", stance: "rival", stakes: ["n2", "n3"] },
+      ],
+      npcs: [
+        {
+          id: "p1",
+          faction: "f1",
+          role: "antagonist",
+          home: "n3",
+          name: "Oren Pell",
+        },
+        { id: "p2", faction: "f2", role: "ally", home: "n1" },
+        { id: "p3", faction: "f3", role: "rival", home: "n2" },
+      ],
+    },
+  });
+  const castOnSlots = (...slots: string[]): Json => ({
+    ...CAST,
+    npcs: (CAST.npcs as Json[]).map((e, i) => ({ ...e, slot: slots[i] })),
+  });
+  const RIGHT = castOnSlots("p1", "p2", "p3");
+  const WRONG = castOnSlots("p2", "p1", "p3");
+
+  it.each([
+    ["the retry fixes it", [WRONG, RIGHT]],
+    ["the retry does not", [WRONG, WRONG]],
+  ])(
+    "retries a cast that moves the villain's name: %s",
+    async (_label, replies) => {
+      const model = fakeModel({ 2: replies });
+      let stats: AdventureStagedStats | undefined;
+      const result = await generateAdventureStaged(
+        buildAdventurePrompt(OPTIONS),
+        OPTIONS,
+        {
+          complete: model.complete,
+          structureStage: namedPlanStructure,
+          onStats: (s) => (stats = s),
+        },
+      );
+      expect(model.sent.filter((s) => s.stage === 2)).toHaveLength(2);
+      expect(lastOf(model.sent, 2).message).toContain(SWAP_TEXT);
+      expect(result).not.toBeNull();
+      expect(stats).toMatchObject({
+        outcome: "staged",
+        repairedStages: ["cast"],
+      });
+    },
+  );
 });

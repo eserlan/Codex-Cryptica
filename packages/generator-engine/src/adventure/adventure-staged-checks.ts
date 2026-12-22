@@ -30,6 +30,7 @@ import {
 } from "./adventure-scenario-graph";
 import { descriptivePlaceProblems } from "./adventure-writing-rules";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
+import { villainProblem } from "./adventure-plan-cast";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
   type LabelledText,
@@ -128,6 +129,9 @@ export function checkSituation(
   if (softMissing.length > 0) {
     soft.push(`include ${softMissing.join(", ")} for stronger table craft`);
   }
+
+  const villain = villainProblem(d.villain);
+  if (villain) soft.push(villain);
 
   const assets = assetsOf(d);
   assets.forEach((a, i) => {
