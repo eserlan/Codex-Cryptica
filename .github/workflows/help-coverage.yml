@@ -5,6 +5,8 @@ name: Help Coverage
 # tab without a Help decision in docs/help-assistant-coverage.md fails here.
 # It also builds the knowledge bundle, which validates every registry entry and
 # Help article's metadata the same way the Worker deploy does.
+# The web registry test runs here because the changed-file test gate only picks
+# tests beside a changed file, so a new article alone would never trigger it.
 
 on:
   pull_request:
@@ -12,6 +14,8 @@ on:
     paths:
       - "packages/help-engine/**"
       - "apps/web/src/lib/content/help/**"
+      - "apps/web/src/lib/content/help-registry.test.ts"
+      - "apps/web/src/lib/config/help-article-metadata.ts"
       - "apps/web/src/lib/components/layout/nav-items.ts"
       - "apps/web/src/lib/components/settings/SettingsModal.svelte"
       - "apps/web/src/routes/(app)/**"
@@ -47,6 +51,10 @@ jobs:
 
       - name: Help engine tests (retrieval, registry, ledger, surface audit)
         run: bun run --cwd packages/help-engine test
+
+      - name: Help index matches the articles
+        working-directory: apps/web
+        run: bunx vitest run src/lib/content/help-registry.test.ts
 
       - name: Build the knowledge bundle (validates registry and article metadata)
         run: bun run --cwd packages/help-engine bundle
