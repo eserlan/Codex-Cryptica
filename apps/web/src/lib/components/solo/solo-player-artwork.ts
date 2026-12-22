@@ -130,6 +130,17 @@ function buildAllowedArtworkNames(
   return { places, people };
 }
 
+function syntheticEnvironmentLabel(
+  selection: SoloPlayerArtworkSelection,
+): string | null {
+  if (selection.kind !== "catalogue") return null;
+  const asset = (selection as { asset?: { type?: string } }).asset;
+  if (asset?.type === "scene") return "Scene illustration";
+  if (asset?.type === "atmosphere") return "Atmosphere illustration";
+  if (asset?.type === "location") return "Location illustration";
+  return null;
+}
+
 function projectLocationArtwork(
   sequence: number,
   reveal: TurnArtworkReveal["location"],
@@ -139,10 +150,15 @@ function projectLocationArtwork(
   guard: TextGuard,
 ): SoloPlayerArtworkItem | undefined {
   if (!reveal) return undefined;
-  const placeName = guard.safeText(reveal.name);
-  if (!placeName || !isAllowedName(placeName, allowedPlaces, turnCorpusLower)) {
-    return undefined;
-  }
+  const selection = reveal.selection as SoloPlayerArtworkSelection;
+  const rawPlaceName = guard.safeText(reveal.name);
+  const placeName =
+    rawPlaceName &&
+    !matchesBlockedTerm(rawPlaceName) &&
+    isAllowedName(rawPlaceName, allowedPlaces, turnCorpusLower)
+      ? rawPlaceName
+      : syntheticEnvironmentLabel(selection);
+  if (!placeName) return undefined;
   return buildArtworkItem(
     `location:${sequence}`,
     "location",

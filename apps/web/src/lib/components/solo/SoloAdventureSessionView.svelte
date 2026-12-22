@@ -543,6 +543,7 @@
         reveal={toTurnArtworkReveal(turnArtwork)}
         display={artwork.display}
         resolve={() => undefined}
+        alwaysShowCards
       />
     {/if}
     {#each oocForSlot(slot) as exchange (exchange.id)}
