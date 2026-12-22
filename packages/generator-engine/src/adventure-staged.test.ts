@@ -2210,6 +2210,19 @@ describe("adventure cover (#6072)", () => {
     expect(stage2).toContain('"mood": [');
     expect(stage2).toContain('"time": [');
     expect(stage2).toContain("never name a person or place");
+
+    const settingLine = stage2.match(/"setting": \["([^"]+)"\]/)?.[1] ?? "";
+    expect(settingLine).toContain("interior");
+    expect(settingLine).toContain("underground");
+    expect(settingLine).toContain("cramped");
+    expect(settingLine).toContain("industrial");
+    expect(settingLine).toMatch(
+      /avoid non-visual.*hidden.*secret.*forbidden.*cursed/,
+    );
+    const examplesSegment = settingLine.split("avoid")[0] ?? "";
+    for (const forbidden of ["hidden", "secret", "forbidden", "cursed"]) {
+      expect(examplesSegment).not.toContain(forbidden);
+    }
   });
 
   it("carries grouped visualCueGroups and flattened visualCues for the climax location", async () => {
