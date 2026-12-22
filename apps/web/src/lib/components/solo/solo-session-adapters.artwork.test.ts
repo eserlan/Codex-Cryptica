@@ -434,6 +434,44 @@ describe("solo-session-adapters artwork catalogue wiring", () => {
 
     await cachedDisabled.controller.closeSession();
     await cachedDisabled.controller.destroy();
+
+    // Flag disabled mid-flight while deferred catalogue load resolves
+    vi.restoreAllMocks();
+    let flagEnabled = true;
+    vi.spyOn(featureFlags, "isEnabled").mockImplementation(
+      (flag) => flag === "adventureArtwork" && flagEnabled,
+    );
+    vi.spyOn(artworkPreferences, "enabled", "get").mockReturnValue(true);
+    vi.spyOn(defaultArtworkCatalogue, "peek").mockReturnValue(null);
+    let resolveTurnGet!: (assets: ArtworkAsset[]) => void;
+    const midFlightGet = vi
+      .spyOn(defaultArtworkCatalogue, "get")
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(
+        () =>
+          new Promise<ArtworkAsset[]>((resolve) => {
+            resolveTurnGet = resolve;
+          }),
+      );
+
+    const midFlight = await createSoloHarness();
+    expect(
+      await midFlight.controller.openSession("vault-solo", "sess-solo"),
+    ).toBe(true);
+    const turnPromise =
+      midFlight.controller.submitPlayAction("Inspect the ridge");
+    await vi.waitFor(() => expect(midFlightGet).toHaveBeenCalledTimes(2));
+    flagEnabled = false;
+    resolveTurnGet([makeAsset("forest-deferred-disabled", "forest")]);
+    await turnPromise;
+
+    expect(midFlight.controller.lastSaveError).toBeNull();
+    expect(midFlight.controller.session?.revision).toBe(2);
+    expect(midFlight.controller.session?.turns).toHaveLength(1);
+    expect(midFlight.controller.session?.artwork).toBeUndefined();
+
+    await midFlight.controller.closeSession();
+    await midFlight.controller.destroy();
   });
 
   it("skips warming when artwork is disabled or catalogue is already loaded", async () => {

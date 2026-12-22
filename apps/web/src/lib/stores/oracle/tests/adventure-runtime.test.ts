@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { AdventureState } from "../adventure-state.svelte";
 import {
   DEFAULT_CATALOGUE_COMMIT_WAIT_MS,
@@ -183,7 +184,15 @@ describe("AdventureRuntime", () => {
       turns: [{ id: "turn-1" }],
     } as typeof original;
     const save = vi.spyOn(deps.repository, "save");
-    const saved = await runtime.saveTurn(original, next);
+    const flagSpy = vi
+      .spyOn(featureFlags, "isEnabled")
+      .mockImplementation((flag) => flag === "adventureArtwork");
+    let saved: typeof original;
+    try {
+      saved = await runtime.saveTurn(original, next);
+    } finally {
+      flagSpy.mockRestore();
+    }
     expect(saved.artwork).toMatchObject({
       associations: [
         {
@@ -237,7 +246,15 @@ describe("AdventureRuntime", () => {
       places: [{ id: "place-1", name: "Forest" }],
       turns: [{ id: "turn-1" }],
     } as typeof original;
-    const saved = await runtime.saveTurn(original, next);
+    const flagSpy = vi
+      .spyOn(featureFlags, "isEnabled")
+      .mockImplementation((flag) => flag === "adventureArtwork");
+    let saved: typeof original;
+    try {
+      saved = await runtime.saveTurn(original, next);
+    } finally {
+      flagSpy.mockRestore();
+    }
     expect(saved.artwork?.associations[0]?.association.automatic?.assetId).toBe(
       "forest-1",
     );
