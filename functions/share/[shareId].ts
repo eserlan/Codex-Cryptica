@@ -1,10 +1,10 @@
 /**
  * Cloudflare Pages Function for `/share/:shareId` Open Graph & Twitter metadata (#5966).
  *
- * Reads immutable public share snapshots from R2 (`env.BUCKET`) — or falls back
- * to the `oracle-proxy` worker API (sending `X-Codex-Share-Og: 1` so preview
- * fetches do not inflate D1 view counts) when no R2 binding is present or R2
- * misses — and rewrites `<head>` social tags before returning the static SPA
+ * Queries the D1-first `oracle-proxy` worker API (sending `X-Codex-Share-Og: 1`
+ * so preview fetches do not inflate D1 view counts) so active/revoked status
+ * is authoritative, falling back to direct R2 (`env.BUCKET`) only if the proxy
+ * errors, and rewrites `<head>` social tags before returning the static SPA
  * fallback HTML.
  *
  * Fail-open: any missing snapshot, timeout, malformed JSON, or upstream error
@@ -143,9 +143,11 @@ async function loadShareSnapshot(
   fetcher: typeof fetch,
   proxyOrigin: string,
 ): Promise<ShareLoadResult> {
+  const fromProxy = await loadShareFromProxy(shareId, fetcher, proxyOrigin);
+  if (fromProxy.kind !== "error") return fromProxy;
   const fromBucket = await loadShareFromBucket(shareId, env.BUCKET);
   if (fromBucket) return { kind: "found", share: fromBucket };
-  return loadShareFromProxy(shareId, fetcher, proxyOrigin);
+  return fromProxy;
 }
 
 function withShareHeaders(
@@ -206,7 +208,7 @@ async function handleShareHtmlRequest(
     );
   }
   if (method === "HEAD") {
-    return withShareHeaders(response, null, false, 200);
+    return withShareHeaders(response, null, true, 200);
   }
 
   let html: string;
