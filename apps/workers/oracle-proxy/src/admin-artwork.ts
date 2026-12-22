@@ -22,18 +22,19 @@ import { enforceAdminArtworkGenerateRateLimit } from "./rate-limiting";
 import { webpDimensions } from "./webp-dimensions";
 
 export type { AdminArtworkEnv };
+import { resolveFlagEnvironment } from "./feature-flags";
+import { readRuntimeVariables } from "./runtime-variables";
 
 /**
  * Operator artwork studio & upload (#5977).
  *
- *   POST /api/admin/artwork/generate               gpt-image-2, returns the image
+ *   POST /api/admin/artwork/generate               returns the generated image
  *   PUT  /api/admin/artwork/assets/{id}/{variant}  publish one WebP variant
  *
  * The router has already checked the admin token. Generated images are never
  * stored here: only a published, validated variant reaches R2.
  */
 
-export const ARTWORK_IMAGE_MODEL = "gpt-image-2";
 /** Keep below Cloudflare's ~100 s edge response timeout so timeouts return CORS JSON instead of a 524 page. */
 export const GENERATE_TIMEOUT_MS = 85_000;
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -118,6 +119,7 @@ async function requestGeneratedImage(
   fetchImpl: typeof fetch,
   signal: AbortSignal,
   timeoutSignal: AbortSignal,
+  model: string,
 ): Promise<{ response: Response } | { error: Response }> {
   try {
     const response = await fetchImpl(OPENAI_IMAGES_URL, {
@@ -127,7 +129,7 @@ async function requestGeneratedImage(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: ARTWORK_IMAGE_MODEL,
+        model,
         prompt: input.prompt,
         size: input.orientation === "portrait" ? "1024x1536" : "1536x1024",
         quality: input.quality,
@@ -290,6 +292,10 @@ export async function handleAdminArtworkGenerate(
     ...input,
     prompt: resolved.prompt,
   };
+  const { artworkImageModel: model } = await readRuntimeVariables(
+    env,
+    resolveFlagEnvironment(request),
+  );
   const timeoutSignal = AbortSignal.timeout(resolved.remainingTimeoutMs);
   const signal = AbortSignal.any([request.signal, timeoutSignal]);
   const provider = await requestGeneratedImage(
@@ -299,6 +305,7 @@ export async function handleAdminArtworkGenerate(
     fetchImpl,
     signal,
     timeoutSignal,
+    model,
   );
   if ("error" in provider) return provider.error;
   const image = await generatedImage(
@@ -322,7 +329,7 @@ export async function handleAdminArtworkGenerate(
     request,
     {
       image,
-      model: ARTWORK_IMAGE_MODEL,
+      model,
       ...("visualIdentity" in resolved && resolved.visualIdentity !== undefined
         ? { visualIdentity: resolved.visualIdentity }
         : {}),

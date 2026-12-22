@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { NPC_VISUAL_IDENTITY_PROMPT_VERSION } from "../../../../../packages/schema/src/admin-artwork";
 import {
-  ARTWORK_IMAGE_MODEL,
   GENERATE_TIMEOUT_MS,
   handleAdminArtworkGenerate,
   variantProblem,
@@ -234,7 +233,7 @@ describe("admin artwork: generate", () => {
     );
     expect(await response.json()).toEqual({
       image: "AAAA",
-      model: ARTWORK_IMAGE_MODEL,
+      model: "gpt-image-2",
     });
     const [, init] = fetchImpl.mock.calls[0] as unknown as [
       string,
@@ -629,7 +628,7 @@ describe("admin artwork: generate", () => {
     expect(reuseRes.status).toBe(200);
     expect(await reuseRes.json()).toEqual({
       image: "AQID",
-      model: ARTWORK_IMAGE_MODEL,
+      model: "gpt-image-2",
       visualIdentity: suppliedIdentity,
       identityMeta: {
         schemaVersion: 1,
@@ -747,7 +746,7 @@ describe("admin artwork: generate", () => {
     expect(editedRes.status).toBe(200);
     expect(await editedRes.json()).toEqual({
       image: "EDIT",
-      model: ARTWORK_IMAGE_MODEL,
+      model: "gpt-image-2",
     });
     expect(editedFetch).toHaveBeenCalledTimes(1);
 
@@ -773,7 +772,7 @@ describe("admin artwork: generate", () => {
     expect(fallbackRes.status).toBe(200);
     expect(await fallbackRes.json()).toEqual({
       image: "BwgJ",
-      model: ARTWORK_IMAGE_MODEL,
+      model: "gpt-image-2",
       visualIdentity: null,
       identityMeta: {
         schemaVersion: 1,
@@ -945,7 +944,7 @@ describe("admin artwork: generate", () => {
     expect(inlineRes.status).toBe(200);
     expect(await inlineRes.json()).toEqual({
       image: "WYVN",
-      model: ARTWORK_IMAGE_MODEL,
+      model: "gpt-image-2",
       prompt: enhancedPrompt,
       promptMeta: {
         promptVersion: 1,
@@ -982,7 +981,7 @@ describe("admin artwork: generate", () => {
     expect(regenRes.status).toBe(200);
     expect(await regenRes.json()).toEqual({
       image: "RGN2",
-      model: ARTWORK_IMAGE_MODEL,
+      model: "gpt-image-2",
       promptMeta: { promptVersion: 1, source: "llm", model: "luna-fast" },
     });
     expect(regenFetch).toHaveBeenCalledTimes(1);
@@ -1015,7 +1014,7 @@ describe("admin artwork: generate", () => {
     expect(editedRes.status).toBe(200);
     expect(await editedRes.json()).toEqual({
       image: "EDMN",
-      model: ARTWORK_IMAGE_MODEL,
+      model: "gpt-image-2",
     });
     expect(editedFetch).toHaveBeenCalledTimes(1);
 
@@ -1046,7 +1045,7 @@ describe("admin artwork: generate", () => {
     expect(fallbackRes.status).toBe(200);
     expect(await fallbackRes.json()).toEqual({
       image: "FLBK",
-      model: ARTWORK_IMAGE_MODEL,
+      model: "gpt-image-2",
       promptMeta: {
         promptVersion: 1,
         source: "fallback",

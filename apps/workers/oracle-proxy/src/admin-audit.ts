@@ -29,6 +29,8 @@ export interface AuditInput {
   key?: string;
   /** Uploaded R2 object SHA-256 hex digest, for artwork.upload. */
   sha256?: string;
+  /** Old and new value, for config.* actions. */
+  change?: AdminAuditEntry["change"];
 }
 
 export interface AuditDeps {
@@ -66,6 +68,7 @@ export async function appendAuditEntry(
       ...(input.actor ? { actor: input.actor } : {}),
       ...(input.key ? { key: input.key } : {}),
       ...(input.sha256 ? { sha256: input.sha256 } : {}),
+      ...(input.change ? { change: input.change } : {}),
     });
     await env.BUCKET.put(auditKey(at, id), JSON.stringify(entry), {
       httpMetadata: { contentType: "application/json" },

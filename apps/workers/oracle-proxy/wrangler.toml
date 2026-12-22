@@ -98,7 +98,9 @@ database_name = "codex-answer-aggregates"
 database_id = "a21162a9-2f74-4e19-a529-98f6d257675e"
 migrations_dir = "migrations"
 
-# Runtime feature flags (issue #5029). Flip flags live without rebuilding using:
+# Runtime feature flags (issue #5029) and typed variables (vars:staging,
+# vars:prod). The operator API at /api/admin/config edits both. The CLI also works,
+# but replaces the whole value and is not in the audit log:
 #   env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx wrangler kv key put --remote --binding=FEATURE_FLAGS "flags:staging" '{"adventureArtwork":true}'
 #   env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN bunx wrangler kv key put --remote --binding=FEATURE_FLAGS "flags:prod" '{"adventureArtwork":true}'
 [[kv_namespaces]]

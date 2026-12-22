@@ -21,6 +21,7 @@ export * from "./art-direction-subject";
 export * from "./migrations";
 export * from "./publishing";
 export * from "./admin-moderation";
+export * from "./admin-runtime-config";
 export * from "./admin-artwork";
 export * from "./entity-template-listing";
 export * from "./entity-template-public";
