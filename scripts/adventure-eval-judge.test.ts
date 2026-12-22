@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseJudgeReply } from "./adventure-eval-judge";
+import { judgeMessage, parseJudgeReply } from "./adventure-eval-judge";
 
 describe("parseJudgeReply", () => {
   const good = {
@@ -30,5 +30,14 @@ describe("parseJudgeReply", () => {
     JSON.stringify({ ...good, climaxHoldsObjective: "yes" }),
   ])("rejects a malformed reply: %s", (reply) => {
     expect(parseJudgeReply(reply)).toBeNull();
+  });
+});
+
+describe("judgeMessage", () => {
+  it("tells the judge that Routes and Clock lines are calculated by code (#6188)", () => {
+    const msg = judgeMessage("Adventure text", "Lore text");
+    expect(msg).toContain(
+      "**Routes:** and **Clock:** lines are calculated by code",
+    );
   });
 });

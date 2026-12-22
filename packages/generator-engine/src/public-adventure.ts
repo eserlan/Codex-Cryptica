@@ -1334,6 +1334,7 @@ function buildRenderableInput(
   rawNpcs: unknown[],
   fallback: Partial<ResolvedAdventure>,
   routes?: string,
+  clock?: string,
 ): RenderAdventureDocumentInput {
   return {
     title,
@@ -1349,6 +1350,7 @@ function buildRenderableInput(
       fallback.primaryObjective ?? "",
     ),
     routes,
+    clock,
     hiddenTruth: readStrField(parsed.hiddenTruth) || undefined,
     midpointTurn: readStrField(parsed.midpointTurn) || undefined,
     keyLocations: parseLocationInputs(
@@ -1362,11 +1364,12 @@ function buildRenderableInput(
   };
 }
 
-function stagedRoutes(
+function stagedField(
   parsed: Record<string, unknown>,
+  key: "routes" | "clock",
   isStaged: boolean,
 ): string | undefined {
-  return isStaged ? readStrField(parsed.routes) || undefined : undefined;
+  return isStaged ? readStrField(parsed[key]) || undefined : undefined;
 }
 
 function resolveScenarioGraph(
@@ -1416,7 +1419,8 @@ function buildParsedAdventureOutput(
     rawLocations,
     rawNpcs,
     foundation ?? {},
-    stagedRoutes(parsed, Boolean(prebuiltGraph)),
+    stagedField(parsed, "routes", Boolean(prebuiltGraph)),
+    stagedField(parsed, "clock", Boolean(prebuiltGraph)),
   );
   const baseOutput = renderAdventureOutput(input);
   const adventureGraph =

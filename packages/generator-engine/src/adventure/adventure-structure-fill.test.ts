@@ -206,6 +206,29 @@ describe("runFillStage", () => {
     }
   });
 
+  it("reads clockRule when valid and ignores invalid clockRule values (#6188)", async () => {
+    const plan = candidates()[1]!;
+    const out = await runFillStage(
+      input(async () =>
+        replyFor(plan, "B", {
+          clockRule: { movesBy: "time", steps: 3, starts: "at dusk" },
+        }),
+      ),
+    );
+    expect(out.clockRule).toEqual({
+      movesBy: "time",
+      steps: 3,
+      starts: "at dusk",
+    });
+
+    const bad = await runFillStage(
+      input(async () =>
+        replyFor(plan, "B", { clockRule: { movesBy: "maybe", steps: 1 } }),
+      ),
+    );
+    expect(bad.clockRule).toBeUndefined();
+  });
+
   it("records clockNotFitted when a stated clock cannot fit (#6174)", async () => {
     const plan = candidates()[1]!;
     const out = await runFillStage(

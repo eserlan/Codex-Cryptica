@@ -10,7 +10,7 @@ import { type Rng } from "../random-utils";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import { type Skeleton } from "./adventure-skeleton";
 import { ensureFindBeat, objectiveNeedsFind } from "./adventure-find-target";
-import { runFillStage } from "./adventure-structure-fill";
+import { type PlanClockRule, runFillStage } from "./adventure-structure-fill";
 import { type AdventurePlan, validateAdventurePlan } from "./adventure-plan";
 import { withFindPerson } from "./adventure-plan-cast";
 
@@ -45,6 +45,8 @@ export interface StructureOutcome {
   premiseText: boolean;
   /** The reply stated a clock that could not be fitted, so the code-built clock was kept. */
   clockNotFitted?: boolean;
+  /** How the countdown moves, when the reply stated it (#6188). */
+  clockRule?: PlanClockRule;
   /** The whole plan, factions and people, when it is sound as a graph. */
   plan?: AdventurePlan;
 }
@@ -105,6 +107,7 @@ export async function runStructureStage(
     retried: filled.retried,
     premiseText: filled.premiseText,
     ...(filled.clockNotFitted ? { clockNotFitted: true } : {}),
+    ...(filled.clockRule ? { clockRule: filled.clockRule } : {}),
   };
 }
 

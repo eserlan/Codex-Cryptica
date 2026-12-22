@@ -20,6 +20,7 @@ import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
 import { entryNode, shortestRouteCost } from "./adventure-skeleton-graph";
+import type { PlanClockRule } from "./adventure-structure-fill";
 
 type Json = Record<string, unknown>;
 
@@ -332,6 +333,50 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
       ? ""
       : ` Fastest route${from} to ${nameOf(names, s.climax.at)}${openNote}: ${travelCostLabel(fastest, s.clock.unit)}.`;
   return `${legs.join("; ")}.${tail}`;
+}
+
+const roundQuarter = (value: number) => Math.round(value * 4) / 4;
+
+function stepIntervalLabel(
+  length: number,
+  unit: string,
+  steps: number,
+): string {
+  const each = roundQuarter(length / steps);
+  const exact = Math.abs(each * steps - length) < 0.001 && each >= 0.25;
+  return exact
+    ? `${steps} steps (${travelCostLabel(each, unit)} each)`
+    : `${steps} steps (about ${Number((length / steps).toFixed(1))} ${unit} each)`;
+}
+
+/**
+ * Plain-wording countdown rule derived from the plan's clock and the fill
+ * reply's `clockRule` (#6188). Empty when the reply did not state how the
+ * countdown moves or when a stated deadline could not be fitted.
+ */
+export function clockLine(
+  s: Skeleton,
+  rule?: PlanClockRule,
+  clockNotFitted = false,
+): string {
+  if (!rule || clockNotFitted) return "";
+  const start = rule.starts ? `, starting ${rule.starts}` : "";
+  if (rule.movesBy === "events") {
+    const steps = rule.steps ? `; ${rule.steps} steps` : "";
+    return `Moved by events (travel does not advance it)${start}${steps}.`;
+  }
+  const parts = [`${travelCostLabel(s.clock.length, s.clock.unit)}${start}`];
+  if (rule.steps && rule.steps >= 2) {
+    parts.push(stepIntervalLabel(s.clock.length, s.clock.unit, rule.steps));
+  }
+  const fastest = shortestRouteCost(s);
+  if (fastest !== undefined && fastest < s.clock.length) {
+    const margin = roundQuarter(s.clock.length - fastest);
+    parts.push(
+      `fastest route leaves ${travelCostLabel(margin, s.clock.unit)} before the deadline, and a longer delay eats into that margin`,
+    );
+  }
+  return `${parts.join("; ")}.`;
 }
 
 /** One discovery per conclusion, at the right places, and the climax where it belongs. */

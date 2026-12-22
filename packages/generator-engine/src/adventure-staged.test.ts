@@ -22,6 +22,7 @@ import {
   applyStructureToCast,
   castStructureBlock,
   checkCastSlots,
+  clockLine,
   routesLine,
   structureOf,
 } from "./adventure/adventure-structure-slots";
@@ -2441,10 +2442,35 @@ describe("structure before prose (#6099)", () => {
   it("ignores model-authored routes in one-pass output", () => {
     const assembled = assembleAdventure(SITUATION, CAST, CONSEQUENCES);
     const parsed = parseAdventureResponseDetailed(
-      JSON.stringify({ ...assembled, routes: "Weir Mill, 3 days" }),
+      JSON.stringify({
+        ...assembled,
+        routes: "Weir Mill, 3 days",
+        clock: "3 days",
+      }),
       OPTIONS,
     );
     expect(parsed.output.content).not.toContain("**Routes:**");
+    expect(parsed.output.content).not.toContain("**Clock:**");
+  });
+
+  it("formats Clock lines for time, events, missing rules, and unfitted clocks (#6188)", () => {
+    const skeleton = SKELETON as unknown as Skeleton;
+    expect(clockLine(skeleton)).toBe("");
+    expect(
+      clockLine(
+        skeleton,
+        { movesBy: "time", steps: 3, starts: "at dusk" },
+        true,
+      ),
+    ).toBe("");
+    expect(
+      clockLine(skeleton, { movesBy: "time", steps: 3, starts: "at dusk" }),
+    ).toBe(
+      "6 hours, starting at dusk; 3 steps (2 hours each); fastest route leaves 3 hours before the deadline, and a longer delay eats into that margin.",
+    );
+    expect(clockLine(skeleton, { movesBy: "events", steps: 3 })).toBe(
+      "Moved by events (travel does not advance it); 3 steps.",
+    );
   });
 
   it("leaves the routes out when a link has no cost", () => {

@@ -63,6 +63,7 @@ import {
   checkCastSlots,
   checkConsequenceSlots,
   consequencesStructureBlock,
+  clockLine,
   routesLine,
   slotNames,
   structureOf,
@@ -251,6 +252,7 @@ export function assembleAdventure(
   cast: Json,
   consequences: Json,
   routes = "",
+  clock = "",
 ): Json {
   return {
     title: text(situation.title),
@@ -260,6 +262,7 @@ export function assembleAdventure(
     initialSituation: text(situation.initialSituation),
     primaryObjective: text(situation.primaryObjective),
     ...(routes ? { routes } : {}),
+    ...(clock ? { clock } : {}),
     ...(text(situation.hiddenTruth)
       ? { hiddenTruth: text(situation.hiddenTruth) }
       : {}),
@@ -566,14 +569,18 @@ async function runStaged(
   const assets = assetsOf(contract);
   const assetPlaces = distinctNames(assets.map((a) => a.place)).length;
   // Structure before prose: places, links, clues and climax are fixed here.
-  const { skeleton, plan } = await runStructure(deps, run, {
-    prompt,
-    prefix,
-    situation: contract,
-    profile: scaleProfile,
-    assetPlaces,
-    rng,
-  });
+  const { skeleton, plan, clockRule, clockNotFitted } = await runStructure(
+    deps,
+    run,
+    {
+      prompt,
+      prefix,
+      situation: contract,
+      profile: scaleProfile,
+      assetPlaces,
+      rng,
+    },
+  );
 
   const castData = await runCast(deps, run, {
     prompt,
@@ -589,6 +596,7 @@ async function runStaged(
   const names = slotNames(castData);
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
+  const clock = clockLine(skeleton, clockRule, clockNotFitted);
 
   const established = establishedNames(contract, castData, options);
   const conclusions = skeleton.conclusions.length;
@@ -679,6 +687,7 @@ async function runStaged(
             parts.cast,
             parts.consequences,
             routes,
+            clock,
           ),
         ),
         options,
@@ -695,6 +704,7 @@ async function runStaged(
           graph,
           scaleProfile,
           routes,
+          clock,
         });
         const rendered = renderAdventureScenarioToOutput(doc);
         parsed.output = {

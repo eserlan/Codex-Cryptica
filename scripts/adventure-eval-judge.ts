@@ -40,6 +40,8 @@ Also answer:
 - midpointTriggeredByArrival: does the midpoint turn fire just because the party enters a place?
 - climaxHoldsObjective: is what the primary objective needs present where the climax happens?
 
+Note: any **Routes:** and **Clock:** lines are calculated by code from the adventure's fixed graph and are correct; do not dispute their arithmetic unless prose elsewhere contradicts them.
+
 Return ONLY JSON:
 {"scores": {${JUDGE_SCORES.map((id) => `"${id}": 3`).join(", ")}}, "midpointTriggeredByArrival": false, "climaxHoldsObjective": true, "notes": "one or two sentences on the biggest weakness"}
 

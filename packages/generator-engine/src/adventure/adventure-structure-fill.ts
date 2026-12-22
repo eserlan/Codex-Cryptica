@@ -39,6 +39,15 @@ export interface PlanClock {
   unit: string;
 }
 
+export interface PlanClockRule {
+  /** Whether elapsed travel time or discrete story events advance the count. */
+  movesBy: "time" | "events";
+  /** Number of steps/ticks in the countdown, when specified (2..20). */
+  steps?: number;
+  /** Where or when the countdown starts, when specified. */
+  starts?: string;
+}
+
 /**
  * Put a plan on the situation's own clock (#6147): scale the travel costs so
  * the shortest route takes about {@link CLOCK_FIT.target} of it, in half-unit
@@ -76,6 +85,33 @@ export function fitPlanToClock(
 /** Bounds on a deadline the reply states: a year of days, a short unit word. */
 const MAX_CLOCK_LENGTH = 365;
 const MAX_CLOCK_UNIT_CHARS = 24;
+const MAX_CLOCK_STEPS = 20;
+const MAX_CLOCK_STARTS_CHARS = 80;
+
+/** How the countdown advances, when the reply states "time" or "events". */
+function readClockRule(v: unknown): PlanClockRule | undefined {
+  const c = record(v);
+  const movesBy = text(c.movesBy).toLowerCase();
+  if (movesBy !== "time" && movesBy !== "events") return undefined;
+  const rawSteps = c.steps;
+  const steps =
+    typeof rawSteps === "number" &&
+    Number.isInteger(rawSteps) &&
+    rawSteps >= 2 &&
+    rawSteps <= MAX_CLOCK_STEPS
+      ? rawSteps
+      : undefined;
+  const rawStarts = text(c.starts);
+  const starts =
+    rawStarts && rawStarts.length <= MAX_CLOCK_STARTS_CHARS
+      ? rawStarts
+      : undefined;
+  return {
+    movesBy,
+    ...(steps !== undefined ? { steps } : {}),
+    ...(starts ? { starts } : {}),
+  };
+}
 
 /** The reply's clock, when it gives a length in bounds and a short unit. */
 function readClock(v: unknown): PlanClock | undefined {
@@ -186,9 +222,10 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
 - "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. Otherwise "".
 - "clock": if the situation states a deadline as a count ("before the sixth bell", "within three days", "three dawns"), that count and unit: { "length": 6, "unit": "bells" }. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, null, and the plan's clock is kept.
+- "clockRule": how the countdown moves, or null if unclear: { "movesBy": "time" | "events", "steps": 3, "starts": "at dusk" }. Use "time" when travel and elapsed time spend it; use "events" when actions, broken promises, or discoveries advance it. Leave "steps" or "starts" out if the situation does not specify them.
 
 Return ONLY a JSON object:
-{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null }`;
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockRule": null }`;
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -206,6 +243,8 @@ interface FillRead {
   hasPremiseWording: boolean;
   /** The situation's deadline as the reply gave it, for {@link fitPlanToClock}. */
   clock?: PlanClock;
+  /** How the countdown moves, as the reply gave it (#6188). */
+  clockRule?: PlanClockRule;
 }
 
 /** Put the reply's words on its chosen plan, and list what is missing. */
@@ -286,6 +325,7 @@ export function readFill(
     ),
   };
   const clock = readClock(json.clock);
+  const clockRule = readClockRule(json.clockRule);
   return {
     plan: wordedPlan,
     skeleton: worded,
@@ -293,6 +333,7 @@ export function readFill(
     hasModelWording,
     hasPremiseWording,
     ...(clock ? { clock } : {}),
+    ...(clockRule ? { clockRule } : {}),
   };
 }
 
@@ -323,20 +364,42 @@ export interface FillOutcome {
   retried: boolean;
   /** True when the reply stated a clock that could not be fitted, so the code-built clock was kept. */
   clockNotFitted?: boolean;
+  /** How the countdown moves, when the reply stated it (#6188). */
+  clockRule?: PlanClockRule;
 }
 
 /** The read plan, on the situation's clock when it fits, if it passes its checks. */
 function usablePlan(
   read: FillRead,
   profile: AdventureScaleProfile,
-): { plan: AdventurePlan; clockNotFitted: boolean } | undefined {
+):
+  | {
+      plan: AdventurePlan;
+      clockNotFitted: boolean;
+      clockRule?: PlanClockRule;
+    }
+  | undefined {
   if (!read.plan || validateSkeleton(read.plan.skeleton, profile).length > 0)
     return undefined;
-  if (!read.clock) return { plan: read.plan, clockNotFitted: false };
+  if (!read.clock) {
+    return {
+      plan: read.plan,
+      clockNotFitted: false,
+      ...(read.clockRule ? { clockRule: read.clockRule } : {}),
+    };
+  }
   const fitted = fitPlanToClock(read.plan.skeleton, read.clock, profile);
   return fitted
-    ? { plan: { ...read.plan, skeleton: fitted }, clockNotFitted: false }
-    : { plan: read.plan, clockNotFitted: true };
+    ? {
+        plan: { ...read.plan, skeleton: fitted },
+        clockNotFitted: false,
+        ...(read.clockRule ? { clockRule: read.clockRule } : {}),
+      }
+    : {
+        plan: read.plan,
+        clockNotFitted: true,
+        ...(read.clockRule ? { clockRule: read.clockRule } : {}),
+      };
 }
 
 async function requestFillReply(
@@ -368,6 +431,7 @@ function toFillOutcome(
   validBeforeRepair: boolean,
   retried: boolean,
   clockNotFitted: boolean,
+  clockRule?: PlanClockRule,
 ): FillOutcome {
   return {
     skeleton: plan.skeleton,
@@ -377,6 +441,7 @@ function toFillOutcome(
     validBeforeRepair,
     retried,
     ...(clockNotFitted ? { clockNotFitted: true } : {}),
+    ...(clockRule ? { clockRule } : {}),
   };
 }
 
@@ -397,6 +462,7 @@ export async function runFillStage(
   );
   let best: AdventurePlan | undefined;
   let bestClockNotFitted = false;
+  let bestClockRule: PlanClockRule | undefined;
   let bestMissingCount = Number.POSITIVE_INFINITY;
   let bestHasModelWording = false;
   let bestHasPremiseWording = false;
@@ -423,11 +489,13 @@ export async function runFillStage(
         validBeforeRepair,
         attempt > 0,
         usable.clockNotFitted,
+        usable.clockRule,
       );
     }
     if (usable && read.problems.length < bestMissingCount) {
       best = usable.plan;
       bestClockNotFitted = usable.clockNotFitted;
+      bestClockRule = usable.clockRule;
       bestMissingCount = read.problems.length;
       bestHasModelWording = read.hasModelWording;
       bestHasPremiseWording = read.hasPremiseWording;
@@ -446,6 +514,7 @@ export async function runFillStage(
         validBeforeRepair,
         true,
         bestClockNotFitted,
+        bestClockRule,
       )
     : toFillOutcome(
         candidates[0]!,
