@@ -7,7 +7,11 @@ import {
   normalizeKnownArtworkCues,
   type ArtworkAliases,
 } from "./cues";
-import { artworkGenreForTheme } from "./genres";
+import {
+  artworkGenreForTheme,
+  COVER_STAND_INS,
+  isArtworkGenre,
+} from "./genres";
 import {
   hashSeed,
   matchArtwork,
@@ -179,7 +183,8 @@ export function selectIllustration(
 
 /**
  * A wide cover for an adventure that matched no specific art (#6092): a
- * landscape atmosphere image for the theme's genre, else a neutral one.
+ * landscape atmosphere image for the theme's genre, else a checked stand-in
+ * ({@link COVER_STAND_INS}), else a neutral one.
  * The pick is stable for a given seed (the adventure title) and does not
  * depend on catalogue order.
  */
@@ -189,16 +194,22 @@ export function selectFallbackCover(
   seed: string,
 ): ArtworkAsset | null {
   const genre = genreFor(theme);
-  const wide = assets.filter((asset) => {
-    const { width, height } = asset.variants.display;
-    return asset.type === "atmosphere" && width > height;
+  const wide = assets.filter(({ variants: { display } }) => {
+    return display.width > display.height;
   });
-  for (const wanted of [genre, "neutral"]) {
-    const pool = wide
-      .filter((asset) => asset.genres.some((g) => g === wanted))
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    if (pool.length)
-      return pool[hashSeed(seed.trim() || "cover") % pool.length]!;
-  }
-  return null;
+  const atmospheres = (wanted: string) =>
+    wide.filter(
+      (asset) =>
+        asset.type === "atmosphere" && asset.genres.some((g) => g === wanted),
+    );
+  const standIns = isArtworkGenre(genre) ? (COVER_STAND_INS[genre] ?? []) : [];
+  const pools = [
+    atmospheres(genre),
+    wide.filter((asset) => standIns.includes(asset.id)),
+    atmospheres("neutral"),
+  ];
+  const pool = pools
+    .find((candidates) => candidates.length > 0)
+    ?.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return pool ? pool[hashSeed(seed.trim() || "cover") % pool.length]! : null;
 }
