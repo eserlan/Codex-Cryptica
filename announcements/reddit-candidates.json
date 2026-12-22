@@ -1,5 +1,5 @@
 {
-  "updated_at": 1797893993,
+  "updated_at": 1797950035,
   "candidates": [
     {
       "id": "reddit-50344158043-give-alien-species-more-varied-visual-st",
@@ -10,6 +10,16 @@
       "source_id": "50344158043",
       "status": "approved",
       "created_at": 1797615518
+    },
+    {
+      "id": "reddit-51082378558-a-session-for-when-i-want-to-play-an-adv",
+      "title": "A session for when I want to play an adventure solo",
+      "body": "When I play through an adventure by myself, I end up splitting the story, notes, and character details across different places. I built solo adventure play so a published or generated adventure can run as a one-player session.\n\nOpen Codex Cryptica: https://codexcryptica.com\n\n- Start with a character and premise, or choose Surprise me.\n- Keep a journal and character sheet alongside the session.\n- Move between story play and asking the AI GM.\n- Pick up the session on desktop or phone.\n\nWhen you play solo, do you prefer starting from a written adventure or discovering the premise as you go?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/screenshots/feature-run.jpg)",
+      "url": "",
+      "image_url": "https://assets.codexcryptica.com/screenshots/feature-run.jpg",
+      "source_id": "51082378558",
+      "status": "approved",
+      "created_at": 1797950035
     }
   ]
 }
