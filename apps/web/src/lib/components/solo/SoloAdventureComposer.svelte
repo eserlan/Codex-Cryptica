@@ -352,7 +352,7 @@
   role="group"
   aria-label="Your next action"
   data-testid="solo-composer-dock"
-  class="shrink-0 border-t border-theme-border bg-theme-surface outline-none px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-3 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+  class="shrink-0 border-t border-theme-border bg-theme-surface outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-3 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
 >
   <div class="mx-auto max-w-3xl space-y-2">
     {#if manager.readOnly && status === "active"}
