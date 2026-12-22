@@ -22,10 +22,16 @@ describe("visible subject descriptors", () => {
     );
   });
 
-  it("does not treat unknown compound environment labels as person attributes", () => {
+  it("does not treat unknown compound environment labels or multi-word descriptors as person attributes", () => {
     expect(
       projectPersonVisualCues({
-        structuredCues: ["old road", "wizard's apprentice"],
+        structuredCues: [
+          "old road",
+          "wizard's apprentice",
+          "silver hair",
+          "old mill",
+          "Mira Vale",
+        ],
       }),
     ).toMatchObject({
       primaryCues: [],
@@ -47,6 +53,7 @@ it("distinguishes unmapped structured person labels from open kebab-case descrip
     false,
   );
   expect(hasUnmappedPersonCue(["", " "])).toBe(false);
+  expect(hasUnmappedPersonCue(["mystery artisan"])).toBe(true);
   expect(
     hasUnmappedPersonCue([
       "table-card",

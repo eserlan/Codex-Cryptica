@@ -321,7 +321,9 @@ describe("AdventureLiveTranscript", () => {
   it("skips catalogue calls when disabled and distinguishes unloaded vs loaded empty catalogues", async () => {
     const peek = vi.spyOn(defaultArtworkCatalogue, "peek");
     const get = vi.spyOn(defaultArtworkCatalogue, "get");
-    vi.spyOn(featureFlags, "isEnabled").mockReturnValue(false);
+    const isEnabled = vi
+      .spyOn(featureFlags, "isEnabled")
+      .mockReturnValue(false);
 
     const { unmount } = render(AdventureLiveTranscript, {
       props: { manager: manager() },
@@ -330,9 +332,7 @@ describe("AdventureLiveTranscript", () => {
     expect(get).not.toHaveBeenCalled();
     unmount();
 
-    vi.spyOn(featureFlags, "isEnabled").mockImplementation(
-      (flag) => flag === "adventureArtwork",
-    );
+    isEnabled.mockImplementation((flag) => flag === "adventureArtwork");
     vi.spyOn(artworkPreferences, "enabled", "get").mockReturnValue(true);
 
     // Loaded empty catalogue (`[]`) is treated as ready and does not call get().
