@@ -210,26 +210,30 @@ export function buildActFraming(profile: AdventureScaleProfile): string {
 - Write exactly one climax set piece. If the climax has several fronts, put them inside that one set piece.`;
 }
 
+/** Words whose full stop does not end a sentence: "Dr. Anik", "J. Vale". */
+const ABBREVIATION_END =
+  /(?:^|[\s("'“‘])(?:Dr|Mr|Mrs|Ms|Mx|Prof|St|Fr|Rev|Hon|Capt|Cmdr|Col|Gen|Lt|Maj|Sgt|No|vs|e\.g|i\.e|\p{Lu})\.$/u;
+
+/** Where the last whole sentence within `maxChars` ends, or 0 if none does. */
+function lastSentenceEnd(value: string, maxChars: number): number {
+  let end = 0;
+  for (const match of value.matchAll(/[.!?]["'”’)]*(?=\s|$)/g)) {
+    const stop = match.index + match[0].length;
+    if (stop > maxChars) break;
+    if (!ABBREVIATION_END.test(value.slice(0, stop))) end = stop;
+  }
+  return end;
+}
+
 /**
  * Clamp prose to at most `maxChars` on a clean sentence boundary when possible.
  */
 export function clampSentenceBoundary(value: string, maxChars = 550): string {
   const trimmed = value.trim();
   if (trimmed.length <= maxChars) return trimmed;
-  const slice = trimmed.slice(0, maxChars);
-  const lastStop = Math.max(
-    slice.lastIndexOf(". "),
-    slice.lastIndexOf("! "),
-    slice.lastIndexOf("? "),
-  );
-  if (lastStop > Math.floor(maxChars * 0.45)) {
-    return slice.slice(0, lastStop + 1).trim();
-  }
-  const periodAtEnd = slice.lastIndexOf(".");
-  if (periodAtEnd > Math.floor(maxChars * 0.45)) {
-    return slice.slice(0, periodAtEnd + 1).trim();
-  }
-  return `${slice.slice(0, maxChars - 1).trimEnd()}…`;
+  const end = lastSentenceEnd(trimmed, maxChars);
+  if (end > Math.floor(maxChars * 0.45)) return trimmed.slice(0, end);
+  return `${trimmed.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
 const ROMAN_ACTS: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4 };

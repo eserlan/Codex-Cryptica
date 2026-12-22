@@ -2816,6 +2816,27 @@ describe("structure before prose (#6099)", () => {
       expect(line({ moves: "events" })).toMatch(/^The count moves only/);
     });
 
+    it("gives no travel times when only events move the count", () => {
+      const events: Skeleton = {
+        ...skeleton,
+        clock: { ...skeleton.clock, moves: "events" },
+      };
+      const routes = routesLine(events, names);
+      expect(routes).toContain("→");
+      expect(routes).toMatch(/ Quickest way into .+: from .+\.$/);
+      expect(routes).not.toMatch(/\d/);
+      expect(structureOf(events, names).links.every((l) => !l.unit)).toBe(true);
+      expect(castStructureBlock(events)).not.toContain("the clock is");
+      // A clock that time moves keeps its travel times.
+      const timed: Skeleton = {
+        ...skeleton,
+        clock: { ...skeleton.clock, moves: "time" },
+      };
+      expect(routesLine(timed, names)).toContain("Fastest route");
+      expect(structureOf(timed, names).links.every((l) => l.unit)).toBe(true);
+      expect(castStructureBlock(timed)).toContain("the clock is");
+    });
+
     it("says nothing when the mover is unknown or there is no time to spare", () => {
       expect(line({})).toBe("");
       expect(line({ moves: "time", length: 3 })).toBe("");
