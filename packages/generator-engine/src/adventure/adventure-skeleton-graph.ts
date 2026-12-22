@@ -170,23 +170,85 @@ function nearest(
   return open.sort((a, b) => a[1] - b[1])[0]?.[0];
 }
 
+/** Relax outgoing edges from `here` into `best` and `prev`. */
+function relaxNeighbours(
+  s: Skeleton,
+  adj: ReadonlyMap<string, ReadonlySet<string>>,
+  here: string,
+  best: Map<string, number>,
+  prev: Map<string, string>,
+): void {
+  const base = best.get(here)!;
+  for (const next of adj.get(here) ?? []) {
+    const link = cheapestLink(s, here, next);
+    const cost = base + (link ? link.cost! : 0);
+    const known = best.get(next);
+    if (known === undefined || cost < known) {
+      best.set(next, cost);
+      prev.set(next, here);
+    }
+  }
+}
+
+/** Shortest-path cost and predecessor maps from the entry, treating locks as open. */
+function shortestRouteState(
+  s: Skeleton,
+): { best: Map<string, number>; prev: Map<string, string> } | undefined {
+  const entry = entryNode(s);
+  if (!entry || !s.links.every(hasValidCost)) return undefined;
+  const adj = skeletonAdjacency(s);
+  const best = new Map<string, number>([[entry.id, 0]]);
+  const prev = new Map<string, string>();
+  const done = new Set<string>();
+  for (let here = nearest(best, done); here; here = nearest(best, done)) {
+    done.add(here);
+    relaxNeighbours(s, adj, here, best, prev);
+  }
+  return { best, prev };
+}
+
 /**
  * Cost of the cheapest route from the entry to the climax, treating locks as
  * open (the party is expected to find the key first). Undefined when there is
  * no route or a link has no cost.
  */
 export function shortestRouteCost(s: Skeleton): number | undefined {
-  const entry = entryNode(s);
-  if (!entry || !s.links.every(hasValidCost)) return undefined;
-  const adj = skeletonAdjacency(s);
-  const best = new Map<string, number>([[entry.id, 0]]);
-  const done = new Set<string>();
-  for (let here = nearest(best, done); here; here = nearest(best, done)) {
-    done.add(here);
-    for (const next of adj.get(here) ?? []) {
-      const cost = best.get(here)! + (cheapestLink(s, here, next)?.cost ?? 0);
-      if (cost < (best.get(next) ?? Infinity)) best.set(next, cost);
-    }
+  return shortestRouteState(s)?.best.get(s.climax.at);
+}
+
+function inboundApproach(
+  l: SkeletonLink,
+  climaxAt: string,
+): string | undefined {
+  if (l.to === climaxAt && l.from !== climaxAt) return l.from;
+  if (l.twoWay && l.from === climaxAt && l.to !== climaxAt) return l.to;
+  return undefined;
+}
+
+/**
+ * Distinct location ids that link directly into the climax (in link encounter
+ * order), plus whichever one sits on the fastest route when valid costs and a
+ * reachable route exist.
+ */
+export function climaxApproaches(s: Skeleton): {
+  ids: string[];
+  fastest?: string;
+} {
+  const locIds = new Set(locationNodes(s).map((n) => n.id));
+  const seen = new Set<string>();
+  for (const l of s.links) {
+    if (!locIds.has(l.from) || !locIds.has(l.to)) continue;
+    const id = inboundApproach(l, s.climax.at);
+    if (id) seen.add(id);
   }
-  return best.get(s.climax.at);
+  const entry = entryNode(s);
+  const state =
+    entry && entry.id !== s.climax.at ? shortestRouteState(s) : undefined;
+  const fastest = state?.best.has(s.climax.at)
+    ? state.prev.get(s.climax.at)
+    : undefined;
+  return {
+    ids: [...seen],
+    ...(fastest && seen.has(fastest) ? { fastest } : {}),
+  };
 }

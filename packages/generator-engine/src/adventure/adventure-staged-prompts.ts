@@ -207,6 +207,7 @@ export function consequencesMessage(
     prepMode === "horizon" && profile.id !== "one-shot"
       ? `\n- Horizon Mode: assign "act" (1..${profile.acts.at(-1) ?? 3}) and "detailState": "detailed" (Act 1) or "horizon" (Acts 2+) with { "hook", "stakes" } on Act 2+ entries.\n`
       : "";
+  const locked = structureBlock.trim().length > 0;
   return stageMessage(
     prompt,
     contextPrefix,
@@ -218,8 +219,7 @@ ${buildActFraming(profile)}${horizonNote}${structureBlock}
   - Every entry must grow out of the established situation, places, people and assets. Do not introduce a new critical place, person or object now.
   - In "involves", list established names spelled exactly as above (leave out PCs).
   - Each discovery's "foundAt" MUST list exact established location/NPC names where it is found, and "opens" MUST name the established location, person, or decision it unlocks. If a location has "gatedBy", at least one discovery opening it MUST have "foundAt" reachable BEFORE entering that gated location (zero key-behind-lock softlocks!).
-  - Each climaxSetPieces[i].location MUST match an exact keyLocations name, with at least 2 distinct routes or clue unlocks converging on it when there are 3+ locations.
-  - A discovery is a route: the party travels from where it is found to the location its "opens" names. So reach the climax location from two different places, either through two separate "connectsTo" links already established above or by adding discoveries found at two different locations whose "opens" is the climax location's exact name. Every established location also needs a way in, by a link or by a discovery that opens it.
+  - Each climaxSetPieces[i].location MUST match an exact keyLocations name${locked ? "." : ", with at least 2 distinct routes or clue unlocks converging on it when there are 3+ locations."}${locked ? "" : '\n  - A discovery is a route: the party travels from where it is found to the location its "opens" names. So reach the climax location from two different places, either through two separate "connectsTo" links already established above or by adding discoveries found at two different locations whose "opens" is the climax location\'s exact name. Every established location also needs a way in, by a link or by a discovery that opens it.'}
 - If the primary objective carries a clock, threats or complications must use it, by the name the objective gives it. ${CLOCK_NAME_RULE}.
 - ${DILEMMA_HOME_RULE}.
 - Escalation beats: ${OBSERVABLE_TURN_RULE}. Refer to each NPC by their established "pronouns".
