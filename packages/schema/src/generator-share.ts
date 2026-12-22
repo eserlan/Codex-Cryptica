@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { createShareListQueryFields } from "./share-query-helpers";
 import {
+  MAX_GENERATOR_SHARE_ID_LENGTH,
   isAllowedLegacyShareImageUrl,
   isAllowedPortraitAssetUrl,
   isAllowedPublicAssetUrl,
 } from "./generator-share-og";
 
 /** Limits for anonymous, text-only generator result sharing. */
-export const MAX_GENERATOR_SHARE_ID_LENGTH = 256;
+export { MAX_GENERATOR_SHARE_ID_LENGTH };
 
 export const GENERATOR_SHARE_LIMITS = {
   maxPayloadBytes: 64 * 1024,

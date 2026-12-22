@@ -80,6 +80,21 @@ export const SHELL_PAGES = [
       noindex: true,
     },
   },
+  {
+    file: "shares.html",
+    meta: {
+      ...DEFAULT_SHELL_META,
+      title: "Public Share Gallery | Codex Cryptica",
+      description:
+        "Browse generator results shared by the Codex Cryptica community.",
+      image: "https://assets.codexcryptica.com/screenshots/feature-connect.jpg",
+      imageAlt: "Codex Cryptica public share gallery",
+      imageWidth: "1600",
+      imageHeight: "1000",
+      url: "https://codexcryptica.com/shares",
+      robots: "noindex, follow",
+    },
+  },
 ];
 
 /** Marker so a re-run recognises its own output regardless of tag contents. */
@@ -101,9 +116,10 @@ export function escapeAttribute(value) {
 /** Builds the tag block for the given metadata, escaping every value. */
 export function buildOgBlock(meta = DEFAULT_SHELL_META) {
   const e = escapeAttribute;
+  const robots = meta.robots ?? (meta.noindex ? "noindex" : undefined);
   return [
     `\t${MARKER}`,
-    ...(meta.noindex ? [`\t<meta name="robots" content="noindex" />`] : []),
+    ...(robots ? [`\t<meta name="robots" content="${e(robots)}" />`] : []),
     `\t<link rel="canonical" href="${e(meta.url)}" data-shell-canonical />`,
     `\t<meta property="og:type" content="website" />`,
     `\t<meta property="og:site_name" content="${e(meta.siteName)}" />`,

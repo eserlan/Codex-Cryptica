@@ -6,13 +6,32 @@
  * wins and the shell's fallback is dropped.
  */
 export const SHELL_CANONICAL_ATTR = "data-shell-canonical";
+export const SHELL_META_ATTR = "data-shell-meta";
+
+function removeShellElementsWhenOverridden(
+  doc: Document,
+  selector: string,
+  attr: string,
+): void {
+  const elements = doc.head.querySelectorAll(selector);
+  if (elements.length < 2) return;
+  for (const el of elements) {
+    if (el.hasAttribute(attr)) el.remove();
+  }
+}
 
 export function removeShellCanonicalWhenOverridden(doc: Document): void {
-  const canonicals = doc.head.querySelectorAll('link[rel="canonical"]');
-  if (canonicals.length < 2) return;
-  for (const link of canonicals) {
-    if (link.hasAttribute(SHELL_CANONICAL_ATTR)) link.remove();
-  }
+  removeShellElementsWhenOverridden(
+    doc,
+    'link[rel="canonical"]',
+    SHELL_CANONICAL_ATTR,
+  );
+  removeShellElementsWhenOverridden(doc, "title", SHELL_META_ATTR);
+  removeShellElementsWhenOverridden(
+    doc,
+    'meta[name="description"]',
+    SHELL_META_ATTR,
+  );
 }
 
 /** Watches the head for late-added canonicals; returns a stop function. */

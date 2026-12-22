@@ -577,3 +577,13 @@ jobs:
           check "/answers/how-do-you-run-a-heist-in-a-tabletop-rpg" "200"
           # A representative generator landing page.
           check "/generators/heist" "200"
+          # Public share gallery shell (#6234).
+          check "/shares" "200"
+          # Missing share returns 404 with noindex, follow (#6234).
+          missing_headers=$(curl -sS -D - -o /dev/null --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 5 --retry-connrefused "${BASE_URL}/share/does-not-exist-000000")
+          missing_code=$(printf '%s\n' "$missing_headers" | awk 'toupper($1) ~ /^HTTP\// { code=$2 } END { print code }')
+          if [ "$missing_code" != "404" ] || ! printf '%s\n' "$missing_headers" | grep -qiE '^x-robots-tag:.*noindex, follow'; then
+            echo "::error::${BASE_URL}/share/does-not-exist-000000 returned status=${missing_code} without x-robots-tag: noindex, follow"
+            exit 1
+          fi
+          echo "OK ($missing_code): ${BASE_URL}/share/does-not-exist-000000"

@@ -1,10 +1,10 @@
 /**
  * Cloudflare Pages Function for `/share/:shareId` Open Graph & Twitter metadata (#5966).
  *
- * Reads immutable public share snapshots from R2 (`env.BUCKET`) — or falls back
- * to the `oracle-proxy` worker API (sending `X-Codex-Share-Og: 1` so preview
- * fetches do not inflate D1 view counts) when no R2 binding is present or R2
- * misses — and rewrites `<head>` social tags before returning the static SPA
+ * Queries the D1-first `oracle-proxy` worker API (sending `X-Codex-Share-Og: 1`
+ * so preview fetches do not inflate D1 view counts) so active/revoked status
+ * is authoritative, falling back to direct R2 (`env.BUCKET`) only if the proxy
+ * errors, and rewrites `<head>` social tags before returning the static SPA
  * fallback HTML.
  *
  * Fail-open: any missing snapshot, timeout, malformed JSON, or upstream error
@@ -12,11 +12,11 @@
  */
 
 import {
+  MAX_GENERATOR_SHARE_ID_LENGTH,
   injectShareOgIntoHtml,
   resolveShareOgMetadata,
   type ShareOgInput,
 } from "../../packages/schema/src/generator-share-og";
-import { MAX_GENERATOR_SHARE_ID_LENGTH } from "../../packages/schema/src/generator-share";
 
 interface R2ObjectBodyLike {
   text(): Promise<string>;
@@ -53,6 +53,7 @@ function extractShareId(context: ShareRouteContext): string | null {
     typeof candidate !== "string" ||
     candidate.length === 0 ||
     candidate.length > MAX_GENERATOR_SHARE_ID_LENGTH ||
+    candidate.toLowerCase() === "public" ||
     !SAFE_SHARE_ID.test(candidate)
   ) {
     return null;
@@ -85,23 +86,30 @@ function parseShareSnapshot(raw: unknown): ShareOgInput | null {
   };
 }
 
-async function loadShareSnapshot(
+type ShareLoadResult =
+  | { kind: "found"; share: ShareOgInput }
+  | { kind: "not-found" }
+  | { kind: "error" };
+
+async function loadShareFromBucket(
   shareId: string,
-  env: Env,
+  bucket?: R2BucketLike,
+): Promise<ShareOgInput | null> {
+  if (!bucket) return null;
+  try {
+    const object = await bucket.get(`${SHARE_KEY_PREFIX}${shareId}.json`);
+    if (!object) return null;
+    return parseShareSnapshot(JSON.parse(await object.text()));
+  } catch {
+    return null;
+  }
+}
+
+async function loadShareFromProxy(
+  shareId: string,
   fetcher: typeof fetch,
   proxyOrigin: string,
-): Promise<ShareOgInput | null> {
-  if (env.BUCKET) {
-    try {
-      const object = await env.BUCKET.get(`${SHARE_KEY_PREFIX}${shareId}.json`);
-      if (object) {
-        return parseShareSnapshot(JSON.parse(await object.text()));
-      }
-    } catch {
-      // Fall through to oracle-proxy D1 lookup on R2 error or miss.
-    }
-  }
-
+): Promise<ShareLoadResult> {
   try {
     const timeoutSignal =
       typeof AbortSignal !== "undefined" &&
@@ -118,17 +126,35 @@ async function loadShareSnapshot(
         ...(timeoutSignal ? { signal: timeoutSignal } : {}),
       },
     );
-    if (!res.ok) return null;
-    return parseShareSnapshot(await res.json());
+    if (res.status === 404 || res.status === 410) {
+      return { kind: "not-found" };
+    }
+    if (!res.ok) return { kind: "error" };
+    const parsed = parseShareSnapshot(await res.json());
+    return parsed ? { kind: "found", share: parsed } : { kind: "error" };
   } catch {
-    return null;
+    return { kind: "error" };
   }
+}
+
+async function loadShareSnapshot(
+  shareId: string,
+  env: Env,
+  fetcher: typeof fetch,
+  proxyOrigin: string,
+): Promise<ShareLoadResult> {
+  const fromProxy = await loadShareFromProxy(shareId, fetcher, proxyOrigin);
+  if (fromProxy.kind !== "error") return fromProxy;
+  const fromBucket = await loadShareFromBucket(shareId, env.BUCKET);
+  if (fromBucket) return { kind: "found", share: fromBucket };
+  return fromProxy;
 }
 
 function withShareHeaders(
   base: Response,
   body: string | ReadableStream<Uint8Array> | null,
   bodyChanged: boolean,
+  status: number,
 ): Response {
   const headers = new Headers(base.headers);
   if (bodyChanged) {
@@ -138,50 +164,67 @@ function withShareHeaders(
   headers.set("cache-control", "no-store");
   headers.set("x-robots-tag", "noindex, follow");
   return new Response(body, {
-    status: base.status,
-    statusText: base.statusText,
+    status,
     headers,
   });
 }
 
-function isHtmlOkResponse(response: Response): boolean {
+function isHtmlShellResponse(response: Response): boolean {
   const contentType = response.headers.get("content-type") ?? "";
   return (
-    response.status === 200 && contentType.toLowerCase().includes("text/html")
+    (response.status === 200 || response.status === 404) &&
+    contentType.toLowerCase().includes("text/html")
   );
 }
 
-async function handleShareHtmlGet(
+async function handleShareHtmlRequest(
   context: ShareRouteContext,
   shareId: string,
+  method: "GET" | "HEAD",
   response: Response,
   fetcher: typeof fetch,
   proxyOrigin: string,
 ): Promise<Response> {
-  const share = await loadShareSnapshot(
+  const result = await loadShareSnapshot(
     shareId,
     context.env,
     fetcher,
     proxyOrigin,
   );
-  if (!share) {
-    return withShareHeaders(response, response.body, false);
+  if (result.kind === "not-found") {
+    return withShareHeaders(
+      response,
+      method === "HEAD" ? null : response.body,
+      false,
+      404,
+    );
+  }
+  if (result.kind === "error") {
+    return withShareHeaders(
+      response,
+      method === "HEAD" ? null : response.body,
+      false,
+      200,
+    );
+  }
+  if (method === "HEAD") {
+    return withShareHeaders(response, null, true, 200);
   }
 
   let html: string;
   try {
     html = await response.text();
   } catch {
-    return withShareHeaders(response, response.body, false);
+    return withShareHeaders(response, response.body, false, 200);
   }
 
   try {
     const origin = new URL(context.request.url).origin;
-    const ogMeta = resolveShareOgMetadata(share, origin);
+    const ogMeta = resolveShareOgMetadata(result.share, origin);
     const updated = injectShareOgIntoHtml(html, ogMeta);
-    return withShareHeaders(response, updated, updated !== html);
+    return withShareHeaders(response, updated, updated !== html, 200);
   } catch {
-    return withShareHeaders(response, html, false);
+    return withShareHeaders(response, html, false, 200);
   }
 }
 
@@ -194,18 +237,31 @@ export function createOnRequest(deps?: {
 
   return async (context) => {
     const response = await context.next();
-    const shareId = extractShareId(context);
-    if (!shareId || !isHtmlOkResponse(response)) return response;
+    if (!isHtmlShellResponse(response)) return response;
 
     const method = context.request.method.toUpperCase();
-    if (method === "HEAD") {
-      return withShareHeaders(response, null, false);
-    }
-    if (method !== "GET") {
+    if (method !== "GET" && method !== "HEAD") {
       return response;
     }
 
-    return handleShareHtmlGet(context, shareId, response, fetcher, proxyOrigin);
+    const shareId = extractShareId(context);
+    if (!shareId) {
+      return withShareHeaders(
+        response,
+        method === "HEAD" ? null : response.body,
+        false,
+        404,
+      );
+    }
+
+    return handleShareHtmlRequest(
+      context,
+      shareId,
+      method,
+      response,
+      fetcher,
+      proxyOrigin,
+    );
   };
 }
 
