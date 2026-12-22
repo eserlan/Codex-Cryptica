@@ -72,6 +72,35 @@ describe("SHELL_PAGES", () => {
     expect(html).not.toContain(DEFAULT_SHELL_META.image);
   });
 
+  it("gives /shares its own metadata, 1600x1000 feature-connect image, and noindex, follow", () => {
+    const page = SHELL_PAGES.find(({ file }) => file === "shares.html");
+    expect(page).toBeDefined();
+    const { status, html } = injectShellOg(SHELL, page.meta);
+
+    expect(status).toBe("injected");
+    expect(html).toContain(
+      '<link rel="canonical" href="https://codexcryptica.com/shares" data-shell-canonical />',
+    );
+    expect(html).toContain(
+      '<meta property="og:url" content="https://codexcryptica.com/shares" />',
+    );
+    expect(html).toContain(
+      '<meta property="og:title" content="Public Share Gallery | Codex Cryptica" />',
+    );
+    expect(html).toContain(
+      '<meta property="og:description" content="Browse generator results shared by the Codex Cryptica community." />',
+    );
+    expect(html).toContain(
+      '<meta property="og:image" content="https://assets.codexcryptica.com/screenshots/feature-connect.jpg" />',
+    );
+    expect(html).toContain('<meta property="og:image:width" content="1600" />');
+    expect(html).toContain(
+      '<meta property="og:image:height" content="1000" />',
+    );
+    expect(html).toContain('<meta name="robots" content="noindex, follow" />');
+    expect(html).not.toContain(DEFAULT_SHELL_META.image);
+  });
+
   it("does not mark the default shell as noindex", () => {
     expect(injectShellOg(SHELL).html).not.toContain('name="robots"');
   });

@@ -9,6 +9,7 @@ export const DEFAULT_SHARE_OG_IMAGE_HEIGHT = 1000;
 export const DEFAULT_SHARE_PORTRAIT_WIDTH = 768;
 export const DEFAULT_SHARE_PORTRAIT_HEIGHT = 1024;
 export const MAX_SHARE_IMAGE_URL_LENGTH = 500;
+export const MAX_GENERATOR_SHARE_ID_LENGTH = 256;
 
 export interface ShareOgInput {
   shareId: string;
@@ -249,6 +250,8 @@ function buildShareOgBlock(meta: ShareOgMetadata): string {
   const e = escapeHtmlAttr;
   const lines = [
     `\t<!-- share-social-metadata (functions/share/[shareId].ts) -->`,
+    `\t<title data-shell-meta>${e(meta.title)}</title>`,
+    `\t<meta name="description" content="${e(meta.description)}" data-shell-meta />`,
     `\t<meta name="robots" content="${e(meta.robots)}" />`,
     `\t<link rel="canonical" href="${e(meta.url)}" data-shell-canonical />`,
     `\t<meta property="og:type" content="${e(meta.type)}" />`,
@@ -309,6 +312,14 @@ export function injectShareOgIntoHtml(
   const strippedHead = headInner
     .replace(/[ \t]*<!--\s*fallback-social-metadata\b[\s\S]*?-->\r?\n?/gi, "")
     .replace(/[ \t]*<!--\s*share-social-metadata\b[\s\S]*?-->\r?\n?/gi, "")
+    .replace(
+      /[ \t]*<title\b[^>]*\bdata-shell-meta\b[^>]*>[\s\S]*?<\/title>\r?\n?/gi,
+      "",
+    )
+    .replace(
+      /[ \t]*<meta\b[^>]*\bname=["']description["'][^>]*\bdata-shell-meta\b[^>]*\/?>\r?\n?/gi,
+      "",
+    )
     .replace(/[ \t]*<link\b[^>]*\bdata-shell-canonical\b[^>]*\/?>\r?\n?/gi, "")
     .replace(
       /[ \t]*<meta\b[^>]*\bproperty=["'](?:og|article):[^"']+["'][^>]*\/?>\r?\n?/gi,
