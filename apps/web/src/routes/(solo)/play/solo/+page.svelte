@@ -124,6 +124,9 @@
       hasMore={controller.hasMoreSavedAdventures}
       loadingMore={controller.loadingMoreSavedAdventures}
       loadMoreError={controller.loadMoreError}
+      hasContinueCard={Boolean(
+        controller.capabilities.continueAdventure?.available,
+      )}
       onResume={(vaultId, sessionId) =>
         void controller.openSession(vaultId, sessionId)}
       onExportBackup={handleExportBackup}

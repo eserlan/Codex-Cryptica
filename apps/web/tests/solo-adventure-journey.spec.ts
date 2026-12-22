@@ -429,6 +429,19 @@ async function submitSoloAction(page: Page, actionText: string): Promise<void> {
   await page.getByTestId("solo-composer-submit").click();
 }
 
+async function selectSoloMode(
+  page: Page,
+  mode: "play" | "ooc",
+  phone: boolean,
+): Promise<void> {
+  if (phone) {
+    await page.getByTestId("adventure-mobile-mode-trigger").click();
+    await page.getByTestId(`adventure-mobile-mode-${mode}`).click();
+    return;
+  }
+  await page.getByTestId(`solo-mode-${mode}`).click();
+}
+
 async function startNewSoloAdventure(
   page: Page,
   title: string,
@@ -500,7 +513,7 @@ test.describe("Solo Adventure Journey (#6113)", () => {
       const elapsedBeforeOoc = (
         await page.getByTestId("solo-elapsed-time").textContent()
       )?.trim();
-      await page.getByTestId("solo-mode-ooc").click();
+      await selectSoloMode(page, "ooc", viewport.name.startsWith("phone-"));
       await submitSoloAction(page, "What did Ferryman Orin hand me?");
       await expect(page.getByTestId("solo-ooc-exchange")).toBeVisible({
         timeout: 20_000,
@@ -551,7 +564,7 @@ test.describe("Solo Adventure Journey (#6113)", () => {
       await expect(sessionView).toContainText("Ferryman Orin");
       await assertNoCanary(sessionView, CANARY_GM_SECRET);
 
-      await page.getByTestId("solo-mode-play").click();
+      await selectSoloMode(page, "play", viewport.name.startsWith("phone-"));
       await submitSoloAction(page, "Ring the harbor bell");
       const completionPanel = page.getByTestId("solo-completion-panel");
       await expect(completionPanel).toBeVisible({ timeout: 20_000 });
@@ -774,5 +787,89 @@ test.describe("Solo Adventure Journey (#6113)", () => {
     await expect(page.locator("main")).toBeVisible({ timeout: 15_000 });
     await page.goto("/adventure");
     await expect(page.locator("main")).toBeVisible({ timeout: 15_000 });
+  });
+});
+
+test.describe("Solo adventure on a phone", () => {
+  test.use({
+    viewport: { width: 412, height: 700 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("a long story scrolls by touch and never pushes the composer away", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await installSoloAiMock(page);
+    await page.goto("/play/solo");
+    await startNewSoloAdventure(
+      page,
+      "Long Tide",
+      "Mara Vale",
+      "The harbor bell stopped ringing before dusk.",
+    );
+    const turnCount = page.getByTestId("solo-session-status");
+    for (let turn = 2; turn <= 6; turn += 1) {
+      await submitSoloAction(page, `I look along the pier, stretch ${turn}.`);
+      await expect(turnCount).toContainText(`${turn} turns`, {
+        timeout: 20_000,
+      });
+    }
+
+    const story = page.getByTestId("solo-session-transcript");
+    const fromEnd = () =>
+      story.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    // The page is exactly one screen tall; only the story inside it is longer.
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight,
+      ),
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await story.evaluate((el) => el.scrollHeight - el.clientHeight),
+    ).toBeGreaterThan(200);
+    // The newest reply is followed, with the message box still in reach.
+    await expect.poll(fromEnd).toBeLessThanOrEqual(64);
+    await expect(page.getByTestId("solo-composer-input")).toBeInViewport({
+      ratio: 1,
+    });
+
+    const libraryButton = page.getByTestId("solo-exit-to-library");
+    await libraryButton.focus();
+    for (let tab = 0; tab < 20; tab += 1) {
+      if (await story.evaluate((el) => el === document.activeElement)) break;
+      await page.keyboard.press("Tab");
+    }
+    await expect(story).toBeFocused();
+    await expect.poll(fromEnd).toBeLessThanOrEqual(64);
+    await page.keyboard.press("PageUp");
+    await expect.poll(fromEnd).toBeGreaterThan(150);
+
+    const cdp = await page.context().newCDPSession(page);
+    // Real touch events: a synthesized scroll gesture is a no-op in headless.
+    const swipe = async (from: number, to: number) => {
+      const send = (
+        type: "touchStart" | "touchMove" | "touchEnd",
+        y?: number,
+      ) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: y === undefined ? [] : [{ x: 200, y }],
+        });
+      await send("touchStart", from);
+      for (let step = 1; step <= 10; step += 1) {
+        await send("touchMove", from + ((to - from) * step) / 10);
+        await page.waitForTimeout(16);
+      }
+      await send("touchEnd");
+    };
+    await swipe(250, 520);
+    await expect.poll(fromEnd).toBeGreaterThan(150);
+    await swipe(520, 150);
+    await expect.poll(fromEnd).toBeLessThanOrEqual(64);
+    await expect(page.getByTestId("solo-composer-submit")).toBeInViewport({
+      ratio: 1,
+    });
   });
 });

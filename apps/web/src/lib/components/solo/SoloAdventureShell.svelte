@@ -190,48 +190,51 @@
 {/snippet}
 
 {#snippet activeShell()}
-  <header
-    class="flex shrink-0 items-center gap-2 border-b border-theme-border bg-theme-surface px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:gap-3 sm:px-4"
-    data-testid="solo-active-header"
-  >
-    <button
-      type="button"
-      class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-2.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed sm:px-3"
-      data-testid="solo-exit-to-library"
-      aria-label="Solo library"
-      title="Solo library"
-      disabled={exiting}
-      onclick={() => void handleExitToLibrary()}
+  <!-- One screen tall, so only the story scrolls and the composer stays put. -->
+  <div class="flex h-[100dvh] min-h-0 flex-col overflow-hidden">
+    <header
+      class="flex shrink-0 items-center gap-2 border-b border-theme-border bg-theme-surface px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:gap-3 sm:px-4"
+      data-testid="solo-active-header"
     >
-      <span
-        aria-hidden="true"
-        class="icon-[lucide--arrow-left] h-4 w-4 shrink-0"
-      ></span>
-      <span class="hidden sm:inline">Solo library</span>
-    </button>
-    <h1
-      class="font-header min-w-0 flex-1 truncate text-base font-bold text-theme-text sm:text-lg"
+      <button
+        type="button"
+        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-2.5 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed sm:px-3"
+        data-testid="solo-exit-to-library"
+        aria-label="Solo library"
+        title="Solo library"
+        disabled={exiting}
+        onclick={() => void handleExitToLibrary()}
+      >
+        <span
+          aria-hidden="true"
+          class="icon-[lucide--arrow-left] h-4 w-4 shrink-0"
+        ></span>
+        <span class="hidden sm:inline">Solo library</span>
+      </button>
+      <h1
+        class="font-header min-w-0 flex-1 truncate text-base font-bold text-theme-text sm:text-lg"
+      >
+        {activeTitle}
+      </h1>
+    </header>
+    {#if exitError}
+      <p
+        role="alert"
+        data-testid="solo-exit-error"
+        class="border-b border-theme-danger bg-theme-surface px-4 py-2 text-sm text-theme-text"
+      >
+        {exitError}
+      </p>
+    {/if}
+    <main
+      id="solo-adventure-main"
+      tabindex="-1"
+      bind:this={mainElement}
+      class="flex min-h-0 flex-1 flex-col focus:outline-none"
     >
-      {activeTitle}
-    </h1>
-  </header>
-  {#if exitError}
-    <p
-      role="alert"
-      data-testid="solo-exit-error"
-      class="border-b border-theme-danger bg-theme-surface px-4 py-2 text-sm text-theme-text"
-    >
-      {exitError}
-    </p>
-  {/if}
-  <main
-    id="solo-adventure-main"
-    tabindex="-1"
-    bind:this={mainElement}
-    class="flex min-h-0 flex-1 flex-col focus:outline-none"
-  >
-    {@render activeView?.({ onExit: handleExitToLibrary })}
-  </main>
+      {@render activeView?.({ onExit: handleExitToLibrary })}
+    </main>
+  </div>
 {/snippet}
 
 {#snippet libraryHeader()}
