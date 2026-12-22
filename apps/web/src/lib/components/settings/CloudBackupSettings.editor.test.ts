@@ -19,6 +19,7 @@ const store = vi.hoisted(() => ({
   sharing: null as { linkVersion: number; enabledAt: string } | null,
   ownerCode: "owner-code" as string | null,
   artworkConsentVersion: 0,
+  readAdventureBackup: async () => null,
   mergeNotice: null,
   rollback: {
     points: [],

@@ -321,6 +321,7 @@ describe("AdventureLiveTranscript", () => {
   it("skips catalogue calls when disabled and distinguishes unloaded vs loaded empty catalogues", async () => {
     const peek = vi.spyOn(defaultArtworkCatalogue, "peek");
     const get = vi.spyOn(defaultArtworkCatalogue, "get");
+    vi.spyOn(featureFlags, "isEnabled").mockReturnValue(false);
 
     const { unmount } = render(AdventureLiveTranscript, {
       props: { manager: manager() },

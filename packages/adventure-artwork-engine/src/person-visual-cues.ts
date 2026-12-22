@@ -79,6 +79,8 @@ function normalizeStructuredLabel(
   }
   const compound = normalizeCompoundLabel(collapsed, aliases);
   if (compound) return compound;
+  // Unlike a place's, a person's unrecognised phrase may be a name, not a role.
+  if (/\s/.test(collapsed)) return [];
   const exact = normalizeArtworkCue(collapsed, aliases);
   return exact ? [exact] : [];
 }
