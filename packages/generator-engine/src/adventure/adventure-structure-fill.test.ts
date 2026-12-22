@@ -3,7 +3,12 @@ import { seeded } from "../business-test-helpers";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
 import type { AdventurePlan } from "./adventure-plan";
 import { validateSkeleton } from "./adventure-skeleton";
-import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
+import {
+  locationNodes,
+  quickestPath,
+  shortestRouteCost,
+} from "./adventure-skeleton-graph";
+import { placeStoryPeople } from "./adventure-plan-cast";
 import { travelCostLabel } from "./adventure-scenario-graph";
 import {
   buildFillCandidates,
@@ -488,6 +493,29 @@ describe("fitPlanToClock", () => {
           const wayRound = shortestRouteCost({ ...s, links: open })!;
           expect(wayRound).toBeGreaterThan(shortestRouteCost(s)!);
           expect(wayRound).toBeLessThanOrEqual(length);
+        }
+      }
+    }
+  });
+
+  it("leaves time to reach whoever the objective asks for, on the way to the climax", () => {
+    const situation = {
+      primaryObjective: "Find Tavi Neral before the third stage.",
+      keyPeople: [{ name: "Tavi Neral", part: "protect" }],
+    };
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const p of buildFillCandidates(ONE_SHOT, seeded(seed), 0)) {
+        const { skeleton } = placeStoryPeople(p, situation, 4);
+        for (const length of [3, 24]) {
+          const s = fitPlanToClock(
+            skeleton,
+            { length, unit: "stages" },
+            ONE_SHOT,
+          )!;
+          const entry = s.nodes[0]!.id;
+          const there = quickestPath(s, entry, s.findAt!)!.cost;
+          const onward = quickestPath(s, s.findAt!, s.climax.at)!.cost;
+          expect(there + onward).toBeLessThanOrEqual(length);
         }
       }
     }

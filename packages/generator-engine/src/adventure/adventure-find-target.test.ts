@@ -6,8 +6,12 @@ import {
   checkFindBeatCast,
   ensureFindBeat,
   findBeatNode,
+  objectiveFinds,
   objectiveNeedsFind,
 } from "./adventure-find-target";
+import { buildVariedSkeleton } from "./adventure-graph-builder";
+import { climaxApproaches } from "./adventure-skeleton-graph";
+import { sideTrips } from "./adventure-skeleton-quality";
 import { runStructureStage } from "./adventure-structure-stage";
 import {
   castStructureBlock,
@@ -53,50 +57,77 @@ describe("objectiveNeedsFind", () => {
   });
 });
 
-describe("ensureFindBeat", () => {
-  it("marks a place before the climax, never the climax", () => {
-    const s = ensureFindBeat(skeleton());
-    const node = findBeatNode(s);
-    expect(node).toBeDefined();
-    expect(node!.id).not.toBe(s.climax.at);
-    expect(node!.purpose.startsWith("Find:")).toBe(true);
-  });
+describe("objectiveFinds", () => {
+  const finds = (primaryObjective: string, name: string) =>
+    objectiveFinds({ primaryObjective }, name);
 
-  it("keeps a place the model already marked", () => {
-    const s = skeleton();
-    s.nodes[1]!.purpose = "Find: the heir is caught up with here";
-    expect(ensureFindBeat(s)).toBe(s);
-  });
-
-  const marked = (s: ReturnType<typeof skeleton>) =>
-    s.nodes.filter((n) => n.purpose.startsWith("Find:")).map((n) => n.id);
-
-  it("keeps the first valid marker and strips the others", () => {
-    const s = skeleton();
-    s.nodes[1]!.purpose = "Find: the heir is here";
-    s.nodes[2]!.purpose = "Find: also the heir";
-    const out = ensureFindBeat(s);
-    expect(marked(out)).toEqual([s.nodes[1]!.id]);
-    expect(out.nodes[2]!.purpose).toBe("also the heir");
-  });
-
-  it("moves a marker off the climax to a place before it", () => {
-    const s = skeleton();
-    const climax = s.nodes.find((n) => n.id === s.climax.at)!;
-    climax.purpose = "Find: the heir is here";
-    const out = ensureFindBeat(s);
-    const ids = marked(out);
-    expect(ids).toHaveLength(1);
-    expect(ids[0]).not.toBe(s.climax.at);
-    expect(findBeatNode(out)!.id).toBe(ids[0]);
-    expect(out.nodes.find((n) => n.id === s.climax.at)!.purpose).toBe(
-      "the heir is here",
+  it("is true only for the person the find verb asks for", () => {
+    const both = "Find Imani Rusk and persuade her to testify.";
+    expect(finds(both, "Imani Rusk")).toBe(true);
+    expect(finds("Rescue Commander Yseld before dawn.", "Yseld")).toBe(true);
+    const ledger = "Find the ledger and persuade Queen Mira to read it.";
+    expect(finds(ledger, "Queen Mira")).toBe(false);
+    expect(finds("Find the commander's orders.", "Commander Yseld")).toBe(
+      false,
     );
+    expect(finds("Persuade Mira Sen.", "Mira Sen")).toBe(false);
+    expect(objectiveFinds({}, "Mira Sen")).toBe(false);
   });
 
-  it("is stable when run twice", () => {
-    const once = ensureFindBeat(skeleton());
-    expect(ensureFindBeat(once)).toBe(once);
+  it("is true when coordinated verbs share the person", () => {
+    for (const objective of [
+      "Find and persuade Imani Rusk to testify.",
+      "Locate, free and protect Imani Rusk.",
+      "Find, then persuade Imani Rusk.",
+      "Track down, and then bring back Imani Rusk.",
+    ]) {
+      expect([objective, finds(objective, "Imani Rusk")]).toEqual([
+        objective,
+        true,
+      ]);
+    }
+  });
+
+  it("is false for a person who is only persuaded", () => {
+    for (const objective of [
+      "Find the ledger and persuade Imani Rusk.",
+      "Find and burn the ledger, then persuade Imani Rusk.",
+      "Persuade and protect Imani Rusk.",
+    ]) {
+      expect([objective, finds(objective, "Imani Rusk")]).toEqual([
+        objective,
+        false,
+      ]);
+    }
+  });
+});
+
+describe("ensureFindBeat", () => {
+  it("picks a place before the climax, never the climax", () => {
+    const s = ensureFindBeat(skeleton());
+    expect(findBeatNode(s)).toBeDefined();
+    expect(s.findAt).not.toBe(s.climax.at);
+  });
+
+  it("keeps a place already picked, and replaces the climax or an unknown one", () => {
+    const s = { ...skeleton(), findAt: "n2" };
+    expect(ensureFindBeat(s)).toBe(s);
+    for (const findAt of [s.climax.at, "n99"]) {
+      const out = ensureFindBeat({ ...s, findAt });
+      expect(findBeatNode(out)).toBeDefined();
+      expect(out.findAt).not.toBe(findAt);
+    }
+  });
+
+  it("is on the quickest way in when a place is, and never an optional side trip", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const s = ensureFindBeat(
+        buildVariedSkeleton("campaign-arc", seeded(seed)),
+      );
+      expect(sideTrips(s)).not.toContain(s.findAt);
+      const { fastest } = climaxApproaches(s);
+      if (fastest !== s.nodes[0]!.id) expect(s.findAt).toBe(fastest);
+    }
   });
 });
 

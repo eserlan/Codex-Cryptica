@@ -8,7 +8,12 @@
 
 import { sameName, trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
-import { findBeatNode } from "./adventure-find-target";
+import {
+  ensureFindBeat,
+  findBeatNode,
+  objectiveFinds,
+  objectiveNeedsFind,
+} from "./adventure-find-target";
 import { entryNode, locationNodes } from "./adventure-skeleton-graph";
 import { npcHolderName } from "./adventure-staged-route-hints";
 import { namesBySlot } from "./adventure-structure-slots";
@@ -85,27 +90,21 @@ export function withFindPerson(
 export interface KeyPerson {
   name: string;
   part: NonNullable<PlanNpc["part"]>;
+  /** The objective asks the party to find them. */
+  found?: true;
 }
 
 const MAX_KEY_PEOPLE = 2;
 const MAX_NAME_CHARS = 60;
 
+/** Someone the party must find is met where they are found, whatever else is asked of them. */
 function keyPersonHome(
   plan: AdventurePlan,
-  part: KeyPerson["part"],
+  { part, found }: KeyPerson,
 ): string | undefined {
-  return part === "persuade"
+  return part === "persuade" && !found
     ? plan.skeleton.climax.at
     : (findBeatNode(plan.skeleton)?.id ?? entryNode(plan.skeleton)?.id);
-}
-
-function availableInformants(
-  npcs: readonly PlanNpc[],
-  assigned: ReadonlyMap<string, string>,
-): PlanNpc[] {
-  return npcs.filter(
-    (npc) => npc.role === "informant" && !assigned.has(npc.id),
-  );
 }
 
 function keyPersonSlot(
@@ -122,22 +121,26 @@ function keyPersonSlot(
 }
 
 function keyPersonNpc(
-  living: PlanNpc | undefined,
+  reused: PlanNpc | undefined,
   id: string,
   patronId: string,
   home: string,
-  part: KeyPerson["part"],
+  { name, part }: KeyPerson,
   plan: AdventurePlan,
 ): PlanNpc {
-  if (!living) return { id, faction: patronId, role: "informant", home, part };
-
-  const heldClue = living.holds
-    ? plan.skeleton.clues.find(
-        (clue) => clue.id === living.holds && clue.at === home,
-      )
-    : undefined;
-  const { holds: _holds, ...reused } = living;
-  return { ...reused, home, ...(heldClue ? { holds: heldClue.id } : {}), part };
+  if (!reused)
+    return { id, faction: patronId, role: "informant", home, part, name };
+  const { holds, ...rest } = reused;
+  const clue = plan.skeleton.clues.find((c) => c.id === holds && c.at === home);
+  // The slot may have been the villain's informant; this person is not.
+  return {
+    ...rest,
+    faction: patronId,
+    home,
+    ...(clue ? { holds: clue.id } : {}),
+    part,
+    name,
+  };
 }
 
 function replaceOrAppendNpc(
@@ -149,47 +152,101 @@ function replaceOrAppendNpc(
     : [...npcs, person];
 }
 
+/** A person's name from the situation; empty when it is no usable name. */
+function personName(value: unknown): string {
+  const name = npcHolderName(text(value));
+  return name.length <= MAX_NAME_CHARS ? name : "";
+}
+
 /** The people the objective hangs on, as the situation named them. */
 export function keyPeopleOf(situation: Json): KeyPerson[] {
+  const villain = personName(situation.villain);
   const people: KeyPerson[] = [];
   for (const raw of asArray(situation.keyPeople)) {
     const { name: rawName, part } = asRecord(raw);
-    const name = npcHolderName(text(rawName));
-    if (!name || name.length > MAX_NAME_CHARS) continue;
+    const name = personName(rawName);
+    if (!name || sameName(name, villain)) continue;
     if (part !== "protect" && part !== "persuade") continue;
-    if (!people.some((p) => sameName(p.name, name)))
-      people.push({ name, part });
+    if (people.some((p) => sameName(p.name, name))) continue;
+    people.push({
+      name,
+      part,
+      ...(objectiveFinds(situation, name) ? { found: true } : {}),
+    });
   }
   return people.slice(0, MAX_KEY_PEOPLE);
 }
 
 /**
  * The plan with a slot for each person the objective hangs on, so they always
- * get an npcs entry. Someone to protect is met where the target is found, else
- * at the start; someone to persuade is at the climax. They join the plan while
- * the scale has room, else take over an informant's slot.
+ * get an npcs entry. Someone to protect or find is met where the target is
+ * found, else at the start; anyone else to persuade is at the climax. They
+ * join the plan while the scale has room, else take over an informant's slot.
  */
 export function withKeyPeople(
   plan: AdventurePlan,
   keyPeople: readonly KeyPerson[],
   maxNpcs: number,
-): { plan: AdventurePlan; people: Map<string, string> } {
+): AdventurePlan {
   const patron = plan.factions.find((f) => f.stance === "patron");
-  const people = new Map<string, string>();
   let npcs = plan.npcs;
-  for (const { name, part } of keyPeople) {
-    const home = keyPersonHome(plan, part);
+  for (const person of keyPeople) {
+    const home = keyPersonHome(plan, person);
     if (!home || !patron) continue;
-    const free = availableInformants(npcs, people);
-    const living = free.find((npc) => npc.home === home);
+    const free = npcs.filter((n) => n.role === "informant" && !n.name);
     const id = keyPersonSlot(npcs, free, home, maxNpcs);
     if (!id) continue;
-    const person = keyPersonNpc(living, id, patron.id, home, part, plan);
-    npcs = replaceOrAppendNpc(npcs, person);
-    people.set(id, name);
+    const reused = free.find((n) => n.id === id);
+    npcs = replaceOrAppendNpc(
+      npcs,
+      keyPersonNpc(reused, id, patron.id, home, person, plan),
+    );
   }
-  return { plan: { ...plan, npcs }, people };
+  return npcs === plan.npcs ? plan : { ...plan, npcs };
 }
+
+/**
+ * The plan with everyone the situation names in their place: where the
+ * objective's target is found, the people it hangs on, and the villain as the
+ * antagonist. Done before any prose is written, so every stage words the same
+ * people in the same places.
+ */
+export function placeStoryPeople(
+  plan: AdventurePlan,
+  situation: Json,
+  maxNpcs: number,
+): AdventurePlan {
+  const skeleton = objectiveNeedsFind(situation)
+    ? ensureFindBeat(plan.skeleton)
+    : plan.skeleton;
+  const placed = withKeyPeople(
+    withFindPerson({ ...plan, skeleton }, maxNpcs),
+    keyPeopleOf(situation),
+    maxNpcs,
+  );
+  const villain = personName(situation.villain);
+  return villain
+    ? {
+        ...placed,
+        npcs: placed.npcs.map((p) =>
+          p.role === "antagonist" ? { ...p, name: villain } : p,
+        ),
+      }
+    : placed;
+}
+
+/** The names the plan already gives its people, by person slot. */
+export const plannedNames = (plan: AdventurePlan): Map<string, string> =>
+  new Map(plan.npcs.flatMap((p) => (p.name ? [[p.id, p.name]] : [])));
+
+/** Everyone in the plan and where they are, for the structure prompt. */
+export const planPeopleText = (plan: AdventurePlan): string =>
+  plan.npcs
+    .map(
+      (p) =>
+        `  - ${p.name ? `"${p.name}", ` : ""}${p.part ? PART_TEXT[p.part] : ROLE_TEXT[p.role]}, at ${p.home}`,
+    )
+    .join("\n");
 
 const PART_TEXT: Record<NonNullable<PlanNpc["part"]>, string> = {
   protect: "the person the objective is about, whom the party must keep safe",
@@ -206,7 +263,11 @@ function personLine(plan: AdventurePlan, p: PlanNpc): string {
     ? `; the source of the clue there that shows ${conclusion.id} ("${conclusion.statement}")`
     : "";
   const role = p.part ? PART_TEXT[p.part] : ROLE_TEXT[p.role];
-  return `- ${p.id}: ${role}, of ${p.faction}, met at place slot ${p.home}${source}`;
+  const found =
+    p.part && p.home === findBeatNode(s)?.id
+      ? " (the party finds them here, before the climax, and can bring them along)"
+      : "";
+  return `- ${p.id}: ${role}, of ${p.faction}, met at place slot ${p.home}${found}${source}`;
 }
 
 const factionLine = (f: PlanFaction) =>
@@ -228,12 +289,12 @@ const hasName = (names: Map<string, string>, name: string) =>
  * Give each place and holder the situation's items name a slot (#6147): an
  * item's place goes to a free place slot, the climax last, and its holder
  * to someone who lives there, else an informant, else anyone left. `named`
- * holds the slots already taken by {@link withKeyPeople}.
+ * holds the slots already named by {@link placeStoryPeople}.
  */
 export function assetNames(
   plan: AdventurePlan,
   assets: readonly { place: string; heldBy: string }[],
-  named: ReadonlyMap<string, string> = new Map(),
+  named: ReadonlyMap<string, string> = plannedNames(plan),
 ): PlanNames {
   const { skeleton: s } = plan;
   const climax = s.climax.at;
@@ -314,6 +375,7 @@ export function applyPlanToCast(
 ): Json {
   const named = withFixedNames(cast, "npcs", fixed);
   const names = personNames(named);
+  const findAt = findBeatNode(plan.skeleton)?.id;
   const npcs = asArray(named.npcs).map((raw) => {
     const e = asRecord(raw);
     const p = plan.npcs.find((q) => q.id === text(e.slot));
@@ -323,6 +385,7 @@ export function applyPlanToCast(
       ...e,
       operatesAt: placeNames.get(p.home) ?? text(e.operatesAt),
       opposes: (lead && names.get(lead.id)) ?? "",
+      ...(p.part && p.home === findAt ? { holdsTarget: true } : {}),
     };
   });
   return { ...named, npcs };

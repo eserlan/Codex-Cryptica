@@ -9,10 +9,8 @@
 import { type Rng } from "../random-utils";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import { type Skeleton } from "./adventure-skeleton";
-import { ensureFindBeat, objectiveNeedsFind } from "./adventure-find-target";
 import { runFillStage } from "./adventure-structure-fill";
 import { type AdventurePlan, validateAdventurePlan } from "./adventure-plan";
-import { withFindPerson } from "./adventure-plan-cast";
 
 /** Per-call model settings, sent with one request only. */
 export interface StageModelSettings {
@@ -89,13 +87,9 @@ export async function runStructureStage(
     signal: input.signal,
     onCall: input.onCall,
   });
-  const skeleton = withFindBeat(input, filled.skeleton);
-  const plan = withFindPerson(
-    { ...filled.plan, skeleton },
-    input.profile.npcs.max,
-  );
-  // The find beat only rewords a place, so the plan stays sound; if it ever
-  // did not, the cast falls back to writing its own people.
+  const { skeleton, plan } = filled;
+  // Placing the story's people keeps a plan sound; if it ever did not, the
+  // cast falls back to writing its own people.
   const sound = validateAdventurePlan(plan, input.profile.id).length === 0;
   return {
     skeleton,
@@ -106,9 +100,4 @@ export async function runStructureStage(
     premiseText: filled.premiseText,
     ...(filled.clockNotFitted ? { clockNotFitted: true } : {}),
   };
-}
-
-/** Marks the place where the objective's target is found, when it needs one. */
-function withFindBeat(input: StructureStageInput, s: Skeleton): Skeleton {
-  return objectiveNeedsFind(input.situation) ? ensureFindBeat(s) : s;
 }

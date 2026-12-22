@@ -16,7 +16,7 @@ import type { LinkSpec } from "./adventure-shape-topologies";
 import {
   CLOCK_FIT,
   fitClockLength,
-  fitLongWays,
+  balanceRoutes,
 } from "./adventure-skeleton-quality";
 import { shortestRouteCost } from "./adventure-skeleton-graph";
 import {
@@ -362,7 +362,7 @@ export function buildSkeleton(
  * whole-number scaling then keeps them long, and they are fitted to the clock last.
  */
 export function fitCostsToClock(costed: Skeleton): Skeleton {
-  const s = fitLongWays(costed);
+  const s = balanceRoutes(costed);
   const route = shortestRouteCost(s);
   if (!route) return s;
   const factor = Math.max(
@@ -373,7 +373,7 @@ export function fitCostsToClock(costed: Skeleton): Skeleton {
   const scaled = shortestRouteCost({ ...s, links })!;
   const share = scaled / s.clock.length;
   const inBand = share >= CLOCK_FIT.min && share <= CLOCK_FIT.max;
-  return fitLongWays({
+  return balanceRoutes({
     ...s,
     links,
     clock: {

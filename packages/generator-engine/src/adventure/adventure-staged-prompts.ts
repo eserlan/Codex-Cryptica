@@ -113,18 +113,20 @@ ${ambition}
 
 Establish only:
 - the title and a ONE-sentence throughline that governs everything else;
+- "villain": the proper name of the one person who leads the threat, never an organisation or a title. They face the party in the final scene; use this name wherever the text means them. Leave it empty when the threat is not led by a person (a flood, beast or machine);
 - optional internal GM-only "villainMotive": one sentence in the villain's own terms before writing the opening and objective — never a separate section or read-aloud text. ${driversGuidance}
 - "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE};
 - "initialSituation": the GM's note: who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${NO_TRAVEL_TIMES_RULE};
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events. ${VILLAIN_OPPOSITION_RULE};
-- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere. ${OBSERVABLE_TURN_RULE};
+- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE};
 - "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody;
 ${assetGuidance}`,
     `{
   "title": "Evocative, specific title for this adventure.",
   "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
   "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective.",
+  "villain": "Proper name of the person who leads the threat, or empty",
   "villainMotive": "Optional (GM-only): one sentence in the villain's own terms (not necessarily sympathetic; greedy, cruel and monstrous remain valid), or empty/omitted for a flood, beast or machine.",
   "coldOpen": "2 vivid in-medias-res sentences putting the party straight into immediate tension.",
   "initialSituation": "1-2 sentences establishing the inciting crisis and PC stake.",

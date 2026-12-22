@@ -9,7 +9,7 @@ import {
 import {
   CLOCK_FIT,
   fitClockLength,
-  fitLongWays,
+  balanceRoutes,
 } from "./adventure-skeleton-quality";
 import { shortestRouteCost } from "./adventure-skeleton-graph";
 import type { AdventureScaleId } from "./adventure-scale";
@@ -98,7 +98,7 @@ describe("long-way", () => {
   it("lengthens a quick way round and shortens one that misses the clock", () => {
     const heist = make("heist", "one-shot", 3);
     for (const cost of [1, 500]) {
-      const fitted = fitLongWays(withLongCost(heist, cost));
+      const fitted = balanceRoutes(withLongCost(heist, cost));
       expect(codes(fitted, "one-shot")).toEqual([]);
       expect(fitted.links.find((l) => l.long)!.cost).toBeLessThanOrEqual(
         fitted.clock.length,
@@ -108,7 +108,7 @@ describe("long-way", () => {
 
   it("leaves a plan with no long way alone", () => {
     const web = make("clue-web", "short-arc", 5);
-    expect(fitLongWays(web)).toBe(web);
+    expect(balanceRoutes(web)).toBe(web);
   });
 });
 
