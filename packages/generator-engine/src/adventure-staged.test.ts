@@ -52,7 +52,11 @@ import {
   ensureFindBeat,
   objectiveNeedsFind,
 } from "./adventure/adventure-find-target";
-import { travelCostLabel } from "./adventure/adventure-scenario-graph";
+import {
+  buildScenarioGraphFromStages,
+  travelCostLabel,
+} from "./adventure/adventure-scenario-graph";
+import { findNamed } from "./adventure-name";
 import {
   buildAdventurePrompt,
   generateAdventureLocal,
@@ -966,6 +970,67 @@ describe("sameName", () => {
     ["Oren", "Orenna Pell"],
   ])("does not match %s and %s", (a, b) => {
     expect(sameName(a, b)).toBe(false);
+  });
+});
+
+describe("findNamed", () => {
+  const places = ["Cinder Flats", "Cinder Flats Auction Platform"];
+  const find = (name: string, among = places) =>
+    findNamed(among, name, (p) => p);
+
+  it("takes the exact name over one it contains, in either order", () => {
+    for (const among of [places, [...places].reverse()]) {
+      for (const name of places) expect(find(name, among)).toBe(name);
+    }
+    expect(find("the cinder flats auction-platform")).toBe(places[1]);
+  });
+
+  it("falls back to a partial name, and finds nothing for an unknown or empty one", () => {
+    expect(find("Auction Platform")).toBe(places[1]);
+    expect(find("Barrow Ranch")).toBeUndefined();
+    expect(find(" ")).toBeUndefined();
+  });
+});
+
+describe("places whose names contain each other", () => {
+  // A live run lost a whole adventure to this and fell back to one pass.
+  const cast = {
+    ...CAST,
+    keyLocations: [
+      location("Cinder Flats", {
+        isEntry: true,
+        connectsTo: ["Assay Shed"],
+      }),
+      location("Assay Shed", { connectsTo: ["Cinder Flats Auction Platform"] }),
+      location("Cinder Flats Auction Platform"),
+    ],
+    npcs: [
+      npc("Oren Pell", { operatesAt: "Cinder Flats", opposes: "Mira Tallow" }),
+      npc("Mira Tallow", { operatesAt: "Assay Shed", opposes: "Oren Pell" }),
+    ],
+  };
+
+  it("are all connected as far as the cast check is concerned", () => {
+    const { hard } = checkCast(cast, { ...SITUATION, assets: [] }, []);
+    expect(hard.filter((p) => p.includes("disconnected"))).toEqual([]);
+  });
+
+  it("give the graph one climax place and the right links", () => {
+    const graph = buildScenarioGraphFromStages(SITUATION, cast, {
+      ...CONSEQUENCES,
+      climaxSetPieces: [
+        { title: "The Sale", location: "Cinder Flats Auction Platform" },
+      ],
+    });
+    const title = (id: string) => graph.nodes.find((n) => n.id === id)?.title;
+    expect(graph.nodes.filter((n) => n.isCrucible).map((n) => n.title)).toEqual(
+      ["Cinder Flats Auction Platform"],
+    );
+    expect(
+      graph.edges
+        .filter((e) => title(e.from) === "Assay Shed")
+        .map((e) => title(e.to)),
+    ).toContain("Cinder Flats Auction Platform");
   });
 });
 

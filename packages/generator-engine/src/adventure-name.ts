@@ -52,3 +52,21 @@ export function sameName(a: string, b: string): boolean {
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
   return short.length >= 4 && ` ${long} `.includes(` ${short} `);
 }
+
+/**
+ * The item a name refers to: an exact match (as {@link normName} reads it)
+ * wins over one that only contains the other, whatever the order. Otherwise
+ * "Cinder Flats Auction Platform" would find "Cinder Flats" first.
+ */
+export function findNamed<T>(
+  items: readonly T[],
+  name: string,
+  nameOf: (item: T) => string,
+): T | undefined {
+  const wanted = normName(name);
+  if (!wanted) return undefined;
+  return (
+    items.find((item) => normName(nameOf(item)) === wanted) ??
+    items.find((item) => sameName(nameOf(item), name))
+  );
+}

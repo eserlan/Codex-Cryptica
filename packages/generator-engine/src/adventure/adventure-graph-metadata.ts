@@ -6,7 +6,7 @@
  * materialize as standalone Canvas nodes.
  */
 
-import { sameName } from "../adventure-name";
+import { findNamed } from "../adventure-name";
 import type {
   AdventureNodeData,
   AdventureNodeType,
@@ -108,11 +108,12 @@ export function resolveScenarioNode(
 ): AdventureScenarioNode | undefined {
   const byId = graphNodeById.get(id);
   if (byId && !canvasIdByScenarioId.has(byId.id)) return byId;
-  return scenarioGraph.nodes.find(
-    (n) =>
-      !canvasIdByScenarioId.has(n.id) &&
-      n.kind === kind &&
-      sameName(n.title, title),
+  return findNamed(
+    scenarioGraph.nodes.filter(
+      (n) => !canvasIdByScenarioId.has(n.id) && n.kind === kind,
+    ),
+    title,
+    (n) => n.title,
   );
 }
 

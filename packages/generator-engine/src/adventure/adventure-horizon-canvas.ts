@@ -2,7 +2,7 @@
  * Canvas-to-AdventureScenarioDocument Synthesis & Authoritative Projection (Phase 2).
  */
 
-import { sameName } from "../adventure-name";
+import { findNamed } from "../adventure-name";
 import {
   ADVENTURE_EDGE_TYPE_SET,
   ADVENTURE_NODE_TYPE_SET,
@@ -101,11 +101,10 @@ function findMatchingScenarioNode(
       (gn) => !usedIds.has(gn.id) && gn.id === canvasNode.id,
     ) ??
     existingNodes.find((gn) => !usedIds.has(gn.id) && gn.id === strippedId) ??
-    existingNodes.find(
-      (gn) =>
-        !usedIds.has(gn.id) &&
-        gn.kind === kind &&
-        sameName(gn.title, canvasNode.data?.title ?? ""),
+    findNamed(
+      existingNodes.filter((gn) => !usedIds.has(gn.id) && gn.kind === kind),
+      canvasNode.data?.title ?? "",
+      (gn) => gn.title,
     )
   );
 }
