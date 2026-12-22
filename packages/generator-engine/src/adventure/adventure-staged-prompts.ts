@@ -158,12 +158,15 @@ export function castMessage(
   const villainMoveBullet = hasVillainMotive(situation)
     ? `\n- Villain Motive Move: give the main villain or threat NPC a "tactic" that only someone with the established "villainMotive" would make; keep "villainMotive" GM-only — do not copy it verbatim into public fields or add a motive section.`
     : "";
+  const initialsBlock = prompt.variety
+    ? `\n\n${adventureVarietyBlock({ initials: prompt.variety.initials })}\n`
+    : "";
   return stageMessage(
     prompt,
     contextPrefix,
     "STAGE 2 OF 3: places, people and scenario graph.",
     situation,
-    `Write ${counts.locations} key locations (${profile.keyLocations.min}–${profile.keyLocations.max}) and ${counts.npcs} important NPCs or factions (${profile.npcs.min}–${profile.npcs.max}), anchored to the established situation.${horizonBlock}${structureBlock}
+    `Write ${counts.locations} key locations (${profile.keyLocations.min}–${profile.keyLocations.max}) and ${counts.npcs} important NPCs or factions (${profile.npcs.min}–${profile.npcs.max}), anchored to the established situation.${horizonBlock}${structureBlock}${initialsBlock}
 - Spatial Graph Rules:
   - At least ONE location must have "isEntry": true and "gatedBy": "" (an unlocked starting threshold).
   - Connect every location into a single reachable network via "connectsTo" (exact keyLocations names) with branching paths or a loop — never a lone dead-end chain.

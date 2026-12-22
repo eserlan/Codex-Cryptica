@@ -7,7 +7,7 @@ import {
 } from "../naming-policy";
 import { ADVENTURE_GENRE_TABLES } from "./genres";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
-import { situationMessage } from "./adventure-staged-prompts";
+import { castMessage, situationMessage } from "./adventure-staged-prompts";
 import {
   NAME_INITIAL_COUNT,
   adventureVarietyBlock,
@@ -82,10 +82,27 @@ describe("story angles", () => {
 });
 
 describe("names", () => {
-  it("are steered towards a few different initials each time", () => {
+  it("are steered towards a few different initials each time without banning repeats", () => {
     const initials = drawAdventureVariety("Western", true, seeded(5)).initials;
     expect(new Set(initials).size).toBe(NAME_INITIAL_COUNT);
-    expect(adventureVarietyBlock({ initials })).toContain(initials.join(", "));
+    const block = adventureVarietyBlock({ initials });
+    expect(block).toContain(initials.join(", "));
+    expect(block).not.toContain("No two people or places share an initial");
+  });
+
+  it("pass the selected initials to Stage 2 cast prompts without repeating the story angle", () => {
+    const { prompt } = build();
+    const profile = resolveAdventureScaleProfile(SCALE);
+    const stage2 = castMessage(
+      prompt,
+      "",
+      { title: "Dry Fork" },
+      { locations: 4, npcs: 4 },
+      profile,
+    );
+    expect(stage2).toContain(prompt.variety!.initials.join(", "));
+    expect(stage2).not.toContain("Story angle");
+    expect(stage2).not.toContain(prompt.variety!.angle!);
   });
 
   it("avoid the overused surnames in the prompt, without rejecting them", () => {
