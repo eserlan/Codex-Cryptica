@@ -43,8 +43,9 @@ describe("castPeopleBlock", () => {
     p.factions[0] = { ...p.factions[0]!, brief: "the drowned choir" };
     const block = castPeopleBlock(p);
     expect(block).toContain(
-      "f1 (the threat: the power behind the crisis): the drowned choir",
+      "f1 (the threat: the power behind the crisis; loses if the party succeeds): the drowned choir",
     );
+    expect(block).not.toContain("the power behind the crisis)");
     for (const q of p.npcs) {
       expect(block).toContain(`- ${q.id}: `);
       expect(block).toContain(`met at place slot ${q.home}`);

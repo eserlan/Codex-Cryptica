@@ -23,6 +23,7 @@ import {
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
   THREAT_DETAIL_RULE,
+  VILLAIN_OPPOSITION_RULE,
 } from "./adventure-writing-rules";
 import { STAGE3_CONTENT_RULES } from "./adventure-content-rules";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
@@ -103,7 +104,7 @@ Establish only:
 - "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE};
 - "initialSituation": the GM's note: who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${NO_TRAVEL_TIMES_RULE};
-- "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events;
+- "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events. ${VILLAIN_OPPOSITION_RULE};
 - "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere. ${OBSERVABLE_TURN_RULE};
 - "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody;
 ${assetGuidance}`,

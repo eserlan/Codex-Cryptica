@@ -31,6 +31,7 @@ import {
   DILEMMA_HOME_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
+  VILLAIN_OPPOSITION_RULE,
 } from "./adventure/adventure-writing-rules";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
 import {
@@ -508,6 +509,18 @@ describe("generateAdventureStaged", () => {
     const review = lastOf(sent, 4).message;
     expect(review).toContain("a person's pronouns change between sections");
     expect(review).toContain("each dilemma is stated in full once");
+  });
+
+  it("asks for villain opposition to the party objective across stages (#6211)", async () => {
+    const { sent } = await run();
+    expect(lastOf(sent, 1).message).toContain(VILLAIN_OPPOSITION_RULE);
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain(
+      "why would the antagonist stop the party at the climax",
+    );
+    expect(review).toContain(
+      "completing the primary objective also gives the antagonist what they want, mark this check failed",
+    );
   });
 
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {
@@ -2146,11 +2159,22 @@ describe("structure before prose (#6099)", () => {
     );
     expect(result).not.toBeNull();
     expect(sent.filter((s) => s.stage === 0)).toHaveLength(1);
-    expect(lastOf(sent, 0).message).toContain("PLAN A:");
+    const fillPrompt = lastOf(sent, 0).message;
+    expect(fillPrompt).toContain("PLAN A:");
+    expect(fillPrompt).toContain(
+      "loses something specific if the party succeeds",
+    );
+    expect(fillPrompt).not.toContain(
+      "The threat is the power behind the hidden truth;",
+    );
     // The cast is told the plan's factions and people, keyed to ids.
     const castMessage = lastOf(sent, 2).message;
     expect(castMessage).toContain("PEOPLE (fixed by code");
     expect(castMessage).toContain("- p1: the antagonist, of f1");
+    expect(castMessage).toContain(
+      "the threat: the power behind the crisis; loses if the party succeeds",
+    );
+    expect(castMessage).not.toContain("the power behind the crisis)");
     expect(castMessage).toContain("the toll guild");
     expect(structureStats(stats)).toMatchObject({
       source: "filled",
