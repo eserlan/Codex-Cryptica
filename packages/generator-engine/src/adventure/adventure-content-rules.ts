@@ -7,13 +7,15 @@
  * system rules; the checks are deterministic and feed the stage retries.
  */
 
+import { trimmedText } from "../adventure-name";
+
 /** The main choices weigh the primary objective against a real cost. */
 export const CORE_DILEMMA_RULE =
   "Core dilemmas: the adventure's main choices must tie back to the primary objective. Every complication that forces a choice puts the primary objective on one side and a real cost on the other. Do not restate a dilemma already given to a location or NPC";
 
 /** The midpoint turn must be set up by what the party can find. */
 export const MIDPOINT_CLUE_RULE =
-  "Midpoint from clues: at least two discoveries, found at different places, must lead to or foreshadow the midpoint turn, so the turn grows out of what the party has found instead of appearing from nowhere";
+  "Midpoint from clues: at least two discoveries, found at different places, must lead to or foreshadow the midpoint turn, so the turn grows out of what the party has found instead of appearing from nowhere. Foreshadowing points toward the turn (a symptom, warning sign or missing piece) without stating the hidden truth or what causes the midpoint turn outright";
 
 /** Each beat, complication and outcome is its own event. */
 export const NO_REPEAT_RULE =
@@ -52,12 +54,20 @@ const FILLER = new Set(
 );
 
 /** Distinct lower-case content words, with a plural "s" dropped. */
-function contentWords(text: string): Set<string> {
+function contentWords(
+  text: string,
+  extraExcluded?: ReadonlySet<string>,
+): Set<string> {
   const out = new Set<string>();
   for (const raw of text.toLowerCase().match(/[a-z][a-z'’-]*/g) ?? []) {
     const word = raw.replace(/['’]s$/, "");
-    if (word.length < 3 || FILLER.has(word)) continue;
-    out.add(word.length > 4 && /[^s]s$/.test(word) ? word.slice(0, -1) : word);
+    if (word.length < 3 || FILLER.has(word) || extraExcluded?.has(word)) {
+      continue;
+    }
+    const normalized =
+      word.length > 4 && /[^s]s$/.test(word) ? word.slice(0, -1) : word;
+    if (extraExcluded?.has(normalized)) continue;
+    out.add(normalized);
   }
   return out;
 }
@@ -98,4 +108,72 @@ export function nearDuplicateEntries(
     if (earlier) found.push({ label: entry.label, repeats: earlier.label });
   });
   return found;
+}
+
+/** Minimum shared non-name content words to flag an NPC tactic as a spoiler (#6233). */
+export const TACTIC_SPOILER_MIN_SHARED = 4;
+/** Shared non-name count that flags a spoiler regardless of containment ratio (#6233). */
+export const TACTIC_SPOILER_STRONG_SHARED = 6;
+/** Minimum containment ratio required when shared count is between 4 and 5 (#6233). */
+export const TACTIC_SPOILER_MIN_RATIO = 0.6;
+
+const TACTIC_SPOILER_FILLER = new Set(
+  `one two three four five six seven eight nine ten party player players character characters reveal reveals warn warns tell tells say says move moves make makes keep keeps`.split(
+    " ",
+  ),
+);
+
+export interface TacticSpoilerTargets {
+  midpointTurn?: string;
+  hiddenTruth?: string;
+}
+
+const SPOILER_TARGET_FIELDS = ["midpointTurn", "hiddenTruth"] as const;
+
+/**
+ * Soft-check helper (#6233): flags `npcs[i].tactic` entries that restate
+ * `midpointTurn` or `hiddenTruth`, ignoring shared established names and
+ * tactic-framing verbs. Never echoes target text in the returned warning.
+ */
+export function tacticSpoilerProblems(
+  npcs: readonly Record<string, unknown>[],
+  targets: TacticSpoilerTargets,
+  establishedNames: readonly string[] = [],
+): string[] {
+  const excluded = new Set(TACTIC_SPOILER_FILLER);
+  for (const name of establishedNames) {
+    for (const w of contentWords(trimmedText(name))) excluded.add(w);
+  }
+
+  const targetWords = SPOILER_TARGET_FIELDS.flatMap((field) => {
+    const text = trimmedText(targets[field]);
+    if (!text) return [];
+    const words = contentWords(text, excluded);
+    return words.size >= TACTIC_SPOILER_MIN_SHARED ? [{ field, words }] : [];
+  });
+  if (targetWords.length === 0) return [];
+
+  const warnings: string[] = [];
+  npcs.forEach((npc, i) => {
+    const tactic = trimmedText(npc.tactic);
+    if (!tactic) return;
+    const wt = contentWords(tactic, excluded);
+    if (wt.size < TACTIC_SPOILER_MIN_SHARED) return;
+
+    for (const { field, words: ws } of targetWords) {
+      let shared = 0;
+      for (const w of wt) if (ws.has(w)) shared++;
+      const ratio = shared / Math.min(wt.size, ws.size);
+      if (
+        shared >= TACTIC_SPOILER_STRONG_SHARED ||
+        (shared >= TACTIC_SPOILER_MIN_SHARED &&
+          ratio >= TACTIC_SPOILER_MIN_RATIO)
+      ) {
+        warnings.push(
+          `npcs[${i}].tactic appears to state "${field}" outright; move that knowledge into "secret" and keep only a hint or surrounding action in "tactic"`,
+        );
+      }
+    }
+  });
+  return warnings;
 }

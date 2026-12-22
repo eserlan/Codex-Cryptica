@@ -34,6 +34,7 @@ import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
   type LabelledText,
   nearDuplicateEntries,
+  tacticSpoilerProblems,
 } from "./adventure-content-rules";
 import {
   holderName,
@@ -433,6 +434,20 @@ export function checkCast(
     ...descriptivePlaceProblems(
       locationNames,
       assetsOf(situation).map((a) => a.place),
+    ),
+    ...tacticSpoilerProblems(
+      npcs,
+      {
+        hiddenTruth: text(situation.hiddenTruth),
+        midpointTurn: text(situation.midpointTurn),
+      },
+      [
+        ...locationNames,
+        ...npcNames,
+        ...assetsOf(situation).map((a) => a.name),
+        text(situation.villain),
+        ...asArray(situation.keyPeople).map((p) => text(asRecord(p).name)),
+      ].filter(Boolean),
     ),
   );
 

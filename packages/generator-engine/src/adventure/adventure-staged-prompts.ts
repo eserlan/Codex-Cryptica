@@ -19,9 +19,11 @@ import {
   CLOCK_UNITS_RULE,
   COLD_OPEN_RULE,
   DILEMMA_HOME_RULE,
+  MIDPOINT_NOT_YET_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
+  TACTIC_NO_SPOILER_RULE,
   THREAT_DETAIL_RULE,
   VILLAIN_OPPOSITION_RULE,
   villainDriversLine,
@@ -120,7 +122,7 @@ Establish only:
 - "initialSituation": the GM's note: who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${NO_TRAVEL_TIMES_RULE};
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events. ${VILLAIN_OPPOSITION_RULE};
-- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE};
+- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE};
 - "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody;
 ${assetGuidance}`,
     `{
@@ -177,7 +179,7 @@ export function castMessage(
   - The party (the players' characters) is never an npcs entry.
 - Asset Custody (if Stage 1 assets is non-empty):
   - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name, unless it is "the party".
-- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage".${villainMoveBullet}
+- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage". ${TACTIC_NO_SPOILER_RULE}.${villainMoveBullet}
 - ${NO_TRAVEL_TIMES_RULE}.
 - Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "". This is the dilemma's one full statement; later sections only name it.
 - Pronouns: give every NPC "pronouns" (for example "she/her", "he/him" or "they/them"; a faction is "they/them"). ${PRONOUN_RULE}.
@@ -206,7 +208,7 @@ export function castMessage(
       "role": "Role + telling visual or behavioural detail",
       "agenda": "Distinct personal or faction agenda",
       "goal": "What they want right now, specific and actionable",
-      "tactic": "Active move they are making right now",
+      "tactic": "Active move they are making right now (may hint at hiddenTruth or midpointTurn, never state them)",
       "secret": "",
       "leverage": "",
       "dilemma": "",

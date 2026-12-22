@@ -3,8 +3,10 @@ import {
   ADVENTURE_WRITING_RULES,
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
+  MIDPOINT_NOT_YET_RULE,
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
+  TACTIC_NO_SPOILER_RULE,
   VILLAIN_DRIVER_COUNT,
   VILLAIN_MOTIVE_RULE,
   VILLAIN_OPPOSITION_RULE,
@@ -86,10 +88,14 @@ describe("place names and one home for the hidden truth", () => {
       PRONOUN_RULE,
       VILLAIN_OPPOSITION_RULE,
       VILLAIN_MOTIVE_RULE,
+      MIDPOINT_NOT_YET_RULE,
+      TACTIC_NO_SPOILER_RULE,
     ]) {
       expect(ADVENTURE_WRITING_RULES).toContain(rule);
     }
     expect(VILLAIN_MOTIVE_RULE.endsWith(".")).toBe(false);
+    expect(MIDPOINT_NOT_YET_RULE.endsWith(".")).toBe(false);
+    expect(TACTIC_NO_SPOILER_RULE.endsWith(".")).toBe(false);
   });
 
   it("flags descriptive place names", () => {
