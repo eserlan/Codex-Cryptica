@@ -2210,6 +2210,7 @@ describe("adventure cover (#6072)", () => {
     expect(stage2).toContain('"mood": [');
     expect(stage2).toContain('"time": [');
     expect(stage2).toContain("never name a person or place");
+    expect(stage2).toContain("while using mood for atmosphere or tone");
 
     const settingLine = stage2.match(/"setting": \["([^"]+)"\]/)?.[1] ?? "";
     expect(settingLine).toContain("interior");
