@@ -16,4 +16,6 @@ The Flags tab in **Admin → Vaults** lets an authorised operator change feature
 
 The round arrow appears when a value has been set by hand. Press it to return to the default.
 
-If someone else saved after you opened the page, your change is refused. Press **Reload settings** and try again. Every change is listed in the **Log** tab with its old and new value.
+If someone else saved after you opened the page, the console may refuse your change. Press **Reload settings** and try again. This check is best effort: saves made close together, or by hand with `wrangler`, may not be detected.
+
+Changes are listed in the **Log** tab with their old and new values when the audit store is available. If a save could not be logged, the page says so.

@@ -138,7 +138,8 @@
   <div class="flex items-start justify-between gap-4">
     <p class="text-xs text-theme-text">
       Changes save straight away, in production too. They reach new page loads
-      within about two minutes. Every change is in the log.
+      within about two minutes. Changes are logged when the audit store is
+      available; if a save is not logged, this page says so.
     </p>
     <button
       type="button"
