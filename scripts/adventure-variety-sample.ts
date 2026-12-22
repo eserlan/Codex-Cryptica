@@ -109,6 +109,45 @@ export const mentions = (premises: readonly Premise[], word: string): number =>
     new RegExp(`\\b${word}s?\\b`, "i").test(prose(p.situation)),
   ).length;
 
+const REQUIRED_SITUATION_FIELDS = [
+  "title",
+  "summary",
+  "throughline",
+  "initialSituation",
+  "primaryObjective",
+] as const;
+
+export function parseSituation(reply: string): Record<string, unknown> {
+  const start = reply.indexOf("{");
+  const end = reply.lastIndexOf("}");
+  if (start === -1 || end < start) {
+    throw new Error("Invalid situation reply: missing JSON object");
+  }
+  const parsed: unknown = JSON.parse(reply.slice(start, end + 1));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Invalid situation JSON: expected a plain object");
+  }
+  const situation = parsed as Record<string, unknown>;
+  for (const field of REQUIRED_SITUATION_FIELDS) {
+    const value = situation[field];
+    if (typeof value !== "string" || value.trim().length === 0) {
+      throw new Error(
+        `Invalid situation JSON: missing required string "${field}"`,
+      );
+    }
+  }
+  if (situation.assets !== undefined && !Array.isArray(situation.assets)) {
+    throw new Error('Invalid situation JSON: "assets" must be an array');
+  }
+  if (
+    situation.keyPeople !== undefined &&
+    !Array.isArray(situation.keyPeople)
+  ) {
+    throw new Error('Invalid situation JSON: "keyPeople" must be an array');
+  }
+  return situation;
+}
+
 async function writePremise(
   complete: ReturnType<typeof proxyComplete>,
   genre: string,
@@ -121,8 +160,7 @@ async function writePremise(
     prompt.systemInstruction,
     situationMessage(prompt, "", options, profile),
   );
-  const json = reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1);
-  return { genre, tone, situation: JSON.parse(json) };
+  return { genre, tone, situation: parseSituation(reply) };
 }
 
 const list = (items: readonly Recurring[]) =>

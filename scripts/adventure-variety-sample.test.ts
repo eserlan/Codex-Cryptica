@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   type Premise,
   mentions,
+  parseSituation,
   recurringByGenre,
   recurringNames,
   report,
@@ -42,5 +43,33 @@ describe("adventure variety sample", () => {
   it("reports nothing recurring for a single premise or none", () => {
     expect(recurringByGenre(SAMPLE).get("Pirate")).toEqual([]);
     expect(report([])).toContain("0 premises");
+  });
+
+  it("validates Stage 1 situation JSON shape and rejects empty or array payloads", () => {
+    expect(() => parseSituation("{}")).toThrow();
+    expect(() => parseSituation("[]")).toThrow();
+    expect(() =>
+      parseSituation(
+        JSON.stringify({
+          title: 123,
+          summary: "Sum",
+          throughline: "Line",
+          initialSituation: "Init",
+          primaryObjective: "Obj",
+        }),
+      ),
+    ).toThrow();
+    const valid = {
+      title: "The Sunken Lock",
+      summary: "Floodwaters rise beneath the tollhouse.",
+      throughline: "Saboteurs jammed the sluice to ransom the valley.",
+      initialSituation: "Water pours across the causeway at dusk.",
+      primaryObjective: "Clear the sluice gear before the dike breaks.",
+      assets: [],
+      keyPeople: [],
+    };
+    expect(
+      parseSituation(`\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``),
+    ).toEqual(valid);
   });
 });
