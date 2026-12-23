@@ -279,6 +279,73 @@ describe("readConsistencyReview", () => {
     expect(r.dropped.at(-1)).toContain("revision limit");
   });
 
+  it.each([
+    ["threats[0].text", "threats[0]"],
+    ["consequences.threats[0].text", "threats[0]"],
+    ["consequences.outcomes[1]", "outcomes[1]"],
+    ["situation.summary", "summary"],
+    ["cast.npcs[0].goal", "npcs[0].goal"],
+  ])("reads %s as %s and applies it (#6265)", (target, canonical) => {
+    const revised = "Oren Pell keeps the toll.";
+    const r = review([{ fixes: "timeline", target, text: revised }]);
+    expect(r.dropped).toEqual([]);
+    expect(r.revisions.map((x) => x.target)).toEqual([canonical]);
+    expect(
+      JSON.stringify(applyConsistencyRevisions(PARTS, r.revisions)),
+    ).toContain(revised);
+  });
+
+  it("counts two spellings of one field as the same field (#6265)", () => {
+    const r = review([
+      { fixes: "timeline", target: "threats[0]", text: "Thugs at noon." },
+      { fixes: "timeline", target: "threats[0].text", text: "Thugs at dusk." },
+    ]);
+    expect(r.revisions.map((x) => x.text)).toEqual(["Thugs at noon."]);
+    expect(r.dropped[0]).toContain("is revised more than once");
+  });
+
+  it.each([
+    "cast.npcs[0].name",
+    "situation.title",
+    "consequences.threats[0].title",
+    "npcs[0].text",
+  ])("still locks %s (#6265)", (target) => {
+    const r = review([{ fixes: "timeline", target, text: "Oren Pell." }]);
+    expect(r.revisions).toEqual([]);
+    expect(r.dropped[0]).toContain("is not a revisable field");
+  });
+
+  it("keeps a contradiction fix ahead of wording fixes at the limit (#6265)", () => {
+    const parts = {
+      ...PARTS,
+      consequences: {
+        ...PARTS.consequences,
+        rewards: Array.from({ length: MAX_REVISIONS }, () => ({
+          title: "Toll",
+          text: "The toll is lifted for good and all.",
+        })),
+      },
+    };
+    const r = readConsistencyReview(
+      {
+        checks: failing("redundancy", "continuity"),
+        revisions: [
+          ...parts.consequences.rewards.map((_, i) => ({
+            fixes: "redundancy",
+            target: `rewards[${i}]`,
+            text: "The toll is lifted.",
+          })),
+          { fixes: "continuity", target: "threats[0]", text: "Thugs at noon." },
+        ],
+      },
+      parts,
+      VOCAB,
+    );
+    expect(r.revisions).toHaveLength(MAX_REVISIONS);
+    expect(r.revisions[0]!.target).toBe("threats[0]");
+    expect(r.dropped).toHaveLength(1);
+  });
+
   it("requires all eight boolean checks and a revisions array", () => {
     expect(isConsistencyReviewReply({ checks: failing(), revisions: [] })).toBe(
       true,
@@ -349,6 +416,12 @@ describe("consistencyTask", () => {
       "the climax is set at a place where the primary objective cannot be achieved",
     );
     expect(task).toContain("a ship both missing and already docked");
+  });
+
+  it("checks every threat against who the hidden truth blames (#6265)", () => {
+    expect(consistencyTask(PARTS)).toContain(
+      "check every threat against hiddenTruth",
+    );
   });
 
   it("names all eight checks and the no-new-lore rule", () => {

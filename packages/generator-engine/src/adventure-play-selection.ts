@@ -1,4 +1,5 @@
 import { type IdGenerator, systemIdGenerator } from "@codex/runtime";
+import { clampSentenceBoundary } from "./adventure/adventure-scale";
 
 export interface SelectedAdventureForPlay {
   origin: {
@@ -190,8 +191,8 @@ export function selectAdventureForPlay(
     },
     playerVisible: {
       title: clampText(draft.title),
-      openingSituation: clampText(initialSituation, 600),
-      primaryObjective: clampText(primaryObjective, 600),
+      openingSituation: clampSentenceBoundary(initialSituation, 600),
+      primaryObjective: clampSentenceBoundary(primaryObjective, 600),
       startingLocations,
     },
     gmOnly: {

@@ -993,40 +993,26 @@ describe("campaign context", () => {
     expect(prompt.userMessage).toContain("GIVEN SITUATION");
   });
 
-  it("keeps the cold open and GM note within one 550-character block (#6081)", () => {
-    const sentence = (word: string) => `The ${word} rises over the quay. `;
-    const out = parseAdventureResponseDetailed(
+  it("never shortens the cold open, GM note or objective in the full adventure", () => {
+    const coldOpen = "The tide rises over the quay. ".repeat(20).trim();
+    // One long sentence: nowhere to stop cleanly, so it used to end in "…".
+    const initialSituation = `The debt ${"rises again and ".repeat(60)}is due at dawn.`;
+    const primaryObjective = "Hold the quay until the ferry lands. "
+      .repeat(20)
+      .trim();
+    const { content } = parseAdventureResponseDetailed(
       JSON.stringify({
         ...JSON.parse(VALID_AI_RESPONSE),
-        coldOpen: sentence("tide").repeat(8).trim(),
-        initialSituation: sentence("debt").repeat(12).trim(),
+        coldOpen,
+        initialSituation,
+        primaryObjective,
       }),
       { genre: "Fantasy" },
+    ).output;
+    expect(content).toContain(
+      `**Cold Open:** ${coldOpen}\n\n**GM Note:** ${initialSituation}`,
     );
-    const block = out.output.content
-      .split("## Initial Situation\n")[1]!
-      .split("\n## ")[0]!
-      .trim();
-    expect(block.length).toBeLessThanOrEqual(550);
-    expect(block).toMatch(/^\*\*Cold Open:\*\* The tide/);
-    expect(block).toContain("\n\n**GM Note:** The debt rises");
-  });
-
-  it("shortens the GM note rather than dropping it after a long cold open", () => {
-    const out = parseAdventureResponseDetailed(
-      JSON.stringify({
-        ...JSON.parse(VALID_AI_RESPONSE),
-        coldOpen: "The tide rises over the quay. ".repeat(20).trim(),
-        initialSituation: "The debt is due at dawn. ".repeat(12).trim(),
-      }),
-      { genre: "Fantasy" },
-    );
-    const block = out.output.content
-      .split("## Initial Situation\n")[1]!
-      .split("\n## ")[0]!
-      .trim();
-    expect(block.length).toBeLessThanOrEqual(550);
-    expect(block).toMatch(/\n\n\*\*GM Note:\*\* The debt is due at dawn\./);
+    expect(content).toContain(primaryObjective);
   });
 
   it("asks for GM-ready prose, a read-aloud cold open and runnable threats (#6081)", () => {

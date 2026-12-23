@@ -2,7 +2,7 @@
  * Shared 4-Beat Table Craft Markdown Renderer for Adventures (Phase 1).
  *
  * Used by local generation, one-pass AI parsing, and the staged pipeline
- * so Markdown formatting and <= 550 char solo-play clamping are never duplicated.
+ * so Markdown formatting is never duplicated.
  */
 
 import type { PublicGeneratorOutput } from "../public-generator-types";
@@ -11,7 +11,6 @@ import type {
   AdventureHorizonSketch,
   AdventureScenarioDocument,
 } from "./adventure-scenario-types";
-import { clampSentenceBoundary } from "./adventure-scale";
 
 export interface RenderedLocationInput {
   name: string;
@@ -262,10 +261,6 @@ function formatNpcCard(npc: RenderedNpcInput | string): string {
 
 /** Label of the GM-only paragraph that follows the read-aloud cold open. */
 export const GM_NOTE_LABEL = "**GM Note:**";
-/** Longest Initial Situation block: cold open, GM note and their labels. */
-const SITUATION_BLOCK_MAX = 550;
-/** Room kept for the GM note before the cold open is clamped. */
-const GM_NOTE_RESERVE = 200;
 
 function formatSituationBlock(
   coldOpen: string | undefined,
@@ -273,25 +268,17 @@ function formatSituationBlock(
 ): string {
   const open = coldOpen?.trim();
   const sit = initialSituation.trim();
-  if (!open) return clampSentenceBoundary(sit, SITUATION_BLOCK_MAX);
+  if (!open) return sit;
   const labelled = /^\*\*Cold Open:\*\*/i.test(open)
     ? open
     : `**Cold Open:** ${open}`;
   if (!sit || labelled.toLowerCase().includes(sit.toLowerCase())) {
-    return clampSentenceBoundary(labelled, SITUATION_BLOCK_MAX);
+    return labelled;
   }
   // The cold open is read aloud to the players; the situation is the GM's
   // note, kept in its own paragraph so the two voices never mix (#6081).
-  // Both share one budget, labels and separator included, and the note
-  // always keeps some room so it is shortened, never dropped.
-  const notePrefix = `\n\n${GM_NOTE_LABEL} `;
-  const reserve = Math.min(sit.length, GM_NOTE_RESERVE);
-  const prefixed = clampSentenceBoundary(
-    labelled,
-    SITUATION_BLOCK_MAX - notePrefix.length - reserve,
-  );
-  const room = SITUATION_BLOCK_MAX - prefixed.length - notePrefix.length;
-  return `${prefixed}${notePrefix}${clampSentenceBoundary(sit, room)}`;
+  // Neither is shortened here; solo play shortens its own copy.
+  return `${labelled}\n\n${GM_NOTE_LABEL} ${sit}`;
 }
 
 function formatEscalationBeats(
@@ -345,7 +332,7 @@ function renderContentMarkdown(input: RenderAdventureDocumentInput): string {
     input.coldOpen,
     input.initialSituation,
   );
-  const objective = clampSentenceBoundary(input.primaryObjective, 550);
+  const objective = input.primaryObjective.trim();
   const routes = input.routes?.trim();
   const clock = input.clock?.trim();
   const objectiveBody = [

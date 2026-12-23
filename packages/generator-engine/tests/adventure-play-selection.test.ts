@@ -149,6 +149,25 @@ describe("selectAdventureForPlay", () => {
     expect(selected.gmOnly.npcsAndFactions).toEqual(["Archmage Vane"]);
   });
 
+  it("ends a shortened opening and objective on a whole sentence", () => {
+    const draft = generateAdventureLocal(
+      { themeId: "fantasy", genre: "Classic Fantasy" },
+      seededRng(42),
+    );
+    const long = "The bell tolls over the drowned square. ".repeat(30).trim();
+    const { playerVisible } = selectAdventureForPlay({
+      ...draft,
+      content: `## Initial Situation\n${long}\n\n## Primary Objective\n${long}\n\n## Threats & Antagonists\n- **Tide**: It rises.`,
+    });
+    for (const value of [
+      playerVisible.openingSituation,
+      playerVisible.primaryObjective,
+    ]) {
+      expect(value.length).toBeLessThanOrEqual(600);
+      expect(value.endsWith("square.")).toBe(true);
+    }
+  });
+
   it("bounds a long adventure title to the scenario text limit", () => {
     const draft = generateAdventureLocal(
       { themeId: "fantasy", genre: "Classic Fantasy" },
