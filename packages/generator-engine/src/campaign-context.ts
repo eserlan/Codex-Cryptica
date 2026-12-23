@@ -65,9 +65,22 @@ export function extractProperNouns(text: string): string[] {
   return [...found];
 }
 
-/** True when the text states its own deadline or "before X" consequence. */
+/** "No deadline", "without any fixed deadline", "isn't a countdown" (#6245). */
+const DENIED_DEADLINE =
+  /\b(?:no|not|isn['’]t|never|without)\s+(?:an?\s+|any\s+)?(?:(?:hard|fixed|set|real|strict|firm|particular|immediate|clear|stated)\s+)*(?:deadlines?|countdowns?|time limits?|ticking clocks?)\b(?!\s+extensions?)/gi;
+
+/**
+ * True when the text states its own deadline or "before X" consequence. A
+ * denied deadline is not one, but the rest of the text may still state another.
+ */
 export function statesDeadline(text: string): boolean {
-  return DEADLINE_PATTERNS.some((pattern) => pattern.test(text));
+  const claims = text.replace(DENIED_DEADLINE, " ");
+  return DEADLINE_PATTERNS.some((pattern) => pattern.test(claims));
+}
+
+/** True when the text says there is no deadline, and states no other. */
+export function rulesOutDeadline(text: string): boolean {
+  return text.search(DENIED_DEADLINE) >= 0 && !statesDeadline(text);
 }
 
 /**

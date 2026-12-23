@@ -81,6 +81,9 @@ describe("clock kinds", () => {
       "If the pressure needs a clock",
     );
     expect(draw({ seed: "A well ran red." }, 1).clock).toBeDefined();
+    expect(
+      draw({ seed: "A well ran red. No deadline." }, 1).clock,
+    ).toBeUndefined();
   });
 });
 

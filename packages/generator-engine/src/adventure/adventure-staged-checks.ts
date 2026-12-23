@@ -86,13 +86,25 @@ export interface AdventureAsset {
   heldBy: string;
 }
 
-/** Who holds an asset; empty for a machine or system, which is nobody (#6240). */
-const assetHolder = (asset: Json): string =>
-  text(asset.holderKind).toLowerCase() === "thing"
+/**
+ * Who holds an asset; empty for a machine or system, which is nobody (#6240),
+ * and for one of the assets' own places, which is not a person (#6251).
+ */
+function assetHolder(asset: Json, places: ReadonlySet<string>): string {
+  const holder = holderName(text(asset.heldBy));
+  return text(asset.holderKind).toLowerCase() === "thing" ||
+    places.has(normName(holder))
     ? ""
-    : holderName(text(asset.heldBy));
+    : holder;
+}
+
+const assetPlaceNames = (situation: Json): ReadonlySet<string> =>
+  new Set(
+    asArray(situation.assets).map((a) => normName(text(asRecord(a).place))),
+  );
 
 export function assetsOf(situation: Json): AdventureAsset[] {
+  const places = assetPlaceNames(situation);
   return asArray(situation.assets).map((a) => {
     const r = asRecord(a);
     return {
@@ -100,18 +112,19 @@ export function assetsOf(situation: Json): AdventureAsset[] {
       status: text(r.status).toLowerCase(),
       place: text(r.place),
       // The party counts as a holder; it just needs no npcs entry.
-      heldBy: assetHolder(r),
+      heldBy: assetHolder(r, places),
     };
   });
 }
 
 /** Return a prompt-safe copy of a situation, with holders who are nobody cleared. */
 export function normalizeAssetHolders(situation: Json): Json {
+  const places = assetPlaceNames(situation);
   return {
     ...situation,
     assets: asArray(situation.assets).map((asset) => {
       const { holderKind: _kind, ...record } = asRecord(asset);
-      return { ...record, heldBy: assetHolder(asRecord(asset)) };
+      return { ...record, heldBy: assetHolder(asRecord(asset), places) };
     }),
   };
 }

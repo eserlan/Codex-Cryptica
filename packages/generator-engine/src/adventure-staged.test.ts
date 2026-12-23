@@ -3847,6 +3847,28 @@ describe("an item holder's name stays off everyone else (#6240)", () => {
     },
   );
 
+  it.each([{ holderKind: "person" }, { holderKind: "group" }, {}])(
+    "never makes a person of a place named as holder (#6251): %j",
+    async (extra) => {
+      const { sent, stats } = await runPlanned({
+        1: [heldByGrid({ ...extra, heldBy: "the Weir Mill" })],
+        2: [WITHOUT_HOLDER],
+      });
+      const cast = lastOf(sent, 2).message;
+      expect(cast).not.toMatch(/person p\d is "(?:the )?Weir Mill"/);
+      expect(cast).not.toContain('"heldBy": "the Weir Mill"');
+      expect(stats).toMatchObject({ outcome: "staged", repairedStages: [] });
+    },
+  );
+
+  it("keeps a holder whose name only contains a place's (#6251)", async () => {
+    const { sent } = await runPlanned({
+      1: [heldByGrid({ heldBy: "Weir Mill Guards" })],
+      2: [WITHOUT_HOLDER],
+    });
+    expect(lastOf(sent, 2).message).toContain('"heldBy": "Weir Mill Guards"');
+  });
+
   it("renames nobody when the cast leaves the holder out twice", async () => {
     const { result, stats, sent } = await runPlanned({
       1: [heldByGrid()],

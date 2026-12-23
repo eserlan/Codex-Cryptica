@@ -24,6 +24,7 @@ import {
   forAdventureGenre,
   forAdventureGenreTables,
 } from "../public-adventure-constants";
+import { rulesOutDeadline } from "../campaign-context";
 import {
   clampSentenceBoundary,
   resolveAdventureScaleProfile,
@@ -82,6 +83,9 @@ export interface LocalAdventurePlan {
 }
 
 /** Build a complete graph-first local adventure plan for the requested options. */
+/** Pressures that are themselves a time limit. */
+const TIME_LIMIT_PRESSURE = /^(?:Countdown|Opportunity Window)\b/;
+
 export function buildLocalAdventurePlan(
   options: {
     themeId?: string;
@@ -110,11 +114,16 @@ export function buildLocalAdventurePlan(
     forAdventureGenre(ADVENTURE_OBJECTIVE_TYPES_BY_GENRE, options.genre),
     rng,
   );
-  const primaryPressure = pickFrom(PRESSURE_TYPES, rng);
+  // A situation that rules a deadline out gets none here either (#6245).
+  const noDeadline = rulesOutDeadline(options.seed ?? "");
+  const pressures = noDeadline
+    ? PRESSURE_TYPES.filter((p) => !TIME_LIMIT_PRESSURE.test(p))
+    : PRESSURE_TYPES;
+  const primaryPressure = pickFrom(pressures, rng);
   const secondaryPressure =
     rng() > 0.35 || profile.id !== "one-shot"
       ? pickFrom(
-          PRESSURE_TYPES.filter((p) => p !== primaryPressure),
+          pressures.filter((p) => p !== primaryPressure),
           rng,
         )
       : undefined;
@@ -227,7 +236,7 @@ export function buildLocalAdventurePlan(
         550,
       )
     : clampSentenceBoundary(
-        `Trouble erupts at ${locationNames[0]} as ${incitingActor} sets events in motion. ${objectiveType} before ${crucibleName} locks down.`,
+        `Trouble erupts at ${locationNames[0]} as ${incitingActor} sets events in motion. ${objectiveType}${noDeadline ? ` at ${crucibleName}` : ` before ${crucibleName} locks down`}.`,
         550,
       );
   const primaryObjective = clampSentenceBoundary(

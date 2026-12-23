@@ -6,7 +6,7 @@
  */
 
 import { forAdventureGenreTables } from "../public-adventure-constants";
-import { statesDeadline } from "../campaign-context";
+import { rulesOutDeadline, statesDeadline } from "../campaign-context";
 import { pickFrom, pickRandomItems, type Rng } from "../random-utils";
 import {
   type ToneEffect,
@@ -23,7 +23,7 @@ export interface AdventureVariety {
   angle?: string;
   /** What the tone does to the plot; absent for a tone we cannot place. */
   tone?: ToneEffect;
-  /** What a clock would count; absent when the situation states a deadline. */
+  /** What a clock would count; absent when the situation states a deadline or rules one out. */
   clock?: string;
   /** Initials to prefer for the names the model invents. */
   initials: string[];
@@ -41,7 +41,7 @@ export function drawAdventureVariety(
   const initials = pickRandomItems(NAME_INITIALS, NAME_INITIAL_COUNT, rng);
   return {
     ...(seed.trim() ? {} : { angle }),
-    ...(statesDeadline(seed) ? {} : { clock }),
+    ...(statesDeadline(seed) || rulesOutDeadline(seed) ? {} : { clock }),
     ...(effect ? { tone: effect } : {}),
     initials,
   };
