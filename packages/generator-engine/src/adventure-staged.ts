@@ -80,6 +80,7 @@ import {
   assetNames,
   castPeopleBlock,
   checkCastPeople,
+  plannedNames,
   withFixedNames,
 } from "./adventure/adventure-plan-cast";
 import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
@@ -104,7 +105,9 @@ import {
   checkConsequences,
   checkSituation,
   distinctNames,
+  missingHolderProblems,
   normalizeAssetHolders,
+  withCastHolders,
 } from "./adventure/adventure-staged-checks";
 
 export { sameName } from "./adventure-name";
@@ -295,11 +298,11 @@ function establishedNames(
   return distinctNames([
     ...named(cast.keyLocations),
     ...named(cast.npcs),
-    ...assetsOf(situation).flatMap((a) => [
-      a.name,
-      a.place,
-      npcHolderName(a.heldBy),
-    ]),
+    ...assetsOf(situation).flatMap((a) => [a.name, a.place]),
+    // As the situation wrote them: a machine is no npc, but a threat can name it.
+    ...asArray(situation.assets).map((a) =>
+      npcHolderName(text(asRecord(a).heldBy)),
+    ),
     ...extractProperNouns(userSuppliedText(options)),
   ]);
 }
@@ -420,7 +423,7 @@ async function runCast(
       const d = withPlanPeople(raw, plan, names);
       const found = checkCast(
         applyStructureToCast(d, skeleton),
-        contract,
+        plan ? withCastHolders(contract, d) : contract,
         avoid,
         profile,
         prepMode,
@@ -430,7 +433,12 @@ async function runCast(
         soft: [
           ...found.soft,
           ...checkCastSlots(d, skeleton),
-          ...(plan ? checkCastPeople(raw, plan) : []),
+          ...(plan
+            ? [
+                ...checkCastPeople(raw, plan),
+                ...missingHolderProblems(contract, d),
+              ]
+            : []),
         ],
       };
     },
@@ -442,8 +450,10 @@ async function runCast(
 }
 
 /**
- * The cast with the plan's people placed and opposed, and the situation's
- * fixed names on their slots, when there is a plan.
+ * The cast with the plan's people placed and opposed, and the names of its
+ * places, villain and key people on their slots, when there is a plan. An
+ * item's holder is not: their slot is a guess, and may be written as someone
+ * else (#6240).
  */
 function withPlanPeople(
   cast: Json,
@@ -452,7 +462,7 @@ function withPlanPeople(
 ): Json {
   if (!plan || !names) return cast;
   const placed = withFixedNames(cast, "keyLocations", names.places);
-  return applyPlanToCast(placed, plan, slotNames(placed), names.people);
+  return applyPlanToCast(placed, plan, slotNames(placed), plannedNames(plan));
 }
 
 /** The structure stage: code builds the plan, the model words it; record what happened. */
@@ -562,15 +572,15 @@ async function runStaged(
     (d) => checkSituation(d, options, avoid, scaleProfile),
   );
   if (!situation) return stop("situation");
-  const contract = normalizeAssetHolders(situation.data);
+  const stated = normalizeAssetHolders(situation.data);
 
-  const assets = assetsOf(contract);
+  const assets = assetsOf(stated);
   const assetPlaces = distinctNames(assets.map((a) => a.place)).length;
   // Structure before prose: places, links, clues and climax are fixed here.
   const { skeleton, plan } = await runStructure(deps, run, {
     prompt,
     prefix,
-    situation: contract,
+    situation: stated,
     profile: scaleProfile,
     assetPlaces,
     rng,
@@ -579,7 +589,7 @@ async function runStaged(
   const castData = await runCast(deps, run, {
     prompt,
     prefix,
-    contract,
+    contract: stated,
     profile: scaleProfile,
     prepMode,
     avoid,
@@ -587,6 +597,7 @@ async function runStaged(
     plan,
   });
   if (!castData) return stop("cast");
+  const contract = withCastHolders(stated, castData);
   const names = slotNames(castData);
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
@@ -595,7 +606,7 @@ async function runStaged(
     ? storyFactsBlock(plan, names, namesBySlot(castData.npcs))
     : "";
 
-  const established = establishedNames(contract, castData, options);
+  const established = establishedNames(situation.data, castData, options);
   const conclusions = skeleton.conclusions.length;
   const consequenceCounts: ConsequenceCounts = {
     threats: scaleProfile.threats.target,

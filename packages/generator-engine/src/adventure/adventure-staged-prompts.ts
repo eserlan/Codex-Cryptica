@@ -99,7 +99,7 @@ export function situationMessage(
   });
 
   const assetGuidance = assetCentric
-    ? `- Every objective asset (cargo, evidence, prisoners, relics, VIPs) with the named place it is in right now and who holds it, if anyone. Keep them to at most ${profile.maxAssetPlaces} places and ${profile.maxAssetHolders} holders. If assets are split, state that allocation explicitly in initialSituation.`
+    ? `- Every objective asset (cargo, evidence, prisoners, relics, VIPs) with the named place it is in right now and who holds it, if anyone. Keep them to at most ${profile.maxAssetPlaces} places and ${profile.maxAssetHolders} holders. If assets are split, state that allocation explicitly in initialSituation. Set "holderKind" to "thing" when the holder is a machine, system or place rather than a person or group.`
     : `- This premise is NOT a split-MacGuffin fetch quest: return "assets": [] unless the user's GIVEN SITUATION explicitly introduces physical custody items or captives to recover.`;
   const driversLine = villainDriversLine(prompt.villainDrivers ?? []);
   const driversGuidance = driversLine
@@ -138,7 +138,7 @@ ${assetGuidance}`,
   "midpointTurn": "The irreversible escalation or reversal at the midpoint.",
   "keyPeople": [{ "name": "", "part": "protect | persuade" }],
   "assets": [
-    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty" }
+    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty", "holderKind": "person | group | thing" }
   ]
 }`,
   );
