@@ -34,6 +34,7 @@ import {
 } from "#lib/services/admin/artwork-studio";
 import { cueInputsFromSeed } from "#lib/services/admin/artwork-studio-flow";
 import { adventureCoverFields } from "generator-engine/adventure/adventure-cover";
+import { oneShotCoverFields } from "generator-engine/one-shot-cover";
 import worker from "../../../../../workers/oracle-proxy/src/index";
 import type { Env } from "../../../../../workers/oracle-proxy/src/env";
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
@@ -1093,6 +1094,231 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         alt: "Stone pier and lighthouse along a harbour wall and sea cave at dusk in eerie fog.",
         prompt: "Painterly fantasy coastal lighthouse and stone pier at dusk.",
         date: "2026-12-22",
+        preview: {
+          key: previewKey,
+          url: `https://assets.codexcryptica.com/${previewKey}`,
+          width: 320,
+          height: 180,
+          bytes: 1200,
+          sha256: "a".repeat(64),
+          existed: false,
+        },
+        display: {
+          key: displayKey,
+          url: `https://assets.codexcryptica.com/${displayKey}`,
+          width: 1280,
+          height: 720,
+          bytes: 4000,
+          sha256: "b".repeat(64),
+          existed: false,
+        },
+      });
+      expect(validateOpenCatalogueAsset(asset)).toMatchObject({ ok: true });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("propagates grouped one-shot cover cues and clean NPC cast roles end-to-end (Option A): oneShotCoverFields -> capture -> report -> D1 0017 -> admin list -> Studio seed & inputs -> validateOpenCatalogueAsset", async () => {
+    const { sqlite, bucket, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const catalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+
+      const structure = {
+        coverLocation: "Sunken Belfry",
+        coverVisualCues: {
+          primary: [
+            "sunken-belfry",
+            "beacon-tower",
+            "stone-pier",
+            "forbidden-oath",
+          ],
+          features: ["cracked-arch"],
+          setting: ["mire-walk", "sea-cave", "harbour-wall"],
+          mood: ["foreboding", "eerie"],
+          time: ["midnight", "dusk"],
+        },
+      };
+      const adventure = {
+        title: "The Drowned Lantern",
+        scenes: [
+          { kind: "opening" as const, location: "Old Quays" },
+          { kind: "climax" as const, location: "Sunken Belfry" },
+        ],
+        npcs: [
+          { name: "Orsa Pell", role: "harbourmaster" },
+          { name: "Mirek Vance", role: "diver" },
+        ],
+      };
+      const coverFields = oneShotCoverFields(structure, adventure);
+
+      const staged = {
+        title: adventure.title,
+        summary: "Smugglers signal from the flooded belfry.",
+        content: "## Overview\nOrsa Pell guards Old Quays above Sunken Belfry.",
+        lore: "Only Pell knows.",
+        labels: ["one-shot"],
+        status: "draft",
+        ...coverFields,
+        oneShot: adventure,
+      } as unknown as GeneratorOutput;
+
+      const forms = {
+        oneShot: {
+          genre: "Classic Fantasy",
+          tone: "foreboding",
+          premise: "smuggle cargo past Old Quays",
+          boundaries: "no forbidden-oath cult",
+          campaignContext: "mire-walk marsh",
+          partyLevel: "midnight-tier",
+        },
+      } as never;
+      const batch = captureGenerator(
+        "one-shot-adventure-generator",
+        forms,
+        "Classic Fantasy",
+      )!(staged)!;
+
+      expect(batch.subjects).toMatchObject([
+        {
+          type: "location",
+          cues: ["beacon-tower", "stone-pier"],
+          demographicCues: [],
+          settingCues: ["sea-cave", "harbour-wall"],
+          moodCues: ["eerie"],
+          timeCues: ["dusk"],
+        },
+        {
+          type: "npc",
+          cues: ["harbourmaster"],
+          demographicCues: [],
+        },
+        {
+          type: "npc",
+          cues: ["diver"],
+          demographicCues: [],
+        },
+      ]);
+
+      const bodies: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => catalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          bodies.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBeLessThan(300);
+          return res;
+        },
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+      expect(bodies.length).toBeGreaterThanOrEqual(2);
+      const reports = bodies.map((body) => ArtworkGapReportSchema.parse(body));
+      const locationReport = reports.find((r) => r.type === "location")!;
+      const npcReports = reports.filter((r) => r.type === "npc");
+      expect(locationReport).toBeDefined();
+      expect(npcReports.length).toBeGreaterThanOrEqual(1);
+      for (const npcReport of npcReports) {
+        expect(npcReport.requestedCues).not.toContain("beacon-tower");
+        expect(npcReport.requestedCues).not.toContain("stone-pier");
+        expect(npcReport.settingCues).toEqual([]);
+        expect(npcReport.moodCues).toEqual([]);
+        expect(npcReport.timeCues).toEqual([]);
+      }
+
+      const locGapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=location",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(locGapsRes.status).toBe(200);
+      const locGapsJson = (await locGapsRes.json()) as {
+        items: Array<{
+          gapKey: string;
+          environment: "production" | "staging";
+          genre: "fantasy";
+          type: "location";
+          requestedCues: string[];
+          demographicCues: string[];
+          featureCues: string[];
+          settingCues: string[];
+          moodCues: string[];
+          timeCues: string[];
+          matchedAssetId: string | null;
+          outcome: "missing" | "fallback" | "partial";
+          identityHints: null;
+          status: "open" | "resolved" | "ignored";
+          hits: number;
+          firstSeenAt: string;
+          lastSeenAt: string;
+        }>;
+      };
+      expect(locGapsJson.items).toHaveLength(1);
+      const gap = locGapsJson.items[0]!;
+      expect(gap.requestedCues).toEqual(["beacon-tower", "stone-pier"]);
+      expect(gap.settingCues).toEqual(["harbour-wall", "sea-cave"]);
+      expect(gap.moodCues).toEqual(["eerie"]);
+      expect(gap.timeCues).toEqual(["dusk"]);
+
+      const npcGapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(npcGapsRes.status).toBe(200);
+      const npcGapsJson = (await npcGapsRes.json()) as {
+        items: Array<{ requestedCues: string[] }>;
+      };
+      expect(npcGapsJson.items.length).toBeGreaterThanOrEqual(1);
+      for (const npcGap of npcGapsJson.items) {
+        expect(npcGap.requestedCues).not.toContain("beacon-tower");
+        expect(npcGap.requestedCues).not.toContain("stone-pier");
+      }
+
+      const serialized = JSON.stringify({
+        loc: locGapsJson.items,
+        npc: npcGapsJson.items,
+      }).toLowerCase();
+      for (const forbidden of [
+        "sunken",
+        "belfry",
+        "quays",
+        "pell",
+        "orsa",
+        "mirek",
+        "vance",
+        "drowned",
+        "lantern",
+        "foreboding",
+        "forbidden-oath",
+        "mire-walk",
+        "midnight",
+      ]) {
+        expect(serialized).not.toContain(forbidden);
+      }
+
+      const seed = gapToStudioSeed(gap);
+      const inputs = cueInputsFromSeed(seed);
+      expect(inputs.primary).toBe("beacon-tower, stone-pier");
+      expect(inputs.setting).toBe("harbour-wall, sea-cave");
+      expect(inputs.mood).toBe("eerie");
+      expect(inputs.time).toBe("dusk");
+
+      const assetId = nextFreeId(seed, new Set());
+      const previewKey = `adventure-artwork/${assetId}-preview-aaaaaaaaaaaa.webp`;
+      const displayKey = `adventure-artwork/${assetId}-display-bbbbbbbbbbbb.webp`;
+      await bucket.put(previewKey, new Uint8Array(1200));
+      await bucket.put(displayKey, new Uint8Array(4000));
+
+      const asset = buildStudioCatalogueAsset({
+        seed,
+        id: assetId,
+        alt: "Stone pier and tide beacon along a harbour wall and sea cave at dusk.",
+        prompt: "Painterly fantasy coastal stone pier and tide beacon at dusk.",
+        date: "2026-12-23",
         preview: {
           key: previewKey,
           url: `https://assets.codexcryptica.com/${previewKey}`,

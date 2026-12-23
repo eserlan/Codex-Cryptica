@@ -26,6 +26,39 @@ describe("OneShotRefinePanel", () => {
     expect(next.content).toContain("## GM Briefing");
   });
 
+  it("preserves coverLocation, visualCues and visualCueGroups when refining a scene or NPC", async () => {
+    const base = generateOneShotLocal({ durationHours: 3 });
+    const coverFields = {
+      coverLocation: "Sunken Belfry",
+      visualCues: ["stone-lighthouse", "sea-cave", "eerie", "dusk"],
+      visualCueGroups: {
+        primary: ["stone-lighthouse"],
+        setting: ["sea-cave"],
+        mood: ["eerie"],
+        time: ["dusk"],
+      },
+    };
+    const output = { ...base, ...coverFields };
+    const onReplace = vi.fn();
+    render(OneShotRefinePanel, {
+      props: { output: output as never, onReplace },
+    });
+
+    const scene = base.oneShot!.scenes[1];
+    await fireEvent.click(
+      screen.getByRole("button", { name: `Regenerate scene ${scene.title}` }),
+    );
+    await waitFor(() => expect(onReplace).toHaveBeenCalledTimes(1));
+    expect(onReplace.mock.calls[0][0]).toMatchObject(coverFields);
+
+    const npc = base.oneShot!.npcs[0];
+    await fireEvent.click(
+      screen.getByRole("button", { name: `Regenerate NPC ${npc.name}` }),
+    );
+    await waitFor(() => expect(onReplace).toHaveBeenCalledTimes(2));
+    expect(onReplace.mock.calls[1][0]).toMatchObject(coverFields);
+  });
+
   it("uses local regeneration if the connection drops before Redo", async () => {
     const output = generateOneShotLocal({ durationHours: 3 });
     const onReplace = vi.fn();

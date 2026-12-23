@@ -571,6 +571,51 @@ describe("Public share page (/share/[shareId])", () => {
       });
       expect(spy).not.toHaveBeenCalled();
     });
+
+    it("renders ShareBanner for one-shot-adventure-generator shares (stored, legacy fallback, and error fallback)", async () => {
+      const oneShotShare = (metadata: Record<string, unknown> = {}) => ({
+        ...adventureShare(metadata),
+        shareId: "one-shot-adventure-generator-waterwright-04196b",
+        generatorId: "one-shot-adventure-generator",
+        metadata: {
+          ...adventureShare(metadata).metadata,
+          generatorPath: "/generators/one-shot-adventure-generator",
+        },
+      });
+
+      getShareMock.mockResolvedValueOnce(
+        oneShotShare({ illustrationId: "loc-fantasy-castle-02" }),
+      );
+      const view = render(Page, {
+        props: {
+          data: {
+            shareId: "one-shot-adventure-generator-waterwright-04196b",
+          },
+        },
+      });
+      const storedImg = await banner();
+      expect(storedImg.getAttribute("src")).toContain(
+        "loc-fantasy-castle-02-display",
+      );
+      expect(storedImg.className).toContain("aspect-video");
+
+      getShareMock.mockResolvedValueOnce(oneShotShare());
+      await view.rerender({
+        data: { shareId: "one-shot-adventure-generator-legacy-111111" },
+      });
+      const legacyImg = await banner();
+      expect(legacyImg.getAttribute("src")).toMatch(
+        /\/adventure-artwork\/atmo-fantasy-/,
+      );
+
+      await fireEvent.error(legacyImg);
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("img", { name: /AI illustration ·/ }),
+        ).toBeNull(),
+      );
+      expect(await screen.findByTestId("silhouette-glyph")).toBeTruthy();
+    });
   });
 
   describe("More like this discovery links (#6235)", () => {
