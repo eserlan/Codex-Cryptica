@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
 import {
+  doubledPeopleProblems,
   leftOutPlaceProblems,
   withFixedPlaces,
   withoutExtraPeople,
@@ -30,6 +31,7 @@ describe("withoutExtraPeople (#6253)", () => {
     const right = { ...first!, name: "Ysolde Nacre" };
     const cast = { npcs: [first, right, ...rest] };
     expect(withoutExtraPeople(cast, p, MAX).npcs).toEqual([right, ...rest]);
+    expect(doubledPeopleProblems(cast, p)).toEqual([]);
   });
 
   it("drops extras from a cast over the limit, leaving the gap to be reported", () => {

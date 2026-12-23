@@ -3811,6 +3811,24 @@ describe("an item holder's name stays off everyone else (#6240)", () => {
     expect(JSON.stringify(result!.output)).not.toContain("Faction 0");
   });
 
+  it("asks which entry is right when a slot is doubled, then keeps the first (#6253)", async () => {
+    const people = WITHOUT_HOLDER.npcs as Json[];
+    const doubled = {
+      ...WITHOUT_HOLDER,
+      npcs: [...people, { ...people[1]!, name: "Bram Zoric" }],
+    };
+    const { result, stats, sent } = await runPlanned({
+      1: [heldByGrid({ holderKind: "thing" })],
+      2: [doubled, doubled],
+    });
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(lastOf(sent, 2).message).toContain(
+      "person slot p2 is used 2 times; keep only the entry that fits that person",
+    );
+    expect(stats).toMatchObject({ outcome: "staged" });
+    expect(result!.output.content).not.toContain("Bram Zoric");
+  });
+
   it("keeps an item's place that the cast put on another slot (#6254)", async () => {
     const places = (SITUATION.assets as Json[]).map((a) => a.place as string);
     const cards = CAST.keyLocations as Json[];

@@ -87,6 +87,7 @@ import {
   plannedNames,
 } from "./adventure/adventure-plan-cast";
 import {
+  doubledPeopleProblems,
   leftOutPlaceProblems,
   withFixedPlaces,
   withoutExtraPeople,
@@ -452,6 +453,8 @@ async function runCast(
           ...(plan
             ? [
                 ...checkCastPeople(raw, plan),
+                // An untrimmed cast has these reported by the line above.
+                ...(raw === reply ? [] : doubledPeopleProblems(reply, plan)),
                 ...leftOutPlaceProblems(raw, names?.places ?? new Map()),
                 ...missingHolderProblems(contract, d),
               ]

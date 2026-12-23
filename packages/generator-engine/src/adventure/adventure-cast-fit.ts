@@ -77,6 +77,36 @@ export const leftOutPlaceProblems = (
       `"${name}" has no keyLocations card; make slot ${slot} that place, with its name and a description to match`,
   );
 
+/** The entries on a person's slot, and the one that has the name the plan gave them. */
+function entriesFor(
+  entries: readonly Json[],
+  p: AdventurePlan["npcs"][number],
+) {
+  const own = entries.filter((e) => text(e.slot) === p.id);
+  const named = own.find((e) => p.name && sameName(text(e.name), p.name));
+  return { own, named };
+}
+
+/**
+ * Slots written more than once with no planned name to tell which entry is
+ * right: soft, so the retry chooses before {@link withoutExtraPeople} keeps
+ * the first.
+ */
+export function doubledPeopleProblems(
+  cast: Json,
+  plan: AdventurePlan,
+): string[] {
+  const entries = asArray(cast.npcs).map(asRecord);
+  return plan.npcs.flatMap((p) => {
+    const { own, named } = entriesFor(entries, p);
+    return own.length > 1 && !named
+      ? [
+          `person slot ${p.id} is used ${own.length} times; keep only the entry that fits that person`,
+        ]
+      : [];
+  });
+}
+
 /**
  * The cast without entries that are nobody in the plan, usually its factions,
  * and without second entries for one person (#6253). Done when everyone planned
@@ -90,8 +120,7 @@ export function withoutExtraPeople(
 ): Json {
   const entries = asArray(cast.npcs).map(asRecord);
   const planned = plan.npcs.flatMap((p) => {
-    const own = entries.filter((e) => text(e.slot) === p.id);
-    const named = own.find((e) => p.name && sameName(text(e.name), p.name));
+    const { own, named } = entriesFor(entries, p);
     return named ?? own[0] ?? [];
   });
   return planned.length === plan.npcs.length || entries.length > maxNpcs
