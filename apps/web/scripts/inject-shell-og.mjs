@@ -92,7 +92,7 @@ export const SHELL_PAGES = [
       imageWidth: "1600",
       imageHeight: "1000",
       url: "https://codexcryptica.com/shares",
-      robots: "noindex, follow",
+      robots: "index, follow",
     },
   },
 ];

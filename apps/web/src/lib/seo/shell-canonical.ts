@@ -32,6 +32,11 @@ export function removeShellCanonicalWhenOverridden(doc: Document): void {
     'meta[name="description"]',
     SHELL_META_ATTR,
   );
+  removeShellElementsWhenOverridden(
+    doc,
+    'meta[name="robots"]',
+    SHELL_META_ATTR,
+  );
 }
 
 /** Watches the head for late-added canonicals; returns a stop function. */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { goto, invalidateAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import type { PublicShareGalleryItem } from "schema";
@@ -26,6 +27,10 @@
     Boolean(data.query.generator || data.query.theme || data.query.q),
   );
 
+  onMount(() => {
+    document.querySelector("[data-shares-ssr]")?.remove();
+  });
+
   $effect(() => {
     loadEpoch += 1;
     loadingMore = false;
@@ -48,6 +53,17 @@
     void goto(qs ? `${base}?${qs}` : base);
   }
 
+  function appendUniqueShares(
+    existing: PublicShareGalleryItem[],
+    incoming: PublicShareGalleryItem[],
+  ): PublicShareGalleryItem[] {
+    const existingIds = new Set(existing.map((item) => item.shareId));
+    return [
+      ...existing,
+      ...incoming.filter((item) => !existingIds.has(item.shareId)),
+    ];
+  }
+
   async function handleLoadMore() {
     if (!cursor || loadingMore) return;
     const epoch = ++loadEpoch;
@@ -61,19 +77,14 @@
         cursor,
       });
       if (epoch !== loadEpoch) return;
-      const existingIds = new Set(items.map((item) => item.shareId));
-      const appended = next.items.filter(
-        (item) => !existingIds.has(item.shareId),
-      );
-      items = [...items, ...appended];
+      items = appendUniqueShares(items, next.items);
       cursor = next.cursor;
     } catch {
-      if (epoch !== loadEpoch) return;
-      loadMoreError = "Could not load more shared results. Try again.";
-    } finally {
       if (epoch === loadEpoch) {
-        loadingMore = false;
+        loadMoreError = "Could not load more shared results. Try again.";
       }
+    } finally {
+      if (epoch === loadEpoch) loadingMore = false;
     }
   }
 </script>
@@ -86,7 +97,7 @@
   imageAlt="Codex Cryptica public share gallery"
   imageWidth={1600}
   imageHeight={1000}
-  robots="noindex, follow"
+  robots={data.isFiltered ? "noindex, follow" : undefined}
 />
 
 <main
