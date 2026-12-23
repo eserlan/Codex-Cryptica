@@ -46,6 +46,11 @@ function openDialog(store: FeedbackDialogStore, options = {}) {
 describe("FeedbackDialog", () => {
   it("offers the three kinds, a labelled description and an optional email", () => {
     openDialog(makeStore());
+    const closeButton = screen.getByRole("button", {
+      name: "Close feedback dialog",
+    });
+    expect(closeButton).toBeTruthy();
+    expect(closeButton.className).toContain("focus-visible:ring-2");
     expect(
       screen.getByRole("radio", { name: "Something isn't working" }),
     ).toBeTruthy();
