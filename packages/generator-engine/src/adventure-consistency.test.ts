@@ -3,7 +3,6 @@ import {
   type AdventureParts,
   CONSISTENCY_CHECKS,
   MAX_REVISION_LENGTH,
-  MAX_REVISIONS,
   adventureVocabulary,
   applyConsistencyRevisions,
   consistencyTask,
@@ -256,7 +255,7 @@ describe("readConsistencyReview", () => {
     expect(r.dropped).toHaveLength(4);
   });
 
-  it(`keeps at most ${MAX_REVISIONS} revisions`, () => {
+  it("keeps every valid revision, however many (#6267)", () => {
     const targets = [
       "summary",
       "throughline",
@@ -275,8 +274,8 @@ describe("readConsistencyReview", () => {
         text: `Revised ${target} text.`,
       })),
     );
-    expect(r.revisions).toHaveLength(MAX_REVISIONS);
-    expect(r.dropped.at(-1)).toContain("revision limit");
+    expect(r.revisions.map((x) => x.target)).toEqual(targets);
+    expect(r.dropped).toEqual([]);
   });
 
   it.each([
@@ -315,38 +314,54 @@ describe("readConsistencyReview", () => {
     expect(r.dropped[0]).toContain("is not a revisable field");
   });
 
-  it("keeps a contradiction fix ahead of wording fixes at the limit (#6265)", () => {
-    const parts = {
-      ...PARTS,
-      consequences: {
-        ...PARTS.consequences,
-        rewards: Array.from({ length: MAX_REVISIONS }, () => ({
-          title: "Toll",
-          text: "The toll is lifted for good and all.",
-        })),
-      },
-    };
-    const r = readConsistencyReview(
+  it("ignores fixes for wording, which is not a check (#6267)", () => {
+    const r = review(
+      ["repetition", "redundancy"].map((fixes, i) => ({
+        fixes,
+        target: `outcomes[${i}]`,
+        text: "It ends.",
+      })),
       {
-        checks: failing("redundancy", "continuity"),
-        revisions: [
-          ...parts.consequences.rewards.map((_, i) => ({
-            fixes: "redundancy",
-            target: `rewards[${i}]`,
-            text: "The toll is lifted.",
-          })),
-          { fixes: "continuity", target: "threats[0]", text: "Thugs at noon." },
-        ],
+        ...failing("continuity"),
+        repetition: { ok: false },
+        redundancy: { ok: false },
       },
-      parts,
-      VOCAB,
     );
-    expect(r.revisions).toHaveLength(MAX_REVISIONS);
-    expect(r.revisions[0]!.target).toBe("threats[0]");
-    expect(r.dropped).toHaveLength(1);
+    expect(r.revisions).toEqual([]);
+    expect(r.dropped).toHaveLength(2);
   });
 
-  it("requires all eight boolean checks and a revisions array", () => {
+  it("lets a threat's escalation be corrected (#6267)", () => {
+    const r = review([
+      {
+        fixes: "timeline",
+        target: "threats[0].escalates",
+        text: "They return at noon.",
+      },
+    ]);
+    const next = applyConsistencyRevisions(PARTS, r.revisions);
+    expect((next.consequences.threats as unknown[])[0]).toMatchObject({
+      text: "Thugs at dawn.",
+      escalates: "They return at noon.",
+    });
+  });
+
+  it.each([
+    ["a first name", "The guild turns on Oren.", false],
+    ["a surname", "The guild turns on Pell.", false],
+    ["a known name after an opening verb", "Get Oren Pell to safety.", false],
+    ["a short name after an opening verb", "Without Oren, it falls.", false],
+    ["a new name after an opening verb", "Get Saint Ivo to safety.", true],
+    ["a new first name", "The guild turns on Tomas.", true],
+    ["a known surname on a new person", "Hire Tomas Pell.", true],
+  ])("reads %s: flagged=%s (#6267)", (_label, revised, flagged) => {
+    const r = review([
+      { fixes: "resolution", target: "outcomes[0]", text: revised },
+    ]);
+    expect(r.revisions.length === 0).toBe(flagged);
+  });
+
+  it("requires all six boolean checks and a revisions array", () => {
     expect(isConsistencyReviewReply({ checks: failing(), revisions: [] })).toBe(
       true,
     );
@@ -424,7 +439,7 @@ describe("consistencyTask", () => {
     );
   });
 
-  it("names all eight checks and the no-new-lore rule", () => {
+  it("names all six checks and the no-new-lore rule", () => {
     const task = consistencyTask(PARTS);
     for (const id of [
       "antagonist",
@@ -432,9 +447,7 @@ describe("consistencyTask", () => {
       "resolution",
       "timeline",
       "agency",
-      "repetition",
       "continuity",
-      "redundancy",
     ]) {
       expect(task).toContain(`"${id}"`);
     }
@@ -650,98 +663,14 @@ describe("Phase 1 consistency targets and graph-link locking", () => {
   });
 });
 
-describe("repetition check (#6081)", () => {
-  const echoing: AdventureParts = {
-    ...PARTS,
-    situation: {
-      ...PARTS.situation,
-      summary: "The resonance wakes. The resonance spreads.",
-      throughline:
-        "Pell feeds the resonance to drown the resonance of the ford.",
-      initialSituation: "A resonance hums under the mill.",
-    },
-  };
-
-  it("lists overused words in the task, and says so when there are none", () => {
-    expect(consistencyTask(echoing)).toContain('"resonance" (5)');
+describe("continuity check (#6080)", () => {
+  it("asks for contradictions only, and to keep the details (#6267)", () => {
     const task = consistencyTask(PARTS);
-    expect(task).toContain("No word is overused");
-    expect(task).toContain(
-      "If Stage 1 left villain empty, verify the opposing hazard or rival faction still blocks the objective without inventing a controller.",
-    );
-  });
-
-  it("keeps a repetition fix only when it uses the overused words less", () => {
-    const r = readConsistencyReview(
-      {
-        checks: failing("repetition"),
-        revisions: [
-          {
-            fixes: "repetition",
-            target: "summary",
-            text: "The hum wakes and spreads.",
-          },
-          {
-            fixes: "repetition",
-            target: "throughline",
-            text: "Pell feeds the resonance and the resonance of the ford, louder.",
-          },
-        ],
-      },
-      echoing,
-      adventureVocabulary(echoing),
-    );
-    expect(r.revisions.map((x) => x.target)).toEqual(["summary"]);
-    expect(r.dropped).toEqual([
-      "throughline: does not use the overused words less",
-    ]);
-  });
-});
-
-describe("continuity and redundancy checks (#6080)", () => {
-  const echoing: AdventureParts = {
-    ...PARTS,
-    situation: {
-      ...PARTS.situation,
-      summary: "The cursed bell draws drowned creatures to the ford.",
-      throughline:
-        "Pell rings it nightly, and the cursed bell draws drowned creatures.",
-      initialSituation:
-        "Each night the cursed bell draws drowned creatures ashore.",
-    },
-  };
-
-  it("asks for both checks and lists facts stated in several fields", () => {
-    const task = consistencyTask(echoing);
-    expect(task).toContain("7. continuity:");
+    expect(task).toContain("6. continuity:");
     expect(task).toContain("the hooks contradict the cold open");
-    expect(task).toContain("8. redundancy:");
-    expect(task).toContain('"bell draws drowned creatures" (3 fields)');
-    expect(consistencyTask(PARTS)).not.toContain("fields)");
-  });
-
-  it("keeps a redundancy fix only when it shortens the field", () => {
-    const r = readConsistencyReview(
-      {
-        checks: failing("redundancy"),
-        revisions: [
-          {
-            fixes: "redundancy",
-            target: "initialSituation",
-            text: "It happens nightly.",
-          },
-          {
-            fixes: "redundancy",
-            target: "throughline",
-            text: "Pell rings the cursed bell every night, and it draws drowned creatures from the deep water.",
-          },
-        ],
-      },
-      echoing,
-      adventureVocabulary(echoing),
-    );
-    expect(r.revisions.map((x) => x.target)).toEqual(["initialSituation"]);
-    expect(r.dropped).toEqual(["throughline: does not shorten the field"]);
+    expect(task).toContain("Repeated words or facts are not contradictions");
+    expect(task).toContain("keep its names, numbers and concrete details");
+    expect(task).not.toMatch(/"repetition"|"redundancy"/);
   });
 
   it("accepts a continuity fix like any other failed check", () => {

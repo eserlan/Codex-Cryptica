@@ -13,7 +13,6 @@ import {
   descriptivePlaceProblems,
   drawVillainDrivers,
   isDescriptivePlaceName,
-  countTerms,
   overusedTerms,
   repeatedPhrases,
   villainDriversLine,
@@ -35,12 +34,6 @@ describe("overusedTerms", () => {
       .fill("Neris Bellkeeper and the party wait while the bell rings there.")
       .join(" ");
     expect(overusedTerms(text)).toEqual([{ term: "rings", count: 6 }]);
-  });
-
-  it("counts only the given terms", () => {
-    expect(
-      countTerms("The breach and two breaches; Breach Hall.", ["breach"]),
-    ).toBe(2);
   });
 });
 

@@ -1,8 +1,9 @@
 /**
  * Final consistency check for staged Adventure Ideas. After the three stages
- * are written, the model reads the whole adventure back and tests five
- * things: antagonist logic, causality, resolution, timeline and player
- * agency. It may revise only the text of fields that break a check it
+ * are written, the model reads the whole adventure back and tests six
+ * things: antagonist logic, causality, resolution, timeline, player agency
+ * and continuity. It checks for contradictions only: fixes for repeated words
+ * and facts made adventures vaguer and worse to run (#6267). It may revise only the text of fields that break a check it
  * failed; every revision is validated here before it is applied:
  *
  * - it must name a failed check, so passing material is never rewritten;
@@ -13,7 +14,7 @@
  *   errs towards dropping a good fix (a common word capitalised mid-sentence
  *   reads as a name), and it cannot see new lore written in lower case ("a
  *   hidden tunnel"). The prompt forbids both; this check is the backstop;
- * - only a few revisions are kept, each of bounded length.
+ * - each revision is of bounded length.
  *
  * Invalid revisions are dropped one by one, not the whole reply. The check is
  * a refinement: when it is unusable the adventure is kept as written.
@@ -24,12 +25,6 @@ import { asArray, asRecord, asString } from "./llm-response-utils";
 import { normName } from "./adventure-name";
 import { firstClaimHint } from "./adventure-consistency-firsts";
 import { NO_TRAVEL_TIMES_RULE } from "./adventure/adventure-writing-rules";
-import {
-  countTerms,
-  MAX_KEY_TERM_USES,
-  overusedTerms,
-  repeatedPhrases,
-} from "./adventure/adventure-writing-rules";
 
 type Json = Record<string, unknown>;
 
@@ -39,15 +34,11 @@ export const CONSISTENCY_CHECKS = [
   "resolution",
   "timeline",
   "agency",
-  "repetition",
   "continuity",
-  "redundancy",
 ] as const;
 
 export type ConsistencyCheckId = (typeof CONSISTENCY_CHECKS)[number];
 
-/** Most revisions kept from one check, so it cannot rewrite the adventure. */
-export const MAX_REVISIONS = 8;
 /** Longest revised text kept. */
 export const MAX_REVISION_LENGTH = 900;
 
@@ -75,6 +66,7 @@ const CONSEQUENCE_TARGETS = [
 const CONSEQUENCE_SUBFIELDS: Partial<
   Record<(typeof CONSEQUENCE_TARGETS)[number], readonly string[]>
 > = {
+  threats: ["escalates"],
   escalationBeats: ["trigger", "consequence"],
   climaxSetPieces: ["situation", "dynamicElements", "stakes"],
 };
@@ -116,7 +108,7 @@ export interface ConsistencyRevision {
 export interface ConsistencyReview {
   /** Checks the model reported as failing. */
   flagged: ConsistencyCheckId[];
-  /** Revisions that passed validation, contradictions before wording. */
+  /** Revisions that passed validation, in reply order. */
   revisions: ConsistencyRevision[];
   /** Why each rejected revision was dropped. */
   dropped: string[];
@@ -205,6 +197,23 @@ function readSlot(parts: AdventureParts, slot: Slot): string | null {
   return text(entry[slot.field]);
 }
 
+/** "Ada", "Reyes" and "Ada Reyes" for each person called "Marshal Ada Reyes". */
+function shortPersonNames({ situation, cast }: AdventureParts): string[] {
+  return [
+    text(situation.villain),
+    ...[...asArray(situation.keyPeople), ...asArray(cast.npcs)].map((p) =>
+      text(asRecord(p).name),
+    ),
+  ].flatMap((name) => {
+    const words = name.split(/\s+/).filter(Boolean);
+    return words.flatMap((_, from) =>
+      words
+        .slice(from)
+        .map((__, i) => words.slice(from, from + i + 1).join(" ")),
+    );
+  });
+}
+
 /** Proper nouns the adventure already uses; a revision may only use these. */
 export function adventureVocabulary(
   parts: AdventureParts,
@@ -216,17 +225,21 @@ export function adventureVocabulary(
         .map((p) => JSON.stringify(p))
         .join("\n"),
     ),
+    ...shortPersonNames(parts),
     ...extra,
   ];
 }
 
 function inventedNames(revised: string, vocabulary: readonly string[]) {
-  return extractProperNouns(revised).filter(
-    (name) =>
-      !vocabulary.some(
-        (known) => normalizeProperNoun(name) === normalizeProperNoun(known),
-      ),
-  );
+  const known = new Set(vocabulary.map(normalizeProperNoun));
+  const sentences = revised.split(/(?<=[.!?;:\n])\s+/);
+  return extractProperNouns(revised).filter((name) => {
+    if (known.has(normalizeProperNoun(name))) return false;
+    // "Get Corvina out": the first word is only capitalised by the sentence.
+    const opens = sentences.some((s) => s.trim().startsWith(name));
+    const rest = name.replace(/^\S+\s+/, "");
+    return !(opens && rest !== name && known.has(normalizeProperNoun(rest)));
+  });
 }
 
 const SENTENCE_OPENERS =
@@ -248,12 +261,8 @@ export function isConsistencyReviewReply(reply: Json): boolean {
   );
 }
 
-/** Checks about wording; their fixes give way to fixes for contradictions. */
-const WORDING_CHECKS: readonly string[] = ["repetition", "redundancy"];
-
 /**
- * Validate the model's reply. Contradictions are read before wording, so the
- * revision limit never drops one for a style fix. Revisions are kept only when they fix a failed
+ * Validate the model's reply. Revisions are kept only when they fix a failed
  * check, target an existing text field once, stay within the length limit
  * and introduce no new proper nouns.
  */
@@ -268,22 +277,17 @@ export function readConsistencyReview(
   );
   const revisions: ConsistencyRevision[] = [];
   const dropped: string[] = [];
-  const overused = overusedTerms(parts).map((t) => t.term);
 
-  const isWording = (r: ConsistencyRevision) =>
-    Number(WORDING_CHECKS.includes(r.fixes));
   const proposed = asArray(reply.revisions)
     .map(asRecord)
     .map((r): ConsistencyRevision => ({
       fixes: text(r.fixes) as ConsistencyCheckId,
       target: canonicalTarget(text(r.target)),
       text: text(r.text),
-    }))
-    .sort((a, b) => isWording(a) - isWording(b));
+    }));
   for (const revision of proposed) {
     const why = rejection(revision, {
       parts,
-      overused,
       vocabulary,
       flagged,
       revisions,
@@ -296,8 +300,6 @@ export function readConsistencyReview(
 
 interface ReviewContext {
   parts: AdventureParts;
-  /** Words the adventure overuses; repetition fixes must use them less. */
-  overused: readonly string[];
   vocabulary: readonly string[];
   flagged: readonly ConsistencyCheckId[];
   /** Revisions accepted so far. */
@@ -333,27 +335,12 @@ const RULES: readonly Rule[] = [
     revised.length > MAX_REVISION_LENGTH
       ? `is longer than ${MAX_REVISION_LENGTH} characters`
       : null,
-  (r, ctx) =>
-    r.fixes === "redundancy" &&
-    r.text.length >= (currentText(r, ctx) ?? "").length
-      ? "does not shorten the field"
-      : null,
-  (r, ctx) =>
-    r.fixes === "repetition" &&
-    countTerms(r.text, ctx.overused) >=
-      countTerms(currentText(r, ctx) ?? "", ctx.overused)
-      ? "does not use the overused words less"
-      : null,
   ({ text: revised }, { vocabulary }) => {
     const invented = inventedNames(revised, vocabulary);
     return invented.length > 0
       ? `introduces new names: ${invented.join(", ")}`
       : null;
   },
-  (_, { revisions }) =>
-    revisions.length >= MAX_REVISIONS
-      ? `exceeds the ${MAX_REVISIONS}-revision limit`
-      : null,
 ];
 
 /** Why a revision cannot be applied, or `null` when it can. */
@@ -393,35 +380,25 @@ export function applyConsistencyRevisions(
 
 /** The user message for the check; the caller adds context and briefing. */
 export function consistencyTask(parts: AdventureParts): string {
-  const overused = overusedTerms(parts);
-  const repetition = overused.length
-    ? `These words are used too often: ${overused.map((t) => `"${t.term}" (${t.count})`).join(", ")}. Mark this check failed and rewrite the fields that lean on them hardest, varying or cutting the word so each appears at most ${MAX_KEY_TERM_USES} times. Keep the meaning.`
-    : "No word is overused. Mark this check ok.";
-  const phrases = repeatedPhrases(parts);
-  const repeatedFacts = phrases.length
-    ? ` These phrases appear in several fields and are a likely sign: ${phrases.map((p) => `"${p.phrase}" (${p.fields} fields)`).join(", ")}.`
-    : "";
   return `FINAL CHECK: adventure consistency.
 
 Here is the finished adventure as JSON, in three parts:
 ${JSON.stringify(parts, null, 2)}
 
-Read it as the GM who has to run it, and test eight things:
+Read it as the GM who has to run it, and test six things:
 ${NO_TRAVEL_TIMES_RULE}.
 1. antagonist: Are the antagonist's goals, methods and victory conditions compatible with each other, and why would the antagonist stop the party at the climax? If the party completing the primary objective also gives the antagonist what they want, mark this check failed. The antagonist is the main opposing person or faction in the threats and npcs. If Stage 1 left villain empty, verify the opposing hazard or rival faction still blocks the objective without inventing a controller.
 2. causality: Does the history explain how the important people and objects (the assets) reached where they are now?
 3. resolution: Can every outcome be reached through what the adventure establishes: its places, people, assets, discoveries and leverage?
 4. timeline: Can the primary objective plausibly be achieved within its deadline or pressure? Does every clock give a count or duration the GM can track, rather than "each stage" or "soon"?
 5. agency: Do the discoveries, leverage and dilemmas give the players enough information to make the crucial choices and to find more than one solution?
-6. repetition: ${repetition}
-7. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; a threat gives a crime or attack to someone other than the one hiddenTruth says is behind it (check every threat against hiddenTruth); the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations; the setup's own history disagrees with itself (a ship both missing and already docked); the climax is set at a place where the primary objective cannot be achieved, because the device, person or console it needs is somewhere else; the midpoint reveal is something a faction, person or earlier beat already knows or has shown, when the turn should be that someone acting on it (a faction may already know the secret; then the midpoint is the party learning it, or that faction moving, not the secret being new); a beat calls something "first" (the first eruption, the first attack) that the cold open or an earlier beat already shows; someone reacts to what the party learned in private, with no way to know it; the clock goes by two names, or one word names both the clock and something else; a person's pronouns change between sections.${firstClaimHint(parts.situation, parts.consequences)}
-8. redundancy: Is the same fact stated in three or more sections? Each fact should have one home, with other sections referring to it briefly instead of restating it. In particular the hidden truth is stated in full once, in hiddenTruth; the GM note, faction secrets, clues and NPC entries only point to it ("the forged prophecy") without retelling it. Likewise each dilemma is stated in full once, where it is set; the midpoint, beats, discoveries, complications and climax only name it.${repeatedFacts} A redundancy fix must make the field shorter: cut the restated fact or replace it with a short reference.
+6. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; a threat gives a crime or attack to someone other than the one hiddenTruth says is behind it (check every threat against hiddenTruth); the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations; the setup's own history disagrees with itself (a ship both missing and already docked); the climax is set at a place where the primary objective cannot be achieved, because the device, person or console it needs is somewhere else; the midpoint reveal is something a faction, person or earlier beat already knows or has shown, when the turn should be that someone acting on it (a faction may already know the secret; then the midpoint is the party learning it, or that faction moving, not the secret being new); a beat calls something "first" (the first eruption, the first attack) that the cold open or an earlier beat already shows; someone reacts to what the party learned in private, with no way to know it; the clock goes by two names, or one word names both the clock and something else; a person's pronouns change between sections.${firstClaimHint(parts.situation, parts.consequences)}
 
-Only revise material with an identifiable contradiction. Do not rewrite sections that work, do not add new places, people, objects or history, and do not rename or alter graph links (connectsTo, gatedBy, operatesAt, opposes, foundAt, opens, involves, location). Each revision replaces the whole text of one field and must fix a check you marked as failing.
+Only revise material with an identifiable contradiction. Repeated words or facts are not contradictions: leave them. Change as little of the field as the fix needs, and keep its names, numbers and concrete details. Do not rewrite sections that work, do not add new places, people, objects or history, and do not rename or alter graph links (connectsTo, gatedBy, operatesAt, opposes, foundAt, opens, involves, location). Each revision replaces the whole text of one field and must fix a check you marked as failing.
 
 Revisable targets:
 - ${SITUATION_TARGETS.join(", ")}
-- ${CONSEQUENCE_TARGETS.map((l) => `${l}[i]`).join(", ")} (plus escalationBeats[i].trigger|consequence, climaxSetPieces[i].situation|dynamicElements|stakes)
+- ${CONSEQUENCE_TARGETS.map((l) => `${l}[i]`).join(", ")} (plus threats[i].escalates, escalationBeats[i].trigger|consequence, climaxSetPieces[i].situation|dynamicElements|stakes)
 - keyLocations[i].${CAST_TARGETS.keyLocations.join("|")}
 - npcs[i].${CAST_TARGETS.npcs.join("|")}
 

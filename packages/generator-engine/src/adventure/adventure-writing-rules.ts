@@ -186,14 +186,6 @@ export function overusedTerms(
     .map(([term, count]) => ({ term, count }));
 }
 
-/** How many times the given terms appear in one text. */
-export function countTerms(text: string, terms: readonly string[]): number {
-  const wanted = new Set(terms);
-  return (text.match(WORD) ?? []).filter(
-    (word) => word[0] === word[0]!.toLowerCase() && wanted.has(termKey(word)),
-  ).length;
-}
-
 function wordPairs(phrase: string): string[] {
   const words = phrase.split(" ");
   return words.slice(1).map((word, i) => `${words[i]} ${word}`);
