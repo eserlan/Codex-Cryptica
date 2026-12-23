@@ -35,6 +35,7 @@ import {
   similarCastNameProblems,
 } from "./adventure-cast-names";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
+import { turnRouteProblems } from "./adventure-journey";
 import { villainProblem } from "./adventure-plan-cast";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
@@ -232,6 +233,8 @@ export function checkSituation(
   if (softMissing.length > 0) {
     soft.push(`include ${softMissing.join(", ")} for stronger table craft`);
   }
+
+  soft.push(...turnRouteProblems(text(d.midpointTurn)));
 
   const villain = villainProblem(d.villain);
   if (villain) soft.push(villain);

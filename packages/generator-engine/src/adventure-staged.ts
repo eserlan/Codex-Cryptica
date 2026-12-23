@@ -57,6 +57,10 @@ import {
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
 import {
+  beatJourneyProblems,
+  journeysLine,
+} from "./adventure/adventure-journey";
+import {
   skippablePlacesLine,
   skippedBeatProblems,
 } from "./adventure/adventure-skippable-places";
@@ -366,7 +370,7 @@ The structure is locked: which places exist, how they link, what each link costs
 
 /** The locked facts the text must agree with; a section that breaks one fails "continuity". */
 const structureNote = (facts: string, routes: string, clock: string): string =>
-  `${STRUCTURE_LOCK_NOTE} Under "continuity", also fail any section that contradicts these facts, and reword it to fit:\n${facts}${[routes && `- Routes: ${routes}`, clock && `- Clock: ${clock}`].filter(Boolean).join("\n")}`;
+  `${STRUCTURE_LOCK_NOTE} Under "continuity", also fail any section that contradicts these facts, and reword it to fit. That includes a turn, beat or clue that opens or uses a way between two places with no route below; give it another gain instead:\n${facts}${[routes && `- Routes: ${routes}`, clock && `- Clock: ${clock}`].filter(Boolean).join("\n")}`;
 
 const clampRange = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
@@ -679,6 +683,7 @@ async function runStaged(
       prepMode,
       consequencesStructureBlock(skeleton, names) +
         skippablePlacesLine(skeleton, names) +
+        journeysLine(skeleton, names) +
         facts,
     ),
     (d) => {
@@ -710,6 +715,7 @@ async function runStaged(
           ...found.soft,
           ...checkConsequenceSlots(d, skeleton, names),
           ...skippedBeatProblems(d, skeleton, names),
+          ...beatJourneyProblems(d, skeleton, names),
         ],
       };
     },

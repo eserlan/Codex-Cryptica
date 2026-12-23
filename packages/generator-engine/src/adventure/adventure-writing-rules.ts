@@ -91,7 +91,11 @@ export const SECRET_NOT_CLUE_RULE =
 
 /** The party has a reason to set off a midpoint that is their own act (#6243). */
 export const MIDPOINT_REASON_RULE =
-  "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, a way in or a person saved. It must still be worth doing if they are warned of the risk";
+  "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, an ally won or a person saved. It must still be worth doing if they are warned of the risk";
+
+/** The map is fixed after the turn is written (#6301). */
+export const MIDPOINT_NO_ROUTE_RULE =
+  "The midpoint turn does not open, reveal or close a way between places, because the map is fixed separately. It changes who holds power, what is known or what is at stake";
 
 /** An old problem says why it comes to a head now (#6243). */
 export const WHY_NOW_RULE =
@@ -132,6 +136,7 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${TACTIC_NO_SPOILER_RULE}.
    - ${SECRET_NOT_CLUE_RULE}.
    - ${MIDPOINT_REASON_RULE}.
+   - ${MIDPOINT_NO_ROUTE_RULE}.
    - ${WHY_NOW_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.

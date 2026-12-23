@@ -45,7 +45,10 @@ const SKIPPED =
   /\b(?:if|when|unless)\b[^.!?]*\b(?:never|skip(?:s|ped)?|bypass(?:es|ed)?|avoids?|stays? away|go(?:es)? around|(?:do|does) not (?:go|come|visit|reach|stop)|(?:don|doesn)['’]t (?:go|come|visit|reach|stop))\b/i;
 
 /** The place a beat is set at: the first one its trigger names. */
-function beatPlace(trigger: string, places: readonly string[]) {
+export function beatPlace(
+  trigger: string,
+  places: readonly string[],
+): string | undefined {
   const at = (name: string) =>
     trigger.toLowerCase().indexOf(name.toLowerCase());
   return places
