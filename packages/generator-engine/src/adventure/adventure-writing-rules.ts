@@ -91,7 +91,7 @@ export const SECRET_NOT_CLUE_RULE =
 
 /** The party has a reason to set off a midpoint that is their own act (#6243). */
 export const MIDPOINT_REASON_RULE =
-  "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, a way in or a person saved. It must still be worth doing if they are warned of the risk";
+  "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, an ally won or a person saved. It must still be worth doing if they are warned of the risk";
 
 /** Any route opened or used by a turn, beat or clue must fit the map and clock (#6301). */
 export const TURN_ROUTE_RULE =

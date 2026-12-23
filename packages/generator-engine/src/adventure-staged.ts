@@ -57,6 +57,10 @@ import {
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
 import {
+  beatJourneyProblems,
+  journeysLine,
+} from "./adventure/adventure-journey";
+import {
   skippablePlacesLine,
   skippedBeatProblems,
 } from "./adventure/adventure-skippable-places";
@@ -685,6 +689,7 @@ async function runStaged(
       consequencesStructureBlock(skeleton, names) +
         routeAndClockBlock(routes, clock) +
         skippablePlacesLine(skeleton, names) +
+        journeysLine(skeleton, names) +
         facts,
     ),
     (d) => {
@@ -717,6 +722,7 @@ async function runStaged(
           ...checkConsequenceSlots(d, skeleton, names),
           ...skippedBeatProblems(d, skeleton, names),
           ...stage3RouteClaimProblems(d, skeleton, names),
+          ...beatJourneyProblems(d, skeleton, names),
         ],
       };
     },

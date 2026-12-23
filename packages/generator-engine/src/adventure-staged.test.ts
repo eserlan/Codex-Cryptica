@@ -4229,6 +4229,54 @@ describe("traitors and skipped places (#6247)", () => {
   });
 });
 
+describe("acts the party can play in order (#6301)", () => {
+  const beatsAt = (...places: string[]) => ({
+    ...CONSEQUENCES,
+    escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) => ({
+      ...b,
+      trigger: `At ${places[i]}, the crowd gathers.`,
+      consequence: "If they never go there, the mill burns.",
+    })),
+  });
+
+  it("asks again when the turn opens a way the map may not have", async () => {
+    const { sent, stats } = await run(
+      fakeModel({
+        1: [
+          {
+            ...SITUATION,
+            midpointTurn: "The flame reveals a hidden route to the mill.",
+          },
+          SITUATION,
+        ],
+      }),
+    );
+    const asked = sent.filter((m) => m.message.includes("STAGE 1 OF 3"));
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.message).toContain("opens a way between places");
+    expect(stats?.repairedStages).toContain("situation");
+  });
+
+  it("gives stage 3 the journeys, and asks again when the beats leave them", async () => {
+    const { sent } = await run(
+      fakeModel({
+        3: [
+          beatsAt("Lantern Toll-House", "Weir Mill", "Ferry Causeway"),
+          beatsAt("Lantern Toll-House", "Ferry Causeway", "Weir Mill"),
+        ],
+      }),
+    );
+    const asked = sent.filter((m) => m.message.includes("STAGE 3 OF 3"));
+    expect(asked[0]!.message).toContain(
+      '"Lantern Toll-House" → "Ferry Causeway" → "Weir Mill"',
+    );
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.message).toContain(
+      'escalationBeats go from "Weir Mill" to "Ferry Causeway"',
+    );
+  });
+});
+
 describe("listed names that were given, not chosen (#6256)", () => {
   /** Every reply with Oren Pell, the situation's villain, called Silas Pell. */
   const renamed = (reply: Json) =>
