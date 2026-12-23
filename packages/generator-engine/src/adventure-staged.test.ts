@@ -1,3 +1,8 @@
+import {
+  assetsOf,
+  normalizeAssetHolders,
+  withCastHolders,
+} from "./adventure/adventure-staged-checks";
 import { asArray, asRecord } from "./llm-response-utils";
 import { seeded } from "./business-test-helpers";
 import { describe, expect, it } from "vitest";
@@ -4148,5 +4153,79 @@ describe("listed names that were given, not chosen (#6256)", () => {
     expect(checkCast(invented, SITUATION, []).hard).toEqual([
       "uses banned cliché names: Elara",
     ]);
+  });
+});
+
+describe("a person given as an item's place (#6259)", () => {
+  const at = (place: string, extra: Json = {}): Json => ({
+    ...SITUATION,
+    villain: "Oren Pell",
+    assets: [
+      {
+        ...(SITUATION.assets as Json[])[0],
+        place,
+        heldBy: place,
+        holderKind: "person",
+        ...extra,
+      },
+      (SITUATION.assets as Json[])[1]!,
+    ],
+  });
+  const ASK =
+    'assets[0] has a person, "Oren Pell", as its "place"; name the place where they are, and give the person in "heldBy"';
+
+  it.each([{}, { heldBy: "" }, { heldBy: "the Oren Pell" }])(
+    "asks once for the real place, then leaves the person holding it: %j",
+    async (extra) => {
+      const { stats, sent } = await run(
+        fakeModel({ 1: [at("Oren Pell", extra), at("Oren Pell", extra)] }),
+      );
+      expect(sent.filter((s) => s.stage === 1)).toHaveLength(2);
+      expect(lastOf(sent, 1).message).toContain(ASK);
+      const cast = lastOf(sent, 2).message;
+      expect(cast).not.toContain('"place": "Oren Pell"');
+      expect(cast).toMatch(/"heldBy": "(the )?Oren Pell"/);
+      expect(sent.filter((s) => s.stage === 2)).toHaveLength(1);
+      expect(stats).toMatchObject({
+        outcome: "staged",
+        repairedStages: ["situation"],
+      });
+    },
+  );
+
+  it("puts the item where the cast puts the person", () => {
+    const situation = normalizeAssetHolders(at("Oren Pell"));
+    const home = (CAST.npcs as Json[]).find((n) => n.name === "Oren Pell")!;
+    expect(home.operatesAt).toBeTruthy();
+    expect(assetsOf(withCastHolders(situation, CAST))[0]).toMatchObject({
+      place: home.operatesAt,
+      heldBy: "Oren Pell",
+    });
+  });
+
+  it("does the same for a key person", () => {
+    const situation = {
+      ...at("Mira Tallow"),
+      keyPeople: [{ name: "Mira Tallow", part: "persuade" }],
+    };
+    expect(assetsOf(situation)[0]).toMatchObject({
+      place: "",
+      heldBy: "Mira Tallow",
+    });
+  });
+
+  it("leaves a real place with a person's name in it alone", () => {
+    const situation = at("Oren Pell's office", { heldBy: "Oren Pell" });
+    expect(checkSituation(situation, OPTIONS, []).soft).toEqual([]);
+    expect(assetsOf(situation)[0]).toMatchObject({
+      place: "Oren Pell's office",
+      heldBy: "Oren Pell",
+    });
+  });
+
+  it("still rejects an item with no place at all", () => {
+    expect(
+      checkSituation(at("", { heldBy: "Oren Pell" }), OPTIONS, []).hard,
+    ).toEqual(['assets[0] needs a "name" and the "place" it is in right now']);
   });
 });

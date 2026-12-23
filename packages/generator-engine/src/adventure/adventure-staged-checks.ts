@@ -99,33 +99,63 @@ function assetHolder(asset: Json, places: ReadonlySet<string>): string {
     : holder;
 }
 
-const assetPlaceNames = (situation: Json): ReadonlySet<string> =>
+/** The villain and key people: a "place" with one of these names is a person (#6259). */
+const namedPeople = (situation: Json): ReadonlySet<string> =>
   new Set(
-    asArray(situation.assets).map((a) => normName(text(asRecord(a).place))),
+    [
+      text(situation.villain),
+      ...asArray(situation.keyPeople).map((p) => text(asRecord(p).name)),
+    ]
+      .map(normName)
+      .filter(Boolean),
   );
 
-export function assetsOf(situation: Json): AdventureAsset[] {
-  const places = assetPlaceNames(situation);
-  return asArray(situation.assets).map((a) => {
-    const r = asRecord(a);
-    return {
-      name: text(r.name),
-      status: text(r.status).toLowerCase(),
-      place: text(r.place),
-      // The party counts as a holder; it just needs no npcs entry.
-      heldBy: assetHolder(r, places),
-    };
+/**
+ * Where each asset is and who holds it. An asset "at" a named person is held by
+ * them, with no place of its own until the cast says where they are.
+ */
+function assetCustody(
+  situation: Json,
+): Pick<AdventureAsset, "place" | "heldBy">[] {
+  const people = namedPeople(situation);
+  const assets = asArray(situation.assets).map(asRecord);
+  const isPerson = (place: string) => people.has(normName(place));
+  const places = new Set(
+    assets
+      .map((a) => text(a.place))
+      .filter((place) => !isPerson(place))
+      .map(normName),
+  );
+  return assets.map((a) => {
+    const place = text(a.place);
+    // The party counts as a holder; it just needs no npcs entry.
+    const heldBy = assetHolder(a, places);
+    return isPerson(place)
+      ? { place: "", heldBy: heldBy || place }
+      : { place, heldBy };
   });
 }
 
-/** Return a prompt-safe copy of a situation, with holders who are nobody cleared. */
+export function assetsOf(situation: Json): AdventureAsset[] {
+  const custody = assetCustody(situation);
+  return asArray(situation.assets).map((a, i) => ({
+    name: text(asRecord(a).name),
+    status: text(asRecord(a).status).toLowerCase(),
+    ...custody[i]!,
+  }));
+}
+
+/**
+ * Return a prompt-safe copy of a situation, with holders who are nobody and
+ * places that are people cleared.
+ */
 export function normalizeAssetHolders(situation: Json): Json {
-  const places = assetPlaceNames(situation);
+  const custody = assetCustody(situation);
   return {
     ...situation,
-    assets: asArray(situation.assets).map((asset) => {
+    assets: asArray(situation.assets).map((asset, i) => {
       const { holderKind: _kind, ...record } = asRecord(asset);
-      return { ...record, heldBy: assetHolder(asRecord(asset), places) };
+      return { ...record, ...custody[i]! };
     }),
   };
 }
@@ -147,15 +177,25 @@ export const missingHolderProblems = (situation: Json, cast: Json): string[] =>
         `"${asset.name}" is held by "${asset.heldBy}", who needs their own npcs entry with that name`,
     );
 
-/** The situation with no holder for an asset whose holder the cast left out. */
+/**
+ * The situation with no holder for an asset whose holder the cast left out, and
+ * with an asset that has no place put where its holder is.
+ */
 export function withCastHolders(situation: Json, cast: Json): Json {
   const assets = assetsOf(situation);
+  const placeOf = (holder: string) =>
+    text(
+      findNamed(asArray(cast.npcs).map(asRecord), holder, (n) => text(n.name))
+        ?.operatesAt,
+    );
   return {
     ...situation,
     assets: asArray(situation.assets).map((asset, i) =>
       lacksHolder(assets[i]!, cast)
         ? { ...asRecord(asset), heldBy: "" }
-        : asset,
+        : assets[i]!.place
+          ? asset
+          : { ...asRecord(asset), place: placeOf(assets[i]!.heldBy) },
     ),
   };
 }
@@ -193,9 +233,14 @@ export function checkSituation(
 
   const assets = assetsOf(d);
   assets.forEach((a, i) => {
-    if (!a.name || !a.place) {
+    const place = text(asRecord(asArray(d.assets)[i]).place);
+    if (!a.name || !place) {
       hard.push(
         `assets[${i}] needs a "name" and the "place" it is in right now`,
+      );
+    } else if (!a.place) {
+      soft.push(
+        `assets[${i}] has a person, "${place}", as its "place"; name the place where they are, and give the person in "heldBy"`,
       );
     }
     if (a.status && !ASSET_STATUSES.includes(a.status)) {
