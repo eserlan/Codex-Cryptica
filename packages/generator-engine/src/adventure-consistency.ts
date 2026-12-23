@@ -325,6 +325,8 @@ const RULES: readonly Rule[] = [
     flagged.includes(fixes) ? null : `does not fix a failed check ("${fixes}")`,
   (r, ctx) =>
     currentText(r, ctx) === null ? "is not a revisable field" : null,
+  // A fix corrects what is written; filling an empty field adds new material.
+  (r, ctx) => (currentText(r, ctx) ? null : "has no text to correct"),
   ({ target }, { revisions }) =>
     revisions.some((r) => r.target === target)
       ? "is revised more than once"

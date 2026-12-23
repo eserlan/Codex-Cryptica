@@ -264,8 +264,9 @@ describe("readConsistencyReview", () => {
       "threats[0]",
       "outcomes[0]",
       "outcomes[1]",
-      "coldOpen",
-      "hiddenTruth",
+      "keyLocations[0].description",
+      "npcs[0].role",
+      "npcs[0].goal",
     ];
     const r = review(
       targets.map((target) => ({
@@ -332,19 +333,34 @@ describe("readConsistencyReview", () => {
   });
 
   it("lets a threat's escalation be corrected (#6267)", () => {
-    const r = review([
-      {
-        fixes: "timeline",
-        target: "threats[0].escalates",
-        text: "They return at noon.",
-      },
-    ]);
-    const next = applyConsistencyRevisions(PARTS, r.revisions);
+    const parts = structuredClone(PARTS);
+    (parts.consequences.threats as Record<string, unknown>[])[0]!.escalates =
+      "They return at dusk.";
+    const fix = {
+      fixes: "timeline",
+      target: "threats[0].escalates",
+      text: "They return at noon.",
+    };
+    const r = readConsistencyReview(
+      { checks: failing("timeline"), revisions: [fix] },
+      parts,
+      VOCAB,
+    );
+    const next = applyConsistencyRevisions(parts, r.revisions);
     expect((next.consequences.threats as unknown[])[0]).toMatchObject({
       text: "Thugs at dawn.",
       escalates: "They return at noon.",
     });
   });
+
+  it.each(["threats[0].escalates", "keyLocations[0].leverage", "coldOpen"])(
+    "does not fill in %s when it is empty (#6267)",
+    (target) => {
+      const r = review([{ fixes: "timeline", target, text: "New text." }]);
+      expect(r.revisions).toEqual([]);
+      expect(r.dropped[0]).toContain("has no text to correct");
+    },
+  );
 
   it.each([
     ["a first name", "The guild turns on Oren.", false],
