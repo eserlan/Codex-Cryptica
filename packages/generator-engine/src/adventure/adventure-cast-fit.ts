@@ -30,18 +30,27 @@ function freePlaceSlot(
   return slot;
 }
 
-/** Fixed place names no card carries, each with the slot that should take it. */
+/**
+ * Fixed place names no card carries, each with a slot of its own to take it:
+ * the one its moved name left free, else any card that is not a fixed place.
+ */
 function leftOutPlaces(
   cast: Json,
   fixed: ReadonlyMap<string, string>,
 ): Map<string, string> {
   const given = namesBySlot(cast.keyLocations);
   const names = asArray(cast.keyLocations).map((e) => text(asRecord(e).name));
-  return new Map(
-    [...fixed]
-      .filter(([, name]) => !names.some((n) => sameName(n, name)))
-      .map(([id, name]) => [freePlaceSlot(id, given, fixed), name]),
-  );
+  const spare = [...given]
+    .filter(([, n]) => ![...fixed.values()].some((name) => sameName(n, name)))
+    .map(([slot]) => slot);
+  const placed = new Map<string, string>();
+  for (const [id, name] of fixed) {
+    if (names.some((n) => sameName(n, name))) continue;
+    const own = freePlaceSlot(id, given, fixed);
+    const slot = placed.has(own) ? spare.find((s) => !placed.has(s)) : own;
+    if (slot) placed.set(slot, name);
+  }
+  return placed;
 }
 
 /**

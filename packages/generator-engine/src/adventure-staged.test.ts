@@ -4092,3 +4092,61 @@ describe("traitors and skipped places (#6247)", () => {
     expect(JSON.stringify(result)).toContain("the crowd gathers");
   });
 });
+
+describe("listed names that were given, not chosen (#6256)", () => {
+  /** Every reply with Oren Pell, the situation's villain, called Silas Pell. */
+  const renamed = (reply: Json) =>
+    JSON.parse(
+      JSON.stringify(reply).replaceAll("Oren Pell", "Silas Pell"),
+    ) as Json;
+  const LISTED = {
+    1: { ...renamed(SITUATION), villain: "Silas Pell" },
+    2: renamed(CAST),
+    3: renamed(CONSEQUENCES),
+  };
+  const RENAME = "uses banned cliché names: Silas; give each a new name";
+
+  it("keeps a listed name the user wrote, without a retry", async () => {
+    const { stats, result } = await run(
+      fakeModel({ 1: [LISTED[1]], 2: [LISTED[2]], 3: [LISTED[3]] }),
+      { ...OPTIONS, campaignContext: "Silas Pell runs the assay office." },
+    );
+    expect(stats).toMatchObject({ outcome: "staged", repairedStages: [] });
+    expect(result!.output.content).toContain("Silas Pell");
+    expect(stats!.remainingIssues.join(" ")).not.toContain("Silas");
+  });
+
+  it("asks the situation once to rename its own pick, and lives with it", async () => {
+    const { stats, sent } = await run(
+      fakeModel({
+        1: [LISTED[1], LISTED[1]],
+        2: [LISTED[2]],
+        3: [LISTED[3]],
+      }),
+    );
+    expect(sent.filter((s) => s.stage === 1)).toHaveLength(2);
+    expect(lastOf(sent, 1).message).toContain(RENAME);
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(1);
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["situation"],
+    });
+  });
+
+  it("treats a name already used this session the same way", () => {
+    const situation = { ...SITUATION, villain: "Oren Pell" };
+    expect(checkSituation(situation, OPTIONS, ["Oren Pell"]).soft).toEqual([
+      "reuses names already used elsewhere in this session: Oren Pell; give each a new name everywhere it appears",
+    ]);
+    expect(checkCast(CAST, situation, ["Oren Pell"]).hard).toEqual([]);
+  });
+
+  it("still rejects a listed name the cast stage invents", () => {
+    const invented = JSON.parse(
+      JSON.stringify(CAST).replaceAll("Mira Tallow", "Elara Tallow"),
+    ) as Json;
+    expect(checkCast(invented, SITUATION, []).hard).toEqual([
+      "uses banned cliché names: Elara",
+    ]);
+  });
+});

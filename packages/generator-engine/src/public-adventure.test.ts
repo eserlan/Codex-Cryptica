@@ -597,6 +597,53 @@ describe("parseAdventureResponseDetailed", () => {
     ).toContain("keyLocations");
   });
 
+  it("uses a one-pass reply with a listed name only when the user wrote it (#6256)", () => {
+    const reply = JSON.stringify({
+      title: "The Red River Toll",
+      summary: "A ferry changes hands.",
+      throughline: "One man holds the crossing until the title is found.",
+      initialSituation: "The ferry is held.",
+      primaryObjective: "Find the title.",
+      keyLocations: [{ name: "Ferry Landing", description: "Wet planks." }],
+      npcs: [{ name: "Silas Crowe", role: "Ferryman", goal: "Keep the ferry" }],
+      threats: ["Hired guns"],
+      discoveries: ["A torn page"],
+      complications: ["High water"],
+      rewards: ["Free passage"],
+      outcomes: ["The ferry runs free"],
+      hooks: ["A settler asks for help"],
+      escalationBeats: [1, 2, 3].map((n) => ({
+        phase: `Act ${"I".repeat(n)}`,
+        trigger: "The river rises",
+        consequence: "The toll doubles",
+      })),
+      climaxSetPieces: [
+        {
+          title: "Midstream",
+          location: "Ferry Landing",
+          situation: "It drifts",
+        },
+      ],
+    });
+    // The live route passes the resolved options, and then a listed name is fatal.
+    const read = (seed?: string) => {
+      const options = { seed };
+      const { resolved } = buildAdventurePrompt(options);
+      return parseAdventureResponseDetailed(
+        reply,
+        options,
+        undefined,
+        resolved,
+      );
+    };
+    const invented = read();
+    expect(invented.rejected).toBe(true);
+    expect(invented.problems).toContain("uses banned cliché names: Silas");
+    const given = read("Silas Crowe has seized the ferry.");
+    expect(given.rejected).toBe(false);
+    expect(given.problems.join(" ")).not.toContain("banned");
+  });
+
   it("reports banned cliché names in problems", () => {
     const withBanned = JSON.stringify({
       title: "The Ancient Evil Rises",

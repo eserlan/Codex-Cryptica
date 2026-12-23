@@ -138,6 +138,29 @@ describe("withFixedPlaces (#6254)", () => {
     expect(withFixedPlaces(cast, fixed)).toEqual(cast);
   });
 
+  it("gives two left-out places a slot each when both lead to the same one", () => {
+    const fixed = new Map([
+      ["n1", "Undercroft"],
+      ["n2", "Outer Gate"],
+      ["n3", "Bell Tower"],
+    ]);
+    const cast = {
+      keyLocations: [
+        card("n1", "Bell Tower"),
+        card("n2", "Bell Tower Annex"),
+        card("n3", "Silt Refectory"),
+        card("n4", "Reed Causeway"),
+      ],
+    };
+    expect(bySlot(withFixedPlaces(cast, fixed))).toEqual({
+      n1: "Bell Tower",
+      n2: "Bell Tower Annex",
+      n3: "Undercroft",
+      n4: "Outer Gate",
+    });
+    expect(leftOutPlaceProblems(cast, fixed)).toHaveLength(2);
+  });
+
   it("ends when a name sits on two slots", () => {
     const fixed = new Map([
       ["n1", "Undercroft"],

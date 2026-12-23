@@ -1063,6 +1063,7 @@ function collectNameProblems(
   rawLocations: unknown[],
   rawNpcs: unknown[],
   options: AdventureGeneratorOptions,
+  fixedNames: readonly string[],
 ): string[] {
   const nameOf = (entry: unknown) =>
     entry && typeof entry === "object"
@@ -1080,6 +1081,7 @@ function collectNameProblems(
       options.avoidNames ?? [],
       userSuppliedText(options),
     ),
+    [userSuppliedText(options), ...fixedNames],
   );
 }
 
@@ -1227,6 +1229,7 @@ function collectResponseProblems(
   rawLocations: unknown[],
   rawNpcs: unknown[],
   options: AdventureGeneratorOptions,
+  fixedNames: readonly string[],
 ): string[] {
   const omitted = REQUIRED_PARSED_FIELDS.filter((k) =>
     PARSED_LIST_FIELDS.has(k)
@@ -1237,7 +1240,7 @@ function collectResponseProblems(
     ...(omitted.length > 0
       ? [`missing required fields: ${omitted.join(", ")}`]
       : []),
-    ...collectNameProblems(title, rawLocations, rawNpcs, options),
+    ...collectNameProblems(title, rawLocations, rawNpcs, options, fixedNames),
     ...collectPartyNpcProblems(parsed.npcs),
     ...seedFidelityProblems(
       options.seed,
@@ -1521,6 +1524,7 @@ function parseAdventureResponseCore(
   foundation?: ResolvedAdventure,
   prebuiltGraph?: AdventureScenarioGraph,
   skeleton?: Skeleton,
+  fixedNames: readonly string[] = [],
 ): AdventureParseResult {
   let parsed: Record<string, unknown>;
   try {
@@ -1554,7 +1558,14 @@ function parseAdventureResponseCore(
     : null;
   const rawLocations = fixed?.locations ?? cappedLocations;
   const problems = [
-    ...collectResponseProblems(parsed, title, rawLocations, rawNpcs, options),
+    ...collectResponseProblems(
+      parsed,
+      title,
+      rawLocations,
+      rawNpcs,
+      options,
+      fixedNames,
+    ),
     ...structureProblems,
     ...(fixed?.problems ?? []),
   ];
@@ -1621,6 +1632,8 @@ export function parseAdventureResponseWithGraph(
   rng: Rng,
   foundation: ResolvedAdventure | undefined,
   prebuiltGraph: AdventureScenarioGraph,
+  /** Names an earlier stage fixed, so not reported as listed or reused (#6256). */
+  fixedNames: readonly string[] = [],
 ): AdventureParseResult {
   return parseAdventureResponseCore(
     rawText,
@@ -1628,6 +1641,8 @@ export function parseAdventureResponseWithGraph(
     rng,
     foundation,
     prebuiltGraph,
+    undefined,
+    fixedNames,
   );
 }
 

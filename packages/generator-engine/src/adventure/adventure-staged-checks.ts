@@ -14,6 +14,7 @@ import {
 import {
   type AdventureGeneratorOptions,
   seedFidelityProblems,
+  userSuppliedText,
 } from "../public-adventure";
 import type { DraftCheck } from "../staged-runtime";
 import {
@@ -159,6 +160,14 @@ export function withCastHolders(situation: Json, cast: Json): Json {
   };
 }
 
+/** Names a situation fixes for the later stages: its people, holders and places. */
+export const fixedNames = (situation: Json): string[] =>
+  [
+    text(situation.villain),
+    ...asArray(situation.keyPeople).map((p) => text(asRecord(p).name)),
+    ...assetsOf(situation).flatMap((a) => [a.place, a.heldBy]),
+  ].filter(Boolean);
+
 /** Stage 1: the situation contract (scale-aware asset limits & craft prompts). */
 export function checkSituation(
   d: Json,
@@ -211,7 +220,14 @@ export function checkSituation(
       `objective assets have more than ${scaleProfile.maxAssetHolders} holders; use at most ${scaleProfile.maxAssetHolders}`,
     );
   }
-  hard.push(...nameProblems([text(d.title)], avoid));
+  const given = [userSuppliedText(options)];
+  hard.push(...nameProblems([text(d.title)], avoid, given));
+  // Soft: the cast stage takes these names as they are, so they never dead-end.
+  soft.push(
+    ...nameProblems(fixedNames(d), avoid, given).map(
+      (p) => `${p}; give each a new name everywhere it appears`,
+    ),
+  );
   hard.push(
     ...seedFidelityProblems(
       options.seed,
@@ -419,6 +435,7 @@ export function checkCast(
   avoid: string[],
   scaleProfile: AdventureScaleProfile = resolveAdventureScaleProfile(),
   prepMode: AdventurePrepMode = "full",
+  userText = "",
 ): DraftCheck {
   const hard: string[] = [];
   const soft: string[] = [];
@@ -514,7 +531,7 @@ export function checkCast(
   );
   hard.push(...horizonCheck.hard);
   soft.push(...horizonCheck.soft);
-  hard.push(...nameProblems(all, avoid));
+  hard.push(...nameProblems(all, avoid, [userText, ...fixedNames(situation)]));
   return { hard, soft };
 }
 

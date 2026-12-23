@@ -8,19 +8,25 @@ export const trimmedText = (v: unknown): string => asString(v).trim();
 export const trimmedTexts = (v: unknown): string[] =>
   asArray(v).map(trimmedText).filter(Boolean);
 
-/** Shared cliché and session-reuse name check for Adventure modules. */
+/**
+ * Shared cliché and session-reuse name check for Adventure modules. A listed
+ * name that appears in `given` (the user's own text, or names an earlier stage
+ * fixed) was not this draft's choice, so it is not reported (#6256).
+ */
 export function collectBannedOrReusedNameProblems(
   names: readonly string[],
   avoid: readonly string[],
+  given: readonly string[] = [],
 ): string[] {
   const problems: string[] = [];
   const nameList = [...names];
-  const banned = bannedNamesIn(nameList);
+  const allowed = new Set(bannedNamesIn([...given], [...avoid]));
+  const banned = bannedNamesIn(nameList).filter((n) => !allowed.has(n));
   if (banned.length > 0) {
     problems.push(`uses banned cliché names: ${banned.join(", ")}`);
   }
   const reused = bannedNamesIn(nameList, [...avoid]).filter(
-    (n) => !banned.includes(n),
+    (n) => !banned.includes(n) && !allowed.has(n),
   );
   if (reused.length > 0) {
     problems.push(
