@@ -107,11 +107,11 @@ export function simulateClock(
 function startSteps(advances: string): string[] {
   const start = START_TICK.exec(advances);
   const word = start ? (start[1] ?? start[2]).toLowerCase() : "";
-  const already = start ? (ORDINALS[word] ?? Number(word)) - 1 : 0;
+  const tick = start ? (ORDINALS[word] ?? Number(word)) : 0;
+  // Starting on the first tick is where every clock starts.
+  const already = tick > 1 ? tick : 0;
   return [
-    ...Array<string>(Math.max(0, already)).fill(
-      "already ticked when play begins",
-    ),
+    ...Array<string>(already).fill("already ticked when play begins"),
     ...(AT_START.test(advances) ? ["the start of the adventure"] : []),
   ];
 }

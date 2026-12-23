@@ -230,7 +230,8 @@ export function castNameEntries(
   });
 }
 
-function parsePersonName(input: unknown): ParsedPersonName | null {
+/** A name split into given name and surname, without titles; null for a group. */
+export function parsePersonName(input: unknown): ParsedPersonName | null {
   let raw: string;
   if (typeof input === "string") {
     raw = input;

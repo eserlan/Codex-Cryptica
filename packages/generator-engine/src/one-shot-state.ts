@@ -125,7 +125,10 @@ export function scheduleSentence(clock: OneShotClock): string {
     .join(" ");
 }
 
-/** Counts the scheduled advances before and during the finale. */
+/**
+ * Counts the ticks used before and during the finale. A clock that "starts on
+ * tick 2" has reached tick 2 when play begins, so both of those are used.
+ */
 export function scheduledAdvances(
   scenes: OneShotScene[],
   clock: OneShotClock,
@@ -133,7 +136,7 @@ export function scheduledAdvances(
   const schedule = clock.schedule ?? [];
   const sceneEnds = scenes.filter((s) => s.essential && s.kind !== "climax");
   const before: string[] = [
-    ...Array<string>(Math.max(0, (clock.startsAt ?? 1) - 1)).fill(
+    ...Array<string>(clock.startsAt ?? 0).fill(
       "already ticked when play begins",
     ),
   ];

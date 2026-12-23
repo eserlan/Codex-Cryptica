@@ -38,6 +38,32 @@ function change(prev: OneShotWhereabout, next: OneShotWhereabout): string {
     : `goes from ${prev.state} to ${next.state}`;
 }
 
+/** Words that say something or someone was moved or came along. */
+const MOVES =
+  /\b(?:mov(?:e|es|ed|ing)|carr(?:y|ies|ied|ying)|br(?:ing|ings|inging|ought)|tak(?:e|es|en|ing)|took|remov\w+|haul\w*|drag\w*|lower(?:s|ed)|rais(?:es|ed)|lift\w*|f[ae]ll(?:s|en)?|s[aiu]nk(?:s|en)?|drift\w*|roll(?:s|ed)|sen(?:d|ds|t)|deliver\w*|st(?:eal|eals|ole|olen)|seiz\w+|fetch\w*|return\w*|arriv\w+|com(?:e|es|ing)|came|hand(?:s|ed)|g[ai]ve[sn]?|le(?:ave|aves|aving|ft)|transfer\w*|follow\w*|travel\w*|sail\w*|shift\w*|drop\w*|summon\w*|reloca\w+|transport\w*|plac(?:es|ed)|put(?:s)?|hides?|hid|slip\w*|walk\w*|r[au]ns?|rush\w*|hurr\w+|join\w*|accompan\w+|escort\w*|lead(?:s|ing)?|led|guid(?:es|ed)|visit\w*|meets?|met|enter\w*|appear\w*|emerg\w+|climb\w*|r[io]de(?:s)?|flee(?:s|ing)?|fled|escap\w+|reach\w*|go(?:es|ing|ne)?|went|driv\w+|drove|gather\w*|call(?:s|ed) (?:in|here|over)|lur\w+|invit\w+)\b/i;
+/** Taking part from somewhere else. */
+const FROM_AFAR =
+  /\b(?:watch\w*|sp(?:eak|eaks|oke)|shout\w*|call\w*|messag\w+|letters?|word|radio\w*|broadcast\w*|listen\w*|hear[sd]?|signal\w*|direct\w*|testif\w+|visible|seen|sees|voice|remotely|screen|link|comms?|phones?)\b/i;
+/** The place itself depends on what the party did. */
+const DEPENDS = /\b(?:if|unless|otherwise|or)\b/i;
+/** Carried by someone, so it goes where they go. */
+const CARRIED =
+  /\b(?:party|crew|characters|heroes|riders|belt|hands|pocket|possession)\b|^(?:with|carried)\b/i;
+
+/** An object at another place whose "how" describes it but never moves it. */
+function unexplainedMove(prev: OneShotWhereabout, next: OneShotWhereabout) {
+  if (next.kind !== "object" || !prev.where || !next.where) return false;
+  return (
+    norm(prev.where) !== norm(next.where) &&
+    textOverlap(prev.where, next.where) < SAME_PLACE &&
+    ![prev.where, next.where].some((w) => DEPENDS.test(w) || CARRIED.test(w)) &&
+    !MOVES.test(next.how ?? "")
+  );
+}
+
+/** Two wordings of one place share at least this much. */
+const SAME_PLACE = 0.25;
+
 type Gap = (who: string, message: string) => OneShotGap;
 
 type RouteState = Map<string, OneShotWhereabout>;
@@ -107,7 +133,7 @@ function unexplainedChanges(
   const gaps: OneShotGap[] = [];
   for (const w of scene.whereabouts ?? []) {
     const prev = current.get(w.who);
-    if (prev && needsReason(prev, w) && !w.how) {
+    if (prev && needsReason(prev, w) && (!w.how || unexplainedMove(prev, w))) {
       gaps.push(
         gap(
           w.who,
@@ -143,7 +169,16 @@ function stillHeld(
 /** "With the party" is wherever the scene is. */
 const WITH_PARTY = /\b(?:party|crew|characters|heroes)\b/i;
 
-/** Someone who takes part in a scene but is listed at another place, with no reason given. */
+/** The entry says what brings them in, or how they take part from where they are. */
+const takesPart = ({ how, where }: OneShotWhereabout) =>
+  !!how &&
+  // "Returned there" is a move to the listed place, not to this scene.
+  (MOVES.test(how.replace(/\b\w+ (?:back )?there\b/gi, "")) ||
+    FROM_AFAR.test(how) ||
+    DEPENDS.test(where ?? "") ||
+    /\b(?:if|unless|otherwise)\b/i.test(how));
+
+/** Someone who takes part in a scene but is listed at another place, with nothing to say how. */
 export const checkPresence: GapCheck = (adventure) => {
   const names = new Map(adventure.npcs.map((n) => [n.id, n.name]));
   return adventure.scenes.flatMap((scene) =>
@@ -153,7 +188,7 @@ export const checkPresence: GapCheck = (adventure) => {
           scene.npcIds.includes(w.who) &&
           names.has(w.who) &&
           !isConfined(w.state) &&
-          !w.how &&
+          !takesPart(w) &&
           !!w.where &&
           !!scene.location &&
           !WITH_PARTY.test(w.where) &&
@@ -163,7 +198,7 @@ export const checkPresence: GapCheck = (adventure) => {
       .map((w) => ({
         area: "npc" as const,
         id: w.who,
-        message: `${names.get(w.who)} takes part in "${scene.title}" but is listed at ${w.where}. Correct where they are, or say in "how" what brings them in.`,
+        message: `${names.get(w.who)} takes part in "${scene.title}" but is listed at ${w.where}. Correct where they are, or say in "how" what brings them in or how they take part from there.`,
       })),
   );
 };
@@ -308,6 +343,16 @@ export const checkMystery: GapCheck = (adventure) => {
       ? [
           gap(
             `Nothing in the clues overturns the obvious theory, "${obvious.name}". Make at least one clue rule it out or change it.`,
+          ),
+        ]
+      : []),
+    ...(obvious &&
+    !obvious.isTrue &&
+    !backing(obvious.id) &&
+    clues.some((c) => c.contradicts?.includes(obvious.id))
+      ? [
+          gap(
+            `No clue points to the obvious theory, "${obvious.name}", so players have no reason to believe it. Make at least one clue support it.`,
           ),
         ]
       : []),

@@ -87,6 +87,14 @@ function openingBlock(adventure: OneShotAdventure, scene: OneShotScene) {
     .join("\n\n");
 }
 
+/** Short phrases share a line; full sentences keep their own full stops, one per line. */
+function approachesBlock(approaches: string[]): string {
+  if (!approaches.length) return "";
+  return approaches.some((a) => /[.!?;]["”’']?\s*$/.test(a))
+    ? `**Approaches**\n${bullets(approaches)}`
+    : `**Approaches:** ${approaches.join("; ")}.`;
+}
+
 function sceneBlock(
   adventure: OneShotAdventure,
   scene: OneShotScene,
@@ -104,9 +112,7 @@ function sceneBlock(
     `_${scene.location} · ${names(adventure, scene.npcIds)}_`,
     scene.situation,
     scene.kind === "opening" ? openingBlock(adventure, scene) : "",
-    scene.approaches.length
-      ? `**Approaches:** ${scene.approaches.join("; ")}.`
-      : "",
+    approachesBlock(scene.approaches),
     clues.length ? `**Clues**\n${bullets(clues)}` : "",
     `**Challenge (${scene.challenge.type}):** ${scene.challenge.description}`,
     turnBlock(adventure, scene),
