@@ -35,6 +35,7 @@ import {
   consequencesMessage,
 } from "./adventure/adventure-staged-prompts";
 import {
+  ALLY_FIRST_RULE,
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
   MIDPOINT_NOT_YET_RULE,
@@ -45,6 +46,7 @@ import {
   VILLAIN_OPPOSITION_RULE,
   MIDPOINT_REASON_RULE,
   SKIPPED_PLACE_RULE,
+  TURNCOAT_PRICE_RULE,
   WHY_NOW_RULE,
 } from "./adventure/adventure-writing-rules";
 import { selectAdventureForPlay } from "./adventure-play-selection";
@@ -3947,5 +3949,61 @@ describe("plot rules reach the stage that writes the text (#6243)", () => {
     const { sent } = await run();
     const npcs = lastOf(sent, 2).message.split('"npcs": [')[1]!;
     expect(npcs).toContain('"slot": "the person id (p1, p2, ...)');
+  });
+});
+
+describe("traitors and skipped places (#6247)", () => {
+  it("tells stage 1 who can be an ally and what a turncoat is paid", async () => {
+    const { sent } = await run();
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(ALLY_FIRST_RULE);
+    expect(situation).toContain(TURNCOAT_PRICE_RULE);
+  });
+
+  it("names the place the party can go around, and asks once more when a beat there ignores it", async () => {
+    const beat = (consequence: string) => ({
+      ...CONSEQUENCES,
+      escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) =>
+        i === 1
+          ? {
+              ...b,
+              trigger: "At Ferry Causeway, the crowd gathers.",
+              consequence,
+            }
+          : b,
+      ),
+    });
+    const { sent, stats, result } = await run(
+      fakeModel({
+        3: [
+          beat("They bar the road."),
+          beat("They bar the road. If they never go there, the mill burns."),
+        ],
+      }),
+    );
+    const asked = sent.filter((m) => m.message.includes("STAGE 3 OF 3"));
+    expect(asked[0]!.message).toContain(
+      'go around each of these places on the way to the climax: "Ferry Causeway"',
+    );
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.message).toContain(
+      'escalationBeats[1] is set at "Ferry Causeway"',
+    );
+    expect(stats?.repairedStages).toContain("consequences");
+    expect(JSON.stringify(result)).toContain("the mill burns");
+  });
+
+  it("keeps the draft when the second reply ignores it too", async () => {
+    const stubborn = {
+      ...CONSEQUENCES,
+      escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) =>
+        i === 1
+          ? { ...b, trigger: "At Ferry Causeway, the crowd gathers." }
+          : b,
+      ),
+    };
+    const { result } = await run(fakeModel({ 3: [stubborn, stubborn] }));
+    expect(result).not.toBeNull();
+    expect(JSON.stringify(result)).toContain("the crowd gathers");
   });
 });
