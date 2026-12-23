@@ -22,9 +22,19 @@ export interface Delivery {
 const MAX_CHARS = 80;
 const PLACEHOLDER = /^(?:none|n\/a|null|unknown)$/i;
 
-/** The objective has the party get hold of it first, not only carry it. */
 const TAKES =
   /\b(?:steal|take|seize|snatch|reclaim|capture|secure|obtain|find|locate|rescue|recover|retrieve|free)\b/i;
+/** From here on the party already carries it, or is stopping someone else. */
+const CARRIES =
+  /\b(?:deliver|bring|carry|return|escort|prevent|stop|keep|protect|defend|guard)\b/i;
+
+/**
+ * Whether the objective starts with the party getting hold of the thing. A
+ * later verb is about something else: "Deliver the charter and secure the
+ * Queen's consent", "Stop the raiders before they take the key".
+ */
+const partyTakes = (objective: string): boolean =>
+  TAKES.test(objective.split(CARRIES)[0]!);
 
 const usable = (value: unknown): string => {
   const s = text(value);
@@ -42,7 +52,7 @@ export function deliveryOf(
   const raw = asRecord(situation.delivery);
   const what = usable(raw.what);
   const to = usable(raw.to);
-  if (!what || !to || !TAKES.test(text(situation.primaryObjective)))
+  if (!what || !to || !partyTakes(text(situation.primaryObjective)))
     return undefined;
   const people = [
     situation.villain,

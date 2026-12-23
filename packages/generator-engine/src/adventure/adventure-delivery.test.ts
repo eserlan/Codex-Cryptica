@@ -68,6 +68,20 @@ describe("deliveryOf", () => {
       { primaryObjective: "Deliver the hearth-key to the Drowned Eaves." },
     ],
     [
+      "the party carries it and must secure something else",
+      {
+        primaryObjective:
+          "Deliver the hearth-key to the Drowned Eaves and secure the spirits' consent.",
+      },
+    ],
+    [
+      "someone else would take it",
+      {
+        primaryObjective:
+          "Stop the raiders before they take the hearth-key to the Drowned Eaves.",
+      },
+    ],
+    [
       "the party holds it",
       {
         assets: [
