@@ -33,7 +33,7 @@ import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
 import {
   CLOCK_FIT,
   balanceRoutes,
-  missesClock,
+  clockRoom,
 } from "./adventure-skeleton-quality";
 import { NO_TRAVEL_TIMES_RULE } from "./adventure-writing-rules";
 
@@ -50,7 +50,8 @@ export interface PlanClock {
  * Put a plan on the situation's own clock (#6147): scale the travel costs so
  * the shortest route takes about {@link CLOCK_FIT.target} of it, in half-unit
  * steps first and falling back to quarter-unit steps for tight (e.g. one-unit)
- * deadlines (#6174), or where only those leave time to call at every place.
+ * deadlines (#6174), or where only those leave time to call at every place and
+ * for one long delay (#6271). Where nothing leaves that room, the best fit wins.
  * Returns undefined when no step size passes validation, so
  * the caller keeps the code-built clock and records `clockNotFitted`.
  */
@@ -64,25 +65,28 @@ export function fitPlanToClock(
   const route = shortestRouteCost(s);
   if (!route) return undefined;
   const factor = (clock.length * CLOCK_FIT.target) / route;
-  let tight: Skeleton | undefined;
-  for (const step of CLOCK_STEP_SIZES) {
-    const scaled: Skeleton = {
-      ...s,
-      clock: { ...s.clock, ...clock },
-      links: s.links.map((l) => ({
-        ...l,
-        cost: Math.max(
-          step,
-          Math.round(((l.cost ?? 1) * factor) / step) * step,
-        ),
-      })),
-    };
-    const fitted = balanceRoutes(scaled, step);
-    if (validateSkeleton(fitted, profile).length > 0) continue;
-    if (!missesClock(fitted)) return fitted;
-    tight ??= fitted;
+  let best: { fitted: Skeleton; room: number } | undefined;
+  for (const leaveRoom of [true, false]) {
+    for (const step of CLOCK_STEP_SIZES) {
+      const scaled: Skeleton = {
+        ...s,
+        clock: { ...s.clock, ...clock },
+        links: s.links.map((l) => ({
+          ...l,
+          cost: Math.max(
+            step,
+            Math.round(((l.cost ?? 1) * factor) / step) * step,
+          ),
+        })),
+      };
+      const fitted = balanceRoutes(scaled, step, leaveRoom);
+      if (validateSkeleton(fitted, profile).length > 0) continue;
+      const room = clockRoom(fitted);
+      if (room === 2) return fitted;
+      if (!best || room > best.room) best = { fitted, room };
+    }
   }
-  return tight;
+  return best?.fitted;
 }
 
 /** Bounds on a deadline the reply states: a year of days, a short unit word. */

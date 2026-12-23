@@ -113,18 +113,42 @@ function routesToFit(s: Skeleton): QuickestPath[] {
   );
 }
 
-/** Whether some route the party must have time for takes longer than the clock. */
-export const missesClock = (s: Skeleton): boolean =>
-  routesToFit(s).some((r) => r.cost > s.clock.length);
+/** The time a long delay spends, given what the fastest route leaves to spare. */
+export function longDelay(slack: number): number {
+  const step = slack < 1 ? 0.25 : 0.5;
+  return Math.max(step, Math.round(slack / 4 / step) * step);
+}
 
-/** Shorten one link of a route that overruns, without making a new quickest route. */
+/**
+ * The time a route may take and still leave room for one long delay (#6271).
+ * A route that uses the whole clock reaches the climax as time runs out.
+ */
+function timeForRoute(s: Skeleton): number {
+  const slack = s.clock.length - (shortestRouteCost(s) ?? 0);
+  return s.clock.length - (slack > 0 ? longDelay(slack) : 0);
+}
+
+const routesFitIn = (s: Skeleton, time: number): boolean =>
+  routesToFit(s).every((r) => r.cost <= time);
+
+/**
+ * How well the routes a party must have time for fit the clock: 2 with room
+ * for a long delay, 1 with none to spare, 0 when one takes longer.
+ */
+export function clockRoom(s: Skeleton): 0 | 1 | 2 {
+  if (routesFitIn(s, timeForRoute(s))) return 2;
+  return routesFitIn(s, s.clock.length) ? 1 : 0;
+}
+
+/** Shorten one link of a route that takes longer than `time`, without making a new quickest route. */
 function shortenOverrun(
   s: Skeleton,
   direct: number,
   step: number,
+  time: number,
 ): Skeleton | undefined {
   for (const route of routesToFit(s)) {
-    const over = route.cost - s.clock.length;
+    const over = route.cost - time;
     if (over <= 0) continue;
     const longest = [...route.links].sort((a, b) => b.cost! - a.cost!);
     for (const link of longest) {
@@ -143,10 +167,14 @@ function shortenOverrun(
 /**
  * Travel costs that keep the plan's promises: every long way round is slower
  * than the quickest route without one, and the party has time to call at any
- * place where the clock allows it. The quickest route keeps its cost, and so
+ * place, with one long delay, where the clock allows it. The quickest route keeps its cost, and so
  * does the clock's fit.
  */
-export function balanceRoutes(s: Skeleton, step = 1): Skeleton {
+export function balanceRoutes(
+  s: Skeleton,
+  step = 1,
+  leaveRoom = true,
+): Skeleton {
   const direct = directCost(s);
   if (direct === undefined) return s;
   let out = s;
@@ -154,7 +182,14 @@ export function balanceRoutes(s: Skeleton, step = 1): Skeleton {
     const short = direct - costThrough(out, link) + step;
     out = withCost(out, link, link.cost! + short);
   }
-  for (let next; (next = shortenOverrun(out, direct, step));) out = next;
+  // The clock itself first, so asking for room never costs a route its fit.
+  const { length } = s.clock;
+  const limits = leaveRoom ? [length, timeForRoute(out)] : [length];
+  for (const time of limits) {
+    for (let next; (next = shortenOverrun(out, direct, step, time));) {
+      out = next;
+    }
+  }
   return out;
 }
 

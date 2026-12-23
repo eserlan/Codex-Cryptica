@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
 import type { AdventurePlan } from "./adventure-plan";
-import { validateSkeleton } from "./adventure-skeleton";
+import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
 import {
   locationNodes,
   quickestPath,
   shortestRouteCost,
 } from "./adventure-skeleton-graph";
+import { longDelay } from "./adventure-skeleton-quality";
 import { placeStoryPeople } from "./adventure-plan-cast";
 import { travelCostLabel } from "./adventure-scenario-graph";
 import {
@@ -556,6 +557,55 @@ describe("fitPlanToClock", () => {
         }
       }
     }
+  });
+
+  /** Longest trip that calls at one place on the way to the climax. */
+  const longestCall = (s: Skeleton) => {
+    const entry = s.nodes[0]!.id;
+    return Math.max(
+      ...locationNodes(s)
+        .filter((n) => n.id !== entry && n.id !== s.climax.at)
+        .map(
+          (n) =>
+            (quickestPath(s, entry, n.id)?.cost ?? 0) +
+            (quickestPath(s, n.id, s.climax.at)?.cost ?? 0),
+        ),
+    );
+  };
+
+  it.each([7, 24])(
+    "leaves room for a long delay on the way through every place, on a clock of %i (#6271)",
+    (length) => {
+      for (const profile of [ONE_SHOT, CAMPAIGN]) {
+        for (let seed = 1; seed <= 30; seed++) {
+          for (const p of buildFillCandidates(profile, seeded(seed), 0)) {
+            const s = fitPlanToClock(
+              p.skeleton,
+              { length, unit: "hours" },
+              profile,
+            )!;
+            const delay = longDelay(length - shortestRouteCost(s)!);
+            expect(longestCall(s) + delay).toBeLessThanOrEqual(length);
+          }
+        }
+      }
+    },
+  );
+
+  it("still fits every place exactly when a tight clock has no room to give (#6271)", () => {
+    let exact = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      for (const p of buildFillCandidates(ONE_SHOT, seeded(seed), 0)) {
+        const s = fitPlanToClock(
+          p.skeleton,
+          { length: 1, unit: "hours" },
+          ONE_SHOT,
+        )!;
+        expect(longestCall(s)).toBeLessThanOrEqual(1);
+        if (longestCall(s) === 1) exact++;
+      }
+    }
+    expect(exact).toBeGreaterThan(0);
   });
 
   it("refuses a clock too short even for quarter-unit steps", () => {
