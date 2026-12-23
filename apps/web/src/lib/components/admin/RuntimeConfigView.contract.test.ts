@@ -2,7 +2,13 @@
  * Cross-layer contract: the Flags tab drives the real worker admin router
  * through `RuntimeConfigService`, backed by an in-memory KV and R2 bucket.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import RuntimeConfigView from "./RuntimeConfigView.svelte";
 import { RuntimeConfigService } from "#lib/services/admin/runtime-config.js";
@@ -170,5 +176,156 @@ describe("runtime flags and variables tab", () => {
 
   it("gives shared flags the same default in the worker and the web app", () => {
     expect(WORKER_FLAG_DEFAULTS).toMatchObject(DEFAULT_FEATURE_FLAGS);
+  });
+
+  it("adds trimmed names in Staging without affecting Production, removes names, and resets", async () => {
+    const { stored } = setup();
+    const row = await screen.findByTestId("config-row-extraAvoidedNames");
+    const input = within(row).getByLabelText(
+      "extraAvoidedNames in Staging",
+    ) as HTMLInputElement;
+    const addButton = within(row).getByRole("button", {
+      name: "Add name to extraAvoidedNames in Staging",
+    });
+
+    await fireEvent.input(input, { target: { value: "  Bram  " } });
+    await fireEvent.click(addButton);
+    await screen.findByText("Saved. extraAvoidedNames is now Bram in Staging.");
+    expect(input.value).toBe("");
+
+    await fireEvent.input(input, { target: { value: "Oakhill-West" } });
+    await fireEvent.submit(input.closest("form")!);
+    await screen.findByText(
+      "Saved. extraAvoidedNames is now Bram, Oakhill-West in Staging.",
+    );
+
+    await fireEvent.input(input, { target: { value: "D'Arcy" } });
+    await fireEvent.click(addButton);
+    await screen.findByText(
+      "Saved. extraAvoidedNames is now Bram, Oakhill-West, D'Arcy in Staging.",
+    );
+
+    expect(stored("vars:staging")).toEqual({
+      extraAvoidedNames: ["Bram", "Oakhill-West", "D'Arcy"],
+    });
+    expect(stored("vars:prod")).toEqual({});
+
+    await fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Remove Oakhill-West from extraAvoidedNames in Staging",
+      }),
+    );
+    await screen.findByText(
+      "Saved. extraAvoidedNames is now Bram, D'Arcy in Staging.",
+    );
+    expect(stored("vars:staging")).toEqual({
+      extraAvoidedNames: ["Bram", "D'Arcy"],
+    });
+
+    await fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Reset extraAvoidedNames in Staging to default",
+      }),
+    );
+    await screen.findByText("Saved. extraAvoidedNames is now none in Staging.");
+    expect(stored("vars:staging")).toEqual({});
+    expect(
+      within(row).queryByRole("button", {
+        name: "Reset extraAvoidedNames in Staging to default",
+      }),
+    ).toBeNull();
+  });
+
+  it("removes the last name cleanly without leaving an empty override", async () => {
+    const { stored } = setup({
+      "vars:staging": JSON.stringify({ extraAvoidedNames: ["Bram"] }),
+    });
+    const removeButton = await screen.findByRole("button", {
+      name: "Remove Bram from extraAvoidedNames in Staging",
+    });
+
+    await fireEvent.click(removeButton);
+    await screen.findByText("Saved. extraAvoidedNames is now none in Staging.");
+    expect(stored("vars:staging")).toEqual({});
+    expect(
+      screen.queryByRole("button", {
+        name: "Reset extraAvoidedNames in Staging to default",
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses blank, invalid, duplicate, and over-limit names before calling KV", async () => {
+    const fortyNames = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `Name${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}`,
+    );
+    const { kv } = setup({
+      "vars:staging": JSON.stringify({ extraAvoidedNames: ["Bram"] }),
+      "vars:prod": JSON.stringify({ extraAvoidedNames: fortyNames }),
+    });
+
+    const stagingInput = (await screen.findByLabelText(
+      "extraAvoidedNames in Staging",
+    )) as HTMLInputElement;
+    const stagingCell = stagingInput.closest("td")!;
+    const stagingForm = stagingInput.closest("form")!;
+
+    await fireEvent.input(stagingInput, { target: { value: "   " } });
+    await fireEvent.submit(stagingForm);
+    expect(
+      (await within(stagingCell).findByRole("alert")).textContent,
+    ).toContain("blank");
+
+    await fireEvent.input(stagingInput, { target: { value: "Pell1" } });
+    await fireEvent.submit(stagingForm);
+    expect(
+      (await within(stagingCell).findByRole("alert")).textContent,
+    ).toContain("ASCII letters");
+
+    await fireEvent.input(stagingInput, { target: { value: "a".repeat(41) } });
+    await fireEvent.submit(stagingForm);
+    expect(
+      (await within(stagingCell).findByRole("alert")).textContent,
+    ).toContain("at most 40 characters");
+
+    await fireEvent.input(stagingInput, { target: { value: "bram" } });
+    await fireEvent.submit(stagingForm);
+    expect(
+      (await within(stagingCell).findByRole("alert")).textContent,
+    ).toContain("Duplicate name: bram.");
+
+    const prodInput = screen.getByLabelText(
+      "extraAvoidedNames in Production",
+    ) as HTMLInputElement;
+    const prodCell = prodInput.closest("td")!;
+    await fireEvent.input(prodInput, { target: { value: "Overflow" } });
+    await fireEvent.submit(prodInput.closest("form")!);
+    expect((await within(prodCell).findByRole("alert")).textContent).toContain(
+      "At most 40 names",
+    );
+
+    expect(kv.put).not.toHaveBeenCalled();
+  });
+
+  it("displays API save errors and keeps the draft when a nameList save fails", async () => {
+    const { kv } = setup();
+    kv.put.mockRejectedValueOnce(new Error("KV down"));
+    const input = (await screen.findByLabelText(
+      "extraAvoidedNames in Staging",
+    )) as HTMLInputElement;
+
+    await fireEvent.input(input, { target: { value: "Pell" } });
+    await fireEvent.submit(input.closest("form")!);
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Nothing was changed",
+    );
+    expect(input.value).toBe("Pell");
+    expect(
+      screen.queryByRole("button", {
+        name: "Remove Pell from extraAvoidedNames in Staging",
+      }),
+    ).toBeNull();
   });
 });
