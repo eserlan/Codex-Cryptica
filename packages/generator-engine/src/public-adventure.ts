@@ -33,6 +33,7 @@ import {
   avoidNamesExcludingContext,
   extractProperNouns,
   formatCampaignContextBlock,
+  rulesOutDeadline,
   statesDeadline,
 } from "./campaign-context";
 import {
@@ -406,6 +407,13 @@ function formatUserSeedBlock(seed: string): string {
           `  terms, and let it drive the threats and complications.`,
         ]
       : []),
+    ...(rulesOutDeadline(trimmed)
+      ? [
+          `- This situation says there is no deadline. Do not add one: no countdown`,
+          `  and no time limit. Let what the situation puts at risk be the`,
+          `  pressure in primaryObjective.`,
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -445,7 +453,7 @@ function formatAdventureSeeds(
     ...(pressureComesFromSeed
       ? [
           `- Pressure: taken from the GIVEN SITUATION above. Ignore any other`,
-          `  pressure source; do not soften or replace its deadline.`,
+          `  pressure source; do not soften or replace it.`,
         ]
       : [
           `- Primary Pressure: ${adventure.primaryPressure}`,
@@ -545,7 +553,10 @@ ${formatAdventureSeeds(
     options.avoidNames ?? [],
     userSuppliedText(options),
   ),
-  Boolean(options.seed?.trim() && statesDeadline(options.seed)),
+  Boolean(
+    options.seed &&
+    (statesDeadline(options.seed) || rulesOutDeadline(options.seed)),
+  ),
   options.seed,
 )}`;
 

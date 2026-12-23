@@ -774,6 +774,16 @@ describe("buildAdventurePrompt with a user seed", () => {
     expect(prompt.userMessage).not.toContain("states its own deadline");
   });
 
+  it("keeps a clock out when the situation rules one out (#6245)", () => {
+    const { userMessage } = buildAdventurePrompt({
+      genre: "Gothic Horror",
+      seed: "The truce depends on a wedding no one wants. No deadline; the cost is trust.",
+    });
+    expect(userMessage).toContain("This situation says there is no deadline");
+    expect(userMessage).not.toContain("states its own deadline");
+    expect(userMessage).not.toContain("Primary Pressure:");
+  });
+
   it("tells the model the seed's names override the name restrictions", () => {
     const prompt = buildAdventurePrompt({ seed: AURELIA_HOOK });
     expect(prompt.systemInstruction).toContain("GIVEN SITUATION");
