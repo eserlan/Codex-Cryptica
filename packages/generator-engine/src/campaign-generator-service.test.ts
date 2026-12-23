@@ -2785,7 +2785,7 @@ describe("staged adventure generation", () => {
     goal: "Get paid",
     secret: "s",
     leverage: "l",
-    dilemma: "Trust or betray.",
+    dilemma: `Trust or betray ${name}.`,
   });
   const item = (title: string) => ({
     title,
@@ -2796,6 +2796,10 @@ describe("staged adventure generation", () => {
   const CAST_AGENDAS = [
     "Burn the ledger before the audit",
     "Sell the ledger to the highest bidder",
+    "Clear a brother's name with the ledger",
+    "Return the ledger and leave the harbour alive",
+    "Copy the ledger for the magistrate",
+    "Keep the ledger's debts from being called in",
   ];
   const stageReply = (message: string) => {
     if (message.includes("FINAL CHECK: adventure consistency")) {

@@ -83,6 +83,10 @@ import {
   plannedNames,
   withFixedNames,
 } from "./adventure/adventure-plan-cast";
+import {
+  castRepeatProblems,
+  withoutCopiedDilemmas,
+} from "./adventure/adventure-cast-repeats";
 import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
 import {
   type SkeletonScore,
@@ -433,6 +437,7 @@ async function runCast(
         soft: [
           ...found.soft,
           ...checkCastSlots(d, skeleton),
+          ...castRepeatProblems(d),
           ...(plan
             ? [
                 ...checkCastPeople(raw, plan),
@@ -446,7 +451,10 @@ async function runCast(
   if (!cast) return null;
   // A slot with no name cannot carry the structure; use the one-pass route.
   if (unfilledSlots(cast.data, skeleton).length > 0) return null;
-  return applyStructureToCast(withPlanPeople(cast.data, plan, names), skeleton);
+  return applyStructureToCast(
+    withoutCopiedDilemmas(withPlanPeople(cast.data, plan, names)),
+    skeleton,
+  );
 }
 
 /**

@@ -362,7 +362,7 @@ Factions:
 ${plan.factions.map(factionLine).join("\n")}
 People:
 ${plan.npcs.map((p) => personLine(plan, p)).join("\n")}
-- A person's "agenda" is their faction's aim, in their own terms. A source of a clue knows or holds it, and their "secret" or "leverage" is how the party gets it.
+- A person's "agenda" is what they want for themselves within their faction's aim: their own stake in it, and what they would risk or refuse. No two people share an agenda, even in one faction. A source of a clue knows or holds it, and their "secret" or "leverage" is how the party gets it.
 - Leave every "operatesAt" and "opposes" as ""; code fills them in from the places and factions.
 ${namesLine(names)}`;
 }

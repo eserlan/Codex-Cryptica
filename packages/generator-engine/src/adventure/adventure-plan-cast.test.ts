@@ -514,3 +514,11 @@ describe("placeStoryPeople", () => {
     expect(targets.map((e) => e.slot)).toEqual([named(p, "Imani Rusk")[0]!.id]);
   });
 });
+
+describe("agendas within a faction (#6242)", () => {
+  it("asks each person for their own stake in the faction's aim", () => {
+    const block = castPeopleBlock(plan());
+    expect(block).toContain("No two people share an agenda");
+    expect(block).not.toContain("is their faction's aim, in their own terms");
+  });
+});
