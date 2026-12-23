@@ -5,6 +5,7 @@ import {
 } from "../../../../packages/schema/src/generator-share";
 import { expandGeneratorShareThemeFilter } from "../../../../packages/schema/src/generator-share-themes";
 import type { D1DatabaseLike } from "./answer-aggregates";
+import type { ExecutionContextLike } from "./generator-shares-storage";
 
 interface PublicGalleryEnv {
   ANSWER_AGGREGATES?: D1DatabaseLike;
@@ -258,4 +259,92 @@ export async function handleListPublicGeneratorShares(
   } catch {
     return galleryError(request, "Share storage is unavailable", 500);
   }
+}
+
+interface PublicShareCountRow {
+  generator_id: string;
+  count: number;
+}
+
+const COUNTS_CACHE_CONTROL = "public, max-age=300";
+
+async function queryPublicGeneratorShareCounts(
+  request: Request,
+  env: PublicGalleryEnv,
+): Promise<Response> {
+  const db = env.ANSWER_AGGREGATES;
+  if (!db) {
+    return galleryError(request, "Share storage is not configured", 500);
+  }
+
+  try {
+    const { results } = await db
+      .prepare(
+        `SELECT generator_id, COUNT(*) AS count
+         FROM generator_shares
+         WHERE revoked_at IS NULL AND is_public = 1 AND moderation_status = 'approved'
+         GROUP BY generator_id`,
+      )
+      .bind()
+      .all<PublicShareCountRow>();
+
+    const counts: Record<string, number> = Object.create(null);
+    for (const row of results) {
+      if (row.generator_id) {
+        counts[row.generator_id] = Number(row.count ?? 0);
+      }
+    }
+
+    return new Response(JSON.stringify({ counts }), {
+      status: 200,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Content-Type": "application/json",
+        "Cache-Control": COUNTS_CACHE_CONTROL,
+        "X-Robots-Tag": "noindex, follow",
+      },
+    });
+  } catch {
+    return galleryError(request, "Share storage is unavailable", 500);
+  }
+}
+
+/**
+ * GET /api/generator-shares/public/counts — edge-cached aggregate count of
+ * public approved non-revoked shares per generator_id.
+ */
+export async function handlePublicGeneratorShareCounts(
+  request: Request,
+  env: PublicGalleryEnv,
+  ctx?: ExecutionContextLike,
+): Promise<Response> {
+  let cache: Cache | undefined;
+  let cacheKey: Request | undefined;
+  try {
+    if (typeof caches !== "undefined") {
+      cache = (caches as unknown as { default?: Cache }).default;
+      if (cache) {
+        cacheKey = new Request(request.url, { method: "GET" });
+        const cached = await cache.match(cacheKey);
+        if (cached) return cached;
+      }
+    }
+  } catch {
+    cache = undefined;
+  }
+
+  const response = await queryPublicGeneratorShareCounts(request, env);
+  if (cache && cacheKey && response.ok) {
+    try {
+      const putPromise = cache.put(cacheKey, response.clone());
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(putPromise);
+      } else {
+        await putPromise;
+      }
+    } catch {
+      // Cache write failure should not prevent returning fresh counts.
+    }
+  }
+  return response;
 }

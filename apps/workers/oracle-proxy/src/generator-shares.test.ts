@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
-import { PublicShareGalleryResponseSchema } from "../../../../packages/schema/src/generator-share";
+import {
+  PublicShareGalleryResponseSchema,
+  PublicShareGeneratorCountsResponseSchema,
+} from "../../../../packages/schema/src/generator-share";
 import {
   getGeneratorShareKey,
   handleCreateGeneratorShare,
@@ -1131,6 +1134,172 @@ describe("generator share worker handlers", () => {
       expect(nextBody1.items.map((item) => item.shareId)).toEqual([
         "npc-valid-newer-1",
       ]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("serves edge-cached /api/generator-shares/public/counts excluding unlisted, pending, hidden, and revoked rows", async () => {
+    const { sqlite, env } = createTestEnv();
+    try {
+      const insertRow = sqlite.prepare(`
+        INSERT INTO generator_shares (
+          share_id, generator_id, title, title_search, content, metadata_json, theme,
+          management_token_hash, created_at, revoked_at, view_count, is_public, moderation_status, featured
+        ) VALUES (?, ?, ?, ?, '# Body', ?, 'fantasy', 'hash', ?, ?, 0, ?, ?, 0)
+      `);
+
+      const seed = (opts: {
+        shareId: string;
+        generatorId: string;
+        isPublic: number;
+        moderationStatus: string;
+        revokedAt?: string | null;
+      }) => {
+        insertRow.run(
+          opts.shareId,
+          opts.generatorId,
+          opts.shareId,
+          opts.shareId,
+          JSON.stringify({ generatorPath: `/generators/${opts.generatorId}` }),
+          "2026-12-16T12:00:00.000Z",
+          opts.revokedAt ?? null,
+          opts.isPublic,
+          opts.moderationStatus,
+        );
+      };
+
+      // Included rows: 2 npc, 1 bbeg-generator
+      seed({
+        shareId: "npc-pub-1",
+        generatorId: "npc",
+        isPublic: 1,
+        moderationStatus: "approved",
+      });
+      seed({
+        shareId: "npc-pub-2",
+        generatorId: "npc",
+        isPublic: 1,
+        moderationStatus: "approved",
+      });
+      seed({
+        shareId: "bbeg-pub-1",
+        generatorId: "bbeg-generator",
+        isPublic: 1,
+        moderationStatus: "approved",
+      });
+
+      // Excluded rows: unlisted, pending, hidden, revoked
+      seed({
+        shareId: "npc-unlisted-1",
+        generatorId: "npc",
+        isPublic: 0,
+        moderationStatus: "none",
+      });
+      seed({
+        shareId: "npc-pending-1",
+        generatorId: "npc",
+        isPublic: 1,
+        moderationStatus: "pending",
+      });
+      seed({
+        shareId: "npc-hidden-1",
+        generatorId: "npc",
+        isPublic: 1,
+        moderationStatus: "hidden",
+      });
+      seed({
+        shareId: "tavern-revoked-1",
+        generatorId: "tavern",
+        isPublic: 1,
+        moderationStatus: "approved",
+        revokedAt: "2026-12-16T13:00:00.000Z",
+      });
+
+      // Method guard before :shareId
+      for (const method of ["POST", "PATCH", "DELETE"]) {
+        const res = await handleGeneratorSharesRoute(
+          request(method, "/api/generator-shares/public/counts"),
+          env as any,
+          "/api/generator-shares/public/counts",
+        );
+        expect(res?.status).toBe(405);
+      }
+
+      // Direct D1 read when caches is unavailable
+      const res = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public/counts"),
+        env as any,
+        "/api/generator-shares/public/counts",
+      );
+      expect(res?.status).toBe(200);
+      expect(res?.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect(res?.headers.get("Content-Type")).toBe("application/json");
+      expect(res?.headers.get("Cache-Control")).toBe("public, max-age=300");
+      expect(res?.headers.get("X-Robots-Tag")).toBe("noindex, follow");
+      expect(
+        PublicShareGeneratorCountsResponseSchema.parse(await res?.json()),
+      ).toEqual({
+        counts: { npc: 2, "bbeg-generator": 1 },
+      });
+
+      // Missing D1 -> 500 with Cache-Control: no-store
+      const missingDbRes = await handleGeneratorSharesRoute(
+        request("GET", "/api/generator-shares/public/counts"),
+        { BUCKET: env.BUCKET } as any,
+        "/api/generator-shares/public/counts",
+      );
+      expect(missingDbRes?.status).toBe(500);
+      expect(missingDbRes?.headers.get("Cache-Control")).toBe("no-store");
+
+      // Edge cache read-through + put-through via caches.default
+      const cacheStore = new Map<string, Response>();
+      const matchMock = vi.fn(
+        async (key: Request) => cacheStore.get(key.url)?.clone() ?? undefined,
+      );
+      const putMock = vi.fn(async (key: Request, value: Response) => {
+        cacheStore.set(key.url, value);
+      });
+      vi.stubGlobal("caches", {
+        default: { match: matchMock, put: putMock },
+      });
+      try {
+        const pending: Promise<unknown>[] = [];
+        const ctx = { waitUntil: (p: Promise<unknown>) => pending.push(p) };
+
+        const first = await handleGeneratorSharesRoute(
+          request("GET", "/api/generator-shares/public/counts"),
+          env as any,
+          "/api/generator-shares/public/counts",
+          ctx,
+        );
+        await Promise.all(pending);
+        expect(first?.status).toBe(200);
+        expect(matchMock).toHaveBeenCalledTimes(1);
+        expect(putMock).toHaveBeenCalledTimes(1);
+
+        // Mutate DB; second call must be served from edge cache without hitting DB
+        seed({
+          shareId: "tavern-new-1",
+          generatorId: "tavern",
+          isPublic: 1,
+          moderationStatus: "approved",
+        });
+        const cached = await handleGeneratorSharesRoute(
+          request("GET", "/api/generator-shares/public/counts"),
+          env as any,
+          "/api/generator-shares/public/counts",
+          ctx,
+        );
+        expect(cached?.status).toBe(200);
+        expect(matchMock).toHaveBeenCalledTimes(2);
+        expect(putMock).toHaveBeenCalledTimes(1);
+        expect(await cached?.json()).toEqual({
+          counts: { npc: 2, "bbeg-generator": 1 },
+        });
+      } finally {
+        vi.unstubAllGlobals();
+      }
     } finally {
       sqlite.close();
     }
