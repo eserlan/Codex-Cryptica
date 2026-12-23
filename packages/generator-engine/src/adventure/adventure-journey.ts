@@ -1,7 +1,8 @@
 /**
- * Whether the acts can be played in order (#6301). The turn is written before
- * the map exists, so it must not promise a way between places; and the act
- * beats have to follow a journey the map allows before time runs out.
+ * Whether the acts can be played in order (#6301). Complements the route
+ * claims in `adventure-route-claims.ts`, which need one sentence naming both
+ * places: here the turn is stopped from promising a way before the map exists,
+ * and the act beats, taken together, have to follow a journey the map allows.
  */
 
 import { trimmedText as text } from "../adventure-name";
@@ -102,7 +103,7 @@ export function journeysLine(s: Skeleton, names: SlotNames): string {
     j.map((id) => `"${names.get(id) ?? id}"`).join(" → "),
   );
   return lines.length
-    ? `- Set the escalation beats along one journey the party can make in time, in this order. A stop can be left out, and two beats can share a stop. ${lines.join("; or ")}. A beat, clue or turn never gives the party a way between two places that has no route.\n`
+    ? `- Set the escalation beats along one journey the party can make in time, in this order. A stop can be left out, and two beats can share a stop. ${lines.join("; or ")}.\n`
     : "";
 }
 

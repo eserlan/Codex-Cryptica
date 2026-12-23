@@ -706,4 +706,110 @@ describe("continuity check (#6080)", () => {
     );
     expect(r.revisions).toHaveLength(1);
   });
+
+  it("includes route/clock continuity guidance and optional routeHint in consistencyTask (#6301)", () => {
+    const plain = consistencyTask(PARTS);
+    expect(plain).toContain("missing from the map");
+    expect(plain).toContain("before the clock runs out");
+    expect(plain).toContain("slower than an already open unopposed route");
+
+    const hinted = consistencyTask(
+      PARTS,
+      " These route claims clash with the fixed map or clock: midpointTurn claims a route.",
+    );
+    expect(hinted).toContain(
+      "These route claims clash with the fixed map or clock: midpointTurn claims a route.",
+    );
+  });
+
+  it("accepts prose fixes to midpointTurn, escalationBeats and discoveries while rejecting link mutations (#6301)", () => {
+    const parts: AdventureParts = {
+      situation: {
+        ...PARTS.situation,
+        midpointTurn:
+          "Lighting the brazier at Weir Mill reveals a hidden route through Lantern Toll-House.",
+      },
+      cast: {
+        keyLocations: [
+          {
+            name: "Weir Mill",
+            connectsTo: ["Lantern Toll-House"],
+            gatedBy: "",
+            description: "Wet stone.",
+            dilemma: "Speed or stealth.",
+          },
+        ],
+        npcs: PARTS.cast.npcs,
+      },
+      consequences: {
+        ...PARTS.consequences,
+        discoveries: [
+          {
+            title: "Sluice Ledger",
+            text: "A route runs from Weir Mill to Lantern Toll-House.",
+            involves: ["Weir Mill"],
+          },
+        ],
+        escalationBeats: [
+          {
+            phase: "Act II",
+            trigger: "Floodgates groan",
+            consequence: "Oren Pell blocks the passage from Weir Mill.",
+            involves: ["Weir Mill"],
+          },
+        ],
+      },
+    };
+    const vocab = adventureVocabulary(parts);
+    const r = readConsistencyReview(
+      {
+        checks: failing("continuity", "timeline"),
+        revisions: [
+          {
+            fixes: "continuity",
+            target: "midpointTurn",
+            text: "Lighting the brazier at Weir Mill draws Oren Pell onto the catwalks.",
+          },
+          {
+            fixes: "continuity",
+            target: "escalationBeats[0]",
+            text: "Oren Pell bars the sluice gate at Weir Mill.",
+          },
+          {
+            fixes: "continuity",
+            target: "discoveries[0]",
+            text: "The ledger names Oren Pell's debt at Weir Mill.",
+          },
+          {
+            fixes: "continuity",
+            target: "keyLocations[0].connectsTo",
+            text: "Lantern Toll-House",
+          },
+          {
+            fixes: "continuity",
+            target: "keyLocations[0].gatedBy",
+            text: "Sluice Key",
+          },
+        ],
+      },
+      parts,
+      vocab,
+    );
+    expect(r.revisions.map((x) => x.target)).toEqual([
+      "midpointTurn",
+      "escalationBeats[0]",
+      "discoveries[0]",
+    ]);
+    expect(
+      r.dropped.some((d) => d.includes("keyLocations[0].connectsTo")),
+    ).toBe(true);
+    expect(r.dropped.some((d) => d.includes("keyLocations[0].gatedBy"))).toBe(
+      true,
+    );
+
+    const applied = applyConsistencyRevisions(parts, r.revisions);
+    expect(applied.situation.midpointTurn).toBe(
+      "Lighting the brazier at Weir Mill draws Oren Pell onto the catwalks.",
+    );
+  });
 });

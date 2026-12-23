@@ -22,7 +22,6 @@ import {
   DILEMMA_HOME_RULE,
   DISTINCT_CAST_NAMES_RULE,
   MIDPOINT_NOT_YET_RULE,
-  MIDPOINT_NO_ROUTE_RULE,
   MIDPOINT_REASON_RULE,
   SKIPPED_PLACE_RULE,
   WHY_NOW_RULE,
@@ -33,6 +32,7 @@ import {
   TACTIC_NO_SPOILER_RULE,
   THREAT_DETAIL_RULE,
   TURNCOAT_PRICE_RULE,
+  TURN_ROUTE_RULE,
   VILLAIN_OPPOSITION_RULE,
   villainDriversLine,
 } from "./adventure-writing-rules";
@@ -131,7 +131,7 @@ Establish only:
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${NO_TRAVEL_TIMES_RULE};
 - "delivery": only when the objective has the party take, steal, find or free something or someone and THEN bring it to another place: "what" is its name, exactly as in "assets" when it is listed there, and "to" is the proper name of the place it must reach. Name both in the objective. The final scene happens at "to": the villain comes there to stop them, or is already waiting, and the taking happens earlier. "midpointTurn" happens before the party reaches "to", never there. Never use the place where the party starts, the place it is taken from or a person as "to". Leave both empty when the party already has it or is handed it at the start, when it is in pieces at several places, or when taking it is itself the end of the objective;
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes what is really happening (and who, if anyone, is behind it). ${VILLAIN_OPPOSITION_RULE}. ${WHY_NOW_RULE}. ${TURNCOAT_PRICE_RULE};
-- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_NO_ROUTE_RULE}. ${MIDPOINT_REASON_RULE};
+- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_REASON_RULE}. Do not promise a hidden route or shortcut between places here because the routes are fixed after Stage 1;
 - "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody. "meet" says where the party first meets them: "start" only when the opening scene happens at their own home or workplace, or they are the one who brings the party in (the surgeon whose clinic the party is in); "climax" for anyone who is somewhere else, keeps the place of the final scene or must be reached (a queen in her court, a warden at the boundary);
 ${assetGuidance}`,
     `{
@@ -266,7 +266,7 @@ ${buildActFraming(profile)}${horizonNote}${structureBlock}
   - Each climaxSetPieces[i].location MUST match an exact keyLocations name${locked ? "." : ", with at least 2 distinct routes or clue unlocks converging on it when there are 3+ locations."}${locked ? "" : '\n  - A discovery is a route: the party travels from where it is found to the location its "opens" names. So reach the climax location from two different places, either through two separate "connectsTo" links already established above or by adding discoveries found at two different locations whose "opens" is the climax location\'s exact name. Every established location also needs a way in, by a link or by a discovery that opens it.'}
 - If the primary objective carries a clock, threats or complications must use it, by the name the objective gives it. ${CLOCK_NAME_RULE}.
 - ${DILEMMA_HOME_RULE}.
-- Escalation beats: ${OBSERVABLE_TURN_RULE}. ${SKIPPED_PLACE_RULE}. Refer to each NPC by their established "pronouns".
+- Escalation beats: ${OBSERVABLE_TURN_RULE}. ${SKIPPED_PLACE_RULE}. ${TURN_ROUTE_RULE}. Refer to each NPC by their established "pronouns".
 - ${NO_TRAVEL_TIMES_RULE}.
 - Complications add decisions, costs or shifted relationships, not just difficulty.
 - Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.${villainConsequenceBullets}

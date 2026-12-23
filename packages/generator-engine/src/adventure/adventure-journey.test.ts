@@ -5,6 +5,7 @@ import {
   journeysLine,
   turnRouteProblems,
 } from "./adventure-journey";
+import { findRouteClaimMismatches } from "./adventure-route-claims";
 import { buildRandomSkeleton } from "./adventure-shapes";
 import type { Skeleton } from "./adventure-skeleton";
 import { checkSituation } from "./adventure-staged-checks";
@@ -171,6 +172,35 @@ describe("act beats out of travelling order (#6301)", () => {
     ]) {
       expect(problems({ escalationBeats })).toEqual([]);
     }
+  });
+});
+
+describe("the adventure from the issue (#6301)", () => {
+  const midpointTurn =
+    "If the party lights the old signal brazier beneath the Gooseberry Green, its flame reveals a hidden route through the town’s shuttered dye-works.";
+  const consequences = {
+    escalationBeats: [
+      { trigger: "At Gooseberry Market, the watchfolk rope off the lanes." },
+      { trigger: "The party lights the brazier beneath Gooseberry Green." },
+      { trigger: "At Merrigold Dye-Works, the gusts lift the cloth." },
+      { trigger: "The party brings Hushwing to Orroth’s Tower." },
+    ],
+  };
+
+  it("is caught here, though no sentence names both places", () => {
+    expect(
+      findRouteClaimMismatches(
+        { situation: { midpointTurn }, consequences },
+        gooseberry(),
+        NAMES,
+      ),
+    ).toEqual([]);
+    expect(turnRouteProblems(midpointTurn)).toHaveLength(1);
+    expect(beatJourneyProblems(consequences, gooseberry(), NAMES)).toEqual([
+      expect.stringContaining(
+        'from "Gooseberry Green" to "Merrigold Dye-Works"',
+      ),
+    ]);
   });
 });
 
