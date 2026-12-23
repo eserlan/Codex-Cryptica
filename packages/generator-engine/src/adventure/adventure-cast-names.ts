@@ -167,7 +167,7 @@ const PARTICLES = new Set([
   "ab",
 ]);
 
-const normalizeToken = (token: string): string =>
+export const normalizeToken = (token: string): string =>
   token
     .normalize("NFD")
     .replace(/\p{M}+/gu, "")
