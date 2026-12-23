@@ -97,6 +97,14 @@ export const WHY_NOW_RULE =
 export const SKIPPED_PLACE_RULE =
   "If a beat is set at a place the party can go around, say what happens if they never go there";
 
+/** A betrayal only lands if the party knew the traitor (#6247). */
+export const ALLY_FIRST_RULE =
+  "The party first meets the villain in the final scene, so never call the villain the party's ally or friend, unless the GIVEN SITUATION makes them one. If anyone else turns on the party, show that person helping them first";
+
+/** Someone who changes sides was offered something for it (#6247). */
+export const TURNCOAT_PRICE_RULE =
+  "If someone works against people who trust them, say what they were promised or threatened with, and by whom. It must answer the fear or want that drives them";
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
@@ -116,7 +124,9 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${TACTIC_NO_SPOILER_RULE}.
    - ${MIDPOINT_REASON_RULE}.
    - ${WHY_NOW_RULE}.
-   - ${SKIPPED_PLACE_RULE}.`;
+   - ${SKIPPED_PLACE_RULE}.
+   - ${ALLY_FIRST_RULE}.
+   - ${TURNCOAT_PRICE_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(

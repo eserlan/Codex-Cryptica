@@ -56,6 +56,10 @@ import {
   type StructureOutcome,
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
+import {
+  skippablePlacesLine,
+  skippedBeatProblems,
+} from "./adventure/adventure-skippable-places";
 import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
   applyStructureToCast,
@@ -643,7 +647,9 @@ async function runStaged(
       consequenceCounts,
       scaleProfile,
       prepMode,
-      consequencesStructureBlock(skeleton, names) + facts,
+      consequencesStructureBlock(skeleton, names) +
+        skippablePlacesLine(skeleton, names) +
+        facts,
     ),
     (d) => {
       const fixed = applyStructureToConsequences(d, skeleton, names);
@@ -669,7 +675,11 @@ async function runStaged(
       );
       return {
         hard: found.hard,
-        soft: [...found.soft, ...checkConsequenceSlots(d, skeleton, names)],
+        soft: [
+          ...found.soft,
+          ...checkConsequenceSlots(d, skeleton, names),
+          ...skippedBeatProblems(d, skeleton, names),
+        ],
       };
     },
   );
