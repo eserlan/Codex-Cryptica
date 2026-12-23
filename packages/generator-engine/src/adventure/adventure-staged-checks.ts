@@ -634,10 +634,12 @@ function namedInEarlierText(
   name: string,
   context: Stage3GraphContext | undefined,
 ): boolean {
-  if (!context || !/^\p{Lu}/u.test(name)) return false;
+  // "The Damline" is the clock the objective calls "Damline".
+  const bare = name.replace(/^the\s+/i, "");
+  if (!context || !/^\p{Lu}/u.test(bare)) return false;
   const earlier = JSON.stringify([context.situation, context.cast]);
   return new RegExp(
-    `(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`,
+    `(?<![\\p{L}\\p{N}])${escapeRegExp(bare)}(?![\\p{L}\\p{N}])`,
     "u",
   ).test(earlier);
 }

@@ -906,6 +906,23 @@ describe("generateAdventureStaged", () => {
     expect(result!.output.lore).toContain("The Healer Speaks");
   });
 
+  it("knows a name with or without its article (#6313)", () => {
+    const context = {
+      situation: { primaryObjective: "Track the Damline: three hours." },
+      cast: {},
+    };
+    const hard = (name: string) =>
+      checkConsequences(
+        { ...CONSEQUENCES, threats: [entry("Bravos", [name])] },
+        ["Weir Mill"],
+        () => [],
+        undefined,
+        context,
+      ).hard.filter((p) => p.startsWith("threats[0] involves"));
+    expect(hard("The Damline")).toEqual([]);
+    expect(hard("The hours")).toHaveLength(1);
+  });
+
   it.each(["Ketha", "Zorin Ketha", "healer"])(
     "still rejects %s when no earlier stage names them (#6313)",
     (name) => {
@@ -2908,6 +2925,45 @@ describe("structure before prose (#6099)", () => {
       );
     },
   );
+
+  it("meets one side of a bargain at the start and has the other introduced early (#6315)", async () => {
+    const situation = {
+      ...SITUATION,
+      assets: [],
+      villain: "Soren Pell",
+      keyPeople: ["Imani Rusk", "Quill Ansgar"].map((name) => ({
+        name,
+        part: "persuade",
+        meet: "climax",
+      })),
+    };
+    const model = fakeModel({ 0: [FILL_REPLY], 1: [situation] });
+    const complete = async (system: string, message: string, s?: unknown) => {
+      const reply = await model.complete(system, message, s as never);
+      if (!message.includes("STAGE 2 OF 3")) return reply;
+      const slots = [...message.matchAll(/^- (p\d+): /gm)].map((m) => m[1]!);
+      return JSON.stringify({
+        ...CAST,
+        npcs: slots.map((slot, i) => ({
+          ...npc(["Una Marsh", "Tam Hollis", "Bree Colt", "Ivo Reed"][i]!),
+          ...(i > 0 ? { dilemma: "" } : {}),
+          slot,
+        })),
+      });
+    };
+    const { sent } = await run({ complete, sent: model.sent }, ONE_SHOT, {
+      fill: true,
+      rng: seeded(3),
+    });
+    const [first, retry] = sent.filter((m) => m.stage === 3);
+    expect(first!.message).toContain(
+      'The objective hangs on "Quill Ansgar", whom the party meets only',
+    );
+    expect(first!.message).not.toContain('The objective hangs on "Imani Rusk"');
+    expect(retry!.message).toContain(
+      'the objective hangs on "Quill Ansgar", but nothing before the final scene names them',
+    );
+  });
 
   it("gives the consistency review the same facts, routes and clock", async () => {
     const { sent } = await run();

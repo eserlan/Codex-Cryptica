@@ -57,6 +57,11 @@ import {
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
 import {
+  finaleDecidersLine,
+  unseenDeciderProblems,
+  withEarlyBargainer,
+} from "./adventure/adventure-key-people";
+import {
   beatJourneyProblems,
   journeysLine,
 } from "./adventure/adventure-journey";
@@ -623,7 +628,7 @@ async function runStaged(
     (d) => checkSituation(d, options, avoid, scaleProfile),
   );
   if (!situation) return stop("situation");
-  const stated = normalizeAssetHolders(situation.data);
+  const stated = withEarlyBargainer(normalizeAssetHolders(situation.data));
 
   const assetPlaces = placesNeeded(stated);
   // Structure before prose: places, links, clues and climax are fixed here.
@@ -690,6 +695,7 @@ async function runStaged(
         routeAndClockBlock(routes, clock) +
         skippablePlacesLine(skeleton, names) +
         journeysLine(skeleton, names) +
+        finaleDecidersLine(plan) +
         facts,
     ),
     (d) => {
@@ -723,6 +729,7 @@ async function runStaged(
           ...skippedBeatProblems(d, skeleton, names),
           ...stage3RouteClaimProblems(d, skeleton, names),
           ...beatJourneyProblems(d, skeleton, names),
+          ...unseenDeciderProblems(contract, d, plan),
         ],
       };
     },
