@@ -59,7 +59,7 @@ export const DILEMMA_HOME_RULE =
 
 /** One name for the clock, and what each step does (#6149). */
 export const CLOCK_NAME_RULE =
-  "Give the clock one name that belongs to this premise, and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out";
+  "Give the clock one name that belongs to this premise, and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out. No step is something the opening already shows as done";
 
 /** Whoever reacts at the midpoint can know what triggered it (#6149). */
 export const OBSERVABLE_TURN_RULE =
