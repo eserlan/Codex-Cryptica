@@ -149,7 +149,7 @@ const npc = (
   goal: "Keep the toll",
   secret: "Fouled the ford himself.",
   leverage: "His debts.",
-  dilemma: "Expose him or bargain.",
+  dilemma: `Expose ${name} or bargain.`,
 });
 
 const CAST: Json = {
@@ -3857,5 +3857,68 @@ describe("an item holder's name stays off everyone else (#6240)", () => {
     expect(result!.output.content).not.toContain(`**${GRID}**`);
     for (const name of PEOPLE)
       expect(result!.output.content).toContain(`**${name}**`);
+  });
+});
+
+describe("dilemmas and motives are not copied between cards (#6242)", () => {
+  const DILEMMA = "Expose Oren Pell or bargain.";
+  const DILEMMA_TEXT = `"Weir Mill" has the same dilemma as "Oren Pell"`;
+  const AGENDA_TEXT = `"Mira Tallow" has the same agenda as "Oren Pell"`;
+  const COPIED_DILEMMA: Json = {
+    ...CAST,
+    keyLocations: (CAST.keyLocations as Json[]).map((l) =>
+      l.name === "Weir Mill" ? { ...l, dilemma: DILEMMA } : l,
+    ),
+    // Two dilemmas in all, under the cap.
+    npcs: (CAST.npcs as Json[]).map((n, i) =>
+      i > 0 ? { ...n, dilemma: "" } : n,
+    ),
+  };
+  const COPIED_AGENDA: Json = {
+    ...CAST,
+    npcs: (CAST.npcs as Json[]).map((n, i) =>
+      i === 1 ? { ...n, agenda: "Seize the ford toll monopoly." } : n,
+    ),
+  };
+
+  it("retries a copied dilemma and takes the fixed cast", async () => {
+    const { stats, sent } = await run(fakeModel({ 2: [COPIED_DILEMMA] }));
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(lastOf(sent, 2).message).toContain(DILEMMA_TEXT);
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["cast"],
+    });
+  });
+
+  it("states a dilemma once when the retry still copies it", async () => {
+    const { result, stats } = await run(
+      fakeModel({ 2: [COPIED_DILEMMA, COPIED_DILEMMA] }),
+    );
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["cast"],
+    });
+    expect(result!.output.content.split(DILEMMA)).toHaveLength(2);
+  });
+
+  it("retries a copied agenda, and keeps the draft if that does not help", async () => {
+    const { result, stats, sent } = await run(
+      fakeModel({ 2: [COPIED_AGENDA, COPIED_AGENDA] }),
+    );
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(lastOf(sent, 2).message).toContain(AGENDA_TEXT);
+    expect(result).not.toBeNull();
+    expect(stats).toMatchObject({ outcome: "staged" });
+  });
+
+  it("asks for each person's own stake", async () => {
+    const { sent } = await run();
+    expect(lastOf(sent, 2).message).toContain(
+      "Never write the same dilemma on two cards",
+    );
+    expect(lastOf(sent, 2).message).toContain(
+      '"agenda": "What this one wants for themselves',
+    );
   });
 });

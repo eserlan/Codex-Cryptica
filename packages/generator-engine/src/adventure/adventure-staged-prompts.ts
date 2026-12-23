@@ -181,7 +181,7 @@ export function castMessage(
   - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name, unless it is "the party".
 - Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage". ${TACTIC_NO_SPOILER_RULE}.${villainMoveBullet}
 - ${NO_TRAVEL_TIMES_RULE}.
-- Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "". This is the dilemma's one full statement; later sections only name it.
+- Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "". Never write the same dilemma on two cards. This is the dilemma's one full statement; later sections only name it.
 - Pronouns: give every NPC "pronouns" (for example "she/her", "he/him" or "they/them"; a faction is "they/them"). ${PRONOUN_RULE}.
 - Visual Cues: each location's "visualCues" use 1–2 word lowercase kebab-case cues (no poetic phrases, sentences, or non-visual plot/status words like hidden, secret, forbidden, or cursed) and never name a person or place; keep primary, setting, and time cues to strictly visible physical traits (place type, terrain, architecture, light, weather) while using mood for atmosphere or tone.`,
     `{
@@ -206,7 +206,7 @@ export function castMessage(
       "operatesAt": "Exact keyLocations name",
       "opposes": "Exact name of another npcs entry",
       "role": "Role + telling visual or behavioural detail",
-      "agenda": "Distinct personal or faction agenda",
+      "agenda": "What this one wants for themselves; shared with no other npcs entry",
       "goal": "What they want right now, specific and actionable",
       "tactic": "Active move they are making right now (may hint at hiddenTruth or midpointTurn, never state them)",
       "secret": "",
