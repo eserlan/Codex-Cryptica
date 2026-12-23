@@ -168,6 +168,41 @@ describe("selectAdventureForPlay", () => {
     }
   });
 
+  const withSituation = (situation: string) => {
+    const draft = generateAdventureLocal(
+      { themeId: "fantasy", genre: "Classic Fantasy" },
+      seededRng(42),
+    );
+    return {
+      ...draft,
+      content: `## Initial Situation\n${situation}\n\n## Primary Objective\nHold the quay.\n\n## Threats & Antagonists\n- **Tide**: It rises.\n\n### Hidden Truth & Midpoint Turn\nThe ferryman lied.`,
+      lore: "### Possible Outcomes\n- **Held**: The quay stands.",
+    };
+  };
+
+  it("keeps the GM note out of everything the player sees", () => {
+    const selected = selectAdventureForPlay(
+      withSituation(
+        "**Cold Open:** The bell tolls.\n\n**GM Note:** The harbourmaster rang it to hide a murder.",
+      ),
+    );
+    expect(selected.playerVisible.openingSituation).toBe(
+      "**Cold Open:** The bell tolls.",
+    );
+    expect(JSON.stringify(selected.playerVisible)).not.toMatch(
+      /GM Note|harbourmaster/,
+    );
+    expect(selected.gmOnly.truth).toContain(
+      "GM Note: The harbourmaster rang it to hide a murder.",
+    );
+  });
+
+  it("refuses an opening that is only a GM note", () => {
+    expect(() =>
+      selectAdventureForPlay(withSituation("**GM Note:** It was murder.")),
+    ).toThrow(AdventureSelectionError);
+  });
+
   it("bounds a long adventure title to the scenario text limit", () => {
     const draft = generateAdventureLocal(
       { themeId: "fantasy", genre: "Classic Fantasy" },
