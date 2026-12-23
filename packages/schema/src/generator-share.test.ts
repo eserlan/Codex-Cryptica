@@ -9,6 +9,7 @@ import {
   PublicShareGalleryItemSchema,
   PublicShareGalleryQuerySchema,
   PublicShareGalleryResponseSchema,
+  PublicShareGeneratorCountsResponseSchema,
   expandGeneratorShareThemeFilter,
   formatGeneratorShareThemeLabel,
   supportsShareVisibility,
@@ -352,5 +353,30 @@ describe("public gallery and visibility schemas", () => {
     expect(supportsShareVisibility({})).toBe(false);
     expect(supportsShareVisibility({ isPublic: false })).toBe(false);
     expect(supportsShareVisibility({ moderationStatus: "none" })).toBe(false);
+  });
+
+  it("validates PublicShareGeneratorCountsResponseSchema strictly", () => {
+    expect(
+      PublicShareGeneratorCountsResponseSchema.parse({
+        counts: { npc: 3, "bbeg-generator": 0, tavern: 12 },
+      }),
+    ).toEqual({ counts: { npc: 3, "bbeg-generator": 0, tavern: 12 } });
+    expect(
+      PublicShareGeneratorCountsResponseSchema.parse({ counts: {} }),
+    ).toEqual({ counts: {} });
+
+    for (const bad of [
+      {},
+      { counts: { npc: -1 } },
+      { counts: { npc: 1.5 } },
+      { counts: { "": 1 } },
+      { counts: { "../bad": 1 } },
+      { counts: { NPC: 1 } },
+      { counts: { npc: 1 }, extra: true },
+    ]) {
+      expect(
+        PublicShareGeneratorCountsResponseSchema.safeParse(bad).success,
+      ).toBe(false);
+    }
   });
 });

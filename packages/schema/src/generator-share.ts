@@ -223,6 +223,12 @@ export const PublicShareGalleryResponseSchema = z
   })
   .strict();
 
+export const PublicShareGeneratorCountsResponseSchema = z
+  .object({
+    counts: z.record(safeGeneratorId, z.number().int().min(0)),
+  })
+  .strict();
+
 export type GeneratorShareCreate = z.infer<typeof GeneratorShareCreateSchema>;
 export type GeneratorShare = z.infer<typeof GeneratorShareSchema>;
 export type GeneratorShareVisibilityPatch = z.infer<
@@ -239,4 +245,7 @@ export type PublicShareGalleryItem = z.infer<
 >;
 export type PublicShareGalleryResponse = z.infer<
   typeof PublicShareGalleryResponseSchema
+>;
+export type PublicShareGeneratorCountsResponse = z.infer<
+  typeof PublicShareGeneratorCountsResponseSchema
 >;

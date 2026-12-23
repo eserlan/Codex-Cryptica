@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { GeneratorShareService } from "./GeneratorShareService";
+import {
+  GeneratorShareService,
+  createPublicShareCountsCache,
+  publicShareCountsCache,
+} from "./GeneratorShareService";
 
 function storage() {
   const values = new Map<string, string>();
@@ -261,5 +265,84 @@ describe("GeneratorShareService", () => {
     await expect(service.listPublic()).rejects.toThrow(
       /Could not load shared results/i,
     );
+  });
+
+  it("loads and validates public generator counts", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ counts: { npc: 4, tavern: 2 } }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(new Response("Server error", { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ counts: { npc: -1 } }), { status: 200 }),
+      );
+    const service = new GeneratorShareService({
+      fetch: fetcher,
+      baseUrl: "https://proxy.example",
+      storage: storage(),
+    });
+
+    await expect(service.getPublicGeneratorCounts()).resolves.toEqual({
+      npc: 4,
+      tavern: 2,
+    });
+    expect(fetcher).toHaveBeenNthCalledWith(
+      1,
+      "https://proxy.example/api/generator-shares/public/counts",
+    );
+    await expect(service.getPublicGeneratorCounts()).rejects.toThrow(
+      /Could not load public share counts/i,
+    );
+    await expect(service.getPublicGeneratorCounts()).rejects.toThrow();
+  });
+
+  it("deduplicates in-flight counts requests, caches for 5 minutes, and backs off 60s on failure", async () => {
+    let nowMs = 1_000;
+    let resolveFirst!: (value: Record<string, number>) => void;
+    const getCounts = vi
+      .fn<() => Promise<Record<string, number>>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ npc: 9 });
+
+    const cache = createPublicShareCountsCache(
+      { getPublicGeneratorCounts: getCounts },
+      { ttlMs: 300_000, errorTtlMs: 60_000, now: () => nowMs },
+    );
+
+    // Concurrent calls share a single in-flight request
+    const p1 = cache.get();
+    const p2 = cache.get();
+    expect(getCounts).toHaveBeenCalledTimes(1);
+    resolveFirst({ npc: 3 });
+    expect(await Promise.all([p1, p2])).toEqual([{ npc: 3 }, { npc: 3 }]);
+
+    // Within 5-minute TTL -> cached value reused
+    nowMs += 299_999;
+    expect(await cache.get()).toEqual({ npc: 3 });
+    expect(getCounts).toHaveBeenCalledTimes(1);
+
+    // After 5-minute TTL -> refetches and hits failure -> caches {} for 60s
+    nowMs += 1;
+    expect(await cache.get()).toEqual({});
+    expect(getCounts).toHaveBeenCalledTimes(2);
+
+    nowMs += 59_999;
+    expect(await cache.get()).toEqual({});
+    expect(getCounts).toHaveBeenCalledTimes(2);
+
+    // After 60-second error backoff -> refetches and succeeds
+    nowMs += 1;
+    expect(await cache.get()).toEqual({ npc: 9 });
+    expect(getCounts).toHaveBeenCalledTimes(3);
+    expect(publicShareCountsCache).toBeDefined();
   });
 });
