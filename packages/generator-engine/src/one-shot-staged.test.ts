@@ -817,3 +817,141 @@ describe("runOneShotStages seed", () => {
     );
   });
 });
+
+describe("runOneShotStages cover artwork cues", () => {
+  it("asks Stage 2 for coverLocation and grouped coverVisualCues and emits cleaned cover fields", async () => {
+    const a = local();
+    const r = replies(a);
+    const opening = r.structure.scenes[0];
+    const antagonistName = r.core.antagonist.name;
+    const stageReplies = {
+      ...r,
+      structure: {
+        ...r.structure,
+        coverLocation: opening.location.toLowerCase(),
+        coverVisualCues: {
+          primary: [
+            antagonistName.toLowerCase().replace(/\s+/g, "-"),
+            "harbour",
+            "stone-bridge",
+          ],
+          setting: ["wooden-dock", "drowned-choir"],
+          mood: ["eerie"],
+          time: ["fog", "night"],
+        },
+      },
+    };
+    const prompts: StagePrompt[] = [];
+    const result = await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: async (p) => {
+          prompts.push(p);
+          const stage = stageOf(p);
+          if (stage === "scene")
+            return JSON.stringify(stageReplies.scene(p.userMessage));
+          if (stage === "review") return "{}";
+          return JSON.stringify(stageReplies[stage]);
+        },
+      },
+      "",
+      seeded(),
+    );
+
+    const structureMsg = prompts.find(
+      (p) => stageOf(p) === "structure",
+    )!.userMessage;
+    expect(structureMsg).toContain('"coverLocation"');
+    expect(structureMsg).toContain('"coverVisualCues"');
+    expect(result.coverLocation).toBe(opening.location);
+    expect(result.visualCueGroups).toEqual({
+      primary: ["harbour", "stone-bridge"],
+      setting: ["wooden-dock"],
+      mood: ["eerie"],
+      time: ["fog", "night"],
+    });
+    expect(result.visualCues).toEqual([
+      "harbour",
+      "stone-bridge",
+      "wooden-dock",
+      "eerie",
+      "fog",
+      "night",
+    ]);
+  });
+
+  it("finishes cleanly without retry or fallback when coverVisualCues is missing or malformed", async () => {
+    const a = local();
+    const r = replies(a);
+    const climax = r.structure.scenes.find((s) => s.kind === "climax")!;
+    const stageReplies = {
+      ...r,
+      structure: {
+        ...r.structure,
+        coverLocation: 123,
+        coverVisualCues: { primary: [42, "not a valid: cue"], setting: "bad" },
+      },
+    };
+    let structureCalls = 0;
+    const result = await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: async (p) => {
+          const stage = stageOf(p);
+          if (stage === "structure") structureCalls += 1;
+          if (stage === "scene")
+            return JSON.stringify(stageReplies.scene(p.userMessage));
+          if (stage === "review") return "{}";
+          return JSON.stringify(stageReplies[stage]);
+        },
+      },
+      "",
+      seeded(),
+    );
+
+    expect(structureCalls).toBe(1);
+    expect(result.fallbackParts).toEqual([]);
+    expect(result.coverLocation).toBe(climax.location);
+    expect(result.visualCues).toBeUndefined();
+    expect(result.visualCueGroups).toBeUndefined();
+  });
+
+  it("blocks NPC names added during review() from cover cues", async () => {
+    const a = local();
+    const r = replies(a);
+    const stageReplies = {
+      ...r,
+      structure: {
+        ...r.structure,
+        coverVisualCues: {
+          primary: ["maren-vance", "lighthouse"],
+          setting: ["cliffside"],
+        },
+      },
+    };
+    const result = await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: async (p) => {
+          const stage = stageOf(p);
+          if (stage === "scene")
+            return JSON.stringify(stageReplies.scene(p.userMessage));
+          if (stage === "review") {
+            return JSON.stringify({
+              npcs: [{ id: "npc-99", name: "Maren Vance", role: "Keeper" }],
+            });
+          }
+          return JSON.stringify(stageReplies[stage]);
+        },
+      },
+      "",
+      seeded(),
+    );
+
+    expect(result.visualCueGroups).toEqual({
+      primary: ["lighthouse"],
+      setting: ["cliffside"],
+    });
+    expect(result.visualCues).toEqual(["lighthouse", "cliffside"]);
+  });
+});

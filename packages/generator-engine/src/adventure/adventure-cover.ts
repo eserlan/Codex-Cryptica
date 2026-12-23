@@ -104,13 +104,42 @@ export function coverCueGroups(
   return hasAny ? groups : undefined;
 }
 
-function flattenPlaceCueGroups(groups: VisualCueGroups): string[] {
+export function flattenPlaceCueGroups(groups: VisualCueGroups): string[] {
   const flat: string[] = [];
   for (const category of PLACE_CUE_CATEGORIES) {
     const values = groups[category];
     if (values) flat.push(...values);
   }
   return [...new Set(flat)].slice(0, MAX_VISUAL_CUES);
+}
+
+/**
+ * Cover output fields (`coverLocation`, `visualCues`, `visualCueGroups`) for a
+ * chosen location record (`{ name, visualCues }`), scrubbing `blockedNames`.
+ */
+export function locationCoverFields(
+  location: Json | undefined,
+  blockedNames: readonly string[] = [],
+): {
+  coverLocation?: string;
+  visualCues?: string[];
+  visualCueGroups?: VisualCueGroups;
+} {
+  const coverLocation = text(location?.name);
+  if (!coverLocation) return {};
+  const groups = coverCueGroups(location, blockedNames);
+  if (groups) {
+    const visualCues = flattenPlaceCueGroups(groups);
+    return {
+      coverLocation,
+      ...(visualCues.length > 0 ? { visualCues, visualCueGroups: groups } : {}),
+    };
+  }
+  const cues = coverCues(location, blockedNames);
+  return {
+    coverLocation,
+    ...(cues.length > 0 ? { visualCues: cues } : {}),
+  };
 }
 
 /**
@@ -131,18 +160,5 @@ export function adventureCoverFields(
   const castNames = ["keyLocations", "npcs"].flatMap((key) =>
     asArray(cast[key]).map((x) => text(asRecord(x).name)),
   );
-  const allBlocked = [...castNames, ...blockedNames];
-  const groups = coverCueGroups(location, allBlocked);
-  if (groups) {
-    const visualCues = flattenPlaceCueGroups(groups);
-    return {
-      coverLocation: text(location.name),
-      ...(visualCues.length > 0 ? { visualCues, visualCueGroups: groups } : {}),
-    };
-  }
-  const cues = coverCues(location, allBlocked);
-  return {
-    coverLocation: text(location.name),
-    ...(cues.length > 0 ? { visualCues: cues } : {}),
-  };
+  return locationCoverFields(location, [...castNames, ...blockedNames]);
 }
