@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Edits one setting in one environment. The parent saves and passes the result back. */
   import type { RuntimeConfigSetting, RuntimeConfigValue } from "schema";
+  import RuntimeConfigNameListControl from "./RuntimeConfigNameListControl.svelte";
 
   let {
     setting,
@@ -37,7 +38,11 @@
   }
 </script>
 
-<div class="flex items-center gap-2">
+<div
+  class="flex {setting.type === 'nameList'
+    ? 'items-start'
+    : 'items-center'} gap-2"
+>
   {#if setting.type === "boolean"}
     <label class="inline-flex min-h-11 items-center gap-2">
       <input
@@ -96,8 +101,14 @@
         <span class="icon-[lucide--check] h-4 w-4" aria-hidden="true"></span>
       </button>
     </form>
-  {:else}
-    <span class="text-xs text-theme-text">{formatValue(value)}</span>
+  {:else if setting.type === "nameList"}
+    <RuntimeConfigNameListControl
+      {setting}
+      {label}
+      value={Array.isArray(value) ? value : []}
+      {disabled}
+      {onsave}
+    />
   {/if}
   {#if overridden}
     <button

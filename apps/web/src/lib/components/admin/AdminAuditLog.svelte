@@ -94,7 +94,9 @@
           </td>
           <td class="px-2 py-1 text-theme-text">
             {entry.reason ?? ""}
-            {#if entry.change}<span data-testid="audit-change"
+            {#if entry.change}<span
+                class="break-words"
+                data-testid="audit-change"
                 >{entry.change.from} → {entry.change.to}</span
               >{/if}
             {#if entry.actor}<span data-testid="audit-actor"
