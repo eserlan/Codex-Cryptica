@@ -43,6 +43,7 @@ import {
   ALLY_FIRST_RULE,
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
+  DISTINCT_CAST_NAMES_RULE,
   MIDPOINT_NOT_YET_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
@@ -4333,5 +4334,146 @@ describe("a person given as an item's place (#6259)", () => {
     expect(
       checkSituation(at("", { heldBy: "Oren Pell" }), OPTIONS, []).hard,
     ).toEqual(['assets[0] needs a "name" and the "place" it is in right now']);
+  });
+});
+
+describe("distinct cast names (#6273)", () => {
+  const withKeyPeople = (names: string[]): Json => ({
+    ...SITUATION,
+    villain: names[0] ?? "",
+    keyPeople: names.slice(1).map((name) => ({ name, part: "protect" })),
+  });
+
+  const withCastNpcs = (names: string[]): Json => {
+    const orig = CAST.npcs as Json[];
+    const renamed = new Map(
+      orig.map((npc, i) => [String(npc.name), names[i] ?? String(npc.name)]),
+    );
+    return {
+      ...CAST,
+      npcs: orig.map((npc, i) => ({
+        ...npc,
+        name: names[i] ?? npc.name,
+        opposes: renamed.get(String(npc.opposes)) ?? npc.opposes,
+      })),
+    };
+  };
+
+  it("includes DISTINCT_CAST_NAMES_RULE in Stage 2 castMessage()", () => {
+    const prompt = buildAdventurePrompt(OPTIONS, seeded(1));
+    const msg = castMessage(
+      prompt,
+      "",
+      SITUATION,
+      { locations: 4, npcs: 4 },
+      resolveAdventureScaleProfile(OPTIONS.scale),
+    );
+    expect(msg).toContain(DISTINCT_CAST_NAMES_RULE);
+  });
+
+  it("softly flags colliding Stage 1 villain and keyPeople while sparing user text", () => {
+    const colliding = withKeyPeople(["Tomas Zuniga", "Tomasca Vela"]);
+    const flagged = checkSituation(colliding, OPTIONS, []);
+    expect(flagged.hard).toEqual([]);
+    expect(flagged.soft.some((s) => s.startsWith("cast names "))).toBe(true);
+
+    const spared = checkSituation(
+      colliding,
+      { ...OPTIONS, seed: "Tomas Zuniga and Tomasca Vela hold the pass." },
+      [],
+    );
+    expect(spared.soft.some((s) => s.startsWith("cast names "))).toBe(false);
+  });
+
+  it("softly flags colliding Stage 2 NPCs, targets unfixed entries, and allows shared surnames", () => {
+    const collidingCast = withCastNpcs([
+      "Oren Pell",
+      "Tomas Zuniga",
+      "Tomasca Vela",
+    ]);
+    const check = checkCast(collidingCast, SITUATION, []);
+    expect(check.hard).toEqual([]);
+    expect(
+      check.soft.some((s) =>
+        s.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const withFixed = checkCast(
+      collidingCast,
+      { ...SITUATION, villain: "Tomas Zuniga" },
+      [],
+    );
+    expect(withFixed.soft.find((s) => s.startsWith("cast names "))).toContain(
+      'rename "Tomasca Vela" (keep "Tomas Zuniga")',
+    );
+
+    const sparedUser = checkCast(
+      collidingCast,
+      SITUATION,
+      [],
+      resolveAdventureScaleProfile(),
+      "full",
+      "Tomas Zuniga and Tomasca Vela run the mill.",
+    );
+    expect(sparedUser.soft.some((s) => s.startsWith("cast names "))).toBe(
+      false,
+    );
+
+    const familyCast = withCastNpcs(["Oren Pell", "Maren Voss", "Dorian Voss"]);
+    expect(
+      checkCast(familyCast, SITUATION, []).soft.some((s) =>
+        s.startsWith("cast names "),
+      ),
+    ).toBe(false);
+
+    const churchCheck = checkCast(
+      withCastNpcs(["Oren Pell", "Mara Church", "Mira Bell"]),
+      SITUATION,
+      [],
+    );
+    expect(
+      churchCheck.soft.some((s) =>
+        s.includes('cast names "Mara Church" and "Mira Bell"'),
+      ),
+    ).toBe(true);
+
+    const templateNpc = asRecord(asArray(CAST.npcs)[0]);
+    const oversizedCast: Json = {
+      ...CAST,
+      npcs: Array.from({ length: 12 }, (_, i) => ({
+        ...templateNpc,
+        name: `Tomas ${String.fromCharCode(65 + i)}`,
+      })),
+    };
+    const oversizedCheck = checkCast(oversizedCast, SITUATION, []);
+    expect(oversizedCheck.hard.some((h) => h.includes("npcs (got 12)"))).toBe(
+      true,
+    );
+    expect(oversizedCheck.soft.some((s) => s.startsWith("cast names "))).toBe(
+      false,
+    );
+  });
+
+  it("retries Stage 2 cleanly on a cast-name soft warning", async () => {
+    const collidingCast = JSON.parse(
+      JSON.stringify(CAST).replaceAll("Mira Tallow", "Orla Tallow"),
+    ) as Json;
+    const { stats, sent } = await run(
+      fakeModel({
+        1: [SITUATION],
+        2: [collidingCast, CAST],
+        3: [CONSEQUENCES],
+      }),
+    );
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(lastOf(sent, 2).message).toContain("cast names ");
+    expect(lastOf(sent, 2).message).toContain(
+      'rename "Orla Tallow" (keep "Oren Pell")',
+    );
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["cast"],
+    });
   });
 });

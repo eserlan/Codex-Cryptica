@@ -25,6 +25,7 @@ import {
   STAGE3_CONTENT_RULES,
 } from "./adventure/adventure-content-rules";
 import {
+  DISTINCT_CAST_NAMES_RULE,
   MIDPOINT_NOT_YET_RULE,
   SECRET_NOT_CLUE_RULE,
   TACTIC_NO_SPOILER_RULE,
@@ -1657,5 +1658,146 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
     expect(result.problems).toContain(
       'npcs[0].secret repeats discoveries[1]; rewrite "Aldric Venn"\'s secret from their side: what they did, want or fear about it',
     );
+  });
+});
+
+describe("distinct cast names (#6273)", () => {
+  it("includes DISTINCT_CAST_NAMES_RULE in one-pass systemInstruction", () => {
+    const prompt = buildAdventurePrompt({ genre: "Fantasy" }, seededRng(1));
+    expect(prompt.systemInstruction).toContain(DISTINCT_CAST_NAMES_RULE);
+  });
+
+  it("reports colliding NPC names in problems without falling back, and allows family surnames and user pairs", () => {
+    const base = JSON.parse(VALID_AI_RESPONSE);
+    const withNpcs = (names: string[]) =>
+      JSON.stringify({
+        ...base,
+        npcs: names.map((name, i) => ({
+          name,
+          role: `Role ${i}`,
+          goal: `Goal ${i}`,
+          secret: `Secret ${i}`,
+        })),
+      });
+
+    const { resolved } = buildAdventurePrompt(
+      { genre: "Fantasy" },
+      seededRng(1),
+    );
+    const colliding = parseAdventureResponseDetailed(
+      withNpcs(["Tomas Zuniga", "Tomasca Vela"]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(colliding.rejected).toBe(false);
+    expect(colliding.output.aiFallback).toBeUndefined();
+    expect(
+      colliding.problems.some((p) =>
+        p.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const family = parseAdventureResponseDetailed(
+      withNpcs(["Maren Voss", "Dorian Voss"]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(family.problems.some((p) => p.startsWith("cast names "))).toBe(
+      false,
+    );
+
+    const userSupplied = parseAdventureResponseDetailed(
+      withNpcs(["Tomas Zuniga", "Tomasca Vela"]),
+      {
+        genre: "Fantasy",
+        seed: "Tomas Zuniga and Tomasca Vela guard the bridge.",
+      },
+      seededRng(1),
+      resolved,
+    );
+    expect(userSupplied.problems.some((p) => p.startsWith("cast names "))).toBe(
+      false,
+    );
+
+    const churchCollision = parseAdventureResponseDetailed(
+      withNpcs(["Mara Church", "Mira Bell"]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      churchCollision.problems.some((p) =>
+        p.includes('cast names "Mara Church" and "Mira Bell"'),
+      ),
+    ).toBe(true);
+
+    const oversized = parseAdventureResponseDetailed(
+      withNpcs(Array.from({ length: 400 }, (_, i) => `Tomas N${i}`)),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      oversized.problems.filter((p) => p.startsWith("cast names ")).length,
+    ).toBeLessThanOrEqual(6);
+    expect(oversized.output.content).toContain("Tomas N4");
+    expect(oversized.output.content).not.toContain("Tomas N5");
+
+    const bareStrings = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...base,
+        npcs: ["Tomas Zuniga", "Tomasca Vela"],
+      }),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      bareStrings.problems.some((p) =>
+        p.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const mixedAndArrayName = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...base,
+        npcs: [
+          { name: ["Tomas", "Zuniga"], role: "Harbor clerk", goal: "Survive" },
+          "Tomasca Vela",
+        ],
+      }),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      mixedAndArrayName.problems.some((p) =>
+        p.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const collidingPastCap = parseAdventureResponseDetailed(
+      withNpcs([
+        "Oren Pell",
+        "Mira Tallow",
+        "Sera Rook",
+        "Bram Hale",
+        "Dara Flint",
+        "Tomas Zuniga",
+        "Tomasca Vela",
+      ]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(collidingPastCap.output.content).not.toContain("Tomas Zuniga");
+    expect(collidingPastCap.output.content).not.toContain("Tomasca Vela");
+    expect(collidingPastCap.output.lore ?? "").not.toContain("Tomas Zuniga");
+    expect(collidingPastCap.output.lore ?? "").not.toContain("Tomasca Vela");
+    expect(
+      collidingPastCap.problems.some((p) => p.startsWith("cast names ")),
+    ).toBe(false);
   });
 });

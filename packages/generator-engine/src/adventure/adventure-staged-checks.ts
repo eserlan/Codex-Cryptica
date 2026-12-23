@@ -30,6 +30,10 @@ import {
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
 import { descriptivePlaceProblems } from "./adventure-writing-rules";
+import {
+  castNameEntries,
+  similarCastNameProblems,
+} from "./adventure-cast-names";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import { villainProblem } from "./adventure-plan-cast";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
@@ -272,6 +276,13 @@ export function checkSituation(
   soft.push(
     ...nameProblems(fixedNames(d), avoid, given).map(
       (p) => `${p}; give each a new name everywhere it appears`,
+    ),
+    ...similarCastNameProblems(
+      [
+        text(d.villain),
+        ...asArray(d.keyPeople).map((p) => text(asRecord(p).name)),
+      ],
+      { userText: userSuppliedText(options) },
     ),
   );
   hard.push(
@@ -546,6 +557,12 @@ export function checkCast(
       locationNames,
       assetsOf(situation).map((a) => a.place),
     ),
+    ...(npcs.length <= scaleProfile.npcs.max
+      ? similarCastNameProblems(castNameEntries(npcs), {
+          keep: fixedNames(situation),
+          userText,
+        })
+      : []),
     ...tacticSpoilerProblems(
       npcs,
       {

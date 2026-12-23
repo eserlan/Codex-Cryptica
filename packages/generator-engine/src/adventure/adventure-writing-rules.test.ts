@@ -3,6 +3,7 @@ import {
   ADVENTURE_WRITING_RULES,
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
+  DISTINCT_CAST_NAMES_RULE,
   MIDPOINT_NOT_YET_RULE,
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
@@ -84,6 +85,7 @@ describe("place names and one home for the hidden truth", () => {
       VILLAIN_MOTIVE_RULE,
       MIDPOINT_NOT_YET_RULE,
       TACTIC_NO_SPOILER_RULE,
+      DISTINCT_CAST_NAMES_RULE,
       SECRET_NOT_CLUE_RULE,
     ]) {
       expect(ADVENTURE_WRITING_RULES).toContain(rule);
@@ -91,6 +93,7 @@ describe("place names and one home for the hidden truth", () => {
     expect(VILLAIN_MOTIVE_RULE.endsWith(".")).toBe(false);
     expect(MIDPOINT_NOT_YET_RULE.endsWith(".")).toBe(false);
     expect(TACTIC_NO_SPOILER_RULE.endsWith(".")).toBe(false);
+    expect(DISTINCT_CAST_NAMES_RULE.endsWith(".")).toBe(false);
     expect(SECRET_NOT_CLUE_RULE.endsWith(".")).toBe(false);
   });
 

@@ -21,6 +21,10 @@ import { withPublicCreativeCue } from "./public-creative-diversity";
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import { collectBannedOrReusedNameProblems } from "./adventure-name";
+import {
+  castNameEntries,
+  similarCastNameProblems,
+} from "./adventure/adventure-cast-names";
 import { type Rng, defaultRng } from "./random-utils";
 import { asArray, asRecord, parseFencedJson } from "./llm-response-utils";
 import { themeIdToLabel } from "./public-faction-constants";
@@ -1244,6 +1248,9 @@ function collectResponseProblems(
       ? [`missing required fields: ${omitted.join(", ")}`]
       : []),
     ...collectNameProblems(title, rawLocations, rawNpcs, options, fixedNames),
+    ...similarCastNameProblems(castNameEntries(rawNpcs), {
+      userText: userSuppliedText(options),
+    }),
     ...collectPartyNpcProblems(parsed.npcs),
     ...seedFidelityProblems(
       options.seed,
@@ -1558,7 +1565,10 @@ function parseAdventureResponseCore(
   );
   const [cappedLocations, rawNpcs] = capCastDilemmas(
     Array.isArray(parsed.keyLocations) ? parsed.keyLocations : [],
-    dropPartyNpcs(Array.isArray(parsed.npcs) ? parsed.npcs : []),
+    dropPartyNpcs(Array.isArray(parsed.npcs) ? parsed.npcs : []).slice(
+      0,
+      profile.npcs.max,
+    ),
   );
   // One-pass structure (#6099): the skeleton's links win; gaps are retry notes.
   const fixed = skeleton
