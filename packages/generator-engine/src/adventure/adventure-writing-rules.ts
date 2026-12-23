@@ -20,7 +20,7 @@ export function drawVillainDrivers(rng: Rng = defaultRng): string[] {
  */
 export function villainDriversLine(drivers: readonly string[]): string {
   if (drivers.length === 0) return "";
-  return `Candidate villain drivers (pick one or blend them only when writing "villainMotive"; if the user's GIVEN SITUATION already gives the villain a reason, that reason wins and ignore these): ${drivers.join(", ")}. A villain need not be sympathetic — greedy, cruel and monstrous motives remain valid. For a non-person threat (a flood, beast or machine), leave "villainMotive" empty or omit it.`;
+  return `Only when a person or faction leads the threat, consider these candidate villain drivers (pick one or blend them only when writing "villainMotive"; if the user's GIVEN SITUATION already gives the villain a reason, that reason wins and ignore these): ${drivers.join(", ")}. A villain need not be sympathetic — greedy, cruel and monstrous motives remain valid. For a non-person threat (a flood, beast or machine), leave "villainMotive" empty or omit it.`;
 }
 
 /** Most times one distinctive word may appear across a whole adventure. */
@@ -71,7 +71,7 @@ export const PRONOUN_RULE =
 
 /** The villain opposes the party's objective, not just their presence (#6211). */
 export const VILLAIN_OPPOSITION_RULE =
-  "Give the villain something specific to lose if the party succeeds. If both need the same act, state how the villain's version differs (who controls it, who pays, and what happens afterwards)";
+  "When the threat is led by a person or faction, give the villain something specific to lose if the party succeeds. If both need the same act, state how the villain's version differs (who controls it, who pays, and what happens afterwards)";
 
 /** Give the villain a motive before opening/objective, carried as a move, clue and optional climax option (#6217). */
 export const VILLAIN_MOTIVE_RULE =

@@ -608,7 +608,10 @@ describe("generateAdventureStaged", () => {
     expect(prompt.systemInstruction).toContain(VILLAIN_MOTIVE_RULE);
     const { sent } = await run(fakeModel(), OPTIONS, { rng: seeded(5) });
     const stage1Prompt = lastOf(sent, 1).message;
-    expect(stage1Prompt).toContain("Candidate villain drivers");
+    expect(stage1Prompt).toMatch(/candidate villain drivers/i);
+    expect(stage1Prompt).toContain(
+      "Only when a person or faction leads the threat",
+    );
     expect(stage1Prompt).toContain(
       "never a separate section or read-aloud text",
     );
@@ -630,9 +633,9 @@ describe("generateAdventureStaged", () => {
     expect(motiveIdx).toBeLessThan(objectiveIdx);
 
     // Stages 2-4 do not repeat the candidate driver suggestions.
-    expect(lastOf(sent, 2).message).not.toContain("Candidate villain drivers");
-    expect(lastOf(sent, 3).message).not.toContain("Candidate villain drivers");
-    expect(lastOf(sent, 4).message).not.toContain("Candidate villain drivers");
+    expect(lastOf(sent, 2).message).not.toMatch(/candidate villain drivers/i);
+    expect(lastOf(sent, 3).message).not.toMatch(/candidate villain drivers/i);
+    expect(lastOf(sent, 4).message).not.toMatch(/candidate villain drivers/i);
 
     // Prompt's drawn drivers match Stage 1 when using the same prompt.
     const stage1ForPrompt = await (async () => {
@@ -2614,7 +2617,10 @@ describe("structure before prose (#6099)", () => {
 
   it("fills a code-built plan in fill mode, in one structure call (#6147)", async () => {
     const { result, stats, sent } = await run(
-      fakeModel({ 0: [FILL_REPLY] }),
+      fakeModel({
+        0: [FILL_REPLY],
+        1: [{ ...SITUATION, villain: "Oren Pell" }],
+      }),
       ONE_SHOT,
       { fill: true },
     );
@@ -2646,6 +2652,48 @@ describe("structure before prose (#6099)", () => {
     expect(stats!.outcome).toBe("staged");
   });
 
+  it("keeps Stage 1–4 wording neutral and avoids re-inventing a controller when villain is empty (#6260)", async () => {
+    const prompt = buildAdventurePrompt(OPTIONS, seeded(5));
+    const { result, sent } = await run(
+      fakeModel({ 0: [FILL_REPLY] }),
+      ONE_SHOT,
+      { fill: true, rng: seeded(5) },
+    );
+    expect(result).not.toBeNull();
+    const stage1Prompt = lastOf(sent, 1).message;
+    expect(stage1Prompt).toContain("what or who set events in motion");
+    expect(stage1Prompt).toContain(
+      "reframes what is really happening (and who, if anyone, is behind it)",
+    );
+    expect(stage1Prompt).toContain("when a person leads the threat");
+    expect(stage1Prompt).not.toContain(": who set events in motion");
+    expect(stage1Prompt).not.toContain("reframes who is really behind events");
+    expect(stage1Prompt).toContain(
+      "If the user's situation neither names nor rules out a person behind the threat",
+    );
+    expect(["direct", "hidden"]).toContain(prompt.variety?.threatCause);
+
+    const fillPrompt = lastOf(sent, 0).message;
+    expect(fillPrompt).toContain(
+      "The threat is the danger itself (or a person/faction profiting from it when no person leads it) and stands against the party's objective;",
+    );
+    expect(fillPrompt).not.toContain("power behind the hidden truth");
+
+    const castPrompt = lastOf(sent, 2).message;
+    expect(castPrompt).toContain(
+      "the threat: the danger or the group reacting to/profiting from it (do not invent a secret controller if Stage 1 left villain empty)",
+    );
+    expect(castPrompt).toContain(
+      "the main opposing figure (do not make them a secret controller if Stage 1 left villain empty)",
+    );
+    expect(castPrompt).not.toContain("neither names nor rules out");
+
+    const reviewPrompt = lastOf(sent, 4).message;
+    expect(reviewPrompt).toContain(
+      "If Stage 1 left villain empty, verify the opposing hazard or rival faction still blocks the objective without inventing a controller.",
+    );
+  });
+
   it.each([1, 2, 3, 5, 8, 13])(
     "places and opposes the plan's people in fill mode from the cast's slots (#6147), seed %i",
     async (SEED) => {
@@ -2654,7 +2702,10 @@ describe("structure before prose (#6099)", () => {
         Object.entries(SLOTS).map(([name, slot]) => [slot, name]),
       );
       const people: { id: string; role: string; home: string }[] = [];
-      const model = fakeModel({ 0: [FILL_REPLY] });
+      const model = fakeModel({
+        0: [FILL_REPLY],
+        1: [{ ...SITUATION, villain: "Oren Pell" }],
+      });
       const complete = async (system: string, message: string, s?: unknown) => {
         if (!message.includes("STAGE 2 OF 3")) {
           return model.complete(system, message, s as never);

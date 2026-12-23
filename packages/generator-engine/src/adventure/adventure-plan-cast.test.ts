@@ -55,6 +55,21 @@ describe("castPeopleBlock", () => {
     expect(block).toContain('Leave every "operatesAt" and "opposes" as ""');
   });
 
+  it("steers f1 and p1 away from inventing a secret controller when hasPersonVillain is false (#6260)", () => {
+    const p = plan();
+    const block = castPeopleBlock(p, undefined, false);
+    expect(block).toContain(
+      "f1 (the threat: the danger or the group reacting to/profiting from it (do not invent a secret controller if Stage 1 left villain empty))",
+    );
+    expect(block).toContain(
+      "the main opposing figure (do not make them a secret controller if Stage 1 left villain empty)",
+    );
+    expect(block).not.toContain("the power behind the crisis");
+    expect(castPeopleBlock(p, undefined, true)).toContain(
+      "the threat: the power behind the crisis; loses if the party succeeds",
+    );
+  });
+
   it("names the conclusion an informant is the source of", () => {
     const p = plan();
     const holder = p.npcs.find((q) => q.holds)!;
