@@ -155,15 +155,32 @@ describe("adventure-cast-names", () => {
       ).toBe("given-prefix");
     });
 
-    it("ignores faction and institutional names", () => {
+    it("ignores entries classified as factions while still checking person names with faction tokens", () => {
       expect(
         findSimilarCastNamePairs([
-          "Weir Mill Guild",
-          "Mill Watch",
-          "Venn's Riders",
-          "Sera Venn",
+          { name: "Weir Mill Guild", role: "Smugglers' guild" },
+          { name: "Mill Watch", type: "faction" },
+          { name: "Venn's Riders", isFaction: true },
+          { name: "Sera Venn", slot: "f1" },
+          { name: "Sera Venn", role: "Harbor clerk" },
         ]),
       ).toEqual([]);
+
+      const personCollision = similarCastNameProblems([
+        { name: "Mara Church", role: "Village herbalist" },
+        { name: "Mira Bell", role: "Church archivist" },
+      ]);
+      expect(personCollision).toHaveLength(1);
+      expect(personCollision[0]).toContain('"Mara Church" and "Mira Bell"');
+
+      const personRoleLeadership = similarCastNameProblems([
+        { name: "Aldric Venn", role: "Council faction leader" },
+        { name: "Alden Rook", role: "Mill guildmaster" },
+      ]);
+      expect(personRoleLeadership).toHaveLength(1);
+      expect(personRoleLeadership[0]).toContain(
+        '"Aldric Venn" and "Alden Rook"',
+      );
     });
 
     it("skips exact duplicates (handled as hard errors elsewhere)", () => {

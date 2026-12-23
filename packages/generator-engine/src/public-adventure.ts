@@ -21,9 +21,12 @@ import { withPublicCreativeCue } from "./public-creative-diversity";
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import { collectBannedOrReusedNameProblems } from "./adventure-name";
-import { similarCastNameProblems } from "./adventure/adventure-cast-names";
+import {
+  castNameEntries,
+  similarCastNameProblems,
+} from "./adventure/adventure-cast-names";
 import { type Rng, defaultRng } from "./random-utils";
-import { parseFencedJson } from "./llm-response-utils";
+import { asArray, asRecord, parseFencedJson } from "./llm-response-utils";
 import { themeIdToLabel } from "./public-faction-constants";
 import {
   adventureConfig,
@@ -78,7 +81,10 @@ import {
   adventureVarietyBlock,
   drawAdventureVariety,
 } from "./adventure/adventure-variety";
-import { ADVENTURE_CONTENT_RULES } from "./adventure/adventure-content-rules";
+import {
+  ADVENTURE_CONTENT_RULES,
+  secretRepeatsClueProblems,
+} from "./adventure/adventure-content-rules";
 import {
   ONE_PASS_SLOT_FIELD,
   ONE_PASS_STRUCTURE_FIELD,
@@ -1243,7 +1249,7 @@ function collectResponseProblems(
       ? [`missing required fields: ${omitted.join(", ")}`]
       : []),
     ...collectNameProblems(title, rawLocations, rawNpcs, options, fixedNames),
-    ...similarCastNameProblems(rawNpcs.slice(0, maxNpcs).map(npcName), {
+    ...similarCastNameProblems(castNameEntries(rawNpcs.slice(0, maxNpcs)), {
       userText: userSuppliedText(options),
     }),
     ...collectPartyNpcProblems(parsed.npcs),
@@ -1254,6 +1260,11 @@ function collectResponseProblems(
     ),
     ...collectDomainAndDilemmaProblems(parsed, title, rawLocations, rawNpcs),
     ...collectClockAndDestinationProblems(parsed, rawLocations),
+    ...secretRepeatsClueProblems(
+      rawNpcs.map(asRecord),
+      asArray(parsed.discoveries),
+      { target: "secret" },
+    ),
   ];
 }
 

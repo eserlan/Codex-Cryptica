@@ -47,6 +47,7 @@ import {
   MIDPOINT_NOT_YET_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
+  SECRET_NOT_CLUE_RULE,
   TACTIC_NO_SPOILER_RULE,
   VILLAIN_MOTIVE_RULE,
   VILLAIN_OPPOSITION_RULE,
@@ -591,6 +592,7 @@ describe("generateAdventureStaged", () => {
     expect(lastOf(sent, 1).message).toContain(MIDPOINT_NOT_YET_RULE);
     const stage2Prompt = lastOf(sent, 2).message;
     expect(stage2Prompt).toContain(TACTIC_NO_SPOILER_RULE);
+    expect(stage2Prompt).toContain(SECRET_NOT_CLUE_RULE);
     expect(stage2Prompt).toContain(
       "may hint at hiddenTruth or midpointTurn, never state them",
     );
@@ -1956,6 +1958,53 @@ describe("Stage 3 content rules (#6080)", () => {
     // "Guild Broken" and "Guild Triumphant" share most of their few words.
     const result = checkConsequences(CONSEQUENCES, established, () => []);
     expect(repeatWarnings(result.soft)).toEqual([]);
+  });
+
+  it("warns softly when Stage 3 discovery repeats an NPC secret and includes prompt guidance (#6274)", async () => {
+    const repeatedSecret =
+      "Oren Pell dumped copper slag into the weir millrace to bankrupt the ferry guild before dawn.";
+    const castWithSecret: Json = {
+      ...CAST,
+      npcs: (CAST.npcs as Json[]).map((entry, i) =>
+        i === 0 ? { ...entry, secret: repeatedSecret } : entry,
+      ),
+    };
+    const discoveries = (CONSEQUENCES.discoveries as Json[]).map((entry, i) =>
+      i === 0 ? { ...entry, text: repeatedSecret } : entry,
+    );
+    const badConsequences = { ...CONSEQUENCES, discoveries };
+
+    const check = checkConsequences(
+      badConsequences,
+      established,
+      () => [
+        'npcs[0].secret repeats discoveries[0]; rewrite "Oren Pell"\'s secret from their side: what they did, want or fear about it',
+      ],
+      ONE_SHOT_PROFILE,
+      { situation: SITUATION, cast: castWithSecret },
+    );
+    expect(check.hard).toEqual([]);
+    expect(check.soft).toEqual([
+      'discoveries[0] repeats npcs[0].secret; rewrite discoveries[0] as the observable clue or evidence rather than copying "Oren Pell"\'s secret word for word',
+    ]);
+
+    const { result, stats, sent } = await run(
+      fakeModel({
+        2: [castWithSecret],
+        3: [badConsequences, badConsequences],
+      }),
+    );
+    expect(result).not.toBeNull();
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["consequences"],
+    });
+    const stage3Prompt = lastOf(sent, 3).message;
+    expect(stage3Prompt).toContain(
+      'never copy an established NPC\'s "secret" word for word into a discovery',
+    );
+    expect(stage3Prompt).toContain("discoveries[0] repeats npcs[0].secret");
+    expect(lastOf(sent, 2).message).toContain(SECRET_NOT_CLUE_RULE);
   });
 });
 
@@ -4377,6 +4426,17 @@ describe("distinct cast names (#6273)", () => {
         s.startsWith("cast names "),
       ),
     ).toBe(false);
+
+    const churchCheck = checkCast(
+      withCastNpcs(["Oren Pell", "Mara Church", "Mira Bell"]),
+      SITUATION,
+      [],
+    );
+    expect(
+      churchCheck.soft.some((s) =>
+        s.includes('cast names "Mara Church" and "Mira Bell"'),
+      ),
+    ).toBe(true);
 
     const templateNpc = asRecord(asArray(CAST.npcs)[0]);
     const oversizedCast: Json = {

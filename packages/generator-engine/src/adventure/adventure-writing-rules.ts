@@ -85,6 +85,10 @@ export const MIDPOINT_NOT_YET_RULE =
 export const TACTIC_NO_SPOILER_RULE =
   'An NPC\'s "tactic" must not state "hiddenTruth" or what causes "midpointTurn". Put that knowledge in "secret"; the "tactic" may only hint at it or act around it';
 
+/** A character's secret gives their personal stake, not a copy of a clue (#6274). */
+export const SECRET_NOT_CLUE_RULE =
+  "Write each NPC's \"secret\" from that person's side — what they did, want or fear about it — never as a neutral fact that copies a clue word for word";
+
 /** The party has a reason to set off a midpoint that is their own act (#6243). */
 export const MIDPOINT_REASON_RULE =
   "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, a way in or a person saved. It must still be worth doing if they are warned of the risk";
@@ -126,6 +130,7 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${VILLAIN_MOTIVE_RULE}.
    - ${MIDPOINT_NOT_YET_RULE}.
    - ${TACTIC_NO_SPOILER_RULE}.
+   - ${SECRET_NOT_CLUE_RULE}.
    - ${MIDPOINT_REASON_RULE}.
    - ${WHY_NOW_RULE}.
    - ${SKIPPED_PLACE_RULE}.

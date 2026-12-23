@@ -5,6 +5,7 @@
  * skeleton owns structure, the stages own prose.
  */
 
+import { longDelay } from "./adventure-skeleton-quality";
 import { asArray, asRecord } from "../llm-response-utils";
 import {
   sameName,
@@ -410,8 +411,7 @@ export function clockLine(s: Skeleton, names: SlotNames): string {
   const lasts = unitLasts
     ? ` Each ${singularUnit(unit)} lasts ${unitLasts}.`
     : "";
-  const step = slack < 1 ? 0.25 : 0.5;
-  const delay = Math.max(step, roundTo(slack / 4, step));
+  const delay = longDelay(slack);
   return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.`;
 }
 

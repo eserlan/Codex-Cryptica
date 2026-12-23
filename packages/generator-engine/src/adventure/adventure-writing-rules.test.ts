@@ -7,6 +7,7 @@ import {
   MIDPOINT_NOT_YET_RULE,
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
+  SECRET_NOT_CLUE_RULE,
   TACTIC_NO_SPOILER_RULE,
   VILLAIN_DRIVER_COUNT,
   VILLAIN_MOTIVE_RULE,
@@ -85,6 +86,7 @@ describe("place names and one home for the hidden truth", () => {
       MIDPOINT_NOT_YET_RULE,
       TACTIC_NO_SPOILER_RULE,
       DISTINCT_CAST_NAMES_RULE,
+      SECRET_NOT_CLUE_RULE,
     ]) {
       expect(ADVENTURE_WRITING_RULES).toContain(rule);
     }
@@ -92,6 +94,7 @@ describe("place names and one home for the hidden truth", () => {
     expect(MIDPOINT_NOT_YET_RULE.endsWith(".")).toBe(false);
     expect(TACTIC_NO_SPOILER_RULE.endsWith(".")).toBe(false);
     expect(DISTINCT_CAST_NAMES_RULE.endsWith(".")).toBe(false);
+    expect(SECRET_NOT_CLUE_RULE.endsWith(".")).toBe(false);
   });
 
   it("flags descriptive place names", () => {

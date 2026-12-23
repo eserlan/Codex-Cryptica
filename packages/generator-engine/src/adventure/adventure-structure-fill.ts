@@ -33,7 +33,7 @@ import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
 import {
   CLOCK_FIT,
   balanceRoutes,
-  missesClock,
+  clockRoom,
 } from "./adventure-skeleton-quality";
 import { NO_TRAVEL_TIMES_RULE } from "./adventure-writing-rules";
 
@@ -50,7 +50,8 @@ export interface PlanClock {
  * Put a plan on the situation's own clock (#6147): scale the travel costs so
  * the shortest route takes about {@link CLOCK_FIT.target} of it, in half-unit
  * steps first and falling back to quarter-unit steps for tight (e.g. one-unit)
- * deadlines (#6174), or where only those leave time to call at every place.
+ * deadlines (#6174), or where only those leave time to call at every place and
+ * for one long delay (#6271). Where nothing leaves that room, the best fit wins.
  * Returns undefined when no step size passes validation, so
  * the caller keeps the code-built clock and records `clockNotFitted`.
  */
@@ -64,25 +65,28 @@ export function fitPlanToClock(
   const route = shortestRouteCost(s);
   if (!route) return undefined;
   const factor = (clock.length * CLOCK_FIT.target) / route;
-  let tight: Skeleton | undefined;
-  for (const step of CLOCK_STEP_SIZES) {
-    const scaled: Skeleton = {
-      ...s,
-      clock: { ...s.clock, ...clock },
-      links: s.links.map((l) => ({
-        ...l,
-        cost: Math.max(
-          step,
-          Math.round(((l.cost ?? 1) * factor) / step) * step,
-        ),
-      })),
-    };
-    const fitted = balanceRoutes(scaled, step);
-    if (validateSkeleton(fitted, profile).length > 0) continue;
-    if (!missesClock(fitted)) return fitted;
-    tight ??= fitted;
+  let best: { fitted: Skeleton; room: number } | undefined;
+  for (const leaveRoom of [true, false]) {
+    for (const step of CLOCK_STEP_SIZES) {
+      const scaled: Skeleton = {
+        ...s,
+        clock: { ...s.clock, ...clock },
+        links: s.links.map((l) => ({
+          ...l,
+          cost: Math.max(
+            step,
+            Math.round(((l.cost ?? 1) * factor) / step) * step,
+          ),
+        })),
+      };
+      const fitted = balanceRoutes(scaled, step, leaveRoom);
+      if (validateSkeleton(fitted, profile).length > 0) continue;
+      const room = clockRoom(fitted);
+      if (room === 2) return fitted;
+      if (!best || room > best.room) best = { fitted, room };
+    }
   }
-  return tight;
+  return best?.fitted;
 }
 
 /** Bounds on a deadline the reply states: a year of days, a short unit word. */
@@ -250,7 +254,7 @@ ${plans}
 Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Fit it to the people at that place: the party meets a named person there and nowhere earlier. Do not name the place yet; a later step does.
 - "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party.
-- "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. ${threatClause}; the patron wants the party to succeed; a rival wants the same prize for itself.
+- "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. ${threatClause}; the patron wants the party to succeed; a rival wants the same prize for itself. Threat, patron and rival are planning labels: in every field, say what the group is ("the ferrymen", "the upland estates"), never "the rival" or "a rival group".
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
 - "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. Otherwise "".
 - "clock": if the situation states a deadline as a count ("before the sixth hour", "within three days", "three stages"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "hours" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.

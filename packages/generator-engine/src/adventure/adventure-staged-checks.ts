@@ -30,13 +30,17 @@ import {
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
 import { descriptivePlaceProblems } from "./adventure-writing-rules";
-import { similarCastNameProblems } from "./adventure-cast-names";
+import {
+  castNameEntries,
+  similarCastNameProblems,
+} from "./adventure-cast-names";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import { villainProblem } from "./adventure-plan-cast";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
   type LabelledText,
   nearDuplicateEntries,
+  secretRepeatsClueProblems,
   tacticSpoilerProblems,
 } from "./adventure-content-rules";
 import {
@@ -554,7 +558,7 @@ export function checkCast(
       assetsOf(situation).map((a) => a.place),
     ),
     ...(npcs.length <= scaleProfile.npcs.max
-      ? similarCastNameProblems(npcNames, {
+      ? similarCastNameProblems(castNameEntries(npcs), {
           keep: fixedNames(situation),
           userText,
         })
@@ -860,6 +864,15 @@ export function checkConsequences(
     soft,
   );
   checkRepeatedEntries(d, soft);
+  if (stageContext) {
+    soft.push(
+      ...secretRepeatsClueProblems(
+        asArray(stageContext.cast.npcs).map(asRecord),
+        asArray(d.discoveries),
+        { target: "discovery" },
+      ),
+    );
+  }
   if (!stageContext?.structure) checkMidpointClue(d, stageContext, soft);
   if (hard.length > 0) return { hard, soft };
 

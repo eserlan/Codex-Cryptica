@@ -29,6 +29,17 @@ export interface SimilarCastNameOptions {
   userText?: string;
 }
 
+export interface CastNameEntry {
+  name: string;
+  role?: string;
+  kind?: string;
+  type?: string;
+  slot?: string;
+  isFaction?: boolean;
+}
+
+export type CastNameInput = string | CastNameEntry;
+
 interface ParsedPersonName {
   raw: string;
   norm: string;
@@ -38,59 +49,19 @@ interface ParsedPersonName {
 
 const ASCII_VOWELS = new Set(["a", "e", "i", "o", "u", "y"]);
 
-const FACTION_TOKENS = new Set([
-  "guild",
-  "order",
-  "council",
-  "court",
-  "crew",
-  "company",
-  "watch",
-  "guard",
-  "syndicate",
-  "cartel",
-  "circle",
-  "conclave",
-  "league",
-  "union",
-  "clan",
-  "society",
-  "brotherhood",
-  "sisterhood",
-  "pact",
-  "compact",
-  "office",
-  "bureau",
-  "agency",
-  "corps",
-  "legion",
-  "fleet",
-  "band",
-  "gang",
-  "troop",
-  "squad",
-  "regiment",
-  "ministry",
-  "commission",
-  "board",
-  "committee",
-  "church",
-  "temple",
-  "parish",
-  "abbey",
-  "cult",
-  "sect",
-  "choir",
-  "clerks",
-  "runners",
-  "brokers",
-  "merchants",
-  "keepers",
-  "wardens",
-  "riders",
-  "house",
-  "family",
+const FACTION_KINDS = new Set([
+  "faction",
+  "group",
+  "organization",
+  "organisation",
+  "institution",
 ]);
+
+const FACTION_ROLE_PATTERN =
+  /\b(?:faction|group|organization|organisation|institution|guild|syndicate|cartel|conclave|cabal|brotherhood|sisterhood|coalition|alliance|coven|cult|order|council|watch)\b/i;
+
+const PERSON_ROLE_PATTERN =
+  /\b(?:leader|head|chief|boss|founder|master|guildmaster|member|agent|captain|commander|officer|lieutenant|sergeant|envoy|representative|operative|spy|informant|broker|clerk|archivist|priest|warden|elder|diplomat|speaker|contact|scholar|scribe|merchant|smuggler|guard|watchman|soldier|knight|mage|assassin|herald|recruit)\b/i;
 
 const HONORIFICS = new Set([
   "mr",
@@ -203,14 +174,70 @@ const normalizeToken = (token: string): string =>
     .toLowerCase()
     .replace(/[^\p{L}]/gu, "");
 
-const isFactionName = (trimmed: string): boolean =>
-  /['’]s\s+\S/u.test(trimmed) ||
-  trimmed.split(/\s+/).some((w) => FACTION_TOKENS.has(normalizeToken(w)));
+function isKnownFactionEntry(entry: CastNameEntry): boolean {
+  if (entry.isFaction === true) return true;
+  const kind = (entry.kind ?? entry.type ?? "").trim().toLowerCase();
+  if (FACTION_KINDS.has(kind)) return true;
+  const slot = (entry.slot ?? "").trim();
+  if (/^f\d+$/i.test(slot)) return true;
+  const role = (entry.role ?? "").trim();
+  return (
+    Boolean(role) &&
+    FACTION_ROLE_PATTERN.test(role) &&
+    !PERSON_ROLE_PATTERN.test(role)
+  );
+}
 
-function parsePersonName(raw: unknown): ParsedPersonName | null {
-  if (typeof raw !== "string") return null;
+/** Extract cast-name inputs from raw NPC records so callers classify known factions. */
+export function castNameEntries(
+  rawEntries: readonly unknown[],
+): CastNameEntry[] {
+  if (!Array.isArray(rawEntries)) return [];
+  const readStr = (val: unknown) => (typeof val === "string" ? val.trim() : "");
+  const readName = (val: unknown): string => {
+    const direct = readStr(val);
+    if (direct) return direct;
+    if (val && typeof val === "object") {
+      const obj = val as Record<string, unknown>;
+      return readStr(obj.title) || readStr(obj.text);
+    }
+    return "";
+  };
+  return rawEntries.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const rec = entry as Record<string, unknown>;
+    const name = readName(rec.name);
+    if (!name) return [];
+    return [
+      {
+        name,
+        role: readStr(rec.role),
+        kind: readStr(rec.kind),
+        type: readStr(rec.type),
+        slot: readStr(rec.slot),
+        ...(typeof rec.isFaction === "boolean"
+          ? { isFaction: rec.isFaction }
+          : {}),
+      },
+    ];
+  });
+}
+
+function parsePersonName(input: unknown): ParsedPersonName | null {
+  let raw: string;
+  if (typeof input === "string") {
+    raw = input;
+  } else if (input && typeof input === "object") {
+    const entry = input as CastNameEntry;
+    if (typeof entry.name !== "string" || isKnownFactionEntry(entry)) {
+      return null;
+    }
+    raw = entry.name;
+  } else {
+    return null;
+  }
   const trimmed = raw.trim();
-  if (!trimmed || isFactionName(trimmed)) return null;
+  if (!trimmed) return null;
 
   const words = trimmed.split(/\s+/);
   while (words.length > 1 && HONORIFICS.has(normalizeToken(words[0]!))) {
@@ -338,7 +365,7 @@ function matchPair(
   return null;
 }
 
-function parseCastNames(names: readonly string[]): ParsedPersonName[] {
+function parseCastNames(names: readonly CastNameInput[]): ParsedPersonName[] {
   if (!Array.isArray(names)) return [];
   return names
     .map(parsePersonName)
@@ -359,7 +386,7 @@ function forEachSimilarCastNamePair(
 
 /** Find pairwise confusable person names in a cast list. */
 export function findSimilarCastNamePairs(
-  names: readonly string[],
+  names: readonly CastNameInput[],
 ): SimilarCastNameMatch[] {
   const matches: SimilarCastNameMatch[] = [];
   forEachSimilarCastNamePair(parseCastNames(names), (match) => {
@@ -389,7 +416,7 @@ function isFixedName(
 
 /** Format soft warnings for confusable cast names, sparing fixed/user-supplied pairs. */
 export function similarCastNameProblems(
-  names: readonly string[],
+  names: readonly CastNameInput[],
   options: SimilarCastNameOptions = {},
 ): string[] {
   if (!Array.isArray(names)) return [];
