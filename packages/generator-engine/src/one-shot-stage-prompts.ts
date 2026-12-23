@@ -162,6 +162,7 @@ export interface SceneBrief {
   /** Questions of the finale whose subject is first met here. */
   introduces?: string[];
   isOpening: boolean;
+  isFinale: boolean;
 }
 
 /** Nothing at all when the plan came back without a turn; the review adds one. */
@@ -178,9 +179,12 @@ const introduces = (brief: SceneBrief) => {
 };
 
 /** The culprit's early scene plays fair without solving the mystery. */
-const villainRule = (resolved: ResolvedOneShot, { scene, npcs }: SceneBrief) =>
+const villainRule = (
+  resolved: ResolvedOneShot,
+  { isFinale, npcs }: SceneBrief,
+) =>
   isMystery(resolved.emphasis) &&
-  scene.kind !== "climax" &&
+  !isFinale &&
   npcs.some((n) => (n as { id?: unknown }).id === "npc-2")
     ? '\n- The party meets the antagonist ("npc-2") here as an ordinary person: give them something to say, something they want and one detail that only looks wrong later. Do not say in this scene, even to the GM, that the party can tell they did it.'
     : "";

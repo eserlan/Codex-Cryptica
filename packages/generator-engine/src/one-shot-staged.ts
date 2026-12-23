@@ -178,7 +178,7 @@ function sceneBriefs(core: Json, structure: Json, finale: Json | null) {
   const threads = list(structure.threads);
   const turn = rec(structure.turn);
   const hasTurn = !!turn.change;
-  return list(structure.scenes).map((raw, i): SceneBrief => {
+  return list(structure.scenes).map((raw, i, all): SceneBrief => {
     const scene = rec(raw);
     const id = String(scene.id ?? `scene-${i + 1}`);
     const npcIds = list(scene.npcIds).map(String);
@@ -187,6 +187,7 @@ function sceneBriefs(core: Json, structure: Json, finale: Json | null) {
     return {
       scene,
       isOpening: i === 0,
+      isFinale: i === all.length - 1,
       clues: cluesForScene(clues, id),
       threads: threadsForScene(threads, id),
       npcs: npcsForScene(npcs, npcIds),

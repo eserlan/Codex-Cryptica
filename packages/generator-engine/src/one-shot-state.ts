@@ -300,7 +300,10 @@ export function whereaboutsTimeline(
 
 // ── Endings and decisions ────────────────────────────────────────────────
 
-export function parseDecisions(raw: unknown): OneShotDecision[] | undefined {
+export function parseDecisions(
+  raw: unknown,
+  sceneId: (id: string) => string | undefined = (id) => id || undefined,
+): OneShotDecision[] | undefined {
   const ids = new Set<string>();
   const found = list(raw)
     .map((d, i) => {
@@ -309,7 +312,7 @@ export function parseDecisions(raw: unknown): OneShotDecision[] | undefined {
         id: str(r.id, `decision-${i + 1}`),
         question: str(r.question),
         when: parseRequires(r.when),
-        introducedIn: str(r.introducedIn) || undefined,
+        introducedIn: sceneId(str(r.introducedIn)),
         fromTurn: typeof r.fromTurn === "boolean" ? r.fromTurn : undefined,
       };
     })

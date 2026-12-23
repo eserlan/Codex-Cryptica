@@ -4,6 +4,7 @@ import {
   checkTurnDecides,
   checkVillainMet,
 } from "./one-shot-finale-links";
+import { parseOneShotAdventure } from "./one-shot-parse";
 import { checkPlayability } from "./one-shot-playability";
 import {
   applyOneShotRepair,
@@ -106,6 +107,17 @@ describe("the villain before the finale", () => {
     expect(checkVillainMet({ ...a, scenes })).toHaveLength(met ? 0 : 1);
   });
 
+  it("remembers that they are hiding when a later scene doesn't say", () => {
+    const a = local();
+    const [first, ...rest] = a.scenes;
+    const hiding = { who: "npc-2", kind: "npc", state: "hiding" } as const;
+    const scenes = [
+      { ...first, whereabouts: [hiding] },
+      ...rest.map((s) => ({ ...s, whereabouts: undefined })),
+    ];
+    expect(checkVillainMet({ ...a, scenes })).toHaveLength(1);
+  });
+
   it("does not count a scene the party can skip", () => {
     const a = local();
     const scenes = a.scenes.map((s) =>
@@ -175,6 +187,26 @@ describe("the finale's decisions", () => {
     }
   });
 
+  it("are not taken for an ending's own when the id is a built-in name", () => {
+    const a = local();
+    const decisions = [
+      ...a.decisions!.map((d) => ({ ...d, fromTurn: undefined })),
+      { id: "constructor", question: "Free it?", fromTurn: true },
+    ];
+    expect(checkTurnDecides({ ...a, decisions })).toHaveLength(1);
+  });
+
+  it("follow a scene whose id the plan named differently", () => {
+    const a = local();
+    const json = JSON.stringify(a).replaceAll('"scene-1"', '"warehouse"');
+    const parsed = parseOneShotAdventure(
+      json,
+      resolveOneShot({ genre: "Horror", emphasis: MYSTERY }),
+    );
+    expect(parsed.decisions![0].introducedIn).toBe("scene-1");
+    expect(checkDecisionsIntroduced(parsed)).toEqual([]);
+  });
+
   it("are not questioned in one-shots saved before turns were planned", () => {
     const old = { ...without("introducedIn"), turn: undefined };
     expect(checkDecisionsIntroduced(old)).toEqual([]);
@@ -211,6 +243,7 @@ describe("prompts", () => {
     threads: [],
     npcs: [{ id: "npc-2", name: "Vane" }],
     isOpening: false,
+    isFinale: false,
     ...over,
   });
   const text = (over: object, r = resolved) =>
@@ -228,9 +261,7 @@ describe("prompts", () => {
     const met = "meets the antagonist";
     expect(text({})).toContain(met);
     expect(text({ npcs: [{ id: "npc-1" }] })).not.toContain(met);
-    expect(text({ scene: { id: "scene-4", kind: "climax" } })).not.toContain(
-      met,
-    );
+    expect(text({ isFinale: true })).not.toContain(met);
     const action = resolveOneShot({ genre: "Horror", emphasis: "Action" });
     expect(text({}, action)).not.toContain(met);
   });

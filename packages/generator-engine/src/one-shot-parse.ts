@@ -384,7 +384,7 @@ export function parseOneShotAdventure(
         antagonistId: findAntagonist(data.antagonistId, npcs),
         turn: parseTurn(data.turn, (id) => sceneIds.get(id)),
         threads: parseThreads(data.threads, (id) => sceneIds.get(id)),
-        decisions: parseDecisions(data.decisions),
+        decisions: parseDecisions(data.decisions, (id) => sceneIds.get(id)),
         resources: parseResources(data.resources, (id) => sceneIds.has(id)),
         theories,
         solution: parseSolution(data.solution, (id) => sceneIds.get(id)),

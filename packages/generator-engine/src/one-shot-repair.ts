@@ -305,7 +305,10 @@ function mergeRepair(
       : adventure.antagonistId,
     turn: repairTurn(adventure.turn, data.turn, inScenes),
     threads: mergedThreads,
-    decisions: keepLinks(adventure.decisions, parseDecisions(data.decisions)),
+    decisions: keepLinks(
+      adventure.decisions,
+      parseDecisions(data.decisions, inScenes),
+    ),
     resources:
       parseResources(data.resources, (id) => !!inScenes(id)) ??
       adventure.resources,

@@ -5,6 +5,7 @@
  */
 
 import { rec } from "./one-shot-json";
+import { whereaboutsTimeline } from "./one-shot-state";
 import type {
   OneShotAdventure,
   OneShotDecision,
@@ -62,7 +63,9 @@ export function checkTurnDecides(adventure: OneShotAdventure): OneShotGap[] {
       'The finale does not depend on the turn. Make one decision about what the turn left the party to weigh, mark it "fromTurn": true, and let the endings differ by its answer.',
     );
   }
-  return own.some((d) => endings.some((e) => d.id in (e.requires ?? {})))
+  return own.some((d) =>
+    endings.some((e) => Object.hasOwn(e.requires ?? {}, d.id)),
+  )
     ? []
     : gap(
         `No ending depends on the turn's question, "${own[0].question}" Let its answer lead to different endings.`,
@@ -92,11 +95,16 @@ export function checkVillainMet(adventure: OneShotAdventure): OneShotGap[] {
   const villain = adventure.npcs.find((n) => n.id === adventure.antagonistId);
   const allowed = earlierScenes(adventure.scenes);
   if (!villain || !allowed.length || !isMystery(adventure.emphasis)) return [];
-  const met = allowed.some((scene) => {
-    if (!scene.npcIds.includes(villain.id)) return false;
-    const at = scene.whereabouts?.find((w) => w.who === villain.id);
-    return !at || at.state === "free" || at.state === "here";
-  });
+  // The same table the GM reads, so a state set in an earlier scene still holds.
+  const met = whereaboutsTimeline(adventure).some(
+    ({ scene, entries }) =>
+      allowed.includes(scene) &&
+      scene.npcIds.includes(villain.id) &&
+      entries.some(
+        (e) =>
+          e.who === villain.id && (e.state === "free" || e.state === "here"),
+      ),
+  );
   return met
     ? []
     : [
