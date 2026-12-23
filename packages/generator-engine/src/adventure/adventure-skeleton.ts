@@ -112,7 +112,12 @@ export const SkeletonSchema = z.object({
       ref: z.string().min(1),
     }),
   }),
-  climax: z.object({ at: z.string().min(1), objectiveNeeds: z.string() }),
+  climax: z.object({
+    at: z.string().min(1),
+    objectiveNeeds: z.string(),
+    /** Why the objective can be completed nowhere else, as a clause after "because". */
+    onlyHere: z.string().min(1).optional(),
+  }),
   /** The place before the climax where the party finds who or what the objective asks for. */
   findAt: z.string().min(1).optional(),
 });

@@ -2733,6 +2733,7 @@ describe("structure before prose (#6099)", () => {
       f3: "the magistrate",
     },
     objectiveNeeds: "the lantern's true wick",
+    finaleOnly: "the ford hears no other oath",
     midpointAction: "the ford floods",
   };
 
@@ -2965,6 +2966,37 @@ describe("structure before prose (#6099)", () => {
     );
   });
 
+  it("says why the goal needs the finale, to the writer, the review and the GM (#6317)", async () => {
+    const { result, sent } = await run(
+      fakeModel({
+        0: [FILL_REPLY],
+        1: [{ ...SITUATION, villain: "Oren Pell" }],
+      }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    const rule =
+      /can only be completed at [^\n]+, because the ford hears no other oath/;
+    for (const stage of [2, 3, 4])
+      expect(lastOf(sent, stage).message).toMatch(rule);
+    expect(result!.output.content).toMatch(rule);
+  });
+
+  it("asks once more for a missing reason, then goes on without it (#6317)", async () => {
+    const { finaleOnly: _, ...bare } = FILL_REPLY;
+    const { result, sent } = await run(
+      fakeModel({
+        0: [bare, bare],
+        1: [{ ...SITUATION, villain: "Oren Pell" }],
+      }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    expect(sent.filter((m) => m.stage === 0)).toHaveLength(2);
+    expect(lastOf(sent, 0).message).toContain('"finaleOnly" must be');
+    expect(result!.output.content).not.toContain("can only be completed at");
+  });
+
   it("gives the consistency review the same facts, routes and clock", async () => {
     const { sent } = await run();
     const review = sent.find((s) => s.stage === 4);
@@ -3011,6 +3043,7 @@ describe("structure before prose (#6099)", () => {
       places: { n1: "the ford's old tollhouse" },
       conclusions: {},
       objectiveNeeds: "",
+      finaleOnly: "the ford hears no other oath",
       midpointAction: "",
     };
     const { stats } = await run(

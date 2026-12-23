@@ -5,6 +5,7 @@
  * skeleton owns structure, the stages own prose.
  */
 
+import { finaleReasonLine } from "./adventure-finale-reason";
 import { longDelay } from "./adventure-skeleton-quality";
 import { asArray, asRecord } from "../llm-response-utils";
 import {
@@ -96,7 +97,7 @@ export function castStructureBlock(s: Skeleton): string {
 LOCKED STRUCTURE. The shape is "${s.shape}"${hasTravelTimes(s) ? ` and the clock is ${s.clock.length} ${s.clock.unit}` : ""}. This is fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
 ${places}${linksBlock}
-- Keep travel out of the descriptions: do not say how far or how long it is between places.${distanceLine(s)}${findLine}
+- Keep travel out of the descriptions: do not say how far or how long it is between places.${distanceLine(s)}${findLine}${finaleReasonLine(s, s.climax.at)}
 `;
 }
 
@@ -133,7 +134,7 @@ export function consequencesStructureBlock(
 LOCKED STRUCTURE. Fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one discovery for each conclusion, set its "conclusion" to the id, and set "foundAt" to exactly the names listed (spelled exactly). Do not write any other discovery. Say the same thing in every place it is found; do not restate it in other sections.
 ${lines.join("\n")}
-- climaxSetPieces[0].location must be "${nameOf(names, s.climax.at)}". The objective needs: ${s.climax.objectiveNeeds}.${approaches ? `\n${approaches}` : ""}
+- climaxSetPieces[0].location must be "${nameOf(names, s.climax.at)}". The objective needs: ${s.climax.objectiveNeeds}.${finaleReasonLine(s, `"${nameOf(names, s.climax.at)}"`)}${approaches ? `\n${approaches}` : ""}
 - The midpoint is set off by ${triggerText(s)}. Do not set it off by arriving somewhere.
 `;
 }

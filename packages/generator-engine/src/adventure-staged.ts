@@ -14,6 +14,7 @@
  * 4. Consistency check: refines prose while keeping graph links locked.
  */
 
+import { withFinaleReason } from "./adventure/adventure-finale-reason";
 import {
   avoidNamesExcludingContext,
   extractProperNouns,
@@ -653,8 +654,12 @@ async function runStaged(
     plan,
   });
   if (!castData) return stop("cast");
-  const contract = withCastHolders(stated, castData);
   const names = slotNames(castData);
+  const contract = withFinaleReason(
+    withCastHolders(stated, castData),
+    skeleton,
+    names.get(skeleton.climax.at),
+  );
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
   const clock = clockLine(skeleton, names);
