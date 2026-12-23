@@ -18,6 +18,12 @@
   } = $props();
 
   const themeOptions = Object.entries(HUB_THEME_LABELS);
+  const catalogueSlugs = new Set<string>(
+    GENERATOR_CATALOGUE.map((entry) => entry.slug),
+  );
+  const hasCustomGeneratorOption = $derived(
+    Boolean(generator) && !catalogueSlugs.has(generator),
+  );
 </script>
 
 <form
@@ -38,6 +44,9 @@
       class="min-h-11 w-full rounded-lg border border-theme-text bg-theme-bg px-3 py-2 text-sm text-theme-text"
     >
       <option value="">All generators</option>
+      {#if hasCustomGeneratorOption}
+        <option value={generator}>{generator.replaceAll("-", " ")}</option>
+      {/if}
       {#each GENERATOR_CATALOGUE as entry (entry.slug)}
         <option value={entry.slug}>{entry.label}</option>
       {/each}

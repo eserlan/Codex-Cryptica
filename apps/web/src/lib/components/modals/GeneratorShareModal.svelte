@@ -1,9 +1,14 @@
 <script lang="ts">
   import ModalShell from "#lib/components/ui/ModalShell.svelte";
-  import type {
-    GeneratorShareFlowState,
-    ShareFlowOptions,
+  import { basePath } from "#lib/utils/base-path.js";
+  import {
+    isPublicApprovedShare,
+    type GeneratorShareFlowState,
+    type PreparedShareData,
+    type ShareFlowOptions,
   } from "#lib/services/sharing/generator-share-flow.svelte.js";
+
+  const cleanBase = basePath();
 
   let {
     open,
@@ -17,7 +22,7 @@
     open: boolean;
     state: GeneratorShareFlowState;
     subject?: string;
-    shareData?: { url: string; title?: string; text?: string };
+    shareData?: PreparedShareData;
     onConfirm: (options?: ShareFlowOptions) => void;
     onCopyLink: (url: string) => void;
     onClose: () => void;
@@ -32,6 +37,15 @@
   });
 
   const label = $derived(subject || "this");
+  const galleryHref = $derived(
+    isPublicApprovedShare(shareData)
+      ? `${cleanBase}/shares${
+          shareData?.generatorId
+            ? `?generator=${encodeURIComponent(shareData.generatorId)}`
+            : ""
+        }`
+      : null,
+  );
 </script>
 
 <ModalShell
@@ -151,6 +165,19 @@
               ></span>
               Copy Link
             </button>
+            {#if galleryHref}
+              <a
+                href={galleryHref}
+                class="inline-flex items-center justify-center gap-2 rounded-md border border-theme-border px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-theme-text transition hover:bg-theme-surface-hover"
+                data-testid="share-gallery-link"
+              >
+                <span
+                  class="icon-[lucide--images] h-3.5 w-3.5"
+                  aria-hidden="true"
+                ></span>
+                Browse the public gallery
+              </a>
+            {/if}
           </div>
         {/if}
       </div>

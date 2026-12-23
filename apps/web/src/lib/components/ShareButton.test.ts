@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import ShareButton from "./ShareButton.svelte";
@@ -8,15 +8,23 @@ import ShareButton from "./ShareButton.svelte";
 // Stub Element.prototype.animate for JSDOM / Svelte 5 transitions compatibility.
 if (typeof Element !== "undefined" && !Element.prototype.animate) {
   Element.prototype.animate = () => {
-    return {
+    const anim = {
       cancel: () => {},
-      finish: () => {},
+      finish: () => {
+        anim.onfinish?.(new Event("finish") as AnimationPlaybackEvent);
+      },
       pause: () => {},
       play: () => {},
       reverse: () => {},
+      onfinish: null as ((ev: AnimationPlaybackEvent) => void) | null,
+      finished: Promise.resolve(),
       addEventListener: () => {},
       removeEventListener: () => {},
-    } as any;
+    };
+    queueMicrotask(() =>
+      anim.onfinish?.(new Event("finish") as AnimationPlaybackEvent),
+    );
+    return anim as any;
   };
 }
 
@@ -357,5 +365,154 @@ describe("ShareButton", () => {
     await fireEvent.click(screen.getByTestId("share-confirm-button"));
     await tick();
     expect(prepareShare).toHaveBeenNthCalledWith(2, { isPublic: true });
+  });
+
+  it("shows Browse the public gallery only for public approved shares and omits it for unlisted, pending, or hidden", async () => {
+    const prepareShare = vi
+      .fn()
+      .mockResolvedValueOnce({
+        url: "https://codexcryptica.com/share/npc-1",
+        title: "Mara Venn",
+        isPublic: true,
+        moderationStatus: "approved",
+        generatorId: "npc",
+      })
+      .mockResolvedValueOnce({
+        url: "https://codexcryptica.com/share/generic-2",
+        title: "Generic",
+        isPublic: true,
+      })
+      .mockResolvedValueOnce({
+        url: "https://codexcryptica.com/share/unlisted-3",
+        title: "Unlisted",
+        isPublic: false,
+        moderationStatus: "none",
+        generatorId: "npc",
+      })
+      .mockResolvedValueOnce({
+        url: "https://codexcryptica.com/share/pending-4",
+        title: "Pending",
+        isPublic: true,
+        moderationStatus: "pending",
+        generatorId: "npc",
+      })
+      .mockResolvedValueOnce({
+        url: "https://codexcryptica.com/share/hidden-5",
+        title: "Hidden",
+        isPublic: true,
+        moderationStatus: "hidden",
+        generatorId: "npc",
+      });
+
+    render(ShareButton, {
+      props: {
+        ...props,
+        nav: undefined,
+        prepareShare,
+      },
+    });
+
+    const trigger = screen.getByRole("button", {
+      name: "Copy link to this article",
+    });
+
+    // 1. Public approved with generatorId -> /shares?generator=npc
+    await fireEvent.click(trigger);
+    await tick();
+    await fireEvent.click(screen.getByTestId("share-confirm-button"));
+    const link1 = await screen.findByTestId("share-gallery-link");
+    expect(link1.getAttribute("href")).toBe("/shares?generator=npc");
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await tick();
+
+    // 2. Public with omitted moderationStatus and generatorId -> /shares
+    await fireEvent.click(trigger);
+    await tick();
+    await fireEvent.click(screen.getByTestId("share-confirm-button"));
+    const link2 = await screen.findByTestId("share-gallery-link");
+    expect(link2.getAttribute("href")).toBe("/shares");
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await tick();
+
+    // 3-5. Unlisted, pending, hidden -> no gallery link
+    for (let i = 0; i < 3; i += 1) {
+      await fireEvent.click(trigger);
+      await tick();
+      await fireEvent.click(screen.getByTestId("share-confirm-button"));
+      await screen.findByTestId("share-open-link");
+      expect(screen.queryByTestId("share-gallery-link")).toBeNull();
+      await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await tick();
+    }
+  });
+
+  it("keeps the ready modal open after navigator.share resolves for public approved shares, and closes it for unlisted shares", async () => {
+    const originalShareDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      "share",
+    );
+    const nativeShareMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: nativeShareMock,
+    });
+
+    try {
+      const prepareShare = vi
+        .fn()
+        .mockResolvedValueOnce({
+          url: "https://codexcryptica.com/share/public-1",
+          title: "Public Share",
+          text: "Summary",
+          isPublic: true,
+          moderationStatus: "approved",
+          generatorId: "tavern",
+        })
+        .mockResolvedValueOnce({
+          url: "https://codexcryptica.com/share/unlisted-2",
+          title: "Unlisted Share",
+          text: "Summary",
+          isPublic: false,
+          moderationStatus: "none",
+          generatorId: "tavern",
+        });
+
+      render(ShareButton, {
+        props: {
+          ...props,
+          prepareShare,
+        },
+      });
+
+      const trigger = screen.getByRole("button", {
+        name: "Share this article",
+      });
+
+      // Public approved: modal stays open with gallery link after navigator.share resolves
+      await fireEvent.click(trigger);
+      await tick();
+      await fireEvent.click(screen.getByTestId("share-confirm-button"));
+      const galleryLink = await screen.findByTestId("share-gallery-link");
+      expect(galleryLink.getAttribute("href")).toBe("/shares?generator=tavern");
+      expect(nativeShareMock).toHaveBeenCalledTimes(1);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await tick();
+
+      // Unlisted: modal auto-closes after navigator.share resolves
+      await fireEvent.click(trigger);
+      await tick();
+      await fireEvent.click(screen.getByTestId("share-confirm-button"));
+      expect(nativeShareMock).toHaveBeenCalledTimes(2);
+      await waitFor(() =>
+        expect(screen.queryByTestId("share-open-link")).toBeNull(),
+      );
+    } finally {
+      if (originalShareDescriptor) {
+        Object.defineProperty(navigator, "share", originalShareDescriptor);
+      } else {
+        delete (navigator as { share?: unknown }).share;
+      }
+    }
   });
 });

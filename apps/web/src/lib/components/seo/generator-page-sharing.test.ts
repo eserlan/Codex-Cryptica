@@ -87,6 +87,9 @@ describe("generator page sharing", () => {
       url: "https://codexcryptica.com/share/share-1",
       title: "Mara Venn",
       text: "A useful description",
+      isPublic: false,
+      moderationStatus: "none",
+      generatorId: "npc",
     });
     expect(deps.onShareCreated).toHaveBeenCalledWith({
       generatorType: "npc",
@@ -242,7 +245,7 @@ it("forwards isPublic opt-in and records created shares with descriptive metadat
   });
   const sharing = createGeneratorPageSharing(deps);
 
-  await sharing.prepareCurrentOutputShare(
+  const prepared = await sharing.prepareCurrentOutputShare(
     {
       title: "Mara Venn",
       summary: "A watchful guide.",
@@ -251,6 +254,12 @@ it("forwards isPublic opt-in and records created shares with descriptive metadat
     { isPublic: true },
   );
 
+  expect(prepared).toMatchObject({
+    url: "https://codexcryptica.com/share/share-public-1",
+    isPublic: true,
+    moderationStatus: "approved",
+    generatorId: "npc",
+  });
   expect(deps.createShare).toHaveBeenCalledWith(
     expect.objectContaining({ isPublic: true }),
   );

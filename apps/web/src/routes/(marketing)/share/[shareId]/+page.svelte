@@ -14,6 +14,7 @@
   import ShareArtwork from "./ShareArtwork.svelte";
   import ShareBanner from "./ShareBanner.svelte";
   import { ADVENTURE_COVER_SLUGS } from "#lib/components/seo/generator-adventure-cover.js";
+  import RelatedSharesSection from "./RelatedSharesSection.svelte";
   import ShareOwnerControls from "./ShareOwnerControls.svelte";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import { parseGeneratorShareMarkdown } from "#lib/components/seo/generator-copy.js";
@@ -365,6 +366,11 @@
           />
         </div>
       </footer>
+
+      <RelatedSharesSection
+        shareId={share.shareId}
+        generatorId={share.generatorId}
+      />
 
       {#if generatorShareService.hasManagementToken(share.shareId)}
         <ShareOwnerControls
