@@ -67,6 +67,21 @@ describe("adventureConfig", () => {
 // ---------------------------------------------------------------------------
 
 describe("generateAdventureLocal", () => {
+  it("draws no time limit when the situation rules a deadline out (#6245)", () => {
+    const timed = /Countdown \/ Deadline|Opportunity Window|locks down/;
+    const texts = (seed: string) =>
+      Array.from({ length: 60 }, (_, i) => {
+        const out = generateAdventureLocal({ seed }, seededRng(i + 1));
+        return `${out.content}\n${out.lore}`;
+      });
+    const denied = texts("A wedding no one wants. No deadline.");
+    expect(denied.filter((t) => timed.test(t))).toEqual([]);
+    // Without the denial both kinds still turn up.
+    const open = texts("A wedding no one wants.").join("\n");
+    expect(open).toContain("Countdown / Deadline");
+    expect(open).toContain("Opportunity Window");
+  });
+
   it("generates a structured adventure concept with narrative in content and GM reference in lore", () => {
     const out = generateAdventureLocal({}, seededRng(42));
     expect(out.title).toBeTruthy();
