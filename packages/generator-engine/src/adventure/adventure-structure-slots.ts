@@ -57,6 +57,19 @@ function holderName(names: SlotNames, id: string): string {
   return nameOf(names, id) || id;
 }
 
+/** How far apart the places are, so nobody puts a two-hour walk inside one small town (#6302). */
+function distanceLine(s: Skeleton): string {
+  const costs = s.links.flatMap((l) => (l.cost && l.cost > 0 ? [l.cost] : []));
+  if (!hasTravelTimes(s) || costs.length < s.links.length || !costs.length) {
+    return "";
+  }
+  const { unit, unitLasts } = s.clock;
+  const lasts = unitLasts
+    ? ` (each ${singularUnit(unit)} lasts ${unitLasts})`
+    : "";
+  return `\n- Linked places are at least ${travelCostLabel(Math.min(...costs), unit)} apart${lasts}. Each place is a separate site that far from the next, never two rooms of one building or two corners of one village. If the story already puts two close together, describe what makes the way slow: checkpoints, crowds, a search or a hard climb.`;
+}
+
 /** Stage 2 message block: one slot per place, plus the fixed links between them. */
 export function castStructureBlock(s: Skeleton): string {
   const places = locationNodes(s)
@@ -83,7 +96,7 @@ export function castStructureBlock(s: Skeleton): string {
 LOCKED STRUCTURE. The shape is "${s.shape}"${hasTravelTimes(s) ? ` and the clock is ${s.clock.length} ${s.clock.unit}` : ""}. This is fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
 ${places}${linksBlock}
-- Keep travel out of the descriptions: do not say how far or how long it is between places.${findLine}
+- Keep travel out of the descriptions: do not say how far or how long it is between places.${distanceLine(s)}${findLine}
 `;
 }
 

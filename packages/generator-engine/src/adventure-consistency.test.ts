@@ -455,6 +455,14 @@ describe("consistencyTask", () => {
     );
   });
 
+  it("asks about steps already done at the start and a truth that denies its cause (#6302)", () => {
+    const task = consistencyTask(PARTS);
+    expect(task).toContain(
+      "Fail a step that coldOpen or initialSituation already shows as done",
+    );
+    expect(task).toContain("hiddenTruth denies its own cause");
+  });
+
   it("names all six checks and the no-new-lore rule", () => {
     const task = consistencyTask(PARTS);
     for (const id of [

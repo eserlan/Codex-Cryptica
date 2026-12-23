@@ -4283,6 +4283,45 @@ describe("acts the party can play in order (#6301)", () => {
   });
 });
 
+describe("travel times that suit the places (#6302)", () => {
+  const timed = {
+    ...(SKELETON as unknown as Skeleton),
+    links: [
+      { from: "n1", to: "n2", cost: 1 },
+      { from: "n2", to: "n3", cost: 1.5 },
+    ],
+    clock: {
+      unit: "stages",
+      length: 3,
+      moves: "time",
+      unitLasts: "about two hours",
+    },
+  } as unknown as Skeleton;
+
+  it("tells the cast how far apart the places are", () => {
+    expect(castStructureBlock(timed)).toContain(
+      "at least 1 stage apart (each stage lasts about two hours)",
+    );
+  });
+
+  it("says nothing when events move the clock or a link has no time", () => {
+    const events = { ...timed, clock: { ...timed.clock, moves: "events" } };
+    const untimed = { ...timed, links: [{ from: "n1", to: "n2" }] };
+    for (const s of [events, untimed, { ...timed, links: [] }]) {
+      expect(castStructureBlock(s as unknown as Skeleton)).not.toContain(
+        "Linked places are",
+      );
+    }
+  });
+
+  it("asks the final check about places too close for the time between them", async () => {
+    const { sent } = await run(fakeModel());
+    expect(sent.at(-1)!.message).toContain(
+      "puts two places too close together for the time between them",
+    );
+  });
+});
+
 describe("listed names that were given, not chosen (#6256)", () => {
   /** Every reply with Oren Pell, the situation's villain, called Silas Pell. */
   const renamed = (reply: Json) =>
