@@ -9,6 +9,7 @@
 
 import { pickRandomItems, type Rng } from "../random-utils";
 import { buildVariedSkeleton } from "./adventure-graph-builder";
+import type { Delivery } from "./adventure-delivery";
 import {
   ADVENTURE_SCALE_PROFILES,
   type AdventureScaleId,
@@ -62,6 +63,8 @@ export interface AdventurePlan {
   skeleton: Skeleton;
   factions: PlanFaction[];
   npcs: PlanNpc[];
+  /** What the party must take before the climax and bring to it (#6284). */
+  delivery?: Delivery;
 }
 
 export interface PlanProblem {
