@@ -54,6 +54,7 @@ import {
   MIDPOINT_REASON_RULE,
   SKIPPED_PLACE_RULE,
   TURNCOAT_PRICE_RULE,
+  TURN_ROUTE_RULE,
   WHY_NOW_RULE,
 } from "./adventure/adventure-writing-rules";
 import { selectAdventureForPlay } from "./adventure-play-selection";
@@ -4498,5 +4499,89 @@ describe("distinct cast names (#6273)", () => {
       outcome: "staged",
       repairedStages: ["cast"],
     });
+  });
+});
+
+describe("midpoint turn and beat routes match the map and clock (#6301)", () => {
+  it("tells Stage 1 and Stage 3 about fixed routes, soft-retries bad Stage 3 beats, and forwards routeClaimHint to Stage 4", async () => {
+    const routeTrapSkeleton: Json = {
+      ...SKELETON,
+      clock: { unit: "hours", length: 6, moves: "time" },
+      links: [
+        { from: "n1", to: "n2", cost: 3 },
+        { from: "n2", to: "n3", cost: 3, gatedBy: "c2" },
+        { from: "n1", to: "n3", cost: 1 },
+      ],
+    };
+    const badSituation: Json = {
+      ...SITUATION,
+      midpointTurn:
+        "Lighting the lantern at Lantern Toll-House reveals a hidden route through Ferry Causeway.",
+    };
+    const badConsequences: Json = {
+      ...CONSEQUENCES,
+      escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) =>
+        i === 1
+          ? {
+              ...b,
+              consequence:
+                "Sera Rook opens a passage from Ferry Causeway to Lantern Toll-House.",
+            }
+          : b,
+      ),
+    };
+    const fixTurn: Json = {
+      checks: {
+        ...Object.fromEntries(
+          CONSISTENCY_CHECKS.map((id) => [id, { ok: true, problem: "" }]),
+        ),
+        continuity: {
+          ok: false,
+          problem:
+            "midpointTurn claims a route through Ferry Causeway that hits the clock limit and is slower than the direct route to Weir Mill.",
+        },
+      },
+      revisions: [
+        {
+          fixes: "continuity",
+          target: "midpointTurn",
+          text: "Lighting the lantern at Lantern Toll-House draws Sera Rook out to seize the causeway.",
+        },
+      ],
+    };
+
+    const { sent, stats, result } = await run(
+      fakeModel({
+        0: [routeTrapSkeleton],
+        1: [badSituation],
+        3: [badConsequences, CONSEQUENCES],
+        4: [fixTurn],
+      }),
+    );
+
+    const stage1 = lastOf(sent, 1).message;
+    expect(stage1).toContain("routes are fixed after Stage 1");
+
+    const stage3Attempts = sent.filter((s) => s.stage === 3);
+    expect(stage3Attempts).toHaveLength(2);
+    expect(stage3Attempts[0]!.message).toContain(TURN_ROUTE_RULE);
+    expect(stage3Attempts[0]!.message).toContain("- Routes: ");
+    expect(stage3Attempts[0]!.message).toContain("- Clock: ");
+    const retryFeedback = stage3Attempts[1]!.message
+      .split("Return ONLY a JSON object")[1]!
+      .split("Previous answer:")[0]!;
+    expect(retryFeedback).toContain("escalationBeats[1].consequence");
+    expect(retryFeedback).not.toContain("midpointTurn");
+
+    const stage4 = lastOf(sent, 4).message;
+    expect(stage4).toContain("midpointTurn");
+    expect(stage4).toContain("Lantern Toll-House");
+    expect(stage4).toContain("Ferry Causeway");
+
+    expect(stats?.repairedStages).toContain("consequences");
+    expect(stats?.consistency?.appliedRevisions).toBe(1);
+    expect(result?.output.lore).toContain(
+      "draws Sera Rook out to seize the causeway",
+    );
   });
 });

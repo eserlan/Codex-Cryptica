@@ -300,3 +300,179 @@ export function climaxApproaches(s: Skeleton): {
     ...(fastest && seen.has(fastest) ? { fastest } : {}),
   };
 }
+
+export type RouteClaimIssue =
+  | "missing-route"
+  | "unreachable-goal"
+  | "over-clock"
+  | "slower-than-unopposed";
+
+export interface RouteClaimOptions {
+  /** Require a single direct link from `fromId` to `toId` (e.g. a revealed shortcut). */
+  direct?: boolean;
+  /** Flag when an already open unopposed route from `fromId` to the climax is strictly faster. */
+  worthTaking?: boolean;
+}
+
+export interface RouteClaimCheck {
+  ok: boolean;
+  issues: RouteClaimIssue[];
+  thereCost?: number;
+  claimCost?: number;
+  onwardCost?: number;
+  totalCost?: number;
+  unopposedCost?: number;
+}
+
+const isDirectLink = (l: SkeletonLink, fromId: string, toId: string): boolean =>
+  (l.from === fromId && l.to === toId) ||
+  (Boolean(l.twoWay) && l.from === toId && l.to === fromId);
+
+const nonClimaxFilter =
+  (fromId: string, climax: string) =>
+  (l: SkeletonLink): boolean =>
+    fromId === climax
+      ? l.from !== climax
+      : l.from !== climax && l.to !== climax;
+
+const claimFilterFor = (fromId: string, toId: string, climax: string) =>
+  toId === climax ? () => true : nonClimaxFilter(fromId, climax);
+
+function routeClaimIssues(
+  walked: Skeleton,
+  entry: SkeletonNode | undefined,
+  fromId: string,
+  toId: string,
+  direct: boolean,
+): RouteClaimIssue[] {
+  const climax = walked.climax.at;
+  const issues: RouteClaimIssue[] = [];
+  const hasClaim = direct
+    ? walked.links.some((l) => isDirectLink(l, fromId, toId))
+    : reachableFrom(
+        skeletonAdjacency(walked, claimFilterFor(fromId, toId, climax)),
+        fromId,
+      ).has(toId);
+  if (!hasClaim) issues.push("missing-route");
+
+  const canReachFrom =
+    Boolean(entry) &&
+    reachableFrom(
+      skeletonAdjacency(walked, nonClimaxFilter(fromId, climax)),
+      entry!.id,
+    ).has(fromId);
+  const canReachClimax = reachableFrom(skeletonAdjacency(walked), toId).has(
+    climax,
+  );
+  if (!canReachFrom || !canReachClimax) issues.push("unreachable-goal");
+  return issues;
+}
+
+function resolveClaimPath(
+  walked: Skeleton,
+  fromId: string,
+  toId: string,
+  direct: boolean,
+): QuickestPath | undefined {
+  if (!direct) {
+    return quickestPath(
+      walked,
+      fromId,
+      toId,
+      claimFilterFor(fromId, toId, walked.climax.at),
+    );
+  }
+  const best = walked.links
+    .filter((l) => isDirectLink(l, fromId, toId))
+    .sort((a, b) => a.cost! - b.cost!)[0];
+  return best ? { cost: best.cost!, links: [best] } : undefined;
+}
+
+function findUnopposedBypassCost(
+  walked: Skeleton,
+  fromId: string,
+  toId: string,
+  claimedLinks: ReadonlySet<SkeletonLink>,
+): number | undefined {
+  const climax = walked.climax.at;
+  return quickestPath(
+    walked,
+    fromId,
+    climax,
+    (l) =>
+      !l.gatedBy &&
+      !claimedLinks.has(l) &&
+      (toId === climax || (l.from !== toId && l.to !== toId)),
+  )?.cost;
+}
+
+/**
+ * Evaluate whether a prose claim of a route from `fromId` to `toId` is valid
+ * on the skeleton's travelled graph, fits inside the clock, and is not slower
+ * than an already open unopposed way to the climax (#6301).
+ */
+export function evaluateRouteClaim(
+  s: Skeleton,
+  fromId: string,
+  toId: string,
+  options: RouteClaimOptions = {},
+): RouteClaimCheck {
+  const locIds = new Set(locationNodes(s).map((n) => n.id));
+  if (!locIds.has(fromId) || !locIds.has(toId) || fromId === toId) {
+    return { ok: false, issues: ["missing-route"] };
+  }
+
+  const walked: Skeleton = { ...s, links: travelLinks(s) };
+  const entry = entryNode(s);
+  const direct = Boolean(options.direct);
+  const issues = routeClaimIssues(walked, entry, fromId, toId, direct);
+  if (
+    !entry ||
+    !walked.links.every(hasValidCost) ||
+    s.clock.moves === "events"
+  ) {
+    return { ok: issues.length === 0, issues };
+  }
+
+  const climax = s.climax.at;
+  const therePath = quickestPath(
+    walked,
+    entry.id,
+    fromId,
+    nonClimaxFilter(fromId, climax),
+  );
+  const claimPath = resolveClaimPath(walked, fromId, toId, direct);
+  const onwardPath = quickestPath(walked, toId, climax);
+  if (!therePath || !claimPath || !onwardPath) {
+    return { ok: issues.length === 0, issues };
+  }
+
+  const totalCost = therePath.cost + claimPath.cost + onwardPath.cost;
+  if (s.clock.length > 0 && totalCost >= s.clock.length) {
+    issues.push("over-clock");
+  }
+
+  let unopposedCost: number | undefined;
+  if (options.worthTaking) {
+    const bypass = findUnopposedBypassCost(
+      walked,
+      fromId,
+      toId,
+      new Set(claimPath.links),
+    );
+    if (bypass !== undefined && bypass < claimPath.cost + onwardPath.cost) {
+      issues.push("slower-than-unopposed");
+      unopposedCost = bypass;
+    }
+  }
+
+  return {
+    ok: issues.length === 0,
+    issues,
+    thereCost: therePath.cost,
+    claimCost: claimPath.cost,
+    onwardCost: onwardPath.cost,
+    totalCost,
+    ...(unopposedCost !== undefined ? { unopposedCost } : {}),
+  };
+}

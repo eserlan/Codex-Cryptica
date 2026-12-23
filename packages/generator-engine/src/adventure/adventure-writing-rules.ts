@@ -93,6 +93,10 @@ export const SECRET_NOT_CLUE_RULE =
 export const MIDPOINT_REASON_RULE =
   "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, a way in or a person saved. It must still be worth doing if they are warned of the risk";
 
+/** Any route opened or used by a turn, beat or clue must fit the map and clock (#6301). */
+export const TURN_ROUTE_RULE =
+  "Any route a midpoint turn, act or clue opens or sends the party along must exist on the map, leave time to reach the climax before the clock runs out, and never offer a hidden or gated detour slower than an already open way to the goal";
+
 /** An old problem says why it comes to a head now (#6243). */
 export const WHY_NOW_RULE =
   "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out or, when no person is behind the threat, what changed in the world. If anyone could have ended it earlier, say what stopped them";
@@ -132,6 +136,7 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${TACTIC_NO_SPOILER_RULE}.
    - ${SECRET_NOT_CLUE_RULE}.
    - ${MIDPOINT_REASON_RULE}.
+   - ${TURN_ROUTE_RULE}.
    - ${WHY_NOW_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.

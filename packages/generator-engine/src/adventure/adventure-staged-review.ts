@@ -131,6 +131,7 @@ export async function finishStagedAdventure(
   briefing: string,
   established: string[],
   lockNote = "",
+  routeHint = "",
 ): Promise<PublicGeneratorOutput | null> {
   const original = assemble(parts);
   if (original.rejected) {
@@ -141,7 +142,7 @@ export async function finishStagedAdventure(
   const revisions = await checkAdventureConsistency(
     deps,
     run,
-    `${briefing}\n\n${consistencyTask(parts)}${lockNote}`,
+    `${briefing}\n\n${consistencyTask(parts, routeHint)}${lockNote}`,
     parts,
     established,
   );

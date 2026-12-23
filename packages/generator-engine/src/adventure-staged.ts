@@ -60,6 +60,11 @@ import {
   skippablePlacesLine,
   skippedBeatProblems,
 } from "./adventure/adventure-skippable-places";
+import {
+  routeAndClockBlock,
+  routeClaimHint,
+  stage3RouteClaimProblems,
+} from "./adventure/adventure-route-claims";
 import { deliveryOf } from "./adventure/adventure-delivery";
 import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
@@ -678,6 +683,7 @@ async function runStaged(
       scaleProfile,
       prepMode,
       consequencesStructureBlock(skeleton, names) +
+        routeAndClockBlock(routes, clock) +
         skippablePlacesLine(skeleton, names) +
         facts,
     ),
@@ -710,6 +716,7 @@ async function runStaged(
           ...found.soft,
           ...checkConsequenceSlots(d, skeleton, names),
           ...skippedBeatProblems(d, skeleton, names),
+          ...stage3RouteClaimProblems(d, skeleton, names),
         ],
       };
     },
@@ -781,5 +788,10 @@ async function runStaged(
     `${prefix}${prompt.briefing}`,
     established,
     structureNote(facts, routes, clock),
+    routeClaimHint(
+      { situation: contract, consequences: consequenceData },
+      skeleton,
+      names,
+    ),
   );
 }
