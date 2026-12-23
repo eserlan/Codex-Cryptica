@@ -103,6 +103,38 @@ describe("the turn in the middle", () => {
     expect(turnScenes(scenes)).not.toHaveLength(0);
   });
 
+  it("makes the turn's scene essential when the plan left every middle scene optional", () => {
+    const a = local();
+    const optional = {
+      ...a,
+      turn: undefined,
+      scenes: a.scenes.map((s) =>
+        s.kind === "middle" ? { ...s, essential: false, skip: "Skip it." } : s,
+      ),
+    };
+    const resolved = resolveOneShot({ genre: "Horror", emphasis: "Intrigue" });
+    const parsed = parseOneShotAdventure(
+      JSON.stringify({ ...optional, turn }),
+      resolved,
+    );
+    const repaired = applyOneShotRepair(optional, JSON.stringify({ turn }));
+    for (const { scenes } of [parsed, repaired]) {
+      const middle = scenes.filter((s) => s.kind === "middle");
+      expect(middle.filter((s) => s.essential)).toMatchObject([
+        { id: turn.sceneId, skip: undefined },
+      ]);
+    }
+    // A plan that already has an essential middle scene is left alone.
+    const other = a.scenes.find((s) => s.kind === "middle" && !s.essential)!;
+    const moved = applyOneShotRepair(
+      a,
+      JSON.stringify({ turn: { ...turn, sceneId: other.id } }),
+    );
+    expect(moved.scenes.map((s) => s.essential)).toEqual(
+      a.scenes.map((s) => s.essential),
+    );
+  });
+
   it("reads a turn from an AI reply, and drops one that says nothing", () => {
     const known = (id: string) => (id === "s3" ? "scene-3" : undefined);
     expect(parseTurn({ ...turn, sceneId: "s3" }, known)).toEqual(turn);

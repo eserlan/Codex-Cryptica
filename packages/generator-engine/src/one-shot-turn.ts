@@ -20,6 +20,24 @@ export function turnScenes(scenes: OneShotScene[]): OneShotScene[] {
   return essential.length ? essential : middle;
 }
 
+/**
+ * A plan can mark every middle scene optional, and the review may not change
+ * that. The scene that holds the turn is then essential, so no party skips it.
+ */
+export function keepTurnScene(
+  scenes: OneShotScene[],
+  turn: OneShotTurn | undefined,
+): OneShotScene[] {
+  if (!turn || scenes.some((s) => s.kind === "middle" && s.essential)) {
+    return scenes;
+  }
+  return scenes.map((s) =>
+    s.kind === "middle" && s.id === turn.sceneId
+      ? { ...s, essential: true, skip: undefined }
+      : s,
+  );
+}
+
 /** A turn needs what sets it off and what changes; an unknown scene is left for the check. */
 export function parseTurn(
   raw: unknown,
