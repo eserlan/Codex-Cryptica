@@ -121,10 +121,36 @@ function readUnitLasts(value: unknown, unit: string): string | undefined {
     : undefined;
 }
 
+const MAX_MOVED_BY_CHARS = 160;
+const PLAN_ID = /\b[nkcf]\d+\b/i;
+const ARRIVAL =
+  /\b(?:arriv(?:es?|ing|als?)|reach(?:es)?|enters?|docks?|lands?|approach(?:es)?|appears?)\b/i;
+
+/**
+ * What moves an event-driven count (#6311), as a clause after "when". Left out
+ * when it leaks a plan id or only says that the next step arrives, which tells
+ * the GM nothing.
+ */
+function readMovedBy(value: unknown): string | undefined {
+  const cause = text(value)
+    .replace(
+      /^(?:it moves\s+)?(?:when(?:ever)?|each time|every time|if)\s+/i,
+      "",
+    )
+    .replace(/[.\s]+$/, "");
+  const circular = ARRIVAL.test(cause) && !/\bparty\b/i.test(cause);
+  return cause &&
+    cause.length <= MAX_MOVED_BY_CHARS &&
+    !PLAN_ID.test(cause) &&
+    !circular
+    ? cause
+    : undefined;
+}
+
 /** How the situation's count runs (#6188); left out when the reply doesn't say. */
 function readClockRun(
   json: Record<string, unknown>,
-): Pick<Skeleton["clock"], "moves" | "steps"> {
+): Pick<Skeleton["clock"], "moves" | "movedBy" | "steps"> {
   const moves = text(json.clockMoves);
   if (moves !== "time" && moves !== "events") return {};
   const steps = json.clockSteps;
@@ -133,7 +159,13 @@ function readClockRun(
     Number.isInteger(steps) &&
     steps > 1 &&
     steps <= MAX_CLOCK_STEPS;
-  return { moves, ...(counted ? { steps } : {}) };
+  const movedBy =
+    moves === "events" ? readMovedBy(json.clockMovedBy) : undefined;
+  return {
+    moves,
+    ...(movedBy ? { movedBy } : {}),
+    ...(counted ? { steps } : {}),
+  };
 }
 
 /** The reply's clock fields: the story's own count, and how it runs. */
@@ -262,13 +294,14 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
 - "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. If it uses something the party must take first, say so ("once they have the key"). It must not invent a route absent from "Routes:" or slower than an open direct route. Otherwise "".
 - "clock": if the situation states a deadline as a count ("before the sixth hour", "within three days", "three stages"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "hours" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
-- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
+- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work, riders or ships arriving one by one), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
+- "clockMovedBy": only when "clockMoves" is "events": what the party does or fails to do that moves the count one step, taken from the situation where it says so, as a short clause that follows "when" ("the party breaks a promise in public"). Never the step itself ("another rider arrives"). Otherwise null.
 - "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.
 - "clockUnitLasts": required when the unit in "clock" is a stage, step, round or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
 - ${NO_TRAVEL_TIMES_RULE}.
 
 Return ONLY a JSON object:
-{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockSteps": null, "clockUnitLasts": null }
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockMovedBy": null, "clockSteps": null, "clockUnitLasts": null }
 
 For a countdown of three stages, the clock fields would be: "clock": { "length": 3, "unit": "stages" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
 }

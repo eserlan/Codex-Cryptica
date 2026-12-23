@@ -44,6 +44,9 @@ import {
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
   DISTINCT_CAST_NAMES_RULE,
+  CLOCK_MOVER_RULE,
+  CLUE_NO_FALSE_SAFETY_RULE,
+  MIDPOINT_NOT_GOAL_RULE,
   MIDPOINT_NOT_YET_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
@@ -3192,9 +3195,19 @@ describe("structure before prose (#6099)", () => {
 
     it("says travel does not advance a count that events move", () => {
       expect(line({ moves: "events", steps: 3 })).toBe(
-        "The count has 3 steps and moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one.",
+        "The count has 3 steps and moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one. If it isn't clear when one happens, move it one step when the party fails at something important.",
       );
       expect(line({ moves: "events" })).toMatch(/^The count moves only/);
+    });
+
+    it("tells the GM what moves an event-driven count (#6311)", () => {
+      const movedBy = "the party breaks a promise";
+      expect(line({ moves: "events", steps: 3, movedBy })).toBe(
+        "The count has 3 steps. It moves one step when the party breaks a promise. Time spent on travel or rest does not advance it unless it causes that.",
+      );
+      expect(line({ moves: "events", movedBy })).toMatch(
+        /^The count moves one step when the party breaks a promise\./,
+      );
     });
 
     it("gives no travel times when only events move the count", () => {
@@ -4274,6 +4287,19 @@ describe("acts the party can play in order (#6301)", () => {
     expect(asked[1]!.message).toContain(
       'escalationBeats go from "Weir Mill" to "Ferry Causeway"',
     );
+  });
+});
+
+describe("a midpoint that leaves the goal to win (#6309, #6310, #6311)", () => {
+  it("gives each writing stage the rules it can break", async () => {
+    const { sent } = await run(fakeModel());
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(MIDPOINT_NOT_GOAL_RULE);
+    expect(situation).toContain(CLOCK_MOVER_RULE);
+    expect(lastOf(sent, 2).message).toContain(CLUE_NO_FALSE_SAFETY_RULE);
+    const consequences = lastOf(sent, 3).message;
+    expect(consequences).toContain(MIDPOINT_NOT_GOAL_RULE);
+    expect(consequences).toContain(CLUE_NO_FALSE_SAFETY_RULE);
   });
 });
 
