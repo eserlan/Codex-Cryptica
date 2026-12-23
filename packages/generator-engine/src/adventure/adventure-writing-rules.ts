@@ -91,7 +91,7 @@ export const MIDPOINT_REASON_RULE =
 
 /** An old problem says why it comes to a head now (#6243). */
 export const WHY_NOW_RULE =
-  "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out and, if anyone could have ended it earlier, what stopped them";
+  "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out or, when no person is behind the threat, what changed in the world. If anyone could have ended it earlier, say what stopped them";
 
 /** A beat set somewhere the party can skip still works (#6243). */
 export const SKIPPED_PLACE_RULE =

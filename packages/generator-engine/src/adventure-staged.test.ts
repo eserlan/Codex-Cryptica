@@ -3932,6 +3932,8 @@ describe("plot rules reach the stage that writes the text (#6243)", () => {
     const situation = lastOf(sent, 1).message;
     expect(situation).toContain(MIDPOINT_REASON_RULE);
     expect(situation).toContain(WHY_NOW_RULE);
+    // A flood or beast has nobody to blame, and must not be given a culprit.
+    expect(WHY_NOW_RULE).toContain("when no person is behind the threat");
     expect(situation).not.toContain(SKIPPED_PLACE_RULE);
     const consequences = lastOf(sent, 3).message;
     expect(consequences).toContain(SKIPPED_PLACE_RULE);
