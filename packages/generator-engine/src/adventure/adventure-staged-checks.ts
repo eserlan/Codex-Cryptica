@@ -36,6 +36,7 @@ import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
   type LabelledText,
   nearDuplicateEntries,
+  secretRepeatsClueProblems,
   tacticSpoilerProblems,
 } from "./adventure-content-rules";
 import {
@@ -846,6 +847,15 @@ export function checkConsequences(
     soft,
   );
   checkRepeatedEntries(d, soft);
+  if (stageContext) {
+    soft.push(
+      ...secretRepeatsClueProblems(
+        asArray(stageContext.cast.npcs).map(asRecord),
+        asArray(d.discoveries),
+        { target: "discovery" },
+      ),
+    );
+  }
   if (!stageContext?.structure) checkMidpointClue(d, stageContext, soft);
   if (hard.length > 0) return { hard, soft };
 

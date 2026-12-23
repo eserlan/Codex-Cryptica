@@ -182,3 +182,89 @@ export function tacticSpoilerProblems(
   });
   return warnings;
 }
+
+/** Minimum normalised length for exact equality between an NPC secret and a clue (#6274). */
+export const SECRET_CLUE_MIN_EQUAL_CHARS = 24;
+/** Minimum distinct content words on the shorter side for substring matching (#6274). */
+export const SECRET_CLUE_MIN_SUBSTRING_WORDS = 5;
+
+const plain = (s: string): string =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+function discoveryText(entry: unknown): string {
+  if (typeof entry === "string") {
+    return trimmedText(entry).replace(
+      /^(?:[-*]\s*)?\*\*[^*]+(?:\s*[:—–-]\s*\*\*|\*\*\s*[:—–-])\s*/,
+      "",
+    );
+  }
+  if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+    const record = entry as Record<string, unknown>;
+    return trimmedText(record.text) || trimmedText(record.title);
+  }
+  return "";
+}
+
+/**
+ * Soft-check helper (#6274): flags `npcs[i].secret` entries that repeat a
+ * discovery (exact/normalised equality, wrapped-substring match, or high
+ * word overlap). Emits at most one warning per NPC, referencing its first
+ * matching discovery, without echoing raw secret or clue text.
+ */
+export function secretRepeatsClueProblems(
+  npcs: readonly Record<string, unknown>[],
+  discoveries: readonly unknown[],
+  options: { target?: "secret" | "discovery" } = {},
+): string[] {
+  if (!Array.isArray(npcs) || !Array.isArray(discoveries)) return [];
+  const clues = discoveries.flatMap((entry, index) => {
+    const text = discoveryText(entry);
+    const normalised = plain(text);
+    return normalised
+      ? [{ index, text, plain: normalised, words: contentWords(text) }]
+      : [];
+  });
+  if (clues.length === 0) return [];
+
+  const target = options.target ?? "secret";
+  const warnings: string[] = [];
+
+  npcs.forEach((npc, i) => {
+    if (!npc || typeof npc !== "object" || Array.isArray(npc)) return;
+    const secret = trimmedText(npc.secret);
+    const plainSecret = plain(secret);
+    if (!plainSecret) return;
+    const secretWords = contentWords(secret);
+
+    const match = clues.find((clue) => {
+      if (
+        plainSecret === clue.plain &&
+        plainSecret.length >= SECRET_CLUE_MIN_EQUAL_CHARS
+      ) {
+        return true;
+      }
+      if (
+        (` ${clue.plain} `.includes(` ${plainSecret} `) ||
+          ` ${plainSecret} `.includes(` ${clue.plain} `)) &&
+        Math.min(secretWords.size, clue.words.size) >=
+          SECRET_CLUE_MIN_SUBSTRING_WORDS
+      ) {
+        return true;
+      }
+      return wordOverlap(secret, clue.text) >= NEAR_DUPLICATE_OVERLAP;
+    });
+    if (!match) return;
+
+    const label = trimmedText(npc.name) || `npcs[${i}]`;
+    warnings.push(
+      target === "discovery"
+        ? `discoveries[${match.index}] repeats npcs[${i}].secret; rewrite discoveries[${match.index}] as the observable clue or evidence rather than copying "${label}"'s secret word for word`
+        : `npcs[${i}].secret repeats discoveries[${match.index}]; rewrite "${label}"'s secret from their side: what they did, want or fear about it`,
+    );
+  });
+
+  return warnings;
+}

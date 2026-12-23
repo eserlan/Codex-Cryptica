@@ -26,6 +26,7 @@ import {
 } from "./adventure/adventure-content-rules";
 import {
   MIDPOINT_NOT_YET_RULE,
+  SECRET_NOT_CLUE_RULE,
   TACTIC_NO_SPOILER_RULE,
   VILLAIN_DRIVER_COUNT,
   VILLAIN_MOTIVE_RULE,
@@ -1038,6 +1039,7 @@ describe("campaign context", () => {
     const prompt = buildAdventurePrompt({ genre: "Fantasy" });
     expect(prompt.systemInstruction).toContain(MIDPOINT_NOT_YET_RULE);
     expect(prompt.systemInstruction).toContain(TACTIC_NO_SPOILER_RULE);
+    expect(prompt.systemInstruction).toContain(SECRET_NOT_CLUE_RULE);
     expect(prompt.systemInstruction).toContain(MIDPOINT_CLUE_RULE);
     expect(prompt.systemInstruction).toContain(
       "lead to or foreshadow the midpoint turn",
@@ -1637,5 +1639,23 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
     expect(oneShotResult.output.aiFallback).toBe(true);
     expect(oneShotResult.problems.some((p) => /agendas/i.test(p))).toBe(true);
     expect(oneShotResult.problems.some((p) => /opposes/i.test(p))).toBe(true);
+  });
+
+  it("emits a non-fatal secret-repeats-clue warning in one-pass output (#6274)", () => {
+    const base = JSON.parse(VALID_AI_RESPONSE) as Record<string, unknown>;
+    const repeatedClue =
+      "The courier's route was leaked from inside the courier house; one of the party's contacts is on the staff list.";
+    const npcs = (base.npcs as Record<string, unknown>[]).map((npc, i) =>
+      i === 0 ? { ...npc, secret: repeatedClue } : npc,
+    );
+    const result = parseAdventureResponseDetailed(
+      JSON.stringify({ ...base, npcs }),
+      { genre: "Fantasy" },
+    );
+    expect(result.rejected).toBe(false);
+    expect(result.output.aiFallback).toBeUndefined();
+    expect(result.problems).toContain(
+      'npcs[0].secret repeats discoveries[1]; rewrite "Aldric Venn"\'s secret from their side: what they did, want or fear about it',
+    );
   });
 });
