@@ -58,15 +58,14 @@ function holderName(names: SlotNames, id: string): string {
 
 /**
  * The links as the party travels them: a place nothing leads out of, such as a
- * side trip, can always be left the way they came. Only the climax is an end.
+ * side trip or the climax, can always be left the way they came. The goal may
+ * be to carry something out of the climax, so it is no dead end either.
  */
 function travelLinks(s: Skeleton): Skeleton["links"] {
   const left = new Set(
     s.links.flatMap((l) => (l.twoWay ? [l.from, l.to] : [l.from])),
   );
-  return s.links.map((l) =>
-    l.to === s.climax.at || left.has(l.to) ? l : { ...l, twoWay: true },
-  );
+  return s.links.map((l) => (left.has(l.to) ? l : { ...l, twoWay: true }));
 }
 
 /** Stage 2 message block: one slot per place, plus the fixed links between them. */
@@ -412,7 +411,7 @@ export function clockLine(s: Skeleton, names: SlotNames): string {
     ? ` Each ${singularUnit(unit)} lasts ${unitLasts}.`
     : "";
   const delay = longDelay(slack);
-  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.`;
+  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.`;
 }
 
 /** Soft checks: climax prose must name all approaches or leave arrival out. */

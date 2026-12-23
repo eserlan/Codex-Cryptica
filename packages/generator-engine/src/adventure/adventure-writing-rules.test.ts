@@ -95,6 +95,8 @@ describe("place names and one home for the hidden truth", () => {
     expect(TACTIC_NO_SPOILER_RULE.endsWith(".")).toBe(false);
     expect(DISTINCT_CAST_NAMES_RULE.endsWith(".")).toBe(false);
     expect(SECRET_NOT_CLUE_RULE.endsWith(".")).toBe(false);
+    // "From that person's side" made the model write "I sold the map".
+    expect(SECRET_NOT_CLUE_RULE).toContain("third person");
   });
 
   it("flags descriptive place names", () => {
