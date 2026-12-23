@@ -85,8 +85,12 @@ import {
   castPeopleBlock,
   checkCastPeople,
   plannedNames,
-  withFixedNames,
 } from "./adventure/adventure-plan-cast";
+import {
+  leftOutPlaceProblems,
+  withFixedPlaces,
+  withoutExtraPeople,
+} from "./adventure/adventure-cast-fit";
 import {
   castRepeatProblems,
   withoutCopiedDilemmas,
@@ -413,6 +417,8 @@ async function runCast(
         profile.npcs.max,
       ),
   };
+  const trimmed = (reply: Json) =>
+    plan ? withoutExtraPeople(reply, plan, profile.npcs.max) : reply;
   const cast = await runStage(
     deps,
     run,
@@ -427,7 +433,8 @@ async function runCast(
       prepMode,
       castStructureBlock(skeleton) + (plan ? castPeopleBlock(plan, names) : ""),
     ),
-    (raw) => {
+    (reply) => {
+      const raw = trimmed(reply);
       const d = withPlanPeople(raw, plan, names);
       const found = checkCast(
         applyStructureToCast(d, skeleton),
@@ -445,6 +452,7 @@ async function runCast(
           ...(plan
             ? [
                 ...checkCastPeople(raw, plan),
+                ...leftOutPlaceProblems(raw, names?.places ?? new Map()),
                 ...missingHolderProblems(contract, d),
               ]
             : []),
@@ -456,7 +464,7 @@ async function runCast(
   // A slot with no name cannot carry the structure; use the one-pass route.
   if (unfilledSlots(cast.data, skeleton).length > 0) return null;
   return applyStructureToCast(
-    withoutCopiedDilemmas(withPlanPeople(cast.data, plan, names)),
+    withoutCopiedDilemmas(withPlanPeople(trimmed(cast.data), plan, names)),
     skeleton,
   );
 }
@@ -473,7 +481,7 @@ function withPlanPeople(
   names: PlanNames | undefined,
 ): Json {
   if (!plan || !names) return cast;
-  const placed = withFixedNames(cast, "keyLocations", names.places);
+  const placed = withFixedPlaces(cast, names.places);
   return applyPlanToCast(placed, plan, slotNames(placed), plannedNames(plan));
 }
 

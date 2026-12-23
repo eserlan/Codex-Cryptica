@@ -357,7 +357,7 @@ export function castPeopleBlock(
   names: PlanNames = NO_NAMES,
 ): string {
   return `
-PEOPLE (fixed by code; fill them in, do not add anyone). Write exactly one npcs entry for each person below and set its "slot" to the person id. Write no other npcs entry.
+PEOPLE (fixed by code; fill them in, do not add anyone). Write exactly one npcs entry for each person below and set its "slot" to the person id. Write no other npcs entry. The factions only say whose side each person is on: never write an npcs entry for one.
 Factions:
 ${plan.factions.map(factionLine).join("\n")}
 People:
