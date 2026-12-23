@@ -87,7 +87,7 @@ export const TACTIC_NO_SPOILER_RULE =
 
 /** A character's secret gives their personal stake, not a copy of a clue (#6274). */
 export const SECRET_NOT_CLUE_RULE =
-  "Write each NPC's \"secret\" from that person's side — what they did, want or fear about it — never as a neutral fact that copies a clue word for word";
+  'Write each NPC\'s "secret" in the third person, as a note to the GM about what that person did, wants or fears ("Sold the map and fears being found out", never "I sold the map"). Never write it as a neutral fact that copies a clue word for word';
 
 /** The party has a reason to set off a midpoint that is their own act (#6243). */
 export const MIDPOINT_REASON_RULE =

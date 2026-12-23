@@ -1656,7 +1656,7 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
     expect(result.rejected).toBe(false);
     expect(result.output.aiFallback).toBeUndefined();
     expect(result.problems).toContain(
-      'npcs[0].secret repeats discoveries[1]; rewrite "Aldric Venn"\'s secret from their side: what they did, want or fear about it',
+      'npcs[0].secret repeats discoveries[1]; rewrite "Aldric Venn"\'s secret in the third person: what they did, want or fear about it',
     );
   });
 });

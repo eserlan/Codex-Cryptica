@@ -262,7 +262,7 @@ export function secretRepeatsClueProblems(
     warnings.push(
       target === "discovery"
         ? `discoveries[${match.index}] repeats npcs[${i}].secret; rewrite discoveries[${match.index}] as the observable clue or evidence rather than copying "${label}"'s secret word for word`
-        : `npcs[${i}].secret repeats discoveries[${match.index}]; rewrite "${label}"'s secret from their side: what they did, want or fear about it`,
+        : `npcs[${i}].secret repeats discoveries[${match.index}]; rewrite "${label}"'s secret in the third person: what they did, want or fear about it`,
     );
   });
 

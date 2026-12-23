@@ -1978,7 +1978,7 @@ describe("Stage 3 content rules (#6080)", () => {
       badConsequences,
       established,
       () => [
-        'npcs[0].secret repeats discoveries[0]; rewrite "Oren Pell"\'s secret from their side: what they did, want or fear about it',
+        'npcs[0].secret repeats discoveries[0]; rewrite "Oren Pell"\'s secret in the third person: what they did, want or fear about it',
       ],
       ONE_SHOT_PROFILE,
       { situation: SITUATION, cast: castWithSecret },
@@ -3015,7 +3015,8 @@ describe("structure before prose (#6099)", () => {
     const links = result!.output.adventureGraph!.edges.filter(
       (e) => e.type === "leads_to" && e.cost !== undefined,
     );
-    expect(links).toHaveLength(nodes.length + 1);
+    // Three links, each walkable both ways: the climax can be left again too.
+    expect(links).toHaveLength(2 * nodes.length);
   });
 
   it("retries Stage 3 naming the conclusion when a clue is placed wrongly", async () => {
@@ -3069,7 +3070,7 @@ describe("structure before prose (#6099)", () => {
   it("shows travel times from the structure, not the model's prose (#6149)", async () => {
     const { result, sent } = await run();
     const line =
-      "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway → Weir Mill, 2 hours (locked); Lantern Toll-House → Weir Mill, 3 hours. Fastest route from Lantern Toll-House to Weir Mill (assuming locked links are open): 3 hours.";
+      "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway ↔ Weir Mill, 2 hours (locked); Lantern Toll-House ↔ Weir Mill, 3 hours. Fastest route from Lantern Toll-House to Weir Mill (assuming locked links are open): 3 hours.";
     const output = result!.output;
     expect(output.content).toContain(
       `## Primary Objective & Pressure\n${String(SITUATION.primaryObjective)}\n\n**Routes:** ${line}`,
@@ -3153,7 +3154,7 @@ describe("structure before prose (#6099)", () => {
 
     it("says when time runs out, when the steps fall and what is spare", () => {
       expect(line({ moves: "time", steps: 3 })).toBe(
-        "Time runs out 6 hours after the start at Lantern Toll-House. The 3 steps come 2, 4 and 6 hours in. The fastest route leaves 3 hours to spare. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends 1 hour.",
+        "Time runs out 6 hours after the start at Lantern Toll-House. The 3 steps come 2, 4 and 6 hours in. The fastest route leaves 3 hours to spare, and any trip onward from Weir Mill uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends 1 hour.",
       );
       expect(line({ moves: "time", steps: 3, length: 5 })).toContain(
         "The 3 steps come 1.5, 3.5 and 5 hours in.",
@@ -3201,7 +3202,7 @@ describe("structure before prose (#6099)", () => {
         clock: { ...skeleton.clock, moves: "events" },
       };
       const routes = routesLine(events, names);
-      expect(routes).toContain("→");
+      expect(routes).toContain("↔");
       expect(routes).toMatch(/ Quickest way into .+: from .+\.$/);
       expect(routes).not.toMatch(/\d/);
       expect(structureOf(events, names).links.every((l) => !l.unit)).toBe(true);
@@ -3274,8 +3275,8 @@ describe("structure before prose (#6099)", () => {
     };
     const line = routesLine(skeleton, names);
     expect(line).toContain("Ferry Causeway ↔ Lift Station, 1 hour");
-    // The climax is an end, so the way there stays one-way.
-    expect(line).toContain("Ferry Causeway → Weir Mill");
+    // The goal may be to carry something out of the climax.
+    expect(line).toContain("Ferry Causeway ↔ Weir Mill");
     expect(castStructureBlock(skeleton)).toContain("n2 ↔ n4");
     const cast = applyStructureToCast(
       {
@@ -3290,6 +3291,26 @@ describe("structure before prose (#6099)", () => {
     expect(
       structureOf(skeleton, names).links.find((l) => l.to === "Lift Station"),
     ).toMatchObject({ twoWay: true });
+    const climax = (cast.keyLocations as Json[]).find(
+      (l) => l.name === "Weir Mill",
+    )!;
+    expect(climax.connectsTo).toEqual(["Ferry Causeway", "Lantern Toll-House"]);
+  });
+
+  it("keeps a one-way link into a place that has its own way on", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const base = SKELETON as unknown as Skeleton;
+    const oneWay: Skeleton = {
+      ...base,
+      links: base.links.map(({ twoWay: _twoWay, ...l }) => l),
+    };
+    expect(routesLine(oneWay, names)).toContain(
+      "Lantern Toll-House → Ferry Causeway",
+    );
   });
 
   it("omits the locked-link assumption in routesLine when no links are locked (#6172)", () => {
@@ -3325,8 +3346,8 @@ describe("structure before prose (#6099)", () => {
     const skeleton = SKELETON as unknown as Skeleton;
     const block = castStructureBlock(skeleton);
     expect(block).toContain("n1 ↔ n2");
-    expect(block).toContain("n2 → n3 (locked until clue c2 is found)");
-    expect(block).toContain("n1 → n3");
+    expect(block).toContain("n2 ↔ n3 (locked until clue c2 is found)");
+    expect(block).toContain("n1 ↔ n3");
     expect(block).toContain(
       "Do not describe connections between places that are not listed here",
     );
@@ -3431,6 +3452,8 @@ describe("structure before prose (#6099)", () => {
       "Ferry Causeway>Weir Mill:2",
       "Lantern Toll-House>Ferry Causeway:1",
       "Lantern Toll-House>Weir Mill:3",
+      "Weir Mill>Ferry Causeway:2",
+      "Weir Mill>Lantern Toll-House:3",
     ]);
     const labels = doc.edges.map((e) => e.label ?? "");
     expect(labels.some((l) => l === "1 hour")).toBe(true);

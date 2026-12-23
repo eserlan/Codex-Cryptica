@@ -310,7 +310,7 @@ describe("secretRepeatsClueProblems (#6274)", () => {
       ],
     );
     expect(warnings).toEqual([
-      'npcs[0].secret repeats discoveries[0]; rewrite "Sera Venn"\'s secret from their side: what they did, want or fear about it',
+      'npcs[0].secret repeats discoveries[0]; rewrite "Sera Venn"\'s secret in the third person: what they did, want or fear about it',
     ]);
     expect(warnings[0]).not.toContain("dockhouse");
     expect(warnings[0]).not.toContain("shipments");
@@ -335,7 +335,7 @@ describe("secretRepeatsClueProblems (#6274)", () => {
         [longClue],
       ),
     ).toEqual([
-      'npcs[0].secret repeats discoveries[0]; rewrite "Sola Neri"\'s secret from their side: what they did, want or fear about it',
+      'npcs[0].secret repeats discoveries[0]; rewrite "Sola Neri"\'s secret in the third person: what they did, want or fear about it',
     ]);
 
     expect(
@@ -374,8 +374,8 @@ describe("secretRepeatsClueProblems (#6274)", () => {
       ],
     );
     expect(warnings).toEqual([
-      'npcs[0].secret repeats discoveries[1]; rewrite "Nemi Sato"\'s secret from their side: what they did, want or fear about it',
-      'npcs[1].secret repeats discoveries[1]; rewrite "npcs[1]"\'s secret from their side: what they did, want or fear about it',
+      'npcs[0].secret repeats discoveries[1]; rewrite "Nemi Sato"\'s secret in the third person: what they did, want or fear about it',
+      'npcs[1].secret repeats discoveries[1]; rewrite "npcs[1]"\'s secret in the third person: what they did, want or fear about it',
     ]);
   });
 

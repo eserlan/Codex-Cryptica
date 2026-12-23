@@ -34,6 +34,14 @@ function build(seed: number) {
   return buildAdventurePrompt(OPTIONS, seededRng(seed));
 }
 
+/** Every way the party can walk: a place nothing leads out of is left as it was entered. */
+function travelled(s: Skeleton): Skeleton["links"] {
+  const left = new Set(
+    s.links.flatMap((l) => (l.twoWay ? [l.from, l.to] : [l.from])),
+  );
+  return s.links.flatMap((l) => (l.twoWay || !left.has(l.to) ? [l, l] : [l]));
+}
+
 /** A reply that follows the skeleton's slots, with the rest as a plain one-pass reply. */
 function followingReply(
   s: Skeleton,
@@ -157,9 +165,10 @@ describe("one-pass reply against the skeleton (#6099)", () => {
     ).toEqual([]);
     const graph = result.output.adventureGraph!;
     const travel = graph.edges.filter((e) => e.cost !== undefined);
-    expect(travel).toHaveLength(s.links.length);
+    const walked = travelled(s);
+    expect(travel).toHaveLength(walked.length);
     expect(travel.map((e) => e.cost).sort()).toEqual(
-      s.links.map((l) => l.cost).sort(),
+      walked.map((l) => l.cost).sort(),
     );
     expect(graph.shape?.id).toBe(s.shape);
   });
@@ -235,10 +244,11 @@ describe("one-pass output to canvas document (#6099)", () => {
     expect(doc.metadata?.shape?.id).toBe(s.shape);
     expect(doc.metadata?.shape?.label).toBeTruthy();
     const travel = doc.edges.filter((e) => /^\d+ \w+/.test(e.label ?? ""));
-    expect(travel).toHaveLength(s.links.length);
+    const walked = travelled(s);
+    expect(travel).toHaveLength(walked.length);
     const unit = s.clock.unit.replace(/s$/, "");
     for (const e of travel) expect(e.label).toContain(unit);
-    const locked = s.links.filter((l) => l.gatedBy).length;
+    const locked = walked.filter((l) => l.gatedBy).length;
     expect(travel.filter((e) => e.label?.endsWith("· locked"))).toHaveLength(
       locked,
     );
