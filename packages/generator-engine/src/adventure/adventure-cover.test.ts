@@ -215,6 +215,36 @@ describe("coverCueGroups", () => {
     });
   });
 
+  it("blocks apostrophe-bearing names across punctuation variants", () => {
+    expect(
+      coverCueGroups(
+        {
+          name: "Weir Mill",
+          visualCues: {
+            primary: ["obrien", "o-brien", "obrien-mill", "watermill"],
+          },
+        },
+        ["O'Brien"],
+      ),
+    ).toEqual({
+      primary: ["watermill"],
+    });
+    expect(
+      coverCues(
+        {
+          name: "Weir Mill",
+          visualCues: [
+            "obrien",
+            "o-brien",
+            "Obrien's watchtower",
+            "rotting sluice",
+          ],
+        },
+        ["O'Brien"],
+      ),
+    ).toEqual(["rotting sluice"]);
+  });
+
   it("deduplicates across groups in priority order (primary -> setting -> mood -> time)", () => {
     expect(
       groups({

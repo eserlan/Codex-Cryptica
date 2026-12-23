@@ -41,10 +41,24 @@ export function pickCoverLocation(
   return locations.find((l) => l.isEntry === true) ?? locations[0];
 }
 
-/** Whether `cue` contains `name` as whole words, ignoring case and punctuation. */
-const containsName = (cue: string, name: string): boolean => {
+const containsWholeName = (cue: string, name: string): boolean => {
   const n = normName(name);
   return n.length > 0 && ` ${normName(cue)} `.includes(` ${n} `);
+};
+
+const stripApostrophes = (value: string): string => value.replace(/['’]/g, "");
+
+/** Whether `cue` contains `name` as whole words, ignoring case, apostrophes and punctuation. */
+const containsName = (cue: string, name: string): boolean => {
+  if (containsWholeName(cue, name)) return true;
+  const compactName = stripApostrophes(name);
+  return (
+    containsWholeName(stripApostrophes(cue), compactName) ||
+    containsWholeName(
+      stripApostrophes(cue.replace(/['’]s\b/gi, "")),
+      compactName,
+    )
+  );
 };
 
 /**

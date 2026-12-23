@@ -23,8 +23,10 @@ import {
   checkMystery,
   checkRouteTradeoffs,
   checkThreadSubjects,
+  checkPresence,
   checkWhereabouts,
 } from "./one-shot-state-checks";
+import { checkTurn } from "./one-shot-turn";
 
 type GapCheck = (adventure: OneShotAdventure) => OneShotGap[];
 
@@ -348,6 +350,8 @@ export const INTEGRITY_CHECKS: GapCheck[] = [
   checkAntagonist,
   checkNpcContinuity,
   checkWhereabouts,
+  checkPresence,
+  checkTurn,
   checkThreads,
   checkThreadSubjects,
   checkMystery,

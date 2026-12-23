@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { dedupeOneShot } from "./one-shot-dedupe";
 import { simulateClock } from "./one-shot-clock";
+import { checkPresence } from "./one-shot-state-checks";
 import {
+  mergeWhereabouts,
   normaliseClock,
   normaliseState,
   parseDecisions,
@@ -188,6 +190,51 @@ describe("who is where", () => {
     expect(
       fixed.scenes[0].whereabouts!.find((w) => w.who === "npc-1")!.state,
     ).toBe("hiding");
+  });
+
+  it("replaces entries person by person and keeps the rest", () => {
+    const at = (who: string, where: string) =>
+      ({ who, kind: "npc", state: "free", where }) as const;
+    const plan = [at("npc-1", "the hilltop"), at("npc-3", "the mill")];
+    expect(mergeWhereabouts(plan, [at("npc-1", "the shrine")])).toEqual([
+      at("npc-1", "the shrine"),
+      at("npc-3", "the mill"),
+    ]);
+    expect(mergeWhereabouts(plan, [at("npc-2", "the gate")])).toHaveLength(3);
+    expect(mergeWhereabouts(plan, undefined)).toEqual(plan);
+    expect(mergeWhereabouts(undefined, plan)).toEqual(plan);
+  });
+
+  it("flags someone who takes part in a scene but is listed elsewhere, unless it says why", () => {
+    const a = local({ durationHours: 4 });
+    const scene = a.scenes[1];
+    const id = scene.npcIds[0];
+    const listed = (entry: object) => ({
+      ...a,
+      scenes: a.scenes.map((s) =>
+        s.id === scene.id
+          ? {
+              ...s,
+              location: "The buried crypt",
+              title: "Below",
+              whereabouts: [
+                { who: id, kind: "npc", state: "free", ...entry } as const,
+              ],
+            }
+          : s,
+      ),
+    });
+    expect(checkPresence(listed({ where: "Emergency clinic" }))).toMatchObject([
+      { id, message: expect.stringContaining("is listed at Emergency clinic") },
+    ]);
+    for (const fine of [
+      { where: "Emergency clinic", how: "She answers by radio." },
+      { where: "the crypt stairs" },
+      { where: "With the party" },
+      { where: undefined },
+    ]) {
+      expect(checkPresence(listed(fine))).toEqual([]);
+    }
   });
 
   it("shows where everyone is on the GM sheet", () => {
