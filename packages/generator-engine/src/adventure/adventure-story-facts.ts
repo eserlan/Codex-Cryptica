@@ -25,7 +25,13 @@ export function storyFactsBlock(
     plan.npcs.filter(keep).flatMap((p) => people.get(p.id) ?? []);
   const atClimax = named((p) => p.home === climax.at);
   const found = find ? named((p) => !!p.part && p.home === find.id) : [];
+  const { delivery } = plan;
   const lines = [
+    ...(delivery && find
+      ? [
+          `The party takes "${delivery.what}" at "${places.get(find.id) ?? find.id}" and brings it to "${final}". The climax is that delivery, never the taking, and nobody has "${delivery.what}" at "${final}" before the party brings it. A beat or midpoint that uses "${delivery.what}" must come after the party has taken it, and an earlier one may not need it. The climax must say what the party can still do if they arrive without it.`,
+        ]
+      : []),
     ...(atClimax.length
       ? [
           `First met in person in the final scene, at "${final}": ${quoted(atClimax)}. They can act from afar before that, but no clue, escalation beat or midpoint may need the party to have met them, or to have something only they hold.`,

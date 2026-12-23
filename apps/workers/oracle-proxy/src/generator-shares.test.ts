@@ -1297,6 +1297,20 @@ describe("generator share worker handlers", () => {
         expect(await cached?.json()).toEqual({
           counts: { npc: 2, "bbeg-generator": 1 },
         });
+
+        // Query-string variants must hit the same canonical edge cache key
+        const queryVariant = await handleGeneratorSharesRoute(
+          request("GET", "/api/generator-shares/public/counts?bust=123"),
+          env as any,
+          "/api/generator-shares/public/counts",
+          ctx,
+        );
+        expect(queryVariant?.status).toBe(200);
+        expect(matchMock).toHaveBeenCalledTimes(3);
+        expect(putMock).toHaveBeenCalledTimes(1);
+        expect(await queryVariant?.json()).toEqual({
+          counts: { npc: 2, "bbeg-generator": 1 },
+        });
       } finally {
         vi.unstubAllGlobals();
       }

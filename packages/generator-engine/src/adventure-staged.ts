@@ -60,6 +60,7 @@ import {
   skippablePlacesLine,
   skippedBeatProblems,
 } from "./adventure/adventure-skippable-places";
+import { deliveryOf } from "./adventure/adventure-delivery";
 import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
   applyStructureToCast,
@@ -565,6 +566,13 @@ export async function generateAdventureStaged(
   return result ? { output: result, stats } : null;
 }
 
+/** How many places the situation names: its items' and where one is delivered. */
+const placesNeeded = (situation: Json): number =>
+  distinctNames([
+    ...assetsOf(situation).map((a) => a.place),
+    deliveryOf(situation)?.to ?? "",
+  ]).length;
+
 async function runStaged(
   prompt: AdventurePrompt,
   options: AdventureGeneratorOptions,
@@ -608,8 +616,7 @@ async function runStaged(
   if (!situation) return stop("situation");
   const stated = normalizeAssetHolders(situation.data);
 
-  const assets = assetsOf(stated);
-  const assetPlaces = distinctNames(assets.map((a) => a.place)).length;
+  const assetPlaces = placesNeeded(stated);
   // Structure before prose: places, links, clues and climax are fixed here.
   const { skeleton, plan } = await runStructure(deps, run, {
     prompt,
