@@ -709,3 +709,75 @@ it("round-trips categorized bbeg-generator visualCues through parseVillainRespon
   expect(subject.timeCues).toEqual(["fog"]);
   expect(JSON.stringify(subject)).not.toMatch(/corvin|locke|silk|tunnels/i);
 });
+
+it("keeps generic place cues on business and one-shot sibling generators while scrubbing proper names", () => {
+  const bizCapture = captureGenerator(
+    "business",
+    { ...forms, business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const bizBatch = bizCapture({
+    title: "Saltmere Tavern",
+    summary: "A busy tavern on the square.",
+    content: "They met at Saltmere Tavern near Market Square.",
+    labels: [],
+    business: {
+      identity: { name: "Saltmere Tavern", type: "Tavern" },
+      leadership: { name: "Mira Vale", role: "innkeeper" },
+    },
+    visualCues: ["tavern", "market-square", "saltmere-tavern", "mira-vale"],
+  } as unknown as GeneratorOutput)!;
+  expect(bizBatch.subjects[0]).toMatchObject({
+    type: "location",
+    cues: ["tavern", "market-square"],
+  });
+  expect(bizBatch.subjects[1]).toMatchObject({
+    type: "npc",
+    cues: ["innkeeper", "tavern", "market-square"],
+  });
+  expect(JSON.stringify(bizBatch).toLowerCase()).not.toMatch(
+    /saltmere|mira|vale/,
+  );
+
+  const oneShotCapture = captureGenerator(
+    "one-shot-adventure-generator",
+    { ...forms, oneShot: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const oneShotBatch = oneShotCapture({
+    title: "The Tower Beneath the Moon",
+    summary: "Action around Orroth's Tower and Gooseberry Market.",
+    content: "Pella Wren guards the Tower and Market.",
+    labels: ["one-shot"],
+    coverLocation: "Orroth's Tower",
+    visualCueGroups: {
+      primary: ["floating-tower", "orroth-tower"],
+      setting: ["market-square", "gooseberry-market"],
+      mood: ["ominous"],
+      time: ["night"],
+    },
+    oneShot: {
+      scenes: [
+        { location: "Orroth's Tower" },
+        { location: "Gooseberry Market" },
+      ],
+      npcs: [{ name: "Pella Wren", role: "watch-captain" }],
+    },
+  } as unknown as GeneratorOutput)!;
+  expect(oneShotBatch.subjects[0]).toEqual({
+    type: "location",
+    cues: ["floating-tower"],
+    demographicCues: [],
+    settingCues: ["market-square"],
+    moodCues: ["ominous"],
+    timeCues: ["night"],
+  });
+  expect(oneShotBatch.subjects[1]).toMatchObject({
+    type: "npc",
+    cues: ["watch-captain"],
+    demographicCues: [],
+  });
+  expect(JSON.stringify(oneShotBatch).toLowerCase()).not.toMatch(
+    /orroth|gooseberry|pella|wren/,
+  );
+});

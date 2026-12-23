@@ -107,19 +107,50 @@ function projectGroupedCoverSubjects(
   };
 
   const primary = scrubGroup(groups.primary, MAX_GROUPED_PRIMARY_CUES);
-  if (primary.length === 0) return [];
   const settingCues = scrubGroup(groups.setting, MAX_GROUPED_CATEGORY_CUES);
   const moodCues = scrubGroup(groups.mood, MAX_GROUPED_CATEGORY_CUES);
   const timeCues = scrubGroup(groups.time, MAX_GROUPED_CATEGORY_CUES);
 
+  const atmosphere = {
+    ...(moodCues.length > 0 ? { moodCues } : {}),
+    ...(timeCues.length > 0 ? { timeCues } : {}),
+  };
+
+  if (primary.length > 0) {
+    return [
+      {
+        type: "location",
+        cues: primary,
+        demographicCues: [],
+        ...(settingCues.length > 0 ? { settingCues } : {}),
+        ...atmosphere,
+      },
+    ];
+  }
+
+  if (settingCues.length > 0) {
+    return [
+      {
+        type: "location",
+        cues: settingCues,
+        demographicCues: [],
+        ...atmosphere,
+      },
+    ];
+  }
+
+  const flatFallback = scrubGroup(
+    stringsFrom(output.visualCues, MAX_COVER_CUES, MAX_COVER_CUE_CHARS),
+    MAX_COVER_CUES,
+  );
+  if (flatFallback.length === 0) return [];
+
   return [
     {
       type: "location",
-      cues: primary,
+      cues: flatFallback,
       demographicCues: [],
-      ...(settingCues.length > 0 ? { settingCues } : {}),
-      ...(moodCues.length > 0 ? { moodCues } : {}),
-      ...(timeCues.length > 0 ? { timeCues } : {}),
+      ...atmosphere,
     },
   ];
 }
@@ -127,10 +158,11 @@ function projectGroupedCoverSubjects(
 /**
  * Projects an adventure result to at most one location subject for the image
  * signal. When `output.visualCueGroups` is present, forwards scrubbed grouped
- * cues (`cues`, `settingCues`, `moodCues`, `timeCues`); otherwise falls back
- * to flat `output.visualCues` (#6072). Any phrase containing the title, cover
- * location, a cast name, a capitalised prose name or the user's typed text is
- * dropped. An output without usable primary cues yields no subject.
+ * cues (`cues`, `settingCues`, `moodCues`, `timeCues`); if `primary` scrubs to
+ * empty, promotes surviving `settingCues` or unclaimed flat `output.visualCues`
+ * (#6072). Any phrase containing the title, cover location, a cast name, a
+ * capitalised prose name or the user's typed text is dropped. An output without
+ * usable location cues yields no subject.
  */
 export function projectAdventureCoverSubjects(
   output: GeneratorOutput,
