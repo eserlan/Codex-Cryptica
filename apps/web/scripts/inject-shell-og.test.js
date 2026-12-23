@@ -72,7 +72,7 @@ describe("SHELL_PAGES", () => {
     expect(html).not.toContain(DEFAULT_SHELL_META.image);
   });
 
-  it("gives /shares its own metadata, 1600x1000 feature-connect image, and noindex, follow", () => {
+  it("gives /shares its own metadata, 1600x1000 feature-connect image, and index, follow", () => {
     const page = SHELL_PAGES.find(({ file }) => file === "shares.html");
     expect(page).toBeDefined();
     const { status, html } = injectShellOg(SHELL, page.meta);
@@ -97,7 +97,7 @@ describe("SHELL_PAGES", () => {
     expect(html).toContain(
       '<meta property="og:image:height" content="1000" />',
     );
-    expect(html).toContain('<meta name="robots" content="noindex, follow" />');
+    expect(html).toContain('<meta name="robots" content="index, follow" />');
     expect(html).not.toContain(DEFAULT_SHELL_META.image);
   });
 

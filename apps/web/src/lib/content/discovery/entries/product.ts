@@ -306,4 +306,28 @@ export const productEntries: DiscoveryEntryInput[] = [
       },
     ],
   },
+  {
+    id: "shares-index",
+    pageKind: "index",
+    canonicalPath: "/shares",
+    primaryIntent: "community shared rpg generator creations",
+    intentAliases: [
+      "public rpg share gallery",
+      "community generator results",
+      "shared rpg characters and adventures",
+    ],
+    userJob: "navigate",
+    uniqueValue:
+      "Live, opt-in gallery of community-created NPCs, taverns, heists, locations, and adventures produced with Codex Cryptica generators, filterable by generator, theme, and title.",
+    relatedIntents: ["examples-index", "generators-index"],
+    indexable: true,
+    status: "live",
+    acknowledgedOverlap: [
+      {
+        with: "examples-index",
+        reason:
+          "examples-index lists curated first-party specimen pages demonstrating output quality, whereas shares-index lists live opt-in creations published directly by community users from any generator.",
+      },
+    ],
+  },
 ];

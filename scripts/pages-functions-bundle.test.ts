@@ -6,6 +6,7 @@ const SHARE_FUNCTION = path.resolve(
   import.meta.dir,
   "../functions/share/[shareId].ts",
 );
+const SHARES_FUNCTION = path.resolve(import.meta.dir, "../functions/shares.ts");
 // The resolve conditions wrangler uses when it bundles Pages Functions.
 const WORKERD_CONDITIONS = ["workerd", "worker", "browser"];
 const NODE_IMPORT = /(?:from\s*|require\(\s*|import\(\s*)["']node:[^"']+["']/;
@@ -52,6 +53,23 @@ describe("Cloudflare Pages Functions bundle", () => {
     expect(nodeImportsIn(code)).toEqual([]);
     expect(code).not.toContain("ZodError");
     expect(code).toContain("og:image");
+    expect(code.length).toBeLessThan(BUNDLE_BUDGET_BYTES);
+  });
+
+  it("bundles the /shares gallery injector without Node built-ins or zod", async () => {
+    const result = await Bun.build({
+      entrypoints: [SHARES_FUNCTION],
+      target: "browser",
+      conditions: WORKERD_CONDITIONS,
+      minify: true,
+      external: ["node:*"],
+    });
+    expect(result.success).toBe(true);
+    const code = await result.outputs[0].text();
+
+    expect(nodeImportsIn(code)).toEqual([]);
+    expect(code).not.toContain("ZodError");
+    expect(code).toContain("data-shares-ssr");
     expect(code.length).toBeLessThan(BUNDLE_BUDGET_BYTES);
   });
 
