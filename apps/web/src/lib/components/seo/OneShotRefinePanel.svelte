@@ -84,7 +84,17 @@
       if (!isCurrentRequest(token, startedFrom)) return;
       warnings = result.warnings;
       if (result.adventure === startedFrom) return;
-      onReplace(oneShotToOutput(result.adventure) as GeneratorOutput);
+      const nextOutput = oneShotToOutput(result.adventure) as GeneratorOutput;
+      onReplace({
+        ...nextOutput,
+        ...(output.coverLocation
+          ? { coverLocation: output.coverLocation }
+          : {}),
+        ...(output.visualCues?.length ? { visualCues: output.visualCues } : {}),
+        ...(output.visualCueGroups
+          ? { visualCueGroups: output.visualCueGroups }
+          : {}),
+      });
       const part = target.kind === "scene" ? "the scene" : "the NPC";
       notice = `${instruction ? "Revised" : "Rewrote"} ${part}. Everything else is unchanged.`;
     } catch {

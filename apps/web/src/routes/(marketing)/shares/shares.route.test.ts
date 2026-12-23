@@ -48,6 +48,7 @@ describe("/shares public gallery route", () => {
 
   afterEach(() => {
     document.head.innerHTML = "";
+    document.body.innerHTML = "";
   });
 
   it("loads public gallery results with URL filters and handles backend failure gracefully", async () => {
@@ -88,6 +89,7 @@ describe("/shares public gallery route", () => {
     } as any)) as any;
 
     expect(loaded.error).toBe("");
+    expect(loaded.isFiltered).toBe(true);
     expect(loaded.items).toHaveLength(1);
     expect(loaded.cursor).toBe("next-1");
     expect(loaded.query).toEqual({
@@ -100,11 +102,116 @@ describe("/shares public gallery route", () => {
       url: new URL("https://codexcryptica.com/shares"),
       fetch: vi.fn(async () => new Response("Down", { status: 500 })) as any,
     } as any)) as any;
+    expect(failed.isFiltered).toBe(false);
     expect(failed.items).toEqual([]);
     expect(failed.error).toContain("unavailable");
+
+    for (const paramUrl of [
+      "https://codexcryptica.com/shares?cursor=next-1",
+      "https://codexcryptica.com/shares?sort=views",
+    ]) {
+      const paramLoaded = (await load({
+        url: new URL(paramUrl),
+        fetch: vi.fn(
+          async () =>
+            new Response(JSON.stringify({ items: [], cursor: null }), {
+              status: 200,
+            }),
+        ) as any,
+      } as any)) as any;
+      expect(paramLoaded.isFiltered).toBe(true);
+    }
   });
 
-  it("sets noindex, follow, renders cards with artwork fallbacks, up to 3 labels, and Load more pagination", async () => {
+  it("consumes #codex-shares-initial-data once on matching query, skips on mismatch/invalid JSON, and refetches on invalidateAll", async () => {
+    const initialScript = document.createElement("script");
+    initialScript.type = "application/json";
+    initialScript.id = "codex-shares-initial-data";
+    initialScript.textContent = JSON.stringify({
+      items: [
+        {
+          shareId: "npc-mara-venn-abc123",
+          generatorId: "npc",
+          title: "Mara Venn",
+          createdAt: "2026-12-16T12:00:00.000Z",
+          viewCount: 9,
+          featured: true,
+          metadata: {
+            description: "Watchful trail guide.",
+            theme: "fantasy",
+            labels: ["npc"],
+            generatorPath: "/generators/npc",
+          },
+        },
+      ],
+      cursor: "next-cursor",
+      query: { generator: "", theme: "", q: "" },
+    });
+    document.body.appendChild(initialScript);
+
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ items: [], cursor: null }), {
+          status: 200,
+        }),
+    );
+
+    // First load consumes the inline script and skips fetch
+    const first = (await load({
+      url: new URL("https://codexcryptica.com/shares"),
+      fetch: fetchSpy as any,
+    } as any)) as any;
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(first.isFiltered).toBe(false);
+    expect(first.items).toHaveLength(1);
+    expect(first.cursor).toBe("next-cursor");
+    expect(document.getElementById("codex-shares-initial-data")).toBeNull();
+
+    // Subsequent load (e.g., invalidateAll / Retry) fetches live API
+    const second = (await load({
+      url: new URL("https://codexcryptica.com/shares"),
+      fetch: fetchSpy as any,
+    } as any)) as any;
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(second.items).toEqual([]);
+
+    // Mismatched query ignores initial script, removes it, and fetches
+    const mismatchScript = document.createElement("script");
+    mismatchScript.type = "application/json";
+    mismatchScript.id = "codex-shares-initial-data";
+    mismatchScript.textContent = JSON.stringify({
+      items: [],
+      cursor: null,
+      query: { generator: "", theme: "", q: "" },
+    });
+    document.body.appendChild(mismatchScript);
+    await load({
+      url: new URL("https://codexcryptica.com/shares?generator=npc"),
+      fetch: fetchSpy as any,
+    } as any);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(document.getElementById("codex-shares-initial-data")).toBeNull();
+
+    // Malformed JSON ignores initial script, removes it, and fetches
+    const badScript = document.createElement("script");
+    badScript.type = "application/json";
+    badScript.id = "codex-shares-initial-data";
+    badScript.textContent = "{not-valid-json";
+    document.body.appendChild(badScript);
+    await load({
+      url: new URL("https://codexcryptica.com/shares"),
+      fetch: fetchSpy as any,
+    } as any);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(document.getElementById("codex-shares-initial-data")).toBeNull();
+  });
+
+  it("sets index, follow on bare /shares, removes [data-shares-ssr] on mount, renders cards with artwork fallbacks, up to 3 labels, and Load more pagination", async () => {
+    const ssrFallback = document.createElement("main");
+    ssrFallback.setAttribute("data-shares-ssr", "true");
+    ssrFallback.textContent = "SSR fallback";
+    document.body.appendChild(ssrFallback);
+
     listPublicMock.mockResolvedValueOnce({
       items: [
         {
@@ -131,6 +238,7 @@ describe("/shares public gallery route", () => {
       props: {
         data: {
           query: { generator: "", theme: "", q: "" },
+          isFiltered: false,
           cursor: "0|2026-12-16T12:00:00.000Z|npc-mara-venn-abc123",
           error: "",
           items: [
@@ -172,9 +280,13 @@ describe("/shares public gallery route", () => {
       },
     });
 
+    await waitFor(() =>
+      expect(document.querySelector("[data-shares-ssr]")).toBeNull(),
+    );
+
     expect(
       document.querySelector('meta[name="robots"]')?.getAttribute("content"),
-    ).toBe("noindex, follow");
+    ).toBe("index, follow");
 
     expect(screen.getByText("Featured")).toBeTruthy();
     expect(screen.getByText("Classic Fantasy")).toBeTruthy();
@@ -202,6 +314,7 @@ describe("/shares public gallery route", () => {
       props: {
         data: {
           query: { generator: "", theme: "", q: "" },
+          isFiltered: false,
           cursor: null,
           error: "The public share gallery is unavailable right now.",
           items: [],
@@ -245,6 +358,7 @@ describe("/shares public gallery route", () => {
       props: {
         data: {
           query: { generator: "npc", theme: "", q: "" },
+          isFiltered: true,
           cursor: "0|2026-12-16T12:00:00.000Z|npc-mara-venn-abc123",
           error: "",
           items: [
@@ -272,6 +386,7 @@ describe("/shares public gallery route", () => {
     await view.rerender({
       data: {
         query: { generator: "tavern", theme: "", q: "" },
+        isFiltered: true,
         cursor: null,
         error: "",
         items: [
@@ -346,6 +461,7 @@ describe("/shares public gallery route", () => {
       props: {
         data: {
           query: { generator: "", theme: "", q: "" },
+          isFiltered: false,
           cursor: "0|2026-12-16T12:00:00.000Z|npc-corrupt-5",
           error: "",
           items: [],
@@ -359,4 +475,40 @@ describe("/shares public gallery route", () => {
 
     expect(await screen.findByText("Recovered Wanderer")).toBeTruthy();
   });
+
+  it.each(["adventure-idea-generator", "rpg-npc-generator"])(
+    "preserves non-catalogue generator filter %s in the select and on resubmission",
+    async (slug) => {
+      render(Page, {
+        props: {
+          data: {
+            query: { generator: slug, theme: "", q: "" },
+            isFiltered: true,
+            cursor: null,
+            error: "",
+            items: [],
+          },
+        },
+      });
+
+      expect(
+        document.querySelector('meta[name="robots"]')?.getAttribute("content"),
+      ).toBe("noindex, follow");
+
+      const select = screen.getByLabelText("Generator") as HTMLSelectElement;
+      expect(select.value).toBe(slug);
+      expect(
+        screen.getByRole("option", { name: slug.replaceAll("-", " ") }),
+      ).toBeTruthy();
+
+      await fireEvent.change(screen.getByLabelText("Theme"), {
+        target: { value: "fantasy" },
+      });
+      await fireEvent.submit(screen.getByRole("search"));
+
+      expect(gotoMock).toHaveBeenCalledWith(
+        `/shares?generator=${slug}&theme=fantasy`,
+      );
+    },
+  );
 });

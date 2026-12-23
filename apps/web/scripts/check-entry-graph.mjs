@@ -101,10 +101,9 @@ export const MARKETING_ROUTE_CHECKS = [
 export const ROUTE_GZIP_BUDGETS_KB = {
   "/(app)": 750,
   "/(marketing)/for/[slug]": 290,
-  // Splitting Vampire / Urban Noir (THEMES.vampire / VAMPIRE_LIGHT) from
-  // Gothic Horror adds ~0.5 KiB shared CSS/theme metadata, bringing the CI
-  // measured route to 565.37 KiB gzip (#6018).
-  "/(marketing)/answers/[slug]": 570,
+  // Adding the public gallery link in GeneratorShareModal (loaded via ShareButton
+  // on answer pages) brings the CI measured route to 570.03 KiB gzip (#6287).
+  "/(marketing)/answers/[slug]": 575,
   "/(marketing)/generators/[slug=generator_slug]": 1600,
   "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
   "/(marketing)/tools/session-prep-builder": 620,

@@ -29,11 +29,27 @@ vi.mock("$app/navigation", () => ({ goto: gotoMock }));
 const trackEventMock = vi.hoisted(() => vi.fn());
 const trackPublicGeneratorActionMock = vi.hoisted(() => vi.fn());
 const trackPublicGeneratorCtaImpressionMock = vi.hoisted(() => vi.fn());
+const getPublicShareCountsMock = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock("#lib/services/analytics/zaraz-analytics.js", () => ({
   trackEvent: trackEventMock,
   trackPublicGeneratorAction: trackPublicGeneratorActionMock,
   trackPublicGeneratorCtaImpression: trackPublicGeneratorCtaImpressionMock,
 }));
+vi.mock(
+  "#lib/services/sharing/GeneratorShareService.js",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("#lib/services/sharing/GeneratorShareService.js")
+      >();
+    return {
+      ...actual,
+      publicShareCountsCache: {
+        get: getPublicShareCountsMock,
+      },
+    };
+  },
+);
 
 // Stub Element.prototype.animate for JSDOM / Svelte 5 transitions compatibility
 if (typeof Element !== "undefined" && !Element.prototype.animate) {
@@ -54,6 +70,8 @@ describe("SEOGeneratorLayout Theming Sync", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    getPublicShareCountsMock.mockReset();
+    getPublicShareCountsMock.mockResolvedValue({});
     publicThemeStore.clear();
   });
 
@@ -2414,6 +2432,54 @@ describe("SEOGeneratorLayout Theming Sync", () => {
       } finally {
         resolveSpy.mockRestore();
       }
+    });
+  });
+
+  describe("Public share gallery link (#6235)", () => {
+    it("shows See what others made when the generator has public shares", async () => {
+      getPublicShareCountsMock.mockResolvedValueOnce({ npc: 4 });
+
+      render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/npc",
+          generate: vi.fn().mockResolvedValue({}),
+          formFields: noopSnippet,
+        },
+      });
+
+      const link = await screen.findByRole("link", {
+        name: "See what others made",
+      });
+      expect(link.getAttribute("href")).toBe("/shares?generator=npc");
+    });
+
+    it("hides See what others made when the generator count is 0 or the counts lookup rejects", async () => {
+      getPublicShareCountsMock.mockResolvedValueOnce({ npc: 0, tavern: 3 });
+
+      const view = render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/npc",
+          generate: vi.fn().mockResolvedValue({}),
+          formFields: noopSnippet,
+        },
+      });
+      await tick();
+      await Promise.resolve();
+      expect(
+        screen.queryByRole("link", { name: "See what others made" }),
+      ).toBeNull();
+
+      getPublicShareCountsMock.mockRejectedValueOnce(new Error("Offline"));
+      await view.rerender({
+        canonicalPath: "/generators/tavern",
+        generate: vi.fn().mockResolvedValue({}),
+        formFields: noopSnippet,
+      });
+      await tick();
+      await Promise.resolve();
+      expect(
+        screen.queryByRole("link", { name: "See what others made" }),
+      ).toBeNull();
     });
   });
 });

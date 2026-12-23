@@ -41,10 +41,24 @@ export function pickCoverLocation(
   return locations.find((l) => l.isEntry === true) ?? locations[0];
 }
 
-/** Whether `cue` contains `name` as whole words, ignoring case and punctuation. */
-const containsName = (cue: string, name: string): boolean => {
+const containsWholeName = (cue: string, name: string): boolean => {
   const n = normName(name);
   return n.length > 0 && ` ${normName(cue)} `.includes(` ${n} `);
+};
+
+const stripApostrophes = (value: string): string => value.replace(/['’]/g, "");
+
+/** Whether `cue` contains `name` as whole words, ignoring case, apostrophes and punctuation. */
+const containsName = (cue: string, name: string): boolean => {
+  if (containsWholeName(cue, name)) return true;
+  const compactName = stripApostrophes(name);
+  return (
+    containsWholeName(stripApostrophes(cue), compactName) ||
+    containsWholeName(
+      stripApostrophes(cue.replace(/['’]s\b/gi, "")),
+      compactName,
+    )
+  );
 };
 
 /**
@@ -104,13 +118,42 @@ export function coverCueGroups(
   return hasAny ? groups : undefined;
 }
 
-function flattenPlaceCueGroups(groups: VisualCueGroups): string[] {
+export function flattenPlaceCueGroups(groups: VisualCueGroups): string[] {
   const flat: string[] = [];
   for (const category of PLACE_CUE_CATEGORIES) {
     const values = groups[category];
     if (values) flat.push(...values);
   }
   return [...new Set(flat)].slice(0, MAX_VISUAL_CUES);
+}
+
+/**
+ * Cover output fields (`coverLocation`, `visualCues`, `visualCueGroups`) for a
+ * chosen location record (`{ name, visualCues }`), scrubbing `blockedNames`.
+ */
+export function locationCoverFields(
+  location: Json | undefined,
+  blockedNames: readonly string[] = [],
+): {
+  coverLocation?: string;
+  visualCues?: string[];
+  visualCueGroups?: VisualCueGroups;
+} {
+  const coverLocation = text(location?.name);
+  if (!coverLocation) return {};
+  const groups = coverCueGroups(location, blockedNames);
+  if (groups) {
+    const visualCues = flattenPlaceCueGroups(groups);
+    return {
+      coverLocation,
+      ...(visualCues.length > 0 ? { visualCues, visualCueGroups: groups } : {}),
+    };
+  }
+  const cues = coverCues(location, blockedNames);
+  return {
+    coverLocation,
+    ...(cues.length > 0 ? { visualCues: cues } : {}),
+  };
 }
 
 /**
@@ -131,18 +174,5 @@ export function adventureCoverFields(
   const castNames = ["keyLocations", "npcs"].flatMap((key) =>
     asArray(cast[key]).map((x) => text(asRecord(x).name)),
   );
-  const allBlocked = [...castNames, ...blockedNames];
-  const groups = coverCueGroups(location, allBlocked);
-  if (groups) {
-    const visualCues = flattenPlaceCueGroups(groups);
-    return {
-      coverLocation: text(location.name),
-      ...(visualCues.length > 0 ? { visualCues, visualCueGroups: groups } : {}),
-    };
-  }
-  const cues = coverCues(location, allBlocked);
-  return {
-    coverLocation: text(location.name),
-    ...(cues.length > 0 ? { visualCues: cues } : {}),
-  };
+  return locationCoverFields(location, [...castNames, ...blockedNames]);
 }

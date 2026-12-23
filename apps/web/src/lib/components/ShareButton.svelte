@@ -4,13 +4,11 @@
   import {
     createGeneratorShareFlow,
     type GeneratorShareFlow,
+    type PreparedShareData,
   } from "#lib/services/sharing/generator-share-flow.svelte.js";
   import GeneratorShareModal from "#lib/components/modals/GeneratorShareModal.svelte";
 
-  type PreparedShare = {
-    url: string;
-    title?: string;
-    text?: string;
+  type PreparedShare = PreparedShareData & {
     cleanup?: () => Promise<void>;
   };
 

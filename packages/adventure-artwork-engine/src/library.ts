@@ -162,6 +162,7 @@ export function selectIllustration(
       // An adventure's cover shows its defining place (#6072).
       "adventure",
       "adventure-idea",
+      "one-shot-adventure",
     ].includes(type)
   )
     return null;

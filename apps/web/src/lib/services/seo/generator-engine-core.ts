@@ -636,6 +636,15 @@ export class GeneratorEngineCore extends GeneratorEngineBase {
         }
         return {
           ...oneShotToOutput(result.adventure),
+          ...(result.coverLocation
+            ? { coverLocation: result.coverLocation }
+            : {}),
+          ...(result.visualCues?.length
+            ? { visualCues: result.visualCues }
+            : {}),
+          ...(result.visualCueGroups
+            ? { visualCueGroups: result.visualCueGroups }
+            : {}),
           ...(result.reviewSkipped ? { aiReviewSkipped: true } : {}),
           ...(result.fallbackParts.length
             ? { aiPartialFallback: result.fallbackParts }

@@ -10,6 +10,7 @@ import { getCorsHeaders } from "./cors";
 import type { Env } from "./env";
 import {
   handleListPublicGeneratorShares,
+  handlePublicGeneratorShareCounts,
   normalizeShareTitleSearch,
 } from "./generator-shares-public";
 import {
@@ -294,6 +295,13 @@ export async function handleDeleteGeneratorShare(
   return shareJson(request, { revoked: true });
 }
 
+function methodNotAllowedResponse(request: Request, env: Env): Response {
+  return new Response("Method not allowed", {
+    status: 405,
+    headers: getCorsHeaders(request.headers, env),
+  });
+}
+
 function dispatchShareItemRequest(
   request: Request,
   env: Env,
@@ -309,12 +317,32 @@ function dispatchShareItemRequest(
   if (request.method === "DELETE") {
     return handleDeleteGeneratorShare(request, env, shareId);
   }
-  return Promise.resolve(
-    new Response("Method not allowed", {
-      status: 405,
-      headers: getCorsHeaders(request.headers, env),
-    }),
-  );
+  return Promise.resolve(methodNotAllowedResponse(request, env));
+}
+
+function dispatchShareCollectionRequest(
+  request: Request,
+  env: Env,
+  pathname: string,
+  ctx?: ExecutionContextLike,
+): Promise<Response> | null {
+  if (pathname === "/api/generator-shares") {
+    return request.method === "POST"
+      ? handleCreateGeneratorShare(request, env)
+      : Promise.resolve(methodNotAllowedResponse(request, env));
+  }
+  // Match literal public endpoints before splitting :shareId ("public" matches the slug regex).
+  if (pathname === "/api/generator-shares/public/counts") {
+    return request.method === "GET"
+      ? handlePublicGeneratorShareCounts(request, env, ctx)
+      : Promise.resolve(methodNotAllowedResponse(request, env));
+  }
+  if (pathname === "/api/generator-shares/public") {
+    return request.method === "GET"
+      ? handleListPublicGeneratorShares(request, env)
+      : Promise.resolve(methodNotAllowedResponse(request, env));
+  }
+  return null;
 }
 
 export async function handleGeneratorSharesRoute(
@@ -339,25 +367,13 @@ export async function handleGeneratorSharesRoute(
   );
   if (guardResponse) return guardResponse;
 
-  if (pathname === "/api/generator-shares") {
-    if (request.method === "POST")
-      return handleCreateGeneratorShare(request, env);
-    return new Response("Method not allowed", {
-      status: 405,
-      headers: getCorsHeaders(request.headers, env),
-    });
-  }
-
-  // Match the literal gallery endpoint before splitting :shareId ("public" matches the slug regex).
-  if (pathname === "/api/generator-shares/public") {
-    if (request.method === "GET") {
-      return handleListPublicGeneratorShares(request, env);
-    }
-    return new Response("Method not allowed", {
-      status: 405,
-      headers: getCorsHeaders(request.headers, env),
-    });
-  }
+  const collectionResponse = dispatchShareCollectionRequest(
+    request,
+    env,
+    pathname,
+    ctx,
+  );
+  if (collectionResponse) return collectionResponse;
 
   const parts = pathname.split("/");
   const shareId = parts.length === 4 ? parts[3] : undefined;

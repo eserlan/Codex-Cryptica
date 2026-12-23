@@ -12,6 +12,7 @@ import type { ValidSlug } from "./generator-slugs";
 export const ADVENTURE_COVER_SLUGS: ReadonlySet<string> = new Set<ValidSlug>([
   "adventure-generator",
   "adventure-idea-generator",
+  "one-shot-adventure-generator",
 ]);
 
 /** Matches PR 1's cue cleaning: at most 5 cues of up to 60 characters. */
@@ -45,14 +46,19 @@ function stringsFrom(value: unknown, limit: number, maxChars: number) {
 
 function castNames(output: GeneratorOutput): unknown[] {
   const scenario = output.adventureScenario;
-  if (!scenario) return [];
-  const names = (cards: unknown) =>
+  const oneShot = output.oneShot;
+  const field = (cards: unknown, key: "name" | "location") =>
     Array.isArray(cards)
       ? cards
           .slice(0, MAX_CAST_NAMES)
-          .map((card) => (card as { name?: unknown } | null)?.name)
+          .map((card) => (card as Record<string, unknown> | null)?.[key])
       : [];
-  return [...names(scenario.locations), ...names(scenario.npcs)];
+  return [
+    ...field(scenario?.locations, "name"),
+    ...field(scenario?.npcs, "name"),
+    ...field(oneShot?.scenes, "location"),
+    ...field(oneShot?.npcs, "name"),
+  ];
 }
 
 /** User-typed adventure form text, scrubbed from outbound cues. */

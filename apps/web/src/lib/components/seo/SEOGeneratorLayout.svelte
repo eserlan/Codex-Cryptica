@@ -65,6 +65,7 @@
   import { useGeneratorRefinement } from "./layout/use-generator-refinement.svelte";
   import { useGeneratorSharing } from "./layout/use-generator-sharing.svelte";
   import { useGeneratorHandoffs } from "./layout/use-generator-handoffs.svelte";
+  import { publicShareCountsCache } from "#lib/services/sharing/GeneratorShareService.js";
 
   let {
     canonicalPath,
@@ -290,6 +291,30 @@
   // it's available immediately, before any generation happens, unlike
   // generatedData.type which only exists after a successful generate() call.
   const generatorType = $derived(resolveGeneratorType(canonicalPath, eyebrow));
+  let publicShareCount = $state(0);
+  $effect(() => {
+    if (!browser) return;
+    const currentType = generatorType;
+    let active = true;
+    publicShareCount = 0;
+    void publicShareCountsCache
+      .get()
+      .then((counts) => {
+        if (!active) return;
+        publicShareCount = counts[currentType] ?? 0;
+      })
+      .catch(() => {
+        if (active) publicShareCount = 0;
+      });
+    return () => {
+      active = false;
+    };
+  });
+  const galleryHref = $derived(
+    publicShareCount > 0
+      ? `/shares?generator=${encodeURIComponent(generatorType)}`
+      : undefined,
+  );
   const generatedNoun = $derived(resolveGeneratedNoun(eyebrow));
   const generatedSingular = $derived(resolveGeneratedSingular(eyebrow));
   const columnClasses = $derived(
@@ -689,7 +714,7 @@
 
   <GeneratorGuideSection {introTitle} {guide} />
   <FaqSection {introTitle} {faqs} />
-  <RelatedLinksSection {relatedLinks} />
+  <RelatedLinksSection {relatedLinks} {galleryHref} />
 
   <GeneratorModals
     {recoveryKey}

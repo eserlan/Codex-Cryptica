@@ -29,6 +29,14 @@ const titleEl = (text: string, shell = false) => {
   return title;
 };
 
+const metaRobots = (content: string, shell = false) => {
+  const meta = document.createElement("meta");
+  meta.name = "robots";
+  meta.content = content;
+  if (shell) meta.setAttribute(SHELL_META_ATTR, "");
+  return meta;
+};
+
 const hrefs = () =>
   [...document.head.querySelectorAll('link[rel="canonical"]')].map((l) =>
     l.getAttribute("href"),
@@ -97,6 +105,28 @@ describe("removeShellCanonicalWhenOverridden", () => {
     expect(
       document.head.querySelectorAll('meta[name="description"]'),
     ).toHaveLength(2);
+  });
+
+  it("drops [data-shell-meta] meta robots only when overridden and preserves non-shell robots tags", () => {
+    document.head.append(metaRobots("index, follow", true));
+    removeShellCanonicalWhenOverridden(document);
+    expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(
+      1,
+    );
+
+    document.head.append(metaRobots("noindex, follow"));
+    removeShellCanonicalWhenOverridden(document);
+    expect(
+      [...document.head.querySelectorAll('meta[name="robots"]')].map((el) =>
+        el.getAttribute("content"),
+      ),
+    ).toEqual(["noindex, follow"]);
+
+    document.head.append(metaRobots("noarchive"));
+    removeShellCanonicalWhenOverridden(document);
+    expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(
+      2,
+    );
   });
 });
 

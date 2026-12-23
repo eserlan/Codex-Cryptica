@@ -41,8 +41,6 @@
   X-Robots-Tag: noindex, nofollow
 /share/*
   X-Robots-Tag: noindex, follow
-/shares
-  X-Robots-Tag: noindex, follow
 /table*
   X-Robots-Tag: noindex, nofollow
 /tables*

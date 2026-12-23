@@ -383,3 +383,114 @@ describe("grouped adventure place cues (#6215)", () => {
     ).toEqual([]);
   });
 });
+
+describe("one-shot cover image signal (Option A)", () => {
+  const oneShotForms = (oneShot: Record<string, unknown> = {}) =>
+    ({ oneShot: { genre: "Fantasy", ...oneShot } }) as never;
+
+  const oneShotOutput = (overrides: Partial<GeneratorOutput> = {}) =>
+    ({
+      title: "The Lantern Watch",
+      summary: "Smugglers hide beneath the pier.",
+      content: "## Overview\nBrother Ash waits at Dusk Hollow.",
+      lore: "Only Ash knows.",
+      labels: ["one-shot"],
+      status: "draft",
+      coverLocation: "Moonlit Quays",
+      visualCueGroups: {
+        primary: ["moonlit-pier", "dusk-arch", "stone-lighthouse", "sea-arch"],
+        setting: ["hollow-cliff", "ash-quay", "sea-cave"],
+        mood: ["tense", "grim"],
+        time: ["fog", "midnight"],
+      },
+      visualCues: ["stone-lighthouse", "sea-arch"],
+      oneShot: {
+        scenes: [{ location: "Moonlit Quays" }, { location: "Dusk Hollow" }],
+        npcs: [{ name: "Brother Ash", role: "acolyte" }],
+      },
+      ...overrides,
+    }) as unknown as GeneratorOutput;
+
+  it("scrubs oneShot.scenes[].location, oneShot.npcs[].name, title words and all user-typed oneShot form fields", () => {
+    const batch = captureGenerator(
+      "one-shot-adventure-generator",
+      oneShotForms({
+        tone: "grim",
+        premise: "smuggle cargo",
+        boundaries: "no midnight ritual",
+        campaignContext: "watchtower",
+        partyLevel: "tier-2",
+      }),
+      "Fantasy",
+    )!(
+      oneShotOutput({
+        visualCueGroups: {
+          primary: [
+            "moonlit-pier",
+            "dusk-arch",
+            "stone-lighthouse",
+            "cargo-dock",
+          ],
+          setting: ["hollow-cliff", "ash-quay", "watchtower", "sea-cave"],
+          mood: ["grim", "eerie"],
+          time: ["midnight", "fog"],
+        },
+      }),
+    )!;
+
+    expect(batch.subjects[0]).toEqual({
+      type: "location",
+      cues: ["stone-lighthouse"],
+      demographicCues: [],
+      settingCues: ["sea-cave"],
+      moodCues: ["eerie"],
+      timeCues: ["fog"],
+    });
+    expect(batch.subjects[1]).toMatchObject({
+      type: "npc",
+      cues: ["acolyte"],
+      demographicCues: [],
+    });
+    const serialized = JSON.stringify(batch.subjects[0]).toLowerCase();
+    for (const leaked of [
+      "moonlit",
+      "dusk",
+      "hollow",
+      "ash",
+      "lantern",
+      "watch",
+      "grim",
+      "cargo",
+      "midnight",
+      "watchtower",
+    ]) {
+      expect(serialized).not.toContain(leaked);
+    }
+  });
+
+  it("omits the location cover subject when no primary cue survives scrubbing while keeping NPC subjects", () => {
+    const output = oneShotOutput({
+      visualCueGroups: {
+        primary: ["Moonlit Quays", "Dusk Hollow", "Brother Ash", "Lantern"],
+        setting: ["sea-cave"],
+        mood: ["eerie"],
+        time: ["fog"],
+      },
+      visualCues: ["sea-cave"],
+    });
+    expect(projectAdventureCoverSubjects(output, [])).toEqual([]);
+
+    const batch = captureGenerator(
+      "one-shot-adventure-generator",
+      oneShotForms(),
+      "Fantasy",
+    )!(output)!;
+    expect(batch.subjects).toMatchObject([
+      {
+        type: "npc",
+        cues: ["acolyte"],
+        demographicCues: [],
+      },
+    ]);
+  });
+});

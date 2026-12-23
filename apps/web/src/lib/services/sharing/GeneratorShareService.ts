@@ -1,5 +1,6 @@
 import {
   PublicShareGalleryResponseSchema,
+  PublicShareGeneratorCountsResponseSchema,
   type GeneratorShare,
   type GeneratorShareCreate,
   type GeneratorShareVisibilityResponse,
@@ -184,6 +185,17 @@ export class GeneratorShareService {
     return PublicShareGalleryResponseSchema.parse(await response.json());
   }
 
+  async getPublicGeneratorCounts(): Promise<Record<string, number>> {
+    const response = await this.fetcher(
+      `${this.baseUrl}/api/generator-shares/public/counts`,
+    );
+    if (!response.ok) {
+      throw new Error("Could not load public share counts.");
+    }
+    return PublicShareGeneratorCountsResponseSchema.parse(await response.json())
+      .counts;
+  }
+
   async revoke(shareId: string): Promise<void> {
     const token = readTokens(this.storage)[shareId];
     if (!token) throw new Error("This share cannot be revoked on this device.");
@@ -207,3 +219,70 @@ export class GeneratorShareService {
 }
 
 export const generatorShareService = new GeneratorShareService();
+
+export interface PublicShareCountsCacheOptions {
+  ttlMs?: number;
+  errorTtlMs?: number;
+  now?: () => number;
+}
+
+/**
+ * Session-scoped in-memory cache for public generator share counts with
+ * in-flight deduplication and short failure backoff.
+ */
+export function createPublicShareCountsCache(
+  service: Pick<GeneratorShareService, "getPublicGeneratorCounts">,
+  options: PublicShareCountsCacheOptions = {},
+) {
+  const ttlMs = options.ttlMs ?? 300_000;
+  const errorTtlMs = options.errorTtlMs ?? 60_000;
+  const now = options.now ?? Date.now;
+
+  let cachedCounts: Record<string, number> | null = null;
+  let expiresAt = 0;
+  let inFlight: Promise<Record<string, number>> | null = null;
+
+  return {
+    get(): Promise<Record<string, number>> {
+      const currentTime = now();
+      if (cachedCounts !== null && currentTime < expiresAt) {
+        return Promise.resolve(cachedCounts);
+      }
+      if (inFlight) {
+        return inFlight;
+      }
+
+      let fetchPromise: Promise<Record<string, number>>;
+      try {
+        fetchPromise = service.getPublicGeneratorCounts();
+      } catch (error) {
+        fetchPromise = Promise.reject(error);
+      }
+
+      const requestPromise = fetchPromise
+        .then((counts) => {
+          cachedCounts = counts;
+          expiresAt = now() + ttlMs;
+          return counts;
+        })
+        .catch(() => {
+          const fallback: Record<string, number> = {};
+          cachedCounts = fallback;
+          expiresAt = now() + errorTtlMs;
+          return fallback;
+        })
+        .finally(() => {
+          if (inFlight === requestPromise) {
+            inFlight = null;
+          }
+        });
+
+      inFlight = requestPromise;
+      return requestPromise;
+    },
+  };
+}
+
+export const publicShareCountsCache = createPublicShareCountsCache(
+  generatorShareService,
+);
