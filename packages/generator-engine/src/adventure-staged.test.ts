@@ -2817,7 +2817,7 @@ describe("structure before prose (#6099)", () => {
   });
 
   it.each([1, 2, 3, 5, 8, 13])(
-    "places and opposes the plan's people in fill mode from the cast's slots (#6147), seed %i",
+    "places the plan's people and fills in a missing conflict in fill mode from the cast's slots (#6147), seed %i",
     async (SEED) => {
       const pool = ["Oren Pell", "Mira Tallow", "Sera Rook", "Tam Hollis"];
       const placeOf = Object.fromEntries(
@@ -2872,7 +2872,8 @@ describe("structure before prose (#6099)", () => {
         expect(bySlot(p.id).operatesAt).toBe(placeOf[p.home]);
       }
       expect(bySlot(antagonist.id).opposes).toBe(bySlot(ally.id).name);
-      expect(bySlot(ally.id).opposes).toBe(bySlot(antagonist.id).name);
+      // One conflict is enough for a one-shot, so nobody else gets a filled-in one.
+      expect(bySlot(ally.id).opposes).toBe("");
     },
   );
 
