@@ -3792,6 +3792,69 @@ describe("an item holder's name stays off everyone else (#6240)", () => {
     return { result, stats, sent: model.sent };
   }
 
+  it("drops factions written as people without another call (#6253)", async () => {
+    const extras = ["f1", "f2", "f3"].map((slot, i) => ({
+      ...(CAST.npcs as Json[])[0]!,
+      slot,
+      name: `Faction ${i}`,
+    }));
+    const crowded = {
+      ...WITHOUT_HOLDER,
+      npcs: [...extras, ...(WITHOUT_HOLDER.npcs as Json[])],
+    };
+    const { result, stats, sent } = await runPlanned({
+      1: [heldByGrid({ holderKind: "thing" })],
+      2: [crowded],
+    });
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(1);
+    expect(stats).toMatchObject({ outcome: "staged", repairedStages: [] });
+    expect(JSON.stringify(result!.output)).not.toContain("Faction 0");
+  });
+
+  it("asks which entry is right when a slot is doubled, then keeps the first (#6253)", async () => {
+    const people = WITHOUT_HOLDER.npcs as Json[];
+    const doubled = {
+      ...WITHOUT_HOLDER,
+      npcs: [...people, { ...people[1]!, name: "Bram Zoric" }],
+    };
+    const { result, stats, sent } = await runPlanned({
+      1: [heldByGrid({ holderKind: "thing" })],
+      2: [doubled, doubled],
+    });
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(lastOf(sent, 2).message).toContain(
+      "person slot p2 is used 2 times; keep only the entry that fits that person",
+    );
+    expect(stats).toMatchObject({ outcome: "staged" });
+    expect(result!.output.content).not.toContain("Bram Zoric");
+  });
+
+  it("keeps an item's place that the cast put on another slot (#6254)", async () => {
+    const places = (SITUATION.assets as Json[]).map((a) => a.place as string);
+    const cards = CAST.keyLocations as Json[];
+    const slotOf = (name: string) =>
+      cards.find((c) => c.name === name)!.slot as string;
+    // The second place's card sits on the first one's slot; the first has none.
+    const moved = {
+      ...WITHOUT_HOLDER,
+      keyLocations: cards.map((c) =>
+        c.slot === slotOf(places[0]!)
+          ? { ...c, name: places[1] }
+          : c.slot === slotOf(places[1]!)
+            ? { ...c, name: "Silt Refectory" }
+            : c,
+      ),
+    };
+    const { stats, sent } = await runPlanned({
+      1: [heldByGrid({ holderKind: "thing" })],
+      2: [moved, moved],
+    });
+    expect(lastOf(sent, 2).message).toContain(
+      `"${places[0]}" has no keyLocations card; make slot`,
+    );
+    expect(stats!.stoppedAt).not.toBe("cast");
+  });
+
   it("asks the situation what kind of holder each item has", async () => {
     const { sent } = await run();
     expect(lastOf(sent, 1).message).toContain(
