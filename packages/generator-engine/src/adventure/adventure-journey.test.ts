@@ -175,6 +175,14 @@ describe("act beats out of travelling order (#6301)", () => {
   });
 });
 
+describe("journeys with more stops than acts", () => {
+  it("still asks for one beat per act", () => {
+    expect(journeysLine(gooseberry(), NAMES)).toContain(
+      "one beat per act, even when there are more stops",
+    );
+  });
+});
+
 describe("the adventure from the issue (#6301)", () => {
   const midpointTurn =
     "If the party lights the old signal brazier beneath the Gooseberry Green, its flame reveals a hidden route through the town’s shuttered dye-works.";

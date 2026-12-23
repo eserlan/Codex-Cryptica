@@ -103,7 +103,7 @@ export function journeysLine(s: Skeleton, names: SlotNames): string {
     j.map((id) => `"${names.get(id) ?? id}"`).join(" → "),
   );
   return lines.length
-    ? `- Set the escalation beats along one journey the party can make in time, in this order. A stop can be left out, and two beats can share a stop. ${lines.join("; or ")}.\n`
+    ? `- Set the escalation beats along one journey the party can make in time, in this order. Still write one beat per act, even when there are more stops: leave stops out, or let two beats share one. ${lines.join("; or ")}.\n`
     : "";
 }
 

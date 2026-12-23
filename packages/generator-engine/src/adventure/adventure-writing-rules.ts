@@ -93,6 +93,18 @@ export const SECRET_NOT_CLUE_RULE =
 export const MIDPOINT_REASON_RULE =
   "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, an ally won or a person saved. It must still be worth doing if they are warned of the risk";
 
+/** The climax still has something to win (#6309). */
+export const MIDPOINT_NOT_GOAL_RULE =
+  "The midpoint may bring the party closer to the primary objective but never completes it, and never does in public what the final scene asks for again: if the objective is two leaders agreeing on terms, they do not both agree at the midpoint. Something the objective needs is still missing afterwards, and the text says what";
+
+/** Following a clue is never what gets the party punished (#6310). */
+export const CLUE_NO_FALSE_SAFETY_RULE =
+  "A clue, secret or leverage may warn what the midpoint act sets off, but never says that the act is safe or that it prevents the very thing it causes. If the signal starts a stampede, no clue says the signal calms the herd";
+
+/** An event-driven clock has a cause the GM can see (#6311). */
+export const CLOCK_MOVER_RULE =
+  'If events and not time move the clock, name what moves it one step: something the party does or fails to do, such as a broken promise or a failed rescue. A step is not its own cause ("each rider who arrives adds one"). Riders, ships or anything else on its way runs on time';
+
 /** Any route opened or used by a turn, beat or clue must fit the map and clock (#6301). */
 export const TURN_ROUTE_RULE =
   "Any route a midpoint turn, act or clue opens or sends the party along must exist on the map, leave time to reach the climax before the clock runs out, and never offer a hidden or gated detour slower than an already open way to the goal";
@@ -127,7 +139,7 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${PLACE_NAME_RULE}.
    - ${ONE_HOME_RULE}.
    - ${DILEMMA_HOME_RULE}.
-   - ${CLOCK_NAME_RULE}.
+   - ${CLOCK_NAME_RULE}. ${CLOCK_MOVER_RULE}.
    - ${OBSERVABLE_TURN_RULE}.
    - ${PRONOUN_RULE}.
    - ${VILLAIN_OPPOSITION_RULE}.
@@ -136,6 +148,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${TACTIC_NO_SPOILER_RULE}.
    - ${SECRET_NOT_CLUE_RULE}.
    - ${MIDPOINT_REASON_RULE}.
+   - ${MIDPOINT_NOT_GOAL_RULE}.
+   - ${CLUE_NO_FALSE_SAFETY_RULE}.
    - ${TURN_ROUTE_RULE}.
    - ${WHY_NOW_RULE}.
    - ${SKIPPED_PLACE_RULE}.

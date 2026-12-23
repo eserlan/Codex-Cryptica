@@ -455,6 +455,13 @@ describe("consistencyTask", () => {
     );
   });
 
+  it("asks about a turn that wins early, a clue that misleads and a clock with no cause (#6309, #6310, #6311)", () => {
+    const task = consistencyTask(PARTS);
+    expect(task).toContain("already does what the primary objective asks for");
+    expect(task).toContain("says the midpoint act is safe or prevents");
+    expect(task).toContain("whose only cause is its own step");
+  });
+
   it("asks about steps already done at the start and a truth that denies its cause (#6302)", () => {
     const task = consistencyTask(PARTS);
     expect(task).toContain(

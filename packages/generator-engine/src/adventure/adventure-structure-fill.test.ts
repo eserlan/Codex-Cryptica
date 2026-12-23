@@ -308,6 +308,34 @@ describe("runFillStage", () => {
     expect(unknown.skeleton.clock).toEqual(plan.skeleton.clock);
   });
 
+  it("reads what moves an event-driven count, but not a step that causes itself (#6311)", async () => {
+    const plan = candidates()[1]!;
+    const movedBy = async (clockMovedBy: unknown, clockMoves = "events") =>
+      (
+        await runFillStage(
+          input(async () => replyFor(plan, "B", { clockMoves, clockMovedBy })),
+        )
+      ).skeleton.clock.movedBy;
+    expect(await movedBy("Whenever the party breaks a promise.")).toBe(
+      "the party breaks a promise",
+    );
+    expect(await movedBy("the party reaches a camp too late")).toBe(
+      "the party reaches a camp too late",
+    );
+    for (const bad of [
+      null,
+      3,
+      "",
+      "another banner arrives",
+      "each cutter arrival adds one",
+      "the party fails at n2",
+      `the party ${"very ".repeat(40)}fails`,
+    ]) {
+      expect(await movedBy(bad)).toBeUndefined();
+    }
+    expect(await movedBy("the party rests", "time")).toBeUndefined();
+  });
+
   it("keeps how long a story unit lasts, but not for ordinary time (#6188)", async () => {
     const plan = candidates()[1]!;
     const clockOf = async (unit: string, clockUnitLasts: unknown) =>

@@ -399,10 +399,14 @@ function clockStepsText({ steps, length, unit }: Skeleton["clock"]): string {
  * structure stage didn't say what moves the count.
  */
 export function clockLine(s: Skeleton, names: SlotNames): string {
-  const { moves, steps, length, unit, unitLasts } = s.clock;
+  const { moves, movedBy, steps, length, unit, unitLasts } = s.clock;
   if (moves === "events") {
+    if (movedBy) {
+      const count = steps ? `The count has ${steps} steps. It` : "The count";
+      return `${count} moves one step when ${movedBy}. Time spent on travel or rest does not advance it unless it causes that.`;
+    }
     const count = steps ? `The count has ${steps} steps and` : "The count";
-    return `${count} moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one.`;
+    return `${count} moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one. If it isn't clear when one happens, move it one step when the party fails at something important.`;
   }
   const entry = entryNode(s);
   const fastest = shortestRouteCost(s);
