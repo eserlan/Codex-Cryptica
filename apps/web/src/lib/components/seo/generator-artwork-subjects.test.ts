@@ -144,6 +144,7 @@ it("captures semantic options before the form changes and excludes absent struct
   expect(
     captureGenerator("one-shot-adventure-generator", forms, "Fantasy")!({
       ...result,
+      visualCues: undefined,
       oneShot: undefined,
     })?.subjects,
   ).toEqual([]);
@@ -214,19 +215,58 @@ it("strips leaked character names in one-shot and business outputs", () => {
     title: "Shadow over Valen",
     content: "They met Kestrel by the docks.\n### Mira — auditor",
     oneShot: {
+      scenes: [{ location: "Old Quays" }],
       npcs: [
-        { name: "Mira Vance", role: "Mira" },
+        {
+          name: "Mira Vance",
+          role: "Mira",
+          npcIdentity: {
+            visualAppearance: { complexion: "olive", hairColour: ["black"] },
+          },
+        },
         { name: "Dorian", role: "Kestrel" },
-        { name: "Thorne", role: "auditor" },
+        {
+          name: "Thorne",
+          role: "auditor",
+          npcIdentity: {
+            culturalHeritage: ["Irish"],
+          },
+        },
       ],
     },
-    visualCues: ["scarred"],
+    visualCueGroups: {
+      primary: ["lighthouse", "mira-quay"],
+      setting: ["sea-cave"],
+      mood: ["eerie"],
+      time: ["dusk"],
+    },
+    visualCues: ["lighthouse", "sea-cave", "eerie", "dusk"],
   } as unknown as GeneratorOutput)!;
-  expect(oneShotBatch.subjects.map((s) => s.cues)).toEqual([
-    ["scarred"],
-    ["scarred"],
-    ["auditor", "scarred"],
+  expect(oneShotBatch.subjects[0]).toEqual({
+    type: "location",
+    cues: ["lighthouse"],
+    demographicCues: [],
+    settingCues: ["sea-cave"],
+    moodCues: ["eerie"],
+    timeCues: ["dusk"],
+  });
+  expect(oneShotBatch.subjects.slice(1).map((s) => s.cues)).toEqual([
+    [],
+    [],
+    ["auditor"],
   ]);
+  expect(
+    oneShotBatch.subjects.slice(1).every((s) => s.demographicCues.length === 0),
+  ).toBe(true);
+  expect(oneShotBatch.subjects[0]?.identityHints).toBeUndefined();
+  expect(oneShotBatch.subjects[1]?.identityHints).toEqual({
+    complexion: "olive",
+    hairColour: ["black"],
+  });
+  expect(oneShotBatch.subjects[2]?.identityHints).toBeUndefined();
+  expect(oneShotBatch.subjects[3]?.identityHints).toEqual({
+    culturalHeritage: ["irish"],
+  });
 
   const biz = captureGenerator(
     "business",

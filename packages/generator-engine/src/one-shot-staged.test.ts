@@ -49,6 +49,7 @@ function replies(a: OneShotAdventure) {
       clues: a.clues,
       clock: a.clock,
       theories: a.theories,
+      turn: a.turn,
       threads: a.threads,
       runningLate: a.timeBudget.runningLate,
     },
@@ -815,5 +816,211 @@ describe("runOneShotStages seed", () => {
     expect(prompts[0].userMessage).not.toContain(
       "Concept constraints for this case",
     );
+  });
+});
+
+describe("runOneShotStages turn and whereabouts", () => {
+  const run = async (a: OneShotAdventure, sceneExtra: object = {}) => {
+    const { call } = fakeModel(a);
+    const scenes: string[] = [];
+    const result = await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: async (p) => {
+          const text = await call(p);
+          if (stageOf(p) !== "scene") return text;
+          scenes.push(p.userMessage);
+          return p.userMessage.includes('The scene to write: {"id":"scene-2"')
+            ? JSON.stringify({ ...JSON.parse(text), ...sceneExtra })
+            : text;
+        },
+      },
+      "",
+      seeded(),
+    );
+    return { result, scenes };
+  };
+
+  it("tells only the scene that holds the turn to play it out", async () => {
+    const a = local();
+    const { result, scenes } = await run(a);
+    const told = scenes.filter((s) =>
+      s.includes("The turn of the session happens in this scene"),
+    );
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(`The scene to write: {"id":"${a.turn!.sceneId}"`);
+    expect(result.adventure.turn).toEqual(a.turn);
+  });
+
+  it("says nothing of a turn to the scenes when the plan has none", async () => {
+    const { result, scenes } = await run({ ...local(), turn: undefined });
+    expect(scenes.join("\n")).not.toMatch(/turn of the session|plan's "turn"/);
+    expect(checkPlayability(result.adventure)).toMatchObject([
+      {
+        message: expect.stringContaining(
+          "Nothing changes the adventure halfway",
+        ),
+      },
+    ]);
+  });
+
+  it("lets a written scene correct the plan's list, and keeps the rest of it", async () => {
+    const a = local();
+    const [first, second] = a.scenes[1].whereabouts!;
+    const moved = {
+      ...first,
+      where: "The flooded crypt",
+      how: "Word of the find brings them down.",
+    };
+    const { result } = await run(a, { whereabouts: [moved] });
+    expect(result.adventure.scenes[1].whereabouts).toEqual([moved, second]);
+  });
+
+  it("keeps the plan's list when a scene returns none it can read", async () => {
+    const a = local();
+    for (const whereabouts of ["everyone is here", [{ who: "npc-1" }], []]) {
+      const { result } = await run(a, { whereabouts });
+      expect(result.adventure.scenes[1].whereabouts).toEqual(
+        a.scenes[1].whereabouts,
+      );
+    }
+  });
+});
+
+describe("runOneShotStages cover artwork cues", () => {
+  it("asks Stage 2 for coverLocation and grouped coverVisualCues and emits cleaned cover fields", async () => {
+    const a = local();
+    const r = replies(a);
+    const opening = r.structure.scenes[0];
+    const antagonistName = r.core.antagonist.name;
+    const stageReplies = {
+      ...r,
+      structure: {
+        ...r.structure,
+        coverLocation: opening.location.toLowerCase(),
+        coverVisualCues: {
+          primary: [
+            antagonistName.toLowerCase().replace(/\s+/g, "-"),
+            "harbour",
+            "stone-bridge",
+          ],
+          setting: ["wooden-dock", "drowned-choir"],
+          mood: ["eerie"],
+          time: ["fog", "night"],
+        },
+      },
+    };
+    const prompts: StagePrompt[] = [];
+    const result = await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: async (p) => {
+          prompts.push(p);
+          const stage = stageOf(p);
+          if (stage === "scene")
+            return JSON.stringify(stageReplies.scene(p.userMessage));
+          if (stage === "review") return "{}";
+          return JSON.stringify(stageReplies[stage]);
+        },
+      },
+      "",
+      seeded(),
+    );
+
+    const structureMsg = prompts.find(
+      (p) => stageOf(p) === "structure",
+    )!.userMessage;
+    expect(structureMsg).toContain('"coverLocation"');
+    expect(structureMsg).toContain('"coverVisualCues"');
+    expect(result.coverLocation).toBe(opening.location);
+    expect(result.visualCueGroups).toEqual({
+      primary: ["harbour", "stone-bridge"],
+      setting: ["wooden-dock"],
+      mood: ["eerie"],
+      time: ["fog", "night"],
+    });
+    expect(result.visualCues).toEqual([
+      "harbour",
+      "stone-bridge",
+      "wooden-dock",
+      "eerie",
+      "fog",
+      "night",
+    ]);
+  });
+
+  it("finishes cleanly without retry or fallback when coverVisualCues is missing or malformed", async () => {
+    const a = local();
+    const r = replies(a);
+    const climax = r.structure.scenes.find((s) => s.kind === "climax")!;
+    const stageReplies = {
+      ...r,
+      structure: {
+        ...r.structure,
+        coverLocation: 123,
+        coverVisualCues: { primary: [42, "not a valid: cue"], setting: "bad" },
+      },
+    };
+    let structureCalls = 0;
+    const result = await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: async (p) => {
+          const stage = stageOf(p);
+          if (stage === "structure") structureCalls += 1;
+          if (stage === "scene")
+            return JSON.stringify(stageReplies.scene(p.userMessage));
+          if (stage === "review") return "{}";
+          return JSON.stringify(stageReplies[stage]);
+        },
+      },
+      "",
+      seeded(),
+    );
+
+    expect(structureCalls).toBe(1);
+    expect(result.fallbackParts).toEqual([]);
+    expect(result.coverLocation).toBe(climax.location);
+    expect(result.visualCues).toBeUndefined();
+    expect(result.visualCueGroups).toBeUndefined();
+  });
+
+  it("blocks NPC names added during review() from cover cues", async () => {
+    const a = local();
+    const r = replies(a);
+    const stageReplies = {
+      ...r,
+      structure: {
+        ...r.structure,
+        coverVisualCues: {
+          primary: ["maren-vance", "lighthouse"],
+          setting: ["cliffside"],
+        },
+      },
+    };
+    const result = await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: async (p) => {
+          const stage = stageOf(p);
+          if (stage === "scene")
+            return JSON.stringify(stageReplies.scene(p.userMessage));
+          if (stage === "review") {
+            return JSON.stringify({
+              npcs: [{ id: "npc-99", name: "Maren Vance", role: "Keeper" }],
+            });
+          }
+          return JSON.stringify(stageReplies[stage]);
+        },
+      },
+      "",
+      seeded(),
+    );
+
+    expect(result.visualCueGroups).toEqual({
+      primary: ["lighthouse"],
+      setting: ["cliffside"],
+    });
+    expect(result.visualCues).toEqual(["lighthouse", "cliffside"]);
   });
 });

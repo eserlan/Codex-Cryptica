@@ -19,6 +19,7 @@ import {
   parseVerdicts,
   parseWhereabouts,
 } from "./one-shot-state";
+import { parseTurn } from "./one-shot-turn";
 import { parseFencedJson } from "./llm-response-utils";
 import { normaliseTimeBudget, validateOneShot } from "./one-shot-validate";
 import { ONE_SHOT_REQUIREMENT_KINDS } from "./one-shot-types";
@@ -381,6 +382,7 @@ export function parseOneShotAdventure(
         clues,
         endings: list(data.endings).map(parseEnding),
         antagonistId: findAntagonist(data.antagonistId, npcs),
+        turn: parseTurn(data.turn, (id) => sceneIds.get(id)),
         threads: parseThreads(data.threads, (id) => sceneIds.get(id)),
         decisions: parseDecisions(data.decisions),
         resources: parseResources(data.resources, (id) => sceneIds.has(id)),

@@ -140,6 +140,34 @@ function stillHeld(
   });
 }
 
+/** "With the party" is wherever the scene is. */
+const WITH_PARTY = /\b(?:party|crew|characters|heroes)\b/i;
+
+/** Someone who takes part in a scene but is listed at another place, with no reason given. */
+export const checkPresence: GapCheck = (adventure) => {
+  const names = new Map(adventure.npcs.map((n) => [n.id, n.name]));
+  return adventure.scenes.flatMap((scene) =>
+    (scene.whereabouts ?? [])
+      .filter(
+        (w) =>
+          scene.npcIds.includes(w.who) &&
+          names.has(w.who) &&
+          !isConfined(w.state) &&
+          !w.how &&
+          !!w.where &&
+          !!scene.location &&
+          !WITH_PARTY.test(w.where) &&
+          norm(w.where) !== norm(scene.location) &&
+          textOverlap(w.where, `${scene.location} ${scene.title}`) === 0,
+      )
+      .map((w) => ({
+        area: "npc" as const,
+        id: w.who,
+        message: `${names.get(w.who)} takes part in "${scene.title}" but is listed at ${w.where}. Correct where they are, or say in "how" what brings them in.`,
+      })),
+  );
+};
+
 export const checkWhereabouts: GapCheck = (adventure) => {
   const gaps: OneShotGap[] = [];
   const names = new Map(adventure.npcs.map((n) => [n.id, n.name]));
