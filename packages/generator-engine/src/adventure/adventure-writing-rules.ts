@@ -85,6 +85,18 @@ export const MIDPOINT_NOT_YET_RULE =
 export const TACTIC_NO_SPOILER_RULE =
   'An NPC\'s "tactic" must not state "hiddenTruth" or what causes "midpointTurn". Put that knowledge in "secret"; the "tactic" may only hint at it or act around it';
 
+/** The party has a reason to set off a midpoint that is their own act (#6243). */
+export const MIDPOINT_REASON_RULE =
+  "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, a way in or a person saved. It must still be worth doing if they are warned of the risk";
+
+/** An old problem says why it comes to a head now (#6243). */
+export const WHY_NOW_RULE =
+  "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out or, when no person is behind the threat, what changed in the world. If anyone could have ended it earlier, say what stopped them";
+
+/** A beat set somewhere the party can skip still works (#6243). */
+export const SKIPPED_PLACE_RULE =
+  "If a beat is set at a place the party can go around, say what happens if they never go there";
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
@@ -101,7 +113,10 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${VILLAIN_OPPOSITION_RULE}.
    - ${VILLAIN_MOTIVE_RULE}.
    - ${MIDPOINT_NOT_YET_RULE}.
-   - ${TACTIC_NO_SPOILER_RULE}.`;
+   - ${TACTIC_NO_SPOILER_RULE}.
+   - ${MIDPOINT_REASON_RULE}.
+   - ${WHY_NOW_RULE}.
+   - ${SKIPPED_PLACE_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(

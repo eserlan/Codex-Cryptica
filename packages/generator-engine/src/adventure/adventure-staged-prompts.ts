@@ -20,6 +20,9 @@ import {
   COLD_OPEN_RULE,
   DILEMMA_HOME_RULE,
   MIDPOINT_NOT_YET_RULE,
+  MIDPOINT_REASON_RULE,
+  SKIPPED_PLACE_RULE,
+  WHY_NOW_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
@@ -121,8 +124,8 @@ Establish only:
 - "coldOpen": a vivid, in-medias-res Cold Open (2 sentences, <= 550 chars combined with initialSituation) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE};
 - "initialSituation": the GM's note: who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${NO_TRAVEL_TIMES_RULE};
-- "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events. ${VILLAIN_OPPOSITION_RULE};
-- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE};
+- "hiddenTruth": the GM-only truth beneath the surface crisis that reframes who is really behind events. ${VILLAIN_OPPOSITION_RULE}. ${WHY_NOW_RULE};
+- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_REASON_RULE};
 - "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody;
 ${assetGuidance}`,
     `{
@@ -134,7 +137,7 @@ ${assetGuidance}`,
   "coldOpen": "2 vivid in-medias-res sentences putting the party straight into immediate tension.",
   "initialSituation": "1-2 sentences establishing the inciting crisis and PC stake.",
   "primaryObjective": "One clear objective with explicit success conditions and the pressure that makes inaction costly.",
-  "hiddenTruth": "The GM-only underlying truth beneath the crisis.",
+  "hiddenTruth": "The GM-only underlying truth beneath the crisis, and what changed to bring it to a head now.",
   "midpointTurn": "The irreversible escalation or reversal at the midpoint.",
   "keyPeople": [{ "name": "", "part": "protect | persuade" }],
   "assets": [
@@ -203,6 +206,7 @@ export function castMessage(
   "npcs": [
     {
       "name": "",
+      "slot": "the person id (p1, p2, ...) or slot id from the locked structure",
       "operatesAt": "Exact keyLocations name",
       "opposes": "Exact name of another npcs entry",
       "role": "Role + telling visual or behavioural detail",
@@ -254,13 +258,13 @@ ${buildActFraming(profile)}${horizonNote}${structureBlock}
   - Each climaxSetPieces[i].location MUST match an exact keyLocations name${locked ? "." : ", with at least 2 distinct routes or clue unlocks converging on it when there are 3+ locations."}${locked ? "" : '\n  - A discovery is a route: the party travels from where it is found to the location its "opens" names. So reach the climax location from two different places, either through two separate "connectsTo" links already established above or by adding discoveries found at two different locations whose "opens" is the climax location\'s exact name. Every established location also needs a way in, by a link or by a discovery that opens it.'}
 - If the primary objective carries a clock, threats or complications must use it, by the name the objective gives it. ${CLOCK_NAME_RULE}.
 - ${DILEMMA_HOME_RULE}.
-- Escalation beats: ${OBSERVABLE_TURN_RULE}. Refer to each NPC by their established "pronouns".
+- Escalation beats: ${OBSERVABLE_TURN_RULE}. ${SKIPPED_PLACE_RULE}. Refer to each NPC by their established "pronouns".
 - ${NO_TRAVEL_TIMES_RULE}.
 - Complications add decisions, costs or shifted relationships, not just difficulty.
 - Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.${villainConsequenceBullets}
 - Content Rules:
 ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
-  - Set "foreshadowsMidpoint": true on the discoveries that lead to the established midpointTurn, and false on the rest. When discoveries are found in more than one place, at least two of them, found at different places, must foreshadow it.`,
+  - Set "foreshadowsMidpoint": true on the discoveries that lead to the established midpointTurn, and false on the rest. When discoveries are found in more than one place, at least two of them, found at different places, must foreshadow it. ${MIDPOINT_REASON_RULE}; one of these discoveries states that gain.`,
     `{
   "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],
   "discoveries": [{ "title": "", "conclusion": "the conclusion id from the locked structure", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "foreshadowsMidpoint": false, "involves": [""] }],

@@ -43,6 +43,9 @@ import {
   TACTIC_NO_SPOILER_RULE,
   VILLAIN_MOTIVE_RULE,
   VILLAIN_OPPOSITION_RULE,
+  MIDPOINT_REASON_RULE,
+  SKIPPED_PLACE_RULE,
+  WHY_NOW_RULE,
 } from "./adventure/adventure-writing-rules";
 import { selectAdventureForPlay } from "./adventure-play-selection";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
@@ -3920,5 +3923,29 @@ describe("dilemmas and motives are not copied between cards (#6242)", () => {
     expect(lastOf(sent, 2).message).toContain(
       '"agenda": "What this one wants for themselves',
     );
+  });
+});
+
+describe("plot rules reach the stage that writes the text (#6243)", () => {
+  it("asks for a reason at the midpoint, a why now and beats that survive a skip", async () => {
+    const { sent } = await run();
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(MIDPOINT_REASON_RULE);
+    expect(situation).toContain(WHY_NOW_RULE);
+    // A flood or beast has nobody to blame, and must not be given a culprit.
+    expect(WHY_NOW_RULE).toContain("when no person is behind the threat");
+    expect(situation).not.toContain(SKIPPED_PLACE_RULE);
+    const consequences = lastOf(sent, 3).message;
+    expect(consequences).toContain(SKIPPED_PLACE_RULE);
+    expect(consequences).toContain(
+      `${MIDPOINT_REASON_RULE}; one of these discoveries states that gain`,
+    );
+    expect(consequences).not.toContain(WHY_NOW_RULE);
+  });
+
+  it("shows the person slot in the example the cast copies", async () => {
+    const { sent } = await run();
+    const npcs = lastOf(sent, 2).message.split('"npcs": [')[1]!;
+    expect(npcs).toContain('"slot": "the person id (p1, p2, ...)');
   });
 });
