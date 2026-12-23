@@ -99,6 +99,7 @@ describe("GET /api/admin/config", () => {
       "artworkImageModel",
       "feedbackHourlyLimit",
       "feedbackDailyLimit",
+      "extraAvoidedNames",
     ]);
     expect(parsed.environments.prod.flags.overrides).toEqual({
       adventureArtwork: true,
@@ -272,8 +273,24 @@ describe("runtime variables", () => {
       artworkImageModel: "gpt-image-2",
       feedbackHourlyLimit: 5,
       feedbackDailyLimit: 20,
+      extraAvoidedNames: [],
     };
-    for (const raw of ["{", "null", "[]", '{"feedbackHourlyLimit":-1}']) {
+    for (const raw of [
+      "{",
+      "null",
+      "[]",
+      '{"feedbackHourlyLimit":-1}',
+      '{"extraAvoidedNames":"Bram"}',
+      '{"extraAvoidedNames":["bad\\nname"]}',
+      '{"extraAvoidedNames":["Pell","pell"]}',
+      JSON.stringify({
+        extraAvoidedNames: Array.from(
+          { length: 41 },
+          (_, i) =>
+            `Name${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}`,
+        ),
+      }),
+    ]) {
       expect(
         await readRuntimeVariables(
           { FEATURE_FLAGS: fakeKV({ "vars:prod": raw }) },
@@ -318,4 +335,155 @@ describe("runtime variables", () => {
       "gpt-image-2.6-flare",
     );
   });
+
+  it("saves extraAvoidedNames per environment, logs formatted changes, deletes [] overrides, and excludes vars from /api/flags", async () => {
+    const env = makeEnv();
+    const initial = ["Bram", "Oakhill-West", "D'Arcy", "High Harbor"];
+    const first = await call(
+      env,
+      "PUT",
+      "/staging/variables/extraAvoidedNames",
+      edit(initial),
+    );
+    expect(first.status).toBe(200);
+    expect(first.body.overrides).toEqual({ extraAvoidedNames: initial });
+    expect(await readRuntimeVariables(env, "staging")).toMatchObject({
+      extraAvoidedNames: initial,
+    });
+    expect(await readRuntimeVariables(env, "prod")).toMatchObject({
+      extraAvoidedNames: [],
+    });
+
+    const cleared = await call(
+      env,
+      "PUT",
+      "/staging/variables/extraAvoidedNames",
+      edit([], {
+        overrides: first.body.overrides,
+        updatedAt: first.body.updatedAt,
+      }),
+    );
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.overrides).toEqual({});
+    expect(await env.FEATURE_FLAGS!.get("vars:staging")).toBe("{}");
+
+    const readded = await call(
+      env,
+      "PUT",
+      "/staging/variables/extraAvoidedNames",
+      edit(["Bram"], {
+        overrides: cleared.body.overrides,
+        updatedAt: cleared.body.updatedAt,
+      }),
+    );
+    const reset = await call(
+      env,
+      "PUT",
+      "/staging/variables/extraAvoidedNames",
+      edit(null, {
+        overrides: readded.body.overrides,
+        updatedAt: readded.body.updatedAt,
+      }),
+    );
+    expect(reset.status).toBe(200);
+    expect(reset.body.overrides).toEqual({});
+
+    expect(audits(env).map((entry) => entry.change)).toEqual([
+      { from: "none", to: "Bram, Oakhill-West, D'Arcy, High Harbor" },
+      { from: "Bram, Oakhill-West, D'Arcy, High Harbor", to: "none" },
+      { from: "none", to: "Bram" },
+      { from: "Bram", to: "none" },
+    ]);
+
+    for (const flagEnv of ["staging", "prod"]) {
+      const flagsResp = await handleFeatureFlagsRequest(
+        new Request(`https://example.test/api/flags?env=${flagEnv}`),
+        env as unknown as Env,
+      );
+      const flagsBody = (await flagsResp.json()) as Record<string, unknown>;
+      expect(JSON.stringify(flagsBody)).not.toContain("extraAvoidedNames");
+      expect(JSON.stringify(flagsBody)).not.toContain("vars:");
+    }
+  });
+
+  it("saves and audits a maximum-size 40x40 extraAvoidedNames list and rejects >16KB bodies with 413", async () => {
+    const env = makeEnv();
+    const maxList = Array.from({ length: 40 }, (_, i) => {
+      const tag = `${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`;
+      return `${"A".repeat(38)}${tag}`;
+    });
+    const res = await call(
+      env,
+      "PUT",
+      "/staging/variables/extraAvoidedNames",
+      edit(maxList),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.auditFailed).toBeUndefined();
+    expect(res.body.overrides.extraAvoidedNames).toEqual(maxList);
+    expect(audits(env)[0].change).toEqual({
+      from: "none",
+      to: maxList.join(", "),
+    });
+
+    const tooLarge = await call(
+      env,
+      "PUT",
+      "/staging/variables/extraAvoidedNames",
+      edit([`${"A".repeat(17_000)}`]),
+    );
+    expect(tooLarge.status).toBe(413);
+    expect(tooLarge.body.error.code).toBe("REQUEST_TOO_LARGE");
+    expect(tooLarge.body.error.message).toContain("too large");
+  });
+
+  it.each([
+    [
+      Array.from(
+        { length: 41 },
+        (_, i) =>
+          `Name${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`,
+      ),
+    ],
+    [["A".repeat(41)]],
+    [["Pell\nRusk"]],
+    [["Pell\u0000"]],
+    [["Rusk, Pell"]],
+    [["<Rusk>"]],
+    [["Rusk1"]],
+    [["  "]],
+    [[""]],
+    [["-Rusk"]],
+    [["Rusk-"]],
+    [["'Rusk"]],
+    [["Rusk'"]],
+    [[" Rusk"]],
+    [["Rusk "]],
+    [["Rusk  Pell"]],
+    [["Rusk--Pell"]],
+    [["D''Arcy"]],
+    [["Élodie"]],
+    [["Pell", "pell"]],
+    ["Bram"],
+    [[123]],
+  ])(
+    "rejects invalid extraAvoidedNames %j with 400 and clear message without writing KV or audit",
+    async (badValue) => {
+      const kv = fakeKV();
+      const env = makeEnv(kv);
+      const { status, body } = await call(
+        env,
+        "PUT",
+        "/staging/variables/extraAvoidedNames",
+        edit(badValue),
+      );
+      expect(status).toBe(400);
+      expect(body.error.code).toBe("INVALID_VALUE");
+      expect(body.error.message).not.toBe(
+        "That value is not allowed for this setting.",
+      );
+      expect(kv.put).not.toHaveBeenCalled();
+      expect(audits(env)).toEqual([]);
+    },
+  );
 });

@@ -45,6 +45,7 @@ import {
   withCorsHeaders,
 } from "./cors";
 import { handleImageGeneration } from "./image-generation";
+import { applyExtraAvoidedNamesIfNeeded } from "./extra-avoided-names";
 import type { Env } from "./env";
 
 export { isOriginAllowed } from "./cors";
@@ -379,7 +380,11 @@ export default {
 
     try {
       // Parse the incoming request body
-      const body = (await request.json()) as any;
+      const body = await applyExtraAvoidedNamesIfNeeded(
+        (await request.json()) as any,
+        request,
+        env,
+      );
 
       // Provider-neutral operation pipeline: selected when the client sends
       // a recognized `operation` field.
