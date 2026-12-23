@@ -16,7 +16,10 @@
 # campaign, or session state. Keep the guard at the static host boundary: the
 # app route group has SSR disabled, so a client-side <meta> tag is not a
 # crawler-visible guarantee.
-/adventure*
+# Two rules, not "/adventure*": that also matches the public /adventure-import.
+/adventure
+  X-Robots-Tag: noindex, nofollow
+/adventure/*
   X-Robots-Tag: noindex, nofollow
 /canvas*
   X-Robots-Tag: noindex, nofollow
