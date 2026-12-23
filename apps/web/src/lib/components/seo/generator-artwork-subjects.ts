@@ -349,12 +349,12 @@ function projectOneShotSubjects(
     cues: scrubCuratedAndVisual(
       "npc",
       [],
-      [npc?.role, ...(output.visualCues ?? [])],
+      [npc?.role],
       output,
       userText,
       blockedNames,
     ),
-    demographicCues: extractDemographicCues(output.visualCues ?? []),
+    demographicCues: [],
   }));
 }
 
@@ -517,7 +517,10 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
     if (slug === "business") {
       subjects = projectBusinessSubjects(output, userText);
     } else if (slug === "one-shot-adventure-generator") {
-      subjects = projectOneShotSubjects(output, userText);
+      subjects = [
+        ...projectAdventureCoverSubjects(output, userText),
+        ...projectOneShotSubjects(output, userText),
+      ];
     } else if (ADVENTURE_COVER_SLUGS.has(slug)) {
       subjects = projectAdventureCoverSubjects(
         output,

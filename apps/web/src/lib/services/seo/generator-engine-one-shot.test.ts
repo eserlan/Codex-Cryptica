@@ -262,6 +262,55 @@ describe("DefaultGeneratorEngine staged one-shot", () => {
     expect(out.oneShot?.briefing.trigger).toBe("A bell rang at dawn.");
   });
 
+  it("forwards scrubbed coverLocation, visualCues and visualCueGroups from staged one-shot generation", async () => {
+    const a = generateOneShotLocal(stagedOptions).oneShot!;
+    const [, , ...supporting] = a.npcs;
+    const e = new DefaultGeneratorEngine(
+      stagedModel({
+        structure: () =>
+          JSON.stringify({
+            coverLocation: "Sunken Belfry",
+            coverVisualCues: {
+              primary: ["sunken-belfry", "flooded-crypt", "stone-bell-tower"],
+              setting: ["old-vault", "salt-marsh"],
+              mood: ["eerie"],
+              time: ["dusk"],
+            },
+            scenes: a.scenes.map((sc, i) => ({
+              id: sc.id,
+              title: sc.title,
+              kind: sc.kind,
+              essential: sc.essential,
+              minutes: sc.minutes,
+              location:
+                i === a.scenes.length - 1 ? "Sunken Belfry" : "Old Vault",
+              npcIds: sc.npcIds,
+              next: sc.next,
+            })),
+            npcs: supporting.map(({ id, name, role }) => ({ id, name, role })),
+            clues: a.clues,
+            clock: a.clock,
+            threads: a.threads,
+          }),
+      }).client as never,
+    );
+    const out = await e.generateOneShot({ ...stagedOptions, useAI: true });
+    expect(out.coverLocation).toBe("Sunken Belfry");
+    expect(out.visualCueGroups).toEqual({
+      primary: ["flooded-crypt", "stone-bell-tower"],
+      setting: ["salt-marsh"],
+      mood: ["eerie"],
+      time: ["dusk"],
+    });
+    expect(out.visualCues).toEqual([
+      "flooded-crypt",
+      "stone-bell-tower",
+      "salt-marsh",
+      "eerie",
+      "dusk",
+    ]);
+  });
+
   it("falls back to a whole local adventure when the core can't be written", async () => {
     const { client, calls } = stagedModel({ core: () => null });
     const e = new DefaultGeneratorEngine(client as never);
@@ -269,6 +318,9 @@ describe("DefaultGeneratorEngine staged one-shot", () => {
     expect(out.aiFallback).toBe(true);
     expect(calls.map((c) => c.stage)).toEqual(["seed", "core", "core"]);
     expect(out.oneShot?.scenes.length).toBeGreaterThanOrEqual(3);
+    expect(out.coverLocation).toBeUndefined();
+    expect(out.visualCues).toBeUndefined();
+    expect(out.visualCueGroups).toBeUndefined();
   });
 
   it("seeds the adventure with emphasis, anti-tropes, and tracks NPC names across sessions", async () => {
@@ -334,6 +386,9 @@ describe("DefaultGeneratorEngine one-shot", () => {
     ).toBe(180);
     expect(out.content).toContain("## GM Briefing");
     expect(out.lore).toContain("Cheat Sheet");
+    expect(out.coverLocation).toBeUndefined();
+    expect(out.visualCues).toBeUndefined();
+    expect(out.visualCueGroups).toBeUndefined();
   });
 
   it("falls back to a local one-shot when the model reply is unusable", async () => {

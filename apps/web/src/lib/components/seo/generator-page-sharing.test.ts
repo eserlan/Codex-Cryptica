@@ -291,7 +291,11 @@ describe("adventure cover shares (#6072)", () => {
     vi.restoreAllMocks();
   });
 
-  it.each(["adventure-generator", "adventure-idea-generator"])(
+  it.each([
+    "adventure-generator",
+    "adventure-idea-generator",
+    "one-shot-adventure-generator",
+  ])(
     "%s stores the location illustration and uses its display URL as the share image",
     async (slug) => {
       const deps = createDeps();
@@ -405,6 +409,45 @@ describe("adventure cover shares (#6072)", () => {
       "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
     );
     expect(metadata.imageWidth).toBeUndefined();
+  });
+
+  it("uses a fallback atmosphere cover and respects disallowed URLs for one-shot-adventure-generator", async () => {
+    const deps = createDeps();
+    deps.getGeneratorType = () => "one-shot-adventure-generator";
+    await createGeneratorPageSharing(deps).prepareCurrentOutputShare({
+      title: "Quiet One-Shot",
+      content: "A short session.",
+    });
+    const fallbackMeta = deps.createShare.mock.calls[0][0].metadata;
+    const cover = seedArtwork.find((a) => a.id === fallbackMeta.illustrationId);
+    expect(cover?.type).toBe("atmosphere");
+    expect(fallbackMeta.imageUrl).toBe(cover!.variants.display.url);
+    expect(fallbackMeta.portraitUrl).toBeUndefined();
+
+    const forged = seedArtwork.map((asset) =>
+      asset.id === "loc-fantasy-harbour-01"
+        ? {
+            ...asset,
+            variants: {
+              ...asset.variants,
+              display: {
+                ...asset.variants.display,
+                url: "https://evil.example/harbour.webp",
+              },
+            },
+          }
+        : asset,
+    );
+    vi.spyOn(defaultArtworkCatalogue, "get").mockResolvedValue(forged);
+    await createGeneratorPageSharing(deps).prepareCurrentOutputShare(
+      harbourDocument,
+    );
+    const blockedMeta = deps.createShare.mock.calls[1][0].metadata;
+    expect(blockedMeta.illustrationId).toBe("loc-fantasy-harbour-01");
+    expect(blockedMeta.imageUrl).toBe(
+      "https://assets.codexcryptica.com/screenshots/generator-npc.jpg",
+    );
+    expect(blockedMeta.portraitUrl).toBeUndefined();
   });
 
   it("keeps NPC shares on the portrait path", async () => {
