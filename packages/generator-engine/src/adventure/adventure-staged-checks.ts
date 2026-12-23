@@ -29,6 +29,7 @@ import {
   analyzeScenarioGraph,
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
+import { escapeRegExp } from "../alien-race-prose-checks";
 import { descriptivePlaceProblems } from "./adventure-writing-rules";
 import {
   castNameEntries,
@@ -542,7 +543,7 @@ export function checkCast(
   );
   if (duplicates.length > 0) {
     hard.push(
-      `each name must be distinct: ${[...new Set(duplicates)].join(", ")}`,
+      `each name must be distinct: ${[...new Set(duplicates)].join(", ")}; keep the first entry and make each other one a different place or person with a name of its own`,
     );
   }
 
@@ -624,9 +625,27 @@ export interface Stage3GraphContext {
   structure?: StageStructure;
 }
 
+/**
+ * Whether an earlier stage's text names someone it gave no entry (#6313), such
+ * as a healer in a place's description. Only a proper name counts: "the river"
+ * is in every text.
+ */
+function namedInEarlierText(
+  name: string,
+  context: Stage3GraphContext | undefined,
+): boolean {
+  if (!context || !/^\p{Lu}/u.test(name)) return false;
+  const earlier = JSON.stringify([context.situation, context.cast]);
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`,
+    "u",
+  ).test(earlier);
+}
+
 function checkConsequenceLists(
   d: Json,
   established: string[],
+  stageContext: Stage3GraphContext | undefined,
   scaleProfile: AdventureScaleProfile,
   hard: string[],
 ): void {
@@ -658,7 +677,10 @@ function checkConsequenceLists(
           `${list}[${i}] should list in "involves" the established names it depends on`,
         );
       }
-      const unknown = involves.filter((n) => !isKnownName(n, established));
+      const unknown = involves.filter(
+        (n) =>
+          !isKnownName(n, established) && !namedInEarlierText(n, stageContext),
+      );
       if (unknown.length > 0) {
         hard.push(
           `${list}[${i}] involves ${unknown.map((n) => `"${n}"`).join(", ")}, which earlier stages never established; use only established places, people and assets`,
@@ -857,7 +879,7 @@ export function checkConsequences(
   const hard: string[] = [];
   const soft: string[] = [];
 
-  checkConsequenceLists(d, established, scaleProfile, hard);
+  checkConsequenceLists(d, established, stageContext, scaleProfile, hard);
   checkDiscoveriesAndSetPieces(
     d,
     established,

@@ -882,6 +882,46 @@ describe("generateAdventureStaged", () => {
     expect(result!.output.lore).not.toContain("Saint's Return");
   });
 
+  it("accepts someone an earlier stage named without giving them an entry (#6313)", async () => {
+    const [first, ...others] = CAST.keyLocations as Json[];
+    const cast = {
+      ...CAST,
+      keyLocations: [
+        {
+          ...first,
+          description: `${first!.description} Healer Ketha Zorin works here.`,
+        },
+        ...others,
+      ],
+    };
+    const outcomes = [
+      entry("Guild Broken"),
+      entry("The Healer Speaks", ["Ketha Zorin"]),
+      entry("Ferry Charter Seized", ["Sera Rook"]),
+    ];
+    const { result, stats } = await run(
+      fakeModel({ 2: [cast], 3: [{ ...CONSEQUENCES, outcomes }] }),
+    );
+    expect(stats!.repairedStages).toEqual([]);
+    expect(result!.output.lore).toContain("The Healer Speaks");
+  });
+
+  it.each(["Ketha", "Zorin Ketha", "healer"])(
+    "still rejects %s when no earlier stage names them (#6313)",
+    (name) => {
+      const context = {
+        situation: SITUATION,
+        cast: { keyLocations: [{ description: "The healer Kethar waits." }] },
+      };
+      const d = { ...CONSEQUENCES, threats: [entry("Bravos", [name])] };
+      expect(
+        checkConsequences(d, ["Weir Mill"], () => [], undefined, context).hard,
+      ).toContainEqual(
+        expect.stringContaining(`threats[0] involves "${name}"`),
+      );
+    },
+  );
+
   it("keeps the given situation's names and deadline binding", async () => {
     const options = {
       ...OPTIONS,
@@ -1315,7 +1355,11 @@ describe("stage checks", () => {
       SITUATION,
       [],
     );
-    expect(result.hard).toEqual(["each name must be distinct: the Weir Mill"]);
+    expect(result.hard).toEqual([
+      expect.stringMatching(
+        /^each name must be distinct: the Weir Mill; keep the first entry/,
+      ),
+    ]);
   });
 
   it("accepts any count in range and rejects one outside it", () => {
