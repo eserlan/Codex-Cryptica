@@ -93,6 +93,13 @@ export interface RenderAdventureDocumentInput {
 }
 
 /**
+ * Where one sentence ends and the next starts. A stop before a dash or a
+ * lower-case word is inside the sentence, and so is the one in "St. Orlen".
+ */
+const SENTENCE_BREAK =
+  /(\n+|(?<!\b(?:St|Mr|Mrs|Ms|Dr))[.!?]["'”’)*]*\s+(?=["'“‘(*]*[\p{Lu}\d]))/u;
+
+/**
  * A pair of dashes in one sentence marks an aside, which reads with commas:
  * "a town — and its mayor — easier" is not "a town: and its mayor: easier".
  * A bold label, or the first of three dashes, still introduces what follows.
@@ -107,7 +114,9 @@ function dashPairsToCommas(sentence: string): string {
 
 export function stripAdventureEmdashes(text: string): string {
   return text
-    .replace(/[^.!?\n]+/g, dashPairsToCommas)
+    .split(SENTENCE_BREAK)
+    .map(dashPairsToCommas)
+    .join("")
     .replace(/\s*—\s*/g, ": ")
     .trim();
 }

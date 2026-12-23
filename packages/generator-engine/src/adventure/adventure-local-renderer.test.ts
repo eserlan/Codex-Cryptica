@@ -15,6 +15,27 @@ describe("stripAdventureEmdashes", () => {
     );
   });
 
+  it("keeps an aside whole when it holds a stop that ends no sentence", () => {
+    expect(
+      stripAdventureEmdashes("The warning — if it rings! — will wake them."),
+    ).toBe("The warning, if it rings!, will wake them.");
+    expect(
+      stripAdventureEmdashes("The bell — is it cracked? — still rings."),
+    ).toBe("The bell, is it cracked?, still rings.");
+    expect(
+      stripAdventureEmdashes("The relic — St. Orlen's hand — is missing."),
+    ).toBe("The relic, St. Orlen's hand, is missing.");
+  });
+
+  it("never pairs dashes across sentences or lines", () => {
+    expect(stripAdventureEmdashes("Run — now! Hide — there.")).toBe(
+      "Run: now! Hide: there.",
+    );
+    expect(stripAdventureEmdashes("Mill — a ruin\nGate — shut")).toBe(
+      "Mill: a ruin\nGate: shut",
+    );
+  });
+
   it("keeps a colon for a single dash, also one in each of two sentences", () => {
     expect(stripAdventureEmdashes("One way out — the sluice.")).toBe(
       "One way out: the sluice.",
