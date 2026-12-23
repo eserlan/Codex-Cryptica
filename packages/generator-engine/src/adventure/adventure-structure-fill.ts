@@ -183,8 +183,12 @@ function planText(letter: string, plan: AdventurePlan): string {
             : n.role;
       const find =
         n.id === s.findAt
-          ? ", where the party finds who or what the objective asks for"
-          : "";
+          ? plan.delivery
+            ? `, where the party takes "${plan.delivery.what}"`
+            : ", where the party finds who or what the objective asks for"
+          : n.id === s.climax.at && plan.delivery
+            ? `, at "${plan.delivery.to}", where the party brings "${plan.delivery.what}"`
+            : "";
       return `  - ${n.id} (${tag}, act ${n.act}${find})`;
     })
     .join("\n");
@@ -256,7 +260,7 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party.
 - "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. ${threatClause}; the patron wants the party to succeed; a rival wants the same prize for itself. Threat, patron and rival are planning labels: in every field, say what the group is ("the ferrymen", "the upland estates"), never "the rival" or "a rival group".
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
-- "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. Otherwise "".
+- "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. If it uses something the party must take first, say so ("once they have the key"). Otherwise "".
 - "clock": if the situation states a deadline as a count ("before the sixth hour", "within three days", "three stages"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "hours" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
 - "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
 - "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.

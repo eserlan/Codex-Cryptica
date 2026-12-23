@@ -8,6 +8,7 @@
 
 import { sameName, trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
+import { deliveryOf } from "./adventure-delivery";
 import {
   ensureFindBeat,
   findBeatNode,
@@ -103,15 +104,19 @@ const MAX_NAME_CHARS = 60;
 /**
  * Someone the party must find is met where they are found, whatever else is
  * asked of them. Someone to persuade waits at the climax, unless they belong
- * to the place where the party starts.
+ * to the place where the party starts. With something to deliver, anyone who
+ * belongs at the start stays there.
  */
 function keyPersonHome(
-  { skeleton: s }: AdventurePlan,
+  { skeleton: s, delivery }: AdventurePlan,
   { part, found, atStart }: KeyPerson,
 ): string | undefined {
   const entry = entryNode(s)?.id;
-  if (part === "persuade" && !found) return atStart ? entry : s.climax.at;
-  return findBeatNode(s)?.id ?? entry;
+  const findPlace = findBeatNode(s)?.id ?? entry;
+  if (found) return findPlace;
+  if (part === "persuade") return atStart ? entry : s.climax.at;
+  // The find place is for what is delivered, not for whoever sends the party.
+  return delivery && atStart ? entry : findPlace;
 }
 
 function keyPersonSlot(
@@ -185,6 +190,7 @@ export function villainProblem(villain: unknown): string | undefined {
 /** The people the objective hangs on, as the situation named them. */
 export function keyPeopleOf(situation: Json): KeyPerson[] {
   const villain = personName(situation.villain);
+  const taken = deliveryOf(situation)?.what;
   const people: KeyPerson[] = [];
   for (const raw of asArray(situation.keyPeople)) {
     const { name: rawName, part, meet } = asRecord(raw);
@@ -195,7 +201,9 @@ export function keyPeopleOf(situation: Json): KeyPerson[] {
     people.push({
       name,
       part,
-      ...(objectiveFinds(situation, name) ? { found: true } : {}),
+      ...(objectiveFinds(situation, name) || (taken && sameName(taken, name))
+        ? { found: true }
+        : {}),
       ...(meet === "start" ? { atStart: true } : {}),
     });
   }
@@ -241,11 +249,16 @@ export function placeStoryPeople(
   situation: Json,
   maxNpcs: number,
 ): AdventurePlan {
-  const skeleton = objectiveNeedsFind(situation)
-    ? ensureFindBeat(plan.skeleton)
-    : plan.skeleton;
+  const delivery = deliveryOf(situation);
+  const skeleton =
+    delivery || objectiveNeedsFind(situation)
+      ? ensureFindBeat(plan.skeleton)
+      : plan.skeleton;
   const placed = withKeyPeople(
-    withFindPerson({ ...plan, skeleton }, maxNpcs),
+    withFindPerson(
+      { ...plan, skeleton, ...(delivery ? { delivery } : {}) },
+      maxNpcs,
+    ),
     keyPeopleOf(situation),
     maxNpcs,
   );
@@ -319,11 +332,25 @@ const NO_NAMES: PlanNames = { places: new Map(), people: new Map() };
 const hasName = (names: Map<string, string>, name: string) =>
   [...names.values()].some((n) => sameName(n, name));
 
+/** The place slots a delivery names: where the thing is taken, and where it goes. */
+function deliveryPlaces({
+  skeleton: s,
+  delivery,
+}: AdventurePlan): Map<string, string> {
+  const find = findBeatNode(s);
+  if (!delivery || !find) return new Map();
+  return new Map([
+    [s.climax.at, delivery.to],
+    ...(delivery.from ? [[find.id, delivery.from] as const] : []),
+  ]);
+}
+
 /**
  * Give each place and holder the situation's items name a slot (#6147): an
  * item's place goes to a free place slot, the climax last, and its holder
  * to someone who lives there, else an informant, else anyone left. `named`
- * holds the slots already named by {@link placeStoryPeople}.
+ * holds the slots already named by {@link placeStoryPeople}. What must be
+ * delivered is at the find place, and its destination is the climax (#6284).
  */
 export function assetNames(
   plan: AdventurePlan,
@@ -336,7 +363,7 @@ export function assetNames(
     ...locationNodes(s).filter((n) => n.id !== climax),
     ...locationNodes(s).filter((n) => n.id === climax),
   ].map((n) => n.id);
-  const places = new Map<string, string>();
+  const places = deliveryPlaces(plan);
   const people = new Map<string, string>(named);
   for (const a of assets) {
     if (!a.place || hasName(places, a.place)) continue;
@@ -369,6 +396,14 @@ function namesLine(names: PlanNames): string {
     : "";
 }
 
+/** What is taken where, and that whoever holds it does not have it at the climax. */
+function deliveryLine({ skeleton: s, delivery }: AdventurePlan): string {
+  const find = findBeatNode(s);
+  if (!delivery || !find) return "";
+  return `- The party takes "${delivery.what}" at place slot ${find.id} and brings it to place slot ${s.climax.at}, where the climax happens. It is kept at ${find.id} from the start, by the person there or under guard, even if someone met elsewhere owns it. That person or place says how the party can get it. Nobody has it at ${s.climax.at}.
+`;
+}
+
 /** Stage 2 message block: one npcs slot per person, in their factions. */
 export function castPeopleBlock(
   plan: AdventurePlan,
@@ -390,7 +425,7 @@ ${plan.npcs.map((p) => personLine(plan, p, roleText)).join("\n")}
 - A person's "agenda" is what they want for themselves within their faction's aim: their own stake in it, and what they would risk or refuse. No two people share an agenda, even in one faction. A source of a clue knows or holds it, and their "secret" or "leverage" is how the party gets it.
 - ${NAME_NOT_ROLE_RULE}.
 - Leave every "operatesAt" and "opposes" as ""; code fills them in from the places and factions.
-${namesLine(names)}`;
+${deliveryLine(plan)}${namesLine(names)}`;
 }
 
 /** The name the cast gave each person slot. */
