@@ -12,6 +12,9 @@ import * as libraryArtwork from "#lib/services/library-artwork.js";
 import Page from "./+page.svelte";
 
 const getShareMock = vi.hoisted(() => vi.fn());
+const listPublicMock = vi.hoisted(() =>
+  vi.fn(async () => ({ items: [] as unknown[], cursor: null })),
+);
 const hasManagementTokenMock = vi.hoisted(() => vi.fn(() => false));
 const revokeShareMock = vi.hoisted(() => vi.fn());
 const updateVisibilityMock = vi.hoisted(() => vi.fn());
@@ -30,6 +33,7 @@ vi.mock("$app/environment", () => ({
 vi.mock("#lib/services/sharing/GeneratorShareService.js", () => ({
   generatorShareService: {
     get: getShareMock,
+    listPublic: listPublicMock,
     revoke: revokeShareMock,
     updateVisibility: updateVisibilityMock,
     hasManagementToken: hasManagementTokenMock,
@@ -51,6 +55,7 @@ const PORTRAIT_URL =
 describe("Public share page (/share/[shareId])", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    listPublicMock.mockResolvedValue({ items: [], cursor: null });
     sessionStorage.clear();
     publicThemeStore.clear();
     document.head.innerHTML = "";
@@ -565,6 +570,214 @@ describe("Public share page (/share/[shareId])", () => {
         name: "The Bell Beneath the Crown",
       });
       expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("More like this discovery links (#6235)", () => {
+    function publicItem(shareId: string, title: string, generatorId = "npc") {
+      return {
+        shareId,
+        generatorId,
+        title,
+        createdAt: "2026-12-16T12:00:00.000Z",
+        viewCount: 3,
+        featured: false,
+        metadata: {
+          description: `${title} summary.`,
+          theme: "fantasy",
+          labels: [generatorId],
+          generatorPath: `/generators/${generatorId}`,
+        },
+      };
+    }
+
+    it("renders up to 3 other public shares from the same generator, excludes current share, and links to filtered gallery", async () => {
+      getShareMock.mockResolvedValue({
+        shareId: "npc-current-111111",
+        generatorId: "npc",
+        title: "Current NPC",
+        createdAt: "2026-12-16T12:00:00.000Z",
+        content: "Body",
+        isPublic: true,
+        moderationStatus: "approved",
+        metadata: {
+          description: "Body",
+          theme: "fantasy",
+          generatorPath: "/generators/npc",
+        },
+      });
+      listPublicMock.mockResolvedValueOnce({
+        items: [
+          publicItem("npc-current-111111", "Current NPC"),
+          publicItem("npc-one-222222", "First Match"),
+          publicItem("npc-two-333333", "Second Match"),
+          publicItem("npc-three-444444", "Third Match"),
+          publicItem("npc-four-555555", "Fourth Match"),
+        ],
+        cursor: null,
+      });
+
+      render(Page, { props: { data: { shareId: "npc-current-111111" } } });
+
+      const heading = await screen.findByRole("heading", {
+        name: "More like this",
+      });
+      const section = heading.closest("section")!;
+      expect(listPublicMock).toHaveBeenCalledWith({
+        generatorId: "npc",
+        limit: 4,
+      });
+      expect(within(section).queryByText("Current NPC")).toBeNull();
+      expect(within(section).getByText("First Match")).toBeTruthy();
+      expect(within(section).getByText("Second Match")).toBeTruthy();
+      expect(within(section).getByText("Third Match")).toBeTruthy();
+      expect(within(section).queryByText("Fourth Match")).toBeNull();
+
+      const browseLink = within(section).getByRole("link", {
+        name: /Browse the gallery/i,
+      });
+      expect(browseLink.getAttribute("href")).toBe("/shares?generator=npc");
+    });
+
+    it("shows public matches on unlisted share pages while excluding the unlisted share itself", async () => {
+      getShareMock.mockResolvedValue({
+        shareId: "npc-unlisted-111111",
+        generatorId: "npc",
+        title: "Unlisted NPC",
+        createdAt: "2026-12-16T12:00:00.000Z",
+        content: "Body",
+        isPublic: false,
+        moderationStatus: "none",
+        metadata: {
+          description: "Body",
+          theme: "fantasy",
+          generatorPath: "/generators/npc",
+        },
+      });
+      listPublicMock.mockResolvedValueOnce({
+        items: [publicItem("npc-public-222222", "Public Sibling")],
+        cursor: null,
+      });
+
+      render(Page, { props: { data: { shareId: "npc-unlisted-111111" } } });
+
+      const heading = await screen.findByRole("heading", {
+        name: "More like this",
+      });
+      const section = heading.closest("section")!;
+      expect(within(section).getByText("Public Sibling")).toBeTruthy();
+    });
+
+    it("hides More like this when only the current share matches or when listPublic fails", async () => {
+      getShareMock.mockResolvedValue({
+        shareId: "npc-solo-111111",
+        generatorId: "npc",
+        title: "Solo NPC",
+        createdAt: "2026-12-16T12:00:00.000Z",
+        content: "Body",
+        metadata: {
+          description: "Body",
+          theme: "fantasy",
+          generatorPath: "/generators/npc",
+        },
+      });
+      listPublicMock.mockResolvedValueOnce({
+        items: [publicItem("npc-solo-111111", "Solo NPC")],
+        cursor: null,
+      });
+
+      const view = render(Page, {
+        props: { data: { shareId: "npc-solo-111111" } },
+      });
+      await screen.findByRole("heading", { name: "Solo NPC" });
+      await Promise.resolve();
+      expect(
+        screen.queryByRole("heading", { name: "More like this" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("link", { name: /Browse the gallery/i }),
+      ).toBeNull();
+
+      listPublicMock.mockRejectedValueOnce(new Error("Network failure"));
+      getShareMock.mockResolvedValueOnce({
+        shareId: "npc-error-222222",
+        generatorId: "npc",
+        title: "Error Fallback NPC",
+        createdAt: "2026-12-16T12:00:00.000Z",
+        content: "Body",
+        metadata: {
+          description: "Body",
+          theme: "fantasy",
+          generatorPath: "/generators/npc",
+        },
+      });
+      await view.rerender({ data: { shareId: "npc-error-222222" } });
+      await screen.findByRole("heading", { name: "Error Fallback NPC" });
+      await Promise.resolve();
+      expect(
+        screen.queryByRole("heading", { name: "More like this" }),
+      ).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("discards stale listPublic responses on rapid route navigation", async () => {
+      let resolveFirst!: (value: { items: unknown[]; cursor: null }) => void;
+      listPublicMock
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({
+          items: [publicItem("tavern-two-222222", "Fresh Tavern", "tavern")],
+          cursor: null,
+        });
+
+      getShareMock
+        .mockResolvedValueOnce({
+          shareId: "npc-first-111111",
+          generatorId: "npc",
+          title: "First Share",
+          createdAt: "2026-12-16T12:00:00.000Z",
+          content: "Body",
+          metadata: {
+            description: "Body",
+            theme: "fantasy",
+            generatorPath: "/generators/npc",
+          },
+        })
+        .mockResolvedValueOnce({
+          shareId: "tavern-second-111111",
+          generatorId: "tavern",
+          title: "Second Share",
+          createdAt: "2026-12-16T12:00:00.000Z",
+          content: "Body",
+          metadata: {
+            description: "Body",
+            theme: "fantasy",
+            generatorPath: "/generators/tavern",
+          },
+        });
+
+      const view = render(Page, {
+        props: { data: { shareId: "npc-first-111111" } },
+      });
+      await screen.findByRole("heading", { name: "First Share" });
+
+      await view.rerender({ data: { shareId: "tavern-second-111111" } });
+      await screen.findByRole("heading", { name: "Second Share" });
+      await screen.findByText("Fresh Tavern");
+
+      resolveFirst({
+        items: [publicItem("npc-stale-999999", "Stale NPC", "npc")],
+        cursor: null,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(screen.getByText("Fresh Tavern")).toBeTruthy();
+      expect(screen.queryByText("Stale NPC")).toBeNull();
     });
   });
 });

@@ -196,6 +196,10 @@ function setupContractHarness() {
   vi.spyOn(generatorShareService, "get").mockImplementation((id) =>
     shareService.get(id),
   );
+  vi.spyOn(generatorShareService, "listPublic").mockResolvedValue({
+    items: [],
+    cursor: null,
+  });
   vi.spyOn(generatorShareService, "hasManagementToken").mockImplementation(
     (id) => shareService.hasManagementToken(id),
   );

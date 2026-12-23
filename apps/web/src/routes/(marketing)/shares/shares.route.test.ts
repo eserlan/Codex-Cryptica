@@ -359,4 +359,35 @@ describe("/shares public gallery route", () => {
 
     expect(await screen.findByText("Recovered Wanderer")).toBeTruthy();
   });
+
+  it.each(["adventure-idea-generator", "rpg-npc-generator"])(
+    "preserves non-catalogue generator filter %s in the select and on resubmission",
+    async (slug) => {
+      render(Page, {
+        props: {
+          data: {
+            query: { generator: slug, theme: "", q: "" },
+            cursor: null,
+            error: "",
+            items: [],
+          },
+        },
+      });
+
+      const select = screen.getByLabelText("Generator") as HTMLSelectElement;
+      expect(select.value).toBe(slug);
+      expect(
+        screen.getByRole("option", { name: slug.replaceAll("-", " ") }),
+      ).toBeTruthy();
+
+      await fireEvent.change(screen.getByLabelText("Theme"), {
+        target: { value: "fantasy" },
+      });
+      await fireEvent.submit(screen.getByRole("search"));
+
+      expect(gotoMock).toHaveBeenCalledWith(
+        `/shares?generator=${slug}&theme=fantasy`,
+      );
+    },
+  );
 });

@@ -169,6 +169,9 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
         ...(asset ? { illustrationId: asset.id } : {}),
       },
     });
+    const resolvedIsPublic = share.share.isPublic ?? isPublic;
+    const resolvedModerationStatus =
+      share.share.moderationStatus ?? (isPublic ? "approved" : "none");
     deps.onShareCreated({ generatorType, source });
     deps.onRecordShare?.({
       shareId: share.share.shareId,
@@ -180,14 +183,16 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
       url: share.url,
       excerpt: share.share.metadata.description,
       managementToken: share.managementToken,
-      isPublic: share.share.isPublic ?? isPublic,
-      moderationStatus:
-        share.share.moderationStatus ?? (isPublic ? "approved" : "none"),
+      isPublic: resolvedIsPublic,
+      moderationStatus: resolvedModerationStatus,
     });
     return {
       url: share.url,
       title: document.title,
       text: share.share.metadata.description || "Created with Codex Cryptica",
+      isPublic: resolvedIsPublic,
+      moderationStatus: resolvedModerationStatus,
+      generatorId: share.share.generatorId,
       cleanup: () => deps.revokeShare(share.share.shareId),
     };
   }
