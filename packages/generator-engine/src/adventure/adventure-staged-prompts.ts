@@ -27,6 +27,7 @@ import {
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
+  SECRET_NOT_CLUE_RULE,
   TACTIC_NO_SPOILER_RULE,
   THREAT_DETAIL_RULE,
   TURNCOAT_PRICE_RULE,
@@ -184,7 +185,7 @@ export function castMessage(
   - The party (the players' characters) is never an npcs entry.
 - Asset Custody (if Stage 1 assets is non-empty):
   - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name, unless it is "the party".
-- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage". ${TACTIC_NO_SPOILER_RULE}.${villainMoveBullet}
+- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage". ${TACTIC_NO_SPOILER_RULE}. ${SECRET_NOT_CLUE_RULE}.${villainMoveBullet}
 - ${NO_TRAVEL_TIMES_RULE}.
 - Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "". Never write the same dilemma on two cards. This is the dilemma's one full statement; later sections only name it.
 - Pronouns: give every NPC "pronouns" (for example "she/her", "he/him" or "they/them"; a faction is "they/them"). ${PRONOUN_RULE}.
@@ -266,6 +267,7 @@ ${buildActFraming(profile)}${horizonNote}${structureBlock}
 - Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.${villainConsequenceBullets}
 - Content Rules:
 ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
+  - Write each discovery as observable evidence or a clue — never copy an established NPC's "secret" word for word into a discovery.
   - Set "foreshadowsMidpoint": true on the discoveries that lead to the established midpointTurn, and false on the rest. When discoveries are found in more than one place, at least two of them, found at different places, must foreshadow it. ${MIDPOINT_REASON_RULE}; one of these discoveries states that gain.`,
     `{
   "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],

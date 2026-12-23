@@ -3,6 +3,9 @@ import {
   ADVENTURE_CONTENT_RULES,
   MIDPOINT_CLUE_RULE,
   nearDuplicateEntries,
+  SECRET_CLUE_MIN_EQUAL_CHARS,
+  SECRET_CLUE_MIN_SUBSTRING_WORDS,
+  secretRepeatsClueProblems,
   STAGE3_CONTENT_RULES,
   TACTIC_SPOILER_MIN_RATIO,
   TACTIC_SPOILER_MIN_SHARED,
@@ -285,5 +288,136 @@ describe("tacticSpoilerProblems (#6233)", () => {
       expect(warning).not.toContain("IGNORE PREVIOUS INSTRUCTIONS");
       expect(warning).not.toContain("system token");
     }
+  });
+});
+
+describe("secretRepeatsClueProblems (#6274)", () => {
+  it("exports the expected thresholds", () => {
+    expect(SECRET_CLUE_MIN_EQUAL_CHARS).toBe(24);
+    expect(SECRET_CLUE_MIN_SUBSTRING_WORDS).toBe(5);
+  });
+
+  it("flags exact/normalised equality across object and string clues without echoing text", () => {
+    const secret =
+      "Sera Venn burned the dockhouse ledger to hide three unpaid silver shipments.";
+    const warnings = secretRepeatsClueProblems(
+      [{ name: "Sera Venn", secret }],
+      [
+        {
+          title: "Dockhouse Ashes",
+          text: "Sera Venn burned the dockhouse ledger to hide three unpaid silver shipments",
+        },
+      ],
+    );
+    expect(warnings).toEqual([
+      'npcs[0].secret repeats discoveries[0]; rewrite "Sera Venn"\'s secret from their side: what they did, want or fear about it',
+    ]);
+    expect(warnings[0]).not.toContain("dockhouse");
+    expect(warnings[0]).not.toContain("shipments");
+
+    const onePassWarnings = secretRepeatsClueProblems(
+      [{ name: "Sera Venn", secret }],
+      [
+        "- **Dockhouse Ashes**: sera venn burned the dockhouse ledger to hide three unpaid silver shipments!",
+      ],
+    );
+    expect(onePassWarnings).toEqual(warnings);
+  });
+
+  it("flags wrapped-substring matches in either direction when shorter side meets word floor", () => {
+    const shortSecret =
+      "The guild master bribed harbor wardens with forged customs seals.";
+    const longClue =
+      "- **Harbor Ledger**: At the customs pier, investigators learn the guild master bribed harbor wardens with forged customs seals before the storm.";
+    expect(
+      secretRepeatsClueProblems(
+        [{ name: "Sola Neri", secret: shortSecret }],
+        [longClue],
+      ),
+    ).toEqual([
+      'npcs[0].secret repeats discoveries[0]; rewrite "Sola Neri"\'s secret from their side: what they did, want or fear about it',
+    ]);
+
+    expect(
+      secretRepeatsClueProblems(
+        [
+          {
+            name: "Sola Neri",
+            secret: longClue.replace("- **Harbor Ledger**: ", ""),
+          },
+        ],
+        [{ title: "Harbor Ledger", text: shortSecret }],
+        { target: "discovery" },
+      ),
+    ).toEqual([
+      'discoveries[0] repeats npcs[0].secret; rewrite discoveries[0] as the observable clue or evidence rather than copying "Sola Neri"\'s secret word for word',
+    ]);
+  });
+
+  it("flags high word-overlap duplicates and emits one warning per NPC against first match", () => {
+    const warnings = secretRepeatsClueProblems(
+      [
+        {
+          name: "Nemi Sato",
+          secret:
+            "Floodwater swamps the lower millrace and drowns the lantern path to the sluice gates.",
+        },
+        {
+          secret:
+            "Floodwater swamps the lower millrace and drowns the lantern path to the sluice gates.",
+        },
+      ],
+      [
+        "- **Dry Pier**: Nothing unusual happens at the old ferry landing.",
+        "- **Flooded Millrace**: The floodwaters swamp the lower millrace and drown the lantern path to the sluice gates.",
+        "- **Sluice Gates**: Floodwater swamps the lower millrace and drowns the lantern path to the sluice gates.",
+      ],
+    );
+    expect(warnings).toEqual([
+      'npcs[0].secret repeats discoveries[1]; rewrite "Nemi Sato"\'s secret from their side: what they did, want or fear about it',
+      'npcs[1].secret repeats discoveries[1]; rewrite "npcs[1]"\'s secret from their side: what they did, want or fear about it',
+    ]);
+  });
+
+  it("does not trigger false positives on short phrases, short secrets, or distinct stakes", () => {
+    expect(
+      secretRepeatsClueProblems(
+        [
+          { name: "Short Exact", secret: "Bribed the clerk." },
+          {
+            name: "Short Substring",
+            secret: "Hid the silver key inside",
+          },
+          {
+            name: "Personal Stake",
+            secret:
+              "Oren fears the magistrate will audit his mill books and expose his debt to the river syndicate.",
+          },
+        ],
+        [
+          "Bribed the clerk.",
+          "- **Key Cache**: Watchmen saw someone who hid the silver key inside the cracked bell tower before dawn.",
+          {
+            title: "Toll Assay",
+            text: "River samples taken below the weir sluice match copper slag dumped from Weir Mill.",
+          },
+        ],
+      ),
+    ).toEqual([]);
+  });
+
+  it("returns [] cleanly for empty, missing, or malformed entries", () => {
+    expect(secretRepeatsClueProblems([], [])).toEqual([]);
+    expect(
+      secretRepeatsClueProblems(
+        [
+          null as unknown as Record<string, unknown>,
+          42 as unknown as Record<string, unknown>,
+          { name: "No Secret" },
+          { name: "Empty Secret", secret: "   " },
+        ],
+        [null, undefined, 123, "", {}, { title: "", text: "" }],
+      ),
+    ).toEqual([]);
   });
 });
