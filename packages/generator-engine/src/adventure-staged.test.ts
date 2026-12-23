@@ -4377,6 +4377,22 @@ describe("distinct cast names (#6273)", () => {
         s.startsWith("cast names "),
       ),
     ).toBe(false);
+
+    const templateNpc = asRecord(asArray(CAST.npcs)[0]);
+    const oversizedCast: Json = {
+      ...CAST,
+      npcs: Array.from({ length: 12 }, (_, i) => ({
+        ...templateNpc,
+        name: `Tomas ${String.fromCharCode(65 + i)}`,
+      })),
+    };
+    const oversizedCheck = checkCast(oversizedCast, SITUATION, []);
+    expect(oversizedCheck.hard.some((h) => h.includes("npcs (got 12)"))).toBe(
+      true,
+    );
+    expect(oversizedCheck.soft.some((s) => s.startsWith("cast names "))).toBe(
+      false,
+    );
   });
 
   it("retries Stage 2 cleanly on a cast-name soft warning", async () => {

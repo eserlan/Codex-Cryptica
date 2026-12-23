@@ -4,6 +4,7 @@ import {
   CAST_NAME_EDIT_MIN_LENGTH,
   CAST_NAME_PREFIX_MIN,
   CAST_NAME_VOWEL_PREFIX_MIN,
+  MAX_SIMILAR_NAME_CAST,
   MAX_SIMILAR_NAME_WARNINGS,
   findSimilarCastNamePairs,
   similarCastNameProblems,
@@ -16,6 +17,7 @@ describe("adventure-cast-names", () => {
     expect(CAST_NAME_EDIT_MIN_LENGTH).toBe(3);
     expect(CAST_NAME_CROSS_SLOT_MIN).toBe(3);
     expect(MAX_SIMILAR_NAME_WARNINGS).toBe(6);
+    expect(MAX_SIMILAR_NAME_CAST).toBe(24);
   });
 
   describe("detects all six issue #6273 examples", () => {
@@ -235,6 +237,23 @@ describe("adventure-cast-names", () => {
       expect(similarCastNameProblems(many).length).toBe(
         MAX_SIMILAR_NAME_WARNINGS,
       );
+    });
+
+    it("bounds oversized cast inputs on the warning path", () => {
+      const colliding = Array.from({ length: 400 }, (_, i) => `Tomas N${i}`);
+      expect(similarCastNameProblems(colliding)).toHaveLength(
+        MAX_SIMILAR_NAME_WARNINGS,
+      );
+
+      const consonants = "bcdfghjklmnpqrstvwxz";
+      const distinct = Array.from({ length: 400 }, (_, i) => {
+        const a = i % 20;
+        const b = Math.floor(i / 20) % 20;
+        const given = `${consonants[a]}o${consonants[b]}u${consonants[(a + b) % 20]}a${consonants[(a * 7 + b * 3) % 20]}`;
+        const surname = `${consonants[(a + 5) % 20]}e${consonants[(b + 9) % 20]}i${consonants[(a * 3 + b * 2) % 20]}o${consonants[(a + b * 7) % 20]}`;
+        return `${given} ${surname}`;
+      });
+      expect(similarCastNameProblems(distinct)).toEqual([]);
     });
 
     it("handles empty, single, and malformed inputs without throwing", () => {

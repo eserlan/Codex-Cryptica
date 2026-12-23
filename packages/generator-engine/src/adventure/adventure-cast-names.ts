@@ -9,6 +9,7 @@ export const CAST_NAME_VOWEL_PREFIX_MIN = 2;
 export const CAST_NAME_EDIT_MIN_LENGTH = 3;
 export const CAST_NAME_CROSS_SLOT_MIN = 3;
 export const MAX_SIMILAR_NAME_WARNINGS = 6;
+export const MAX_SIMILAR_NAME_CAST = 24;
 
 export type SimilarCastNameKind =
   | "same-given"
@@ -337,21 +338,33 @@ function matchPair(
   return null;
 }
 
+function parseCastNames(names: readonly string[]): ParsedPersonName[] {
+  if (!Array.isArray(names)) return [];
+  return names
+    .map(parsePersonName)
+    .filter((entry): entry is ParsedPersonName => entry !== null);
+}
+
+function forEachSimilarCastNamePair(
+  parsed: readonly ParsedPersonName[],
+  onMatch: (match: SimilarCastNameMatch) => boolean | void,
+): void {
+  for (let i = 0; i < parsed.length; i++) {
+    for (let j = i + 1; j < parsed.length; j++) {
+      const match = matchPair(parsed[i]!, parsed[j]!);
+      if (match && onMatch(match) === false) return;
+    }
+  }
+}
+
 /** Find pairwise confusable person names in a cast list. */
 export function findSimilarCastNamePairs(
   names: readonly string[],
 ): SimilarCastNameMatch[] {
-  if (!Array.isArray(names)) return [];
-  const parsed = names
-    .map(parsePersonName)
-    .filter((entry): entry is ParsedPersonName => entry !== null);
   const matches: SimilarCastNameMatch[] = [];
-  for (let i = 0; i < parsed.length; i++) {
-    for (let j = i + 1; j < parsed.length; j++) {
-      const match = matchPair(parsed[i]!, parsed[j]!);
-      if (match) matches.push(match);
-    }
-  }
+  forEachSimilarCastNamePair(parseCastNames(names), (match) => {
+    matches.push(match);
+  });
   return matches;
 }
 
@@ -379,13 +392,20 @@ export function similarCastNameProblems(
   names: readonly string[],
   options: SimilarCastNameOptions = {},
 ): string[] {
+  if (!Array.isArray(names)) return [];
   const keep = options.keep ?? [];
   const userText = options.userText ?? "";
+  const parsed = parseCastNames(names.slice(0, MAX_SIMILAR_NAME_CAST));
+  const fixedSet = new Set(
+    parsed
+      .filter((entry) => isFixedName(entry.raw, keep, userText))
+      .map((entry) => entry.raw),
+  );
   const warnings: string[] = [];
-  for (const match of findSimilarCastNamePairs(names)) {
-    const aFixed = isFixedName(match.a, keep, userText);
-    const bFixed = isFixedName(match.b, keep, userText);
-    if (aFixed && bFixed) continue;
+  forEachSimilarCastNamePair(parsed, (match) => {
+    const aFixed = fixedSet.has(match.a);
+    const bFixed = fixedSet.has(match.b);
+    if (aFixed && bFixed) return;
     const action = aFixed
       ? `rename "${match.b}" (keep "${match.a}")`
       : bFixed
@@ -394,7 +414,7 @@ export function similarCastNameProblems(
     warnings.push(
       `cast names "${match.a}" and "${match.b}" are too alike (${match.reason}); ${action}`,
     );
-    if (warnings.length >= MAX_SIMILAR_NAME_WARNINGS) break;
-  }
+    if (warnings.length >= MAX_SIMILAR_NAME_WARNINGS) return false;
+  });
   return warnings;
 }

@@ -1700,5 +1700,15 @@ describe("distinct cast names (#6273)", () => {
     expect(userSupplied.problems.some((p) => p.startsWith("cast names "))).toBe(
       false,
     );
+
+    const oversized = parseAdventureResponseDetailed(
+      withNpcs(Array.from({ length: 400 }, (_, i) => `Tomas N${i}`)),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      oversized.problems.filter((p) => p.startsWith("cast names ")).length,
+    ).toBeLessThanOrEqual(6);
   });
 });

@@ -1231,6 +1231,7 @@ function collectResponseProblems(
   rawNpcs: unknown[],
   options: AdventureGeneratorOptions,
   fixedNames: readonly string[],
+  maxNpcs: number,
 ): string[] {
   const omitted = REQUIRED_PARSED_FIELDS.filter((k) =>
     PARSED_LIST_FIELDS.has(k)
@@ -1242,7 +1243,7 @@ function collectResponseProblems(
       ? [`missing required fields: ${omitted.join(", ")}`]
       : []),
     ...collectNameProblems(title, rawLocations, rawNpcs, options, fixedNames),
-    ...similarCastNameProblems(rawNpcs.map(npcName), {
+    ...similarCastNameProblems(rawNpcs.slice(0, maxNpcs).map(npcName), {
       userText: userSuppliedText(options),
     }),
     ...collectPartyNpcProblems(parsed.npcs),
@@ -1569,6 +1570,7 @@ function parseAdventureResponseCore(
       rawNpcs,
       options,
       fixedNames,
+      profile.npcs.max,
     ),
     ...structureProblems,
     ...(fixed?.problems ?? []),

@@ -553,10 +553,12 @@ export function checkCast(
       locationNames,
       assetsOf(situation).map((a) => a.place),
     ),
-    ...similarCastNameProblems(npcNames, {
-      keep: fixedNames(situation),
-      userText,
-    }),
+    ...(npcs.length <= scaleProfile.npcs.max
+      ? similarCastNameProblems(npcNames, {
+          keep: fixedNames(situation),
+          userText,
+        })
+      : []),
     ...tacticSpoilerProblems(
       npcs,
       {
