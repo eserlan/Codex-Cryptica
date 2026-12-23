@@ -27,8 +27,10 @@ import {
   SCENE_WHEREABOUTS_RULE,
   THREAD_DATA_RULE,
   TURN_RULE,
+  VILLAIN_RULE,
   WHEREABOUTS_RULE,
 } from "./one-shot-rules";
+import { introduceRule, isMystery } from "./one-shot-finale-links";
 import { describeOneShotOptions, sceneCountFor } from "./public-one-shot";
 import { seedKeyForGenre } from "./one-shot-seeds";
 
@@ -96,6 +98,7 @@ Rules:
 - Scene "minutes" are multiples of 5 and, with a ${buffer}-minute buffer, add up to ${resolved.durationMinutes}. The climax gets the largest share. Optional scenes take at most a fifth of the time.
 - The patron is "npc-1" and the antagonist "npc-2"; add 1–3 supporting NPCs as "npc-3" onwards (name and role only). The antagonist appears in the climax. NPCs met in the opening return or pay off later.
 - Exactly 3 vital clues, each with a short "label" and the actual fact as "text", discoverable in at least two scenes, one of them an essential scene before the climax.
+- ${VILLAIN_RULE}
 - ${TURN_RULE}
 - "clock": ${CLOCK_RULE} ${CLOCK_DATA_RULE}
 - "threads": every promise the hook and briefing make, with its payoff and the later scene where it happens. ${THREAD_DATA_RULE}
@@ -140,7 +143,7 @@ ${STYLE}
 Return JSON shaped like:
 {
   "solution": { "summary": "", "requirements": [{ "kind": "clue", "what": "", "detail": "", "sceneIds": ["scene-2"] }], "steps": [""], "alternatives": [""], "mistakes": [""] },
-  "decisions": [{ "id": "stopped", "question": "" }],
+  "decisions": [{ "id": "stopped", "question": "", "introducedIn": "scene-1", "fromTurn": false }],
   "endings": [{ "id": "end-1", "title": "", "condition": "", "consequence": "", "requires": { "stopped": true } }],
   "epilogueHook": ""
 }
@@ -156,7 +159,10 @@ export interface SceneBrief {
   turn?: unknown;
   /** The plan has a turn, in this scene or another. */
   hasTurn?: boolean;
+  /** Questions of the finale whose subject is first met here. */
+  introduces?: string[];
   isOpening: boolean;
+  isFinale: boolean;
 }
 
 /** Nothing at all when the plan came back without a turn; the review adds one. */
@@ -166,6 +172,22 @@ const turnRule = ({ turn, hasTurn }: SceneBrief) => {
     ? `\n- The turn of the session happens in this scene: ${JSON.stringify(turn)}. Lead up to it without announcing it, let what the party does set it off, and have "outcomes" say what is different afterwards.`
     : '\n- The plan\'s "turn" happens in another scene. If that scene comes later, do not give it away; if it came earlier, what it changed shows here.';
 };
+
+const introduces = (brief: SceneBrief) => {
+  const rule = introduceRule(brief.introduces ?? []);
+  return rule && `\n- ${rule}`;
+};
+
+/** The culprit's early scene plays fair without solving the mystery. */
+const villainRule = (
+  resolved: ResolvedOneShot,
+  { isFinale, npcs }: SceneBrief,
+) =>
+  isMystery(resolved.emphasis) &&
+  !isFinale &&
+  npcs.some((n) => (n as { id?: unknown }).id === "npc-2")
+    ? '\n- The party meets the antagonist ("npc-2") here as an ordinary person: give them something to say, something they want and one detail that only looks wrong later. Do not say in this scene, even to the GM, that the party can tell they did it.'
+    : "";
 
 /** Stage 4: one scene, written against everything already decided. */
 export function scenePrompt(
@@ -197,7 +219,7 @@ Rules:
 - The challenge says what the party must actually achieve ("success"), how force, lies, magic or an unexpected plan play out ("otherApproaches") and what happens on failure ("failForward"; failure never stops the adventure).
 - Fights and hazards get "opposition": who or what opposes the party, how they fight and one thing that changes mid-scene.
 - Deliver the emphasis (${resolved.emphasis}): ${EMPHASIS_HINT[resolved.emphasis] ?? "match the challenge to it"}. Only an optional scene gets "skip".
-- If "next" lists more than one scene, the situation describes each route out: what it risks and what it finds.${turnRule(brief)}
+- If "next" lists more than one scene, the situation describes each route out: what it risks and what it finds.${turnRule(brief)}${introduces(brief)}${villainRule(resolved, brief)}
 - Where each NPC is, and their state, follows the plan's "whereabouts" for this scene and agrees with every earlier scene. ${CONTINUITY_RULE}
 - ${SCENE_WHEREABOUTS_RULE}
 - ${EXIT_RULE}

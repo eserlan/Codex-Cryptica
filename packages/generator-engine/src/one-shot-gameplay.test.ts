@@ -601,7 +601,14 @@ describe("prompts carry the gameplay rules", () => {
     const scene = scenePrompt(
       resolved,
       { core: {}, structure: {}, finale: {} },
-      { scene: {}, clues: [], threads: [], npcs: [], isOpening: false },
+      {
+        scene: {},
+        clues: [],
+        threads: [],
+        npcs: [],
+        isOpening: false,
+        isFinale: false,
+      },
     ).userMessage;
     expect(scene).toContain('follows the plan\'s "whereabouts"');
     expect(scene).toContain("in one place at a time");

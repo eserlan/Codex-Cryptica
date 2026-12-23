@@ -48,9 +48,11 @@ import {
   EXIT_RULE,
   resourceRuleFor,
   TURN_RULE,
+  VILLAIN_RULE,
   THREAD_DATA_RULE,
   WHEREABOUTS_RULE,
 } from "./one-shot-rules";
+import { keepLinks } from "./one-shot-finale-links";
 import { repairTurn } from "./one-shot-turn";
 import { validateOneShot } from "./one-shot-validate";
 import type {
@@ -95,6 +97,7 @@ Check, and fix in place:
 14. Rules of the place: ${ENVIRONMENT_RULE}
 13. Decisions and theories: ${DECISIONS_RULE} ${THEORIES_RULE} Theories only for an investigation or mystery.
 15. The turn: ${TURN_RULE} The scene it falls in plays it out, and the finale answers it.
+16. The antagonist: ${VILLAIN_RULE} Bring them in with "addNpcIds", their "whereabouts" and a rewritten "situation".
 
 Rules:
 - Keep the premise, title, scene ids, titles, minutes, essential flags, NPC names and roles unchanged. Links may only be added, with "addNext".
@@ -107,7 +110,7 @@ Return only JSON shaped like:
   "antagonistId": "npc-2",
   "briefing": { "trigger": "", "prep": "", "environment": "", "questions": [{ "question": "", "answer": "" }] },
   "turn": { "sceneId": "scene-2", "trigger": "", "change": "", "after": "" },
-  "decisions": [{ "id": "stopped", "question": "" }],
+  "decisions": [{ "id": "stopped", "question": "", "introducedIn": "scene-1", "fromTurn": false }],
   "theories": [{ "id": "theory-1", "name": "", "summary": "", "isTrue": false, "obvious": true }],
   "endings": [{ "id": "end-1", "condition": "", "consequence": "", "requires": { "stopped": true } }],
 ${adventure.emphasis === "Survival" ? `  "resources": [{ "id": "light", "name": "", "start": 5, "unit": "", "spends": [{ "sceneId": "scene-1", "what": "", "amount": 1 }], "whenEmpty": "" }],\n` : ""}  "threads": [{ "about": "npc-3", "kind": "rescue", "setup": "", "payoff": "", "sceneIds": ["scene-3"] }],
@@ -302,7 +305,10 @@ function mergeRepair(
       : adventure.antagonistId,
     turn: repairTurn(adventure.turn, data.turn, inScenes),
     threads: mergedThreads,
-    decisions: parseDecisions(data.decisions) ?? adventure.decisions,
+    decisions: keepLinks(
+      adventure.decisions,
+      parseDecisions(data.decisions, inScenes),
+    ),
     resources:
       parseResources(data.resources, (id) => !!inScenes(id)) ??
       adventure.resources,
