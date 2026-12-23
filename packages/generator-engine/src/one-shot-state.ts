@@ -202,6 +202,22 @@ export function parseWhereabouts(
   return found.length ? found : undefined;
 }
 
+/** Later entries replace earlier ones person by person; the rest are kept. */
+export function mergeWhereabouts(
+  base: OneShotWhereabout[] | undefined,
+  changes: OneShotWhereabout[] | undefined,
+): OneShotWhereabout[] | undefined {
+  if (!base || !changes) return changes ?? base;
+  const key = (w: OneShotWhereabout) => w.who.toLowerCase();
+  const changed = new Map(changes.map((w) => [key(w), w]));
+  const kept = base.map((w) => {
+    const change = changed.get(key(w));
+    changed.delete(key(w));
+    return change ? { ...change, who: w.who } : w;
+  });
+  return [...kept, ...changed.values()];
+}
+
 export function parseRoutes(raw: unknown): OneShotRoute[] | undefined {
   const found = list(raw)
     .map((item) => rec(item))

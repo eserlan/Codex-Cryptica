@@ -53,6 +53,7 @@ import {
   genreHint,
   resourceRuleFor,
   THREAD_DATA_RULE,
+  TURN_RULE,
   WHEREABOUTS_RULE,
 } from "./one-shot-rules";
 import {
@@ -75,6 +76,7 @@ import {
   mysteryTheories,
 } from "./one-shot-local-state";
 import { localResources } from "./one-shot-resources";
+import { localTurn } from "./one-shot-turn";
 import { factionConfig } from "./public-faction-constants";
 import { normaliseState, scheduleSentence } from "./one-shot-state";
 import { renderGmSheet, renderOneShotMarkdown } from "./one-shot-render";
@@ -900,6 +902,11 @@ export function buildOneShotAdventure(
     epilogueHook: f(`Someone else has been asking about ${item}.`),
     timeBudget: { bufferMinutes: buffer, runningLate },
   };
+  adventure.turn = localTurn(
+    scenes,
+    { patron: patronName, villain: villainName, witness: witnessName, item },
+    rng,
+  );
   return normaliseState(adventure);
 }
 
@@ -992,6 +999,7 @@ Rules:
 - ${COMMITMENT_RULE}
 - ${CONTINUITY_RULE}
 - ${WHEREABOUTS_RULE}
+- ${TURN_RULE}
 - ${ROUTES_RULE}
 - ${THEORIES_RULE} Only for an investigation or mystery.
 - ${THREAD_DATA_RULE}
@@ -1009,7 +1017,8 @@ Return JSON with exactly this shape:
   "scenes": [{ "id": "scene-1", "title": "", "kind": "opening", "essential": true, "minutes": 30, "purpose": "", "situation": "", "location": "", "npcIds": ["npc-1"], "approaches": [""], "challenge": { "type": "social", "description": "", "success": "", "otherApproaches": [""], "opposition": "fights and hazards", "failForward": "" }, "outcomes": [""], "next": ["scene-2"], "whereabouts": [{ "who": "npc-1", "kind": "npc", "state": "free", "where": "", "how": "" }], "exit": [{ "who": "npc-1", "kind": "npc", "state": "free", "where": "", "how": "" }], "routes": [{ "to": "scene-2", "risk": "", "find": "" }], "shorten": "", "skip": "" }],
   "antagonistId": "npc-2",
   "npcs": [{ "id": "npc-1", "name": "", "role": "", "motivation": "", "knows": "", "reaction": "", "cues": "", "limits": "", "backstory": "antagonist", "tactics": "antagonist", "stopIf": "antagonist" }],
-${resolved.emphasis === "Survival" ? `  "resources": [{ "id": "light", "name": "", "start": 5, "unit": "", "spends": [{ "sceneId": "scene-1", "what": "", "amount": 1 }], "whenEmpty": "" }],\n` : ""}  "threads": [{ "about": "npc-3", "kind": "rescue", "setup": "", "payoff": "", "sceneIds": ["scene-3"] }],
+${resolved.emphasis === "Survival" ? `  "resources": [{ "id": "light", "name": "", "start": 5, "unit": "", "spends": [{ "sceneId": "scene-1", "what": "", "amount": 1 }], "whenEmpty": "" }],\n` : ""}  "turn": { "sceneId": "scene-2", "trigger": "", "change": "", "after": "" },
+  "threads": [{ "about": "npc-3", "kind": "rescue", "setup": "", "payoff": "", "sceneIds": ["scene-3"] }],
   "clues": [{ "id": "clue-1", "label": "", "text": "", "essential": true, "routes": [{ "sceneId": "scene-1", "method": "" }, { "sceneId": "scene-2", "method": "" }], "supports": ["theory-2"], "contradicts": ["theory-1"] }],
   "theories": [{ "id": "theory-1", "name": "", "summary": "", "isTrue": false, "obvious": true }],
   "decisions": [{ "id": "stopped", "question": "" }],
@@ -1179,7 +1188,7 @@ Core truth: ${adventure.briefing.secret}
 Antagonist: ${antagonistOf(adventure)?.name ?? adventure.npcs[1]?.name ?? "unknown"}
 Current ${target.kind}: ${JSON.stringify(item)}
 ${locked}
-${instruction.trim() ? `GM request (follow it within the rules above): ${instruction.trim().slice(0, 500)}\n` : ""}Return only JSON shaped like: ${shape}`,
+${target.kind === "scene" && adventure.turn?.sceneId === target.id ? `The turn of the session happens in this scene; keep it: ${JSON.stringify(adventure.turn)}\n` : ""}${instruction.trim() ? `GM request (follow it within the rules above): ${instruction.trim().slice(0, 500)}\n` : ""}Return only JSON shaped like: ${shape}`,
   };
 }
 

@@ -23,6 +23,7 @@ import {
 import { dedupeOneShot } from "./one-shot-dedupe";
 import { parseResources } from "./one-shot-resources";
 import {
+  mergeWhereabouts,
   normaliseState,
   parseDecisions,
   parseRequires,
@@ -46,9 +47,11 @@ import {
   ENVIRONMENT_RULE,
   EXIT_RULE,
   resourceRuleFor,
+  TURN_RULE,
   THREAD_DATA_RULE,
   WHEREABOUTS_RULE,
 } from "./one-shot-rules";
+import { repairTurn } from "./one-shot-turn";
 import { validateOneShot } from "./one-shot-validate";
 import type {
   OneShotAdventure,
@@ -88,9 +91,10 @@ Check, and fix in place:
 9. Pacing: ${PACING_RULE} Remove any act or part timings from the briefing.
 10. Continuity: follow every named NPC and important object through the scenes in order. ${CONTINUITY_RULE} Fix a contradiction in the scene text, not by renaming.
 11. Finale requirements: ${REQUIREMENT_RULE}
-12. Who is where: ${WHEREABOUTS_RULE} ${ROUTES_RULE} ${THREAD_DATA_RULE} ${EXIT_RULE} ${resourceRuleFor(adventure.emphasis)}
+12. Who is where: ${WHEREABOUTS_RULE} The list agrees with what each scene says: anyone a scene brings in or finds held is listed that way, with "how". Return only the entries you change. ${ROUTES_RULE} ${THREAD_DATA_RULE} ${EXIT_RULE} ${resourceRuleFor(adventure.emphasis)}
 14. Rules of the place: ${ENVIRONMENT_RULE}
 13. Decisions and theories: ${DECISIONS_RULE} ${THEORIES_RULE} Theories only for an investigation or mystery.
+15. The turn: ${TURN_RULE} The scene it falls in plays it out, and the finale answers it.
 
 Rules:
 - Keep the premise, title, scene ids, titles, minutes, essential flags, NPC names and roles unchanged. Links may only be added, with "addNext".
@@ -102,6 +106,7 @@ Return only JSON shaped like:
 {
   "antagonistId": "npc-2",
   "briefing": { "trigger": "", "prep": "", "environment": "", "questions": [{ "question": "", "answer": "" }] },
+  "turn": { "sceneId": "scene-2", "trigger": "", "change": "", "after": "" },
   "decisions": [{ "id": "stopped", "question": "" }],
   "theories": [{ "id": "theory-1", "name": "", "summary": "", "isTrue": false, "obvious": true }],
   "endings": [{ "id": "end-1", "condition": "", "consequence": "", "requires": { "stopped": true } }],
@@ -165,8 +170,11 @@ function repairScene(
     npcIds: [...scene.npcIds, ...added],
     next: [...scene.next, ...addedLinks(scene, r.addNext, order)],
     challenge: parseChallenge(r.challenge, scene.challenge),
-    whereabouts: parseWhereabouts(r.whereabouts) ?? scene.whereabouts,
-    exit: parseWhereabouts(r.exit) ?? scene.exit,
+    whereabouts: mergeWhereabouts(
+      scene.whereabouts,
+      parseWhereabouts(r.whereabouts),
+    ),
+    exit: mergeWhereabouts(scene.exit, parseWhereabouts(r.exit)),
     routes: parseRoutes(r.routes) ?? scene.routes,
   };
 }
@@ -292,6 +300,7 @@ function mergeRepair(
     antagonistId: npcIds.has(antagonistId)
       ? antagonistId
       : adventure.antagonistId,
+    turn: repairTurn(adventure.turn, data.turn, inScenes),
     threads: mergedThreads,
     decisions: parseDecisions(data.decisions) ?? adventure.decisions,
     resources:

@@ -13,7 +13,11 @@
 import { localDecisions } from "./one-shot-local-state";
 import { parseOneShotAdventure, rec } from "./one-shot-parse";
 import { checkPlayability } from "./one-shot-playability";
-import { sceneOrder } from "./one-shot-state";
+import {
+  mergeWhereabouts,
+  parseWhereabouts,
+  sceneOrder,
+} from "./one-shot-state";
 import {
   applyOneShotRepair,
   buildOneShotRepairPrompt,
@@ -105,7 +109,7 @@ function sceneRecord(brief: SceneBrief, draft: Json | null) {
     id: scene.id,
     title: scene.title,
     outcomes: draft ? list(draft.outcomes) : [],
-    exit: draft?.exit ?? scene.whereabouts ?? [],
+    exit: draft?.exit ?? draft?.whereabouts ?? scene.whereabouts ?? [],
   };
 }
 
@@ -165,6 +169,8 @@ function sceneBriefs(structure: Json): SceneBrief[] {
   const npcs = list(structure.npcs);
   const clues = list(structure.clues);
   const threads = list(structure.threads);
+  const turn = rec(structure.turn);
+  const hasTurn = !!turn.change;
   return list(structure.scenes).map((raw, i) => {
     const scene = rec(raw);
     const id = String(scene.id ?? `scene-${i + 1}`);
@@ -177,6 +183,8 @@ function sceneBriefs(structure: Json): SceneBrief[] {
       clues: cluesForScene(clues, id),
       threads: threadsForScene(threads, id),
       npcs: npcsForScene(npcs, npcIds),
+      turn: hasTurn && String(turn.sceneId) === id ? turn : undefined,
+      hasTurn,
     };
   });
 }
@@ -242,10 +250,15 @@ function assemble(drafts: Drafts): Json {
     scenes: list(structure.scenes).map((raw, i) => ({
       ...rec(raw),
       ...(scenes[i] ?? {}),
+      whereabouts: mergeWhereabouts(
+        parseWhereabouts(rec(raw).whereabouts),
+        parseWhereabouts(scenes[i]?.whereabouts),
+      ),
     })),
     npcs: castOf(core, structure, profiles),
     antagonistId: "npc-2",
     clues: structure.clues,
+    turn: structure.turn,
     threads: structure.threads,
     resources: structure.resources,
     theories: structure.theories,

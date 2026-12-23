@@ -49,6 +49,7 @@ function replies(a: OneShotAdventure) {
       clues: a.clues,
       clock: a.clock,
       theories: a.theories,
+      turn: a.turn,
       threads: a.threads,
       runningLate: a.timeBudget.runningLate,
     },
@@ -815,5 +816,73 @@ describe("runOneShotStages seed", () => {
     expect(prompts[0].userMessage).not.toContain(
       "Concept constraints for this case",
     );
+  });
+});
+
+describe("runOneShotStages turn and whereabouts", () => {
+  const run = async (a: OneShotAdventure, sceneExtra: object = {}) => {
+    const { call } = fakeModel(a);
+    const scenes: string[] = [];
+    const result = await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: async (p) => {
+          const text = await call(p);
+          if (stageOf(p) !== "scene") return text;
+          scenes.push(p.userMessage);
+          return p.userMessage.includes('The scene to write: {"id":"scene-2"')
+            ? JSON.stringify({ ...JSON.parse(text), ...sceneExtra })
+            : text;
+        },
+      },
+      "",
+      seeded(),
+    );
+    return { result, scenes };
+  };
+
+  it("tells only the scene that holds the turn to play it out", async () => {
+    const a = local();
+    const { result, scenes } = await run(a);
+    const told = scenes.filter((s) =>
+      s.includes("The turn of the session happens in this scene"),
+    );
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(`The scene to write: {"id":"${a.turn!.sceneId}"`);
+    expect(result.adventure.turn).toEqual(a.turn);
+  });
+
+  it("says nothing of a turn to the scenes when the plan has none", async () => {
+    const { result, scenes } = await run({ ...local(), turn: undefined });
+    expect(scenes.join("\n")).not.toMatch(/turn of the session|plan's "turn"/);
+    expect(checkPlayability(result.adventure)).toMatchObject([
+      {
+        message: expect.stringContaining(
+          "Nothing changes the adventure halfway",
+        ),
+      },
+    ]);
+  });
+
+  it("lets a written scene correct the plan's list, and keeps the rest of it", async () => {
+    const a = local();
+    const [first, second] = a.scenes[1].whereabouts!;
+    const moved = {
+      ...first,
+      where: "The flooded crypt",
+      how: "Word of the find brings them down.",
+    };
+    const { result } = await run(a, { whereabouts: [moved] });
+    expect(result.adventure.scenes[1].whereabouts).toEqual([moved, second]);
+  });
+
+  it("keeps the plan's list when a scene returns none it can read", async () => {
+    const a = local();
+    for (const whereabouts of ["everyone is here", [{ who: "npc-1" }], []]) {
+      const { result } = await run(a, { whereabouts });
+      expect(result.adventure.scenes[1].whereabouts).toEqual(
+        a.scenes[1].whereabouts,
+      );
+    }
   });
 });
