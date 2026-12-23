@@ -5,6 +5,7 @@
 import type { AdventureParseResult } from "../public-adventure";
 import {
   type AdventureParts,
+  type ConsistencyRevision,
   adventureVocabulary,
   applyConsistencyRevisions,
   consistencyTask,
@@ -32,7 +33,7 @@ async function checkAdventureConsistency(
   message: string,
   parts: AdventureParts,
   established: string[],
-): Promise<AdventureParts | null> {
+): Promise<ConsistencyRevision[]> {
   run.progress.set("review", "active");
   const reply = await askModel(
     () => {
@@ -53,28 +54,72 @@ async function checkAdventureConsistency(
       droppedRevisions: 0,
     };
     run.progress.set("review", "skipped", "kept as written");
-    return null;
+    return [];
   }
   const review = readConsistencyReview(
     reply,
     parts,
     adventureVocabulary(parts, established),
   );
-  const applied = review.revisions.length;
   run.stats.consistency = {
-    result: applied > 0 ? "revised" : "unchanged",
+    result: "unchanged",
     flaggedChecks: review.flagged.length,
-    appliedRevisions: applied,
+    appliedRevisions: 0,
     droppedRevisions: review.dropped.length,
   };
+  return review.revisions;
+}
+
+/**
+ * The adventure with every revision that leaves it sound. They are tried
+ * together first, since two may depend on each other. If that adds a problem,
+ * each is tried in turn and only those that add one are left out.
+ */
+function applySoundRevisions(
+  parts: AdventureParts,
+  original: AdventureParseResult,
+  revisions: readonly ConsistencyRevision[],
+  assemble: (parts: AdventureParts) => AdventureParseResult,
+): { final: AdventureParseResult; applied: number } {
+  const attempt = (from: AdventureParts, batch: ConsistencyRevision[]) => {
+    const next = applyConsistencyRevisions(from, batch);
+    const result = assemble(next);
+    const sound =
+      !result.rejected &&
+      result.problems.every((p) => original.problems.includes(p));
+    return sound ? { next, result } : null;
+  };
+  if (revisions.length === 0) return { final: original, applied: 0 };
+  const together = attempt(parts, [...revisions]);
+  if (together) return { final: together.result, applied: revisions.length };
+
+  let current = parts;
+  let final = original;
+  let applied = 0;
+  for (const revision of revisions) {
+    const step = attempt(current, [revision]);
+    if (!step) continue;
+    current = step.next;
+    final = step.result;
+    applied++;
+  }
+  return { final, applied };
+}
+
+/** Record how many of the kept revisions made it into the adventure. */
+function recordApplied(run: StagedRunState, kept: number, applied: number) {
+  const { consistency } = run.stats;
+  if (!consistency || consistency.result === "unavailable") return;
+  consistency.appliedRevisions = applied;
+  consistency.droppedRevisions += kept - applied;
+  if (applied > 0) consistency.result = "revised";
+  else if (kept > 0) consistency.result = "kept-original";
+  const fixes = applied > 0 ? `${applied} fix${applied === 1 ? "" : "es"}` : "";
   run.progress.set(
     "review",
     "done",
-    applied > 0 ? `${applied} fix${applied === 1 ? "" : "es"}` : undefined,
+    fixes || (kept > 0 ? "kept as written" : undefined),
   );
-  return applied > 0
-    ? applyConsistencyRevisions(parts, review.revisions)
-    : null;
 }
 
 /** Assemble Stage 1-3 drafts and run optional Stage 4 consistency review. */
@@ -87,31 +132,26 @@ export async function finishStagedAdventure(
   established: string[],
   lockNote = "",
 ): Promise<PublicGeneratorOutput | null> {
-  let final = assemble(parts);
-  if (final.rejected) {
+  const original = assemble(parts);
+  if (original.rejected) {
     run.progress.set("review", "skipped");
     run.stats.stoppedAt = "assembly";
     return null;
   }
-  const revised = await checkAdventureConsistency(
+  const revisions = await checkAdventureConsistency(
     deps,
     run,
     `${briefing}\n\n${consistencyTask(parts)}${lockNote}`,
     parts,
     established,
   );
-  if (revised) {
-    const candidate = assemble(revised);
-    if (
-      !candidate.rejected &&
-      candidate.problems.every((p) => final.problems.includes(p))
-    ) {
-      final = candidate;
-    } else {
-      if (run.stats.consistency) run.stats.consistency.result = "kept-original";
-      run.progress.set("review", "done", "kept as written");
-    }
-  }
+  const { final, applied } = applySoundRevisions(
+    parts,
+    original,
+    revisions,
+    assemble,
+  );
+  recordApplied(run, revisions.length, applied);
   run.stats.remainingIssues = final.problems;
   return final.output;
 }
