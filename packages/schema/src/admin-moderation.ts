@@ -92,7 +92,7 @@ export const AdminAuditEntrySchema = z
       .optional(),
     // Old and new value, for runtime flag and variable changes.
     change: z
-      .object({ from: z.string().max(100), to: z.string().max(100) })
+      .object({ from: z.string().max(2000), to: z.string().max(2000) })
       .strict()
       .optional(),
   })

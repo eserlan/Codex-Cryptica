@@ -2,10 +2,12 @@ import {
   RUNTIME_CONFIG_ENVIRONMENTS,
   RUNTIME_CONFIG_KINDS,
   RuntimeConfigUpdateSchema,
+  validateNameList,
   type RuntimeConfigEnvironment,
   type RuntimeConfigKind,
   type RuntimeConfigSetting,
   type RuntimeConfigState,
+  type RuntimeConfigUpdate,
   type RuntimeConfigValue,
 } from "../../../../packages/schema/src/admin-runtime-config";
 import {
@@ -36,7 +38,7 @@ import {
  * The router has already checked the admin token.
  */
 
-const MAX_BODY_BYTES = 4096;
+const MAX_BODY_BYTES = 16_384;
 const KV_PREFIX: Record<RuntimeConfigKind, string> = {
   flags: "flags",
   variables: "vars",
@@ -168,13 +170,72 @@ function findSetting(
   };
 }
 
-async function parseUpdate(request: Request, setting: RuntimeConfigSetting) {
+type ParsedUpdateResult =
+  | { ok: true; data: RuntimeConfigUpdate }
+  | {
+      ok: false;
+      status: 400 | 413;
+      code: "INVALID_VALUE" | "REQUEST_TOO_LARGE";
+      message: string;
+    };
+
+function invalidValue(
+  message = "That value is not allowed for this setting.",
+): ParsedUpdateResult {
+  return { ok: false, status: 400, code: "INVALID_VALUE", message };
+}
+
+function nameListValidationError(
+  setting: RuntimeConfigSetting,
+  rawValue: unknown,
+): string | null {
+  if (
+    setting.type !== "nameList" ||
+    rawValue === null ||
+    rawValue === undefined
+  ) {
+    return null;
+  }
+  const checked = validateNameList(rawValue);
+  return checked.ok ? null : checked.message;
+}
+
+function extractRawUpdateValue(raw: unknown): unknown {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as { value?: unknown }).value
+    : undefined;
+}
+
+async function parseUpdate(
+  request: Request,
+  setting: RuntimeConfigSetting,
+): Promise<ParsedUpdateResult> {
   const body = await readJson(request, MAX_BODY_BYTES);
-  if ("error" in body) return null;
+  if ("error" in body) {
+    return body.error === "too-large"
+      ? {
+          ok: false,
+          status: 413,
+          code: "REQUEST_TOO_LARGE",
+          message: `Request body is too large (limit ${MAX_BODY_BYTES} bytes).`,
+        }
+      : invalidValue();
+  }
   const parsed = RuntimeConfigUpdateSchema.safeParse(body.value);
-  if (!parsed.success) return null;
+  if (!parsed.success) {
+    const message = nameListValidationError(
+      setting,
+      extractRawUpdateValue(body.value),
+    );
+    return invalidValue(message ?? undefined);
+  }
   const { value } = parsed.data;
-  return value === null || isAllowedValue(setting, value) ? parsed.data : null;
+  if (value === null) return { ok: true, data: parsed.data };
+  const message = nameListValidationError(setting, value);
+  if (message) return invalidValue(message);
+  return isAllowedValue(setting, value)
+    ? { ok: true, data: parsed.data }
+    : invalidValue();
 }
 
 /** A newer stamp in KV means someone else saved since the page was loaded. */
@@ -188,7 +249,20 @@ function applyChange(
   value: RuntimeConfigValue | null,
 ): Record<string, RuntimeConfigValue> {
   const { [setting.name]: _previous, ...rest } = current;
-  return value === null ? rest : { ...rest, [setting.name]: value };
+  if (
+    value === null ||
+    (setting.type === "nameList" && Array.isArray(value) && value.length === 0)
+  ) {
+    return rest;
+  }
+  return { ...rest, [setting.name]: value };
+}
+
+function formatAuditValue(value: RuntimeConfigValue): string {
+  if (Array.isArray(value)) {
+    return value.length === 0 ? "none" : value.join(", ");
+  }
+  return String(value);
 }
 
 /** PUT /api/admin/config/{env}/{kind}/{name} */
@@ -201,16 +275,17 @@ export async function handleAdminRuntimeConfigUpdate(
   const found = findSetting(target.envName, target.kind, target.name);
   if (!found) return fail(request, "Not found", 404, env);
   const { envName, kind, setting } = found;
-  const update = await parseUpdate(request, setting);
-  if (!update) {
+  const parsedUpdate = await parseUpdate(request, setting);
+  if (!parsedUpdate.ok) {
     return fail(
       request,
-      "That value is not allowed for this setting.",
-      400,
+      parsedUpdate.message,
+      parsedUpdate.status,
       env,
-      "INVALID_VALUE",
+      parsedUpdate.code,
     );
   }
+  const update = parsedUpdate.data;
   const kv = writableKV(env);
   if (!kv) return unavailable(request, env);
 
@@ -239,8 +314,8 @@ export async function handleAdminRuntimeConfigUpdate(
     action: kind === "flags" ? "config.flag" : "config.variable",
     target: { kind: "config", id: `${envName}/${setting.name}` },
     change: {
-      from: String(current[setting.name] ?? setting.default),
-      to: String(overrides[setting.name] ?? setting.default),
+      from: formatAuditValue(current[setting.name] ?? setting.default),
+      to: formatAuditValue(overrides[setting.name] ?? setting.default),
     },
   });
   return withAudit(request, { overrides, updatedAt }, audited, env);
