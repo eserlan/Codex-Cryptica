@@ -43,6 +43,7 @@ function replyFor(chosen: AdventurePlan, letter: string, extra: object = {}) {
       chosen.factions.map((f) => [f.id, `the ${f.stance} order of the abbey`]),
     ),
     objectiveNeeds: "the abbey's true charter",
+    finaleOnly: "the ford hears no other oath",
     midpointAction:
       plan.midpoint.trigger.kind === "action" ? "the bell tower falls" : "",
     ...extra,
@@ -475,6 +476,7 @@ describe("runFillStage", () => {
           },
           conclusions: {},
           objectiveNeeds: "",
+          finaleOnly: "the ford hears no other oath",
           midpointAction: "",
         }),
       ),

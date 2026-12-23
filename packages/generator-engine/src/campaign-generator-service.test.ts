@@ -2854,6 +2854,7 @@ describe("staged adventure generation", () => {
           f3: "the guild",
         },
         objectiveNeeds: "the Copper Ledger",
+        finaleOnly: "the ford hears no other oath",
         midpointAction: "the bell is rung",
         clock: null,
       };

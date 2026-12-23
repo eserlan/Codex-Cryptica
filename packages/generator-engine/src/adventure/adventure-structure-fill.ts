@@ -11,6 +11,7 @@
  * words its factions, and the cast stage fills in its people (#6147 PR 2).
  */
 
+import { readFinaleReason } from "./adventure-finale-reason";
 import { type Rng } from "../random-utils";
 import {
   type DraftFeedback,
@@ -292,6 +293,7 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party.
 - "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. ${threatClause}; the patron wants the party to succeed; a rival wants the same prize for itself. Threat, patron and rival are planning labels: in every field, say what the group is ("the ferrymen", "the upland estates"), never "the rival" or "a rival group".
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
+- "finaleOnly": why the objective can only be completed at the climax place, as a short clause that follows "because": what is there and nowhere else, such as "the ward there is the only thing that can seal the vow". If people must agree, say what makes an agreement made anywhere else not count. It must fit the situation and must not be the deadline. Do not name the place or use its id.
 - "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. If it uses something the party must take first, say so ("once they have the key"). It must not invent a route absent from "Routes:" or slower than an open direct route. Otherwise "".
 - "clock": if the situation states a deadline as a count ("before the sixth hour", "within three days", "three stages"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "hours" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
 - "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work, riders or ships arriving one by one), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
@@ -301,7 +303,7 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - ${NO_TRAVEL_TIMES_RULE}.
 
 Return ONLY a JSON object:
-{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockMovedBy": null, "clockSteps": null, "clockUnitLasts": null }
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "finaleOnly": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockMovedBy": null, "clockSteps": null, "clockUnitLasts": null }
 
 For a countdown of three stages, the clock fields would be: "clock": { "length": 3, "unit": "stages" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
 }
@@ -351,6 +353,7 @@ export function readFill(
   const conclusions = record(json.conclusions);
   const factions = record(json.factions);
   const needs = text(json.objectiveNeeds);
+  const onlyHere = readFinaleReason(json.finaleOnly);
   const action = text(json.midpointAction);
   const problems = [
     ...locationNodes(plan)
@@ -363,6 +366,11 @@ export function readFill(
       .filter((f) => !text(factions[f.id]))
       .map((f) => `"factions" has no line for ${f.id}`),
     ...(needs ? [] : ['"objectiveNeeds" is empty']),
+    ...(onlyHere
+      ? []
+      : [
+          '"finaleOnly" must be a short clause without place ids, saying why the objective can only be completed at the climax place',
+        ]),
     ...(plan.midpoint.trigger.kind === "action" && !action
       ? ['"midpointAction" is empty, but this plan\'s midpoint is an action']
       : []),
@@ -386,12 +394,14 @@ export function readFill(
     climax: {
       ...plan.climax,
       objectiveNeeds: needs || plan.climax.objectiveNeeds,
+      ...(onlyHere ? { onlyHere } : {}),
     },
   };
   const hasModelWording =
     locationNodes(plan).some((n) => !!text(places[n.id])) ||
     plan.conclusions.some((k) => !!text(conclusions[k.id])) ||
     !!needs ||
+    !!onlyHere ||
     (plan.midpoint.trigger.kind === "action" && !!action);
   const hasPremiseWording =
     plan.conclusions.some((k) => !!text(conclusions[k.id])) || !!needs;
