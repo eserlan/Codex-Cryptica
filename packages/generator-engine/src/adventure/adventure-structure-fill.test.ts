@@ -486,6 +486,27 @@ describe("runFillStage", () => {
   });
 });
 
+describe("planning labels in the structure prompt (#6272)", () => {
+  it("asks for what each group is, on every attempt", async () => {
+    const messages: string[] = [];
+    await runFillStage({
+      complete: async (_system: string, message: string) => {
+        messages.push(message);
+        return "not JSON";
+      },
+      profile: CAMPAIGN,
+      system: "",
+      contextPrefix: "",
+      briefing: "",
+      situation: {},
+      rng: seeded(1),
+      minPlaces: 0,
+    } as Parameters<typeof runFillStage>[0]).catch(() => undefined);
+    expect(messages.length).toBeGreaterThan(1);
+    for (const m of messages) expect(m).toContain('never "the rival"');
+  });
+});
+
 describe("fitPlanToClock", () => {
   const plan = () => buildFillCandidates(CAMPAIGN, seeded(4), 0)[0]!.skeleton;
 

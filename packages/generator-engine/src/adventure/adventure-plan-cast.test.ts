@@ -40,6 +40,17 @@ const castFor = (p: AdventurePlan) => ({
 const role = (p: AdventurePlan, r: string) => p.npcs.find((q) => q.role === r)!;
 
 describe("castPeopleBlock", () => {
+  it.each([true, false])(
+    "gives nobody a label the text could use as a name, villain or not (#6272)",
+    (hasVillain) => {
+      const block = castPeopleBlock(plan(), undefined, hasVillain);
+      expect(block).toContain("so the GM knows who is meant");
+      const listed = block.slice(0, block.indexOf('- A person\'s "agenda"'));
+      expect(listed).toContain("a third side: wants the same prize");
+      expect(listed).not.toMatch(/\brival|\binformant/i);
+    },
+  );
+
   it("lists every faction and person with their role, faction and home slot", () => {
     const p = plan();
     p.factions[0] = { ...p.factions[0]!, brief: "the drowned choir" };
