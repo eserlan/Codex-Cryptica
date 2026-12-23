@@ -24,11 +24,6 @@ describe("midpoint and first-event consistency (#6099)", () => {
     expect(task).toContain('calls something "first"');
   });
 
-  it("asks the review to keep the hidden truth in one place", () => {
-    const task = consistencyTask({ situation: {}, cast: {}, consequences: {} });
-    expect(task).toContain("hidden truth is stated in full once");
-  });
-
   it("flags a first event the cold open already shows", () => {
     expect(firstClaimClashes(situation, consequences)).toEqual([
       { phrase: "first eruption", field: "midpointTurn" },

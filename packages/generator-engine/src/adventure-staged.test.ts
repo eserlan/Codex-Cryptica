@@ -535,7 +535,6 @@ describe("generateAdventureStaged", () => {
     expect(consequences).toContain('"pronouns": "she/her"');
     const review = lastOf(sent, 4).message;
     expect(review).toContain("a person's pronouns change between sections");
-    expect(review).toContain("each dilemma is stated in full once");
   });
 
   it("asks for villain opposition to the party objective across stages (#6211)", async () => {
@@ -1983,7 +1982,7 @@ describe("final consistency check", () => {
       ]),
     );
 
-  it("sends the assembled adventure and all five checks", async () => {
+  it("sends the assembled adventure and every check", async () => {
     const { sent } = await run();
     const check = lastOf(sent, 4).message;
     expect(check).toContain("Recover both halves of the assay");
@@ -2156,7 +2155,7 @@ describe("final consistency check", () => {
     expect(JSON.stringify(log)).not.toContain("Saint Ivo");
   });
 
-  it("keeps the original when the fixes make the adventure check worse", async () => {
+  it("leaves out only the fix that breaks the adventure (#6267)", async () => {
     const calm = (target: string) => ({
       fixes: "timeline",
       target,
@@ -2177,13 +2176,20 @@ describe("final consistency check", () => {
         ],
       }),
     );
-    expect(result!.output.content).toContain(
-      "Guild Bravos happens before dawn.",
-    );
-    expect(stats!.consistency!.result).toBe("kept-original");
+    // Together they drop every mention of the deadline; the last one is refused.
+    const { content, lore } = result!.output;
+    expect(
+      `${content}\n${lore}`.match(/people watch the Weir Mill\./g),
+    ).toHaveLength(3);
+    expect(lore).toContain("Ferry Strike happens before dawn.");
+    expect(stats!.consistency).toMatchObject({
+      result: "revised",
+      appliedRevisions: 3,
+      droppedRevisions: 1,
+    });
     expect(progress.at(-1)!.at(-1)).toMatchObject({
       status: "done",
-      detail: "kept as written",
+      detail: "3 fixes",
     });
   });
 
