@@ -24,7 +24,9 @@ import {
   EXIT_RULE,
   genreHint,
   resourceRuleFor,
+  SCENE_WHEREABOUTS_RULE,
   THREAD_DATA_RULE,
+  TURN_RULE,
   WHEREABOUTS_RULE,
 } from "./one-shot-rules";
 import { describeOneShotOptions, sceneCountFor } from "./public-one-shot";
@@ -94,6 +96,7 @@ Rules:
 - Scene "minutes" are multiples of 5 and, with a ${buffer}-minute buffer, add up to ${resolved.durationMinutes}. The climax gets the largest share. Optional scenes take at most a fifth of the time.
 - The patron is "npc-1" and the antagonist "npc-2"; add 1–3 supporting NPCs as "npc-3" onwards (name and role only). The antagonist appears in the climax. NPCs met in the opening return or pay off later.
 - Exactly 3 vital clues, each with a short "label" and the actual fact as "text", discoverable in at least two scenes, one of them an essential scene before the climax.
+- ${TURN_RULE}
 - "clock": ${CLOCK_RULE} ${CLOCK_DATA_RULE}
 - "threads": every promise the hook and briefing make, with its payoff and the later scene where it happens. ${THREAD_DATA_RULE}
 - ${resourceRuleFor(resolved.emphasis)}
@@ -109,6 +112,7 @@ Return JSON shaped like:
 {
   "scenes": [{ "id": "scene-1", "title": "", "kind": "opening", "essential": true, "minutes": 30, "purpose": "", "location": "", "npcIds": ["npc-1"], "whereabouts": [{ "who": "npc-1", "kind": "npc", "state": "free", "where": "", "how": "" }], "challengeType": "social", "next": ["scene-2"], "routes": [{ "to": "scene-2", "risk": "", "find": "" }] }],
   "npcs": [{ "id": "npc-3", "name": "", "role": "" }],
+  "turn": { "sceneId": "scene-2", "trigger": "", "change": "", "after": "" },
   "clues": [{ "id": "clue-1", "label": "", "text": "", "essential": true, "routes": [{ "sceneId": "scene-1", "method": "" }, { "sceneId": "scene-2", "method": "" }], "supports": ["theory-2"], "contradicts": ["theory-1"] }],
   "clock": { "name": "", "advances": "", "schedule": ["scene-end-after-opening", "finale-start"], "startsAt": 1, "pushes": "", "ticks": [{ "trigger": "", "effect": "" }], "slow": "", "deadline": "", "counts": "" },
 ${resolved.emphasis === "Survival" ? `  "resources": [{ "id": "light", "name": "", "start": 5, "unit": "", "spends": [{ "sceneId": "scene-1", "what": "", "amount": 1 }], "whenEmpty": "" }],\n` : ""}  "threads": [{ "about": "npc-3", "kind": "rescue", "setup": "", "payoff": "", "sceneIds": ["scene-3"] }],
@@ -124,7 +128,7 @@ export function finalePrompt(core: unknown, structure: unknown): StagePrompt {
 Core: ${JSON.stringify(core)}
 Plan: ${JSON.stringify(structure)}
 
-The solution names everything the finale needs with its real content and the scenes where each is found or done (clues in earlier essential scenes), the steps the party takes, at least one other way through, and what each kind of mistake costs.
+The solution names everything the finale needs with its real content and the scenes where each is found or done (clues in earlier essential scenes), the steps the party takes, at least one other way through, and what each kind of mistake costs. If the plan has a "turn", the finale is about what it changed: a step and a decision depend on it.
 ${REQUIREMENT_RULE}
 ${ENDINGS_RULE}
 ${DECISIONS_RULE}
@@ -145,8 +149,20 @@ export interface SceneBrief {
   clues: unknown[];
   threads: unknown[];
   npcs: unknown[];
+  /** The turn of the session, when it falls in this scene. */
+  turn?: unknown;
+  /** The plan has a turn, in this scene or another. */
+  hasTurn?: boolean;
   isOpening: boolean;
 }
+
+/** Nothing at all when the plan came back without a turn; the review adds one. */
+const turnRule = ({ turn, hasTurn }: SceneBrief) => {
+  if (!hasTurn) return "";
+  return turn
+    ? `\n- The turn of the session happens in this scene: ${JSON.stringify(turn)}. Lead up to it without announcing it, let what the party does set it off, and have "outcomes" say what is different afterwards.`
+    : '\n- The plan\'s "turn" happens in another scene. If that scene comes later, do not give it away; if it came earlier, what it changed shows here.';
+};
 
 /** Stage 4: one scene, written against everything already decided. */
 export function scenePrompt(
@@ -178,8 +194,9 @@ Rules:
 - The challenge says what the party must actually achieve ("success"), how force, lies, magic or an unexpected plan play out ("otherApproaches") and what happens on failure ("failForward"; failure never stops the adventure).
 - Fights and hazards get "opposition": who or what opposes the party, how they fight and one thing that changes mid-scene.
 - Deliver the emphasis (${resolved.emphasis}): ${EMPHASIS_HINT[resolved.emphasis] ?? "match the challenge to it"}. Only an optional scene gets "skip".
-- If "next" lists more than one scene, the situation describes each route out: what it risks and what it finds.
+- If "next" lists more than one scene, the situation describes each route out: what it risks and what it finds.${turnRule(brief)}
 - Where each NPC is, and their state, follows the plan's "whereabouts" for this scene and agrees with every earlier scene. ${CONTINUITY_RULE}
+- ${SCENE_WHEREABOUTS_RULE}
 - ${EXIT_RULE}
 ${STYLE}
 
@@ -190,6 +207,7 @@ Return JSON shaped like:
   "challenge": { "type": "social", "description": "", "success": "", "otherApproaches": [""], "opposition": "", "failForward": "" },
   "outcomes": [""],
   "shorten": "how to run it in half the time",
+  "whereabouts": [{ "who": "npc-1", "kind": "npc", "state": "free", "where": "", "how": "" }],
   "exit": [{ "who": "npc-1", "kind": "npc", "state": "free", "where": "", "how": "" }],
   "skip": ""${opening}
 }

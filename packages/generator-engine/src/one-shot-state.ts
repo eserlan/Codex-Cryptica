@@ -7,6 +7,7 @@
  */
 
 import { list, rec, str, strs } from "./one-shot-json";
+import { keepTurnScene } from "./one-shot-turn";
 import {
   ONE_SHOT_CLOCK_MOMENTS,
   ONE_SHOT_STATES,
@@ -202,6 +203,22 @@ export function parseWhereabouts(
   return found.length ? found : undefined;
 }
 
+/** Later entries replace earlier ones person by person; the rest are kept. */
+export function mergeWhereabouts(
+  base: OneShotWhereabout[] | undefined,
+  changes: OneShotWhereabout[] | undefined,
+): OneShotWhereabout[] | undefined {
+  if (!base || !changes) return changes ?? base;
+  const key = (w: OneShotWhereabout) => w.who.toLowerCase();
+  const changed = new Map(changes.map((w) => [key(w), w]));
+  const kept = base.map((w) => {
+    const change = changed.get(key(w));
+    changed.delete(key(w));
+    return change ? { ...change, who: w.who } : w;
+  });
+  return [...kept, ...changed.values()];
+}
+
 export function parseRoutes(raw: unknown): OneShotRoute[] | undefined {
   const found = list(raw)
     .map((item) => rec(item))
@@ -385,7 +402,9 @@ export function normaliseState(adventure: OneShotAdventure): OneShotAdventure {
   const npcIds = new Set(adventure.npcs.map((n) => n.id));
   return {
     ...adventure,
-    scenes: adventure.scenes.map((s) => normaliseScene(s, npcIds)),
+    scenes: keepTurnScene(adventure.scenes, adventure.turn).map((s) =>
+      normaliseScene(s, npcIds),
+    ),
     endings: normaliseEndings(adventure.endings, adventure.decisions),
     // Supplies are a Survival mechanic; elsewhere they are bookkeeping.
     resources:

@@ -31,6 +31,10 @@ export const COMMITMENT_RULE =
 export const CONTINUITY_RULE =
   'Each named NPC and important object (a cart, a relic, a key) is in one place at a time. Before writing a scene, check where each one was last: someone free and present in one scene cannot be trapped, missing or captive in the next unless a scene says how it happened, and an object left behind is still there. Conditional text ("if the party never rescued them") matches where they actually were. If two scenes need the same kind of person in different places, use two named people.';
 
+/** The middle of the session changes what the adventure is about. */
+export const TURN_RULE =
+  '"turn" is the one moment in the middle that changes what the adventure is about. "sceneId" is an essential middle scene, never the opening or the finale. "trigger" is something the party does or works out there, not news that reaches them. "change" is what becomes true or known: a loyalty, a cost or a claim turns out to be other than they believed. "after" is what they now have to weigh that they did not before, and how the finale differs because of it. It follows from the hidden truth and makes sense of what came before, never makes an earlier clue false, and is more than learning who did it. The hook, the objective and earlier scenes do not give it away.';
+
 /** What a finale requirement is, so only clues are expected before it. */
 export const REQUIREMENT_RULE =
   'Each finale requirement has a "kind": "clue" for information the party must learn before the finale (found in an earlier essential scene), "action" for something the party does or wins, possibly in the finale itself (its sceneIds say where), or "outcome" for a result of the finale, such as consent given or a restoration made. List outcomes in endings rather than requirements where you can.';
@@ -91,6 +95,10 @@ export function genreHint(genre: string, seedKey: string): string {
 
 export const WHEREABOUTS_RULE =
   '"whereabouts" on each scene says where each NPC and important object is as it begins: "who" is an NPC id or an object\'s name, "kind" is "npc" or "object", "state" is one of free, hiding, hostile, here, trapped, captive, missing, and "where" is the place. Whenever someone goes between free and trapped, captive or missing, or an object changes place, "how" says how, in that scene. A scene never lists someone as trapped or missing unless an earlier scene or its own "how" explains it.';
+
+/** A written scene corrects the plan's list, so the two never disagree. */
+export const SCENE_WHEREABOUTS_RULE =
+  '"whereabouts" in your reply says where each NPC and important object is as this scene begins, for the scene as you have written it (same shape as in the plan). Start from the plan and the exits before it. If the scene brings someone here from elsewhere, or finds them trapped or gone, list them that way and let "how" say what brought it about. Someone who only sends word or stays away is listed where they are, with "how" saying so.';
 
 export const ROUTES_RULE =
   '"routes" on a scene with more than one scene in "next" says what each way onward risks ("risk") and what it finds ("find"), and the routes differ.';

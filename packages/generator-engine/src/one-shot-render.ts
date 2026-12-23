@@ -23,6 +23,7 @@ import { checkPlayability } from "./one-shot-playability";
 import { antagonistOf } from "./one-shot-integrity";
 import { coreMinutes } from "./one-shot-validate";
 import { renderResources } from "./one-shot-resources";
+import { sheetTurn, turnBlock } from "./one-shot-turn";
 
 function hours(minutes: number): string {
   const h = minutes / 60;
@@ -108,6 +109,7 @@ function sceneBlock(
       : "",
     clues.length ? `**Clues**\n${bullets(clues)}` : "",
     `**Challenge (${scene.challenge.type}):** ${scene.challenge.description}`,
+    turnBlock(adventure, scene),
     scene.kind === "climax"
       ? ""
       : scene.routes?.length
@@ -320,7 +322,7 @@ ${adventure.scenes.map((s, i) => `${i + 1}. ${s.title} — ${s.minutes} min${s.e
 ${whereEveryoneIs(adventure)}
 ## Running Each Scene
 ${adventure.scenes.map((s, i) => runScene(s, i + 1)).join("\n\n")}
-${sheetAntagonist(adventure)}
+${sheetTurn(adventure)}${sheetAntagonist(adventure)}
 ## Vital Clues
 ${vital.map((c) => `- ${clueName(c)} — ${c.routes.map((r) => adventure.scenes.find((s) => s.id === r.sceneId)?.title).join(" / ")}`).join("\n")}
 ${theoriesBlock(adventure)}${sheetSolution(adventure)}${renderResources(adventure)}${sheetClock(adventure)}${sheetThreads(adventure)}${sheetQuestions(adventure)}
