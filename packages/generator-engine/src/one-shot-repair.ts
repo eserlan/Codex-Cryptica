@@ -93,7 +93,7 @@ Check, and fix in place:
 9. Pacing: ${PACING_RULE} Remove any act or part timings from the briefing.
 10. Continuity: follow every named NPC and important object through the scenes in order. ${CONTINUITY_RULE} Fix a contradiction in the scene text, not by renaming.
 11. Finale requirements: ${REQUIREMENT_RULE}
-12. Who is where: ${WHEREABOUTS_RULE} The list agrees with what each scene says: anyone a scene brings in or finds held is listed that way, with "how". Return only the entries you change. ${ROUTES_RULE} ${THREAD_DATA_RULE} ${EXIT_RULE} ${resourceRuleFor(adventure.emphasis)}
+12. Who is where: ${WHEREABOUTS_RULE} The list agrees with what each scene says: anyone a scene brings in or finds held is listed that way, with "how". Then compare it with the hidden truth in "secret": anyone it says is imprisoned, dead, missing or somewhere else is so in the scenes, and anyone in a scene's "npcIds" can take part in it. Correct whichever is wrong. Return only the entries you change. ${ROUTES_RULE} ${THREAD_DATA_RULE} ${EXIT_RULE} ${resourceRuleFor(adventure.emphasis)}
 14. Rules of the place: ${ENVIRONMENT_RULE}
 13. Decisions and theories: ${DECISIONS_RULE} ${THEORIES_RULE} Theories only for an investigation or mystery.
 15. The turn: ${TURN_RULE} The scene it falls in plays it out, and the finale answers it.

@@ -239,13 +239,16 @@ describe("clock schedule", () => {
 
   it("flags a deadline that lands halfway through the finale, counting a late start", () => {
     const probe = local({ durationHours: 4 });
-    const ticks = beforeClimax(probe) + 2;
+    const ticks = beforeClimax(probe) + 3;
     const a = allEssential(
       "The bell already rang, so it starts on tick 2. It advances at the end of each essential scene, and halfway through the finale.",
       ticks,
     );
     const schedule = simulateClock(a)!;
-    expect(schedule.steps[0]).toBe("already ticked when play begins");
+    expect(schedule.steps.slice(0, 2)).toEqual([
+      "already ticked when play begins",
+      "already ticked when play begins",
+    ]);
     expect(schedule.inFinale).toBe(1);
     expect(messages(a)).toContainEqual(
       expect.stringMatching(/before the party can finish the finale/),
