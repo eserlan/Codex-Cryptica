@@ -18,6 +18,15 @@ import {
 export const NAME_INITIAL_COUNT = 5;
 const NAME_INITIALS = [..."ABCDEFGHIJKLMNOPRSTUVWYZ"];
 
+export type ThreatCause = "direct" | "hidden";
+
+const THREAT_CAUSE_GUIDANCE: Record<ThreatCause, string> = {
+  direct:
+    "If the user's situation neither names nor rules out a person behind the threat, let the threat itself be the real problem (a beast, hazard, blight or chance event, with no secret mastermind pulling its strings). Other people may still react to, fear or profit from it. Leave 'villain' and 'villainMotive' empty unless the situation puts a person in charge.",
+  hidden:
+    "If the user's situation neither names nor rules out a person behind the threat, a hidden person or faction may be driving or exploiting it — or it may still stand on its own.",
+};
+
 export interface AdventureVariety {
   /** The story angle; absent when the user's own situation is the story. */
   angle?: string;
@@ -27,6 +36,8 @@ export interface AdventureVariety {
   clock?: string;
   /** Initials to prefer for the names the model invents. */
   initials: string[];
+  /** Whether an unattributed threat stands on its own or has a hidden human cause (#6260). */
+  threatCause?: ThreatCause;
 }
 
 /** Draw what sets this adventure apart. A given situation needs no angle. */
@@ -39,11 +50,13 @@ export function drawAdventureVariety(
   const clock = pickFrom(clocksFor(tables), rng);
   const effect = toneEffect(tone);
   const initials = pickRandomItems(NAME_INITIALS, NAME_INITIAL_COUNT, rng);
+  const threatCause = pickFrom(["direct", "hidden"] as const, rng);
   return {
     ...(seed.trim() ? {} : { angle }),
     ...(statesDeadline(seed) || rulesOutDeadline(seed) ? {} : { clock }),
     ...(effect ? { tone: effect } : {}),
     initials,
+    threatCause,
   };
 }
 
@@ -57,13 +70,16 @@ export function adventureVarietyBlock(variety: AdventureVariety): string {
       : []),
     ...(variety.tone
       ? [
-          `- What the tone does to the plot: at stake is ${variety.tone.stakes}. The opposition is ${variety.tone.opposition}. As for how it can end, ${variety.tone.ending}.`,
+          `- What the tone does to the plot: at stake is ${variety.tone.stakes}. If a person or faction opposes the party, they are ${variety.tone.opposition}. As for how it can end, ${variety.tone.ending}.`,
         ]
       : []),
     ...(variety.clock
       ? [
           `- If the pressure needs a clock, count ${variety.clock}: something the party can see change, not a sound that marks the hour.`,
         ]
+      : []),
+    ...(variety.threatCause
+      ? [`- Threat origin: ${THREAT_CAUSE_GUIDANCE[variety.threatCause]}`]
       : []),
     `- Names you invent: vary their length, rhythm and origin to suit the setting, start most of them with ${variety.initials.join(", ")}, and spread them across those letters rather than clustering on one.`,
   ];

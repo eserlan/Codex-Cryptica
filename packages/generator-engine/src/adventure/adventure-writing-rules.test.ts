@@ -170,6 +170,9 @@ describe("villain motive drivers (#6217)", () => {
   it("formats candidate drivers with user-seed-wins, non-sympathetic and non-person guardrails", () => {
     expect(villainDriversLine([])).toBe("");
     const line = villainDriversLine(["Greed", "Revenge", "Fear"]);
+    expect(
+      line.startsWith("Only when a person or faction leads the threat, "),
+    ).toBe(true);
     expect(line).toContain("Greed");
     expect(line).toContain("Revenge");
     expect(line).toContain("Fear");
@@ -177,5 +180,17 @@ describe("villain motive drivers (#6217)", () => {
     expect(line).toMatch(/wins/i);
     expect(line).toMatch(/greedy.*cruel.*monstrous/i);
     expect(line).toMatch(/flood.*beast.*machine/i);
+  });
+
+  it("qualifies VILLAIN_OPPOSITION_RULE for person or faction threats (#6260)", () => {
+    expect(
+      VILLAIN_OPPOSITION_RULE.startsWith(
+        "When the threat is led by a person or faction, ",
+      ),
+    ).toBe(true);
+    expect(VILLAIN_OPPOSITION_RULE).toContain(
+      "something specific to lose if the party succeeds",
+    );
+    expect(ADVENTURE_WRITING_RULES).toContain(VILLAIN_OPPOSITION_RULE);
   });
 });

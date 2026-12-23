@@ -1076,7 +1076,10 @@ describe("campaign context", () => {
     for (const driver of prompt.villainDrivers ?? []) {
       expect(prompt.userMessage).toContain(driver);
     }
-    expect(prompt.briefing).not.toContain("Candidate villain drivers");
+    expect(prompt.briefing).not.toMatch(/candidate villain drivers/i);
+    expect(prompt.userMessage).toContain(
+      "Only when a person or faction leads the threat",
+    );
     expect(prompt.userMessage).toContain("GIVEN SITUATION");
     expect(prompt.userMessage).toMatch(/wins/i);
     expect(prompt.userMessage).toMatch(/greedy.*cruel.*monstrous/i);
@@ -1094,6 +1097,30 @@ describe("campaign context", () => {
     expect(motiveIdx).toBeLessThan(initialIdx);
     expect(motiveIdx).toBeLessThan(objectiveIdx);
     expect(schemaPart).toMatch(/"villainMotive":\s*"Optional \(GM-only\)/i);
+    expect(schemaPart).toContain("when a person leads the threat");
+  });
+
+  it("keeps one-pass wording neutral for non-person threats and draws threatCause (#6260)", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain(
+      "what or who set events in motion",
+    );
+    expect(prompt.systemInstruction).toContain(
+      "distinct opposing forces and factions",
+    );
+    expect(prompt.systemInstruction).not.toContain(
+      "distinct antagonists and factions",
+    );
+    expect(prompt.userMessage).toContain("what or who set events in motion");
+    expect(prompt.userMessage).toContain(
+      "reframes what is really happening (and who, if anyone, is behind it)",
+    );
+    expect(prompt.userMessage).not.toContain(": who set events in motion");
+    expect(prompt.userMessage).not.toContain(
+      "establishing who set events in motion",
+    );
+    expect(prompt.userMessage).not.toContain("who is behind events");
+    expect(["direct", "hidden"]).toContain(prompt.variety?.threatCause);
   });
 
   it("accepts omitted or empty villainMotive and strips canary villainMotive from all outputs (#6217)", () => {

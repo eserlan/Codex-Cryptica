@@ -178,6 +178,43 @@ describe("runFillStage", () => {
     );
   });
 
+  it("switches threat wording when situation.villain is empty while keeping it for named or omitted villains (#6260)", async () => {
+    const messageFor = async (situation: Record<string, unknown>) => {
+      const messages: string[] = [];
+      await runFillStage({
+        ...input(async (_s, m) => {
+          messages.push(m);
+          return "";
+        }),
+        situation,
+      });
+      return messages[0]!;
+    };
+
+    const emptyVillain = await messageFor({
+      title: "Winter Wolves",
+      villain: "",
+    });
+    expect(emptyVillain).toContain(
+      "The threat is the danger itself (or a person/faction profiting from it when no person leads it) and stands against the party's objective;",
+    );
+    expect(emptyVillain).not.toContain("power behind the hidden truth");
+
+    const blankVillain = await messageFor({
+      title: "Winter Wolves",
+      villain: "   ",
+    });
+    expect(blankVillain).toContain("The threat is the danger itself");
+
+    const namedVillain = await messageFor({
+      title: "The Drowned Charter",
+      villain: "Oren Pell",
+    });
+    expect(namedVillain).toContain(
+      "The threat is the power behind the hidden truth and loses something specific if the party succeeds;",
+    );
+  });
+
   it("asks again naming what was missing, then accepts the complete reply", async () => {
     const plan = candidates()[0]!;
     const messages: string[] = [];

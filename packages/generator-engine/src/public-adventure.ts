@@ -507,7 +507,7 @@ A "GIVEN SITUATION" block, when one is present, is the exception to that licence
 
 Everything else is yours to invent: the adventure's title, specific names for locations and NPCs, the exact nature of the clues and complications, and the texture of the possible outcomes. Make them specific to this adventure rather than generic to the genre, and make the whole document internally consistent — the initial situation should explain why the objective is urgent, the threats should explain why it is dangerous, and the discoveries should reward the players for engaging with the world.
 
-Write the "throughline" field first and let it govern everything else. It is ONE sentence covering who set events in motion, what is at stake, and how that leads to the initial situation, primary objective, and outcomes. Every later field must be consistent with it.
+Write the "throughline" field first and let it govern everything else. It is ONE sentence covering what or who set events in motion, what is at stake, and how that leads to the initial situation, primary objective, and outcomes. Every later field must be consistent with it.
 
 Critical Structural Guidelines for Playability & Global Causal Coherence:
 1. SCENARIO-PATH GLOBAL CONSISTENCY PASS (The Primary Rule): After generating all elements, perform a scenario-path consistency pass. Trace where the objective physically is, how the players can reach it, which locations provide prerequisites or alternate routes, and how they escape. Every required transition between locations must be explicit in connectsTo. Lock-before-key invariant: any gated location L must have its unlocking clue or ally reachable without entering L first. Any essential place mentioned in another element — especially the objective location, climax, or target — MUST exist explicitly as its own key location card.
@@ -523,7 +523,7 @@ Critical Structural Guidelines for Playability & Global Causal Coherence:
    - When a secondary pressure is specified in the seeds, it MUST interact directly with the primary pressure.
    - Complications should introduce new decisions, costs, or relationships rather than merely increasing numeric difficulty.
    - Outcomes must describe distinct WORLD END-STATES (permanent consequences), not player tactics or mid-scene events.
-9. ANTAGONIST & FACTION DIVERSITY: Invent original, distinct antagonists and factions tailored to the scenario in a multi-sided powderkeg (${profile.minDistinctAgendas}+ distinct agendas with active moves and opposes links).
+9. ANTAGONIST & FACTION DIVERSITY: Invent original, distinct opposing forces and factions tailored to the scenario in a multi-sided powderkeg (${profile.minDistinctAgendas}+ distinct agendas with active moves and opposes links).
 10. CLUE & DISCOVERY DIVERSITY: Vary clue and item types across scenarios. Avoid defaulting to mundane accounting ledgers unless the user's seed asks for one.
 11. MULTI-ASSET CLASSIFICATION & PRESERVATION DILEMMAS:
    - When an adventure is asset-centric and involves transporting, protecting, recovering, or managing multiple assets or objectives (e.g. convoy cargo, hostages, relics, VIPs, or supply caches), explicitly distinguish which assets are **Essential** (mission critical), **Expendable** (can be sacrificed to buy time or solve obstacles), **Optional** (bonus payout/leverage), or **Secretly Critical** (holds far greater hidden importance or revelation than first appears).
@@ -587,12 +587,12 @@ Required JSON schema:
 {
   "title": "Evocative, specific title for this adventure.",
   "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
-  "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective. Write this before the fields below and keep them all consistent with it.",
-  "villainMotive": "Optional (GM-only): one sentence in the villain's own terms before writing coldOpen, initialSituation and primaryObjective (not necessarily sympathetic; greedy, cruel and monstrous remain valid), or empty/omitted for a flood, beast or machine.",
+  "throughline": "ONE sentence: what or who set events in motion, what is at stake, and how that leads to the initial situation and primary objective. Write this before the fields below and keep them all consistent with it.",
+  "villainMotive": "Optional (GM-only): when a person leads the threat, one sentence in the villain's own terms before writing coldOpen, initialSituation and primaryObjective (not necessarily sympathetic; greedy, cruel and monstrous remain valid), or empty/omitted for a flood, beast or machine.",
   "coldOpen": "2 sentences in-medias-res Cold Open putting the party in the middle of immediate tension (<= 550 chars combined with initialSituation): ${COLD_OPEN_RULE}.",
-  "initialSituation": "1-2 sentences establishing who set events in motion, why action is urgent now, and the party's stake.",
+  "initialSituation": "1-2 sentences establishing what or who set events in motion, why action is urgent now, and the party's stake.",
   "primaryObjective": "One clear objective with explicit success conditions and the pressure/deadline that makes inaction costly (<= 550 chars).",
-  "hiddenTruth": "GM-only truth beneath the surface crisis that reframes who is behind events.",
+  "hiddenTruth": "GM-only truth beneath the surface crisis that reframes what is really happening (and who, if anyone, is behind it).",
   "midpointTurn": "What flips or escalates irreversibly once the party commits past the opening act.",
   ${ONE_PASS_STRUCTURE_FIELD}
   "keyLocations": [

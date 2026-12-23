@@ -591,7 +591,11 @@ describe("repetition check (#6081)", () => {
 
   it("lists overused words in the task, and says so when there are none", () => {
     expect(consistencyTask(echoing)).toContain('"resonance" (5)');
-    expect(consistencyTask(PARTS)).toContain("No word is overused");
+    const task = consistencyTask(PARTS);
+    expect(task).toContain("No word is overused");
+    expect(task).toContain(
+      "If Stage 1 left villain empty, verify the opposing hazard or rival faction still blocks the objective without inventing a controller.",
+    );
   });
 
   it("keeps a repetition fix only when it uses the overused words less", () => {

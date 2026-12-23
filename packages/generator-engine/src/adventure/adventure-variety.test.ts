@@ -53,11 +53,15 @@ describe("tone", () => {
     );
   });
 
-  it("reaches both routes", () => {
+  it("reaches both routes without assuming opposition is always a person", () => {
     const { prompt, first } = build({ tone: "Whimsical" });
-    const { stakes } = toneEffect("Whimsical")!;
+    const { stakes, opposition } = toneEffect("Whimsical")!;
     expect(first).toContain(stakes);
     expect(prompt.userMessage).toContain(stakes);
+    expect(first).toContain(
+      `If a person or faction opposes the party, they are ${opposition}.`,
+    );
+    expect(first).not.toContain(`The opposition is ${opposition}.`);
   });
 });
 
@@ -161,6 +165,7 @@ describe("names", () => {
     expect(stage2).toContain(prompt.variety!.initials.join(", "));
     expect(stage2).not.toContain("Story angle");
     expect(stage2).not.toContain(prompt.variety!.angle!);
+    expect(stage2).not.toContain("neither names nor rules out");
   });
 
   it("avoid the overused surnames in the prompt, without rejecting them", () => {
@@ -195,5 +200,48 @@ describe("clock examples", () => {
       structure,
     ])
       expect(text).not.toMatch(/\b(?:bells?|tides?|bell-?keeper)\b/i);
+  });
+});
+
+describe("threat cause (#6260)", () => {
+  it("draws direct and hidden deterministically after initials without changing earlier draws", () => {
+    const drawn = Array.from(
+      { length: 40 },
+      (_, i) => draw({}, (i + 1) * 7919).threatCause,
+    );
+    expect(new Set(drawn)).toEqual(new Set(["direct", "hidden"]));
+    expect(draw({}, 7).threatCause).toBe(draw({}, 7).threatCause);
+
+    const sample = draw({ seed: "A well ran red." }, 5);
+    const sameNoCause = draw({ seed: "A well ran red." }, 5);
+    expect(sample.angle).toBe(sameNoCause.angle);
+    expect(sample.clock).toBe(sameNoCause.clock);
+    expect(sample.initials).toEqual(sameNoCause.initials);
+  });
+
+  it("emits user-seed-first threatCause guidance only when threatCause is present", () => {
+    const directBlock = adventureVarietyBlock({
+      initials: ["A", "B", "C", "D", "E"],
+      threatCause: "direct",
+    });
+    expect(directBlock).toContain(
+      "If the user's situation neither names nor rules out a person behind the threat, let the threat itself be the real problem",
+    );
+    expect(directBlock).toContain(
+      "Leave 'villain' and 'villainMotive' empty unless the situation puts a person in charge.",
+    );
+
+    const hiddenBlock = adventureVarietyBlock({
+      initials: ["A", "B", "C", "D", "E"],
+      threatCause: "hidden",
+    });
+    expect(hiddenBlock).toContain(
+      "If the user's situation neither names nor rules out a person behind the threat, a hidden person or faction may be driving or exploiting it — or it may still stand on its own.",
+    );
+
+    const stage2Block = adventureVarietyBlock({
+      initials: ["A", "B", "C", "D", "E"],
+    });
+    expect(stage2Block).not.toContain("neither names nor rules out");
   });
 });

@@ -17,12 +17,7 @@ import {
 import { entryNode, locationNodes } from "./adventure-skeleton-graph";
 import { isPartyName, npcHolderName } from "./adventure-staged-route-hints";
 import { namesBySlot } from "./adventure-structure-slots";
-import type {
-  AdventurePlan,
-  FactionStance,
-  PlanFaction,
-  PlanNpc,
-} from "./adventure-plan";
+import type { AdventurePlan, FactionStance, PlanNpc } from "./adventure-plan";
 
 type Json = Record<string, unknown>;
 
@@ -46,6 +41,11 @@ const ROLE_TEXT: Record<PlanNpc["role"], string> = {
   rival: "the rival's leader",
   informant: "an informant",
 };
+
+const NON_VILLAIN_THREAT =
+  "the threat: the danger or the group reacting to/profiting from it (do not invent a secret controller if Stage 1 left villain empty)";
+const NON_VILLAIN_ANTAGONIST =
+  "the main opposing figure (do not make them a secret controller if Stage 1 left villain empty)";
 
 /**
  * The plan with someone at the place where the objective's target is found,
@@ -270,7 +270,11 @@ const PART_TEXT: Record<NonNullable<PlanNpc["part"]>, string> = {
   persuade: "the person whose decision the objective hangs on, still undecided",
 };
 
-function personLine(plan: AdventurePlan, p: PlanNpc): string {
+function personLine(
+  plan: AdventurePlan,
+  p: PlanNpc,
+  roleText: Record<PlanNpc["role"], string>,
+): string {
   const { skeleton: s } = plan;
   const clue = p.holds ? s.clues.find((c) => c.id === p.holds) : undefined;
   const conclusion = clue
@@ -279,16 +283,13 @@ function personLine(plan: AdventurePlan, p: PlanNpc): string {
   const source = conclusion
     ? `; the source of the clue there that shows ${conclusion.id} ("${conclusion.statement}")`
     : "";
-  const role = p.part ? PART_TEXT[p.part] : ROLE_TEXT[p.role];
+  const role = p.part ? PART_TEXT[p.part] : roleText[p.role];
   const found =
     p.part && p.home === findBeatNode(s)?.id
       ? " (the party finds them here, before the climax, and can bring them along)"
       : "";
   return `- ${p.id}: ${role}, of ${p.faction}, met at place slot ${p.home}${found}${source}`;
 }
-
-const factionLine = (f: PlanFaction) =>
-  `- ${f.id} (${STANCE_TEXT[f.stance]})${f.brief ? `: ${f.brief}` : ""}`;
 
 /** Stage 2 message block: one npcs slot per person, in their factions. */
 /** Names the situation already fixed, by place slot and person slot. */
@@ -355,13 +356,20 @@ function namesLine(names: PlanNames): string {
 export function castPeopleBlock(
   plan: AdventurePlan,
   names: PlanNames = NO_NAMES,
+  hasPersonVillain = true,
 ): string {
+  const [stanceText, roleText] = hasPersonVillain
+    ? [STANCE_TEXT, ROLE_TEXT]
+    : [
+        { ...STANCE_TEXT, threat: NON_VILLAIN_THREAT },
+        { ...ROLE_TEXT, antagonist: NON_VILLAIN_ANTAGONIST },
+      ];
   return `
 PEOPLE (fixed by code; fill them in, do not add anyone). Write exactly one npcs entry for each person below and set its "slot" to the person id. Write no other npcs entry. The factions only say whose side each person is on: never write an npcs entry for one.
 Factions:
-${plan.factions.map(factionLine).join("\n")}
+${plan.factions.map((f) => `- ${f.id} (${stanceText[f.stance]})${f.brief ? `: ${f.brief}` : ""}`).join("\n")}
 People:
-${plan.npcs.map((p) => personLine(plan, p)).join("\n")}
+${plan.npcs.map((p) => personLine(plan, p, roleText)).join("\n")}
 - A person's "agenda" is what they want for themselves within their faction's aim: their own stake in it, and what they would risk or refuse. No two people share an agenda, even in one faction. A source of a clue knows or holds it, and their "secret" or "leverage" is how the party gets it.
 - Leave every "operatesAt" and "opposes" as ""; code fills them in from the places and factions.
 ${namesLine(names)}`;

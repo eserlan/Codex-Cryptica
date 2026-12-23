@@ -435,7 +435,14 @@ async function runCast(
       counts,
       profile,
       prepMode,
-      castStructureBlock(skeleton) + (plan ? castPeopleBlock(plan, names) : ""),
+      castStructureBlock(skeleton) +
+        (plan
+          ? castPeopleBlock(
+              plan,
+              names,
+              asString(contract.villain).trim().length > 0,
+            )
+          : ""),
     ),
     (reply) => {
       const raw = trimmed(reply);
