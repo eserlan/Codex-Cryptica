@@ -1343,4 +1343,157 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       sqlite.close();
     }
   });
+
+  it("recovers Gooseberry Moon cover & flat crater cues end-to-end without leaking proper names: capture -> report -> ArtworkGapReportSchema -> D1 -> admin list", async () => {
+    const { sqlite, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const catalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+
+      const forms = {
+        adventure: {
+          genre: "Classic Fantasy",
+          seed: "",
+          campaignContext: "",
+        },
+      } as never;
+
+      const gooseberryGrouped = {
+        title: "The Dragon Beneath the Gooseberry Moon",
+        summary: "An ancient dragon sleeps beneath Orroth's Tower.",
+        content:
+          "## Overview\nOrroth's Tower overlooks Gooseberry Market and Gooseberry Green near Merrigold Dye-Works. Pella Wren and Hushwing keep watch.",
+        lore: "Only Pella Wren knows the secret.",
+        labels: ["adventure"],
+        status: "draft",
+        coverLocation: "Orroth's Tower",
+        visualCueGroups: {
+          primary: ["Orroth's Tower", "floating-tower", "ruined-tower"],
+          setting: ["Gooseberry Market", "market-square", "village-green"],
+          mood: ["ominous"],
+          time: ["night"],
+        },
+        visualCues: ["floating-tower", "crater"],
+        adventureScenario: {
+          locations: [
+            { name: "Orroth's Tower" },
+            { name: "Gooseberry Market" },
+            { name: "Gooseberry Green" },
+            { name: "Merrigold Dye-Works" },
+          ],
+          npcs: [{ name: "Hushwing" }, { name: "Pella Wren" }],
+        },
+      } as unknown as GeneratorOutput;
+
+      const capture = captureGenerator(
+        "adventure-generator",
+        forms,
+        "Classic Fantasy",
+      )!;
+      const groupedBatch = capture(gooseberryGrouped)!;
+      expect(groupedBatch.subjects).toEqual([
+        {
+          type: "location",
+          cues: ["floating-tower", "ruined-tower"],
+          demographicCues: [],
+          settingCues: ["market-square", "village-green"],
+          moodCues: ["ominous"],
+          timeCues: ["night"],
+        },
+      ]);
+
+      const craterFallbackBatch = capture({
+        ...gooseberryGrouped,
+        visualCueGroups: {
+          primary: ["Orroth's Tower", "pella-wren"],
+          setting: ["Gooseberry Market", "merrigold-dye-works"],
+          mood: ["ominous"],
+          time: ["night"],
+        },
+        visualCues: ["crater", "ominous", "orroth-tower"],
+      } as unknown as GeneratorOutput)!;
+      expect(craterFallbackBatch.subjects).toEqual([
+        {
+          type: "location",
+          cues: ["crater"],
+          demographicCues: [],
+          moodCues: ["ominous"],
+          timeCues: ["night"],
+        },
+      ]);
+
+      const bodies: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => catalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          bodies.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBeLessThan(300);
+          return res;
+        },
+      });
+      await reporter.report({}, groupedBatch, new AbortController().signal);
+      await reporter.report(
+        {},
+        craterFallbackBatch,
+        new AbortController().signal,
+      );
+
+      expect(bodies).toHaveLength(2);
+      for (const body of bodies) {
+        const parsed = ArtworkGapReportSchema.parse(body);
+        expect(parsed.type).toBe("location");
+      }
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=location",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(gapsRes.status).toBe(200);
+      const gapsJson = (await gapsRes.json()) as {
+        items: Array<{
+          requestedCues: string[];
+          settingCues: string[];
+          moodCues: string[];
+          timeCues: string[];
+        }>;
+      };
+      expect(gapsJson.items).toHaveLength(2);
+      expect(gapsJson.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            requestedCues: ["floating-tower", "ruined-tower"],
+            settingCues: ["market-square", "village-green"],
+            moodCues: ["ominous"],
+            timeCues: ["night"],
+          }),
+          expect.objectContaining({
+            requestedCues: ["crater"],
+            settingCues: [],
+            moodCues: ["ominous"],
+            timeCues: ["night"],
+          }),
+        ]),
+      );
+
+      const serialized = JSON.stringify(gapsJson.items).toLowerCase();
+      for (const forbidden of [
+        "orroth",
+        "gooseberry",
+        "merrigold",
+        "hushwing",
+        "pella",
+        "wren",
+      ]) {
+        expect(serialized).not.toContain(forbidden);
+      }
+    } finally {
+      sqlite.close();
+    }
+  });
 });

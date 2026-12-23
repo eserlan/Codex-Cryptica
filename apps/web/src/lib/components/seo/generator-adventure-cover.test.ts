@@ -39,8 +39,8 @@ describe("adventure cover image signal (#6072)", () => {
       expect(batch.subjects).toEqual([
         {
           type: "location",
-          // "moonlit ruined temple" is dropped: "Temple" is in a location name.
-          cues: ["fog-bound-harbour-quays", "dusk"],
+          // "temple" is a generic place cue so "moonlit-ruined-temple" survives even though "Lantern Temple" is a location name.
+          cues: ["fog-bound-harbour-quays", "moonlit-ruined-temple", "dusk"],
           demographicCues: [],
         },
       ]);
@@ -67,8 +67,22 @@ describe("adventure cover image signal (#6072)", () => {
 
   // Counterexample table: each row is a name that must never leave the page.
   it.each([
-    ["title word", { title: "Harbour of Ghosts" }, "harbour"],
-    ["cover location word", { coverLocation: "Moonlit Quays" }, "moonlit"],
+    [
+      "title word",
+      {
+        title: "Vance of Ghosts",
+        visualCues: ["vance-harbour", "stone-pier"],
+      },
+      "vance",
+    ],
+    [
+      "cover location word",
+      {
+        coverLocation: "Saltmere Quays",
+        visualCues: ["quays-pier", "stone-pier"],
+      },
+      "quays",
+    ],
     [
       "location name",
       {
@@ -76,8 +90,9 @@ describe("adventure cover image signal (#6072)", () => {
           locations: [{ name: "Dusk Hollow" }],
           npcs: [],
         },
+        visualCues: ["hollow-pier", "stone-pier"],
       },
-      "dusk",
+      "hollow",
     ],
     [
       "NPC name",
@@ -237,12 +252,12 @@ describe("grouped adventure place cues (#6215)", () => {
       "coverLocation word",
       { coverLocation: "Moonlit Quays" },
       {
-        primary: ["moonlit-pier", "stone-pier"],
+        primary: ["quays-pier", "stone-pier"],
         setting: ["quays", "sea-cave"],
-        mood: ["moonlit"],
+        mood: ["quays-gloom"],
         time: ["dusk"],
       },
-      "moonlit",
+      "quays",
     ],
     [
       "location cast name",
@@ -255,10 +270,10 @@ describe("grouped adventure place cues (#6215)", () => {
       {
         primary: ["hollow", "stone-pier"],
         setting: ["sea-cave"],
-        mood: ["dusk-gloom"],
+        mood: ["hollow-gloom"],
         time: ["dusk"],
       },
-      "dusk",
+      "hollow",
     ],
     [
       "NPC cast name",
@@ -366,7 +381,7 @@ describe("grouped adventure place cues (#6215)", () => {
     });
   });
 
-  it("returns [] when no primary cues survive filtering/scrubbing", () => {
+  it("promotes surviving settingCues or unclaimed flat visualCues when primary cues scrub to empty, and returns [] when none survive", () => {
     expect(
       projectAdventureCoverSubjects(
         stagedOutput({
@@ -377,6 +392,29 @@ describe("grouped adventure place cues (#6215)", () => {
             time: ["dusk"],
           },
           visualCues: ["cliffside"],
+        }),
+        [],
+      ),
+    ).toEqual([
+      {
+        type: "location",
+        cues: ["cliffside"],
+        demographicCues: [],
+        moodCues: ["tense"],
+        timeCues: ["dusk"],
+      },
+    ]);
+
+    expect(
+      projectAdventureCoverSubjects(
+        stagedOutput({
+          visualCueGroups: {
+            primary: ["Saltmere Docks", "Orsa Pell"],
+            setting: ["Drowned Lantern"],
+            mood: ["tense"],
+            time: ["dusk"],
+          },
+          visualCues: ["tense", "dusk"],
         }),
         [],
       ),
@@ -426,8 +464,8 @@ describe("one-shot cover image signal (Option A)", () => {
       oneShotOutput({
         visualCueGroups: {
           primary: [
-            "moonlit-pier",
-            "dusk-arch",
+            "quays-pier",
+            "hollow-arch",
             "stone-lighthouse",
             "cargo-dock",
           ],
@@ -453,8 +491,7 @@ describe("one-shot cover image signal (Option A)", () => {
     });
     const serialized = JSON.stringify(batch.subjects[0]).toLowerCase();
     for (const leaked of [
-      "moonlit",
-      "dusk",
+      "quays",
       "hollow",
       "ash",
       "lantern",
@@ -468,8 +505,8 @@ describe("one-shot cover image signal (Option A)", () => {
     }
   });
 
-  it("omits the location cover subject when no primary cue survives scrubbing while keeping NPC subjects", () => {
-    const output = oneShotOutput({
+  it("promotes settingCues on one-shot cover when primary scrubs to empty, and omits location only when no physical cue survives", () => {
+    const recovered = oneShotOutput({
       visualCueGroups: {
         primary: ["Moonlit Quays", "Dusk Hollow", "Brother Ash", "Lantern"],
         setting: ["sea-cave"],
@@ -478,13 +515,32 @@ describe("one-shot cover image signal (Option A)", () => {
       },
       visualCues: ["sea-cave"],
     });
-    expect(projectAdventureCoverSubjects(output, [])).toEqual([]);
+    expect(projectAdventureCoverSubjects(recovered, [])).toEqual([
+      {
+        type: "location",
+        cues: ["sea-cave"],
+        demographicCues: [],
+        moodCues: ["eerie"],
+        timeCues: ["fog"],
+      },
+    ]);
+
+    const emptyCover = oneShotOutput({
+      visualCueGroups: {
+        primary: ["Moonlit Quays", "Dusk Hollow", "Brother Ash", "Lantern"],
+        setting: ["Dusk Hollow"],
+        mood: ["eerie"],
+        time: ["fog"],
+      },
+      visualCues: ["eerie", "fog"],
+    });
+    expect(projectAdventureCoverSubjects(emptyCover, [])).toEqual([]);
 
     const batch = captureGenerator(
       "one-shot-adventure-generator",
       oneShotForms(),
       "Fantasy",
-    )!(output)!;
+    )!(emptyCover)!;
     expect(batch.subjects).toMatchObject([
       {
         type: "npc",
@@ -492,5 +548,93 @@ describe("one-shot cover image signal (Option A)", () => {
         demographicCues: [],
       },
     ]);
+  });
+
+  it("recovers Gooseberry Moon cover cues and flat crater fallback while scrubbing cast names and O'Brien", () => {
+    const gooseberryOutput = {
+      title: "The Dragon Beneath the Gooseberry Moon",
+      summary:
+        "Orroth's Tower looms above Gooseberry Market and Gooseberry Green.",
+      content:
+        "## Overview\nPella Wren meets Hushwing near Merrigold Dye-Works and Captain O'Brien.",
+      lore: "Only Mira Vale knows.",
+      labels: ["adventure"],
+      status: "draft",
+      coverLocation: "Orroth's Tower",
+      visualCueGroups: {
+        primary: ["Orroth's Tower", "floating-tower", "ruined-tower"],
+        setting: ["Gooseberry Market", "market-square", "village-green"],
+        mood: ["ominous"],
+        time: ["night"],
+      },
+      visualCues: ["floating-tower", "crater"],
+      adventureScenario: {
+        locations: [
+          { name: "Orroth's Tower" },
+          { name: "Gooseberry Market" },
+          { name: "Gooseberry Green" },
+          { name: "Merrigold Dye-Works" },
+        ],
+        npcs: [
+          { name: "Hushwing" },
+          { name: "Pella Wren" },
+          { name: "Mira Vale" },
+          { name: "Captain O'Brien" },
+        ],
+      },
+    } as unknown as GeneratorOutput;
+
+    const batch = captureGenerator("adventure-generator", forms(), "Fantasy")!(
+      gooseberryOutput,
+    )!;
+    expect(batch.subjects).toEqual([
+      {
+        type: "location",
+        cues: ["floating-tower", "ruined-tower"],
+        demographicCues: [],
+        settingCues: ["market-square", "village-green"],
+        moodCues: ["ominous"],
+        timeCues: ["night"],
+      },
+    ]);
+
+    const fallbackCover = projectAdventureCoverSubjects(
+      {
+        ...gooseberryOutput,
+        visualCueGroups: {
+          primary: ["Orroth's Tower", "pella-wren", "obrien-mill"],
+          setting: ["Gooseberry Market", "merrigold-dye-works"],
+          mood: ["ominous"],
+          time: ["night"],
+        },
+        visualCues: ["crater", "ominous", "orroth-tower", "mira-vale"],
+      } as unknown as GeneratorOutput,
+      [],
+    );
+    expect(fallbackCover).toEqual([
+      {
+        type: "location",
+        cues: ["crater"],
+        demographicCues: [],
+        moodCues: ["ominous"],
+        timeCues: ["night"],
+      },
+    ]);
+
+    const serialized = JSON.stringify({ batch, fallbackCover }).toLowerCase();
+    for (const leaked of [
+      "orroth",
+      "gooseberry",
+      "merrigold",
+      "hushwing",
+      "pella",
+      "wren",
+      "mira",
+      "vale",
+      "obrien",
+      "brien",
+    ]) {
+      expect(serialized).not.toContain(leaked);
+    }
   });
 });

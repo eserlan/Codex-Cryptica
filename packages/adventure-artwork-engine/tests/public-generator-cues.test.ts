@@ -250,4 +250,152 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       }),
     ).toEqual(["old-road", "wire-glasses", "innkeeper", "scarred"]);
   });
+
+  it("keeps generic place cues on Gooseberry Moon while scrubbing proper names, possessives, and multi-word blocked phrases", () => {
+    const gooseberryInput = {
+      type: "location" as const,
+      title: "The Dragon Beneath the Gooseberry Moon",
+      blockedNames: [
+        "Orroth's Tower",
+        "Orroth’s Tower",
+        "Gooseberry Market",
+        "Gooseberry Green",
+        "Merrigold Dye-Works",
+        "Hushwing",
+        "Pella Wren",
+      ],
+      generatedText: [
+        "They approached Orroth's Tower above Gooseberry Market and crossed Gooseberry Green before meeting Pella Wren.",
+      ],
+      allowSpaceToKebab: true,
+    };
+
+    expect(
+      sanitizePublicGeneratorCues({
+        ...gooseberryInput,
+        visualCues: [
+          "floating-tower",
+          "ruined-tower",
+          "market-square",
+          "village-green",
+          "crater",
+          "orroth-tower",
+          "orroths-tower",
+          "gooseberry-market",
+          "gooseberry-green",
+          "merrigold-dye-works",
+          "pella-wren",
+          "hushwing-spire",
+          "pella-keep",
+        ],
+      }),
+    ).toEqual([
+      "floating-tower",
+      "ruined-tower",
+      "market-square",
+      "village-green",
+      "crater",
+    ]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        ...gooseberryInput,
+        visualCues: ["tower", "market", "green", "moon", "dragon"],
+      }),
+    ).toEqual(["tower", "market", "green", "moon", "dragon"]);
+  });
+
+  it("handles possessives, curly apostrophes, and internal apostrophes without spurious 1-char blocking", () => {
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        title: "Orroth’s Tower",
+        blockedNames: ["O'Brien", "O’Brien’s Keep"],
+        generatedText: [
+          "Inside Orroth’s Tower, Captain O’Brien inspected the s-curve and o-ring.",
+        ],
+        visualCues: [
+          "floating-tower",
+          "tower",
+          "s-curve",
+          "o-ring",
+          "obrien",
+          "o-brien",
+          "brien",
+          "obrien-mill",
+          "o-brien-mill",
+          "orroth-tower",
+          "orroths-tower",
+        ],
+      }),
+    ).toEqual(["floating-tower", "s-curve", "o-ring"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        blockedNames: ["Green Market", "Market"],
+        visualCues: [
+          "green-market",
+          "market-square",
+          "village-green",
+          "market",
+        ],
+      }),
+    ).toEqual(["market-square", "village-green"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        blockedNames: ["Market"],
+        visualCues: ["market"],
+      }),
+    ).toEqual(["market"]);
+  });
+
+  it("preserves generic cues against capitalised prose nouns while keeping userText and role candidates strict", () => {
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        generatedText: [
+          "At dusk the Tower overlooked the Market and the Green where Pell and Hushwing waited.",
+        ],
+        visualCues: [
+          "floating-tower",
+          "market-square",
+          "village-green",
+          "pell-tower",
+          "hushwing-gate",
+        ],
+      }),
+    ).toEqual(["floating-tower", "market-square", "village-green"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        curatedFields: ["Tower", "Market"],
+        userText: ["a tower in the market"],
+        visualCues: ["tower", "market", "a-frame", "crater"],
+      }),
+    ).toEqual(["tower", "market", "a-frame", "crater"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        userText: ["a tower in the market"],
+        visualCues: ["tower", "floating-tower", "market", "a-frame", "crater"],
+      }),
+    ).toEqual(["a-frame", "crater"]);
+
+    expect(
+      extractRoleCandidateEntries({
+        roles: ["o-ring-smith", "obrien-clerk", "orroth-ward", "s-guard"],
+        blockedNames: ["Orroth's", "O'Brien"],
+        generatedText: ["Captain Orroth’s envoy met O’Brien."],
+        userText: ["a"],
+      }),
+    ).toEqual([
+      { word: "o-ring-smith", source: "role" },
+      { word: "s-guard", source: "role" },
+    ]);
+  });
 });

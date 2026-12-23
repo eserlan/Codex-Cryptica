@@ -9,6 +9,8 @@
  * - `NON_CUE_META_LABELS` so administrative/UI/genre labels never become cues.
  */
 
+import { CREATURE_CUES } from "./creature-lexicon";
+
 export {
   CREATURE_ALIASES,
   CREATURE_ANCHOR_CUES,
@@ -437,6 +439,82 @@ export const KNOWN_ARTWORK_CUES: ReadonlySet<string> = new Set([
   ...DAYPART_CUES,
   ...SEASON_CUES,
   ...MOOD_CUES,
+]);
+
+/**
+ * Generic scenery, architecture, and celestial nouns missing from `SETTING_CUES`
+ * and `CREATURE_CUES` so shared title/place words do not scrub visual cues.
+ */
+export const GENERIC_PLACE_NOUNS: ReadonlySet<string> = new Set([
+  "tower",
+  "towers",
+  "spire",
+  "keep",
+  "bridge",
+  "gate",
+  "gates",
+  "wall",
+  "walls",
+  "hall",
+  "square",
+  "plaza",
+  "green",
+  "court",
+  "courtyard",
+  "yard",
+  "street",
+  "lane",
+  "alley",
+  "arch",
+  "cliff",
+  "mill",
+  "forge",
+  "works",
+  "dye",
+  "shrine",
+  "chapel",
+  "crypt",
+  "vault",
+  "mine",
+  "well",
+  "garden",
+  "grove",
+  "meadow",
+  "moon",
+  "sun",
+  "star",
+  "stars",
+]);
+
+/** Common function words exempt from single-token title/prose name blocking. */
+export const TITLE_STOPWORDS: ReadonlySet<string> = new Set([
+  "the",
+  "a",
+  "an",
+  "of",
+  "in",
+  "on",
+  "at",
+  "to",
+  "for",
+  "and",
+  "or",
+  "by",
+  "from",
+  "with",
+  "beneath",
+  "under",
+  "over",
+  "into",
+  "above",
+  "below",
+]);
+
+/** Generic static cue tokens never treated as proper names at the single-word level. */
+export const SAFE_GENERIC_CUE_TOKENS: ReadonlySet<string> = new Set([
+  ...KNOWN_ARTWORK_CUES,
+  ...CREATURE_CUES,
+  ...GENERIC_PLACE_NOUNS,
 ]);
 
 /** Administrative/UI/genre labels that must never become artwork cues. */
