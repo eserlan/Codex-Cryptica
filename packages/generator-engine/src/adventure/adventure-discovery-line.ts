@@ -16,7 +16,9 @@ function names(v: unknown): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const item of list) {
-    const name = typeof item === "string" ? item.trim() : "";
+    // The clause adds its own full stop, so a name must not bring another.
+    const name =
+      typeof item === "string" ? item.replace(/[\s.]+$/, "").trim() : "";
     if (!name || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
     out.push(name);
