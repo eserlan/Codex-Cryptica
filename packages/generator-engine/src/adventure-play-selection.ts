@@ -1,4 +1,6 @@
 import { type IdGenerator, systemIdGenerator } from "@codex/runtime";
+import { GM_NOTE_LABEL } from "./adventure/adventure-local-renderer";
+import { clampSentenceBoundary } from "./adventure/adventure-scale";
 
 export interface SelectedAdventureForPlay {
   origin: {
@@ -100,6 +102,17 @@ function extractItemsOrLines(body: string | undefined): string[] {
   return extractLines(body, false);
 }
 
+/** Players only get the read-aloud opening; the GM's note after it stays GM-only. */
+function splitSituation(sections: Map<string, string>) {
+  const section = findSection(sections, ["initial situation"]) ?? "";
+  const at = section.indexOf(GM_NOTE_LABEL);
+  if (at < 0) return { initialSituation: section.trim(), gmNote: "" };
+  return {
+    initialSituation: section.slice(0, at).trim(),
+    gmNote: `GM Note: ${section.slice(at + GM_NOTE_LABEL.length).trim()}`,
+  };
+}
+
 export function selectAdventureForPlay(
   draft: {
     title?: string;
@@ -124,7 +137,7 @@ export function selectAdventureForPlay(
   const contentSections = parseMarkdownSections(draft.content);
   const loreSections = parseMarkdownSections(draft.lore);
 
-  const initialSituation = findSection(contentSections, ["initial situation"]);
+  const { initialSituation, gmNote } = splitSituation(contentSections);
   const primaryObjective = findSection(contentSections, [
     "primary objective",
     "objective",
@@ -167,6 +180,7 @@ export function selectAdventureForPlay(
     hiddenTruthSection
       ? `Hidden Truth & Midpoint Turn: ${hiddenTruthSection.trim()}`
       : "",
+    gmNote,
     `Threats: ${threats.trim()}`,
     discoveries ? `Discoveries: ${discoveries.trim()}` : "",
     complications ? `Complications: ${complications.trim()}` : "",
@@ -190,8 +204,8 @@ export function selectAdventureForPlay(
     },
     playerVisible: {
       title: clampText(draft.title),
-      openingSituation: clampText(initialSituation, 600),
-      primaryObjective: clampText(primaryObjective, 600),
+      openingSituation: clampSentenceBoundary(initialSituation, 600),
+      primaryObjective: clampSentenceBoundary(primaryObjective, 600),
       startingLocations,
     },
     gmOnly: {

@@ -25,10 +25,7 @@ import {
   forAdventureGenreTables,
 } from "../public-adventure-constants";
 import { rulesOutDeadline } from "../campaign-context";
-import {
-  clampSentenceBoundary,
-  resolveAdventureScaleProfile,
-} from "./adventure-scale";
+import { resolveAdventureScaleProfile } from "./adventure-scale";
 import type { AdventureScenarioGraph } from "./adventure-scenario-graph";
 import {
   LOCAL_AGENDAS,
@@ -228,23 +225,14 @@ export function buildLocalAdventurePlan(
     };
   });
 
-  // 3. Situation & Cold Open (<= 550 chars)
+  // 3. Situation & Cold Open
   const seedText = options.seed?.trim();
   const coldOpen = seedText
-    ? clampSentenceBoundary(
-        `${seedText.replace(/[.!?]+$/, "")}. ${objectiveType} as ${incitingActor} forces an immediate flashpoint at ${locationNames[0]}.`,
-        550,
-      )
-    : clampSentenceBoundary(
-        `Trouble erupts at ${locationNames[0]} as ${incitingActor} sets events in motion. ${objectiveType}${noDeadline ? ` at ${crucibleName}` : ` before ${crucibleName} locks down`}.`,
-        550,
-      );
-  const primaryObjective = clampSentenceBoundary(
-    secondaryPressure
-      ? `${objectiveType} at ${crucibleName} — driven by ${primaryPressure} and complicated by ${secondaryPressure}.`
-      : `${objectiveType} at ${crucibleName} — driven by ${primaryPressure}.`,
-    550,
-  );
+    ? `${seedText.replace(/[.!?]+$/, "")}. ${objectiveType} as ${incitingActor} forces an immediate flashpoint at ${locationNames[0]}.`
+    : `Trouble erupts at ${locationNames[0]} as ${incitingActor} sets events in motion. ${objectiveType}${noDeadline ? ` at ${crucibleName}` : ` before ${crucibleName} locks down`}.`;
+  const primaryObjective = secondaryPressure
+    ? `${objectiveType} at ${crucibleName} — driven by ${primaryPressure} and complicated by ${secondaryPressure}.`
+    : `${objectiveType} at ${crucibleName} — driven by ${primaryPressure}.`;
   const hiddenTruth = `${npcNames[0]} and ${incitingActor} share complicity in the crisis at ${crucibleName}; the stated threat masks a deeper bid for control.`;
   const midpointTurn = `Once the party breaches ${locationNames[Math.min(1, locCount - 1)]}, ${npcNames[1 % npcCount]} makes an irreversible move that turns ${crucibleName} into a multi-sided standoff.`;
 

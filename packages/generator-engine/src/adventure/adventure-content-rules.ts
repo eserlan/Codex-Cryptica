@@ -29,12 +29,17 @@ export const HOOK_COLD_OPEN_RULE =
 export const TRAVEL_COST_RULE =
   "Travel costs: moving between key locations costs something (time, risk or a resource) that the pressure or clock can use. Make at least one threat or complication charge for a journey between two named locations";
 
+/** A rival's threat must not take over the crime the hidden truth explains. */
+export const CULPRIT_RULE =
+  "One culprit: every threat, clue, beat and outcome credits a crime or attack to whoever the hidden truth says is behind it. A rival group acts on its own aims with its own deeds; it never carries out that crime unless the hidden truth says it does";
+
 export const STAGE3_CONTENT_RULES = [
   CORE_DILEMMA_RULE,
   MIDPOINT_CLUE_RULE,
   NO_REPEAT_RULE,
   HOOK_COLD_OPEN_RULE,
   TRAVEL_COST_RULE,
+  CULPRIT_RULE,
 ] as const;
 
 /** The same rules as a numbered block for the one-pass system instruction. */

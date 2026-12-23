@@ -116,7 +116,7 @@ export interface ConsistencyRevision {
 export interface ConsistencyReview {
   /** Checks the model reported as failing. */
   flagged: ConsistencyCheckId[];
-  /** Revisions that passed validation, in reply order. */
+  /** Revisions that passed validation, contradictions before wording. */
   revisions: ConsistencyRevision[];
   /** Why each rejected revision was dropped. */
   dropped: string[];
@@ -169,6 +169,21 @@ function parseListSlot(
     return { part: "cast", list, index, field };
   }
   return null;
+}
+
+/**
+ * One spelling per field. The model reads the adventure as nested JSON, so it
+ * also writes "consequences.threats[0].text" for "threats[0]".
+ */
+function canonicalTarget(target: string): string {
+  const path = target.replace(/^(?:situation|cast|consequences)\./, "");
+  const item = path.match(/^([a-zA-Z]+)\[\d+\]/);
+  const field = item && `.${defaultConsequenceField(item[1]!)}`;
+  return field &&
+    (CONSEQUENCE_TARGETS as readonly string[]).includes(item[1]!) &&
+    path.endsWith(field)
+    ? path.slice(0, -field.length)
+    : path;
 }
 
 function parseTarget(target: string): Slot | null {
@@ -233,8 +248,12 @@ export function isConsistencyReviewReply(reply: Json): boolean {
   );
 }
 
+/** Checks about wording; their fixes give way to fixes for contradictions. */
+const WORDING_CHECKS: readonly string[] = ["repetition", "redundancy"];
+
 /**
- * Validate the model's reply. Revisions are kept only when they fix a failed
+ * Validate the model's reply. Contradictions are read before wording, so the
+ * revision limit never drops one for a style fix. Revisions are kept only when they fix a failed
  * check, target an existing text field once, stay within the length limit
  * and introduce no new proper nouns.
  */
@@ -251,13 +270,17 @@ export function readConsistencyReview(
   const dropped: string[] = [];
   const overused = overusedTerms(parts).map((t) => t.term);
 
-  for (const raw of asArray(reply.revisions)) {
-    const r = asRecord(raw);
-    const revision: ConsistencyRevision = {
+  const isWording = (r: ConsistencyRevision) =>
+    Number(WORDING_CHECKS.includes(r.fixes));
+  const proposed = asArray(reply.revisions)
+    .map(asRecord)
+    .map((r): ConsistencyRevision => ({
       fixes: text(r.fixes) as ConsistencyCheckId,
-      target: text(r.target),
+      target: canonicalTarget(text(r.target)),
       text: text(r.text),
-    };
+    }))
+    .sort((a, b) => isWording(a) - isWording(b));
+  for (const revision of proposed) {
     const why = rejection(revision, {
       parts,
       overused,
@@ -391,7 +414,7 @@ ${NO_TRAVEL_TIMES_RULE}.
 4. timeline: Can the primary objective plausibly be achieved within its deadline or pressure? Does every clock give a count or duration the GM can track, rather than "each stage" or "soon"?
 5. agency: Do the discoveries, leverage and dilemmas give the players enough information to make the crucial choices and to find more than one solution?
 6. repetition: ${repetition}
-7. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations; the setup's own history disagrees with itself (a ship both missing and already docked); the climax is set at a place where the primary objective cannot be achieved, because the device, person or console it needs is somewhere else; the midpoint reveal is something a faction, person or earlier beat already knows or has shown, when the turn should be that someone acting on it (a faction may already know the secret; then the midpoint is the party learning it, or that faction moving, not the secret being new); a beat calls something "first" (the first eruption, the first attack) that the cold open or an earlier beat already shows; someone reacts to what the party learned in private, with no way to know it; the clock goes by two names, or one word names both the clock and something else; a person's pronouns change between sections.${firstClaimHint(parts.situation, parts.consequences)}
+7. continuity: Do any two sections contradict each other? For example: a person is already exposed in one place but chooses whether to reveal themselves in another; two sections disagree about who did something or who hired the party; a threat gives a crime or attack to someone other than the one hiddenTruth says is behind it (check every threat against hiddenTruth); the hooks contradict the cold open; a beat or outcome mentions a place that is not one of the key locations; the setup's own history disagrees with itself (a ship both missing and already docked); the climax is set at a place where the primary objective cannot be achieved, because the device, person or console it needs is somewhere else; the midpoint reveal is something a faction, person or earlier beat already knows or has shown, when the turn should be that someone acting on it (a faction may already know the secret; then the midpoint is the party learning it, or that faction moving, not the secret being new); a beat calls something "first" (the first eruption, the first attack) that the cold open or an earlier beat already shows; someone reacts to what the party learned in private, with no way to know it; the clock goes by two names, or one word names both the clock and something else; a person's pronouns change between sections.${firstClaimHint(parts.situation, parts.consequences)}
 8. redundancy: Is the same fact stated in three or more sections? Each fact should have one home, with other sections referring to it briefly instead of restating it. In particular the hidden truth is stated in full once, in hiddenTruth; the GM note, faction secrets, clues and NPC entries only point to it ("the forged prophecy") without retelling it. Likewise each dilemma is stated in full once, where it is set; the midpoint, beats, discoveries, complications and climax only name it.${repeatedFacts} A redundancy fix must make the field shorter: cut the restated fact or replace it with a short reference.
 
 Only revise material with an identifiable contradiction. Do not rewrite sections that work, do not add new places, people, objects or history, and do not rename or alter graph links (connectsTo, gatedBy, operatesAt, opposes, foundAt, opens, involves, location). Each revision replaces the whole text of one field and must fix a check you marked as failing.
