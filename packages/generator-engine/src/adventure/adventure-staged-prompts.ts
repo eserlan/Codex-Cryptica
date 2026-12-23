@@ -143,7 +143,7 @@ ${assetGuidance}`,
   "midpointTurn": "The irreversible escalation or reversal at the midpoint.",
   "keyPeople": [{ "name": "", "part": "protect | persuade" }],
   "assets": [
-    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty", "holderKind": "person | group | thing" }
+    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now, never a person", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty", "holderKind": "person | group | thing" }
   ]
 }`,
   );
