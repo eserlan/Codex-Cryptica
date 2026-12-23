@@ -1237,7 +1237,6 @@ function collectResponseProblems(
   rawNpcs: unknown[],
   options: AdventureGeneratorOptions,
   fixedNames: readonly string[],
-  maxNpcs: number,
 ): string[] {
   const omitted = REQUIRED_PARSED_FIELDS.filter((k) =>
     PARSED_LIST_FIELDS.has(k)
@@ -1249,7 +1248,7 @@ function collectResponseProblems(
       ? [`missing required fields: ${omitted.join(", ")}`]
       : []),
     ...collectNameProblems(title, rawLocations, rawNpcs, options, fixedNames),
-    ...similarCastNameProblems(castNameEntries(rawNpcs.slice(0, maxNpcs)), {
+    ...similarCastNameProblems(castNameEntries(rawNpcs), {
       userText: userSuppliedText(options),
     }),
     ...collectPartyNpcProblems(parsed.npcs),
@@ -1566,7 +1565,10 @@ function parseAdventureResponseCore(
   );
   const [cappedLocations, rawNpcs] = capCastDilemmas(
     Array.isArray(parsed.keyLocations) ? parsed.keyLocations : [],
-    dropPartyNpcs(Array.isArray(parsed.npcs) ? parsed.npcs : []),
+    dropPartyNpcs(Array.isArray(parsed.npcs) ? parsed.npcs : []).slice(
+      0,
+      profile.npcs.max,
+    ),
   );
   // One-pass structure (#6099): the skeleton's links win; gaps are retry notes.
   const fixed = skeleton
@@ -1581,7 +1583,6 @@ function parseAdventureResponseCore(
       rawNpcs,
       options,
       fixedNames,
-      profile.npcs.max,
     ),
     ...structureProblems,
     ...(fixed?.problems ?? []),

@@ -6,6 +6,7 @@ import {
   CAST_NAME_VOWEL_PREFIX_MIN,
   MAX_SIMILAR_NAME_CAST,
   MAX_SIMILAR_NAME_WARNINGS,
+  castNameEntries,
   findSimilarCastNamePairs,
   similarCastNameProblems,
 } from "./adventure-cast-names";
@@ -271,6 +272,49 @@ describe("adventure-cast-names", () => {
         return `${given} ${surname}`;
       });
       expect(similarCastNameProblems(distinct)).toEqual([]);
+    });
+
+    it("extracts bare strings, array names, and faction metadata in castNameEntries", () => {
+      expect(
+        castNameEntries([
+          "  Tomas Zuniga  ",
+          "   ",
+          { name: ["Tomasca", " ", "Vela"], role: "Harbor clerk" },
+          { name: "Mill Watch", type: "faction" },
+          { name: "Venn's Riders", isFaction: true },
+          null,
+          42,
+        ]),
+      ).toEqual([
+        { name: "Tomas Zuniga" },
+        {
+          name: "Tomasca Vela",
+          role: "Harbor clerk",
+          kind: "",
+          type: "",
+          slot: "",
+        },
+        {
+          name: "Mill Watch",
+          role: "",
+          kind: "",
+          type: "faction",
+          slot: "",
+        },
+        {
+          name: "Venn's Riders",
+          role: "",
+          kind: "",
+          type: "",
+          slot: "",
+          isFaction: true,
+        },
+      ]);
+      expect(
+        similarCastNameProblems(
+          castNameEntries(["Tomas Zuniga", "Tomasca Vela"]),
+        ),
+      ).toHaveLength(1);
     });
 
     it("handles empty, single, and malformed inputs without throwing", () => {

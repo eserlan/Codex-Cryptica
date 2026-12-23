@@ -1742,5 +1742,62 @@ describe("distinct cast names (#6273)", () => {
     expect(
       oversized.problems.filter((p) => p.startsWith("cast names ")).length,
     ).toBeLessThanOrEqual(6);
+    expect(oversized.output.content).toContain("Tomas N4");
+    expect(oversized.output.content).not.toContain("Tomas N5");
+
+    const bareStrings = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...base,
+        npcs: ["Tomas Zuniga", "Tomasca Vela"],
+      }),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      bareStrings.problems.some((p) =>
+        p.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const mixedAndArrayName = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...base,
+        npcs: [
+          { name: ["Tomas", "Zuniga"], role: "Harbor clerk", goal: "Survive" },
+          "Tomasca Vela",
+        ],
+      }),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      mixedAndArrayName.problems.some((p) =>
+        p.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const collidingPastCap = parseAdventureResponseDetailed(
+      withNpcs([
+        "Oren Pell",
+        "Mira Tallow",
+        "Sera Rook",
+        "Bram Hale",
+        "Dara Flint",
+        "Tomas Zuniga",
+        "Tomasca Vela",
+      ]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(collidingPastCap.output.content).not.toContain("Tomas Zuniga");
+    expect(collidingPastCap.output.content).not.toContain("Tomasca Vela");
+    expect(collidingPastCap.output.lore ?? "").not.toContain("Tomas Zuniga");
+    expect(collidingPastCap.output.lore ?? "").not.toContain("Tomasca Vela");
+    expect(
+      collidingPastCap.problems.some((p) => p.startsWith("cast names ")),
+    ).toBe(false);
   });
 });

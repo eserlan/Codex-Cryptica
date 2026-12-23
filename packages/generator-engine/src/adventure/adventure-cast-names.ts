@@ -188,7 +188,7 @@ function isKnownFactionEntry(entry: CastNameEntry): boolean {
   );
 }
 
-/** Extract cast-name inputs from raw NPC records so callers classify known factions. */
+/** Extract cast-name inputs from raw NPC entries, including bare strings and array names. */
 export function castNameEntries(
   rawEntries: readonly unknown[],
 ): CastNameEntry[] {
@@ -197,6 +197,9 @@ export function castNameEntries(
   const readName = (val: unknown): string => {
     const direct = readStr(val);
     if (direct) return direct;
+    if (Array.isArray(val)) {
+      return val.map(readStr).filter(Boolean).join(" ");
+    }
     if (val && typeof val === "object") {
       const obj = val as Record<string, unknown>;
       return readStr(obj.title) || readStr(obj.text);
@@ -204,6 +207,10 @@ export function castNameEntries(
     return "";
   };
   return rawEntries.flatMap((entry) => {
+    if (typeof entry === "string") {
+      const name = entry.trim();
+      return name ? [{ name }] : [];
+    }
     if (!entry || typeof entry !== "object") return [];
     const rec = entry as Record<string, unknown>;
     const name = readName(rec.name);
