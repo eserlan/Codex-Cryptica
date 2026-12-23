@@ -107,6 +107,7 @@ Rules:
 - ${ROUTES_RULE}
 - ${THEORIES_RULE} Only for an investigation or mystery; otherwise leave "theories" out.
 - ${PACING_RULE}
+- Cover Visual Cues: pick the single defining scene location as "coverLocation" (exact scene "location" string) and describe it in "coverVisualCues" using 1–2 word lowercase kebab-case cues (no poetic phrases, sentences, or non-visual plot/status words like hidden, secret, forbidden, or cursed) and never name a person or place; keep primary, setting, and time cues to strictly visible physical traits (place type, terrain, architecture, light, weather) while using mood for atmosphere or tone.
 
 Return JSON shaped like:
 {
@@ -117,7 +118,9 @@ Return JSON shaped like:
   "clock": { "name": "", "advances": "", "schedule": ["scene-end-after-opening", "finale-start"], "startsAt": 1, "pushes": "", "ticks": [{ "trigger": "", "effect": "" }], "slow": "", "deadline": "", "counts": "" },
 ${resolved.emphasis === "Survival" ? `  "resources": [{ "id": "light", "name": "", "start": 5, "unit": "", "spends": [{ "sceneId": "scene-1", "what": "", "amount": 1 }], "whenEmpty": "" }],\n` : ""}  "threads": [{ "about": "npc-3", "kind": "rescue", "setup": "", "payoff": "", "sceneIds": ["scene-3"] }],
   "theories": [{ "id": "theory-1", "name": "", "summary": "", "isTrue": false, "obvious": true }],
-  "runningLate": ["steps to finish on time, most painless first"]
+  "runningLate": ["steps to finish on time, most painless first"],
+  "coverLocation": "Exact scene location name that best defines this one-shot's cover",
+  "coverVisualCues": { "primary": ["1–2 short, reusable 1–2 word lowercase kebab-case cues for the kind of place (e.g. tavern, lighthouse, stone-bridge, mountain-pass; no synonym stacking and no one-off poetic phrases)"], "setting": ["strictly visible environment, terrain, or architectural traits when relevant (e.g. interior, exterior, underground, cramped, industrial, cliffside, harbour, forest, ruin; avoid non-visual plot/status words like hidden, secret, forbidden, cursed)"], "mood": ["atmosphere or tone cues when relevant (e.g. ominous, quiet, tense, eerie)"], "time": ["canonical single-token time, lighting, or weather cues when relevant (e.g. night, dusk, candlelit, lanternlit, rain, fog, overcast) — omit empty categories, hyphenate two-word cues, must agree with the scene, no names"] }
 }
 ${JSON_ONLY}`);
 }

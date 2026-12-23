@@ -48,6 +48,8 @@ import {
   type StagedStepId,
   type StagedStepStatus,
 } from "./staged-progress";
+import { oneShotCoverFields } from "./one-shot-cover";
+import type { VisualCueGroups } from "./visual-cues-field";
 import { askJson, askModel, throwIfAborted } from "./staged-runtime";
 
 /** The page's step list; the one-shot names predate the shared types. */
@@ -70,6 +72,9 @@ export interface OneShotStagedResult {
   fallbackParts: string[];
   /** The final review didn't finish or couldn't be read. */
   reviewSkipped: boolean;
+  coverLocation?: string;
+  visualCues?: string[];
+  visualCueGroups?: VisualCueGroups;
 }
 
 type Json = Record<string, unknown>;
@@ -481,5 +486,6 @@ export async function runOneShotStages(
     resolved,
     fallbackParts: parts,
     reviewSkipped: reviewed.skipped,
+    ...oneShotCoverFields(structure, reviewed.adventure),
   };
 }
