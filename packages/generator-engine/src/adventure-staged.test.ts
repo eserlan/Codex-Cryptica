@@ -4584,4 +4584,59 @@ describe("midpoint turn and beat routes match the map and clock (#6301)", () => 
       "draws Sera Rook out to seize the causeway",
     );
   });
+
+  it("soft-retries gated slower detours in Stage 3 and forwards unfixed mismatches in Stage 4 routeClaimHint", async () => {
+    const gatedDetourSkeleton: Json = {
+      ...SKELETON,
+      clock: { unit: "hours", length: 6, moves: "time" },
+      links: [
+        { from: "n1", to: "n2", cost: 2 },
+        { from: "n2", to: "n3", cost: 3, gatedBy: "c2" },
+        { from: "n1", to: "n3", cost: 1 },
+      ],
+    };
+    const detourBeat: Json = {
+      ...CONSEQUENCES,
+      escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) =>
+        i === 0
+          ? {
+              ...b,
+              trigger:
+                "A smuggler opens a passage from Lantern Toll-House to Ferry Causeway.",
+            }
+          : b,
+      ),
+    };
+    const detourDiscovery: Json = {
+      ...CONSEQUENCES,
+      discoveries: (CONSEQUENCES.discoveries as Json[]).map((d, i) =>
+        i === 0
+          ? {
+              ...d,
+              text: "An old map reveals a shortcut from Lantern Toll-House to Ferry Causeway.",
+            }
+          : d,
+      ),
+    };
+
+    const { sent, stats } = await run(
+      fakeModel({
+        0: [gatedDetourSkeleton],
+        3: [detourBeat, detourDiscovery],
+      }),
+    );
+
+    const stage3Attempts = sent.filter((s) => s.stage === 3);
+    expect(stage3Attempts).toHaveLength(2);
+    const retryFeedback = stage3Attempts[1]!.message
+      .split("Return ONLY a JSON object")[1]!
+      .split("Previous answer:")[0]!;
+    expect(retryFeedback).toContain("escalationBeats[0].trigger");
+    expect(retryFeedback).toContain("already open unopposed route");
+
+    const stage4 = lastOf(sent, 4).message;
+    expect(stage4).toContain("discoveries[0].text");
+    expect(stage4).toContain("already open unopposed route");
+    expect(stats?.repairedStages).toContain("consequences");
+  });
 });

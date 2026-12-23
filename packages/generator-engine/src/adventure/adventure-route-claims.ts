@@ -186,7 +186,7 @@ function addClauseClaims(
       fromName: from.name,
       toName: to.name,
       direct: prev ? prev.direct || direct : direct,
-      worthTaking: meta.isMidpoint,
+      worthTaking: true,
       sentence,
     });
   }

@@ -361,8 +361,8 @@ describe("route-claim extraction, hints, and Stage 3 checks (#6301)", () => {
       names,
     );
     expect(claims.map((c) => [c.field, c.direct, c.worthTaking])).toEqual([
-      ["escalationBeats[0].trigger", false, false],
-      ["discoveries[0].text", false, false],
+      ["escalationBeats[0].trigger", false, true],
+      ["discoveries[0].text", false, true],
     ]);
   });
 
@@ -430,5 +430,69 @@ describe("route-claim extraction, hints, and Stage 3 checks (#6301)", () => {
     );
     expect(routeAndClockBlock("A -> B", "")).toBe("- Routes: A -> B\n");
     expect(routeAndClockBlock("", "")).toBe("");
+  });
+
+  it("flags gated slower detours in escalation beats and discoveries for Stage 3 and Stage 4", () => {
+    const detourSkeleton = baseSkeleton({
+      nodes: [
+        loc("n1", "entry", 1),
+        loc("n2", "waypoint"),
+        loc("n3", "objective", 3),
+      ],
+      links: [
+        { from: "n1", to: "n2", cost: 2 },
+        { from: "n2", to: "n3", cost: 3, gatedBy: "c1" },
+        { from: "n1", to: "n3", cost: 1 },
+      ],
+      climax: { at: "n3", objectiveNeeds: "the seal" },
+      clock: { unit: "stages", length: 6 },
+    });
+    const detourNames = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const parts = {
+      situation: { midpointTurn: "Bells toll across the river." },
+      consequences: {
+        escalationBeats: [
+          {
+            trigger:
+              "A smuggler opens a passage from Lantern Toll-House to Ferry Causeway.",
+            consequence: "Watchmen seal the floodgate.",
+          },
+        ],
+        discoveries: [
+          {
+            text: "An old map reveals a shortcut from Lantern Toll-House to Ferry Causeway.",
+          },
+        ],
+      },
+    };
+
+    const mismatches = findRouteClaimMismatches(
+      parts,
+      detourSkeleton,
+      detourNames,
+    );
+    expect(mismatches).toHaveLength(2);
+    expect(mismatches.map((m) => [m.field, m.issues])).toEqual([
+      ["escalationBeats[0].trigger", ["slower-than-unopposed"]],
+      ["discoveries[0].text", ["slower-than-unopposed"]],
+    ]);
+
+    const stage3 = stage3RouteClaimProblems(
+      parts.consequences,
+      detourSkeleton,
+      detourNames,
+    );
+    expect(stage3).toHaveLength(2);
+    expect(stage3[0]).toContain("escalationBeats[0].trigger");
+    expect(stage3[1]).toContain("discoveries[0].text");
+
+    const hint = routeClaimHint(parts, detourSkeleton, detourNames);
+    expect(hint).toContain("escalationBeats[0].trigger");
+    expect(hint).toContain("discoveries[0].text");
+    expect(hint).toContain("already open unopposed route");
   });
 });
