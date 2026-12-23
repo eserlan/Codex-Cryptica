@@ -25,6 +25,7 @@ import {
   genreHint,
   resourceRuleFor,
   SCENE_WHEREABOUTS_RULE,
+  SURNAME_RULE,
   THREAD_DATA_RULE,
   TURN_RULE,
   VILLAIN_RULE,
@@ -67,6 +68,7 @@ export function corePrompt(
 ${describeOneShotOptions(resolved)}
 
 Decide the premise, the hidden truth, what set it off now, the stakes, the antagonist driving the threat and the patron who brings the party in. Answer 3–5 questions players will obviously ask (why now, why us, why doesn't the patron handle it, why would the antagonist do this). If the truth involves a count (three rings, seven seals), it is the same count the whole adventure uses.
+${SURNAME_RULE}
 ${genrePlay(resolved)}
 ${ENVIRONMENT_RULE}
 ${STYLE}
@@ -96,7 +98,7 @@ ${describeOneShotOptions(resolved)}
 Rules:
 - Exactly ${count} scenes, ids "scene-1".."scene-${count}". The first has kind "opening", the last "climax", the rest "middle". "next" lists the scene ids each leads to.
 - Scene "minutes" are multiples of 5 and, with a ${buffer}-minute buffer, add up to ${resolved.durationMinutes}. The climax gets the largest share. Optional scenes take at most a fifth of the time.
-- The patron is "npc-1" and the antagonist "npc-2"; add 1–3 supporting NPCs as "npc-3" onwards (name and role only). The antagonist appears in the climax. NPCs met in the opening return or pay off later.
+- The patron is "npc-1" and the antagonist "npc-2"; add 1–3 supporting NPCs as "npc-3" onwards (name and role only). The antagonist appears in the climax. NPCs met in the opening return or pay off later. ${SURNAME_RULE}
 - Exactly 3 vital clues, each with a short "label" and the actual fact as "text", discoverable in at least two scenes, one of them an essential scene before the climax.
 - ${VILLAIN_RULE}
 - ${TURN_RULE}

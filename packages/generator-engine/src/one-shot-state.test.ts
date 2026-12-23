@@ -80,12 +80,60 @@ describe("clock schedule as data", () => {
       startsAt: 3,
     };
     const sim = simulateClock(a)!;
-    expect(sim.steps.slice(0, 2)).toEqual([
+    expect(sim.steps.slice(0, 3)).toEqual([
+      "already ticked when play begins",
       "already ticked when play begins",
       "already ticked when play begins",
     ]);
     expect(sim.inFinale).toBe(1);
     expect(scheduleSentence(a.clock)).toContain("starts on tick 3");
+  });
+
+  it("takes a clock starting on tick 2 to tick 6 in four scene ends, and warns at both limits (#6300)", () => {
+    const a = local({ durationHours: 4 });
+    const [opening, middle] = a.scenes;
+    a.scenes = [
+      opening,
+      ...["a", "b", "c"].map((id) => ({ ...middle, id, essential: true })),
+      a.scenes.at(-1)!,
+    ];
+    const warnings = (ticks: number, prose: boolean) => {
+      a.clock = {
+        ...a.clock!,
+        schedule: prose ? undefined : ["scene-end"],
+        startsAt: prose ? undefined : 2,
+        advances:
+          "It starts on tick 2 and advances at the end of each essential scene.",
+        ticks: Array.from({ length: ticks }, (_, i) => ({
+          trigger: `Tick ${i + 1}`,
+          effect: "Worse.",
+        })),
+      };
+      expect(simulateClock(a)!.beforeFinale).toBe(6);
+      return messages(a).filter((m) => /last tick|pressure/.test(m));
+    };
+    for (const prose of [false, true]) {
+      expect(warnings(6, prose)).toEqual([
+        expect.stringContaining("reaches its last tick"),
+      ]);
+      expect(warnings(7, prose)).toEqual([]);
+      expect(warnings(8, prose)).toEqual([]);
+      expect(warnings(9, prose)).toEqual([
+        expect.stringContaining("the pressure never builds"),
+      ]);
+    }
+  });
+
+  it("does not count a start on the first tick, where every clock starts", () => {
+    const a = local({ durationHours: 4 });
+    const count = (advances: string) =>
+      simulateClock({
+        ...a,
+        clock: { ...a.clock!, schedule: undefined, advances },
+      })!.beforeFinale;
+    expect(
+      count("It starts on tick 1. It advances at the end of each scene."),
+    ).toBe(count("It advances at the end of each scene."));
   });
 
   it("reads schedule, start tick and pushes from an AI reply, ignoring unknown moments", () => {
@@ -227,14 +275,91 @@ describe("who is where", () => {
     expect(checkPresence(listed({ where: "Emergency clinic" }))).toMatchObject([
       { id, message: expect.stringContaining("is listed at Emergency clinic") },
     ]);
+    // From "The Bell Without a Sound" (#6299): the "how" says he is not there.
+    expect(
+      checkPresence(
+        listed({
+          where: "infirmary",
+          how: "Aric stays in the infirmary; Yselle’s threat concerns his forbidden magic, not his presence in the chamber",
+        }),
+      ),
+    ).toHaveLength(1);
+    expect(
+      checkPresence(
+        listed({ where: "Lantern room", how: "Mara returned there earlier." }),
+      ),
+    ).toHaveLength(1);
     for (const fine of [
       { where: "Emergency clinic", how: "She answers by radio." },
+      { where: "Emergency clinic", how: "She comes down once called for." },
       { where: "the crypt stairs" },
       { where: "With the party" },
       { where: undefined },
     ]) {
       expect(checkPresence(listed(fine))).toEqual([]);
     }
+  });
+
+  it('flags an object somewhere new whose "how" never moves it (#6299)', () => {
+    const moved = (from: string, to: string, how: string) => {
+      const a = local({ durationHours: 4 });
+      const at = (where: string, why?: string) => [
+        {
+          who: "ancient bell",
+          kind: "object",
+          state: "here",
+          where,
+          how: why,
+        } as const,
+      ];
+      a.scenes.forEach((s) => (s.whereabouts = s.exit = undefined));
+      a.scenes[0].whereabouts = at(from);
+      a.scenes[1].whereabouts = at(to, how);
+      return messages(a).filter((m) => m.includes("ancient bell"));
+    };
+    const chamber = "buried chamber beneath the tower";
+    expect(
+      moved(
+        "bell tower",
+        chamber,
+        "Its shadow holds the ancient passage open between the chamber and the tower",
+      ),
+    ).toEqual([expect.stringContaining("moves from bell tower to buried")]);
+    for (const [from, to, how] of [
+      ["bell tower", chamber, "The guardian lowered it through the shadow."],
+      ["bell tower", "bell tower, upper floor", "It hangs still."],
+      ["bell tower", "With the party", "They keep it wrapped."],
+      ["Maelin’s belt", "the gatehouse", "He has it ready."],
+      [
+        "bell tower",
+        "the store if it was saved, otherwise the yard",
+        "See scene 1.",
+      ],
+    ]) {
+      expect(moved(from, to, how)).toEqual([]);
+    }
+  });
+
+  it("has the review compare the hidden truth with where people are", () => {
+    const { userMessage } = buildOneShotRepairPrompt(local(), []);
+    expect(userMessage).toContain(
+      'compare it with the hidden truth in "secret": anyone it says is imprisoned',
+    );
+  });
+
+  it("prints full-sentence approaches one per line, without doubled stops (#6300)", () => {
+    const a = local();
+    a.scenes[0].approaches = [
+      "Ask the prior. He is tired.",
+      "Search the tower.",
+    ];
+    a.scenes[1].approaches = ["bribe the guard", "climb the wall"];
+    const text = renderOneShotMarkdown(a);
+    expect(text).toContain(
+      "**Approaches**\n- Ask the prior. He is tired.\n- Search the tower.",
+    );
+    expect(text).toContain("**Approaches:** bribe the guard; climb the wall.");
+    expect(text).not.toMatch(/\.;|\.\.(?!\.)/);
   });
 
   it("shows where everyone is on the GM sheet", () => {
@@ -364,6 +489,15 @@ describe("theories and clues", () => {
     expect(local({ emphasis: "Action" }).theories).toBeUndefined();
   });
 
+  it("wants a clue that points to the obvious theory, not only against it (#6300)", () => {
+    const a = mystery();
+    const unsupported = () =>
+      messages(a).filter((m) => /No clue points to the obvious/.test(m));
+    expect(unsupported()).toEqual([]);
+    a.clues.forEach((c) => (c.supports = ["theory-2"]));
+    expect(unsupported()).toHaveLength(1);
+  });
+
   it("asks an investigation for theories", () => {
     const a = mystery();
     a.theories = undefined;
@@ -378,6 +512,7 @@ describe("theories and clues", () => {
     const a = mystery();
     a.clues.forEach((c) => (c.contradicts = undefined));
     a.clues.slice(1).forEach((c) => (c.supports = undefined));
+    a.clues[0].supports = ["theory-2"];
     const found = messages(a);
     expect(found).toContainEqual(
       expect.stringMatching(
@@ -430,7 +565,7 @@ describe("theories and clues", () => {
     const sheet = renderGmSheet(mystery());
     expect(sheet).toContain("## Theories");
     expect(sheet).toMatch(/A simple misfortune\*\* \(false, obvious\)/);
-    expect(sheet).toContain("Ruled out by: Who is behind it");
+    expect(sheet).toContain("Ruled out by: What really happened");
   });
 });
 

@@ -47,7 +47,7 @@ export const PACING_RULE =
  * count and compare them. The text around them is still the model's to write.
  */
 export const CLOCK_DATA_RULE =
-  '"schedule" lists, in order, the moments the clock advances whatever the party does, from: "start", "scene-end" (the end of every essential scene before the finale), "scene-end-after-opening", "finale-start", "finale-middle", "timed" (a fixed moment in the story, such as each sunset). Do not write the count of ticks in prose; "ticks" has at least two more entries than the schedule advances before the finale. Set "startsAt" (2–6) only if the threat began before play. "pushes" says what else moves it on (failures, rests) or complicates things (shortcuts). "advances" is written from the schedule and may be left empty. If the story counts something toward the deadline (bell rings, seals broken, nights), set "counts" to it ("bell rings"): each tick is one of them, the last tick is the deadline, and every number the briefing, finale and ticks give for it matches.';
+  '"schedule" lists, in order, the moments the clock advances whatever the party does, from: "start", "scene-end" (the end of every essential scene before the finale), "scene-end-after-opening", "finale-start", "finale-middle", "timed" (a fixed moment in the story, such as each sunset). Do not write the count of ticks in prose; "ticks" has at least two more entries than the schedule advances before the finale, plus "startsAt" if set. Set "startsAt" (2–6) only if the threat began before play: that tick has already happened as play begins. "pushes" says what else moves it on (failures, rests) or complicates things (shortcuts). "advances" is written from the schedule and may be left empty. If the story counts something toward the deadline (bell rings, seals broken, nights), set "counts" to it ("bell rings"): each tick is one of them, the last tick is the deadline, and every number the briefing, finale and ticks give for it matches.';
 
 /** Where everyone stands as a scene ends, so the next scene starts there. */
 export const EXIT_RULE =
@@ -94,17 +94,21 @@ export function genreHint(genre: string, seedKey: string): string {
 }
 
 export const WHEREABOUTS_RULE =
-  '"whereabouts" on each scene says where each NPC and important object is as it begins: "who" is an NPC id or an object\'s name, "kind" is "npc" or "object", "state" is one of free, hiding, hostile, here, trapped, captive, missing, and "where" is the place. Whenever someone goes between free and trapped, captive or missing, or an object changes place, "how" says how, in that scene. A scene never lists someone as trapped or missing unless an earlier scene or its own "how" explains it.';
+  '"whereabouts" on each scene says where each NPC and important object is as it begins: "who" is an NPC id or an object\'s name, "kind" is "npc" or "object", "state" is one of free, hiding, hostile, here, trapped, captive, missing, and "where" is the place. Whenever someone goes between free and trapped, captive or missing, or an object changes place, "how" says how it happened, in that scene: who moved it, not what it is or does. Two similar objects get two names. A scene never lists someone as trapped or missing unless an earlier scene or its own "how" explains it.';
 
 /** A written scene corrects the plan's list, so the two never disagree. */
 export const SCENE_WHEREABOUTS_RULE =
-  '"whereabouts" in your reply says where each NPC and important object is as this scene begins, for the scene as you have written it (same shape as in the plan). Start from the plan and the exits before it. If the scene brings someone here from elsewhere, or finds them trapped or gone, list them that way and let "how" say what brought it about. Someone who only sends word or stays away is listed where they are, with "how" saying so.';
+  '"whereabouts" in your reply says where each NPC and important object is as this scene begins, for the scene as you have written it (same shape as in the plan). Start from the plan and the exits before it. If the scene brings someone here from elsewhere, or finds them trapped or gone, list them that way and let "how" say what brought it about. Someone who only sends word or stays away is listed where they are, with "how" saying what part they play from there.';
 
 export const ROUTES_RULE =
   '"routes" on a scene with more than one scene in "next" says what each way onward risks ("risk") and what it finds ("find"), and the routes differ.';
 
 export const THEORIES_RULE =
-  '"theories" (mysteries): 2–3 explanations the players might hold, each with "id", "name", "summary" and "isTrue" (exactly one is true); mark the one they will reach for first "obvious": true. Each clue lists the theory ids it "supports" and "contradicts". At least one clue contradicts the obvious theory, at least two support the true one, and every theory is backed or ruled out by something.';
+  '"theories" (mysteries): 2–3 explanations the players might hold, each with "id", "name", "summary" and "isTrue" (exactly one is true); mark the one they will reach for first "obvious": true. Each clue lists the theory ids it "supports" and "contradicts". At least one clue contradicts the obvious theory, at least one supports it (the reason players reach for it), at least two support the true one, and every theory is backed or ruled out by something.';
+
+/** A shared surname reads as a clue (#6298). */
+export const SURNAME_RULE =
+  "No two NPCs share a surname unless they are family and a role or the text says how they are related. Players take a shared surname as a clue.";
 
 /** The culprit is someone the players have met, not a name in the finale. */
 export const VILLAIN_RULE =

@@ -91,7 +91,7 @@ export const localDecisions = (villain: string): OneShotDecision[] => [
   },
 ];
 
-/** The obvious explanation is wrong; three clues back the true one. */
+/** The first clue looks like the obvious, wrong explanation; the second overturns it. */
 export function mysteryTheories(
   clues: OneShotClue[],
   names: Names,
@@ -112,8 +112,11 @@ export function mysteryTheories(
     },
   ];
   clues.forEach((clue, i) => {
-    clue.supports = ["theory-2"];
-    if (i < 2) clue.contradicts = ["theory-1"];
+    clue.supports = i === 0 ? ["theory-1", "theory-2"] : ["theory-2"];
+    if (i === 0) {
+      clue.text = `At first, ${names.item} looks lost by accident. A closer look gives evidence that ${names.villain} is behind it.`;
+    }
+    if (i === 1) clue.contradicts = ["theory-1"];
   });
   return theories;
 }
