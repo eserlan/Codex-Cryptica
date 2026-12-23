@@ -16,6 +16,7 @@ import {
   reachableFrom,
   shortestRouteCost,
   skeletonAdjacency,
+  travelLinks,
   undirectedNeighbours,
 } from "./adventure-skeleton-graph";
 import type {
@@ -89,8 +90,10 @@ const withCost = (s: Skeleton, link: SkeletonLink, cost: number): Skeleton => ({
 
 /**
  * Routes a party must have time for: one that never opens a lock, and one that
- * calls at each place on its way to the climax. A place out of reach has no
- * point, least of all the one where the objective's target is found.
+ * calls at each place on its way to the climax, side trips included (#6281).
+ * A place out of reach has no point, least of all the one where the
+ * objective's target is found. The way to a place never crosses the climax.
+ * `s` holds the links {@link asTravelled}, so side trips have a way back.
  */
 function routesToFit(s: Skeleton): QuickestPath[] {
   const entry = entryNode(s);
@@ -99,7 +102,12 @@ function routesToFit(s: Skeleton): QuickestPath[] {
   const calls = locationNodes(s)
     .filter((n) => n !== entry && n.id !== at)
     .map((n) => {
-      const there = quickestPath(s, entry.id, n.id);
+      const there = quickestPath(
+        s,
+        entry.id,
+        n.id,
+        (l) => l.from !== at && l.to !== at,
+      );
       const onward = quickestPath(s, n.id, at);
       return there && onward
         ? {
@@ -112,6 +120,11 @@ function routesToFit(s: Skeleton): QuickestPath[] {
     (r) => r !== undefined,
   );
 }
+
+const asTravelled = (s: Skeleton): Skeleton => ({
+  ...s,
+  links: travelLinks(s),
+});
 
 /** The time a long delay spends, given what the fastest route leaves to spare. */
 export function longDelay(slack: number): number {
@@ -129,7 +142,7 @@ function timeForRoute(s: Skeleton): number {
 }
 
 const routesFitIn = (s: Skeleton, time: number): boolean =>
-  routesToFit(s).every((r) => r.cost <= time);
+  routesToFit(asTravelled(s)).every((r) => r.cost <= time);
 
 /**
  * How well the routes a party must have time for fit the clock: 2 with room
@@ -147,18 +160,24 @@ function shortenOverrun(
   step: number,
   time: number,
 ): Skeleton | undefined {
-  for (const route of routesToFit(s)) {
+  const walked = asTravelled(s);
+  for (const route of routesToFit(walked)) {
     const over = route.cost - time;
     if (over <= 0) continue;
     const longest = [...route.links].sort((a, b) => b.cost! - a.cost!);
     for (const link of longest) {
-      const spare = costThrough(s, link) - direct - (link.long ? step : 0);
+      const spare = costThrough(walked, link) - direct - (link.long ? step : 0);
+      // A side trip uses the same link there and back.
+      const uses = route.links.filter((l) => l === link).length;
       const cut = Math.min(
-        Math.ceil(over / step) * step,
+        Math.ceil(over / uses / step) * step,
         link.cost! - step,
         spare,
       );
-      if (cut >= step) return withCost(s, link, link.cost! - cut);
+      if (cut >= step) {
+        const own = s.links[walked.links.indexOf(link)]!;
+        return withCost(s, own, link.cost! - cut);
+      }
     }
   }
   return undefined;
@@ -167,8 +186,8 @@ function shortenOverrun(
 /**
  * Travel costs that keep the plan's promises: every long way round is slower
  * than the quickest route without one, and the party has time to call at any
- * place, with one long delay, where the clock allows it. The quickest route keeps its cost, and so
- * does the clock's fit.
+ * place, side trips included, with one long delay, where the clock allows it.
+ * The quickest route keeps its cost, and so does the clock's fit.
  */
 export function balanceRoutes(
   s: Skeleton,

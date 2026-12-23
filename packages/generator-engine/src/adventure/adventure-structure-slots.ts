@@ -25,6 +25,7 @@ import {
   climaxApproaches,
   entryNode,
   shortestRouteCost,
+  travelLinks,
 } from "./adventure-skeleton-graph";
 
 type Json = Record<string, unknown>;
@@ -54,18 +55,6 @@ const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
 /** The name the cast gave the place where a clue is found. */
 function holderName(names: SlotNames, id: string): string {
   return nameOf(names, id) || id;
-}
-
-/**
- * The links as the party travels them: a place nothing leads out of, such as a
- * side trip or the climax, can always be left the way they came. The goal may
- * be to carry something out of the climax, so it is no dead end either.
- */
-function travelLinks(s: Skeleton): Skeleton["links"] {
-  const left = new Set(
-    s.links.flatMap((l) => (l.twoWay ? [l.from, l.to] : [l.from])),
-  );
-  return s.links.map((l) => (left.has(l.to) ? l : { ...l, twoWay: true }));
 }
 
 /** Stage 2 message block: one slot per place, plus the fixed links between them. */

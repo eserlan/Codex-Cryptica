@@ -416,6 +416,51 @@ describe("key people the objective hangs on", () => {
     }
   });
 
+  it("meets someone to persuade at the start when they belong there (#6282)", () => {
+    const JOELLE = {
+      name: "Joelle Ibarra",
+      part: "persuade",
+      meet: "start",
+    };
+    const [joelle] = keyPeopleOf({ keyPeople: [JOELLE] });
+    expect(joelle).toEqual({
+      name: "Joelle Ibarra",
+      part: "persuade",
+      atStart: true,
+    });
+    for (const scale of ["one-shot", "short-arc", "campaign-arc"] as const) {
+      const { max } = ADVENTURE_SCALE_PROFILES[scale].npcs;
+      for (let seed = 1; seed <= 40; seed++) {
+        const p = withKeyPeople(
+          buildAdventurePlan(scale, seeded(seed)),
+          [joelle!],
+          max,
+        );
+        expect(p.npcs.find((q) => q.name === "Joelle Ibarra")!.home).toBe(
+          entryNode(p.skeleton)!.id,
+        );
+        expect(validateAdventurePlan(p, scale)).toEqual([]);
+        expect(castPeopleBlock(p)).toContain(
+          "the party meets them here at the start",
+        );
+      }
+    }
+  });
+
+  it("keeps someone to persuade at the climax for any other answer (#6282)", () => {
+    for (const meet of ["climax", "", undefined, "the start of the story", 1]) {
+      const people = keyPeopleOf({ keyPeople: [{ ...YSELD, meet }] });
+      expect(people).toEqual([YSELD]);
+      const p = withKeyPeople(plan(), people, 6);
+      expect(p.npcs.find((q) => q.name === YSELD.name)!.home).toBe(
+        p.skeleton.climax.at,
+      );
+      expect(castPeopleBlock(p)).not.toContain(
+        "the party meets them here at the start",
+      );
+    }
+  });
+
   it("meets someone to protect where the objective's target is found", () => {
     const p = plan();
     const place = locationNodes(p.skeleton).find(

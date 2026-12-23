@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
-import { resolveAdventureScaleProfile } from "./adventure-scale";
+import {
+  ADVENTURE_SCALE_PROFILES,
+  resolveAdventureScaleProfile,
+} from "./adventure-scale";
 import type { AdventurePlan } from "./adventure-plan";
 import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
 import {
   locationNodes,
   quickestPath,
   shortestRouteCost,
+  travelLinks,
 } from "./adventure-skeleton-graph";
-import { longDelay } from "./adventure-skeleton-quality";
+import { longDelay, sideTrips } from "./adventure-skeleton-quality";
 import { placeStoryPeople } from "./adventure-plan-cast";
 import { travelCostLabel } from "./adventure-scenario-graph";
 import {
@@ -610,6 +614,50 @@ describe("fitPlanToClock", () => {
           }
         }
       }
+    },
+  );
+
+  /** Longest trip by the routes the page shows, never crossing the climax on the way out. */
+  const longestShownCall = (s: Skeleton) => {
+    const entry = s.nodes[0]!.id;
+    const { at } = s.climax;
+    const shown = { ...s, links: travelLinks(s) };
+    return Math.max(
+      ...locationNodes(s)
+        .filter((n) => n.id !== entry && n.id !== at)
+        .map((n) => {
+          const there = quickestPath(
+            shown,
+            entry,
+            n.id,
+            (l) => l.from !== at && l.to !== at,
+          );
+          const onward = quickestPath(shown, n.id, at);
+          // No way on would strand the party: never good enough.
+          return there ? there.cost + (onward?.cost ?? Infinity) : 0;
+        }),
+    );
+  };
+
+  it.each([7, 25])(
+    "leaves time for every side trip, there and back, on a clock of %i (#6281)",
+    (length) => {
+      let withSideTrips = 0;
+      for (const scale of ["one-shot", "short-arc", "campaign-arc"] as const) {
+        const profile = ADVENTURE_SCALE_PROFILES[scale];
+        for (let seed = 1; seed <= 30; seed++) {
+          for (const p of buildFillCandidates(profile, seeded(seed), 0)) {
+            const s = fitPlanToClock(
+              p.skeleton,
+              { length, unit: "hours" },
+              profile,
+            )!;
+            if (sideTrips(s).length > 0) withSideTrips++;
+            expect(longestShownCall(s)).toBeLessThanOrEqual(length);
+          }
+        }
+      }
+      expect(withSideTrips).toBeGreaterThan(0);
     },
   );
 
