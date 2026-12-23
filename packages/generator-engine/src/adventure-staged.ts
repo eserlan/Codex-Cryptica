@@ -118,6 +118,7 @@ import {
   checkConsequences,
   checkSituation,
   distinctNames,
+  fixedNames,
   missingHolderProblems,
   normalizeAssetHolders,
   withCastHolders,
@@ -386,6 +387,8 @@ interface CastInput {
   profile: AdventureScaleProfile;
   prepMode: AdventurePrepMode;
   avoid: string[];
+  /** What the user wrote; names in it are never reported. */
+  userText: string;
   skeleton: Skeleton;
   plan: AdventurePlan | undefined;
 }
@@ -443,6 +446,7 @@ async function runCast(
         avoid,
         profile,
         prepMode,
+        input.userText,
       );
       return {
         hard: found.hard,
@@ -616,6 +620,7 @@ async function runStaged(
     profile: scaleProfile,
     prepMode,
     avoid,
+    userText: userSuppliedText(options),
     skeleton,
     plan,
   });
@@ -680,6 +685,7 @@ async function runStaged(
               scaleProfile,
               structure,
             ),
+            fixedNames(contract),
           ).problems,
         consequenceProfile,
         { situation: contract, cast: castData, structure },
@@ -731,6 +737,7 @@ async function runStaged(
         rng,
         resolved,
         graph,
+        fixedNames(contract),
       );
       if (!parsed.rejected) {
         const doc = buildScenarioDocumentFromStages({
