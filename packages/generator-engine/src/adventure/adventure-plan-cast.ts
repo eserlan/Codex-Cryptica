@@ -25,7 +25,7 @@ const STANCE_TEXT: Record<FactionStance, string> = {
   threat:
     "the threat: the power behind the crisis; loses if the party succeeds",
   patron: "the patron: wants the party to succeed",
-  rival: "the rival: wants the same prize for itself",
+  rival: "a third side: wants the same prize for itself",
 };
 
 /** Whom each stance stands against. */
@@ -38,8 +38,8 @@ const OPPOSED: Record<FactionStance, FactionStance> = {
 const ROLE_TEXT: Record<PlanNpc["role"], string> = {
   antagonist: "the antagonist",
   ally: "the party's ally",
-  rival: "the rival's leader",
-  informant: "an informant",
+  rival: "the leader of their own side",
+  informant: "someone who knows something the party needs",
 };
 
 const NON_VILLAIN_THREAT =
@@ -291,7 +291,10 @@ function personLine(
   return `- ${p.id}: ${role}, of ${p.faction}, met at place slot ${p.home}${found}${source}`;
 }
 
-/** Stage 2 message block: one npcs slot per person, in their factions. */
+/** A plan's label in the text leaves the GM guessing who is meant (#6272). */
+const NAME_NOT_ROLE_RULE =
+  'The descriptions of factions and people above are planning notes. In every field, name the person ("Ines Roe\'s lookouts"), or say what the group is ("the ferrymen"), so the GM knows who is meant. Never write "the rival", "the informant", "the patron", "the antagonist" or "the third side"';
+
 /** Names the situation already fixed, by place slot and person slot. */
 export interface PlanNames {
   places: Map<string, string>;
@@ -353,6 +356,7 @@ function namesLine(names: PlanNames): string {
     : "";
 }
 
+/** Stage 2 message block: one npcs slot per person, in their factions. */
 export function castPeopleBlock(
   plan: AdventurePlan,
   names: PlanNames = NO_NAMES,
@@ -371,6 +375,7 @@ ${plan.factions.map((f) => `- ${f.id} (${stanceText[f.stance]})${f.brief ? `: ${
 People:
 ${plan.npcs.map((p) => personLine(plan, p, roleText)).join("\n")}
 - A person's "agenda" is what they want for themselves within their faction's aim: their own stake in it, and what they would risk or refuse. No two people share an agenda, even in one faction. A source of a clue knows or holds it, and their "secret" or "leverage" is how the party gets it.
+- ${NAME_NOT_ROLE_RULE}.
 - Leave every "operatesAt" and "opposes" as ""; code fills them in from the places and factions.
 ${namesLine(names)}`;
 }
