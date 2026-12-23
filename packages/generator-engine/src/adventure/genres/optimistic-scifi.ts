@@ -1,7 +1,21 @@
 import type { AdventureGenreTables } from "../genre-types";
 
 export const optimisticSciFiAdventureTables: AdventureGenreTables = {
-  hint: "Focus on first contact challenges handled with good faith, expedition complications that test cooperation, discoveries that are genuinely wondrous, and the work of building something new.",
+  hint: "Curious, capable people exploring in good faith, where problems are real but understanding is possible.",
+  angles: [
+    "a gentle species communicates by rearranging its landscape, and it has just written over the only landing site",
+    "a probe launched centuries ago has returned with gifts, questions and passengers",
+    "a living comet is dying, and its orbiting neighbours disagree about whether it wants saving",
+    "two crews from different centuries have met in a fold of space and only one can leave the way it came",
+    "a young world has asked for help inventing its first government",
+    "an alien artist's work has put half the crew into a shared and happy dream",
+    "a species that lives for one day has sent an ambassador, and negotiations have already lasted until noon",
+    "a rescued machine intelligence wants to be a child for a while",
+    "a planet's oceans have started singing a song the ship's founders wrote",
+    "the crew's cure has worked too well, and the patients have become something new and are pleased about it",
+    "a race of perfect hosts cannot bear to let any guest leave unhappy",
+    "a museum ship has woken its exhibits, who have opinions about the labels",
+  ],
   archetypes: [
     "First Contact",
     "Rescue & Recovery",

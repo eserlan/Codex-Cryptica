@@ -1,7 +1,21 @@
 import type { AdventureGenreTables } from "../genre-types";
 
 export const modernConspiracyAdventureTables: AdventureGenreTables = {
-  hint: "Focus on whistleblowers, surveillance overreach, institutions doing exactly what they were designed to do, and the personal cost of knowing something you were not supposed to find.",
+  hint: "The present day with something wrong beneath it, where ordinary people meet secrets they cannot easily prove.",
+  angles: [
+    "a small town's residents have all been paid, for years, never to talk about one house",
+    "a stranger is living a perfect copy of someone's life, two streets away",
+    "a missing person has been found, and three families each identify him as theirs",
+    "a numbers station has begun reading out the names of people who are about to be lucky",
+    "a film nobody made is playing at a closed cinema, and it shows next week",
+    "a support group for people who lost a year has discovered they all lost the same one",
+    "an exercise for a fake emergency has been running for days, and the actors do not know it is over",
+    "a village's phones all rang at once, and those who answered will not discuss it",
+    "a retired spy with dementia is telling the truth to everyone in the care home",
+    "an escape room has been solved, and what was behind the last door was not built by its owners",
+    "a secret society has lost its purpose and is recruiting the party to work out what it was for",
+    "a satellite has photographed a crowd gathered in an empty desert, every night, for a month",
+  ],
   archetypes: [
     "Investigation & Mystery",
     "Survival & Escape",

@@ -84,9 +84,16 @@ export const BANNED_NAMES = [
   "Ravenscroft",
 ] as const;
 
+/**
+ * Surnames the model reaches for unprompted (#6227). Only asked for in the
+ * prompt, never enforced: they are ordinary names a user's world may have.
+ */
+export const OVERUSED_SURNAMES = ["Pell", "Rusk", "Quill"] as const;
+
 export const NAME_BAN_PROMPT =
   `Names must never include: ${BANNED_NAMES.join(", ")}. ` +
-  `Avoid all similar generic fantasy placeholders and common English monosyllable surnames.`;
+  `Avoid all similar generic fantasy placeholders and common English monosyllable surnames. ` +
+  `Unless the user supplied them, also avoid the surnames ${OVERUSED_SURNAMES.join(", ")}.`;
 
 // ---------------------------------------------------------------------------
 // Pattern-level repetition avoidance

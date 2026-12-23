@@ -2,7 +2,7 @@
  * Shared 4-Beat Table Craft Markdown Renderer for Adventures (Phase 1).
  *
  * Used by local generation, one-pass AI parsing, and the staged pipeline
- * so Markdown formatting and <= 550 char solo-play clamping are never duplicated.
+ * so Markdown formatting is never duplicated.
  */
 
 import type { PublicGeneratorOutput } from "../public-generator-types";
@@ -11,7 +11,6 @@ import type {
   AdventureHorizonSketch,
   AdventureScenarioDocument,
 } from "./adventure-scenario-types";
-import { clampSentenceBoundary } from "./adventure-scale";
 
 export interface RenderedLocationInput {
   name: string;
@@ -93,8 +92,33 @@ export interface RenderAdventureDocumentInput {
   extraLabels?: string[];
 }
 
+/**
+ * Where one sentence ends and the next starts. A stop before a dash or a
+ * lower-case word is inside the sentence, and so is the one in "St. Orlen".
+ */
+const SENTENCE_BREAK =
+  /(\n+|(?<!\b(?:St|Mr|Mrs|Ms|Dr))[.!?]["'”’)*]*\s+(?=["'“‘(*]*[\p{Lu}\d]))/u;
+
+/**
+ * A pair of dashes in one sentence marks an aside, which reads with commas:
+ * "a town — and its mayor — easier" is not "a town: and its mayor: easier".
+ * A bold label, or the first of three dashes, still introduces what follows.
+ */
+function dashPairsToCommas(sentence: string): string {
+  const parts = sentence.split(/\s*—\s*/);
+  if (parts.length < 3 || parts.some((part) => !part.trim())) return sentence;
+  const hasLead = parts.length % 2 === 0 || parts[0]!.endsWith("**");
+  const lead = hasLead ? `${parts.shift()}: ` : "";
+  return lead + parts.join(parts.length === 2 ? ": " : ", ");
+}
+
 export function stripAdventureEmdashes(text: string): string {
-  return text.replace(/\s*—\s*/g, ": ").trim();
+  return text
+    .split(SENTENCE_BREAK)
+    .map(dashPairsToCommas)
+    .join("")
+    .replace(/\s*—\s*/g, ": ")
+    .trim();
 }
 const stripEmdashes = stripAdventureEmdashes;
 
@@ -148,16 +172,18 @@ function formatFourBeatLocationCard(
   const baseConnections = loc.connectsTo?.length
     ? loc.connectsTo.map(stripEmdashes).join(", ")
     : loc.relation;
-  const gateSuffix = loc.gatedBy
-    ? ` (Gated by: ${stripEmdashes(loc.gatedBy)})`
-    : "";
-  const connections =
-    baseConnections || loc.gatedBy
-      ? `${baseConnections ? stripEmdashes(baseConnections) : "Local approaches"}${gateSuffix}`
-      : undefined;
   const bullets = pushLabeledBullets([
     ["Set-Piece / Hazard", loc.hazard],
-    ["Connections", connections],
+    // The lock is on the way in to this place, not on its connections. The
+    // adventure compiler (extract-markdown-sections.ts) reads this line back.
+    [
+      "Way In",
+      loc.gatedBy ? `Locked; needs ${stripEmdashes(loc.gatedBy)}` : undefined,
+    ],
+    [
+      "Connections",
+      baseConnections ? stripEmdashes(baseConnections) : undefined,
+    ],
     ["Leverage", loc.leverage],
     ["Dilemma", loc.dilemma],
   ]);
@@ -260,10 +286,6 @@ function formatNpcCard(npc: RenderedNpcInput | string): string {
 
 /** Label of the GM-only paragraph that follows the read-aloud cold open. */
 export const GM_NOTE_LABEL = "**GM Note:**";
-/** Longest Initial Situation block: cold open, GM note and their labels. */
-const SITUATION_BLOCK_MAX = 550;
-/** Room kept for the GM note before the cold open is clamped. */
-const GM_NOTE_RESERVE = 200;
 
 function formatSituationBlock(
   coldOpen: string | undefined,
@@ -271,25 +293,17 @@ function formatSituationBlock(
 ): string {
   const open = coldOpen?.trim();
   const sit = initialSituation.trim();
-  if (!open) return clampSentenceBoundary(sit, SITUATION_BLOCK_MAX);
+  if (!open) return sit;
   const labelled = /^\*\*Cold Open:\*\*/i.test(open)
     ? open
     : `**Cold Open:** ${open}`;
   if (!sit || labelled.toLowerCase().includes(sit.toLowerCase())) {
-    return clampSentenceBoundary(labelled, SITUATION_BLOCK_MAX);
+    return labelled;
   }
   // The cold open is read aloud to the players; the situation is the GM's
   // note, kept in its own paragraph so the two voices never mix (#6081).
-  // Both share one budget, labels and separator included, and the note
-  // always keeps some room so it is shortened, never dropped.
-  const notePrefix = `\n\n${GM_NOTE_LABEL} `;
-  const reserve = Math.min(sit.length, GM_NOTE_RESERVE);
-  const prefixed = clampSentenceBoundary(
-    labelled,
-    SITUATION_BLOCK_MAX - notePrefix.length - reserve,
-  );
-  const room = SITUATION_BLOCK_MAX - prefixed.length - notePrefix.length;
-  return `${prefixed}${notePrefix}${clampSentenceBoundary(sit, room)}`;
+  // Neither is shortened here; solo play shortens its own copy.
+  return `${labelled}\n\n${GM_NOTE_LABEL} ${sit}`;
 }
 
 function formatEscalationBeats(
@@ -343,7 +357,7 @@ function renderContentMarkdown(input: RenderAdventureDocumentInput): string {
     input.coldOpen,
     input.initialSituation,
   );
-  const objective = clampSentenceBoundary(input.primaryObjective, 550);
+  const objective = input.primaryObjective.trim();
   const routes = input.routes?.trim();
   const clock = input.clock?.trim();
   const objectiveBody = [

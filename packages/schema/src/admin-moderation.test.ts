@@ -99,6 +99,41 @@ describe("AdminAuditEntrySchema", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("accepts runtime config change values up to 2,000 chars and rejects longer ones", () => {
+    const maxListChange = Array.from({ length: 40 }, (_, i) => {
+      const tag = `${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`;
+      return `${"A".repeat(38)}${tag}`;
+    }).join(", ");
+    expect(maxListChange).toHaveLength(1678);
+
+    expect(
+      AdminAuditEntrySchema.safeParse({
+        ...entry,
+        action: "config.variable",
+        target: { kind: "config", id: "staging/extraAvoidedNames" },
+        change: { from: "none", to: maxListChange },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      AdminAuditEntrySchema.safeParse({
+        ...entry,
+        action: "config.variable",
+        target: { kind: "config", id: "staging/extraAvoidedNames" },
+        change: { from: "a".repeat(2000), to: "b".repeat(2000) },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      AdminAuditEntrySchema.safeParse({
+        ...entry,
+        action: "config.variable",
+        target: { kind: "config", id: "staging/extraAvoidedNames" },
+        change: { from: "none", to: "a".repeat(2001) },
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe("ReportStatusSchema", () => {

@@ -193,3 +193,193 @@ describe("adventure cover image signal (#6072)", () => {
     ).toBeUndefined();
   });
 });
+
+describe("grouped adventure place cues (#6215)", () => {
+  it("forwards primary (<=2), setting, mood, and time cues (<=4) while ignoring demographics/features", () => {
+    const [subject] = projectAdventureCoverSubjects(
+      stagedOutput({
+        visualCueGroups: {
+          primary: ["lighthouse", "stone-pier", "watchtower"],
+          demographics: ["female"],
+          features: ["cracked-stone"],
+          setting: ["cliffside", "sea-cave", "reef", "tidepool", "jetty"],
+          mood: ["eerie", "tense", "ominous", "bleak", "grim"],
+          time: ["fog", "dusk", "rain", "overcast", "night"],
+        },
+        visualCues: ["lighthouse", "stone-pier"],
+      }),
+      [],
+    );
+
+    expect(subject).toEqual({
+      type: "location",
+      cues: ["lighthouse", "stone-pier"],
+      demographicCues: [],
+      settingCues: ["cliffside", "sea-cave", "reef", "tidepool"],
+      moodCues: ["eerie", "tense", "ominous", "bleak"],
+      timeCues: ["fog", "dusk", "rain", "overcast"],
+    });
+  });
+
+  it.each([
+    [
+      "title word",
+      { title: "Lighthouse of Ghosts" },
+      {
+        primary: ["lighthouse", "stone-pier"],
+        setting: ["lighthouse-cliff", "sea-cave"],
+        mood: ["eerie"],
+        time: ["fog"],
+      },
+      "lighthouse",
+    ],
+    [
+      "coverLocation word",
+      { coverLocation: "Moonlit Quays" },
+      {
+        primary: ["moonlit-pier", "stone-pier"],
+        setting: ["quays", "sea-cave"],
+        mood: ["moonlit"],
+        time: ["dusk"],
+      },
+      "moonlit",
+    ],
+    [
+      "location cast name",
+      {
+        adventureScenario: {
+          locations: [{ name: "Dusk Hollow" }],
+          npcs: [],
+        },
+      },
+      {
+        primary: ["hollow", "stone-pier"],
+        setting: ["sea-cave"],
+        mood: ["dusk-gloom"],
+        time: ["dusk"],
+      },
+      "dusk",
+    ],
+    [
+      "NPC cast name",
+      {
+        adventureScenario: {
+          locations: [],
+          npcs: [{ name: "Brother Ash" }],
+        },
+      },
+      {
+        primary: ["ash-shrine", "stone-pier"],
+        setting: ["ash-quarry", "sea-cave"],
+        mood: ["ash-grey"],
+        time: ["fog"],
+      },
+      "ash",
+    ],
+    [
+      "capitalised prose name",
+      {
+        content: "Captain Pell watches the cliff.",
+      },
+      {
+        primary: ["pell-tower", "stone-pier"],
+        setting: ["pell-quay", "sea-cave"],
+        mood: ["tense"],
+        time: ["fog"],
+      },
+      "pell",
+    ],
+  ] as const)(
+    "scrubs %s across every grouped category",
+    (_label, overrides, visualCueGroups, blocked) => {
+      const subjects = projectAdventureCoverSubjects(
+        stagedOutput({
+          ...overrides,
+          visualCueGroups,
+        } as Partial<GeneratorOutput>),
+        [],
+      );
+      const serialized = JSON.stringify(subjects).toLowerCase();
+      expect(serialized).not.toContain(blocked);
+      expect(subjects[0]?.cues).toContain("stone-pier");
+    },
+  );
+
+  it("scrubs user-typed seed and campaignContext across every grouped category", () => {
+    const batch = captureGenerator(
+      "adventure-generator",
+      forms({
+        seed: "a heist at the lighthouse",
+        campaignContext: "fog coast",
+      }),
+      "fantasy",
+    )!(
+      stagedOutput({
+        visualCueGroups: {
+          primary: ["lighthouse", "stone-pier"],
+          setting: ["fog-cliff", "sea-cave"],
+          mood: ["fog-bound", "tense"],
+          time: ["fog", "dusk"],
+        },
+      }),
+    )!;
+
+    expect(batch.subjects).toEqual([
+      {
+        type: "location",
+        cues: ["stone-pier"],
+        demographicCues: [],
+        settingCues: ["sea-cave"],
+        moodCues: ["tense"],
+        timeCues: ["dusk"],
+      },
+    ]);
+  });
+
+  it("deduplicates across groups before capping so duplicates/blocked names do not waste slots", () => {
+    const [subject] = projectAdventureCoverSubjects(
+      stagedOutput({
+        visualCueGroups: {
+          primary: ["saltmere-pier", "lighthouse", "stone-pier", "watchtower"],
+          setting: [
+            "lighthouse",
+            "orsa-quay",
+            "cliffside",
+            "sea-cave",
+            "reef",
+            "tidepool",
+          ],
+          mood: ["cliffside", "eerie"],
+          time: ["eerie", "dusk"],
+        },
+      }),
+      [],
+    );
+
+    expect(subject).toEqual({
+      type: "location",
+      cues: ["lighthouse", "stone-pier"],
+      demographicCues: [],
+      settingCues: ["cliffside", "sea-cave", "reef", "tidepool"],
+      moodCues: ["eerie"],
+      timeCues: ["dusk"],
+    });
+  });
+
+  it("returns [] when no primary cues survive filtering/scrubbing", () => {
+    expect(
+      projectAdventureCoverSubjects(
+        stagedOutput({
+          visualCueGroups: {
+            primary: ["Saltmere Docks", "Orsa Pell", "Drowned Lantern"],
+            setting: ["cliffside"],
+            mood: ["tense"],
+            time: ["dusk"],
+          },
+          visualCues: ["cliffside"],
+        }),
+        [],
+      ),
+    ).toEqual([]);
+  });
+});

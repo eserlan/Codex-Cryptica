@@ -16,9 +16,24 @@ import {
   resolveEntityType,
 } from "./campaign-generator-registry";
 import { ADVENTURE_GENRE_TABLES } from "./adventure/genres";
-import { forAdventureGenreTables } from "./public-adventure-constants";
-import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
-import { VILLAIN_OPPOSITION_RULE } from "./adventure/adventure-writing-rules";
+import {
+  NPC_MOTIVATIONS,
+  forAdventureGenreTables,
+} from "./public-adventure-constants";
+import {
+  MIDPOINT_CLUE_RULE,
+  STAGE3_CONTENT_RULES,
+} from "./adventure/adventure-content-rules";
+import {
+  DISTINCT_CAST_NAMES_RULE,
+  MIDPOINT_NOT_YET_RULE,
+  SECRET_NOT_CLUE_RULE,
+  TACTIC_NO_SPOILER_RULE,
+  VILLAIN_DRIVER_COUNT,
+  VILLAIN_MOTIVE_RULE,
+  VILLAIN_OPPOSITION_RULE,
+} from "./adventure/adventure-writing-rules";
+import { selectAdventureForPlay } from "./adventure-play-selection";
 
 function seededRng(seed = 1): () => number {
   let s = seed >>> 0;
@@ -54,6 +69,21 @@ describe("adventureConfig", () => {
 // ---------------------------------------------------------------------------
 
 describe("generateAdventureLocal", () => {
+  it("draws no time limit when the situation rules a deadline out (#6245)", () => {
+    const timed = /Countdown \/ Deadline|Opportunity Window|locks down/;
+    const texts = (seed: string) =>
+      Array.from({ length: 60 }, (_, i) => {
+        const out = generateAdventureLocal({ seed }, seededRng(i + 1));
+        return `${out.content}\n${out.lore}`;
+      });
+    const denied = texts("A wedding no one wants. No deadline.");
+    expect(denied.filter((t) => timed.test(t))).toEqual([]);
+    // Without the denial both kinds still turn up.
+    const open = texts("A wedding no one wants.").join("\n");
+    expect(open).toContain("Countdown / Deadline");
+    expect(open).toContain("Opportunity Window");
+  });
+
   it("generates a structured adventure concept with narrative in content and GM reference in lore", () => {
     const out = generateAdventureLocal({}, seededRng(42));
     expect(out.title).toBeTruthy();
@@ -569,6 +599,53 @@ describe("parseAdventureResponseDetailed", () => {
     ).toContain("keyLocations");
   });
 
+  it("uses a one-pass reply with a listed name only when the user wrote it (#6256)", () => {
+    const reply = JSON.stringify({
+      title: "The Red River Toll",
+      summary: "A ferry changes hands.",
+      throughline: "One man holds the crossing until the title is found.",
+      initialSituation: "The ferry is held.",
+      primaryObjective: "Find the title.",
+      keyLocations: [{ name: "Ferry Landing", description: "Wet planks." }],
+      npcs: [{ name: "Silas Crowe", role: "Ferryman", goal: "Keep the ferry" }],
+      threats: ["Hired guns"],
+      discoveries: ["A torn page"],
+      complications: ["High water"],
+      rewards: ["Free passage"],
+      outcomes: ["The ferry runs free"],
+      hooks: ["A settler asks for help"],
+      escalationBeats: [1, 2, 3].map((n) => ({
+        phase: `Act ${"I".repeat(n)}`,
+        trigger: "The river rises",
+        consequence: "The toll doubles",
+      })),
+      climaxSetPieces: [
+        {
+          title: "Midstream",
+          location: "Ferry Landing",
+          situation: "It drifts",
+        },
+      ],
+    });
+    // The live route passes the resolved options, and then a listed name is fatal.
+    const read = (seed?: string) => {
+      const options = { seed };
+      const { resolved } = buildAdventurePrompt(options);
+      return parseAdventureResponseDetailed(
+        reply,
+        options,
+        undefined,
+        resolved,
+      );
+    };
+    const invented = read();
+    expect(invented.rejected).toBe(true);
+    expect(invented.problems).toContain("uses banned cliché names: Silas");
+    const given = read("Silas Crowe has seized the ferry.");
+    expect(given.rejected).toBe(false);
+    expect(given.problems.join(" ")).not.toContain("banned");
+  });
+
   it("reports banned cliché names in problems", () => {
     const withBanned = JSON.stringify({
       title: "The Ancient Evil Rises",
@@ -761,6 +838,16 @@ describe("buildAdventurePrompt with a user seed", () => {
     expect(prompt.userMessage).not.toContain("states its own deadline");
   });
 
+  it("keeps a clock out when the situation rules one out (#6245)", () => {
+    const { userMessage } = buildAdventurePrompt({
+      genre: "Gothic Horror",
+      seed: "The truce depends on a wedding no one wants. No deadline; the cost is trust.",
+    });
+    expect(userMessage).toContain("This situation says there is no deadline");
+    expect(userMessage).not.toContain("states its own deadline");
+    expect(userMessage).not.toContain("Primary Pressure:");
+  });
+
   it("tells the model the seed's names override the name restrictions", () => {
     const prompt = buildAdventurePrompt({ seed: AURELIA_HOOK });
     expect(prompt.systemInstruction).toContain("GIVEN SITUATION");
@@ -908,40 +995,26 @@ describe("campaign context", () => {
     expect(prompt.userMessage).toContain("GIVEN SITUATION");
   });
 
-  it("keeps the cold open and GM note within one 550-character block (#6081)", () => {
-    const sentence = (word: string) => `The ${word} rises over the quay. `;
-    const out = parseAdventureResponseDetailed(
+  it("never shortens the cold open, GM note or objective in the full adventure", () => {
+    const coldOpen = "The tide rises over the quay. ".repeat(20).trim();
+    // One long sentence: nowhere to stop cleanly, so it used to end in "…".
+    const initialSituation = `The debt ${"rises again and ".repeat(60)}is due at dawn.`;
+    const primaryObjective = "Hold the quay until the ferry lands. "
+      .repeat(20)
+      .trim();
+    const { content } = parseAdventureResponseDetailed(
       JSON.stringify({
         ...JSON.parse(VALID_AI_RESPONSE),
-        coldOpen: sentence("tide").repeat(8).trim(),
-        initialSituation: sentence("debt").repeat(12).trim(),
+        coldOpen,
+        initialSituation,
+        primaryObjective,
       }),
       { genre: "Fantasy" },
+    ).output;
+    expect(content).toContain(
+      `**Cold Open:** ${coldOpen}\n\n**GM Note:** ${initialSituation}`,
     );
-    const block = out.output.content
-      .split("## Initial Situation\n")[1]!
-      .split("\n## ")[0]!
-      .trim();
-    expect(block.length).toBeLessThanOrEqual(550);
-    expect(block).toMatch(/^\*\*Cold Open:\*\* The tide/);
-    expect(block).toContain("\n\n**GM Note:** The debt rises");
-  });
-
-  it("shortens the GM note rather than dropping it after a long cold open", () => {
-    const out = parseAdventureResponseDetailed(
-      JSON.stringify({
-        ...JSON.parse(VALID_AI_RESPONSE),
-        coldOpen: "The tide rises over the quay. ".repeat(20).trim(),
-        initialSituation: "The debt is due at dawn. ".repeat(12).trim(),
-      }),
-      { genre: "Fantasy" },
-    );
-    const block = out.output.content
-      .split("## Initial Situation\n")[1]!
-      .split("\n## ")[0]!
-      .trim();
-    expect(block.length).toBeLessThanOrEqual(550);
-    expect(block).toMatch(/\n\n\*\*GM Note:\*\* The debt is due at dawn\./);
+    expect(content).toContain(primaryObjective);
   });
 
   it("asks for GM-ready prose, a read-aloud cold open and runnable threats (#6081)", () => {
@@ -961,6 +1034,113 @@ describe("campaign context", () => {
   it("requires villain opposition in the one-pass system instruction (#6211)", () => {
     const prompt = buildAdventurePrompt({}, seededRng(5));
     expect(prompt.systemInstruction).toContain(VILLAIN_OPPOSITION_RULE);
+  });
+
+  it("carries midpoint timing, non-spoiler tactic and refined clue rules in the one-pass system instruction (#6233)", () => {
+    const prompt = buildAdventurePrompt({ genre: "Fantasy" });
+    expect(prompt.systemInstruction).toContain(MIDPOINT_NOT_YET_RULE);
+    expect(prompt.systemInstruction).toContain(TACTIC_NO_SPOILER_RULE);
+    expect(prompt.systemInstruction).toContain(SECRET_NOT_CLUE_RULE);
+    expect(prompt.systemInstruction).toContain(MIDPOINT_CLUE_RULE);
+    expect(prompt.systemInstruction).toContain(
+      "lead to or foreshadow the midpoint turn",
+    );
+    expect(prompt.systemInstruction).toContain(
+      "without stating the hidden truth or what causes the midpoint turn outright",
+    );
+  });
+
+  it("offers three seeded villain drivers outside briefing and places optional villainMotive before opening/objective (#6217)", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    const again = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.villainDrivers).toHaveLength(VILLAIN_DRIVER_COUNT);
+    expect(new Set(prompt.villainDrivers).size).toBe(3);
+    for (const driver of prompt.villainDrivers ?? []) {
+      expect(NPC_MOTIVATIONS).toContain(driver);
+    }
+    expect(prompt.villainDrivers).toEqual(again.villainDrivers);
+    expect(prompt.skeleton).toEqual(again.skeleton);
+
+    expect(prompt.systemInstruction).toContain(VILLAIN_MOTIVE_RULE);
+    for (const driver of prompt.villainDrivers ?? []) {
+      expect(prompt.userMessage).toContain(driver);
+    }
+    expect(prompt.briefing).not.toMatch(/candidate villain drivers/i);
+    expect(prompt.userMessage).toContain(
+      "Only when a person or faction leads the threat",
+    );
+    expect(prompt.userMessage).toContain("GIVEN SITUATION");
+    expect(prompt.userMessage).toMatch(/wins/i);
+    expect(prompt.userMessage).toMatch(/greedy.*cruel.*monstrous/i);
+    expect(prompt.userMessage).toMatch(/flood.*beast.*machine/i);
+
+    const schemaPart = prompt.userMessage.split("Required JSON schema:")[1]!;
+    const throughlineIdx = schemaPart.indexOf('"throughline"');
+    const motiveIdx = schemaPart.indexOf('"villainMotive"');
+    const coldOpenIdx = schemaPart.indexOf('"coldOpen"');
+    const initialIdx = schemaPart.indexOf('"initialSituation"');
+    const objectiveIdx = schemaPart.indexOf('"primaryObjective"');
+    expect(throughlineIdx).toBeGreaterThan(-1);
+    expect(motiveIdx).toBeGreaterThan(throughlineIdx);
+    expect(motiveIdx).toBeLessThan(coldOpenIdx);
+    expect(motiveIdx).toBeLessThan(initialIdx);
+    expect(motiveIdx).toBeLessThan(objectiveIdx);
+    expect(schemaPart).toMatch(/"villainMotive":\s*"Optional \(GM-only\)/i);
+    expect(schemaPart).toContain("when a person leads the threat");
+  });
+
+  it("keeps one-pass wording neutral for non-person threats and draws threatCause (#6260)", () => {
+    const prompt = buildAdventurePrompt({}, seededRng(5));
+    expect(prompt.systemInstruction).toContain(
+      "what or who set events in motion",
+    );
+    expect(prompt.systemInstruction).toContain(
+      "distinct opposing forces and factions",
+    );
+    expect(prompt.systemInstruction).not.toContain(
+      "distinct antagonists and factions",
+    );
+    expect(prompt.userMessage).toContain("what or who set events in motion");
+    expect(prompt.userMessage).toContain(
+      "reframes what is really happening (and who, if anyone, is behind it)",
+    );
+    expect(prompt.userMessage).not.toContain(": who set events in motion");
+    expect(prompt.userMessage).not.toContain(
+      "establishing who set events in motion",
+    );
+    expect(prompt.userMessage).not.toContain("who is behind events");
+    expect(["direct", "hidden"]).toContain(prompt.variety?.threatCause);
+  });
+
+  it("accepts omitted or empty villainMotive and strips canary villainMotive from all outputs (#6217)", () => {
+    const omitted = parseAdventureResponseDetailed(VALID_AI_RESPONSE, {
+      genre: "Fantasy",
+    });
+    expect(omitted.rejected).toBe(false);
+    expect(omitted.output.aiFallback).toBeUndefined();
+
+    const emptyMotive = parseAdventureResponseDetailed(
+      JSON.stringify({ ...JSON.parse(VALID_AI_RESPONSE), villainMotive: "" }),
+      { genre: "Fantasy" },
+    );
+    expect(emptyMotive.rejected).toBe(false);
+
+    const canary = "CANARY_SECRET_MOTIVE_6217";
+    const withCanary = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        villainMotive: canary,
+      }),
+      { genre: "Fantasy" },
+    );
+    expect(withCanary.rejected).toBe(false);
+    const serialized = JSON.stringify(withCanary.output);
+    expect(serialized).not.toContain(canary);
+    expect(serialized).not.toContain("villainMotive");
+
+    const play = selectAdventureForPlay(withCanary.output);
+    expect(JSON.stringify(play.playerVisible)).not.toContain(canary);
+    expect(JSON.stringify(play.playerVisible)).not.toContain("villainMotive");
   });
 });
 
@@ -1460,5 +1640,164 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
     expect(oneShotResult.output.aiFallback).toBe(true);
     expect(oneShotResult.problems.some((p) => /agendas/i.test(p))).toBe(true);
     expect(oneShotResult.problems.some((p) => /opposes/i.test(p))).toBe(true);
+  });
+
+  it("emits a non-fatal secret-repeats-clue warning in one-pass output (#6274)", () => {
+    const base = JSON.parse(VALID_AI_RESPONSE) as Record<string, unknown>;
+    const repeatedClue =
+      "The courier's route was leaked from inside the courier house; one of the party's contacts is on the staff list.";
+    const npcs = (base.npcs as Record<string, unknown>[]).map((npc, i) =>
+      i === 0 ? { ...npc, secret: repeatedClue } : npc,
+    );
+    const result = parseAdventureResponseDetailed(
+      JSON.stringify({ ...base, npcs }),
+      { genre: "Fantasy" },
+    );
+    expect(result.rejected).toBe(false);
+    expect(result.output.aiFallback).toBeUndefined();
+    expect(result.problems).toContain(
+      'npcs[0].secret repeats discoveries[1]; rewrite "Aldric Venn"\'s secret in the third person: what they did, want or fear about it',
+    );
+  });
+});
+
+describe("distinct cast names (#6273)", () => {
+  it("includes DISTINCT_CAST_NAMES_RULE in one-pass systemInstruction", () => {
+    const prompt = buildAdventurePrompt({ genre: "Fantasy" }, seededRng(1));
+    expect(prompt.systemInstruction).toContain(DISTINCT_CAST_NAMES_RULE);
+  });
+
+  it("reports colliding NPC names in problems without falling back, and allows family surnames and user pairs", () => {
+    const base = JSON.parse(VALID_AI_RESPONSE);
+    const withNpcs = (names: string[]) =>
+      JSON.stringify({
+        ...base,
+        npcs: names.map((name, i) => ({
+          name,
+          role: `Role ${i}`,
+          goal: `Goal ${i}`,
+          secret: `Secret ${i}`,
+        })),
+      });
+
+    const { resolved } = buildAdventurePrompt(
+      { genre: "Fantasy" },
+      seededRng(1),
+    );
+    const colliding = parseAdventureResponseDetailed(
+      withNpcs(["Tomas Zuniga", "Tomasca Vela"]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(colliding.rejected).toBe(false);
+    expect(colliding.output.aiFallback).toBeUndefined();
+    expect(
+      colliding.problems.some((p) =>
+        p.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const family = parseAdventureResponseDetailed(
+      withNpcs(["Maren Voss", "Dorian Voss"]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(family.problems.some((p) => p.startsWith("cast names "))).toBe(
+      false,
+    );
+
+    const userSupplied = parseAdventureResponseDetailed(
+      withNpcs(["Tomas Zuniga", "Tomasca Vela"]),
+      {
+        genre: "Fantasy",
+        seed: "Tomas Zuniga and Tomasca Vela guard the bridge.",
+      },
+      seededRng(1),
+      resolved,
+    );
+    expect(userSupplied.problems.some((p) => p.startsWith("cast names "))).toBe(
+      false,
+    );
+
+    const churchCollision = parseAdventureResponseDetailed(
+      withNpcs(["Mara Church", "Mira Bell"]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      churchCollision.problems.some((p) =>
+        p.includes('cast names "Mara Church" and "Mira Bell"'),
+      ),
+    ).toBe(true);
+
+    const oversized = parseAdventureResponseDetailed(
+      withNpcs(Array.from({ length: 400 }, (_, i) => `Tomas N${i}`)),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      oversized.problems.filter((p) => p.startsWith("cast names ")).length,
+    ).toBeLessThanOrEqual(6);
+    expect(oversized.output.content).toContain("Tomas N4");
+    expect(oversized.output.content).not.toContain("Tomas N5");
+
+    const bareStrings = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...base,
+        npcs: ["Tomas Zuniga", "Tomasca Vela"],
+      }),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      bareStrings.problems.some((p) =>
+        p.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const mixedAndArrayName = parseAdventureResponseDetailed(
+      JSON.stringify({
+        ...base,
+        npcs: [
+          { name: ["Tomas", "Zuniga"], role: "Harbor clerk", goal: "Survive" },
+          "Tomasca Vela",
+        ],
+      }),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(
+      mixedAndArrayName.problems.some((p) =>
+        p.includes('cast names "Tomas Zuniga" and "Tomasca Vela"'),
+      ),
+    ).toBe(true);
+
+    const collidingPastCap = parseAdventureResponseDetailed(
+      withNpcs([
+        "Oren Pell",
+        "Mira Tallow",
+        "Sera Rook",
+        "Bram Hale",
+        "Dara Flint",
+        "Tomas Zuniga",
+        "Tomasca Vela",
+      ]),
+      { genre: "Fantasy" },
+      seededRng(1),
+      resolved,
+    );
+    expect(collidingPastCap.output.content).not.toContain("Tomas Zuniga");
+    expect(collidingPastCap.output.content).not.toContain("Tomasca Vela");
+    expect(collidingPastCap.output.lore ?? "").not.toContain("Tomas Zuniga");
+    expect(collidingPastCap.output.lore ?? "").not.toContain("Tomasca Vela");
+    expect(
+      collidingPastCap.problems.some((p) => p.startsWith("cast names ")),
+    ).toBe(false);
   });
 });

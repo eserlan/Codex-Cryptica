@@ -13,7 +13,11 @@ import {
 import { SHAPE_RULES } from "./adventure-shape-fingerprint";
 import * as topology from "./adventure-shape-topologies";
 import type { LinkSpec } from "./adventure-shape-topologies";
-import { CLOCK_FIT, fitClockLength } from "./adventure-skeleton-quality";
+import {
+  CLOCK_FIT,
+  fitClockLength,
+  balanceRoutes,
+} from "./adventure-skeleton-quality";
 import { shortestRouteCost } from "./adventure-skeleton-graph";
 import {
   SKELETON_SHAPE_IDS,
@@ -330,6 +334,7 @@ export function buildSkeleton(
     to: nodeId(l.to),
     cost: (1 + Math.floor(rng() * 3)) * (l.long ? 2 : 1),
     ...(l.twoWay ? { twoWay: true } : {}),
+    ...(l.long ? { long: true } : {}),
     ...(l.locked && key ? { gatedBy: key } : {}),
   }));
   const skeleton: Skeleton = {
@@ -353,8 +358,11 @@ export function buildSkeleton(
 /**
  * Scale the costs so the shortest route takes about {@link CLOCK_FIT.target}
  * of the clock, then lengthen the clock if rounding left it outside the band.
+ * Long ways round are lengthened first, since that can change the shortest route;
+ * whole-number scaling then keeps them long, and they are fitted to the clock last.
  */
-export function fitCostsToClock(s: Skeleton): Skeleton {
+export function fitCostsToClock(costed: Skeleton): Skeleton {
+  const s = balanceRoutes(costed);
   const route = shortestRouteCost(s);
   if (!route) return s;
   const factor = Math.max(
@@ -365,14 +373,14 @@ export function fitCostsToClock(s: Skeleton): Skeleton {
   const scaled = shortestRouteCost({ ...s, links })!;
   const share = scaled / s.clock.length;
   const inBand = share >= CLOCK_FIT.min && share <= CLOCK_FIT.max;
-  return {
+  return balanceRoutes({
     ...s,
     links,
     clock: {
       ...s.clock,
       length: inBand ? s.clock.length : fitClockLength(scaled),
     },
-  };
+  });
 }
 
 /** Sample a shape with the seeded random source, then build its skeleton. */

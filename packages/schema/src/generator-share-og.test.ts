@@ -172,6 +172,12 @@ describe("injectShareOgIntoHtml", () => {
     expect(out).toContain('<meta property="og:image:width" content="768" />');
     expect(out).toContain('<meta property="og:image:height" content="1024" />');
     expect(out).toContain(
+      "<title data-shell-meta>Vex &quot;$100&quot; &amp; Sons | Codex Cryptica</title>",
+    );
+    expect(out).toContain(
+      '<meta name="description" content="Deals in &lt;secret&gt; $&amp; relics." data-shell-meta />',
+    );
+    expect(out).toContain(
       '<meta property="og:title" content="Vex &quot;$100&quot; &amp; Sons | Codex Cryptica" />',
     );
     expect(out).toContain(
@@ -179,6 +185,11 @@ describe("injectShareOgIntoHtml", () => {
     );
     expect(out).toContain('<meta name="robots" content="noindex, follow" />');
     expect(out).toContain('<body><div id="app"></div></body>');
+
+    const reinjected = injectShareOgIntoHtml(out, meta);
+    expect(reinjected.match(/<title\b/g)).toHaveLength(1);
+    expect(reinjected.match(/name="description"/g)).toHaveLength(1);
+    expect(reinjected.match(/property="og:image"/g)).toHaveLength(1);
   });
 
   it("returns HTML unchanged when no </head> tag exists", () => {

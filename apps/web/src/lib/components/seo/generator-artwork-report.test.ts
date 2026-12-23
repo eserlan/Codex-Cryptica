@@ -697,3 +697,54 @@ it("caps categorized cues before matching so an unpersisted 5th cue does not tri
   );
   expect(post).not.toHaveBeenCalled();
 });
+
+it("merges grouped location subject cues ahead of fallback partitioning, deduplicates, and caps at 4", async () => {
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [],
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [
+        {
+          type: "location",
+          cues: ["tavern", "interior", "ominous", "night"],
+          demographicCues: [],
+          settingCues: [
+            "cellar",
+            "tavern",
+            "alley",
+            "courtyard",
+            "dock",
+            "harbour",
+          ],
+          moodCues: ["tense", "eerie"],
+          timeCues: ["dusk"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+
+  expect(post).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(post.mock.calls[0]![1].body));
+  expect(body).toEqual({
+    genre: "fantasy",
+    type: "location",
+    requestedCues: ["tavern"],
+    demographicCues: [],
+    featureCues: [],
+    settingCues: ["cellar", "alley", "courtyard", "dock"],
+    moodCues: ["tense", "eerie", "ominous"],
+    timeCues: ["dusk", "night"],
+    matchedAssetId: null,
+    outcome: "missing",
+  });
+});

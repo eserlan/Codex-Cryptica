@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
-import { FIND_PURPOSE_PREFIX, findBeatNode } from "./adventure-find-target";
+import { findBeatNode } from "./adventure-find-target";
 import {
   type AdventurePlan,
   buildAdventurePlan,
@@ -12,10 +12,12 @@ import {
   castPeopleBlock,
   checkCastPeople,
   keyPeopleOf,
+  placeStoryPeople,
   withFindPerson,
   withFixedNames,
   withKeyPeople,
 } from "./adventure-plan-cast";
+import { storyFactsBlock } from "./adventure-story-facts";
 import { ADVENTURE_SCALE_PROFILES } from "./adventure-scale";
 import { entryNode, locationNodes } from "./adventure-skeleton-graph";
 
@@ -38,6 +40,17 @@ const castFor = (p: AdventurePlan) => ({
 const role = (p: AdventurePlan, r: string) => p.npcs.find((q) => q.role === r)!;
 
 describe("castPeopleBlock", () => {
+  it.each([true, false])(
+    "gives nobody a label the text could use as a name, villain or not (#6272)",
+    (hasVillain) => {
+      const block = castPeopleBlock(plan(), undefined, hasVillain);
+      expect(block).toContain("so the GM knows who is meant");
+      const listed = block.slice(0, block.indexOf('- A person\'s "agenda"'));
+      expect(listed).toContain("a third side: wants the same prize");
+      expect(listed).not.toMatch(/\brival|\binformant/i);
+    },
+  );
+
   it("lists every faction and person with their role, faction and home slot", () => {
     const p = plan();
     p.factions[0] = { ...p.factions[0]!, brief: "the drowned choir" };
@@ -51,6 +64,21 @@ describe("castPeopleBlock", () => {
       expect(block).toContain(`met at place slot ${q.home}`);
     }
     expect(block).toContain('Leave every "operatesAt" and "opposes" as ""');
+  });
+
+  it("steers f1 and p1 away from inventing a secret controller when hasPersonVillain is false (#6260)", () => {
+    const p = plan();
+    const block = castPeopleBlock(p, undefined, false);
+    expect(block).toContain(
+      "f1 (the threat: the danger or the group reacting to/profiting from it (do not invent a secret controller if Stage 1 left villain empty))",
+    );
+    expect(block).toContain(
+      "the main opposing figure (do not make them a secret controller if Stage 1 left villain empty)",
+    );
+    expect(block).not.toContain("the power behind the crisis");
+    expect(castPeopleBlock(p, undefined, true)).toContain(
+      "the threat: the power behind the crisis; loses if the party succeeds",
+    );
   });
 
   it("names the conclusion an informant is the source of", () => {
@@ -128,6 +156,103 @@ describe("checkCastPeople", () => {
   });
 });
 
+describe("checkCastPeople with names the plan fixed (#6231)", () => {
+  const base = plan();
+  const antagonist = role(base, "antagonist");
+  const ally = role(base, "ally");
+  const rival = role(base, "rival");
+  const named = (names: Record<string, string>): AdventurePlan => ({
+    ...base,
+    npcs: base.npcs.map((q) => (names[q.id] ? { ...q, name: names[q.id] } : q)),
+  });
+  const villainPlan = named({ [antagonist.id]: "Orson Venn" });
+  const castNamed = (names: Record<string, string>) => ({
+    npcs: castFor(base).npcs.map((e) => ({
+      ...e,
+      name: names[e.slot] ?? e.name,
+    })),
+  });
+  const misplaced = (name: string, who: string, own: string, on: string) =>
+    `"${name}" is ${who} and belongs on person slot ${own}, not ${on}; give ${on} another name`;
+
+  it.each(["Orson Venn", "Sheriff Orson Venn"])(
+    "passes %j on its own slot",
+    (name) => {
+      const cast = castNamed({ [antagonist.id]: name });
+      expect(checkCastPeople(cast, villainPlan)).toEqual([]);
+    },
+  );
+
+  it("reports a planned name on another slot", () => {
+    const cast = castNamed({ [ally.id]: "Sheriff Orson Venn" });
+    expect(checkCastPeople(cast, villainPlan)).toEqual([
+      misplaced("Orson Venn", "the antagonist", antagonist.id, ally.id),
+    ]);
+  });
+
+  it("leaves a planned name that appears nowhere to code", () => {
+    expect(checkCastPeople(castFor(base), villainPlan)).toEqual([]);
+  });
+
+  it("reports both of two swapped names, with a key person's part", () => {
+    const p = named({
+      [antagonist.id]: "Orson Venn",
+      [ally.id]: "Imani Rusk",
+    });
+    p.npcs = p.npcs.map((q) =>
+      q.id === ally.id ? { ...q, part: "protect" as const } : q,
+    );
+    const cast = castNamed({
+      [antagonist.id]: "Imani Rusk",
+      [ally.id]: "Orson Venn",
+    });
+    expect(checkCastPeople(cast, p)).toEqual(
+      expect.arrayContaining([
+        misplaced("Orson Venn", "the antagonist", antagonist.id, ally.id),
+        misplaced(
+          "Imani Rusk",
+          "the person the objective is about, whom the party must keep safe",
+          ally.id,
+          antagonist.id,
+        ),
+      ]),
+    );
+    expect(checkCastPeople(cast, p)).toHaveLength(2);
+  });
+
+  it("passes a group named after the villain beside the villain", () => {
+    const cast = castNamed({
+      [antagonist.id]: "Orson Venn",
+      [ally.id]: "Orson Venn's Riders",
+    });
+    expect(checkCastPeople(cast, villainPlan).join("\n")).not.toContain(
+      "belongs on person slot",
+    );
+  });
+
+  it("reports the empty slot and the misplaced name together", () => {
+    const cast = {
+      npcs: castNamed({ [rival.id]: "Orson Venn" }).npcs.filter(
+        (e) => e.slot !== antagonist.id,
+      ),
+    };
+    expect(checkCastPeople(cast, villainPlan)).toEqual([
+      `person slot ${antagonist.id} (the antagonist) has no npcs entry; write one with "slot": "${antagonist.id}"`,
+      misplaced("Orson Venn", "the antagonist", antagonist.id, rival.id),
+    ]);
+  });
+
+  it("leaves an item holder where the cast put them", () => {
+    const names = assetNames(base, [
+      { place: "Weir Mill", heldBy: "Oren Pell" },
+    ]);
+    const [slot] = [...names.people.keys()];
+    const other = base.npcs.find((q) => q.id !== slot)!;
+    const cast = castNamed({ [other.id]: "Oren Pell" });
+    expect(checkCastPeople(cast, base)).toEqual([]);
+  });
+});
+
 describe("withFindPerson", () => {
   /** A plan whose find place is a middle place nobody lives at. */
   function planWithEmptyFindPlace(): AdventurePlan {
@@ -143,14 +268,7 @@ describe("withFindPerson", () => {
       if (!empty) continue;
       return {
         ...p,
-        skeleton: {
-          ...p.skeleton,
-          nodes: p.skeleton.nodes.map((n) =>
-            n.id === empty.id
-              ? { ...n, purpose: `${FIND_PURPOSE_PREFIX} ${n.purpose}` }
-              : n,
-          ),
-        },
+        skeleton: { ...p.skeleton, findAt: empty.id },
       };
     }
     throw new Error("no plan with an empty middle place");
@@ -289,13 +407,57 @@ describe("key people the objective hangs on", () => {
       const { max } = ADVENTURE_SCALE_PROFILES[scale].npcs;
       for (let seed = 1; seed <= 40; seed++) {
         const before = buildAdventurePlan(scale, seeded(seed));
-        const { plan: p, people } = withKeyPeople(before, [ILYRA, YSELD], max);
-        const at = (name: string) =>
-          p.npcs.find((q) => people.get(q.id) === name)?.home;
+        const p = withKeyPeople(before, [ILYRA, YSELD], max);
+        const at = (name: string) => p.npcs.find((q) => q.name === name)?.home;
         expect(at("Ilyra Fen")).toBe(entryNode(p.skeleton)!.id);
         expect(at("Commander Yseld")).toBe(p.skeleton.climax.at);
         expect(validateAdventurePlan(p, scale)).toEqual([]);
       }
+    }
+  });
+
+  it("meets someone to persuade at the start when they belong there (#6282)", () => {
+    const JOELLE = {
+      name: "Joelle Ibarra",
+      part: "persuade",
+      meet: "start",
+    };
+    const [joelle] = keyPeopleOf({ keyPeople: [JOELLE] });
+    expect(joelle).toEqual({
+      name: "Joelle Ibarra",
+      part: "persuade",
+      atStart: true,
+    });
+    for (const scale of ["one-shot", "short-arc", "campaign-arc"] as const) {
+      const { max } = ADVENTURE_SCALE_PROFILES[scale].npcs;
+      for (let seed = 1; seed <= 40; seed++) {
+        const p = withKeyPeople(
+          buildAdventurePlan(scale, seeded(seed)),
+          [joelle!],
+          max,
+        );
+        expect(p.npcs.find((q) => q.name === "Joelle Ibarra")!.home).toBe(
+          entryNode(p.skeleton)!.id,
+        );
+        expect(validateAdventurePlan(p, scale)).toEqual([]);
+        expect(castPeopleBlock(p)).toContain(
+          "the party meets them here at the start",
+        );
+      }
+    }
+  });
+
+  it("keeps someone to persuade at the climax for any other answer (#6282)", () => {
+    for (const meet of ["climax", "", undefined, "the start of the story", 1]) {
+      const people = keyPeopleOf({ keyPeople: [{ ...YSELD, meet }] });
+      expect(people).toEqual([YSELD]);
+      const p = withKeyPeople(plan(), people, 6);
+      expect(p.npcs.find((q) => q.name === YSELD.name)!.home).toBe(
+        p.skeleton.climax.at,
+      );
+      expect(castPeopleBlock(p)).not.toContain(
+        "the party meets them here at the start",
+      );
     }
   });
 
@@ -306,17 +468,10 @@ describe("key people the objective hangs on", () => {
     )!;
     const marked = {
       ...p,
-      skeleton: {
-        ...p.skeleton,
-        nodes: p.skeleton.nodes.map((n) =>
-          n.id === place.id
-            ? { ...n, purpose: `${FIND_PURPOSE_PREFIX} ${n.purpose}` }
-            : n,
-        ),
-      },
+      skeleton: { ...p.skeleton, findAt: place.id },
     };
-    const { plan: q, people } = withKeyPeople(marked, [ILYRA], 6);
-    expect(q.npcs.find((n) => people.has(n.id))!.home).toBe(place.id);
+    const q = withKeyPeople(marked, [ILYRA], 6);
+    expect(q.npcs.find((n) => n.name)!.home).toBe(place.id);
   });
 
   it("moves a reused informant to the required home and drops a clue from its old home", () => {
@@ -327,14 +482,8 @@ describe("key people the objective hangs on", () => {
     );
     expect(clue).toBeDefined();
 
-    const { plan: after, people } = withKeyPeople(
-      before,
-      [YSELD],
-      before.npcs.length,
-    );
-    const assigned = after.npcs.find(
-      (npc) => people.get(npc.id) === YSELD.name,
-    )!;
+    const after = withKeyPeople(before, [YSELD], before.npcs.length);
+    const assigned = after.npcs.find((npc) => npc.name === YSELD.name)!;
 
     expect(assigned.id).toBe(informant.id);
     expect(assigned.home).toBe(before.skeleton.climax.at);
@@ -343,12 +492,8 @@ describe("key people the objective hangs on", () => {
   });
 
   it("tells the cast who they are and keeps them off an item holder's slot", () => {
-    const { plan: p, people } = withKeyPeople(plan(), [ILYRA, YSELD], 6);
-    const names = assetNames(
-      p,
-      [{ place: "The Vault", heldBy: "Bruni" }],
-      people,
-    );
+    const p = withKeyPeople(plan(), [ILYRA, YSELD], 6);
+    const names = assetNames(p, [{ place: "The Vault", heldBy: "Bruni" }]);
     expect([...names.people.values()]).toEqual(
       expect.arrayContaining(["Ilyra Fen", "Commander Yseld", "Bruni"]),
     );
@@ -360,8 +505,91 @@ describe("key people the objective hangs on", () => {
 
   it("leaves the plan alone when the objective hangs on nobody", () => {
     const p = plan();
-    const out = withKeyPeople(p, [], 6);
-    expect(out.plan.npcs).toBe(p.npcs);
-    expect(out.people.size).toBe(0);
+    expect(withKeyPeople(p, [], 6)).toBe(p);
+  });
+});
+
+describe("placeStoryPeople", () => {
+  // The clinic adventure: found at the finale, after a midpoint that used her proof.
+  const CLINIC = {
+    primaryObjective:
+      "Find Imani Rusk and persuade her to authorize an independent broadcast.",
+    villain: "Soren Pell",
+    keyPeople: [
+      { name: "Imani Rusk", part: "persuade" },
+      { name: "Soren Pell", part: "persuade" },
+    ],
+  };
+  const named = (p: AdventurePlan, name: string) =>
+    p.npcs.filter((q) => q.name === name);
+
+  it("meets someone to find and persuade before the climax, and the villain at it", () => {
+    for (const scale of ["one-shot", "short-arc", "campaign-arc"] as const) {
+      const { max } = ADVENTURE_SCALE_PROFILES[scale].npcs;
+      for (let seed = 1; seed <= 40; seed++) {
+        const p = placeStoryPeople(
+          buildAdventurePlan(scale, seeded(seed)),
+          CLINIC,
+          max,
+        );
+        expect(validateAdventurePlan(p, scale)).toEqual([]);
+        const [imani, ...others] = named(p, "Imani Rusk");
+        expect(others).toEqual([]);
+        expect(imani!.home).toBe(findBeatNode(p.skeleton)!.id);
+        // Never one of the villain's people, whoever's slot they took over.
+        expect(p.factions.find((f) => f.id === imani!.faction)!.stance).toBe(
+          "patron",
+        );
+        expect(named(p, "Soren Pell")).toEqual([
+          expect.objectContaining({
+            role: "antagonist",
+            home: p.skeleton.climax.at,
+          }),
+        ]);
+      }
+    }
+  });
+
+  it("changes nothing when the situation names nobody and there is nobody to find", () => {
+    const p = plan();
+    const out = placeStoryPeople(
+      p,
+      { primaryObjective: "Hold the bridge.", villain: "the party" },
+      6,
+    );
+    expect(out).toEqual(p);
+  });
+
+  it("gives the later stages who is met where, with the cast's names", () => {
+    const p = placeStoryPeople(plan(), CLINIC, 6);
+    const places = placeNames(p);
+    const people = new Map(p.npcs.map((q) => [q.id, q.name ?? q.id]));
+    const facts = storyFactsBlock(p, places, people);
+    const find = places.get(findBeatNode(p.skeleton)!.id);
+    const final = places.get(p.skeleton.climax.at);
+    expect(facts).toContain(
+      `finds "Imani Rusk" at "${find}", not at "${final}"`,
+    );
+    expect(facts).toMatch(
+      /First met in person in the final scene.*"Soren Pell"/,
+    );
+    expect(storyFactsBlock(p, places, new Map())).toBe("");
+  });
+
+  it("marks the person found as the objective's target", () => {
+    const p = placeStoryPeople(plan(), CLINIC, 6);
+    const cast = applyPlanToCast(castFor(p), p, placeNames(p));
+    const targets = (cast.npcs as Record<string, unknown>[]).filter(
+      (e) => e.holdsTarget,
+    );
+    expect(targets.map((e) => e.slot)).toEqual([named(p, "Imani Rusk")[0]!.id]);
+  });
+});
+
+describe("agendas within a faction (#6242)", () => {
+  it("asks each person for their own stake in the faction's aim", () => {
+    const block = castPeopleBlock(plan());
+    expect(block).toContain("No two people share an agenda");
+    expect(block).not.toContain("is their faction's aim, in their own terms");
   });
 });

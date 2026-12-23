@@ -40,9 +40,17 @@ describe("NotificationToast info contrast", () => {
     ).toContain("text-blue-500");
   });
 
-  it("uses alert role for error toasts and renders nothing when cleared", () => {
+  it("uses alert role and readable theme text for error toasts", () => {
     notificationStore.notify("Save failed.", "error");
     render(NotificationToast);
-    expect(screen.getByRole("alert").textContent).toContain("Save failed.");
+
+    const toast = screen.getByRole("alert");
+    expect(toast.textContent).toContain("Save failed.");
+    // red-500 text on a light theme surface is only about 3:1.
+    expect(toast.className).toContain("text-theme-text");
+    expect(toast.className).not.toContain("text-red-500");
+    expect(
+      toast.querySelector(".icon-\\[lucide--alert-circle\\]")?.className,
+    ).toContain("text-red-500");
   });
 });

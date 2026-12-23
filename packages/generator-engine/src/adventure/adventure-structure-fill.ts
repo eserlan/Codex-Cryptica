@@ -25,12 +25,17 @@ import {
   type PlanFaction,
   buildAdventurePlan,
 } from "./adventure-plan";
+import { placeStoryPeople, planPeopleText } from "./adventure-plan-cast";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import { SKELETON_SHAPES, SKELETON_SHAPE_IDS } from "./adventure-shapes";
 import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
 import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
-import { CLOCK_FIT } from "./adventure-skeleton-quality";
-import { travelCostLabel } from "./adventure-scenario-graph";
+import {
+  CLOCK_FIT,
+  balanceRoutes,
+  clockRoom,
+} from "./adventure-skeleton-quality";
+import { NO_TRAVEL_TIMES_RULE } from "./adventure-writing-rules";
 
 const PLAN_LETTERS = ["A", "B", "C"] as const;
 
@@ -45,7 +50,9 @@ export interface PlanClock {
  * Put a plan on the situation's own clock (#6147): scale the travel costs so
  * the shortest route takes about {@link CLOCK_FIT.target} of it, in half-unit
  * steps first and falling back to quarter-unit steps for tight (e.g. one-unit)
- * deadlines (#6174). Returns undefined when no step size passes validation, so
+ * deadlines (#6174), or where only those leave time to call at every place and
+ * for one long delay (#6271). Where nothing leaves that room, the best fit wins.
+ * Returns undefined when no step size passes validation, so
  * the caller keeps the code-built clock and records `clockNotFitted`.
  */
 const CLOCK_STEP_SIZES = [0.5, 0.25] as const;
@@ -58,21 +65,28 @@ export function fitPlanToClock(
   const route = shortestRouteCost(s);
   if (!route) return undefined;
   const factor = (clock.length * CLOCK_FIT.target) / route;
-  for (const step of CLOCK_STEP_SIZES) {
-    const fitted: Skeleton = {
-      ...s,
-      clock: { ...s.clock, ...clock },
-      links: s.links.map((l) => ({
-        ...l,
-        cost: Math.max(
-          step,
-          Math.round(((l.cost ?? 1) * factor) / step) * step,
-        ),
-      })),
-    };
-    if (validateSkeleton(fitted, profile).length === 0) return fitted;
+  let best: { fitted: Skeleton; room: number } | undefined;
+  for (const leaveRoom of [true, false]) {
+    for (const step of CLOCK_STEP_SIZES) {
+      const scaled: Skeleton = {
+        ...s,
+        clock: { ...s.clock, ...clock },
+        links: s.links.map((l) => ({
+          ...l,
+          cost: Math.max(
+            step,
+            Math.round(((l.cost ?? 1) * factor) / step) * step,
+          ),
+        })),
+      };
+      const fitted = balanceRoutes(scaled, step, leaveRoom);
+      if (validateSkeleton(fitted, profile).length > 0) continue;
+      const room = clockRoom(fitted);
+      if (room === 2) return fitted;
+      if (!best || room > best.room) best = { fitted, room };
+    }
   }
-  return undefined;
+  return best?.fitted;
 }
 
 /** Bounds on a deadline the reply states: a year of days, a short unit word. */
@@ -97,7 +111,7 @@ const MAX_UNIT_LASTS_CHARS = 40;
 const ORDINARY_TIME =
   /\b(?:seconds?|minutes?|hours?|days?|nights?|dawns?|dusks?|sunsets?|sunrises?|weeks?|months?)\b/i;
 
-/** How long one bell or stage lasts, when the unit is not ordinary time and the reply gives one. */
+/** How long one stage or round lasts, when the unit is not ordinary time and the reply gives one. */
 function readUnitLasts(value: unknown, unit: string): string | undefined {
   const lasts = text(value).replace(/[.\s]+$/, "");
   return !ORDINARY_TIME.test(unit) &&
@@ -167,14 +181,26 @@ function planText(letter: string, plan: AdventurePlan): string {
           : n.id === s.climax.at
             ? "objective, where the climax happens"
             : n.role;
-      return `  - ${n.id} (${tag}, act ${n.act})`;
+      const find =
+        n.id === s.findAt
+          ? plan.delivery
+            ? `, where the party takes "${plan.delivery.what}"`
+            : ", where the party finds who or what the objective asks for"
+          : n.id === s.climax.at && plan.delivery
+            ? `, at "${plan.delivery.to}", where the party brings "${plan.delivery.what}"`
+            : "";
+      return `  - ${n.id} (${tag}, act ${n.act}${find})`;
     })
     .join("\n");
+  // No travel times: they are fitted to the story's deadline after this reply.
   const routes = s.links
-    .map(
-      (l) =>
-        `${l.from} ${l.twoWay ? "↔" : "→"} ${l.to} (${travelCostLabel(l.cost ?? 1, s.clock.unit)}${l.gatedBy ? `, locked until clue ${l.gatedBy} is found` : ""})`,
-    )
+    .map((l) => {
+      const notes = [
+        ...(l.long ? ["long way round"] : []),
+        ...(l.gatedBy ? [`locked until clue ${l.gatedBy} is found`] : []),
+      ];
+      return `${l.from} ${l.twoWay ? "↔" : "→"} ${l.to}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+    })
     .join("; ");
   const conclusions = s.conclusions
     .map((k) => {
@@ -201,7 +227,8 @@ Conclusions the party can work out:
 ${conclusions}
 Factions:
 ${plan.factions.map(factionText).join("\n")}
-People: ${plan.npcs.length}, placed by code.
+People, placed by code:
+${planPeopleText(plan)}
 Midpoint: set off by ${midpoint}.
 Climax at ${s.climax.at}. Clock: ${s.clock.length} ${s.clock.unit}.`;
 }
@@ -215,6 +242,10 @@ function fillMessage(
   const plans = candidates
     .map((s, i) => planText(PLAN_LETTERS[i]!, s))
     .join("\n\n");
+  const threatClause =
+    typeof situation.villain === "string" && text(situation.villain) === ""
+      ? "The threat is the danger itself (or a person/faction profiting from it when no person leads it) and stands against the party's objective"
+      : "The threat is the power behind the hidden truth and loses something specific if the party succeeds";
   return `${contextPrefix}${briefing}
 
 STRUCTURE STAGE: choose a plan and put this adventure's words on it. The plans are fixed: do not add, remove or relink places.
@@ -225,20 +256,21 @@ ${JSON.stringify(situation, null, 2)}
 ${plans}
 
 Choose the plan whose shape suits this premise best. Then, for that plan only:
-- "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Use no names yet; later steps name places.
+- "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Fit it to the people at that place: the party meets a named person there and nowhere earlier. Do not name the place yet; a later step does.
 - "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party.
-- "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. The threat is the power behind the hidden truth and loses something specific if the party succeeds; the patron wants the party to succeed; a rival wants the same prize for itself.
+- "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. ${threatClause}; the patron wants the party to succeed; a rival wants the same prize for itself. Threat, patron and rival are planning labels: in every field, say what the group is ("the ferrymen", "the upland estates"), never "the rival" or "a rival group".
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
-- "midpointAction": only when the plan's midpoint is an action: what the party does, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. Otherwise "".
-- "clock": if the situation states a deadline as a count ("before the sixth bell", "within three days", "three dawns"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "bells" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
-- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a solstice, a tide, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
+- "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. If it uses something the party must take first, say so ("once they have the key"). Otherwise "".
+- "clock": if the situation states a deadline as a count ("before the sixth hour", "within three days", "three stages"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "hours" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
+- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
 - "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.
-- "clockUnitLasts": required when the unit in "clock" is a bell, stage, step, pulse, volley or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
+- "clockUnitLasts": required when the unit in "clock" is a stage, step, round or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
+- ${NO_TRAVEL_TIMES_RULE}.
 
 Return ONLY a JSON object:
 { "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockSteps": null, "clockUnitLasts": null }
 
-For a countdown of three bells, the clock fields would be: "clock": { "length": 3, "unit": "bells" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
+For a countdown of three stages, the clock fields would be: "clock": { "length": 3, "unit": "stages" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -468,7 +500,11 @@ export async function runFillStage(
   input: FillStageInput,
 ): Promise<FillOutcome> {
   const { profile } = input;
-  const candidates = buildFillCandidates(profile, input.rng, input.minPlaces);
+  const candidates = buildFillCandidates(
+    profile,
+    input.rng,
+    input.minPlaces,
+  ).map((plan) => placeStoryPeople(plan, input.situation, profile.npcs.max));
   const message = fillMessage(
     input.briefing,
     input.contextPrefix,

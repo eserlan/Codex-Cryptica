@@ -13,12 +13,14 @@ import {
   resolveArtworkSynonym,
 } from "../src/cues";
 import { sanitizePublicGeneratorCues } from "../src/public-generator-cues";
+import { extractVisualCueTokens } from "../src/visual-cues";
 import { matchArtworkWithEvidence } from "../src/matching";
 import {
   ANCESTRY_CUES,
   ARTWORK_ALIASES,
   KNOWN_ARTWORK_CUES,
   KNOWN_ROLE_CUES,
+  LIGHTING_CUES,
   NON_CUE_META_LABELS,
   SETTING_CUES,
 } from "../src/static-lexicon";
@@ -158,6 +160,65 @@ describe("static-lexicon & open kebab-case cues (#5977)", () => {
     expect(normalizeArtworkCue("old road")).toBe("old-road");
     expect(normalizeArtworkCue("old road!")).toBeUndefined();
     expect(normalizeKnownArtworkCue("shift-change")).toBeUndefined();
+  });
+
+  it("maps sci-fi, modern, and hearth/lamp lighting aliases to canonical LIGHTING_CUES", () => {
+    const newAliases: Array<[string, string, string?]> = [
+      ["screen-lit", "neon-lit", "screen lit"],
+      ["monitor-glow", "neon-lit", "monitor glow"],
+      ["neonlight", "neon-lit"],
+      ["neon-glow", "neon-lit", "neon glow"],
+      ["emergency-lit", "emergency-lighting", "emergency lit"],
+      ["emergency-light", "emergency-lighting", "emergency light"],
+      ["hearth-lit", "firelit", "hearth lit"],
+      ["hearthlit", "firelit"],
+      ["lamplit", "lanternlit"],
+      ["lamp-lit", "lanternlit", "lamp lit"],
+    ];
+
+    for (const [alias, target, spaced] of newAliases) {
+      expect(LIGHTING_CUES.has(target)).toBe(true);
+      expect(ARTWORK_ALIASES.get(target)).toBeUndefined();
+      expect(ARTWORK_ALIASES.get(alias)).toBe(target);
+
+      const forms = spaced ? [alias, spaced] : [alias];
+      for (const form of forms) {
+        expect(lookupArtworkAlias(form)).toBe(target);
+        expect(normalizeArtworkCue(form)).toBe(target);
+        expect(normalizeKnownArtworkCue(form)).toBe(target);
+        const extracted = extractVisualCueTokens([`A ${form} corridor`]);
+        if (spaced) {
+          expect(extracted).toContain(target);
+        } else {
+          expect(extracted).toContain(form);
+          expect(normalizeArtworkCues(extracted)).toContain(target);
+        }
+      }
+
+      expect(isTimeCue(target)).toBe(true);
+      expect(isNpcPersonCue(target)).toBe(false);
+    }
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        visualCues: [
+          "screen lit",
+          "monitor glow",
+          "emergency light",
+          "hearth lit",
+          "lamp lit",
+        ],
+        allowSpaceToKebab: true,
+      }),
+    ).toEqual(["neon-lit", "emergency-lighting", "firelit", "lanternlit"]);
+
+    for (const unmapped of ["dim", "neon", "fluorescent"]) {
+      expect(lookupArtworkAlias(unmapped)).toBeUndefined();
+      expect(normalizeKnownArtworkCue(unmapped)).toBeUndefined();
+    }
+    expect(normalizeArtworkCue("screen-lit!")).toBeUndefined();
+    expect(normalizeArtworkCue("table-card")).toBeUndefined();
   });
 
   it("normalizes arcane/wizard role synonyms to wizard and matches elf+wizard over elf+guard", () => {

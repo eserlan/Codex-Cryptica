@@ -657,6 +657,7 @@ describe("generator engine modules", () => {
           primaryObjective: "Recover the ledger before sunset.",
           hiddenTruth: "Iko Brand sold the route to both sides.",
           midpointTurn: "The harbor gates lock early.",
+          villain: "",
           assets: [
             { name: "Ledger", status: "essential", place: "Copper Market" },
           ],

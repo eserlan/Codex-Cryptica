@@ -5,6 +5,7 @@
 import { asArray, asRecord } from "../llm-response-utils";
 import {
   collectBannedOrReusedNameProblems,
+  findNamed,
   normName,
   sameName,
   trimmedText as text,
@@ -13,6 +14,7 @@ import {
 import {
   type AdventureGeneratorOptions,
   seedFidelityProblems,
+  userSuppliedText,
 } from "../public-adventure";
 import type { DraftCheck } from "../staged-runtime";
 import {
@@ -28,11 +30,18 @@ import {
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
 import { descriptivePlaceProblems } from "./adventure-writing-rules";
+import {
+  castNameEntries,
+  similarCastNameProblems,
+} from "./adventure-cast-names";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
+import { villainProblem } from "./adventure-plan-cast";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
   type LabelledText,
   nearDuplicateEntries,
+  secretRepeatsClueProblems,
+  tacticSpoilerProblems,
 } from "./adventure-content-rules";
 import {
   holderName,
@@ -83,29 +92,126 @@ export interface AdventureAsset {
   heldBy: string;
 }
 
-export function assetsOf(situation: Json): AdventureAsset[] {
-  return asArray(situation.assets).map((a) => {
-    const r = asRecord(a);
-    return {
-      name: text(r.name),
-      status: text(r.status).toLowerCase(),
-      place: text(r.place),
-      // The party counts as a holder; it just needs no npcs entry.
-      heldBy: holderName(text(r.heldBy)),
-    };
+/**
+ * Who holds an asset; empty for a machine or system, which is nobody (#6240),
+ * and for one of the assets' own places, which is not a person (#6251).
+ */
+function assetHolder(asset: Json, places: ReadonlySet<string>): string {
+  const holder = holderName(text(asset.heldBy));
+  return text(asset.holderKind).toLowerCase() === "thing" ||
+    places.has(normName(holder))
+    ? ""
+    : holder;
+}
+
+/** The villain and key people: a "place" with one of these names is a person (#6259). */
+const namedPeople = (situation: Json): ReadonlySet<string> =>
+  new Set(
+    [
+      text(situation.villain),
+      ...asArray(situation.keyPeople).map((p) => text(asRecord(p).name)),
+    ]
+      .map(normName)
+      .filter(Boolean),
+  );
+
+/**
+ * Where each asset is and who holds it. An asset "at" a named person is held by
+ * them, with no place of its own until the cast says where they are.
+ */
+function assetCustody(
+  situation: Json,
+): Pick<AdventureAsset, "place" | "heldBy">[] {
+  const people = namedPeople(situation);
+  const assets = asArray(situation.assets).map(asRecord);
+  const isPerson = (place: string) => people.has(normName(place));
+  const places = new Set(
+    assets
+      .map((a) => text(a.place))
+      .filter((place) => !isPerson(place))
+      .map(normName),
+  );
+  return assets.map((a) => {
+    const place = text(a.place);
+    // The party counts as a holder; it just needs no npcs entry.
+    const heldBy = assetHolder(a, places);
+    return isPerson(place)
+      ? { place: "", heldBy: heldBy || place }
+      : { place, heldBy };
   });
 }
 
-/** Return a prompt-safe copy of a situation with no-holder sentinels cleared. */
+export function assetsOf(situation: Json): AdventureAsset[] {
+  const custody = assetCustody(situation);
+  return asArray(situation.assets).map((a, i) => ({
+    name: text(asRecord(a).name),
+    status: text(asRecord(a).status).toLowerCase(),
+    ...custody[i]!,
+  }));
+}
+
+/**
+ * Return a prompt-safe copy of a situation, with holders who are nobody and
+ * places that are people cleared.
+ */
 export function normalizeAssetHolders(situation: Json): Json {
+  const custody = assetCustody(situation);
   return {
     ...situation,
-    assets: asArray(situation.assets).map((asset) => {
-      const record = asRecord(asset);
-      return { ...record, heldBy: holderName(text(record.heldBy)) };
+    assets: asArray(situation.assets).map((asset, i) => {
+      const { holderKind: _kind, ...record } = asRecord(asset);
+      return { ...record, ...custody[i]! };
     }),
   };
 }
+
+const lacksHolder = (asset: AdventureAsset, cast: Json): boolean => {
+  const holder = npcHolderName(asset.heldBy);
+  const named = [...asArray(cast.keyLocations), ...asArray(cast.npcs)]
+    .map((entry) => text(asRecord(entry).name))
+    .filter(Boolean);
+  return Boolean(holder) && !isKnownName(holder, named);
+};
+
+/** Assets whose holder the cast left out. */
+export const missingHolderProblems = (situation: Json, cast: Json): string[] =>
+  assetsOf(situation)
+    .filter((asset) => lacksHolder(asset, cast))
+    .map(
+      (asset) =>
+        `"${asset.name}" is held by "${asset.heldBy}", who needs their own npcs entry with that name`,
+    );
+
+/**
+ * The situation with no holder for an asset whose holder the cast left out, and
+ * with an asset that has no place put where its holder is.
+ */
+export function withCastHolders(situation: Json, cast: Json): Json {
+  const assets = assetsOf(situation);
+  const placeOf = (holder: string) =>
+    text(
+      findNamed(asArray(cast.npcs).map(asRecord), holder, (n) => text(n.name))
+        ?.operatesAt,
+    );
+  return {
+    ...situation,
+    assets: asArray(situation.assets).map((asset, i) =>
+      lacksHolder(assets[i]!, cast)
+        ? { ...asRecord(asset), heldBy: "" }
+        : assets[i]!.place
+          ? asset
+          : { ...asRecord(asset), place: placeOf(assets[i]!.heldBy) },
+    ),
+  };
+}
+
+/** Names a situation fixes for the later stages: its people, holders and places. */
+export const fixedNames = (situation: Json): string[] =>
+  [
+    text(situation.villain),
+    ...asArray(situation.keyPeople).map((p) => text(asRecord(p).name)),
+    ...assetsOf(situation).flatMap((a) => [a.place, a.heldBy]),
+  ].filter(Boolean);
 
 /** Stage 1: the situation contract (scale-aware asset limits & craft prompts). */
 export function checkSituation(
@@ -127,11 +233,19 @@ export function checkSituation(
     soft.push(`include ${softMissing.join(", ")} for stronger table craft`);
   }
 
+  const villain = villainProblem(d.villain);
+  if (villain) soft.push(villain);
+
   const assets = assetsOf(d);
   assets.forEach((a, i) => {
-    if (!a.name || !a.place) {
+    const place = text(asRecord(asArray(d.assets)[i]).place);
+    if (!a.name || !place) {
       hard.push(
         `assets[${i}] needs a "name" and the "place" it is in right now`,
+      );
+    } else if (!a.place) {
+      soft.push(
+        `assets[${i}] has a person, "${place}", as its "place"; name the place where they are, and give the person in "heldBy"`,
       );
     }
     if (a.status && !ASSET_STATUSES.includes(a.status)) {
@@ -156,7 +270,21 @@ export function checkSituation(
       `objective assets have more than ${scaleProfile.maxAssetHolders} holders; use at most ${scaleProfile.maxAssetHolders}`,
     );
   }
-  hard.push(...nameProblems([text(d.title)], avoid));
+  const given = [userSuppliedText(options)];
+  hard.push(...nameProblems([text(d.title)], avoid, given));
+  // Soft: the cast stage takes these names as they are, so they never dead-end.
+  soft.push(
+    ...nameProblems(fixedNames(d), avoid, given).map(
+      (p) => `${p}; give each a new name everywhere it appears`,
+    ),
+    ...similarCastNameProblems(
+      [
+        text(d.villain),
+        ...asArray(d.keyPeople).map((p) => text(asRecord(p).name)),
+      ],
+      { userText: userSuppliedText(options) },
+    ),
+  );
   hard.push(
     ...seedFidelityProblems(
       options.seed,
@@ -178,7 +306,7 @@ function buildConnectsAdjacency(
   locations.forEach((loc, i) => {
     const fromKey = normName(text(loc.name));
     for (const target of texts(loc.connectsTo)) {
-      const matched = locationNames.find((ln) => sameName(ln, target));
+      const matched = findNamed(locationNames, target, (ln) => ln);
       if (!matched) {
         hard.push(
           `keyLocations[${i}].connectsTo names "${target}", which is not in keyLocations`,
@@ -364,6 +492,7 @@ export function checkCast(
   avoid: string[],
   scaleProfile: AdventureScaleProfile = resolveAdventureScaleProfile(),
   prepMode: AdventurePrepMode = "full",
+  userText = "",
 ): DraftCheck {
   const hard: string[] = [];
   const soft: string[] = [];
@@ -420,18 +549,33 @@ export function checkCast(
         `"${asset.name}" is at "${asset.place}", which needs its own keyLocations card with that name`,
       );
     }
-    const npcHolder = npcHolderName(asset.heldBy);
-    if (npcHolder && !isKnownName(npcHolder, all)) {
-      hard.push(
-        `"${asset.name}" is held by "${asset.heldBy}", who needs their own npcs entry with that name`,
-      );
-    }
   }
+  hard.push(...missingHolderProblems(situation, d));
 
   soft.push(
     ...descriptivePlaceProblems(
       locationNames,
       assetsOf(situation).map((a) => a.place),
+    ),
+    ...(npcs.length <= scaleProfile.npcs.max
+      ? similarCastNameProblems(castNameEntries(npcs), {
+          keep: fixedNames(situation),
+          userText,
+        })
+      : []),
+    ...tacticSpoilerProblems(
+      npcs,
+      {
+        hiddenTruth: text(situation.hiddenTruth),
+        midpointTurn: text(situation.midpointTurn),
+      },
+      [
+        ...locationNames,
+        ...npcNames,
+        ...assetsOf(situation).map((a) => a.name),
+        text(situation.villain),
+        ...asArray(situation.keyPeople).map((p) => text(asRecord(p).name)),
+      ].filter(Boolean),
     ),
   );
 
@@ -450,7 +594,7 @@ export function checkCast(
   );
   hard.push(...horizonCheck.hard);
   soft.push(...horizonCheck.soft);
-  hard.push(...nameProblems(all, avoid));
+  hard.push(...nameProblems(all, avoid, [userText, ...fixedNames(situation)]));
   return { hard, soft };
 }
 
@@ -720,6 +864,15 @@ export function checkConsequences(
     soft,
   );
   checkRepeatedEntries(d, soft);
+  if (stageContext) {
+    soft.push(
+      ...secretRepeatsClueProblems(
+        asArray(stageContext.cast.npcs).map(asRecord),
+        asArray(d.discoveries),
+        { target: "discovery" },
+      ),
+    );
+  }
   if (!stageContext?.structure) checkMidpointClue(d, stageContext, soft);
   if (hard.length > 0) return { hard, soft };
 

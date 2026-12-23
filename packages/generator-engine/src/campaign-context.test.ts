@@ -7,6 +7,7 @@ import {
   avoidNamesExcludingContext,
   extractProperNouns,
   formatCampaignContextBlock,
+  rulesOutDeadline,
   statesDeadline,
 } from "./campaign-context";
 
@@ -54,6 +55,28 @@ describe("statesDeadline", () => {
 
   it("is false for text with no stated pressure", () => {
     expect(statesDeadline("A crashed skycar in the undercity.")).toBe(false);
+    expect(rulesOutDeadline("A crashed skycar in the undercity.")).toBe(false);
+  });
+
+  it.each([
+    "The truce depends on a wedding no one wants. No deadline; the cost is trust.",
+    "There is no deadline.",
+    "Find the heir, without any fixed deadline.",
+    "There is no countdown and no time limit.",
+    "It isn't a ticking clock.",
+  ])("does not read a denied deadline as one (#6245): %s", (text) => {
+    expect(statesDeadline(text)).toBe(false);
+    expect(rulesOutDeadline(text)).toBe(true);
+  });
+
+  it.each([
+    "No deadline from the Queen, but the bridge falls at dawn unless it is braced.",
+    "There is no deadline extension.",
+    "The deadline is midnight, and no one is ready.",
+    "Not only a deadline but a rival.",
+  ])("still finds a deadline beside a denial (#6245): %s", (text) => {
+    expect(statesDeadline(text)).toBe(true);
+    expect(rulesOutDeadline(text)).toBe(false);
   });
 });
 

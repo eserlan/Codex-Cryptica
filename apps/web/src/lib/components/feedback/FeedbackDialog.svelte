@@ -61,8 +61,8 @@
       </div>
       <button
         type="button"
-        class="rounded p-1 text-theme-muted hover:text-theme-primary"
-        aria-label="Close"
+        class="rounded p-1 text-theme-text hover:text-theme-text focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
+        aria-label="Close feedback dialog"
         onclick={() => store.close()}
       >
         <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>

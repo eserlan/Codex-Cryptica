@@ -1,7 +1,21 @@
 import type { AdventureGenreTables } from "../genre-types";
 
 export const cosmicHorrorAdventureTables: AdventureGenreTables = {
-  hint: "Focus on investigation, fragile certainty, and discoveries that make the world larger and less knowable. Use field reports, scientific institutions, remote communities, and physical evidence. Avoid treating this as vampire gothic or generic dark fantasy: the pressure should come from impossible patterns, compromised testimony, alien scale, and difficult containment.",
+  hint: "Ordinary people meeting something vast and indifferent, where knowledge has a cost and certainty breaks first. It is not vampire gothic or generic dark fantasy.",
+  angles: [
+    "a village has forgotten one of its colours, and visitors are beginning to forget it too",
+    "a mathematician's lullaby puts children to sleep and wakes something that counts them",
+    "the stars above one farm are not the stars above the next farm",
+    "a choir has been holding a single note for three days, and none of them dares be the one to stop",
+    "an old man's jigsaw shows the room he is sitting in, and there are more pieces in the box",
+    "everyone in a tenement has begun to dream of the same staircase, each from a different floor",
+    "a mountaineer has come down from the summit twice",
+    "a language course on second-hand records has one lesson too many",
+    "a surgeon has found the same small door inside three unrelated patients",
+    "a river has started flowing towards its source, and the fish are arriving older",
+    "a town's shadows fall towards something, whatever the hour",
+    "a beloved children's author has been taking dictation, and the last book is nearly done",
+  ],
   archetypes: [
     "Investigation & Mystery",
     "Expedition & Discovery",

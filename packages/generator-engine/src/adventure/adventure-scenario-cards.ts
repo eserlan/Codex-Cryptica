@@ -4,7 +4,7 @@
 
 import { asArray, asRecord } from "../llm-response-utils";
 import {
-  sameName,
+  findNamed,
   trimmedText as text,
   trimmedTexts as texts,
 } from "../adventure-name";
@@ -191,7 +191,7 @@ function resolveNpcAct(
   operatesAt: string,
 ): 1 | 2 | 3 | 4 {
   const baseLoc = operatesAt
-    ? locations.find((l) => sameName(l.name, operatesAt))
+    ? findNamed(locations, operatesAt, (l) => l.name)
     : undefined;
   return clampAct(npc.act ?? gNode?.act ?? baseLoc?.act, idx === 0 ? 1 : 2);
 }
@@ -324,7 +324,7 @@ function toDiscoveryCard(
   } = parseTitleAndText(raw, `Clue ${idx + 1}`);
   const foundAt = texts(record.foundAt);
   const firstLoc = foundAt[0]
-    ? locations.find((l) => sameName(l.name, foundAt[0]))
+    ? findNamed(locations, foundAt[0], (l) => l.name)
     : undefined;
   const act = clampAct(
     record.act ?? gNode?.act ?? firstLoc?.act,

@@ -6,7 +6,11 @@ import {
   type SkeletonProblemCode,
   validateSkeleton,
 } from "./adventure-skeleton";
-import { CLOCK_FIT, fitClockLength } from "./adventure-skeleton-quality";
+import {
+  CLOCK_FIT,
+  fitClockLength,
+  balanceRoutes,
+} from "./adventure-skeleton-quality";
 import { shortestRouteCost } from "./adventure-skeleton-graph";
 import type { AdventureScaleId } from "./adventure-scale";
 
@@ -72,6 +76,39 @@ describe("clock-fit", () => {
       expect(share).toBeGreaterThanOrEqual(CLOCK_FIT.min);
       expect(share).toBeLessThanOrEqual(CLOCK_FIT.max);
     }
+  });
+});
+
+describe("long-way", () => {
+  const withLongCost = (s: Skeleton, cost: number): Skeleton => ({
+    ...s,
+    links: s.links.map((l) => (l.long ? { ...l, cost } : l)),
+  });
+
+  it("flags a way round a lock that is as quick as the locked way", () => {
+    const heist = make("heist", "one-shot", 3);
+    expect(codes(heist, "one-shot")).toEqual([]);
+    const front = heist.links
+      .filter((l) => !l.long)
+      .reduce((sum, l) => sum + l.cost!, 0);
+    expectFlagged(withLongCost(heist, front), "one-shot", "long-way");
+    expect(codes(withLongCost(heist, front + 1), "one-shot")).toEqual([]);
+  });
+
+  it("lengthens a quick way round and shortens one that misses the clock", () => {
+    const heist = make("heist", "one-shot", 3);
+    for (const cost of [1, 500]) {
+      const fitted = balanceRoutes(withLongCost(heist, cost));
+      expect(codes(fitted, "one-shot")).toEqual([]);
+      expect(fitted.links.find((l) => l.long)!.cost).toBeLessThanOrEqual(
+        fitted.clock.length,
+      );
+    }
+  });
+
+  it("leaves a plan with no long way alone", () => {
+    const web = make("clue-web", "short-arc", 5);
+    expect(balanceRoutes(web)).toBe(web);
   });
 });
 

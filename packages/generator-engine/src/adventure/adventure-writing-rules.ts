@@ -3,6 +3,26 @@
  * at the table rather than a strategy brief.
  */
 
+import { NPC_MOTIVATIONS } from "../public-adventure-constants";
+import { defaultRng, pickRandomItems, type Rng } from "../random-utils";
+
+/** Number of candidate villain drivers drawn per adventure (#6217). */
+export const VILLAIN_DRIVER_COUNT = 3;
+
+/** Draw three distinct candidate villain drivers from NPC_MOTIVATIONS (#6217). */
+export function drawVillainDrivers(rng: Rng = defaultRng): string[] {
+  return pickRandomItems(NPC_MOTIVATIONS, VILLAIN_DRIVER_COUNT, rng);
+}
+
+/**
+ * Format drawn candidate villain drivers for Stage 1 and one-pass prompts (#6217).
+ * Returns an empty string when no drivers were drawn.
+ */
+export function villainDriversLine(drivers: readonly string[]): string {
+  if (drivers.length === 0) return "";
+  return `Only when a person or faction leads the threat, consider these candidate villain drivers (pick one or blend them only when writing "villainMotive"; if the user's GIVEN SITUATION already gives the villain a reason, that reason wins and ignore these): ${drivers.join(", ")}. A villain need not be sympathetic — greedy, cruel and monstrous motives remain valid. For a non-person threat (a flood, beast or machine), leave "villainMotive" empty or omit it.`;
+}
+
 /** Most times one distinctive word may appear across a whole adventure. */
 export const MAX_KEY_TERM_USES = 4;
 
@@ -16,7 +36,7 @@ export const COLD_OPEN_RULE =
 
 /** A clock the GM can run: counted, not vague. */
 export const CLOCK_UNITS_RULE =
-  "Give every clock or deadline a count or duration the GM can track, such as 'six hours', 'three alarm stages' or 'before dawn'. Never just 'each stage' or 'soon'";
+  "Give every clock or deadline a count or duration the GM can track, such as 'six hours', 'three stages' or 'before dawn'. Never just 'each stage' or 'soon'";
 
 /**
  * Staged runs only: travel times come from the structure's link costs, which
@@ -39,7 +59,7 @@ export const DILEMMA_HOME_RULE =
 
 /** One name for the clock, and what each step does (#6149). */
 export const CLOCK_NAME_RULE =
-  'Give the clock one name, such as "the alarm bell" or "the tide count", and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out';
+  "Give the clock one name that belongs to this premise, and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out";
 
 /** Whoever reacts at the midpoint can know what triggered it (#6149). */
 export const OBSERVABLE_TURN_RULE =
@@ -51,7 +71,47 @@ export const PRONOUN_RULE =
 
 /** The villain opposes the party's objective, not just their presence (#6211). */
 export const VILLAIN_OPPOSITION_RULE =
-  "Give the villain something specific to lose if the party succeeds. If both need the same act, state how the villain's version differs (who controls it, who pays, and what happens afterwards)";
+  "When the threat is led by a person or faction, give the villain something specific to lose if the party succeeds. If both need the same act, state how the villain's version differs (who controls it, who pays, and what happens afterwards)";
+
+/** Give the villain a motive before opening/objective, carried as a move, clue and optional climax option (#6217). */
+export const VILLAIN_MOTIVE_RULE =
+  'When the threat is a person or faction, establish a one-sentence GM-only "villainMotive" in their own terms before writing the opening and objective, letting it drive a specific villain tactic/move, one reworded existing clue (no extra discoveries), and an optional climax option (bargain, doubt or follower split) where it fits; greedy, cruel and monstrous motives remain valid, never add a motive section or read-aloud reveal, and leave it empty or omitted for a flood, beast or machine';
+
+/** The midpoint trigger must not already be happening in the opening (#6233). */
+export const MIDPOINT_NOT_YET_RULE =
+  'The midpoint trigger must be something that has not happened, and is not happening, in "coldOpen" or "initialSituation". If the opening already shows that action or state, pick a later trigger';
+
+/** An NPC's active tactic must not give away the midpoint or hidden truth (#6233). */
+export const TACTIC_NO_SPOILER_RULE =
+  'An NPC\'s "tactic" must not state "hiddenTruth" or what causes "midpointTurn". Put that knowledge in "secret"; the "tactic" may only hint at it or act around it';
+
+/** A character's secret gives their personal stake, not a copy of a clue (#6274). */
+export const SECRET_NOT_CLUE_RULE =
+  'Write each NPC\'s "secret" in the third person, as a note to the GM about what that person did, wants or fears ("Sold the map and fears being found out", never "I sold the map"). Never write it as a neutral fact that copies a clue word for word';
+
+/** The party has a reason to set off a midpoint that is their own act (#6243). */
+export const MIDPOINT_REASON_RULE =
+  "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, a way in or a person saved. It must still be worth doing if they are warned of the risk";
+
+/** An old problem says why it comes to a head now (#6243). */
+export const WHY_NOW_RULE =
+  "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out or, when no person is behind the threat, what changed in the world. If anyone could have ended it earlier, say what stopped them";
+
+/** A beat set somewhere the party can skip still works (#6243). */
+export const SKIPPED_PLACE_RULE =
+  "If a beat is set at a place the party can go around, say what happens if they never go there";
+
+/** A betrayal only lands if the party knew the traitor (#6247). */
+export const ALLY_FIRST_RULE =
+  "The party first meets the villain in the final scene, so never call the villain the party's ally or friend, unless the GIVEN SITUATION makes them one. If anyone else turns on the party, show that person helping them first";
+
+/** Someone who changes sides was offered something for it (#6247). */
+export const TURNCOAT_PRICE_RULE =
+  "If someone works against people who trust them, say what they were promised or threatened with, and by whom. It must answer the fear or want that drives them";
+
+/** People in one cast should not sound alike at the table (#6273). */
+export const DISTINCT_CAST_NAMES_RULE =
+  "Give every person in the cast a distinct sound at the table: do not give two people the same first name, names that share a first syllable or opening (such as Tomas and Tomasca, Wilem and Willa, or Ysabet and Ysella), names that differ by one letter (such as Venn and Fenn), or one person's name stem inside the start of another's given name or surname (such as Vey in Veyra or Sol in Sola). Shared surnames for a family are fine";
 
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
@@ -59,14 +119,24 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Vary your vocabulary: use no distinctive word (for example a key noun such as "resonance" or "breach") more than ${MAX_KEY_TERM_USES} times in the whole adventure.
    - Give every threat ${THREAT_DETAIL_RULE}.
    - ${CLOCK_UNITS_RULE}.
-   - Do not give a person a name that restates their role (no "Bellkeeper" for a bell-keeper, no "Smith" for a smith).
+   - Do not give a person a name that restates their role (no "Millward" for a miller, no "Smith" for a smith).
    - ${PLACE_NAME_RULE}.
    - ${ONE_HOME_RULE}.
    - ${DILEMMA_HOME_RULE}.
    - ${CLOCK_NAME_RULE}.
    - ${OBSERVABLE_TURN_RULE}.
    - ${PRONOUN_RULE}.
-   - ${VILLAIN_OPPOSITION_RULE}.`;
+   - ${VILLAIN_OPPOSITION_RULE}.
+   - ${VILLAIN_MOTIVE_RULE}.
+   - ${MIDPOINT_NOT_YET_RULE}.
+   - ${TACTIC_NO_SPOILER_RULE}.
+   - ${SECRET_NOT_CLUE_RULE}.
+   - ${MIDPOINT_REASON_RULE}.
+   - ${WHY_NOW_RULE}.
+   - ${SKIPPED_PLACE_RULE}.
+   - ${ALLY_FIRST_RULE}.
+   - ${TURNCOAT_PRICE_RULE}.
+   - ${DISTINCT_CAST_NAMES_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(
@@ -124,14 +194,6 @@ export function overusedTerms(
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, limit)
     .map(([term, count]) => ({ term, count }));
-}
-
-/** How many times the given terms appear in one text. */
-export function countTerms(text: string, terms: readonly string[]): number {
-  const wanted = new Set(terms);
-  return (text.match(WORD) ?? []).filter(
-    (word) => word[0] === word[0]!.toLowerCase() && wanted.has(termKey(word)),
-  ).length;
 }
 
 function wordPairs(phrase: string): string[] {

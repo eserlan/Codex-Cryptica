@@ -57,6 +57,12 @@ import {
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
 import {
+  skippablePlacesLine,
+  skippedBeatProblems,
+} from "./adventure/adventure-skippable-places";
+import { deliveryOf } from "./adventure/adventure-delivery";
+import { storyFactsBlock } from "./adventure/adventure-story-facts";
+import {
   applyStructureToCast,
   applyStructureToConsequences,
   castStructureBlock,
@@ -64,6 +70,7 @@ import {
   checkConsequenceSlots,
   consequencesStructureBlock,
   clockLine,
+  namesBySlot,
   routesLine,
   slotNames,
   structureOf,
@@ -76,12 +83,20 @@ import {
   type PlanNames,
   applyPlanToCast,
   assetNames,
-  keyPeopleOf,
-  withKeyPeople,
   castPeopleBlock,
   checkCastPeople,
-  withFixedNames,
+  plannedNames,
 } from "./adventure/adventure-plan-cast";
+import {
+  doubledPeopleProblems,
+  leftOutPlaceProblems,
+  withFixedPlaces,
+  withoutExtraPeople,
+} from "./adventure/adventure-cast-fit";
+import {
+  castRepeatProblems,
+  withoutCopiedDilemmas,
+} from "./adventure/adventure-cast-repeats";
 import { type Skeleton, locationNodes } from "./adventure/adventure-skeleton";
 import {
   type SkeletonScore,
@@ -104,7 +119,10 @@ import {
   checkConsequences,
   checkSituation,
   distinctNames,
+  fixedNames,
+  missingHolderProblems,
   normalizeAssetHolders,
+  withCastHolders,
 } from "./adventure/adventure-staged-checks";
 
 export { sameName } from "./adventure-name";
@@ -295,11 +313,11 @@ function establishedNames(
   return distinctNames([
     ...named(cast.keyLocations),
     ...named(cast.npcs),
-    ...assetsOf(situation).flatMap((a) => [
-      a.name,
-      a.place,
-      npcHolderName(a.heldBy),
-    ]),
+    ...assetsOf(situation).flatMap((a) => [a.name, a.place]),
+    // As the situation wrote them: a machine is no npc, but a threat can name it.
+    ...asArray(situation.assets).map((a) =>
+      npcHolderName(text(asRecord(a).heldBy)),
+    ),
     ...extractProperNouns(userSuppliedText(options)),
   ]);
 }
@@ -346,6 +364,10 @@ const STRUCTURE_LOCK_NOTE = `
 
 The structure is locked: which places exist, how they link, what each link costs, which people hold which clues, and where the climax happens. Do not revise any of that; fix only wording and contradictions inside the text.`;
 
+/** The locked facts the text must agree with; a section that breaks one fails "continuity". */
+const structureNote = (facts: string, routes: string, clock: string): string =>
+  `${STRUCTURE_LOCK_NOTE} Under "continuity", also fail any section that contradicts these facts, and reword it to fit:\n${facts}${[routes && `- Routes: ${routes}`, clock && `- Clock: ${clock}`].filter(Boolean).join("\n")}`;
+
 const clampRange = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
 
@@ -366,6 +388,8 @@ interface CastInput {
   profile: AdventureScaleProfile;
   prepMode: AdventurePrepMode;
   avoid: string[];
+  /** What the user wrote; names in it are never reported. */
+  userText: string;
   skeleton: Skeleton;
   plan: AdventurePlan | undefined;
 }
@@ -381,15 +405,9 @@ async function runCast(
 ): Promise<Json | null> {
   const { prompt, prefix, contract, profile, prepMode, avoid, skeleton } =
     input;
-  // The people the objective hangs on get a slot before anyone else.
-  const key =
-    input.plan &&
-    withKeyPeople(input.plan, keyPeopleOf(contract), profile.npcs.max);
-  const plan = key?.plan;
+  const { plan } = input;
   // Where the situation's items are and who holds them, given to slots.
-  const names = plan
-    ? assetNames(plan, assetsOf(contract), key?.people)
-    : undefined;
+  const names = plan ? assetNames(plan, assetsOf(contract)) : undefined;
   const counts: CastCounts = {
     locations: locationNodes(skeleton).length,
     // A plan fixes its people; otherwise the scale's target.
@@ -404,6 +422,8 @@ async function runCast(
         profile.npcs.max,
       ),
   };
+  const trimmed = (reply: Json) =>
+    plan ? withoutExtraPeople(reply, plan, profile.npcs.max) : reply;
   const cast = await runStage(
     deps,
     run,
@@ -416,23 +436,41 @@ async function runCast(
       counts,
       profile,
       prepMode,
-      castStructureBlock(skeleton) + (plan ? castPeopleBlock(plan, names) : ""),
+      castStructureBlock(skeleton) +
+        (plan
+          ? castPeopleBlock(
+              plan,
+              names,
+              asString(contract.villain).trim().length > 0,
+            )
+          : ""),
     ),
-    (raw) => {
+    (reply) => {
+      const raw = trimmed(reply);
       const d = withPlanPeople(raw, plan, names);
       const found = checkCast(
         applyStructureToCast(d, skeleton),
-        contract,
+        plan ? withCastHolders(contract, d) : contract,
         avoid,
         profile,
         prepMode,
+        input.userText,
       );
       return {
         hard: found.hard,
         soft: [
           ...found.soft,
           ...checkCastSlots(d, skeleton),
-          ...(plan ? checkCastPeople(raw, plan) : []),
+          ...castRepeatProblems(d),
+          ...(plan
+            ? [
+                ...checkCastPeople(raw, plan),
+                // An untrimmed cast has these reported by the line above.
+                ...(raw === reply ? [] : doubledPeopleProblems(reply, plan)),
+                ...leftOutPlaceProblems(raw, names?.places ?? new Map()),
+                ...missingHolderProblems(contract, d),
+              ]
+            : []),
         ],
       };
     },
@@ -440,12 +478,17 @@ async function runCast(
   if (!cast) return null;
   // A slot with no name cannot carry the structure; use the one-pass route.
   if (unfilledSlots(cast.data, skeleton).length > 0) return null;
-  return applyStructureToCast(withPlanPeople(cast.data, plan, names), skeleton);
+  return applyStructureToCast(
+    withoutCopiedDilemmas(withPlanPeople(trimmed(cast.data), plan, names)),
+    skeleton,
+  );
 }
 
 /**
- * The cast with the plan's people placed and opposed, and the situation's
- * fixed names on their slots, when there is a plan.
+ * The cast with the plan's people placed and opposed, and the names of its
+ * places, villain and key people on their slots, when there is a plan. An
+ * item's holder is not: their slot is a guess, and may be written as someone
+ * else (#6240).
  */
 function withPlanPeople(
   cast: Json,
@@ -453,8 +496,8 @@ function withPlanPeople(
   names: PlanNames | undefined,
 ): Json {
   if (!plan || !names) return cast;
-  const placed = withFixedNames(cast, "keyLocations", names.places);
-  return applyPlanToCast(placed, plan, slotNames(placed), names.people);
+  const placed = withFixedPlaces(cast, names.places);
+  return applyPlanToCast(placed, plan, slotNames(placed), plannedNames(plan));
 }
 
 /** The structure stage: code builds the plan, the model words it; record what happened. */
@@ -523,6 +566,13 @@ export async function generateAdventureStaged(
   return result ? { output: result, stats } : null;
 }
 
+/** How many places the situation names: its items' and where one is delivered. */
+const placesNeeded = (situation: Json): number =>
+  distinctNames([
+    ...assetsOf(situation).map((a) => a.place),
+    deliveryOf(situation)?.to ?? "",
+  ]).length;
+
 async function runStaged(
   prompt: AdventurePrompt,
   options: AdventureGeneratorOptions,
@@ -564,15 +614,14 @@ async function runStaged(
     (d) => checkSituation(d, options, avoid, scaleProfile),
   );
   if (!situation) return stop("situation");
-  const contract = normalizeAssetHolders(situation.data);
+  const stated = normalizeAssetHolders(situation.data);
 
-  const assets = assetsOf(contract);
-  const assetPlaces = distinctNames(assets.map((a) => a.place)).length;
+  const assetPlaces = placesNeeded(stated);
   // Structure before prose: places, links, clues and climax are fixed here.
   const { skeleton, plan } = await runStructure(deps, run, {
     prompt,
     prefix,
-    situation: contract,
+    situation: stated,
     profile: scaleProfile,
     assetPlaces,
     rng,
@@ -581,20 +630,25 @@ async function runStaged(
   const castData = await runCast(deps, run, {
     prompt,
     prefix,
-    contract,
+    contract: stated,
     profile: scaleProfile,
     prepMode,
     avoid,
+    userText: userSuppliedText(options),
     skeleton,
     plan,
   });
   if (!castData) return stop("cast");
+  const contract = withCastHolders(stated, castData);
   const names = slotNames(castData);
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
   const clock = clockLine(skeleton, names);
+  const facts = plan
+    ? storyFactsBlock(plan, names, namesBySlot(castData.npcs))
+    : "";
 
-  const established = establishedNames(contract, castData, options);
+  const established = establishedNames(situation.data, castData, options);
   const conclusions = skeleton.conclusions.length;
   const consequenceCounts: ConsequenceCounts = {
     threats: scaleProfile.threats.target,
@@ -623,7 +677,9 @@ async function runStaged(
       consequenceCounts,
       scaleProfile,
       prepMode,
-      consequencesStructureBlock(skeleton, names),
+      consequencesStructureBlock(skeleton, names) +
+        skippablePlacesLine(skeleton, names) +
+        facts,
     ),
     (d) => {
       const fixed = applyStructureToConsequences(d, skeleton, names);
@@ -643,13 +699,18 @@ async function runStaged(
               scaleProfile,
               structure,
             ),
+            fixedNames(contract),
           ).problems,
         consequenceProfile,
         { situation: contract, cast: castData, structure },
       );
       return {
         hard: found.hard,
-        soft: [...found.soft, ...checkConsequenceSlots(d, skeleton, names)],
+        soft: [
+          ...found.soft,
+          ...checkConsequenceSlots(d, skeleton, names),
+          ...skippedBeatProblems(d, skeleton, names),
+        ],
       };
     },
   );
@@ -690,6 +751,7 @@ async function runStaged(
         rng,
         resolved,
         graph,
+        fixedNames(contract),
       );
       if (!parsed.rejected) {
         const doc = buildScenarioDocumentFromStages({
@@ -718,6 +780,6 @@ async function runStaged(
     },
     `${prefix}${prompt.briefing}`,
     established,
-    STRUCTURE_LOCK_NOTE,
+    structureNote(facts, routes, clock),
   );
 }

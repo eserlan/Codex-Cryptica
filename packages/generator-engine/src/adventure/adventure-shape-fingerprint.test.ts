@@ -305,7 +305,7 @@ describe("generated skeletons (property tests)", () => {
       }
     }
     expect(built).toBe(SEEDS * 8 * SIZES.length);
-  });
+  }, 30_000);
 
   it("gives the same seed byte-identical output and different seeds different costs", () => {
     const costs = new Set<string>();

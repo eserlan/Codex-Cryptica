@@ -39,6 +39,22 @@ export function skeletonAdjacency(
   return adj;
 }
 
+/**
+ * The links as the party travels them: a place with no way on to the climax,
+ * such as a side trip or a chain of them, can always be left the way they
+ * came. So can the climax when nothing leads out of it, since the goal may be
+ * to carry something from there. Each link keeps its position in `s.links`.
+ */
+export function travelLinks(s: Skeleton): SkeletonLink[] {
+  const { at } = s.climax;
+  const adj = skeletonAdjacency(s);
+  const hasWayOn = (id: string) =>
+    id === at ? (adj.get(at)?.size ?? 0) > 0 : reachableFrom(adj, id).has(at);
+  return s.links.map((l) =>
+    l.twoWay || hasWayOn(l.to) ? l : { ...l, twoWay: true },
+  );
+}
+
 /** Everything reachable from `start`. A `stop` place is reached but not left. */
 export function reachableFrom(
   adj: Map<string, Set<string>>,
@@ -214,6 +230,38 @@ function shortestRouteState(
  */
 export function shortestRouteCost(s: Skeleton): number | undefined {
   return shortestRouteState(s)?.best.get(s.climax.at);
+}
+
+export interface QuickestPath {
+  cost: number;
+  /** The links travelled, in order. */
+  links: SkeletonLink[];
+}
+
+/** The quickest way between two places, over the links `usable` allows. */
+export function quickestPath(
+  s: Skeleton,
+  from: string,
+  to: string,
+  usable: (l: SkeletonLink) => boolean = () => true,
+): QuickestPath | undefined {
+  const best = new Map<string, QuickestPath>([[from, { cost: 0, links: [] }]]);
+  const links = s.links.filter((l) => usable(l) && hasValidCost(l));
+  const relax = (a: string, b: string, l: SkeletonLink) => {
+    const here = best.get(a);
+    const cost = here ? here.cost + l.cost! : Infinity;
+    if (!here || cost >= (best.get(b)?.cost ?? Infinity)) return false;
+    best.set(b, { cost, links: [...here.links, l] });
+    return true;
+  };
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const l of links) {
+      if (relax(l.from, l.to, l)) grew = true;
+      if (l.twoWay && relax(l.to, l.from, l)) grew = true;
+    }
+  }
+  return best.get(to);
 }
 
 function inboundApproach(

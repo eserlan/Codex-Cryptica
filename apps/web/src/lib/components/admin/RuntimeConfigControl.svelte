@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Edits one setting in one environment. The parent saves and passes the result back. */
   import type { RuntimeConfigSetting, RuntimeConfigValue } from "schema";
+  import RuntimeConfigNameListControl from "./RuntimeConfigNameListControl.svelte";
 
   let {
     setting,
@@ -23,6 +24,11 @@
   const buttonClass =
     "inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-theme-text text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-dashed";
 
+  function formatValue(val: RuntimeConfigValue): string {
+    if (Array.isArray(val)) return val.length ? val.join(", ") : "none";
+    return String(val);
+  }
+
   function submitNumber(event: SubmitEvent) {
     event.preventDefault();
     const input = (event.currentTarget as HTMLFormElement).elements.namedItem(
@@ -32,7 +38,11 @@
   }
 </script>
 
-<div class="flex items-center gap-2">
+<div
+  class="flex {setting.type === 'nameList'
+    ? 'items-start'
+    : 'items-center'} gap-2"
+>
   {#if setting.type === "boolean"}
     <label class="inline-flex min-h-11 items-center gap-2">
       <input
@@ -67,7 +77,7 @@
         <option value={option}>{option}</option>
       {/each}
     </select>
-  {:else}
+  {:else if setting.type === "integer"}
     <form class="flex items-center gap-2" onsubmit={submitNumber}>
       <input
         type="number"
@@ -91,13 +101,21 @@
         <span class="icon-[lucide--check] h-4 w-4" aria-hidden="true"></span>
       </button>
     </form>
+  {:else if setting.type === "nameList"}
+    <RuntimeConfigNameListControl
+      {setting}
+      {label}
+      value={Array.isArray(value) ? value : []}
+      {disabled}
+      {onsave}
+    />
   {/if}
   {#if overridden}
     <button
       type="button"
       class={buttonClass}
       aria-label="Reset {label} to default"
-      title="Reset to default ({String(setting.default)})"
+      title="Reset to default ({formatValue(setting.default)})"
       {disabled}
       onclick={() => onsave(null)}
     >

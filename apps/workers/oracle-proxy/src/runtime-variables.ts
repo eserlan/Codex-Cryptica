@@ -1,3 +1,8 @@
+import {
+  NAME_LIST_MAX_ITEMS,
+  NAME_LIST_MAX_LENGTH,
+  validateNameList,
+} from "../../../../packages/schema/src/admin-runtime-config";
 import type { FeatureFlagEnvironment, KVNamespaceLike } from "./feature-flags";
 
 /**
@@ -27,29 +32,43 @@ export const RUNTIME_VARIABLES = {
     min: 1,
     max: 200,
   },
+  extraAvoidedNames: {
+    type: "nameList",
+    description:
+      "Extra names the generators should avoid (prompt-only, never blocks user names).",
+    default: Object.freeze([] as string[]),
+    maxItems: NAME_LIST_MAX_ITEMS,
+    maxLength: NAME_LIST_MAX_LENGTH,
+  },
 } as const;
 
-type RuntimeVariables = {
+export type RuntimeVariables = {
   artworkImageModel: string;
   feedbackHourlyLimit: number;
   feedbackDailyLimit: number;
+  extraAvoidedNames: readonly string[];
 };
 
-const DEFAULTS: RuntimeVariables = {
+const DEFAULTS: RuntimeVariables = Object.freeze({
   artworkImageModel: RUNTIME_VARIABLES.artworkImageModel.default,
   feedbackHourlyLimit: RUNTIME_VARIABLES.feedbackHourlyLimit.default,
   feedbackDailyLimit: RUNTIME_VARIABLES.feedbackDailyLimit.default,
-};
+  extraAvoidedNames: RUNTIME_VARIABLES.extraAvoidedNames.default,
+});
 
 export type SettingRule =
   | { type: "boolean" }
   | { type: "integer"; min: number; max: number }
-  | { type: "choice"; options: readonly string[] };
+  | { type: "choice"; options: readonly string[] }
+  | { type: "nameList"; maxItems: number; maxLength: number };
 
 export function isAllowedValue(rule: SettingRule, value: unknown): boolean {
   if (rule.type === "boolean") return typeof value === "boolean";
   if (rule.type === "choice") {
     return typeof value === "string" && rule.options.includes(value);
+  }
+  if (rule.type === "nameList") {
+    return validateNameList(value).ok;
   }
   return (
     Number.isInteger(value) &&
@@ -62,14 +81,14 @@ export function isAllowedValue(rule: SettingRule, value: unknown): boolean {
 export function allowedOverrides(
   rules: Readonly<Record<string, SettingRule>>,
   raw: unknown,
-): Record<string, boolean | number | string> {
+): Record<string, boolean | number | string | string[]> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   return Object.fromEntries(
     Object.entries(raw).filter(
       ([name, value]) =>
         Object.hasOwn(rules, name) && isAllowedValue(rules[name], value),
     ),
-  );
+  ) as Record<string, boolean | number | string | string[]>;
 }
 
 /** Never throws: an unreadable or invalid value falls back to its default. */

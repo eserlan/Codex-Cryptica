@@ -21,8 +21,12 @@ import { withPublicCreativeCue } from "./public-creative-diversity";
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import { collectBannedOrReusedNameProblems } from "./adventure-name";
+import {
+  castNameEntries,
+  similarCastNameProblems,
+} from "./adventure/adventure-cast-names";
 import { type Rng, defaultRng } from "./random-utils";
-import { parseFencedJson } from "./llm-response-utils";
+import { asArray, asRecord, parseFencedJson } from "./llm-response-utils";
 import { themeIdToLabel } from "./public-faction-constants";
 import {
   adventureConfig,
@@ -33,6 +37,7 @@ import {
   avoidNamesExcludingContext,
   extractProperNouns,
   formatCampaignContextBlock,
+  rulesOutDeadline,
   statesDeadline,
 } from "./campaign-context";
 import {
@@ -68,8 +73,18 @@ import {
   ADVENTURE_WRITING_RULES,
   COLD_OPEN_RULE,
   THREAT_DETAIL_RULE,
+  drawVillainDrivers,
+  villainDriversLine,
 } from "./adventure/adventure-writing-rules";
-import { ADVENTURE_CONTENT_RULES } from "./adventure/adventure-content-rules";
+import {
+  type AdventureVariety,
+  adventureVarietyBlock,
+  drawAdventureVariety,
+} from "./adventure/adventure-variety";
+import {
+  ADVENTURE_CONTENT_RULES,
+  secretRepeatsClueProblems,
+} from "./adventure/adventure-content-rules";
 import {
   ONE_PASS_SLOT_FIELD,
   ONE_PASS_STRUCTURE_FIELD,
@@ -147,6 +162,10 @@ export interface AdventurePrompt {
    * to `parseAdventureResponseDetailed` so the reply is checked against it.
    */
   skeleton: Skeleton;
+  /** Candidate villain drivers drawn for Stage 1 and one-pass (#6217). */
+  villainDrivers?: string[];
+  /** The story angle and names drawn for this adventure (#6227). */
+  variety?: AdventureVariety;
 }
 
 /**
@@ -395,6 +414,13 @@ function formatUserSeedBlock(seed: string): string {
           `  terms, and let it drive the threats and complications.`,
         ]
       : []),
+    ...(rulesOutDeadline(trimmed)
+      ? [
+          `- This situation says there is no deadline. Do not add one: no countdown`,
+          `  and no time limit. Let what the situation puts at risk be the`,
+          `  pressure in primaryObjective.`,
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -434,7 +460,7 @@ function formatAdventureSeeds(
     ...(pressureComesFromSeed
       ? [
           `- Pressure: taken from the GIVEN SITUATION above. Ignore any other`,
-          `  pressure source; do not soften or replace its deadline.`,
+          `  pressure source; do not soften or replace it.`,
         ]
       : [
           `- Primary Pressure: ${adventure.primaryPressure}`,
@@ -444,10 +470,10 @@ function formatAdventureSeeds(
               ]
             : []),
         ]),
-    `- ${profile.keyLocations.min}-${profile.keyLocations.max} key locations (seed types): ${adventure.keyLocations.join(", ")}`,
+    `- ${profile.keyLocations.min}-${profile.keyLocations.max} key locations. One could be: ${adventure.keyLocations[0]}`,
     ``,
     `Structure — fixed. Honour these exactly for ${profile.label}.`,
-    `- EXACTLY one in-medias-res Cold Open + Initial Situation (<= 550 chars total).`,
+    `- EXACTLY one in-medias-res Cold Open + Initial Situation.`,
     `- EXACTLY one primary objective with a clear pressure source (<= 550 chars).`,
     `- ${profile.keyLocations.min}-${profile.keyLocations.max} key locations with explicit connectsTo routes (at least 1 unlocked entry, >= 2 converging paths into the Crucible).`,
     `- ${profile.npcs.min}-${profile.npcs.max} important NPCs or factions with at least ${profile.minDistinctAgendas} distinct agendas and opposing links.`,
@@ -488,7 +514,7 @@ A "GIVEN SITUATION" block, when one is present, is the exception to that licence
 
 Everything else is yours to invent: the adventure's title, specific names for locations and NPCs, the exact nature of the clues and complications, and the texture of the possible outcomes. Make them specific to this adventure rather than generic to the genre, and make the whole document internally consistent — the initial situation should explain why the objective is urgent, the threats should explain why it is dangerous, and the discoveries should reward the players for engaging with the world.
 
-Write the "throughline" field first and let it govern everything else. It is ONE sentence covering who set events in motion, what is at stake, and how that leads to the initial situation, primary objective, and outcomes. Every later field must be consistent with it.
+Write the "throughline" field first and let it govern everything else. It is ONE sentence covering what or who set events in motion, what is at stake, and how that leads to the initial situation, primary objective, and outcomes. Every later field must be consistent with it.
 
 Critical Structural Guidelines for Playability & Global Causal Coherence:
 1. SCENARIO-PATH GLOBAL CONSISTENCY PASS (The Primary Rule): After generating all elements, perform a scenario-path consistency pass. Trace where the objective physically is, how the players can reach it, which locations provide prerequisites or alternate routes, and how they escape. Every required transition between locations must be explicit in connectsTo. Lock-before-key invariant: any gated location L must have its unlocking clue or ally reachable without entering L first. Any essential place mentioned in another element — especially the objective location, climax, or target — MUST exist explicitly as its own key location card.
@@ -504,7 +530,7 @@ Critical Structural Guidelines for Playability & Global Causal Coherence:
    - When a secondary pressure is specified in the seeds, it MUST interact directly with the primary pressure.
    - Complications should introduce new decisions, costs, or relationships rather than merely increasing numeric difficulty.
    - Outcomes must describe distinct WORLD END-STATES (permanent consequences), not player tactics or mid-scene events.
-9. ANTAGONIST & FACTION DIVERSITY: Invent original, distinct antagonists and factions tailored to the scenario in a multi-sided powderkeg (${profile.minDistinctAgendas}+ distinct agendas with active moves and opposes links).
+9. ANTAGONIST & FACTION DIVERSITY: Invent original, distinct opposing forces and factions tailored to the scenario in a multi-sided powderkeg (${profile.minDistinctAgendas}+ distinct agendas with active moves and opposes links).
 10. CLUE & DISCOVERY DIVERSITY: Vary clue and item types across scenarios. Avoid defaulting to mundane accounting ledgers unless the user's seed asks for one.
 11. MULTI-ASSET CLASSIFICATION & PRESERVATION DILEMMAS:
    - When an adventure is asset-centric and involves transporting, protecting, recovering, or managing multiple assets or objectives (e.g. convoy cargo, hostages, relics, VIPs, or supply caches), explicitly distinguish which assets are **Essential** (mission critical), **Expendable** (can be sacrificed to buy time or solve obstacles), **Optional** (bonus payout/leverage), or **Secretly Critical** (holds far greater hidden importance or revelation than first appears).
@@ -534,7 +560,10 @@ ${formatAdventureSeeds(
     options.avoidNames ?? [],
     userSuppliedText(options),
   ),
-  Boolean(options.seed?.trim() && statesDeadline(options.seed)),
+  Boolean(
+    options.seed &&
+    (statesDeadline(options.seed) || rulesOutDeadline(options.seed)),
+  ),
   options.seed,
 )}`;
 
@@ -549,19 +578,28 @@ ${formatAdventureSeeds(
     adventure.keyLocations.length,
     rng,
   );
+  const villainDrivers = drawVillainDrivers(rng);
+  const driversLine = villainDriversLine(villainDrivers);
+  const variety = drawAdventureVariety(
+    { genre: adventure.genre, tone: adventure.tone, seed: options.seed },
+    rng,
+  );
   const userMessage = `${briefing}${horizonDirective}
 
-${onePassStructureBlock(skeleton)}
+${onePassStructureBlock(skeleton)}${driversLine ? `\n\n${driversLine}` : ""}
+
+${adventureVarietyBlock(variety)}
 
 Required JSON schema:
 {
   "title": "Evocative, specific title for this adventure.",
   "summary": "1-2 sentence premise: what is this adventure about and why should players care?",
-  "throughline": "ONE sentence: who set events in motion, what is at stake, and how that leads to the initial situation and primary objective. Write this before the fields below and keep them all consistent with it.",
-  "coldOpen": "2 sentences in-medias-res Cold Open putting the party in the middle of immediate tension (<= 550 chars combined with initialSituation): ${COLD_OPEN_RULE}.",
-  "initialSituation": "1-2 sentences establishing who set events in motion, why action is urgent now, and the party's stake.",
+  "throughline": "ONE sentence: what or who set events in motion, what is at stake, and how that leads to the initial situation and primary objective. Write this before the fields below and keep them all consistent with it.",
+  "villainMotive": "Optional (GM-only): when a person leads the threat, one sentence in the villain's own terms before writing coldOpen, initialSituation and primaryObjective (not necessarily sympathetic; greedy, cruel and monstrous remain valid), or empty/omitted for a flood, beast or machine.",
+  "coldOpen": "2 sentences in-medias-res Cold Open putting the party in the middle of immediate tension: ${COLD_OPEN_RULE}.",
+  "initialSituation": "1-2 sentences establishing what or who set events in motion, why action is urgent now, and the party's stake.",
   "primaryObjective": "One clear objective with explicit success conditions and the pressure/deadline that makes inaction costly (<= 550 chars).",
-  "hiddenTruth": "GM-only truth beneath the surface crisis that reframes who is behind events.",
+  "hiddenTruth": "GM-only truth beneath the surface crisis that reframes what is really happening (and who, if anyone, is behind it).",
   "midpointTurn": "What flips or escalates irreversibly once the party commits past the opening act.",
   ${ONE_PASS_STRUCTURE_FIELD}
   "keyLocations": [
@@ -611,6 +649,8 @@ Required JSON schema:
     briefing,
     resolved: adventure,
     skeleton,
+    villainDrivers,
+    variety,
   };
 }
 
@@ -1030,6 +1070,7 @@ function collectNameProblems(
   rawLocations: unknown[],
   rawNpcs: unknown[],
   options: AdventureGeneratorOptions,
+  fixedNames: readonly string[],
 ): string[] {
   const nameOf = (entry: unknown) =>
     entry && typeof entry === "object"
@@ -1047,6 +1088,7 @@ function collectNameProblems(
       options.avoidNames ?? [],
       userSuppliedText(options),
     ),
+    [userSuppliedText(options), ...fixedNames],
   );
 }
 
@@ -1194,6 +1236,7 @@ function collectResponseProblems(
   rawLocations: unknown[],
   rawNpcs: unknown[],
   options: AdventureGeneratorOptions,
+  fixedNames: readonly string[],
 ): string[] {
   const omitted = REQUIRED_PARSED_FIELDS.filter((k) =>
     PARSED_LIST_FIELDS.has(k)
@@ -1204,7 +1247,10 @@ function collectResponseProblems(
     ...(omitted.length > 0
       ? [`missing required fields: ${omitted.join(", ")}`]
       : []),
-    ...collectNameProblems(title, rawLocations, rawNpcs, options),
+    ...collectNameProblems(title, rawLocations, rawNpcs, options, fixedNames),
+    ...similarCastNameProblems(castNameEntries(rawNpcs), {
+      userText: userSuppliedText(options),
+    }),
     ...collectPartyNpcProblems(parsed.npcs),
     ...seedFidelityProblems(
       options.seed,
@@ -1213,6 +1259,11 @@ function collectResponseProblems(
     ),
     ...collectDomainAndDilemmaProblems(parsed, title, rawLocations, rawNpcs),
     ...collectClockAndDestinationProblems(parsed, rawLocations),
+    ...secretRepeatsClueProblems(
+      rawNpcs.map(asRecord),
+      asArray(parsed.discoveries),
+      { target: "secret" },
+    ),
   ];
 }
 
@@ -1488,6 +1539,7 @@ function parseAdventureResponseCore(
   foundation?: ResolvedAdventure,
   prebuiltGraph?: AdventureScenarioGraph,
   skeleton?: Skeleton,
+  fixedNames: readonly string[] = [],
 ): AdventureParseResult {
   let parsed: Record<string, unknown>;
   try {
@@ -1513,7 +1565,10 @@ function parseAdventureResponseCore(
   );
   const [cappedLocations, rawNpcs] = capCastDilemmas(
     Array.isArray(parsed.keyLocations) ? parsed.keyLocations : [],
-    dropPartyNpcs(Array.isArray(parsed.npcs) ? parsed.npcs : []),
+    dropPartyNpcs(Array.isArray(parsed.npcs) ? parsed.npcs : []).slice(
+      0,
+      profile.npcs.max,
+    ),
   );
   // One-pass structure (#6099): the skeleton's links win; gaps are retry notes.
   const fixed = skeleton
@@ -1521,7 +1576,14 @@ function parseAdventureResponseCore(
     : null;
   const rawLocations = fixed?.locations ?? cappedLocations;
   const problems = [
-    ...collectResponseProblems(parsed, title, rawLocations, rawNpcs, options),
+    ...collectResponseProblems(
+      parsed,
+      title,
+      rawLocations,
+      rawNpcs,
+      options,
+      fixedNames,
+    ),
     ...structureProblems,
     ...(fixed?.problems ?? []),
   ];
@@ -1588,6 +1650,8 @@ export function parseAdventureResponseWithGraph(
   rng: Rng,
   foundation: ResolvedAdventure | undefined,
   prebuiltGraph: AdventureScenarioGraph,
+  /** Names an earlier stage fixed, so not reported as listed or reused (#6256). */
+  fixedNames: readonly string[] = [],
 ): AdventureParseResult {
   return parseAdventureResponseCore(
     rawText,
@@ -1595,6 +1659,8 @@ export function parseAdventureResponseWithGraph(
     rng,
     foundation,
     prebuiltGraph,
+    undefined,
+    fixedNames,
   );
 }
 

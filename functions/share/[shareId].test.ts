@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createOnRequest, onRequest } from "./[shareId]";
+import { createOnRequest } from "./[shareId]";
 import { DEFAULT_SHARE_OG_IMAGE } from "../../packages/schema/src/generator-share-og";
 import { generateShareId } from "../../apps/workers/oracle-proxy/src/generator-shares-storage";
 
@@ -39,6 +39,7 @@ function makeContext(
     method?: string;
     html?: string;
     status?: number;
+    statusText?: string;
     contentType?: string;
     headers?: Record<string, string>;
     bucketGet?: (
@@ -51,6 +52,7 @@ function makeContext(
     method = "GET",
     html = SHELL_HTML,
     status = 200,
+    statusText,
     contentType = "text/html; charset=utf-8",
     headers = {},
     bucketGet,
@@ -59,6 +61,7 @@ function makeContext(
   const request = new Request(url, { method });
   const response = new Response(html, {
     status,
+    ...(statusText !== undefined ? { statusText } : {}),
     headers: {
       "content-type": contentType,
       "content-length": "999",
@@ -94,14 +97,21 @@ describe("functions/share/[shareId] onRequest", () => {
           title: "Long title",
         }),
     });
+    const handler = createOnRequest({
+      fetch: vi
+        .fn()
+        .mockResolvedValue(
+          new Response("Service unavailable", { status: 503 }),
+        ) as unknown as typeof fetch,
+    });
     const { context } = makeContext({ shareId, bucketGet });
 
-    await onRequest(context as never);
+    await handler(context as never);
 
     expect(bucketGet).toHaveBeenCalledWith(`generator-shares/${shareId}.json`);
   });
 
-  it("injects portrait OG tags from R2 BUCKET and sets no-store + noindex headers", async () => {
+  it("injects portrait OG tags from R2 BUCKET fallback when proxy errors and sets no-store + noindex headers", async () => {
     const bucketGet = vi.fn().mockResolvedValue({
       text: async () =>
         JSON.stringify({
@@ -119,9 +129,16 @@ describe("functions/share/[shareId] onRequest", () => {
           },
         }),
     });
+    const handler = createOnRequest({
+      fetch: vi
+        .fn()
+        .mockResolvedValue(
+          new Response("Service unavailable", { status: 503 }),
+        ) as unknown as typeof fetch,
+    });
     const { context } = makeContext({ bucketGet });
 
-    const res = await onRequest(context as never);
+    const res = await handler(context as never);
     const html = await res.text();
 
     expect(bucketGet).toHaveBeenCalledWith(
@@ -203,12 +220,19 @@ describe("functions/share/[shareId] onRequest", () => {
           },
         }),
     });
+    const handler = createOnRequest({
+      fetch: vi
+        .fn()
+        .mockResolvedValue(
+          new Response("Service unavailable", { status: 503 }),
+        ) as unknown as typeof fetch,
+    });
     const { context } = makeContext({
       shareId: "npc-forged-123456",
       bucketGet,
     });
 
-    const res = await onRequest(context as never);
+    const res = await handler(context as never);
     const html = await res.text();
 
     expect(html).not.toContain("evil.example");
@@ -218,7 +242,7 @@ describe("functions/share/[shareId] onRequest", () => {
     );
   });
 
-  it("falls back to oracle-proxy with X-Codex-Share-Og: 1 on R2 miss so D1 shares get OG metadata", async () => {
+  it("prefers oracle-proxy with X-Codex-Share-Og: 1 so D1 shares get OG metadata without requiring R2", async () => {
     const bucketGet = vi.fn().mockResolvedValue(null);
     const mockFetch = vi.fn().mockResolvedValue(
       new Response(
@@ -247,9 +271,7 @@ describe("functions/share/[shareId] onRequest", () => {
     const res = await handler(context as never);
     const html = await res.text();
 
-    expect(bucketGet).toHaveBeenCalledWith(
-      "generator-shares/npc-d1-only-111222.json",
-    );
+    expect(bucketGet).not.toHaveBeenCalled();
     expect(mockFetch).toHaveBeenCalledWith(
       "https://oracle-proxy.espen-erlandsen.workers.dev/api/generator-shares/npc-d1-only-111222",
       expect.objectContaining({
@@ -264,7 +286,51 @@ describe("functions/share/[shareId] onRequest", () => {
     );
   });
 
-  it("fails open with no-store/noindex when R2 misses and oracle-proxy returns 404", async () => {
+  it("returns 404 without leaking metadata when oracle-proxy returns 404 for a D1-revoked share even if a same-ID R2 object exists", async () => {
+    const bucketGet = vi.fn().mockResolvedValue({
+      text: async () =>
+        JSON.stringify({
+          shareId: "npc-revoked-dup-123456",
+          generatorId: "npc",
+          title: "Revoked Secret Title",
+          metadata: {
+            description: "Revoked secret description.",
+            portraitUrl: PORTRAIT_URL,
+            imageWidth: 768,
+            imageHeight: 1024,
+          },
+        }),
+    });
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "Share not found" } }), {
+        status: 404,
+      }),
+    );
+    const handler = createOnRequest({
+      fetch: mockFetch as unknown as typeof fetch,
+    });
+    const { context } = makeContext({
+      shareId: "npc-revoked-dup-123456",
+      status: 200,
+      statusText: "OK",
+      bucketGet,
+    });
+
+    const res = await handler(context as never);
+    const body = await res.text();
+
+    expect(res.status).toBe(404);
+    expect(res.statusText).not.toBe("OK");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(bucketGet).not.toHaveBeenCalled();
+    expect(body).toBe(SHELL_HTML);
+    expect(body).not.toContain("Revoked Secret Title");
+    expect(body).not.toContain("Revoked secret description.");
+    expect(body).not.toContain(PORTRAIT_URL);
+  });
+
+  it("returns 404 with no-store/noindex when oracle-proxy returns 404", async () => {
     const mockFetch = vi
       .fn()
       .mockResolvedValue(new Response("Not found", { status: 404 }));
@@ -274,11 +340,14 @@ describe("functions/share/[shareId] onRequest", () => {
     });
     const { context } = makeContext({
       shareId: "npc-revoked-000111",
+      status: 200,
+      statusText: "OK",
       bucketGet,
     });
 
     const res = await handler(context as never);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(404);
+    expect(res.statusText).not.toBe("OK");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
     expect(mockFetch).toHaveBeenCalledWith(
@@ -293,26 +362,187 @@ describe("functions/share/[shareId] onRequest", () => {
     expect(await res.text()).toBe(SHELL_HTML);
   });
 
-  it("fails open when proxy fetch fails or times out", async () => {
-    const mockFetch = vi.fn().mockRejectedValue(new Error("TimeoutError"));
+  it("rewrites a 404 SPA shell from context.next() to 200 with OG metadata for a valid share", async () => {
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          shareId: "npc-mara-venn-abc123",
+          generatorId: "npc",
+          title: "Mara Venn",
+          metadata: {
+            description: "Watchful wayfarer.",
+            portraitUrl: PORTRAIT_URL,
+            imageWidth: 768,
+            imageHeight: 1024,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
     const handler = createOnRequest({
       fetch: mockFetch as unknown as typeof fetch,
     });
-    const { context } = makeContext({ shareId: "npc-timeout-123456" });
+    const { context } = makeContext({
+      status: 404,
+      statusText: "Not Found",
+    });
 
     const res = await handler(context as never);
+    const html = await res.text();
+
     expect(res.status).toBe(200);
+    expect(res.statusText).not.toBe("Not Found");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(html).toContain(
+      "<title data-shell-meta>Mara Venn | Codex Cryptica</title>",
+    );
+    expect(html).toContain(
+      `<meta property="og:image" content="${PORTRAIT_URL}" />`,
+    );
+  });
+
+  it("returns 404 when oracle-proxy returns 410 Gone", async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValue(new Response("Gone", { status: 410 }));
+    const handler = createOnRequest({
+      fetch: mockFetch as unknown as typeof fetch,
+    });
+    const { context } = makeContext({
+      shareId: "npc-gone-000111",
+      status: 404,
+      statusText: "Not Found",
+    });
+
+    const res = await handler(context as never);
+    expect(res.status).toBe(404);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
     expect(await res.text()).toBe(SHELL_HTML);
   });
 
-  it("skips rewriting invalid shareIds and non-HTML responses", async () => {
+  it.each([
+    ["500 error", new Response("Server error", { status: 500 })],
+    ["429 rate limit", new Response("Too many requests", { status: 429 })],
+    ["invalid JSON", new Response("not-json{", { status: 200 })],
+    [
+      "missing required fields",
+      new Response(JSON.stringify({ shareId: "only-id" }), { status: 200 }),
+    ],
+  ])(
+    "fails open to 200 generic shell on oracle-proxy %s",
+    async (_label, upstreamResponse) => {
+      const mockFetch = vi.fn().mockResolvedValue(upstreamResponse);
+      const handler = createOnRequest({
+        fetch: mockFetch as unknown as typeof fetch,
+      });
+      const { context } = makeContext({
+        shareId: "npc-fallback-123456",
+        status: 404,
+        statusText: "Not Found",
+      });
+
+      const res = await handler(context as never);
+      expect(res.status).toBe(200);
+      expect(res.statusText).not.toBe("Not Found");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
+      expect(await res.text()).toBe(SHELL_HTML);
+    },
+  );
+
+  it("fails open when proxy fetch fails or times out", async () => {
+    const mockFetch = vi.fn().mockRejectedValue(new Error("TimeoutError"));
+    const handler = createOnRequest({
+      fetch: mockFetch as unknown as typeof fetch,
+    });
+    const { context } = makeContext({
+      shareId: "npc-timeout-123456",
+      status: 404,
+      statusText: "Not Found",
+    });
+
+    const res = await handler(context as never);
+    expect(res.status).toBe(200);
+    expect(res.statusText).not.toBe("Not Found");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(await res.text()).toBe(SHELL_HTML);
+  });
+
+  it("handles HEAD requests with matching 200/404 status, empty body, and X-Codex-Share-Og: 1", async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            shareId: "npc-mara-venn-abc123",
+            generatorId: "npc",
+            title: "Mara Venn",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response("Not found", { status: 404 }));
+    const handler = createOnRequest({
+      fetch: mockFetch as unknown as typeof fetch,
+    });
+
+    const foundCtx = makeContext({
+      method: "HEAD",
+      status: 404,
+      statusText: "Not Found",
+    });
+    const foundRes = await handler(foundCtx.context as never);
+    expect(foundRes.status).toBe(200);
+    expect(foundRes.statusText).not.toBe("Not Found");
+    expect(foundRes.headers.get("cache-control")).toBe("no-store");
+    expect(foundRes.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(foundRes.headers.get("content-length")).toBeNull();
+    expect(foundRes.headers.get("etag")).toBeNull();
+    expect(await foundRes.text()).toBe("");
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://oracle-proxy.espen-erlandsen.workers.dev/api/generator-shares/npc-mara-venn-abc123",
+      expect.objectContaining({
+        headers: {
+          Accept: "application/json",
+          "X-Codex-Share-Og": "1",
+        },
+      }),
+    );
+
+    const missingCtx = makeContext({
+      shareId: "npc-missing-000111",
+      method: "HEAD",
+      status: 200,
+      statusText: "OK",
+    });
+    const missingRes = await handler(missingCtx.context as never);
+    expect(missingRes.status).toBe(404);
+    expect(missingRes.statusText).not.toBe("OK");
+    expect(missingRes.headers.get("cache-control")).toBe("no-store");
+    expect(missingRes.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(await missingRes.text()).toBe("");
+  });
+
+  it("returns 404 without calling R2 or oracle-proxy for invalid shareIds or 'public', and skips non-HTML responses", async () => {
     const bucketGet = vi.fn();
-    const badId = makeContext({ shareId: "../etc/passwd", bucketGet });
-    const badRes = await onRequest(badId.context as never);
-    expect(await badRes.text()).toBe(SHELL_HTML);
+    const mockFetch = vi.fn();
+    const handler = createOnRequest({
+      fetch: mockFetch as unknown as typeof fetch,
+    });
+
+    for (const badShareId of ["../etc/passwd", "public", "PUBLIC"]) {
+      const badCtx = makeContext({ shareId: badShareId, bucketGet });
+      const badRes = await handler(badCtx.context as never);
+      expect(badRes.status).toBe(404);
+      expect(badRes.headers.get("cache-control")).toBe("no-store");
+      expect(badRes.headers.get("x-robots-tag")).toBe("noindex, follow");
+      expect(await badRes.text()).toBe(SHELL_HTML);
+    }
     expect(bucketGet).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
 
     const jsonResCtx = makeContext({
       shareId: "npc-mara-venn-abc123",
@@ -320,8 +550,9 @@ describe("functions/share/[shareId] onRequest", () => {
       html: '{"ok":true}',
       bucketGet,
     });
-    const jsonRes = await onRequest(jsonResCtx.context as never);
+    const jsonRes = await handler(jsonResCtx.context as never);
     expect(await jsonRes.text()).toBe('{"ok":true}');
     expect(bucketGet).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

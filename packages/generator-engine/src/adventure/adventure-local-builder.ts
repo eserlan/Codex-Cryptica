@@ -24,10 +24,8 @@ import {
   forAdventureGenre,
   forAdventureGenreTables,
 } from "../public-adventure-constants";
-import {
-  clampSentenceBoundary,
-  resolveAdventureScaleProfile,
-} from "./adventure-scale";
+import { rulesOutDeadline } from "../campaign-context";
+import { resolveAdventureScaleProfile } from "./adventure-scale";
 import type { AdventureScenarioGraph } from "./adventure-scenario-graph";
 import {
   LOCAL_AGENDAS,
@@ -82,6 +80,9 @@ export interface LocalAdventurePlan {
 }
 
 /** Build a complete graph-first local adventure plan for the requested options. */
+/** Pressures that are themselves a time limit. */
+const TIME_LIMIT_PRESSURE = /^(?:Countdown|Opportunity Window)\b/;
+
 export function buildLocalAdventurePlan(
   options: {
     themeId?: string;
@@ -110,11 +111,16 @@ export function buildLocalAdventurePlan(
     forAdventureGenre(ADVENTURE_OBJECTIVE_TYPES_BY_GENRE, options.genre),
     rng,
   );
-  const primaryPressure = pickFrom(PRESSURE_TYPES, rng);
+  // A situation that rules a deadline out gets none here either (#6245).
+  const noDeadline = rulesOutDeadline(options.seed ?? "");
+  const pressures = noDeadline
+    ? PRESSURE_TYPES.filter((p) => !TIME_LIMIT_PRESSURE.test(p))
+    : PRESSURE_TYPES;
+  const primaryPressure = pickFrom(pressures, rng);
   const secondaryPressure =
     rng() > 0.35 || profile.id !== "one-shot"
       ? pickFrom(
-          PRESSURE_TYPES.filter((p) => p !== primaryPressure),
+          pressures.filter((p) => p !== primaryPressure),
           rng,
         )
       : undefined;
@@ -219,23 +225,14 @@ export function buildLocalAdventurePlan(
     };
   });
 
-  // 3. Situation & Cold Open (<= 550 chars)
+  // 3. Situation & Cold Open
   const seedText = options.seed?.trim();
   const coldOpen = seedText
-    ? clampSentenceBoundary(
-        `${seedText.replace(/[.!?]+$/, "")}. ${objectiveType} as ${incitingActor} forces an immediate flashpoint at ${locationNames[0]}.`,
-        550,
-      )
-    : clampSentenceBoundary(
-        `Trouble erupts at ${locationNames[0]} as ${incitingActor} sets events in motion. ${objectiveType} before ${crucibleName} locks down.`,
-        550,
-      );
-  const primaryObjective = clampSentenceBoundary(
-    secondaryPressure
-      ? `${objectiveType} at ${crucibleName} — driven by ${primaryPressure} and complicated by ${secondaryPressure}.`
-      : `${objectiveType} at ${crucibleName} — driven by ${primaryPressure}.`,
-    550,
-  );
+    ? `${seedText.replace(/[.!?]+$/, "")}. ${objectiveType} as ${incitingActor} forces an immediate flashpoint at ${locationNames[0]}.`
+    : `Trouble erupts at ${locationNames[0]} as ${incitingActor} sets events in motion. ${objectiveType}${noDeadline ? ` at ${crucibleName}` : ` before ${crucibleName} locks down`}.`;
+  const primaryObjective = secondaryPressure
+    ? `${objectiveType} at ${crucibleName} — driven by ${primaryPressure} and complicated by ${secondaryPressure}.`
+    : `${objectiveType} at ${crucibleName} — driven by ${primaryPressure}.`;
   const hiddenTruth = `${npcNames[0]} and ${incitingActor} share complicity in the crisis at ${crucibleName}; the stated threat masks a deeper bid for control.`;
   const midpointTurn = `Once the party breaches ${locationNames[Math.min(1, locCount - 1)]}, ${npcNames[1 % npcCount]} makes an irreversible move that turns ${crucibleName} into a multi-sided standoff.`;
 

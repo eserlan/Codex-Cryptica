@@ -76,6 +76,7 @@
 
   function display(value: RuntimeConfigValue): string {
     if (typeof value === "boolean") return value ? "on" : "off";
+    if (Array.isArray(value)) return value.length ? value.join(", ") : "none";
     return String(value);
   }
 
@@ -121,7 +122,9 @@
       <span class="mt-1 block text-xs">
         Default: {display(setting.default)}{setting.type === "integer"
           ? ` (${setting.min}–${setting.max})`
-          : ""}
+          : setting.type === "nameList"
+            ? ` (up to ${setting.maxItems} names, ${setting.maxLength} chars each)`
+            : ""}
       </span>
     </th>
     {#each environments as env (env.id)}

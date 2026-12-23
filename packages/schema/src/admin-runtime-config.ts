@@ -14,10 +14,86 @@ export type RuntimeConfigEnvironment =
 export const RUNTIME_CONFIG_KINDS = ["flags", "variables"] as const;
 export type RuntimeConfigKind = (typeof RUNTIME_CONFIG_KINDS)[number];
 
+export const NAME_LIST_MAX_ITEMS = 40;
+export const NAME_LIST_MAX_LENGTH = 40;
+export const NAME_LIST_ITEM_PATTERN = /^[A-Za-z]+(?:[ '-][A-Za-z]+)*$/;
+
+export const NameListValueSchema = z
+  .array(
+    z.string().min(1).max(NAME_LIST_MAX_LENGTH).regex(NAME_LIST_ITEM_PATTERN),
+  )
+  .max(NAME_LIST_MAX_ITEMS)
+  .superRefine((names, ctx) => {
+    const seen = new Set<string>();
+    names.forEach((name, index) => {
+      const key = name.toLowerCase();
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [index],
+          message: `Duplicate name: ${name}`,
+        });
+        return;
+      }
+      seen.add(key);
+    });
+  });
+
+export type NameListValidationResult =
+  | { ok: true; value: string[] }
+  | { ok: false; message: string };
+
+/**
+ * Validates a `nameList` runtime variable value, returning either a clean
+ * copy or a clear operator-facing rejection message.
+ */
+export function validateNameList(value: unknown): NameListValidationResult {
+  if (!Array.isArray(value)) {
+    return { ok: false, message: "Names must be sent as a list." };
+  }
+  if (value.length > NAME_LIST_MAX_ITEMS) {
+    return {
+      ok: false,
+      message: `At most ${NAME_LIST_MAX_ITEMS} names are allowed.`,
+    };
+  }
+  const seen = new Set<string>();
+  const validated: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      return { ok: false, message: "Each name must be text." };
+    }
+    if (item.length === 0 || !item.trim()) {
+      return { ok: false, message: "Names cannot be blank." };
+    }
+    if (item.length > NAME_LIST_MAX_LENGTH) {
+      return {
+        ok: false,
+        message: `Each name must be at most ${NAME_LIST_MAX_LENGTH} characters.`,
+      };
+    }
+    if (!NAME_LIST_ITEM_PATTERN.test(item)) {
+      return {
+        ok: false,
+        message:
+          "Names may only use ASCII letters with single spaces, hyphens, or apostrophes between words.",
+      };
+    }
+    const key = item.toLowerCase();
+    if (seen.has(key)) {
+      return { ok: false, message: `Duplicate name: ${item}.` };
+    }
+    seen.add(key);
+    validated.push(item);
+  }
+  return { ok: true, value: validated };
+}
+
 export const RuntimeConfigValueSchema = z.union([
   z.boolean(),
   z.number().int(),
   z.string().max(100),
+  NameListValueSchema,
 ]);
 export type RuntimeConfigValue = z.infer<typeof RuntimeConfigValueSchema>;
 
@@ -50,6 +126,15 @@ export const RuntimeConfigSettingSchema = z.discriminatedUnion("type", [
       type: z.literal("choice"),
       default: z.string(),
       options: z.array(z.string().max(100)).min(1),
+    })
+    .strict(),
+  z
+    .object({
+      ...settingBase,
+      type: z.literal("nameList"),
+      default: NameListValueSchema,
+      maxItems: z.number().int().min(1),
+      maxLength: z.number().int().min(1),
     })
     .strict(),
 ]);

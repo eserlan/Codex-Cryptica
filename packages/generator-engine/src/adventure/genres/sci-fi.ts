@@ -1,7 +1,21 @@
 import type { AdventureGenreTables } from "../genre-types";
 
 export const sciFiAdventureTables: AdventureGenreTables = {
-  hint: "Focus on first contact gone wrong, corporate cover-ups, distress signals from ships that should have arrived months ago, and the ethics of exploration when survival is in the margins.",
+  hint: "Starships, settled worlds and long distances, where help is far away and technology shapes how people live.",
+  angles: [
+    "a colony's children have all begun speaking a language their parents cannot learn",
+    "two crews wake from cold sleep on the same ship, each with proof that it is theirs",
+    "a terraforming machine has finished early and started improving the colonists",
+    "a war ended forty years ago, but the last fleet to hear about it has just arrived",
+    "an asteroid miner has cut into a room that is still warm and set for dinner",
+    "the station's gravity is failing one deck at a time, in the order of an old crew list",
+    "a prisoner transport's inmates have saved the ship and will not hand it back",
+    "a planet's native forest has voted, by growing, on where the settlers may live",
+    "the only pilot who can thread the debris belt has been declared legally dead and likes it that way",
+    "a navigation AI has fallen in love with a dangerous star and keeps bringing ships closer",
+    "a quarantined world has cured itself and is offering the cure, but nobody who accepts it wants to leave",
+    "a ship's copied crew and its original crew have both come home to the same families",
+  ],
   archetypes: [
     "Rescue & Recovery",
     "Investigation & Mystery",

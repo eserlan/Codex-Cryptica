@@ -1,7 +1,21 @@
 import type { AdventureGenreTables } from "../genre-types";
 
 export const cyberpunkAdventureTables: AdventureGenreTables = {
-  hint: "Focus on corporate espionage, data extraction, neighbourhood survival, whistleblowers with a price on their head, and systems designed to process dissent as profit.",
+  hint: "Crowded high-tech cities where bodies, memories and homes can be bought, and people find ways to live in the gaps.",
+  angles: [
+    "a street surgeon's patients are all waking up with the same stranger's reflexes",
+    "a block of flats has become legally a person, and it is asking its tenants for help",
+    "a pop star's memories have leaked, and thousands of fans now sincerely believe they are her",
+    "a courier has been carrying the same sealed case for nine years because nobody will accept delivery",
+    "two gangs have declared peace, and the arms fixers, the police and the news feeds all need it to fail",
+    "the city's traffic system has started taking bribes, and it wants something money cannot buy",
+    "a dead boxer is still winning fights by remote, and his next opponent wants to know who is steering",
+    "a community kitchen's cheap protein printer has begun producing food nobody has a recipe for",
+    "everyone who bought a budget eye implant can see one person that nobody else can",
+    "a retired assassin's old targets are being killed in the order she once refused them",
+    "a storm has cut the district off from the net for three days, and people are not sure they want it back",
+    "an insurance model has predicted a disaster to the minute, and those who believe it are causing it",
+  ],
   archetypes: [
     "Heist & Theft",
     "Escort & Delivery",

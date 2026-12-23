@@ -9,6 +9,7 @@
 
 import { pickRandomItems, type Rng } from "../random-utils";
 import { buildVariedSkeleton } from "./adventure-graph-builder";
+import type { Delivery } from "./adventure-delivery";
 import {
   ADVENTURE_SCALE_PROFILES,
   type AdventureScaleId,
@@ -54,12 +55,16 @@ export interface PlanNpc {
   holds?: string;
   /** Set on someone the objective hangs on: to be kept safe, or won over. */
   part?: "protect" | "persuade";
+  /** Their name, when the situation gives one: the villain and the key people. */
+  name?: string;
 }
 
 export interface AdventurePlan {
   skeleton: Skeleton;
   factions: PlanFaction[];
   npcs: PlanNpc[];
+  /** What the party must take before the climax and bring to it (#6284). */
+  delivery?: Delivery;
 }
 
 export interface PlanProblem {

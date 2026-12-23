@@ -69,6 +69,25 @@ export const GENRE_FALLBACKS: Readonly<
 };
 
 /**
+ * Assets checked by eye as an adventure cover for a genre with no wide
+ * atmosphere image. The neutral images are all fantasy scenes, and most
+ * science-fiction ones are in orbit, so a whole genre can't stand in.
+ * Western has none that fits and still falls back to neutral.
+ */
+export const COVER_STAND_INS: Readonly<
+  Partial<Record<ArtworkCatalogueGenre, readonly string[]>>
+> = {
+  "urban-noir": ["loc-contemporary-city-01", "loc-contemporary-industrial-01"],
+  cyberpunk: ["loc-scifi-city-01", "loc-contemporary-industrial-01"],
+  "post-apocalyptic": ["loc-contemporary-industrial-01"],
+  steampunk: ["loc-contemporary-industrial-01"],
+  superhero: ["atmo-contemporary-dusk-01", "loc-contemporary-city-01"],
+  mecha: ["loc-scifi-desert-01", "atmo-scifi-ominous-01"],
+  "space-western": ["loc-scifi-desert-01", "atmo-scifi-mysterious-01"],
+  pirate: ["atmo-neutral-rain-01", "atmo-neutral-dusk-01"],
+};
+
+/**
  * Genres with no catalogue asset yet. A test requires every genre to have art or
  * to be listed here, and forbids listing a genre that already has art.
  */

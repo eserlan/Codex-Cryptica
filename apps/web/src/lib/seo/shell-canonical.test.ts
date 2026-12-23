@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   SHELL_CANONICAL_ATTR,
+  SHELL_META_ATTR,
   removeShellCanonicalWhenOverridden,
   watchShellCanonical,
 } from "./shell-canonical";
@@ -11,6 +12,21 @@ const canonical = (href: string, shell = false) => {
   link.href = href;
   if (shell) link.setAttribute(SHELL_CANONICAL_ATTR, "");
   return link;
+};
+
+const metaDescription = (content: string, shell = false) => {
+  const meta = document.createElement("meta");
+  meta.name = "description";
+  meta.content = content;
+  if (shell) meta.setAttribute(SHELL_META_ATTR, "");
+  return meta;
+};
+
+const titleEl = (text: string, shell = false) => {
+  const title = document.createElement("title");
+  title.textContent = text;
+  if (shell) title.setAttribute(SHELL_META_ATTR, "");
+  return title;
 };
 
 const hrefs = () =>
@@ -46,6 +62,42 @@ describe("removeShellCanonicalWhenOverridden", () => {
     removeShellCanonicalWhenOverridden(document);
     expect(hrefs()).toHaveLength(2);
   });
+
+  it("drops [data-shell-meta] title and meta description only when overridden and preserves non-shell tags", () => {
+    document.head.append(
+      titleEl("Share Title | Codex Cryptica", true),
+      metaDescription("Share desc", true),
+    );
+    removeShellCanonicalWhenOverridden(document);
+    expect(document.head.querySelectorAll("title")).toHaveLength(1);
+    expect(
+      document.head.querySelectorAll('meta[name="description"]'),
+    ).toHaveLength(1);
+
+    document.head.append(
+      titleEl("Vault Workspace"),
+      metaDescription("Vault desc"),
+    );
+    removeShellCanonicalWhenOverridden(document);
+    expect(
+      [...document.head.querySelectorAll("title")].map((el) => el.textContent),
+    ).toEqual(["Vault Workspace"]);
+    expect(
+      [...document.head.querySelectorAll('meta[name="description"]')].map(
+        (el) => el.getAttribute("content"),
+      ),
+    ).toEqual(["Vault desc"]);
+
+    document.head.append(
+      titleEl("Extra Non-Shell Title"),
+      metaDescription("Extra Non-Shell desc"),
+    );
+    removeShellCanonicalWhenOverridden(document);
+    expect(document.head.querySelectorAll("title")).toHaveLength(2);
+    expect(
+      document.head.querySelectorAll('meta[name="description"]'),
+    ).toHaveLength(2);
+  });
 });
 
 describe("watchShellCanonical", () => {
@@ -55,6 +107,28 @@ describe("watchShellCanonical", () => {
     document.head.append(canonical("https://codexcryptica.com/share/abc"));
     await Promise.resolve();
     expect(hrefs()).toEqual(["https://codexcryptica.com/share/abc"]);
+    stop();
+  });
+
+  it("removes [data-shell-meta] title and description when SvelteKit appends page tags later", async () => {
+    document.head.append(
+      titleEl("Share Title | Codex Cryptica", true),
+      metaDescription("Share desc", true),
+    );
+    const stop = watchShellCanonical(document);
+    document.head.append(
+      titleEl("Home | Codex Cryptica"),
+      metaDescription("Home desc"),
+    );
+    await Promise.resolve();
+    expect(
+      [...document.head.querySelectorAll("title")].map((el) => el.textContent),
+    ).toEqual(["Home | Codex Cryptica"]);
+    expect(
+      [...document.head.querySelectorAll('meta[name="description"]')].map(
+        (el) => el.getAttribute("content"),
+      ),
+    ).toEqual(["Home desc"]);
     stop();
   });
 

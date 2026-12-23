@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
-import { resolveAdventureScaleProfile } from "./adventure-scale";
+import {
+  ADVENTURE_SCALE_PROFILES,
+  resolveAdventureScaleProfile,
+} from "./adventure-scale";
 import type { AdventurePlan } from "./adventure-plan";
-import { validateSkeleton } from "./adventure-skeleton";
-import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
+import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
+import {
+  locationNodes,
+  quickestPath,
+  shortestRouteCost,
+  travelLinks,
+} from "./adventure-skeleton-graph";
+import { longDelay, sideTrips } from "./adventure-skeleton-quality";
+import { placeStoryPeople } from "./adventure-plan-cast";
 import { travelCostLabel } from "./adventure-scenario-graph";
 import {
   buildFillCandidates,
@@ -12,6 +22,7 @@ import {
   runFillStage,
 } from "./adventure-structure-fill";
 
+const ONE_SHOT = resolveAdventureScaleProfile("one-shot");
 const CAMPAIGN = resolveAdventureScaleProfile("Campaign Arc (4-6 Sessions)");
 
 /** A complete reply for the chosen plan: a line for every place, conclusion and faction. */
@@ -109,6 +120,27 @@ describe("readFill", () => {
 });
 
 describe("runFillStage", () => {
+  it("shows which way is long, but no travel times that would change later", async () => {
+    const messages: string[] = [];
+    await runFillStage({
+      complete: async (_system, message) => {
+        messages.push(message);
+        return "";
+      },
+      system: "",
+      briefing: "",
+      contextPrefix: "",
+      situation: {},
+      profile: ONE_SHOT,
+      minPlaces: 0,
+      rng: seeded(4),
+    });
+    const routes = messages[0]!.match(/^Routes: .*$/gm)!;
+    expect(routes).toHaveLength(3);
+    expect(routes.join("\n")).toContain("long way round");
+    expect(routes.join("\n")).not.toMatch(/\b(hour|day|watch)/);
+  });
+
   const input = (complete: (s: string, m: string) => Promise<string>) => ({
     complete,
     system: "system",
@@ -148,6 +180,43 @@ describe("runFillStage", () => {
     );
     expect(messages[0].toLowerCase()).not.toContain(
       "the threat is the power behind the hidden truth;",
+    );
+  });
+
+  it("switches threat wording when situation.villain is empty while keeping it for named or omitted villains (#6260)", async () => {
+    const messageFor = async (situation: Record<string, unknown>) => {
+      const messages: string[] = [];
+      await runFillStage({
+        ...input(async (_s, m) => {
+          messages.push(m);
+          return "";
+        }),
+        situation,
+      });
+      return messages[0]!;
+    };
+
+    const emptyVillain = await messageFor({
+      title: "Winter Wolves",
+      villain: "",
+    });
+    expect(emptyVillain).toContain(
+      "The threat is the danger itself (or a person/faction profiting from it when no person leads it) and stands against the party's objective;",
+    );
+    expect(emptyVillain).not.toContain("power behind the hidden truth");
+
+    const blankVillain = await messageFor({
+      title: "Winter Wolves",
+      villain: "   ",
+    });
+    expect(blankVillain).toContain("The threat is the danger itself");
+
+    const namedVillain = await messageFor({
+      title: "The Drowned Charter",
+      villain: "Oren Pell",
+    });
+    expect(namedVillain).toContain(
+      "The threat is the power behind the hidden truth and loses something specific if the party succeeds;",
     );
   });
 
@@ -421,6 +490,27 @@ describe("runFillStage", () => {
   });
 });
 
+describe("planning labels in the structure prompt (#6272)", () => {
+  it("asks for what each group is, on every attempt", async () => {
+    const messages: string[] = [];
+    await runFillStage({
+      complete: async (_system: string, message: string) => {
+        messages.push(message);
+        return "not JSON";
+      },
+      profile: CAMPAIGN,
+      system: "",
+      contextPrefix: "",
+      briefing: "",
+      situation: {},
+      rng: seeded(1),
+      minPlaces: 0,
+    } as Parameters<typeof runFillStage>[0]).catch(() => undefined);
+    expect(messages.length).toBeGreaterThan(1);
+    for (const m of messages) expect(m).toContain('never "the rival"');
+  });
+});
+
 describe("fitPlanToClock", () => {
   const plan = () => buildFillCandidates(CAMPAIGN, seeded(4), 0)[0]!.skeleton;
 
@@ -450,6 +540,141 @@ describe("fitPlanToClock", () => {
       expect(l.cost).toBeGreaterThanOrEqual(0.25);
     }
     expect(validateSkeleton(fitted, CAMPAIGN)).toEqual([]);
+  });
+
+  it("keeps every lock on the quickest way in, on any clock", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      for (const p of buildFillCandidates(ONE_SHOT, seeded(seed), 0)) {
+        for (const length of [1, 3, 24]) {
+          const s = fitPlanToClock(
+            p.skeleton,
+            { length, unit: "pulses" },
+            ONE_SHOT,
+          )!;
+          const open = s.links.filter((l) => !l.gatedBy);
+          if (open.length === s.links.length) continue;
+          const wayRound = shortestRouteCost({ ...s, links: open })!;
+          expect(wayRound).toBeGreaterThan(shortestRouteCost(s)!);
+          expect(wayRound).toBeLessThanOrEqual(length);
+        }
+      }
+    }
+  });
+
+  it("leaves time to reach whoever the objective asks for, on the way to the climax", () => {
+    const situation = {
+      primaryObjective: "Find Tavi Neral before the third stage.",
+      keyPeople: [{ name: "Tavi Neral", part: "protect" }],
+    };
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const p of buildFillCandidates(ONE_SHOT, seeded(seed), 0)) {
+        const { skeleton } = placeStoryPeople(p, situation, 4);
+        for (const length of [3, 24]) {
+          const s = fitPlanToClock(
+            skeleton,
+            { length, unit: "stages" },
+            ONE_SHOT,
+          )!;
+          const entry = s.nodes[0]!.id;
+          const there = quickestPath(s, entry, s.findAt!)!.cost;
+          const onward = quickestPath(s, s.findAt!, s.climax.at)!.cost;
+          expect(there + onward).toBeLessThanOrEqual(length);
+        }
+      }
+    }
+  });
+
+  /** Longest trip that calls at one place on the way to the climax. */
+  const longestCall = (s: Skeleton) => {
+    const entry = s.nodes[0]!.id;
+    return Math.max(
+      ...locationNodes(s)
+        .filter((n) => n.id !== entry && n.id !== s.climax.at)
+        .map(
+          (n) =>
+            (quickestPath(s, entry, n.id)?.cost ?? 0) +
+            (quickestPath(s, n.id, s.climax.at)?.cost ?? 0),
+        ),
+    );
+  };
+
+  it.each([7, 24])(
+    "leaves room for a long delay on the way through every place, on a clock of %i (#6271)",
+    (length) => {
+      for (const profile of [ONE_SHOT, CAMPAIGN]) {
+        for (let seed = 1; seed <= 30; seed++) {
+          for (const p of buildFillCandidates(profile, seeded(seed), 0)) {
+            const s = fitPlanToClock(
+              p.skeleton,
+              { length, unit: "hours" },
+              profile,
+            )!;
+            const delay = longDelay(length - shortestRouteCost(s)!);
+            expect(longestCall(s) + delay).toBeLessThanOrEqual(length);
+          }
+        }
+      }
+    },
+  );
+
+  /** Longest trip by the routes the page shows, never crossing the climax on the way out. */
+  const longestShownCall = (s: Skeleton) => {
+    const entry = s.nodes[0]!.id;
+    const { at } = s.climax;
+    const shown = { ...s, links: travelLinks(s) };
+    return Math.max(
+      ...locationNodes(s)
+        .filter((n) => n.id !== entry && n.id !== at)
+        .map((n) => {
+          const there = quickestPath(
+            shown,
+            entry,
+            n.id,
+            (l) => l.from !== at && l.to !== at,
+          );
+          const onward = quickestPath(shown, n.id, at);
+          // No way on would strand the party: never good enough.
+          return there ? there.cost + (onward?.cost ?? Infinity) : 0;
+        }),
+    );
+  };
+
+  it.each([7, 25])(
+    "leaves time for every side trip, there and back, on a clock of %i (#6281)",
+    (length) => {
+      let withSideTrips = 0;
+      for (const scale of ["one-shot", "short-arc", "campaign-arc"] as const) {
+        const profile = ADVENTURE_SCALE_PROFILES[scale];
+        for (let seed = 1; seed <= 30; seed++) {
+          for (const p of buildFillCandidates(profile, seeded(seed), 0)) {
+            const s = fitPlanToClock(
+              p.skeleton,
+              { length, unit: "hours" },
+              profile,
+            )!;
+            if (sideTrips(s).length > 0) withSideTrips++;
+            expect(longestShownCall(s)).toBeLessThanOrEqual(length);
+          }
+        }
+      }
+      expect(withSideTrips).toBeGreaterThan(0);
+    },
+  );
+
+  it("still fits every place exactly when a tight clock has no room to give (#6271)", () => {
+    let exact = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      for (const p of buildFillCandidates(ONE_SHOT, seeded(seed), 0)) {
+        const s = fitPlanToClock(
+          p.skeleton,
+          { length: 1, unit: "hours" },
+          ONE_SHOT,
+        )!;
+        expect(longestCall(s)).toBeLessThanOrEqual(1);
+        if (longestCall(s) === 1) exact++;
+      }
+    }
+    expect(exact).toBeGreaterThan(0);
   });
 
   it("refuses a clock too short even for quarter-unit steps", () => {
