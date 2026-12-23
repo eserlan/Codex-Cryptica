@@ -98,6 +98,7 @@ describe("oneShotCoverFields", () => {
     npcs: [
       { name: "Oren Pell" },
       { name: "Maren Vance" },
+      { name: "O'Brien" },
     ] as OneShotAdventure["npcs"],
   };
 
@@ -177,7 +178,14 @@ describe("oneShotCoverFields", () => {
               "ferry-causeway",
               "watermill",
             ],
-            setting: ["oren-pell", "maren-vance", "drowned-choir", "riverbank"],
+            setting: [
+              "oren-pell",
+              "maren-vance",
+              "obrien",
+              "o-brien",
+              "drowned-choir",
+              "riverbank",
+            ],
           },
         },
         adventure,
