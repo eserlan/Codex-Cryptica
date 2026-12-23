@@ -21,6 +21,7 @@ import { withPublicCreativeCue } from "./public-creative-diversity";
 import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import { collectBannedOrReusedNameProblems } from "./adventure-name";
+import { similarCastNameProblems } from "./adventure/adventure-cast-names";
 import { type Rng, defaultRng } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
 import { themeIdToLabel } from "./public-faction-constants";
@@ -1241,6 +1242,9 @@ function collectResponseProblems(
       ? [`missing required fields: ${omitted.join(", ")}`]
       : []),
     ...collectNameProblems(title, rawLocations, rawNpcs, options, fixedNames),
+    ...similarCastNameProblems(rawNpcs.map(npcName), {
+      userText: userSuppliedText(options),
+    }),
     ...collectPartyNpcProblems(parsed.npcs),
     ...seedFidelityProblems(
       options.seed,

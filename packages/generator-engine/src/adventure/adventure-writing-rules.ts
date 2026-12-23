@@ -105,6 +105,10 @@ export const ALLY_FIRST_RULE =
 export const TURNCOAT_PRICE_RULE =
   "If someone works against people who trust them, say what they were promised or threatened with, and by whom. It must answer the fear or want that drives them";
 
+/** People in one cast should not sound alike at the table (#6273). */
+export const DISTINCT_CAST_NAMES_RULE =
+  "Give every person in the cast a distinct sound at the table: do not give two people the same first name, names that share a first syllable or opening (such as Tomas and Tomasca, Wilem and Willa, or Ysabet and Ysella), names that differ by one letter (such as Venn and Fenn), or one person's name stem inside the start of another's given name or surname (such as Vey in Veyra or Sol in Sola). Shared surnames for a family are fine";
+
 export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - Write what happens at the table: who does what, what breaks, what the players see and hear. Do not lean on abstract nouns such as legitimacy, unity, alliance, standing, credibility, stability or balance; if one matters, show what it looks like in play.
    - Prefer short declarative sentences. No chains of clauses joined by semicolons or "while". Say what happens, not what "can" happen.
@@ -126,7 +130,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${WHY_NOW_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.
-   - ${TURNCOAT_PRICE_RULE}.`;
+   - ${TURNCOAT_PRICE_RULE}.
+   - ${DISTINCT_CAST_NAMES_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(
