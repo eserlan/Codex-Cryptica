@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { createOnRequest, type CacheLike } from "./shares";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createOnRequest } from "./shares";
 import {
   SHARES_GALLERY_CANONICAL,
   SHARES_GALLERY_SSR_ATTR,
@@ -54,31 +54,24 @@ function makeGalleryItem(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeContext(
-  options: {
-    url?: string;
-    method?: string;
-    status?: number;
-    statusText?: string;
-    contentType?: string;
-    html?: string;
-    waitUntil?: (promise: Promise<unknown>) => void;
-  } = {},
-) {
-  const {
-    url = "https://codexcryptica.com/shares",
-    method = "GET",
-    status = 200,
-    statusText,
-    contentType = "text/html; charset=utf-8",
-    html = SHELL_HTML,
-    waitUntil,
-  } = options;
-
+function makeContext({
+  url = "https://codexcryptica.com/shares",
+  method = "GET",
+  status = 200,
+  statusText,
+  contentType = "text/html; charset=utf-8",
+  html = SHELL_HTML,
+}: {
+  url?: string;
+  method?: string;
+  status?: number;
+  statusText?: string;
+  contentType?: string;
+  html?: string;
+} = {}) {
   return {
     request: new Request(url, { method }),
     env: {},
-    ...(waitUntil ? { waitUntil } : {}),
     next: vi.fn().mockResolvedValue(
       new Response(html, {
         status,
@@ -93,53 +86,30 @@ function makeContext(
   };
 }
 
-function createMemoryCache(): {
-  cache: CacheLike;
-  store: Map<string, Response>;
-  matchSpy: ReturnType<typeof vi.fn>;
-  putSpy: ReturnType<typeof vi.fn>;
-} {
-  const store = new Map<string, Response>();
-  const matchSpy = vi.fn(async (req: Request | string) => {
-    const key = typeof req === "string" ? req : req.url;
-    const hit = store.get(key);
-    return hit ? hit.clone() : undefined;
-  });
-  const putSpy = vi.fn(async (req: Request | string, res: Response) => {
-    const key = typeof req === "string" ? req : req.url;
-    store.set(key, res.clone());
-  });
-  return {
-    cache: { match: matchSpy, put: putSpy },
-    store,
-    matchSpy,
-    putSpy,
-  };
-}
-
 describe("functions/shares", () => {
-  it("injects raw HTML items, index, follow, canonical /shares, and edge caches bare GET", async () => {
-    const { cache, matchSpy, putSpy } = createMemoryCache();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("injects raw HTML items, index, follow, canonical /shares, and no-store on bare GET", async () => {
+    const cacheMatchSpy = vi.fn();
+    const cachePutSpy = vi.fn();
+    vi.stubGlobal("caches", {
+      default: { match: cacheMatchSpy, put: cachePutSpy },
+    });
+
     const fetchMock = vi.fn().mockResolvedValue(makeGalleryResponse());
     const handler = createOnRequest({
       fetch: fetchMock as unknown as typeof fetch,
       proxyOrigin: "https://oracle-proxy.test",
-      cache,
     });
 
-    const waitUntilPromises: Promise<unknown>[] = [];
-    const ctx1 = makeContext({
-      waitUntil: (p) => waitUntilPromises.push(p),
-    });
-    const res1 = await handler(ctx1 as never);
-    await Promise.all(waitUntilPromises);
+    const res1 = await handler(makeContext() as never);
     const html1 = await res1.text();
 
     expect(res1.status).toBe(200);
     expect(res1.headers.get("x-robots-tag")).toBe("index, follow");
-    expect(res1.headers.get("cache-control")).toBe(
-      "public, max-age=60, s-maxage=300",
-    );
+    expect(res1.headers.get("cache-control")).toBe("no-store");
     expect(res1.headers.get("content-length")).toBeNull();
     expect(res1.headers.get("etag")).toBeNull();
     expect(html1).toContain(
@@ -157,25 +127,65 @@ describe("functions/shares", () => {
         headers: { Accept: "application/json" },
       }),
     );
-    expect(matchSpy).toHaveBeenCalledTimes(1);
-    expect(putSpy).toHaveBeenCalledTimes(1);
+    expect(cacheMatchSpy).not.toHaveBeenCalled();
+    expect(cachePutSpy).not.toHaveBeenCalled();
 
-    // Second request hits canonicalised edge cache without hitting upstream
-    const ctx2 = makeContext();
-    const res2 = await handler(ctx2 as never);
+    // Second request re-queries live upstream instead of serving stale cached shares
+    const res2 = await handler(makeContext() as never);
     expect(res2.status).toBe(200);
-    expect(await res2.text()).toBe(html1);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(ctx2.next).not.toHaveBeenCalled();
+    expect(res2.headers.get("cache-control")).toBe("no-store");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops revoked or unlisted shares immediately after a warmed gallery response", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeGalleryResponse([
+          makeGalleryItem({
+            shareId: "npc-mara-venn-abc123",
+            title: "Mara Venn",
+          }),
+          makeGalleryItem({
+            shareId: "tavern-copper-kettle-222222",
+            generatorId: "tavern",
+            title: "The Copper Kettle",
+          }),
+        ]),
+      )
+      .mockResolvedValueOnce(
+        makeGalleryResponse([
+          makeGalleryItem({
+            shareId: "tavern-copper-kettle-222222",
+            generatorId: "tavern",
+            title: "The Copper Kettle",
+          }),
+        ]),
+      );
+
+    const handler = createOnRequest({
+      fetch: fetchMock as unknown as typeof fetch,
+      proxyOrigin: "https://oracle-proxy.test",
+    });
+
+    const firstRes = await handler(makeContext() as never);
+    const firstHtml = await firstRes.text();
+    expect(firstHtml).toContain("Mara Venn");
+    expect(firstHtml).toContain('href="/share/npc-mara-venn-abc123"');
+
+    const secondRes = await handler(makeContext() as never);
+    const secondHtml = await secondRes.text();
+    expect(secondRes.headers.get("cache-control")).toBe("no-store");
+    expect(secondHtml).not.toContain("Mara Venn");
+    expect(secondHtml).not.toContain("npc-mara-venn-abc123");
+    expect(secondHtml).toContain("The Copper Kettle");
   });
 
   it("maps generator -> generatorId and forwards theme, q, cursor", async () => {
-    const { cache, matchSpy, putSpy } = createMemoryCache();
     const fetchMock = vi.fn().mockResolvedValue(makeGalleryResponse());
     const handler = createOnRequest({
       fetch: fetchMock as unknown as typeof fetch,
       proxyOrigin: "https://oracle-proxy.test",
-      cache,
     });
 
     const res = await handler(
@@ -194,8 +204,6 @@ describe("functions/shares", () => {
     expect(html).toContain(
       `<link rel="canonical" href="${SHARES_GALLERY_CANONICAL}" data-shell-canonical />`,
     );
-    expect(matchSpy).not.toHaveBeenCalled();
-    expect(putSpy).not.toHaveBeenCalled();
 
     const calledUrl = new URL(fetchMock.mock.calls[0][0] as string);
     expect(calledUrl.pathname).toBe("/api/generator-shares/public");
@@ -218,12 +226,10 @@ describe("functions/shares", () => {
   ])(
     "marks %s as noindex, follow with canonical /shares and no-store",
     async (url) => {
-      const { cache, putSpy } = createMemoryCache();
       const handler = createOnRequest({
         fetch: vi
           .fn()
           .mockResolvedValue(makeGalleryResponse()) as unknown as typeof fetch,
-        cache,
       });
 
       const res = await handler(makeContext({ url }) as never);
@@ -238,37 +244,28 @@ describe("functions/shares", () => {
       expect(html).toContain(
         `<link rel="canonical" href="${SHARES_GALLERY_CANONICAL}" data-shell-canonical />`,
       );
-      expect(putSpy).not.toHaveBeenCalled();
     },
   );
 
-  it("handles HEAD with matching headers, null body, and no cache write", async () => {
-    const { cache, matchSpy, putSpy } = createMemoryCache();
+  it("handles HEAD with matching headers, null body, and no upstream fetch", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(makeGalleryResponse());
     const handler = createOnRequest({
-      fetch: vi
-        .fn()
-        .mockResolvedValue(makeGalleryResponse()) as unknown as typeof fetch,
-      cache,
+      fetch: fetchMock as unknown as typeof fetch,
     });
 
     const res = await handler(makeContext({ method: "HEAD" }) as never);
     expect(res.status).toBe(200);
     expect(res.headers.get("x-robots-tag")).toBe("index, follow");
-    expect(res.headers.get("cache-control")).toBe(
-      "public, max-age=60, s-maxage=300",
-    );
+    expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.text()).toBe("");
-    expect(matchSpy).not.toHaveBeenCalled();
-    expect(putSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("rewrites a 404 shell status to 200 without Not Found statusText", async () => {
-    const { cache } = createMemoryCache();
     const handler = createOnRequest({
       fetch: vi
         .fn()
         .mockResolvedValue(makeGalleryResponse()) as unknown as typeof fetch,
-      cache,
     });
 
     const res = await handler(
@@ -290,10 +287,8 @@ describe("functions/shares", () => {
         }),
       ),
     ]) {
-      const { cache, putSpy } = createMemoryCache();
       const handler = createOnRequest({
         fetch: failingFetch as unknown as typeof fetch,
-        cache,
       });
 
       const res = await handler(makeContext() as never);
@@ -305,12 +300,10 @@ describe("functions/shares", () => {
       expect(html).toContain(SHARES_GALLERY_SSR_ATTR);
       expect(html.toLowerCase()).toContain("unavailable");
       expect(html).not.toContain(SHARES_INITIAL_DATA_ID);
-      expect(putSpy).not.toHaveBeenCalled();
     }
   });
 
   it("drops malformed items and unsafe shareIds while keeping valid items", async () => {
-    const { cache } = createMemoryCache();
     const handler = createOnRequest({
       fetch: vi
         .fn()
@@ -321,7 +314,6 @@ describe("functions/shares", () => {
             { shareId: "npc-missing-title", generatorId: "npc" },
           ]),
         ) as unknown as typeof fetch,
-      cache,
     });
 
     const res = await handler(makeContext() as never);
@@ -332,25 +324,16 @@ describe("functions/shares", () => {
     expect(html).not.toContain("npc-missing-title");
   });
 
-  it("works when caches is unavailable or throws, and passes through non-GET/HEAD or non-HTML", async () => {
-    const throwingCache: CacheLike = {
-      match: vi.fn().mockRejectedValue(new Error("Cache down")),
-      put: vi.fn().mockRejectedValue(new Error("Cache down")),
-    };
+  it("passes through non-GET/HEAD and non-HTML responses", async () => {
     const fetchMock = vi.fn().mockResolvedValue(makeGalleryResponse());
     const handler = createOnRequest({
       fetch: fetchMock as unknown as typeof fetch,
-      cache: throwingCache,
     });
-
-    const res = await handler(makeContext() as never);
-    expect(res.status).toBe(200);
-    expect(await res.text()).toContain("Mara Venn");
 
     const postCtx = makeContext({ method: "POST" });
     const postRes = await handler(postCtx as never);
     expect(postRes.status).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
 
     const jsonCtx = makeContext({
       contentType: "application/json",
@@ -358,6 +341,6 @@ describe("functions/shares", () => {
     });
     const jsonRes = await handler(jsonCtx as never);
     expect(await jsonRes.text()).toBe('{"ok":true}');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

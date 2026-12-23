@@ -242,9 +242,7 @@ describe("functions/shares cross-layer contract (#6235 Slice 2)", () => {
 
       expect(bareRes.status).toBe(200);
       expect(bareRes.headers.get("x-robots-tag")).toBe("index, follow");
-      expect(bareRes.headers.get("cache-control")).toBe(
-        "public, max-age=60, s-maxage=300",
-      );
+      expect(bareRes.headers.get("cache-control")).toBe("no-store");
       expect(bareHtml).toContain(
         '<meta name="robots" content="index, follow" data-shell-meta />',
       );
@@ -322,6 +320,37 @@ describe("functions/shares cross-layer contract (#6235 Slice 2)", () => {
         theme: "",
         q: "",
       });
+
+      // Regression: after a warmed bare /shares response, unlisting or revoking
+      // a share removes it from both raw HTML and hydration JSON on the next request.
+      sqlite
+        .prepare("UPDATE generator_shares SET is_public = 0 WHERE share_id = ?")
+        .run("npc-mara-venn-111111");
+      sqlite
+        .prepare(
+          "UPDATE generator_shares SET revoked_at = ? WHERE share_id = ?",
+        )
+        .run("2026-12-23T12:00:00.000Z", "tavern-copper-kettle-222222");
+
+      const afterWithdrawRes = await handler({
+        request: new Request("https://staging.codexcryptica.com/shares"),
+        env: {},
+        next: vi.fn().mockResolvedValue(
+          new Response(shellHtml, {
+            status: 200,
+            headers: { "content-type": "text/html; charset=utf-8" },
+          }),
+        ),
+      } as never);
+      const afterWithdrawHtml = await afterWithdrawRes.text();
+      expect(afterWithdrawRes.status).toBe(200);
+      expect(afterWithdrawRes.headers.get("cache-control")).toBe("no-store");
+      expect(afterWithdrawHtml).not.toContain("npc-mara-venn-111111");
+      expect(afterWithdrawHtml).not.toContain("tavern-copper-kettle-222222");
+      expect(afterWithdrawHtml).not.toContain("The Copper Kettle");
+
+      const afterWithdrawInitial = extractInitialJson(afterWithdrawHtml);
+      expect(afterWithdrawInitial.items).toEqual([]);
     } finally {
       sqlite.close();
     }

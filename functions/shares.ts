@@ -3,8 +3,9 @@
  *
  * Fetches the live public gallery page from `oracle-proxy`, injects crawler-
  * readable share links/titles/summaries and hydration JSON into `build/shares.html`,
- * and edge-caches bare `GET /shares` under a canonicalised key while keeping
- * all parameterised `/shares?...` views `noindex, follow` and `no-store`.
+ * and serves `Cache-Control: no-store` so withdrawn/unlisted shares disappear
+ * immediately while keeping bare `/shares` `index, follow` and parameterised
+ * `/shares?...` views `noindex, follow`.
  *
  * Fail-open: upstream errors still return HTTP 200 with valid head metadata,
  * an unavailable notice in `[data-shares-ssr]`, no hydration JSON, and `no-store`.
@@ -20,16 +21,10 @@ import {
   type SharesGalleryRawItem,
 } from "../packages/schema/src/shares-gallery-html";
 
-export interface CacheLike {
-  match(request: Request | string): Promise<Response | undefined>;
-  put(request: Request | string, response: Response): Promise<void>;
-}
-
 interface SharesRouteContext {
   request: Request;
   env: Record<string, unknown>;
   next: () => Promise<Response>;
-  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export type SharesPagesFunction = (
@@ -38,7 +33,6 @@ export type SharesPagesFunction = (
 
 const PROXY_ORIGIN = "https://oracle-proxy.espen-erlandsen.workers.dev";
 const PROXY_TIMEOUT_MS = 1500;
-const GALLERY_CACHE_CONTROL = "public, max-age=60, s-maxage=300";
 const DEFAULT_GALLERY_LIMIT = 24;
 
 const GALLERY_HEAD_BASE = {
@@ -62,54 +56,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
-}
-
-function resolveCache(injected?: CacheLike): CacheLike | undefined {
-  if (injected) return injected;
-  try {
-    return typeof caches !== "undefined"
-      ? (caches as unknown as { default?: CacheLike }).default
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function buildCanonicalCacheKey(requestUrl: URL): Request {
-  const cacheUrl = new URL("/shares", requestUrl);
-  cacheUrl.search = "";
-  return new Request(cacheUrl.toString(), { method: "GET" });
-}
-
-async function matchEdgeCache(
-  cache: CacheLike | undefined,
-  cacheKey: Request | undefined,
-): Promise<Response | undefined> {
-  if (!cache || !cacheKey) return undefined;
-  try {
-    return await cache.match(cacheKey);
-  } catch {
-    return undefined;
-  }
-}
-
-async function storeEdgeCache(
-  cache: CacheLike | undefined,
-  cacheKey: Request | undefined,
-  response: Response,
-  context: SharesRouteContext,
-): Promise<void> {
-  if (!cache || !cacheKey) return;
-  try {
-    const putPromise = cache.put(cacheKey, response.clone());
-    if (context.waitUntil) {
-      context.waitUntil(putPromise);
-    } else {
-      await putPromise;
-    }
-  } catch {
-    // Cache write failure must not prevent returning fresh HTML.
-  }
 }
 
 function hasRewriteableHtml(response: Response): boolean {
@@ -267,7 +213,6 @@ async function handleSharesRequest(
   context: SharesRouteContext,
   fetcher: typeof fetch,
   proxyOrigin: string,
-  injectedCache?: CacheLike,
 ): Promise<Response> {
   const method = context.request.method.toUpperCase();
   if (method !== "GET" && method !== "HEAD") return context.next();
@@ -275,23 +220,15 @@ async function handleSharesRequest(
   const url = new URL(context.request.url);
   const isFiltered = [...url.searchParams.keys()].length > 0;
   const robots = isFiltered ? "noindex, follow" : "index, follow";
-  const shouldCache = method === "GET" && !isFiltered;
-  const cache = shouldCache ? resolveCache(injectedCache) : undefined;
-  const cacheKey = cache ? buildCanonicalCacheKey(url) : undefined;
-
-  const cached = await matchEdgeCache(cache, cacheKey);
-  if (cached) return cached;
 
   const response = await context.next();
   if (!hasRewriteableHtml(response)) return response;
 
-  const result = await fetchPublicGallery(url, fetcher, proxyOrigin);
-  const cacheControl =
-    !isFiltered && result.kind === "ok" ? GALLERY_CACHE_CONTROL : "no-store";
-
   if (method === "HEAD") {
-    return withGalleryHeaders(response, null, true, robots, cacheControl);
+    return withGalleryHeaders(response, null, true, robots, "no-store");
   }
+
+  const result = await fetchPublicGallery(url, fetcher, proxyOrigin);
 
   let html: string;
   try {
@@ -301,31 +238,23 @@ async function handleSharesRequest(
   }
 
   const injected = injectOrKeepHtml(html, result, url, robots, isFiltered);
-  const finalResponse = withGalleryHeaders(
+  return withGalleryHeaders(
     response,
     injected.body,
     injected.changed,
     robots,
-    injected.ok ? cacheControl : "no-store",
+    "no-store",
   );
-
-  if (injected.ok && result.kind === "ok") {
-    await storeEdgeCache(cache, cacheKey, finalResponse, context);
-  }
-
-  return finalResponse;
 }
 
 /** Creates the `/shares` Pages Function handler with injectable dependencies for tests. */
 export function createOnRequest(deps?: {
   fetch?: typeof fetch;
   proxyOrigin?: string;
-  cache?: CacheLike;
 }): SharesPagesFunction {
   const fetcher = deps?.fetch ?? fetch;
   const proxyOrigin = deps?.proxyOrigin ?? PROXY_ORIGIN;
-  return (context) =>
-    handleSharesRequest(context, fetcher, proxyOrigin, deps?.cache);
+  return (context) => handleSharesRequest(context, fetcher, proxyOrigin);
 }
 
 export const onRequest = createOnRequest();
