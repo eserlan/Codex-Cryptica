@@ -39,6 +39,22 @@ export function skeletonAdjacency(
   return adj;
 }
 
+/**
+ * The links as the party travels them: a place with no way on to the climax,
+ * such as a side trip or a chain of them, can always be left the way they
+ * came. So can the climax when nothing leads out of it, since the goal may be
+ * to carry something from there. Each link keeps its position in `s.links`.
+ */
+export function travelLinks(s: Skeleton): SkeletonLink[] {
+  const { at } = s.climax;
+  const adj = skeletonAdjacency(s);
+  const hasWayOn = (id: string) =>
+    id === at ? (adj.get(at)?.size ?? 0) > 0 : reachableFrom(adj, id).has(at);
+  return s.links.map((l) =>
+    l.twoWay || hasWayOn(l.to) ? l : { ...l, twoWay: true },
+  );
+}
+
 /** Everything reachable from `start`. A `stop` place is reached but not left. */
 export function reachableFrom(
   adj: Map<string, Set<string>>,

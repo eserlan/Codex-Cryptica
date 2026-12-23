@@ -130,7 +130,7 @@ Establish only:
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${NO_TRAVEL_TIMES_RULE};
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes what is really happening (and who, if anyone, is behind it). ${VILLAIN_OPPOSITION_RULE}. ${WHY_NOW_RULE}. ${TURNCOAT_PRICE_RULE};
 - "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_REASON_RULE};
-- "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody;
+- "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody. "meet" says where the party first meets them: "start" only when the opening scene happens at their own home or workplace, or they are the one who brings the party in (the surgeon whose clinic the party is in); "climax" for anyone who is somewhere else, keeps the place of the final scene or must be reached (a queen in her court, a warden at the boundary);
 ${assetGuidance}`,
     `{
   "title": "Evocative, specific title for this adventure.",
@@ -143,7 +143,7 @@ ${assetGuidance}`,
   "primaryObjective": "One clear objective with explicit success conditions and the pressure that makes inaction costly.",
   "hiddenTruth": "The GM-only underlying truth beneath the crisis, and what changed to bring it to a head now.",
   "midpointTurn": "The irreversible escalation or reversal at the midpoint.",
-  "keyPeople": [{ "name": "", "part": "protect | persuade" }],
+  "keyPeople": [{ "name": "", "part": "protect | persuade", "meet": "start | climax" }],
   "assets": [
     { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now, never a person", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty", "holderKind": "person | group | thing" }
   ]

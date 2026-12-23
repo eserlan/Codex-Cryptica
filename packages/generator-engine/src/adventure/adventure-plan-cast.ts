@@ -15,6 +15,7 @@ import {
   objectiveNeedsFind,
 } from "./adventure-find-target";
 import { entryNode, locationNodes } from "./adventure-skeleton-graph";
+import type { Skeleton } from "./adventure-skeleton";
 import { isPartyName, npcHolderName } from "./adventure-staged-route-hints";
 import { namesBySlot } from "./adventure-structure-slots";
 import type { AdventurePlan, FactionStance, PlanNpc } from "./adventure-plan";
@@ -92,19 +93,25 @@ export interface KeyPerson {
   part: NonNullable<PlanNpc["part"]>;
   /** The objective asks the party to find them. */
   found?: true;
+  /** They belong to the place where the party starts (#6282). */
+  atStart?: true;
 }
 
 const MAX_KEY_PEOPLE = 2;
 const MAX_NAME_CHARS = 60;
 
-/** Someone the party must find is met where they are found, whatever else is asked of them. */
+/**
+ * Someone the party must find is met where they are found, whatever else is
+ * asked of them. Someone to persuade waits at the climax, unless they belong
+ * to the place where the party starts.
+ */
 function keyPersonHome(
-  plan: AdventurePlan,
-  { part, found }: KeyPerson,
+  { skeleton: s }: AdventurePlan,
+  { part, found, atStart }: KeyPerson,
 ): string | undefined {
-  return part === "persuade" && !found
-    ? plan.skeleton.climax.at
-    : (findBeatNode(plan.skeleton)?.id ?? entryNode(plan.skeleton)?.id);
+  const entry = entryNode(s)?.id;
+  if (part === "persuade" && !found) return atStart ? entry : s.climax.at;
+  return findBeatNode(s)?.id ?? entry;
 }
 
 function keyPersonSlot(
@@ -180,7 +187,7 @@ export function keyPeopleOf(situation: Json): KeyPerson[] {
   const villain = personName(situation.villain);
   const people: KeyPerson[] = [];
   for (const raw of asArray(situation.keyPeople)) {
-    const { name: rawName, part } = asRecord(raw);
+    const { name: rawName, part, meet } = asRecord(raw);
     const name = personName(rawName);
     if (!name || sameName(name, villain)) continue;
     if (part !== "protect" && part !== "persuade") continue;
@@ -189,6 +196,7 @@ export function keyPeopleOf(situation: Json): KeyPerson[] {
       name,
       part,
       ...(objectiveFinds(situation, name) ? { found: true } : {}),
+      ...(meet === "start" ? { atStart: true } : {}),
     });
   }
   return people.slice(0, MAX_KEY_PEOPLE);
@@ -197,8 +205,8 @@ export function keyPeopleOf(situation: Json): KeyPerson[] {
 /**
  * The plan with a slot for each person the objective hangs on, so they always
  * get an npcs entry. Someone to protect or find is met where the target is
- * found, else at the start; anyone else to persuade is at the climax. They
- * join the plan while the scale has room, else take over an informant's slot.
+ * found, else at the start; anyone else to persuade is at the climax, or at
+ * the start when they belong there. They join the plan while the scale has room, else take over an informant's slot.
  */
 export function withKeyPeople(
   plan: AdventurePlan,
@@ -270,6 +278,15 @@ const PART_TEXT: Record<NonNullable<PlanNpc["part"]>, string> = {
   persuade: "the person whose decision the objective hangs on, still undecided",
 };
 
+/** What it means for the party that a key person is met before the climax. */
+function meetingNote(s: Skeleton, p: PlanNpc): string {
+  if (p.part && p.home === findBeatNode(s)?.id)
+    return " (the party finds them here, before the climax, and can bring them along)";
+  return p.part === "persuade" && p.home === entryNode(s)?.id
+    ? " (the party meets them here at the start and can bring them along; what would settle their decision is still ahead)"
+    : "";
+}
+
 function personLine(
   plan: AdventurePlan,
   p: PlanNpc,
@@ -284,11 +301,7 @@ function personLine(
     ? `; the source of the clue there that shows ${conclusion.id} ("${conclusion.statement}")`
     : "";
   const role = p.part ? PART_TEXT[p.part] : roleText[p.role];
-  const found =
-    p.part && p.home === findBeatNode(s)?.id
-      ? " (the party finds them here, before the climax, and can bring them along)"
-      : "";
-  return `- ${p.id}: ${role}, of ${p.faction}, met at place slot ${p.home}${found}${source}`;
+  return `- ${p.id}: ${role}, of ${p.faction}, met at place slot ${p.home}${meetingNote(s, p)}${source}`;
 }
 
 /** A plan's label in the text leaves the GM guessing who is meant (#6272). */
