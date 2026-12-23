@@ -139,6 +139,17 @@ export interface OneShotClue {
   contradicts?: string[];
 }
 
+/** The moment in the middle that changes what the adventure is about. */
+export interface OneShotTurn {
+  sceneId: string;
+  /** What the party does or works out that sets it off. */
+  trigger: string;
+  /** What becomes true or known. */
+  change: string;
+  /** What the party has to weigh afterwards, and how the finale differs. */
+  after: string;
+}
+
 /** A competing explanation of what happened. Exactly one is true. */
 export interface OneShotTheory {
   id: string;
@@ -317,6 +328,8 @@ export interface OneShotAdventure {
   endings: OneShotEnding[];
   /** Id of the NPC driving the threat. */
   antagonistId?: string;
+  /** Absent on adventures made before turns were planned. */
+  turn?: OneShotTurn;
   threads?: OneShotThread[];
   /** The yes-or-no choices that decide the ending (2–4). */
   decisions?: OneShotDecision[];
