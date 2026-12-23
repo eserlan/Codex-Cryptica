@@ -86,6 +86,12 @@ export interface AdventureAsset {
   heldBy: string;
 }
 
+/** Who holds an asset; empty for a machine or system, which is nobody (#6240). */
+const assetHolder = (asset: Json): string =>
+  text(asset.holderKind).toLowerCase() === "thing"
+    ? ""
+    : holderName(text(asset.heldBy));
+
 export function assetsOf(situation: Json): AdventureAsset[] {
   return asArray(situation.assets).map((a) => {
     const r = asRecord(a);
@@ -94,19 +100,49 @@ export function assetsOf(situation: Json): AdventureAsset[] {
       status: text(r.status).toLowerCase(),
       place: text(r.place),
       // The party counts as a holder; it just needs no npcs entry.
-      heldBy: holderName(text(r.heldBy)),
+      heldBy: assetHolder(r),
     };
   });
 }
 
-/** Return a prompt-safe copy of a situation with no-holder sentinels cleared. */
+/** Return a prompt-safe copy of a situation, with holders who are nobody cleared. */
 export function normalizeAssetHolders(situation: Json): Json {
   return {
     ...situation,
     assets: asArray(situation.assets).map((asset) => {
-      const record = asRecord(asset);
-      return { ...record, heldBy: holderName(text(record.heldBy)) };
+      const { holderKind: _kind, ...record } = asRecord(asset);
+      return { ...record, heldBy: assetHolder(asRecord(asset)) };
     }),
+  };
+}
+
+const lacksHolder = (asset: AdventureAsset, cast: Json): boolean => {
+  const holder = npcHolderName(asset.heldBy);
+  const named = [...asArray(cast.keyLocations), ...asArray(cast.npcs)]
+    .map((entry) => text(asRecord(entry).name))
+    .filter(Boolean);
+  return Boolean(holder) && !isKnownName(holder, named);
+};
+
+/** Assets whose holder the cast left out. */
+export const missingHolderProblems = (situation: Json, cast: Json): string[] =>
+  assetsOf(situation)
+    .filter((asset) => lacksHolder(asset, cast))
+    .map(
+      (asset) =>
+        `"${asset.name}" is held by "${asset.heldBy}", who needs their own npcs entry with that name`,
+    );
+
+/** The situation with no holder for an asset whose holder the cast left out. */
+export function withCastHolders(situation: Json, cast: Json): Json {
+  const assets = assetsOf(situation);
+  return {
+    ...situation,
+    assets: asArray(situation.assets).map((asset, i) =>
+      lacksHolder(assets[i]!, cast)
+        ? { ...asRecord(asset), heldBy: "" }
+        : asset,
+    ),
   };
 }
 
@@ -426,13 +462,8 @@ export function checkCast(
         `"${asset.name}" is at "${asset.place}", which needs its own keyLocations card with that name`,
       );
     }
-    const npcHolder = npcHolderName(asset.heldBy);
-    if (npcHolder && !isKnownName(npcHolder, all)) {
-      hard.push(
-        `"${asset.name}" is held by "${asset.heldBy}", who needs their own npcs entry with that name`,
-      );
-    }
   }
+  hard.push(...missingHolderProblems(situation, d));
 
   soft.push(
     ...descriptivePlaceProblems(

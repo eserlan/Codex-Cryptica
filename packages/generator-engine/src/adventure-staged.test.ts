@@ -3732,3 +3732,130 @@ describe("the villain's name reaches the right person (#6231)", () => {
     },
   );
 });
+
+describe("an item holder's name stays off everyone else (#6240)", () => {
+  const GRID = "The Traffic Intelligence";
+  const heldByGrid = (extra: Json = {}): Json => ({
+    ...SITUATION,
+    assets: [
+      { ...(SITUATION.assets as Json[])[0], heldBy: GRID, ...extra },
+      (SITUATION.assets as Json[])[1]!,
+    ],
+  });
+  const HELD_TEXT = `"First assay half" is held by "${GRID}", who needs their own npcs entry with that name`;
+
+  /** The fixed skeleton with a plan that names nobody. */
+  const planStructure: typeof runStructureStage = async (input) => ({
+    ...(await fixedStructure(input)),
+    plan: {
+      skeleton: SkeletonSchema.parse(SKELETON),
+      factions: [
+        { id: "f1", stance: "threat", stakes: ["n1", "n3"] },
+        { id: "f2", stance: "patron", stakes: ["n1", "n3"] },
+        { id: "f3", stance: "rival", stakes: ["n2", "n3"] },
+      ],
+      npcs: [
+        { id: "p1", faction: "f1", role: "antagonist", home: "n3" },
+        { id: "p2", faction: "f2", role: "ally", home: "n1" },
+        { id: "p3", faction: "f3", role: "rival", home: "n2" },
+      ],
+    },
+  });
+  const PEOPLE = (CAST.npcs as Json[]).map((e) => e.name as string);
+  const castNaming = (...names: string[]): Json => ({
+    ...CAST,
+    npcs: (CAST.npcs as Json[]).map((e, i) => ({
+      ...e,
+      name: names[i],
+      slot: `p${i + 1}`,
+    })),
+  });
+  const WITHOUT_HOLDER = castNaming(...PEOPLE);
+
+  async function runPlanned(replies: Parameters<typeof fakeModel>[0]) {
+    const model = fakeModel(replies);
+    let stats: AdventureStagedStats | undefined;
+    const result = await generateAdventureStaged(
+      buildAdventurePrompt(OPTIONS),
+      OPTIONS,
+      {
+        complete: model.complete,
+        structureStage: planStructure,
+        onStats: (s) => (stats = s),
+      },
+    );
+    return { result, stats, sent: model.sent };
+  }
+
+  it("asks the situation what kind of holder each item has", async () => {
+    const { sent } = await run();
+    expect(lastOf(sent, 1).message).toContain(
+      '"holderKind": "person | group | thing"',
+    );
+  });
+
+  it.each(["thing", "Thing"])(
+    "gives a %s no person and asks for none",
+    async (holderKind) => {
+      const { result, stats, sent } = await runPlanned({
+        1: [heldByGrid({ holderKind })],
+        2: [WITHOUT_HOLDER],
+      });
+      expect(sent.filter((s) => s.stage === 2)).toHaveLength(1);
+      expect(lastOf(sent, 2).message).not.toContain(GRID);
+      expect(stats).toMatchObject({ outcome: "staged", repairedStages: [] });
+      expect(result!.output.lore).not.toContain(`**${GRID}**`);
+      for (const name of PEOPLE)
+        expect(result!.output.content).toContain(`**${name}**`);
+    },
+  );
+
+  it("still lets a threat name the machine", async () => {
+    const threats = (CONSEQUENCES.threats as Json[]).map((t, i) =>
+      i === 0 ? { ...t, involves: [GRID] } : t,
+    );
+    const { stats } = await runPlanned({
+      1: [heldByGrid({ holderKind: "thing" })],
+      2: [WITHOUT_HOLDER],
+      3: [{ ...CONSEQUENCES, threats }],
+    });
+    expect(stats).toMatchObject({ outcome: "staged", repairedStages: [] });
+  });
+
+  it.each([{ holderKind: "group" }, { holderKind: "person" }, {}])(
+    "offers a slot to a holder who is somebody: %j",
+    async (extra) => {
+      const { sent, stats } = await runPlanned({
+        1: [heldByGrid(extra)],
+        2: [castNaming(GRID, PEOPLE[1]!, PEOPLE[2]!)],
+        3: [
+          JSON.parse(
+            JSON.stringify(CONSEQUENCES).replaceAll(PEOPLE[0]!, GRID),
+          ) as Json,
+        ],
+      });
+      expect(lastOf(sent, 2).message).toMatch(
+        new RegExp(`person p\\d is "${GRID}"`),
+      );
+      expect(sent.filter((s) => s.stage === 2)).toHaveLength(1);
+      expect(stats).toMatchObject({ outcome: "staged", repairedStages: [] });
+    },
+  );
+
+  it("renames nobody when the cast leaves the holder out twice", async () => {
+    const { result, stats, sent } = await runPlanned({
+      1: [heldByGrid()],
+      2: [WITHOUT_HOLDER, WITHOUT_HOLDER],
+    });
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(lastOf(sent, 2).message).toContain(HELD_TEXT);
+    expect(lastOf(sent, 3).message).not.toContain(`"heldBy": "${GRID}"`);
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["cast"],
+    });
+    expect(result!.output.content).not.toContain(`**${GRID}**`);
+    for (const name of PEOPLE)
+      expect(result!.output.content).toContain(`**${name}**`);
+  });
+});
