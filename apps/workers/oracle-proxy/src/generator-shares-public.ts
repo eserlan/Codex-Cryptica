@@ -324,7 +324,13 @@ export async function handlePublicGeneratorShareCounts(
     if (typeof caches !== "undefined") {
       cache = (caches as unknown as { default?: Cache }).default;
       if (cache) {
-        cacheKey = new Request(request.url, { method: "GET" });
+        // Canonicalize the cache key so arbitrary query strings cannot bypass the edge cache.
+        const cacheUrl = new URL(
+          "/api/generator-shares/public/counts",
+          request.url,
+        );
+        cacheUrl.search = "";
+        cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
       }
