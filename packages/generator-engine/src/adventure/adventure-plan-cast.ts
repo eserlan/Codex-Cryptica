@@ -3,7 +3,7 @@
  * person is to the story: their faction, their role, where the party meets
  * them and the clue they are the source of. The cast stage writes one npcs
  * entry per person slot and only names and describes them; code writes
- * where they operate and whom they oppose from the plan.
+ * where they operate from the plan, and settles whom they oppose.
  */
 
 import { sameName, trimmedText as text } from "../adventure-name";
@@ -19,6 +19,7 @@ import { entryNode, locationNodes } from "./adventure-skeleton-graph";
 import type { Skeleton } from "./adventure-skeleton";
 import { isPartyName, npcHolderName } from "./adventure-staged-route-hints";
 import { namesBySlot } from "./adventure-structure-slots";
+import { settleOpposition } from "./adventure-opposition";
 import type { AdventurePlan, FactionStance, PlanNpc } from "./adventure-plan";
 
 type Json = Record<string, unknown>;
@@ -424,7 +425,8 @@ People:
 ${plan.npcs.map((p) => personLine(plan, p, roleText)).join("\n")}
 - A person's "agenda" is what they want for themselves within their faction's aim: their own stake in it, and what they would risk or refuse. No two people share an agenda, even in one faction. A source of a clue knows or holds it, and their "secret" or "leverage" is how the party gets it.
 - ${NAME_NOT_ROLE_RULE}.
-- Leave every "operatesAt" and "opposes" as ""; code fills them in from the places and factions.
+- Leave every "operatesAt" as ""; code fills it in from the places.
+- "opposes": the exact "name" of the one person here whose aims most clash with this person's own, judged from what each of them wants in this story and not from their faction. Fearing or disliking the danger is not enough: a witness whose quarrel is with a captain opposes the captain. Use "" for someone in conflict with nobody here, and do not set everyone against the same person.
 ${deliveryLine(plan)}${namesLine(names)}`;
 }
 
@@ -442,7 +444,8 @@ function opposedLead(plan: AdventurePlan, p: PlanNpc): PlanNpc | undefined {
 }
 
 /**
- * The cast with each person's place and opponent written in from the plan.
+ * The cast with each person's place written in from the plan and their
+ * opponent settled, so at least `minActors` people are connected by conflict.
  * `placeNames` maps place slots to the names the cast gave them.
  */
 export function applyPlanToCast(
@@ -450,6 +453,7 @@ export function applyPlanToCast(
   plan: AdventurePlan,
   placeNames: ReadonlyMap<string, string>,
   fixed: ReadonlyMap<string, string> = new Map(),
+  minActors = 3,
 ): Json {
   const named = withFixedNames(cast, "npcs", fixed);
   const names = personNames(named);
@@ -458,15 +462,20 @@ export function applyPlanToCast(
     const e = asRecord(raw);
     const p = plan.npcs.find((q) => q.id === text(e.slot));
     if (!p) return e;
-    const lead = opposedLead(plan, p);
     return {
       ...e,
       operatesAt: placeNames.get(p.home) ?? text(e.operatesAt),
-      opposes: (lead && names.get(lead.id)) ?? "",
       ...(p.part && p.home === findAt ? { holdsTarget: true } : {}),
     };
   });
-  return { ...named, npcs };
+  const leads = new Map(
+    plan.npcs.map((p) => {
+      const lead = opposedLead(plan, p);
+      return [p.id, (lead && names.get(lead.id)) ?? ""] as const;
+    }),
+  );
+  const written = asArray(cast.npcs).map(asRecord);
+  return { ...named, npcs: settleOpposition(npcs, written, leads, minActors) };
 }
 
 /**

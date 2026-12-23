@@ -462,7 +462,7 @@ async function runCast(
     ),
     (reply) => {
       const raw = trimmed(reply);
-      const d = withPlanPeople(raw, plan, names);
+      const d = withPlanPeople(raw, plan, names, profile);
       const found = checkCast(
         applyStructureToCast(d, skeleton),
         plan ? withCastHolders(contract, d) : contract,
@@ -494,7 +494,9 @@ async function runCast(
   // A slot with no name cannot carry the structure; use the one-pass route.
   if (unfilledSlots(cast.data, skeleton).length > 0) return null;
   return applyStructureToCast(
-    withoutCopiedDilemmas(withPlanPeople(trimmed(cast.data), plan, names)),
+    withoutCopiedDilemmas(
+      withPlanPeople(trimmed(cast.data), plan, names, profile),
+    ),
     skeleton,
   );
 }
@@ -509,10 +511,17 @@ function withPlanPeople(
   cast: Json,
   plan: AdventurePlan | undefined,
   names: PlanNames | undefined,
+  profile: AdventureScaleProfile,
 ): Json {
   if (!plan || !names) return cast;
   const placed = withFixedPlaces(cast, names.places);
-  return applyPlanToCast(placed, plan, slotNames(placed), plannedNames(plan));
+  return applyPlanToCast(
+    placed,
+    plan,
+    slotNames(placed),
+    plannedNames(plan),
+    profile.id === "one-shot" ? 2 : 3,
+  );
 }
 
 /** The structure stage: code builds the plan, the model words it; record what happened. */
