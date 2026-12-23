@@ -26,6 +26,11 @@ import {
   checkPresence,
   checkWhereabouts,
 } from "./one-shot-state-checks";
+import {
+  checkDecisionsIntroduced,
+  checkTurnDecides,
+  checkVillainMet,
+} from "./one-shot-finale-links";
 import { checkTurn } from "./one-shot-turn";
 
 type GapCheck = (adventure: OneShotAdventure) => OneShotGap[];
@@ -352,6 +357,9 @@ export const INTEGRITY_CHECKS: GapCheck[] = [
   checkWhereabouts,
   checkPresence,
   checkTurn,
+  checkTurnDecides,
+  checkDecisionsIntroduced,
+  checkVillainMet,
   checkThreads,
   checkThreadSubjects,
   checkMystery,

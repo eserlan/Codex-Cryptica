@@ -309,6 +309,8 @@ export function parseDecisions(raw: unknown): OneShotDecision[] | undefined {
         id: str(r.id, `decision-${i + 1}`),
         question: str(r.question),
         when: parseRequires(r.when),
+        introducedIn: str(r.introducedIn) || undefined,
+        fromTurn: typeof r.fromTurn === "boolean" ? r.fromTurn : undefined,
       };
     })
     .filter((d) => {

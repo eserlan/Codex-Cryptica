@@ -166,6 +166,10 @@ export interface OneShotDecision {
   question: string;
   /** Only asked when these earlier decisions were answered this way. */
   when?: Record<string, boolean>;
+  /** The earlier scene where the party first meets what this is about. */
+  introducedIn?: string;
+  /** The question the turn in the middle leaves open. */
+  fromTurn?: boolean;
 }
 
 /** What the party spends of a resource in a scene. */

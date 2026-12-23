@@ -54,6 +54,7 @@ import {
   resourceRuleFor,
   THREAD_DATA_RULE,
   TURN_RULE,
+  VILLAIN_RULE,
   WHEREABOUTS_RULE,
 } from "./one-shot-rules";
 import {
@@ -76,7 +77,12 @@ import {
   mysteryTheories,
 } from "./one-shot-local-state";
 import { localResources } from "./one-shot-resources";
-import { localTurn } from "./one-shot-turn";
+import {
+  introducedIn,
+  introduceRule,
+  isMystery,
+} from "./one-shot-finale-links";
+import { addLocalTurn } from "./one-shot-turn";
 import { factionConfig } from "./public-faction-constants";
 import { normaliseState, scheduleSentence } from "./one-shot-state";
 import { renderGmSheet, renderOneShotMarkdown } from "./one-shot-render";
@@ -647,7 +653,7 @@ export function buildOneShotAdventure(
 
   const names = { villain: villainName, item };
   addRoutes(scenes, names);
-  addWhereabouts(scenes, names);
+  addWhereabouts(scenes, names, isMystery(resolved.emphasis));
   const theories =
     resolved.emphasis === "Investigation / mystery"
       ? mysteryTheories(clues, names)
@@ -902,8 +908,8 @@ export function buildOneShotAdventure(
     epilogueHook: f(`Someone else has been asking about ${item}.`),
     timeBudget: { bufferMinutes: buffer, runningLate },
   };
-  adventure.turn = localTurn(
-    scenes,
+  addLocalTurn(
+    adventure,
     { patron: patronName, villain: villainName, witness: witnessName, item },
     rng,
   );
@@ -999,6 +1005,7 @@ Rules:
 - ${COMMITMENT_RULE}
 - ${CONTINUITY_RULE}
 - ${WHEREABOUTS_RULE}
+- ${VILLAIN_RULE}
 - ${TURN_RULE}
 - ${ROUTES_RULE}
 - ${THEORIES_RULE} Only for an investigation or mystery.
@@ -1021,7 +1028,7 @@ ${resolved.emphasis === "Survival" ? `  "resources": [{ "id": "light", "name": "
   "threads": [{ "about": "npc-3", "kind": "rescue", "setup": "", "payoff": "", "sceneIds": ["scene-3"] }],
   "clues": [{ "id": "clue-1", "label": "", "text": "", "essential": true, "routes": [{ "sceneId": "scene-1", "method": "" }, { "sceneId": "scene-2", "method": "" }], "supports": ["theory-2"], "contradicts": ["theory-1"] }],
   "theories": [{ "id": "theory-1", "name": "", "summary": "", "isTrue": false, "obvious": true }],
-  "decisions": [{ "id": "stopped", "question": "" }],
+  "decisions": [{ "id": "stopped", "question": "", "introducedIn": "scene-1", "fromTurn": false }],
   "endings": [{ "id": "end-1", "title": "", "condition": "", "consequence": "", "requires": { "stopped": true } }],
   "solution": { "summary": "", "requirements": [{ "kind": "clue", "what": "", "detail": "", "sceneIds": ["scene-2"] }], "steps": [""], "alternatives": [""], "mistakes": [""] },
   "clock": { "name": "", "advances": "", "schedule": ["scene-end-after-opening", "finale-start"], "startsAt": 1, "pushes": "", "ticks": [{ "trigger": "", "effect": "" }], "slow": "", "deadline": "", "counts": "" },
@@ -1188,7 +1195,8 @@ Core truth: ${adventure.briefing.secret}
 Antagonist: ${antagonistOf(adventure)?.name ?? adventure.npcs[1]?.name ?? "unknown"}
 Current ${target.kind}: ${JSON.stringify(item)}
 ${locked}
-${target.kind === "scene" && adventure.turn?.sceneId === target.id ? `The turn of the session happens in this scene; keep it: ${JSON.stringify(adventure.turn)}\n` : ""}${instruction.trim() ? `GM request (follow it within the rules above): ${instruction.trim().slice(0, 500)}\n` : ""}Return only JSON shaped like: ${shape}`,
+${target.kind === "scene" && adventure.turn?.sceneId === target.id ? `The turn of the session happens in this scene; keep it: ${JSON.stringify(adventure.turn)}\n` : ""}${target.kind === "scene" ? introduceRule(introducedIn(adventure.decisions ?? [], target.id)) : ""}
+${instruction.trim() ? `GM request (follow it within the rules above): ${instruction.trim().slice(0, 500)}\n` : ""}Return only JSON shaped like: ${shape}`,
   };
 }
 

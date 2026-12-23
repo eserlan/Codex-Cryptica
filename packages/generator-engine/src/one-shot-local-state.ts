@@ -48,12 +48,16 @@ const present = (
     ? [{ who, kind: "npc", state, where: scene.location }]
     : [];
 
-/** The patron and witness stay free, the villain hides and then fights, the item is carried to the finale. */
-export function addWhereabouts(scenes: OneShotScene[], names: Names): void {
+/** The patron and witness stay free, the villain hides (or, in a mystery, mixes with everyone) and then fights, the item is carried to the finale. */
+export function addWhereabouts(
+  scenes: OneShotScene[],
+  names: Names,
+  mystery: boolean,
+): void {
   const first = scenes[0];
   const last = scenes[scenes.length - 1];
   for (const scene of scenes) {
-    const villain = scene === last ? "hostile" : "hiding";
+    const villain = scene === last ? "hostile" : mystery ? "free" : "hiding";
     scene.whereabouts = [
       ...present(scene, "npc-1", "free"),
       ...present(scene, "npc-2", villain),
@@ -79,6 +83,7 @@ export const localDecisions = (villain: string): OneShotDecision[] => [
   {
     id: "stopped",
     question: `Does the party stop ${villain} before the clock runs out?`,
+    introducedIn: "scene-1",
   },
   {
     id: "clean",

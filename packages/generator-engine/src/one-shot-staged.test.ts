@@ -852,6 +852,25 @@ describe("runOneShotStages turn and whereabouts", () => {
     expect(result.adventure.turn).toEqual(a.turn);
   });
 
+  it("tells the scene that introduces a decision, and gives it the villain's profile", async () => {
+    const a = local();
+    const { question, introducedIn } = a.decisions!.find((d) => d.fromTurn)!;
+    const { result, scenes } = await run(a);
+    const told = scenes.filter((s) =>
+      s.includes(`The finale will ask: ${JSON.stringify(question)}`),
+    );
+    const title = a.scenes.find((s) => s.id === introducedIn)!.title;
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(`"title":"${title}"`);
+    expect(told[0]).toMatch(/NPCs present: .*"id":"npc-2"/);
+    expect(result.adventure.decisions).toMatchObject(
+      a.decisions!.map(({ id, introducedIn: at }) => ({
+        id,
+        introducedIn: at,
+      })),
+    );
+  });
+
   it("says nothing of a turn to the scenes when the plan has none", async () => {
     const { result, scenes } = await run({ ...local(), turn: undefined });
     expect(scenes.join("\n")).not.toMatch(/turn of the session|plan's "turn"/);
