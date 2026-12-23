@@ -92,8 +92,24 @@ export interface RenderAdventureDocumentInput {
   extraLabels?: string[];
 }
 
+/**
+ * A pair of dashes in one sentence marks an aside, which reads with commas:
+ * "a town — and its mayor — easier" is not "a town: and its mayor: easier".
+ * A bold label, or the first of three dashes, still introduces what follows.
+ */
+function dashPairsToCommas(sentence: string): string {
+  const parts = sentence.split(/\s*—\s*/);
+  if (parts.length < 3 || parts.some((part) => !part.trim())) return sentence;
+  const hasLead = parts.length % 2 === 0 || parts[0]!.endsWith("**");
+  const lead = hasLead ? `${parts.shift()}: ` : "";
+  return lead + parts.join(parts.length === 2 ? ": " : ", ");
+}
+
 export function stripAdventureEmdashes(text: string): string {
-  return text.replace(/\s*—\s*/g, ": ").trim();
+  return text
+    .replace(/[^.!?\n]+/g, dashPairsToCommas)
+    .replace(/\s*—\s*/g, ": ")
+    .trim();
 }
 const stripEmdashes = stripAdventureEmdashes;
 

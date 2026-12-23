@@ -34,6 +34,26 @@ describe("discoveryBodyWithPlaces", () => {
     expect(discoveryBodyWithPlaces(once, ["Kettle Gate"], "Mill")).toBe(once);
   });
 
+  it("ends each clause with one full stop when a value brings its own", () => {
+    const line = discoveryBodyWithPlaces(
+      "A preview.",
+      ["Kettle Gate."],
+      "Send the sample to prove the meals are at fault.",
+    );
+    expect(line).toBe(
+      "A preview. Found at: Kettle Gate. Opens: Send the sample to prove the meals are at fault.",
+    );
+    expect(
+      discoveryBodyWithPlaces(
+        line,
+        ["Kettle Gate."],
+        "Send the sample to prove the meals are at fault.",
+      ),
+    ).toBe(line);
+    // A value that is only punctuation is no value.
+    expect(discoveryBodyWithPlaces("A preview.", ["."], "")).toBe("A preview.");
+  });
+
   it("uses semicolons when a place name contains a comma and round-trips cleanly (#6121)", () => {
     const line = discoveryBodyWithPlaces(
       "A forged seal.",
