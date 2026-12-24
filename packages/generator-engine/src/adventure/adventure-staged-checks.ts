@@ -5,6 +5,7 @@
 import { asArray, asRecord } from "../llm-response-utils";
 import {
   collectBannedOrReusedNameProblems,
+  ordinaryWordNameProblems,
   findNamed,
   normName,
   sameName,
@@ -279,19 +280,18 @@ export function checkSituation(
     );
   }
   const given = [userSuppliedText(options)];
+  const people = [
+    text(d.villain),
+    ...asArray(d.keyPeople).map((p) => text(asRecord(p).name)),
+  ];
   hard.push(...nameProblems([text(d.title)], avoid, given));
   // Soft: the cast stage takes these names as they are, so they never dead-end.
   soft.push(
     ...nameProblems(fixedNames(d), avoid, given).map(
       (p) => `${p}; give each a new name everywhere it appears`,
     ),
-    ...similarCastNameProblems(
-      [
-        text(d.villain),
-        ...asArray(d.keyPeople).map((p) => text(asRecord(p).name)),
-      ],
-      { userText: userSuppliedText(options) },
-    ),
+    ...ordinaryWordNameProblems(people, given),
+    ...similarCastNameProblems(people, { userText: userSuppliedText(options) }),
   );
   hard.push(
     ...seedFidelityProblems(
@@ -602,7 +602,9 @@ export function checkCast(
   );
   hard.push(...horizonCheck.hard);
   soft.push(...horizonCheck.soft);
-  hard.push(...nameProblems(all, avoid, [userText, ...fixedNames(situation)]));
+  const given = [userText, ...fixedNames(situation)];
+  hard.push(...nameProblems(all, avoid, given));
+  soft.push(...ordinaryWordNameProblems(npcNames, given));
   return { hard, soft };
 }
 
