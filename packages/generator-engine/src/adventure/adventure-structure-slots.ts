@@ -201,6 +201,31 @@ const wordPattern = (value: string, flags = "i") =>
 const mentionsPlace = (sentence: string, name: string) =>
   Boolean(name) && wordPattern(name).test(sentence);
 
+const WAY_ROUND_RE =
+  /\b(?:route|path|way|road|approach|trail|track|passage|tunnel|shortcut)\b[^.!?;]*\b(?:avoid(?:s|ing)?|bypass(?:es|ing)?|skirt(?:s|ing)?|without\s+(?:crossing|passing|entering))\b/i;
+
+/**
+ * A way round something that names no linked place: "a route to the exposed
+ * trench that avoids the guarded cemetery" (#6336). The map cannot have it.
+ */
+function unnamedWayProblems(
+  sentences: string[],
+  i: number,
+  linked: string[],
+): string[] {
+  return sentences
+    .filter(
+      (line) =>
+        WAY_ROUND_RE.test(line) &&
+        !BLOCKED_ROUTE_RE.test(line) &&
+        !linked.some((name) => mentionsPlace(line, name)),
+    )
+    .map(
+      (line) =>
+        `keyLocations[${i}] offers a way round that is not on the map ("${line}"); name the linked place it leads to, or offer something else`,
+    );
+}
+
 const LONG_UNIT_RE = /^(?:day|night|week|month)s?$/i;
 
 /** The place a description puts this one under or inside, though the map has them a day or more apart. */
@@ -254,6 +279,10 @@ function checkCastLocationProse(
       );
     }
     problems.push(...nestedPlaceProblems(loc, i, s, names));
+    const linked = locIds
+      .filter((id) => linkedPairs.has(`${slot}->${id}`))
+      .map((id) => nameOf(names, id));
+    problems.push(...unnamedWayProblems(sentences, i, linked));
     const outgoingLocked = s.links.filter(
       (l) => l.gatedBy && (l.from === slot || (l.twoWay && l.to === slot)),
     );
