@@ -542,7 +542,10 @@ describe("planning labels in the structure prompt (#6272)", () => {
       minPlaces: 0,
     } as Parameters<typeof runFillStage>[0]).catch(() => undefined);
     expect(messages.length).toBeGreaterThan(1);
-    for (const m of messages) expect(m).toContain('never "the rival"');
+    for (const m of messages) {
+      expect(m).toContain('never "the rival"');
+      expect(m).toContain("never split one site into two places");
+    }
   });
 });
 

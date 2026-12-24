@@ -68,7 +68,7 @@ function distanceLine(s: Skeleton): string {
   const lasts = unitLasts
     ? ` (each ${singularUnit(unit)} lasts ${unitLasts})`
     : "";
-  return `\n- Linked places are at least ${travelCostLabel(Math.min(...costs), unit)} apart${lasts}. Each place is a separate site that far from the next, never two rooms of one building or two corners of one village. If the story already puts two close together, describe what makes the way slow: checkpoints, crowds, a search or a hard climb.`;
+  return `\n- Linked places are at least ${travelCostLabel(Math.min(...costs), unit)} apart${lasts}; the links above give each time. Each place is a separate site that far from the next, never two rooms of one building or two corners of one village, and never under or inside another. If the story already puts two close together, describe what makes the way slow: checkpoints, crowds, a search or a hard climb.`;
 }
 
 /** Stage 2 message block: one slot per place, plus the fixed links between them. */
@@ -83,7 +83,11 @@ export function castStructureBlock(s: Skeleton): string {
         ? ` (locked until clue ${l.gatedBy} is found)`
         : "";
       const long = l.long ? " (the long way round)" : "";
-      return `- ${l.from} ${arrow} ${l.to}${long}${lock}`;
+      const time =
+        hasTravelTimes(s) && l.cost
+          ? `, ${travelCostLabel(l.cost, s.clock.unit)}`
+          : "";
+      return `- ${l.from} ${arrow} ${l.to}${time}${long}${lock}`;
     })
     .join("\n");
   const linksBlock = links
@@ -193,6 +197,35 @@ const wordPattern = (value: string, flags = "i") =>
 const mentionsPlace = (sentence: string, name: string) =>
   Boolean(name) && wordPattern(name).test(sentence);
 
+const LONG_UNIT_RE = /^(?:day|night|week|month)s?$/i;
+
+/** The place a description puts this one under or inside, though the map has them a day or more apart. */
+function nestedPlaceProblems(
+  loc: Json,
+  i: number,
+  s: Skeleton,
+  names: SlotNames,
+): string[] {
+  if (!hasTravelTimes(s) || !LONG_UNIT_RE.test(s.clock.unit)) return [];
+  const slot = text(loc.slot);
+  const description = text(loc.description);
+  return s.links.flatMap((l) => {
+    if (l.from !== slot && l.to !== slot) return [];
+    if (!l.cost || l.cost < 1) return [];
+    const other = names.get(l.from === slot ? l.to : l.from);
+    if (!other) return [];
+    const nested = new RegExp(
+      `\\b(?:beneath|under|underneath|below|inside|within)\\s+(?:the\\s+)?${escapeRegExp(other.replace(/^the\s+/i, ""))}\\b`,
+      "i",
+    );
+    return nested.test(description)
+      ? [
+          `keyLocations[${i}] is described as under or inside "${other}", but the map has them ${travelCostLabel(l.cost, s.clock.unit)} apart; make it a separate site away from "${other}"`,
+        ]
+      : [];
+  });
+}
+
 /** Soft checks for location prose contradicting the fixed links, locks or travel-time rule. */
 function checkCastLocationProse(
   places: Json[],
@@ -216,6 +249,7 @@ function checkCastLocationProse(
         `keyLocations[${i}] states a travel duration; leave travel times out of location prose`,
       );
     }
+    problems.push(...nestedPlaceProblems(loc, i, s, names));
     const outgoingLocked = s.links.filter(
       (l) => l.gatedBy && (l.from === slot || (l.twoWay && l.to === slot)),
     );
