@@ -2652,7 +2652,7 @@ Every draft you generate appears in the Session Hub automatically, with the newe
 
 - **Reuse it as context** so the next thing you generate fits the same world.
 - **Refine it** to ask for a focused change, then review the new version before you accept it.
-- **Share it** as a public snapshot. Your original draft stays private.
+- **Share it** as an unlisted link-only snapshot by default (your original draft stays private), or opt in to list it in the **Public Share Gallery** (`/shares`). You can toggle public listing or revoke the share anytime from the share page or `/my-stuff`.
 - **Save it to Codex** when you want to keep it. Pick which drafts to save; unticked drafts are left behind.
 
 ## Starting over
@@ -3622,6 +3622,94 @@ Choose **Save to Codex** to hand the faction draft to Codex Cryptica in the same
 
 ---
 
+### ADVENTURE GENERATOR & HORIZON PREP
+
+The **Adventure Generator** drafts non-linear tabletop scenarios organised around a central situation, competing factions, leads that open gated locations, escalating threats, and possible outcomes.
+
+### Choosing an Adventure Scale
+
+Pick the scale that matches your table schedule:
+
+- **Short Arc (2–3 Sessions):** Adds multi-act pacing, faction webs, and a stronger midpoint turn.
+- **Campaign Arc (4–6 Sessions):** Expands into four acts with rival agendas, interlocking gates, and multi-path climax Crucibles.
+
+For a single session, use the **One-Shot Adventure Builder** instead: it plans the night in timed scenes with a GM cheat sheet. One-shot adventures you made here earlier still open as before.
+
+### Horizon Mode (`Prep Act I Only`)
+
+For **Short Arc** and **Campaign Arc** adventures, you can enable **Prep Act I Only (Expand Later)** before generating. Rather than drafting every later scene upfront before play changes your campaign, Horizon Mode:
+
+1. **Locks global truth:** Sets the title, throughline, cold open, initial situation, objective, hidden truth, midpoint turn, and at least three faction agendas upfront.
+2. **Details Act I in full:** Writes complete four-beat cards (situation, hazard/tactic, leverage, and dilemma) for every opening location, NPC, clue, and threat.
+3. **Sketches later acts on the horizon (Acts II–III for Short Arc, Acts II–IV for Campaign Arc):** Creates lightweight Horizon cards showing each node's **hook**, **stakes**, optional **gate**, and owning **faction** without inventing rigid later prose too early.
+
+### Expanding Acts & Nodes as You Play
+
+Below the generated draft, the **Horizon Prep** panel groups unexpanded sketches by act:
+
+- **What happened so far / Party choices:** Optional notes summarising new alliances, burnt locations, or missed clues from recent sessions. Expansion weaves these updates into new cards, creates backup clue routes if a lead was lost, and adjusts downstream Horizon hooks.
+- **Expand:** Turn a single Horizon location, NPC, clue, threat, or climax into full GM prep.
+- **Prep Next Act:** Expand every remaining Horizon node in the earliest unexpanded act in one coordinated pass.
+- **Locked canon protection:** Expanding later acts never rewrites already-detailed Act I cards or your locked global truth.
+- **Offline fallback:** If AI is unavailable or turned off, expansion uses local genre tables automatically and honours your party choices notes.
+- **All acts detailed & GM cheat sheet:** Once every Horizon node is expanded, copy the compact **Copy GM sheet** for quick table reference or save the scenario into your local Codex vault.
+
+### Expanding Horizon Nodes on Adventure Canvas
+
+Opening an adventure in **Adventure Canvas** preserves Horizon metadata alongside your node graph:
+
+- Horizon cards display a dashed border, an **Act · Horizon** badge, and their hook/stakes preview.
+- Click any Horizon node to view its sketch in the inspector drawer, enter optional **What happened so far / Party choices**, and choose **Expand on Canvas**.
+- Canvas updates its layout and graph checks automatically, saves the updated canvas locally, and syncs the updated GM lore back to the linked Vault Note when one exists.
+- Guest vault views remain read-only; Horizon expansion controls are hidden for guests.
+
+### Status Pills and Outcome Notes
+
+Track what happened at the table directly on Adventure Canvas:
+
+- **Status pill:** Every adventure card shows a small status pill. Click it to cycle the node through **Undiscovered → Active → Resolved → Burned** and back. The card gains a coloured left edge for active, resolved and burned nodes.
+- **Outcome note:** Open a node to pick its status from the **Play state** buttons and write a one-line **Outcome note** (up to 180 characters), such as "Party torched the mill". Notes show under the card title for the GM.
+- **Saved straight away:** Changes are saved to your canvas on this device immediately, without calling the AI. If a save fails, the change is undone and you see a notice.
+- **Kept through expansion:** Expanding a Horizon node keeps every status and outcome note already on the canvas, along with any Vault links.
+- **Guests:** Guests cannot change statuses or see outcome notes. Shared guest canvases leave out statuses and notes altogether.
+
+### Escalation Clock & Prep Next Act on Canvas
+
+When the scenario has escalation beats, the canvas toolbar shows the clock (for example **Escalation 2/4**) with **−** and **+** buttons and the current beat. Each step saves straight away on your device. **Prep Next Act (Act N)** opens a small panel that expands every remaining Horizon node in the earliest unexpanded act, with AI or locally. Your node statuses, outcome notes and the clock step are kept through the expansion. If AI fails, Codex falls back to local tables and keeps your text.
+
+Both this panel and a Horizon node's drawer pre-fill **What happened so far / Party choices** from the canvas: the clock step, burned, resolved and active nodes, and their outcome notes. Burned leads are listed as `Burned:`, which prompts a backup clue route. Once you type in the field, canvas changes no longer overwrite your text; select **Refresh from Canvas state** to replace it with the current summary. Guests see neither the clock, its beats nor Prep Next Act.
+
+### Hydrating Adventure Nodes into Your Vault
+
+Hydrating turns a detailed Adventure Canvas node into a full Vault entry (such as a character, faction, villain, creature, location, item or handout) and links the node to it. Sketched Horizon nodes must be expanded first.
+
+- **One node:** open the node and use the Vault Hydration section. Secrets and leverage always go to the GM-only lore, never to the player-facing text. Which choices you get depends on the node type:
+
+  | Node type                | Vault entry type               | Visibility choice                  |
+  | ------------------------ | ------------------------------ | ---------------------------------- |
+  | NPC                      | Character or Faction           | No (Player-Visible)                |
+  | Threat                   | Villain / BBEG or Creature     | GM-Only (Hidden) or Player-Visible |
+  | Clue                     | Item / Relic or Note / Handout | GM-Only (Hidden) or Player-Visible |
+  | Location and other types | Chosen automatically           | No (uses the type's default)       |
+
+  _GM-Only (Hidden)_ keeps the entry out of player views and guest shares; links to hidden clues and requirements are always created hidden.
+
+- **Act I in one go:** use **Materialize Act I** on the canvas to hydrate every Act I node that is not yet in your Vault. You can cancel at any time; entries already saved stay saved and linked.
+- **With AI or locally:** _Hydrate with AI_ sends the node's title, type, role, description and public relationships, the adventure genre, the scenario title, and the names, types, roles and relationships of its player-visible connected nodes to the configured AI model to write a richer entry. Secrets, leverage and the scenario's locked truth are never sent. _Hydrate Locally_ builds the entry on your device from the node as written, without contacting the AI model or the online artwork catalogue, and is the only option offline or when AI is turned off. The quick hydrate button on a canvas card always works locally.
+- If the link to a new entry cannot be saved, or you edit the node while it is being hydrated, the new entry is removed again so a retry does not leave duplicates. If it cannot be removed (for example because you switched Vaults mid-way), you are told which unlinked entry to delete by hand before trying again. If some Act I nodes cannot be saved, the batch says how many and why. A node whose Vault entry was deleted shows a warning and can be hydrated again.
+
+### Exporting Adventure JSON v1 & Playing Full Modules
+
+Generated scenarios and Adventure Canvases can be compiled directly on your device into a validated **Adventure JSON v1** module (`.adventure.v1.json`):
+
+- **Export .v1.json:** Downloads a validated `.adventure.v1.json` file straight to your device for offline backup, sharing, or importing into another Vault. Export works in Guest mode without signing in or modifying Vault storage.
+- **Save & Play Full Module:** Saves the compiled module into your owner Vault's Adventure Library and opens **Adventure Mode** on a scene-aware start flow with GM secrets, NPC agendas, clues, and escalation kept hidden from player-facing recaps and narration.
+- **Quick Start:** Inside the in-app Adventure Generator modal, **Play with Oracle (Quick Start)** still lets you jump straight into a lightweight session when you do not need the full module graph saved to your library.
+- **Horizon safety:** If your draft still contains unexpanded Horizon nodes, they are recorded transparently as unexpanded Horizon sketches so nothing fabricated slips into play.
+- **Existing sessions protected:** If another adventure is already active when you open **Adventure Mode**, Codex keeps your active playthrough untouched and lets you either keep the new module in your library or archive the current run first.
+
+---
+
 ### STAT SHEETS
 
 Stat Sheets give any entity — a character, NPC, ship, or settlement — a small table of numbers and notes you can adjust during play, without leaving Codex Cryptica or wiring up a rules engine. Open an entity and click the **Stats** tab to see it.
@@ -4202,6 +4290,22 @@ Use **Catalogue** (`GET /api/admin/artwork/catalogue/assets`) to inspect live se
 
 ---
 
+### ADMIN FLAGS AND VARIABLES
+
+The Flags tab in **Admin → Vaults** lets an authorised operator change features and limits without a deploy.
+
+1. Open **Admin → Vaults**, enter the admin token and choose the **Flags** tab.
+2. Change a value under **Staging** or **Production**. It saves straight away in both; there is no confirmation step. For a number, press the tick or Enter to save.
+3. New page loads get the change within about two minutes.
+
+The round arrow appears when a value has been set by hand. Press it to return to the default.
+
+If someone else saved after you opened the page, the console may refuse your change. Press **Reload settings** and try again. This check is best effort: saves made close together, or by hand with `wrangler`, may not be detected.
+
+Changes are listed in the **Log** tab with their old and new values when the audit store is available. If a save could not be logged, the page says so.
+
+---
+
 ### ADVENTURE ARTWORK
 
 Adventure Mode can display a compact landscape illustration of the current event, atmosphere or location without delaying narration or changing your turn flow.
@@ -4308,6 +4412,24 @@ When the adventure has room, a **Current scene** panel sits beside the story
 with the location, situation, objectives and who is here. When it is narrow, a
 collapsible **Scene details** bar sits above the story instead.
 
+## Dedicated Solo Adventures library and backups
+
+Open `/play/solo` to use the dedicated Solo Adventures view without workspace panels. Your solo saves stay on this device in isolated browser storage, separate from workspace vaults, and are unavailable in guest mode.
+
+Returning to `/play/solo` lets you pick up where you left off with **Continue** or pick any saved entry under **Saved on this device** (**Resume**, or **Open record** for archived runs). Larger libraries show one page at a time; choose **Show more adventures** to load additional entries.
+
+Choose **Save backup** beside any saved adventure to download a `.solo-adventure.json` copy to your device. If device storage is full or a save is missing, Codex keeps your draft or reports the missing save without overwriting or replacing it.
+
+To begin a new run from `/play/solo`, choose **Start a new adventure** (pick a ready-made character or enter your own, add a premise, and optionally choose rules, theme, or title) or **Surprise me**. On `/play/solo`, **Surprise me** builds a ready-made spoiler-safe scenario seed and generates the opening scene directly after you confirm what leaves your device in the AI disclosure, with no separate Adventure Idea generator review step. You can also choose **Choose an adventure** to pick a prepared playable package, launch an open-ended story premise, or arrive directly from the Adventure Generator using **Play this adventure**; confirm the AI disclosure before starting so Codex can send the title, premise, and adventure context to your configured AI provider.
+
+During play on `/play/solo`, selecting a suggested action immediately submits it as a **Play** action. You can still type any custom action in the composer at any time, or switch to **Ask GM** for out-of-character questions. On phones, tap the **suggested actions** button above the composer to open the suggested actions sheet; pick an action to send it, or close the sheet (or press Escape) to return without losing your typed draft.
+
+Open the **Journal** button in the status bar on `/play/solo` to browse player-safe campaign state across four tabs: **Discoveries** (known facts, places, and people you can expand in place), **Situation** (current scene and active/resolved leads), **Recap** (elapsed time and recent story turns with **Show earlier turns** for long runs), and **Character** (your character details, inventory, conditions, resources, and dice presets). Closing the drawer restores your reading scroll position and returns focus to the **Journal** button.
+
+To inspect or manage the underlying adventure directly, open **Adventure options** (the three-dot menu in the `/play/solo` status bar) and choose **Open in full AI GM**. Codex displays a confirmation warning that full AI GM exposes world history and hidden secrets (with no import, promotion, or copying — both modes open the same saved session). If a turn or roll is still running, you can wait for it to finish before switching or cancel it; choosing **Stay in solo play** keeps your draft, scroll position, and focus in place. From full AI GM, choose **Return to solo** in the header to come back to `/play/solo` at the same turn.
+
+When a solo adventure reaches an ending on `/play/solo`, a completion panel shows a spoiler-safe recap of your progress, key discoveries, and continuation options. From there you can launch a related sequel story directly in solo mode, choose **Start a fresh adventure**, choose **Return to solo library** (which closes the active session without archiving it so you can resume later), or choose **Explore my world** to open the same session in full AI GM (after confirming the spoiler warning, where the pending completion stays shown until acknowledged). If saving the acknowledgement fails, the panel stays open with an error message so you can retry.
+
 ## Choose how to start
 
 Open **Play → Let the Oracle run the game**. On mobile, **Play** is in the
@@ -4323,6 +4445,9 @@ navigation menu. If you have no active adventure, choose a starting approach:
   Oracle** to review the title, premise and character before starting. The
   generated plot and GM notes stay behind the spoiler shield in the generator.
   You need an Oracle connection to generate the adventure and begin play.
+  (In the dedicated `/play/solo` view, **Surprise me** starts generating the
+  opening scene directly after you confirm the AI disclosure, without the
+  separate Adventure Idea generator review step.)
 - **Create Your Own Premise** opens the usual adventure form. Enter a title,
   starting situation and character yourself. You can return to the starting
   choices without discarding an unsaved draft.
@@ -4347,6 +4472,11 @@ You can keep several Adventures going in one Vault. Opening Adventure Mode
 takes you straight back into the one you played most recently. To change to
 another, open the **⋮ menu → Switch to…**, or choose **Leave adventure** to see
 all of them and start a new one.
+
+On a phone, tap the **book icon (Journal)** in the top bar. It has three tabs:
+**Discoveries**, **Situation** and **Recap**. A dot on the book means something
+new has not been read yet; each tab shows its own dot, and opening a tab only
+clears that tab. Journal remembers the last tab you used for each Adventure.
 
 Use the **Known situations** control during play to focus or clear attention.
 Focusing is optional; ordinary free action continues without a selected lead.

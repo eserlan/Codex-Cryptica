@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const superheroAdventureTables: AdventureGenreTables = {
   hint: "Costumed heroes and villains in a busy modern city, where great power complicates ordinary life.",
-  angles: [
-    "a villain has won, and the city is running better than it did before",
-    "everyone in the city has woken with one small useless power, except the heroes, who have lost theirs",
-    "a hero's teenage sidekick has quit in public and has a point",
-    "a monster attacking the harbour is only trying to reach its egg in the natural history museum",
-    "a time traveller has come to stop a hero from doing something kind",
-    "a retired villain's care home is under attack, and the residents are itching to help",
-    "an invulnerable hero has been hurt for the first time and has gone into hiding out of embarrassment",
-    "a neighbourhood has made its own hero out of rumours, and somebody has begun answering to the name",
-    "two versions of the same hero have arrived, and each says the other's world must not be saved",
-    "a shape-shifter has replaced a failing politician and is doing the job well",
-    "a comic book is printing the city's disasters a day before they happen",
-    "a hero's nemesis has asked them to be best man",
-  ],
   archetypes: [
     "Villain Scheme & Interception",
     "Rescue & Disaster Response",

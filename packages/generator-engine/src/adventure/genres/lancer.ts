@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const lancerAdventureTables: AdventureGenreTables = {
   hint: "Giant mechs and their pilots on contested worlds, where military power is easy and living with its results is not.",
-  angles: [
-    "a mech has returned from a lost battle with its cockpit empty and its mission complete",
-    "two enemy pilots have been sharing a frequency for months, and both commands have noticed",
-    "an evacuation has one lift left, and the enemy is offering to help fly it",
-    "a harvest world has turned its mechs into farm machines and now must turn them back",
-    "a ceasefire line runs through a hospital, and its generator has failed",
-    "an NHP has asked to stand trial for an order it obeyed",
-    "a legendary chassis is being dug up by villagers who believe it is a god, and it has started answering",
-    "a storm season has grounded both armies in the same mountain pass",
-    "a training exercise has killed someone real, and neither side fired the shot",
-    "a mercenary lance has been hired to lose a battle convincingly",
-    "a colossal creature is walking to its breeding ground, straight through a treaty city",
-    "pilots who used the new neural link have begun mourning people they never met",
-  ],
   archetypes: [
     "Escort & Delivery",
     "Rescue & Recovery",

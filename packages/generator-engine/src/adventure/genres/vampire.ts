@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const vampireAdventureTables: AdventureGenreTables = {
   hint: "Modern nights ruled by predators with manners, where favours bind harder than chains and hunger is always close.",
-  angles: [
-    "an elder has woken with no memory and is being delightfully, disastrously kind",
-    "someone is turning the terminally ill for free, and asks only that they stay in touch",
-    "a feeding ground has been made sacred by its mortal community, and the prince wants an example made",
-    "two old lovers have divided the city between them, and tonight both have asked for a divorce",
-    "the daylight guardians of the city's vampires have organised and stopped work",
-    "a mortal chef has perfected a substitute for blood, and one taste makes the drinker remember being human",
-    "a newly turned teenager has livestreamed everything, and nobody believed it except the wrong three people",
-    "the oldest nightclub in the city has a guest who came in forty years ago and never left the floor",
-    "a hunter has asked the vampires for protection from what else she found",
-    "the city's dead have stopped staying dead inside one particular postcode, and they are not vampires",
-    "a prince has announced he will meet the sunrise, and must choose a successor before it comes",
-    "a blood donor's clients are all dreaming her dreams, and she has begun dreaming theirs",
-  ],
   archetypes: [
     "Investigation & Mystery",
     "Diplomatic Mission",

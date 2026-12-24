@@ -31,6 +31,7 @@ import { themeIdToLabel } from "./public-faction-constants";
 import {
   adventureConfig,
   forAdventureGenre,
+  adventureGenreKey,
   forAdventureGenreTables,
 } from "./public-adventure-constants";
 import {
@@ -81,6 +82,7 @@ import {
   adventureVarietyBlock,
   drawAdventureVariety,
 } from "./adventure/adventure-variety";
+import type { AdventureAngles } from "./adventure/adventure-angle-draw";
 import {
   ADVENTURE_CONTENT_RULES,
   secretRepeatsClueProblems,
@@ -102,6 +104,7 @@ import {
 } from "./adventure/adventure-scenario-graph";
 
 export { adventureConfig, forAdventureGenre };
+export { loadAdventureAngles } from "./adventure/adventure-angle-draw";
 
 export interface AdventureGeneratorOptions {
   themeId?: string;
@@ -119,6 +122,8 @@ export interface AdventureGeneratorOptions {
   campaignContext?: string;
   /** Names already used elsewhere in this session. */
   avoidNames?: string[];
+  /** Story ideas to draw from, from `loadAdventureAngles`; without them the prompt has none. */
+  angles?: AdventureAngles;
   /** Keys of the story ideas used before (`variety.angleKey`), most recent first. */
   usedAngles?: string[];
   /** Full upfront prep vs Act I detailed + Acts II-IV Horizon sketches. */
@@ -587,6 +592,7 @@ ${formatAdventureSeeds(
       genre: adventure.genre,
       tone: adventure.tone,
       seed: options.seed,
+      angles: options.angles?.[adventureGenreKey(adventure.genre)],
       usedAngles: options.usedAngles,
     },
     rng,

@@ -279,6 +279,11 @@ export interface GeneratorRunRequest {
    * Set by the service just before the main prompt is built; never by callers.
    */
   nameSuggestion?: string;
+  /**
+   * Story ideas for an adventure. Set by the service just before the prompt is
+   * built; never by callers.
+   */
+  adventureAngles?: Record<string, readonly string[]>;
 }
 
 /** A transient, reviewable result produced before save. */

@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const spaceWesternAdventureTables: AdventureGenreTables = {
   hint: "Battered ships, dusty moons and lonely ports, where a small crew survives on nerve, bargains and each other.",
-  angles: [
-    "a wedding ship has broken down in raider country with both feuding families aboard",
-    "a bounty has been posted on someone who has never existed, and three crews have already caught them",
-    "a moon's only well has started pumping something better than water",
-    "a retired gunslinger robot is teaching farmers' children to shoot, and something is coming that justifies it",
-    "a cattle ship's herd has been engineered to be clever, and it has taken the bridge",
-    "a rival captain has died and left the party's crew her ship, her dog and her enemies",
-    "a frontier doctor has been treating both sides of a range war, and each has just found out",
-    "the last jump gate in the territory closes at the end of the week, and nobody agrees which side to be on",
-    "a ghost town asteroid is receiving regular supply drops, and signing for them",
-    "a travelling judge has arrived to try a case nobody remembers bringing",
-    "a dust world's homesteaders have dug up a ship, and its crew would like breakfast",
-    "a passenger has paid for passage with a map tattooed on somebody else",
-  ],
   archetypes: [
     "Smuggling & Contraband Run",
     "Salvage & Derelict Recovery",

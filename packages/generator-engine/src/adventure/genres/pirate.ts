@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const pirateAdventureTables: AdventureGenreTables = {
   hint: "Life under sail among islands, storms and rough ports, where a crew's loyalty is worth more than its guns.",
-  angles: [
-    "a crew has voted its captain off the ship, and the ship refuses to sail without her",
-    "an island that appears once a generation has surfaced with people on it, celebrating",
-    "the navy's most feared hunter has deserted and wants to join the pirates he used to hang",
-    "a whale has been following one ship for a month, and today it began to steer it",
-    "two rival captains have been shipwrecked together with one boat between them",
-    "a port has banned all weapons for a wedding that will unite, or finish, the pirate families",
-    "the ship's cook is worth a king's ransom, and has only just found out why",
-    "a ghost ship is delivering post, decades late, and the letters are changing lives in every port",
-    "a volcanic island is about to be lost, and its people will not leave without their dead",
-    "a fleet of children has taken a warship and is running it rather well",
-    "the wind has died across the whole archipelago, and one becalmed ship is still moving",
-    "a treasure has been found, and it is cursed with nothing worse than making its owner honest",
-  ],
   archetypes: [
     "Heist & Theft",
     "Hunt & Pursuit",

@@ -9,6 +9,7 @@ import {
 import { generateDungeonStaged } from "generator-engine/dungeon-staged";
 import {
   buildAdventurePrompt,
+  loadAdventureAngles,
   buildAdventureRetryMessage,
   parseAdventureResponseDetailed,
   generateAdventureLocal,
@@ -206,6 +207,7 @@ export class GeneratorEngineSpecialized extends GeneratorEngineWorldbuilding {
         // track-only (no variety feedback into the prompt).
         const prompt = buildAdventurePrompt({
           ...adventureOptions,
+          angles: await loadAdventureAngles(),
           usedAngles: generationAngleHistoryStore.recent("adventure"),
         });
         const { systemInstruction, userMessage, resolved, skeleton } = prompt;

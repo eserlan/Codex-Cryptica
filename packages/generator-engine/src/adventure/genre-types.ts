@@ -11,13 +11,6 @@ export interface AdventureGenreTables {
    * it names no plot, person or object: those repeat in every adventure (#6227).
    */
   hint: string;
-  /**
-   * Story angles, one drawn per adventure (#6227). Each is a situation that any
-   * archetype can use, and no two share a cause or a kind of opponent. Slots
-   * like `{a troll|a ghost}` swap who and what, never the conflict that makes
-   * the idea good; any mix must read well.
-   */
-  angles: string[];
   /** Adventure archetypes / types offered for this genre. */
   archetypes: string[];
   /** Tones offered for this genre. */

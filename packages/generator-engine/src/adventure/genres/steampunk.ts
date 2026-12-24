@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const steampunkAdventureTables: AdventureGenreTables = {
   hint: "Brass, steam and bold invention in crowded industrial cities, where every new machine changes who holds power.",
-  angles: [
-    "an automaton orchestra has begun improvising, and its audience is weeping",
-    "the city's great elevator has stopped between classes, with a mixed crowd inside",
-    "an inventor's flying suit works perfectly, but only for people who are afraid",
-    "a weather engine has been left running, and it is giving one street the seasons of another country",
-    "a walking house has gone missing with its sleeping owners aboard",
-    "a race around the continent has lost its leader in a valley that no other racer remembers passing",
-    "clockwork limbs across the city have started finishing each other's gestures",
-    "a tunnelling machine has broken into a second city below, with its own lamps and its own police",
-    "an airship captain has declared her vessel a nation, and three others have joined her",
-    "a mechanical oracle built for the fairground has begun to be right",
-    "the inventor of the city's power source wants it switched off and will not say why in public",
-    "a retired war machine has been working as a nursemaid, and the army has come to collect it",
-  ],
   archetypes: [
     "Investigation & Mystery",
     "Heist & Theft",

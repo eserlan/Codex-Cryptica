@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const postApocAdventureTables: AdventureGenreTables = {
   hint: "Life after the collapse: scarce supplies, hard travel, half-understood relics and communities deciding what to rebuild.",
-  angles: [
-    "a radio voice has been guiding travellers safely for years, and today it gave the wrong directions on purpose",
-    "a town has grown its first surplus in a generation and has no idea how to defend it",
-    "a sealed shelter has opened, and its people believe the old government is still in charge",
-    "the last doctor in the region is losing her sight and must choose who inherits her knowledge",
-    "a herd of machines migrates through every spring, and this year it has stopped to build something",
-    "raiders have arrived starving and unarmed, asking to be taken in by the people they robbed",
-    "rain has come to the dry basin, and it is washing up what was buried there",
-    "a travelling theatre is the only thing keeping peace on the trade road, and its star has vanished mid-tour",
-    "children have been leaving the settlement at night to attend a school nobody built",
-    "two towns share one working generator, and each has a patient who needs it tonight",
-    "someone is repairing the old highway, one perfect mile at a time, straight towards a sealed zone",
-    "a prophet promised the world would end again this week, and the followers are making sure",
-  ],
   archetypes: [
     "Survival & Escape",
     "Escort & Delivery",

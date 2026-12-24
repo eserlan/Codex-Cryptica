@@ -218,7 +218,7 @@ export const generationNameHistoryStore = new GenerationNameHistoryStore();
 
 const ANGLE_STORAGE_KEY = "GENERATION_ANGLE_HISTORY";
 /** More than every genre's ideas together, so none is forgotten early. */
-const MAX_ANGLES_PER_GENERATOR = 400;
+const MAX_ANGLES_PER_GENERATOR = 1000;
 
 /**
  * The story ideas a generator has used on this device, most recent first, so

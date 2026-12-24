@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const westernAdventureTables: AdventureGenreTables = {
   hint: "Wide, hard country and thin law, where weather, distance and reputation decide as much as guns do.",
-  angles: [
-    "a travelling preacher has raised a man from the dead in front of the whole town, and the man is asking to be put back",
-    "the last buffalo herd is passing through, and four groups of people need it for different reasons",
-    "a gunfighter has come to town to apologise to everyone he wronged, and some of them want satisfaction instead",
-    "a blizzard has trapped a prison wagon, a wedding party and a posse in one way station",
-    "a circus train has derailed in the desert, and its animals and performers have scattered",
-    "a fever has closed the town, and the only healer is the woman they ran out last spring",
-    "a cavalry troop has been ordered to evict a settlement that once saved their lives",
-    "a telegraph operator has been receiving messages from a town that burned down ten years ago",
-    "a cattle drive must cross country where the grass has started killing the stock",
-    "a famous outlaw has retired as the town's schoolteacher, and a dime novelist has just printed the address",
-    "two brothers have each been elected sheriff by half of the same town",
-    "a dust storm has uncovered a wagon train that vanished thirty years ago, perfectly preserved",
-  ],
   archetypes: [
     "Escort & Delivery",
     "Hunt & Pursuit",
