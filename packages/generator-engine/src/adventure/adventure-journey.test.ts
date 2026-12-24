@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  beatJourneyProblems,
   journeys,
-  journeysLine,
+  planActPlaces,
   turnRouteProblems,
 } from "./adventure-journey";
 import { findRouteClaimMismatches } from "./adventure-route-claims";
 import { buildRandomSkeleton } from "./adventure-shapes";
-import type { Skeleton } from "./adventure-skeleton";
+import { actPlaceNames, actPlaceProblems } from "./adventure-act-places";
+import { type Skeleton, entryNode } from "./adventure-skeleton";
 import { checkSituation } from "./adventure-staged-checks";
 
 function seeded(seed: number) {
@@ -57,13 +57,6 @@ const gooseberry = (extra: Partial<Skeleton> = {}): Skeleton =>
     climax: { at: "tower", objectiveNeeds: "shelter" },
     ...extra,
   }) as unknown as Skeleton;
-
-const beatsAt = (...ids: string[]) => ({
-  escalationBeats: ids.map((id) => ({
-    trigger: `At ${NAMES.get(id)}, something happens.`,
-    consequence: "It gets worse.",
-  })),
-});
 
 describe("journeys the party can make in time (#6301)", () => {
   it("never go through the climax to reach another place", () => {
@@ -115,71 +108,7 @@ describe("journeys the party can make in time (#6301)", () => {
         const s = buildRandomSkeleton(scale, seeded(seed * 7919));
         const found = journeys(s);
         expect(found.length).toBeGreaterThan(0);
-        const names = new Map(s.nodes.map((n) => [n.id, `Place ${n.id}.`]));
-        for (const j of found) {
-          const beats = {
-            escalationBeats: j.map((id) => ({ trigger: names.get(id) })),
-          };
-          expect(beatJourneyProblems(beats, s, names)).toEqual([]);
-        }
       }
-    }
-  });
-
-  it("are given to the act beats by name", () => {
-    expect(journeysLine(gooseberry(), NAMES)).toContain(
-      '"Gooseberry Market" → "Gooseberry Green" → "Orroth’s Tower"; or "Gooseberry Market" → "Merrigold Dye-Works" → "Orroth’s Tower"',
-    );
-    expect(journeysLine(gooseberry({ links: [] }), NAMES)).toBe("");
-  });
-});
-
-describe("act beats out of travelling order (#6301)", () => {
-  const problems = (d: object, s = gooseberry()) =>
-    beatJourneyProblems(d as Record<string, unknown>, s, NAMES);
-
-  it("lets the party walk back for a beat, when there is time (#6331)", () => {
-    const back = beatsAt("green", "market", "tower");
-    const long = { unit: "stages", length: 9 };
-    expect(problems(back, gooseberry({ clock: long } as object))).toEqual([]);
-    expect(problems(back)).toEqual([
-      expect.stringMatching(/which takes 4 of only 3 stages/),
-    ]);
-  });
-
-  it("flags the dragon taken from the green to a place too far to go back for", () => {
-    expect(problems(beatsAt("market", "green", "dye", "tower"))).toEqual([
-      expect.stringMatching(
-        /"Gooseberry Green" → "Merrigold Dye-Works".*takes 4.5 of only 3 stages; set them along/,
-      ),
-    ]);
-  });
-
-  it("flags an order that takes too long", () => {
-    const s = gooseberry({ clock: { unit: "stages", length: 2 } });
-    expect(problems(beatsAt("market", "dye", "tower"), s)).toEqual([
-      expect.stringContaining("takes 2.5 of only 2 stages"),
-    ]);
-  });
-
-  it("accepts a journey the map allows, with repeats and stops left out", () => {
-    for (const order of [
-      ["market", "green", "green", "tower"],
-      ["market", "dye", "tower"],
-      ["market", "tower"],
-      ["green"],
-    ]) {
-      expect(problems(beatsAt(...order))).toEqual([]);
-    }
-  });
-
-  it("ignores beats that name no place, and missing or malformed beats", () => {
-    for (const escalationBeats of [
-      [{ trigger: "The bells ring." }],
-      [null, 3, {}],
-      undefined,
-    ]) {
-      expect(problems({ escalationBeats })).toEqual([]);
     }
   });
 });
@@ -206,19 +135,7 @@ describe("a journey with time for one delay (#6341)", () => {
       clock: { unit: "stages", length } as Skeleton["clock"],
       climax: { at: "grove", objectiveNeeds: "source" },
     });
-  const names = new Map(
-    ["mill", "wayhouse", "crossing", "camp", "grove"].map((id) => [
-      id,
-      `Old ${id}`,
-    ]),
-  );
-  const beats = (...ids: string[]) => ({
-    escalationBeats: ids.map((id) => ({
-      trigger: `At Old ${id}, something happens.`,
-    })),
-  });
-
-  it("does not offer or accept acts that spend the whole clock", () => {
+  it("leaves out a journey that spends the whole clock", () => {
     const s = mothglass();
     expect(journeys(s)).toContainEqual(["mill", "camp", "crossing", "grove"]);
     expect(journeys(s)).not.toContainEqual([
@@ -227,32 +144,66 @@ describe("a journey with time for one delay (#6341)", () => {
       "wayhouse",
       "grove",
     ]);
-    expect(
-      beatJourneyProblems(beats("mill", "camp", "wayhouse", "grove"), s, names),
-    ).toEqual([
-      expect.stringContaining(
-        "takes 4 of only 4 stages and leaves no room for a delay",
-      ),
-    ]);
-    expect(
-      beatJourneyProblems(beats("mill", "camp", "crossing", "grove"), s, names),
-    ).toEqual([]);
+    expect(planActPlaces(s, 4)).toEqual(["mill", "camp", "crossing", "grove"]);
   });
 
   it("uses the whole clock when no journey leaves room", () => {
     const s = { ...mothglass(3), findAt: "wayhouse" } as Skeleton;
     expect(journeys(s)).toEqual([["mill", "wayhouse", "grove"]]);
-    expect(
-      beatJourneyProblems(beats("mill", "wayhouse", "grove"), s, names),
-    ).toEqual([]);
   });
 });
 
-describe("journeys with more stops than acts", () => {
-  it("still asks for one beat per act", () => {
-    expect(journeysLine(gooseberry(), NAMES)).toContain(
-      "one beat per act, even when there are more stops",
-    );
+describe("the place of each act (#6343)", () => {
+  it("shares a place when the journey has fewer stops than acts", () => {
+    expect(planActPlaces(gooseberry(), 4)).toEqual([
+      "market",
+      "green",
+      "green",
+      "tower",
+    ]);
+  });
+
+  it("keeps the place where the objective is found", () => {
+    expect(planActPlaces(gooseberry({ findAt: "dye" }), 3)).toEqual([
+      "market",
+      "dye",
+      "tower",
+    ]);
+  });
+
+  it("keeps a key when it leaves other stops out", () => {
+    const s = gooseberry({
+      links: [
+        { from: "market", to: "dye", cost: 0.5, twoWay: true },
+        { from: "market", to: "green", cost: 0.5, twoWay: true },
+        { from: "market", to: "tower", cost: 1, gatedBy: "c1" },
+      ],
+      clues: [
+        { id: "c1", at: "green", supports: "k", foreshadowsMidpoint: false },
+      ],
+      clock: { unit: "stages", length: 9 },
+    });
+    expect(planActPlaces(s, 3)).toEqual(["market", "green", "tower"]);
+  });
+
+  it("is left open when the map has no journey", () => {
+    expect(planActPlaces(gooseberry({ links: [] }), 4)).toBeUndefined();
+  });
+
+  it("fits every map the generator builds, with no act but the last at the climax", () => {
+    for (const [scale, acts] of [
+      ["one-shot", 3],
+      ["short-arc", 3],
+      ["campaign-arc", 4],
+    ] as const) {
+      for (let seed = 1; seed <= 60; seed++) {
+        const s = buildRandomSkeleton(scale, seeded(seed * 7919));
+        const places = planActPlaces(s, acts)!;
+        expect(places).toHaveLength(acts);
+        expect(places[0]).toBe(entryNode(s)!.id);
+        expect(places.indexOf(s.climax.at)).toBe(acts - 1);
+      }
+    }
   });
 });
 
@@ -277,8 +228,11 @@ describe("the adventure from the issue (#6301)", () => {
       ),
     ).toEqual([]);
     expect(turnRouteProblems(midpointTurn)).toHaveLength(1);
-    expect(beatJourneyProblems(consequences, gooseberry(), NAMES)).toEqual([
-      expect.stringContaining('"Gooseberry Green" → "Merrigold Dye-Works"'),
+    const places = actPlaceNames(gooseberry(), NAMES, 4);
+    expect(actPlaceProblems(consequences, places, NAMES)).toEqual([
+      expect.stringContaining(
+        'set at "Merrigold Dye-Works", but that act happens at "Gooseberry Green"',
+      ),
     ]);
   });
 });

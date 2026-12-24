@@ -2,20 +2,12 @@
  * Whether the acts can be played in order (#6301). Complements the route
  * claims in `adventure-route-claims.ts`, which need one sentence naming both
  * places: here the turn is stopped from promising a way before the map exists,
- * and the act beats, taken together, have to follow a journey the map allows.
+ * and code picks the place of each act along a journey the map allows.
  */
 
-import { trimmedText as text } from "../adventure-name";
-import { asArray, asRecord } from "../llm-response-utils";
 import { type Skeleton, entryNode, locationNodes } from "./adventure-skeleton";
-import {
-  quickestPath,
-  storyLinks,
-  travelLinks,
-} from "./adventure-skeleton-graph";
+import { quickestPath, storyLinks } from "./adventure-skeleton-graph";
 import { timeForRoute } from "./adventure-skeleton-quality";
-import type { SlotNames } from "./adventure-structure-slots";
-import { beatPlace } from "./adventure-skippable-places";
 
 const OPENS_ROUTE =
   /\b(?:reveal|open|unlock|expose|uncover|unseal|clear|show)(?:s|ed|ing)?\b(?:\s+up)?\s+(?:(?:a|an|the|its|their|another|one)\s+)?(?:[\w'’-]+\s+){0,3}?(?:routes?|passages?|passageways?|tunnels?|shortcuts?|paths?|(?:stair|walk|path)ways?|bridges?|ways? (?:in|into|out|through|under|to the))\b(?!\s+(?:forward|to (?:peace|power|victory)))/i;
@@ -30,24 +22,16 @@ export function turnRouteProblems(midpointTurn: string): string[] {
     : [];
 }
 
-interface Trip {
-  /** Undefined when the map has no way for one of the legs. */
-  cost?: number;
-  /** The leg that cannot be travelled. */
-  broken?: [from: string, to: string];
-}
-
 /**
- * Travel the places in order, never passing through the climax on the way.
- * `keysMatter` plans a journey, which moves with the story; without it the
- * party may also walk back the way they came (#6331).
+ * The time it takes to visit the places in order, moving with the story and
+ * never through the climax on the way. Undefined when a leg has no way, or
+ * only one whose key the party has not been near.
  */
-function travel(
+function travelTime(
   s: Skeleton,
   places: readonly string[],
-  keysMatter: boolean,
-): Trip {
-  const map = { ...s, links: keysMatter ? storyLinks(s) : travelLinks(s) };
+): number | undefined {
+  const map = { ...s, links: storyLinks(s) };
   const visited = new Set(places.slice(0, 1));
   let cost = 0;
   for (let i = 1; i < places.length; i++) {
@@ -62,16 +46,14 @@ function travel(
       (l) =>
         (to === s.climax.at ||
           (l.from !== s.climax.at && l.to !== s.climax.at)) &&
-        (!keysMatter || !l.gatedBy || keys.has(l.gatedBy)),
+        (!l.gatedBy || keys.has(l.gatedBy)),
     );
-    if (!leg) return { broken: [from, to] };
+    if (!leg) return undefined;
     cost += leg.cost;
     for (const l of leg.links) visited.add(l.from).add(l.to);
   }
-  return { cost };
+  return cost;
 }
-
-const untimed = (s: Skeleton) => s.clock.moves === "events";
 
 const MAX_JOURNEYS = 4;
 
@@ -84,8 +66,8 @@ function journeysWithin(s: Skeleton, time: number): string[][] {
     .filter((id) => id !== entry.id && id !== s.climax.at);
   const found: string[][] = [];
   const extend = (stops: string[]) => {
-    const trip = travel(s, [entry.id, ...stops, s.climax.at], true);
-    const works = trip.cost !== undefined && trip.cost <= time;
+    const spent = travelTime(s, [entry.id, ...stops, s.climax.at]);
+    const works = spent !== undefined && spent <= time;
     if (works && (!s.findAt || stops.includes(s.findAt))) found.push(stops);
     for (const id of between) if (!stops.includes(id)) extend([...stops, id]);
   };
@@ -102,79 +84,58 @@ function journeysWithin(s: Skeleton, time: number): string[][] {
     .map((stops) => [entry.id, ...stops, s.climax.at]);
 }
 
-interface JourneyPlan {
-  time: number;
-  journeys: string[][];
-}
-
-/**
- * A journey that spends the whole clock arrives as time runs out, so one long
- * delay has to fit too (#6341). A map with no such journey may use all of it.
- */
-function planJourneys(s: Skeleton): JourneyPlan {
-  if (untimed(s)) {
-    return { time: Infinity, journeys: journeysWithin(s, Infinity) };
-  }
-  const time = timeForRoute(s);
-  const roomy = journeysWithin(s, time);
-  return roomy.length > 0
-    ? { time, journeys: roomy }
-    : { time: s.clock.length, journeys: journeysWithin(s, s.clock.length) };
-}
-
 /**
  * Orders in which the party can visit places and still reach the climax in
- * time, fullest first. A journey contained in a fuller one is left out.
+ * time, fullest first. A journey contained in a fuller one is left out. One
+ * that spends the whole clock arrives as time runs out, so one long delay has
+ * to fit too (#6341); a map with no such journey may use all of it.
  */
-export const journeys = (s: Skeleton): string[][] => planJourneys(s).journeys;
-
-/** Stage 3 line: the journeys the act beats can follow. Empty when none fits. */
-export function journeysLine(s: Skeleton, names: SlotNames): string {
-  const lines = journeys(s).map((j) =>
-    j.map((id) => `"${names.get(id) ?? id}"`).join(" → "),
-  );
-  return lines.length
-    ? `- Set the escalation beats along one journey the party can make in time, in this order. Still write one beat per act, even when there are more stops: leave stops out, or let two beats share one. ${lines.join("; or ")}.\n`
-    : "";
+export function journeys(s: Skeleton): string[][] {
+  if (s.clock.moves === "events") return journeysWithin(s, Infinity);
+  const roomy = journeysWithin(s, timeForRoute(s));
+  return roomy.length > 0 ? roomy : journeysWithin(s, s.clock.length);
 }
 
-/** Soft problem: act beats in an order the party cannot travel, or not in time. */
-export function beatJourneyProblems(
-  consequences: Record<string, unknown>,
-  s: Skeleton,
-  names: SlotNames,
-): string[] {
-  const entry = entryNode(s);
-  if (!entry) return [];
-  const ids = new Map(
-    locationNodes(s).flatMap((n) => {
-      const name = names.get(n.id);
-      return name ? [[name, n.id] as const] : [];
-    }),
+/** The ways to keep `count` of the stops, in order. */
+function choose(stops: readonly string[], count: number): string[][] {
+  if (count === 0) return [[]];
+  return stops.flatMap((stop, i) =>
+    choose(stops.slice(i + 1), count - 1).map((rest) => [stop, ...rest]),
   );
-  const stops = asArray(consequences.escalationBeats)
-    .map((b) => beatPlace(text(asRecord(b).trigger), [...ids.keys()]))
-    .flatMap((name) => (name ? [ids.get(name)!] : []));
-  const places = [entry.id, ...stops, s.climax.at].filter(
-    (id, i, all) => id !== all[i - 1],
-  );
-  const trip = travel(s, places, false);
-  const name = (id: string) => `"${names.get(id) ?? id}"`;
-  const plan = planJourneys(s);
-  const fix = plan.journeys[0];
-  const instead = fix
-    ? `; set them along ${fix.map(name).join(" → ")}, leaving out stops if needed`
-    : "";
-  if (trip.broken) {
-    const [from, to] = trip.broken;
-    return [
-      `escalationBeats go from ${name(from)} to ${name(to)}, but the party cannot travel that way before the climax${instead}`,
-    ];
-  }
-  if (trip.cost! <= plan.time) return [];
-  const late =
-    trip.cost! <= s.clock.length ? " and leaves no room for a delay" : "";
-  return [
-    `escalationBeats visit ${places.map(name).join(" → ")}, which takes ${trip.cost} of only ${s.clock.length} ${s.clock.unit}${late}${instead}`,
-  ];
+}
+
+/** Whether the places come in the order of the acts the plan gave them. */
+function inActOrder(s: Skeleton, places: readonly string[]): boolean {
+  const acts = places.map((id) => s.nodes.find((n) => n.id === id)!.act);
+  return acts.every((act, i) => i === 0 || act >= acts[i - 1]!);
+}
+
+/**
+ * The place each act happens at (#6343): the opening place first, the climax
+ * last, and as many different places as the acts allow in between, along one
+ * journey the party can make in time. Leaving stops out keeps a journey
+ * possible only while it still passes its keys, so each choice is travelled
+ * again. Undefined when the map has no journey.
+ */
+export function planActPlaces(s: Skeleton, acts: number): string[] | undefined {
+  const middle = Math.max(0, acts - 2);
+  const options = journeys(s).flatMap((journey) => {
+    const [entry, ...rest] = journey;
+    const climax = rest.pop()!;
+    return choose(rest, Math.min(middle, rest.length))
+      .filter(
+        (stops) =>
+          (!s.findAt || middle === 0 || stops.includes(s.findAt)) &&
+          travelTime(s, [entry!, ...stops, climax]) !== undefined,
+      )
+      .map((stops) => {
+        // With fewer stops than acts, the last stop holds more than one.
+        const last = stops.at(-1) ?? entry!;
+        const spare = Array<string>(middle - stops.length).fill(last);
+        return { stops, places: [entry!, ...stops, ...spare, climax] };
+      });
+  });
+  const score = (o: (typeof options)[number]) =>
+    o.stops.length * 2 + (inActOrder(s, o.places) ? 1 : 0);
+  return options.sort((a, b) => score(b) - score(a))[0]?.places;
 }

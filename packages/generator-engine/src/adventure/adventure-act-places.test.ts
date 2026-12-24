@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import {
+  actPlaceProblems,
+  actPlacesLine,
+  withActPlaces,
+} from "./adventure-act-places";
+
+const NAMES = new Map([
+  ["a", "Mill Yard"],
+  ["b", "The Charcoal Camp"],
+  ["c", "Mothglass Grove"],
+]);
+const PLACES = [...NAMES.values()];
+const acts = (...triggers: unknown[]) => ({
+  escalationBeats: triggers.map((trigger) => ({ trigger, consequence: "x" })),
+});
+
+describe("acts held to their places (#6343)", () => {
+  it("tells the writer where each act happens, or nothing without a plan", () => {
+    expect(actPlacesLine(PLACES)).toContain(
+      'act 1 at "Mill Yard", act 2 at "The Charcoal Camp", act 3 at "Mothglass Grove"',
+    );
+    expect(actPlacesLine([])).toBe("");
+  });
+
+  it("flags only a scene set at another place", () => {
+    expect(
+      actPlaceProblems(
+        acts(
+          "The wheel stops.",
+          "At Mothglass Grove, the roots stir.",
+          "From Mill Yard the party reaches Mothglass Grove.",
+        ),
+        PLACES,
+        NAMES,
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        'escalationBeats[1] is set at "Mothglass Grove", but that act happens at "The Charcoal Camp"',
+      ),
+    ]);
+  });
+
+  it("adds a missing place and leaves everything else alone", () => {
+    const d = acts("The wheel stops.", "At Mill Yard, it rains.", "", "Extra.");
+    expect(
+      (
+        withActPlaces(d, PLACES, NAMES).escalationBeats as { trigger: string }[]
+      ).map((b) => b.trigger),
+    ).toEqual([
+      "At Mill Yard: The wheel stops.",
+      "At Mill Yard, it rains.",
+      "",
+      "Extra.",
+    ]);
+    expect(withActPlaces(d, [], NAMES)).toBe(d);
+  });
+});
