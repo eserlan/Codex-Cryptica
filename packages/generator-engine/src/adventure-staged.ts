@@ -62,6 +62,7 @@ import {
   unseenDeciderProblems,
   withEarlyBargainer,
 } from "./adventure/adventure-key-people";
+import { misplacedPeopleProblems } from "./adventure/adventure-cast-whereabouts";
 import {
   beatJourneyProblems,
   journeysLine,
@@ -381,7 +382,7 @@ The structure is locked: which places exist, how they link, what each link costs
 
 /** The locked facts the text must agree with; a section that breaks one fails "continuity". */
 const structureNote = (facts: string, routes: string, clock: string): string =>
-  `${STRUCTURE_LOCK_NOTE} Under "continuity", also fail any section that contradicts these facts, and reword it to fit. The travel times are fixed too: if a description puts two places too close together for the time between them, such as a two-hour trip across one small town, reword it to say what makes the way slow, without stating a time:\n${facts}${[routes && `- Routes: ${routes}`, clock && `- Clock: ${clock}`].filter(Boolean).join("\n")}`;
+  `${STRUCTURE_LOCK_NOTE} Under "continuity", also fail any section that contradicts these facts, and reword it to fit. The travel times are fixed too: if a description puts two places too close together for the time between them, such as a two-hour trip across one small town or a vault under a shrine that is days away, reword it to say what makes the way slow, without stating a time:\n${facts}${[routes && `- Routes: ${routes}`, clock && `- Clock: ${clock}`].filter(Boolean).join("\n")}`;
 
 const clampRange = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
@@ -477,6 +478,10 @@ async function runCast(
           ...found.soft,
           ...checkCastSlots(d, skeleton),
           ...castRepeatProblems(d),
+          ...misplacedPeopleProblems(
+            applyStructureToCast(d, skeleton),
+            asString(contract.coldOpen),
+          ),
           ...(plan
             ? [
                 ...checkCastPeople(raw, plan),

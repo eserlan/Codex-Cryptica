@@ -3490,7 +3490,7 @@ describe("structure before prose (#6099)", () => {
 
   it("tells the cast which way is the long one", () => {
     const [first, ...rest] = SKELETON.links;
-    const line = `${first!.from} ${first!.twoWay ? "↔" : "→"} ${first!.to} (the long way round)`;
+    const line = `${first!.from} ${first!.twoWay ? "↔" : "→"} ${first!.to}, 1 hour (the long way round)`;
     const long = {
       ...SKELETON,
       links: [{ ...first!, long: true }, ...rest],
@@ -3503,7 +3503,7 @@ describe("structure before prose (#6099)", () => {
     const skeleton = SKELETON as unknown as Skeleton;
     const block = castStructureBlock(skeleton);
     expect(block).toContain("n1 ↔ n2");
-    expect(block).toContain("n2 ↔ n3 (locked until clue c2 is found)");
+    expect(block).toContain("n2 ↔ n3, 2 hours (locked until clue c2 is found)");
     expect(block).toContain("n1 ↔ n3");
     expect(block).toContain(
       "Do not describe connections between places that are not listed here",
@@ -4959,5 +4959,24 @@ describe("midpoint turn and beat routes match the map and clock (#6301)", () => 
     expect(stage4).toContain("discoveries[0].text");
     expect(stage4).toContain("already open unopposed route");
     expect(stats?.repairedStages).toContain("consequences");
+  });
+});
+
+describe("people shown away from their base (#6329)", () => {
+  it("retries a cast that shows someone at another person's place", async () => {
+    const places = CAST.keyLocations as Json[];
+    const misplaced = {
+      ...CAST,
+      keyLocations: places.map((p) =>
+        p.name === "Ferry Causeway"
+          ? { ...p, description: "Oren Pell blocks the narrow causeway." }
+          : p,
+      ),
+    };
+    const { sent, stats } = await run(fakeModel({ 2: [misplaced] }));
+    expect(stats!.repairedStages).toEqual(["cast"]);
+    expect(lastOf(sent, 2).message).toContain(
+      'shows "Oren Pell", who is based at "Weir Mill"',
+    );
   });
 });
