@@ -14,6 +14,7 @@ import {
   type QuerySets,
 } from "./matching-compatibility";
 import { scoreEvidence } from "./matching-score";
+import { KNOWN_ROLE_CUES } from "./static-lexicon";
 import {
   evaluateNpcIdentity,
   npcCoreSatisfactionComparison,
@@ -240,11 +241,13 @@ function collectEvidence(
 }
 
 /** Extra identity the subject did not ask for. A further reviewed role on a
- * portrait whose requested role already matched is not a different person. */
+ * portrait whose requested role already matched is not a different person,
+ * whereas unrequested open identity cues still keep coverage partial. */
 function hasExtraIdentity(evidence: CueEvidence): boolean {
   const extra = evidence.additionalPrimary;
   return (
     extra.some(isNpcAncestryCue) ||
+    extra.some((cue) => isSpecificRole(cue) && !KNOWN_ROLE_CUES.has(cue)) ||
     (extra.some(isSpecificRole) &&
       !evidence.matchedPrimary.some(isSpecificRole))
   );

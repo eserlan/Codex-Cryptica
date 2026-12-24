@@ -137,12 +137,10 @@ describe("Apolonia Dizon reference fixture", () => {
       value: "human",
     });
     expect(extracted!.specificRole).toEqual({
-      status: "unspecified",
-      value: null,
+      status: "explicit",
+      value: "forensic-accountant",
     });
-    expect(extracted!.roleCandidates).toEqual([
-      { word: "forensic-accountant", source: "role" },
-    ]);
+    expect(extracted!.roleCandidates).toEqual([]);
 
     expect(extracted!.excludedContext.hasLocationOrUpbringingContext).toBe(
       true,
@@ -162,9 +160,11 @@ describe("Apolonia Dizon reference fixture", () => {
       status: "explicit",
       values: ["filipino"],
     });
-    expect(handoff!.roleCandidates).toEqual([
-      { word: "forensic-accountant", source: "role" },
-    ]);
+    expect(handoff!.specificRole).toEqual({
+      status: "explicit",
+      value: "forensic-accountant",
+    });
+    expect(handoff!.roleCandidates).toEqual([]);
 
     const serializedExtracted = JSON.stringify(extracted);
     const serializedHandoff = JSON.stringify(handoff);
@@ -172,13 +172,10 @@ describe("Apolonia Dizon reference fixture", () => {
     expect(serializedHandoff).not.toMatch(/apolonia|dizon|manila/i);
   });
 
-  it("promotes forensic-accountant into specificRole when injected lookup defines it", () => {
+  it("falls back to roleCandidates when an injected strict lookup rejects open roles", () => {
     const extracted = extractExplicitNpcIdentity(apoloniaInput, {
       artworkCueLookup: {
-        normalizeCue: (raw) =>
-          raw.trim().toLowerCase() === "forensic accountant"
-            ? "forensic-accountant"
-            : normalizeKnownArtworkCue(raw),
+        normalizeCue: (raw) => normalizeKnownArtworkCue(raw),
         isAncestryCue: isNpcAncestryCue,
         isGenericRoleCue: isNpcGenericRoleCue,
         isGenderCue: isNpcGenderCue,
@@ -187,13 +184,83 @@ describe("Apolonia Dizon reference fixture", () => {
       },
     })!;
     expect(extracted.specificRole).toEqual({
-      status: "explicit",
-      value: "forensic-accountant",
+      status: "unspecified",
+      value: null,
     });
-    expect(extracted.roleCandidates).toEqual([]);
+    expect(extracted.roleCandidates).toEqual([
+      { word: "forensic-accountant", source: "role" },
+    ]);
     expect(extracted.nationality).toEqual({
       status: "explicit",
       values: ["filipino"],
+    });
+  });
+
+  it("preserves open fantasyAncestry and specificRole through extract and toHandoff while keeping human identity vocab closed and PII scrubbed", () => {
+    const extracted = extractExplicitNpcIdentity({
+      origin: "public-dnd-npc",
+      curatedForm: {
+        fantasyAncestry: "Warforged",
+        specificRole: "Clockwork Smith",
+        genderPresentation: "female-presenting",
+        nationality: "Atlantean",
+        visualAppearance: { complexion: "iridescent" },
+      },
+      names: ["Captain Casse"],
+      userText: ["secret-forge"],
+    })!;
+    expect(extracted.fantasyAncestry).toEqual({
+      status: "explicit",
+      value: "warforged",
+    });
+    expect(extracted.specificRole).toEqual({
+      status: "explicit",
+      value: "clockwork-smith",
+    });
+    expect(extracted.genderPresentation).toEqual({
+      status: "explicit",
+      value: "female",
+    });
+    expect(extracted.nationality).toEqual({
+      status: "unspecified",
+      values: [],
+    });
+    expect(extracted.unsupportedCounts.nationality).toBe(1);
+    expect(extracted.unsupportedCounts.complexion).toBe(1);
+
+    const handoff = projectApprovedNpcIdentityHandoff(extracted)!;
+    expect(handoff.fantasyAncestry).toEqual({
+      status: "explicit",
+      value: "warforged",
+    });
+    expect(handoff.specificRole).toEqual({
+      status: "explicit",
+      value: "clockwork-smith",
+    });
+    expect(handoff.genderPresentation).toEqual({
+      status: "explicit",
+      value: "female",
+    });
+    expect(JSON.stringify({ extracted, handoff })).not.toMatch(
+      /casse|secret-forge|atlantean|iridescent/i,
+    );
+
+    // Structured userText and PII blocking still apply to open fantasyAncestry/specificRole
+    const blocked = extractExplicitNpcIdentity({
+      origin: "public-npc",
+      structuredOutput: {
+        fantasyAncestry: "Warforged",
+        specificRole: "Clockwork Smith",
+      },
+      userText: ["warforged", "clockwork"],
+    })!;
+    expect(blocked.fantasyAncestry).toEqual({
+      status: "unspecified",
+      value: null,
+    });
+    expect(blocked.specificRole).toEqual({
+      status: "unspecified",
+      value: null,
     });
   });
 });

@@ -78,6 +78,17 @@ export function capitalisedNameTokens(text: unknown): string[] {
   return [...found];
 }
 
+function lowercaseProseTokens(text: unknown): string[] {
+  if (typeof text !== "string") return [];
+  const out = new Set<string>();
+  for (const match of normaliseApostrophes(text).matchAll(WORD)) {
+    if (/^[a-z][a-z'-]*$/.test(match[0])) {
+      addWordTokenVariants(match[0], out);
+    }
+  }
+  return [...out];
+}
+
 function isBlockedCue(cue: string, blocked: ReadonlySet<string>): boolean {
   if (blocked.has(cue)) return true;
   const collapsed = cue.replace(/['-]/g, "");
@@ -322,6 +333,9 @@ export function sanitizePublicGeneratorCues(
   const userBlocked = new Set(
     (input.userText ?? []).flatMap(extractWordTokens),
   );
+  const lowercaseProse = new Set(
+    (input.generatedText ?? []).flatMap(lowercaseProseTokens),
+  );
   const proseBlocked = new Set(
     (input.generatedText ?? [])
       .flatMap(capitalisedNameTokens)
@@ -329,7 +343,8 @@ export function sanitizePublicGeneratorCues(
         (token) =>
           token.length >= 2 &&
           !TITLE_STOPWORDS.has(token) &&
-          !SAFE_GENERIC_CUE_TOKENS.has(token),
+          !SAFE_GENERIC_CUE_TOKENS.has(token) &&
+          !lowercaseProse.has(token),
       ),
   );
 
