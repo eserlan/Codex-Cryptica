@@ -4706,6 +4706,50 @@ describe("listed names that were given, not chosen (#6256)", () => {
   });
 });
 
+describe("listed names that are ordinary words (#6338)", () => {
+  const rename = (from: string, to: string) =>
+    JSON.parse(JSON.stringify(CAST).replaceAll(from, to)) as Json;
+  const ASK = "people use banned cliché names: Stone";
+
+  it("lets a place use one without a retry", () => {
+    const place = (CAST.keyLocations as Json[]).at(-1)!.name as string;
+    const found = checkCast(rename(place, "The Stone Ring"), SITUATION, []);
+    expect([...found.hard, ...found.soft].join(" ")).not.toContain("banned");
+  });
+
+  it("asks once for a person's new name, then keeps the staged draft", async () => {
+    const cast = rename("Mira Tallow", "Mira Stone");
+    const { stats, sent } = await run(fakeModel({ 2: [cast, cast] }));
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(lastOf(sent, 2).message).toContain(ASK);
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["cast"],
+    });
+  });
+
+  it("asks the situation the same way, unless the user wrote the name", () => {
+    const situation = { ...SITUATION, villain: "Orla Stone" };
+    expect(checkSituation(situation, OPTIONS, []).soft.join(" ")).toContain(
+      ASK,
+    );
+    expect(
+      checkSituation(
+        situation,
+        { ...OPTIONS, campaignContext: "Orla Stone runs the mint." },
+        [],
+      ).soft.join(" "),
+    ).not.toContain("banned");
+  });
+
+  it("still rejects one that is already a name in this session", () => {
+    const found = checkCast(rename("Mira Tallow", "Mira Stone"), SITUATION, [
+      "Stone",
+    ]);
+    expect(found.hard.join(" ")).toContain("reuses names already used");
+  });
+});
+
 describe("a person given as an item's place (#6259)", () => {
   const at = (place: string, extra: Json = {}): Json => ({
     ...SITUATION,

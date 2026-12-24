@@ -85,6 +85,18 @@ export const BANNED_NAMES = [
 ] as const;
 
 /**
+ * Banned names that are also ordinary words: "Stone Bridge" and "The Ash Crown"
+ * are good names, "Orla Stone" is not (#6338).
+ */
+export const ORDINARY_WORD_NAMES: ReadonlySet<string> = new Set([
+  "Cross",
+  "Vale",
+  "Stone",
+  "Grey",
+  "Ash",
+]);
+
+/**
  * Surnames the model reaches for unprompted (#6227). Only asked for in the
  * prompt, never enforced: they are ordinary names a user's world may have.
  */
