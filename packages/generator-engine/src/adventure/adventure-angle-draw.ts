@@ -54,3 +54,21 @@ export const wordAngle = (angle: string, rng: Rng): DrawnAngle => ({
   text: fillAngle(angle, rng),
   key: angleKey(angle),
 });
+
+/** Story ideas by genre label. */
+export type AdventureAngles = Record<string, readonly string[]>;
+
+/**
+ * Fetches the story ideas, which are kept out of the pages' first download.
+ * If they cannot be fetched, the adventure is simply written without one.
+ */
+export async function loadAdventureAngles(
+  load: () => Promise<{ ADVENTURE_ANGLES: AdventureAngles }> = () =>
+    import("./adventure-angles"),
+): Promise<AdventureAngles | undefined> {
+  try {
+    return (await load()).ADVENTURE_ANGLES;
+  } catch {
+    return undefined;
+  }
+}

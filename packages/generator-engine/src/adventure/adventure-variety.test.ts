@@ -5,9 +5,11 @@ import {
   OVERUSED_SURNAMES,
   bannedNamesIn,
 } from "../naming-policy";
+import { ADVENTURE_ANGLES } from "./adventure-angles";
 import { ADVENTURE_GENRE_TABLES } from "./genres";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
 import { castMessage, situationMessage } from "./adventure-staged-prompts";
+import { angleKey } from "./adventure-angle-draw";
 import {
   NAME_INITIAL_COUNT,
   adventureVarietyBlock,
@@ -23,7 +25,12 @@ function seeded(seed: number) {
 
 const SCALE = "Short Arc (2-3 Sessions)";
 const build = (extra: object = {}, seed = 7) => {
-  const options = { genre: "Western", scale: SCALE, ...extra };
+  const options = {
+    genre: "Western",
+    scale: SCALE,
+    angles: ADVENTURE_ANGLES,
+    ...extra,
+  };
   const prompt = buildAdventurePrompt(options, seeded(seed));
   const profile = resolveAdventureScaleProfile(SCALE);
   return { prompt, first: situationMessage(prompt, "", options, profile) };
@@ -31,7 +38,12 @@ const build = (extra: object = {}, seed = 7) => {
 
 const draw = (extra: { tone?: string; seed?: string }, seed: number) =>
   drawAdventureVariety(
-    { genre: "Western", tone: "Grim", ...extra },
+    {
+      genre: "Western",
+      tone: "Grim",
+      angles: ADVENTURE_ANGLES["Western / Frontier"],
+      ...extra,
+    },
     seeded(seed),
   );
 
@@ -94,7 +106,8 @@ describe("clock kinds", () => {
 describe("story angles", () => {
   it.each(Object.entries(ADVENTURE_GENRE_TABLES))(
     "%s has at least ten different ones, with no overused props",
-    (_genre, { angles, hint }) => {
+    (genre, { hint }) => {
+      const angles = ADVENTURE_ANGLES[genre]!;
       expect(new Set(angles).size).toBe(angles.length);
       expect(angles.length).toBeGreaterThanOrEqual(10);
       for (const text of [...angles, hint])
@@ -112,8 +125,8 @@ describe("story angles", () => {
   it("reach both the first stage and the one-pass prompt", () => {
     const { prompt, first } = build();
     const { angle } = prompt.variety!;
-    expect(ADVENTURE_GENRE_TABLES["Western / Frontier"]!.angles).toContain(
-      angle!,
+    expect(ADVENTURE_ANGLES["Western / Frontier"]!.map(angleKey)).toContain(
+      prompt.variety!.angleKey!,
     );
     expect(first).toContain(angle!);
     expect(prompt.userMessage).toContain(angle!);

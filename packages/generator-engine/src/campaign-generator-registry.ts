@@ -1114,6 +1114,7 @@ function adventureOptions(
     tone: optionString(request, "tone", ""),
     seed: optionString(request, "seed", ""),
     instruction: request.instructions,
+    angles: request.adventureAngles,
     avoidNames: [
       ...(request.vaultContext?.bannedNames ?? []),
       ...(request.vaultContext?.existingTitles ?? []),

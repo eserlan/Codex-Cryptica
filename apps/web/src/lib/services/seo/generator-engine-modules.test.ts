@@ -910,6 +910,7 @@ describe("generator engine modules", () => {
       for (let i = 0; i < 3; i++) await engine.generateAdventure(options);
       const keys = record.mock.calls.map(([, key]) => key);
       expect(keys).toHaveLength(3);
+      expect(keys.every(Boolean)).toBe(true);
       expect(new Set(keys).size).toBe(3);
       expect(
         generationAngleHistoryStore.recent("adventure").slice(0, 3),

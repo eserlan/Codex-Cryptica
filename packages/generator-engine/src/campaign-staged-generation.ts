@@ -1,3 +1,4 @@
+import { loadAdventureAngles } from "./adventure/adventure-angle-draw";
 import { promptMetrics } from "./campaign-generator-service-core";
 import {
   stagedComplete,
@@ -78,10 +79,14 @@ async function runStaged(
 export async function generateAdventureWithAI(
   ctx: AIRouteContext,
   generator: CampaignGeneratorDefinition,
-  request: GeneratorRunRequest,
+  callerRequest: GeneratorRunRequest,
   bannedNames: Set<string>,
   signal?: AbortSignal,
 ): Promise<GeneratedDraft | null> {
+  const request = {
+    ...callerRequest,
+    adventureAngles: await loadAdventureAngles(),
+  };
   if (useStagedRoute(request)) {
     const prompt = buildCampaignAdventurePrompt(request);
     const staged = await runStaged(generator, request, signal, () =>

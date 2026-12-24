@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { angleKey, freshAngles, wordAngle } from "./adventure-angle-draw";
+import {
+  angleKey,
+  freshAngles,
+  loadAdventureAngles,
+  wordAngle,
+} from "./adventure-angle-draw";
+import { ADVENTURE_ANGLES } from "./adventure-angles";
 import { ADVENTURE_GENRE_TABLES } from "./genres";
 import { drawAdventureVariety } from "./adventure-variety";
 
@@ -7,12 +13,39 @@ const seeded = (seed: number) => {
   let s = seed;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 };
-const genres = Object.entries(ADVENTURE_GENRE_TABLES);
+const genres = Object.entries(ADVENTURE_ANGLES);
 const draw = (genre: string, usedAngles: string[], seed: number, extra = {}) =>
   drawAdventureVariety(
-    { genre, tone: "Grim", usedAngles, ...extra },
+    {
+      genre,
+      tone: "Grim",
+      angles: ADVENTURE_ANGLES[genre],
+      usedAngles,
+      ...extra,
+    },
     seeded(seed * 7919),
   );
+
+describe("loading", () => {
+  it("has ideas for every genre", async () => {
+    expect(Object.keys((await loadAdventureAngles())!)).toEqual(
+      Object.keys(ADVENTURE_GENRE_TABLES),
+    );
+  });
+
+  it("goes without an idea when they cannot be fetched", async () => {
+    const angles = await loadAdventureAngles(() =>
+      Promise.reject(new Error("offline")),
+    );
+    expect(angles).toBeUndefined();
+    const variety = drawAdventureVariety(
+      { genre: "Fantasy", tone: "Grim", angles: angles?.["Fantasy"] },
+      seeded(7919),
+    );
+    expect(variety.angle).toBeUndefined();
+    expect(variety.initials.length).toBeGreaterThan(0);
+  });
+});
 
 describe("slots", () => {
   const troll = "{a troll|a ghost|an ogre} is {mayor|judge}, and nobody agrees";
@@ -33,7 +66,7 @@ describe("slots", () => {
     expect(wordAngle(plain, seeded(3))).toEqual({ text: plain, key: plain });
   });
 
-  it.each(genres)("%s ideas are well formed and distinct", (_g, { angles }) => {
+  it.each(genres)("%s ideas are well formed and distinct", (_g, angles) => {
     expect(new Set(angles.map(angleKey)).size).toBe(angles.length);
     for (const angle of angles) {
       expect(angle.replace(/\{[^{}]+\}/g, "")).not.toMatch(/[{}|]/);
@@ -48,7 +81,7 @@ describe("slots", () => {
   });
 });
 
-it.each(genres)("%s slots fit the a or an before them", (_g, { angles }) => {
+it.each(genres)("%s slots fit the a or an before them", (_g, angles) => {
   const wrong = angles.flatMap((angle) =>
     [...angle.matchAll(/\b(an?) \{([^{}]+)\}/gi)].flatMap(([, article, all]) =>
       all!.split("|").filter((word) => {
@@ -61,11 +94,11 @@ it.each(genres)("%s slots fit the a or an before them", (_g, { angles }) => {
 });
 
 describe("no repeats", () => {
-  it.each(genres)("%s uses every idea before one returns", (genre, tables) => {
+  it.each(genres)("%s uses every idea before one returns", (genre, angles) => {
     const used: string[] = [];
-    for (let i = 0; i < tables.angles.length; i++)
+    for (let i = 0; i < angles.length; i++)
       used.unshift(draw(genre, used, i + 1).angleKey!);
-    expect(new Set(used).size).toBe(tables.angles.length);
+    expect(new Set(used).size).toBe(angles.length);
   });
 
   it("then brings back one of the longest unused", () => {
@@ -78,7 +111,9 @@ describe("no repeats", () => {
   });
 
   it("gives no idea to remember when the user brings their own situation", () => {
-    const variety = draw("Western", [], 1, { seed: "The well ran red." });
+    const variety = draw("Western / Frontier", [], 1, {
+      seed: "The well ran red.",
+    });
     expect(variety.angle).toBeUndefined();
     expect(variety.angleKey).toBeUndefined();
   });

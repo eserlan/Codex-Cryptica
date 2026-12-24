@@ -2984,6 +2984,8 @@ describe("staged adventure generation", () => {
         message.includes("Keep it rainy."),
       ),
     ).toBe(true);
+    // The story ideas are fetched on demand, so make sure one still arrives.
+    expect(complete.mock.calls[0]![0]).toMatch(/Story angle: [^{}|]+/);
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "staged", aiCalls: 5 }),
     );
@@ -3003,6 +3005,7 @@ describe("staged adventure generation", () => {
     // Two failed situation attempts, then one generic call, then local output.
     expect(complete).toHaveBeenCalledTimes(3);
     expect(complete.mock.calls[2][0]).not.toContain("STAGE 1 OF 3");
+    expect(complete.mock.calls[2][0]).toContain("Story angle: ");
     expect(generated.title).toBeTruthy();
     expect(onAdventureStagedStats).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "fell-back", stoppedAt: "situation" }),
