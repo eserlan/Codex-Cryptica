@@ -16,13 +16,20 @@ import {
   sameName,
   type AdventureStagedStats,
 } from "./adventure-staged";
-import { CONSISTENCY_CHECKS } from "./adventure-consistency";
+import {
+  CONSISTENCY_CHECKS,
+  applyConsistencyRevisions,
+  readConsistencyReview,
+} from "./adventure-consistency";
 import { generateAdventureGraphTopology } from "./adventure/adventure-graph-generator";
 import { parseAdventureScenarioDocument } from "./adventure/adventure-scenario-schema";
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
-import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
+import {
+  SETTLED_SUCCESS_RULE,
+  STAGE3_CONTENT_RULES,
+} from "./adventure/adventure-content-rules";
 import {
   applyStructureToCast,
   castStructureBlock,
@@ -57,6 +64,8 @@ import {
   MIDPOINT_REASON_RULE,
   SKIPPED_PLACE_RULE,
   TURNCOAT_PRICE_RULE,
+  OPENING_PLACE_RULE,
+  TURN_PLACE_RULE,
   TURN_ROUTE_RULE,
   WHY_NOW_RULE,
 } from "./adventure/adventure-writing-rules";
@@ -4434,6 +4443,71 @@ describe("a midpoint that leaves the goal to win (#6309, #6310, #6311)", () => {
     const consequences = lastOf(sent, 3).message;
     expect(consequences).toContain(MIDPOINT_NOT_GOAL_RULE);
     expect(consequences).toContain(CLUE_NO_FALSE_SAFETY_RULE);
+  });
+});
+
+describe("an opening, a turn and an ending the GM can place (#6327)", () => {
+  it("gives each writing stage the rules it can break", async () => {
+    const { sent } = await run(fakeModel());
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(OPENING_PLACE_RULE);
+    expect(situation).toContain("do not set the turn on a road, bridge");
+    const cast = lastOf(sent, 2).message;
+    expect(cast).toContain('The entry is the place where "coldOpen" happens');
+    expect(cast).toContain("describe that site as part of the place");
+    const consequences = lastOf(sent, 3).message;
+    expect(consequences).toContain(TURN_PLACE_RULE);
+    expect(consequences).toContain(SETTLED_SUCCESS_RULE);
+  });
+
+  it("applies a final-check fix to the opening, the turn and the ending", () => {
+    const parts = {
+      situation: {
+        coldOpen: "The bier skids toward the pool.",
+        midpointTurn: "The party crosses the old causeway.",
+      },
+      cast: { keyLocations: [{ name: "Quarry Road", isEntry: true }] },
+      consequences: {
+        outcomes: [{ title: "Closed", text: "The magic decides." }],
+      },
+    };
+    const ok = { ok: true, problem: "" };
+    const review = readConsistencyReview(
+      {
+        checks: {
+          antagonist: ok,
+          causality: ok,
+          resolution: { ok: false, problem: "the child's fate is open" },
+          timeline: ok,
+          agency: ok,
+          continuity: { ok: false, problem: "the opening is at the pool" },
+        },
+        revisions: [
+          {
+            fixes: "continuity",
+            target: "coldOpen",
+            text: "The bier bucks over the ruts of the road.",
+          },
+          {
+            fixes: "continuity",
+            target: "midpointTurn",
+            text: "The party carries the bier past the crowd.",
+          },
+          {
+            fixes: "resolution",
+            target: "outcomes[0]",
+            text: "The child wakes, and the midwife dies in their place.",
+          },
+        ],
+      },
+      parts,
+      [],
+    );
+    expect(review.dropped).toEqual([]);
+    const fixed = applyConsistencyRevisions(parts, review.revisions);
+    expect(fixed.situation.coldOpen).toContain("ruts of the road");
+    expect(fixed.situation.midpointTurn).not.toContain("causeway");
+    expect(JSON.stringify(fixed.consequences)).toContain("The child wakes");
   });
 });
 

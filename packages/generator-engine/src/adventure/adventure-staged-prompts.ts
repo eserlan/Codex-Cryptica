@@ -35,6 +35,8 @@ import {
   TACTIC_NO_SPOILER_RULE,
   THREAT_DETAIL_RULE,
   TURNCOAT_PRICE_RULE,
+  OPENING_PLACE_RULE,
+  TURN_PLACE_RULE,
   TURN_ROUTE_RULE,
   VILLAIN_OPPOSITION_RULE,
   villainDriversLine,
@@ -129,12 +131,12 @@ Establish only:
 - the title and a ONE-sentence throughline that governs everything else;
 - "villain": the proper name of the one person who leads the threat, never an organisation or a title. They face the party in the final scene; use this name wherever the text means them. Leave it empty when the threat is not led by a person (a flood, beast or machine). ${ALLY_FIRST_RULE};
 - optional internal GM-only "villainMotive": when a person leads the threat, one sentence in the villain's own terms before writing the opening and objective — never a separate section or read-aloud text. ${driversGuidance}
-- "coldOpen": a vivid, in-medias-res Cold Open (2 sentences) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE};
+- "coldOpen": a vivid, in-medias-res Cold Open (2 sentences) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE}. ${OPENING_PLACE_RULE};
 - "initialSituation": the GM's note (1-2 sentences): what or who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${CLOCK_MOVER_RULE}. ${NO_TRAVEL_TIMES_RULE};
 - "delivery": only when the objective has the party take, steal, find or free something or someone and THEN bring it to another place: "what" is its name, exactly as in "assets" when it is listed there, and "to" is the proper name of the place it must reach. Name both in the objective. The final scene happens at "to": the villain comes there to stop them, or is already waiting, and the taking happens earlier. "midpointTurn" happens before the party reaches "to", never there. Never use the place where the party starts, the place it is taken from or a person as "to". Leave both empty when the party already has it or is handed it at the start, when it is in pieces at several places, or when taking it is itself the end of the objective;
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes what is really happening (and who, if anyone, is behind it). ${VILLAIN_OPPOSITION_RULE}. ${WHY_NOW_RULE}. ${TURNCOAT_PRICE_RULE};
-- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_REASON_RULE}. ${MIDPOINT_NOT_GOAL_RULE}. Do not promise a hidden route or shortcut between places here because the routes are fixed after Stage 1;
+- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_REASON_RULE}. ${MIDPOINT_NOT_GOAL_RULE}. Do not promise a hidden route or shortcut between places here because the routes are fixed after Stage 1. The places are fixed later too, so do not set the turn on a road, bridge, causeway or other site of its own: say what the party does and what changes;
 - "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. Leave out the villain, groups and the party; [] if the objective hangs on nobody. "meet" says where the party first meets them: "start" only when the opening scene happens at their own home or workplace, or they are the one who brings the party in (the surgeon whose clinic the party is in); "climax" for anyone who is somewhere else, keeps the place of the final scene or must be reached (a queen in her court, a warden at the boundary). When two people must agree with each other, at least one is met at the "start", so open the adventure where they are;
 ${assetGuidance}`,
     `{
@@ -269,7 +271,7 @@ ${buildActFraming(profile)}${horizonNote}${structureBlock}
   - Each climaxSetPieces[i].location MUST match an exact keyLocations name${locked ? "." : ", with at least 2 distinct routes or clue unlocks converging on it when there are 3+ locations."}${locked ? "" : '\n  - A discovery is a route: the party travels from where it is found to the location its "opens" names. So reach the climax location from two different places, either through two separate "connectsTo" links already established above or by adding discoveries found at two different locations whose "opens" is the climax location\'s exact name. Every established location also needs a way in, by a link or by a discovery that opens it.'}
 - If the primary objective carries a clock, threats or complications must use it, by the name the objective gives it. ${CLOCK_NAME_RULE}.
 - ${DILEMMA_HOME_RULE}.
-- Escalation beats: ${OBSERVABLE_TURN_RULE}. ${SKIPPED_PLACE_RULE}. ${TURN_ROUTE_RULE}. Refer to each NPC by their established "pronouns". ${MIDPOINT_NOT_GOAL_RULE}.
+- Escalation beats: ${OBSERVABLE_TURN_RULE}. ${SKIPPED_PLACE_RULE}. ${TURN_ROUTE_RULE}. Refer to each NPC by their established "pronouns". ${MIDPOINT_NOT_GOAL_RULE}. ${TURN_PLACE_RULE}.
 - ${NO_TRAVEL_TIMES_RULE}.
 - Complications add decisions, costs or shifted relationships, not just difficulty.
 - Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events.${villainConsequenceBullets}

@@ -470,6 +470,18 @@ describe("consistencyTask", () => {
     expect(task).toContain("hiddenTruth denies its own cause");
   });
 
+  it("asks about an open ending, a misplaced opening and a turn off the map (#6327)", () => {
+    const task = consistencyTask(PARTS);
+    expect(task).toContain("the magic decides the child's fate");
+    expect(task).toContain(
+      'coldOpen happens somewhere other than the key location with "isEntry" true',
+    );
+    expect(task).toContain('even an unnamed one ("the old causeway")');
+    // What the user wrote is never rewritten or removed.
+    expect(task).toContain("GIVEN SITUATION itself starts the party");
+    expect(task).toContain("if the GIVEN SITUATION does not name it");
+  });
+
   it("names all six checks and the no-new-lore rule", () => {
     const task = consistencyTask(PARTS);
     for (const id of [

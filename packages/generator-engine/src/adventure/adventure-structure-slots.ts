@@ -97,6 +97,7 @@ export function castStructureBlock(s: Skeleton): string {
 LOCKED STRUCTURE. The shape is "${s.shape}"${hasTravelTimes(s) ? ` and the clock is ${s.clock.length} ${s.clock.unit}` : ""}. This is fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
 ${places}${linksBlock}
+- The entry is the place where "coldOpen" happens: its description must match what the party sees there. If "midpointTurn" depends on a site of its own, such as a bridge or causeway, describe that site as part of the place it belongs to.
 - Keep travel out of the descriptions: do not say how far or how long it is between places.${distanceLine(s)}${findLine}${finaleReasonLine(s, s.climax.at)}
 `;
 }
