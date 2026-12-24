@@ -129,6 +129,18 @@ export const TURN_KEEPS_CLOCK_RULE =
 export const WHY_NOW_RULE =
   "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out or, when no person is behind the threat, what changed in the world. If anyone could have ended it earlier, say what stopped them";
 
+/** The mystery the adventure opens with has an answer (#6336). */
+export const MYSTERY_ANSWERED_RULE =
+  "The hidden truth explains the strange thing the adventure opens with, in full. If two villages have each buried the same living woman, it says who dug the graves, why they carry her name and what lies in them";
+
+/** A choice the players can weigh (#6336). */
+export const CHOICE_MEANING_RULE =
+  'If the ending is a choice between sides, say in plain words what happens to each side under each option: who lives, who is lost, who pays. Never leave it at words such as "released", "sealed" or "spared" without saying whether that is good or bad for them, and use each such word the same way every time';
+
+/** Every group that must agree has someone the party can talk to (#6336). */
+export const EVERY_SIDE_SPEAKS_RULE =
+  "If groups must agree, each has one named person who can give its answer and whom the party can persuade. The villain is never a group's only voice";
+
 /** A beat set somewhere the party can skip still works (#6243). */
 export const SKIPPED_PLACE_RULE =
   "If a beat is set at a place the party can go around, say what happens if they never go there";
@@ -172,6 +184,9 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${TAKEN_FIRST_RULE}.
    - ${TURN_KEEPS_CLOCK_RULE}.
    - ${WHY_NOW_RULE}.
+   - ${MYSTERY_ANSWERED_RULE}.
+   - ${CHOICE_MEANING_RULE}.
+   - ${EVERY_SIDE_SPEAKS_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.
    - ${TURNCOAT_PRICE_RULE}.

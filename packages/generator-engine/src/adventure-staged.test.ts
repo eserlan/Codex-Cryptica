@@ -68,6 +68,9 @@ import {
   TURN_PLACE_RULE,
   TURN_ROUTE_RULE,
   WHY_NOW_RULE,
+  MYSTERY_ANSWERED_RULE,
+  CHOICE_MEANING_RULE,
+  EVERY_SIDE_SPEAKS_RULE,
 } from "./adventure/adventure-writing-rules";
 import { selectAdventureForPlay } from "./adventure-play-selection";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
@@ -5120,5 +5123,52 @@ describe("acts that use what they have, and a turn that keeps the clock (#6334)"
     const page = JSON.stringify(result!.output);
     expect(page).toContain("Who keeps the First assay half.");
     expect(page).not.toContain("Essential First");
+  });
+});
+
+describe("an answered mystery, a clear choice and a voice for each side (#6336)", () => {
+  it("gives each stage the rules it can break", async () => {
+    const { sent } = await run(fakeModel());
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(MYSTERY_ANSWERED_RULE);
+    expect(situation).toContain(CHOICE_MEANING_RULE);
+    expect(situation).toContain(EVERY_SIDE_SPEAKS_RULE);
+    const cast = lastOf(sent, 2).message;
+    expect(cast).toContain(CHOICE_MEANING_RULE);
+    expect(cast).toContain(EVERY_SIDE_SPEAKS_RULE);
+    expect(lastOf(sent, 3).message).toContain(CHOICE_MEANING_RULE);
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("explain the strange thing the adventure opens");
+    expect(review).toContain("what happens to each side under each option");
+    expect(review).toContain("a named person other than the villain");
+  });
+
+  it("retries a cast that offers a way the map does not have", async () => {
+    const places = CAST.keyLocations as Json[];
+    const offers = (leverage: string) => ({
+      ...CAST,
+      keyLocations: places.map((p, i) => (i === 1 ? { ...p, leverage } : p)),
+    });
+    const { sent, stats } = await run(
+      fakeModel({
+        2: [
+          offers(
+            "The bone-reader can show the party a route to the exposed trench that avoids the guarded cemetery.",
+          ),
+        ],
+      }),
+    );
+    expect(stats!.repairedStages).toEqual(["cast"]);
+    expect(lastOf(sent, 2).message).toContain(
+      "offers a way round that is not on the map",
+    );
+    for (const fine of [
+      "The ferryman knows a path to Weir Mill that avoids the patrols.",
+      "Until the ice melts, the road that bypasses the gate is closed.",
+      "The ferryman avoids the guards.",
+    ]) {
+      const { stats: clean } = await run(fakeModel({ 2: [offers(fine)] }));
+      expect(clean!.repairedStages).toEqual([]);
+    }
   });
 });
