@@ -595,4 +595,44 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       }),
     ).toEqual([{ word: "clockwork-smith", source: "role" }]);
   });
+
+  it("keeps validated customConceptText cues when repeated in free-form userText while keeping unsafe concepts blocked", () => {
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        customConceptText: ["warforged"],
+        userText: [
+          "A brightly lacquered warforged paladin inspired by Bob Vance",
+        ],
+        visualCues: ["warforged", "paladin", "bob", "vance"],
+      }),
+    ).toEqual(["warforged", "paladin"]);
+
+    // Safe 2-word customConceptText ("void stalker") also survives hyphenated mention in userText
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        customConceptText: ["void stalker"],
+        userText: ["A void-stalker paladin working for Bob Vance"],
+        visualCues: ["void-stalker", "paladin", "bob", "vance"],
+      }),
+    ).toEqual(["void-stalker", "paladin"]);
+
+    // Unsafe customConceptText entries remain blocked even when repeated in userText
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        customConceptText: ["Alaric Vance", "alice@example.com"],
+        userText: ["Alaric Vance met alice@example.com"],
+        visualCues: [
+          "alaric",
+          "vance",
+          "alaric-vance",
+          "alice",
+          "example",
+          "paladin",
+        ],
+      }),
+    ).toEqual(["paladin"]);
+  });
 });

@@ -221,6 +221,28 @@ function isSafeCustomConcept(raw: string): boolean {
   return !(words.length === 2 && words.every((w) => /^[A-Z]/.test(w)));
 }
 
+function partitionCustomConcepts(values: readonly unknown[] | undefined): {
+  safeTokens: ReadonlySet<string>;
+  unsafeValues: readonly unknown[];
+} {
+  const safeTokens = new Set<string>();
+  const unsafeValues: unknown[] = [];
+  for (const raw of values ?? []) {
+    if (typeof raw !== "string" || !isSafeCustomConcept(raw)) {
+      unsafeValues.push(raw);
+      continue;
+    }
+    const compound = raw.trim().toLowerCase().replace(/\s+/g, "-");
+    safeTokens.add(compound);
+    const collapsed = compound.replace(/-/g, "");
+    if (collapsed.length >= 2) safeTokens.add(collapsed);
+    for (const token of extractWordTokens(raw)) {
+      safeTokens.add(token);
+    }
+  }
+  return { safeTokens, unsafeValues };
+}
+
 function isSafeUserToken(token: string): boolean {
   if (TITLE_STOPWORDS.has(token) || SAFE_GENERIC_CUE_TOKENS.has(token)) {
     return true;
@@ -352,14 +374,18 @@ export function sanitizePublicGeneratorCues(
     [input.title, ...(input.blockedNames ?? [])],
     SAFE_GENERIC_CUE_TOKENS,
   );
-  const unsafeCustomConcepts = (input.customConceptText ?? []).filter(
-    (raw) => typeof raw !== "string" || !isSafeCustomConcept(raw),
-  );
-  const userBlocked = new Set(
-    [...(input.userText ?? []), ...unsafeCustomConcepts]
+  const { safeTokens: safeConceptTokens, unsafeValues: unsafeCustomConcepts } =
+    partitionCustomConcepts(input.customConceptText);
+  const userBlocked = new Set([
+    ...(input.userText ?? [])
+      .flatMap(extractWordTokens)
+      .filter(
+        (token) => !isSafeUserToken(token) && !safeConceptTokens.has(token),
+      ),
+    ...unsafeCustomConcepts
       .flatMap(extractWordTokens)
       .filter((token) => !isSafeUserToken(token)),
-  );
+  ]);
   const lowercaseProse = new Set(
     (input.generatedText ?? []).flatMap(lowercaseProseTokens),
   );
