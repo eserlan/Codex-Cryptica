@@ -184,6 +184,70 @@ describe("act beats out of travelling order (#6301)", () => {
   });
 });
 
+describe("a journey with time for one delay (#6341)", () => {
+  /** The map of "The Scarecrow at Mothglass Grove": the camp is a side trip. */
+  const mothglass = (length = 4): Skeleton =>
+    gooseberry({
+      nodes: [
+        place("mill", "entry"),
+        place("wayhouse", "waypoint"),
+        place("crossing", "approach"),
+        place("camp", "waypoint"),
+        place("grove", "objective"),
+      ] as Skeleton["nodes"],
+      links: [
+        { from: "mill", to: "wayhouse", cost: 1, twoWay: true },
+        { from: "mill", to: "crossing", cost: 1.5, twoWay: true },
+        { from: "wayhouse", to: "grove", cost: 2, twoWay: true },
+        { from: "crossing", to: "grove", cost: 1, twoWay: true },
+        { from: "mill", to: "grove", cost: 3, twoWay: true },
+        { from: "mill", to: "camp", cost: 0.5, twoWay: true },
+      ],
+      clock: { unit: "stages", length } as Skeleton["clock"],
+      climax: { at: "grove", objectiveNeeds: "source" },
+    });
+  const names = new Map(
+    ["mill", "wayhouse", "crossing", "camp", "grove"].map((id) => [
+      id,
+      `Old ${id}`,
+    ]),
+  );
+  const beats = (...ids: string[]) => ({
+    escalationBeats: ids.map((id) => ({
+      trigger: `At Old ${id}, something happens.`,
+    })),
+  });
+
+  it("does not offer or accept acts that spend the whole clock", () => {
+    const s = mothglass();
+    expect(journeys(s)).toContainEqual(["mill", "camp", "crossing", "grove"]);
+    expect(journeys(s)).not.toContainEqual([
+      "mill",
+      "camp",
+      "wayhouse",
+      "grove",
+    ]);
+    expect(
+      beatJourneyProblems(beats("mill", "camp", "wayhouse", "grove"), s, names),
+    ).toEqual([
+      expect.stringContaining(
+        "takes 4 of only 4 stages and leaves no room for a delay",
+      ),
+    ]);
+    expect(
+      beatJourneyProblems(beats("mill", "camp", "crossing", "grove"), s, names),
+    ).toEqual([]);
+  });
+
+  it("uses the whole clock when no journey leaves room", () => {
+    const s = { ...mothglass(3), findAt: "wayhouse" } as Skeleton;
+    expect(journeys(s)).toEqual([["mill", "wayhouse", "grove"]]);
+    expect(
+      beatJourneyProblems(beats("mill", "wayhouse", "grove"), s, names),
+    ).toEqual([]);
+  });
+});
+
 describe("journeys with more stops than acts", () => {
   it("still asks for one beat per act", () => {
     expect(journeysLine(gooseberry(), NAMES)).toContain(

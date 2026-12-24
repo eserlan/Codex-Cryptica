@@ -136,7 +136,7 @@ export function longDelay(slack: number): number {
  * The time a route may take and still leave room for one long delay (#6271).
  * A route that uses the whole clock reaches the climax as time runs out.
  */
-function timeForRoute(s: Skeleton): number {
+export function timeForRoute(s: Skeleton): number {
   const slack = s.clock.length - (shortestRouteCost(s) ?? 0);
   return s.clock.length - (slack > 0 ? longDelay(slack) : 0);
 }
@@ -153,6 +153,28 @@ export function clockRoom(s: Skeleton): 0 | 1 | 2 {
   return routesFitIn(s, s.clock.length) ? 1 : 0;
 }
 
+/**
+ * Shorten the longest long way round by one step, while it stays slower than
+ * the quickest route. A place on a loop is reached by going back when its way
+ * on is too long, and then no link of that route is the one to shorten (#6341).
+ */
+function shortenLongWay(
+  s: Skeleton,
+  walked: Skeleton,
+  direct: number,
+  step: number,
+): Skeleton | undefined {
+  const own = s.links
+    .filter(
+      (l, i) =>
+        l.long &&
+        l.cost! - step >= step &&
+        costThrough(walked, walked.links[i]!) - direct - step >= step,
+    )
+    .sort((a, b) => b.cost! - a.cost!)[0];
+  return own && withCost(s, own, own.cost! - step);
+}
+
 /** Shorten one link of a route that takes longer than `time`, without making a new quickest route. */
 function shortenOverrun(
   s: Skeleton,
@@ -161,9 +183,11 @@ function shortenOverrun(
   time: number,
 ): Skeleton | undefined {
   const walked = asTravelled(s);
+  let late = false;
   for (const route of routesToFit(walked)) {
     const over = route.cost - time;
     if (over <= 0) continue;
+    late = true;
     const longest = [...route.links].sort((a, b) => b.cost! - a.cost!);
     for (const link of longest) {
       const spare = costThrough(walked, link) - direct - (link.long ? step : 0);
@@ -180,7 +204,7 @@ function shortenOverrun(
       }
     }
   }
-  return undefined;
+  return late ? shortenLongWay(s, walked, direct, step) : undefined;
 }
 
 /**

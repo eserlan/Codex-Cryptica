@@ -137,6 +137,14 @@ export const MYSTERY_ANSWERED_RULE =
 export const CHOICE_MEANING_RULE =
   'If the ending is a choice between sides, say in plain words what happens to each side under each option: who lives, who is lost, who pays. Never leave it at words such as "released", "sealed" or "spared" without saying whether that is good or bad for them, and use each such word the same way every time';
 
+/** No option in the final choice is a hidden defeat (#6341). */
+export const EVERY_OPTION_WORKS_RULE =
+  "In the final choice, every option can still achieve the primary objective, each at its own cost. If saving one thing is what makes success possible, giving it up is not an option but a defeat, so choose a different cost for it";
+
+/** What the party must do on the way is the same everywhere it is told (#6341). */
+export const KEY_STEP_RULE =
+  "Something the party must make, get or do on the way happens at one place, the same in every section, and what it takes is found at that place or carried there by someone named. If the objective says the party can manage without it, the outcomes say what success looks like without it";
+
 /** Every group that must agree has someone the party can talk to (#6336). */
 export const EVERY_SIDE_SPEAKS_RULE =
   "If groups must agree, each has one named person who can give its answer and whom the party can persuade. The villain is never a group's only voice";
@@ -187,6 +195,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${MYSTERY_ANSWERED_RULE}.
    - ${CHOICE_MEANING_RULE}.
    - ${EVERY_SIDE_SPEAKS_RULE}.
+   - ${EVERY_OPTION_WORKS_RULE}.
+   - ${KEY_STEP_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.
    - ${TURNCOAT_PRICE_RULE}.
