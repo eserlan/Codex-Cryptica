@@ -107,7 +107,9 @@ export const ROUTE_GZIP_BUDGETS_KB = {
   "/(marketing)/generators/[slug=generator_slug]": 1600,
   "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
   "/(marketing)/tools/session-prep-builder": 620,
-  "/(marketing)/tools/idea-developer": 605,
+  // Targeted user-text PII/name scrubbing in @codex/adventure-artwork-engine
+  // brings the CI measured route to 605.36 KiB gzip (#6347).
+  "/(marketing)/tools/idea-developer": 615,
 };
 
 const MANIFEST_PATH = ".svelte-kit/output/client/.vite/manifest.json";
