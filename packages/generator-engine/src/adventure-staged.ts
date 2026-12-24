@@ -70,6 +70,7 @@ import {
   actPlaceProblems,
   actPlacesLine,
   castActsLine,
+  midpointFact,
   withActPlaces,
 } from "./adventure/adventure-act-places";
 import {
@@ -690,7 +691,12 @@ async function runStaged(
   const routes = routesLine(skeleton, names);
   const clock = clockLine(skeleton, names, asString(contract.midpointTurn));
   const facts = plan
-    ? storyFactsBlock(plan, names, namesBySlot(castData.npcs))
+    ? storyFactsBlock(
+        plan,
+        names,
+        namesBySlot(castData.npcs),
+        midpointFact(skeleton, names, scaleProfile.escalationBeats.target),
+      )
     : "";
 
   const established = establishedNames(situation.data, castData, options);

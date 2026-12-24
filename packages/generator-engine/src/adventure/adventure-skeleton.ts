@@ -120,6 +120,8 @@ export const SkeletonSchema = z.object({
   }),
   /** The place before the climax where the party finds who or what the objective asks for. */
   findAt: z.string().min(1).optional(),
+  /** The place between the opening and the climax where the midpoint turn happens (#6351). */
+  midpointAt: z.string().min(1).optional(),
 });
 
 export type Skeleton = z.infer<typeof SkeletonSchema>;

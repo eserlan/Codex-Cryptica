@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   journeys,
+  midpointAct,
+  midpointPlaces,
   planActPlaces,
   turnRouteProblems,
 } from "./adventure-journey";
@@ -202,6 +204,64 @@ describe("the place of each act (#6343)", () => {
         expect(places).toHaveLength(acts);
         expect(places[0]).toBe(entryNode(s)!.id);
         expect(places.indexOf(s.climax.at)).toBe(acts - 1);
+      }
+    }
+  });
+});
+
+describe("the place of the midpoint turn (#6351)", () => {
+  const clue = (at: string, supports = "k") => ({
+    id: `c-${at}`,
+    at,
+    supports,
+    foreshadowsMidpoint: true,
+  });
+
+  it("can be any place on the way, never the opening or the climax", () => {
+    expect(midpointPlaces(gooseberry(), 3).sort()).toEqual(["dye", "green"]);
+  });
+
+  it("comes after the clues that lead to it", () => {
+    expect(midpointPlaces(gooseberry({ clues: [clue("dye")] }), 3)).toEqual([
+      "dye",
+    ]);
+  });
+
+  it("falls back to every place on the way when no place follows the clues", () => {
+    const s = gooseberry({ clues: [clue("tower")] });
+    expect(midpointPlaces(s, 3).sort()).toEqual(["dye", "green"]);
+  });
+
+  it("takes the acts through the chosen place", () => {
+    const s = gooseberry({ midpointAt: "dye" });
+    expect(planActPlaces(s, 3)).toEqual(["market", "dye", "tower"]);
+    expect(midpointAct(s, 3)).toEqual({ act: 2, at: "dye" });
+  });
+
+  it("claims no act when the place is not on any journey", () => {
+    const s = gooseberry({ midpointAt: "nowhere" });
+    expect(planActPlaces(s, 3)).toEqual(["market", "green", "tower"]);
+    expect(midpointAct(s, 3)).toBeUndefined();
+    expect(midpointAct(gooseberry(), 3)).toBeUndefined();
+    expect(midpointPlaces(gooseberry({ links: [] }), 3)).toEqual([]);
+  });
+
+  it("exists on every map the generator builds, and is a middle act there", () => {
+    for (const [scale, acts] of [
+      ["one-shot", 3],
+      ["short-arc", 3],
+      ["campaign-arc", 4],
+    ] as const) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const s = buildRandomSkeleton(scale, seeded(seed * 7919));
+        const hosts = midpointPlaces(s, acts);
+        expect(hosts.length).toBeGreaterThan(0);
+        for (const midpointAt of hosts) {
+          const turn = midpointAct({ ...s, midpointAt }, acts)!;
+          expect(turn.at).toBe(midpointAt);
+          expect(turn.act).toBeGreaterThan(1);
+          expect(turn.act).toBeLessThan(acts);
+        }
       }
     }
   });
