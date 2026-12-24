@@ -33,7 +33,7 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       visualCues: ["table-card", "secret", "scarred", "guard-12", "korvath"],
       title: "Alaric Vance",
       blockedNames: ["Vance"],
-      userText: ["Secret underground contact"],
+      userText: ["Secret underground contact"], // line-initial "Secret" stays blocked when absent lowercase
       generatedText: [
         "Guard at the gate. Later Korvath arrived from Portcrest.",
       ],
@@ -378,6 +378,7 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       }),
     ).toEqual(["tower", "market", "a-frame", "crater"]);
 
+    // Lowercase userText words without PII/proper-name signals are not blanket-blocked
     expect(
       sanitizePublicGeneratorCues({
         type: "location",
@@ -393,7 +394,14 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
           "crater",
         ],
       }),
-    ).toEqual(["floating-tower", "market", "a-frame", "crater"]);
+    ).toEqual([
+      "floating-tower",
+      "market",
+      "secret-tower",
+      "korvath",
+      "a-frame",
+      "crater",
+    ]);
 
     expect(
       sanitizePublicGeneratorCues({
@@ -401,7 +409,16 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
         userText: ["a tower in the market beside secret korvath"],
         visualCues: ["tower", "market", "secret", "korvath"],
       }),
-    ).toEqual(["tower", "market"]);
+    ).toEqual(["tower", "market", "secret", "korvath"]);
+
+    // Capitalised proper names and PII in userText stay blocked
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        userText: ["A tower beside Korvath and alice@example.com"],
+        visualCues: ["tower", "korvath", "alice", "example", "crater"],
+      }),
+    ).toEqual(["tower", "crater"]);
 
     expect(
       extractRoleCandidateEntries({
@@ -506,7 +523,14 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
           "casse",
         ],
       }),
-    ).toEqual(["paladin", "warforged", "clockwork", "thri-kreen"]);
+    ).toEqual([
+      "paladin",
+      "warforged",
+      "clockwork",
+      "thri-kreen",
+      "secret",
+      "inspired",
+    ]);
 
     // Auto-capitalised single-word customConceptText ("Warforged") is rescued only by lowercase prose evidence
     expect(
@@ -634,5 +658,147 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
         ],
       }),
     ).toEqual(["paladin"]);
+  });
+
+  it("handles Bram Kramp prompt with targeted PII and proper-name scrubbing", () => {
+    const bramPrompt =
+      'Bram "The Switch" Kramp (The Solstice Bounty Hunter)\nA towering, horned tiefling ranger who wears heavy rusted chains and carries a massive wicker pack. He only takes contracts on the truly wicked—corrupt tax collectors, cruel landlords, and oathbreakers—and prefers to stuff his targets alive into his enchanted sack rather than kill them.';
+
+    // With lowercase "bounty hunter" in prose: bounty-hunter, tiefling-ranger, rusted-chains, wicker-pack survive
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: 'Bram "The Switch" Kramp',
+        userText: [bramPrompt],
+        generatedText: [
+          'Bram "The Switch" Kramp is a bounty hunter, a towering horned tiefling ranger in rusted chains with a wicker pack.',
+        ],
+        visualCues: [
+          "bounty-hunter",
+          "tiefling-ranger",
+          "solstice-bounty-hunter",
+          "rusted-chains",
+          "wicker-pack",
+          "oathbreaker",
+          "bram",
+          "kramp",
+          "bram-kramp",
+          "switch",
+          "solstice",
+        ],
+      }),
+    ).toEqual([
+      "bounty-hunter",
+      "tiefling-ranger",
+      "rusted-chains",
+      "wicker-pack",
+      "oathbreaker",
+    ]);
+
+    // Without lowercase "bounty"/"hunter" in prose: strict capitalisation keeps bounty-hunter blocked
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: 'Bram "The Switch" Kramp',
+        userText: [bramPrompt],
+        generatedText: [
+          'Bram "The Switch" Kramp is a towering horned tiefling ranger in rusted chains.',
+        ],
+        visualCues: [
+          "bounty-hunter",
+          "tiefling-bounty-hunter",
+          "tiefling-ranger",
+          "rusted-chains",
+          "wicker-pack",
+        ],
+      }),
+    ).toEqual(["tiefling-ranger", "rusted-chains", "wicker-pack"]);
+
+    // When title itself echoes "(The Solstice Bounty Hunter)": nameBlocklist blocks bounty-hunter
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: 'Bram "The Switch" Kramp (The Solstice Bounty Hunter)',
+        userText: [bramPrompt],
+        generatedText: ["A bounty hunter in rusted chains."],
+        visualCues: [
+          "bounty-hunter",
+          "solstice-bounty-hunter",
+          "tiefling-ranger",
+          "rusted-chains",
+        ],
+      }),
+    ).toEqual(["tiefling-ranger", "rusted-chains"]);
+  });
+
+  it("blocks line-initial names, parenthetical names, emails, URLs, domains, handles, and digit tokens while allowing Title-Cased generic headings and sentence typos", () => {
+    // Line-initial Bram / Bob Vance / parenthetical (The Bob Vance) blocked even when absent from title
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: "Stranger",
+        userText: ["Bram\nBob Vance\nA guard (The Bob Vance)"],
+        visualCues: ["bram", "bob", "vance", "bob-vance", "guard"],
+      }),
+    ).toEqual(["guard"]);
+
+    // Title-Cased generic heading does not form a blocking phrase
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        userText: ["Tiefling Ranger"],
+        visualCues: ["tiefling-ranger"],
+      }),
+    ).toEqual(["tiefling-ranger"]);
+
+    // Emails, URLs, bare domains, @handles, and digit tokens stay blocked even if echoed lowercase or in SAFE_GENERIC_CUE_TOKENS
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        userText: [
+          "Contact alice@example.com, o'brien@example.com, https://evil.test/secret, www.secret.org, foo.io, @bobby_v, level-5, guard-12, alice123, 555-0199",
+        ],
+        generatedText: [
+          "alice o'brien obrien example evil secret foo bobby bobbyv level guard",
+        ],
+        visualCues: [
+          "alice",
+          "o-brien",
+          "obrien",
+          "brien",
+          "example",
+          "com",
+          "https",
+          "evil",
+          "test",
+          "secret",
+          "org",
+          "foo",
+          "io",
+          "bobby",
+          "bobbyv",
+          "level",
+          "level-5",
+          "guard",
+          "guard-12",
+          "scarred",
+        ],
+      }),
+    ).toEqual(["scarred"]);
+
+    // Missing-space typo like oathbreaker.He does not trigger bare-domain blocking
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        userText: ["An oathbreaker.He wears rusted chains."],
+        visualCues: ["oathbreaker", "rusted-chains"],
+      }),
+    ).toEqual(["oathbreaker", "rusted-chains"]);
+
+    // capitalisedNameTokens exported behaviour remains unchanged
+    expect(capitalisedNameTokens("Brave Knight met Alaric at dawn.")).toEqual([
+      "knight",
+      "alaric",
+    ]);
   });
 });

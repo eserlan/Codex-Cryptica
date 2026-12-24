@@ -186,12 +186,21 @@ it("projects curated fields, model visualCues, and demographicCues while scrubbi
     "human",
     "silver-haired",
     "scarred",
+    "burn-scar",
+    "secret",
   ]);
   expect(batch.subjects[0]?.display?.subject.cues).toEqual(
-    expect.arrayContaining(["noble", "human", "silver-haired", "scarred"]),
+    expect.arrayContaining([
+      "noble",
+      "human",
+      "silver-haired",
+      "scarred",
+      "burn-scar",
+      "secret",
+    ]),
   );
   const telemetry = batch.subjects.map(({ display: _d, ...rest }) => rest);
-  expect(JSON.stringify(telemetry)).not.toMatch(/vess|burn-scar|secret/i);
+  expect(JSON.stringify(telemetry)).not.toMatch(/vess/i);
 });
 
 it("rejects custom Own option NPC fields and omits non-human ancestries on human-only themes", () => {
@@ -215,10 +224,10 @@ it("rejects custom Own option NPC fields and omits non-human ancestries on human
       visualCues: ["hooded", "whistleblower", "mara"],
     }),
   )!;
-  expect(batch.subjects[0]?.cues).toEqual(["hooded"]);
+  expect(batch.subjects[0]?.cues).toEqual(["hooded", "whistleblower"]);
   expect(batch.subjects[0]?.demographicCues).toEqual(["aged"]);
   const telemetry = batch.subjects.map(({ display: _d, ...rest }) => rest);
-  expect(JSON.stringify(telemetry)).not.toMatch(/whistleblower|elf|mara/i);
+  expect(JSON.stringify(telemetry)).not.toMatch(/elf|mara/i);
 });
 
 it("strips leaked character names in one-shot and business outputs", () => {
@@ -583,15 +592,19 @@ it("routes categorized NPC visualCueGroups cleanly so Nomad survives userText/pr
   const subject = batch.subjects[0]!;
   expect(subject.cues).toEqual(["nomad"]);
   expect(subject.demographicCues).toEqual(["male", "adult"]);
-  // "grease" was in campaignContext (userText) so it is scrubbed from featureCues
-  expect(subject.featureCues).toEqual(["oil-stained", "scarred"]);
+  // Clean lowercase "grease" from campaignContext survives in featureCues
+  expect(subject.featureCues).toEqual(["oil-stained", "scarred", "grease"]);
   expect(subject.settingCues).toEqual(["culvert", "alley"]);
   expect(subject.moodCues).toEqual(["tense"]);
   expect(subject.timeCues).toEqual(["night"]);
 
   const displaySubject = subject.display!.subject;
   expect(displaySubject.cues).toEqual(["nomad"]);
-  expect(displaySubject.featureCues).toEqual(["oil-stained", "scarred"]);
+  expect(displaySubject.featureCues).toEqual([
+    "oil-stained",
+    "scarred",
+    "grease",
+  ]);
   expect(displaySubject.settingCues).toEqual(["culvert", "alley"]);
 
   const projected = projectPersonVisualCues({
@@ -605,7 +618,7 @@ it("routes categorized NPC visualCueGroups cleanly so Nomad survives userText/pr
   });
   expect(projected.primaryCues).toEqual(["nomad"]);
   expect(projected.demographicCues).toEqual(["male", "adult"]);
-  expect(projected.featureCues).toEqual(["oil-stained", "scarred"]);
+  expect(projected.featureCues).toEqual(["oil-stained", "scarred", "grease"]);
   expect(projected.settingCues).toEqual(["culvert", "alley"]);
   expect(projected.moodCues).toEqual(["tense"]);
   expect(projected.timeCues).toEqual(["night"]);
@@ -720,11 +733,11 @@ it("round-trips categorized bbeg-generator visualCues through parseVillainRespon
   expect(subject.type).toBe("npc");
   expect(subject.cues).toEqual(["crime-lord"]);
   expect(subject.demographicCues).toEqual(["male", "aged"]);
-  expect(subject.featureCues).toEqual(["scarred", "velvet-coat"]);
+  expect(subject.featureCues).toEqual(["scarred", "velvet-coat", "silk"]);
   expect(subject.settingCues).toEqual(["harbour"]);
   expect(subject.moodCues).toEqual(["sinister"]);
   expect(subject.timeCues).toEqual(["fog"]);
-  expect(JSON.stringify(subject)).not.toMatch(/corvin|locke|silk|tunnels/i);
+  expect(JSON.stringify(subject)).not.toMatch(/corvin|locke|tunnels/i);
 });
 
 it("keeps generic place cues on business and one-shot sibling generators while scrubbing proper names", () => {
@@ -845,15 +858,14 @@ it("preserves Captain Casse open cues and maps female-presenting without duplica
     "warforged",
     "clockwork-driven",
     "honor-bound",
+    "oathbreaker",
   ]);
   expect(subject.cues).not.toContain("female");
   expect(subject.cues).not.toContain("female-presenting");
   expect(subject.featureCues).toEqual(["shield-bearing"]);
 
   const { display: _d, ...telemetry } = subject;
-  expect(JSON.stringify(telemetry).toLowerCase()).not.toMatch(
-    /casse|oathbreaker/,
-  );
+  expect(JSON.stringify(telemetry).toLowerCase()).not.toMatch(/casse|secret/);
 });
 
 it("preserves multi-word structured roles and venue types on business and one-shot NPCs while scrubbing names", () => {
@@ -966,20 +978,13 @@ it("passes guarded custom ancestry warforged and SAFE_GENERIC_CUE_TOKENS paladin
     output,
   )!;
   const subject = batch.subjects[0]!;
-  expect(subject.cues).toEqual(["paladin", "warforged"]);
+  expect(subject.cues).toEqual(["paladin", "warforged", "secret", "inspired"]);
   expect(subject.demographicCues).toEqual(["female"]);
   expect(subject.featureCues).toEqual(["shield-bearing"]);
 
   const { display: _d, ...telemetry } = subject;
   const serialized = JSON.stringify(telemetry).toLowerCase();
-  for (const forbidden of [
-    "bob",
-    "vance",
-    "secret",
-    "casse",
-    "inspired",
-    '"my"',
-  ]) {
+  for (const forbidden of ["bob", "vance", "casse", '"my"', "secret-npc"]) {
     expect(serialized).not.toContain(forbidden);
   }
   expect(subject.cues).not.toContain("npc");
@@ -994,4 +999,63 @@ it("passes guarded custom ancestry warforged and SAFE_GENERIC_CUE_TOKENS paladin
   expect(JSON.stringify(identityProjection).toLowerCase()).not.toContain(
     "warforged",
   );
+});
+
+it("captures Bram Kramp bounty-hunter and tiefling-ranger cues while scrubbing proper names and keeping capturePublicNpcIdentity strict", () => {
+  const bramForms = {
+    ...forms,
+    npc: {
+      theme: "Classic Fantasy",
+      role: "Random",
+      ancestry: "Random",
+      campaignContext:
+        'Bram "The Switch" Kramp (The Solstice Bounty Hunter)\nA towering, horned tiefling ranger who wears heavy rusted chains and carries a massive wicker pack. He only takes contracts on the truly wicked—corrupt tax collectors, cruel landlords, and oathbreakers—and prefers to stuff his targets alive into his enchanted sack rather than kill them.',
+    },
+  } as never;
+
+  const bramOutput = {
+    title: 'Bram "The Switch" Kramp',
+    summary: "A towering horned tiefling ranger and bounty hunter.",
+    content:
+      'Bram "The Switch" Kramp is a bounty hunter who tracks oathbreakers as a tiefling ranger.',
+    lore: "Wears rusted chains and a wicker pack.",
+    labels: ["bounty-hunter", "male"],
+    npcIdentity: { specificRole: "bounty hunter" },
+    visualCueGroups: {
+      primary: [
+        "bounty-hunter",
+        "tiefling-ranger",
+        "bram",
+        "kramp",
+        "bram-kramp",
+        "switch",
+        "solstice",
+      ],
+      demographics: ["male"],
+      features: ["rusted-chains", "wicker-pack"],
+      setting: [],
+      mood: [],
+      time: [],
+    },
+  } as unknown as GeneratorOutput;
+
+  const batch = captureGenerator("npc", bramForms, "Classic Fantasy")!(
+    bramOutput,
+  )!;
+  const subject = batch.subjects[0]!;
+  expect(subject.cues).toEqual(["bounty-hunter", "tiefling-ranger"]);
+  expect(subject.demographicCues).toEqual(["male"]);
+  expect(subject.featureCues).toEqual(["rusted-chains", "wicker-pack"]);
+
+  const { display: _d, ...telemetry } = subject;
+  expect(JSON.stringify(telemetry).toLowerCase()).not.toMatch(
+    /bram|kramp|switch|solstice/,
+  );
+
+  const identityProjection = capturePublicNpcIdentity(
+    "npc",
+    bramForms,
+    "Classic Fantasy",
+  )!(bramOutput as never)!;
+  expect(identityProjection.extracted[0]?.roleCandidates).toEqual([]);
 });
