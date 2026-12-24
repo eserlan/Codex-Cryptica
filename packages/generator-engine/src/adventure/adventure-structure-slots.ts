@@ -56,7 +56,7 @@ export function namesBySlot(list: unknown): Map<string, string> {
 /** The map with every road walkable both ways, as the routes line prints it. */
 const asWalked = (s: Skeleton): Skeleton => ({ ...s, links: travelLinks(s) });
 
-const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
+export const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
 
 /** The name the cast gave the place where a clue is found. */
 function holderName(names: SlotNames, id: string): string {
