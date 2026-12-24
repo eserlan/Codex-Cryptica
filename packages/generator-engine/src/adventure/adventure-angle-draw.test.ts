@@ -48,6 +48,18 @@ describe("slots", () => {
   });
 });
 
+it.each(genres)("%s slots fit the a or an before them", (_g, { angles }) => {
+  const wrong = angles.flatMap((angle) =>
+    [...angle.matchAll(/\b(an?) \{([^{}]+)\}/gi)].flatMap(([, article, all]) =>
+      all!.split("|").filter((word) => {
+        const vowel = /^[aeiou]/i.test(word) && !/^(?:uni|one|use)/i.test(word);
+        return vowel !== (article!.toLowerCase() === "an");
+      }),
+    ),
+  );
+  expect(wrong).toEqual([]);
+});
+
 describe("no repeats", () => {
   it.each(genres)("%s uses every idea before one returns", (genre, tables) => {
     const used: string[] = [];
