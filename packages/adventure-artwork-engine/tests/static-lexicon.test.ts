@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { seedArtwork } from "../src/catalogue/seed";
+import { CREATURE_ALIASES } from "../src/creature-lexicon";
 import {
   isArtworkCue,
   isKnownArtworkCue,
+  isNpcDemographicCue,
   isNpcPersonCue,
   isTimeCue,
   lookupArtworkAlias,
@@ -299,5 +301,29 @@ describe("static-lexicon & open kebab-case cues (#5977)", () => {
         primaryCues: ["elf", "necromancer"],
       }),
     ).toBeNull();
+  });
+
+  it("aliases *-presenting gender forms to canonical demographic cues while preserving armored -> armoured", () => {
+    const presentationAliases: Array<[string, string]> = [
+      ["female-presenting", "female"],
+      ["female presenting", "female"],
+      ["male-presenting", "male"],
+      ["male presenting", "male"],
+      ["feminine-presenting", "female"],
+      ["masculine-presenting", "male"],
+      ["non-binary-presenting", "androgynous"],
+      ["non-binary presenting", "androgynous"],
+    ];
+
+    for (const [raw, expected] of presentationAliases) {
+      expect(lookupArtworkAlias(raw)).toBe(expected);
+      expect(normalizeArtworkCue(raw)).toBe(expected);
+      expect(isNpcDemographicCue(expected)).toBe(true);
+    }
+
+    expect(CREATURE_ALIASES.get("armored")).toBe("armoured");
+    expect(CREATURE_ALIASES.get("armoured")).toBeUndefined();
+    expect(normalizeArtworkCue("table-card")).toBeUndefined();
+    expect(normalizeArtworkCue("npc-generator")).toBeUndefined();
   });
 });

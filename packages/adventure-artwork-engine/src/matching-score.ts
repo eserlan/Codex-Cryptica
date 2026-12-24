@@ -1,6 +1,7 @@
 import type { ArtworkAsset } from "./catalogue";
 import { isNpcAncestryCue, isNpcGenericRoleCue } from "./cues";
 import type { CueEvidence } from "./matching";
+import { isSpecificRole } from "./matching-compatibility";
 import { KNOWN_ROLE_CUES } from "./static-lexicon";
 
 /** Weight of one matched NPC visual feature. Below a demographic (12), so a
@@ -18,7 +19,8 @@ function isNpcIdentityCue(cue: string): boolean {
   return (
     isNpcAncestryCue(cue) ||
     isNpcGenericRoleCue(cue) ||
-    KNOWN_ROLE_CUES.has(cue)
+    KNOWN_ROLE_CUES.has(cue) ||
+    isSpecificRole(cue)
   );
 }
 

@@ -398,4 +398,67 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       { word: "s-guard", source: "role" },
     ]);
   });
+
+  it("preserves open descriptors with lowercase prose evidence while keeping exclusively capitalised prose names, title, blockedNames, userText, digits, and long cues blocked", () => {
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: "Captain Casse",
+        blockedNames: ["Casse"],
+        userText: ["secret oath"],
+        generatedText: [
+          "Captain Casse is a Warforged Paladin. Though warforged and clockwork-driven, Casse remains honor-bound beside Alaric.",
+        ],
+        visualCues: [
+          "paladin",
+          "warforged",
+          "clockwork-driven",
+          "honor-bound",
+          "female-presenting",
+          "casse",
+          "alaric",
+          "tier-3",
+          "table-card",
+          "a".repeat(65),
+          "bad_token!",
+        ],
+      }),
+    ).toEqual([
+      "paladin",
+      "warforged",
+      "clockwork-driven",
+      "honor-bound",
+      "female",
+    ]);
+
+    // Gooseberry Moon mixed-case prose descriptors survive while prose-only proper names stay blocked
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        title: "The Dragon Beneath the Gooseberry Moon",
+        blockedNames: ["Orroth's Tower", "Hushwing"],
+        generatedText: [
+          "A floating spire and crystal arch anchor Floating Tower and Crystal Bridge, while Pell and Hushwing watch.",
+        ],
+        visualCues: [
+          "floating-tower",
+          "crystal-bridge",
+          "ruined-tower",
+          "crater",
+          "orroth-tower",
+          "pell-tower",
+          "hushwing-gate",
+        ],
+      }),
+    ).toEqual(["floating-tower", "crystal-bridge", "ruined-tower", "crater"]);
+
+    // Exclusively capitalised unknown prose words stay blocked as potential unnamed NPCs
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        generatedText: ["Later Warforged spoke with Alaric."],
+        visualCues: ["warforged", "alaric", "paladin"],
+      }),
+    ).toEqual(["paladin"]);
+  });
 });
