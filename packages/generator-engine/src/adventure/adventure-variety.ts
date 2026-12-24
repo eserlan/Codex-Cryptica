@@ -5,6 +5,7 @@
  * to Stage 2 where locations and NPCs are named.
  */
 
+import { pickAngle, wordAngle } from "./adventure-angle-draw";
 import { forAdventureGenreTables } from "../public-adventure-constants";
 import { rulesOutDeadline, statesDeadline } from "../campaign-context";
 import { pickFrom, pickRandomItems, type Rng } from "../random-utils";
@@ -30,6 +31,8 @@ const THREAT_CAUSE_GUIDANCE: Record<ThreatCause, string> = {
 export interface AdventureVariety {
   /** The story angle; absent when the user's own situation is the story. */
   angle?: string;
+  /** The angle's idea, for a caller's history; see `usedAngles`. */
+  angleKey?: string;
   /** What the tone does to the plot; absent for a tone we cannot place. */
   tone?: ToneEffect;
   /** What a clock would count; absent when the situation states a deadline or rules one out. */
@@ -42,17 +45,30 @@ export interface AdventureVariety {
 
 /** Draw what sets this adventure apart. A given situation needs no angle. */
 export function drawAdventureVariety(
-  { genre, tone, seed = "" }: { genre: string; tone: string; seed?: string },
+  {
+    genre,
+    tone,
+    seed = "",
+    usedAngles = [],
+  }: {
+    genre: string;
+    tone: string;
+    seed?: string;
+    /** Keys of the ideas used before, most recent first. */
+    usedAngles?: readonly string[];
+  },
   rng: Rng,
 ): AdventureVariety {
   const tables = forAdventureGenreTables(genre);
-  const angle = pickFrom(tables.angles, rng);
+  const idea = pickAngle(tables.angles, usedAngles, rng);
   const clock = pickFrom(clocksFor(tables), rng);
   const effect = toneEffect(tone);
   const initials = pickRandomItems(NAME_INITIALS, NAME_INITIAL_COUNT, rng);
   const threatCause = pickFrom(["direct", "hidden"] as const, rng);
+  // Worded last, so slots do not shift the other draws.
+  const angle = wordAngle(idea, rng);
   return {
-    ...(seed.trim() ? {} : { angle }),
+    ...(seed.trim() ? {} : { angle: angle.text, angleKey: angle.key }),
     ...(statesDeadline(seed) || rulesOutDeadline(seed) ? {} : { clock }),
     ...(effect ? { tone: effect } : {}),
     initials,

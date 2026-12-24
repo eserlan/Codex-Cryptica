@@ -1,5 +1,6 @@
 import type { ConceptSeed } from "generator-engine/concept-seed";
 import {
+  browserStorage,
   browserSessionStorage,
   type StorageLike,
 } from "#lib/utils/runtime-deps.js";
@@ -214,3 +215,44 @@ export class GenerationNameHistoryStore {
 }
 
 export const generationNameHistoryStore = new GenerationNameHistoryStore();
+
+const ANGLE_STORAGE_KEY = "GENERATION_ANGLE_HISTORY";
+/** More than every genre's ideas together, so none is forgotten early. */
+const MAX_ANGLES_PER_GENERATOR = 400;
+
+/**
+ * The story ideas a generator has used on this device, most recent first, so
+ * each is used once before any returns. Kept between visits, unlike the
+ * session histories above, because people rarely generate many in one sitting.
+ */
+export class GenerationAngleHistoryStore {
+  private storage: StorageLike;
+
+  constructor(storage: StorageLike = browserStorage) {
+    this.storage = storage;
+  }
+
+  private loadAll(): Record<string, string[]> {
+    return readHistory(this.storage, ANGLE_STORAGE_KEY, isString);
+  }
+
+  recent(generatorId: string): string[] {
+    return this.loadAll()[generatorId] ?? [];
+  }
+
+  record(generatorId: string, key: string | undefined): void {
+    if (!key) return;
+    const all = this.loadAll();
+    all[generatorId] = [
+      key,
+      ...(all[generatorId] ?? []).filter((past) => past !== key),
+    ].slice(0, MAX_ANGLES_PER_GENERATOR);
+    try {
+      this.storage.setItem(ANGLE_STORAGE_KEY, JSON.stringify(all));
+    } catch {
+      // Best-effort: storage may be unavailable (private mode, quota).
+    }
+  }
+}
+
+export const generationAngleHistoryStore = new GenerationAngleHistoryStore();

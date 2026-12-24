@@ -119,6 +119,8 @@ export interface AdventureGeneratorOptions {
   campaignContext?: string;
   /** Names already used elsewhere in this session. */
   avoidNames?: string[];
+  /** Keys of the story ideas used before (`variety.angleKey`), most recent first. */
+  usedAngles?: string[];
   /** Full upfront prep vs Act I detailed + Acts II-IV Horizon sketches. */
   prepMode?: AdventurePrepMode;
 }
@@ -581,7 +583,12 @@ ${formatAdventureSeeds(
   const villainDrivers = drawVillainDrivers(rng);
   const driversLine = villainDriversLine(villainDrivers);
   const variety = drawAdventureVariety(
-    { genre: adventure.genre, tone: adventure.tone, seed: options.seed },
+    {
+      genre: adventure.genre,
+      tone: adventure.tone,
+      seed: options.seed,
+      usedAngles: options.usedAngles,
+    },
     rng,
   );
   const userMessage = `${briefing}${horizonDirective}
