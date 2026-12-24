@@ -95,6 +95,7 @@ describe("GET /api/admin/config", () => {
     expect(parsed.settings.map((s) => s.name)).toEqual([
       "adventureArtwork",
       "artworkDemandTelemetry",
+      "artworkCueInspector",
       "npcAncestryConflicts",
       "artworkImageModel",
       "feedbackHourlyLimit",
@@ -151,6 +152,50 @@ describe("PUT /api/admin/config/{env}/{kind}/{name}", () => {
         target: { kind: "config", id: "staging/npcAncestryConflicts" },
         change: { from: "false", to: "true" },
       },
+    ]);
+  });
+
+  it("toggles artworkCueInspector in staging without affecting prod and resets to default", async () => {
+    const env = makeEnv();
+    const enable = await call(
+      env,
+      "PUT",
+      "/staging/flags/artworkCueInspector",
+      edit(true),
+    );
+    expect(enable.status).toBe(200);
+    expect(
+      RuntimeConfigUpdateResponseSchema.parse(enable.body).overrides,
+    ).toEqual({
+      artworkCueInspector: true,
+    });
+
+    const readFlag = async (envName: "staging" | "prod") => {
+      const response = await handleFeatureFlagsRequest(
+        new Request(`https://example.test/api/flags?env=${envName}`),
+        env as unknown as Env,
+      );
+      return ((await response.json()) as any).flags.artworkCueInspector;
+    };
+
+    expect(await readFlag("staging")).toBe(true);
+    expect(await readFlag("prod")).toBe(false);
+
+    const reset = await call(
+      env,
+      "PUT",
+      "/staging/flags/artworkCueInspector",
+      edit(null, {
+        overrides: enable.body.overrides,
+        updatedAt: enable.body.updatedAt,
+      }),
+    );
+    expect(reset.status).toBe(200);
+    expect(reset.body.overrides).toEqual({});
+    expect(await readFlag("staging")).toBe(false);
+    expect(audits(env).map((entry) => entry.change)).toEqual([
+      { from: "false", to: "true" },
+      { from: "true", to: "false" },
     ]);
   });
 

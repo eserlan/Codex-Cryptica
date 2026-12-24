@@ -229,4 +229,37 @@ describe("feature flags worker endpoint (/api/flags)", () => {
       DEFAULT_FEATURE_FLAGS,
     );
   });
+
+  it("defaults artworkCueInspector to false and reads staging KV override", async () => {
+    expect(DEFAULT_FEATURE_FLAGS.artworkCueInspector).toBe(false);
+
+    const get = vi.fn(async (key: string) =>
+      key === "flags:staging"
+        ? JSON.stringify({ artworkCueInspector: true })
+        : null,
+    );
+    const stagingResp = await handleFeatureFlagsRequest(
+      new Request("https://oracle-proxy.test/api/flags?env=staging", {
+        method: "GET",
+        headers: { Origin: "https://staging.codexcryptica.com" },
+      }),
+      makeEnv({ FEATURE_FLAGS: { get } }),
+    );
+    expect(stagingResp.status).toBe(200);
+    expect(await stagingResp.json()).toEqual({
+      env: "staging",
+      flags: { ...DEFAULT_FEATURE_FLAGS, artworkCueInspector: true },
+      source: "kv",
+    });
+
+    expect(
+      await readFeatureFlags(makeEnv({ FEATURE_FLAGS: { get } }), "staging"),
+    ).toEqual({
+      ...DEFAULT_FEATURE_FLAGS,
+      artworkCueInspector: true,
+    });
+    expect(
+      await readFeatureFlags(makeEnv({ FEATURE_FLAGS: { get } }), "prod"),
+    ).toEqual(DEFAULT_FEATURE_FLAGS);
+  });
 });

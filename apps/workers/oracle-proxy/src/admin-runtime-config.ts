@@ -48,6 +48,8 @@ const FLAG_DESCRIPTIONS: Record<FeatureFlagName, string> = {
   adventureArtwork: "Shows matched artwork while playing an adventure.",
   artworkDemandTelemetry:
     "Counts which artwork adventures looked for, without names or story text.",
+  artworkCueInspector:
+    "Shows a local cue and artwork-signal inspector under public generator results.",
   npcAncestryConflicts:
     "Checks portrait identities for conflicts with the character's ancestry.",
 };
