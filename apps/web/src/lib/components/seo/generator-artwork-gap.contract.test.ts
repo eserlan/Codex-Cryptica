@@ -1635,7 +1635,8 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
           theme: "Classic Fantasy",
           role: "Random",
           ancestry: "warforged",
-          campaignContext: "A paladin inspired by My secret NPC Bob Vance",
+          campaignContext:
+            "A brightly lacquered warforged paladin inspired by My secret NPC Bob Vance",
         },
         curatedSelections: { npc: { ancestry: false, role: false } },
       } as never;
