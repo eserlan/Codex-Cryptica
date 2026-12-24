@@ -40,6 +40,15 @@ export function skeletonAdjacency(
 }
 
 /**
+ * Whether travel times mean anything. Costs are scaled to a deadline that runs
+ * on as time passes. When events move the count, or the story has no deadline,
+ * they are the plan's placeholders: 54 hours across one district, or 8 days
+ * between two sites in one city (#6345).
+ */
+export const hasTravelTimes = (s: Skeleton): boolean =>
+  s.clock.moves === "time";
+
+/**
  * The links in the direction the story moves, for act order and for fitting
  * the deadline: a party that only goes forward must have time to call at every
  * place. A place with no way on to the climax, such as a side trip or a chain
@@ -439,11 +448,7 @@ export function evaluateRouteClaim(
   const entry = entryNode(s);
   const direct = Boolean(options.direct);
   const issues = routeClaimIssues(walked, entry, fromId, toId, direct);
-  if (
-    !entry ||
-    !walked.links.every(hasValidCost) ||
-    s.clock.moves === "events"
-  ) {
+  if (!entry || !walked.links.every(hasValidCost) || !hasTravelTimes(s)) {
     return { ok: issues.length === 0, issues };
   }
 

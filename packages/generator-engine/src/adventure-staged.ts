@@ -68,6 +68,7 @@ import {
   actPlaceNames,
   actPlaceProblems,
   actPlacesLine,
+  castActsLine,
   withActPlaces,
 } from "./adventure/adventure-act-places";
 import {
@@ -460,6 +461,7 @@ async function runCast(
       profile,
       prepMode,
       castStructureBlock(skeleton) +
+        castActsLine(skeleton, profile.escalationBeats.target) +
         (plan
           ? castPeopleBlock(
               plan,

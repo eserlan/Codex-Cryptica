@@ -24,6 +24,7 @@ import { turnSpends } from "./adventure-midpoint-clock";
 import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
 import {
+  hasTravelTimes,
   climaxApproaches,
   entryNode,
   shortestRouteCost,
@@ -386,13 +387,6 @@ export function shapeLabelOf(s: Skeleton): AdventureShapeLabel {
   const info = SKELETON_SHAPES.find((x) => x.id === s.shape);
   return { id: s.shape, label: info?.label ?? s.shape };
 }
-
-/**
- * Whether travel times mean anything. Costs are scaled to the plan's own
- * clock; a count that events move replaces that clock, which left journeys
- * such as 54 hours across one district.
- */
-const hasTravelTimes = (s: Skeleton) => s.clock.moves !== "events";
 
 /** Links between place names, with their cost, for the scenario graph. */
 export function structureOf(s: Skeleton, names: SlotNames): StageStructure {

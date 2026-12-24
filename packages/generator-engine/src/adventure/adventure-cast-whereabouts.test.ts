@@ -124,7 +124,7 @@ describe("one site split into two distant places (#6329)", () => {
       shape: "layered-descent",
       nodes: [node("n1", "entry"), node("n2", "objective")],
       links: [{ from: "n1", to: "n2", cost, twoWay: true }],
-      clock: { unit: "days", length: 9, ...clock },
+      clock: { unit: "days", length: 9, moves: "time", ...clock },
       conclusions: [],
       clues: [],
       midpoint: { trigger: { kind: "action", ref: "x" } },
@@ -159,8 +159,11 @@ describe("one site split into two distant places (#6329)", () => {
 
   it("tells the cast each link's time, unless events move the clock", () => {
     expect(castStructureBlock(skeleton(7))).toContain("- n1 ↔ n2, 7 days");
-    expect(castStructureBlock(skeleton(7, { moves: "events" }))).not.toContain(
-      "7 days",
-    );
+    // Without a deadline the plan's times are placeholders (#6345).
+    for (const moves of ["events", undefined]) {
+      const block = castStructureBlock(skeleton(7, { moves }));
+      expect(block).not.toContain("7 days");
+      expect(block).not.toContain("the clock is");
+    }
   });
 });
