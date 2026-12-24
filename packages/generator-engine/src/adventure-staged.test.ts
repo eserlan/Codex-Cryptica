@@ -72,6 +72,8 @@ import {
   CHOICE_MEANING_RULE,
   EVERY_SIDE_SPEAKS_RULE,
   EVERY_OPTION_WORKS_RULE,
+  COMES_TO_FINALE_RULE,
+  GOAL_LEARNED_RULE,
   KEY_STEP_RULE,
 } from "./adventure/adventure-writing-rules";
 import { selectAdventureForPlay } from "./adventure-play-selection";
@@ -3056,9 +3058,31 @@ describe("structure before prose (#6099)", () => {
       'The objective hangs on "Quill Ansgar", whom the party meets only',
     );
     expect(first!.message).not.toContain('The objective hangs on "Imani Rusk"');
-    expect(retry!.message).toContain(
-      'the objective hangs on "Quill Ansgar", but nothing before the final scene names them',
+    const unlearnable =
+      /the objective hangs on "Quill Ansgar" at "[^"]+", but the party cannot learn that/;
+    expect(retry!.message).toMatch(unlearnable);
+  });
+
+  it("tells the final check when the retry still hides who they need (#6348)", async () => {
+    const { sent } = await run(
+      fakeModel({
+        0: [FILL_REPLY],
+        1: [
+          {
+            ...SITUATION,
+            villain: "Oren Pell",
+            keyPeople: [
+              { name: "Sera Rook", part: "persuade", meet: "climax" },
+            ],
+          },
+        ],
+      }),
+      ONE_SHOT,
+      { fill: true },
     );
+    const unlearnable = 'hangs on "Sera Rook" at "Weir Mill"';
+    expect(lastOf(sent, 3).message).toContain(unlearnable);
+    expect(lastOf(sent, 4).message).toContain(unlearnable);
   });
 
   it("says why the goal needs the finale, to the writer, the review and the GM (#6317)", async () => {
@@ -5301,5 +5325,18 @@ describe("options that all work, and one place for a key step (#6341)", () => {
     const review = lastOf(sent, 4).message;
     expect(review).toContain("achieve the primary objective under each option");
     expect(review).toContain("a step the party must take happens at one place");
+  });
+});
+
+describe("the party can reach the ending (#6348)", () => {
+  it("tells each stage and the final check", async () => {
+    const { sent } = await run(fakeModel());
+    expect(lastOf(sent, 1).message).toContain(COMES_TO_FINALE_RULE);
+    expect(lastOf(sent, 2).message).toContain(GOAL_LEARNED_RULE);
+    expect(lastOf(sent, 3).message).toContain(COMES_TO_FINALE_RULE);
+    expect(lastOf(sent, 3).message).toContain(GOAL_LEARNED_RULE);
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("tell them who or what it is and where");
+    expect(review).toContain("was last sent another way");
   });
 });

@@ -21,6 +21,8 @@ import {
   EVERY_SIDE_SPEAKS_RULE,
   EVERY_OPTION_WORKS_RULE,
   KEY_STEP_RULE,
+  GOAL_LEARNED_RULE,
+  COMES_TO_FINALE_RULE,
   VILLAIN_DRIVER_COUNT,
   VILLAIN_MOTIVE_RULE,
   VILLAIN_OPPOSITION_RULE,
@@ -111,6 +113,8 @@ describe("place names and one home for the hidden truth", () => {
       EVERY_SIDE_SPEAKS_RULE,
       EVERY_OPTION_WORKS_RULE,
       KEY_STEP_RULE,
+      GOAL_LEARNED_RULE,
+      COMES_TO_FINALE_RULE,
     ]) {
       expect(ADVENTURE_WRITING_RULES).toContain(rule);
     }

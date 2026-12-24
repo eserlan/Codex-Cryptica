@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
 import {
   finaleDecidersLine,
+  unseenDeciderHint,
   unseenDeciderProblems,
   withEarlyBargainer,
 } from "./adventure-key-people";
@@ -69,37 +70,81 @@ describe("someone who waits at the finale is known before it (#6315)", () => {
     discoveries: [{ title: "Clue", text: discovery }],
   });
 
-  it("asks for them by name, and for nobody who is met at the start", () => {
-    expect(finaleDecidersLine(plan)).toContain('"Sella Orsenn"');
+  const PLACE = "The Salt Court";
+  const problems = (parts: object, cast: object = {}, p = plan) =>
+    unseenDeciderProblems(bargain, parts as never, cast as never, PLACE, p);
+
+  it("asks for their name and place, and for nobody met at the start", () => {
+    const line = finaleDecidersLine(bargain, plan, PLACE);
+    expect(line).toContain('must name "Sella Orsenn" and "The Salt Court"');
     const early = planFor({
       ...bargain,
       keyPeople: [{ ...SELLA, meet: "start" }],
     });
-    expect(finaleDecidersLine(early)).toBe("");
-    expect(finaleDecidersLine(undefined)).toBe("");
-    expect(unseenDeciderProblems({}, consequences("A fire."), early)).toEqual(
-      [],
+    expect(finaleDecidersLine(bargain, early, PLACE)).toBe("");
+    expect(finaleDecidersLine(bargain, undefined, PLACE)).toBe("");
+    expect(problems(consequences("A fire."), {}, early)).toEqual([]);
+  });
+
+  it("flags them when the party cannot learn who they are and where (#6348)", () => {
+    for (const parts of [
+      consequences("A fire starts."),
+      // A name in passing, as in the shared adventure.
+      consequences("The bell breaks. Sella Orsenn's order is still missing."),
+      consequences("A fire.", "A letter from Orsenn asks for laws."),
+      consequences("A fire.", "All roads end at the Salt Court."),
+      // Part of another word is not her name.
+      consequences("A fire.", "The Sellar floods below the Salt Court."),
+    ]) {
+      expect(problems(parts)).toEqual([
+        expect.stringContaining('hangs on "Sella Orsenn" at "The Salt Court"'),
+      ]);
+    }
+    const quiet = consequences("A fire starts.");
+    expect(unseenDeciderHint(bargain, quiet, {}, PLACE, plan)).toContain(
+      "resolution failure",
     );
   });
 
-  it("flags them when only the last act names them", () => {
-    expect(
-      unseenDeciderProblems({}, consequences("A fire starts."), plan),
-    ).toEqual([expect.stringContaining('hangs on "Sella Orsenn"')]);
-    // Part of another word is not her name.
-    expect(
-      unseenDeciderProblems({}, consequences("The Sellar floods."), plan),
-    ).toHaveLength(1);
+  it("accepts a discovery, or someone met earlier, that says both", () => {
+    const told = "Sella Orsenn alone can lift the ban, at the Salt Court.";
+    const clue = consequences("A fire.", told);
+    expect(problems(clue)).toEqual([]);
+    expect(unseenDeciderHint(bargain, clue, {}, PLACE, plan)).toBe("");
+    const quiet = consequences("A fire starts.");
+    const npcAt = (operatesAt: string) => ({
+      npcs: [{ name: "Tam", operatesAt, leverage: told }],
+    });
+    expect(problems(quiet, npcAt("Ferry Steps"))).toEqual([]);
+    // Someone at the final place tells them too late.
+    expect(problems(quiet, npcAt("The Salt Court"))).toHaveLength(1);
+    const placeCalled = (name: string) => ({
+      keyLocations: [{ name, leverage: told }],
+    });
+    expect(problems(quiet, placeCalled("Ferry Steps"))).toEqual([]);
+    expect(problems(quiet, placeCalled(PLACE))).toHaveLength(1);
   });
 
-  it("accepts an earlier act, a discovery or the midpoint naming them", () => {
-    const quiet = consequences("A fire starts.");
-    for (const [situation, parts] of [
-      [{}, consequences("An envoy brings Sella’s demand.")],
-      [{}, consequences("A fire.", "A letter from “Orsenn” asks for laws.")],
-      [{ midpointTurn: "Sella's people cross the road." }, quiet],
-    ] as const) {
-      expect(unseenDeciderProblems(situation, parts, plan)).toEqual([]);
-    }
+  it("covers the villain only when the objective names them", () => {
+    const hermit = {
+      villain: "Bram Wetherick",
+      keyPeople: [],
+      primaryObjective: "Persuade Bram Wetherick to stand Noll down.",
+    };
+    const p = planFor(hermit);
+    const check = (situation: object) =>
+      unseenDeciderProblems(
+        situation as never,
+        consequences("A fire starts."),
+        {},
+        PLACE,
+        p,
+      );
+    expect(check(hermit)).toEqual([
+      expect.stringContaining('hangs on "Bram Wetherick"'),
+    ]);
+    expect(check({ ...hermit, primaryObjective: "Save the town." })).toEqual(
+      [],
+    );
   });
 });

@@ -59,6 +59,7 @@ import {
 } from "./adventure/adventure-structure-stage";
 import {
   finaleDecidersLine,
+  unseenDeciderHint,
   unseenDeciderProblems,
   withEarlyBargainer,
 } from "./adventure/adventure-key-people";
@@ -90,6 +91,7 @@ import {
   applyStructureToCast,
   applyStructureToConsequences,
   castStructureBlock,
+  nameOf,
   checkCastSlots,
   checkConsequenceSlots,
   consequencesStructureBlock,
@@ -678,10 +680,11 @@ async function runStaged(
   });
   if (!castData) return stop("cast");
   const names = slotNames(castData);
+  const finalePlace = nameOf(names, skeleton.climax.at);
   const contract = withFinaleReason(
     withCastHolders(stated, castData),
     skeleton,
-    names.get(skeleton.climax.at),
+    finalePlace,
   );
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
@@ -734,7 +737,7 @@ async function runStaged(
         routeAndClockBlock(routes, clock) +
         skippablePlacesLine(skeleton, names) +
         actPlacesLine(actPlaces) +
-        finaleDecidersLine(plan) +
+        finaleDecidersLine(contract, plan, finalePlace) +
         facts,
     ),
     (d) => {
@@ -769,7 +772,7 @@ async function runStaged(
           ...stage3RouteClaimProblems(d, skeleton, names),
           ...actPlaceProblems(fixed, actPlaces, names),
           ...earlyDeliveryProblems(fixed, plan?.delivery, skeleton, names),
-          ...unseenDeciderProblems(contract, d, plan),
+          ...unseenDeciderProblems(contract, d, castData, finalePlace, plan),
         ],
       };
     },
@@ -851,6 +854,8 @@ async function runStaged(
       { situation: contract, consequences: consequenceData },
       skeleton,
       names,
-    ) + actPlaceHint(consequenceData, actPlaces, names),
+    ) +
+      actPlaceHint(consequenceData, actPlaces, names) +
+      unseenDeciderHint(contract, consequenceData, castData, finalePlace, plan),
   );
 }

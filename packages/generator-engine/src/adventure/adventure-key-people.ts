@@ -51,47 +51,96 @@ export function withEarlyBargainer(situation: Json): Json {
   };
 }
 
-/** Everyone whose decision the objective hangs on and who waits at the finale. */
-function finaleDeciders(plan: AdventurePlan | undefined): string[] {
+/**
+ * Everyone the objective hangs on who waits at the finale: whoever must be
+ * persuaded there, and the villain when the objective itself names them, as
+ * with a hermit captain who is both the threat and the one to win over.
+ */
+function finaleDeciders(
+  situation: Json,
+  plan: AdventurePlan | undefined,
+): string[] {
   if (!plan) return [];
   const { climax } = plan.skeleton;
   if (entryNode(plan.skeleton)?.id === climax.at) return [];
+  const objective = text(situation.primaryObjective);
   return plan.npcs.flatMap((p) =>
-    p.part === "persuade" && p.home === climax.at && p.name ? [p.name] : [],
+    p.home === climax.at &&
+    p.name &&
+    (p.part === "persuade" ||
+      (p.role === "antagonist" && namesPerson(objective, p.name)))
+      ? [p.name]
+      : [],
   );
 }
 
-/** Stage 3 lines: who must be introduced before the finale. */
-export function finaleDecidersLine(plan: AdventurePlan | undefined): string {
-  return finaleDeciders(plan)
+/**
+ * Stage 3 lines: who the party must hear of before the finale, and that they
+ * are found at its place.
+ */
+export function finaleDecidersLine(
+  situation: Json,
+  plan: AdventurePlan | undefined,
+  place: string,
+): string {
+  return finaleDeciders(situation, plan)
     .map(
       (name) =>
-        `- The objective hangs on "${name}", whom the party meets only in the final scene. Before then, an act or a discovery must name them and show what they want or fear, so the party can prepare: a letter, an envoy, an order they gave or someone who knows them. They stay where they are.\n`,
+        `- The objective hangs on "${name}", whom the party meets only in the final scene. The players do not know this yet. One discovery's "text" must name "${name}" and "${place}", so the party learns who they need, why, and where to go. An act or a discovery also shows what they want or fear: a letter, an envoy, an order they gave or someone who knows them. They stay where they are.\n`,
     )
     .join("");
 }
 
-/** Soft problems: someone the objective hangs on is unheard of until the finale. */
+/** What the party can learn on the way: the discoveries, and what people and places before the finale offer. */
+function learnedOnTheWay(
+  consequences: Json,
+  cast: Json,
+  place: string,
+): string[] {
+  const records = (list: unknown) => asArray(list).map(asRecord);
+  return [
+    ...records(consequences.discoveries).map(
+      (d) => `${text(d.title)}. ${text(d.text)}`,
+    ),
+    ...records(cast.keyLocations)
+      .filter((l) => !sameName(text(l.name), place))
+      .map((l) => text(l.leverage)),
+    ...records(cast.npcs)
+      .filter((n) => !sameName(text(n.operatesAt), place))
+      .map((n) => text(n.leverage)),
+  ];
+}
+
+/**
+ * Soft problems: nothing on the way tells the party who the objective hangs on
+ * and where they are. A name in passing is not enough: "Brindle's order is
+ * still missing" says neither (#6348).
+ */
 export function unseenDeciderProblems(
   situation: Json,
   consequences: Json,
+  cast: Json,
+  place: string,
   plan: AdventurePlan | undefined,
 ): string[] {
-  const beats = asArray(consequences.escalationBeats).map(asRecord);
-  const early = [
-    situation.coldOpen,
-    situation.midpointTurn,
-    ...beats.slice(0, -1).flatMap((b) => [b.trigger, b.consequence]),
-    ...asArray(consequences.discoveries)
-      .map(asRecord)
-      .flatMap((d) => [d.title, d.text]),
-  ]
-    .map(text)
-    .join(" ");
-  return finaleDeciders(plan)
-    .filter((name) => !namesPerson(early, name))
+  const where = place.replace(/^the\s+/i, "").toLowerCase();
+  const directions = learnedOnTheWay(consequences, cast, place).filter((t) =>
+    t.toLowerCase().includes(where),
+  );
+  return finaleDeciders(situation, plan)
+    .filter((name) => !directions.some((t) => namesPerson(t, name)))
     .map(
       (name) =>
-        `the objective hangs on "${name}", but nothing before the final scene names them; have an earlier act or a discovery name them and show what they want`,
+        `the objective hangs on "${name}" at "${place}", but the party cannot learn that; have one discovery's "text" name both "${name}" and "${place}" and say why they are needed`,
     );
+}
+
+/** Final-check hint when that is still so after the retry, or empty. */
+export function unseenDeciderHint(
+  ...args: Parameters<typeof unseenDeciderProblems>
+): string {
+  const problems = unseenDeciderProblems(...args);
+  return problems.length > 0
+    ? ` The party cannot find its way to the ending: ${problems.join(" | ")}. Treat this as a resolution failure and revise that discovery.`
+    : "";
 }

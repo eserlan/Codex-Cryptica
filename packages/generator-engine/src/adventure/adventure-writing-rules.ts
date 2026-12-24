@@ -149,6 +149,14 @@ export const KEY_STEP_RULE =
 export const EVERY_SIDE_SPEAKS_RULE =
   "If groups must agree, each has one named person who can give its answer and whom the party can persuade. The villain is never a group's only voice";
 
+/** The party can find out who or what the objective needs (#6348). */
+export const GOAL_LEARNED_RULE =
+  "If the party must reach someone or something at the final place, they can find out on the way who or what it is, why it is needed and where it is. A discovery or someone they meet earlier tells them; the GM's note and the objective do not count";
+
+/** Whoever the final scene needs has a reason to be there (#6348). */
+export const COMES_TO_FINALE_RULE =
+  "If the final scene needs someone who is on the move or starts elsewhere, say what brings them there: they follow the party, answer a signal or are led there. If the midpoint sends them another way, say what the party can do to draw them to the final scene";
+
 /** A beat set somewhere the party can skip still works (#6243). */
 export const SKIPPED_PLACE_RULE =
   "If a beat is set at a place the party can go around, say what happens if they never go there";
@@ -197,6 +205,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${EVERY_SIDE_SPEAKS_RULE}.
    - ${EVERY_OPTION_WORKS_RULE}.
    - ${KEY_STEP_RULE}.
+   - ${GOAL_LEARNED_RULE}.
+   - ${COMES_TO_FINALE_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.
    - ${TURNCOAT_PRICE_RULE}.
