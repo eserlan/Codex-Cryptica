@@ -16,7 +16,7 @@ import {
   reachableFrom,
   shortestRouteCost,
   skeletonAdjacency,
-  travelLinks,
+  storyLinks,
   undirectedNeighbours,
 } from "./adventure-skeleton-graph";
 import type {
@@ -123,7 +123,7 @@ function routesToFit(s: Skeleton): QuickestPath[] {
 
 const asTravelled = (s: Skeleton): Skeleton => ({
   ...s,
-  links: travelLinks(s),
+  links: storyLinks(s),
 });
 
 /** The time a long delay spends, given what the fastest route leaves to spare. */

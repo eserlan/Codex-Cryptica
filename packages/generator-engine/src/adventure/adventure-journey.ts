@@ -8,7 +8,11 @@
 import { trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
 import { type Skeleton, entryNode, locationNodes } from "./adventure-skeleton";
-import { quickestPath, travelLinks } from "./adventure-skeleton-graph";
+import {
+  quickestPath,
+  storyLinks,
+  travelLinks,
+} from "./adventure-skeleton-graph";
 import type { SlotNames } from "./adventure-structure-slots";
 import { beatPlace } from "./adventure-skippable-places";
 
@@ -32,13 +36,17 @@ interface Trip {
   broken?: [from: string, to: string];
 }
 
-/** Travel the places in order, never passing through the climax on the way. */
+/**
+ * Travel the places in order, never passing through the climax on the way.
+ * `keysMatter` plans a journey, which moves with the story; without it the
+ * party may also walk back the way they came (#6331).
+ */
 function travel(
   s: Skeleton,
   places: readonly string[],
   keysMatter: boolean,
 ): Trip {
-  const map = { ...s, links: travelLinks(s) };
+  const map = { ...s, links: keysMatter ? storyLinks(s) : travelLinks(s) };
   const visited = new Set(places.slice(0, 1));
   let cost = 0;
   for (let i = 1; i < places.length; i++) {

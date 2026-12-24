@@ -34,12 +34,9 @@ function build(seed: number) {
   return buildAdventurePrompt(OPTIONS, seededRng(seed));
 }
 
-/** Every way the party can walk: a place nothing leads out of is left as it was entered. */
+/** Every way the party can walk: each road there and back (#6331). */
 function travelled(s: Skeleton): Skeleton["links"] {
-  const left = new Set(
-    s.links.flatMap((l) => (l.twoWay ? [l.from, l.to] : [l.from])),
-  );
-  return s.links.flatMap((l) => (l.twoWay || !left.has(l.to) ? [l, l] : [l]));
+  return s.links.flatMap((l) => [l, l]);
 }
 
 /** A reply that follows the skeleton's slots, with the rest as a plain one-pass reply. */

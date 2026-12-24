@@ -51,6 +51,9 @@ export function namesBySlot(list: unknown): Map<string, string> {
   return names;
 }
 
+/** The map with every road walkable both ways, as the routes line prints it. */
+const asWalked = (s: Skeleton): Skeleton => ({ ...s, links: travelLinks(s) });
+
 const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
 
 /** The name the cast gave the place where a clue is found. */
@@ -108,7 +111,7 @@ ${places}${linksBlock}
 
 /** Prompt line listing every climax approach and marking the fastest route. */
 export function climaxApproachesLine(s: Skeleton, names?: SlotNames): string {
-  const { ids, fastest } = climaxApproaches(s);
+  const { ids, fastest } = climaxApproaches(asWalked(s));
   if (!ids.length) return "";
   const fmt = (id: string) =>
     `${names ? `"${nameOf(names, id)}"` : id}${id === fastest ? " (fastest route)" : ""}`;
@@ -393,14 +396,14 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
     const lock = l.gatedBy ? " (locked)" : "";
     return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}${timed ? `, ${travelCostLabel(l.cost!, s.clock.unit)}` : ""}${lock}`;
   });
-  const fastest = shortestRouteCost(s);
+  const fastest = shortestRouteCost(asWalked(s));
   const entry = entryNode(s);
   const from = entry ? ` from ${nameOf(names, entry.id)}` : "";
   const openNote = s.links.some((l) => Boolean(l.gatedBy))
     ? " (assuming locked links are open)"
     : "";
   if (!timed) {
-    const via = climaxApproaches(s).fastest;
+    const via = climaxApproaches(asWalked(s)).fastest;
     const quickest = via
       ? ` Quickest way into ${nameOf(names, s.climax.at)}${openNote}: from ${nameOf(names, via)}.`
       : "";
@@ -445,7 +448,7 @@ export function clockLine(s: Skeleton, names: SlotNames): string {
     return `${count} moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one. If it isn't clear when one happens, move it one step when the party fails at something important.`;
   }
   const entry = entryNode(s);
-  const fastest = shortestRouteCost(s);
+  const fastest = shortestRouteCost(asWalked(s));
   if (moves !== "time" || !entry || fastest === undefined) return "";
   const slack = roundTo(length - fastest, 0.25);
   if (slack <= 0) return "";
