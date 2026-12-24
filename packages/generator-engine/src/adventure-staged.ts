@@ -64,9 +64,12 @@ import {
 } from "./adventure/adventure-key-people";
 import { misplacedPeopleProblems } from "./adventure/adventure-cast-whereabouts";
 import {
-  beatJourneyProblems,
-  journeysLine,
-} from "./adventure/adventure-journey";
+  actPlaceHint,
+  actPlaceNames,
+  actPlaceProblems,
+  actPlacesLine,
+  withActPlaces,
+} from "./adventure/adventure-act-places";
 import {
   skippablePlacesLine,
   skippedBeatProblems,
@@ -702,6 +705,17 @@ async function runStaged(
     ...scaleProfile,
     discoveries: { target: conclusions, min: conclusions, max: conclusions },
   };
+  const actPlaces = actPlaceNames(
+    skeleton,
+    names,
+    scaleProfile.escalationBeats.target,
+  );
+  const withStructure = (d: Json) =>
+    withActPlaces(
+      applyStructureToConsequences(d, skeleton, names),
+      actPlaces,
+      names,
+    );
   const consequences = await runStage(
     deps,
     run,
@@ -717,12 +731,12 @@ async function runStaged(
       consequencesStructureBlock(skeleton, names) +
         routeAndClockBlock(routes, clock) +
         skippablePlacesLine(skeleton, names) +
-        journeysLine(skeleton, names) +
+        actPlacesLine(actPlaces) +
         finaleDecidersLine(plan) +
         facts,
     ),
     (d) => {
-      const fixed = applyStructureToConsequences(d, skeleton, names);
+      const fixed = withStructure(d);
       const found = checkConsequences(
         fixed,
         established,
@@ -749,21 +763,17 @@ async function runStaged(
         soft: [
           ...found.soft,
           ...checkConsequenceSlots(d, skeleton, names),
-          ...skippedBeatProblems(d, skeleton, names),
+          ...skippedBeatProblems(fixed, skeleton, names),
           ...stage3RouteClaimProblems(d, skeleton, names),
-          ...beatJourneyProblems(d, skeleton, names),
-          ...earlyDeliveryProblems(d, plan?.delivery, skeleton, names),
+          ...actPlaceProblems(fixed, actPlaces, names),
+          ...earlyDeliveryProblems(fixed, plan?.delivery, skeleton, names),
           ...unseenDeciderProblems(contract, d, plan),
         ],
       };
     },
   );
   if (!consequences) return stop("consequences");
-  const consequenceData = applyStructureToConsequences(
-    consequences.data,
-    skeleton,
-    names,
-  );
+  const consequenceData = withStructure(consequences.data);
 
   return finishStagedAdventure(
     deps,
@@ -777,7 +787,12 @@ async function runStaged(
       const parts = {
         situation: withoutStatusLabels(draft.situation, contract),
         cast: withoutStatusLabels(draft.cast, contract),
-        consequences: withoutStatusLabels(draft.consequences, contract),
+        // Again here, because the final check may reword a scene's place away.
+        consequences: withActPlaces(
+          withoutStatusLabels(draft.consequences, contract),
+          actPlaces,
+          names,
+        ),
       };
       const graph = buildScenarioGraphFromStages(
         parts.situation,
@@ -834,6 +849,6 @@ async function runStaged(
       { situation: contract, consequences: consequenceData },
       skeleton,
       names,
-    ),
+    ) + actPlaceHint(consequenceData, actPlaces, names),
   );
 }

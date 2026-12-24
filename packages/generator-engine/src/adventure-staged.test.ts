@@ -246,7 +246,8 @@ const CONSEQUENCES: Json = {
     {
       phase: "Act II",
       trigger: "Causeway blockade",
-      consequence: "Sera Rook cuts the ferry lines.",
+      consequence:
+        "Sera Rook cuts the ferry lines. If they never go to Ferry Causeway, the mill loses its boats.",
       involves: ["Sera Rook", "Ferry Causeway"],
     },
     {
@@ -2118,6 +2119,28 @@ describe("final consistency check", () => {
     expect(check).toContain('"name": "Mira Tallow"');
     expect(check).toContain("Guild Bravos happens before dawn.");
     for (const id of CONSISTENCY_CHECKS) expect(check).toContain(`"${id}"`);
+  });
+
+  it("puts an act's place back when a fix drops it (#6343)", async () => {
+    const { result } = await run(
+      fakeModel({
+        4: [
+          {
+            checks: failing("continuity"),
+            revisions: [
+              {
+                fixes: "continuity",
+                target: "escalationBeats[1].trigger",
+                text: "The party breaks the blockade.",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result!.output.adventureScenario!.escalationBeats[1]!.trigger).toBe(
+      "At Ferry Causeway: The party breaks the blockade.",
+    );
   });
 
   it("applies a fix for a failed check and nothing else", async () => {
@@ -4513,8 +4536,8 @@ describe("acts the party can play in order (#6301)", () => {
     expect(stats?.repairedStages).toContain("situation");
   });
 
-  it("gives stage 3 the journeys, and asks again when the beats leave them", async () => {
-    const { sent } = await run(
+  it("fixes each act's place, and asks again when a scene moves (#6343)", async () => {
+    const { sent, stats } = await run(
       fakeModel({
         3: [
           beatsAt("Lantern Toll-House", "Weir Mill", "Ferry Causeway"),
@@ -4524,12 +4547,35 @@ describe("acts the party can play in order (#6301)", () => {
     );
     const asked = sent.filter((m) => m.message.includes("STAGE 3 OF 3"));
     expect(asked[0]!.message).toContain(
-      '"Lantern Toll-House" → "Ferry Causeway" → "Weir Mill"',
+      'act 1 at "Lantern Toll-House", act 2 at "Ferry Causeway", act 3 at "Weir Mill"',
     );
     expect(asked).toHaveLength(2);
     expect(asked[1]!.message).toContain(
-      'escalationBeats go from "Weir Mill" to "Ferry Causeway"',
+      'escalationBeats[1] is set at "Weir Mill", but that act happens at "Ferry Causeway"',
     );
+    expect(stats?.repairedStages).toEqual(["consequences"]);
+  });
+
+  it("tells the final check about an act still set elsewhere", async () => {
+    const moved = beatsAt("Lantern Toll-House", "Weir Mill", "Weir Mill");
+    const { sent } = await run(fakeModel({ 3: [moved, moved] }));
+    expect(sent.filter((m) => m.stage === 3)).toHaveLength(2);
+    expect(lastOf(sent, 4).message).toContain(
+      'These acts cannot be played in order on the fixed map: escalationBeats[1] is set at "Weir Mill"',
+    );
+    const { sent: clean } = await run(fakeModel());
+    expect(lastOf(clean, 4).message).not.toContain("cannot be played in order");
+  });
+
+  it("adds the place to a scene that names none, without a retry (#6343)", async () => {
+    const { result, stats } = await run(fakeModel());
+    expect(stats?.repairedStages).toEqual([]);
+    const beats = result!.output.adventureScenario!.escalationBeats;
+    expect(beats.map((b) => b.trigger)).toEqual([
+      "At Lantern Toll-House: Curfew bell rings",
+      "At Ferry Causeway: Causeway blockade",
+      "At Weir Mill: Audit approach",
+    ]);
   });
 });
 
