@@ -22,15 +22,45 @@ export function actPlaceNames(
   return (planActPlaces(s, acts) ?? []).map((id) => names.get(id) ?? id);
 }
 
+/**
+ * Where an act may happen. When the next act shares its place, it may stay at
+ * the previous one instead: the party still moves on in time, and a turn that
+ * needs something at the opening place does not send them back for it.
+ */
+function placesFor(places: readonly string[], act: number): string[] {
+  const own = places[act];
+  if (!own) return [];
+  const before = places[act - 1];
+  return before && before !== own && places[act + 1] === own
+    ? [own, before]
+    : [own];
+}
+
+const quoted = (names: readonly string[]) =>
+  names.map((name) => `"${name}"`).join(" or ");
+
 /** Stage 3 line: where each act happens. */
 export function actPlacesLine(places: readonly string[]): string {
   if (places.length === 0) return "";
-  const list = places.map((name, i) => `act ${i + 1} at "${name}"`).join(", ");
+  const list = places
+    .map((_, i) => `act ${i + 1} at ${quoted(placesFor(places, i))}`)
+    .join(", ");
   return `- The place of each act is fixed, so that the acts can be played in order before time runs out: ${list}. Name that place in the beat's "trigger", let the scene happen there, and move no act elsewhere. If the midpoint turn is one of these scenes, it happens at that act's place.\n`;
 }
 
-const mentions = (trigger: string, name: string) =>
-  trigger.toLowerCase().includes(name.toLowerCase());
+/**
+ * Whether the scene happens at `place`. "At the palace, after leaving the
+ * vault" is set at the palace, but "From the mill, they reach the inn" is at the inn.
+ */
+function isSetAt(trigger: string, place: string, first?: string): boolean {
+  if (first === place) return true;
+  const opensAtFirst =
+    first !== undefined &&
+    /^(?:at|in|inside|outside|near)\s+(?:the\s+)?$/i.test(
+      trigger.slice(0, trigger.toLowerCase().indexOf(first.toLowerCase())),
+    );
+  return !opensAtFirst && trigger.toLowerCase().includes(place.toLowerCase());
+}
 
 /** Soft problems: an act set at another place than its own. */
 export function actPlaceProblems(
@@ -39,13 +69,14 @@ export function actPlaceProblems(
   names: SlotNames,
 ): string[] {
   return asArray(consequences.escalationBeats).flatMap((raw, i) => {
-    const place = places[i];
+    const allowed = placesFor(places, i);
     const trigger = text(asRecord(raw).trigger);
-    if (!place || mentions(trigger, place)) return [];
     const other = beatPlace(trigger, [...names.values()]);
-    return other
+    return other &&
+      allowed.length > 0 &&
+      !allowed.some((place) => isSetAt(trigger, place, other))
       ? [
-          `escalationBeats[${i}] is set at "${other}", but that act happens at "${place}"; rewrite the scene to happen there and name it in "trigger"`,
+          `escalationBeats[${i}] is set at "${other}", but that act happens at ${quoted(allowed)}; rewrite the scene to happen there and name it in "trigger"`,
         ]
       : [];
   });

@@ -41,6 +41,39 @@ describe("acts held to their places (#6343)", () => {
     ]);
   });
 
+  it("flags a scene that only mentions its own place", () => {
+    const d = acts(
+      "At Mill Yard, it rains.",
+      "At Mill Yard, after leaving The Charcoal Camp, the party rests.",
+      "At the Mothglass Grove, news comes from Mill Yard.",
+    );
+    expect(actPlaceProblems(d, PLACES, NAMES)).toEqual([
+      expect.stringContaining('escalationBeats[1] is set at "Mill Yard"'),
+    ]);
+  });
+
+  it("lets the first of two acts at one place stay where the party was", () => {
+    const shared = ["Mill Yard", "The Charcoal Camp", "The Charcoal Camp"];
+    expect(actPlacesLine(shared)).toContain(
+      'act 1 at "Mill Yard", act 2 at "The Charcoal Camp" or "Mill Yard", act 3 at "The Charcoal Camp"',
+    );
+    const at = (...ids: string[]) => acts(...ids.map((id) => `At ${id}, x.`));
+    expect(
+      actPlaceProblems(
+        at("Mill Yard", "Mill Yard", "The Charcoal Camp"),
+        shared,
+        NAMES,
+      ),
+    ).toEqual([]);
+    expect(
+      actPlaceProblems(
+        at("Mill Yard", "The Charcoal Camp", "Mill Yard"),
+        shared,
+        NAMES,
+      ),
+    ).toHaveLength(1);
+  });
+
   it("adds a missing place and leaves everything else alone", () => {
     const d = acts("The wheel stops.", "At Mill Yard, it rains.", "", "Extra.");
     expect(

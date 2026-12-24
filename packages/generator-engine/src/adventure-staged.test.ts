@@ -2121,6 +2121,28 @@ describe("final consistency check", () => {
     for (const id of CONSISTENCY_CHECKS) expect(check).toContain(`"${id}"`);
   });
 
+  it("puts an act's place back when a fix drops it (#6343)", async () => {
+    const { result } = await run(
+      fakeModel({
+        4: [
+          {
+            checks: failing("continuity"),
+            revisions: [
+              {
+                fixes: "continuity",
+                target: "escalationBeats[1].trigger",
+                text: "The party breaks the blockade.",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result!.output.adventureScenario!.escalationBeats[1]!.trigger).toBe(
+      "At Ferry Causeway: The party breaks the blockade.",
+    );
+  });
+
   it("applies a fix for a failed check and nothing else", async () => {
     const { result, stats, progress } = await run(
       fakeModel({

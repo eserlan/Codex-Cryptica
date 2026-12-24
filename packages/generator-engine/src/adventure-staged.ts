@@ -787,7 +787,12 @@ async function runStaged(
       const parts = {
         situation: withoutStatusLabels(draft.situation, contract),
         cast: withoutStatusLabels(draft.cast, contract),
-        consequences: withoutStatusLabels(draft.consequences, contract),
+        // Again here, because the final check may reword a scene's place away.
+        consequences: withActPlaces(
+          withoutStatusLabels(draft.consequences, contract),
+          actPlaces,
+          names,
+        ),
       };
       const graph = buildScenarioGraphFromStages(
         parts.situation,
