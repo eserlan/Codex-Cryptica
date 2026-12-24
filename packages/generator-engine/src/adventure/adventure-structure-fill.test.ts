@@ -136,10 +136,11 @@ describe("runFillStage", () => {
       minPlaces: 0,
       rng: seeded(4),
     });
-    const routes = messages[0]!.match(/^Routes: .*$/gm)!;
+    const routes = messages[0]!.match(/^Routes \(.*\): .*$/gm)!;
     expect(routes).toHaveLength(3);
     expect(routes.join("\n")).toContain("long way round");
     expect(routes.join("\n")).not.toMatch(/\b(hour|day|watch)/);
+    expect(routes.join("\n")).toContain("can also walk back along it");
   });
 
   const input = (complete: (s: string, m: string) => Promise<string>) => ({

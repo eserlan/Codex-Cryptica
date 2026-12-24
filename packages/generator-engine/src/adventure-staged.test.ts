@@ -3454,7 +3454,7 @@ describe("structure before prose (#6099)", () => {
     expect(climax.connectsTo).toEqual(["Ferry Causeway", "Lantern Toll-House"]);
   });
 
-  it("keeps a one-way link into a place that has its own way on", () => {
+  it("lets the party walk back along the story's one-way roads (#6331)", () => {
     const names = new Map([
       ["n1", "Lantern Toll-House"],
       ["n2", "Ferry Causeway"],
@@ -3465,8 +3465,46 @@ describe("structure before prose (#6099)", () => {
       ...base,
       links: base.links.map(({ twoWay: _twoWay, ...l }) => l),
     };
-    expect(routesLine(oneWay, names)).toContain(
-      "Lantern Toll-House → Ferry Causeway",
+    const line = routesLine(oneWay, names);
+    expect(line).toContain("Lantern Toll-House ↔ Ferry Causeway");
+    expect(line).not.toContain("→");
+    const cast = applyStructureToCast(
+      { keyLocations: [...names].map(([slot, name]) => ({ slot, name })) },
+      oneWay,
+    );
+    const ferry = (cast.keyLocations as Json[]).find(
+      (l) => l.name === "Ferry Causeway",
+    )!;
+    expect(ferry.connectsTo).toContain("Lantern Toll-House");
+  });
+
+  it("prints the fastest route on the map the party sees (#6331)", () => {
+    // Going back from n3 to n2 beats the plan's own ways: 1 + 1 + 1, not 5.
+    const names = new Map([
+      ["n1", "Gate"],
+      ["n2", "Ford"],
+      ["n3", "Mill"],
+      ["n4", "Vault"],
+    ]);
+    const base = SKELETON as unknown as Skeleton;
+    const s: Skeleton = {
+      ...base,
+      nodes: [
+        ...base.nodes.slice(0, 2),
+        { ...base.nodes[1]!, id: "n3" },
+        { ...base.nodes[2]!, id: "n4" },
+      ],
+      links: [
+        { from: "n1", to: "n2", cost: 4 },
+        { from: "n1", to: "n3", cost: 1 },
+        { from: "n2", to: "n3", cost: 1 },
+        { from: "n2", to: "n4", cost: 1 },
+        { from: "n3", to: "n4", cost: 5 },
+      ],
+      climax: { ...base.climax, at: "n4" },
+    };
+    expect(routesLine(s, names)).toContain(
+      "Fastest route from Gate to Vault: 3 hours.",
     );
   });
 

@@ -138,10 +138,19 @@ describe("act beats out of travelling order (#6301)", () => {
   const problems = (d: object, s = gooseberry()) =>
     beatJourneyProblems(d as Record<string, unknown>, s, NAMES);
 
-  it("flags the dragon taken from the green to a place with no route", () => {
+  it("lets the party walk back for a beat, when there is time (#6331)", () => {
+    const back = beatsAt("green", "market", "tower");
+    const long = { unit: "stages", length: 9 };
+    expect(problems(back, gooseberry({ clock: long } as object))).toEqual([]);
+    expect(problems(back)).toEqual([
+      expect.stringMatching(/which takes 4 of only 3 stages/),
+    ]);
+  });
+
+  it("flags the dragon taken from the green to a place too far to go back for", () => {
     expect(problems(beatsAt("market", "green", "dye", "tower"))).toEqual([
       expect.stringMatching(
-        /from "Gooseberry Green" to "Merrigold Dye-Works", but the party cannot travel that way.*set them along/,
+        /"Gooseberry Green" → "Merrigold Dye-Works".*takes 4.5 of only 3 stages; set them along/,
       ),
     ]);
   });
@@ -205,9 +214,7 @@ describe("the adventure from the issue (#6301)", () => {
     ).toEqual([]);
     expect(turnRouteProblems(midpointTurn)).toHaveLength(1);
     expect(beatJourneyProblems(consequences, gooseberry(), NAMES)).toEqual([
-      expect.stringContaining(
-        'from "Gooseberry Green" to "Merrigold Dye-Works"',
-      ),
+      expect.stringContaining('"Gooseberry Green" → "Merrigold Dye-Works"'),
     ]);
   });
 });

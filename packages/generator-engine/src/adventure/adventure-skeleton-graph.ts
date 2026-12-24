@@ -40,12 +40,14 @@ export function skeletonAdjacency(
 }
 
 /**
- * The links as the party travels them: a place with no way on to the climax,
- * such as a side trip or a chain of them, can always be left the way they
- * came. So can the climax when nothing leads out of it, since the goal may be
- * to carry something from there. Each link keeps its position in `s.links`.
+ * The links in the direction the story moves, for act order and for fitting
+ * the deadline: a party that only goes forward must have time to call at every
+ * place. A place with no way on to the climax, such as a side trip or a chain
+ * of them, is left the way they came. So is the climax when nothing leads out
+ * of it, since the goal may be to carry something from there. For where the
+ * party can walk, use {@link travelLinks}.
  */
-export function travelLinks(s: Skeleton): SkeletonLink[] {
+export function storyLinks(s: Skeleton): SkeletonLink[] {
   const { at } = s.climax;
   const adj = skeletonAdjacency(s);
   const hasWayOn = (id: string) =>
@@ -53,6 +55,17 @@ export function travelLinks(s: Skeleton): SkeletonLink[] {
   return s.links.map((l) =>
     l.twoWay || hasWayOn(l.to) ? l : { ...l, twoWay: true },
   );
+}
+
+/**
+ * The links as the party travels them: a road taken one way can be walked back
+ * (#6331). A plan's one-way links say which way the story moves and tell the
+ * shapes apart; they are not drops or closed doors, and the prose never
+ * explained why the party could not return. Each link keeps its position in
+ * `s.links`.
+ */
+export function travelLinks(s: Skeleton): SkeletonLink[] {
+  return s.links.map((l) => (l.twoWay ? l : { ...l, twoWay: true }));
 }
 
 /** Everything reachable from `start`. A `stop` place is reached but not left. */
