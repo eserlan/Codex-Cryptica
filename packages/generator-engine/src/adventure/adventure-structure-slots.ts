@@ -20,6 +20,7 @@ import {
   travelCostLabel,
 } from "./adventure-scenario-graph";
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
+import { turnSpends } from "./adventure-midpoint-clock";
 import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
 import {
@@ -437,7 +438,11 @@ function clockStepsText({ steps, length, unit }: Skeleton["clock"]): string {
  * events says so instead, since travel never spends it. Empty when the
  * structure stage didn't say what moves the count.
  */
-export function clockLine(s: Skeleton, names: SlotNames): string {
+export function clockLine(
+  s: Skeleton,
+  names: SlotNames,
+  midpointTurn = "",
+): string {
   const { moves, movedBy, steps, length, unit, unitLasts } = s.clock;
   if (moves === "events") {
     if (movedBy) {
@@ -456,7 +461,11 @@ export function clockLine(s: Skeleton, names: SlotNames): string {
     ? ` Each ${singularUnit(unit)} lasts ${unitLasts}.`
     : "";
   const delay = longDelay(slack);
-  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.`;
+  const spent = turnSpends(midpointTurn, unit);
+  const turn = spent
+    ? ` The midpoint turn takes ${travelCostLabel(spent, unit)} off the time left.`
+    : "";
+  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.${turn}`;
 }
 
 /** Soft checks: climax prose must name all approaches or leave arrival out. */

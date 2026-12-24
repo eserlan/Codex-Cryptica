@@ -2937,6 +2937,63 @@ describe("structure before prose (#6099)", () => {
     },
   );
 
+  it("retries acts that use the thing before the party takes it (#6334)", async () => {
+    const situation = {
+      ...SITUATION,
+      primaryObjective:
+        "Steal the Assay Seal and bring it to Weir Mill before the audit at dawn.",
+      villain: "Soren Pell",
+      delivery: { what: "Assay Seal", to: "Weir Mill" },
+      assets: [
+        {
+          name: "Assay Seal",
+          status: "essential",
+          place: "Ferry Causeway",
+          heldBy: "",
+        },
+      ],
+    };
+    const model = fakeModel({ 0: [FILL_REPLY], 1: [situation] });
+    const complete = async (system: string, message: string, s?: unknown) => {
+      const reply = await model.complete(system, message, s as never);
+      if (message.includes("STAGE 2 OF 3")) {
+        const slots = [...message.matchAll(/^- (p\d+): /gm)].map((m) => m[1]!);
+        return JSON.stringify({
+          ...CAST,
+          npcs: slots.map((slot, i) => ({
+            ...npc(["Una Marsh", "Tam Hollis", "Bree Colt", "Ivo Reed"][i]!),
+            ...(i > 0 ? { dilemma: "" } : {}),
+            slot,
+          })),
+        });
+      }
+      const from = message.match(/The party takes "Assay Seal" at "([^"]+)"/);
+      if (!message.includes("STAGE 3 OF 3") || !from) return reply;
+      const beats = CONSEQUENCES.escalationBeats as Json[];
+      return JSON.stringify({
+        ...CONSEQUENCES,
+        escalationBeats: [
+          {
+            ...beats[0],
+            trigger: "After taking the Assay Seal, a crowd gathers.",
+          },
+          { ...beats[1], trigger: `At ${from[1]}, the party takes the seal.` },
+          beats[2],
+        ],
+      });
+    };
+    const { sent } = await run({ complete, sent: model.sent }, ONE_SHOT, {
+      fill: true,
+      rng: seeded(3),
+    });
+    expect(lastOf(sent, 3).message).toContain(
+      'escalationBeats[0] has the party holding "Assay Seal"',
+    );
+    expect(lastOf(sent, 0).message).toContain(
+      "never uses what the party takes to bring to the climax",
+    );
+  });
+
   it("meets one side of a bargain at the start and has the other introduced early (#6315)", async () => {
     const situation = {
       ...SITUATION,
@@ -5016,5 +5073,52 @@ describe("people shown away from their base (#6329)", () => {
     expect(lastOf(sent, 2).message).toContain(
       'shows "Oren Pell", who is based at "Weir Mill"',
     );
+  });
+});
+
+describe("acts that use what they have, and a turn that keeps the clock (#6334)", () => {
+  it("retries a turn that spends the countdown, and says so if it stays", async () => {
+    const spends = {
+      ...SITUATION,
+      primaryObjective:
+        "Recover both halves of the assay before the audit, in six hours.",
+      midpointTurn:
+        "The ferry folk seize the causeway and the audit loses an hour.",
+    };
+    const clock = { unit: "hours", length: 6, moves: "time" };
+    const { result, sent } = await run(
+      fakeModel({ 0: [{ ...SKELETON, clock }], 1: [spends, spends] }),
+    );
+    expect(lastOf(sent, 1).message).toContain(
+      '"midpointTurn" takes a step off a countdown that runs on time',
+    );
+    expect(lastOf(sent, 4).message).toContain(
+      "when nothing says how they get it from whoever holds it",
+    );
+    expect(result!.output.adventureScenario!.lockedTruth.clock).toContain(
+      "The midpoint turn takes 1 hour off the time left.",
+    );
+  });
+
+  it("keeps asset status labels off the page", async () => {
+    const pieces = CONSEQUENCES.climaxSetPieces as Json[];
+    const { result } = await run(
+      fakeModel({
+        3: [
+          {
+            ...CONSEQUENCES,
+            climaxSetPieces: [
+              {
+                ...pieces[0],
+                stakes: "Who keeps the Essential First assay half.",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const page = JSON.stringify(result!.output);
+    expect(page).toContain("Who keeps the First assay half.");
+    expect(page).not.toContain("Essential First");
   });
 });

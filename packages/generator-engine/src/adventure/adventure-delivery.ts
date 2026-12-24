@@ -8,6 +8,8 @@
 
 import { sameName, trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
+import type { Skeleton } from "./adventure-skeleton";
+import { beatPlace } from "./adventure-skippable-places";
 import { isPartyName } from "./adventure-staged-route-hints";
 
 export interface Delivery {
@@ -71,4 +73,47 @@ export function deliveryOf(
   if (named.some((a) => isPartyName(text(a.heldBy)))) return undefined;
   if (from && sameName(from, to)) return undefined;
   return { what, to, ...(from && !isPerson(from) ? { from } : {}) };
+}
+
+const TAKING =
+  "(?:tak|steal|seiz|snatch|secur|obtain|recover|retriev|fre|rescu)";
+const TAKEN =
+  "(?:takes?|taken|steals?|stolen|seizes?|seized|snatch(?:es|ed)?|secures?|secured|obtains?|obtained|recovers?|recovered|retrieves?|retrieved|frees?|freed|rescues?|rescued)";
+
+/** Whether the text says the party already has the thing: "After taking the First Crown". */
+function hasTaken(prose: string, what: string): boolean {
+  const name = what
+    .replace(/^the\s+/i, "")
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `\\b(?:after\\s+${TAKING}ing|having\\s+${TAKEN}|(?:after|now that)\\s+(?:the party|they)\\s+(?:has\\s+|have\\s+)?${TAKEN}|(?:the party|they)\\s+(?:already\\s+)?(?:has|have|holds?|carr(?:y|ies)))\\s+(?:the\\s+)?${name}\\b(?!['’]s)`,
+    "i",
+  ).test(prose);
+}
+
+/**
+ * Soft problems: an act beat where the party already has the thing, before the
+ * beat at the place where they take it (#6334).
+ */
+export function earlyDeliveryProblems(
+  consequences: Record<string, unknown>,
+  delivery: Delivery | undefined,
+  s: Skeleton,
+  names: ReadonlyMap<string, string>,
+): string[] {
+  const from = s.findAt && names.get(s.findAt);
+  if (!delivery || !from) return [];
+  const beats = asArray(consequences.escalationBeats).map(asRecord);
+  const taken = beats.findIndex(
+    (b) => beatPlace(text(b.trigger), [...names.values()]) === from,
+  );
+  return beats
+    .slice(0, Math.max(0, taken))
+    .flatMap((b, i) =>
+      hasTaken(`${text(b.trigger)} ${text(b.consequence)}`, delivery.what)
+        ? [
+            `escalationBeats[${i}] has the party holding "${delivery.what}", but they only take it at "${from}" in escalationBeats[${taken}]; use proof of it instead, or set the beat at "${from}"`,
+          ]
+        : [],
+    );
 }

@@ -76,7 +76,11 @@ import {
   routeClaimHint,
   stage3RouteClaimProblems,
 } from "./adventure/adventure-route-claims";
-import { deliveryOf } from "./adventure/adventure-delivery";
+import {
+  deliveryOf,
+  earlyDeliveryProblems,
+} from "./adventure/adventure-delivery";
+import { withoutStatusLabels } from "./adventure/adventure-status-labels";
 import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
   applyStructureToCast,
@@ -676,7 +680,7 @@ async function runStaged(
   );
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
-  const clock = clockLine(skeleton, names);
+  const clock = clockLine(skeleton, names, asString(contract.midpointTurn));
   const facts = plan
     ? storyFactsBlock(plan, names, namesBySlot(castData.npcs))
     : "";
@@ -748,6 +752,7 @@ async function runStaged(
           ...skippedBeatProblems(d, skeleton, names),
           ...stage3RouteClaimProblems(d, skeleton, names),
           ...beatJourneyProblems(d, skeleton, names),
+          ...earlyDeliveryProblems(d, plan?.delivery, skeleton, names),
           ...unseenDeciderProblems(contract, d, plan),
         ],
       };
@@ -768,7 +773,12 @@ async function runStaged(
       cast: castData,
       consequences: consequenceData,
     },
-    (parts) => {
+    (draft) => {
+      const parts = {
+        situation: withoutStatusLabels(draft.situation, contract),
+        cast: withoutStatusLabels(draft.cast, contract),
+        consequences: withoutStatusLabels(draft.consequences, contract),
+      };
       const graph = buildScenarioGraphFromStages(
         parts.situation,
         parts.cast,

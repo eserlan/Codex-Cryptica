@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
-import { deliveryOf } from "./adventure-delivery";
+import { deliveryOf, earlyDeliveryProblems } from "./adventure-delivery";
 import { findBeatNode } from "./adventure-find-target";
 import { buildAdventurePlan, validateAdventurePlan } from "./adventure-plan";
 import {
@@ -11,6 +11,7 @@ import {
 import { ADVENTURE_SCALE_PROFILES } from "./adventure-scale";
 import { entryNode, quickestPath } from "./adventure-skeleton-graph";
 import { storyFactsBlock } from "./adventure-story-facts";
+import type { Skeleton } from "./adventure-skeleton";
 import { fitPlanToClock } from "./adventure-structure-fill";
 
 /** "The Hearths That Took Their Brooms": the theft was the climax. */
@@ -191,5 +192,71 @@ describe("a plan with a delivery (#6284)", () => {
         "The party takes",
       );
     }
+  });
+});
+
+describe("using the thing before it is taken (#6334)", () => {
+  const NAMES = new Map([
+    ["n1", "Palace Courtyard"],
+    ["n2", "Guild Quarter"],
+    ["n3", "Crownward Vault"],
+    ["n4", "Bellwether"],
+  ]);
+  const crown = { what: "The First Crown", to: "Bellwether" };
+  const vault = { findAt: "n3", climax: { at: "n4" } } as unknown as Skeleton;
+  const REVEAL =
+    "After taking the First Crown, the party publicly reveals its missing sliver's matching mark in Guild Quarter.";
+  const TAKE =
+    "At Crownward Vault, the party persuades Korrin Dast to release the First Crown.";
+  const problems = (triggers: string[], delivery = crown, s = vault) =>
+    earlyDeliveryProblems(
+      { escalationBeats: triggers.map((trigger) => ({ trigger })) },
+      delivery,
+      s,
+      NAMES,
+    );
+
+  it("reports the act that shows the crown before the heist", () => {
+    expect(problems([REVEAL, TAKE])).toEqual([
+      'escalationBeats[0] has the party holding "The First Crown", but they only take it at "Crownward Vault" in escalationBeats[1]; use proof of it instead, or set the beat at "Crownward Vault"',
+    ]);
+    expect(
+      problems(["In Guild Quarter, the party has the First Crown.", TAKE]),
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    ["the crown is used after it is taken", [TAKE, REVEAL]],
+    [
+      "the party uses proof of it",
+      ["In Guild Quarter, the party shows a rubbing of the First Crown.", TAKE],
+    ],
+    [
+      "the party plans the theft",
+      ["In Guild Quarter, the party agrees to steal the First Crown.", TAKE],
+    ],
+    [
+      "someone else has it",
+      ["After Neral Kest takes the First Crown's sliver, he hides.", TAKE],
+    ],
+    ["no act is set where it is taken", [REVEAL]],
+  ])("accepts acts where %s", (_label, triggers) => {
+    expect(problems(triggers)).toEqual([]);
+  });
+
+  it("says nothing without a delivery or a place to take it", () => {
+    expect(
+      earlyDeliveryProblems(
+        { escalationBeats: [{ trigger: REVEAL }, { trigger: TAKE }] },
+        undefined,
+        vault,
+        NAMES,
+      ),
+    ).toEqual([]);
+    expect(
+      problems([REVEAL, TAKE], crown, {
+        climax: { at: "n4" },
+      } as unknown as Skeleton),
+    ).toEqual([]);
   });
 });

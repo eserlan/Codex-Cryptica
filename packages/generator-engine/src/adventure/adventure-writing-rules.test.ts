@@ -14,6 +14,8 @@ import {
   SECRET_NOT_CLUE_RULE,
   TACTIC_NO_SPOILER_RULE,
   TURN_PLACE_RULE,
+  TAKEN_FIRST_RULE,
+  TURN_KEEPS_CLOCK_RULE,
   VILLAIN_DRIVER_COUNT,
   VILLAIN_MOTIVE_RULE,
   VILLAIN_OPPOSITION_RULE,
@@ -97,6 +99,8 @@ describe("place names and one home for the hidden truth", () => {
       SECRET_NOT_CLUE_RULE,
       OPENING_PLACE_RULE,
       TURN_PLACE_RULE,
+      TAKEN_FIRST_RULE,
+      TURN_KEEPS_CLOCK_RULE,
     ]) {
       expect(ADVENTURE_WRITING_RULES).toContain(rule);
     }

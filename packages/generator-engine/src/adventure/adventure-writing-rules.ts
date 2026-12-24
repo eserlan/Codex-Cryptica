@@ -117,6 +117,14 @@ export const OPENING_PLACE_RULE =
 export const TURN_PLACE_RULE =
   'The midpoint turn never depends on a place that is not a key location, named or not ("crossing the old causeway"). Say what the party does and what changes, or set it at a key location';
 
+/** The midpoint never uses what the party has yet to take (#6334). */
+export const TAKEN_FIRST_RULE =
+  "When the party must take something and bring it elsewhere, the midpoint happens before they take it or at the moment they do. Before that it may use proof of the thing, such as a drawing or a witness, but never the thing itself or a piece of it that someone else holds";
+
+/** Travel is fitted to the whole deadline, so the turn cannot spend part of it (#6334). */
+export const TURN_KEEPS_CLOCK_RULE =
+  'When the clock runs on time, the midpoint turn never takes a step off it ("every crown sags another stage at once"). Make things worse another way: who holds power, who is hurt or what is lost';
+
 /** An old problem says why it comes to a head now (#6243). */
 export const WHY_NOW_RULE =
   "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out or, when no person is behind the threat, what changed in the world. If anyone could have ended it earlier, say what stopped them";
@@ -161,6 +169,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${TURN_ROUTE_RULE}.
    - ${OPENING_PLACE_RULE}.
    - ${TURN_PLACE_RULE}.
+   - ${TAKEN_FIRST_RULE}.
+   - ${TURN_KEEPS_CLOCK_RULE}.
    - ${WHY_NOW_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.
