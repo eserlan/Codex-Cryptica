@@ -32,6 +32,7 @@ const output = {
 function setup(
   options: {
     beginDemand?: () => (result: unknown) => void;
+    onDemandSkip?: (reason: "forceAI skipped" | "automatic skipped") => void;
     generate?: ReturnType<typeof vi.fn>;
     autoGenerateExplicit?: boolean;
     aiModeRequired?: boolean;
@@ -67,6 +68,7 @@ function setup(
       getOutputCard: () => null,
       getCuratedCues: () => curatedCues,
       beginDemand: options.beginDemand,
+      onDemandSkip: options.onDemandSkip,
       generate: generate as never,
     });
   });
@@ -690,4 +692,28 @@ it("drops disposed or failed runs before demand delivery", async () => {
   ctx.cleanup();
   await pending;
   expect(report).not.toHaveBeenCalled();
+});
+
+it("emits onDemandSkip for forceAI and automatic runs while isolating thrown errors", async () => {
+  const onDemandSkip = vi
+    .fn<(reason: "forceAI skipped" | "automatic skipped") => void>()
+    .mockImplementationOnce(() => {
+      throw new Error("observer failure");
+    });
+  const beginDemand = vi.fn(() => vi.fn());
+  const ctx = setup({ beginDemand, onDemandSkip });
+
+  await ctx.session.handleGenerate({ forceAI: true });
+  expect(onDemandSkip).toHaveBeenNthCalledWith(1, "forceAI skipped");
+  expect(ctx.session.errorMessage).toBeNull();
+  expect(beginDemand).not.toHaveBeenCalled();
+
+  await ctx.session.handleGenerate({ automatic: true });
+  expect(onDemandSkip).toHaveBeenNthCalledWith(2, "automatic skipped");
+  expect(beginDemand).not.toHaveBeenCalled();
+
+  await ctx.session.handleGenerate();
+  expect(onDemandSkip).toHaveBeenCalledTimes(2);
+  expect(beginDemand).toHaveBeenCalledTimes(1);
+  ctx.cleanup();
 });

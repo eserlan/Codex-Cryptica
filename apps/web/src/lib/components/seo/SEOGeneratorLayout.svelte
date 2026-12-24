@@ -67,6 +67,9 @@
   import { useGeneratorSharing } from "./layout/use-generator-sharing.svelte";
   import { useGeneratorHandoffs } from "./layout/use-generator-handoffs.svelte";
   import { publicShareCountsCache } from "#lib/services/sharing/GeneratorShareService.js";
+  import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
+  import type { ArtworkCueDiagnostic } from "./generator-artwork-diagnostics";
+  import type { DemandSkipReason } from "./layout/use-generator-session.svelte";
 
   let {
     canonicalPath,
@@ -87,6 +90,8 @@
     isThemeCustomizable = false,
     supportsStreaming = false,
     beginDemand,
+    onDemandSkip = undefined,
+    cueInspector = null,
     generate,
     formFields,
     outputExtras = undefined,
@@ -159,6 +164,8 @@
     isThemeCustomizable?: boolean;
     supportsStreaming?: boolean;
     beginDemand?: import("./layout/use-generator-session.svelte").BeginDemand;
+    onDemandSkip?: (reason: DemandSkipReason) => void;
+    cueInspector?: ArtworkCueDiagnostic | null;
     generate: (opts: {
       useAI: boolean;
       onPreview?: (preview: GeneratorOutput) => void;
@@ -245,6 +252,7 @@
     }
   }
   onMount(() => {
+    featureFlags.applyUrlOverrides();
     if (typeof window.matchMedia !== "function") return;
     const media = window.matchMedia("(max-width: 1023px)");
     const update = () => (isNarrowViewport = media.matches);
@@ -341,6 +349,7 @@
     getOutputCard: () => outputCard,
     getCuratedCues: () => curatedCues,
     beginDemand: () => beginDemand?.(),
+    onDemandSkip: (reason) => onDemandSkip?.(reason),
     generate: (opts) => generate(opts),
   });
   const effectiveUseAI = $derived(
@@ -695,6 +704,11 @@
             session.replaceOutput,
             effectiveUseAI,
           )}
+        {/if}
+        {#if featureFlags.isEnabled("artworkCueInspector") && cueInspector}
+          {#await import("./ArtworkCueInspector.svelte") then { default: ArtworkCueInspector }}
+            <ArtworkCueInspector snapshot={cueInspector} />
+          {/await}
         {/if}
       </div>
     </div>
