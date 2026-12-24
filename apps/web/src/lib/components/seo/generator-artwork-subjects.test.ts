@@ -781,3 +781,126 @@ it("keeps generic place cues on business and one-shot sibling generators while s
     /orroth|gooseberry|pella|wren/,
   );
 });
+
+it("preserves Captain Casse open cues and maps female-presenting without duplicating demographic cues in cues", () => {
+  const capture = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Classic Fantasy",
+        role: "Random",
+        ancestry: "Random",
+        campaignContext: "secret oathbreaker",
+      },
+    } as never,
+    "Classic Fantasy",
+  )!;
+
+  const batch = capture({
+    title: "Captain Casse",
+    summary: "A warforged paladin of the silver watch.",
+    content:
+      "Captain Casse is a warforged paladin. Warforged knights are clockwork-driven and honor-bound, though she keeps a secret oathbreaker past.",
+    lore: "Forged in an ancient foundry.",
+    labels: ["paladin", "female-presenting"],
+    visualCueGroups: {
+      primary: [
+        "paladin",
+        "warforged",
+        "clockwork-driven",
+        "honor-bound",
+        "casse-crest",
+        "oathbreaker",
+      ],
+      demographics: ["female-presenting"],
+      features: ["shield-bearing"],
+      setting: [],
+      mood: [],
+      time: [],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  const subject = batch.subjects[0]!;
+  expect(subject.demographicCues).toEqual(["female"]);
+  expect(subject.cues).toEqual([
+    "paladin",
+    "warforged",
+    "clockwork-driven",
+    "honor-bound",
+  ]);
+  expect(subject.cues).not.toContain("female");
+  expect(subject.cues).not.toContain("female-presenting");
+  expect(subject.featureCues).toEqual(["shield-bearing"]);
+
+  const { display: _d, ...telemetry } = subject;
+  expect(JSON.stringify(telemetry).toLowerCase()).not.toMatch(
+    /casse|oathbreaker/,
+  );
+});
+
+it("preserves multi-word structured roles and venue types on business and one-shot NPCs while scrubbing names", () => {
+  const bizCapture = captureGenerator(
+    "business",
+    { ...forms, business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const bizBatch = bizCapture({
+    title: "Gilded Gear",
+    summary: "A floating tavern run by a clockwork paladin.",
+    content: "Mira Vale runs the taproom.",
+    labels: [],
+    business: {
+      identity: { name: "Gilded Gear", type: "Floating Tavern" },
+      leadership: { name: "Mira Vale", role: "clockwork paladin" },
+    },
+    visualCues: ["female-presenting", "honor-bound", "mira-vale"],
+  } as unknown as GeneratorOutput)!;
+
+  expect(bizBatch.subjects[0]).toMatchObject({
+    type: "location",
+    cues: ["floating-tavern", "honor-bound"],
+  });
+  expect(bizBatch.subjects[1]).toMatchObject({
+    type: "npc",
+    cues: ["clockwork-paladin", "honor-bound"],
+    demographicCues: ["female"],
+  });
+  expect(JSON.stringify(bizBatch).toLowerCase()).not.toMatch(
+    /gilded|gear|mira|vale/,
+  );
+
+  const oneShotCapture = captureGenerator(
+    "one-shot-adventure-generator",
+    { ...forms, oneShot: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const oneShotBatch = oneShotCapture({
+    title: "Spire of Echoes",
+    summary: "An infiltration above Orroth's Tower.",
+    content: "Pella Wren guards the gate.",
+    labels: ["one-shot"],
+    coverLocation: "Orroth's Tower",
+    visualCueGroups: {
+      primary: ["floating-tower"],
+    },
+    oneShot: {
+      scenes: [{ location: "Orroth's Tower" }],
+      npcs: [
+        { name: "Pella Wren", role: "clockwork paladin" },
+        { name: "Dorian Pike", role: "Dorian Pike" },
+      ],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  expect(oneShotBatch.subjects[1]).toMatchObject({
+    type: "npc",
+    cues: ["clockwork-paladin"],
+    demographicCues: [],
+  });
+  expect(oneShotBatch.subjects[2]).toMatchObject({
+    type: "npc",
+    cues: [],
+    demographicCues: [],
+  });
+});

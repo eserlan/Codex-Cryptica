@@ -1496,4 +1496,129 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       sqlite.close();
     }
   });
+
+  it("Captain Casse end-to-end: captureGenerator -> GeneratorArtworkReporter -> ArtworkGapReportSchema -> POST /api/artwork-gaps -> D1 -> GET /api/admin/artwork/gaps -> gapToStudioSeed", async () => {
+    const { sqlite, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const catalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+
+      const forms = {
+        npc: {
+          theme: "Classic Fantasy",
+          role: "Random",
+          ancestry: "Random",
+          campaignContext: "secret oathbreaker",
+        },
+      } as never;
+
+      const captainCasseOutput = {
+        title: "Captain Casse",
+        summary: "A warforged paladin sworn to defend the borderlands.",
+        content:
+          "## Overview\nCaptain Casse is a warforged paladin. Warforged knights are clockwork-driven and honor-bound, though she keeps a secret oathbreaker vow.",
+        lore: "Built in an ancient foundry.",
+        labels: ["paladin", "female-presenting"],
+        visualCueGroups: {
+          primary: [
+            "paladin",
+            "warforged",
+            "clockwork-driven",
+            "honor-bound",
+            "casse-crest",
+            "oathbreaker",
+          ],
+          demographics: ["female-presenting"],
+          features: ["shield-bearing"],
+          setting: [],
+          mood: [],
+          time: [],
+        },
+      } as unknown as GeneratorOutput;
+
+      const batch = captureGenerator("npc", forms, "Classic Fantasy")!(
+        captainCasseOutput,
+      )!;
+
+      expect(batch.subjects).toHaveLength(1);
+      expect(batch.subjects[0]?.cues).toEqual([
+        "paladin",
+        "warforged",
+        "clockwork-driven",
+        "honor-bound",
+      ]);
+      expect(batch.subjects[0]?.demographicCues).toEqual(["female"]);
+
+      const postedPayloads: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => catalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          postedPayloads.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBe(200);
+          return res;
+        },
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+
+      expect(postedPayloads).toHaveLength(1);
+      const validated = ArtworkGapReportSchema.parse(postedPayloads[0]);
+      expect(validated.outcome).toBe("partial");
+      expect(validated.matchedAssetId).toBe("npc-fantasy-guard-02");
+      expect(validated.demographicCues).toEqual(["female"]);
+      expect(validated.requestedCues).toEqual([
+        "paladin",
+        "warforged",
+        "clockwork-driven",
+        "honor-bound",
+      ]);
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(gapsRes.status).toBe(200);
+      const gapsJson = (await gapsRes.json()) as {
+        items: Array<Parameters<typeof gapToStudioSeed>[0]>;
+      };
+      expect(gapsJson.items).toHaveLength(1);
+      const gap = gapsJson.items[0]!;
+      expect(gap.outcome).toBe("partial");
+      expect(gap.matchedAssetId).toBe("npc-fantasy-guard-02");
+      expect(gap.requestedCues).toEqual([
+        "clockwork-driven",
+        "honor-bound",
+        "paladin",
+        "warforged",
+      ]);
+      expect(gap.demographicCues).toEqual(["female"]);
+      expect(gap.featureCues).toEqual(["shield-bearing"]);
+
+      const serialized = JSON.stringify(gap).toLowerCase();
+      expect(serialized).not.toContain("casse");
+      expect(serialized).not.toContain("oathbreaker");
+      expect(serialized).not.toContain("secret");
+
+      const seed = gapToStudioSeed(gap);
+      expect(seed.type).toBe("npc");
+      expect(seed.genre).toBe("fantasy");
+      expect(seed.primaryCues).toEqual([
+        "clockwork-driven",
+        "honor-bound",
+        "paladin",
+        "warforged",
+      ]);
+      expect(seed.demographicCues).toEqual(["female"]);
+      expect(seed.featureCues).toEqual(["shield-bearing"]);
+      expect(JSON.stringify(seed).toLowerCase()).not.toContain("casse");
+      expect(JSON.stringify(seed).toLowerCase()).not.toContain("oathbreaker");
+    } finally {
+      sqlite.close();
+    }
+  });
 });

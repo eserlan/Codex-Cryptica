@@ -3,15 +3,7 @@ import {
   IdentityHintsSchema,
   type IdentityHints,
 } from "@codex/adventure-artwork-engine/gaps-contract";
-import {
-  isNpcAgeCue,
-  isNpcGenderCue,
-  normalizeArtworkCue,
-  normalizeKnownArtworkCue,
-  sanitizePublicGeneratorCues,
-  suppressCoveredComponentCues,
-  type NpcIdentityQuery,
-} from "@codex/adventure-artwork-engine";
+import type { NpcIdentityQuery } from "@codex/adventure-artwork-engine";
 import type { ApprovedNpcIdentityHandoff } from "@codex/adventure-artwork-engine/npc-identity";
 import { isHumanOnlyNpcTheme } from "generator-engine/public-npc-constants";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
@@ -33,6 +25,15 @@ import {
   adventureUserText,
   projectAdventureCoverSubjects,
 } from "./generator-adventure-cover";
+import {
+  type CategorizedCueFields,
+  collectCategorizedFields,
+  dedupeNonMonsterCues,
+  extractDemographicCues,
+  filterSubjectCues,
+  scrubCuratedAndVisual,
+} from "./generator-artwork-cue-projection";
+import { sanitizePublicGeneratorCues } from "@codex/adventure-artwork-engine";
 
 type Forms = GeneratorSubjectForms;
 
@@ -176,21 +177,6 @@ function typedText(
   return out;
 }
 
-type GenderCue = "female" | "male" | "androgynous";
-type AgeCue = "young" | "adult" | "aged";
-
-function extractDemographicCues(
-  labels: readonly unknown[],
-): Array<GenderCue | AgeCue> {
-  const cues = labels
-    .filter((raw): raw is string => typeof raw === "string")
-    .map((raw) => normalizeKnownArtworkCue(raw))
-    .filter((cue): cue is string => cue !== undefined);
-  const gender = cues.find(isNpcGenderCue) as GenderCue | undefined;
-  const age = cues.find(isNpcAgeCue) as AgeCue | undefined;
-  return [...(gender ? [gender] : []), ...(age ? [age] : [])];
-}
-
 const explicitSlotValues = (slot: {
   status: string;
   values: readonly string[];
@@ -260,27 +246,6 @@ export function capturePublicNpcIdentity(
   return buildPublicNpcIdentityCapture(slug, forms, userText);
 }
 
-function scrubCuratedAndVisual(
-  type: PublicSubjectType,
-  curatedFields: readonly unknown[],
-  visualCues: readonly unknown[] | undefined,
-  output: GeneratorOutput,
-  userText: readonly string[],
-  blockedNames: readonly unknown[],
-  allowSpaceToKebab = false,
-): string[] {
-  return sanitizePublicGeneratorCues({
-    type,
-    curatedFields,
-    visualCues,
-    title: output.title,
-    blockedNames,
-    generatedText: [output.title, output.summary, output.content, output.lore],
-    userText,
-    ...(allowSpaceToKebab ? { allowSpaceToKebab } : {}),
-  });
-}
-
 function projectBusinessSubject(
   type: PublicSubjectType,
   roleOrType: unknown,
@@ -289,16 +254,18 @@ function projectBusinessSubject(
   blockedNames: readonly unknown[],
   demographicCues: PublicGeneratorSubject["demographicCues"],
 ): PublicGeneratorSubject {
+  const rawCues = scrubCuratedAndVisual(
+    type,
+    [],
+    [roleOrType, ...(output.visualCues ?? [])],
+    output,
+    userText,
+    blockedNames,
+    true,
+  );
   return {
     type,
-    cues: scrubCuratedAndVisual(
-      type,
-      [],
-      [roleOrType, ...(output.visualCues ?? [])],
-      output,
-      userText,
-      blockedNames,
-    ),
+    cues: filterSubjectCues(type, rawCues),
     demographicCues,
   };
 }
@@ -346,63 +313,20 @@ function projectOneShotSubjects(
   const blockedNames = npcs.map((npc) => npc?.name);
   return npcs.map((npc) => ({
     type: "npc" as const,
-    cues: scrubCuratedAndVisual(
+    cues: filterSubjectCues(
       "npc",
-      [],
-      [npc?.role],
-      output,
-      userText,
-      blockedNames,
+      scrubCuratedAndVisual(
+        "npc",
+        [],
+        [npc?.role],
+        output,
+        userText,
+        blockedNames,
+        true,
+      ),
     ),
     demographicCues: [],
   }));
-}
-
-type CategorizedCueFields = Pick<
-  PublicGeneratorSubject,
-  "featureCues" | "settingCues" | "moodCues" | "timeCues"
->;
-
-const CATEGORIZED_FIELD_PAIRS = [
-  ["features", "featureCues"],
-  ["setting", "settingCues"],
-  ["mood", "moodCues"],
-  ["time", "timeCues"],
-] as const;
-
-function collectCategorizedFields(
-  type: PublicSubjectType,
-  groups: GeneratorOutput["visualCueGroups"],
-  output: GeneratorOutput,
-  userText: readonly string[],
-): CategorizedCueFields {
-  if (!groups) return {};
-  const result: CategorizedCueFields = {};
-  for (const [groupKey, subjectKey] of CATEGORIZED_FIELD_PAIRS) {
-    const values = groups[groupKey];
-    if (!values?.length) continue;
-    const scrubbed = scrubCuratedAndVisual(
-      type,
-      [],
-      values,
-      output,
-      userText,
-      [],
-      true,
-    ).filter((cue) => normalizeArtworkCue(cue) !== undefined);
-    if (scrubbed.length) result[subjectKey] = scrubbed;
-  }
-  return result;
-}
-
-function filterSubjectCues(
-  type: PublicSubjectType,
-  rawCues: readonly string[],
-): string[] {
-  return rawCues.filter((cue) => {
-    if (normalizeArtworkCue(cue) === undefined) return false;
-    return type !== "npc" || (!isNpcGenderCue(cue) && !isNpcAgeCue(cue));
-  });
 }
 
 function buildDisplaySubject(
@@ -427,13 +351,6 @@ function buildDisplaySubject(
     },
     theme,
   };
-}
-
-function dedupeNonMonsterCues(
-  type: PublicSubjectType,
-  cues: readonly string[],
-): string[] {
-  return type === "monster" ? [...cues] : suppressCoveredComponentCues(cues);
 }
 
 function projectSingleSubject(

@@ -44,11 +44,7 @@ function resolveEffectiveCues(
     const effective = normalized.length ? normalized : [...subject.cues];
     return [...new Set(effective)].sort(compareMonsterCuePriority).slice(0, 16);
   }
-  if (!aliases) {
-    return subject.cues.slice(0, 16);
-  }
-  const normalized = normalizeArtworkCues(subject.cues, 16, aliases);
-  return normalized.length ? normalized : subject.cues.slice(0, 16);
+  return normalizeArtworkCues(subject.cues, 16, aliases);
 }
 
 const CATEGORY_MAX = 4;
@@ -121,14 +117,13 @@ function partitionLocationGapCues(
   };
 }
 
-function classifyGapOutcome(
+function buildMatchQuery(
   genre: string,
   subject: PublicGeneratorSubject,
   primaryCues: readonly string[],
   categorized: ReturnType<typeof normalizeSubjectCategories>,
-  assets: readonly ArtworkAsset[],
-): { outcome: "exact" | GapOutcome; matchedAssetId: string | null } {
-  const match = matchArtworkWithEvidence(assets, {
+): Parameters<typeof matchArtworkWithEvidence>[1] {
+  return {
     type: subject.type,
     genre: genre as Parameters<typeof matchArtworkWithEvidence>[1]["genre"],
     primaryCues,
@@ -142,27 +137,53 @@ function classifyGapOutcome(
     ...(categorized.moodCues.length ? { moodCues: categorized.moodCues } : {}),
     ...(categorized.timeCues.length ? { timeCues: categorized.timeCues } : {}),
     npcIdentity: subject.npcIdentity,
-  });
-  if (!match) {
-    return { outcome: "missing", matchedAssetId: null };
-  }
-  if (!match.asset.genres.includes(genre as ArtworkAsset["genres"][number])) {
-    return { outcome: "fallback", matchedAssetId: match.asset.id };
-  }
+  };
+}
+
+function isPartialGapMatch(
+  subjectType: PublicGeneratorSubject["type"],
+  primaryCues: readonly string[],
+  match: NonNullable<ReturnType<typeof matchArtworkWithEvidence>>,
+): boolean {
   const { evidence } = match;
   const incompleteIdentity =
     evidence.identityCoverage !== undefined &&
     evidence.identityCoverage !== "not-requested" &&
     evidence.identityCoverage !== "complete";
   if (
-    (subject.type !== "npc" && evidence.coverage !== "complete") ||
+    (subjectType !== "npc" && evidence.coverage !== "complete") ||
     evidence.missingPrimary.length > 0 ||
     evidence.missingDemographic.length > 0 ||
     incompleteIdentity
   ) {
-    return { outcome: "partial", matchedAssetId: match.asset.id };
+    return true;
   }
-  return { outcome: "exact", matchedAssetId: match.asset.id };
+  if (subjectType === "monster") return false;
+  const assetPrimary = new Set(match.asset.primaryCues);
+  return primaryCues.some((cue) => !assetPrimary.has(cue));
+}
+
+function classifyGapOutcome(
+  genre: string,
+  subject: PublicGeneratorSubject,
+  primaryCues: readonly string[],
+  categorized: ReturnType<typeof normalizeSubjectCategories>,
+  assets: readonly ArtworkAsset[],
+): { outcome: "exact" | GapOutcome; matchedAssetId: string | null } {
+  const match = matchArtworkWithEvidence(
+    assets,
+    buildMatchQuery(genre, subject, primaryCues, categorized),
+  );
+  if (!match) {
+    return { outcome: "missing", matchedAssetId: null };
+  }
+  if (!match.asset.genres.includes(genre as ArtworkAsset["genres"][number])) {
+    return { outcome: "fallback", matchedAssetId: match.asset.id };
+  }
+  const outcome = isPartialGapMatch(subject.type, primaryCues, match)
+    ? "partial"
+    : "exact";
+  return { outcome, matchedAssetId: match.asset.id };
 }
 
 function buildGapReport(
@@ -173,6 +194,7 @@ function buildGapReport(
 ): ArtworkGapReport | null {
   if (!isArtworkGenre(genre) || subject.cues.length === 0) return null;
   const effectiveCues = resolveEffectiveCues(subject, aliases);
+  if (effectiveCues.length === 0) return null;
   const { requestedCues, extra } = partitionLocationGapCues(
     subject.type,
     effectiveCues,
