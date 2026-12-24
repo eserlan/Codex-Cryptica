@@ -13,6 +13,7 @@ import {
   storyLinks,
   travelLinks,
 } from "./adventure-skeleton-graph";
+import { timeForRoute } from "./adventure-skeleton-quality";
 import type { SlotNames } from "./adventure-structure-slots";
 import { beatPlace } from "./adventure-skippable-places";
 
@@ -70,16 +71,12 @@ function travel(
   return { cost };
 }
 
-const inTime = (s: Skeleton, cost: number) =>
-  s.clock.moves === "events" || cost <= s.clock.length;
+const untimed = (s: Skeleton) => s.clock.moves === "events";
 
 const MAX_JOURNEYS = 4;
 
-/**
- * Orders in which the party can visit places and still reach the climax in
- * time, fullest first. A journey contained in a fuller one is left out.
- */
-export function journeys(s: Skeleton): string[][] {
+/** Journeys that take no longer than `time`, fullest first. */
+function journeysWithin(s: Skeleton, time: number): string[][] {
   const entry = entryNode(s);
   if (!entry || entry.id === s.climax.at) return [];
   const between = locationNodes(s)
@@ -88,7 +85,7 @@ export function journeys(s: Skeleton): string[][] {
   const found: string[][] = [];
   const extend = (stops: string[]) => {
     const trip = travel(s, [entry.id, ...stops, s.climax.at], true);
-    const works = trip.cost !== undefined && inTime(s, trip.cost);
+    const works = trip.cost !== undefined && trip.cost <= time;
     if (works && (!s.findAt || stops.includes(s.findAt))) found.push(stops);
     for (const id of between) if (!stops.includes(id)) extend([...stops, id]);
   };
@@ -104,6 +101,32 @@ export function journeys(s: Skeleton): string[][] {
     .slice(0, MAX_JOURNEYS)
     .map((stops) => [entry.id, ...stops, s.climax.at]);
 }
+
+interface JourneyPlan {
+  time: number;
+  journeys: string[][];
+}
+
+/**
+ * A journey that spends the whole clock arrives as time runs out, so one long
+ * delay has to fit too (#6341). A map with no such journey may use all of it.
+ */
+function planJourneys(s: Skeleton): JourneyPlan {
+  if (untimed(s)) {
+    return { time: Infinity, journeys: journeysWithin(s, Infinity) };
+  }
+  const time = timeForRoute(s);
+  const roomy = journeysWithin(s, time);
+  return roomy.length > 0
+    ? { time, journeys: roomy }
+    : { time: s.clock.length, journeys: journeysWithin(s, s.clock.length) };
+}
+
+/**
+ * Orders in which the party can visit places and still reach the climax in
+ * time, fullest first. A journey contained in a fuller one is left out.
+ */
+export const journeys = (s: Skeleton): string[][] => planJourneys(s).journeys;
 
 /** Stage 3 line: the journeys the act beats can follow. Empty when none fits. */
 export function journeysLine(s: Skeleton, names: SlotNames): string {
@@ -137,7 +160,8 @@ export function beatJourneyProblems(
   );
   const trip = travel(s, places, false);
   const name = (id: string) => `"${names.get(id) ?? id}"`;
-  const fix = journeys(s)[0];
+  const plan = planJourneys(s);
+  const fix = plan.journeys[0];
   const instead = fix
     ? `; set them along ${fix.map(name).join(" → ")}, leaving out stops if needed`
     : "";
@@ -147,9 +171,10 @@ export function beatJourneyProblems(
       `escalationBeats go from ${name(from)} to ${name(to)}, but the party cannot travel that way before the climax${instead}`,
     ];
   }
-  return inTime(s, trip.cost!)
-    ? []
-    : [
-        `escalationBeats visit ${places.map(name).join(" → ")}, which takes ${trip.cost} of only ${s.clock.length} ${s.clock.unit}${instead}`,
-      ];
+  if (trip.cost! <= plan.time) return [];
+  const late =
+    trip.cost! <= s.clock.length ? " and leaves no room for a delay" : "";
+  return [
+    `escalationBeats visit ${places.map(name).join(" → ")}, which takes ${trip.cost} of only ${s.clock.length} ${s.clock.unit}${late}${instead}`,
+  ];
 }

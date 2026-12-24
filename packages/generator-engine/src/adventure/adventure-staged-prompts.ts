@@ -28,7 +28,9 @@ import {
   MIDPOINT_REASON_RULE,
   SKIPPED_PLACE_RULE,
   CHOICE_MEANING_RULE,
+  EVERY_OPTION_WORKS_RULE,
   EVERY_SIDE_SPEAKS_RULE,
+  KEY_STEP_RULE,
   MYSTERY_ANSWERED_RULE,
   WHY_NOW_RULE,
   NO_TRAVEL_TIMES_RULE,
@@ -141,7 +143,7 @@ Establish only:
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${CLOCK_MOVER_RULE}. ${NO_TRAVEL_TIMES_RULE};
 - "delivery": only when the objective has the party take, steal, find or free something or someone and THEN bring it to another place: "what" is its name, exactly as in "assets" when it is listed there, and "to" is the proper name of the place it must reach. Name both in the objective. The final scene happens at "to": the villain comes there to stop them, or is already waiting, and the taking happens earlier. "midpointTurn" happens before the party reaches "to", never there. Never use the place where the party starts, the place it is taken from or a person as "to". Leave both empty when the party already has it or is handed it at the start, when it is in pieces at several places, or when taking it is itself the end of the objective;
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes what is really happening (and who, if anyone, is behind it). ${VILLAIN_OPPOSITION_RULE}. ${WHY_NOW_RULE}. ${MYSTERY_ANSWERED_RULE}. ${CHOICE_MEANING_RULE}. ${TURNCOAT_PRICE_RULE};
-- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_REASON_RULE}. ${MIDPOINT_NOT_GOAL_RULE}. ${TAKEN_FIRST_RULE}. ${TURN_KEEPS_CLOCK_RULE}. Do not promise a hidden route or shortcut between places here because the routes are fixed after Stage 1. The places are fixed later too, so do not set the turn on a road, bridge, causeway or other site of its own: say what the party does and what changes;
+- "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_REASON_RULE}. ${MIDPOINT_NOT_GOAL_RULE}. ${TAKEN_FIRST_RULE}. ${TURN_KEEPS_CLOCK_RULE}. If the turn needs something made or done, do not say in "primaryObjective" where or when: the places are fixed later. Do not promise a hidden route or shortcut between places here because the routes are fixed after Stage 1. The places are fixed later too, so do not set the turn on a road, bridge, causeway or other site of its own: say what the party does and what changes;
 - "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. ${EVERY_SIDE_SPEAKS_RULE}: when two groups must agree, these are the two people. Leave out the villain, groups and the party; [] if the objective hangs on nobody. "meet" says where the party first meets them: "start" only when the opening scene happens at their own home or workplace, or they are the one who brings the party in (the surgeon whose clinic the party is in); "climax" for anyone who is somewhere else, keeps the place of the final scene or must be reached (a queen in her court, a warden at the boundary). When two people must agree with each other, at least one is met at the "start", so open the adventure where they are;
 ${assetGuidance}`,
     `{
@@ -202,7 +204,7 @@ export function castMessage(
 - Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage". ${TACTIC_NO_SPOILER_RULE}. ${SECRET_NOT_CLUE_RULE}. ${CLUE_NO_FALSE_SAFETY_RULE}.${villainMoveBullet}
 - ${NO_TRAVEL_TIMES_RULE}.
 - Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "". Never write the same dilemma on two cards. This is the dilemma's one full statement; later sections only name it.
-- ${CHOICE_MEANING_RULE}. ${EVERY_SIDE_SPEAKS_RULE}.
+- ${CHOICE_MEANING_RULE}. ${EVERY_OPTION_WORKS_RULE}. ${EVERY_SIDE_SPEAKS_RULE}. ${KEY_STEP_RULE}.
 - Pronouns: give every NPC "pronouns" (for example "she/her", "he/him" or "they/them"; a faction is "they/them"). ${PRONOUN_RULE}.
 - Cast Names: ${DISTINCT_CAST_NAMES_RULE}.
 - Visual Cues: each location's "visualCues" use 1–2 word lowercase kebab-case cues (no poetic phrases, sentences, or non-visual plot/status words like hidden, secret, forbidden, or cursed) and never name a person or place; keep primary, setting, and time cues to strictly visible physical traits (place type, terrain, architecture, light, weather) while using mood for atmosphere or tone.`,
@@ -280,7 +282,7 @@ ${buildActFraming(profile)}${horizonNote}${structureBlock}
 - Escalation beats: ${OBSERVABLE_TURN_RULE}. ${SKIPPED_PLACE_RULE}. ${TURN_ROUTE_RULE}. Refer to each NPC by their established "pronouns". ${MIDPOINT_NOT_GOAL_RULE}. ${TURN_PLACE_RULE}.
 - ${NO_TRAVEL_TIMES_RULE}.
 - Complications add decisions, costs or shifted relationships, not just difficulty.
-- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events. ${CHOICE_MEANING_RULE}.${villainConsequenceBullets}
+- Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events. ${CHOICE_MEANING_RULE}. ${EVERY_OPTION_WORKS_RULE}. ${KEY_STEP_RULE}.${villainConsequenceBullets}
 - Content Rules:
 ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
   - Write each discovery as observable evidence or a clue — never copy an established NPC's "secret" word for word into a discovery.

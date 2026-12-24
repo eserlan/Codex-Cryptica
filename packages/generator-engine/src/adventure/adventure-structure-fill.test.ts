@@ -12,7 +12,9 @@ import {
   shortestRouteCost,
   travelLinks,
 } from "./adventure-skeleton-graph";
-import { longDelay, sideTrips } from "./adventure-skeleton-quality";
+import { clockRoom, longDelay, sideTrips } from "./adventure-skeleton-quality";
+import { ADVENTURE_SCALE_PROFILES as SCALES } from "./adventure-scale";
+import { SKELETON_SHAPE_IDS, buildSkeleton } from "./adventure-shapes";
 import { placeStoryPeople } from "./adventure-plan-cast";
 import { travelCostLabel } from "./adventure-scenario-graph";
 import {
@@ -727,5 +729,19 @@ describe("fitPlanToClock", () => {
     expect(travelCostLabel(0.25, "hours")).toBe("a quarter of an hour");
     expect(travelCostLabel(0.75, "days")).toBe("three quarters of a day");
     expect(travelCostLabel(0.75, "hours")).toBe("three quarters of an hour");
+  });
+});
+
+describe("every place can be visited before a short deadline (#6341)", () => {
+  it.each(SKELETON_SHAPE_IDS)("leaves time for one delay: %s", (shape) => {
+    for (const scale of ["short-arc", "campaign-arc"] as const) {
+      for (let seed = 1; seed <= 60; seed++) {
+        const plan = buildSkeleton(shape, scale, seeded(seed * 7919));
+        const clock = { length: 3, unit: "nights" };
+        const fitted = fitPlanToClock(plan, clock, SCALES[scale]);
+        expect(fitted && clockRoom(fitted), `${scale} ${seed}`).toBe(2);
+        expect(validateSkeleton(fitted!, SCALES[scale])).toEqual([]);
+      }
+    }
   });
 });

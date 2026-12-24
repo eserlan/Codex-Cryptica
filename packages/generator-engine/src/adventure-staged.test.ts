@@ -71,6 +71,8 @@ import {
   MYSTERY_ANSWERED_RULE,
   CHOICE_MEANING_RULE,
   EVERY_SIDE_SPEAKS_RULE,
+  EVERY_OPTION_WORKS_RULE,
+  KEY_STEP_RULE,
 } from "./adventure/adventure-writing-rules";
 import { selectAdventureForPlay } from "./adventure-play-selection";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
@@ -5214,5 +5216,19 @@ describe("an answered mystery, a clear choice and a voice for each side (#6336)"
       const { stats: clean } = await run(fakeModel({ 2: [offers(fine)] }));
       expect(clean!.repairedStages).toEqual([]);
     }
+  });
+});
+
+describe("options that all work, and one place for a key step (#6341)", () => {
+  it("tells the cast, the ending and the final check", async () => {
+    const { sent } = await run(fakeModel());
+    for (const stage of [2, 3] as const) {
+      const { message } = lastOf(sent, stage);
+      expect(message).toContain(EVERY_OPTION_WORKS_RULE);
+      expect(message).toContain(KEY_STEP_RULE);
+    }
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("achieve the primary objective under each option");
+    expect(review).toContain("a step the party must take happens at one place");
   });
 });
