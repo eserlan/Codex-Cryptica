@@ -257,7 +257,11 @@ describe("runFillStage", () => {
     expect(messages[0]).toContain(
       "never change the deadline to match the plan",
     );
-    expect(out.skeleton.clock).toEqual({ length: 3, unit: "dawns" });
+    expect(out.skeleton.clock).toEqual({
+      length: 3,
+      unit: "dawns",
+      moves: "time",
+    });
     // Same places and links, travel times fitted to the three dawns.
     expect(out.skeleton.links.map((l) => [l.from, l.to])).toEqual(
       plan.skeleton.links.map((l) => [l.from, l.to]),

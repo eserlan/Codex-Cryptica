@@ -6,7 +6,11 @@
  */
 
 import { type Skeleton, entryNode, locationNodes } from "./adventure-skeleton";
-import { quickestPath, storyLinks } from "./adventure-skeleton-graph";
+import {
+  hasTravelTimes,
+  quickestPath,
+  storyLinks,
+} from "./adventure-skeleton-graph";
 import { timeForRoute } from "./adventure-skeleton-quality";
 
 const OPENS_ROUTE =
@@ -91,7 +95,7 @@ function journeysWithin(s: Skeleton, time: number): string[][] {
  * to fit too (#6341); a map with no such journey may use all of it.
  */
 export function journeys(s: Skeleton): string[][] {
-  if (s.clock.moves === "events") return journeysWithin(s, Infinity);
+  if (!hasTravelTimes(s)) return journeysWithin(s, Infinity);
   const roomy = journeysWithin(s, timeForRoute(s));
   return roomy.length > 0 ? roomy : journeysWithin(s, s.clock.length);
 }

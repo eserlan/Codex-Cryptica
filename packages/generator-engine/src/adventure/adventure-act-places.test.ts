@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { seeded } from "../business-test-helpers";
+import { planActPlaces } from "./adventure-journey";
+import { buildRandomSkeleton } from "./adventure-shapes";
 import {
   actPlaceProblems,
   actPlacesLine,
+  castActsLine,
   withActPlaces,
 } from "./adventure-act-places";
 
@@ -87,5 +91,35 @@ describe("acts held to their places (#6343)", () => {
       "Extra.",
     ]);
     expect(withActPlaces(d, [], NAMES)).toBe(d);
+  });
+
+  it("removes a word on skipping the opening place, and no other", () => {
+    const beat = (consequence: string) => ({
+      escalationBeats: [{ trigger: "At Mill Yard, it rains.", consequence }],
+    });
+    const after = (consequence: string) =>
+      (
+        withActPlaces(beat(consequence), PLACES, NAMES).escalationBeats as {
+          consequence: string;
+        }[]
+      )[0]!.consequence;
+    expect(
+      after("The bell falls. If they never go to Mill Yard, the chips stay."),
+    ).toBe("The bell falls.");
+    const other =
+      "It ends. If they never go to The Charcoal Camp, Ulla leaves.";
+    expect(after(other)).toBe(other);
+    // Never leaves an act without its consequence.
+    const only = "If they never go to Mill Yard, the chips stay.";
+    expect(after(only)).toBe(only);
+  });
+
+  it("tells the cast the acts' places by slot, or nothing without a journey", () => {
+    const s = buildRandomSkeleton("one-shot", seeded(7919));
+    const places = planActPlaces(s, 3)!;
+    const line = castActsLine(s, 3);
+    expect(line).toContain([...new Set(places)].join(", "));
+    expect(line).toContain("never only at a later place");
+    expect(castActsLine({ ...s, links: [] }, 3)).toBe("");
   });
 });

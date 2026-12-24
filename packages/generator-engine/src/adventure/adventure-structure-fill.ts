@@ -179,7 +179,11 @@ function readClockFields(json: Record<string, unknown>): {
   const clock = run.moves === "events" ? undefined : readClock(json.clock);
   if (!clock) return { run };
   const unitLasts = readUnitLasts(json.clockUnitLasts, clock.unit);
-  return { run, clock: { ...clock, ...(unitLasts ? { unitLasts } : {}) } };
+  return {
+    // A counted deadline runs on time unless the reply says events move it.
+    run: { ...run, moves: "time" },
+    clock: { ...clock, ...(unitLasts ? { unitLasts } : {}) },
+  };
 }
 
 const MAX_ATTEMPTS = 2;

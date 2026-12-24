@@ -4,6 +4,7 @@
  * there; the check and the fill-in below hold it to that.
  */
 
+import { escapeRegExp } from "../alien-race-prose-checks";
 import { trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
 import { planActPlaces } from "./adventure-journey";
@@ -39,13 +40,24 @@ function placesFor(places: readonly string[], act: number): string[] {
 const quoted = (names: readonly string[]) =>
   names.map((name) => `"${name}"`).join(" or ");
 
+const NEEDS_AT_HAND =
+  "What an act needs to go ahead, such as an object, a clue or whatever wins someone over, is found at that act's place or an earlier act's, never only at a later place or one no act visits";
+
+/** Stage 2 line, by slot id: the acts' places, so nothing an act needs lies ahead of it (#6345). */
+export function castActsLine(s: Skeleton, acts: number): string {
+  const places = planActPlaces(s, acts) ?? [];
+  return places.length > 0
+    ? `- The acts happen at these places, in this order: ${[...new Set(places)].join(", ")}. The party may also visit the others. ${NEEDS_AT_HAND}.\n`
+    : "";
+}
+
 /** Stage 3 line: where each act happens. */
 export function actPlacesLine(places: readonly string[]): string {
   if (places.length === 0) return "";
   const list = places
     .map((_, i) => `act ${i + 1} at ${quoted(placesFor(places, i))}`)
     .join(", ");
-  return `- The place of each act is fixed, so that the acts can be played in order before time runs out: ${list}. Name that place in the beat's "trigger", let the scene happen there, and move no act elsewhere. If the midpoint turn is one of these scenes, it happens at that act's place.\n`;
+  return `- The place of each act is fixed, so that the acts can be played in order before time runs out: ${list}. Name that place in the beat's "trigger", let the scene happen there, and move no act elsewhere. If the midpoint turn is one of these scenes, it happens at that act's place. ${NEEDS_AT_HAND}.\n`;
 }
 
 /**
@@ -94,7 +106,19 @@ export function actPlaceHint(
     : "";
 }
 
-/** The acts with their place added to each trigger that names none. */
+/** The text without "If they never go to ..." about the place where the party starts. */
+function withoutOpeningSkip(consequence: string, opening: string): string {
+  const skip = new RegExp(
+    `\\s*\\bIf they never go to (?:the )?${escapeRegExp(opening)}\\b[^.!?]*[.!?]`,
+    "gi",
+  );
+  return consequence.replace(skip, "").trim();
+}
+
+/**
+ * The acts with their place added to each trigger that names none, and no
+ * word on skipping the place where the party already is (#6345).
+ */
 export function withActPlaces(
   consequences: Json,
   places: readonly string[],
@@ -105,10 +129,16 @@ export function withActPlaces(
     (raw, i) => {
       const beat = asRecord(raw);
       const trigger = text(beat.trigger);
+      const consequence = text(beat.consequence);
       const place = places[i];
-      return place && trigger && !beatPlace(trigger, [...names.values()])
-        ? { ...beat, trigger: `At ${place}: ${trigger}` }
-        : raw;
+      const kept = withoutOpeningSkip(consequence, places[0]!);
+      return {
+        ...beat,
+        ...(place && trigger && !beatPlace(trigger, [...names.values()])
+          ? { trigger: `At ${place}: ${trigger}` }
+          : {}),
+        ...(kept && kept !== consequence ? { consequence: kept } : {}),
+      };
     },
   );
   return { ...consequences, escalationBeats };

@@ -313,7 +313,7 @@ const SKELETON: Json = {
     { from: "n2", to: "n3", cost: 2, gatedBy: "c2" },
     { from: "n1", to: "n3", cost: 3 },
   ],
-  clock: { unit: "hours", length: 6 },
+  clock: { unit: "hours", length: 6, moves: "time" },
   conclusions: [
     { id: "k1", statement: "The guild fouled the ford" },
     { id: "k2", statement: "The ferry folk will seize the causeway" },
@@ -3336,6 +3336,22 @@ describe("structure before prose (#6099)", () => {
     expect(parsed.output.content).not.toContain("**Clock:**");
   });
 
+  it("prints no travel times when the story has no deadline (#6345)", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const open = { ...skeleton, clock: { unit: "days", length: 6 } };
+    expect(routesLine(open, names)).toContain(
+      "Lantern Toll-House ↔ Ferry Causeway;",
+    );
+    expect(routesLine(open, names)).not.toMatch(/\d|day/);
+    expect(clockLine(open, names)).toBe("");
+    expect(structureOf(open, names).links[0]).not.toHaveProperty("unit");
+  });
+
   it("leaves the routes out when a link has no cost", () => {
     const names = new Map([
       ["n1", "Lantern Toll-House"],
@@ -3350,13 +3366,19 @@ describe("structure before prose (#6099)", () => {
     expect(routesLine(uncosted, names)).toBe("");
     expect(routesLine({ ...skeleton, links: [] }, names)).toBe("");
     // A unit named in the plural reads in the singular for one.
-    const days = { ...skeleton, clock: { unit: "days", length: 6 } };
+    const days = {
+      ...skeleton,
+      clock: { unit: "days", length: 6, moves: "time" as const },
+    };
     expect(routesLine(days, names)).toContain("Ferry Causeway, 1 day;");
     expect(routesLine(days, names)).toContain(
       "Weir Mill (assuming locked links are open): 3 days.",
     );
     // "watches" is one "watch", not "watche" (seen in the #6149 eval).
-    const watches = { ...skeleton, clock: { unit: "watches", length: 6 } };
+    const watches = {
+      ...skeleton,
+      clock: { unit: "watches", length: 6, moves: "time" as const },
+    };
     expect(routesLine(watches, names)).toContain("Ferry Causeway, 1 watch;");
     expect(routesLine(watches, names)).toContain(
       "Weir Mill (assuming locked links are open): 3 watches.",
@@ -4544,6 +4566,9 @@ describe("acts the party can play in order (#6301)", () => {
           beatsAt("Lantern Toll-House", "Ferry Causeway", "Weir Mill"),
         ],
       }),
+    );
+    expect(lastOf(sent, 2).message).toContain(
+      "The acts happen at these places, in this order: n1, n2, n3.",
     );
     const asked = sent.filter((m) => m.message.includes("STAGE 3 OF 3"));
     expect(asked[0]!.message).toContain(

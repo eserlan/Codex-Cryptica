@@ -50,7 +50,7 @@ const gooseberry = (extra: Partial<Skeleton> = {}): Skeleton =>
       { from: "dye", to: "tower", cost: 1, twoWay: true },
       { from: "market", to: "tower", cost: 2.5, twoWay: true },
     ],
-    clock: { unit: "stages", length: 3 },
+    clock: { unit: "stages", length: 3, moves: "time" },
     conclusions: [],
     clues: [],
     midpoint: { trigger: { kind: "action", ref: "x" } },
@@ -79,7 +79,7 @@ describe("journeys the party can make in time (#6301)", () => {
       { from: "dye", to: "tower", cost: 1 },
       { from: "green", to: "tower", cost: 1 },
     ];
-    const clock = { unit: "stages", length: 3 };
+    const clock = { unit: "stages", length: 3, moves: "time" as const };
     expect(journeys(gooseberry({ links, clock }))).toEqual([
       ["market", "green", "tower"],
     ]);
@@ -132,7 +132,7 @@ describe("a journey with time for one delay (#6341)", () => {
         { from: "mill", to: "grove", cost: 3, twoWay: true },
         { from: "mill", to: "camp", cost: 0.5, twoWay: true },
       ],
-      clock: { unit: "stages", length } as Skeleton["clock"],
+      clock: { unit: "stages", length, moves: "time" } as Skeleton["clock"],
       climax: { at: "grove", objectiveNeeds: "source" },
     });
   it("leaves out a journey that spends the whole clock", () => {
@@ -181,7 +181,7 @@ describe("the place of each act (#6343)", () => {
       clues: [
         { id: "c1", at: "green", supports: "k", foreshadowsMidpoint: false },
       ],
-      clock: { unit: "stages", length: 9 },
+      clock: { unit: "stages", length: 9, moves: "time" },
     });
     expect(planActPlaces(s, 3)).toEqual(["market", "green", "tower"]);
   });

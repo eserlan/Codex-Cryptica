@@ -31,7 +31,7 @@ const baseSkeleton = (extra: Partial<Skeleton> = {}): Skeleton => ({
     { from: "n3", to: "n4", cost: 1 },
     { from: "n1", to: "n4", cost: 4 },
   ],
-  clock: { unit: "stages", length: 5 },
+  clock: { unit: "stages", length: 5, moves: "time" },
   conclusions: [{ id: "k1", statement: "Who holds the key" }],
   clues: [{ id: "c1", at: "n2", supports: "k1", foreshadowsMidpoint: true }],
   midpoint: { trigger: { kind: "action", ref: "Light the brazier" } },
@@ -59,7 +59,7 @@ describe("evaluateRouteClaim (#6301)", () => {
         { from: "n1", to: "n4", cost: 1 },
         { from: "n4", to: "n2", cost: 2 },
       ],
-      clock: { unit: "stages", length: 3 },
+      clock: { unit: "stages", length: 3, moves: "time" },
     });
     expect(
       evaluateRouteClaim(gooseberry, "n1", "n2", {
@@ -79,7 +79,7 @@ describe("evaluateRouteClaim (#6301)", () => {
         { from: "n2", to: "n3", cost: 2 },
         { from: "n3", to: "n4", cost: 2 },
       ],
-      clock: { unit: "stages", length: 4 },
+      clock: { unit: "stages", length: 4, moves: "time" },
     });
     expect(evaluateRouteClaim(s, "n2", "n3")).toMatchObject({
       ok: false,
@@ -96,7 +96,7 @@ describe("evaluateRouteClaim (#6301)", () => {
         { from: "n2", to: "n3", cost: 1 },
         { from: "n3", to: "n4", cost: 2 },
       ],
-      clock: { unit: "stages", length: 4 },
+      clock: { unit: "stages", length: 4, moves: "time" },
     });
     expect(evaluateRouteClaim(exact, "n2", "n3")).toMatchObject({
       ok: false,
@@ -113,7 +113,7 @@ describe("evaluateRouteClaim (#6301)", () => {
         { from: "n3", to: "n4", cost: 2 },
         { from: "n2", to: "n4", cost: 1 },
       ],
-      clock: { unit: "stages", length: 8 },
+      clock: { unit: "stages", length: 8, moves: "time" },
     });
     expect(
       evaluateRouteClaim(waypointDetour, "n2", "n3", {
@@ -135,7 +135,7 @@ describe("evaluateRouteClaim (#6301)", () => {
         { from: "n2", to: "n3", cost: 1 },
         { from: "n3", to: "n4", cost: 1 },
       ],
-      clock: { unit: "stages", length: 8 },
+      clock: { unit: "stages", length: 8, moves: "time" },
     });
     expect(
       evaluateRouteClaim(lockedIntoClimax, "n2", "n4", {
@@ -158,7 +158,7 @@ describe("evaluateRouteClaim (#6301)", () => {
         { from: "n3", to: "n4", cost: 1 },
         { from: "n2", to: "n4", cost: 2 },
       ],
-      clock: { unit: "stages", length: 8 },
+      clock: { unit: "stages", length: 8, moves: "time" },
     });
     expect(
       evaluateRouteClaim(equalCost, "n2", "n3", {
@@ -182,7 +182,7 @@ describe("evaluateRouteClaim (#6301)", () => {
         { from: "n3", to: "n4", cost: 1 },
         { from: "n2", to: "n4", cost: 3 },
       ],
-      clock: { unit: "stages", length: 5 },
+      clock: { unit: "stages", length: 5, moves: "time" },
     });
     expect(
       evaluateRouteClaim(shortcut, "n2", "n3", {
@@ -205,7 +205,7 @@ describe("evaluateRouteClaim (#6301)", () => {
         { from: "n2", to: "n3", cost: 2 },
         { from: "n3", to: "n4", cost: 2 },
       ],
-      clock: { unit: "stages", length: 5 },
+      clock: { unit: "stages", length: 5, moves: "time" },
     });
     expect(
       evaluateRouteClaim(directIntoClimax, "n2", "n4", {
@@ -312,7 +312,7 @@ describe("route-claim extraction, hints, and Stage 3 checks (#6301)", () => {
       { from: "n4", to: "n2", cost: 2 },
       { from: "n3", to: "n4", cost: 1 },
     ],
-    clock: { unit: "stages", length: 3 },
+    clock: { unit: "stages", length: 3, moves: "time" },
   });
 
   it("matches longest place names first so 'Green' never matches inside 'Gooseberry Green'", () => {
@@ -445,7 +445,7 @@ describe("route-claim extraction, hints, and Stage 3 checks (#6301)", () => {
         { from: "n1", to: "n3", cost: 1 },
       ],
       climax: { at: "n3", objectiveNeeds: "the seal" },
-      clock: { unit: "stages", length: 6 },
+      clock: { unit: "stages", length: 6, moves: "time" },
     });
     const detourNames = new Map([
       ["n1", "Lantern Toll-House"],
