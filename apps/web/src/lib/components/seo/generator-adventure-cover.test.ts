@@ -138,12 +138,12 @@ describe("adventure cover image signal (#6072)", () => {
     }
   });
 
-  it("scrubs non-safe words the user typed into the adventure seed while keeping SAFE_GENERIC_CUE_TOKENS", () => {
+  it("keeps clean lowercase seed/context cues while scrubbing capitalised proper names, line-initial names, and PII", () => {
     const batch = captureGenerator(
       "adventure-generator",
       forms({
-        seed: "a smuggle heist in the harbour",
-        campaignContext: "dusk court",
+        seed: "a smuggle heist in the harbour with Bob Vance",
+        campaignContext: "Secret dusk court alice@example.com",
       }),
       "fantasy",
     )!(
@@ -154,14 +154,21 @@ describe("adventure cover image signal (#6072)", () => {
           "heist-dock",
           "crumbling stone lighthouse",
           "dusk",
+          "bob-vance",
+          "secret",
+          "alice",
         ],
       }),
     )!;
     expect(batch.subjects[0]?.cues).toEqual([
       "fog-bound-harbour-quays",
+      "smuggle-cove",
+      "heist-dock",
       "crumbling-stone-lighthouse",
       "dusk",
     ]);
+    const serialized = JSON.stringify(batch.subjects).toLowerCase();
+    expect(serialized).not.toMatch(/bob|vance|secret|alice/);
     expect(adventureUserText({ seed: 3, campaignContext: "x" })).toEqual(["x"]);
     expect(adventureUserText(undefined)).toEqual([]);
   });
@@ -329,19 +336,19 @@ describe("grouped adventure place cues (#6215)", () => {
     },
   );
 
-  it("scrubs non-safe user-typed seed and campaignContext across every grouped category while preserving SAFE_GENERIC_CUE_TOKENS", () => {
+  it("scrubs capitalised proper names, line-initial names, and PII across grouped categories while keeping clean lowercase descriptors", () => {
     const batch = captureGenerator(
       "adventure-generator",
       forms({
-        seed: "a heist at the lighthouse",
-        campaignContext: "fog coast secret",
+        seed: "a heist at the lighthouse with Bob Vance",
+        campaignContext: "fog coast secret alice@example.com",
       }),
       "fantasy",
     )!(
       stagedOutput({
         visualCueGroups: {
-          primary: ["lighthouse", "stone-pier"],
-          setting: ["fog-cliff", "secret-cliff", "sea-cave"],
+          primary: ["lighthouse", "stone-pier", "bob-vance"],
+          setting: ["fog-cliff", "secret-cliff", "alice", "sea-cave"],
           mood: ["fog-bound", "secret-gloom", "tense"],
           time: ["fog", "dusk"],
         },
@@ -351,16 +358,37 @@ describe("grouped adventure place cues (#6215)", () => {
     expect(batch.subjects).toEqual([
       {
         type: "location",
-        cues: ["stone-pier"],
+        cues: ["lighthouse", "stone-pier"],
         demographicCues: [],
-        settingCues: ["fog-cliff", "sea-cave"],
-        moodCues: ["fog-bound", "tense"],
+        settingCues: ["fog-cliff", "secret-cliff", "sea-cave"],
+        moodCues: ["fog-bound", "secret-gloom", "tense"],
         timeCues: ["fog", "dusk"],
       },
     ]);
     const serialized = JSON.stringify(batch.subjects).toLowerCase();
-    expect(serialized).not.toContain("lighthouse");
-    expect(serialized).not.toContain("secret");
+    expect(serialized).not.toMatch(/bob|vance|alice/);
+
+    const lineInitialBatch = captureGenerator(
+      "adventure-generator",
+      forms({
+        seed: "a heist with Bob Vance",
+        campaignContext: "Secret fog coast",
+      }),
+      "fantasy",
+    )!(
+      stagedOutput({
+        visualCueGroups: {
+          primary: ["lighthouse", "stone-pier", "bob-vance"],
+          setting: ["fog-cliff", "secret-cliff", "sea-cave"],
+          mood: ["fog-bound", "secret-gloom", "tense"],
+          time: ["fog", "dusk"],
+        },
+      }),
+    )!;
+    const lineInitialSerialized = JSON.stringify(
+      lineInitialBatch.subjects,
+    ).toLowerCase();
+    expect(lineInitialSerialized).not.toMatch(/bob|vance|secret/);
   });
 
   it("deduplicates across groups before capping so duplicates/blocked names do not waste slots", () => {
@@ -461,14 +489,14 @@ describe("one-shot cover image signal (Option A)", () => {
       ...overrides,
     }) as unknown as GeneratorOutput;
 
-  it("scrubs oneShot.scenes[].location, oneShot.npcs[].name, title words and all user-typed oneShot form fields", () => {
+  it("scrubs oneShot.scenes[].location, oneShot.npcs[].name, title words, capitalised names, and PII while keeping clean lowercase cues", () => {
     const batch = captureGenerator(
       "one-shot-adventure-generator",
       oneShotForms({
         tone: "grim",
-        premise: "smuggle cargo",
+        premise: "smuggle cargo for Bob Vance",
         boundaries: "no midnight ritual",
-        campaignContext: "watchtower",
+        campaignContext: "Secret watchtower alice@example.com",
         partyLevel: "tier-2",
       }),
       "Fantasy",
@@ -481,20 +509,26 @@ describe("one-shot cover image signal (Option A)", () => {
             "stone-lighthouse",
             "cargo-dock",
           ],
-          setting: ["hollow-cliff", "ash-quay", "watchtower", "sea-cave"],
-          mood: ["grim", "eerie"],
-          time: ["midnight", "fog"],
+          setting: [
+            "hollow-cliff",
+            "ash-quay",
+            "watchtower",
+            "sea-cave",
+            "bob-vance",
+          ],
+          mood: ["grim", "eerie", "secret"],
+          time: ["midnight", "fog", "tier"],
         },
       }),
     )!;
 
     expect(batch.subjects[0]).toEqual({
       type: "location",
-      cues: ["stone-lighthouse"],
+      cues: ["stone-lighthouse", "cargo-dock"],
       demographicCues: [],
-      settingCues: ["sea-cave"],
-      moodCues: ["eerie"],
-      timeCues: ["fog"],
+      settingCues: ["watchtower", "sea-cave"],
+      moodCues: ["grim", "eerie"],
+      timeCues: ["midnight", "fog"],
     });
     expect(batch.subjects[1]).toMatchObject({
       type: "npc",
@@ -507,11 +541,12 @@ describe("one-shot cover image signal (Option A)", () => {
       "hollow",
       "ash",
       "lantern",
-      "watch",
-      "grim",
-      "cargo",
-      "midnight",
-      "watchtower",
+      'watch"',
+      "bob",
+      "vance",
+      "secret",
+      "alice",
+      "tier",
     ]) {
       expect(serialized).not.toContain(leaked);
     }

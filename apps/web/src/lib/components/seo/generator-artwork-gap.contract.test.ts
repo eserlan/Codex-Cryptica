@@ -1187,9 +1187,9 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
           type: "location",
           cues: ["beacon-tower", "stone-pier"],
           demographicCues: [],
-          settingCues: ["sea-cave", "harbour-wall"],
-          moodCues: ["eerie"],
-          timeCues: ["dusk"],
+          settingCues: ["mire-walk", "sea-cave", "harbour-wall"],
+          moodCues: ["foreboding", "eerie"],
+          timeCues: ["midnight", "dusk"],
         },
         {
           type: "npc",
@@ -1260,9 +1260,13 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       expect(locGapsJson.items).toHaveLength(1);
       const gap = locGapsJson.items[0]!;
       expect(gap.requestedCues).toEqual(["beacon-tower", "stone-pier"]);
-      expect(gap.settingCues).toEqual(["harbour-wall", "sea-cave"]);
-      expect(gap.moodCues).toEqual(["eerie"]);
-      expect(gap.timeCues).toEqual(["dusk"]);
+      expect(gap.settingCues).toEqual([
+        "harbour-wall",
+        "mire-walk",
+        "sea-cave",
+      ]);
+      expect(gap.moodCues).toEqual(["eerie", "foreboding"]);
+      expect(gap.timeCues).toEqual(["dusk", "midnight"]);
 
       const npcGapsRes = await fetchThroughWorker(
         "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
@@ -1292,10 +1296,7 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         "vance",
         "drowned",
         "lantern",
-        "foreboding",
         "forbidden-oath",
-        "mire-walk",
-        "midnight",
       ]) {
         expect(serialized).not.toContain(forbidden);
       }
@@ -1303,9 +1304,9 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       const seed = gapToStudioSeed(gap);
       const inputs = cueInputsFromSeed(seed);
       expect(inputs.primary).toBe("beacon-tower, stone-pier");
-      expect(inputs.setting).toBe("harbour-wall, sea-cave");
-      expect(inputs.mood).toBe("eerie");
-      expect(inputs.time).toBe("dusk");
+      expect(inputs.setting).toBe("harbour-wall, mire-walk, sea-cave");
+      expect(inputs.mood).toBe("eerie, foreboding");
+      expect(inputs.time).toBe("dusk, midnight");
 
       const assetId = nextFreeId(seed, new Set());
       const previewKey = `adventure-artwork/${assetId}-preview-aaaaaaaaaaaa.webp`;
@@ -1548,6 +1549,7 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         "warforged",
         "clockwork-driven",
         "honor-bound",
+        "oathbreaker",
       ]);
       expect(batch.subjects[0]?.demographicCues).toEqual(["female"]);
 
@@ -1576,6 +1578,7 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         "warforged",
         "clockwork-driven",
         "honor-bound",
+        "oathbreaker",
       ]);
 
       const gapsRes = await fetchThroughWorker(
@@ -1593,6 +1596,7 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       expect(gap.requestedCues).toEqual([
         "clockwork-driven",
         "honor-bound",
+        "oathbreaker",
         "paladin",
         "warforged",
       ]);
@@ -1601,7 +1605,6 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
 
       const serialized = JSON.stringify(gap).toLowerCase();
       expect(serialized).not.toContain("casse");
-      expect(serialized).not.toContain("oathbreaker");
       expect(serialized).not.toContain("secret");
 
       const seed = gapToStudioSeed(gap);
@@ -1610,13 +1613,14 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       expect(seed.primaryCues).toEqual([
         "clockwork-driven",
         "honor-bound",
+        "oathbreaker",
         "paladin",
         "warforged",
       ]);
       expect(seed.demographicCues).toEqual(["female"]);
       expect(seed.featureCues).toEqual(["shield-bearing"]);
       expect(JSON.stringify(seed).toLowerCase()).not.toContain("casse");
-      expect(JSON.stringify(seed).toLowerCase()).not.toContain("oathbreaker");
+      expect(JSON.stringify(seed).toLowerCase()).not.toContain("secret");
     } finally {
       sqlite.close();
     }
@@ -1671,7 +1675,12 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       const batch = captureGenerator("npc", customForms, "Classic Fantasy")!(
         captainCasseOutput,
       )!;
-      expect(batch.subjects[0]?.cues).toEqual(["paladin", "warforged"]);
+      expect(batch.subjects[0]?.cues).toEqual([
+        "paladin",
+        "warforged",
+        "secret",
+        "inspired",
+      ]);
       expect(batch.subjects[0]?.demographicCues).toEqual(["female"]);
 
       const postedPayloads: unknown[] = [];
@@ -1694,7 +1703,12 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       expect(validated.outcome).toBe("partial");
       expect(validated.matchedAssetId).toBe("npc-fantasy-guard-02");
       expect(validated.demographicCues).toEqual(["female"]);
-      expect(validated.requestedCues).toEqual(["paladin", "warforged"]);
+      expect(validated.requestedCues).toEqual([
+        "paladin",
+        "warforged",
+        "secret",
+        "inspired",
+      ]);
 
       const gapsRes = await fetchThroughWorker(
         "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
@@ -1708,7 +1722,12 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       const gap = gapsJson.items[0]!;
       expect(gap.outcome).toBe("partial");
       expect(gap.matchedAssetId).toBe("npc-fantasy-guard-02");
-      expect(gap.requestedCues).toEqual(["paladin", "warforged"]);
+      expect(gap.requestedCues).toEqual([
+        "inspired",
+        "paladin",
+        "secret",
+        "warforged",
+      ]);
       expect(gap.demographicCues).toEqual(["female"]);
       expect(gap.featureCues).toEqual(["shield-bearing"]);
 
@@ -1716,9 +1735,9 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       const forbiddenWords = [
         "bob",
         "vance",
-        "secret",
+        "bob-vance",
+        "secret-npc",
         "casse",
-        "inspired",
         "my",
         "npc",
       ];
@@ -1781,6 +1800,180 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         (item) => item.requestedCues,
       );
       for (const leaked of ["alaric", "vance", "alice", "example"]) {
+        expect(allCues).not.toContain(leaked);
+      }
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("Bram Kramp cross-layer contract: free-form visual cues survive into D1 artwork_gaps and gapToStudioSeed while scrubbing names and PII", async () => {
+    const { sqlite, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const catalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+
+      const bramForms = {
+        npc: {
+          theme: "Classic Fantasy",
+          role: "Random",
+          ancestry: "Random",
+          campaignContext:
+            'Bram "The Switch" Kramp (The Solstice Bounty Hunter)\nA towering, horned tiefling ranger who wears heavy rusted chains and carries a massive wicker pack. He only takes contracts on the truly wicked—corrupt tax collectors, cruel landlords, and oathbreakers—and prefers to stuff his targets alive into his enchanted sack rather than kill them.',
+        },
+      } as never;
+
+      const bramOutput = {
+        title: 'Bram "The Switch" Kramp',
+        summary: "A towering horned tiefling ranger and bounty hunter.",
+        content:
+          '## Overview\nBram "The Switch" Kramp is a bounty hunter who tracks oathbreakers as a tiefling ranger.',
+        lore: "Wears heavy rusted chains and a massive wicker pack.",
+        labels: ["bounty-hunter", "male"],
+        visualCueGroups: {
+          primary: [
+            "bounty-hunter",
+            "tiefling-ranger",
+            "bram",
+            "kramp",
+            "bram-kramp",
+            "switch",
+            "solstice",
+          ],
+          demographics: ["male"],
+          features: ["rusted-chains", "wicker-pack"],
+          setting: [],
+          mood: [],
+          time: [],
+        },
+      } as unknown as GeneratorOutput;
+
+      const batch = captureGenerator("npc", bramForms, "Classic Fantasy")!(
+        bramOutput,
+      )!;
+      expect(batch.subjects[0]?.cues).toEqual([
+        "bounty-hunter",
+        "tiefling-ranger",
+      ]);
+      expect(batch.subjects[0]?.demographicCues).toEqual(["male"]);
+      expect(batch.subjects[0]?.featureCues).toEqual([
+        "rusted-chains",
+        "wicker-pack",
+      ]);
+
+      const postedPayloads: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => catalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          postedPayloads.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBe(200);
+          return res;
+        },
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+
+      expect(postedPayloads).toHaveLength(1);
+      const validated = ArtworkGapReportSchema.parse(postedPayloads[0]);
+      expect(validated.outcome).toBe("missing");
+      expect(validated.matchedAssetId).toBeNull();
+      expect(validated.requestedCues).toEqual([
+        "bounty-hunter",
+        "tiefling-ranger",
+      ]);
+      expect(validated.demographicCues).toEqual(["male"]);
+      expect(validated.featureCues).toEqual(["rusted-chains", "wicker-pack"]);
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(gapsRes.status).toBe(200);
+      const gapsJson = (await gapsRes.json()) as {
+        items: Array<Parameters<typeof gapToStudioSeed>[0]>;
+      };
+      expect(gapsJson.items).toHaveLength(1);
+      const gap = gapsJson.items[0]!;
+      expect(gap.outcome).toBe("missing");
+      expect(gap.matchedAssetId).toBeNull();
+      expect(gap.requestedCues).toEqual(["bounty-hunter", "tiefling-ranger"]);
+      expect(gap.demographicCues).toEqual(["male"]);
+      expect(gap.featureCues).toEqual(["rusted-chains", "wicker-pack"]);
+
+      const seed = gapToStudioSeed(gap);
+      const serialized = JSON.stringify({ gap, seed }).toLowerCase();
+      for (const forbidden of [
+        "bram",
+        "kramp",
+        "bram-kramp",
+        "switch",
+        "solstice",
+        "bob",
+        "vance",
+        "bob-vance",
+        "alice",
+        "example",
+        "evil",
+        "bobby",
+      ]) {
+        expect(serialized).not.toContain(forbidden);
+      }
+
+      // Negative PII pass: PII & proper names with lowercase prose echoes emit zero cues to D1
+      const piiAbuseBatch = captureGenerator(
+        "npc",
+        {
+          npc: {
+            theme: "Classic Fantasy",
+            role: "Random",
+            ancestry: "alice@example.com",
+            campaignContext:
+              "Inspired by Bob Vance, alice@example.com, https://evil.test, @bobby_v, 555-0199",
+          },
+          curatedSelections: { npc: { ancestry: false, role: false } },
+        } as never,
+        "Classic Fantasy",
+      )!({
+        title: "Stranger",
+        content: "Stranger met Bob Vance, alice, example, evil, and bobby.",
+        labels: [],
+        visualCues: [
+          "bob",
+          "vance",
+          "bob-vance",
+          "alice",
+          "example",
+          "evil",
+          "bobby",
+          "bobbyv",
+          "inspired",
+        ],
+      } as unknown as GeneratorOutput)!;
+      expect(piiAbuseBatch.subjects[0]?.cues).toEqual([]);
+      await reporter.report({}, piiAbuseBatch, new AbortController().signal);
+      const afterRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      const afterJson = (await afterRes.json()) as {
+        items: Array<{ requestedCues: string[] }>;
+      };
+      const allCues = afterJson.items.flatMap((item) => item.requestedCues);
+      for (const leaked of [
+        "bob",
+        "vance",
+        "alice",
+        "example",
+        "evil",
+        "bobby",
+        "bobbyv",
+        "inspired",
+      ]) {
         expect(allCues).not.toContain(leaked);
       }
     } finally {
