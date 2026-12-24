@@ -12,6 +12,7 @@ import {
   shortestRouteCost,
   travelLinks,
 } from "./adventure-skeleton-graph";
+import { locksCanBeRefused } from "./adventure-locked-roads";
 import { clockRoom, longDelay, sideTrips } from "./adventure-skeleton-quality";
 import { ADVENTURE_SCALE_PROFILES as SCALES } from "./adventure-scale";
 import { SKELETON_SHAPE_IDS, buildSkeleton } from "./adventure-shapes";
@@ -176,6 +177,24 @@ describe("runFillStage", () => {
     rng: seeded(9),
   });
   const candidates = () => buildFillCandidates(CAMPAIGN, seeded(9), 0);
+
+  it("leaves time to go round a locked road when the deadline has no count (#6353)", async () => {
+    let locked = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const plan = buildFillCandidates(ONE_SHOT, seeded(seed), 0)[0]!;
+      const { skeleton } = await runFillStage({
+        ...input(async () => replyFor(plan, "A", { clockMoves: "time" })),
+        situation: { primaryObjective: "Bring the charter before dawn." },
+        profile: ONE_SHOT,
+        rng: seeded(seed),
+      });
+      if (!skeleton.links.some((l) => l.gatedBy)) continue;
+      locked++;
+      expect(locksCanBeRefused(skeleton), `seed ${seed}`).toBe(true);
+      expect(validateSkeleton(skeleton, ONE_SHOT)).toEqual([]);
+    }
+    expect(locked).toBeGreaterThan(3);
+  });
 
   it("uses the model's words on its chosen plan in one call", async () => {
     const plan = candidates()[2]!;
