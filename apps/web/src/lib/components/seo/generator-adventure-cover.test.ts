@@ -138,21 +138,30 @@ describe("adventure cover image signal (#6072)", () => {
     }
   });
 
-  it("scrubs words the user typed into the adventure seed", () => {
+  it("scrubs non-safe words the user typed into the adventure seed while keeping SAFE_GENERIC_CUE_TOKENS", () => {
     const batch = captureGenerator(
       "adventure-generator",
-      forms({ seed: "a heist in the harbour", campaignContext: "dusk court" }),
+      forms({
+        seed: "a smuggle heist in the harbour",
+        campaignContext: "dusk court",
+      }),
       "fantasy",
     )!(
       stagedOutput({
         visualCues: [
           "fog-bound harbour quays",
+          "smuggle cove",
+          "heist-dock",
           "crumbling stone lighthouse",
           "dusk",
         ],
       }),
     )!;
-    expect(batch.subjects[0]?.cues).toEqual(["crumbling-stone-lighthouse"]);
+    expect(batch.subjects[0]?.cues).toEqual([
+      "fog-bound-harbour-quays",
+      "crumbling-stone-lighthouse",
+      "dusk",
+    ]);
     expect(adventureUserText({ seed: 3, campaignContext: "x" })).toEqual(["x"]);
     expect(adventureUserText(undefined)).toEqual([]);
   });
@@ -320,20 +329,20 @@ describe("grouped adventure place cues (#6215)", () => {
     },
   );
 
-  it("scrubs user-typed seed and campaignContext across every grouped category", () => {
+  it("scrubs non-safe user-typed seed and campaignContext across every grouped category while preserving SAFE_GENERIC_CUE_TOKENS", () => {
     const batch = captureGenerator(
       "adventure-generator",
       forms({
         seed: "a heist at the lighthouse",
-        campaignContext: "fog coast",
+        campaignContext: "fog coast secret",
       }),
       "fantasy",
     )!(
       stagedOutput({
         visualCueGroups: {
           primary: ["lighthouse", "stone-pier"],
-          setting: ["fog-cliff", "sea-cave"],
-          mood: ["fog-bound", "tense"],
+          setting: ["fog-cliff", "secret-cliff", "sea-cave"],
+          mood: ["fog-bound", "secret-gloom", "tense"],
           time: ["fog", "dusk"],
         },
       }),
@@ -344,11 +353,14 @@ describe("grouped adventure place cues (#6215)", () => {
         type: "location",
         cues: ["stone-pier"],
         demographicCues: [],
-        settingCues: ["sea-cave"],
-        moodCues: ["tense"],
-        timeCues: ["dusk"],
+        settingCues: ["fog-cliff", "sea-cave"],
+        moodCues: ["fog-bound", "tense"],
+        timeCues: ["fog", "dusk"],
       },
     ]);
+    const serialized = JSON.stringify(batch.subjects).toLowerCase();
+    expect(serialized).not.toContain("lighthouse");
+    expect(serialized).not.toContain("secret");
   });
 
   it("deduplicates across groups before capping so duplicates/blocked names do not waste slots", () => {

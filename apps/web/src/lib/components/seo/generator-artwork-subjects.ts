@@ -10,8 +10,9 @@ import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import {
   DISPLAY_SLUGS,
   IDENTITY_PROVENANCE_KEYS,
-  SLUG_FORM_KEY,
   curatedFormSelections,
+  partitionUserText,
+  typedText,
   type GeneratorSubjectForms,
 } from "./curated-artwork-specs";
 import {
@@ -154,29 +155,6 @@ export function curatedArtworkCues(
   });
 }
 
-function typedText(
-  slug: ValidSlug,
-  forms: Partial<Forms>,
-  skipKeys: ReadonlySet<string>,
-): string[] {
-  const formKey = SLUG_FORM_KEY[slug];
-  if (!formKey) return [];
-  const activeForm = forms[formKey];
-  if (!activeForm || typeof activeForm !== "object") return [];
-  const out: string[] = [];
-  const visit = (value: unknown, depth: number, key?: string) => {
-    if (depth === 1 && key && skipKeys.has(key)) return;
-    if (typeof value === "string") out.push(value);
-    else if (depth < 2 && value && typeof value === "object") {
-      for (const [innerKey, inner] of Object.entries(value)) {
-        visit(inner, depth + 1, innerKey);
-      }
-    }
-  };
-  visit(activeForm, 0);
-  return out;
-}
-
 const explicitSlotValues = (slot: {
   status: string;
   values: readonly string[];
@@ -253,6 +231,7 @@ function projectBusinessSubject(
   userText: readonly string[],
   blockedNames: readonly unknown[],
   demographicCues: PublicGeneratorSubject["demographicCues"],
+  customConceptText: readonly string[] = [],
 ): PublicGeneratorSubject {
   const rawCues = scrubCuratedAndVisual(
     type,
@@ -262,6 +241,7 @@ function projectBusinessSubject(
     userText,
     blockedNames,
     true,
+    customConceptText,
   );
   return {
     type,
@@ -273,6 +253,7 @@ function projectBusinessSubject(
 function projectBusinessSubjects(
   output: GeneratorOutput,
   userText: readonly string[],
+  customConceptText: readonly string[] = [],
 ): PublicGeneratorSubject[] {
   const business = output.business;
   if (!business) return [];
@@ -293,6 +274,7 @@ function projectBusinessSubjects(
       userText,
       blockedNames,
       [],
+      customConceptText,
     ),
     projectBusinessSubject(
       "npc",
@@ -301,6 +283,7 @@ function projectBusinessSubjects(
       userText,
       blockedNames,
       demographicCues,
+      customConceptText,
     ),
   ];
 }
@@ -308,6 +291,7 @@ function projectBusinessSubjects(
 function projectOneShotSubjects(
   output: GeneratorOutput,
   userText: readonly string[],
+  customConceptText: readonly string[] = [],
 ): PublicGeneratorSubject[] {
   const npcs = output.oneShot?.npcs?.slice(0, 24) ?? [];
   const blockedNames = npcs.map((npc) => npc?.name);
@@ -323,6 +307,7 @@ function projectOneShotSubjects(
         userText,
         blockedNames,
         true,
+        customConceptText,
       ),
     ),
     demographicCues: [],
@@ -360,6 +345,7 @@ function projectSingleSubject(
   curatedFields: readonly unknown[],
   userText: readonly string[],
   theme: string,
+  customConceptText: readonly string[] = [],
 ): PublicGeneratorSubject {
   const groups = type === "npc" ? output.visualCueGroups : undefined;
   const primaryVisualCues = groups
@@ -376,6 +362,7 @@ function projectSingleSubject(
     userText,
     [],
     type === "npc",
+    customConceptText,
   );
   const cues = dedupeNonMonsterCues(type, filterSubjectCues(type, rawCues));
   const demographicCues =
@@ -391,6 +378,7 @@ function projectSingleSubject(
     groups,
     output,
     userText,
+    customConceptText,
   );
   const displayCues = groups ? cues : dedupeNonMonsterCues(type, rawCues);
   const display = buildDisplaySubject(
@@ -417,7 +405,11 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
   const { genre, type } = adapters[slug as keyof typeof adapters](forms, theme);
   if (typeof genre !== "string") return;
   const curated = curatedFormSelections(slug, forms);
-  const userText = typedText(slug, forms, curated.skipKeys);
+  const { freeFormUserText, customConceptText } = partitionUserText(
+    slug,
+    forms,
+    curated.skipKeys,
+  );
   const projectIdentity = capturePublicNpcIdentity(
     slug,
     forms as PublicNpcIdentityForms,
@@ -432,11 +424,15 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
 
     let subjects: PublicGeneratorSubject[];
     if (slug === "business") {
-      subjects = projectBusinessSubjects(output, userText);
+      subjects = projectBusinessSubjects(
+        output,
+        freeFormUserText,
+        customConceptText,
+      );
     } else if (slug === "one-shot-adventure-generator") {
       subjects = [
-        ...projectAdventureCoverSubjects(output, userText),
-        ...projectOneShotSubjects(output, userText),
+        ...projectAdventureCoverSubjects(output, freeFormUserText),
+        ...projectOneShotSubjects(output, freeFormUserText, customConceptText),
       ];
     } else if (ADVENTURE_COVER_SLUGS.has(slug)) {
       subjects = projectAdventureCoverSubjects(
@@ -450,8 +446,9 @@ export function captureGenerator(slug: ValidSlug, forms: Forms, theme: string) {
           type,
           output,
           curated.fields,
-          userText,
+          freeFormUserText,
           theme,
+          customConceptText,
         ),
       ];
     }

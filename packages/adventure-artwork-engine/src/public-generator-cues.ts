@@ -213,6 +213,24 @@ export function extractRoleCandidateEntries(
   return entries;
 }
 
+function isSafeCustomConcept(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 2 || trimmed.length > 32) return false;
+  if (!/^[A-Za-z]+(?:[\s-][A-Za-z]+)?$/.test(trimmed)) return false;
+  const words = trimmed.split(/[\s-]+/);
+  return !(words.length === 2 && words.every((w) => /^[A-Z]/.test(w)));
+}
+
+function isSafeUserToken(token: string): boolean {
+  if (TITLE_STOPWORDS.has(token) || SAFE_GENERIC_CUE_TOKENS.has(token)) {
+    return true;
+  }
+  const parts = token.split("-");
+  return (
+    parts.length > 1 && parts.every((part) => SAFE_GENERIC_CUE_TOKENS.has(part))
+  );
+}
+
 export interface PublicGeneratorCueInput {
   /** Subject type controls monster relational anatomy handling vs NPC/location defaults. */
   readonly type?: "npc" | "monster" | "location";
@@ -222,6 +240,8 @@ export interface PublicGeneratorCueInput {
   readonly visualCues?: readonly unknown[];
   /** User-typed form inputs / custom text to scrub. */
   readonly userText?: readonly unknown[];
+  /** Short custom visual taxonomy inputs (exempt from userBlocked only when safe). */
+  readonly customConceptText?: readonly unknown[];
   /** Generated title (tokens scrubbed from untrusted visualCues). */
   readonly title?: unknown;
   /** Explicit blocked names (e.g. NPC/staff names) to scrub from untrusted visualCues. */
@@ -317,9 +337,11 @@ export function suppressCoveredComponentCues(
 /**
  * Privacy & hygiene filter for public generator cues (#5977).
  * Curated preset fields are only blocked by `title` and `blockedNames` (never
- * `userText` or `capitalisedNameTokens`). Model-reported `visualCues` also
- * scrub `userText` and unmapped capitalised prose names while preserving known
- * artwork cues (`isKnownArtworkCue`).
+ * `userText`, `customConceptText`, or `capitalisedNameTokens`). Model-reported
+ * `visualCues` also scrub non-safe `userText`, unsafe `customConceptText`
+ * entries, and unmapped capitalised prose names while preserving known
+ * generic tokens (`SAFE_GENERIC_CUE_TOKENS`) and guarded 1–2 word custom
+ * taxonomy concepts.
  */
 export function sanitizePublicGeneratorCues(
   input: PublicGeneratorCueInput,
@@ -330,8 +352,13 @@ export function sanitizePublicGeneratorCues(
     [input.title, ...(input.blockedNames ?? [])],
     SAFE_GENERIC_CUE_TOKENS,
   );
+  const unsafeCustomConcepts = (input.customConceptText ?? []).filter(
+    (raw) => typeof raw !== "string" || !isSafeCustomConcept(raw),
+  );
   const userBlocked = new Set(
-    (input.userText ?? []).flatMap(extractWordTokens),
+    [...(input.userText ?? []), ...unsafeCustomConcepts]
+      .flatMap(extractWordTokens)
+      .filter((token) => !isSafeUserToken(token)),
   );
   const lowercaseProse = new Set(
     (input.generatedText ?? []).flatMap(lowercaseProseTokens),

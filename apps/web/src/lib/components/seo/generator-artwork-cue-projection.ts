@@ -42,6 +42,7 @@ export function scrubCuratedAndVisual(
   userText: readonly string[],
   blockedNames: readonly unknown[],
   allowSpaceToKebab = false,
+  customConceptText: readonly string[] = [],
 ): string[] {
   return sanitizePublicGeneratorCues({
     type,
@@ -51,6 +52,7 @@ export function scrubCuratedAndVisual(
     blockedNames,
     generatedText: [output.title, output.summary, output.content, output.lore],
     userText,
+    ...(customConceptText.length > 0 ? { customConceptText } : {}),
     ...(allowSpaceToKebab ? { allowSpaceToKebab } : {}),
   });
 }
@@ -76,6 +78,7 @@ export function collectCategorizedFields(
   groups: GeneratorOutput["visualCueGroups"],
   output: GeneratorOutput,
   userText: readonly string[],
+  customConceptText: readonly string[] = [],
 ): CategorizedCueFields {
   if (!groups) return {};
   const result: CategorizedCueFields = {};
@@ -90,6 +93,7 @@ export function collectCategorizedFields(
       userText,
       [],
       true,
+      customConceptText,
     ).filter((cue) => normalizeArtworkCue(cue) !== undefined);
     if (scrubbed.length) result[subjectKey] = scrubbed;
   }

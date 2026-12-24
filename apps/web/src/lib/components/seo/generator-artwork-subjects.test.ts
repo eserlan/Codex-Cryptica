@@ -150,12 +150,16 @@ it("captures semantic options before the form changes and excludes absent struct
   ).toEqual([]);
 });
 
-it("projects curated fields, model visualCues, and demographicCues while scrubbing names and userText", () => {
+it("projects curated fields, model visualCues, and demographicCues while scrubbing names and non-safe userText", () => {
   const capture = captureGenerator(
     "dnd-npc",
     {
       ...forms,
-      dndNpc: { role: "Noble", race: "Human", campaignContext: "scarred" },
+      dndNpc: {
+        role: "Noble",
+        race: "Human",
+        campaignContext: "scarred burn-scar secret",
+      },
       curatedSelections: { dndNpc: { role: true, race: true } },
     } as never,
     "Fantasy",
@@ -165,16 +169,29 @@ it("projects curated fields, model visualCues, and demographicCues while scrubbi
     ...result,
     title: "Lady Vess",
     labels: ["noble"],
-    visualCues: ["female", "elderly", "silver-haired", "scarred", "Vess"],
+    visualCues: [
+      "female",
+      "elderly",
+      "silver-haired",
+      "scarred",
+      "burn-scar",
+      "secret",
+      "Vess",
+    ],
   } as unknown as GeneratorOutput)!;
 
   expect(batch.subjects[0]?.demographicCues).toEqual(["female", "aged"]);
-  expect(batch.subjects[0]?.cues).toEqual(["noble", "human", "silver-haired"]);
+  expect(batch.subjects[0]?.cues).toEqual([
+    "noble",
+    "human",
+    "silver-haired",
+    "scarred",
+  ]);
   expect(batch.subjects[0]?.display?.subject.cues).toEqual(
-    expect.arrayContaining(["noble", "human", "silver-haired"]),
+    expect.arrayContaining(["noble", "human", "silver-haired", "scarred"]),
   );
   const telemetry = batch.subjects.map(({ display: _d, ...rest }) => rest);
-  expect(JSON.stringify(telemetry)).not.toMatch(/vess|scarred/i);
+  expect(JSON.stringify(telemetry)).not.toMatch(/vess|burn-scar|secret/i);
 });
 
 it("rejects custom Own option NPC fields and omits non-human ancestries on human-only themes", () => {
@@ -903,4 +920,78 @@ it("preserves multi-word structured roles and venue types on business and one-sh
     cues: [],
     demographicCues: [],
   });
+});
+
+it("passes guarded custom ancestry warforged and SAFE_GENERIC_CUE_TOKENS paladin into captureGenerator while keeping free-form notes and capturePublicNpcIdentity strict", () => {
+  const customForms = {
+    ...forms,
+    npc: {
+      theme: "Classic Fantasy",
+      role: "Random",
+      ancestry: "warforged",
+      campaignContext: "A paladin inspired by My secret NPC Bob Vance",
+    },
+    curatedSelections: { npc: { ancestry: false, role: false } },
+  } as never;
+
+  const output = {
+    title: "Captain Casse",
+    summary: "A warforged paladin.",
+    content: "Captain Casse is a warforged paladin sworn to the silver watch.",
+    lore: "Forged in an ancient foundry.",
+    labels: ["paladin", "female-presenting"],
+    npcIdentity: { specificRole: "warforged" },
+    visualCueGroups: {
+      primary: [
+        "paladin",
+        "warforged",
+        "bob",
+        "vance",
+        "bob-vance",
+        "secret",
+        "secret-npc",
+        "my",
+        "inspired",
+        "casse",
+      ],
+      demographics: ["female-presenting"],
+      features: ["shield-bearing"],
+      setting: [],
+      mood: [],
+      time: [],
+    },
+  } as unknown as GeneratorOutput;
+
+  const batch = captureGenerator("npc", customForms, "Classic Fantasy")!(
+    output,
+  )!;
+  const subject = batch.subjects[0]!;
+  expect(subject.cues).toEqual(["paladin", "warforged"]);
+  expect(subject.demographicCues).toEqual(["female"]);
+  expect(subject.featureCues).toEqual(["shield-bearing"]);
+
+  const { display: _d, ...telemetry } = subject;
+  const serialized = JSON.stringify(telemetry).toLowerCase();
+  for (const forbidden of [
+    "bob",
+    "vance",
+    "secret",
+    "casse",
+    "inspired",
+    '"my"',
+  ]) {
+    expect(serialized).not.toContain(forbidden);
+  }
+  expect(subject.cues).not.toContain("npc");
+  expect(subject.cues).not.toContain("my");
+
+  const identityProjection = capturePublicNpcIdentity(
+    "npc",
+    customForms,
+    "Classic Fantasy",
+  )!(output as never)!;
+  expect(identityProjection.extracted[0]?.roleCandidates).toEqual([]);
+  expect(JSON.stringify(identityProjection).toLowerCase()).not.toContain(
+    "warforged",
+  );
 });
