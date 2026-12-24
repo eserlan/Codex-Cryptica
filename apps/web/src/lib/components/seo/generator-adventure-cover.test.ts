@@ -637,4 +637,48 @@ describe("one-shot cover image signal (Option A)", () => {
       expect(serialized).not.toContain(leaked);
     }
   });
+
+  it("preserves crystal-bridge and floating-tower with mixed-case prose while keeping cast and prose-only names blocked", () => {
+    const output = stagedOutput({
+      title: "The Dragon Beneath the Gooseberry Moon",
+      summary:
+        "A floating tower rises above a crystal bridge near Orroth's Tower.",
+      content:
+        "## Overview\nFloating Tower and Crystal Bridge shine in the mist while Alaric and Pella Wren watch from afar.",
+      lore: "Only Hushwing knows.",
+      coverLocation: "Orroth's Tower",
+      visualCueGroups: {
+        primary: [
+          "floating tower",
+          "crystal bridge",
+          "Orroth's Tower",
+          "alaric-arch",
+        ],
+        setting: ["Pella Wren", "market-square"],
+        mood: ["ominous"],
+        time: ["night"],
+      },
+      visualCues: ["floating-tower", "crystal-bridge"],
+      adventureScenario: {
+        locations: [{ name: "Orroth's Tower" }],
+        npcs: [{ name: "Pella Wren" }, { name: "Hushwing" }],
+      },
+    });
+
+    const subjects = projectAdventureCoverSubjects(output, ["mist"]);
+    expect(subjects).toEqual([
+      {
+        type: "location",
+        cues: ["floating-tower", "crystal-bridge"],
+        demographicCues: [],
+        settingCues: ["market-square"],
+        moodCues: ["ominous"],
+        timeCues: ["night"],
+      },
+    ]);
+    const serialized = JSON.stringify(subjects).toLowerCase();
+    for (const blocked of ["orroth", "pella", "wren", "hushwing", "alaric"]) {
+      expect(serialized).not.toContain(blocked);
+    }
+  });
 });

@@ -748,3 +748,169 @@ it("merges grouped location subject cues ahead of fallback partitioning, dedupli
     outcome: "missing",
   });
 });
+
+it("classifies unmatched open NPC cues like warforged as partial (never exact) against guard/paladin assets", async () => {
+  const { reporter, post, controller } = setup(seedArtwork);
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["paladin", "warforged", "clockwork-driven", "honor-bound"],
+          demographicCues: ["female"],
+        },
+      ],
+    },
+    controller.signal,
+  );
+
+  expect(post).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(post.mock.calls[0]![1].body));
+  expect(body).toMatchObject({
+    genre: "fantasy",
+    type: "npc",
+    requestedCues: ["paladin", "warforged", "clockwork-driven", "honor-bound"],
+    demographicCues: ["female"],
+    matchedAssetId: "npc-fantasy-guard-02",
+    outcome: "partial",
+  });
+  expect(body.outcome).not.toBe("exact");
+});
+
+it("never classifies as exact when any requestedCue is absent from matchedAsset.primaryCues", async () => {
+  const guardAsset = {
+    ...seedArtwork.find((a) => a.id === "npc-fantasy-guard-02")!,
+    primaryCues: ["paladin"],
+    featureCues: ["scarred"],
+  };
+  const { reporter, post, controller } = setup([guardAsset]);
+
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["paladin", "scarred"],
+          demographicCues: ["female"],
+        },
+      ],
+    },
+    controller.signal,
+  );
+
+  expect(post).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(post.mock.calls[0]![1].body));
+  expect(body).toMatchObject({
+    matchedAssetId: "npc-fantasy-guard-02",
+    outcome: "partial",
+    requestedCues: ["paladin", "scarred"],
+  });
+});
+
+it("applies static ARTWORK_ALIASES in resolveEffectiveCues even when deps.aliases is omitted", async () => {
+  const innkeeperAsset = {
+    ...seedArtwork.find((a) => a.type === "npc")!,
+    id: "npc-fantasy-innkeeper-01",
+    genres: ["fantasy" as const],
+    primaryCues: ["innkeeper", "human"],
+    demographicCues: [],
+    featureCues: [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+  };
+  const { reporter, post, controller } = setup([innkeeperAsset]);
+
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["barkeep", "human"],
+          demographicCues: [],
+        },
+      ],
+    },
+    controller.signal,
+  );
+  // Static alias barkeep -> innkeeper matches innkeeperAsset exactly
+  expect(post).not.toHaveBeenCalled();
+
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["barkeep", "warforged"],
+          demographicCues: [],
+        },
+      ],
+    },
+    controller.signal,
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(post.mock.calls[0]![1].body));
+  expect(body.requestedCues).toEqual(["innkeeper", "warforged"]);
+});
+
+it("handles >16 cues truncation, >64-char cue drop, and aborted AbortSignal safely", async () => {
+  const { reporter, post } = setup([]);
+  const tooManyCues = Array.from({ length: 20 }, (_, i) => `trait-${i}`);
+  const oversizedCue = "x".repeat(65);
+
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: [oversizedCue, ...tooManyCues],
+          demographicCues: [],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+
+  expect(post).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(post.mock.calls[0]![1].body));
+  expect(body.requestedCues).toHaveLength(16);
+  expect(body.requestedCues).not.toContain(oversizedCue);
+
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: [oversizedCue],
+          demographicCues: [],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+
+  const aborted = new AbortController();
+  aborted.abort();
+  await reporter.report(
+    {},
+    {
+      genre: "Classic Fantasy",
+      subjects: [{ type: "npc", cues: ["warforged"], demographicCues: [] }],
+    },
+    aborted.signal,
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+});
