@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { isNewerVersionPayload } from "#lib/components/seo/layout/generator-update-check";
 import {
   activateBuild,
   getVaultSeedUrls,
@@ -18,6 +19,9 @@ const pagesHeaders = readFileSync(
 const serviceWorkerHeaders = pagesHeaders.match(
   /\/service-worker\.js\s+([^\n]+)(?=\n\n|$)/,
 )?.[1];
+const versionJsonHeaders = pagesHeaders.match(
+  /\/_app\/version\.json\s+([^\n]+)(?=\n\n|$)/,
+)?.[1];
 
 describe("Cloudflare Pages cache headers", () => {
   it("always revalidates the service worker after a deployment", () => {
@@ -28,6 +32,21 @@ describe("Cloudflare Pages cache headers", () => {
 
   it("does not permit a stale service worker to be kept for a fixed duration", () => {
     expect(serviceWorkerHeaders).not.toContain("max-age=");
+  });
+
+  it("always revalidates /_app/version.json after a deployment", () => {
+    expect(versionJsonHeaders).toBe("Cache-Control: no-cache, must-revalidate");
+    expect(versionJsonHeaders).not.toContain("max-age=");
+    expect(versionJsonHeaders).not.toContain("immutable");
+  });
+
+  it("accepts the adapter-static /_app/version.json payload contract when a newer deploy is live", () => {
+    expect(
+      isNewerVersionPayload({ version: "1797802865762" }, "1797802865000"),
+    ).toBe(true);
+    expect(
+      isNewerVersionPayload({ version: "1797802865762" }, "1797802865762"),
+    ).toBe(false);
   });
 });
 

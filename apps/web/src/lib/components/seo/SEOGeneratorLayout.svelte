@@ -59,6 +59,7 @@
   import GeneratorFormPanel from "./layout/GeneratorFormPanel.svelte";
   import GeneratorRail from "./layout/GeneratorRail.svelte";
   import GeneratorModals from "./layout/GeneratorModals.svelte";
+  import GeneratorUpdateBanner from "./layout/GeneratorUpdateBanner.svelte";
   import { useGeneratorSession } from "./layout/use-generator-session.svelte";
   import { useGeneratorClipboard } from "./layout/use-generator-clipboard.svelte";
   import { useGeneratorSave } from "./layout/use-generator-save.svelte";
@@ -726,4 +727,6 @@
     {clipboard}
     {sharing}
   />
+
+  <GeneratorUpdateBanner checkSignal={session.resultVersion} />
 </div>
