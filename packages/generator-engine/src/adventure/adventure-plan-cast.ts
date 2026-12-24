@@ -8,6 +8,7 @@
 
 import { sameName, trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
+import { withBackWay } from "./adventure-back-way";
 import { deliveryOf } from "./adventure-delivery";
 import {
   ensureFindBeat,
@@ -253,7 +254,7 @@ export function placeStoryPeople(
   const delivery = deliveryOf(situation);
   const skeleton =
     delivery || objectiveNeedsFind(situation)
-      ? ensureFindBeat(plan.skeleton)
+      ? withBackWay(ensureFindBeat(plan.skeleton))
       : plan.skeleton;
   const placed = withKeyPeople(
     withFindPerson(

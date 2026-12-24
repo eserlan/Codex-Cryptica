@@ -27,8 +27,10 @@ import {
   hasTravelTimes,
   climaxApproaches,
   entryNode,
+  isWayPastLock,
   shortestRouteCost,
   travelLinks,
+  wayPastLock,
 } from "./adventure-skeleton-graph";
 
 type Json = Record<string, unknown>;
@@ -87,7 +89,11 @@ export function castStructureBlock(s: Skeleton): string {
       const lock = l.gatedBy
         ? ` (locked until clue ${l.gatedBy} is found)`
         : "";
-      const long = l.long ? " (the long way round)" : "";
+      const long = isWayPastLock(s, l)
+        ? " (another way in, slower and not locked; say what it is, such as a roof or a drain)"
+        : l.long
+          ? " (the long way round)"
+          : "";
       const time =
         hasTravelTimes(s) && l.cost
           ? `, ${travelCostLabel(l.cost, s.clock.unit)}`
@@ -285,7 +291,11 @@ function checkCastLocationProse(
       .map((id) => nameOf(names, id));
     problems.push(...unnamedWayProblems(sentences, i, linked));
     const outgoingLocked = s.links.filter(
-      (l) => l.gatedBy && (l.from === slot || (l.twoWay && l.to === slot)),
+      (l) =>
+        l.gatedBy &&
+        // With another way in, saying there is an open one is true.
+        !wayPastLock(s, l) &&
+        (l.from === slot || (l.twoWay && l.to === slot)),
     );
     for (const l of outgoingLocked) {
       const otherId = l.from === slot ? l.to : l.from;
@@ -368,13 +378,17 @@ export function applyStructureToCast(cast: Json, s: Skeleton): Json {
     return {
       ...e,
       isEntry: node.role === "entry",
-      connectsTo: links.flatMap((l) =>
-        l.from === node.id
-          ? [nameOf(names, l.to)]
-          : l.twoWay && l.to === node.id
-            ? [nameOf(names, l.from)]
-            : [],
-      ),
+      connectsTo: [
+        ...new Set(
+          links.flatMap((l) =>
+            l.from === node.id
+              ? [nameOf(names, l.to)]
+              : l.twoWay && l.to === node.id
+                ? [nameOf(names, l.from)]
+                : [],
+          ),
+        ),
+      ],
       gatedBy: locked ? "a clue found elsewhere" : "",
       act: node.act,
     };
@@ -388,18 +402,28 @@ export function shapeLabelOf(s: Skeleton): AdventureShapeLabel {
   return { id: s.shape, label: info?.label ?? s.shape };
 }
 
+const pastLockOf = (s: Skeleton, lock: Skeleton["links"][number]) => {
+  const past = wayPastLock(s, lock);
+  return past ? { pastLock: past.cost ?? 1 } : {};
+};
+
 /** Links between place names, with their cost, for the scenario graph. */
 export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   return {
     shape: shapeLabelOf(s),
-    links: travelLinks(s).map((l) => ({
-      from: nameOf(names, l.from),
-      to: nameOf(names, l.to),
-      cost: l.cost ?? 1,
-      ...(hasTravelTimes(s) ? { unit: s.clock.unit } : {}),
-      ...(l.gatedBy ? { locked: true } : {}),
-      ...(l.twoWay ? { twoWay: true } : {}),
-    })),
+    // The canvas draws one line between two places, so the locked road names
+    // the way past it.
+    links: travelLinks(s)
+      .filter((l) => !isWayPastLock(s, l))
+      .map((l) => ({
+        from: nameOf(names, l.from),
+        to: nameOf(names, l.to),
+        cost: l.cost ?? 1,
+        ...(hasTravelTimes(s) ? { unit: s.clock.unit } : {}),
+        ...(l.gatedBy ? { locked: true } : {}),
+        ...(l.twoWay ? { twoWay: true } : {}),
+        ...pastLockOf(s, l),
+      })),
   };
 }
 
@@ -417,7 +441,11 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
   const timed = hasTravelTimes(s);
   const legs = travelLinks(s).map((l) => {
     const arrow = l.twoWay ? "↔" : "→";
-    const lock = l.gatedBy ? " (locked)" : "";
+    const lock = l.gatedBy
+      ? " (locked)"
+      : isWayPastLock(s, l)
+        ? " (another way in, not locked)"
+        : "";
     return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}${timed ? `, ${travelCostLabel(l.cost!, s.clock.unit)}` : ""}${lock}`;
   });
   const fastest = shortestRouteCost(asWalked(s));

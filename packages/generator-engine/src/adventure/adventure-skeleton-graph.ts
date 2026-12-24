@@ -166,6 +166,25 @@ export function cheapestLink(
     .sort((a, b) => (a.cost ?? Infinity) - (b.cost ?? Infinity))[0];
 }
 
+/**
+ * The open road beside a locked one, between the same two places: another way
+ * in, slower but not locked (#6355).
+ */
+export const wayPastLock = (
+  s: Skeleton,
+  lock: SkeletonLink,
+): SkeletonLink | undefined =>
+  lock.gatedBy
+    ? s.links.find(
+        (l) => !l.gatedBy && l.from === lock.from && l.to === lock.to,
+      )
+    : undefined;
+
+/** Whether the road is the open one beside a locked road. */
+export const isWayPastLock = (s: Skeleton, link: SkeletonLink): boolean =>
+  !link.gatedBy &&
+  s.links.some((l) => l.gatedBy && l.from === link.from && l.to === link.to);
+
 /** Places with the fewest-hops distance from the entry, travelling as the party can. */
 export function hopsFromEntry(s: Skeleton): Map<string, number> {
   const entry = entryNode(s);

@@ -32,7 +32,11 @@ import type { AdventureScaleProfile } from "./adventure-scale";
 import { SKELETON_SHAPES, SKELETON_SHAPE_IDS } from "./adventure-shapes";
 import { easeLockedRoads, locksCanBeRefused } from "./adventure-locked-roads";
 import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
-import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
+import {
+  isWayPastLock,
+  locationNodes,
+  shortestRouteCost,
+} from "./adventure-skeleton-graph";
 import {
   CLOCK_FIT,
   balanceRoutes,
@@ -251,7 +255,11 @@ function planText(letter: string, plan: AdventurePlan, acts: number): string {
   const routes = s.links
     .map((l) => {
       const notes = [
-        ...(l.long ? ["long way round"] : []),
+        ...(isWayPastLock(s, l)
+          ? ["another way in, slower and not locked"]
+          : l.long
+            ? ["long way round"]
+            : []),
         ...(l.gatedBy ? [`locked until clue ${l.gatedBy} is found`] : []),
       ];
       return `${l.from} ${l.twoWay ? "↔" : "→"} ${l.to}${notes.length ? ` (${notes.join(", ")})` : ""}`;
