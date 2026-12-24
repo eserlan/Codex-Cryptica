@@ -109,6 +109,14 @@ export const CLOCK_MOVER_RULE =
 export const TURN_ROUTE_RULE =
   "Any route a midpoint turn, act or clue opens or sends the party along must exist on the map, leave time to reach the climax before the clock runs out, and never offer a hidden or gated detour slower than an already open way to the goal";
 
+/** The opening happens where the party starts, never where it ends (#6327). */
+export const OPENING_PLACE_RULE =
+  "The cold open happens at the place where the party starts, never at the place where the objective is completed, unless the GIVEN SITUATION starts them there. The final place may be seen from afar or be where they are heading";
+
+/** The midpoint needs no place the map lacks (#6327). */
+export const TURN_PLACE_RULE =
+  'The midpoint turn never depends on a place that is not a key location, named or not ("crossing the old causeway"). Say what the party does and what changes, or set it at a key location';
+
 /** An old problem says why it comes to a head now (#6243). */
 export const WHY_NOW_RULE =
   "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out or, when no person is behind the threat, what changed in the world. If anyone could have ended it earlier, say what stopped them";
@@ -151,6 +159,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${MIDPOINT_NOT_GOAL_RULE}.
    - ${CLUE_NO_FALSE_SAFETY_RULE}.
    - ${TURN_ROUTE_RULE}.
+   - ${OPENING_PLACE_RULE}.
+   - ${TURN_PLACE_RULE}.
    - ${WHY_NOW_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.

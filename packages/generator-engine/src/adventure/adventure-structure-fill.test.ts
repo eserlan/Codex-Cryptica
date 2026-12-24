@@ -169,6 +169,11 @@ describe("runFillStage", () => {
     // The conclusions that lead to the midpoint are marked, and must set up its turn.
     expect(messages[0]).toContain("(leads towards the midpoint)");
     expect(messages[0]).toContain("must point at the midpoint turn");
+    // The map fits the opening and the turn, which were written first (#6327).
+    expect(messages[0]).toContain(
+      'The entry is the place where "coldOpen" happens, and the climax place is somewhere else',
+    );
+    expect(messages[0]).toContain("make that site part of one of these places");
     expect(out).toMatchObject({ premiseText: true, retried: false });
     expect(out.validBeforeRepair).toBe(true);
     expect(out.skeleton.links).toEqual(plan.skeleton.links);
