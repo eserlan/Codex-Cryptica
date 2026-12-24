@@ -236,7 +236,7 @@ export function balanceRoutes(
   return out;
 }
 
-function longWayProblems(s: Skeleton): SkeletonProblem[] {
+export function longWayProblems(s: Skeleton): SkeletonProblem[] {
   const direct = directCost(s);
   return direct !== undefined && quickLongWays(s, direct).length > 0
     ? [

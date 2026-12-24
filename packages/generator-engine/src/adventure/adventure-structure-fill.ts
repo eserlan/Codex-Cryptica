@@ -30,6 +30,7 @@ import {
 import { placeStoryPeople, planPeopleText } from "./adventure-plan-cast";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import { SKELETON_SHAPES, SKELETON_SHAPE_IDS } from "./adventure-shapes";
+import { easeLockedRoads, locksCanBeRefused } from "./adventure-locked-roads";
 import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
 import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
 import {
@@ -48,17 +49,43 @@ export interface PlanClock {
   unitLasts?: string;
 }
 
+/** The plan on the story's clock, its travel costs scaled and rounded to `step`. */
+const scaledToClock = (
+  s: Skeleton,
+  clock: PlanClock,
+  factor: number,
+  step: number,
+): Skeleton => ({
+  ...s,
+  clock: { ...s.clock, ...clock },
+  links: s.links.map((l) => ({
+    ...l,
+    cost: Math.max(step, Math.round(((l.cost ?? 1) * factor) / step) * step),
+  })),
+});
+
+/** Time to call at every place comes first, then a lock the party can refuse. */
+const roomOnClock = (s: Skeleton): number =>
+  clockRoom(s) * 2 + (locksCanBeRefused(s) ? 1 : 0);
+const MOST_ROOM = 5;
+
+const CLOCK_FITS = [
+  { step: 0.5, leaveRoom: true },
+  { step: 0.25, leaveRoom: true },
+  { step: 0.5, leaveRoom: false },
+  { step: 0.25, leaveRoom: false },
+] as const;
+
 /**
  * Put a plan on the situation's own clock (#6147): scale the travel costs so
  * the shortest route takes about {@link CLOCK_FIT.target} of it, in half-unit
  * steps first and falling back to quarter-unit steps for tight (e.g. one-unit)
  * deadlines (#6174), or where only those leave time to call at every place and
- * for one long delay (#6271). Where nothing leaves that room, the best fit wins.
+ * for one long delay (#6271), and to go round a locked road (#6353). Where
+ * nothing leaves that room, the best fit wins.
  * Returns undefined when no step size passes validation, so
  * the caller keeps the code-built clock and records `clockNotFitted`.
  */
-const CLOCK_STEP_SIZES = [0.5, 0.25] as const;
-
 export function fitPlanToClock(
   s: Skeleton,
   clock: PlanClock,
@@ -68,23 +95,13 @@ export function fitPlanToClock(
   if (!route) return undefined;
   const factor = (clock.length * CLOCK_FIT.target) / route;
   let best: { fitted: Skeleton; room: number } | undefined;
-  for (const leaveRoom of [true, false]) {
-    for (const step of CLOCK_STEP_SIZES) {
-      const scaled: Skeleton = {
-        ...s,
-        clock: { ...s.clock, ...clock },
-        links: s.links.map((l) => ({
-          ...l,
-          cost: Math.max(
-            step,
-            Math.round(((l.cost ?? 1) * factor) / step) * step,
-          ),
-        })),
-      };
-      const fitted = balanceRoutes(scaled, step, leaveRoom);
+  for (const { step, leaveRoom } of CLOCK_FITS) {
+    const scaled = scaledToClock(s, clock, factor, step);
+    const balanced = balanceRoutes(scaled, step, leaveRoom);
+    for (const fitted of [easeLockedRoads(balanced, step), balanced]) {
       if (validateSkeleton(fitted, profile).length > 0) continue;
-      const room = clockRoom(fitted);
-      if (room === 2) return fitted;
+      const room = roomOnClock(fitted);
+      if (room === MOST_ROOM) return fitted;
       if (!best || room > best.room) best = { fitted, room };
     }
   }
@@ -517,7 +534,11 @@ function usablePlan(
 ): { plan: AdventurePlan; clockNotFitted: boolean } | undefined {
   if (!read.plan || validateSkeleton(read.plan.skeleton, profile).length > 0)
     return undefined;
-  if (!read.clock) return { plan: read.plan, clockNotFitted: false };
+  if (!read.clock) {
+    // The objective's target was placed after the plan's own costs were set.
+    const skeleton = easeLockedRoads(read.plan.skeleton);
+    return { plan: { ...read.plan, skeleton }, clockNotFitted: false };
+  }
   const fitted = fitPlanToClock(read.plan.skeleton, read.clock, profile);
   return fitted
     ? { plan: { ...read.plan, skeleton: fitted }, clockNotFitted: false }

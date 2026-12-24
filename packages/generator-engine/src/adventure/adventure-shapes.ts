@@ -18,6 +18,7 @@ import {
   fitClockLength,
   balanceRoutes,
 } from "./adventure-skeleton-quality";
+import { easeLockedRoads } from "./adventure-locked-roads";
 import { shortestRouteCost } from "./adventure-skeleton-graph";
 import {
   SKELETON_SHAPE_IDS,
@@ -389,5 +390,7 @@ export function buildRandomSkeleton(
   rng: Rng,
   options: { locations?: number } = {},
 ): Skeleton {
-  return buildSkeleton(pickSkeletonShape(rng), scaleId, rng, options);
+  return easeLockedRoads(
+    buildSkeleton(pickSkeletonShape(rng), scaleId, rng, options),
+  );
 }
