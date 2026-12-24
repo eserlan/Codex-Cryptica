@@ -15,6 +15,7 @@ import {
 import { clockRoom, longDelay, sideTrips } from "./adventure-skeleton-quality";
 import { ADVENTURE_SCALE_PROFILES as SCALES } from "./adventure-scale";
 import { SKELETON_SHAPE_IDS, buildSkeleton } from "./adventure-shapes";
+import { midpointPlaces } from "./adventure-journey";
 import { placeStoryPeople } from "./adventure-plan-cast";
 import { travelCostLabel } from "./adventure-scenario-graph";
 import {
@@ -48,6 +49,7 @@ function replyFor(chosen: AdventurePlan, letter: string, extra: object = {}) {
     finaleOnly: "the ford hears no other oath",
     midpointAction:
       plan.midpoint.trigger.kind === "action" ? "the bell tower falls" : "",
+    midpointAt: midpointPlaces(plan, 4)[0],
     ...extra,
   });
 }
@@ -80,6 +82,7 @@ describe("readFill", () => {
     const { skeleton, plan, problems } = readFill(
       replyFor(plans[1]!, "B"),
       plans,
+      4,
     );
     expect(problems).toEqual([]);
     expect(skeleton!.links).toEqual(plans[1]!.skeleton.links);
@@ -100,7 +103,7 @@ describe("readFill", () => {
     delete reply.places.n1;
     delete reply.factions.f2;
     reply.objectiveNeeds = "";
-    const read = readFill(JSON.stringify(reply), plans);
+    const read = readFill(JSON.stringify(reply), plans, 4);
     const { skeleton, problems } = read;
     expect(problems).toContain('"places" has no line for n1');
     expect(problems).toContain('"factions" has no line for f2');
@@ -110,13 +113,30 @@ describe("readFill", () => {
     expect(skeleton!.climax.objectiveNeeds).toBe(plan.climax.objectiveNeeds);
   });
 
+  it("takes the midpoint's place only from the places that can host it (#6351)", () => {
+    const index = plans.findIndex(
+      (p) => midpointPlaces(p.skeleton, 4).length > 1,
+    );
+    const plan = plans[index]!;
+    const letter = "ABC"[index]!;
+    const hosts = midpointPlaces(plan.skeleton, 4);
+    const at = (midpointAt: string) =>
+      readFill(replyFor(plan, letter, { midpointAt }), plans, 4);
+    expect(at(hosts[1]!).skeleton!.midpointAt).toBe(hosts[1]);
+    const wrong = at(plan.skeleton.climax.at);
+    expect(wrong.skeleton!.midpointAt).toBeUndefined();
+    expect(wrong.problems).toEqual([
+      `"midpointAt" must be one of ${hosts.join(", ")} for this plan`,
+    ]);
+  });
+
   it("refuses an unknown plan and a reply that is not JSON", () => {
-    expect(readFill(replyFor(plans[0]!, "D"), plans)).toEqual({
+    expect(readFill(replyFor(plans[0]!, "D"), plans, 4)).toEqual({
       problems: ['"plan" must be one of A, B, C'],
       hasModelWording: false,
       hasPremiseWording: false,
     });
-    expect(readFill("no json here", plans).problems).toEqual([
+    expect(readFill("no json here", plans, 4).problems).toEqual([
       "the reply was not a JSON object",
     ]);
   });

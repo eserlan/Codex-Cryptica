@@ -7,7 +7,7 @@
 import { escapeRegExp } from "../alien-race-prose-checks";
 import { trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
-import { planActPlaces } from "./adventure-journey";
+import { midpointAct, planActPlaces } from "./adventure-journey";
 import type { Skeleton } from "./adventure-skeleton";
 import { beatPlace } from "./adventure-skippable-places";
 import type { SlotNames } from "./adventure-structure-slots";
@@ -46,9 +46,26 @@ const NEEDS_AT_HAND =
 /** Stage 2 line, by slot id: the acts' places, so nothing an act needs lies ahead of it (#6345). */
 export function castActsLine(s: Skeleton, acts: number): string {
   const places = planActPlaces(s, acts) ?? [];
-  return places.length > 0
-    ? `- The acts happen at these places, in this order: ${[...new Set(places)].join(", ")}. The party may also visit the others. ${NEEDS_AT_HAND}.\n`
+  const turn = midpointAct(s, acts);
+  const turnLine = turn
+    ? ` The midpoint turn happens at ${turn.at}: whoever it needs is there, or comes with the party from an earlier act.`
     : "";
+  return places.length > 0
+    ? `- The acts happen at these places, in this order: ${[...new Set(places)].join(", ")}. The party may also visit the others.${turnLine} ${NEEDS_AT_HAND}.\n`
+    : "";
+}
+
+/** The fact the acts and the final check share: which act the midpoint turn is, and where. */
+export function midpointFact(
+  s: Skeleton,
+  names: SlotNames,
+  acts: number,
+): string | undefined {
+  const turn = midpointAct(s, acts);
+  return (
+    turn &&
+    `The midpoint turn is act ${turn.act}, at "${names.get(turn.at) ?? turn.at}". It is played out in that act, with everyone it needs there, and not before, after or elsewhere.`
+  );
 }
 
 /** Stage 3 line: where each act happens. */

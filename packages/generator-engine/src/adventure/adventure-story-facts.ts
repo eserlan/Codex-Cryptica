@@ -17,6 +17,7 @@ export function storyFactsBlock(
   plan: AdventurePlan,
   places: SlotNames,
   people: SlotNames,
+  midpoint?: string,
 ): string {
   const { climax } = plan.skeleton;
   const find = findBeatNode(plan.skeleton);
@@ -27,6 +28,7 @@ export function storyFactsBlock(
   const found = find ? named((p) => !!p.part && p.home === find.id) : [];
   const { delivery } = plan;
   const lines = [
+    ...(midpoint ? [midpoint] : []),
     ...(delivery && find
       ? [
           `The party takes "${delivery.what}" at "${places.get(find.id) ?? find.id}" and brings it to "${final}". The climax is that delivery, never the taking, and nobody has "${delivery.what}" at "${final}" before the party brings it. A beat or midpoint that uses "${delivery.what}" must come after the party has taken it, and an earlier one may not need it. The climax must say what the party can still do if they arrive without it.`,

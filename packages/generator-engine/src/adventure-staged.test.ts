@@ -2797,6 +2797,10 @@ describe("structure before prose (#6099)", () => {
     );
     // The cast is told the plan's factions and people, keyed to ids.
     const castMessage = lastOf(sent, 2).message;
+    // Code gives the midpoint a middle act, and every later stage is told (#6351).
+    expect(fillPrompt).toMatch(/It can happen at: n\d/);
+    expect(castMessage).toMatch(/The midpoint turn happens at n\d/);
+    expect(lastOf(sent, 3).message).toMatch(/The midpoint turn is act 2, at "/);
     expect(castMessage).toContain("PEOPLE (fixed by code");
     expect(castMessage).toContain("- p1: the antagonist, of f1");
     expect(castMessage).toContain(
@@ -4590,6 +4594,9 @@ describe("acts the party can play in order (#6301)", () => {
           beatsAt("Lantern Toll-House", "Ferry Causeway", "Weir Mill"),
         ],
       }),
+    );
+    expect(lastOf(sent, 2).message).not.toContain(
+      "The midpoint turn happens at",
     );
     expect(lastOf(sent, 2).message).toContain(
       "The acts happen at these places, in this order: n1, n2, n3.",

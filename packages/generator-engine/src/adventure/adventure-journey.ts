@@ -114,19 +114,18 @@ function inActOrder(s: Skeleton, places: readonly string[]): boolean {
   return acts.every((act, i) => i === 0 || act >= acts[i - 1]!);
 }
 
-/**
- * The place each act happens at (#6343): the opening place first, the climax
- * last, and as many different places as the acts allow in between, along one
- * journey the party can make in time. Leaving stops out keeps a journey
- * possible only while it still passes its keys, so each choice is travelled
- * again. Undefined when the map has no journey.
- */
-export function planActPlaces(s: Skeleton, acts: number): string[] | undefined {
+/** Every way to place the acts along a journey the party can make in time, best first. */
+function actPlaceOptions(s: Skeleton, acts: number): string[][] {
   const middle = Math.max(0, acts - 2);
   const options = journeys(s).flatMap((journey) => {
     const [entry, ...rest] = journey;
     const climax = rest.pop()!;
-    return choose(rest, Math.min(middle, rest.length))
+    const counts = Array.from(
+      { length: Math.min(middle, rest.length) + 1 },
+      (_, n) => n,
+    );
+    return counts
+      .flatMap((count) => choose(rest, count))
       .filter(
         (stops) =>
           (!s.findAt || middle === 0 || stops.includes(s.findAt)) &&
@@ -141,5 +140,57 @@ export function planActPlaces(s: Skeleton, acts: number): string[] | undefined {
   });
   const score = (o: (typeof options)[number]) =>
     o.stops.length * 2 + (inActOrder(s, o.places) ? 1 : 0);
-  return options.sort((a, b) => score(b) - score(a))[0]?.places;
+  return options.sort((a, b) => score(b) - score(a)).map((o) => o.places);
+}
+
+/**
+ * The place each act happens at (#6343): the opening place first, the climax
+ * last, and as many different places as the acts allow in between, along one
+ * journey the party can make in time, through the midpoint's place when it has
+ * one (#6351). Leaving stops out keeps a journey possible only while it still
+ * passes its keys, so each choice is travelled again. Undefined when the map
+ * has no journey.
+ */
+export function planActPlaces(s: Skeleton, acts: number): string[] | undefined {
+  const options = actPlaceOptions(s, acts);
+  return (
+    options.find((places) => places.slice(1, -1).includes(s.midpointAt!)) ??
+    options[0]
+  );
+}
+
+/** Whether everything that leads to the midpoint can be found by the time the party is there. */
+function midpointIsLedTo(s: Skeleton, visited: readonly string[]): boolean {
+  const leading = s.clues.filter((c) => c.foreshadowsMidpoint);
+  return [...new Set(leading.map((c) => c.supports))].every((id) =>
+    s.clues.some((c) => c.supports === id && visited.includes(c.at)),
+  );
+}
+
+/**
+ * The places that can host the midpoint turn: on the way between the opening
+ * and the climax, in time, and after the clues that lead to it where the map
+ * has such a place (#6351).
+ */
+export function midpointPlaces(s: Skeleton, acts: number): string[] {
+  const timed = { ...s, clock: { ...s.clock, moves: "time" as const } };
+  const { id: entry } = entryNode(s) ?? {};
+  const visits = actPlaceOptions(timed, acts).flatMap((places) =>
+    places
+      .slice(1, -1)
+      .map((at, i) => ({ at, visited: places.slice(0, i + 2) }))
+      .filter(({ at }) => at !== entry),
+  );
+  const led = visits.filter((v) => midpointIsLedTo(s, v.visited));
+  return [...new Set((led.length > 0 ? led : visits).map((v) => v.at))];
+}
+
+/** The act, counted from 1, that the midpoint turn is played in, and its place. */
+export function midpointAct(
+  s: Skeleton,
+  acts: number,
+): { act: number; at: string } | undefined {
+  const places = planActPlaces(s, acts)?.slice(0, -1) ?? [];
+  const index = s.midpointAt ? places.lastIndexOf(s.midpointAt) : -1;
+  return index > 0 ? { act: index + 1, at: places[index]! } : undefined;
 }
