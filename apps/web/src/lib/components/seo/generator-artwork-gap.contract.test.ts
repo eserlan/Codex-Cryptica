@@ -293,7 +293,7 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         labels: [],
         visualCues: ["alaric", "secret", "informant", "scarred"],
       } as unknown as GeneratorOutput)!;
-      expect(piiBatch.subjects[0]?.cues).toEqual(["scarred"]);
+      expect(piiBatch.subjects[0]?.cues).toEqual(["informant", "scarred"]);
 
       // 3. Disallowed Origin -> 403, invalid payload -> 400.
       const badOrigin = await worker.fetch(
@@ -1617,6 +1617,171 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       expect(seed.featureCues).toEqual(["shield-bearing"]);
       expect(JSON.stringify(seed).toLowerCase()).not.toContain("casse");
       expect(JSON.stringify(seed).toLowerCase()).not.toContain("oathbreaker");
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("Captain Casse custom-race contract: custom ancestry warforged + paladin in campaignContext yields D1 gap while scrubbing PII/notes", async () => {
+    const { sqlite, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const catalogue = await new ArtworkCatalogueLoader({
+        fetchFn: fetchThroughWorker,
+        url: () => "https://proxy.test",
+      }).resolve();
+
+      const customForms = {
+        npc: {
+          theme: "Classic Fantasy",
+          role: "Random",
+          ancestry: "warforged",
+          campaignContext: "A paladin inspired by My secret NPC Bob Vance",
+        },
+        curatedSelections: { npc: { ancestry: false, role: false } },
+      } as never;
+
+      const captainCasseOutput = {
+        title: "Captain Casse",
+        summary: "A warforged paladin sworn to defend the borderlands.",
+        content: "## Overview\nCaptain Casse is a warforged paladin.",
+        lore: "Built in an ancient foundry.",
+        labels: ["paladin", "female-presenting"],
+        visualCueGroups: {
+          primary: [
+            "paladin",
+            "warforged",
+            "bob",
+            "vance",
+            "bob-vance",
+            "secret",
+            "secret-npc",
+            "my",
+            "inspired",
+            "casse",
+          ],
+          demographics: ["female-presenting"],
+          features: ["shield-bearing"],
+          setting: [],
+          mood: [],
+          time: [],
+        },
+      } as unknown as GeneratorOutput;
+
+      const batch = captureGenerator("npc", customForms, "Classic Fantasy")!(
+        captainCasseOutput,
+      )!;
+      expect(batch.subjects[0]?.cues).toEqual(["paladin", "warforged"]);
+      expect(batch.subjects[0]?.demographicCues).toEqual(["female"]);
+
+      const postedPayloads: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => catalogue.assets,
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          postedPayloads.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBe(200);
+          return res;
+        },
+      });
+      await reporter.report({}, batch, new AbortController().signal);
+
+      expect(postedPayloads).toHaveLength(1);
+      const validated = ArtworkGapReportSchema.parse(postedPayloads[0]);
+      expect(validated.outcome).toBe("partial");
+      expect(validated.matchedAssetId).toBe("npc-fantasy-guard-02");
+      expect(validated.demographicCues).toEqual(["female"]);
+      expect(validated.requestedCues).toEqual(["paladin", "warforged"]);
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(gapsRes.status).toBe(200);
+      const gapsJson = (await gapsRes.json()) as {
+        items: Array<Parameters<typeof gapToStudioSeed>[0]>;
+      };
+      expect(gapsJson.items).toHaveLength(1);
+      const gap = gapsJson.items[0]!;
+      expect(gap.outcome).toBe("partial");
+      expect(gap.matchedAssetId).toBe("npc-fantasy-guard-02");
+      expect(gap.requestedCues).toEqual(["paladin", "warforged"]);
+      expect(gap.demographicCues).toEqual(["female"]);
+      expect(gap.featureCues).toEqual(["shield-bearing"]);
+
+      const seed = gapToStudioSeed(gap);
+      const forbiddenWords = [
+        "bob",
+        "vance",
+        "secret",
+        "casse",
+        "inspired",
+        "my",
+        "npc",
+      ];
+      for (const cueList of [
+        gap.requestedCues,
+        gap.featureCues,
+        gap.settingCues,
+        gap.moodCues,
+        gap.timeCues,
+        seed.primaryCues,
+        seed.featureCues,
+        seed.settingCues,
+        seed.moodCues,
+        seed.timeCues,
+      ]) {
+        for (const forbidden of forbiddenWords) {
+          expect(cueList).not.toContain(forbidden);
+        }
+      }
+      const gapSerialized = JSON.stringify({
+        requestedCues: gap.requestedCues,
+        featureCues: gap.featureCues,
+        settingCues: gap.settingCues,
+        moodCues: gap.moodCues,
+        timeCues: gap.timeCues,
+        seedPrimary: seed.primaryCues,
+      }).toLowerCase();
+      for (const forbidden of forbiddenWords) {
+        expect(gapSerialized).not.toContain(forbidden);
+      }
+
+      // Negative check: custom taxonomy PII/proper-name inputs produce zero leaked cues
+      const abuseBatch = captureGenerator(
+        "npc",
+        {
+          npc: {
+            theme: "Classic Fantasy",
+            role: "Alaric Vance",
+            ancestry: "alice@example.com",
+          },
+          curatedSelections: { npc: { ancestry: false, role: false } },
+        } as never,
+        "Classic Fantasy",
+      )!({
+        title: "Stranger",
+        content: "Stranger met alaric, vance, alice, and example.",
+        labels: [],
+        visualCues: ["alaric", "vance", "alaric-vance", "alice", "example"],
+      } as unknown as GeneratorOutput)!;
+      expect(abuseBatch.subjects[0]?.cues).toEqual([]);
+      await reporter.report({}, abuseBatch, new AbortController().signal);
+      const afterAbuseRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      const afterAbuseJson = (await afterAbuseRes.json()) as {
+        items: Array<{ requestedCues: string[] }>;
+      };
+      const allCues = afterAbuseJson.items.flatMap(
+        (item) => item.requestedCues,
+      );
+      for (const leaked of ["alaric", "vance", "alice", "example"]) {
+        expect(allCues).not.toContain(leaked);
+      }
     } finally {
       sqlite.close();
     }

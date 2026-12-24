@@ -381,10 +381,27 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
     expect(
       sanitizePublicGeneratorCues({
         type: "location",
-        userText: ["a tower in the market"],
-        visualCues: ["tower", "floating-tower", "market", "a-frame", "crater"],
+        userText: ["a tower in the market beside secret korvath"],
+        visualCues: [
+          "tower",
+          "floating-tower",
+          "market",
+          "secret",
+          "secret-tower",
+          "korvath",
+          "a-frame",
+          "crater",
+        ],
       }),
-    ).toEqual(["a-frame", "crater"]);
+    ).toEqual(["floating-tower", "market", "a-frame", "crater"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "location",
+        userText: ["a tower in the market beside secret korvath"],
+        visualCues: ["tower", "market", "secret", "korvath"],
+      }),
+    ).toEqual(["tower", "market"]);
 
     expect(
       extractRoleCandidateEntries({
@@ -460,5 +477,122 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
         visualCues: ["warforged", "alaric", "paladin"],
       }),
     ).toEqual(["paladin"]);
+  });
+
+  it("allows guarded customConceptText while scrubbing unsafe taxonomy inputs and keeping free-form userText and role candidates strict", () => {
+    // Positive: custom race/concept with lowercase prose evidence + SAFE_GENERIC_CUE_TOKENS in userText
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: "Captain Casse",
+        blockedNames: ["Casse"],
+        customConceptText: ["warforged", "clockwork", "thri-kreen"],
+        userText: ["A paladin inspired by My secret NPC Bob Vance"],
+        generatedText: [
+          "Captain Casse is a warforged paladin with clockwork joints and thri-kreen allies.",
+        ],
+        visualCues: [
+          "paladin",
+          "warforged",
+          "clockwork",
+          "thri-kreen",
+          "bob",
+          "vance",
+          "bob-vance",
+          "secret",
+          "secret-npc",
+          "my",
+          "inspired",
+          "casse",
+        ],
+      }),
+    ).toEqual(["paladin", "warforged", "clockwork", "thri-kreen"]);
+
+    // Auto-capitalised single-word customConceptText ("Warforged") is rescued only by lowercase prose evidence
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        customConceptText: ["Warforged"],
+        generatedText: [
+          "Captain Casse is a Warforged knight, and warforged endure.",
+        ],
+        visualCues: ["warforged"],
+      }),
+    ).toEqual(["warforged"]);
+
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        customConceptText: ["Warforged", "Bob"],
+        title: "Bob",
+        generatedText: ["Later Warforged spoke with Bob."],
+        visualCues: ["warforged", "bob"],
+      }),
+    ).toEqual([]);
+
+    // snow-golem survives in both customConceptText and free-form userText (both tokens are SAFE_GENERIC_CUE_TOKENS)
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        customConceptText: ["snow-golem"],
+        visualCues: ["snow-golem"],
+      }),
+    ).toEqual(["snow-golem"]);
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        userText: ["snow-golem"],
+        visualCues: ["snow-golem"],
+      }),
+    ).toEqual(["snow-golem"]);
+
+    // Negative / PII: unsafe shapes in customConceptText fall into userBlocked
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        customConceptText: [
+          "Alaric Vance",
+          "Bob Vance",
+          "Shadow Auditor",
+          "alice@example.com",
+          "https://evil.test",
+          "level-5",
+          "O'Brien",
+          "warforged!",
+          "My secret NPC Bob Vance",
+          "a".repeat(33),
+          null,
+          undefined,
+          42,
+        ],
+        generatedText: [
+          "A warforged scout met alaric, bob, vance, shadow auditor, alice, level, and obrien.",
+        ],
+        visualCues: [
+          "alaric",
+          "bob",
+          "vance",
+          "shadow-auditor",
+          "alice",
+          "example",
+          "evil",
+          "level",
+          "obrien",
+          "o-brien",
+          "brien",
+          "warforged",
+          "secret",
+          "scout",
+        ],
+      }),
+    ).toEqual(["scout"]);
+
+    // extractRoleCandidateEntries stays 100% strict on all userText (including safe tokens and custom concepts)
+    expect(
+      extractRoleCandidateEntries({
+        roles: ["warforged", "paladin", "oathbreaker", "clockwork-smith"],
+        userText: ["warforged oathbreaker"],
+      }),
+    ).toEqual([{ word: "clockwork-smith", source: "role" }]);
   });
 });
