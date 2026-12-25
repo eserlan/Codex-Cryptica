@@ -1,3 +1,7 @@
+import {
+  blankStudioSeed,
+  housePrompt,
+} from "#lib/services/admin/artwork-studio-seed";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { expect, it } from "vitest";
@@ -1058,4 +1062,49 @@ it("captures Bram Kramp bounty-hunter and tiefling-ranger cues while scrubbing p
     "Classic Fantasy",
   )!(bramOutput as never)!;
   expect(identityProjection.extracted[0]?.roleCandidates).toEqual([]);
+});
+
+it("keeps a trio of wraiths a trio, from the generator to the Studio prompt (#6382)", () => {
+  const capture = captureGenerator(
+    "creature",
+    {
+      ...forms,
+      creature: {
+        genre: "Classic Fantasy",
+        category: "Undead / Reanimated",
+        size: "Medium / Human-sized",
+        campaignContext:
+          "Wassail Wraiths (Undead)\nA trio of frostbitten, ragged spirits.",
+      },
+    } as never,
+    "Classic Fantasy",
+  )!;
+  const [subject] = capture({
+    title: "The Midnight Wassail",
+    summary: "The Wassail Wraiths are a trio of cultured dead.",
+    content: "They arrive at midnight. The Wraiths draw warmth.",
+    lore: "The Wassail Wraiths were three hosts.",
+    labels: ["creature", "monster-generator"],
+    visualCues: [
+      "three-human-sized-wraiths",
+      "ragged-rime-stiff-garments",
+      "three-part-midnight-carol",
+      "hollow-amber-eyes",
+    ],
+  } as unknown as GeneratorOutput)!.subjects;
+  expect(subject?.cues).toEqual([
+    "undead",
+    "medium",
+    "three-human-sized-wraiths",
+    "ragged-rime-stiff-garments",
+    "hollow-amber-eyes",
+  ]);
+
+  const seed = { ...blankStudioSeed("monster", "fantasy") };
+  const trio = housePrompt({ ...seed, primaryCues: subject!.cues });
+  expect(trio).toContain("three human sized wraiths");
+  expect(trio).toContain("Show the whole group together");
+  expect(
+    housePrompt({ ...seed, primaryCues: ["undead", "pale-wraith"] }),
+  ).not.toContain("group");
 });
