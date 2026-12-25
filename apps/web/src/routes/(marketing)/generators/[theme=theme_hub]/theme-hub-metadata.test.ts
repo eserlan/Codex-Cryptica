@@ -37,7 +37,7 @@ describe("theme hub metadata", () => {
           position: index + 1,
           name: card.label,
           description: card.summary,
-          url: `https://codexcryptica.com/generators/${card.slug === "random" ? "random" : `${theme}/${card.slug}`}`,
+          url: `https://codexcryptica.com/generators/${card.slug}`,
         })),
       );
       expect(
@@ -50,15 +50,19 @@ describe("theme hub metadata", () => {
     },
   );
 
-  it("keeps Surprise Me outside the theme path and respects deployment prefixes", () => {
-    expect(generatorCardUrl("/codex", "pirate", "ship-generator")).toBe(
-      "/codex/generators/pirate/ship-generator",
+  it("points card URLs to canonical generator routes and strips trailing prefix slashes", () => {
+    expect(generatorCardUrl("/codex", "ship-generator")).toBe(
+      "/codex/generators/ship-generator",
     );
-    expect(generatorCardUrl("/codex", "pirate", "random")).toBe(
+    expect(generatorCardUrl("/codex", "random")).toBe(
       "/codex/generators/random",
     );
-    expect(generatorCardUrl("", "fantasy", "npc")).toBe(
-      "/generators/fantasy/npc",
+    expect(generatorCardUrl("", "npc")).toBe("/generators/npc");
+    expect(generatorCardUrl("/", "star-system")).toBe(
+      "/generators/star-system",
+    );
+    expect(generatorCardUrl("/codex/", "star-system")).toBe(
+      "/codex/generators/star-system",
     );
   });
 

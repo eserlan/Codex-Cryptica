@@ -9,13 +9,9 @@ export function hubCanonicalUrl(theme: ThemeSlug): string {
   return `${origin}/generators/${theme}`;
 }
 
-export function generatorCardUrl(
-  prefix: string,
-  theme: ThemeSlug,
-  slug: string,
-): string {
-  const path = slug === "random" ? slug : `${theme}/${slug}`;
-  return `${prefix}/generators/${path}`;
+export function generatorCardUrl(prefix: string, slug: string): string {
+  const cleanPrefix = prefix.replace(/\/+$/, "");
+  return `${cleanPrefix}/generators/${slug}`;
 }
 
 function collectionPageJsonLd(theme: ThemeSlug, config: ThemeConfig) {
@@ -44,7 +40,7 @@ function itemListJsonLd(theme: ThemeSlug, config: ThemeConfig) {
       position: i + 1,
       name: card.label,
       description: card.summary,
-      url: generatorCardUrl(origin, theme, card.slug),
+      url: generatorCardUrl(origin, card.slug),
     })),
   });
 }
