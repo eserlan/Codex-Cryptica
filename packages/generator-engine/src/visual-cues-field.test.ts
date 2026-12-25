@@ -250,4 +250,22 @@ describe("visual-cues-field", () => {
       visualCues: ["wolf", "quadruped"],
     });
   });
+
+  it("keeps longer poses in mood only and still drops overlong or malformed ones (#6371)", () => {
+    const long = "standing-behind-market-stall";
+    expect(
+      parseCategorizedVisualCues({
+        features: [long],
+        mood: [
+          "Turning from shrine door",
+          long,
+          "a".repeat(40),
+          "a".repeat(41),
+          "ring-2",
+          "bad!",
+          7,
+        ],
+      }),
+    ).toEqual({ mood: ["turning-from-shrine-door", long, "a".repeat(40)] });
+  });
 });

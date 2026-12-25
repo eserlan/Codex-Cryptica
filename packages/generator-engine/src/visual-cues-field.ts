@@ -1,6 +1,9 @@
 /** Maximum number of visual cues accepted per non-creature generated entity. */
 export const MAX_VISUAL_CUES = 16;
 
+/** Longest mood cue; the other categories stop at 24 letters. */
+const MAX_MOOD_CUE_CHARS = 40;
+
 /** Maximum number of relational visual cues accepted per generated creature. */
 export const MAX_CREATURE_VISUAL_CUES = 16;
 export const MAX_CREATURE_VISUAL_CUE_CHARS = 64;
@@ -52,9 +55,23 @@ function normalizeValidVisualCue(value: unknown): string[] {
   return [collapsed.replace(/ /g, "-")];
 }
 
-function parseVisualCueArray(raw: unknown): string[] {
+/** A pose names a body part or stance and a thing, so it runs longer (#6371). */
+function normalizeMoodCue(value: unknown): string[] {
+  if (typeof value !== "string") return [];
+  const cue = value.trim().toLowerCase().replace(/\s+/g, "-");
+  return cue.length >= 2 &&
+    cue.length <= MAX_MOOD_CUE_CHARS &&
+    VISUAL_CUE_SHAPE.test(cue)
+    ? [cue]
+    : [];
+}
+
+function parseVisualCueArray(
+  raw: unknown,
+  normalize = normalizeValidVisualCue,
+): string[] {
   if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.flatMap(normalizeValidVisualCue))].slice(
+  return [...new Set(raw.flatMap((value) => normalize(value)))].slice(
     0,
     MAX_VISUAL_CUES,
   );
@@ -73,7 +90,10 @@ export function parseCategorizedVisualCues(
   const groups: VisualCueGroups = {};
   let hasAny = false;
   for (const category of VISUAL_CUE_CATEGORIES) {
-    const parsedRaw = parseVisualCueArray(record[category]);
+    const parsedRaw = parseVisualCueArray(
+      record[category],
+      category === "mood" ? normalizeMoodCue : normalizeValidVisualCue,
+    );
     const parsed =
       category === "primary" ? pruneCoveredPrimaryTokens(parsedRaw) : parsedRaw;
     if (parsed.length > 0) {
