@@ -1,3 +1,4 @@
+import { buildNonNpcPromptCandidate } from "#lib/services/admin/artwork-studio";
 import {
   blankStudioSeed,
   housePrompt,
@@ -1101,12 +1102,14 @@ it("keeps a trio of wraiths a trio, from the generator to the Studio prompt (#63
     "solemn",
     "singing-outside-a-tavern-door",
     "ragged-rime-stiff-garments",
+    "three-part-midnight-carol",
     "hollow-amber-eyes",
   ]);
 
   const seed = { ...blankStudioSeed("monster", "fantasy") };
   const trio = housePrompt({ ...seed, primaryCues: subject!.cues });
   expect(trio).toContain("three human sized wraiths");
+  expect(trio).not.toContain("carol");
   expect(trio).toContain("Show the whole group together");
   expect(trio).toContain(
     "Pose and temperament: solemn, singing outside a tavern door.",
@@ -1114,4 +1117,40 @@ it("keeps a trio of wraiths a trio, from the generator to the Studio prompt (#63
   expect(
     housePrompt({ ...seed, primaryCues: ["undead", "pale-wraith"] }),
   ).not.toMatch(/group|Pose/);
+});
+
+it("keeps a creature's pose when its title uses the same plain words (#6388)", () => {
+  const [subject] = captureGenerator(
+    "creature",
+    { ...forms, creature: { genre: "Classic Fantasy" } } as never,
+    "Classic Fantasy",
+  )!({
+    title: "Frost at the Door",
+    summary: "Three cultured dead who sing until someone unbars a door.",
+    content: "Rimed with frost, they sing outside the tavern door.",
+    lore: "",
+    labels: ["creature", "monster-generator"],
+    visualCues: [
+      "three-human-sized-wraiths",
+      "drifting-cloth-hems",
+      "hypnotic-three-part-carol",
+      "solemn",
+      "singing-outside-tavern-door",
+    ],
+  } as unknown as GeneratorOutput)!.subjects;
+  const prompt = housePrompt({
+    ...blankStudioSeed("monster", "fantasy"),
+    primaryCues: subject!.cues,
+  });
+  expect(prompt).toContain(
+    "Pose and temperament: solemn, singing outside tavern door.",
+  );
+  expect(prompt).toContain("drifting cloth hems");
+  expect(prompt).not.toContain("carol");
+  const enhanced = buildNonNpcPromptCandidate({
+    ...blankStudioSeed("monster", "fantasy"),
+    primaryCues: subject!.cues,
+  });
+  expect(enhanced?.preferredCues).toContain("singing-outside-tavern-door");
+  expect(enhanced?.preferredCues).not.toContain("hypnotic-three-part-carol");
 });

@@ -85,6 +85,24 @@ describe("the privacy filter keeps what a creature is", () => {
     ).toEqual(["giant-river-otter"]);
   });
 
+  it("keeps title words the write-up uses as ordinary words", () => {
+    const cues = ["singing-outside-tavern-door", "frost-crusted-fingers"];
+    const text = "Each frozen door is rimed with frost.";
+    expect(scrub(cues, text, "Frost at the Door")).toEqual(cues);
+    // Never used as an ordinary word, so it may be a name.
+    expect(scrub(["frost-crusted-fingers"], "A tale.", "Aldric Frost")).toEqual(
+      [],
+    );
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "monster",
+        visualCues: ["frost-crusted-fingers"],
+        generatedText: [text],
+        blockedNames: ["Aldric Frost"],
+      }),
+    ).toEqual([]);
+  });
+
   it("removes an invented name but keeps the count", () => {
     expect(
       scrub(["three-gaunt-vexlings"], "Beware the Dread Vexlings."),
@@ -114,6 +132,10 @@ describe("group pictures", () => {
     "ice-rimed-translucent-fingers",
     "mist-trailing-hems",
     "frosted-door-latch",
+    "rimed-village-thresholds",
+    "midnight-tavern-doors",
+    "hypnotic-three-part-carol",
+    "low-pulsing-calls",
   ])("treats %s as a detail", (cue) =>
     expect(classifyMonsterCue(cue)).toBe("preferred"),
   );

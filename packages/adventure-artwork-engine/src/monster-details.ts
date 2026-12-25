@@ -1,3 +1,4 @@
+import { isCreatureBearingCue } from "./creature-bearing";
 import { CREATURE_KIND_WORDS, creatureKindOf } from "./creature-kinds";
 import {
   CREATURE_ALIASES,
@@ -44,7 +45,13 @@ const CLOTHING_RE =
 
 /** Things standing near a creature, not part of it. */
 const NEARBY_RE =
-  /-(?:latch|doorway|threshold|gravestones?|tombstones?|footprints|tracks)$/;
+  /-(?:latch|latches|doors?|doorways?|thresholds?|windows?|taverns?|gravestones?|tombstones?|footprints|tracks)$/;
+
+/** Sounds cannot be painted, so they never decide a match or reach a prompt. */
+const SOUND_RE =
+  /-(?:carols?|songs?|singing|chants?|chorus|harmony|melody|voices?|calls?|howls?|howling|cries|whispers?|hum|humming|growls?|roars?|clicks|tones)$/;
+export const isSoundCue = (cue: string): boolean =>
+  SOUND_RE.test(cue) && !isCreatureBearingCue(cue);
 
 const PLACE_RE =
   /-(?:canopy|passes|marshes|woods|badlands|tundra|ruins|(?:road|path|pass|forest|jungle|mountain|peak|cliff|cave|cavern|tunnel|swamp|marsh|bog|desert|dune|plain|grassland|valley|river|lake|coast|coastline|shore|sewer)s?)$/;
@@ -70,7 +77,10 @@ export const isAppearanceDetailCue = (cue: string): boolean =>
 
 /** A cue that describes a creature or where it lives without defining it. */
 export const isMonsterDetailCue = (cue: string): boolean =>
-  isAppearanceDetailCue(cue) || NEARBY_RE.test(cue) || PLACE_RE.test(cue);
+  isAppearanceDetailCue(cue) ||
+  NEARBY_RE.test(cue) ||
+  PLACE_RE.test(cue) ||
+  isSoundCue(cue);
 
 /** Colour and general look, which vary between creatures of one kind. */
 const LOOK_WORDS: ReadonlySet<string> = new Set(
