@@ -15,6 +15,7 @@ import {
   lookupArtworkAlias,
   type ArtworkAliases,
 } from "./cues";
+import { isCreatureBearingCue } from "./creature-bearing";
 import { isMonsterDetailCue, NUMBER_WORDS } from "./monster-details";
 import { NON_CUE_META_LABELS } from "./static-lexicon";
 
@@ -146,7 +147,7 @@ export function normalizeMonsterCue(
 export function classifyMonsterCue(cue: string): MonsterCueTier {
   if (isSettingCue(cue) && !isTimeCue(cue)) return "setting";
   if (isMoodCue(cue) || isTimeCue(cue)) return "optional";
-  if (isMonsterDetailCue(cue)) return "preferred";
+  if (isCreatureBearingCue(cue) || isMonsterDetailCue(cue)) return "preferred";
   if (
     isCreatureAnchor(cue) ||
     isCreatureSize(cue) ||
@@ -183,10 +184,14 @@ export function classifyMonsterCues(cues: readonly string[]): {
   return { required, preferred, optional, setting };
 }
 
+/** Pose and temperament go first among the details, so a creature with many
+ * cues does not lose them to the cue limit. */
+const cuePriority = (cue: string): number =>
+  TIER_PRIORITY[classifyMonsterCue(cue)] -
+  (isCreatureBearingCue(cue) ? 0.5 : 0);
+
 export function compareMonsterCuePriority(a: string, b: string): number {
-  return (
-    TIER_PRIORITY[classifyMonsterCue(a)] - TIER_PRIORITY[classifyMonsterCue(b)]
-  );
+  return cuePriority(a) - cuePriority(b);
 }
 
 /** A cue naming a counted or structural body part, such as "bone-antlers". */

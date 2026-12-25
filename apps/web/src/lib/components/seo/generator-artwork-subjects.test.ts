@@ -1090,12 +1090,16 @@ it("keeps a trio of wraiths a trio, from the generator to the Studio prompt (#63
       "ragged-rime-stiff-garments",
       "three-part-midnight-carol",
       "hollow-amber-eyes",
+      "solemn",
+      "singing-outside-a-tavern-door",
     ],
   } as unknown as GeneratorOutput)!.subjects;
   expect(subject?.cues).toEqual([
     "undead",
     "medium",
     "three-human-sized-wraiths",
+    "solemn",
+    "singing-outside-a-tavern-door",
     "ragged-rime-stiff-garments",
     "hollow-amber-eyes",
   ]);
@@ -1104,7 +1108,10 @@ it("keeps a trio of wraiths a trio, from the generator to the Studio prompt (#63
   const trio = housePrompt({ ...seed, primaryCues: subject!.cues });
   expect(trio).toContain("three human sized wraiths");
   expect(trio).toContain("Show the whole group together");
+  expect(trio).toContain(
+    "Pose and temperament: solemn, singing outside a tavern door.",
+  );
   expect(
     housePrompt({ ...seed, primaryCues: ["undead", "pale-wraith"] }),
-  ).not.toContain("group");
+  ).not.toMatch(/group|Pose/);
 });

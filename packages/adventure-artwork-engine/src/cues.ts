@@ -132,6 +132,10 @@ export const isPortraitExpressionCue = (cue: string): boolean =>
   expressionCues.has(cue);
 
 export { PORTRAIT_EXPRESSION_CUES };
+export {
+  CREATURE_POSE_WORDS,
+  CREATURE_TEMPERAMENT_CUES,
+} from "./creature-bearing";
 
 export const isMoodCue = (cue: string): boolean => MOOD_CUES.has(cue);
 export const isTimeCue = (cue: string): boolean => TIME_CUES.has(cue);

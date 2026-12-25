@@ -79,6 +79,12 @@ describe("the privacy filter keeps what a creature is", () => {
     ]);
   });
 
+  it("keeps the animal when the title names it", () => {
+    expect(
+      scrub(["giant-river-otter"], "A tale.", "Lanternwake River Otter"),
+    ).toEqual(["giant-river-otter"]);
+  });
+
   it("removes an invented name but keeps the count", () => {
     expect(
       scrub(["three-gaunt-vexlings"], "Beware the Dread Vexlings."),

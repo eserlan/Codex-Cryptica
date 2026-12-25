@@ -1,5 +1,6 @@
 import {
   classifyMonsterCues,
+  isCreatureBearingCue,
   monsterGroupSize,
   isKnownArtworkCue,
   isMoodCue,
@@ -346,11 +347,19 @@ export function planNpcHousePrompt(
   );
 }
 
+/** The creature's own temperament and pose, stated apart from its anatomy. */
+function monsterBearing(seed: StudioSeed): string {
+  const bearing = seed.primaryCues.filter(isCreatureBearingCue);
+  return bearing.length
+    ? ` Pose and temperament: ${bearing.map((cue) => cue.replaceAll("-", " ")).join(", ")}.`
+    : "";
+}
+
 function formatMonsterSubject(seed: StudioSeed): string {
   const { required, preferred } = classifyMonsterCues(seed.primaryCues);
   return [
     ...required,
-    ...preferred,
+    ...preferred.filter((cue) => !isCreatureBearingCue(cue)),
     ...seed.settingCues,
     ...seed.moodCues,
     ...seed.timeCues,
@@ -380,7 +389,7 @@ export function housePrompt(
     const group = seed.primaryCues.some(monsterGroupSize)
       ? " Show the whole group together, every member full-body."
       : "";
-    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}.${group} ${tail}`;
+    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}.${group}${monsterBearing(seed)} ${tail}`;
   }
   const subject =
     buildNpcSubjectText(studioSeedToProposal(seed)).trim() || seed.type;
