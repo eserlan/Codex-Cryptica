@@ -1,5 +1,10 @@
 import {
   classifyMonsterCues,
+  isCreatureBearingCue,
+  isSoundCue,
+  monsterGroupSize,
+  monsterIdentityCues,
+  monsterIdentityFirst,
   isKnownArtworkCue,
   isMoodCue,
   isNpcAgeCue,
@@ -233,7 +238,8 @@ export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
     gapKey: gap.gapKey,
     type: gap.type,
     genre: gap.genre,
-    primaryCues,
+    primaryCues:
+      gap.type === "monster" ? monsterIdentityFirst(primaryCues) : primaryCues,
     demographicCues,
     settingCues,
     moodCues,
@@ -345,15 +351,24 @@ export function planNpcHousePrompt(
   );
 }
 
+/** The creature's own temperament and pose, stated apart from its anatomy. */
+function monsterBearing(seed: StudioSeed): string {
+  const bearing = seed.primaryCues.filter(isCreatureBearingCue);
+  return bearing.length
+    ? ` Pose and temperament: ${bearing.map((cue) => cue.replaceAll("-", " ")).join(", ")}.`
+    : "";
+}
+
 function formatMonsterSubject(seed: StudioSeed): string {
   const { required, preferred } = classifyMonsterCues(seed.primaryCues);
   return [
     ...required,
-    ...preferred,
+    ...preferred.filter((cue) => !isCreatureBearingCue(cue)),
     ...seed.settingCues,
     ...seed.moodCues,
     ...seed.timeCues,
   ]
+    .filter((cue) => !isSoundCue(cue))
     .map((cue) => cue.replaceAll("-", " "))
     .join(", ")
     .trim();
@@ -376,7 +391,10 @@ export function housePrompt(
   const tail = `Atmospheric lighting, cohesive ${seed.genre.replaceAll("-", " ")} palette. No text, watermarks, borders or UI.`;
   if (seed.type === "monster") {
     const subject = formatMonsterSubject(seed) || seed.type;
-    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}. ${tail}`;
+    const group = seed.primaryCues.some(monsterGroupSize)
+      ? " Show the whole group together, every member full-body."
+      : "";
+    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}.${group}${monsterBearing(seed)} ${tail}`;
   }
   const subject =
     buildNpcSubjectText(studioSeedToProposal(seed)).trim() || seed.type;
@@ -389,6 +407,7 @@ export function suggestedAlt(seed: StudioSeed): string {
       ? (() => {
           const { required, preferred } = classifyMonsterCues(seed.primaryCues);
           return [...required, ...preferred, ...seed.settingCues]
+            .filter((cue) => !isSoundCue(cue))
             .map((cue) => cue.replaceAll("-", " "))
             .join(", ")
             .trim();
@@ -441,7 +460,10 @@ export function nextFreeId(
   );
   const head = `${prefix}-${genreSlug}`;
   const maxCueLength = MAX_CATALOGUE_ID_LENGTH - head.length - 4;
-  const rawCueSlug = slug(seed.primaryCues.join("-")) || "artwork";
+  const idCues =
+    (seed.type === "monster" && monsterIdentityCues(seed.primaryCues)) ||
+    seed.primaryCues;
+  const rawCueSlug = slug(idCues.join("-")) || "artwork";
   const cueSlug = truncateSlugAtHyphen(rawCueSlug, maxCueLength);
   const primary = findFreeSuffix(`${head}-${cueSlug}`, existingIds);
   if (primary) return primary;

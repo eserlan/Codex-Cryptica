@@ -1,6 +1,7 @@
 import {
   isCreatureAnchor,
   isCreatureCue,
+  isCreatureFamily,
   isCreatureForm,
   isCreatureSize,
   normalizeCreatureCue,
@@ -15,6 +16,12 @@ import {
   lookupArtworkAlias,
   type ArtworkAliases,
 } from "./cues";
+import { isCreatureBearingCue } from "./creature-bearing";
+import {
+  isMonsterDetailCue,
+  namesCommonKind,
+  NUMBER_WORDS,
+} from "./monster-details";
 import { NON_CUE_META_LABELS } from "./static-lexicon";
 
 export type MonsterCueTier = "required" | "preferred" | "optional" | "setting";
@@ -28,30 +35,6 @@ const TIER_PRIORITY: Readonly<Record<MonsterCueTier, number>> = {
 
 const MAX_MONSTER_WORDS = 6;
 const SAFE_MONSTER_PHRASE = /^[a-z]+(?:[ -][a-z]+)*$/;
-
-const NUMBER_WORDS: ReadonlyMap<string, number> = new Map([
-  ["zero", 0],
-  ["one", 1],
-  ["single", 1],
-  ["sole", 1],
-  ["two", 2],
-  ["twin", 2],
-  ["dual", 2],
-  ["double", 2],
-  ["three", 3],
-  ["triple", 3],
-  ["tri", 3],
-  ["four", 4],
-  ["quad", 4],
-  ["quadruple", 4],
-  ["five", 5],
-  ["six", 6],
-  ["seven", 7],
-  ["eight", 8],
-  ["nine", 9],
-  ["ten", 10],
-  ["twelve", 12],
-]);
 
 const STRUCTURAL_ANATOMY_RE =
   /(?:^|-)(?:head|heads|headed|skull|face|faces|snout|beak|maw|jaw|jaws|horn|horns|horned|antler|antlers|antlered|crest|forebody|hindbody|torso|thorax|abdomen|carapace|shell|spine|spinal|tail|tails|tailed|wing|wings|winged|wingless|limb|limbs|limbed|leg|legs|legged|arm|arms|armed|hoof|hooves|hoofed|claw|claws|clawed|talon|talons|taloned|pincer|pincers|tentacle|tentacles|tentacled|fin|fins|finned|fang|fangs|fanged|tusk|tusks|tusked|gill|gills|eye|eyes|eyed|mandible|mandibles|stinger|proboscis|neck|necks|total)$/;
@@ -169,6 +152,7 @@ export function normalizeMonsterCue(
 export function classifyMonsterCue(cue: string): MonsterCueTier {
   if (isSettingCue(cue) && !isTimeCue(cue)) return "setting";
   if (isMoodCue(cue) || isTimeCue(cue)) return "optional";
+  if (isCreatureBearingCue(cue) || isMonsterDetailCue(cue)) return "preferred";
   if (
     isCreatureAnchor(cue) ||
     isCreatureSize(cue) ||
@@ -205,11 +189,42 @@ export function classifyMonsterCues(cues: readonly string[]): {
   return { required, preferred, optional, setting };
 }
 
+/** Pose and temperament go first among the details, so a creature with many
+ * cues does not lose them to the cue limit. */
+const cuePriority = (cue: string): number =>
+  TIER_PRIORITY[classifyMonsterCue(cue)] -
+  (isCreatureBearingCue(cue) ? 0.5 : 0);
+
 export function compareMonsterCuePriority(a: string, b: string): number {
-  return (
-    TIER_PRIORITY[classifyMonsterCue(a)] - TIER_PRIORITY[classifyMonsterCue(b)]
-  );
+  return cuePriority(a) - cuePriority(b);
 }
+
+/** Whether a cue says what the creature is: "wolf", "three-pale-wraiths". */
+const namesCreature = (cue: string): boolean =>
+  namesCommonKind(cue) && classifyMonsterCue(cue) === "required";
+
+const identityRank = (cue: string): number => {
+  if (namesCreature(cue)) return 0;
+  if (isCreatureFamily(cue)) return 1;
+  return isCreatureSize(cue) ? 2 : 3;
+};
+
+/** The same cues with kind first, then family and size, then everything else. */
+export const monsterIdentityFirst = (cues: readonly string[]): string[] =>
+  [...cues].sort((a, b) => identityRank(a) - identityRank(b));
+
+/** Just the kind, family and size, or undefined when no cue names the kind. */
+export const monsterIdentityCues = (
+  cues: readonly string[],
+): string[] | undefined =>
+  cues.some(namesCreature)
+    ? monsterIdentityFirst(cues).filter((cue) => identityRank(cue) < 3)
+    : undefined;
+
+/** A cue naming a counted or structural body part, such as "bone-antlers". */
+export const isDefiningAnatomyCue = (cue: string): boolean =>
+  classifyMonsterCue(cue) === "required" &&
+  (COUNT_COMPOUND_RE.test(cue) || STRUCTURAL_ANATOMY_RE.test(cue));
 
 export interface MonsterAnatomySignature {
   readonly headCount?: number;

@@ -15,6 +15,7 @@ import {
   RouteClusterLoader,
   type PathClusterMetadata,
 } from "../apps/web/src/lib/seo/crawler-observability/edge";
+import { applyHostRobotsPolicy } from "./_robots";
 
 interface AssetsBinding {
   fetch(input: Request | string): Promise<Response>;
@@ -87,26 +88,27 @@ export function createOnRequest(): PagesFunction<Env> {
   return async (context) => {
     const { request, env } = context;
 
-    // 1. Fast pre-check: if not potentially an AI agent, skip immediately
+    // 1. Process the origin response and enforce host-aware X-Robots-Tag (#6377)
+    const response = await context.next();
+    const finalResponse = applyHostRobotsPolicy(request.url, response);
+
+    // 2. Fast pre-check: if not potentially an AI agent, skip telemetry immediately
     const userAgent = request.headers.get("user-agent");
     if (!isPotentialAiAgent(userAgent)) {
-      return await context.next();
+      return finalResponse;
     }
 
-    // 2. Capture incoming request context
+    // 3. Capture incoming request context
     const clientIp = request.headers.get("cf-connecting-ip");
     const cf = (request as unknown as { cf?: Record<string, unknown> }).cf;
-
-    // 3. Process the origin response
-    const response = await context.next();
 
     // 4. Record telemetry asynchronously without blocking response streaming
     try {
       const recordPromise = collectCrawlerTelemetry(
         request.url,
         userAgent,
-        response.status,
-        response.headers,
+        finalResponse.status,
+        finalResponse.headers,
         {
           clientIp,
           cf,
@@ -123,7 +125,7 @@ export function createOnRequest(): PagesFunction<Env> {
       // Fail-silent: never break response delivery
     }
 
-    return response;
+    return finalResponse;
   };
 }
 

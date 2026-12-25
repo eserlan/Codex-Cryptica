@@ -38,10 +38,13 @@ routes are client-rendered and unlisted, and nothing here exposes them.
 ```bash
 bun run check:crawler-access                       # production
 bun run check:crawler-access -- --report           # never fail, just report
-bun run check:crawler-access -- --base=https://…   # a Pages preview
+bun run check:crawler-access -- --base=https://…   # staging/preview (fails `no noindex` by design; see note below)
 bun run check:crawler-access -- --json             # machine-readable
 bun run check:crawler-access -- --crawler=googlebot
 ```
+
+> [!NOTE]
+> Running with `--base=<staging/preview>` intentionally fails the `no noindex` assertion on public routes because `functions/_middleware.ts` injects `X-Robots-Tag: noindex, nofollow` on all non-production hosts.
 
 `scripts/crawler-access-check.mjs` requests live URLs with one selected crawler
 user agent and, per route, asserts:

@@ -6,9 +6,11 @@
     type GeneratorShare,
     type SilhouetteDefinition,
   } from "schema";
+  import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import { resolveShareThemeId } from "#lib/components/seo/generator-page-identity.js";
   import LibraryPicture from "#lib/components/ui/LibraryPicture.svelte";
   import SilhouetteGlyph from "#lib/components/ui/SilhouetteGlyph.svelte";
+  import { lightboxStore } from "#lib/stores/ui/lightbox.svelte.js";
 
   let {
     share,
@@ -24,10 +26,13 @@
   } = $props();
 
   let portraitLoadFailed = $state(false);
+  let libraryAsset = $state.raw<ArtworkAsset | undefined>();
 
   $effect(() => {
     void share.shareId;
+    void share.metadata.illustrationId;
     portraitLoadFailed = false;
+    libraryAsset = undefined;
   });
 
   const portraitUrl = $derived(
@@ -38,6 +43,27 @@
   const resolvedThemeId = $derived(
     resolveShareThemeId(share.metadata.theme) ?? "workspace",
   );
+  const libraryDisplayUrl = $derived(
+    libraryAsset
+      ? libraryAsset.variants.display.url || libraryAsset.variants.preview.url
+      : undefined,
+  );
+  const libraryAlt = $derived(libraryAsset?.alt.trim() || portraitAlt);
+
+  function openLightbox(
+    event: MouseEvent & { currentTarget: HTMLButtonElement },
+    url: string,
+    alt: string,
+  ) {
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    lightboxStore.open(url, alt, {
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+    });
+  }
 </script>
 
 {#if hidden}
@@ -47,17 +73,30 @@
     class="w-24 aspect-[3/4] shrink-0 overflow-hidden rounded-2xl border border-theme-border bg-theme-surface shadow-sm sm:w-32"
     title={`AI illustration · ${portraitAlt}`}
   >
-    <img
-      src={portraitUrl}
-      alt={portraitAlt}
-      width={share.metadata.imageWidth ?? DEFAULT_SHARE_PORTRAIT_WIDTH}
-      height={share.metadata.imageHeight ?? DEFAULT_SHARE_PORTRAIT_HEIGHT}
-      loading="eager"
-      decoding="async"
-      referrerpolicy="no-referrer"
-      class="h-full w-full object-cover object-top"
-      onerror={() => (portraitLoadFailed = true)}
-    />
+    <button
+      type="button"
+      onclick={(event) => openLightbox(event, portraitUrl, portraitAlt)}
+      aria-label={`View ${portraitAlt} full size`}
+      class="group relative block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-text"
+    >
+      <img
+        src={portraitUrl}
+        alt={portraitAlt}
+        width={share.metadata.imageWidth ?? DEFAULT_SHARE_PORTRAIT_WIDTH}
+        height={share.metadata.imageHeight ?? DEFAULT_SHARE_PORTRAIT_HEIGHT}
+        loading="eager"
+        decoding="async"
+        referrerpolicy="no-referrer"
+        class="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]"
+        onerror={() => (portraitLoadFailed = true)}
+      />
+      <span
+        aria-hidden="true"
+        class="pointer-events-none absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+      >
+        <span class="icon-[lucide--maximize-2] h-3.5 w-3.5"></span>
+      </span>
+    </button>
   </figure>
 {:else if !portraitLoadFailed && share.metadata.illustrationId}
   <!-- A fixed thumbnail beside the title: unbounded, the picture took the
@@ -75,7 +114,23 @@
         title: share.title,
         labels: share.metadata.labels,
       }}
+      onAssetChange={(asset) => (libraryAsset = asset)}
     />
+    {#if libraryDisplayUrl}
+      <button
+        type="button"
+        onclick={(event) => openLightbox(event, libraryDisplayUrl, libraryAlt)}
+        aria-label={`View ${libraryAlt} full size`}
+        class="group absolute inset-0 z-10 cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-text"
+      >
+        <span
+          aria-hidden="true"
+          class="pointer-events-none absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+        >
+          <span class="icon-[lucide--maximize-2] h-3.5 w-3.5"></span>
+        </span>
+      </button>
+    {/if}
   </div>
 {:else if silhouette}
   <div

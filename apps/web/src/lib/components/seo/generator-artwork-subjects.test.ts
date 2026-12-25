@@ -1,3 +1,8 @@
+import { buildNonNpcPromptCandidate } from "#lib/services/admin/artwork-studio";
+import {
+  blankStudioSeed,
+  housePrompt,
+} from "#lib/services/admin/artwork-studio-seed";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { expect, it } from "vitest";
@@ -1058,4 +1063,94 @@ it("captures Bram Kramp bounty-hunter and tiefling-ranger cues while scrubbing p
     "Classic Fantasy",
   )!(bramOutput as never)!;
   expect(identityProjection.extracted[0]?.roleCandidates).toEqual([]);
+});
+
+it("keeps a trio of wraiths a trio, from the generator to the Studio prompt (#6382)", () => {
+  const capture = captureGenerator(
+    "creature",
+    {
+      ...forms,
+      creature: {
+        genre: "Classic Fantasy",
+        category: "Undead / Reanimated",
+        size: "Medium / Human-sized",
+        campaignContext:
+          "Wassail Wraiths (Undead)\nA trio of frostbitten, ragged spirits.",
+      },
+    } as never,
+    "Classic Fantasy",
+  )!;
+  const [subject] = capture({
+    title: "The Midnight Wassail",
+    summary: "The Wassail Wraiths are a trio of cultured dead.",
+    content: "They arrive at midnight. The Wraiths draw warmth.",
+    lore: "The Wassail Wraiths were three hosts.",
+    labels: ["creature", "monster-generator"],
+    visualCues: [
+      "three-human-sized-wraiths",
+      "ragged-rime-stiff-garments",
+      "three-part-midnight-carol",
+      "hollow-amber-eyes",
+      "solemn",
+      "singing-outside-a-tavern-door",
+    ],
+  } as unknown as GeneratorOutput)!.subjects;
+  expect(subject?.cues).toEqual([
+    "undead",
+    "medium",
+    "three-human-sized-wraiths",
+    "solemn",
+    "singing-outside-a-tavern-door",
+    "ragged-rime-stiff-garments",
+    "three-part-midnight-carol",
+    "hollow-amber-eyes",
+  ]);
+
+  const seed = { ...blankStudioSeed("monster", "fantasy") };
+  const trio = housePrompt({ ...seed, primaryCues: subject!.cues });
+  expect(trio).toContain("three human sized wraiths");
+  expect(trio).not.toContain("carol");
+  expect(trio).toContain("Show the whole group together");
+  expect(trio).toContain(
+    "Pose and temperament: solemn, singing outside a tavern door.",
+  );
+  expect(
+    housePrompt({ ...seed, primaryCues: ["undead", "pale-wraith"] }),
+  ).not.toMatch(/group|Pose/);
+});
+
+it("keeps a creature's pose when its title uses the same plain words (#6388)", () => {
+  const [subject] = captureGenerator(
+    "creature",
+    { ...forms, creature: { genre: "Classic Fantasy" } } as never,
+    "Classic Fantasy",
+  )!({
+    title: "Frost at the Door",
+    summary: "Three cultured dead who sing until someone unbars a door.",
+    content: "Rimed with frost, they sing outside the tavern door.",
+    lore: "",
+    labels: ["creature", "monster-generator"],
+    visualCues: [
+      "three-human-sized-wraiths",
+      "drifting-cloth-hems",
+      "hypnotic-three-part-carol",
+      "solemn",
+      "singing-outside-tavern-door",
+    ],
+  } as unknown as GeneratorOutput)!.subjects;
+  const prompt = housePrompt({
+    ...blankStudioSeed("monster", "fantasy"),
+    primaryCues: subject!.cues,
+  });
+  expect(prompt).toContain(
+    "Pose and temperament: solemn, singing outside tavern door.",
+  );
+  expect(prompt).toContain("drifting cloth hems");
+  expect(prompt).not.toContain("carol");
+  const enhanced = buildNonNpcPromptCandidate({
+    ...blankStudioSeed("monster", "fantasy"),
+    primaryCues: subject!.cues,
+  });
+  expect(enhanced?.preferredCues).toContain("singing-outside-tavern-door");
+  expect(enhanced?.preferredCues).not.toContain("hypnotic-three-part-carol");
 });

@@ -128,23 +128,58 @@ jobs:
           sleep 10
           check() {
             local path="$1"
+            local expect_code="$2"
+            local expect_robots="$3"
+            local require_shell="$4"
             local url="https://codexcryptica.com${path}"
-            local code
-            code=$(curl -sS -L --connect-timeout 10 --max-time 30 -o /tmp/smoke-body.html -w "%{http_code}" --retry 3 --retry-delay 5 --retry-connrefused "$url")
-            if [ "$code" != "200" ]; then
-              echo "::error::$url returned $code, expected 200"
+            local final_headers code robots_lines
+
+            curl -sS -L -D /tmp/smoke-headers.txt -o /tmp/smoke-body.html \
+              --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 5 --retry-connrefused \
+              "$url"
+
+            final_headers=$(tr -d '\r' < /tmp/smoke-headers.txt | awk '
+              BEGIN { block="" }
+              toupper($1) ~ /^HTTP\// { block="" }
+              { block = block $0 "\n" }
+              END { printf "%s", block }
+            ')
+            code=$(printf '%s\n' "$final_headers" | awk 'toupper($1) ~ /^HTTP\// { print $2; exit }')
+            if [ "$code" != "$expect_code" ]; then
+              echo "::error::$url returned $code, expected $expect_code"
               exit 1
             fi
-            if ! grep -qi "Codex Cryptica" /tmp/smoke-body.html; then
+            if [ "$require_shell" = "yes" ] && ! grep -qi "Codex Cryptica" /tmp/smoke-body.html; then
               echo "::error::$url did not contain expected app shell content"
               exit 1
             fi
-            echo "OK ($code): $url"
+            robots_lines=$(printf '%s\n' "$final_headers" | awk -F: 'tolower($1) == "x-robots-tag" { sub(/^[^:]*:[ \t]*/, ""); print tolower($0) }')
+            if [ "$expect_robots" = "indexable" ]; then
+              if printf '%s\n' "$robots_lines" | grep -qE '\bnoindex\b'; then
+                echo "::error::$url unexpectedly returned X-Robots-Tag noindex (got: $robots_lines)"
+                exit 1
+              fi
+            elif [ "$expect_robots" = "noindex" ]; then
+              if ! printf '%s\n' "$robots_lines" | grep -qE '\bnoindex\b'; then
+                echo "::error::$url missing expected X-Robots-Tag noindex (got: ${robots_lines:-<none>})"
+                exit 1
+              fi
+            fi
+            echo "OK ($code, $expect_robots): $url"
           }
 
-          check "/"
-          check "/answers/how-do-you-run-a-heist-in-a-tabletop-rpg"
-          check "/generators/heist"
+          check "/" "200" "indexable" "yes"
+          check "/generators/star-system" "200" "indexable" "yes"
+          check "/generators/language-generator" "200" "indexable" "yes"
+          check "/generators/origin-generator" "200" "indexable" "yes"
+          check "/generators/heist" "200" "indexable" "yes"
+          check "/answers/how-do-you-run-a-heist-in-a-tabletop-rpg" "200" "indexable" "yes"
+          check "/topics/crime-campaigns" "200" "indexable" "yes"
+          check "/shares" "200" "indexable" "yes"
+          # App routes are drawn in the browser: Pages sends the whole app with
+          # a 404 status, so check that the app itself is there.
+          check "/vault" "404" "noindex" "yes"
+          check "/share/does-not-exist-000000" "404" "noindex" "no"
 
       # The smoke test above only proves the site answers. This proves it is
       # serving the build that was promoted, not an older one (#3852).

@@ -36,6 +36,53 @@ function makeMonsterSeed(
   };
 }
 
+describe("a creature portrait is named after the creature (#6390)", () => {
+  const seedFor = (requestedCues: string[]) =>
+    gapToStudioSeed({
+      gapKey: "gap-wraiths",
+      type: "monster",
+      genre: "fantasy",
+      requestedCues,
+    } as never);
+  // Gaps arrive in alphabetical order.
+  const trio = seedFor([
+    "blue-white-translucent-faces",
+    "frost-blackened-fingertips",
+    "medium",
+    "mournful",
+    "three-human-sized-wraiths",
+    "undead",
+  ]);
+
+  it("uses the kind, family and size for the ID", () => {
+    const id = nextFreeId(trio, new Set());
+    expect(id).toBe(
+      "monster-fantasy-three-human-sized-wraiths-undead-medium-01",
+    );
+    expect(ARTWORK_ID_PATTERN.test(id)).toBe(true);
+    expect(nextFreeId(trio, new Set([id]))).toBe(id.replace(/01$/, "02"));
+    expect(
+      nextFreeId(seedFor(["amber-eyes", "beast", "large", "wolf"]), new Set()),
+    ).toBe("monster-fantasy-wolf-beast-large-01");
+  });
+
+  it("starts the description and prompt with it, and keeps every cue", () => {
+    expect(suggestedAlt(trio)).toMatch(
+      /^Portrait of fantasy three human sized wraiths, undead, medium,/,
+    );
+    expect(housePrompt(trio)).toContain(
+      "silhouette: three human sized wraiths,",
+    );
+    expect(trio.primaryCues).toHaveLength(6);
+  });
+
+  it("still uses the features when no cue names the kind", () => {
+    expect(nextFreeId(seedFor(["beast", "bone-antlers"]), new Set())).toBe(
+      "monster-fantasy-beast-bone-antlers-01",
+    );
+  });
+});
+
 describe("nextFreeId", () => {
   it("caps an 8-cue monster gap ID at <= 100 chars on a hyphen boundary and passes validateOpenCatalogueAsset", () => {
     const seed = makeMonsterSeed("fantasy");

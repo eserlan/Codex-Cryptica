@@ -1,14 +1,9 @@
 <script lang="ts">
   import { basePath } from "#lib/utils/base-path.js";
-  import type { ThemeSlug } from "./+page";
   import type { GeneratorCard } from "./generator-cards";
   import { generatorCardUrl } from "./theme-hub-metadata";
   const cleanBase = basePath();
-  let {
-    cards,
-    theme,
-    onselect,
-  }: { cards: GeneratorCard[]; theme: ThemeSlug; onselect: () => void } =
+  let { cards, onselect }: { cards: GeneratorCard[]; onselect: () => void } =
     $props();
   // ui-check-ignore: Preserve existing hub styles during behaviour-neutral extraction.
   const iconClass = "h-5 w-5 text-theme-primary mb-4 block";
@@ -20,7 +15,7 @@
   {#each cards as card (card.slug)}
     <li>
       <a
-        href={generatorCardUrl(cleanBase, theme, card.slug)}
+        href={generatorCardUrl(cleanBase, card.slug)}
         onclick={onselect}
         class="group block h-full rounded-xl border border-theme-border/60 bg-theme-surface/35 p-5 hover:border-theme-primary/60 hover:bg-theme-surface/55 transition-colors"
       >

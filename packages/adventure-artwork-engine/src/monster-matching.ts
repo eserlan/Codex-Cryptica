@@ -8,10 +8,18 @@ import {
 import {
   classifyMonsterCue,
   hasMonsterConflict,
+  isDefiningAnatomyCue,
   isOpenMonsterCue,
   monsterAnatomySignature,
   signaturesCompatible,
 } from "./monster-anatomy";
+import {
+  isAppearanceDetailCue,
+  monsterGroupSize,
+  monsterKind,
+  namesCommonKind,
+  namesKind,
+} from "./monster-details";
 
 const specificFamily = (cue: string) =>
   isCreatureFamily(cue) && cue !== "creature";
@@ -46,6 +54,51 @@ export function validMonsterIdentity(cues: readonly string[]): boolean {
   return !hasMonsterConflict(monsterAnatomySignature(cues));
 }
 
+/** Whether `cues` name this cue, or the same kind of creature in other words. */
+const describes = (cues: readonly string[], cue: string): boolean =>
+  cues.includes(cue) ||
+  cues.some((other) => monsterKind(other) === monsterKind(cue));
+
+/** Anatomy that is simply normal, so a picture may show it unasked. */
+const NORMAL_ANATOMY_RE = /^(?:wingless|four-legged.*|(?:one|single)-head.*)$/;
+
+/** A picture must not show wings, horns or extra heads nobody asked for. */
+const showsUnrequestedAnatomy = (
+  requested: readonly string[],
+  available: readonly string[],
+): boolean =>
+  available.some(
+    (cue) =>
+      isDefiningAnatomyCue(cue) &&
+      !NORMAL_ANATOMY_RE.test(cue) &&
+      !requested.includes(cue),
+  );
+
+const groupSize = (cues: readonly string[]): number =>
+  cues.map(monsterGroupSize).find((size) => size !== undefined) ?? 1;
+
+/** Whether the cues say what the creature is, beyond its family and size. */
+const statesKind = (cues: readonly string[]): boolean =>
+  cues.some(
+    (cue) =>
+      isCreatureSpecies(cue) ||
+      (isOpenMonsterCue(cue) &&
+        classifyMonsterCue(cue) === "required" &&
+        namesKind(cue)),
+  );
+
+/** The picture must show as many creatures as asked for, of the kind asked for. */
+function sameSubject(
+  requested: readonly string[],
+  available: readonly string[],
+): boolean {
+  if (groupSize(requested) !== groupSize(available)) return false;
+  return available
+    .filter((cue) => isOpenMonsterCue(cue) && namesCommonKind(cue))
+    .filter((cue) => classifyMonsterCue(cue) === "required")
+    .every((cue) => describes(requested, cue));
+}
+
 /** An unknown species or relational anatomy must never be replaced by an arbitrary member of its family or wrong counts/placements. */
 export function compatibleMonsterIdentity(
   requested: readonly string[],
@@ -76,6 +129,20 @@ export function compatibleMonsterIdentity(
     return false;
   }
 
+  if (!sameSubject(requested, available)) return false;
+  if (showsUnrequestedAnatomy(requested, available)) return false;
+  // With no kind to go by, only the exact details say it is this creature.
+  if (
+    !statesKind(requested) &&
+    !requested
+      .filter(isAppearanceDetailCue)
+      .every((cue) => available.includes(cue))
+  ) {
+    return false;
+  }
+
+  // Without a stated size, "mouse-sized-cat" and "horse-sized-cat" must differ.
+  const sizeStated = requested.some(isCreatureSize);
   return requested
     .filter(
       (cue) =>
@@ -84,5 +151,7 @@ export function compatibleMonsterIdentity(
         !specificFamily(cue) &&
         classifyMonsterCue(cue) === "required",
     )
-    .every((cue) => available.includes(cue));
+    .every((cue) =>
+      sizeStated ? describes(available, cue) : available.includes(cue),
+    );
 }

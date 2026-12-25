@@ -1,5 +1,6 @@
 import {
   classifyMonsterCues,
+  isSoundCue,
   type IntendedPortraitComposition,
   type ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
@@ -245,7 +246,9 @@ export function buildNonNpcPromptCandidate(
     ...(monsterClassification
       ? {
           requiredAnatomyCues: monsterClassification.required,
-          preferredCues: monsterClassification.preferred,
+          preferredCues: monsterClassification.preferred.filter(
+            (cue) => !isSoundCue(cue),
+          ),
         }
       : {}),
     settingCues: [...seed.settingCues],
