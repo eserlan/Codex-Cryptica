@@ -461,8 +461,9 @@ export function nextFreeId(
   const head = `${prefix}-${genreSlug}`;
   const maxCueLength = MAX_CATALOGUE_ID_LENGTH - head.length - 4;
   const idCues =
-    (seed.type === "monster" && monsterIdentityCues(seed.primaryCues)) ||
-    seed.primaryCues;
+    seed.type === "monster"
+      ? monsterIdentityCues(seed.primaryCues)
+      : seed.primaryCues;
   const rawCueSlug = slug(idCues.join("-")) || "artwork";
   const cueSlug = truncateSlugAtHyphen(rawCueSlug, maxCueLength);
   const primary = findFreeSuffix(`${head}-${cueSlug}`, existingIds);

@@ -199,9 +199,12 @@ export function compareMonsterCuePriority(a: string, b: string): number {
   return cuePriority(a) - cuePriority(b);
 }
 
-/** Whether a cue says what the creature is: "wolf", "three-pale-wraiths". */
+/** Whether a cue says what the creature is: "wolf", "three-pale-wraiths",
+ * "wraith-trio". */
 const namesCreature = (cue: string): boolean =>
-  namesCommonKind(cue) && classifyMonsterCue(cue) === "required";
+  !isCreatureFamily(cue) &&
+  namesCommonKind(cue.replace(/-(?:pair|trio|group|pack|swarm)$/, "")) &&
+  classifyMonsterCue(cue) === "required";
 
 const identityRank = (cue: string): number => {
   if (namesCreature(cue)) return 0;
@@ -213,13 +216,13 @@ const identityRank = (cue: string): number => {
 export const monsterIdentityFirst = (cues: readonly string[]): string[] =>
   [...cues].sort((a, b) => identityRank(a) - identityRank(b));
 
-/** Just the kind, family and size, or undefined when no cue names the kind. */
-export const monsterIdentityCues = (
-  cues: readonly string[],
-): string[] | undefined =>
-  cues.some(namesCreature)
-    ? monsterIdentityFirst(cues).filter((cue) => identityRank(cue) < 3)
-    : undefined;
+/** Just the kind, family and size; every cue when none names the kind. */
+export const monsterIdentityCues = (cues: readonly string[]): string[] => {
+  const ordered = monsterIdentityFirst(cues);
+  return cues.some(namesCreature)
+    ? ordered.filter((cue) => identityRank(cue) < 3)
+    : ordered;
+};
 
 /** A cue naming a counted or structural body part, such as "bone-antlers". */
 export const isDefiningAnatomyCue = (cue: string): boolean =>

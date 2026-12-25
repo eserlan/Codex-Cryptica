@@ -1,7 +1,7 @@
 /** Common names for kinds of creature. They are never a person's name, and two
  * phrases naming the same kind describe the same creature. */
 const KIND_NAMES =
-  "wraith ghoul spectre specter revenant wight banshee shade phantom poltergeist lich mummy vampire ghast hag witch harpy siren gargoyle goblin ogre treant dryad nymph satyr centaur minotaur griffin manticore basilisk unicorn kraken imp elemental sprite fairy werewolf feline canine equine avian simian cat dog hound horse bird ape lion tiger panther fox deer stag elk goat ram bull ox owl raven crow eagle hawk toad frog crab squid octopus beetle wasp moth centipede eel shark otter badger weasel hare rabbit mouse hyena jackal crocodile turtle tortoise whale seal walrus elephant camel moose bison monkey gorilla vulture heron swan goose mantis ant bee slug snail leech jellyfish lobster salamander".split(
+  "wraith spirit ghoul spectre specter revenant wight banshee shade phantom poltergeist lich mummy vampire ghast hag witch harpy siren gargoyle goblin ogre treant dryad nymph satyr centaur minotaur griffin manticore basilisk unicorn kraken imp elemental sprite fairy werewolf feline canine equine avian simian cat dog hound horse bird ape lion tiger panther fox deer stag elk goat ram bull ox owl raven crow eagle hawk toad frog crab squid octopus beetle wasp moth centipede eel shark otter badger weasel hare rabbit mouse hyena jackal crocodile turtle tortoise whale seal walrus elephant camel moose bison monkey gorilla vulture heron swan goose mantis ant bee slug snail leech jellyfish lobster salamander".split(
     " ",
   );
 
