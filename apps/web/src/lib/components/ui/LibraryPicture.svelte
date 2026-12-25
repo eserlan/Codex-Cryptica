@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { LibrarySubject } from "@codex/adventure-artwork-engine";
   import {
     resolveLibraryArt,
@@ -13,6 +14,7 @@
     large = false,
     illustrationOnly = false,
     icon = "icon-[lucide--image]",
+    onAssetChange,
   }: {
     subject: LibrarySubject;
     mode: ArtworkMode;
@@ -20,6 +22,7 @@
     large?: boolean;
     illustrationOnly?: boolean;
     icon?: string;
+    onAssetChange?: (asset: LibraryArt["asset"]) => void;
   } = $props();
   const variant = $derived(large ? "display" : "preview");
   const wrapper = $derived(
@@ -48,6 +51,11 @@
     return () => {
       stale = true;
     };
+  });
+  $effect(() => {
+    if (!onAssetChange) return;
+    const resolved = art.asset && !failed ? art.asset : undefined;
+    untrack(() => onAssetChange(resolved));
   });
 </script>
 
