@@ -7,6 +7,7 @@ import {
 import type { AdventurePlan } from "./adventure-plan";
 import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
 import {
+  hasTravelTimes,
   locationNodes,
   quickestPath,
   shortestRouteCost,
@@ -16,7 +17,13 @@ import { locksCanBeRefused } from "./adventure-locked-roads";
 import { clockRoom, longDelay, sideTrips } from "./adventure-skeleton-quality";
 import { ADVENTURE_SCALE_PROFILES as SCALES } from "./adventure-scale";
 import { SKELETON_SHAPE_IDS, buildSkeleton } from "./adventure-shapes";
-import { midpointPlaces } from "./adventure-journey";
+import { midpointPlaces, planActPlaces } from "./adventure-journey";
+import {
+  castStructureBlock,
+  clockLine,
+  routesLine,
+  structureOf,
+} from "./adventure-structure-slots";
 import { placeStoryPeople } from "./adventure-plan-cast";
 import { travelCostLabel } from "./adventure-scenario-graph";
 import {
@@ -465,6 +472,80 @@ describe("runFillStage", () => {
     );
     expect(out.clockNotFitted).toBe(true);
     expect(out.skeleton.clock).toEqual(plan.skeleton.clock);
+  });
+
+  describe("places in one settlement (#6360)", () => {
+    const outcome = async (extra: object) =>
+      (
+        await runFillStage(
+          input(async () =>
+            replyFor(candidates()[1]!, "B", { clockMoves: "time", ...extra }),
+          ),
+        )
+      ).skeleton;
+    const month = { length: 31, unit: "days" };
+
+    it("asks whether they are", async () => {
+      const messages: string[] = [];
+      await runFillStage(
+        input(async (_s, m) => {
+          messages.push(m);
+          return replyFor(candidates()[1]!, "B");
+        }),
+      );
+      expect(messages[0]).toContain('"oneSettlement": true if every place');
+      expect(messages[0]).toContain("keep every place in or just outside it");
+    });
+
+    it("keeps a deadline of days, but sets no travel times by it", async () => {
+      const s = await outcome({ clock: month, oneSettlement: true });
+      expect(s.clock).toMatchObject({ ...month, moves: "time" });
+      expect(hasTravelTimes(s)).toBe(false);
+      const names = new Map(
+        locationNodes(s).map((n) => [n.id, `Site ${n.id}`]),
+      );
+      expect(routesLine(s, names)).toMatch(/Quickest way into Site n\d/);
+      expect(routesLine(s, names)).not.toMatch(/\bdays?\b/);
+      expect(clockLine(s, names)).toMatch(
+        /^Time runs out 31 days after the start at Site n1\..* close together, .* spends 8 days\.$/,
+      );
+      expect(clockLine(s, names)).not.toContain("fastest route");
+      expect(castStructureBlock(s)).toContain("in or around one settlement");
+      expect(castStructureBlock(s)).not.toMatch(/\d days/);
+      expect(structureOf(s, names).links.some((l) => l.unit)).toBe(false);
+      expect(planActPlaces(s, 4)).toHaveLength(4);
+      expect(midpointPlaces(s, 4)).toContain(s.midpointAt);
+    });
+
+    it.each([
+      { clock: { length: 48, unit: "hours" } },
+      { clock: { length: 3, unit: "dawns" } },
+      { clock: { length: 3, unit: "stages" }, clockUnitLasts: "about a day" },
+    ])("counts $clock.length $clock.unit as days", async (extra) => {
+      const s = await outcome({ ...extra, oneSettlement: true });
+      expect(hasTravelTimes(s)).toBe(false);
+    });
+
+    it.each([
+      { clock: month, oneSettlement: false },
+      { clock: month },
+      { clock: month, oneSettlement: "true" },
+      { clock: { length: 6, unit: "hours" }, oneSettlement: true },
+      {
+        clock: { length: 3, unit: "stages" },
+        clockUnitLasts: "about two hours",
+        oneSettlement: true,
+      },
+    ])("keeps the travel times for %j", async (extra) => {
+      const s = await outcome(extra);
+      expect(hasTravelTimes(s)).toBe(true);
+      expect(s.clock).not.toHaveProperty("local");
+      const names = new Map(
+        locationNodes(s).map((n) => [n.id, `Site ${n.id}`]),
+      );
+      expect(routesLine(s, names)).toContain("Fastest route");
+      expect(clockLine(s, names)).toContain("fastest route leaves");
+    });
   });
 
   it("records clockNotFitted when a stated clock cannot fit (#6174)", async () => {

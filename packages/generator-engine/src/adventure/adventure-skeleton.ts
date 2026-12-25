@@ -92,6 +92,8 @@ export const SkeletonSchema = z.object({
     steps: z.number().int().positive().optional(),
     /** How long one unit lasts when it is not ordinary time: a bell, "about two hours". */
     unitLasts: z.string().optional(),
+    /** Every place is in or around one settlement, too close for a deadline of days to set travel times. */
+    local: z.boolean().optional(),
   }),
   conclusions: z.array(
     z.object({ id: z.string().min(1), statement: z.string() }),
