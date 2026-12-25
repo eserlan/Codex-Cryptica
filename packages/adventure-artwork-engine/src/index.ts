@@ -19,4 +19,4 @@ export * from "./static-lexicon";
 export * from "./public-generator-cues";
 export * from "./monster-anatomy";
 export { isCreatureBearingCue } from "./creature-bearing";
-export { monsterGroupSize } from "./monster-details";
+export { isSoundCue, monsterGroupSize } from "./monster-details";

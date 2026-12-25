@@ -51,9 +51,20 @@ const poses: ReadonlySet<string> = new Set([
   ...SIGNATURE_POSE_WORDS,
 ]);
 
+/** "drifting-cloth-hems" describes hems; "rearing-on-hind-legs" is a pose. */
+const describesThing = (cue: string): boolean =>
+  /-(?:hems?|robes?|rags|cloaks?|sleeves|veils?|shrouds?|garments?|cloth|clothing|hair|fur|mane|feathers|scales|spines?|eyes|heads?|faces?|jaws?|maw|horns?|antlers|wings?|arms?|hands|claws|legs|limbs|tails?|tentacles|tendrils|mist|smoke|spores|embers|sparks|ash|motes)$/.test(
+    cue,
+  ) &&
+  !/-(?:on|over|above|around|with|under|beneath|behind|beside|by|in|into|from|through|between|against|near|among|its|their)-/.test(
+    cue,
+  );
+
 /** A pose names what the creature is doing and more, never a lone word. */
 const isCreaturePoseCue = (cue: string): boolean =>
-  cue.includes("-") && poses.has(cue.slice(0, cue.indexOf("-")));
+  cue.includes("-") &&
+  poses.has(cue.slice(0, cue.indexOf("-"))) &&
+  !describesThing(cue);
 
 /** A creature's temperament or pose, as opposed to what it looks like. */
 export const isCreatureBearingCue = (cue: string): boolean =>

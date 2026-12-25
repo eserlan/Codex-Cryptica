@@ -1,6 +1,7 @@
 import {
   classifyMonsterCues,
   isCreatureBearingCue,
+  isSoundCue,
   monsterGroupSize,
   isKnownArtworkCue,
   isMoodCue,
@@ -364,6 +365,7 @@ function formatMonsterSubject(seed: StudioSeed): string {
     ...seed.moodCues,
     ...seed.timeCues,
   ]
+    .filter((cue) => !isSoundCue(cue))
     .map((cue) => cue.replaceAll("-", " "))
     .join(", ")
     .trim();
@@ -402,6 +404,7 @@ export function suggestedAlt(seed: StudioSeed): string {
       ? (() => {
           const { required, preferred } = classifyMonsterCues(seed.primaryCues);
           return [...required, ...preferred, ...seed.settingCues]
+            .filter((cue) => !isSoundCue(cue))
             .map((cue) => cue.replaceAll("-", " "))
             .join(", ")
             .trim();
