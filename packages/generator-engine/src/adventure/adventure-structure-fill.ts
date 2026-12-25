@@ -191,20 +191,40 @@ function readClockRun(
   };
 }
 
+const DAYS_LONG =
+  /\b(?:days?|nights?|dawns?|dusks?|sunsets?|sunrises?|weeks?|fortnights?|months?|moons?|years?)\b/i;
+
+/** Whether a deadline lasts a day or longer, so half of it is no trip across town. */
+const lastsDays = ({ length, unit, unitLasts = "" }: PlanClock): boolean =>
+  DAYS_LONG.test(unit) ||
+  DAYS_LONG.test(unitLasts) ||
+  (/^hours?$/i.test(unit) && length >= 24);
+
+/** Travel inside one settlement is too short to set by a deadline of days. */
+const readLocal = (
+  json: Record<string, unknown>,
+  clock: PlanClock,
+): Pick<Skeleton["clock"], "local"> =>
+  json.oneSettlement === true && lastsDays(clock) ? { local: true } : {};
+
 /** The reply's clock fields: the story's own count, and how it runs. */
-function readClockFields(json: Record<string, unknown>): {
+function readClockFields(
+  json: Record<string, unknown>,
+  planClock: PlanClock,
+): {
   clock?: PlanClock;
-  run: ReturnType<typeof readClockRun>;
+  run: Pick<Skeleton["clock"], "moves" | "movedBy" | "steps" | "local">;
 } {
   const run = readClockRun(json);
   // Travel never spends a count that only events move, so it can't set travel times.
-  const clock = run.moves === "events" ? undefined : readClock(json.clock);
-  if (!clock) return { run };
-  const unitLasts = readUnitLasts(json.clockUnitLasts, clock.unit);
+  const stated = run.moves === "events" ? undefined : readClock(json.clock);
+  if (!stated) return { run: { ...run, ...readLocal(json, planClock) } };
+  const unitLasts = readUnitLasts(json.clockUnitLasts, stated.unit);
+  const clock = { ...stated, ...(unitLasts ? { unitLasts } : {}) };
   return {
     // A counted deadline runs on time unless the reply says events move it.
-    run: { ...run, moves: "time" },
-    clock: { ...clock, ...(unitLasts ? { unitLasts } : {}) },
+    run: { ...run, moves: "time", ...readLocal(json, clock) },
+    clock,
   };
 }
 
@@ -321,7 +341,7 @@ ${JSON.stringify(situation, null, 2)}
 ${plans}
 
 Choose the plan whose shape suits this premise best. Then, for that plan only:
-- "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Fit it to the people at that place: the party meets a named person there and nowhere earlier. The entry is the place where "coldOpen" happens, and the climax place is somewhere else. If "midpointTurn" depends on a site of its own, such as a bridge or causeway, make that site part of one of these places. Each place is a separate site, a journey away from the others: unless the whole adventure happens inside one site, such as a dungeon or a ship, never split one site into two places ("the shrine" and "the vault under the shrine"). If the danger is under or inside a site, that whole site is one place. Do not name the place yet; a later step does.
+- "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Fit it to the people at that place: the party meets a named person there and nowhere earlier. The entry is the place where "coldOpen" happens, and the climax place is somewhere else. If "midpointTurn" depends on a site of its own, such as a bridge or causeway, make that site part of one of these places. Each place is a separate site. When the situation happens in one city, town, village or castle, keep every place in or just outside it, such as its districts, buildings and grounds; otherwise the places are a journey apart. Unless the whole adventure happens inside one site, such as a dungeon or a ship, never split one site into two places ("the shrine" and "the vault under the shrine"). If the danger is under or inside a site, that whole site is one place. Do not name the place yet; a later step does.
 - "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party. If the party must reach someone or something at the climax place, one conclusion says who or what it is, why it is needed and that it is at that place; use one that does not lead towards the midpoint if there is one.
 - "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. ${threatClause}; the patron wants the party to succeed; a rival wants the same prize for itself. Threat, patron and rival are planning labels: in every field, say what the group is ("the ferrymen", "the upland estates"), never "the rival" or "a rival group".
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
@@ -333,10 +353,11 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "clockMovedBy": only when "clockMoves" is "events": what the party does or fails to do that moves the count one step, taken from the situation where it says so, as a short clause that follows "when" ("the party breaks a promise in public"). Never the step itself ("another rider arrives"). Otherwise null.
 - "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.
 - "clockUnitLasts": required when the unit in "clock" is a stage, step, round or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
+- "oneSettlement": true if every place, as you worded it in "places", is in or just outside the same city, town, village or castle, so the party can walk between any two within a few hours. false if any of them is a longer journey away, such as in the wilds or another settlement.
 - ${NO_TRAVEL_TIMES_RULE}.
 
 Return ONLY a JSON object:
-{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "finaleOnly": "", "midpointAction": "", "midpointAt": "n2", "clock": null, "clockMoves": null, "clockMovedBy": null, "clockSteps": null, "clockUnitLasts": null }
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "finaleOnly": "", "midpointAction": "", "midpointAt": "n2", "clock": null, "clockMoves": null, "clockMovedBy": null, "clockSteps": null, "clockUnitLasts": null, "oneSettlement": false }
 
 For a countdown of three stages, the clock fields would be: "clock": { "length": 3, "unit": "stages" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
 }
@@ -429,7 +450,7 @@ export function readFill(
       : []),
     ...turn.problems,
   ];
-  const { clock, run: clockRun } = readClockFields(json);
+  const { clock, run: clockRun } = readClockFields(json, plan.clock);
   const worded: Skeleton = {
     ...plan,
     clock: { ...plan.clock, ...clockRun },

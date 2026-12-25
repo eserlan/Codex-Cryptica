@@ -67,6 +67,9 @@ function holderName(names: SlotNames, id: string): string {
 
 /** How far apart the places are, so nobody puts a two-hour walk inside one small town (#6302). */
 function distanceLine(s: Skeleton): string {
+  if (s.clock.local) {
+    return "\n- Every place is in or around one settlement, at most a few hours' walk from the others. Each is still a separate site, never two rooms of one building.";
+  }
   const costs = s.links.flatMap((l) => (l.cost && l.cost > 0 ? [l.cost] : []));
   if (!hasTravelTimes(s) || costs.length < s.links.length || !costs.length) {
     return "";
@@ -504,7 +507,8 @@ export function clockLine(
     return `${count} moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one. If it isn't clear when one happens, move it one step when the party fails at something important.`;
   }
   const entry = entryNode(s);
-  const fastest = shortestRouteCost(asWalked(s));
+  // Inside one settlement the whole deadline is there to spend on delays.
+  const fastest = s.clock.local ? 0 : shortestRouteCost(asWalked(s));
   if (moves !== "time" || !entry || fastest === undefined) return "";
   const slack = roundTo(length - fastest, 0.25);
   if (slack <= 0) return "";
@@ -516,7 +520,11 @@ export function clockLine(
   const turn = spent
     ? ` The midpoint turn takes ${travelCostLabel(spent, unit)} off the time left.`
     : "";
-  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.${turn}`;
+  const start = `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)}`;
+  if (s.clock.local) {
+    return `${start} The places are close together, so going from one to another uses almost none of it; a long delay, such as going into hiding or a failed plan that must be set up again, spends ${travelCostLabel(delay, unit)}.${turn}`;
+  }
+  return `${start} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.${turn}`;
 }
 
 /** Soft checks: climax prose must name all approaches or leave arrival out. */
