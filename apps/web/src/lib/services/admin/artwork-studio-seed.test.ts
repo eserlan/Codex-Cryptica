@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { validateOpenCatalogueAsset } from "@codex/adventure-artwork-engine/gaps-contract";
 import { ARTWORK_ID_PATTERN } from "schema";
-import { studioIdProblem } from "./artwork-studio-flow";
+import {
+  deriveSeedFromInputs,
+  EMPTY_CUE_INPUTS,
+  studioIdProblem,
+} from "./artwork-studio-flow";
 import {
   blankStudioSeed,
   buildStudioCatalogueAsset,
@@ -76,6 +80,46 @@ describe("a creature portrait is named after the creature (#6390)", () => {
     expect(trio.primaryCues).toHaveLength(6);
   });
 
+  // Cues typed or pasted into the Studio's fields keep the order they came in.
+  const pasted = (cues: string[], type: "monster" | "location" = "monster") =>
+    deriveSeedFromInputs(trio, type, "fantasy", {
+      ...EMPTY_CUE_INPUTS,
+      primary: cues.join(", "),
+    }).seed;
+  const DETAILS = ["hovering-tattered-hems", "ice-crusted-fingers", "medium"];
+
+  it.each(["three-human-sized-spirits", "wraith-trio", "trio-of-wraiths"])(
+    "names pasted cues after %s (#6394)",
+    (kind) => {
+      const seed = pasted([...DETAILS, kind, "undead"]);
+      expect(nextFreeId(seed, new Set())).toBe(
+        `monster-fantasy-${kind}-undead-medium-01`,
+      );
+      expect(suggestedAlt(seed)).toContain(
+        `fantasy ${kind.replaceAll("-", " ")}, undead, medium`,
+      );
+    },
+  );
+
+  it("puts the family first in pasted or cloned cues with no kind", () => {
+    const id = "monster-fantasy-undead-medium-hovering-tattered-hems-";
+    const cues = [...DETAILS, "undead"];
+    expect(nextFreeId(pasted(cues), new Set())).toContain(id);
+    expect(
+      nextFreeId(
+        { type: "monster", genre: "fantasy", primaryCues: cues },
+        new Set(),
+      ),
+    ).toContain(id);
+  });
+
+  it("does not reorder cues for other artwork", () => {
+    expect(pasted(["stone-bridge", "wolf"], "location").primaryCues).toEqual([
+      "stone-bridge",
+      "wolf",
+    ]);
+  });
+
   it("still uses the features when no cue names the kind", () => {
     expect(nextFreeId(seedFor(["beast", "bone-antlers"]), new Set())).toBe(
       "monster-fantasy-beast-bone-antlers-01",
@@ -90,7 +134,7 @@ describe("nextFreeId", () => {
 
     expect(id.length).toBeLessThanOrEqual(MAX_CATALOGUE_ID_LENGTH);
     expect(id).toBe(
-      "monster-fantasy-cavern-dwelling-crystal-tapping-large-mineral-plated-mutant-beast-six-limbed-01",
+      "monster-fantasy-mutant-beast-large-cavern-dwelling-crystal-tapping-mineral-plated-six-limbed-01",
     );
     expect(id.endsWith("-01")).toBe(true);
     expect(id).not.toContain("--");

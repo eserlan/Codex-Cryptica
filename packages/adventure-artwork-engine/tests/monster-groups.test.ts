@@ -45,6 +45,7 @@ describe("group size", () => {
   it.each([
     ["three-human-sized-wraiths", 3],
     ["two-ragged-ghouls", 2],
+    ["three-human-sized-spirits", 3],
     ["six-wolves", 6],
     ["three-gaunt-figures", 3],
     ["three-heads-total", undefined],

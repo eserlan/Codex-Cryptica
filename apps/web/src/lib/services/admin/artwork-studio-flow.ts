@@ -1,4 +1,7 @@
-import type { IntendedPortraitComposition } from "@codex/adventure-artwork-engine";
+import {
+  monsterIdentityFirst,
+  type IntendedPortraitComposition,
+} from "@codex/adventure-artwork-engine";
 import {
   buildPortraitCollectionSummary,
   summarizeNpcVisualIdentity,
@@ -127,7 +130,10 @@ export function deriveSeedFromInputs(
       ...(base.gapKey ? { gapKey: base.gapKey } : {}),
       type,
       genre,
-      primaryCues: parsed.primary.cues,
+      primaryCues:
+        type === "monster"
+          ? monsterIdentityFirst(parsed.primary.cues)
+          : parsed.primary.cues,
       demographicCues: type === "npc" ? parsed.demographic.cues : [],
       settingCues: parsed.setting.cues,
       moodCues: parsed.mood.cues,
