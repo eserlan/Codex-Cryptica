@@ -176,7 +176,9 @@ jobs:
           check "/answers/how-do-you-run-a-heist-in-a-tabletop-rpg" "200" "indexable" "yes"
           check "/topics/crime-campaigns" "200" "indexable" "yes"
           check "/shares" "200" "indexable" "yes"
-          check "/vault" "200" "noindex" "no"
+          # App routes are drawn in the browser: Pages sends the whole app with
+          # a 404 status, so check that the app itself is there.
+          check "/vault" "404" "noindex" "yes"
           check "/share/does-not-exist-000000" "404" "noindex" "no"
 
       # The smoke test above only proves the site answers. This proves it is
