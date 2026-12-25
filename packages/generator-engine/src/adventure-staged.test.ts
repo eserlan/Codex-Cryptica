@@ -4558,6 +4558,54 @@ describe("traitors and skipped places (#6247)", () => {
   });
 });
 
+describe("an ending that needs a skipped place (#6375)", () => {
+  const LOST = "If they never go there, they cannot complete the objective.";
+  // Not "Recover ...": a place where the target is found cannot be replaced.
+  const PERSUADE = {
+    ...SITUATION,
+    primaryObjective:
+      "Persuade the magistrate to void the guild's claim before the audit at dawn.",
+  };
+  const beat = (consequence: string) => ({
+    ...CONSEQUENCES,
+    escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) =>
+      i === 1
+        ? {
+            ...b,
+            trigger: "At Ferry Causeway, the crowd gathers.",
+            consequence,
+          }
+        : b,
+    ),
+  });
+
+  it("asks once more, and keeps the reply that gives another way", async () => {
+    const { sent, stats, result } = await run(
+      fakeModel({
+        1: [PERSUADE],
+        3: [beat(LOST), beat("If they never go there, the mill burns.")],
+      }),
+    );
+    const asked = sent.filter((m) => m.message.includes("STAGE 3 OF 3"));
+    expect(asked[0]!.message).toContain(
+      'can still succeed if they never go to "Ferry Causeway"',
+    );
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.message).toContain('only at "Ferry Causeway"');
+    expect(stats?.repairedStages).toContain("consequences");
+    expect(lastOf(sent, 4).message).not.toContain("takes another road");
+    expect(JSON.stringify(result)).toContain("the mill burns");
+  });
+
+  it("tells the final check when the retry still does it", async () => {
+    const { sent, result } = await run(
+      fakeModel({ 1: [PERSUADE], 3: [beat(LOST), beat(LOST)] }),
+    );
+    expect(lastOf(sent, 4).message).toContain("takes another road");
+    expect(result).not.toBeNull();
+  });
+});
+
 describe("acts the party can play in order (#6301)", () => {
   const beatsAt = (...places: string[]) => ({
     ...CONSEQUENCES,

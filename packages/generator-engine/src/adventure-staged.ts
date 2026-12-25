@@ -78,6 +78,11 @@ import {
   skippedBeatProblems,
 } from "./adventure/adventure-skippable-places";
 import {
+  skippedNeedHint,
+  skippedNeedLine,
+  skippedNeedProblems,
+} from "./adventure/adventure-skipped-need";
+import {
   routeAndClockBlock,
   routeClaimHint,
   stage3RouteClaimProblems,
@@ -742,6 +747,7 @@ async function runStaged(
       consequencesStructureBlock(skeleton, names) +
         routeAndClockBlock(routes, clock) +
         skippablePlacesLine(skeleton, names) +
+        skippedNeedLine(skeleton, names) +
         actPlacesLine(actPlaces) +
         finaleDecidersLine(contract, plan, finalePlace) +
         facts,
@@ -775,6 +781,7 @@ async function runStaged(
           ...found.soft,
           ...checkConsequenceSlots(d, skeleton, names),
           ...skippedBeatProblems(fixed, skeleton, names),
+          ...skippedNeedProblems(fixed, skeleton, names),
           ...stage3RouteClaimProblems(d, skeleton, names),
           ...actPlaceProblems(fixed, actPlaces, names),
           ...earlyDeliveryProblems(fixed, plan?.delivery, skeleton, names),
@@ -862,6 +869,7 @@ async function runStaged(
       names,
     ) +
       actPlaceHint(consequenceData, actPlaces, names) +
+      skippedNeedHint(consequenceData, skeleton, names) +
       unseenDeciderHint(contract, consequenceData, castData, finalePlace, plan),
   );
 }
