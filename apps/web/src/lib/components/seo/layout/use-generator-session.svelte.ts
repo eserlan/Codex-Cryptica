@@ -209,6 +209,8 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
         lore: documentLayout.lore,
         labels: output.labels,
         visualCues: output.visualCues,
+        visualCueGroups: output.visualCueGroups,
+        curatedCues: generatedCues,
         status: output.status,
       },
     );
@@ -345,8 +347,13 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
   }
 
   /** Replaces the current result with an accepted refinement. */
-  function applyRefinedOutput(output: GeneratorOutput, entityId: string) {
+  function applyRefinedOutput(
+    output: GeneratorOutput,
+    entityId: string,
+    curatedCues: readonly string[] = generatedCues,
+  ) {
     generatedData = output;
+    generatedCues = curatedCues;
     isExampleDraft = false;
     userGenerated = true;
     userGenerationSucceeded = true;

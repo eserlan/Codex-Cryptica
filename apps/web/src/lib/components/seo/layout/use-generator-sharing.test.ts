@@ -46,8 +46,10 @@ describe("useGeneratorSharing", () => {
         lore: "Secret",
         labels: ["bbeg"],
         visualCues: ["female", "ranger"],
+        visualCueGroups: { primary: ["ranger"] },
         status: "draft",
       }),
+      getGeneratedCues: () => ["human"],
       getDocumentLayout: () => ({ content: "Body", lore: "Secret" }) as never,
     });
 
@@ -59,6 +61,8 @@ describe("useGeneratorSharing", () => {
         summary: "A cunning villain.",
         labels: ["bbeg"],
         visualCues: ["female", "ranger"],
+        visualCueGroups: { primary: ["ranger"] },
+        curatedCues: ["human"],
         content: "Body",
         lore: "Secret",
         type: "character",

@@ -2420,7 +2420,7 @@ describe("SEOGeneratorLayout Theming Sync", () => {
           {
             type: "character",
             title: "Toma Zoric",
-            labels: ["nomad", "nomad", "male", "adult"],
+            labels: ["nomad", "male", "adult"],
             cues: ["nomad"],
             demographicCues: ["male", "adult"],
             featureCues: ["oil-stained"],

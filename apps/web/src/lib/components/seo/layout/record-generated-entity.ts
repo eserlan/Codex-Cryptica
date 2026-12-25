@@ -15,6 +15,8 @@ export interface GeneratedEntityFields {
   lore?: string;
   labels: SessionEntity["labels"];
   visualCues?: SessionEntity["visualCues"];
+  visualCueGroups?: SessionEntity["visualCueGroups"];
+  curatedCues?: readonly string[];
   status: SessionEntity["status"];
 }
 
@@ -43,6 +45,12 @@ export function recordGeneratedEntity(
     lore: fields.lore,
     labels: fields.labels,
     ...(fields.visualCues?.length ? { visualCues: fields.visualCues } : {}),
+    ...(fields.visualCueGroups
+      ? { visualCueGroups: fields.visualCueGroups }
+      : {}),
+    ...(fields.curatedCues?.length
+      ? { curatedCues: [...fields.curatedCues] }
+      : {}),
     status: fields.status,
     reuseEnabled: true,
     pinned: false,
