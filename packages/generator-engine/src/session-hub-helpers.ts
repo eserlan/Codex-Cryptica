@@ -1,3 +1,5 @@
+import type { VisualCueGroups } from "./visual-cues-field";
+
 export interface SessionEntity {
   id: string;
   type: string;
@@ -10,6 +12,10 @@ export interface SessionEntity {
   labels: string[];
   /** Ephemeral visual cues used for share portrait matching, never saved as Vault tags. */
   visualCues?: string[];
+  /** The same cues by category, for the same purpose. */
+  visualCueGroups?: VisualCueGroups;
+  /** Cues from the form's own choices, such as a human ancestry. */
+  curatedCues?: string[];
   status: "active" | "draft";
   reuseEnabled: boolean;
   pinned: boolean;

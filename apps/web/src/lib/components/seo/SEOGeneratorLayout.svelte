@@ -1,6 +1,7 @@
 <!-- This layout keeps route-level slots and their recovery contracts together; SEOGeneratorLayout tests cover them. -->
 <!-- fallow-ignore-file complexity -->
 <script lang="ts">
+  import { resultArtworkCues } from "./result-artwork-cues";
   import LibraryPicture from "../ui/LibraryPicture.svelte";
   import { getCalendarPreviewLayout } from "./generator-calendar-twist-handoff";
   import { onMount, untrack } from "svelte";
@@ -403,11 +404,13 @@
     getCanonicalPath: () => canonicalPath,
     getOgImage: () => ogImage,
     getGeneratedData: () => session.generatedData,
+    getGeneratedCues: () => session.generatedCues,
     getDocumentLayout: () => documentLayout,
   });
   const refinement = useGeneratorRefinement({
     getGeneratorType: () => generatorType,
     getGeneratedData: () => session.generatedData,
+    getGeneratedCues: () => session.generatedCues,
     getDocumentLayout: () => documentLayout,
     getCurrentEntityId: () => session.currentEntityId,
     getContextSelection: () => contextSelection,
@@ -599,10 +602,6 @@
       <!-- The scroll target after Generate: the result, not the lead. -->
       <div class="flex flex-col scroll-mt-20" bind:this={outputCard}>
         {#if session.generatedData && !session.isExampleDraft}
-          {@const cueGroups =
-            session.generatedData.type === "character"
-              ? session.generatedData.visualCueGroups
-              : undefined}
           <LibraryPicture
             large
             mode="illustrations-first"
@@ -613,30 +612,10 @@
                   ? "character"
                   : generatorType,
               title: session.generatedData.title,
-              labels: cueGroups
-                ? [
-                    ...session.generatedData.labels,
-                    ...(cueGroups.primary ?? []),
-                    ...(cueGroups.demographics ?? []),
-                  ]
-                : [
-                    ...session.generatedData.labels,
-                    ...(session.generatedData.visualCues ?? []),
-                  ],
-              ...(session.generatedCues.length
-                ? { cues: [...session.generatedCues] }
-                : {}),
-              ...(cueGroups?.demographics?.length
-                ? { demographicCues: cueGroups.demographics }
-                : {}),
-              ...(cueGroups?.features?.length
-                ? { featureCues: cueGroups.features }
-                : {}),
-              ...(cueGroups?.setting?.length
-                ? { settingCues: cueGroups.setting }
-                : {}),
-              ...(cueGroups?.mood?.length ? { moodCues: cueGroups.mood } : {}),
-              ...(cueGroups?.time?.length ? { timeCues: cueGroups.time } : {}),
+              ...resultArtworkCues({
+                ...session.generatedData,
+                curatedCues: [...session.generatedCues],
+              }),
             }}
           />
         {/if}

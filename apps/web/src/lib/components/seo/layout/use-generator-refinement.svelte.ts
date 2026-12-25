@@ -19,27 +19,36 @@ type DocumentLayout = ReturnType<typeof getGeneratorDocumentLayout>;
 type ContextSelection = ReturnType<typeof getContextSelection>;
 type RefinementOrigin = "current_output" | "session_hub";
 
+type ArtworkCues = Pick<
+  SessionEntity,
+  "visualCues" | "visualCueGroups" | "curatedCues"
+>;
+
 function resolveVisualCues(
   base: GeneratorOutput | null,
-  fallback?: string[],
-): { visualCues?: string[] } {
+  fallback: ArtworkCues,
+): Pick<ArtworkCues, "visualCues" | "visualCueGroups"> {
   const cues = base?.visualCues;
   if (cues && cues.length > 0) return { visualCues: cues };
-  if (fallback && fallback.length > 0) return { visualCues: fallback };
-  return {};
+  return {
+    ...(fallback.visualCues?.length ? { visualCues: fallback.visualCues } : {}),
+    ...(fallback.visualCueGroups
+      ? { visualCueGroups: fallback.visualCueGroups }
+      : {}),
+  };
 }
 
 function buildAcceptedOutput(
   document: RefinementDocument,
   base: GeneratorOutput | null,
-  fallbackVisualCues?: string[],
+  fallbackCues: ArtworkCues,
 ): GeneratorOutput {
   const baseFields = base ?? ({} as Partial<GeneratorOutput>);
   return {
     ...baseFields,
     type: document.type as GeneratorOutput["type"],
     ...(document.kind ? { kind: document.kind } : {}),
-    ...resolveVisualCues(base, fallbackVisualCues),
+    ...resolveVisualCues(base, fallbackCues),
     title: document.title,
     summary: document.summary ?? "",
     content: document.content,
@@ -58,7 +67,13 @@ export function useGeneratorRefinement(deps: {
   getCurrentEntityId: () => string | null;
   getContextSelection: () => ContextSelection;
   canRefineCurrentOutput: () => boolean;
-  applyRefinedOutput: (output: GeneratorOutput, entityId: string) => void;
+  /** Cues from the form choices behind the current result. */
+  getGeneratedCues?: () => readonly string[];
+  applyRefinedOutput: (
+    output: GeneratorOutput,
+    entityId: string,
+    curatedCues: readonly string[],
+  ) => void;
   onOpenFromHub: () => void;
 }) {
   const service = new GeneratorRefinementService();
@@ -66,24 +81,24 @@ export function useGeneratorRefinement(deps: {
   let origin = $state<RefinementOrigin | null>(null);
   let sourceId = $state<string | undefined>(undefined);
   let sourceDocument = $state<RefinementDocument | null>(null);
-  let sourceVisualCues: string[] | undefined = undefined;
+  let sourceCues: ArtworkCues = {};
 
   function reset() {
     open = false;
     origin = null;
     sourceId = undefined;
     sourceDocument = null;
-    sourceVisualCues = undefined;
+    sourceCues = {};
   }
 
   function start(
-    source: Parameters<typeof service.start>[0] & { visualCues?: string[] },
+    source: Parameters<typeof service.start>[0] & ArtworkCues,
     from: RefinementOrigin,
     fromId?: string,
   ) {
-    sourceVisualCues = source.visualCues?.length
-      ? [...source.visualCues]
-      : undefined;
+    const { visualCues, visualCueGroups, curatedCues } =
+      $state.snapshot(source);
+    sourceCues = { visualCues, visualCueGroups, curatedCues };
     sourceDocument = service.start(source);
     origin = from;
     sourceId = fromId;
@@ -109,7 +124,11 @@ export function useGeneratorRefinement(deps: {
           lore: documentLayout.lore || generatedData.lore,
         };
     start(
-      { ...generatedData, ...source },
+      {
+        ...generatedData,
+        ...source,
+        curatedCues: [...(deps.getGeneratedCues?.() ?? [])],
+      },
       "current_output",
       deps.getCurrentEntityId() ?? undefined,
     );
@@ -170,7 +189,7 @@ export function useGeneratorRefinement(deps: {
     const draft = buildAcceptedOutput(
       document,
       acceptedOrigin === "current_output" ? generatedData : null,
-      sourceVisualCues,
+      sourceCues,
     );
     // A refinement may repeat the Table Card's secret in its body. Apply
     // the same handoff boundary before recording it in the Session Hub.
@@ -183,11 +202,13 @@ export function useGeneratorRefinement(deps: {
       ),
     };
 
+    const curatedCues = sourceCues.curatedCues ?? [];
     const derivedId = recordGeneratedEntity(
       sessionHubStore,
       $state.snapshot(deps.getContextSelection()),
       {
         ...accepted,
+        curatedCues,
         summary: usesPrivateSummaryHandoff(deps.getGeneratorType())
           ? undefined
           : accepted.summary,
@@ -197,7 +218,7 @@ export function useGeneratorRefinement(deps: {
         derivation: "refine",
       },
     );
-    deps.applyRefinedOutput(accepted, derivedId);
+    deps.applyRefinedOutput(accepted, derivedId, curatedCues);
     if (fromId) sessionHubStore.removeEntity(fromId);
 
     const acceptedIteration = service.iteration;

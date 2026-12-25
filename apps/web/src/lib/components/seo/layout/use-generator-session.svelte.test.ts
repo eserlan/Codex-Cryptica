@@ -577,10 +577,12 @@ describe("useGeneratorSession", () => {
     const npcWithCues = {
       ...output,
       visualCues: ["female", "ranger", "young"],
+      visualCueGroups: { primary: ["ranger"] },
     };
     const ctx = setup({
       generate: vi.fn(async () => npcWithCues),
       generatorType: "npc",
+      curatedCues: ["merchant", "elf"],
     });
     cleanup = ctx.cleanup;
     await ctx.session.handleGenerate();
@@ -588,6 +590,8 @@ describe("useGeneratorSession", () => {
       expect.objectContaining({
         type: "character",
         visualCues: ["female", "ranger", "young"],
+        visualCueGroups: { primary: ["ranger"] },
+        curatedCues: ["merchant", "elf"],
       }),
     );
   });

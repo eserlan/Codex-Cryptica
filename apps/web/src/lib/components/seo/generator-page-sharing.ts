@@ -18,6 +18,7 @@ import {
   buildGeneratorMarkdown,
   type GeneratorCopyDocument,
 } from "./generator-copy";
+import { resultArtworkCues } from "./result-artwork-cues";
 import type { GeneratorShareSource } from "#lib/services/sharing/generator-share-tracking.js";
 import type { SharedGeneratorItem } from "#lib/services/my-stuff/types.js";
 
@@ -26,6 +27,8 @@ export type GeneratorShareDocument = GeneratorCopyDocument & {
   type?: string;
   /** Ephemeral visual cues used for character portrait matching only. */
   visualCues?: string[];
+  visualCueGroups?: SessionEntity["visualCueGroups"];
+  curatedCues?: string[];
 };
 
 export interface GeneratorSharePrepareOptions {
@@ -127,14 +130,16 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
     const generatorType = deps.getGeneratorType();
     const worldTheme = deps.getTheme() || deps.getWorldTheme();
     const isPublic = Boolean(options?.isPublic);
-    const subjectLabels = [
-      ...new Set([...(document.labels ?? []), ...(document.visualCues ?? [])]),
-    ];
+    const subjectType = document.type || generatorType;
     const { asset: matched, glyph } = await resolveLibraryArt(
       {
-        type: document.type || generatorType,
+        type: subjectType,
         title: document.title,
-        labels: subjectLabels,
+        ...resultArtworkCues({
+          ...document,
+          type: subjectType,
+          labels: document.labels ?? [],
+        }),
       },
       worldTheme,
       "illustrations-first",
@@ -213,6 +218,8 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
           summary: entity.summary,
           labels: entity.labels,
           visualCues: entity.visualCues,
+          visualCueGroups: entity.visualCueGroups,
+          curatedCues: entity.curatedCues,
           content: entity.content,
           lore: entity.lore,
           type: entity.type,
