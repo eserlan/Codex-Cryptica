@@ -13,6 +13,7 @@ import type { PublicGeneratorOutput } from "./public-generator-types";
 import { NAME_BAN_PROMPT } from "./public-npc";
 import { type Rng, defaultRng, pickFrom } from "./random-utils";
 import { parseFencedJson } from "./llm-response-utils";
+import { creatureBearingRule } from "./creature-bearing-rule";
 import { creatureVisualCuesField } from "./visual-cues-field";
 import {
   avoidNamesExcludingContext,
@@ -172,7 +173,7 @@ Return a JSON object with:
       : ""
   }.",
   "labels": ["creature", "monster-generator"],
-  "visualCues": ["6-16 compact lowercase kebab-case cues (each <= 64 chars, <= 6 words, counts spelled as words, defining anatomy first) derived strictly from final player-visible 'Appearance & Anatomy', 'At a Glance', and observable abilities/habitat. Preserve exact counts and placements for hybrid or multi-part anatomy (e.g. chimera, large, quadruped, three-heads-total, lioness-main-head, ibex-shoulder-head, serpent-headed-tail, split-hind-hooves, pale-feathered-spine, tawny-fur, heat-shimmer, desert); keep conventional beasts concise without padding; no proper names, digits, or secret lore."]
+  "visualCues": ["6-16 compact lowercase kebab-case cues (each <= 64 chars, <= 6 words, counts spelled as words, defining anatomy first) derived strictly from final player-visible 'Appearance & Anatomy', 'At a Glance', and observable abilities/habitat. Preserve exact counts and placements for hybrid or multi-part anatomy (e.g. chimera, large, quadruped, three-heads-total, lioness-main-head, ibex-shoulder-head, serpent-headed-tail, split-hind-hooves, pale-feathered-spine, tawny-fur, heat-shimmer, desert); keep conventional beasts concise without padding; no proper names, digits, or secret lore. ${creatureBearingRule(rng)}."]
 }
 ${CONSISTENCY_PASS}
 ${NAME_BAN_PROMPT}
