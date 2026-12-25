@@ -88,7 +88,7 @@ describe("Generator Theme Hub Page", () => {
       name: /pirate ship generator/i,
     });
     expect(link).toBeTruthy();
-    expect(link.getAttribute("href")).toBe("/generators/pirate/ship-generator");
+    expect(link.getAttribute("href")).toBe("/generators/ship-generator");
   });
 
   it("shows the plot twist generator on the shared hub catalogue", () => {
@@ -97,9 +97,7 @@ describe("Generator Theme Hub Page", () => {
     const link = screen.getByRole("link", {
       name: /plot twist & complication generator/i,
     });
-    expect(link.getAttribute("href")).toBe(
-      "/generators/cyberpunk/plot-twist-generator",
-    );
+    expect(link.getAttribute("href")).toBe("/generators/plot-twist-generator");
   });
 
   it.each([
@@ -114,7 +112,7 @@ describe("Generator Theme Hub Page", () => {
       render(Page, { props: { data: { theme } } });
 
       const link = screen.getByRole("link", { name: /world generator/i });
-      expect(link.getAttribute("href")).toBe(`/generators/${theme}/world`);
+      expect(link.getAttribute("href")).toBe("/generators/world");
     },
   );
 
@@ -257,7 +255,43 @@ describe("Generator Theme Hub Page", () => {
     ).toBeNull();
   });
 
-  it("uses the themed card URLs in the hub ItemList JSON-LD", () => {
+  it.each([
+    [
+      "space-opera-resistance",
+      "space-opera-resistance",
+      /star system generator/i,
+      "/generators/star-system",
+    ],
+    [
+      "superhero",
+      "superhero",
+      /superhero origin generator/i,
+      "/generators/origin-generator",
+    ],
+    [
+      "fantasy",
+      "fantasy",
+      /language generator/i,
+      "/generators/language-generator",
+    ],
+  ] satisfies readonly [ThemeSlug, string, RegExp, string][])(
+    "links %s cards canonically while preserving hub theme handoff on click",
+    async (theme, expectedThemeId, linkPattern, expectedHref) => {
+      hubContext.set(null);
+      render(Page, { props: { data: { theme } } });
+
+      const link = screen.getByRole("link", { name: linkPattern });
+      expect(link.getAttribute("href")).toBe(expectedHref);
+
+      link.addEventListener("click", (event) => event.preventDefault());
+      await fireEvent.click(link);
+
+      expect(publicThemeStore.themeId).toBe(expectedThemeId);
+      expect(hubContext.theme).toBe(theme);
+    },
+  );
+
+  it("uses the canonical card URLs in the hub ItemList JSON-LD", () => {
     render(Page, { props: { data: { theme: "superhero" } } });
 
     const itemList = Array.from(
@@ -270,7 +304,7 @@ describe("Generator Theme Hub Page", () => {
       expect.arrayContaining([
         expect.objectContaining({
           name: "Superhero Origin Generator",
-          url: "https://codexcryptica.com/generators/superhero/origin-generator",
+          url: "https://codexcryptica.com/generators/origin-generator",
         }),
         expect.objectContaining({
           name: "Surprise Me",

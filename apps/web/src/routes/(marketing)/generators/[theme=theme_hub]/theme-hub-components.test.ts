@@ -39,16 +39,15 @@ describe("CampaignGuides", () => {
 });
 
 describe("GeneratorCardGrid", () => {
-  it("renders themed links and invokes selection for both normal and random cards", async () => {
+  it("renders canonical links and invokes selection for both normal and random cards", async () => {
     const onselect = vi.fn();
     render(GeneratorCardGrid, {
       cards: [themeConfig.pirate.cards[0], themeConfig.pirate.cards.at(-1)!],
-      theme: "pirate",
       onselect,
     });
     const links = screen.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/codex/generators/pirate/holiday",
+      "/codex/generators/holiday",
       "/codex/generators/random",
     ]);
     expect(onselect).not.toHaveBeenCalled();
@@ -62,7 +61,7 @@ describe("GeneratorCardGrid", () => {
 
   it("renders no links or selection side effects for an empty catalogue", () => {
     const onselect = vi.fn();
-    render(GeneratorCardGrid, { cards: [], theme: "fantasy", onselect });
+    render(GeneratorCardGrid, { cards: [], onselect });
     expect(screen.queryByRole("link")).toBeNull();
     expect(onselect).not.toHaveBeenCalled();
   });

@@ -36,11 +36,7 @@
 >
   <ThemeHubHeader {config} />
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
-    <GeneratorCardGrid
-      cards={config.cards}
-      theme={data.theme}
-      onselect={selectGenerator}
-    />
+    <GeneratorCardGrid cards={config.cards} onselect={selectGenerator} />
     <CampaignGuides pages={landingPages} />
   </div>
 </div>
