@@ -3,6 +3,8 @@ import {
   isCreatureBearingCue,
   isSoundCue,
   monsterGroupSize,
+  monsterIdentityCues,
+  monsterIdentityFirst,
   isKnownArtworkCue,
   isMoodCue,
   isNpcAgeCue,
@@ -236,7 +238,8 @@ export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
     gapKey: gap.gapKey,
     type: gap.type,
     genre: gap.genre,
-    primaryCues,
+    primaryCues:
+      gap.type === "monster" ? monsterIdentityFirst(primaryCues) : primaryCues,
     demographicCues,
     settingCues,
     moodCues,
@@ -457,7 +460,10 @@ export function nextFreeId(
   );
   const head = `${prefix}-${genreSlug}`;
   const maxCueLength = MAX_CATALOGUE_ID_LENGTH - head.length - 4;
-  const rawCueSlug = slug(seed.primaryCues.join("-")) || "artwork";
+  const idCues =
+    (seed.type === "monster" && monsterIdentityCues(seed.primaryCues)) ||
+    seed.primaryCues;
+  const rawCueSlug = slug(idCues.join("-")) || "artwork";
   const cueSlug = truncateSlugAtHyphen(rawCueSlug, maxCueLength);
   const primary = findFreeSuffix(`${head}-${cueSlug}`, existingIds);
   if (primary) return primary;
