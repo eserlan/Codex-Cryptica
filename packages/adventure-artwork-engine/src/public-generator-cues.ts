@@ -11,6 +11,8 @@ import {
   compareMonsterCuePriority,
   normalizeMonsterCue,
 } from "./monster-anatomy";
+import { CREATURE_KIND_WORDS } from "./creature-kinds";
+import { withoutGroupName } from "./monster-details";
 import { SAFE_GENERIC_CUE_TOKENS, TITLE_STOPWORDS } from "./static-lexicon";
 import {
   buildNameBlocklist,
@@ -207,10 +209,13 @@ function normalizeGeneratorField(
 ): string[] {
   if (typeof raw !== "string" || raw.length > 64 || /\d/.test(raw)) return [];
   if (isMonster) {
-    return normalizeMonsterCue(raw).filter(
-      (cue) =>
-        !isBlockedVisualCue(cue, nameBlocklist, userBlocklist, proseBlocked),
-    );
+    const blocked = (cue: string) =>
+      isBlockedVisualCue(cue, nameBlocklist, userBlocklist, proseBlocked);
+    return normalizeMonsterCue(raw).flatMap((cue) => {
+      if (!blocked(cue)) return [cue];
+      const unnamed = withoutGroupName(cue, blocked);
+      return unnamed && !blocked(unnamed) ? [unnamed] : [];
+    });
   }
   const creature = normalizeCreatureCue(raw);
   if (creature.length > 0) {
@@ -248,6 +253,12 @@ export function suppressCoveredComponentCues(
   });
 }
 
+/** A creature's write-up capitalises its kind ("the Wraiths"), which is no name. */
+const MONSTER_GENERIC_TOKENS: ReadonlySet<string> = new Set([
+  ...SAFE_GENERIC_CUE_TOKENS,
+  ...CREATURE_KIND_WORDS,
+]);
+
 /**
  * Privacy & hygiene filter for public generator cues (#5977).
  * Curated preset fields are only blocked by `title` and `blockedNames` (never
@@ -264,9 +275,12 @@ export function sanitizePublicGeneratorCues(
   const isMonster = input.type === "monster";
   const userText = input.userText ?? [];
   const generatedText = input.generatedText ?? [];
+  const genericTokens = isMonster
+    ? MONSTER_GENERIC_TOKENS
+    : SAFE_GENERIC_CUE_TOKENS;
   const nameBlocklist = buildNameBlocklist(
     [input.title, ...(input.blockedNames ?? [])],
-    SAFE_GENERIC_CUE_TOKENS,
+    genericTokens,
   );
   const { safeTokens: safeConceptTokens, unsafeValues: unsafeCustomConcepts } =
     partitionCustomConcepts(input.customConceptText);
@@ -280,7 +294,7 @@ export function sanitizePublicGeneratorCues(
     unsafeCustomConcepts,
     safeConceptTokens,
     lowercaseEvidence,
-    exemptTokens: SAFE_GENERIC_CUE_TOKENS,
+    exemptTokens: genericTokens,
   });
   const proseBlocked = new Set(
     generatedText
@@ -289,7 +303,7 @@ export function sanitizePublicGeneratorCues(
         (token) =>
           token.length >= 2 &&
           !TITLE_STOPWORDS.has(token) &&
-          !SAFE_GENERIC_CUE_TOKENS.has(token) &&
+          !genericTokens.has(token) &&
           !lowercaseProse.has(token),
       ),
   );
