@@ -12,10 +12,17 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import RuntimeConfigView from "./RuntimeConfigView.svelte";
 import { RuntimeConfigService } from "#lib/services/admin/runtime-config.js";
-import { DEFAULT_FEATURE_FLAGS } from "#lib/stores/feature-flags.svelte.js";
+import {
+  DEFAULT_FEATURE_FLAGS,
+  FeatureFlagsStore,
+} from "#lib/stores/feature-flags.svelte.js";
 import { handleAdminRoutes } from "../../../../../workers/oracle-proxy/src/admin-routes";
-import { DEFAULT_FEATURE_FLAGS as WORKER_FLAG_DEFAULTS } from "../../../../../workers/oracle-proxy/src/feature-flags";
+import {
+  DEFAULT_FEATURE_FLAGS as WORKER_FLAG_DEFAULTS,
+  handleFeatureFlagsRequest,
+} from "../../../../../workers/oracle-proxy/src/feature-flags";
 import type { AdminArtworkEnv } from "../../../../../workers/oracle-proxy/src/admin-artwork-http";
+import type { Env } from "../../../../../workers/oracle-proxy/src/env";
 import { Bucket } from "../../../../../workers/oracle-proxy/src/__tests__/r2-memory-bucket";
 
 const TOKEN = "admin-secret";
@@ -56,7 +63,7 @@ function setup(seed: Record<string, string> = {}) {
     },
   });
   const stored = (key: string) => JSON.parse(store.get(key)?.value ?? "{}");
-  return { kv, store, stored, onbusychange };
+  return { env, kv, store, stored, onbusychange };
 }
 
 const flag = (env: string) =>
@@ -176,6 +183,67 @@ describe("runtime flags and variables tab", () => {
 
   it("gives shared flags the same default in the worker and the web app", () => {
     expect(WORKER_FLAG_DEFAULTS).toMatchObject(DEFAULT_FEATURE_FLAGS);
+  });
+
+  it("propagates artworkCueInspector from Admin UI through KV and /api/flags to FeatureFlagsStore", async () => {
+    const { env, stored } = setup();
+    const toggle = (await screen.findByRole("switch", {
+      name: "artworkCueInspector in Staging",
+    })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+
+    await fireEvent.click(toggle);
+    await screen.findByText("Saved. artworkCueInspector is now on in Staging.");
+    expect(toggle.checked).toBe(true);
+    expect(stored("flags:staging")).toEqual({ artworkCueInspector: true });
+    expect(stored("flags:prod")).toEqual({});
+
+    const flagsFetch = (async (input: string, init?: RequestInit) =>
+      handleFeatureFlagsRequest(
+        new Request(input, init),
+        env as unknown as Env,
+      )) satisfies (input: string, init?: RequestInit) => Promise<Response>;
+
+    const stagingStore = new FeatureFlagsStore({
+      fetchFn: flagsFetch,
+      storage: null,
+      resolveProxyUrl: () => "https://w.test",
+      isStaging: () => true,
+      isOnline: () => true,
+      readBuildEnv: () => undefined,
+    });
+    const prodStore = new FeatureFlagsStore({
+      fetchFn: flagsFetch,
+      storage: null,
+      resolveProxyUrl: () => "https://w.test",
+      isStaging: () => false,
+      isOnline: () => true,
+      readBuildEnv: () => undefined,
+    });
+
+    await expect(stagingStore.refresh()).resolves.toBe(true);
+    await expect(prodStore.refresh()).resolves.toBe(true);
+    expect(stagingStore.isEnabled("artworkCueInspector")).toBe(true);
+    expect(prodStore.isEnabled("artworkCueInspector")).toBe(false);
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Reset artworkCueInspector in Staging to default",
+      }),
+    );
+    await waitFor(async () =>
+      expect(
+        (
+          screen.getByRole("switch", {
+            name: "artworkCueInspector in Staging",
+          }) as HTMLInputElement
+        ).checked,
+      ).toBe(false),
+    );
+    expect(stored("flags:staging")).toEqual({});
+
+    await expect(stagingStore.refresh()).resolves.toBe(true);
+    expect(stagingStore.isEnabled("artworkCueInspector")).toBe(false);
   });
 
   it("adds trimmed names in Staging without affecting Production, removes names, and resets", async () => {

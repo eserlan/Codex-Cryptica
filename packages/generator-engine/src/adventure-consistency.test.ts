@@ -455,6 +455,33 @@ describe("consistencyTask", () => {
     );
   });
 
+  it("asks about a turn that wins early, a clue that misleads and a clock with no cause (#6309, #6310, #6311)", () => {
+    const task = consistencyTask(PARTS);
+    expect(task).toContain("already does what the primary objective asks for");
+    expect(task).toContain("says the midpoint act is safe or prevents");
+    expect(task).toContain("whose only cause is its own step");
+  });
+
+  it("asks about steps already done at the start and a truth that denies its cause (#6302)", () => {
+    const task = consistencyTask(PARTS);
+    expect(task).toContain(
+      "Fail a step that coldOpen or initialSituation already shows as done",
+    );
+    expect(task).toContain("hiddenTruth denies its own cause");
+  });
+
+  it("asks about an open ending, a misplaced opening and a turn off the map (#6327)", () => {
+    const task = consistencyTask(PARTS);
+    expect(task).toContain("the magic decides the child's fate");
+    expect(task).toContain(
+      'coldOpen happens somewhere other than the key location with "isEntry" true',
+    );
+    expect(task).toContain('even an unnamed one ("the old causeway")');
+    // What the user wrote is never rewritten or removed.
+    expect(task).toContain("GIVEN SITUATION itself starts the party");
+    expect(task).toContain("if the GIVEN SITUATION does not name it");
+  });
+
   it("names all six checks and the no-new-lore rule", () => {
     const task = consistencyTask(PARTS);
     for (const id of [
@@ -705,5 +732,111 @@ describe("continuity check (#6080)", () => {
       VOCAB,
     );
     expect(r.revisions).toHaveLength(1);
+  });
+
+  it("includes route/clock continuity guidance and optional routeHint in consistencyTask (#6301)", () => {
+    const plain = consistencyTask(PARTS);
+    expect(plain).toContain("missing from the map");
+    expect(plain).toContain("before the clock runs out");
+    expect(plain).toContain("slower than an already open unopposed route");
+
+    const hinted = consistencyTask(
+      PARTS,
+      " These route claims clash with the fixed map or clock: midpointTurn claims a route.",
+    );
+    expect(hinted).toContain(
+      "These route claims clash with the fixed map or clock: midpointTurn claims a route.",
+    );
+  });
+
+  it("accepts prose fixes to midpointTurn, escalationBeats and discoveries while rejecting link mutations (#6301)", () => {
+    const parts: AdventureParts = {
+      situation: {
+        ...PARTS.situation,
+        midpointTurn:
+          "Lighting the brazier at Weir Mill reveals a hidden route through Lantern Toll-House.",
+      },
+      cast: {
+        keyLocations: [
+          {
+            name: "Weir Mill",
+            connectsTo: ["Lantern Toll-House"],
+            gatedBy: "",
+            description: "Wet stone.",
+            dilemma: "Speed or stealth.",
+          },
+        ],
+        npcs: PARTS.cast.npcs,
+      },
+      consequences: {
+        ...PARTS.consequences,
+        discoveries: [
+          {
+            title: "Sluice Ledger",
+            text: "A route runs from Weir Mill to Lantern Toll-House.",
+            involves: ["Weir Mill"],
+          },
+        ],
+        escalationBeats: [
+          {
+            phase: "Act II",
+            trigger: "Floodgates groan",
+            consequence: "Oren Pell blocks the passage from Weir Mill.",
+            involves: ["Weir Mill"],
+          },
+        ],
+      },
+    };
+    const vocab = adventureVocabulary(parts);
+    const r = readConsistencyReview(
+      {
+        checks: failing("continuity", "timeline"),
+        revisions: [
+          {
+            fixes: "continuity",
+            target: "midpointTurn",
+            text: "Lighting the brazier at Weir Mill draws Oren Pell onto the catwalks.",
+          },
+          {
+            fixes: "continuity",
+            target: "escalationBeats[0]",
+            text: "Oren Pell bars the sluice gate at Weir Mill.",
+          },
+          {
+            fixes: "continuity",
+            target: "discoveries[0]",
+            text: "The ledger names Oren Pell's debt at Weir Mill.",
+          },
+          {
+            fixes: "continuity",
+            target: "keyLocations[0].connectsTo",
+            text: "Lantern Toll-House",
+          },
+          {
+            fixes: "continuity",
+            target: "keyLocations[0].gatedBy",
+            text: "Sluice Key",
+          },
+        ],
+      },
+      parts,
+      vocab,
+    );
+    expect(r.revisions.map((x) => x.target)).toEqual([
+      "midpointTurn",
+      "escalationBeats[0]",
+      "discoveries[0]",
+    ]);
+    expect(
+      r.dropped.some((d) => d.includes("keyLocations[0].connectsTo")),
+    ).toBe(true);
+    expect(r.dropped.some((d) => d.includes("keyLocations[0].gatedBy"))).toBe(
+      true,
+    );
+
+    const applied = applyConsistencyRevisions(parts, r.revisions);
+    expect(applied.situation.midpointTurn).toBe(
+      "Lighting the brazier at Weir Mill draws Oren Pell onto the catwalks.",
+    );
   });
 });

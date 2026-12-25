@@ -33,6 +33,10 @@ export const TRAVEL_COST_RULE =
 export const CULPRIT_RULE =
   "One culprit: every threat, clue, beat and outcome credits a crime or attack to whoever the hidden truth says is behind it. A rival group acts on its own aims with its own deeds; it never carries out that crime unless the hidden truth says it does";
 
+/** Success answers the question the adventure asks, and names its price (#6327). */
+export const SETTLED_SUCCESS_RULE =
+  'Success is settled: the outcome where the party completes the primary objective says exactly what happens to the person, place or thing the objective is about, and who pays any price the hidden truth sets. Never leave it to "the magic decides" or "their fate is unknown"';
+
 export const STAGE3_CONTENT_RULES = [
   CORE_DILEMMA_RULE,
   MIDPOINT_CLUE_RULE,
@@ -40,6 +44,7 @@ export const STAGE3_CONTENT_RULES = [
   HOOK_COLD_OPEN_RULE,
   TRAVEL_COST_RULE,
   CULPRIT_RULE,
+  SETTLED_SUCCESS_RULE,
 ] as const;
 
 /** The same rules as a numbered block for the one-pass system instruction. */

@@ -10,6 +10,8 @@ import * as libraryArtwork from "#lib/services/library-artwork";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
 import { runShellCtaHandler } from "./marketing-shell";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
+import type { ArtworkCueDiagnostic } from "./generator-artwork-diagnostics";
 
 const noopSnippet = (() => {}) as unknown as Snippet;
 
@@ -2480,6 +2482,77 @@ describe("SEOGeneratorLayout Theming Sync", () => {
       expect(
         screen.queryByRole("link", { name: "See what others made" }),
       ).toBeNull();
+    });
+  });
+
+  describe("Artwork Cue & Signal Inspector", () => {
+    const sampleSnapshot: ArtworkCueDiagnostic = {
+      slug: "npc",
+      theme: "Classic Fantasy",
+      genre: "fantasy",
+      raw: { visualCues: ["farmer", "human"] },
+      subjects: [
+        {
+          type: "npc",
+          survivingCues: ["farmer", "human"],
+          survivingDemographicCues: [],
+          survivingFeatureCues: [],
+          survivingSettingCues: [],
+          survivingMoodCues: [],
+          survivingTimeCues: [],
+          outcome: "missing",
+          matchedAssetId: null,
+          requestedCues: ["farmer", "human"],
+          demographicCues: [],
+          featureCues: [],
+          settingCues: [],
+          moodCues: [],
+          timeCues: [],
+          postStatus: "skipped",
+          postReason: "artworkDemandTelemetry disabled",
+        },
+      ],
+      postStatus: "skipped",
+      postReason: "artworkDemandTelemetry disabled",
+    };
+
+    afterEach(() => {
+      featureFlags.clearOverride("artworkCueInspector");
+    });
+
+    it("remains hidden when artworkCueInspector is false", async () => {
+      render(SEOGeneratorLayout, {
+        props: {
+          canonicalPath: "/generators/npc",
+          generate: vi.fn().mockResolvedValue({}),
+          formFields: noopSnippet,
+          cueInspector: sampleSnapshot,
+        },
+      });
+      await tick();
+      expect(screen.queryByTestId("artwork-cue-inspector")).toBeNull();
+    });
+
+    it("applies URL overrides on mount and lazy-renders ArtworkCueInspector when enabled", async () => {
+      const originalSearch = window.location.search;
+      window.history.replaceState({}, "", "?flag=artworkCueInspector:1");
+      try {
+        render(SEOGeneratorLayout, {
+          props: {
+            canonicalPath: "/generators/npc",
+            generate: vi.fn().mockResolvedValue({}),
+            formFields: noopSnippet,
+            cueInspector: sampleSnapshot,
+          },
+        });
+        const inspector = await screen.findByTestId("artwork-cue-inspector");
+        expect(inspector).toBeTruthy();
+        expect(
+          screen.getByTestId("inspector-summary-reason").textContent,
+        ).toContain("artworkDemandTelemetry disabled");
+      } finally {
+        window.history.replaceState({}, "", originalSearch || "/");
+      }
     });
   });
 });

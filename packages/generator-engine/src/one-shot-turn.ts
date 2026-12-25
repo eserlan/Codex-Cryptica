@@ -101,34 +101,74 @@ interface TurnNames {
   item: string;
 }
 
+interface LocalTurn extends Omit<OneShotTurn, "sceneId"> {
+  /** What the turn leaves the party to decide in the finale. */
+  question: string;
+  /** What each answer adds to the good and the costly ending. */
+  yes: string;
+  no: { condition: string; consequence: string };
+}
+
 /** Turns that hold for any locally built one-shot, whatever its truth. */
-const LOCAL_TURNS: ((n: TurnNames) => Omit<OneShotTurn, "sceneId">)[] = [
+const LOCAL_TURNS: ((n: TurnNames) => LocalTurn)[] = [
   (n) => ({
     trigger: `The party asks why ${n.patron} wanted strangers for this job, or finds the answer among what it has gathered.`,
     change: `${n.patron} had a hand in how this began, and hired outsiders so that nobody who knew would ask.`,
-    after: `The party must decide whether it still works for ${n.patron}. In the finale, ${n.villain} offers to tell everyone.`,
+    after: `The party must decide whether it still works for ${n.patron}. In the finale, ${n.villain} offers to keep the secret in return for being let go.`,
+    question: `Does the party refuse ${n.villain}'s offer and bring ${n.patron}'s part in this into the open?`,
+    yes: `What ${n.patron} did comes out, and people can judge it for themselves.`,
+    no: {
+      condition: `The party accepts ${n.villain}'s offer or keeps ${n.patron}'s secret.`,
+      consequence: `${n.patron}'s part in it stays hidden, and ${n.villain} can use it again.`,
+    },
   }),
   (n) => ({
     trigger: "The party gets what it came to this scene for.",
     change: `${n.villain} makes the people who helped them pay for it, starting with those closest to ${n.witness}.`,
-    after: `The party can press on at once or help ${n.witness} first. Whoever is left waiting remembers it in the finale.`,
+    after: `The party can press on at once or help ${n.witness} first. In the finale, ${n.villain} offers to leave them alone if the party walks away.`,
+    question: `Does the party refuse ${n.villain}'s offer and still protect ${n.witness}?`,
+    yes: `${n.witness} and those close to them are safe.`,
+    no: {
+      condition: `The party takes ${n.villain}'s offer, or leaves ${n.witness} to face them alone.`,
+      consequence: `${n.witness} pays for helping the party, and remembers it.`,
+    },
   }),
   (n) => ({
     trigger: `The party learns what ${n.villain} wants ${n.item} for.`,
     change: `${n.villain} is right about part of it: leaving ${n.item} where it was would have hurt people too.`,
     after: `Stopping ${n.villain} is no longer enough. The finale also asks what the party will do about the harm they were right about.`,
+    question: `Does the party also deal with the harm ${n.villain} was right about?`,
+    yes: `The harm ${n.villain} was right about is dealt with too.`,
+    no: {
+      condition: `The party stops ${n.villain} but leaves the harm they were right about for someone else.`,
+      consequence: `The harm ${n.villain} warned of goes on, and more people start to agree with them.`,
+    },
   }),
 ];
 
-export function localTurn(
-  scenes: OneShotScene[],
+/** Adds a turn to a locally built one-shot, and makes its finale answer it. */
+export function addLocalTurn(
+  adventure: OneShotAdventure,
   names: TurnNames,
   rng: Rng,
-): OneShotTurn | undefined {
-  const allowed = turnScenes(scenes);
-  if (!allowed.length) return undefined;
-  const scene = allowed[Math.floor(allowed.length / 2)];
-  return { sceneId: scene.id, ...pickFrom(LOCAL_TURNS, rng)(names) };
+): void {
+  const allowed = turnScenes(adventure.scenes);
+  if (!allowed.length) return;
+  const sceneId = allowed[Math.floor(allowed.length / 2)].id;
+  const { question, yes, no, ...turn } = pickFrom(LOCAL_TURNS, rng)(names);
+  adventure.turn = { sceneId, ...turn };
+  adventure.decisions = adventure.decisions?.map((d) =>
+    d.id === "clean"
+      ? { ...d, question, introducedIn: sceneId, fromTurn: true }
+      : d,
+  );
+  adventure.endings = adventure.endings.map((e) => {
+    if (e.requires?.clean === true) {
+      return { ...e, consequence: `${e.consequence} ${yes}` };
+    }
+    return e.requires?.clean === false ? { ...e, ...no } : e;
+  });
+  adventure.solution?.steps.push(`Settle what the turn left open: ${question}`);
 }
 
 /** Fields may arrive without a full stop; run together they need one. */
@@ -150,10 +190,12 @@ export function sheetTurn(adventure: OneShotAdventure): string {
   const { turn } = adventure;
   if (!turn) return "";
   const scene = adventure.scenes.find((s) => s.id === turn.sceneId);
+  const decision = adventure.decisions?.find((d) => d.fromTurn);
   return `\n## The Turn\n${[
     `- Set off by: ${turn.trigger}${scene ? ` _(${scene.title})_` : ""}`,
     `- What changes: ${turn.change}`,
     turn.after && `- Afterwards: ${turn.after}`,
+    decision && `- The finale asks: ${decision.question}`,
   ]
     .filter(Boolean)
     .join("\n")}\n`;

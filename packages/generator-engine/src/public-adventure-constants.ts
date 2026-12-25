@@ -72,12 +72,16 @@ export function forAdventureGenre<T>(
 }
 
 /** Resolve the whole table set for a theme label, using the same aliasing. */
+/** The label a genre's content is filed under. */
+export function adventureGenreKey(genre: string): string {
+  return resolveAdventureGenreKey(genre, (k) => k in ADVENTURE_GENRE_TABLES);
+}
+
 export function forAdventureGenreTables(genre: string) {
-  const key = resolveAdventureGenreKey(
-    genre,
-    (k) => k in ADVENTURE_GENRE_TABLES,
+  return (
+    ADVENTURE_GENRE_TABLES[adventureGenreKey(genre)] ??
+    ADVENTURE_GENRE_TABLES["Fantasy"]
   );
-  return ADVENTURE_GENRE_TABLES[key] ?? ADVENTURE_GENRE_TABLES["Fantasy"];
 }
 
 /** Sorted union of a field across every genre, so the unions can't drift. */

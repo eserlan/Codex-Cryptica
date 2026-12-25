@@ -9,6 +9,7 @@ import {
 import { generateDungeonStaged } from "generator-engine/dungeon-staged";
 import {
   buildAdventurePrompt,
+  loadAdventureAngles,
   buildAdventureRetryMessage,
   parseAdventureResponseDetailed,
   generateAdventureLocal,
@@ -69,6 +70,7 @@ import type { StagedProgressStep } from "generator-engine/staged-progress";
 import { regenerateBusinessSection as regenerateBusinessSectionPart } from "generator-engine/business-regenerate";
 import { getSessionContext } from "./session-context";
 import {
+  generationAngleHistoryStore,
   generationInputHistoryStore,
   summarizeResolvedInputs,
   formatRecentInputsNote,
@@ -203,8 +205,19 @@ export class GeneratorEngineSpecialized extends GeneratorEngineWorldbuilding {
       async () => {
         // buildAdventurePrompt has no sessionContext param, so this is
         // track-only (no variety feedback into the prompt).
-        const prompt = buildAdventurePrompt(adventureOptions);
+        const prompt = buildAdventurePrompt({
+          ...adventureOptions,
+          angles: await loadAdventureAngles(),
+          usedAngles: generationAngleHistoryStore.recent("adventure"),
+        });
         const { systemInstruction, userMessage, resolved, skeleton } = prompt;
+        // Only once there is an adventure to show for it: a failed or
+        // cancelled run has not used the idea up.
+        const rememberIdea = () =>
+          generationAngleHistoryStore.record(
+            "adventure",
+            prompt.variety?.angleKey,
+          );
         generationInputHistoryStore.record(
           "adventure",
           summarizeResolvedInputs(resolved),
@@ -227,11 +240,14 @@ export class GeneratorEngineSpecialized extends GeneratorEngineWorldbuilding {
               },
             },
           );
-          if (result) return result.output;
+          if (result) {
+            rememberIdea();
+            return result.output;
+          }
           // An unusable stage falls through to the one-pass route below.
         }
         const text = await complete(systemInstruction, userMessage);
-        return runWithSingleRepair(
+        const output = await runWithSingleRepair(
           text,
           systemInstruction,
           userMessage,
@@ -246,6 +262,8 @@ export class GeneratorEngineSpecialized extends GeneratorEngineWorldbuilding {
               skeleton,
             ),
         );
+        rememberIdea();
+        return output;
       },
       () => generateAdventureLocal(adventureOptions),
     );

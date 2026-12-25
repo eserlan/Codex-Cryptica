@@ -32,9 +32,7 @@ export type GeneratorSubjectForms = Pick<
   curatedSelections?: CuratedSelectionProvenance;
 };
 
-export const SLUG_FORM_KEY: Partial<
-  Record<ValidSlug, keyof GeneratorSubjectForms>
-> = {
+const SLUG_FORM_KEY: Partial<Record<ValidSlug, keyof GeneratorSubjectForms>> = {
   npc: "npc",
   "dnd-npc": "dndNpc",
   settlement: "settlement",
@@ -120,6 +118,17 @@ export const DISPLAY_SLUGS = new Set<string>([
   "tavern",
   "dungeon-generator",
 ]);
+
+/** Short visual taxonomy selectors routed to guarded `customConceptText` when user-typed. */
+const CUSTOM_TAXONOMY_KEYS: Partial<Record<ValidSlug, ReadonlySet<string>>> = {
+  npc: new Set(["ancestry", "role"]),
+  "dnd-npc": new Set(["race", "role"]),
+  "bbeg-generator": new Set(["archetype"]),
+  settlement: new Set(["environment"]),
+  creature: new Set(["habitat"]),
+  "social-hub": new Set(["venueType"]),
+  "dungeon-generator": new Set(["purpose"]),
+};
 
 export const IDENTITY_PROVENANCE_KEYS: Partial<
   Record<
@@ -342,4 +351,56 @@ export function curatedFormSelections(
   }
 
   return { fields, skipKeys };
+}
+
+function visitTypedFormValues(
+  slug: ValidSlug,
+  forms: Partial<GeneratorSubjectForms>,
+  skipKeys: ReadonlySet<string>,
+  onValue: (value: string, depth: number, key?: string) => void,
+): void {
+  const formKey = SLUG_FORM_KEY[slug];
+  if (!formKey) return;
+  const activeForm = forms[formKey];
+  if (!activeForm || typeof activeForm !== "object") return;
+  const visit = (value: unknown, depth: number, key?: string) => {
+    if (depth === 1 && key && skipKeys.has(key)) return;
+    if (typeof value === "string") onValue(value, depth, key);
+    else if (depth < 2 && value && typeof value === "object") {
+      for (const [innerKey, inner] of Object.entries(value)) {
+        visit(inner, depth + 1, innerKey);
+      }
+    }
+  };
+  visit(activeForm, 0);
+}
+
+/** Collects all non-skipped user-typed form strings (strict identity extraction). */
+export function typedText(
+  slug: ValidSlug,
+  forms: Partial<GeneratorSubjectForms>,
+  skipKeys: ReadonlySet<string>,
+): string[] {
+  const out: string[] = [];
+  visitTypedFormValues(slug, forms, skipKeys, (value) => out.push(value));
+  return out;
+}
+
+/** Splits user-typed form strings into strict `freeFormUserText` and `customConceptText`. */
+export function partitionUserText(
+  slug: ValidSlug,
+  forms: Partial<GeneratorSubjectForms>,
+  skipKeys: ReadonlySet<string>,
+): { freeFormUserText: string[]; customConceptText: string[] } {
+  const taxonomyKeys = CUSTOM_TAXONOMY_KEYS[slug];
+  const freeFormUserText: string[] = [];
+  const customConceptText: string[] = [];
+  visitTypedFormValues(slug, forms, skipKeys, (value, depth, key) => {
+    if (depth === 1 && key && taxonomyKeys?.has(key)) {
+      customConceptText.push(value);
+    } else {
+      freeFormUserText.push(value);
+    }
+  });
+  return { freeFormUserText, customConceptText };
 }

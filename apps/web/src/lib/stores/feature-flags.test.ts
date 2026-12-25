@@ -208,4 +208,56 @@ describe("FeatureFlagsStore", () => {
     expect(store.isEnabled("artworkDemandTelemetry")).toBe(true);
     expect("identityDemandTelemetry" in DEFAULT_FEATURE_FLAGS).toBe(false);
   });
+
+  it("defaults artworkCueInspector to false, supports URL override, and hydrates from /api/flags", async () => {
+    expect(DEFAULT_FEATURE_FLAGS.artworkCueInspector).toBe(false);
+
+    const storage = createMemoryStorage();
+    let buildEnv: Record<string, string | undefined> = {};
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            env: "staging",
+            flags: {
+              adventureArtwork: true,
+              artworkDemandTelemetry: false,
+              artworkCueInspector: true,
+            },
+            source: "kv",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+
+    const store = new FeatureFlagsStore({
+      fetchFn,
+      storage,
+      resolveProxyUrl: () => "https://proxy.test",
+      isStaging: () => true,
+      isOnline: () => true,
+      readBuildEnv: (key) => buildEnv[key],
+    });
+
+    expect(store.isEnabled("artworkCueInspector")).toBe(false);
+
+    store.applyUrlOverrides("?flag=artworkCueInspector:1");
+    expect(store.isEnabled("artworkCueInspector")).toBe(true);
+
+    buildEnv = { VITE_ARTWORK_CUE_INSPECTOR: "false" };
+    expect(store.isEnabled("artworkCueInspector")).toBe(false);
+
+    buildEnv = {};
+    store.applyUrlOverrides("?flag=artworkCueInspector:reset");
+    expect(store.isEnabled("artworkCueInspector")).toBe(false);
+
+    await expect(store.refresh()).resolves.toBe(true);
+    expect(store.isEnabled("artworkCueInspector")).toBe(true);
+    expect(storage.getItem("codex-feature-flags-cache:staging")).toBe(
+      JSON.stringify({
+        ...DEFAULT_FEATURE_FLAGS,
+        artworkCueInspector: true,
+      }),
+    );
+  });
 });

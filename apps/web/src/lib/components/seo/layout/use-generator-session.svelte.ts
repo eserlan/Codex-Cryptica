@@ -15,11 +15,23 @@ import { recordGeneratedEntity } from "./record-generated-entity";
 type DocumentLayout = ReturnType<typeof getGeneratorDocumentLayout>;
 type ContextSelection = ReturnType<typeof getContextSelection>;
 
+export type DemandSkipReason = "forceAI skipped" | "automatic skipped";
 export type BeginDemand = () => ((result: GeneratorOutput) => void) | undefined;
 type RunOptions = { forceAI?: boolean; automatic?: boolean };
-function beginObservation(options: RunOptions, begin?: BeginDemand) {
-  if (options.forceAI || options.automatic) return;
+function beginObservation(
+  options: RunOptions,
+  begin?: BeginDemand,
+  onDemandSkip?: (reason: DemandSkipReason) => void,
+) {
   try {
+    if (options.forceAI) {
+      onDemandSkip?.("forceAI skipped");
+      return;
+    }
+    if (options.automatic) {
+      onDemandSkip?.("automatic skipped");
+      return;
+    }
     return begin?.();
   } catch {
     return undefined;
@@ -27,6 +39,7 @@ function beginObservation(options: RunOptions, begin?: BeginDemand) {
 }
 export interface GeneratorSessionInputs {
   beginDemand?: BeginDemand;
+  onDemandSkip?: (reason: DemandSkipReason) => void;
   getCanonicalPath: () => string | undefined;
   getInitialDraft: () => GeneratorOutput | null;
   getInitialDraftIsUserGenerated: () => boolean;
@@ -269,7 +282,11 @@ export function useGeneratorSession(inputs: GeneratorSessionInputs) {
 
   async function handleGenerate(options: RunOptions = {}) {
     if (isGenerating) return;
-    const report = beginObservation(options, inputs.beginDemand);
+    const report = beginObservation(
+      options,
+      inputs.beginDemand,
+      inputs.onDemandSkip,
+    );
     const runCues = snapshotCuratedCues();
     const requestId = ++generationRunId;
     const requestPath = inputs.getCanonicalPath();

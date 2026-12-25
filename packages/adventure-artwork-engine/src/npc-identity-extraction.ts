@@ -10,11 +10,12 @@ import {
   isNpcGenderCue,
   isNpcGenericRoleCue,
   isNpcPersonCue,
-  normalizeKnownArtworkCue,
+  normalizeArtworkCue,
 } from "./cues";
 import {
   combineExplicitLayers,
   extractTokens,
+  isExplicitAncestryCue,
   nonEmptyStrings,
   resolveArtworkFacet,
   resolveLayer,
@@ -49,7 +50,7 @@ import {
 } from "./npc-identity-vocabulary";
 
 const DEFAULT_ARTWORK_LOOKUP: ArtworkCueLookup = {
-  normalizeCue: normalizeKnownArtworkCue,
+  normalizeCue: normalizeArtworkCue,
   isAncestryCue: isNpcAncestryCue,
   isGenericRoleCue: isNpcGenericRoleCue,
   isGenderCue: isNpcGenderCue,
@@ -199,6 +200,7 @@ export class NpcIdentityExtractor {
     cueInputs: readonly unknown[],
     predicate: (cue: string) => boolean,
     ctx: ExtractionContext,
+    cuePredicate: (cue: string) => boolean = predicate,
   ): SingleValueIdentityFacet {
     const resolver = (raw: string) =>
       resolveArtworkFacet(raw, this.artwork, predicate);
@@ -208,9 +210,11 @@ export class NpcIdentityExtractor {
       resolveLayer(structuredRaw, resolver, ctx.structuredBlocked, opts),
     ]);
     if (primary.status !== "unspecified") return toSingleFacet(primary);
+    const cueResolver = (raw: string) =>
+      resolveArtworkFacet(raw, this.artwork, cuePredicate);
     return toSingleFacet(
       combineExplicitLayers([
-        resolveLayer(cueInputs, resolver, ctx.cueBlocked, opts),
+        resolveLayer(cueInputs, cueResolver, ctx.cueBlocked, opts),
       ]),
     );
   }
@@ -306,8 +310,9 @@ export class NpcIdentityExtractor {
         ancestryInput,
         structured?.fantasyAncestry,
         cueInputs,
-        this.artwork.isAncestryCue,
+        (cue) => isExplicitAncestryCue(cue, this.artwork),
         ctx,
+        this.artwork.isAncestryCue,
       ),
       age: this.resolveArtworkTriple(
         curated?.age,

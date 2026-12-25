@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const spaceOperaResistanceAdventureTables: AdventureGenreTables = {
   hint: "Small bands of rebels against a vast empire, where hope, trust and nerve must make up for numbers.",
-  angles: [
-    "an imperial garrison has mutinied and asked the resistance for orders",
-    "a rebel hero everybody mourned has been found alive, and happy, on a quiet moon",
-    "a planet has been peacefully ignoring the empire for a year, and the governor has only just noticed",
-    "the empire has offered one world real freedom, and the offer is sincere",
-    "a troop transport full of conscripted children is drifting between both fleets",
-    "a famous propaganda actor wants to defect during a live broadcast",
-    "two rebel cells have each been told that the other has a traitor",
-    "a holy festival has brought a million pilgrims into the path of an invasion",
-    "an imperial officer has been secretly saving prisoners, and success is about to expose her",
-    "a rebel weapon works, and the scientist who built it has sabotaged it on principle",
-    "an ancient space creature has chosen the hidden rebel base as its nest",
-    "the empire's heir has run away to join the rebellion under a false name, and is good at it",
-  ],
   archetypes: [
     "Rescue & Recovery",
     "Escort & Delivery",

@@ -89,6 +89,8 @@ export interface StageStructureLink {
   unit?: string;
   locked?: boolean;
   twoWay?: boolean;
+  /** The cost of the open way in beside this locked road, when there is one. */
+  pastLock?: number;
 }
 
 /** The shape the skeleton was built on, shown on the canvas (#6099). */
@@ -154,9 +156,13 @@ function addStructureLinkEdges(
     const from = findNodeByName(locationNodes, link.from);
     const to = findNodeByName(locationNodes, link.to);
     if (!from || !to) continue;
+    const past =
+      link.pastLock === undefined
+        ? ""
+        : `, or ${link.unit ? `${travelCostLabel(link.pastLock, link.unit)} by ` : ""}another way in`;
     const edge = {
       type: "leads_to" as const,
-      label: `${link.unit ? travelCostLabel(link.cost, link.unit) : "leads to"}${link.locked ? " · locked" : ""}`,
+      label: `${link.unit ? travelCostLabel(link.cost, link.unit) : "leads to"}${link.locked ? " · locked" : ""}${past}`,
       cost: link.cost,
     };
     addUniqueEdge(edges, { from: from.id, to: to.id, ...edge });

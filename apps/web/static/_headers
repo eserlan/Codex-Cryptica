@@ -1,5 +1,8 @@
-# Cache-Control headers for LLM discovery files
+# Cache-Control headers for deployment freshness checks and LLM discovery files
 /service-worker.js
+  Cache-Control: no-cache, must-revalidate
+
+/_app/version.json
   Cache-Control: no-cache, must-revalidate
 
 # Build plumbing for the crawler-observability Pages Function; not a page.

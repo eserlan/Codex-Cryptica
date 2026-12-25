@@ -59,7 +59,7 @@ export const DILEMMA_HOME_RULE =
 
 /** One name for the clock, and what each step does (#6149). */
 export const CLOCK_NAME_RULE =
-  "Give the clock one name that belongs to this premise, and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out";
+  "Give the clock one name that belongs to this premise, and use that name every time: no other word for it, and never the same word for something else. Say what each step does and what happens when it runs out. No step is something the opening already shows as done";
 
 /** Whoever reacts at the midpoint can know what triggered it (#6149). */
 export const OBSERVABLE_TURN_RULE =
@@ -91,11 +91,71 @@ export const SECRET_NOT_CLUE_RULE =
 
 /** The party has a reason to set off a midpoint that is their own act (#6243). */
 export const MIDPOINT_REASON_RULE =
-  "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, a way in or a person saved. It must still be worth doing if they are warned of the risk";
+  "When the midpoint is something the party does, give them a reason to do it: a gain they can see beforehand, such as proof someone needs, an ally won or a person saved. It must still be worth doing if they are warned of the risk";
+
+/** The climax still has something to win (#6309). */
+export const MIDPOINT_NOT_GOAL_RULE =
+  "The midpoint may bring the party closer to the primary objective but never completes it, and never does in public what the final scene asks for again: if the objective is two leaders agreeing on terms, they do not both agree at the midpoint. Something the objective needs is still missing afterwards, and the text says what";
+
+/** Following a clue is never what gets the party punished (#6310). */
+export const CLUE_NO_FALSE_SAFETY_RULE =
+  "A clue, secret or leverage may warn what the midpoint act sets off, but never says that the act is safe or that it prevents the very thing it causes. If the signal starts a stampede, no clue says the signal calms the herd";
+
+/** An event-driven clock has a cause the GM can see (#6311). */
+export const CLOCK_MOVER_RULE =
+  'If events and not time move the clock, name what moves it one step: something the party does or fails to do, such as a broken promise or a failed rescue. A step is not its own cause ("each rider who arrives adds one"). Riders, ships or anything else on its way runs on time';
+
+/** Any route opened or used by a turn, beat or clue must fit the map and clock (#6301). */
+export const TURN_ROUTE_RULE =
+  "Any route a midpoint turn, act or clue opens or sends the party along must exist on the map, leave time to reach the climax before the clock runs out, and never offer a hidden or gated detour slower than an already open way to the goal";
+
+/** The opening happens where the party starts, never where it ends (#6327). */
+export const OPENING_PLACE_RULE =
+  "The cold open happens at the place where the party starts, never at the place where the objective is completed, unless the GIVEN SITUATION starts them there. The final place may be seen from afar or be where they are heading";
+
+/** The midpoint needs no place the map lacks (#6327). */
+export const TURN_PLACE_RULE =
+  'The midpoint turn never depends on a place that is not a key location, named or not ("crossing the old causeway"). Say what the party does and what changes, or set it at a key location';
+
+/** The midpoint never uses what the party has yet to take (#6334). */
+export const TAKEN_FIRST_RULE =
+  "When the party must take something and bring it elsewhere, the midpoint happens before they take it or at the moment they do. Before that it may use proof of the thing, such as a drawing or a witness, but never the thing itself or a piece of it that someone else holds";
+
+/** Travel is fitted to the whole deadline, so the turn cannot spend part of it (#6334). */
+export const TURN_KEEPS_CLOCK_RULE =
+  'When the clock runs on time, the midpoint turn never takes a step off it ("every crown sags another stage at once"). Make things worse another way: who holds power, who is hurt or what is lost';
 
 /** An old problem says why it comes to a head now (#6243). */
 export const WHY_NOW_RULE =
   "Say in one short sentence why this comes to a head now and not a year ago: what someone recently did or found out or, when no person is behind the threat, what changed in the world. If anyone could have ended it earlier, say what stopped them";
+
+/** The mystery the adventure opens with has an answer (#6336). */
+export const MYSTERY_ANSWERED_RULE =
+  "The hidden truth explains the strange thing the adventure opens with, in full. If two villages have each buried the same living woman, it says who dug the graves, why they carry her name and what lies in them";
+
+/** A choice the players can weigh (#6336). */
+export const CHOICE_MEANING_RULE =
+  'If the ending is a choice between sides, say in plain words what happens to each side under each option: who lives, who is lost, who pays. Never leave it at words such as "released", "sealed" or "spared" without saying whether that is good or bad for them, and use each such word the same way every time';
+
+/** No option in the final choice is a hidden defeat (#6341). */
+export const EVERY_OPTION_WORKS_RULE =
+  "In the final choice, every option can still achieve the primary objective, each at its own cost. If saving one thing is what makes success possible, giving it up is not an option but a defeat, so choose a different cost for it";
+
+/** What the party must do on the way is the same everywhere it is told (#6341). */
+export const KEY_STEP_RULE =
+  "Something the party must make, get or do on the way happens at one place, the same in every section, and what it takes is found at that place or carried there by someone named. If the objective says the party can manage without it, the outcomes say what success looks like without it";
+
+/** Every group that must agree has someone the party can talk to (#6336). */
+export const EVERY_SIDE_SPEAKS_RULE =
+  "If groups must agree, each has one named person who can give its answer and whom the party can persuade. The villain is never a group's only voice";
+
+/** The party can find out who or what the objective needs (#6348). */
+export const GOAL_LEARNED_RULE =
+  "If the party must reach someone or something at the final place, they can find out on the way who or what it is, why it is needed and where it is. A discovery or someone they meet earlier tells them; the GM's note and the objective do not count";
+
+/** Whoever the final scene needs has a reason to be there (#6348). */
+export const COMES_TO_FINALE_RULE =
+  "If the final scene needs someone who is on the move or starts elsewhere, say what brings them there: they follow the party, answer a signal or are led there. If the midpoint sends them another way, say what the party can do to draw them to the final scene";
 
 /** A beat set somewhere the party can skip still works (#6243). */
 export const SKIPPED_PLACE_RULE =
@@ -123,7 +183,7 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${PLACE_NAME_RULE}.
    - ${ONE_HOME_RULE}.
    - ${DILEMMA_HOME_RULE}.
-   - ${CLOCK_NAME_RULE}.
+   - ${CLOCK_NAME_RULE}. ${CLOCK_MOVER_RULE}.
    - ${OBSERVABLE_TURN_RULE}.
    - ${PRONOUN_RULE}.
    - ${VILLAIN_OPPOSITION_RULE}.
@@ -132,7 +192,21 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${TACTIC_NO_SPOILER_RULE}.
    - ${SECRET_NOT_CLUE_RULE}.
    - ${MIDPOINT_REASON_RULE}.
+   - ${MIDPOINT_NOT_GOAL_RULE}.
+   - ${CLUE_NO_FALSE_SAFETY_RULE}.
+   - ${TURN_ROUTE_RULE}.
+   - ${OPENING_PLACE_RULE}.
+   - ${TURN_PLACE_RULE}.
+   - ${TAKEN_FIRST_RULE}.
+   - ${TURN_KEEPS_CLOCK_RULE}.
    - ${WHY_NOW_RULE}.
+   - ${MYSTERY_ANSWERED_RULE}.
+   - ${CHOICE_MEANING_RULE}.
+   - ${EVERY_SIDE_SPEAKS_RULE}.
+   - ${EVERY_OPTION_WORKS_RULE}.
+   - ${KEY_STEP_RULE}.
+   - ${GOAL_LEARNED_RULE}.
+   - ${COMES_TO_FINALE_RULE}.
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.
    - ${TURNCOAT_PRICE_RULE}.

@@ -32,7 +32,9 @@ export function buildOnePassSkeleton(
 ): Skeleton {
   const range = shapeLocationRange(profile);
   const locations = Math.min(range.max, Math.max(range.min, knownPlaces));
-  return buildRandomSkeleton(profile.id, rng, { locations });
+  const s = buildRandomSkeleton(profile.id, rng, { locations });
+  // The prompt states this clock as the story's own, so its times are real.
+  return { ...s, clock: { ...s.clock, moves: "time" } };
 }
 
 /** Schema line for each key location: the slot it fills. */

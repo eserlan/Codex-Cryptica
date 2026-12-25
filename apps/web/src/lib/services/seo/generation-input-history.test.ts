@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   GenerationInputHistoryStore,
+  GenerationAngleHistoryStore,
   GenerationNameHistoryStore,
   GenerationSeedHistoryStore,
   summarizeResolvedInputs,
@@ -271,5 +272,34 @@ describe("GenerationNameHistoryStore", () => {
     expect(() =>
       store.record("mystery-investigation", ["Orsik Pell"]),
     ).not.toThrow();
+  });
+});
+
+describe("GenerationAngleHistoryStore", () => {
+  it("keeps ideas most recent first, moving a reused one to the front", () => {
+    const storage = memoryStorage();
+    const store = new GenerationAngleHistoryStore(storage);
+    for (const key of ["troll", "dragon", "troll"])
+      store.record("adventure", key);
+    expect(store.recent("adventure")).toEqual(["troll", "dragon"]);
+    // A later visit reads the same history.
+    expect(
+      new GenerationAngleHistoryStore(storage).recent("adventure"),
+    ).toEqual(["troll", "dragon"]);
+  });
+
+  it("ignores a run without an idea, and storage that fails or is malformed", () => {
+    const store = new GenerationAngleHistoryStore(memoryStorage());
+    store.record("adventure", undefined);
+    expect(store.recent("adventure")).toEqual([]);
+    const broken = new GenerationAngleHistoryStore({
+      getItem: () => "{not json",
+      setItem: () => {
+        throw new Error("quota");
+      },
+      removeItem: () => {},
+    });
+    expect(() => broken.record("adventure", "troll")).not.toThrow();
+    expect(broken.recent("adventure")).toEqual([]);
   });
 });

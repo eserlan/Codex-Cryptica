@@ -10,6 +10,7 @@
  * templates for that part only, and reported so the GM can regenerate it.
  */
 
+import { introducedIn } from "./one-shot-finale-links";
 import { localDecisions } from "./one-shot-local-state";
 import { parseOneShotAdventure, rec } from "./one-shot-parse";
 import { checkPlayability } from "./one-shot-playability";
@@ -170,13 +171,14 @@ function npcsForScene(npcs: unknown[], npcIds: string[]): unknown[] {
   return sceneNpcs;
 }
 
-function sceneBriefs(structure: Json): SceneBrief[] {
-  const npcs = list(structure.npcs);
+function sceneBriefs(core: Json, structure: Json, finale: Json | null) {
+  const npcs = castOf(core, structure, null);
+  const decisions = list(finale?.decisions);
   const clues = list(structure.clues);
   const threads = list(structure.threads);
   const turn = rec(structure.turn);
   const hasTurn = !!turn.change;
-  return list(structure.scenes).map((raw, i) => {
+  return list(structure.scenes).map((raw, i, all): SceneBrief => {
     const scene = rec(raw);
     const id = String(scene.id ?? `scene-${i + 1}`);
     const npcIds = list(scene.npcIds).map(String);
@@ -185,11 +187,13 @@ function sceneBriefs(structure: Json): SceneBrief[] {
     return {
       scene,
       isOpening: i === 0,
+      isFinale: i === all.length - 1,
       clues: cluesForScene(clues, id),
       threads: threadsForScene(threads, id),
       npcs: npcsForScene(npcs, npcIds),
       turn: hasTurn && String(turn.sceneId) === id ? turn : undefined,
       hasTurn,
+      introduces: introducedIn(decisions, id),
     };
   });
 }
@@ -363,7 +367,7 @@ async function writeParts(
   resolved: ResolvedOneShot,
   context: { core: Json; structure: Json; finale: Json | null },
 ) {
-  const briefs = sceneBriefs(context.structure);
+  const briefs = sceneBriefs(context.core, context.structure, context.finale);
   const supporting = list(context.structure.npcs);
   let written = 0;
   progress.set("scenes", "active", `0 of ${briefs.length}`);

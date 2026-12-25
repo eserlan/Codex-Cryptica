@@ -63,7 +63,7 @@ describe("castPeopleBlock", () => {
       expect(block).toContain(`- ${q.id}: `);
       expect(block).toContain(`met at place slot ${q.home}`);
     }
-    expect(block).toContain('Leave every "operatesAt" and "opposes" as ""');
+    expect(block).toContain('Leave every "operatesAt" as ""');
   });
 
   it("steers f1 and p1 away from inventing a secret controller when hasPersonVillain is false (#6260)", () => {
@@ -92,20 +92,20 @@ describe("castPeopleBlock", () => {
 });
 
 describe("applyPlanToCast", () => {
-  it("writes each person's place and opponent from the plan", () => {
+  it("writes each person's place from the plan and fills in the conflicts nobody named", () => {
     const p = plan();
     const cast = applyPlanToCast(castFor(p), p, placeNames(p));
     const entry = (id: string) =>
       (cast.npcs as Record<string, string>[]).find((e) => e.slot === id)!;
     const antagonist = role(p, "antagonist");
     const ally = role(p, "ally");
-    const rival = role(p, "rival");
     expect(entry(antagonist.id)).toMatchObject({
       operatesAt: `Place ${p.skeleton.climax.at}`,
       opposes: `Person ${ally.id}`,
     });
-    expect(entry(ally.id).opposes).toBe(`Person ${antagonist.id}`);
-    expect(entry(rival.id).opposes).toBe(`Person ${antagonist.id}`);
+    expect(entry(ally.id).opposes).toBe("");
+    const opposed = p.npcs.filter((q) => entry(q.id).opposes);
+    expect(opposed).toHaveLength(2);
     for (const q of p.npcs)
       expect(entry(q.id).operatesAt).toBe(`Place ${q.home}`);
   });

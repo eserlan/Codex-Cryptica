@@ -1,6 +1,6 @@
 import { isKnownArtworkCue } from "./cues";
 import type { RoleCandidateEntry } from "./public-generator-cues";
-import { ARTWORK_ALIASES } from "./static-lexicon";
+import { ARTWORK_ALIASES, KNOWN_ROLE_CUES } from "./static-lexicon";
 import type {
   ArtworkCueLookup,
   IdentityFacetResolution,
@@ -305,6 +305,18 @@ export function toSingleFacet(result: {
 
 const ROLE_CANDIDATE_SHAPE = /^[a-z](?:[a-z]|['-](?=[a-z])){2,23}$/;
 const ROLE_STOPLIST = new Set(["the", "and", "with", "none", "unknown"]);
+
+export function isExplicitAncestryCue(
+  cue: string,
+  lookup: ArtworkCueLookup,
+): boolean {
+  return (
+    lookup.isAncestryCue(cue) ||
+    (lookup.isPersonCue(cue) &&
+      !lookup.isGenericRoleCue(cue) &&
+      !KNOWN_ROLE_CUES.has(cue))
+  );
+}
 
 export function resolveArtworkFacet(
   raw: string,

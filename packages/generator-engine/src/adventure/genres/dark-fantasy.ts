@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const darkFantasyAdventureTables: AdventureGenreTables = {
   hint: "A failing world where every remedy costs something, the wild is hostile, and decent people do harm to survive.",
-  angles: [
-    "a village has survived the winter untouched, and its neighbours want to know what it fed the thing in the woods",
-    "a mercenary company has died and kept marching, still trying to finish its last contract",
-    "a healer can move a sickness from one person to another, and a queue has formed on both sides",
-    "the hangman refuses to work, because the last three people he hanged walked home",
-    "a walled town votes each month on who is sent outside, and this month the count was changed",
-    "an infant has been born without a shadow, and the shadow has been seen hunting",
-    "hunters killed the beast at last, and everything it had been keeping away is now coming down the valley",
-    "the battlefield is growing a crop that feeds people well and gives them the dead men's memories",
-    "a lord has traded away his people's grief, and now nobody can stop doing terrible things",
-    "the only safe road is safe because of who is buried under it, and somebody has started digging",
-    "a saint's miracles are real, and so is the thing granting them",
-    "soldiers sent to burn an infected farm have settled there instead and will not say why",
-  ],
   archetypes: [
     "Investigation & Mystery",
     "Hunt & Pursuit",

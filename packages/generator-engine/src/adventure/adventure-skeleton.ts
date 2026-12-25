@@ -86,6 +86,8 @@ export const SkeletonSchema = z.object({
     length: z.number().positive(),
     /** What moves the story's count: time passing, or events such as a broken promise. */
     moves: z.enum(["time", "events"]).optional(),
+    /** What the party does or fails to do that moves an event-driven count one step. */
+    movedBy: z.string().optional(),
     /** How many steps the story's count has, such as 3 for "three stages". */
     steps: z.number().int().positive().optional(),
     /** How long one unit lasts when it is not ordinary time: a bell, "about two hours". */
@@ -110,9 +112,16 @@ export const SkeletonSchema = z.object({
       ref: z.string().min(1),
     }),
   }),
-  climax: z.object({ at: z.string().min(1), objectiveNeeds: z.string() }),
+  climax: z.object({
+    at: z.string().min(1),
+    objectiveNeeds: z.string(),
+    /** Why the objective can be completed nowhere else, as a clause after "because". */
+    onlyHere: z.string().min(1).optional(),
+  }),
   /** The place before the climax where the party finds who or what the objective asks for. */
   findAt: z.string().min(1).optional(),
+  /** The place between the opening and the climax where the midpoint turn happens (#6351). */
+  midpointAt: z.string().min(1).optional(),
 });
 
 export type Skeleton = z.infer<typeof SkeletonSchema>;

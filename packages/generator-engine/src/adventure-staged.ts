@@ -14,6 +14,7 @@
  * 4. Consistency check: refines prose while keeping graph links locked.
  */
 
+import { withFinaleReason } from "./adventure/adventure-finale-reason";
 import {
   avoidNamesExcludingContext,
   extractProperNouns,
@@ -57,15 +58,41 @@ import {
   runStructureStage,
 } from "./adventure/adventure-structure-stage";
 import {
+  finaleDecidersLine,
+  unseenDeciderHint,
+  unseenDeciderProblems,
+  withEarlyBargainer,
+} from "./adventure/adventure-key-people";
+import { misplacedPeopleProblems } from "./adventure/adventure-cast-whereabouts";
+import {
+  actPlaceHint,
+  actPlaceNames,
+  actPlaceProblems,
+  actPlacesLine,
+  castActsLine,
+  midpointFact,
+  withActPlaces,
+} from "./adventure/adventure-act-places";
+import {
   skippablePlacesLine,
   skippedBeatProblems,
 } from "./adventure/adventure-skippable-places";
-import { deliveryOf } from "./adventure/adventure-delivery";
+import {
+  routeAndClockBlock,
+  routeClaimHint,
+  stage3RouteClaimProblems,
+} from "./adventure/adventure-route-claims";
+import {
+  deliveryOf,
+  earlyDeliveryProblems,
+} from "./adventure/adventure-delivery";
+import { withoutStatusLabels } from "./adventure/adventure-status-labels";
 import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
   applyStructureToCast,
   applyStructureToConsequences,
   castStructureBlock,
+  nameOf,
   checkCastSlots,
   checkConsequenceSlots,
   consequencesStructureBlock,
@@ -366,7 +393,7 @@ The structure is locked: which places exist, how they link, what each link costs
 
 /** The locked facts the text must agree with; a section that breaks one fails "continuity". */
 const structureNote = (facts: string, routes: string, clock: string): string =>
-  `${STRUCTURE_LOCK_NOTE} Under "continuity", also fail any section that contradicts these facts, and reword it to fit:\n${facts}${[routes && `- Routes: ${routes}`, clock && `- Clock: ${clock}`].filter(Boolean).join("\n")}`;
+  `${STRUCTURE_LOCK_NOTE} Under "continuity", also fail any section that contradicts these facts, and reword it to fit. The travel times are fixed too: if a description puts two places too close together for the time between them, such as a two-hour trip across one small town or a vault under a shrine that is days away, reword it to say what makes the way slow, without stating a time:\n${facts}${[routes && `- Routes: ${routes}`, clock && `- Clock: ${clock}`].filter(Boolean).join("\n")}`;
 
 const clampRange = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
@@ -437,6 +464,7 @@ async function runCast(
       profile,
       prepMode,
       castStructureBlock(skeleton) +
+        castActsLine(skeleton, profile.escalationBeats.target) +
         (plan
           ? castPeopleBlock(
               plan,
@@ -447,7 +475,7 @@ async function runCast(
     ),
     (reply) => {
       const raw = trimmed(reply);
-      const d = withPlanPeople(raw, plan, names);
+      const d = withPlanPeople(raw, plan, names, profile);
       const found = checkCast(
         applyStructureToCast(d, skeleton),
         plan ? withCastHolders(contract, d) : contract,
@@ -462,6 +490,10 @@ async function runCast(
           ...found.soft,
           ...checkCastSlots(d, skeleton),
           ...castRepeatProblems(d),
+          ...misplacedPeopleProblems(
+            applyStructureToCast(d, skeleton),
+            asString(contract.coldOpen),
+          ),
           ...(plan
             ? [
                 ...checkCastPeople(raw, plan),
@@ -479,7 +511,9 @@ async function runCast(
   // A slot with no name cannot carry the structure; use the one-pass route.
   if (unfilledSlots(cast.data, skeleton).length > 0) return null;
   return applyStructureToCast(
-    withoutCopiedDilemmas(withPlanPeople(trimmed(cast.data), plan, names)),
+    withoutCopiedDilemmas(
+      withPlanPeople(trimmed(cast.data), plan, names, profile),
+    ),
     skeleton,
   );
 }
@@ -494,10 +528,17 @@ function withPlanPeople(
   cast: Json,
   plan: AdventurePlan | undefined,
   names: PlanNames | undefined,
+  profile: AdventureScaleProfile,
 ): Json {
   if (!plan || !names) return cast;
   const placed = withFixedPlaces(cast, names.places);
-  return applyPlanToCast(placed, plan, slotNames(placed), plannedNames(plan));
+  return applyPlanToCast(
+    placed,
+    plan,
+    slotNames(placed),
+    plannedNames(plan),
+    profile.id === "one-shot" ? 2 : 3,
+  );
 }
 
 /** The structure stage: code builds the plan, the model words it; record what happened. */
@@ -614,7 +655,7 @@ async function runStaged(
     (d) => checkSituation(d, options, avoid, scaleProfile),
   );
   if (!situation) return stop("situation");
-  const stated = normalizeAssetHolders(situation.data);
+  const stated = withEarlyBargainer(normalizeAssetHolders(situation.data));
 
   const assetPlaces = placesNeeded(stated);
   // Structure before prose: places, links, clues and climax are fixed here.
@@ -639,13 +680,23 @@ async function runStaged(
     plan,
   });
   if (!castData) return stop("cast");
-  const contract = withCastHolders(stated, castData);
   const names = slotNames(castData);
+  const finalePlace = nameOf(names, skeleton.climax.at);
+  const contract = withFinaleReason(
+    withCastHolders(stated, castData),
+    skeleton,
+    finalePlace,
+  );
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
-  const clock = clockLine(skeleton, names);
+  const clock = clockLine(skeleton, names, asString(contract.midpointTurn));
   const facts = plan
-    ? storyFactsBlock(plan, names, namesBySlot(castData.npcs))
+    ? storyFactsBlock(
+        plan,
+        names,
+        namesBySlot(castData.npcs),
+        midpointFact(skeleton, names, scaleProfile.escalationBeats.target),
+      )
     : "";
 
   const established = establishedNames(situation.data, castData, options);
@@ -665,6 +716,17 @@ async function runStaged(
     ...scaleProfile,
     discoveries: { target: conclusions, min: conclusions, max: conclusions },
   };
+  const actPlaces = actPlaceNames(
+    skeleton,
+    names,
+    scaleProfile.escalationBeats.target,
+  );
+  const withStructure = (d: Json) =>
+    withActPlaces(
+      applyStructureToConsequences(d, skeleton, names),
+      actPlaces,
+      names,
+    );
   const consequences = await runStage(
     deps,
     run,
@@ -678,11 +740,14 @@ async function runStaged(
       scaleProfile,
       prepMode,
       consequencesStructureBlock(skeleton, names) +
+        routeAndClockBlock(routes, clock) +
         skippablePlacesLine(skeleton, names) +
+        actPlacesLine(actPlaces) +
+        finaleDecidersLine(contract, plan, finalePlace) +
         facts,
     ),
     (d) => {
-      const fixed = applyStructureToConsequences(d, skeleton, names);
+      const fixed = withStructure(d);
       const found = checkConsequences(
         fixed,
         established,
@@ -709,17 +774,17 @@ async function runStaged(
         soft: [
           ...found.soft,
           ...checkConsequenceSlots(d, skeleton, names),
-          ...skippedBeatProblems(d, skeleton, names),
+          ...skippedBeatProblems(fixed, skeleton, names),
+          ...stage3RouteClaimProblems(d, skeleton, names),
+          ...actPlaceProblems(fixed, actPlaces, names),
+          ...earlyDeliveryProblems(fixed, plan?.delivery, skeleton, names),
+          ...unseenDeciderProblems(contract, d, castData, finalePlace, plan),
         ],
       };
     },
   );
   if (!consequences) return stop("consequences");
-  const consequenceData = applyStructureToConsequences(
-    consequences.data,
-    skeleton,
-    names,
-  );
+  const consequenceData = withStructure(consequences.data);
 
   return finishStagedAdventure(
     deps,
@@ -729,7 +794,17 @@ async function runStaged(
       cast: castData,
       consequences: consequenceData,
     },
-    (parts) => {
+    (draft) => {
+      const parts = {
+        situation: withoutStatusLabels(draft.situation, contract),
+        cast: withoutStatusLabels(draft.cast, contract),
+        // Again here, because the final check may reword a scene's place away.
+        consequences: withActPlaces(
+          withoutStatusLabels(draft.consequences, contract),
+          actPlaces,
+          names,
+        ),
+      };
       const graph = buildScenarioGraphFromStages(
         parts.situation,
         parts.cast,
@@ -781,5 +856,12 @@ async function runStaged(
     `${prefix}${prompt.briefing}`,
     established,
     structureNote(facts, routes, clock),
+    routeClaimHint(
+      { situation: contract, consequences: consequenceData },
+      skeleton,
+      names,
+    ) +
+      actPlaceHint(consequenceData, actPlaces, names) +
+      unseenDeciderHint(contract, consequenceData, castData, finalePlace, plan),
   );
 }

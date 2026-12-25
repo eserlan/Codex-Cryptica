@@ -150,12 +150,16 @@ it("captures semantic options before the form changes and excludes absent struct
   ).toEqual([]);
 });
 
-it("projects curated fields, model visualCues, and demographicCues while scrubbing names and userText", () => {
+it("projects curated fields, model visualCues, and demographicCues while scrubbing names and non-safe userText", () => {
   const capture = captureGenerator(
     "dnd-npc",
     {
       ...forms,
-      dndNpc: { role: "Noble", race: "Human", campaignContext: "scarred" },
+      dndNpc: {
+        role: "Noble",
+        race: "Human",
+        campaignContext: "scarred burn-scar secret",
+      },
       curatedSelections: { dndNpc: { role: true, race: true } },
     } as never,
     "Fantasy",
@@ -165,16 +169,38 @@ it("projects curated fields, model visualCues, and demographicCues while scrubbi
     ...result,
     title: "Lady Vess",
     labels: ["noble"],
-    visualCues: ["female", "elderly", "silver-haired", "scarred", "Vess"],
+    visualCues: [
+      "female",
+      "elderly",
+      "silver-haired",
+      "scarred",
+      "burn-scar",
+      "secret",
+      "Vess",
+    ],
   } as unknown as GeneratorOutput)!;
 
   expect(batch.subjects[0]?.demographicCues).toEqual(["female", "aged"]);
-  expect(batch.subjects[0]?.cues).toEqual(["noble", "human", "silver-haired"]);
+  expect(batch.subjects[0]?.cues).toEqual([
+    "noble",
+    "human",
+    "silver-haired",
+    "scarred",
+    "burn-scar",
+    "secret",
+  ]);
   expect(batch.subjects[0]?.display?.subject.cues).toEqual(
-    expect.arrayContaining(["noble", "human", "silver-haired"]),
+    expect.arrayContaining([
+      "noble",
+      "human",
+      "silver-haired",
+      "scarred",
+      "burn-scar",
+      "secret",
+    ]),
   );
   const telemetry = batch.subjects.map(({ display: _d, ...rest }) => rest);
-  expect(JSON.stringify(telemetry)).not.toMatch(/vess|scarred/i);
+  expect(JSON.stringify(telemetry)).not.toMatch(/vess/i);
 });
 
 it("rejects custom Own option NPC fields and omits non-human ancestries on human-only themes", () => {
@@ -198,10 +224,10 @@ it("rejects custom Own option NPC fields and omits non-human ancestries on human
       visualCues: ["hooded", "whistleblower", "mara"],
     }),
   )!;
-  expect(batch.subjects[0]?.cues).toEqual(["hooded"]);
+  expect(batch.subjects[0]?.cues).toEqual(["hooded", "whistleblower"]);
   expect(batch.subjects[0]?.demographicCues).toEqual(["aged"]);
   const telemetry = batch.subjects.map(({ display: _d, ...rest }) => rest);
-  expect(JSON.stringify(telemetry)).not.toMatch(/whistleblower|elf|mara/i);
+  expect(JSON.stringify(telemetry)).not.toMatch(/elf|mara/i);
 });
 
 it("strips leaked character names in one-shot and business outputs", () => {
@@ -566,15 +592,19 @@ it("routes categorized NPC visualCueGroups cleanly so Nomad survives userText/pr
   const subject = batch.subjects[0]!;
   expect(subject.cues).toEqual(["nomad"]);
   expect(subject.demographicCues).toEqual(["male", "adult"]);
-  // "grease" was in campaignContext (userText) so it is scrubbed from featureCues
-  expect(subject.featureCues).toEqual(["oil-stained", "scarred"]);
+  // Clean lowercase "grease" from campaignContext survives in featureCues
+  expect(subject.featureCues).toEqual(["oil-stained", "scarred", "grease"]);
   expect(subject.settingCues).toEqual(["culvert", "alley"]);
   expect(subject.moodCues).toEqual(["tense"]);
   expect(subject.timeCues).toEqual(["night"]);
 
   const displaySubject = subject.display!.subject;
   expect(displaySubject.cues).toEqual(["nomad"]);
-  expect(displaySubject.featureCues).toEqual(["oil-stained", "scarred"]);
+  expect(displaySubject.featureCues).toEqual([
+    "oil-stained",
+    "scarred",
+    "grease",
+  ]);
   expect(displaySubject.settingCues).toEqual(["culvert", "alley"]);
 
   const projected = projectPersonVisualCues({
@@ -588,7 +618,7 @@ it("routes categorized NPC visualCueGroups cleanly so Nomad survives userText/pr
   });
   expect(projected.primaryCues).toEqual(["nomad"]);
   expect(projected.demographicCues).toEqual(["male", "adult"]);
-  expect(projected.featureCues).toEqual(["oil-stained", "scarred"]);
+  expect(projected.featureCues).toEqual(["oil-stained", "scarred", "grease"]);
   expect(projected.settingCues).toEqual(["culvert", "alley"]);
   expect(projected.moodCues).toEqual(["tense"]);
   expect(projected.timeCues).toEqual(["night"]);
@@ -703,9 +733,329 @@ it("round-trips categorized bbeg-generator visualCues through parseVillainRespon
   expect(subject.type).toBe("npc");
   expect(subject.cues).toEqual(["crime-lord"]);
   expect(subject.demographicCues).toEqual(["male", "aged"]);
-  expect(subject.featureCues).toEqual(["scarred", "velvet-coat"]);
+  expect(subject.featureCues).toEqual(["scarred", "velvet-coat", "silk"]);
   expect(subject.settingCues).toEqual(["harbour"]);
   expect(subject.moodCues).toEqual(["sinister"]);
   expect(subject.timeCues).toEqual(["fog"]);
-  expect(JSON.stringify(subject)).not.toMatch(/corvin|locke|silk|tunnels/i);
+  expect(JSON.stringify(subject)).not.toMatch(/corvin|locke|tunnels/i);
+});
+
+it("keeps generic place cues on business and one-shot sibling generators while scrubbing proper names", () => {
+  const bizCapture = captureGenerator(
+    "business",
+    { ...forms, business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const bizBatch = bizCapture({
+    title: "Saltmere Tavern",
+    summary: "A busy tavern on the square.",
+    content: "They met at Saltmere Tavern near Market Square.",
+    labels: [],
+    business: {
+      identity: { name: "Saltmere Tavern", type: "Tavern" },
+      leadership: { name: "Mira Vale", role: "innkeeper" },
+    },
+    visualCues: ["tavern", "market-square", "saltmere-tavern", "mira-vale"],
+  } as unknown as GeneratorOutput)!;
+  expect(bizBatch.subjects[0]).toMatchObject({
+    type: "location",
+    cues: ["tavern", "market-square"],
+  });
+  expect(bizBatch.subjects[1]).toMatchObject({
+    type: "npc",
+    cues: ["innkeeper", "tavern", "market-square"],
+  });
+  expect(JSON.stringify(bizBatch).toLowerCase()).not.toMatch(
+    /saltmere|mira|vale/,
+  );
+
+  const oneShotCapture = captureGenerator(
+    "one-shot-adventure-generator",
+    { ...forms, oneShot: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const oneShotBatch = oneShotCapture({
+    title: "The Tower Beneath the Moon",
+    summary: "Action around Orroth's Tower and Gooseberry Market.",
+    content: "Pella Wren guards the Tower and Market.",
+    labels: ["one-shot"],
+    coverLocation: "Orroth's Tower",
+    visualCueGroups: {
+      primary: ["floating-tower", "orroth-tower"],
+      setting: ["market-square", "gooseberry-market"],
+      mood: ["ominous"],
+      time: ["night"],
+    },
+    oneShot: {
+      scenes: [
+        { location: "Orroth's Tower" },
+        { location: "Gooseberry Market" },
+      ],
+      npcs: [{ name: "Pella Wren", role: "watch-captain" }],
+    },
+  } as unknown as GeneratorOutput)!;
+  expect(oneShotBatch.subjects[0]).toEqual({
+    type: "location",
+    cues: ["floating-tower"],
+    demographicCues: [],
+    settingCues: ["market-square"],
+    moodCues: ["ominous"],
+    timeCues: ["night"],
+  });
+  expect(oneShotBatch.subjects[1]).toMatchObject({
+    type: "npc",
+    cues: ["watch-captain"],
+    demographicCues: [],
+  });
+  expect(JSON.stringify(oneShotBatch).toLowerCase()).not.toMatch(
+    /orroth|gooseberry|pella|wren/,
+  );
+});
+
+it("preserves Captain Casse open cues and maps female-presenting without duplicating demographic cues in cues", () => {
+  const capture = captureGenerator(
+    "npc",
+    {
+      ...forms,
+      npc: {
+        theme: "Classic Fantasy",
+        role: "Random",
+        ancestry: "Random",
+        campaignContext: "secret oathbreaker",
+      },
+    } as never,
+    "Classic Fantasy",
+  )!;
+
+  const batch = capture({
+    title: "Captain Casse",
+    summary: "A warforged paladin of the silver watch.",
+    content:
+      "Captain Casse is a warforged paladin. Warforged knights are clockwork-driven and honor-bound, though she keeps a secret oathbreaker past.",
+    lore: "Forged in an ancient foundry.",
+    labels: ["paladin", "female-presenting"],
+    visualCueGroups: {
+      primary: [
+        "paladin",
+        "warforged",
+        "clockwork-driven",
+        "honor-bound",
+        "casse-crest",
+        "oathbreaker",
+      ],
+      demographics: ["female-presenting"],
+      features: ["shield-bearing"],
+      setting: [],
+      mood: [],
+      time: [],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  const subject = batch.subjects[0]!;
+  expect(subject.demographicCues).toEqual(["female"]);
+  expect(subject.cues).toEqual([
+    "paladin",
+    "warforged",
+    "clockwork-driven",
+    "honor-bound",
+    "oathbreaker",
+  ]);
+  expect(subject.cues).not.toContain("female");
+  expect(subject.cues).not.toContain("female-presenting");
+  expect(subject.featureCues).toEqual(["shield-bearing"]);
+
+  const { display: _d, ...telemetry } = subject;
+  expect(JSON.stringify(telemetry).toLowerCase()).not.toMatch(/casse|secret/);
+});
+
+it("preserves multi-word structured roles and venue types on business and one-shot NPCs while scrubbing names", () => {
+  const bizCapture = captureGenerator(
+    "business",
+    { ...forms, business: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const bizBatch = bizCapture({
+    title: "Gilded Gear",
+    summary: "A floating tavern run by a clockwork paladin.",
+    content: "Mira Vale runs the taproom.",
+    labels: [],
+    business: {
+      identity: { name: "Gilded Gear", type: "Floating Tavern" },
+      leadership: { name: "Mira Vale", role: "clockwork paladin" },
+    },
+    visualCues: ["female-presenting", "honor-bound", "mira-vale"],
+  } as unknown as GeneratorOutput)!;
+
+  expect(bizBatch.subjects[0]).toMatchObject({
+    type: "location",
+    cues: ["floating-tavern", "honor-bound"],
+  });
+  expect(bizBatch.subjects[1]).toMatchObject({
+    type: "npc",
+    cues: ["clockwork-paladin", "honor-bound"],
+    demographicCues: ["female"],
+  });
+  expect(JSON.stringify(bizBatch).toLowerCase()).not.toMatch(
+    /gilded|gear|mira|vale/,
+  );
+
+  const oneShotCapture = captureGenerator(
+    "one-shot-adventure-generator",
+    { ...forms, oneShot: { genre: "Fantasy" } } as never,
+    "Fantasy",
+  )!;
+  const oneShotBatch = oneShotCapture({
+    title: "Spire of Echoes",
+    summary: "An infiltration above Orroth's Tower.",
+    content: "Pella Wren guards the gate.",
+    labels: ["one-shot"],
+    coverLocation: "Orroth's Tower",
+    visualCueGroups: {
+      primary: ["floating-tower"],
+    },
+    oneShot: {
+      scenes: [{ location: "Orroth's Tower" }],
+      npcs: [
+        { name: "Pella Wren", role: "clockwork paladin" },
+        { name: "Dorian Pike", role: "Dorian Pike" },
+      ],
+    },
+  } as unknown as GeneratorOutput)!;
+
+  expect(oneShotBatch.subjects[1]).toMatchObject({
+    type: "npc",
+    cues: ["clockwork-paladin"],
+    demographicCues: [],
+  });
+  expect(oneShotBatch.subjects[2]).toMatchObject({
+    type: "npc",
+    cues: [],
+    demographicCues: [],
+  });
+});
+
+it("passes guarded custom ancestry warforged and SAFE_GENERIC_CUE_TOKENS paladin into captureGenerator while keeping free-form notes and capturePublicNpcIdentity strict", () => {
+  const customForms = {
+    ...forms,
+    npc: {
+      theme: "Classic Fantasy",
+      role: "Random",
+      ancestry: "warforged",
+      campaignContext: "A paladin inspired by My secret NPC Bob Vance",
+    },
+    curatedSelections: { npc: { ancestry: false, role: false } },
+  } as never;
+
+  const output = {
+    title: "Captain Casse",
+    summary: "A warforged paladin.",
+    content: "Captain Casse is a warforged paladin sworn to the silver watch.",
+    lore: "Forged in an ancient foundry.",
+    labels: ["paladin", "female-presenting"],
+    npcIdentity: { specificRole: "warforged" },
+    visualCueGroups: {
+      primary: [
+        "paladin",
+        "warforged",
+        "bob",
+        "vance",
+        "bob-vance",
+        "secret",
+        "secret-npc",
+        "my",
+        "inspired",
+        "casse",
+      ],
+      demographics: ["female-presenting"],
+      features: ["shield-bearing"],
+      setting: [],
+      mood: [],
+      time: [],
+    },
+  } as unknown as GeneratorOutput;
+
+  const batch = captureGenerator("npc", customForms, "Classic Fantasy")!(
+    output,
+  )!;
+  const subject = batch.subjects[0]!;
+  expect(subject.cues).toEqual(["paladin", "warforged", "secret", "inspired"]);
+  expect(subject.demographicCues).toEqual(["female"]);
+  expect(subject.featureCues).toEqual(["shield-bearing"]);
+
+  const { display: _d, ...telemetry } = subject;
+  const serialized = JSON.stringify(telemetry).toLowerCase();
+  for (const forbidden of ["bob", "vance", "casse", '"my"', "secret-npc"]) {
+    expect(serialized).not.toContain(forbidden);
+  }
+  expect(subject.cues).not.toContain("npc");
+  expect(subject.cues).not.toContain("my");
+
+  const identityProjection = capturePublicNpcIdentity(
+    "npc",
+    customForms,
+    "Classic Fantasy",
+  )!(output as never)!;
+  expect(identityProjection.extracted[0]?.roleCandidates).toEqual([]);
+  expect(JSON.stringify(identityProjection).toLowerCase()).not.toContain(
+    "warforged",
+  );
+});
+
+it("captures Bram Kramp bounty-hunter and tiefling-ranger cues while scrubbing proper names and keeping capturePublicNpcIdentity strict", () => {
+  const bramForms = {
+    ...forms,
+    npc: {
+      theme: "Classic Fantasy",
+      role: "Random",
+      ancestry: "Random",
+      campaignContext:
+        'Bram "The Switch" Kramp (The Solstice Bounty Hunter)\nA towering, horned tiefling ranger who wears heavy rusted chains and carries a massive wicker pack. He only takes contracts on the truly wicked—corrupt tax collectors, cruel landlords, and oathbreakers—and prefers to stuff his targets alive into his enchanted sack rather than kill them.',
+    },
+  } as never;
+
+  const bramOutput = {
+    title: 'Bram "The Switch" Kramp',
+    summary: "A towering horned tiefling ranger and bounty hunter.",
+    content:
+      'Bram "The Switch" Kramp is a bounty hunter who tracks oathbreakers as a tiefling ranger.',
+    lore: "Wears rusted chains and a wicker pack.",
+    labels: ["bounty-hunter", "male"],
+    npcIdentity: { specificRole: "bounty hunter" },
+    visualCueGroups: {
+      primary: [
+        "bounty-hunter",
+        "tiefling-ranger",
+        "bram",
+        "kramp",
+        "bram-kramp",
+        "switch",
+        "solstice",
+      ],
+      demographics: ["male"],
+      features: ["rusted-chains", "wicker-pack"],
+      setting: [],
+      mood: [],
+      time: [],
+    },
+  } as unknown as GeneratorOutput;
+
+  const batch = captureGenerator("npc", bramForms, "Classic Fantasy")!(
+    bramOutput,
+  )!;
+  const subject = batch.subjects[0]!;
+  expect(subject.cues).toEqual(["bounty-hunter", "tiefling-ranger"]);
+  expect(subject.demographicCues).toEqual(["male"]);
+  expect(subject.featureCues).toEqual(["rusted-chains", "wicker-pack"]);
+
+  const { display: _d, ...telemetry } = subject;
+  expect(JSON.stringify(telemetry).toLowerCase()).not.toMatch(
+    /bram|kramp|switch|solstice/,
+  );
+
+  const identityProjection = capturePublicNpcIdentity(
+    "npc",
+    bramForms,
+    "Classic Fantasy",
+  )!(bramOutput as never)!;
+  expect(identityProjection.extracted[0]?.roleCandidates).toEqual([]);
 });

@@ -1341,17 +1341,20 @@ describe("seeded tie-breaking (#5989)", () => {
 
   it("ties plain NPC queries across portraits with extra non-identity props/flavor cues and rotates by seed", () => {
     const plain = tiedNpc("npc-half-elf-rogue-plain");
-    const cutlass = tiedNpc("npc-half-elf-rogue-cutlass", [
-      "cutlass",
-      "weathered",
-    ]);
-    const lockpicks = tiedNpc("npc-half-elf-rogue-lockpicks", [
-      "lockpicks",
-      "sea-worn",
-      "cord-knot",
-      "deckcoat",
-      "salt-stained",
-    ]);
+    const cutlass = {
+      ...tiedNpc("npc-half-elf-rogue-cutlass"),
+      featureCues: ["cutlass", "weathered"],
+    };
+    const lockpicks = {
+      ...tiedNpc("npc-half-elf-rogue-lockpicks"),
+      featureCues: [
+        "lockpicks",
+        "sea-worn",
+        "cord-knot",
+        "deckcoat",
+        "salt-stained",
+      ],
+    };
     const propPool = [plain, cutlass, lockpicks];
     const seeds = [
       "Tavi Orsani",
@@ -1384,18 +1387,18 @@ describe("seeded tie-breaking (#5989)", () => {
 
   it("deterministically prefers the portrait carrying a requested prop cue", () => {
     const plain = tiedNpc("npc-half-elf-rogue-plain");
-    const cutlass = tiedNpc("npc-half-elf-rogue-cutlass", [
-      "cutlass",
-      "weathered",
-    ]);
-    const lockpicks = tiedNpc("npc-half-elf-rogue-lockpicks", [
-      "lockpicks",
-      "sea-worn",
-    ]);
+    const cutlass = {
+      ...tiedNpc("npc-half-elf-rogue-cutlass"),
+      featureCues: ["cutlass", "weathered"],
+    };
+    const lockpicks = {
+      ...tiedNpc("npc-half-elf-rogue-lockpicks"),
+      featureCues: ["lockpicks", "sea-worn"],
+    };
     const propPool = [plain, cutlass, lockpicks];
     const cutlassQuery = {
       ...baseQuery,
-      primaryCues: ["half-elf", "rogue", "cutlass"],
+      featureCues: ["cutlass"],
     };
 
     for (const seed of ["", "Tavi Orsani", "Lyra Vance", "Orin Ash"]) {
@@ -1554,5 +1557,85 @@ describe("relational monster matching and preferred vs required evidence (#6002)
     });
     expect(partial?.evidence.missingPreferred).toContain("weathered");
     expect(partial?.evidence.coverage).toBe("partial");
+  });
+});
+
+describe("open NPC identity cue scoring & partial coverage", () => {
+  it("matches Captain Casse open cues against npc-fantasy-guard-02 as partial with missingPrimary", () => {
+    const match = matchArtworkWithEvidence(seedArtwork, {
+      type: "npc",
+      genre: "fantasy",
+      primaryCues: ["paladin", "warforged", "clockwork-driven", "honor-bound"],
+      demographicCues: ["female"],
+    });
+    expect(match?.asset.id).toBe("npc-fantasy-guard-02");
+    expect(match?.evidence.coverage).toBe("partial");
+    expect(match?.evidence.matchedPrimary).toEqual(["paladin"]);
+    expect(match?.evidence.missingPrimary).toEqual([
+      "clockwork-driven",
+      "honor-bound",
+      "warforged",
+    ]);
+
+    const twoCueMatch = matchArtworkWithEvidence(seedArtwork, {
+      type: "npc",
+      genre: "fantasy",
+      primaryCues: ["warforged", "paladin"],
+    });
+    expect(twoCueMatch?.asset.id).toBe("npc-fantasy-guard-02");
+    expect(twoCueMatch?.evidence.coverage).toBe("partial");
+    expect(twoCueMatch?.evidence.missingPrimary).toEqual(["warforged"]);
+  });
+
+  it("penalises unmatched open identity cues on catalogue assets and avoids false complete coverage on bare role queries", () => {
+    const plainPaladin = asset("npc-plain-paladin", {
+      type: "npc",
+      primaryCues: ["paladin"],
+      moodCues: [],
+    });
+    const warforgedPaladin = asset("npc-warforged-paladin", {
+      type: "npc",
+      primaryCues: ["warforged", "paladin"],
+      moodCues: [],
+    });
+
+    const bareMatchAgainstWarforged = matchArtworkWithEvidence(
+      [warforgedPaladin],
+      {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["paladin"],
+      },
+    );
+    expect(bareMatchAgainstWarforged?.evidence.coverage).toBe("partial");
+    expect(bareMatchAgainstWarforged?.evidence.additionalPrimary).toEqual([
+      "warforged",
+    ]);
+
+    const barePlainScore = matchArtworkWithEvidence([plainPaladin], {
+      type: "npc",
+      genre: "fantasy",
+      primaryCues: ["paladin"],
+    })!.evidence.score;
+    expect(bareMatchAgainstWarforged!.evidence.score).toBe(barePlainScore - 1);
+
+    expect(
+      matchArtwork([warforgedPaladin, plainPaladin], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["paladin"],
+      })?.id,
+    ).toBe("npc-plain-paladin");
+
+    expect(
+      matchArtworkWithEvidence([warforgedPaladin, plainPaladin], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["warforged", "paladin"],
+      }),
+    ).toMatchObject({
+      asset: { id: "npc-warforged-paladin" },
+      evidence: { coverage: "complete", missingPrimary: [] },
+    });
   });
 });

@@ -40,12 +40,23 @@ export function skeletonAdjacency(
 }
 
 /**
- * The links as the party travels them: a place with no way on to the climax,
- * such as a side trip or a chain of them, can always be left the way they
- * came. So can the climax when nothing leads out of it, since the goal may be
- * to carry something from there. Each link keeps its position in `s.links`.
+ * Whether travel times mean anything. Costs are scaled to a deadline that runs
+ * on as time passes. When events move the count, or the story has no deadline,
+ * they are the plan's placeholders: 54 hours across one district, or 8 days
+ * between two sites in one city (#6345).
  */
-export function travelLinks(s: Skeleton): SkeletonLink[] {
+export const hasTravelTimes = (s: Skeleton): boolean =>
+  s.clock.moves === "time";
+
+/**
+ * The links in the direction the story moves, for act order and for fitting
+ * the deadline: a party that only goes forward must have time to call at every
+ * place. A place with no way on to the climax, such as a side trip or a chain
+ * of them, is left the way they came. So is the climax when nothing leads out
+ * of it, since the goal may be to carry something from there. For where the
+ * party can walk, use {@link travelLinks}.
+ */
+export function storyLinks(s: Skeleton): SkeletonLink[] {
   const { at } = s.climax;
   const adj = skeletonAdjacency(s);
   const hasWayOn = (id: string) =>
@@ -53,6 +64,17 @@ export function travelLinks(s: Skeleton): SkeletonLink[] {
   return s.links.map((l) =>
     l.twoWay || hasWayOn(l.to) ? l : { ...l, twoWay: true },
   );
+}
+
+/**
+ * The links as the party travels them: a road taken one way can be walked back
+ * (#6331). A plan's one-way links say which way the story moves and tell the
+ * shapes apart; they are not drops or closed doors, and the prose never
+ * explained why the party could not return. Each link keeps its position in
+ * `s.links`.
+ */
+export function travelLinks(s: Skeleton): SkeletonLink[] {
+  return s.links.map((l) => (l.twoWay ? l : { ...l, twoWay: true }));
 }
 
 /** Everything reachable from `start`. A `stop` place is reached but not left. */
@@ -143,6 +165,25 @@ export function cheapestLink(
     )
     .sort((a, b) => (a.cost ?? Infinity) - (b.cost ?? Infinity))[0];
 }
+
+/**
+ * The open road beside a locked one, between the same two places: another way
+ * in, slower but not locked (#6355).
+ */
+export const wayPastLock = (
+  s: Skeleton,
+  lock: SkeletonLink,
+): SkeletonLink | undefined =>
+  lock.gatedBy
+    ? s.links.find(
+        (l) => !l.gatedBy && l.from === lock.from && l.to === lock.to,
+      )
+    : undefined;
+
+/** Whether the road is the open one beside a locked road. */
+export const isWayPastLock = (s: Skeleton, link: SkeletonLink): boolean =>
+  !link.gatedBy &&
+  s.links.some((l) => l.gatedBy && l.from === link.from && l.to === link.to);
 
 /** Places with the fewest-hops distance from the entry, travelling as the party can. */
 export function hopsFromEntry(s: Skeleton): Map<string, number> {
@@ -298,5 +339,177 @@ export function climaxApproaches(s: Skeleton): {
   return {
     ids: [...seen],
     ...(fastest && seen.has(fastest) ? { fastest } : {}),
+  };
+}
+
+export type RouteClaimIssue =
+  | "missing-route"
+  | "unreachable-goal"
+  | "over-clock"
+  | "slower-than-unopposed";
+
+export interface RouteClaimOptions {
+  /** Require a single direct link from `fromId` to `toId` (e.g. a revealed shortcut). */
+  direct?: boolean;
+  /** Flag when an already open unopposed route from `fromId` to the climax is strictly faster. */
+  worthTaking?: boolean;
+}
+
+export interface RouteClaimCheck {
+  ok: boolean;
+  issues: RouteClaimIssue[];
+  thereCost?: number;
+  claimCost?: number;
+  onwardCost?: number;
+  totalCost?: number;
+  unopposedCost?: number;
+}
+
+const isDirectLink = (l: SkeletonLink, fromId: string, toId: string): boolean =>
+  (l.from === fromId && l.to === toId) ||
+  (Boolean(l.twoWay) && l.from === toId && l.to === fromId);
+
+const nonClimaxFilter =
+  (fromId: string, climax: string) =>
+  (l: SkeletonLink): boolean =>
+    fromId === climax
+      ? l.from !== climax
+      : l.from !== climax && l.to !== climax;
+
+const claimFilterFor = (fromId: string, toId: string, climax: string) =>
+  toId === climax ? () => true : nonClimaxFilter(fromId, climax);
+
+function routeClaimIssues(
+  walked: Skeleton,
+  entry: SkeletonNode | undefined,
+  fromId: string,
+  toId: string,
+  direct: boolean,
+): RouteClaimIssue[] {
+  const climax = walked.climax.at;
+  const issues: RouteClaimIssue[] = [];
+  const hasClaim = direct
+    ? walked.links.some((l) => isDirectLink(l, fromId, toId))
+    : reachableFrom(
+        skeletonAdjacency(walked, claimFilterFor(fromId, toId, climax)),
+        fromId,
+      ).has(toId);
+  if (!hasClaim) issues.push("missing-route");
+
+  const canReachFrom =
+    Boolean(entry) &&
+    reachableFrom(
+      skeletonAdjacency(walked, nonClimaxFilter(fromId, climax)),
+      entry!.id,
+    ).has(fromId);
+  const canReachClimax = reachableFrom(skeletonAdjacency(walked), toId).has(
+    climax,
+  );
+  if (!canReachFrom || !canReachClimax) issues.push("unreachable-goal");
+  return issues;
+}
+
+function resolveClaimPath(
+  walked: Skeleton,
+  fromId: string,
+  toId: string,
+  direct: boolean,
+): QuickestPath | undefined {
+  if (!direct) {
+    return quickestPath(
+      walked,
+      fromId,
+      toId,
+      claimFilterFor(fromId, toId, walked.climax.at),
+    );
+  }
+  const best = walked.links
+    .filter((l) => isDirectLink(l, fromId, toId))
+    .sort((a, b) => a.cost! - b.cost!)[0];
+  return best ? { cost: best.cost!, links: [best] } : undefined;
+}
+
+function findUnopposedBypassCost(
+  walked: Skeleton,
+  fromId: string,
+  toId: string,
+  claimedLinks: ReadonlySet<SkeletonLink>,
+): number | undefined {
+  const climax = walked.climax.at;
+  return quickestPath(
+    walked,
+    fromId,
+    climax,
+    (l) =>
+      !l.gatedBy &&
+      !claimedLinks.has(l) &&
+      (toId === climax || (l.from !== toId && l.to !== toId)),
+  )?.cost;
+}
+
+/**
+ * Evaluate whether a prose claim of a route from `fromId` to `toId` is valid
+ * on the skeleton's travelled graph, fits inside the clock, and is not slower
+ * than an already open unopposed way to the climax (#6301).
+ */
+export function evaluateRouteClaim(
+  s: Skeleton,
+  fromId: string,
+  toId: string,
+  options: RouteClaimOptions = {},
+): RouteClaimCheck {
+  const locIds = new Set(locationNodes(s).map((n) => n.id));
+  if (!locIds.has(fromId) || !locIds.has(toId) || fromId === toId) {
+    return { ok: false, issues: ["missing-route"] };
+  }
+
+  const walked: Skeleton = { ...s, links: travelLinks(s) };
+  const entry = entryNode(s);
+  const direct = Boolean(options.direct);
+  const issues = routeClaimIssues(walked, entry, fromId, toId, direct);
+  if (!entry || !walked.links.every(hasValidCost) || !hasTravelTimes(s)) {
+    return { ok: issues.length === 0, issues };
+  }
+
+  const climax = s.climax.at;
+  const therePath = quickestPath(
+    walked,
+    entry.id,
+    fromId,
+    nonClimaxFilter(fromId, climax),
+  );
+  const claimPath = resolveClaimPath(walked, fromId, toId, direct);
+  const onwardPath = quickestPath(walked, toId, climax);
+  if (!therePath || !claimPath || !onwardPath) {
+    return { ok: issues.length === 0, issues };
+  }
+
+  const totalCost = therePath.cost + claimPath.cost + onwardPath.cost;
+  if (s.clock.length > 0 && totalCost >= s.clock.length) {
+    issues.push("over-clock");
+  }
+
+  let unopposedCost: number | undefined;
+  if (options.worthTaking) {
+    const bypass = findUnopposedBypassCost(
+      walked,
+      fromId,
+      toId,
+      new Set(claimPath.links),
+    );
+    if (bypass !== undefined && bypass < claimPath.cost + onwardPath.cost) {
+      issues.push("slower-than-unopposed");
+      unopposedCost = bypass;
+    }
+  }
+
+  return {
+    ok: issues.length === 0,
+    issues,
+    thereCost: therePath.cost,
+    claimCost: claimPath.cost,
+    onwardCost: onwardPath.cost,
+    totalCost,
+    ...(unopposedCost !== undefined ? { unopposedCost } : {}),
   };
 }

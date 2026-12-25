@@ -3,6 +3,7 @@ import { GeneratorEngineBase } from "./generator-engine-base";
 import { GeneratorEngineCore } from "./generator-engine-core";
 import { GeneratorEngineWorldbuilding } from "./generator-engine-worldbuilding";
 import { GeneratorEngineSpecialized } from "./generator-engine-specialized";
+import { generationAngleHistoryStore } from "./generation-input-history";
 import { buildDungeonPrompt } from "generator-engine";
 
 type RunModel = {
@@ -897,6 +898,34 @@ describe("generator engine modules", () => {
       // cast fails twice, then the one-pass fallback runs.
       expect(runModel.mock.calls.length).toBeGreaterThanOrEqual(6);
       expect(output.title).toBe("The Missing Courier");
+    });
+
+    it("uses a new story idea each time, and only remembers one that became an adventure", async () => {
+      const record = vi.spyOn(generationAngleHistoryStore, "record");
+      const engine = new GeneratorEngineSpecialized(clientManager as never);
+      const runModel = spyOnRunModel(engine).mockImplementation(
+        async (_instruction, message) => JSON.stringify(stageReply(message)),
+      );
+      const options = { useAI: true, scale: "One-Shot (Single Session)" };
+      for (let i = 0; i < 3; i++) await engine.generateAdventure(options);
+      const keys = record.mock.calls.map(([, key]) => key);
+      expect(keys).toHaveLength(3);
+      expect(keys.every(Boolean)).toBe(true);
+      expect(new Set(keys).size).toBe(3);
+      expect(
+        generationAngleHistoryStore.recent("adventure").slice(0, 3),
+      ).toEqual([...keys].reverse());
+
+      const controller = new AbortController();
+      runModel.mockImplementation(async () => {
+        controller.abort();
+        return "{}";
+      });
+      await expect(
+        engine.generateAdventure({ ...options, signal: controller.signal }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(record).toHaveBeenCalledTimes(3);
+      record.mockRestore();
     });
 
     it("stops without output when aborted", async () => {

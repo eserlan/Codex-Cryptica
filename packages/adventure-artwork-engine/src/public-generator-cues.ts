@@ -11,39 +11,25 @@ import {
   compareMonsterCuePriority,
   normalizeMonsterCue,
 } from "./monster-anatomy";
+import { SAFE_GENERIC_CUE_TOKENS, TITLE_STOPWORDS } from "./static-lexicon";
+import {
+  buildNameBlocklist,
+  buildUserTextBlocklist,
+  collectLineNameTokens,
+  extractWordTokens,
+  isBlockedByNameList,
+  isBlockedCue,
+  lowercaseWordTokens,
+  type NameBlocklist,
+} from "./user-text-scrub";
 
-const WORD = /[A-Za-z][A-Za-z'-]*/g;
-const OPENERS = /^[*_"'([]+$/;
-const LINE_TOKEN = /([A-Za-z][A-Za-z'-]*)|([.!?:]+\s*)|\S/g;
 const ROLE_CANDIDATE_SHAPE = /^[a-z](?:[a-z]|['-](?=[a-z])){2,23}$/;
 const ROLE_STOPLIST = new Set(["the", "and", "with", "none", "unknown"]);
-
-function extractWordTokens(text: unknown): string[] {
-  if (typeof text !== "string") return [];
-  const out: string[] = [];
-  for (const match of text.matchAll(WORD)) {
-    const token = match[0].toLowerCase().replace(/^['-]+|['-]+$/g, "");
-    if (!token) continue;
-    out.push(token);
-    for (const part of token.split(/['-]/)) if (part) out.push(part);
-  }
-  return out;
-}
-
-function collectLineNameTokens(line: string, found: Set<string>): void {
-  const body = line.replace(/^[\s#*>\-+]+/, "");
-  let atStart = true;
-  for (const [raw, word, stop] of body.matchAll(LINE_TOKEN)) {
-    if (stop) atStart = true;
-    else if (!word) atStart &&= OPENERS.test(raw);
-    else {
-      if (!atStart && /^[A-Z]/.test(word)) {
-        for (const token of extractWordTokens(word)) found.add(token);
-      }
-      atStart = false;
-    }
-  }
-}
+const EMPTY_TOKEN_SET: ReadonlySet<string> = new Set();
+const EMPTY_NAME_BLOCKLIST: NameBlocklist = {
+  phrases: EMPTY_TOKEN_SET,
+  tokens: EMPTY_TOKEN_SET,
+};
 
 /**
  * Lowercased tokens that appear capitalised somewhere other than the start of a
@@ -54,13 +40,6 @@ export function capitalisedNameTokens(text: unknown): string[] {
   const found = new Set<string>();
   for (const line of text.split(/\r?\n/)) collectLineNameTokens(line, found);
   return [...found];
-}
-
-function isBlockedCue(cue: string, blocked: ReadonlySet<string>): boolean {
-  return (
-    blocked.has(cue) ||
-    cue.split(/['-]/).some((part) => part.length > 0 && blocked.has(part))
-  );
 }
 
 export interface RoleCandidateInput {
@@ -136,6 +115,36 @@ export function extractRoleCandidateEntries(
   return entries;
 }
 
+function isSafeCustomConcept(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 2 || trimmed.length > 32) return false;
+  if (!/^[A-Za-z]+(?:[\s-][A-Za-z]+)?$/.test(trimmed)) return false;
+  const words = trimmed.split(/[\s-]+/);
+  return !(words.length === 2 && words.every((w) => /^[A-Z]/.test(w)));
+}
+
+function partitionCustomConcepts(values: readonly unknown[] | undefined): {
+  safeTokens: ReadonlySet<string>;
+  unsafeValues: readonly unknown[];
+} {
+  const safeTokens = new Set<string>();
+  const unsafeValues: unknown[] = [];
+  for (const raw of values ?? []) {
+    if (typeof raw !== "string" || !isSafeCustomConcept(raw)) {
+      unsafeValues.push(raw);
+      continue;
+    }
+    const compound = raw.trim().toLowerCase().replace(/\s+/g, "-");
+    safeTokens.add(compound);
+    const collapsed = compound.replace(/-/g, "");
+    if (collapsed.length >= 2) safeTokens.add(collapsed);
+    for (const token of extractWordTokens(raw)) {
+      safeTokens.add(token);
+    }
+  }
+  return { safeTokens, unsafeValues };
+}
+
 export interface PublicGeneratorCueInput {
   /** Subject type controls monster relational anatomy handling vs NPC/location defaults. */
   readonly type?: "npc" | "monster" | "location";
@@ -145,6 +154,8 @@ export interface PublicGeneratorCueInput {
   readonly visualCues?: readonly unknown[];
   /** User-typed form inputs / custom text to scrub. */
   readonly userText?: readonly unknown[];
+  /** Short custom visual taxonomy inputs (exempt from userBlocked only when safe). */
+  readonly customConceptText?: readonly unknown[];
   /** Generated title (tokens scrubbed from untrusted visualCues). */
   readonly title?: unknown;
   /** Explicit blocked names (e.g. NPC/staff names) to scrub from untrusted visualCues. */
@@ -176,38 +187,43 @@ function resolveGeneratorCue(
 
 function isBlockedVisualCue(
   cue: string,
-  blocked: ReadonlySet<string>,
-  proseNameTokens?: ReadonlySet<string>,
+  nameBlocklist: NameBlocklist,
+  userBlocklist: NameBlocklist,
+  proseBlocked?: ReadonlySet<string>,
 ): boolean {
-  if (isBlockedCue(cue, blocked)) return true;
-  if (!proseNameTokens || isKnownArtworkCue(cue)) return false;
-  return isBlockedCue(cue, proseNameTokens);
+  if (isBlockedByNameList(cue, nameBlocklist)) return true;
+  if (isBlockedByNameList(cue, userBlocklist)) return true;
+  if (!proseBlocked || isKnownArtworkCue(cue)) return false;
+  return isBlockedCue(cue, proseBlocked);
 }
 
 function normalizeGeneratorField(
   raw: unknown,
-  blocked: ReadonlySet<string>,
+  nameBlocklist: NameBlocklist,
+  userBlocklist: NameBlocklist,
   allowSpaceToKebab = false,
   isMonster = false,
-  proseNameTokens?: ReadonlySet<string>,
+  proseBlocked?: ReadonlySet<string>,
 ): string[] {
   if (typeof raw !== "string" || raw.length > 64 || /\d/.test(raw)) return [];
   if (isMonster) {
     return normalizeMonsterCue(raw).filter(
-      (cue) => !isBlockedVisualCue(cue, blocked, proseNameTokens),
+      (cue) =>
+        !isBlockedVisualCue(cue, nameBlocklist, userBlocklist, proseBlocked),
     );
   }
   const creature = normalizeCreatureCue(raw);
   if (creature.length > 0) {
     return creature.filter(
-      (cue) => !isBlockedVisualCue(cue, blocked, proseNameTokens),
+      (cue) =>
+        !isBlockedVisualCue(cue, nameBlocklist, userBlocklist, proseBlocked),
     );
   }
   const cue = resolveGeneratorCue(raw, allowSpaceToKebab);
   if (
     !cue ||
     /\d/.test(cue) ||
-    isBlockedVisualCue(cue, blocked, proseNameTokens)
+    isBlockedVisualCue(cue, nameBlocklist, userBlocklist, proseBlocked)
   ) {
     return [];
   }
@@ -235,45 +251,68 @@ export function suppressCoveredComponentCues(
 /**
  * Privacy & hygiene filter for public generator cues (#5977).
  * Curated preset fields are only blocked by `title` and `blockedNames` (never
- * `userText` or `capitalisedNameTokens`). Model-reported `visualCues` also
- * scrub `userText` and unmapped capitalised prose names while preserving known
- * artwork cues (`isKnownArtworkCue`).
+ * `userText`, `customConceptText`, or `capitalisedNameTokens`). Model-reported
+ * `visualCues` undergo targeted PII and proper-name scrubbing on `userText`
+ * (emails, URLs/domains, `@handles`, digit chunks, capitalised proper-name
+ * tokens/phrases, and malformed `customConceptText` entries), alongside `title`,
+ * `blockedNames`, and unmapped capitalised names in `generatedText`.
  */
 export function sanitizePublicGeneratorCues(
   input: PublicGeneratorCueInput,
 ): string[] {
   const limit = input.limit ?? 16;
   const isMonster = input.type === "monster";
-  const curatedBlocked = new Set([
-    ...extractWordTokens(input.title),
-    ...(input.blockedNames ?? []).flatMap(extractWordTokens),
+  const userText = input.userText ?? [];
+  const generatedText = input.generatedText ?? [];
+  const nameBlocklist = buildNameBlocklist(
+    [input.title, ...(input.blockedNames ?? [])],
+    SAFE_GENERIC_CUE_TOKENS,
+  );
+  const { safeTokens: safeConceptTokens, unsafeValues: unsafeCustomConcepts } =
+    partitionCustomConcepts(input.customConceptText);
+  const lowercaseProse = new Set(generatedText.flatMap(lowercaseWordTokens));
+  const lowercaseEvidence = new Set([
+    ...lowercaseProse,
+    ...userText.flatMap(lowercaseWordTokens),
   ]);
-  const visualBlocked = new Set([
-    ...curatedBlocked,
-    ...(input.userText ?? []).flatMap(extractWordTokens),
-  ]);
-  const proseNameTokens = new Set(
-    (input.generatedText ?? []).flatMap(capitalisedNameTokens),
+  const userBlocklist = buildUserTextBlocklist({
+    userText,
+    unsafeCustomConcepts,
+    safeConceptTokens,
+    lowercaseEvidence,
+    exemptTokens: SAFE_GENERIC_CUE_TOKENS,
+  });
+  const proseBlocked = new Set(
+    generatedText
+      .flatMap(capitalisedNameTokens)
+      .filter(
+        (token) =>
+          token.length >= 2 &&
+          !TITLE_STOPWORDS.has(token) &&
+          !SAFE_GENERIC_CUE_TOKENS.has(token) &&
+          !lowercaseProse.has(token),
+      ),
   );
 
   const curatedCues = new Set<string>();
   const cues = new Set<string>();
   const addFrom = (
     values: readonly unknown[] | undefined,
-    blocked: ReadonlySet<string>,
+    blockedUser: NameBlocklist,
     allowSpaceToKebab: boolean,
     enforceLimit: boolean,
     targetCurated: boolean,
-    nameTokens?: ReadonlySet<string>,
+    blockedProse?: ReadonlySet<string>,
   ) => {
     for (const raw of values ?? []) {
       if (enforceLimit && cues.size >= limit) return;
       for (const cue of normalizeGeneratorField(
         raw,
-        blocked,
+        nameBlocklist,
+        blockedUser,
         allowSpaceToKebab,
         isMonster,
-        nameTokens,
+        blockedProse,
       )) {
         cues.add(cue);
         if (targetCurated) curatedCues.add(cue);
@@ -282,14 +321,14 @@ export function sanitizePublicGeneratorCues(
     }
   };
 
-  addFrom(input.curatedFields, curatedBlocked, true, !isMonster, true);
+  addFrom(input.curatedFields, EMPTY_NAME_BLOCKLIST, true, !isMonster, true);
   addFrom(
     input.visualCues,
-    visualBlocked,
+    userBlocklist,
     Boolean(isMonster || input.allowSpaceToKebab),
     false,
     false,
-    proseNameTokens,
+    proseBlocked,
   );
   if (!isMonster) {
     return suppressCoveredComponentCues([...cues], curatedCues).slice(0, limit);

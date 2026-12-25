@@ -2,20 +2,6 @@ import type { AdventureGenreTables } from "../genre-types";
 
 export const fantasyAdventureTables: AdventureGenreTables = {
   hint: "A world of old magic, wild country and small communities, where magic is real but always has a price.",
-  angles: [
-    "a dragon has asked the nearest town for asylum, and will not say what it is running from",
-    "the harvest festival has begun repeating the same day, and only the visitors notice",
-    "two neighbouring villages both wake with the same person's grave in their churchyard, and that person is still alive",
-    "a giant has lain down to die across the only mountain road, and three peoples want different funerals",
-    "the river has stopped obeying the bargain that kept it in its bed, because someone kept the bargain too well",
-    "an apprentice's first working spell has given every animal in the valley a voice and an opinion",
-    "the forest has started moving towards the town at walking pace, carrying something it wants to return",
-    "a retired hero's monster has come back to apologise, and the hero refuses to see it",
-    "a bridge troll has been elected mayor fairly, and the losing side is arming",
-    "the royal cartographer drew a country that did not exist, and now its people have arrived at the border",
-    "every sword in the garrison has gone soft as wax on the eve of a siege",
-    "the household spirits of a whole city have gone on strike",
-  ],
   archetypes: [
     "Rescue & Recovery",
     "Investigation & Mystery",

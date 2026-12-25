@@ -11,6 +11,8 @@
  * words its factions, and the cast stage fills in its people (#6147 PR 2).
  */
 
+import { midpointPlaces } from "./adventure-journey";
+import { readFinaleReason } from "./adventure-finale-reason";
 import { type Rng } from "../random-utils";
 import {
   type DraftFeedback,
@@ -28,8 +30,13 @@ import {
 import { placeStoryPeople, planPeopleText } from "./adventure-plan-cast";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import { SKELETON_SHAPES, SKELETON_SHAPE_IDS } from "./adventure-shapes";
+import { easeLockedRoads, locksCanBeRefused } from "./adventure-locked-roads";
 import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
-import { locationNodes, shortestRouteCost } from "./adventure-skeleton-graph";
+import {
+  isWayPastLock,
+  locationNodes,
+  shortestRouteCost,
+} from "./adventure-skeleton-graph";
 import {
   CLOCK_FIT,
   balanceRoutes,
@@ -46,17 +53,43 @@ export interface PlanClock {
   unitLasts?: string;
 }
 
+/** The plan on the story's clock, its travel costs scaled and rounded to `step`. */
+const scaledToClock = (
+  s: Skeleton,
+  clock: PlanClock,
+  factor: number,
+  step: number,
+): Skeleton => ({
+  ...s,
+  clock: { ...s.clock, ...clock },
+  links: s.links.map((l) => ({
+    ...l,
+    cost: Math.max(step, Math.round(((l.cost ?? 1) * factor) / step) * step),
+  })),
+});
+
+/** Time to call at every place comes first, then a lock the party can refuse. */
+const roomOnClock = (s: Skeleton): number =>
+  clockRoom(s) * 2 + (locksCanBeRefused(s) ? 1 : 0);
+const MOST_ROOM = 5;
+
+const CLOCK_FITS = [
+  { step: 0.5, leaveRoom: true },
+  { step: 0.25, leaveRoom: true },
+  { step: 0.5, leaveRoom: false },
+  { step: 0.25, leaveRoom: false },
+] as const;
+
 /**
  * Put a plan on the situation's own clock (#6147): scale the travel costs so
  * the shortest route takes about {@link CLOCK_FIT.target} of it, in half-unit
  * steps first and falling back to quarter-unit steps for tight (e.g. one-unit)
  * deadlines (#6174), or where only those leave time to call at every place and
- * for one long delay (#6271). Where nothing leaves that room, the best fit wins.
+ * for one long delay (#6271), and to go round a locked road (#6353). Where
+ * nothing leaves that room, the best fit wins.
  * Returns undefined when no step size passes validation, so
  * the caller keeps the code-built clock and records `clockNotFitted`.
  */
-const CLOCK_STEP_SIZES = [0.5, 0.25] as const;
-
 export function fitPlanToClock(
   s: Skeleton,
   clock: PlanClock,
@@ -66,23 +99,13 @@ export function fitPlanToClock(
   if (!route) return undefined;
   const factor = (clock.length * CLOCK_FIT.target) / route;
   let best: { fitted: Skeleton; room: number } | undefined;
-  for (const leaveRoom of [true, false]) {
-    for (const step of CLOCK_STEP_SIZES) {
-      const scaled: Skeleton = {
-        ...s,
-        clock: { ...s.clock, ...clock },
-        links: s.links.map((l) => ({
-          ...l,
-          cost: Math.max(
-            step,
-            Math.round(((l.cost ?? 1) * factor) / step) * step,
-          ),
-        })),
-      };
-      const fitted = balanceRoutes(scaled, step, leaveRoom);
+  for (const { step, leaveRoom } of CLOCK_FITS) {
+    const scaled = scaledToClock(s, clock, factor, step);
+    const balanced = balanceRoutes(scaled, step, leaveRoom);
+    for (const fitted of [easeLockedRoads(balanced, step), balanced]) {
       if (validateSkeleton(fitted, profile).length > 0) continue;
-      const room = clockRoom(fitted);
-      if (room === 2) return fitted;
+      const room = roomOnClock(fitted);
+      if (room === MOST_ROOM) return fitted;
       if (!best || room > best.room) best = { fitted, room };
     }
   }
@@ -121,10 +144,36 @@ function readUnitLasts(value: unknown, unit: string): string | undefined {
     : undefined;
 }
 
+const MAX_MOVED_BY_CHARS = 160;
+const PLAN_ID = /\b[nkcf]\d+\b/i;
+const ARRIVAL =
+  /\b(?:arriv(?:es?|ing|als?)|reach(?:es)?|enters?|docks?|lands?|approach(?:es)?|appears?)\b/i;
+
+/**
+ * What moves an event-driven count (#6311), as a clause after "when". Left out
+ * when it leaks a plan id or only says that the next step arrives, which tells
+ * the GM nothing.
+ */
+function readMovedBy(value: unknown): string | undefined {
+  const cause = text(value)
+    .replace(
+      /^(?:it moves\s+)?(?:when(?:ever)?|each time|every time|if)\s+/i,
+      "",
+    )
+    .replace(/[.\s]+$/, "");
+  const circular = ARRIVAL.test(cause) && !/\bparty\b/i.test(cause);
+  return cause &&
+    cause.length <= MAX_MOVED_BY_CHARS &&
+    !PLAN_ID.test(cause) &&
+    !circular
+    ? cause
+    : undefined;
+}
+
 /** How the situation's count runs (#6188); left out when the reply doesn't say. */
 function readClockRun(
   json: Record<string, unknown>,
-): Pick<Skeleton["clock"], "moves" | "steps"> {
+): Pick<Skeleton["clock"], "moves" | "movedBy" | "steps"> {
   const moves = text(json.clockMoves);
   if (moves !== "time" && moves !== "events") return {};
   const steps = json.clockSteps;
@@ -133,7 +182,13 @@ function readClockRun(
     Number.isInteger(steps) &&
     steps > 1 &&
     steps <= MAX_CLOCK_STEPS;
-  return { moves, ...(counted ? { steps } : {}) };
+  const movedBy =
+    moves === "events" ? readMovedBy(json.clockMovedBy) : undefined;
+  return {
+    moves,
+    ...(movedBy ? { movedBy } : {}),
+    ...(counted ? { steps } : {}),
+  };
 }
 
 /** The reply's clock fields: the story's own count, and how it runs. */
@@ -146,7 +201,11 @@ function readClockFields(json: Record<string, unknown>): {
   const clock = run.moves === "events" ? undefined : readClock(json.clock);
   if (!clock) return { run };
   const unitLasts = readUnitLasts(json.clockUnitLasts, clock.unit);
-  return { run, clock: { ...clock, ...(unitLasts ? { unitLasts } : {}) } };
+  return {
+    // A counted deadline runs on time unless the reply says events move it.
+    run: { ...run, moves: "time" },
+    clock: { ...clock, ...(unitLasts ? { unitLasts } : {}) },
+  };
 }
 
 const MAX_ATTEMPTS = 2;
@@ -170,7 +229,7 @@ export function buildFillCandidates(
 const factionText = (f: PlanFaction) =>
   `  - ${f.id} (${f.stance}), with a stake in ${f.stakes.join(", ")}`;
 
-function planText(letter: string, plan: AdventurePlan): string {
+function planText(letter: string, plan: AdventurePlan, acts: number): string {
   const s = plan.skeleton;
   const info = SKELETON_SHAPES.find((x) => x.id === s.shape)!;
   const places = locationNodes(s)
@@ -196,7 +255,11 @@ function planText(letter: string, plan: AdventurePlan): string {
   const routes = s.links
     .map((l) => {
       const notes = [
-        ...(l.long ? ["long way round"] : []),
+        ...(isWayPastLock(s, l)
+          ? ["another way in, slower and not locked"]
+          : l.long
+            ? ["long way round"]
+            : []),
         ...(l.gatedBy ? [`locked until clue ${l.gatedBy} is found`] : []),
       ];
       return `${l.from} ${l.twoWay ? "↔" : "→"} ${l.to}${notes.length ? ` (${notes.join(", ")})` : ""}`;
@@ -219,17 +282,18 @@ function planText(letter: string, plan: AdventurePlan): string {
       : kind === "conclusion"
         ? `the party working out ${ref}`
         : `the party finding clue ${ref}`;
+  const hosts = midpointPlaces(s, acts);
   return `PLAN ${letter}: ${info.label} (${info.description})
 Places:
 ${places}
-Routes: ${routes}
+Routes ("→" is the way the story moves; the party can also walk back along it): ${routes}
 Conclusions the party can work out:
 ${conclusions}
 Factions:
 ${plan.factions.map(factionText).join("\n")}
 People, placed by code:
 ${planPeopleText(plan)}
-Midpoint: set off by ${midpoint}.
+Midpoint: set off by ${midpoint}.${hosts.length ? ` It can happen at: ${hosts.join(", ")}.` : ""}
 Climax at ${s.climax.at}. Clock: ${s.clock.length} ${s.clock.unit}.`;
 }
 
@@ -238,9 +302,10 @@ function fillMessage(
   contextPrefix: string,
   situation: Record<string, unknown>,
   candidates: readonly AdventurePlan[],
+  acts: number,
 ): string {
   const plans = candidates
-    .map((s, i) => planText(PLAN_LETTERS[i]!, s))
+    .map((s, i) => planText(PLAN_LETTERS[i]!, s, acts))
     .join("\n\n");
   const threatClause =
     typeof situation.villain === "string" && text(situation.villain) === ""
@@ -256,19 +321,22 @@ ${JSON.stringify(situation, null, 2)}
 ${plans}
 
 Choose the plan whose shape suits this premise best. Then, for that plan only:
-- "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Fit it to the people at that place: the party meets a named person there and nowhere earlier. Do not name the place yet; a later step does.
-- "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party.
+- "places": for every place id, one line saying what the place is in this adventure and why the party goes there. An optional side trip holds a clue or a reward worth the detour. Fit it to the people at that place: the party meets a named person there and nowhere earlier. The entry is the place where "coldOpen" happens, and the climax place is somewhere else. If "midpointTurn" depends on a site of its own, such as a bridge or causeway, make that site part of one of these places. Each place is a separate site, a journey away from the others: unless the whole adventure happens inside one site, such as a dungeon or a ship, never split one site into two places ("the shrine" and "the vault under the shrine"). If the danger is under or inside a site, that whole site is one place. Do not name the place yet; a later step does.
+- "conclusions": for every conclusion id, the specific thing the party can work out, in this premise's own terms (who, what or where), never a question. A conclusion marked "leads towards the midpoint" must point at the midpoint turn established above, so working it out sets the turn up and the turn feels earned, not sprung on the party. If the party must reach someone or something at the climax place, one conclusion says who or what it is, why it is needed and that it is at that place; use one that does not lead towards the midpoint if there is one.
 - "factions": for every faction id, one sentence: who they are and what they want, in this premise's terms. Describe them without proper names ("the river guild", not a guild's name); later steps name the people who stand for them. ${threatClause}; the patron wants the party to succeed; a rival wants the same prize for itself. Threat, patron and rival are planning labels: in every field, say what the group is ("the ferrymen", "the upland estates"), never "the rival" or "a rival group".
 - "objectiveNeeds": what the party must bring or know to succeed at the objective.
-- "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. If it uses something the party must take first, say so ("once they have the key"). Otherwise "".
+- "finaleOnly": why the objective can only be completed at the climax place, as a short clause that follows "because": what is there and nowhere else, such as "the ward there is the only thing that can seal the vow". If people must agree, say what makes an agreement made anywhere else not count. It must fit the situation and must not be the deadline. Do not name the place or use its id.
+- "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. If it uses something the party must take first, say so ("once they have the key"), but it never uses what the party takes to bring to the climax, unless it happens where they take it. It must not invent a route absent from "Routes" or slower than an open direct route. Otherwise "".
+- "midpointAt": the id of the place where the midpoint turn happens, from the places the plan says can host it. Choose the plan and word the places so that the turn fits there: whoever and whatever it needs is at that place or comes with the party, and the line for that place in "places" says so.
 - "clock": if the situation states a deadline as a count ("before the sixth hour", "within three days", "three stages"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "hours" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
-- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
+- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work, riders or ships arriving one by one), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
+- "clockMovedBy": only when "clockMoves" is "events": what the party does or fails to do that moves the count one step, taken from the situation where it says so, as a short clause that follows "when" ("the party breaks a promise in public"). Never the step itself ("another rider arrives"). Otherwise null.
 - "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.
 - "clockUnitLasts": required when the unit in "clock" is a stage, step, round or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
 - ${NO_TRAVEL_TIMES_RULE}.
 
 Return ONLY a JSON object:
-{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "midpointAction": "", "clock": null, "clockMoves": null, "clockSteps": null, "clockUnitLasts": null }
+{ "plan": "A", "places": { "n1": "" }, "conclusions": { "k1": "" }, "factions": { "f1": "" }, "objectiveNeeds": "", "finaleOnly": "", "midpointAction": "", "midpointAt": "n2", "clock": null, "clockMoves": null, "clockMovedBy": null, "clockSteps": null, "clockUnitLasts": null }
 
 For a countdown of three stages, the clock fields would be: "clock": { "length": 3, "unit": "stages" }, "clockMoves": "time", "clockSteps": 3, "clockUnitLasts": "about two hours".`;
 }
@@ -290,10 +358,29 @@ interface FillRead {
   clock?: PlanClock;
 }
 
+/** The place the reply gives the midpoint turn, if it is one that can host it (#6351). */
+function readMidpointPlace(
+  asked: unknown,
+  hosts: readonly string[],
+): { place: Pick<Skeleton, "midpointAt">; problems: string[] } {
+  // With one place to choose from there is nothing to get wrong.
+  const midpointAt =
+    hosts.length === 1 ? hosts[0] : hosts.find((id) => id === text(asked));
+  if (midpointAt) return { place: { midpointAt }, problems: [] };
+  return {
+    place: {},
+    problems:
+      hosts.length > 0
+        ? [`"midpointAt" must be one of ${hosts.join(", ")} for this plan`]
+        : [],
+  };
+}
+
 /** Put the reply's words on its chosen plan, and list what is missing. */
 export function readFill(
   reply: string,
   candidates: readonly AdventurePlan[],
+  acts: number,
 ): FillRead {
   const json = readJsonObject(reply);
   if (!json)
@@ -318,7 +405,9 @@ export function readFill(
   const conclusions = record(json.conclusions);
   const factions = record(json.factions);
   const needs = text(json.objectiveNeeds);
+  const onlyHere = readFinaleReason(json.finaleOnly);
   const action = text(json.midpointAction);
+  const turn = readMidpointPlace(json.midpointAt, midpointPlaces(plan, acts));
   const problems = [
     ...locationNodes(plan)
       .filter((n) => !text(places[n.id]))
@@ -330,9 +419,15 @@ export function readFill(
       .filter((f) => !text(factions[f.id]))
       .map((f) => `"factions" has no line for ${f.id}`),
     ...(needs ? [] : ['"objectiveNeeds" is empty']),
+    ...(onlyHere
+      ? []
+      : [
+          '"finaleOnly" must be a short clause without place ids, saying why the objective can only be completed at the climax place',
+        ]),
     ...(plan.midpoint.trigger.kind === "action" && !action
       ? ['"midpointAction" is empty, but this plan\'s midpoint is an action']
       : []),
+    ...turn.problems,
   ];
   const { clock, run: clockRun } = readClockFields(json);
   const worded: Skeleton = {
@@ -350,15 +445,18 @@ export function readFill(
       plan.midpoint.trigger.kind === "action" && action
         ? { trigger: { kind: "action", ref: action } }
         : plan.midpoint,
+    ...turn.place,
     climax: {
       ...plan.climax,
       objectiveNeeds: needs || plan.climax.objectiveNeeds,
+      ...(onlyHere ? { onlyHere } : {}),
     },
   };
   const hasModelWording =
     locationNodes(plan).some((n) => !!text(places[n.id])) ||
     plan.conclusions.some((k) => !!text(conclusions[k.id])) ||
     !!needs ||
+    !!onlyHere ||
     (plan.midpoint.trigger.kind === "action" && !!action);
   const hasPremiseWording =
     plan.conclusions.some((k) => !!text(conclusions[k.id])) || !!needs;
@@ -444,7 +542,11 @@ function usablePlan(
 ): { plan: AdventurePlan; clockNotFitted: boolean } | undefined {
   if (!read.plan || validateSkeleton(read.plan.skeleton, profile).length > 0)
     return undefined;
-  if (!read.clock) return { plan: read.plan, clockNotFitted: false };
+  if (!read.clock) {
+    // The objective's target was placed after the plan's own costs were set.
+    const skeleton = easeLockedRoads(read.plan.skeleton);
+    return { plan: { ...read.plan, skeleton }, clockNotFitted: false };
+  }
   const fitted = fitPlanToClock(read.plan.skeleton, read.clock, profile);
   return fitted
     ? { plan: { ...read.plan, skeleton: fitted }, clockNotFitted: false }
@@ -510,6 +612,7 @@ export async function runFillStage(
     input.contextPrefix,
     input.situation,
     candidates,
+    profile.escalationBeats.target,
   );
   let best: AdventurePlan | undefined;
   let bestClockNotFitted = false;
@@ -525,7 +628,7 @@ export async function runFillStage(
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const reply = await requestFillReply(input, message, feedback, attempt);
     const read = withoutInventedDeadline(
-      readFill(reply, candidates),
+      readFill(reply, candidates, profile.escalationBeats.target),
       input.situation,
     );
     // Words never change links, but keep the code wording if they would fail.

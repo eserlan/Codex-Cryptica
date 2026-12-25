@@ -16,13 +16,20 @@ import {
   sameName,
   type AdventureStagedStats,
 } from "./adventure-staged";
-import { CONSISTENCY_CHECKS } from "./adventure-consistency";
+import {
+  CONSISTENCY_CHECKS,
+  applyConsistencyRevisions,
+  readConsistencyReview,
+} from "./adventure-consistency";
 import { generateAdventureGraphTopology } from "./adventure/adventure-graph-generator";
 import { parseAdventureScenarioDocument } from "./adventure/adventure-scenario-schema";
 import { resolveAdventureScaleProfile } from "./adventure/adventure-scale";
 import { beatActNumber } from "./adventure/adventure-scale";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
-import { STAGE3_CONTENT_RULES } from "./adventure/adventure-content-rules";
+import {
+  SETTLED_SUCCESS_RULE,
+  STAGE3_CONTENT_RULES,
+} from "./adventure/adventure-content-rules";
 import {
   applyStructureToCast,
   castStructureBlock,
@@ -44,6 +51,9 @@ import {
   CLOCK_NAME_RULE,
   DILEMMA_HOME_RULE,
   DISTINCT_CAST_NAMES_RULE,
+  CLOCK_MOVER_RULE,
+  CLUE_NO_FALSE_SAFETY_RULE,
+  MIDPOINT_NOT_GOAL_RULE,
   MIDPOINT_NOT_YET_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
@@ -54,7 +64,17 @@ import {
   MIDPOINT_REASON_RULE,
   SKIPPED_PLACE_RULE,
   TURNCOAT_PRICE_RULE,
+  OPENING_PLACE_RULE,
+  TURN_PLACE_RULE,
+  TURN_ROUTE_RULE,
   WHY_NOW_RULE,
+  MYSTERY_ANSWERED_RULE,
+  CHOICE_MEANING_RULE,
+  EVERY_SIDE_SPEAKS_RULE,
+  EVERY_OPTION_WORKS_RULE,
+  COMES_TO_FINALE_RULE,
+  GOAL_LEARNED_RULE,
+  KEY_STEP_RULE,
 } from "./adventure/adventure-writing-rules";
 import { selectAdventureForPlay } from "./adventure-play-selection";
 import { type Skeleton, SkeletonSchema } from "./adventure/adventure-skeleton";
@@ -228,7 +248,8 @@ const CONSEQUENCES: Json = {
     {
       phase: "Act II",
       trigger: "Causeway blockade",
-      consequence: "Sera Rook cuts the ferry lines.",
+      consequence:
+        "Sera Rook cuts the ferry lines. If they never go to Ferry Causeway, the mill loses its boats.",
       involves: ["Sera Rook", "Ferry Causeway"],
     },
     {
@@ -294,7 +315,7 @@ const SKELETON: Json = {
     { from: "n2", to: "n3", cost: 2, gatedBy: "c2" },
     { from: "n1", to: "n3", cost: 3 },
   ],
-  clock: { unit: "hours", length: 6 },
+  clock: { unit: "hours", length: 6, moves: "time" },
   conclusions: [
     { id: "k1", statement: "The guild fouled the ford" },
     { id: "k2", statement: "The ferry folk will seize the causeway" },
@@ -878,6 +899,63 @@ describe("generateAdventureStaged", () => {
     expect(result!.output.lore).not.toContain("Saint's Return");
   });
 
+  it("accepts someone an earlier stage named without giving them an entry (#6313)", async () => {
+    const [first, ...others] = CAST.keyLocations as Json[];
+    const cast = {
+      ...CAST,
+      keyLocations: [
+        {
+          ...first,
+          description: `${first!.description} Healer Ketha Zorin works here.`,
+        },
+        ...others,
+      ],
+    };
+    const outcomes = [
+      entry("Guild Broken"),
+      entry("The Healer Speaks", ["Ketha Zorin"]),
+      entry("Ferry Charter Seized", ["Sera Rook"]),
+    ];
+    const { result, stats } = await run(
+      fakeModel({ 2: [cast], 3: [{ ...CONSEQUENCES, outcomes }] }),
+    );
+    expect(stats!.repairedStages).toEqual([]);
+    expect(result!.output.lore).toContain("The Healer Speaks");
+  });
+
+  it("knows a name with or without its article (#6313)", () => {
+    const context = {
+      situation: { primaryObjective: "Track the Damline: three hours." },
+      cast: {},
+    };
+    const hard = (name: string) =>
+      checkConsequences(
+        { ...CONSEQUENCES, threats: [entry("Bravos", [name])] },
+        ["Weir Mill"],
+        () => [],
+        undefined,
+        context,
+      ).hard.filter((p) => p.startsWith("threats[0] involves"));
+    expect(hard("The Damline")).toEqual([]);
+    expect(hard("The hours")).toHaveLength(1);
+  });
+
+  it.each(["Ketha", "Zorin Ketha", "healer"])(
+    "still rejects %s when no earlier stage names them (#6313)",
+    (name) => {
+      const context = {
+        situation: SITUATION,
+        cast: { keyLocations: [{ description: "The healer Kethar waits." }] },
+      };
+      const d = { ...CONSEQUENCES, threats: [entry("Bravos", [name])] };
+      expect(
+        checkConsequences(d, ["Weir Mill"], () => [], undefined, context).hard,
+      ).toContainEqual(
+        expect.stringContaining(`threats[0] involves "${name}"`),
+      );
+    },
+  );
+
   it("keeps the given situation's names and deadline binding", async () => {
     const options = {
       ...OPTIONS,
@@ -1311,7 +1389,11 @@ describe("stage checks", () => {
       SITUATION,
       [],
     );
-    expect(result.hard).toEqual(["each name must be distinct: the Weir Mill"]);
+    expect(result.hard).toEqual([
+      expect.stringMatching(
+        /^each name must be distinct: the Weir Mill; keep the first entry/,
+      ),
+    ]);
   });
 
   it("accepts any count in range and rejects one outside it", () => {
@@ -2041,6 +2123,28 @@ describe("final consistency check", () => {
     for (const id of CONSISTENCY_CHECKS) expect(check).toContain(`"${id}"`);
   });
 
+  it("puts an act's place back when a fix drops it (#6343)", async () => {
+    const { result } = await run(
+      fakeModel({
+        4: [
+          {
+            checks: failing("continuity"),
+            revisions: [
+              {
+                fixes: "continuity",
+                target: "escalationBeats[1].trigger",
+                text: "The party breaks the blockade.",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result!.output.adventureScenario!.escalationBeats[1]!.trigger).toBe(
+      "At Ferry Causeway: The party breaks the blockade.",
+    );
+  });
+
   it("applies a fix for a failed check and nothing else", async () => {
     const { result, stats, progress } = await run(
       fakeModel({
@@ -2668,6 +2772,7 @@ describe("structure before prose (#6099)", () => {
       f3: "the magistrate",
     },
     objectiveNeeds: "the lantern's true wick",
+    finaleOnly: "the ford hears no other oath",
     midpointAction: "the ford floods",
   };
 
@@ -2692,6 +2797,10 @@ describe("structure before prose (#6099)", () => {
     );
     // The cast is told the plan's factions and people, keyed to ids.
     const castMessage = lastOf(sent, 2).message;
+    // Code gives the midpoint a middle act, and every later stage is told (#6351).
+    expect(fillPrompt).toMatch(/It can happen at: n\d/);
+    expect(castMessage).toMatch(/The midpoint turn happens at n\d/);
+    expect(lastOf(sent, 3).message).toMatch(/The midpoint turn is act 2, at "/);
     expect(castMessage).toContain("PEOPLE (fixed by code");
     expect(castMessage).toContain("- p1: the antagonist, of f1");
     expect(castMessage).toContain(
@@ -2751,7 +2860,7 @@ describe("structure before prose (#6099)", () => {
   });
 
   it.each([1, 2, 3, 5, 8, 13])(
-    "places and opposes the plan's people in fill mode from the cast's slots (#6147), seed %i",
+    "places the plan's people and fills in a missing conflict in fill mode from the cast's slots (#6147), seed %i",
     async (SEED) => {
       const pool = ["Oren Pell", "Mira Tallow", "Sera Rook", "Tam Hollis"];
       const placeOf = Object.fromEntries(
@@ -2806,7 +2915,8 @@ describe("structure before prose (#6099)", () => {
         expect(bySlot(p.id).operatesAt).toBe(placeOf[p.home]);
       }
       expect(bySlot(antagonist.id).opposes).toBe(bySlot(ally.id).name);
-      expect(bySlot(ally.id).opposes).toBe(bySlot(antagonist.id).name);
+      // One conflict is enough for a one-shot, so nobody else gets a filled-in one.
+      expect(bySlot(ally.id).opposes).toBe("");
     },
   );
 
@@ -2861,6 +2971,155 @@ describe("structure before prose (#6099)", () => {
     },
   );
 
+  it("retries acts that use the thing before the party takes it (#6334)", async () => {
+    const situation = {
+      ...SITUATION,
+      primaryObjective:
+        "Steal the Assay Seal and bring it to Weir Mill before the audit at dawn.",
+      villain: "Soren Pell",
+      delivery: { what: "Assay Seal", to: "Weir Mill" },
+      assets: [
+        {
+          name: "Assay Seal",
+          status: "essential",
+          place: "Ferry Causeway",
+          heldBy: "",
+        },
+      ],
+    };
+    const model = fakeModel({ 0: [FILL_REPLY], 1: [situation] });
+    const complete = async (system: string, message: string, s?: unknown) => {
+      const reply = await model.complete(system, message, s as never);
+      if (message.includes("STAGE 2 OF 3")) {
+        const slots = [...message.matchAll(/^- (p\d+): /gm)].map((m) => m[1]!);
+        return JSON.stringify({
+          ...CAST,
+          npcs: slots.map((slot, i) => ({
+            ...npc(["Una Marsh", "Tam Hollis", "Bree Colt", "Ivo Reed"][i]!),
+            ...(i > 0 ? { dilemma: "" } : {}),
+            slot,
+          })),
+        });
+      }
+      const from = message.match(/The party takes "Assay Seal" at "([^"]+)"/);
+      if (!message.includes("STAGE 3 OF 3") || !from) return reply;
+      const beats = CONSEQUENCES.escalationBeats as Json[];
+      return JSON.stringify({
+        ...CONSEQUENCES,
+        escalationBeats: [
+          {
+            ...beats[0],
+            trigger: "After taking the Assay Seal, a crowd gathers.",
+          },
+          { ...beats[1], trigger: `At ${from[1]}, the party takes the seal.` },
+          beats[2],
+        ],
+      });
+    };
+    const { sent } = await run({ complete, sent: model.sent }, ONE_SHOT, {
+      fill: true,
+      rng: seeded(3),
+    });
+    expect(lastOf(sent, 3).message).toContain(
+      'escalationBeats[0] has the party holding "Assay Seal"',
+    );
+    expect(lastOf(sent, 0).message).toContain(
+      "never uses what the party takes to bring to the climax",
+    );
+  });
+
+  it("meets one side of a bargain at the start and has the other introduced early (#6315)", async () => {
+    const situation = {
+      ...SITUATION,
+      assets: [],
+      villain: "Soren Pell",
+      keyPeople: ["Imani Rusk", "Quill Ansgar"].map((name) => ({
+        name,
+        part: "persuade",
+        meet: "climax",
+      })),
+    };
+    const model = fakeModel({ 0: [FILL_REPLY], 1: [situation] });
+    const complete = async (system: string, message: string, s?: unknown) => {
+      const reply = await model.complete(system, message, s as never);
+      if (!message.includes("STAGE 2 OF 3")) return reply;
+      const slots = [...message.matchAll(/^- (p\d+): /gm)].map((m) => m[1]!);
+      return JSON.stringify({
+        ...CAST,
+        npcs: slots.map((slot, i) => ({
+          ...npc(["Una Marsh", "Tam Hollis", "Bree Colt", "Ivo Reed"][i]!),
+          ...(i > 0 ? { dilemma: "" } : {}),
+          slot,
+        })),
+      });
+    };
+    const { sent } = await run({ complete, sent: model.sent }, ONE_SHOT, {
+      fill: true,
+      rng: seeded(3),
+    });
+    const [first, retry] = sent.filter((m) => m.stage === 3);
+    expect(first!.message).toContain(
+      'The objective hangs on "Quill Ansgar", whom the party meets only',
+    );
+    expect(first!.message).not.toContain('The objective hangs on "Imani Rusk"');
+    const unlearnable =
+      /the objective hangs on "Quill Ansgar" at "[^"]+", but the party cannot learn that/;
+    expect(retry!.message).toMatch(unlearnable);
+  });
+
+  it("tells the final check when the retry still hides who they need (#6348)", async () => {
+    const { sent } = await run(
+      fakeModel({
+        0: [FILL_REPLY],
+        1: [
+          {
+            ...SITUATION,
+            villain: "Oren Pell",
+            keyPeople: [
+              { name: "Sera Rook", part: "persuade", meet: "climax" },
+            ],
+          },
+        ],
+      }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    const unlearnable = 'hangs on "Sera Rook" at "Weir Mill"';
+    expect(lastOf(sent, 3).message).toContain(unlearnable);
+    expect(lastOf(sent, 4).message).toContain(unlearnable);
+  });
+
+  it("says why the goal needs the finale, to the writer, the review and the GM (#6317)", async () => {
+    const { result, sent } = await run(
+      fakeModel({
+        0: [FILL_REPLY],
+        1: [{ ...SITUATION, villain: "Oren Pell" }],
+      }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    const rule =
+      /can only be completed at [^\n]+, because the ford hears no other oath/;
+    for (const stage of [2, 3, 4])
+      expect(lastOf(sent, stage).message).toMatch(rule);
+    expect(result!.output.content).toMatch(rule);
+  });
+
+  it("asks once more for a missing reason, then goes on without it (#6317)", async () => {
+    const { finaleOnly: _, ...bare } = FILL_REPLY;
+    const { result, sent } = await run(
+      fakeModel({
+        0: [bare, bare],
+        1: [{ ...SITUATION, villain: "Oren Pell" }],
+      }),
+      ONE_SHOT,
+      { fill: true },
+    );
+    expect(sent.filter((m) => m.stage === 0)).toHaveLength(2);
+    expect(lastOf(sent, 0).message).toContain('"finaleOnly" must be');
+    expect(result!.output.content).not.toContain("can only be completed at");
+  });
+
   it("gives the consistency review the same facts, routes and clock", async () => {
     const { sent } = await run();
     const review = sent.find((s) => s.stage === 4);
@@ -2907,6 +3166,7 @@ describe("structure before prose (#6099)", () => {
       places: { n1: "the ford's old tollhouse" },
       conclusions: {},
       objectiveNeeds: "",
+      finaleOnly: "the ford hears no other oath",
       midpointAction: "",
     };
     const { stats } = await run(
@@ -3104,6 +3364,22 @@ describe("structure before prose (#6099)", () => {
     expect(parsed.output.content).not.toContain("**Clock:**");
   });
 
+  it("prints no travel times when the story has no deadline (#6345)", () => {
+    const names = new Map([
+      ["n1", "Lantern Toll-House"],
+      ["n2", "Ferry Causeway"],
+      ["n3", "Weir Mill"],
+    ]);
+    const skeleton = SKELETON as unknown as Skeleton;
+    const open = { ...skeleton, clock: { unit: "days", length: 6 } };
+    expect(routesLine(open, names)).toContain(
+      "Lantern Toll-House ↔ Ferry Causeway;",
+    );
+    expect(routesLine(open, names)).not.toMatch(/\d|day/);
+    expect(clockLine(open, names)).toBe("");
+    expect(structureOf(open, names).links[0]).not.toHaveProperty("unit");
+  });
+
   it("leaves the routes out when a link has no cost", () => {
     const names = new Map([
       ["n1", "Lantern Toll-House"],
@@ -3118,13 +3394,19 @@ describe("structure before prose (#6099)", () => {
     expect(routesLine(uncosted, names)).toBe("");
     expect(routesLine({ ...skeleton, links: [] }, names)).toBe("");
     // A unit named in the plural reads in the singular for one.
-    const days = { ...skeleton, clock: { unit: "days", length: 6 } };
+    const days = {
+      ...skeleton,
+      clock: { unit: "days", length: 6, moves: "time" as const },
+    };
     expect(routesLine(days, names)).toContain("Ferry Causeway, 1 day;");
     expect(routesLine(days, names)).toContain(
       "Weir Mill (assuming locked links are open): 3 days.",
     );
     // "watches" is one "watch", not "watche" (seen in the #6149 eval).
-    const watches = { ...skeleton, clock: { unit: "watches", length: 6 } };
+    const watches = {
+      ...skeleton,
+      clock: { unit: "watches", length: 6, moves: "time" as const },
+    };
     expect(routesLine(watches, names)).toContain("Ferry Causeway, 1 watch;");
     expect(routesLine(watches, names)).toContain(
       "Weir Mill (assuming locked links are open): 3 watches.",
@@ -3191,9 +3473,19 @@ describe("structure before prose (#6099)", () => {
 
     it("says travel does not advance a count that events move", () => {
       expect(line({ moves: "events", steps: 3 })).toBe(
-        "The count has 3 steps and moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one.",
+        "The count has 3 steps and moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one. If it isn't clear when one happens, move it one step when the party fails at something important.",
       );
       expect(line({ moves: "events" })).toMatch(/^The count moves only/);
+    });
+
+    it("tells the GM what moves an event-driven count (#6311)", () => {
+      const movedBy = "the party breaks a promise";
+      expect(line({ moves: "events", steps: 3, movedBy })).toBe(
+        "The count has 3 steps. It moves one step when the party breaks a promise. Time spent on travel or rest does not advance it unless it causes that.",
+      );
+      expect(line({ moves: "events", movedBy })).toMatch(
+        /^The count moves one step when the party breaks a promise\./,
+      );
     });
 
     it("gives no travel times when only events move the count", () => {
@@ -3297,7 +3589,7 @@ describe("structure before prose (#6099)", () => {
     expect(climax.connectsTo).toEqual(["Ferry Causeway", "Lantern Toll-House"]);
   });
 
-  it("keeps a one-way link into a place that has its own way on", () => {
+  it("lets the party walk back along the story's one-way roads (#6331)", () => {
     const names = new Map([
       ["n1", "Lantern Toll-House"],
       ["n2", "Ferry Causeway"],
@@ -3308,8 +3600,46 @@ describe("structure before prose (#6099)", () => {
       ...base,
       links: base.links.map(({ twoWay: _twoWay, ...l }) => l),
     };
-    expect(routesLine(oneWay, names)).toContain(
-      "Lantern Toll-House → Ferry Causeway",
+    const line = routesLine(oneWay, names);
+    expect(line).toContain("Lantern Toll-House ↔ Ferry Causeway");
+    expect(line).not.toContain("→");
+    const cast = applyStructureToCast(
+      { keyLocations: [...names].map(([slot, name]) => ({ slot, name })) },
+      oneWay,
+    );
+    const ferry = (cast.keyLocations as Json[]).find(
+      (l) => l.name === "Ferry Causeway",
+    )!;
+    expect(ferry.connectsTo).toContain("Lantern Toll-House");
+  });
+
+  it("prints the fastest route on the map the party sees (#6331)", () => {
+    // Going back from n3 to n2 beats the plan's own ways: 1 + 1 + 1, not 5.
+    const names = new Map([
+      ["n1", "Gate"],
+      ["n2", "Ford"],
+      ["n3", "Mill"],
+      ["n4", "Vault"],
+    ]);
+    const base = SKELETON as unknown as Skeleton;
+    const s: Skeleton = {
+      ...base,
+      nodes: [
+        ...base.nodes.slice(0, 2),
+        { ...base.nodes[1]!, id: "n3" },
+        { ...base.nodes[2]!, id: "n4" },
+      ],
+      links: [
+        { from: "n1", to: "n2", cost: 4 },
+        { from: "n1", to: "n3", cost: 1 },
+        { from: "n2", to: "n3", cost: 1 },
+        { from: "n2", to: "n4", cost: 1 },
+        { from: "n3", to: "n4", cost: 5 },
+      ],
+      climax: { ...base.climax, at: "n4" },
+    };
+    expect(routesLine(s, names)).toContain(
+      "Fastest route from Gate to Vault: 3 hours.",
     );
   });
 
@@ -3333,7 +3663,7 @@ describe("structure before prose (#6099)", () => {
 
   it("tells the cast which way is the long one", () => {
     const [first, ...rest] = SKELETON.links;
-    const line = `${first!.from} ${first!.twoWay ? "↔" : "→"} ${first!.to} (the long way round)`;
+    const line = `${first!.from} ${first!.twoWay ? "↔" : "→"} ${first!.to}, 1 hour (the long way round)`;
     const long = {
       ...SKELETON,
       links: [{ ...first!, long: true }, ...rest],
@@ -3346,7 +3676,7 @@ describe("structure before prose (#6099)", () => {
     const skeleton = SKELETON as unknown as Skeleton;
     const block = castStructureBlock(skeleton);
     expect(block).toContain("n1 ↔ n2");
-    expect(block).toContain("n2 ↔ n3 (locked until clue c2 is found)");
+    expect(block).toContain("n2 ↔ n3, 2 hours (locked until clue c2 is found)");
     expect(block).toContain("n1 ↔ n3");
     expect(block).toContain(
       "Do not describe connections between places that are not listed here",
@@ -4228,6 +4558,200 @@ describe("traitors and skipped places (#6247)", () => {
   });
 });
 
+describe("acts the party can play in order (#6301)", () => {
+  const beatsAt = (...places: string[]) => ({
+    ...CONSEQUENCES,
+    escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) => ({
+      ...b,
+      trigger: `At ${places[i]}, the crowd gathers.`,
+      consequence: "If they never go there, the mill burns.",
+    })),
+  });
+
+  it("asks again when the turn opens a way the map may not have", async () => {
+    const { sent, stats } = await run(
+      fakeModel({
+        1: [
+          {
+            ...SITUATION,
+            midpointTurn: "The flame reveals a hidden route to the mill.",
+          },
+          SITUATION,
+        ],
+      }),
+    );
+    const asked = sent.filter((m) => m.message.includes("STAGE 1 OF 3"));
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.message).toContain("opens a way between places");
+    expect(stats?.repairedStages).toContain("situation");
+  });
+
+  it("fixes each act's place, and asks again when a scene moves (#6343)", async () => {
+    const { sent, stats } = await run(
+      fakeModel({
+        3: [
+          beatsAt("Lantern Toll-House", "Weir Mill", "Ferry Causeway"),
+          beatsAt("Lantern Toll-House", "Ferry Causeway", "Weir Mill"),
+        ],
+      }),
+    );
+    expect(lastOf(sent, 2).message).not.toContain(
+      "The midpoint turn happens at",
+    );
+    expect(lastOf(sent, 2).message).toContain(
+      "The acts happen at these places, in this order: n1, n2, n3.",
+    );
+    const asked = sent.filter((m) => m.message.includes("STAGE 3 OF 3"));
+    expect(asked[0]!.message).toContain(
+      'act 1 at "Lantern Toll-House", act 2 at "Ferry Causeway", act 3 at "Weir Mill"',
+    );
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.message).toContain(
+      'escalationBeats[1] is set at "Weir Mill", but that act happens at "Ferry Causeway"',
+    );
+    expect(stats?.repairedStages).toEqual(["consequences"]);
+  });
+
+  it("tells the final check about an act still set elsewhere", async () => {
+    const moved = beatsAt("Lantern Toll-House", "Weir Mill", "Weir Mill");
+    const { sent } = await run(fakeModel({ 3: [moved, moved] }));
+    expect(sent.filter((m) => m.stage === 3)).toHaveLength(2);
+    expect(lastOf(sent, 4).message).toContain(
+      'These acts cannot be played in order on the fixed map: escalationBeats[1] is set at "Weir Mill"',
+    );
+    const { sent: clean } = await run(fakeModel());
+    expect(lastOf(clean, 4).message).not.toContain("cannot be played in order");
+  });
+
+  it("adds the place to a scene that names none, without a retry (#6343)", async () => {
+    const { result, stats } = await run(fakeModel());
+    expect(stats?.repairedStages).toEqual([]);
+    const beats = result!.output.adventureScenario!.escalationBeats;
+    expect(beats.map((b) => b.trigger)).toEqual([
+      "At Lantern Toll-House: Curfew bell rings",
+      "At Ferry Causeway: Causeway blockade",
+      "At Weir Mill: Audit approach",
+    ]);
+  });
+});
+
+describe("a midpoint that leaves the goal to win (#6309, #6310, #6311)", () => {
+  it("gives each writing stage the rules it can break", async () => {
+    const { sent } = await run(fakeModel());
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(MIDPOINT_NOT_GOAL_RULE);
+    expect(situation).toContain(CLOCK_MOVER_RULE);
+    expect(lastOf(sent, 2).message).toContain(CLUE_NO_FALSE_SAFETY_RULE);
+    const consequences = lastOf(sent, 3).message;
+    expect(consequences).toContain(MIDPOINT_NOT_GOAL_RULE);
+    expect(consequences).toContain(CLUE_NO_FALSE_SAFETY_RULE);
+  });
+});
+
+describe("an opening, a turn and an ending the GM can place (#6327)", () => {
+  it("gives each writing stage the rules it can break", async () => {
+    const { sent } = await run(fakeModel());
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(OPENING_PLACE_RULE);
+    expect(situation).toContain("do not set the turn on a road, bridge");
+    const cast = lastOf(sent, 2).message;
+    expect(cast).toContain('The entry is the place where "coldOpen" happens');
+    expect(cast).toContain("describe that site as part of the place");
+    const consequences = lastOf(sent, 3).message;
+    expect(consequences).toContain(TURN_PLACE_RULE);
+    expect(consequences).toContain(SETTLED_SUCCESS_RULE);
+  });
+
+  it("applies a final-check fix to the opening, the turn and the ending", () => {
+    const parts = {
+      situation: {
+        coldOpen: "The bier skids toward the pool.",
+        midpointTurn: "The party crosses the old causeway.",
+      },
+      cast: { keyLocations: [{ name: "Quarry Road", isEntry: true }] },
+      consequences: {
+        outcomes: [{ title: "Closed", text: "The magic decides." }],
+      },
+    };
+    const ok = { ok: true, problem: "" };
+    const review = readConsistencyReview(
+      {
+        checks: {
+          antagonist: ok,
+          causality: ok,
+          resolution: { ok: false, problem: "the child's fate is open" },
+          timeline: ok,
+          agency: ok,
+          continuity: { ok: false, problem: "the opening is at the pool" },
+        },
+        revisions: [
+          {
+            fixes: "continuity",
+            target: "coldOpen",
+            text: "The bier bucks over the ruts of the road.",
+          },
+          {
+            fixes: "continuity",
+            target: "midpointTurn",
+            text: "The party carries the bier past the crowd.",
+          },
+          {
+            fixes: "resolution",
+            target: "outcomes[0]",
+            text: "The child wakes, and the midwife dies in their place.",
+          },
+        ],
+      },
+      parts,
+      [],
+    );
+    expect(review.dropped).toEqual([]);
+    const fixed = applyConsistencyRevisions(parts, review.revisions);
+    expect(fixed.situation.coldOpen).toContain("ruts of the road");
+    expect(fixed.situation.midpointTurn).not.toContain("causeway");
+    expect(JSON.stringify(fixed.consequences)).toContain("The child wakes");
+  });
+});
+
+describe("travel times that suit the places (#6302)", () => {
+  const timed = {
+    ...(SKELETON as unknown as Skeleton),
+    links: [
+      { from: "n1", to: "n2", cost: 1 },
+      { from: "n2", to: "n3", cost: 1.5 },
+    ],
+    clock: {
+      unit: "stages",
+      length: 3,
+      moves: "time",
+      unitLasts: "about two hours",
+    },
+  } as unknown as Skeleton;
+
+  it("tells the cast how far apart the places are", () => {
+    expect(castStructureBlock(timed)).toContain(
+      "at least 1 stage apart (each stage lasts about two hours)",
+    );
+  });
+
+  it("says nothing when events move the clock or a link has no time", () => {
+    const events = { ...timed, clock: { ...timed.clock, moves: "events" } };
+    const untimed = { ...timed, links: [{ from: "n1", to: "n2" }] };
+    for (const s of [events, untimed, { ...timed, links: [] }]) {
+      expect(castStructureBlock(s as unknown as Skeleton)).not.toContain(
+        "Linked places are",
+      );
+    }
+  });
+
+  it("asks the final check about places too close for the time between them", async () => {
+    const { sent } = await run(fakeModel());
+    expect(sent.at(-1)!.message).toContain(
+      "puts two places too close together for the time between them",
+    );
+  });
+});
+
 describe("listed names that were given, not chosen (#6256)", () => {
   /** Every reply with Oren Pell, the situation's villain, called Silas Pell. */
   const renamed = (reply: Json) =>
@@ -4283,6 +4807,50 @@ describe("listed names that were given, not chosen (#6256)", () => {
     expect(checkCast(invented, SITUATION, []).hard).toEqual([
       "uses banned cliché names: Elara",
     ]);
+  });
+});
+
+describe("listed names that are ordinary words (#6338)", () => {
+  const rename = (from: string, to: string) =>
+    JSON.parse(JSON.stringify(CAST).replaceAll(from, to)) as Json;
+  const ASK = "people use banned cliché names: Stone";
+
+  it("lets a place use one without a retry", () => {
+    const place = (CAST.keyLocations as Json[]).at(-1)!.name as string;
+    const found = checkCast(rename(place, "The Stone Ring"), SITUATION, []);
+    expect([...found.hard, ...found.soft].join(" ")).not.toContain("banned");
+  });
+
+  it("asks once for a person's new name, then keeps the staged draft", async () => {
+    const cast = rename("Mira Tallow", "Mira Stone");
+    const { stats, sent } = await run(fakeModel({ 2: [cast, cast] }));
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(lastOf(sent, 2).message).toContain(ASK);
+    expect(stats).toMatchObject({
+      outcome: "staged",
+      repairedStages: ["cast"],
+    });
+  });
+
+  it("asks the situation the same way, unless the user wrote the name", () => {
+    const situation = { ...SITUATION, villain: "Orla Stone" };
+    expect(checkSituation(situation, OPTIONS, []).soft.join(" ")).toContain(
+      ASK,
+    );
+    expect(
+      checkSituation(
+        situation,
+        { ...OPTIONS, campaignContext: "Orla Stone runs the mint." },
+        [],
+      ).soft.join(" "),
+    ).not.toContain("banned");
+  });
+
+  it("still rejects one that is already a name in this session", () => {
+    const found = checkCast(rename("Mira Tallow", "Mira Stone"), SITUATION, [
+      "Stone",
+    ]);
+    expect(found.hard.join(" ")).toContain("reuses names already used");
   });
 });
 
@@ -4498,5 +5066,284 @@ describe("distinct cast names (#6273)", () => {
       outcome: "staged",
       repairedStages: ["cast"],
     });
+  });
+});
+
+describe("midpoint turn and beat routes match the map and clock (#6301)", () => {
+  it("tells Stage 1 and Stage 3 about fixed routes, soft-retries bad Stage 3 beats, and forwards routeClaimHint to Stage 4", async () => {
+    const routeTrapSkeleton: Json = {
+      ...SKELETON,
+      clock: { unit: "hours", length: 6, moves: "time" },
+      links: [
+        { from: "n1", to: "n2", cost: 3 },
+        { from: "n2", to: "n3", cost: 3, gatedBy: "c2" },
+        { from: "n1", to: "n3", cost: 1 },
+      ],
+    };
+    const badSituation: Json = {
+      ...SITUATION,
+      midpointTurn:
+        "Lighting the lantern at Lantern Toll-House reveals a hidden route through Ferry Causeway.",
+    };
+    const badConsequences: Json = {
+      ...CONSEQUENCES,
+      escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) =>
+        i === 1
+          ? {
+              ...b,
+              consequence:
+                "Sera Rook opens a passage from Ferry Causeway to Lantern Toll-House.",
+            }
+          : b,
+      ),
+    };
+    const fixTurn: Json = {
+      checks: {
+        ...Object.fromEntries(
+          CONSISTENCY_CHECKS.map((id) => [id, { ok: true, problem: "" }]),
+        ),
+        continuity: {
+          ok: false,
+          problem:
+            "midpointTurn claims a route through Ferry Causeway that hits the clock limit and is slower than the direct route to Weir Mill.",
+        },
+      },
+      revisions: [
+        {
+          fixes: "continuity",
+          target: "midpointTurn",
+          text: "Lighting the lantern at Lantern Toll-House draws Sera Rook out to seize the causeway.",
+        },
+      ],
+    };
+
+    const { sent, stats, result } = await run(
+      fakeModel({
+        0: [routeTrapSkeleton],
+        1: [badSituation],
+        3: [badConsequences, CONSEQUENCES],
+        4: [fixTurn],
+      }),
+    );
+
+    const stage1 = lastOf(sent, 1).message;
+    expect(stage1).toContain("routes are fixed after Stage 1");
+
+    const stage3Attempts = sent.filter((s) => s.stage === 3);
+    expect(stage3Attempts).toHaveLength(2);
+    expect(stage3Attempts[0]!.message).toContain(TURN_ROUTE_RULE);
+    expect(stage3Attempts[0]!.message).toContain("- Routes: ");
+    expect(stage3Attempts[0]!.message).toContain("- Clock: ");
+    const retryFeedback = stage3Attempts[1]!.message
+      .split("Return ONLY a JSON object")[1]!
+      .split("Previous answer:")[0]!;
+    expect(retryFeedback).toContain("escalationBeats[1].consequence");
+    expect(retryFeedback).not.toContain("midpointTurn");
+
+    const stage4 = lastOf(sent, 4).message;
+    expect(stage4).toContain("midpointTurn");
+    expect(stage4).toContain("Lantern Toll-House");
+    expect(stage4).toContain("Ferry Causeway");
+
+    expect(stats?.repairedStages).toContain("consequences");
+    expect(stats?.consistency?.appliedRevisions).toBe(1);
+    expect(result?.output.lore).toContain(
+      "draws Sera Rook out to seize the causeway",
+    );
+  });
+
+  it("soft-retries gated slower detours in Stage 3 and forwards unfixed mismatches in Stage 4 routeClaimHint", async () => {
+    const gatedDetourSkeleton: Json = {
+      ...SKELETON,
+      clock: { unit: "hours", length: 6, moves: "time" },
+      links: [
+        { from: "n1", to: "n2", cost: 2 },
+        { from: "n2", to: "n3", cost: 3, gatedBy: "c2" },
+        { from: "n1", to: "n3", cost: 1 },
+      ],
+    };
+    const detourBeat: Json = {
+      ...CONSEQUENCES,
+      escalationBeats: (CONSEQUENCES.escalationBeats as Json[]).map((b, i) =>
+        i === 0
+          ? {
+              ...b,
+              trigger:
+                "A smuggler opens a passage from Lantern Toll-House to Ferry Causeway.",
+            }
+          : b,
+      ),
+    };
+    const detourDiscovery: Json = {
+      ...CONSEQUENCES,
+      discoveries: (CONSEQUENCES.discoveries as Json[]).map((d, i) =>
+        i === 0
+          ? {
+              ...d,
+              text: "An old map reveals a shortcut from Lantern Toll-House to Ferry Causeway.",
+            }
+          : d,
+      ),
+    };
+
+    const { sent, stats } = await run(
+      fakeModel({
+        0: [gatedDetourSkeleton],
+        3: [detourBeat, detourDiscovery],
+      }),
+    );
+
+    const stage3Attempts = sent.filter((s) => s.stage === 3);
+    expect(stage3Attempts).toHaveLength(2);
+    const retryFeedback = stage3Attempts[1]!.message
+      .split("Return ONLY a JSON object")[1]!
+      .split("Previous answer:")[0]!;
+    expect(retryFeedback).toContain("escalationBeats[0].trigger");
+    expect(retryFeedback).toContain("already open unopposed route");
+
+    const stage4 = lastOf(sent, 4).message;
+    expect(stage4).toContain("discoveries[0].text");
+    expect(stage4).toContain("already open unopposed route");
+    expect(stats?.repairedStages).toContain("consequences");
+  });
+});
+
+describe("people shown away from their base (#6329)", () => {
+  it("retries a cast that shows someone at another person's place", async () => {
+    const places = CAST.keyLocations as Json[];
+    const misplaced = {
+      ...CAST,
+      keyLocations: places.map((p) =>
+        p.name === "Ferry Causeway"
+          ? { ...p, description: "Oren Pell blocks the narrow causeway." }
+          : p,
+      ),
+    };
+    const { sent, stats } = await run(fakeModel({ 2: [misplaced] }));
+    expect(stats!.repairedStages).toEqual(["cast"]);
+    expect(lastOf(sent, 2).message).toContain(
+      'shows "Oren Pell", who is based at "Weir Mill"',
+    );
+  });
+});
+
+describe("acts that use what they have, and a turn that keeps the clock (#6334)", () => {
+  it("retries a turn that spends the countdown, and says so if it stays", async () => {
+    const spends = {
+      ...SITUATION,
+      primaryObjective:
+        "Recover both halves of the assay before the audit, in six hours.",
+      midpointTurn:
+        "The ferry folk seize the causeway and the audit loses an hour.",
+    };
+    const clock = { unit: "hours", length: 6, moves: "time" };
+    const { result, sent } = await run(
+      fakeModel({ 0: [{ ...SKELETON, clock }], 1: [spends, spends] }),
+    );
+    expect(lastOf(sent, 1).message).toContain(
+      '"midpointTurn" takes a step off a countdown that runs on time',
+    );
+    expect(lastOf(sent, 4).message).toContain(
+      "when nothing says how they get it from whoever holds it",
+    );
+    expect(result!.output.adventureScenario!.lockedTruth.clock).toContain(
+      "The midpoint turn takes 1 hour off the time left.",
+    );
+  });
+
+  it("keeps asset status labels off the page", async () => {
+    const pieces = CONSEQUENCES.climaxSetPieces as Json[];
+    const { result } = await run(
+      fakeModel({
+        3: [
+          {
+            ...CONSEQUENCES,
+            climaxSetPieces: [
+              {
+                ...pieces[0],
+                stakes: "Who keeps the Essential First assay half.",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const page = JSON.stringify(result!.output);
+    expect(page).toContain("Who keeps the First assay half.");
+    expect(page).not.toContain("Essential First");
+  });
+});
+
+describe("an answered mystery, a clear choice and a voice for each side (#6336)", () => {
+  it("gives each stage the rules it can break", async () => {
+    const { sent } = await run(fakeModel());
+    const situation = lastOf(sent, 1).message;
+    expect(situation).toContain(MYSTERY_ANSWERED_RULE);
+    expect(situation).toContain(CHOICE_MEANING_RULE);
+    expect(situation).toContain(EVERY_SIDE_SPEAKS_RULE);
+    const cast = lastOf(sent, 2).message;
+    expect(cast).toContain(CHOICE_MEANING_RULE);
+    expect(cast).toContain(EVERY_SIDE_SPEAKS_RULE);
+    expect(lastOf(sent, 3).message).toContain(CHOICE_MEANING_RULE);
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("explain the strange thing the adventure opens");
+    expect(review).toContain("what happens to each side under each option");
+    expect(review).toContain("a named person other than the villain");
+  });
+
+  it("retries a cast that offers a way the map does not have", async () => {
+    const places = CAST.keyLocations as Json[];
+    const offers = (leverage: string) => ({
+      ...CAST,
+      keyLocations: places.map((p, i) => (i === 1 ? { ...p, leverage } : p)),
+    });
+    const { sent, stats } = await run(
+      fakeModel({
+        2: [
+          offers(
+            "The bone-reader can show the party a route to the exposed trench that avoids the guarded cemetery.",
+          ),
+        ],
+      }),
+    );
+    expect(stats!.repairedStages).toEqual(["cast"]);
+    expect(lastOf(sent, 2).message).toContain(
+      "offers a way round that is not on the map",
+    );
+    for (const fine of [
+      "The ferryman knows a path to Weir Mill that avoids the patrols.",
+      "Until the ice melts, the road that bypasses the gate is closed.",
+      "The ferryman avoids the guards.",
+    ]) {
+      const { stats: clean } = await run(fakeModel({ 2: [offers(fine)] }));
+      expect(clean!.repairedStages).toEqual([]);
+    }
+  });
+});
+
+describe("options that all work, and one place for a key step (#6341)", () => {
+  it("tells the cast, the ending and the final check", async () => {
+    const { sent } = await run(fakeModel());
+    for (const stage of [2, 3] as const) {
+      const { message } = lastOf(sent, stage);
+      expect(message).toContain(EVERY_OPTION_WORKS_RULE);
+      expect(message).toContain(KEY_STEP_RULE);
+    }
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("achieve the primary objective under each option");
+    expect(review).toContain("a step the party must take happens at one place");
+  });
+});
+
+describe("the party can reach the ending (#6348)", () => {
+  it("tells each stage and the final check", async () => {
+    const { sent } = await run(fakeModel());
+    expect(lastOf(sent, 1).message).toContain(COMES_TO_FINALE_RULE);
+    expect(lastOf(sent, 2).message).toContain(GOAL_LEARNED_RULE);
+    expect(lastOf(sent, 3).message).toContain(COMES_TO_FINALE_RULE);
+    expect(lastOf(sent, 3).message).toContain(GOAL_LEARNED_RULE);
+    const review = lastOf(sent, 4).message;
+    expect(review).toContain("tell them who or what it is and where");
+    expect(review).toContain("was last sent another way");
   });
 });

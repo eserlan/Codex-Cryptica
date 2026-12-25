@@ -5,6 +5,7 @@
  * skeleton owns structure, the stages own prose.
  */
 
+import { finaleReasonLine } from "./adventure-finale-reason";
 import { longDelay } from "./adventure-skeleton-quality";
 import { asArray, asRecord } from "../llm-response-utils";
 import {
@@ -19,13 +20,17 @@ import {
   travelCostLabel,
 } from "./adventure-scenario-graph";
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
+import { turnSpends } from "./adventure-midpoint-clock";
 import { SKELETON_SHAPES } from "./adventure-shapes";
 import { type Skeleton, locationNodes } from "./adventure-skeleton";
 import {
+  hasTravelTimes,
   climaxApproaches,
   entryNode,
+  isWayPastLock,
   shortestRouteCost,
   travelLinks,
+  wayPastLock,
 } from "./adventure-skeleton-graph";
 
 type Json = Record<string, unknown>;
@@ -50,11 +55,27 @@ export function namesBySlot(list: unknown): Map<string, string> {
   return names;
 }
 
-const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
+/** The map with every road walkable both ways, as the routes line prints it. */
+const asWalked = (s: Skeleton): Skeleton => ({ ...s, links: travelLinks(s) });
+
+export const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
 
 /** The name the cast gave the place where a clue is found. */
 function holderName(names: SlotNames, id: string): string {
   return nameOf(names, id) || id;
+}
+
+/** How far apart the places are, so nobody puts a two-hour walk inside one small town (#6302). */
+function distanceLine(s: Skeleton): string {
+  const costs = s.links.flatMap((l) => (l.cost && l.cost > 0 ? [l.cost] : []));
+  if (!hasTravelTimes(s) || costs.length < s.links.length || !costs.length) {
+    return "";
+  }
+  const { unit, unitLasts } = s.clock;
+  const lasts = unitLasts
+    ? ` (each ${singularUnit(unit)} lasts ${unitLasts})`
+    : "";
+  return `\n- Linked places are at least ${travelCostLabel(Math.min(...costs), unit)} apart${lasts}; the links above give each time. Each place is a separate site that far from the next, never two rooms of one building or two corners of one village, and never under or inside another. If the story already puts two close together, describe what makes the way slow: checkpoints, crowds, a search or a hard climb.`;
 }
 
 /** Stage 2 message block: one slot per place, plus the fixed links between them. */
@@ -68,8 +89,16 @@ export function castStructureBlock(s: Skeleton): string {
       const lock = l.gatedBy
         ? ` (locked until clue ${l.gatedBy} is found)`
         : "";
-      const long = l.long ? " (the long way round)" : "";
-      return `- ${l.from} ${arrow} ${l.to}${long}${lock}`;
+      const long = isWayPastLock(s, l)
+        ? " (another way in, slower and not locked; say what it is, such as a roof or a drain)"
+        : l.long
+          ? " (the long way round)"
+          : "";
+      const time =
+        hasTravelTimes(s) && l.cost
+          ? `, ${travelCostLabel(l.cost, s.clock.unit)}`
+          : "";
+      return `- ${l.from} ${arrow} ${l.to}${time}${long}${lock}`;
     })
     .join("\n");
   const linksBlock = links
@@ -83,13 +112,14 @@ export function castStructureBlock(s: Skeleton): string {
 LOCKED STRUCTURE. The shape is "${s.shape}"${hasTravelTimes(s) ? ` and the clock is ${s.clock.length} ${s.clock.unit}` : ""}. This is fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one keyLocations entry for each of these places, and set its "slot" to the slot id. Do not write any other place:
 ${places}${linksBlock}
-- Keep travel out of the descriptions: do not say how far or how long it is between places.${findLine}
+- The entry is the place where "coldOpen" happens: its description must match what the party sees there. If "midpointTurn" depends on a site of its own, such as a bridge or causeway, describe that site as part of the place it belongs to.
+- Keep travel out of the descriptions: do not say how far or how long it is between places.${distanceLine(s)}${findLine}${finaleReasonLine(s, s.climax.at)}
 `;
 }
 
 /** Prompt line listing every climax approach and marking the fastest route. */
 export function climaxApproachesLine(s: Skeleton, names?: SlotNames): string {
-  const { ids, fastest } = climaxApproaches(s);
+  const { ids, fastest } = climaxApproaches(asWalked(s));
   if (!ids.length) return "";
   const fmt = (id: string) =>
     `${names ? `"${nameOf(names, id)}"` : id}${id === fastest ? " (fastest route)" : ""}`;
@@ -120,7 +150,7 @@ export function consequencesStructureBlock(
 LOCKED STRUCTURE. Fixed by an earlier step; fill it in, do not redesign it.
 - Write exactly one discovery for each conclusion, set its "conclusion" to the id, and set "foundAt" to exactly the names listed (spelled exactly). Do not write any other discovery. Say the same thing in every place it is found; do not restate it in other sections.
 ${lines.join("\n")}
-- climaxSetPieces[0].location must be "${nameOf(names, s.climax.at)}". The objective needs: ${s.climax.objectiveNeeds}.${approaches ? `\n${approaches}` : ""}
+- climaxSetPieces[0].location must be "${nameOf(names, s.climax.at)}". The objective needs: ${s.climax.objectiveNeeds}.${finaleReasonLine(s, `"${nameOf(names, s.climax.at)}"`)}${approaches ? `\n${approaches}` : ""}
 - The midpoint is set off by ${triggerText(s)}. Do not set it off by arriving somewhere.
 `;
 }
@@ -178,6 +208,60 @@ const wordPattern = (value: string, flags = "i") =>
 const mentionsPlace = (sentence: string, name: string) =>
   Boolean(name) && wordPattern(name).test(sentence);
 
+const WAY_ROUND_RE =
+  /\b(?:route|path|way|road|approach|trail|track|passage|tunnel|shortcut)\b[^.!?;]*\b(?:avoid(?:s|ing)?|bypass(?:es|ing)?|skirt(?:s|ing)?|without\s+(?:crossing|passing|entering))\b/i;
+
+/**
+ * A way round something that names no linked place: "a route to the exposed
+ * trench that avoids the guarded cemetery" (#6336). The map cannot have it.
+ */
+function unnamedWayProblems(
+  sentences: string[],
+  i: number,
+  linked: string[],
+): string[] {
+  return sentences
+    .filter(
+      (line) =>
+        WAY_ROUND_RE.test(line) &&
+        !BLOCKED_ROUTE_RE.test(line) &&
+        !linked.some((name) => mentionsPlace(line, name)),
+    )
+    .map(
+      (line) =>
+        `keyLocations[${i}] offers a way round that is not on the map ("${line}"); name the linked place it leads to, or offer something else`,
+    );
+}
+
+const LONG_UNIT_RE = /^(?:day|night|week|month)s?$/i;
+
+/** The place a description puts this one under or inside, though the map has them a day or more apart. */
+function nestedPlaceProblems(
+  loc: Json,
+  i: number,
+  s: Skeleton,
+  names: SlotNames,
+): string[] {
+  if (!hasTravelTimes(s) || !LONG_UNIT_RE.test(s.clock.unit)) return [];
+  const slot = text(loc.slot);
+  const description = text(loc.description);
+  return s.links.flatMap((l) => {
+    if (l.from !== slot && l.to !== slot) return [];
+    if (!l.cost || l.cost < 1) return [];
+    const other = names.get(l.from === slot ? l.to : l.from);
+    if (!other) return [];
+    const nested = new RegExp(
+      `\\b(?:beneath|under|underneath|below|inside|within)\\s+(?:the\\s+)?${escapeRegExp(other.replace(/^the\s+/i, ""))}\\b`,
+      "i",
+    );
+    return nested.test(description)
+      ? [
+          `keyLocations[${i}] is described as under or inside "${other}", but the map has them ${travelCostLabel(l.cost, s.clock.unit)} apart; make it a separate site away from "${other}"`,
+        ]
+      : [];
+  });
+}
+
 /** Soft checks for location prose contradicting the fixed links, locks or travel-time rule. */
 function checkCastLocationProse(
   places: Json[],
@@ -201,8 +285,17 @@ function checkCastLocationProse(
         `keyLocations[${i}] states a travel duration; leave travel times out of location prose`,
       );
     }
+    problems.push(...nestedPlaceProblems(loc, i, s, names));
+    const linked = locIds
+      .filter((id) => linkedPairs.has(`${slot}->${id}`))
+      .map((id) => nameOf(names, id));
+    problems.push(...unnamedWayProblems(sentences, i, linked));
     const outgoingLocked = s.links.filter(
-      (l) => l.gatedBy && (l.from === slot || (l.twoWay && l.to === slot)),
+      (l) =>
+        l.gatedBy &&
+        // With another way in, saying there is an open one is true.
+        !wayPastLock(s, l) &&
+        (l.from === slot || (l.twoWay && l.to === slot)),
     );
     for (const l of outgoingLocked) {
       const otherId = l.from === slot ? l.to : l.from;
@@ -285,13 +378,17 @@ export function applyStructureToCast(cast: Json, s: Skeleton): Json {
     return {
       ...e,
       isEntry: node.role === "entry",
-      connectsTo: links.flatMap((l) =>
-        l.from === node.id
-          ? [nameOf(names, l.to)]
-          : l.twoWay && l.to === node.id
-            ? [nameOf(names, l.from)]
-            : [],
-      ),
+      connectsTo: [
+        ...new Set(
+          links.flatMap((l) =>
+            l.from === node.id
+              ? [nameOf(names, l.to)]
+              : l.twoWay && l.to === node.id
+                ? [nameOf(names, l.from)]
+                : [],
+          ),
+        ),
+      ],
       gatedBy: locked ? "a clue found elsewhere" : "",
       act: node.act,
     };
@@ -305,25 +402,28 @@ export function shapeLabelOf(s: Skeleton): AdventureShapeLabel {
   return { id: s.shape, label: info?.label ?? s.shape };
 }
 
-/**
- * Whether travel times mean anything. Costs are scaled to the plan's own
- * clock; a count that events move replaces that clock, which left journeys
- * such as 54 hours across one district.
- */
-const hasTravelTimes = (s: Skeleton) => s.clock.moves !== "events";
+const pastLockOf = (s: Skeleton, lock: Skeleton["links"][number]) => {
+  const past = wayPastLock(s, lock);
+  return past ? { pastLock: past.cost ?? 1 } : {};
+};
 
 /** Links between place names, with their cost, for the scenario graph. */
 export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   return {
     shape: shapeLabelOf(s),
-    links: travelLinks(s).map((l) => ({
-      from: nameOf(names, l.from),
-      to: nameOf(names, l.to),
-      cost: l.cost ?? 1,
-      ...(hasTravelTimes(s) ? { unit: s.clock.unit } : {}),
-      ...(l.gatedBy ? { locked: true } : {}),
-      ...(l.twoWay ? { twoWay: true } : {}),
-    })),
+    // The canvas draws one line between two places, so the locked road names
+    // the way past it.
+    links: travelLinks(s)
+      .filter((l) => !isWayPastLock(s, l))
+      .map((l) => ({
+        from: nameOf(names, l.from),
+        to: nameOf(names, l.to),
+        cost: l.cost ?? 1,
+        ...(hasTravelTimes(s) ? { unit: s.clock.unit } : {}),
+        ...(l.gatedBy ? { locked: true } : {}),
+        ...(l.twoWay ? { twoWay: true } : {}),
+        ...pastLockOf(s, l),
+      })),
   };
 }
 
@@ -341,17 +441,21 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
   const timed = hasTravelTimes(s);
   const legs = travelLinks(s).map((l) => {
     const arrow = l.twoWay ? "↔" : "→";
-    const lock = l.gatedBy ? " (locked)" : "";
+    const lock = l.gatedBy
+      ? " (locked)"
+      : isWayPastLock(s, l)
+        ? " (another way in, not locked)"
+        : "";
     return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}${timed ? `, ${travelCostLabel(l.cost!, s.clock.unit)}` : ""}${lock}`;
   });
-  const fastest = shortestRouteCost(s);
+  const fastest = shortestRouteCost(asWalked(s));
   const entry = entryNode(s);
   const from = entry ? ` from ${nameOf(names, entry.id)}` : "";
   const openNote = s.links.some((l) => Boolean(l.gatedBy))
     ? " (assuming locked links are open)"
     : "";
   if (!timed) {
-    const via = climaxApproaches(s).fastest;
+    const via = climaxApproaches(asWalked(s)).fastest;
     const quickest = via
       ? ` Quickest way into ${nameOf(names, s.climax.at)}${openNote}: from ${nameOf(names, via)}.`
       : "";
@@ -385,14 +489,22 @@ function clockStepsText({ steps, length, unit }: Skeleton["clock"]): string {
  * events says so instead, since travel never spends it. Empty when the
  * structure stage didn't say what moves the count.
  */
-export function clockLine(s: Skeleton, names: SlotNames): string {
-  const { moves, steps, length, unit, unitLasts } = s.clock;
+export function clockLine(
+  s: Skeleton,
+  names: SlotNames,
+  midpointTurn = "",
+): string {
+  const { moves, movedBy, steps, length, unit, unitLasts } = s.clock;
   if (moves === "events") {
+    if (movedBy) {
+      const count = steps ? `The count has ${steps} steps. It` : "The count";
+      return `${count} moves one step when ${movedBy}. Time spent on travel or rest does not advance it unless it causes that.`;
+    }
     const count = steps ? `The count has ${steps} steps and` : "The count";
-    return `${count} moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one.`;
+    return `${count} moves only when the events it names happen. Time spent on travel or rest does not advance it unless it causes one. If it isn't clear when one happens, move it one step when the party fails at something important.`;
   }
   const entry = entryNode(s);
-  const fastest = shortestRouteCost(s);
+  const fastest = shortestRouteCost(asWalked(s));
   if (moves !== "time" || !entry || fastest === undefined) return "";
   const slack = roundTo(length - fastest, 0.25);
   if (slack <= 0) return "";
@@ -400,7 +512,11 @@ export function clockLine(s: Skeleton, names: SlotNames): string {
     ? ` Each ${singularUnit(unit)} lasts ${unitLasts}.`
     : "";
   const delay = longDelay(slack);
-  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.`;
+  const spent = turnSpends(midpointTurn, unit);
+  const turn = spent
+    ? ` The midpoint turn takes ${travelCostLabel(spent, unit)} off the time left.`
+    : "";
+  return `Time runs out ${travelCostLabel(length, unit)} after the start at ${nameOf(names, entry.id)}.${lasts}${clockStepsText(s.clock)} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.${turn}`;
 }
 
 /** Soft checks: climax prose must name all approaches or leave arrival out. */

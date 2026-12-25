@@ -48,12 +48,16 @@ const present = (
     ? [{ who, kind: "npc", state, where: scene.location }]
     : [];
 
-/** The patron and witness stay free, the villain hides and then fights, the item is carried to the finale. */
-export function addWhereabouts(scenes: OneShotScene[], names: Names): void {
+/** The patron and witness stay free, the villain hides (or, in a mystery, mixes with everyone) and then fights, the item is carried to the finale. */
+export function addWhereabouts(
+  scenes: OneShotScene[],
+  names: Names,
+  mystery: boolean,
+): void {
   const first = scenes[0];
   const last = scenes[scenes.length - 1];
   for (const scene of scenes) {
-    const villain = scene === last ? "hostile" : "hiding";
+    const villain = scene === last ? "hostile" : mystery ? "free" : "hiding";
     scene.whereabouts = [
       ...present(scene, "npc-1", "free"),
       ...present(scene, "npc-2", villain),
@@ -79,6 +83,7 @@ export const localDecisions = (villain: string): OneShotDecision[] => [
   {
     id: "stopped",
     question: `Does the party stop ${villain} before the clock runs out?`,
+    introducedIn: "scene-1",
   },
   {
     id: "clean",
@@ -86,7 +91,7 @@ export const localDecisions = (villain: string): OneShotDecision[] => [
   },
 ];
 
-/** The obvious explanation is wrong; three clues back the true one. */
+/** The first clue looks like the obvious, wrong explanation; the second overturns it. */
 export function mysteryTheories(
   clues: OneShotClue[],
   names: Names,
@@ -107,8 +112,11 @@ export function mysteryTheories(
     },
   ];
   clues.forEach((clue, i) => {
-    clue.supports = ["theory-2"];
-    if (i < 2) clue.contradicts = ["theory-1"];
+    clue.supports = i === 0 ? ["theory-1", "theory-2"] : ["theory-2"];
+    if (i === 0) {
+      clue.text = `At first, ${names.item} looks lost by accident. A closer look gives evidence that ${names.villain} is behind it.`;
+    }
+    if (i === 1) clue.contradicts = ["theory-1"];
   });
   return theories;
 }

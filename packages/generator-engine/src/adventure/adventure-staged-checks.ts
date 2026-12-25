@@ -5,6 +5,7 @@
 import { asArray, asRecord } from "../llm-response-utils";
 import {
   collectBannedOrReusedNameProblems,
+  ordinaryWordNameProblems,
   findNamed,
   normName,
   sameName,
@@ -29,12 +30,15 @@ import {
   analyzeScenarioGraph,
   buildScenarioGraphFromStages,
 } from "./adventure-scenario-graph";
+import { escapeRegExp } from "../alien-race-prose-checks";
 import { descriptivePlaceProblems } from "./adventure-writing-rules";
 import {
   castNameEntries,
   similarCastNameProblems,
 } from "./adventure-cast-names";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
+import { turnRouteProblems } from "./adventure-journey";
+import { turnClockProblems } from "./adventure-midpoint-clock";
 import { villainProblem } from "./adventure-plan-cast";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 import {
@@ -233,6 +237,11 @@ export function checkSituation(
     soft.push(`include ${softMissing.join(", ")} for stronger table craft`);
   }
 
+  soft.push(
+    ...turnRouteProblems(text(d.midpointTurn)),
+    ...turnClockProblems(text(d.primaryObjective), text(d.midpointTurn)),
+  );
+
   const villain = villainProblem(d.villain);
   if (villain) soft.push(villain);
 
@@ -271,19 +280,18 @@ export function checkSituation(
     );
   }
   const given = [userSuppliedText(options)];
+  const people = [
+    text(d.villain),
+    ...asArray(d.keyPeople).map((p) => text(asRecord(p).name)),
+  ];
   hard.push(...nameProblems([text(d.title)], avoid, given));
   // Soft: the cast stage takes these names as they are, so they never dead-end.
   soft.push(
     ...nameProblems(fixedNames(d), avoid, given).map(
       (p) => `${p}; give each a new name everywhere it appears`,
     ),
-    ...similarCastNameProblems(
-      [
-        text(d.villain),
-        ...asArray(d.keyPeople).map((p) => text(asRecord(p).name)),
-      ],
-      { userText: userSuppliedText(options) },
-    ),
+    ...ordinaryWordNameProblems(people, given),
+    ...similarCastNameProblems(people, { userText: userSuppliedText(options) }),
   );
   hard.push(
     ...seedFidelityProblems(
@@ -539,7 +547,7 @@ export function checkCast(
   );
   if (duplicates.length > 0) {
     hard.push(
-      `each name must be distinct: ${[...new Set(duplicates)].join(", ")}`,
+      `each name must be distinct: ${[...new Set(duplicates)].join(", ")}; keep the first entry and make each other one a different place or person with a name of its own`,
     );
   }
 
@@ -594,7 +602,9 @@ export function checkCast(
   );
   hard.push(...horizonCheck.hard);
   soft.push(...horizonCheck.soft);
-  hard.push(...nameProblems(all, avoid, [userText, ...fixedNames(situation)]));
+  const given = [userText, ...fixedNames(situation)];
+  hard.push(...nameProblems(all, avoid, given));
+  soft.push(...ordinaryWordNameProblems(npcNames, given));
   return { hard, soft };
 }
 
@@ -621,9 +631,29 @@ export interface Stage3GraphContext {
   structure?: StageStructure;
 }
 
+/**
+ * Whether an earlier stage's text names someone it gave no entry (#6313), such
+ * as a healer in a place's description. Only a proper name counts: "the river"
+ * is in every text.
+ */
+function namedInEarlierText(
+  name: string,
+  context: Stage3GraphContext | undefined,
+): boolean {
+  // "The Damline" is the clock the objective calls "Damline".
+  const bare = name.replace(/^the\s+/i, "");
+  if (!context || !/^\p{Lu}/u.test(bare)) return false;
+  const earlier = JSON.stringify([context.situation, context.cast]);
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])${escapeRegExp(bare)}(?![\\p{L}\\p{N}])`,
+    "u",
+  ).test(earlier);
+}
+
 function checkConsequenceLists(
   d: Json,
   established: string[],
+  stageContext: Stage3GraphContext | undefined,
   scaleProfile: AdventureScaleProfile,
   hard: string[],
 ): void {
@@ -655,7 +685,10 @@ function checkConsequenceLists(
           `${list}[${i}] should list in "involves" the established names it depends on`,
         );
       }
-      const unknown = involves.filter((n) => !isKnownName(n, established));
+      const unknown = involves.filter(
+        (n) =>
+          !isKnownName(n, established) && !namedInEarlierText(n, stageContext),
+      );
       if (unknown.length > 0) {
         hard.push(
           `${list}[${i}] involves ${unknown.map((n) => `"${n}"`).join(", ")}, which earlier stages never established; use only established places, people and assets`,
@@ -854,7 +887,7 @@ export function checkConsequences(
   const hard: string[] = [];
   const soft: string[] = [];
 
-  checkConsequenceLists(d, established, scaleProfile, hard);
+  checkConsequenceLists(d, established, stageContext, scaleProfile, hard);
   checkDiscoveriesAndSetPieces(
     d,
     established,

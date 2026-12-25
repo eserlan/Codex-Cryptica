@@ -1,5 +1,7 @@
 <script lang="ts">
   import { createDemandObserver } from "./generator-demand-observer";
+  import type { ArtworkCueDiagnostic } from "./generator-artwork-diagnostics";
+  import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
   import { curatedArtworkCues } from "./generator-artwork-subjects";
   import { mountGeneratorPage } from "./generator-page-mount";
   import { createCharacterDefaults } from "./generator-page-character-defaults";
@@ -369,7 +371,11 @@
     oneShotRuns,
   });
 
-  const demand = createDemandObserver();
+  let cueInspector = $state.raw<ArtworkCueDiagnostic | null>(null);
+  const demand = createDemandObserver({
+    onDiagnostic: (next) => (cueInspector = next),
+    isInspectEnabled: () => featureFlags.isEnabled("artworkCueInspector"),
+  });
   $effect(() => {
     const current = slug;
     return () => demand.dispose(current);
@@ -497,6 +503,8 @@
       },
       activeTheme,
     )}
+  onDemandSkip={(reason) => demand.recordSkip(slug, activeTheme, reason)}
+  {cueInspector}
   curatedCues={artworkCues}
   {generate}
   progressSteps={showsStagedProgress(slug) ? oneShotProgress : null}
