@@ -3,6 +3,7 @@ import {
   extractExplicitAncestry,
   PORTRAIT_ANCESTRY_TOKENS as ANCESTRY_TOKENS,
 } from "../../schema/src/npc-portrait-identity";
+import { isPortraitExpressionCue } from "./cues";
 
 export interface PortraitProposalInput {
   readonly key?: string;
@@ -21,6 +22,8 @@ export interface ExplicitPortraitConstraints {
   readonly ancestry: string | null;
   readonly roles: readonly string[];
   readonly setting: "interior" | "exterior" | null;
+  /** The expression the cues name from the studio's list, if any. */
+  readonly expression: string | null;
   readonly lighting: string | null;
   readonly daypart: string | null;
   readonly features: readonly string[];
@@ -452,8 +455,12 @@ export function extractExplicitPortraitConstraints(
     ancestry: extractExplicitAncestry(proposal),
     roles: tokens.filter((token) => Object.hasOwn(ROLE_POSE_POOL, token)),
     setting: resolveExplicitSetting(tokens),
+    expression: tokens.find(isPortraitExpressionCue) ?? null,
     lighting: tokens.find((token) => LIGHTING_TOKENS.has(token)) ?? null,
     daypart: tokens.find((token) => DAYPART_TOKENS.has(token)) ?? null,
-    features: tokens.filter((token) => !isNonFeatureConstraintToken(token)),
+    features: tokens.filter(
+      (token) =>
+        !isNonFeatureConstraintToken(token) && !isPortraitExpressionCue(token),
+    ),
   };
 }

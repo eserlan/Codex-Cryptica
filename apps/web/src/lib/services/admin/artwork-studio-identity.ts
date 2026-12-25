@@ -1,8 +1,9 @@
-import type {
-  IntendedPortraitComposition,
-  IntendedPortraitIdentity,
-  NpcVisualIdentityProvenance,
-  ReviewedPortraitIdentity,
+import {
+  isPortraitExpressionCue,
+  type IntendedPortraitComposition,
+  type IntendedPortraitIdentity,
+  type NpcVisualIdentityProvenance,
+  type ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
 import {
   toIntendedPortraitIdentity,
@@ -184,7 +185,10 @@ export function toNpcIdentityCandidate(
       archetype: proposal.archetype,
       requiredPrimary: [...proposal.requiredPrimary],
       requiredDemographic: [...proposal.requiredDemographic],
-      optionalCues: [...proposal.optionalCues],
+      // The locked expression clause already says it.
+      optionalCues: proposal.optionalCues.filter(
+        (cue) => !isPortraitExpressionCue(cue),
+      ),
       ...(validatedContext?.success
         ? { identityContext: validatedContext.data }
         : {}),

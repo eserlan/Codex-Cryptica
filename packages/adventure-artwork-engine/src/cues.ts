@@ -12,6 +12,7 @@ import {
   KNOWN_ARTWORK_CUES,
   LIGHTING_CUES,
   MOOD_CUES,
+  PORTRAIT_EXPRESSION_CUES,
   NON_CUE_META_LABELS,
   SCENE_CUES,
   SEASON_CUES,
@@ -124,6 +125,14 @@ export const isLightingCue = (cue: string): boolean => LIGHTING_CUES.has(cue);
 export const isWeatherCue = (cue: string): boolean => WEATHER_CUES.has(cue);
 export const isDaypartCue = (cue: string): boolean => DAYPART_CUES.has(cue);
 export const isSeasonCue = (cue: string): boolean => SEASON_CUES.has(cue);
+const expressionCues: ReadonlySet<string> = new Set(PORTRAIT_EXPRESSION_CUES);
+
+/** Whether the cue names a portrait expression from the studio's list (#6365). */
+export const isPortraitExpressionCue = (cue: string): boolean =>
+  expressionCues.has(cue);
+
+export { PORTRAIT_EXPRESSION_CUES };
+
 export const isMoodCue = (cue: string): boolean => MOOD_CUES.has(cue);
 export const isTimeCue = (cue: string): boolean => TIME_CUES.has(cue);
 

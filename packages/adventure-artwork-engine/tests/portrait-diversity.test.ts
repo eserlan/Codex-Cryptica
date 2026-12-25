@@ -8,6 +8,7 @@ import {
   isNpcAgeCue,
   isNpcDemographicCue,
   normalizeArtworkCue,
+  PORTRAIT_EXPRESSION_CUES,
 } from "../src/cues";
 import { projectPersonVisualCues } from "../src/person-visual-cues";
 import {
@@ -26,6 +27,7 @@ import {
   planNpcPortraitComposition,
   type PortraitProposalInput,
 } from "../src/curation";
+import { RAW_AXIS_SLUGS_RE } from "../../schema/src/npc-portrait-identity-patterns";
 
 const npcTemplate = seedArtwork.find((asset) => asset.type === "npc")!;
 
@@ -112,7 +114,7 @@ describe("portrait diversity engine", () => {
     expect(PORTRAIT_POSES.length).toBeGreaterThanOrEqual(10);
     expect(PORTRAIT_FRAMINGS.length).toBe(6);
     expect(PORTRAIT_CAMERA_ANGLES.length).toBe(5);
-    expect(PORTRAIT_EXPRESSIONS.length).toBe(7);
+    expect(PORTRAIT_EXPRESSIONS.length).toBe(8);
     expect(PORTRAIT_AGES.length).toBe(6);
     expect(PORTRAIT_AGES.map((a) => [a.id, a.label, a.prompt])).toEqual([
       ["child", "Child", "child"],
@@ -689,5 +691,51 @@ describe("portrait diversity engine", () => {
       projectPersonVisualCues({ structuredCues: ["middle-aged"] })
         .demographicCues,
     ).toEqual(["adult"]);
+  });
+
+  describe("expression named by the cues (#6365)", () => {
+    it("lists exactly the expressions a generator can name", () => {
+      expect(PORTRAIT_EXPRESSIONS.map((item) => item.id)).toEqual([
+        ...PORTRAIT_EXPRESSION_CUES,
+      ]);
+    });
+
+    it("catches every expression name that leaks into a prompt unworded", () => {
+      for (const { id, prompt } of PORTRAIT_EXPRESSIONS) {
+        expect(RAW_AXIS_SLUGS_RE.test(`An innkeeper, ${id}, at a bar`)).toBe(
+          true,
+        );
+        expect(RAW_AXIS_SLUGS_RE.test(prompt)).toBe(false);
+      }
+    });
+
+    it("draws the named expression for every variant and keeps it out of the features", () => {
+      const proposal = makeProposal({
+        optionalCues: ["stiff-backed", "cold-appraising"],
+      });
+      for (let variantIndex = 0; variantIndex < 10; variantIndex += 1) {
+        const plan = planNpcPortraitComposition(proposal, { variantIndex });
+        expect(plan.composition.expression).toBe("cold-appraising");
+      }
+      expect(extractExplicitPortraitConstraints(proposal).features).toContain(
+        "stiff-backed",
+      );
+      expect(
+        extractExplicitPortraitConstraints(proposal).features,
+      ).not.toContain("cold-appraising");
+    });
+
+    it("still varies the expression when no cue names one", () => {
+      const seen = new Set(
+        PORTRAIT_EXPRESSIONS.map(
+          (_item, variantIndex) =>
+            planNpcPortraitComposition(
+              makeProposal({ optionalCues: ["measured", "watchful"] }),
+              { variantIndex },
+            ).composition.expression,
+        ),
+      );
+      expect(seen.size).toBe(PORTRAIT_EXPRESSIONS.length);
+    });
   });
 });

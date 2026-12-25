@@ -4,6 +4,7 @@ import {
   isNpcAgeCue,
   isNpcFeatureCue,
   isNpcGenderCue,
+  isPortraitExpressionCue,
   partitionVisualCues,
   type IntendedPortraitComposition,
   type IntendedPortraitIdentity,
@@ -309,6 +310,18 @@ export interface HousePromptOptions {
   >;
 }
 
+/** The expression has its own clause in the prompt, so it is not also a detail. */
+const withoutExpressionCue = <
+  T extends { readonly optionalCues: readonly string[] },
+>(
+  proposal: T,
+): T => ({
+  ...proposal,
+  optionalCues: proposal.optionalCues.filter(
+    (cue) => !isPortraitExpressionCue(cue),
+  ),
+});
+
 export function planNpcHousePrompt(
   seed: StudioSeed,
   options: HousePromptOptions = {},
@@ -316,7 +329,7 @@ export function planNpcHousePrompt(
   const proposal = studioSeedToProposal(seed);
   return assembleNpcPortraitPrompt(
     proposal,
-    buildNpcSubjectText(proposal, {
+    buildNpcSubjectText(withoutExpressionCue(proposal), {
       includeExplicitAppearance: !options.identity,
     }),
     options as never,

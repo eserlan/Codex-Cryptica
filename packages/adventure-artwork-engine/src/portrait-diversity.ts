@@ -425,7 +425,7 @@ export function planNpcPortraitComposition(
   );
 
   const expression = rankAndPick(
-    PORTRAIT_EXPRESSIONS,
+    applyLockedAxis(PORTRAIT_EXPRESSIONS, explicit.expression ?? undefined),
     (candidate) => coverage.expressionCounts[candidate.id] ?? 0,
     seed,
     "expression",
