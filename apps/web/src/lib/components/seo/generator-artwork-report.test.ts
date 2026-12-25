@@ -569,7 +569,7 @@ it("treats omitted human ancestry on human-tagged NPC assets as exact while stil
   });
 });
 
-it("normalizes aliases, deduplicates categorized NPC cues, truncates >4 features, and partitions location cues safely", async () => {
+it("normalizes aliases, deduplicates categorized NPC cues, truncates >8 features, and partitions location cues safely", async () => {
   const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
   const reporter = new GeneratorArtworkReporter({
     enabled: async () => true,
@@ -598,7 +598,11 @@ it("normalizes aliases, deduplicates categorized NPC cues, truncates >4 features
             "scarred",
             "hooded",
             "bearded",
-            "tattoos",
+            "chrome-jaw",
+            "red-gloves",
+            "ink-stained",
+            "silver-ring",
+            "torn-sleeve",
           ],
           settingCues: ["back-alley", "scarred"],
           moodCues: ["neon-lit"],
@@ -626,7 +630,16 @@ it("normalizes aliases, deduplicates categorized NPC cues, truncates >4 features
     type: "npc",
     requestedCues: ["corporate-agent"],
     demographicCues: ["female", "adult"],
-    featureCues: ["wire-glasses", "scarred", "hooded", "bearded"],
+    featureCues: [
+      "wire-glasses",
+      "scarred",
+      "hooded",
+      "bearded",
+      "chrome-jaw",
+      "red-gloves",
+      "ink-stained",
+      "silver-ring",
+    ],
     settingCues: ["alley"],
     moodCues: ["neon-lit"],
     timeCues: ["night"],
@@ -702,7 +715,7 @@ it("caps categorized cues before matching so an unpersisted 5th cue does not tri
   expect(post).not.toHaveBeenCalled();
 });
 
-it("merges grouped location subject cues ahead of fallback partitioning, deduplicates, and caps at 4", async () => {
+it("merges grouped location subject cues ahead of fallback partitioning, deduplicates, and caps at 8", async () => {
   const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
   const reporter = new GeneratorArtworkReporter({
     enabled: async () => true,
@@ -728,6 +741,10 @@ it("merges grouped location subject cues ahead of fallback partitioning, dedupli
             "courtyard",
             "dock",
             "harbour",
+            "attic",
+            "stable",
+            "bridge",
+            "chapel",
           ],
           moodCues: ["tense", "eerie"],
           timeCues: ["dusk"],
@@ -745,7 +762,16 @@ it("merges grouped location subject cues ahead of fallback partitioning, dedupli
     requestedCues: ["tavern"],
     demographicCues: [],
     featureCues: [],
-    settingCues: ["cellar", "alley", "courtyard", "dock"],
+    settingCues: [
+      "cellar",
+      "alley",
+      "courtyard",
+      "dock",
+      "harbour",
+      "attic",
+      "stable",
+      "bridge",
+    ],
     moodCues: ["tense", "eerie", "ominous"],
     timeCues: ["dusk", "night"],
     matchedAssetId: null,

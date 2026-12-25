@@ -10,7 +10,9 @@ import {
   type ArtworkAsset,
 } from "@codex/adventure-artwork-engine";
 import {
+  APPARENT_AGE_CUE,
   ArtworkGapReportSchema,
+  MAX_CATEGORY_CUES,
   type ArtworkGapReport,
   type GapOutcome,
 } from "@codex/adventure-artwork-engine/gaps-contract";
@@ -70,8 +72,6 @@ function resolveEffectiveCues(
   return normalizeArtworkCues(subject.cues, 16, aliases);
 }
 
-const CATEGORY_MAX = 4;
-
 type PartitionedCategories = Partial<
   Record<"settingCues" | "moodCues" | "timeCues", readonly string[]>
 >;
@@ -82,12 +82,13 @@ function collectBoundedCues(
   aliases: ArtworkAliases | undefined,
 ): string[] {
   if (!values.length) return [];
-  const out: string[] = [];
+  // Kept as sent: the aliases would fold it into "adult" and drop it.
+  const out = values.includes(APPARENT_AGE_CUE) ? [APPARENT_AGE_CUE] : [];
   for (const cue of normalizeArtworkCues(values, 16, aliases)) {
     if (seen.has(cue)) continue;
     seen.add(cue);
     out.push(cue);
-    if (out.length >= CATEGORY_MAX) break;
+    if (out.length >= MAX_CATEGORY_CUES) break;
   }
   return out;
 }

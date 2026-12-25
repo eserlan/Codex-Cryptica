@@ -156,7 +156,8 @@ export const NpcIdentityProposalSchema = z
       .max(128),
     requiredPrimary: z.array(cue).max(8),
     requiredDemographic: z.array(cue).max(4),
-    optionalCues: z.array(cue).max(16),
+    // Four categories of eight cues each (#6369).
+    optionalCues: z.array(cue).max(32),
     identityContext: ProposalIdentityContextSchema.optional(),
   })
   .strict();

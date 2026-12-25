@@ -1,4 +1,5 @@
 import {
+  APPARENT_AGE_CUE,
   canonicalizeIdentityHints,
   IdentityHintsSchema,
   type IdentityHints,
@@ -338,6 +339,23 @@ function buildDisplaySubject(
   };
 }
 
+/** Adds the apparent age the demographics fold into "adult" as a feature. */
+function withApparentAge(
+  fields: CategorizedCueFields,
+  demographics: readonly unknown[] = [],
+): CategorizedCueFields {
+  const isMiddleAged = demographics.some(
+    (cue) =>
+      typeof cue === "string" &&
+      cue.trim().toLowerCase().replace(/\s+/g, "-") === APPARENT_AGE_CUE,
+  );
+  if (!isMiddleAged) return fields;
+  return {
+    ...fields,
+    featureCues: [APPARENT_AGE_CUE, ...(fields.featureCues ?? [])],
+  };
+}
+
 function projectSingleSubject(
   slug: ValidSlug,
   type: PublicGeneratorSubject["type"],
@@ -395,7 +413,7 @@ function projectSingleSubject(
     type,
     cues,
     demographicCues,
-    ...categorizedFields,
+    ...withApparentAge(categorizedFields, groups?.demographics),
     display,
   };
 }

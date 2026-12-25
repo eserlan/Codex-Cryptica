@@ -288,7 +288,17 @@ describe("NPC feature cue placement", () => {
       type: "npc",
       requestedCues: ["corporate-agent", "corporate-clone"],
       demographicCues: ["female", "adult"],
-      featureCues: ["wire-glasses", "scarred", "hooded", "cyber-arm", "extra"],
+      featureCues: [
+        "wire-glasses",
+        "scarred",
+        "hooded",
+        "cyber-arm",
+        "chrome-jaw",
+        "red-gloves",
+        "ink-stained",
+        "silver-ring",
+        "extra",
+      ],
       settingCues: ["alley-wall"],
       moodCues: ["neon-lit"],
       timeCues: ["night"],
@@ -302,6 +312,10 @@ describe("NPC feature cue placement", () => {
       "scarred",
       "hooded",
       "cyber-arm",
+      "chrome-jaw",
+      "red-gloves",
+      "ink-stained",
+      "silver-ring",
     ]);
     expect(categorizedNpc.settingCues).toEqual(["alley-wall"]);
     expect(categorizedNpc.moodCues).toEqual(["neon-lit"]);
@@ -466,7 +480,7 @@ describe("NPC feature cue placement", () => {
       ).ok,
     ).toBe(true);
 
-    // Dense >24-cue gap preserves all persisted categories instead of dropping mood/time cues
+    // Dense >40-cue gap preserves all persisted categories instead of dropping mood/time cues
     const denseNpc = gapToStudioSeed({
       ...baseGap,
       gapKey: "gap-npc-dense",
@@ -474,8 +488,26 @@ describe("NPC feature cue placement", () => {
       requestedCues: Array.from({ length: 16 }, (_, i) => `role-variant-${i}`),
       demographicCues: ["female", "adult"],
       featureCues: ["wire-glasses", "scarred", "hooded", "cyber-arm"],
-      settingCues: ["alley-wall", "culvert", "market", "neon-street"],
-      moodCues: ["neon-lit", "tense", "ominous", "quiet"],
+      settingCues: [
+        "alley-wall",
+        "culvert",
+        "market",
+        "neon-street",
+        "steel-stairs",
+        "wet-kerb",
+        "noodle-bar",
+        "pipe-nest",
+      ],
+      moodCues: [
+        "neon-lit",
+        "tense",
+        "ominous",
+        "quiet",
+        "hushed",
+        "brooding",
+        "frantic",
+        "sullen",
+      ],
       timeCues: ["night", "rain", "foggy", "midnight"],
     });
     expect(denseNpc.moodCues).toEqual([
@@ -483,6 +515,10 @@ describe("NPC feature cue placement", () => {
       "tense",
       "ominous",
       "quiet",
+      "hushed",
+      "brooding",
+      "frantic",
+      "sullen",
     ]);
     expect(denseNpc.timeCues).toEqual(["night", "rain", "foggy", "midnight"]);
     const denseNpcId = nextFreeId(denseNpc, new Set());

@@ -4,7 +4,10 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { selectIllustration } from "@codex/adventure-artwork-engine";
+import {
+  parseCatalogue,
+  selectIllustration,
+} from "@codex/adventure-artwork-engine";
 import {
   ArtworkGapReportSchema,
   validateOpenCatalogueAsset,
@@ -755,6 +758,150 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       }
     },
   );
+
+  it.each([
+    ["middle-aged", true],
+    ["adult", false],
+  ])(
+    "carries a full report for a character generated as %s to a drawable, publishable Studio asset (#6369)",
+    async (age, middleAged) => {
+      const { fetchThroughWorker, sqlite } = createWorkerHarness();
+      const features = [
+        "braided-hair",
+        "pointed-ears",
+        "leather-apron",
+        "smithing-hammer",
+        "heavy-gloves",
+        "soot-streaked",
+        "copper-bracelet",
+        ...(middleAged ? [] : ["burn-scarred"]),
+      ];
+      const setting = [
+        "roadside-forge",
+        "mountain-pass",
+        "stone-chimney",
+        "timber-awning",
+        "gravel-yard",
+        "water-trough",
+        "anvil-block",
+        "coal-heap",
+      ];
+      const time = [
+        "emberlit",
+        "drizzling",
+        "late-autumn",
+        "windswept",
+        "low-sun",
+        "smoke-hazed",
+        "frost-rimed",
+        "cloud-streaked",
+      ];
+      const mood = ["focused-calm", "heel-hooked", "tongs-tapping"];
+      try {
+        const batch = captureGenerator(
+          "npc",
+          {
+            npc: { theme: "Classic Fantasy", role: "Blacksmith" },
+            curatedSelections: { npc: { role: true } },
+          } as never,
+          "Classic Fantasy",
+        )!({
+          title: "Oda Venn",
+          summary: "A blacksmith.",
+          content: "Oda Venn keeps the forge.",
+          labels: ["blacksmith"],
+          visualCueGroups: {
+            primary: ["half-elf", "blacksmith"],
+            demographics: ["female", "adult", age],
+            features,
+            setting,
+            mood,
+            time,
+          },
+        } as unknown as GeneratorOutput)!;
+        await new GeneratorArtworkReporter({
+          enabled: async () => true,
+          catalogue: async () => [],
+          url: () => "https://proxy.test",
+          wait: async () => {},
+          post: (url, init) => fetchThroughWorker(url, init),
+        }).report({}, batch, new AbortController().signal);
+        const listRes = await fetchThroughWorker(
+          "https://proxy.test/api/admin/artwork/gaps?status=open&q=half-elf",
+          { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+        );
+        const { items } = (await listRes.json()) as {
+          items: Parameters<typeof gapToStudioSeed>[0][];
+        };
+        expect(items).toHaveLength(1);
+        // Matching still sees one ordinary adult.
+        expect(items[0]!.demographicCues).toEqual(["adult", "female"]);
+
+        const seed = gapToStudioSeed(items[0]!);
+        const sorted = (cues: readonly string[]) => [...cues].sort();
+        expect(sorted(seed.featureCues)).toEqual(
+          sorted(middleAged ? [...features, "middle-aged"] : features),
+        );
+        expect(sorted(seed.settingCues)).toEqual(sorted(setting));
+        expect(sorted(seed.moodCues)).toEqual(sorted(mood));
+        expect(sorted(seed.timeCues)).toEqual(sorted(time));
+
+        const plans = Array.from({ length: 6 }, (_, variantIndex) =>
+          planNpcHousePrompt(seed, { variantIndex }),
+        );
+        for (const { plan } of plans) {
+          expect(plan.composition.age).toBe(age);
+        }
+        const { proposal } = toNpcIdentityCandidate(
+          studioSeedToProposal(seed),
+          plans[0]!.plan.composition,
+          plans[0]!.plan.clauses,
+        );
+        expect(proposal.optionalCues).toHaveLength(24);
+        expect(NpcIdentityProposalSchema.safeParse(proposal).success).toBe(
+          true,
+        );
+
+        const id = nextFreeId(seed, new Set());
+        const variant = (name: string, width: number, height: number) => ({
+          key: `adventure-artwork/${id}-${name}-aaaaaaaaaaaa.webp`,
+          url: `https://assets.codexcryptica.com/adventure-artwork/${id}-${name}-aaaaaaaaaaaa.webp`,
+          width,
+          height,
+          bytes: 1200,
+          sha256: "a".repeat(64),
+          existed: false,
+        });
+        const asset = buildStudioCatalogueAsset({
+          seed,
+          id,
+          alt: "Half-elf blacksmith at her forge.",
+          prompt: plans[0]!.prompt,
+          date: "2026-12-25",
+          preview: variant("preview", 240, 320),
+          display: variant("display", 768, 1024),
+        });
+        expect(validateOpenCatalogueAsset(asset)).toMatchObject({ ok: true });
+        // The public gallery reads what the Studio publishes.
+        expect(parseCatalogue([asset])).toHaveLength(1);
+      } finally {
+        sqlite.close();
+      }
+    },
+  );
+
+  it("refuses a report with more cues than a category allows (#6369)", () => {
+    const report = (count: number) =>
+      ArtworkGapReportSchema.safeParse({
+        genre: "fantasy",
+        type: "npc",
+        requestedCues: ["smith"],
+        outcome: "missing",
+        featureCues: Array.from({ length: count }, (_, i) => `mark-${i}`),
+      }).success;
+    expect(report(8)).toBe(true);
+    expect(report(9)).toBe(false);
+  });
 
   it("propagates categorized NPC cues and compound-deduped primaries end-to-end: capture -> report -> D1 0017 -> admin list -> Studio seed -> publish -> exact match", async () => {
     const { sqlite, bucket, fetchThroughWorker } = createWorkerHarness();

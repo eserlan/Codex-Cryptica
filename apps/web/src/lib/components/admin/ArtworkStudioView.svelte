@@ -4,10 +4,12 @@
    */
   import type { ReviewedPortraitIdentity } from "@codex/adventure-artwork-engine";
   import type { NpcVisualIdentity } from "@codex/adventure-artwork-engine/curation";
-  import type {
-    ArtworkCatalogueGenre,
-    ArtworkGapType,
-    OpenCatalogueAsset,
+  import {
+    MAX_ASSET_CUES,
+    MAX_CATEGORY_CUES,
+    type ArtworkCatalogueGenre,
+    type ArtworkGapType,
+    type OpenCatalogueAsset,
   } from "@codex/adventure-artwork-engine/gaps-contract";
   import type {
     AdminArtworkPromptMeta,
@@ -148,10 +150,10 @@
       currentSeed.excludes.length,
   );
   const cueBudgetProblem = $derived(
-    totalCueCount > 24
-      ? `Too many cues (${totalCueCount}/24 max). Remove ${totalCueCount - 24} cue(s) before publishing.`
-      : type === "npc" && currentSeed.featureCues.length > 4
-        ? `Too many feature cues (${currentSeed.featureCues.length}/4 max). Remove ${currentSeed.featureCues.length - 4} feature cue(s) before publishing.`
+    totalCueCount > MAX_ASSET_CUES
+      ? `Too many cues (${totalCueCount}/${MAX_ASSET_CUES} max). Remove ${totalCueCount - MAX_ASSET_CUES} cue(s) before publishing.`
+      : type === "npc" && currentSeed.featureCues.length > MAX_CATEGORY_CUES
+        ? `Too many feature cues (${currentSeed.featureCues.length}/${MAX_CATEGORY_CUES} max). Remove ${currentSeed.featureCues.length - MAX_CATEGORY_CUES} feature cue(s) before publishing.`
         : "",
   );
   const studioBusy = $derived(generating || publishing || promptEnhancing);
