@@ -5,6 +5,7 @@
   import {
     ARTWORK_GAP_TYPES,
     ARTWORK_GENRES,
+    MAX_CATEGORY_CUES,
     type ArtworkCatalogueGenre,
     type ArtworkGapType,
   } from "@codex/adventure-artwork-engine/gaps-contract";
@@ -54,7 +55,7 @@
     },
     {
       key: "feature",
-      label: "Features (max 4)",
+      label: `Features (max ${MAX_CATEGORY_CUES})`,
       placeholder: "e.g. scarred, hooded",
       npcOnly: true,
     },

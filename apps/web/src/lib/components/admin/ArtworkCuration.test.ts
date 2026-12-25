@@ -460,11 +460,11 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     expect(drawer.textContent).toContain("medium-brown");
 
     // Invalid cue input triggers alert
-    await fireEvent.input(screen.getByLabelText("Features (max 4)"), {
+    await fireEvent.input(screen.getByLabelText("Features (max 8)"), {
       target: { value: "Bad!" },
     });
     expect(screen.getByRole("alert").textContent).toContain("bad!");
-    await fireEvent.input(screen.getByLabelText("Features (max 4)"), {
+    await fireEvent.input(screen.getByLabelText("Features (max 8)"), {
       target: { value: "mud-splattered" },
     });
 
@@ -1386,10 +1386,10 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     );
   });
 
-  it("preserves all categorized cues on dense (>24-cue) gaps and blocks publish until trimmed", async () => {
+  it("preserves all categorized cues on dense (>40-cue) gaps and blocks publish until trimmed", async () => {
     const services = makeServices([
       {
-        gapKey: "gap-dense-34",
+        gapKey: "gap-dense-42",
         environment: "production",
         genre: "cyberpunk",
         type: "npc",
@@ -1399,8 +1399,26 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
         ),
         demographicCues: ["female", "adult"],
         featureCues: ["wire-glasses", "scarred", "hooded", "cyber-arm"],
-        settingCues: ["alley-wall", "culvert", "market", "neon-street"],
-        moodCues: ["neon-lit", "tense", "ominous", "quiet"],
+        settingCues: [
+          "alley-wall",
+          "culvert",
+          "market",
+          "neon-street",
+          "steel-stairs",
+          "wet-kerb",
+          "noodle-bar",
+          "pipe-nest",
+        ],
+        moodCues: [
+          "neon-lit",
+          "tense",
+          "ominous",
+          "quiet",
+          "hushed",
+          "brooding",
+          "frantic",
+          "sullen",
+        ],
         timeCues: ["night", "rain", "foggy", "midnight"],
         matchedAssetId: null,
         outcome: "missing",
@@ -1429,7 +1447,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     await screen.findByTestId("artwork-studio-view");
 
     expect((screen.getByLabelText("Mood cues") as HTMLInputElement).value).toBe(
-      "neon-lit, tense, ominous, quiet",
+      "neon-lit, tense, ominous, quiet, hushed, brooding, frantic, sullen",
     );
     expect(screen.queryByLabelText("Time cues")).toBeNull();
     const timeInput = screen.getByLabelText(
@@ -1438,7 +1456,7 @@ describe("ArtworkCuration 3-tab UI (#5977)", () => {
     expect(timeInput.value).toBe("night, rain, foggy, midnight");
     expect(timeInput.placeholder).toBe("e.g. night, candlelit, rain");
     expect(screen.getByRole("alert").textContent).toContain(
-      "Too many cues (34/24 max)",
+      "Too many cues (42/40 max)",
     );
 
     await fireEvent.click(
