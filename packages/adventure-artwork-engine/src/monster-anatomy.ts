@@ -15,7 +15,7 @@ import {
   lookupArtworkAlias,
   type ArtworkAliases,
 } from "./cues";
-import { isMonsterDetailCue } from "./monster-details";
+import { isMonsterDetailCue, NUMBER_WORDS } from "./monster-details";
 import { NON_CUE_META_LABELS } from "./static-lexicon";
 
 export type MonsterCueTier = "required" | "preferred" | "optional" | "setting";
@@ -29,30 +29,6 @@ const TIER_PRIORITY: Readonly<Record<MonsterCueTier, number>> = {
 
 const MAX_MONSTER_WORDS = 6;
 const SAFE_MONSTER_PHRASE = /^[a-z]+(?:[ -][a-z]+)*$/;
-
-const NUMBER_WORDS: ReadonlyMap<string, number> = new Map([
-  ["zero", 0],
-  ["one", 1],
-  ["single", 1],
-  ["sole", 1],
-  ["two", 2],
-  ["twin", 2],
-  ["dual", 2],
-  ["double", 2],
-  ["three", 3],
-  ["triple", 3],
-  ["tri", 3],
-  ["four", 4],
-  ["quad", 4],
-  ["quadruple", 4],
-  ["five", 5],
-  ["six", 6],
-  ["seven", 7],
-  ["eight", 8],
-  ["nine", 9],
-  ["ten", 10],
-  ["twelve", 12],
-]);
 
 const STRUCTURAL_ANATOMY_RE =
   /(?:^|-)(?:head|heads|headed|skull|face|faces|snout|beak|maw|jaw|jaws|horn|horns|horned|antler|antlers|antlered|crest|forebody|hindbody|torso|thorax|abdomen|carapace|shell|spine|spinal|tail|tails|tailed|wing|wings|winged|wingless|limb|limbs|limbed|leg|legs|legged|arm|arms|armed|hoof|hooves|hoofed|claw|claws|clawed|talon|talons|taloned|pincer|pincers|tentacle|tentacles|tentacled|fin|fins|finned|fang|fangs|fanged|tusk|tusks|tusked|gill|gills|eye|eyes|eyed|mandible|mandibles|stinger|proboscis|neck|necks|total)$/;

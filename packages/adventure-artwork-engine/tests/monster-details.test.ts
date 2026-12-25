@@ -54,6 +54,7 @@ describe("creature details rank pictures but do not block them", () => {
 
   it.each([
     "three-eyes",
+    "six-glowing-eyes",
     "four-compound-eyes",
     "stalked-eyes",
     "scorpion-tail",

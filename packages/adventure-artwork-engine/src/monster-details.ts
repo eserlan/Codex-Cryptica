@@ -1,34 +1,47 @@
 import { CREATURE_SIZE_CUES, CREATURE_SPECIES_CUES } from "./creature-lexicon";
 
+export const NUMBER_WORDS: ReadonlyMap<string, number> = new Map([
+  ["zero", 0],
+  ["one", 1],
+  ["single", 1],
+  ["sole", 1],
+  ["two", 2],
+  ["twin", 2],
+  ["dual", 2],
+  ["double", 2],
+  ["three", 3],
+  ["triple", 3],
+  ["tri", 3],
+  ["four", 4],
+  ["quad", 4],
+  ["quadruple", 4],
+  ["five", 5],
+  ["six", 6],
+  ["seven", 7],
+  ["eight", 8],
+  ["nine", 9],
+  ["ten", 10],
+  ["twelve", 12],
+]);
+
 /** Body parts most animals have. Their colour or shape helps rank pictures,
  * but a different one does not make a different creature. */
 const ORDINARY_PART_RE = /(?:^|-)(?:eyes|ears|whiskers|claws|paws|tail)$/;
 
 /** Words that make an ordinary part unusual: how many, where, or what kind. */
-const UNUSUAL_PART_WORDS: ReadonlySet<string> = new Set([
-  ..."one single sole two twin dual double three triple four quad five six seven eight nine ten twelve many multi multiple paired extra clustered".split(
-    " ",
-  ),
-  ..."no missing absent empty stitched stalk stalked compound faceted mounted chest belly back shoulder palm".split(
-    " ",
-  ),
-  ..."headed tipped prehensile barbed spiked spiny forked split finned clubbed club stinger stinging segmented scythe sickle blade bladed crab pincer mechanical metal iron bone skeletal stone crystal serpent fish crocodile human humanoid".split(
-    " ",
-  ),
-]);
+const UNUSUAL_PART_RE =
+  /(?:^|-)(?:many|multi|multiple|paired|extra|clustered|no|missing|empty|stitched|stalk|stalked|compound|faceted|chest|belly|back|shoulder|palm|headed|tipped|prehensile|barbed|spiked|forked|split|finned|club|clubbed|stinger|segmented|scythe|sickle|blade|bladed|crab|metal|iron|bone|skeletal|stone|crystal|serpent|fish|crocodile|human)-/;
 
 const PLACE_RE =
-  /-(?:road|roads|path|paths|pass|passes|canopy|forest|forests|woods|woodland|jungle|mountain|mountains|peaks|cliffs|caves|cavern|caverns|tunnels|swamp|swamps|marsh|marshes|bog|bogs|desert|deserts|dunes|badlands|tundra|plains|grassland|grasslands|valley|valleys|river|rivers|lake|lakes|coast|coastline|shore|shores|ruins|sewers)$/;
+  /-(?:canopy|passes|marshes|woods|badlands|tundra|ruins|(?:road|path|pass|forest|jungle|mountain|peak|cliff|cave|cavern|tunnel|swamp|marsh|bog|desert|dune|plain|grassland|valley|river|lake|coast|coastline|shore|sewer)s?)$/;
 
 function isOrdinaryPart(cue: string): boolean {
   return (
     ORDINARY_PART_RE.test(cue) &&
+    !UNUSUAL_PART_RE.test(cue) &&
     !cue
       .split("-")
-      .some(
-        (word) =>
-          UNUSUAL_PART_WORDS.has(word) || CREATURE_SPECIES_CUES.has(word),
-      )
+      .some((word) => NUMBER_WORDS.has(word) || CREATURE_SPECIES_CUES.has(word))
   );
 }
 
