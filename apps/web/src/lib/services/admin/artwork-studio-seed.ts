@@ -1,5 +1,6 @@
 import {
   classifyMonsterCues,
+  monsterGroupSize,
   isKnownArtworkCue,
   isMoodCue,
   isNpcAgeCue,
@@ -376,7 +377,10 @@ export function housePrompt(
   const tail = `Atmospheric lighting, cohesive ${seed.genre.replaceAll("-", " ")} palette. No text, watermarks, borders or UI.`;
   if (seed.type === "monster") {
     const subject = formatMonsterSubject(seed) || seed.type;
-    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}. ${tail}`;
+    const group = seed.primaryCues.some(monsterGroupSize)
+      ? " Show the whole group together, every member full-body."
+      : "";
+    return `Painterly tabletop RPG creature illustration, vertical 3:4 portrait, clear full-body silhouette: ${subject}.${group} ${tail}`;
   }
   const subject =
     buildNpcSubjectText(studioSeedToProposal(seed)).trim() || seed.type;
