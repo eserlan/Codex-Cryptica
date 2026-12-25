@@ -120,7 +120,7 @@ describe("gaps-contract (#5977)", () => {
         genre: "fantasy",
         type: "npc",
         requestedCues: ["farmer"],
-        featureCues: ["a1", "b2", "c3", "d4", "e5"],
+        featureCues: ["a1", "b2", "c3", "d4", "e5", "f6", "g7", "h8", "i9"],
         outcome: "missing",
       },
       {

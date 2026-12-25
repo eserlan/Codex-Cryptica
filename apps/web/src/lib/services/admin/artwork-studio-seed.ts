@@ -19,6 +19,7 @@ import {
   type PortraitCompositionPlan,
 } from "@codex/adventure-artwork-engine/curation";
 import {
+  MAX_CATEGORY_CUES,
   isArtworkCue,
   validateOpenCatalogueAsset,
   type ArtworkCatalogueGenre,
@@ -195,13 +196,13 @@ export function gapToStudioSeed(gap: ArtworkGapRow): StudioSeed {
   const validNpcFeature = (cue: string) =>
     isNpcFeatureCue(cue) || !isKnownArtworkCue(cue);
   const notNpcFeature = (cue: string) => !isNpc || !isNpcFeatureCue(cue);
-  const optionalCap = isNpc ? 4 : 24;
+  const optionalCap = isNpc ? MAX_CATEGORY_CUES : 24;
 
   const featureCues = isNpc
     ? takeDisjoint(
         gap.featureCues,
         partitioned.featureCues ?? [],
-        4,
+        MAX_CATEGORY_CUES,
         validNpcFeature,
       )
     : [];

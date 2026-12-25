@@ -12,6 +12,7 @@ import {
 } from "./cues";
 
 import { isCreatureCue } from "./creature-cues";
+import { MAX_ASSET_CUES, MAX_CATEGORY_CUES } from "./gaps-contract";
 import { ARTWORK_GENRES } from "./genres";
 import { validMonsterIdentity } from "./monster-matching";
 import { classifyMonsterCue } from "./monster-anatomy";
@@ -136,7 +137,7 @@ function validateAssetCues(
       !(asset.type === "monster" && isCreatureCue(value)),
   );
   if (
-    cues.length > 24 ||
+    cues.length > MAX_ASSET_CUES ||
     new Set(cues).size !== cues.length ||
     badCues.length > 0
   ) {
@@ -338,7 +339,7 @@ const assetSchema = z
     moodCues: z.array(cue),
     timeCues: z.array(cue),
     demographicCues: z.array(cue).optional(),
-    featureCues: z.array(cue).max(4).optional(),
+    featureCues: z.array(cue).max(MAX_CATEGORY_CUES).optional(),
     excludes: z.array(cue),
     alt: text.max(240),
     variants: z.object({ preview: variant, display: variant }).strict(),

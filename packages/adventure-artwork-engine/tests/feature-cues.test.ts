@@ -69,7 +69,7 @@ describe("catalogue featureCues", () => {
       parseCatalogue([{ ...npc(), featureCues: ["cybernetic-arm"] }]),
     ).toHaveLength(1);
     const crowded = npc();
-    crowded.excludes = Array.from({ length: 24 }, () => "forest");
+    crowded.excludes = Array.from({ length: 40 }, (_, i) => `mark-${i}`);
     expect(() => parseCatalogue([crowded])).toThrow();
   });
 
@@ -84,7 +84,10 @@ describe("catalogue featureCues", () => {
     ).toThrow();
     expect(() =>
       parseCatalogue([
-        { ...npc(), featureCues: ["a1", "a2", "a3", "a4", "a5"] },
+        {
+          ...npc(),
+          featureCues: ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"],
+        },
       ]),
     ).toThrow();
     expect(() =>

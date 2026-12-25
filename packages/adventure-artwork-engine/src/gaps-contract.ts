@@ -45,6 +45,18 @@ export function isArtworkCue(value: string): boolean {
   );
 }
 
+/** Most cues in each optional category (features, setting, mood, time) (#6369). */
+export const MAX_CATEGORY_CUES = 8;
+
+/** Most cues on one catalogue asset: four full categories and the subject. */
+export const MAX_ASSET_CUES = 40;
+
+/**
+ * An age the matcher groups under "adult" but a portrait must still show. It
+ * travels as a feature, because demographics allow one matching age (#6369).
+ */
+export const APPARENT_AGE_CUE = "middle-aged";
+
 const cueSchema = z
   .string()
   .min(2)
@@ -122,10 +134,10 @@ export const ArtworkGapReportSchema = z
     type: z.enum(ARTWORK_GAP_TYPES),
     requestedCues: z.array(cueSchema).min(1).max(16),
     demographicCues: z.array(demographicCueSchema).max(6).default([]),
-    featureCues: z.array(cueSchema).max(4).default([]),
-    settingCues: z.array(cueSchema).max(4).default([]),
-    moodCues: z.array(cueSchema).max(4).default([]),
-    timeCues: z.array(cueSchema).max(4).default([]),
+    featureCues: z.array(cueSchema).max(MAX_CATEGORY_CUES).default([]),
+    settingCues: z.array(cueSchema).max(MAX_CATEGORY_CUES).default([]),
+    moodCues: z.array(cueSchema).max(MAX_CATEGORY_CUES).default([]),
+    timeCues: z.array(cueSchema).max(MAX_CATEGORY_CUES).default([]),
     matchedAssetId: z
       .string()
       .regex(ARTWORK_ID_PATTERN)
@@ -371,7 +383,7 @@ export const OpenCatalogueAssetSchema = z
     moodCues: z.array(cueSchema),
     timeCues: z.array(cueSchema),
     demographicCues: z.array(cueSchema).optional(),
-    featureCues: z.array(cueSchema).max(4).optional(),
+    featureCues: z.array(cueSchema).max(MAX_CATEGORY_CUES).optional(),
     excludes: z.array(cueSchema),
     alt: nonEmptyText.max(240),
     variants: z
@@ -436,8 +448,11 @@ export const OpenCatalogueAssetSchema = z
         message: `Invalid cues: ${[...new Set(badCues)].join(", ")}`,
       });
     }
-    if (allCues.length > 24) {
-      ctx.addIssue({ code: "custom", message: "Too many cues (max 24)" });
+    if (allCues.length > MAX_ASSET_CUES) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Too many cues (max ${MAX_ASSET_CUES})`,
+      });
     }
     if (new Set(allCues).size !== allCues.length) {
       ctx.addIssue({ code: "custom", message: "Duplicate cue across fields" });

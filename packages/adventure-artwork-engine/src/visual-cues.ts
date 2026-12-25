@@ -1,3 +1,4 @@
+import { MAX_CATEGORY_CUES } from "./gaps-contract";
 import type { ArtworkAsset } from "./catalogue";
 import {
   isKnownArtworkCue,
@@ -153,7 +154,9 @@ export function partitionVisualCues(
   }
   const known = normalizeArtworkCues(values, 128, aliases);
   const featureCues =
-    type === "npc" ? known.filter(isNpcFeatureCue).slice(0, 4) : [];
+    type === "npc"
+      ? known.filter(isNpcFeatureCue).slice(0, MAX_CATEGORY_CUES)
+      : [];
   const moodCues = known.filter(isMoodCue);
   const timeCues = known.filter(isTimeCue);
   const locationCues = known.filter(
