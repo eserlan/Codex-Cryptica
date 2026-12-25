@@ -1,12 +1,85 @@
 <script lang="ts">
-  import type {
-    ArtworkCueDiagnostic,
-    ArtworkMatchOutcome,
-    ArtworkPostStatus,
-    ArtworkSubjectDiagnostic,
+  import { onDestroy } from "svelte";
+  import {
+    CUE_GROUP_KEYS,
+    formatDiagnosticForCopy,
+    formatIdentityHints,
+    type ArtworkCueDiagnostic,
+    type ArtworkMatchOutcome,
+    type ArtworkPostStatus,
+    type ArtworkSubjectDiagnostic,
   } from "./generator-artwork-diagnostics";
 
   let { snapshot }: { snapshot: ArtworkCueDiagnostic } = $props();
+
+  type CopyState = "idle" | "copied" | "failed";
+  let copyState = $state<CopyState>("idle");
+  let resetTimer: ReturnType<typeof setTimeout> | null = null;
+  let mounted = true;
+
+  onDestroy(() => {
+    mounted = false;
+    if (resetTimer) {
+      clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+  });
+
+  $effect(() => {
+    void snapshot;
+    copyState = "idle";
+    if (resetTimer) {
+      clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+  });
+
+  const copyButtonMeta = $derived.by(() => {
+    if (copyState === "copied") {
+      return {
+        label: "Copied",
+        icon: "icon-[lucide--check]",
+        ariaLabel: "Diagnostic copied",
+      };
+    }
+    if (copyState === "failed") {
+      return {
+        label: "Copy failed",
+        icon: "icon-[lucide--alert-triangle]",
+        ariaLabel: "Failed to copy diagnostic",
+      };
+    }
+    return {
+      label: "Copy",
+      icon: "icon-[lucide--copy]",
+      ariaLabel: "Copy diagnostic",
+    };
+  });
+
+  async function handleCopy() {
+    if (resetTimer) {
+      clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+    try {
+      if (
+        typeof navigator === "undefined" ||
+        typeof navigator.clipboard?.writeText !== "function"
+      ) {
+        throw new Error("Clipboard API unavailable");
+      }
+      await navigator.clipboard.writeText(formatDiagnosticForCopy(snapshot));
+      if (!mounted) return;
+      copyState = "copied";
+    } catch {
+      if (!mounted) return;
+      copyState = "failed";
+    }
+    resetTimer = setTimeout(() => {
+      copyState = "idle";
+      resetTimer = null;
+    }, 2000);
+  }
 
   const statusMeta: Record<
     ArtworkPostStatus,
@@ -53,18 +126,10 @@
   const cueGroupEntries = $derived.by(() => {
     const groups = snapshot.raw.visualCueGroups;
     if (!groups) return [];
-    return (
-      [
-        "primary",
-        "demographics",
-        "features",
-        "setting",
-        "mood",
-        "time",
-      ] as const
-    )
-      .map((key) => ({ key, values: groups[key] ?? [] }))
-      .filter((entry) => entry.values.length > 0);
+    return CUE_GROUP_KEYS.map((key) => ({
+      key,
+      values: groups[key] ?? [],
+    })).filter((entry) => entry.values.length > 0);
   });
   const postStats = $derived([
     { label: "status", value: snapshot.postStatus },
@@ -106,15 +171,6 @@
   function matcherRows(
     subject: ArtworkSubjectDiagnostic,
   ): Array<[string, readonly string[] | undefined]> {
-    const hints = subject.identityHints
-      ? Object.entries(subject.identityHints).flatMap(([key, value]) =>
-          Array.isArray(value) && value.length > 0
-            ? [`${key}: ${value.join(", ")}`]
-            : typeof value === "string" && value.length > 0
-              ? [`${key}: ${value}`]
-              : [],
-        )
-      : [];
     return [
       ["requestedCues", subject.requestedCues],
       ["demographicCues", subject.demographicCues],
@@ -122,7 +178,7 @@
       ["settingCues", subject.settingCues],
       ["moodCues", subject.moodCues],
       ["timeCues", subject.timeCues],
-      ["identityHints", hints],
+      ["identityHints", formatIdentityHints(subject.identityHints)],
     ];
   }
 </script>
@@ -191,9 +247,22 @@
   </summary>
 
   <div class="space-y-3 border-t border-theme-border/60 px-3.5 py-3 text-xs">
-    <p class="text-xs text-theme-text">
-      Local in-memory debug view only — never persisted or sent.
-    </p>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p class="text-xs text-theme-text">
+        Local in-memory debug view only — never persisted or sent.
+      </p>
+      <button
+        type="button"
+        data-testid="copy-cue-diagnostic"
+        onclick={() => void handleCopy()}
+        aria-label={copyButtonMeta.ariaLabel}
+        class="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-theme-border bg-theme-surface px-3 py-1.5 font-mono text-xs font-semibold text-theme-text transition-colors hover:border-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      >
+        <span class="{copyButtonMeta.icon} h-4 w-4 shrink-0" aria-hidden="true"
+        ></span>
+        <span>{copyButtonMeta.label}</span>
+      </button>
+    </div>
 
     <section
       class="space-y-1.5 rounded-lg border border-theme-border/50 bg-theme-bg/60 p-2.5 overflow-x-auto"
