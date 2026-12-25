@@ -58,4 +58,4 @@ If you change the branch name or host, update both the workflow and `VITE_BLOG_C
 
 The production build also generates `apps/web/static/sitemap.xml` from the blog index during `prebuild`. That keeps the sitemap aligned with newly published posts on the next app deploy without requiring a separate sitemap workflow.
 
-Staging builds set `noindex, nofollow`, so `staging.codexcryptica.com` stays out of search results while still giving you a public preview URL.
+The shared build artefact retains production indexing directives (`index, follow`), while `functions/_middleware.ts` enforces `X-Robots-Tag: noindex, nofollow` at the Cloudflare Pages edge for `staging.codexcryptica.com` and preview hosts so non-production deployments stay out of search results while still giving you public preview URLs.

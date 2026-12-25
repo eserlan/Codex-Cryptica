@@ -42,7 +42,7 @@ Once the PR is approved and manually merged:
 > `staging`'s branch ruleset does not currently enforce required status checks — a PR can be merged even if the `pull_request` checks in step 1 are failing or still running (see `mainforcer` vs the disabled `CC branch ruleset` in the repo's rulesets). Skipping the post-merge full-suite rerun means that gap is no longer backstopped by a redundant test run either. Treat "PR checks are green" as a merge precondition in practice until the ruleset gap is closed; this doc doesn't fix that, it just names it (see #2952).
 
 > [!IMPORTANT]
-> To support the "artifact promotion" model, staging builds must be production-ready. We bake production URLs (`codexcryptica.com`) and indexing directives into the staging build to ensure the promoted artifact is correct for the live site. To prevent staging from being indexed, use Cloudflare-level overrides (headers or workers) rather than build-time environment variables.
+> To support the "artifact promotion" model, staging builds must be production-ready. We bake production URLs (`codexcryptica.com`) and indexing directives into the staging build to ensure the promoted artifact is correct for the live site. To prevent staging and preview hosts from being indexed, `functions/_middleware.ts` (backed by `functions/_robots.ts`) enforces `X-Robots-Tag: noindex, nofollow` at the Cloudflare Pages edge for every host other than `codexcryptica.com` rather than changing build-time environment variables.
 
 ### 2. Staging → Production (Artifact Promotion)
 
