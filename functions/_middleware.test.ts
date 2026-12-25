@@ -222,3 +222,120 @@ describe("functions/_middleware route-cluster asset", () => {
     expect(recordedCluster(writeDataPoint)).toBe("none");
   });
 });
+
+describe("functions/_middleware host-aware X-Robots-Tag (#6377)", () => {
+  const HUMAN_UA =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Safari/605.1.15";
+  const AI_UA =
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot";
+
+  function makeHostContext(opts: {
+    url: string;
+    userAgent: string;
+    originHeaders?: Record<string, string>;
+    assetsFetch?: ReturnType<typeof vi.fn>;
+  }) {
+    const onRequest = createOnRequest();
+    const writeDataPoint = vi.fn();
+    const waitUntil = vi.fn();
+    const origin = new Response("<html>ok</html>", {
+      status: 200,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cf-cache-status": "HIT",
+        ...opts.originHeaders,
+      },
+    });
+    const next = vi.fn().mockResolvedValue(origin);
+    const context = {
+      request: new Request(opts.url, {
+        headers: { "user-agent": opts.userAgent },
+      }),
+      env: {
+        AI_CRAWLER_ANALYTICS: { writeDataPoint },
+        ...(opts.assetsFetch ? { ASSETS: { fetch: opts.assetsFetch } } : {}),
+      },
+      next,
+      waitUntil,
+    };
+
+    return { onRequest, context, origin, writeDataPoint, waitUntil };
+  }
+
+  it("returns the origin Response unchanged for humans and AI agents on codexcryptica.com", async () => {
+    for (const userAgent of [HUMAN_UA, AI_UA]) {
+      const { onRequest, context, origin, waitUntil } = makeHostContext({
+        url: "https://codexcryptica.com/generators/star-system",
+        userAgent,
+      });
+
+      const response = await onRequest(context as never);
+
+      expect(response).toBe(origin);
+      expect(response.headers.get("x-robots-tag")).toBeNull();
+      if (userAgent === AI_UA) {
+        await waitUntil.mock.calls[0][0];
+      }
+    }
+  });
+
+  it.each([
+    "https://staging.codexcryptica.com/generators/star-system",
+    "https://pr-123.codex-cryptica.pages.dev/shares",
+    "https://www.codexcryptica.com/answers/example",
+  ])(
+    "enforces noindex, nofollow for human traffic on %s without touching ASSETS or waitUntil",
+    async (url) => {
+      const assetsFetch = vi.fn();
+      const { onRequest, context, origin, writeDataPoint, waitUntil } =
+        makeHostContext({
+          url,
+          userAgent: HUMAN_UA,
+          assetsFetch,
+        });
+
+      const response = await onRequest(context as never);
+
+      expect(response).not.toBe(origin);
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      expect(response.headers.get("cf-cache-status")).toBe("HIT");
+      expect(await response.text()).toBe("<html>ok</html>");
+      expect(assetsFetch).not.toHaveBeenCalled();
+      expect(waitUntil).not.toHaveBeenCalled();
+      expect(writeDataPoint).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "https://staging.codexcryptica.com/generators/star-system",
+    "https://pr-123.codex-cryptica.pages.dev/shares",
+    "https://www.codexcryptica.com/answers/example",
+  ])(
+    "enforces noindex, nofollow and still records cf-cache-status telemetry for AI agents on %s",
+    async (url) => {
+      const { onRequest, context, writeDataPoint, waitUntil } = makeHostContext(
+        {
+          url,
+          userAgent: AI_UA,
+          originHeaders: { "x-robots-tag": "noindex, follow, noarchive" },
+        },
+      );
+
+      const response = await onRequest(context as never);
+
+      expect(response.headers.get("x-robots-tag")).toBe(
+        "noindex, nofollow, noarchive",
+      );
+      expect(response.headers.get("cf-cache-status")).toBe("HIT");
+      expect(waitUntil).toHaveBeenCalledTimes(1);
+      await waitUntil.mock.calls[0][0];
+      expect(writeDataPoint).toHaveBeenCalledTimes(1);
+      const point = writeDataPoint.mock.calls[0][0] as {
+        blobs: string[];
+        doubles: number[];
+      };
+      expect(point.doubles[0]).toBe(200);
+      expect(point.blobs[4]).toBe("HIT");
+    },
+  );
+});
