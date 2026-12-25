@@ -25,6 +25,7 @@
     onbusychange?: (busy: boolean) => void;
   } = $props();
 
+  const idPrefix = $props.id();
   const environments: { id: RuntimeConfigEnvironment; label: string }[] = [
     { id: "staging", label: "Staging" },
     { id: "prod", label: "Production" },
@@ -80,6 +81,17 @@
     return String(value);
   }
 
+  function defaultLabel(setting: RuntimeConfigSetting): string {
+    const base = display(setting.default);
+    if (setting.type === "integer") {
+      return `${base} (${setting.min}–${setting.max})`;
+    }
+    if (setting.type === "nameList") {
+      return `${base} (up to ${setting.maxItems} names, ${setting.maxLength} chars each)`;
+    }
+    return base;
+  }
+
   async function save(
     env: (typeof environments)[number],
     setting: RuntimeConfigSetting,
@@ -112,24 +124,36 @@
 </script>
 
 {#snippet settingRow(setting: RuntimeConfigSetting)}
-  <tr
-    class="border-b border-theme-border/40 align-top"
+  <li
+    class="rounded border border-theme-border bg-theme-surface p-3 md:grid md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] md:items-start md:gap-4 md:rounded-none md:border-x-0 md:border-t-0 md:border-b md:border-theme-border/40 md:bg-transparent md:px-2 md:py-3"
     data-testid="config-row-{setting.name}"
   >
-    <th scope="row" class="px-2 py-3 text-left font-normal">
-      <span class="font-bold break-all">{setting.name}</span>
-      <span class="mt-1 block font-sans text-xs">{setting.description}</span>
-      <span class="mt-1 block text-xs">
-        Default: {display(setting.default)}{setting.type === "integer"
-          ? ` (${setting.min}–${setting.max})`
-          : setting.type === "nameList"
-            ? ` (up to ${setting.maxItems} names, ${setting.maxLength} chars each)`
-            : ""}
-      </span>
-    </th>
+    <div class="min-w-0">
+      <div
+        class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1"
+      >
+        <h3 class="font-bold break-words text-theme-text">
+          {setting.name}
+        </h3>
+        <span
+          class="inline-block rounded border border-theme-border bg-theme-bg px-1.5 py-0.5 text-xs text-theme-text"
+        >
+          Default: {defaultLabel(setting)}
+        </span>
+      </div>
+      <p class="mt-1.5 font-sans text-xs leading-relaxed text-theme-text">
+        {setting.description}
+      </p>
+    </div>
     {#each environments as env (env.id)}
       {@const override = overrideOf(env.id, setting)}
-      <td class="px-2 py-2">
+      <div
+        class="mt-3 flex min-w-0 flex-col gap-1.5 border-t border-theme-border/40 pt-2.5 md:mt-0 md:border-t-0 md:pt-0"
+        data-testid="config-env-{setting.name}-{env.id}"
+      >
+        <span class="text-xs font-bold text-theme-text md:hidden">
+          {env.label}
+        </span>
         <RuntimeConfigControl
           {setting}
           label="{setting.name} in {env.label}"
@@ -138,9 +162,9 @@
           disabled={saving || loading}
           onsave={(value) => void save(env, setting, value)}
         />
-      </td>
+      </div>
     {/each}
-  </tr>
+  </li>
 {/snippet}
 
 <div class="mt-3 font-body" data-testid="runtime-config">
@@ -169,24 +193,27 @@
   </p>
   {#if config}
     {#each sections as section (section.kind)}
-      <div class="mt-4 overflow-x-auto">
-        <table class="w-full border-collapse text-left">
-          <caption class="pb-1 text-left font-bold">{section.title}</caption>
-          <thead>
-            <tr class="border-b border-theme-border">
-              <th scope="col" class="px-2 py-1">Name</th>
-              {#each environments as env (env.id)}
-                <th scope="col" class="px-2 py-1">{env.label}</th>
-              {/each}
-            </tr>
-          </thead>
-          <tbody>
-            {#each config.settings.filter((s) => s.kind === section.kind) as setting (setting.name)}
-              {@render settingRow(setting)}
-            {/each}
-          </tbody>
-        </table>
-      </div>
+      <section class="mt-6" aria-labelledby="{idPrefix}-{section.kind}">
+        <h2
+          id="{idPrefix}-{section.kind}"
+          class="pb-2 text-base font-bold text-theme-text"
+        >
+          {section.title}
+        </h2>
+        <div
+          class="hidden border-b border-theme-border px-2 py-1.5 text-xs font-bold text-theme-text md:grid md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] md:gap-4"
+        >
+          <span>Setting</span>
+          {#each environments as env (env.id)}
+            <span>{env.label}</span>
+          {/each}
+        </div>
+        <ul class="flex flex-col gap-3 md:gap-0">
+          {#each config.settings.filter((s) => s.kind === section.kind) as setting (setting.name)}
+            {@render settingRow(setting)}
+          {/each}
+        </ul>
+      </section>
     {/each}
   {/if}
 </div>

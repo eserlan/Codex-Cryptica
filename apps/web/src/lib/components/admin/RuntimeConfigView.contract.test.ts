@@ -336,7 +336,9 @@ describe("runtime flags and variables tab", () => {
     const stagingInput = (await screen.findByLabelText(
       "extraAvoidedNames in Staging",
     )) as HTMLInputElement;
-    const stagingCell = stagingInput.closest("td")!;
+    const stagingCell = stagingInput.closest(
+      '[data-testid="config-env-extraAvoidedNames-staging"]',
+    )! as HTMLElement;
     const stagingForm = stagingInput.closest("form")!;
 
     await fireEvent.input(stagingInput, { target: { value: "   " } });
@@ -366,7 +368,9 @@ describe("runtime flags and variables tab", () => {
     const prodInput = screen.getByLabelText(
       "extraAvoidedNames in Production",
     ) as HTMLInputElement;
-    const prodCell = prodInput.closest("td")!;
+    const prodCell = prodInput.closest(
+      '[data-testid="config-env-extraAvoidedNames-prod"]',
+    )! as HTMLElement;
     await fireEvent.input(prodInput, { target: { value: "Overflow" } });
     await fireEvent.submit(prodInput.closest("form")!);
     expect((await within(prodCell).findByRole("alert")).textContent).toContain(
@@ -395,5 +399,21 @@ describe("runtime flags and variables tab", () => {
         name: "Remove Pell from extraAvoidedNames in Staging",
       }),
     ).toBeNull();
+  });
+
+  it("renders Staging and Production labels per setting card without duplicating controls", async () => {
+    setup();
+    const flagRow = await screen.findByTestId(
+      "config-row-npcAncestryConflicts",
+    );
+    expect(within(flagRow).getByText("Staging")).toBeTruthy();
+    expect(within(flagRow).getByText("Production")).toBeTruthy();
+    expect(within(flagRow).getAllByRole("switch")).toHaveLength(2);
+    expect(within(flagRow).getByText(/^Default:/)).toBeTruthy();
+
+    const nameListRow = screen.getByTestId("config-row-extraAvoidedNames");
+    expect(within(nameListRow).getByText("Staging")).toBeTruthy();
+    expect(within(nameListRow).getByText("Production")).toBeTruthy();
+    expect(within(nameListRow).getAllByRole("textbox")).toHaveLength(2);
   });
 });
