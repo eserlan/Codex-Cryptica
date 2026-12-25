@@ -15,6 +15,7 @@ import {
   lookupArtworkAlias,
   type ArtworkAliases,
 } from "./cues";
+import { isMonsterDetailCue } from "./monster-details";
 import { NON_CUE_META_LABELS } from "./static-lexicon";
 
 export type MonsterCueTier = "required" | "preferred" | "optional" | "setting";
@@ -169,6 +170,7 @@ export function normalizeMonsterCue(
 export function classifyMonsterCue(cue: string): MonsterCueTier {
   if (isSettingCue(cue) && !isTimeCue(cue)) return "setting";
   if (isMoodCue(cue) || isTimeCue(cue)) return "optional";
+  if (isMonsterDetailCue(cue)) return "preferred";
   if (
     isCreatureAnchor(cue) ||
     isCreatureSize(cue) ||
@@ -210,6 +212,11 @@ export function compareMonsterCuePriority(a: string, b: string): number {
     TIER_PRIORITY[classifyMonsterCue(a)] - TIER_PRIORITY[classifyMonsterCue(b)]
   );
 }
+
+/** A cue naming a counted or structural body part, such as "bone-antlers". */
+export const isDefiningAnatomyCue = (cue: string): boolean =>
+  classifyMonsterCue(cue) === "required" &&
+  (COUNT_COMPOUND_RE.test(cue) || STRUCTURAL_ANATOMY_RE.test(cue));
 
 export interface MonsterAnatomySignature {
   readonly headCount?: number;
