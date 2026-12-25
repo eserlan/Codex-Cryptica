@@ -738,4 +738,46 @@ describe("portrait diversity engine", () => {
       expect(seen.size).toBe(PORTRAIT_EXPRESSIONS.length);
     });
   });
+
+  describe("the character's own pose (#6367)", () => {
+    const proposal = makeProposal({
+      optionalCues: ["heels-aligned", "turning-bell", "cold-appraising"],
+      bearingCues: ["heels-aligned", "turning-bell"],
+    });
+
+    it("keeps the pose on every variant while framing and angle still vary", () => {
+      const plans = Array.from({ length: 12 }, (_, variantIndex) =>
+        planNpcPortraitComposition(proposal, { variantIndex }),
+      );
+      for (const plan of plans) {
+        expect(plan.clauses.pose).toBe(
+          "in their own posture and gesture: heels aligned, turning bell",
+        );
+        expect(
+          IntendedPortraitCompositionSchema.safeParse(plan.composition).success,
+        ).toBe(true);
+        // Replanning from the saved composition keeps the same words.
+        expect(
+          planForNpcComposition(proposal, plan.composition).clauses.pose,
+        ).toBe(plan.clauses.pose);
+      }
+      const framings = new Set(plans.map((plan) => plan.composition.framing));
+      // Every framing that shows the hands, and no tighter crop.
+      expect(framings.size).toBe(PORTRAIT_FRAMINGS.length - 2);
+      expect(framings.has("close-up")).toBe(false);
+      expect(framings.has("medium-close")).toBe(false);
+      expect(
+        new Set(plans.map((plan) => plan.composition.cameraAngle)).size,
+      ).toBeGreaterThan(1);
+    });
+
+    it("picks a pose as before when there are no bearing cues", () => {
+      for (const bearingCues of [undefined, []]) {
+        const plan = planNpcPortraitComposition(makeProposal({ bearingCues }));
+        expect(PORTRAIT_POSES.map((pose) => pose.id)).toContain(
+          plan.composition.pose,
+        );
+      }
+    });
+  });
 });

@@ -116,6 +116,24 @@ function rankAndPick<T extends { readonly id: string }>(
   return ordered[index % ordered.length]!;
 }
 
+const OWN_BEARING_POSE_ID = "own-bearing";
+
+/** The pose the character's own bearing cues describe, if they have any. */
+function ownBearingPose(
+  proposal: PortraitProposalInput,
+): PortraitPoseOption | null {
+  if (!proposal.bearingCues?.length) return null;
+  const cues = proposal.bearingCues.map((cue) => cue.replaceAll("-", " "));
+  const prompt = `in their own posture and gesture: ${cues.join(", ")}`;
+  return {
+    id: OWN_BEARING_POSE_ID,
+    label: "Own bearing",
+    // Tighter crops would cut off the hands.
+    incompatibleFramings: ["close-up", "medium-close"],
+    prompt: { tech: prompt, historical: prompt },
+  };
+}
+
 function resolvePosePool(
   explicit: ExplicitPortraitConstraints,
 ): readonly PortraitPoseOption[] {
@@ -317,7 +335,10 @@ export function planForNpcComposition(
 ): PortraitCompositionPlan {
   const genreBucket = genreStyleBucket(proposal.genre);
   const explicit = extractExplicitPortraitConstraints(proposal);
-  const pose = PORTRAIT_POSES.find((item) => item.id === composition.pose);
+  const pose =
+    composition.pose === OWN_BEARING_POSE_ID
+      ? ownBearingPose(proposal)
+      : PORTRAIT_POSES.find((item) => item.id === composition.pose);
   const lightingOption = PORTRAIT_LIGHTING_MOODS.find(
     (item) => item.id === composition.lightingMood,
   );
@@ -384,7 +405,8 @@ export function planNpcPortraitComposition(
         proposal.requiredDemographic.join("+"),
       ].join(":"));
 
-  const posePool = resolvePosePool(explicit);
+  const ownPose = ownBearingPose(proposal);
+  const posePool = ownPose ? [ownPose] : resolvePosePool(explicit);
   const pose = rankAndPick(
     posePool,
     (candidate) => {
@@ -402,7 +424,8 @@ export function planNpcPortraitComposition(
   );
 
   const framingPool = resolveFramingPool(pose);
-  const framingShift = Math.floor(variantIndex / posePool.length);
+  // One fixed pose never cycles, so every variant already moves the framing.
+  const framingShift = ownPose ? 0 : Math.floor(variantIndex / posePool.length);
   const framing = rankAndPick(
     framingPool,
     (candidate) =>

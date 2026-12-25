@@ -10,6 +10,7 @@ import {
   validateOpenCatalogueAsset,
 } from "@codex/adventure-artwork-engine/gaps-contract";
 import { seedArtwork } from "@codex/adventure-artwork-engine/seed";
+import { NpcIdentityProposalSchema } from "schema";
 import { ArtworkCatalogueLoader } from "#lib/services/adventure/artwork/artwork-catalogue-loader";
 import {
   GeneratorArtworkReporter,
@@ -725,13 +726,29 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         if (namesExpression) {
           expect([...expressions]).toEqual(["cold-appraising"]);
           expect(prompt).toContain("cold, appraising stare");
-          expect(prompt).toContain("stiff backed");
+          for (const variant of plans) {
+            expect(variant.plan.composition.pose).toBe("own-bearing");
+            expect(variant.prompt).toContain("posture and gesture: ");
+            expect(variant.prompt.match(/stiff backed/g)).toHaveLength(1);
+            expect(variant.prompt.match(/coin turning/g)).toHaveLength(1);
+          }
+          const candidate = toNpcIdentityCandidate(
+            studioSeedToProposal(seed),
+            plan.composition,
+            plan.clauses,
+          );
+          expect(
+            NpcIdentityProposalSchema.safeParse(candidate.proposal).success,
+          ).toBe(true);
+          expect(candidate.clauses?.pose).toContain("coin turning");
           expect(prompt).not.toContain("cold appraising");
-          expect(optionalCues).toContain("coin-turning");
-          expect(optionalCues).not.toContain("cold-appraising");
+          expect(optionalCues).toEqual(["linen-shirt"]);
         } else {
           expect(expressions.size).toBeGreaterThan(1);
           expect(optionalCues).toContain("watchful");
+          expect(
+            plans.map((variant) => variant.plan.composition.pose),
+          ).not.toContain("own-bearing");
         }
       } finally {
         sqlite.close();

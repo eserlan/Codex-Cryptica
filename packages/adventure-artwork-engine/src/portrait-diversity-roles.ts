@@ -13,6 +13,8 @@ export interface PortraitProposalInput {
   readonly requiredPrimary: readonly string[];
   readonly requiredDemographic: readonly string[];
   readonly optionalCues: readonly string[];
+  /** The character's own posture and hands; replaces the picked pose (#6367). */
+  readonly bearingCues?: readonly string[];
   readonly identityContext?: ProposalIdentityContextData;
 }
 
