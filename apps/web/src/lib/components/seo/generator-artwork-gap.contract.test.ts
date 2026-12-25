@@ -796,7 +796,11 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         "frost-rimed",
         "cloud-streaked",
       ];
-      const mood = ["focused-calm", "heel-hooked", "tongs-tapping"];
+      const mood = [
+        "focused-calm",
+        "standing-behind-weathered-anvil-block",
+        "wrapped-around-iron-tongs",
+      ];
       try {
         const batch = captureGenerator(
           "npc",

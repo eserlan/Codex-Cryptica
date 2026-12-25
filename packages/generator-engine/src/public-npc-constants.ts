@@ -1,5 +1,6 @@
 import { PORTRAIT_EXPRESSION_CUES } from "@codex/adventure-artwork-engine/cues";
 import { BANNED_NAMES, NAME_BAN_PROMPT } from "./naming-policy";
+import { defaultRng, type Rng } from "./random-utils";
 export { BANNED_NAMES, NAME_BAN_PROMPT };
 
 // ---------------------------------------------------------------------------
@@ -17,16 +18,59 @@ export function isHumanOnlyNpcTheme(theme?: string): boolean {
   return !!theme && HUMAN_ONLY_NPC_THEMES.has(theme);
 }
 
+const BODY_POSES = [
+  "leaning on",
+  "sitting on",
+  "perched on",
+  "standing behind",
+  "standing beside",
+  "crouching by",
+  "bent over",
+  "blocking",
+  "turning from",
+] as const;
+
+const HAND_POSES = [
+  "gripping",
+  "cradling",
+  "pinching",
+  "offering",
+  "hiding",
+  "resting on",
+  "balancing",
+  "holding up",
+  "wrapped around",
+] as const;
+
+/** Three different entries of the list, in random order. */
+function drawThree(poses: readonly string[], random: Rng): string {
+  const pool = [...poses];
+  return Array.from(
+    { length: 3 },
+    () => pool.splice(Math.floor(random() * pool.length), 1)[0],
+  ).join(", ");
+}
+
 /**
  * How the character carries themselves (#6365). The studio draws the named
- * expression. Players see the portrait, so it must not give a secret away.
+ * expression and poses. Players see the portrait, so it must not give a
+ * secret away.
+ *
+ * Each character is generated on its own, so the model cannot tell that it
+ * gave the last one the same pose. The poses to choose from are therefore
+ * drawn here (#6371).
  */
-const NPC_BEARING_RULE = `2–4 cues for how the character comes across to a stranger, from their manner and moral stance, not the usual face of their job or ancestry. First exactly one expression that shows their alignment or moral stance (a cruel or ruthless character does not look welcoming, a kind one does not look hostile), from this list: ${PORTRAIT_EXPRESSION_CUES.join(", ")}. Then one cue for how they stand or sit and one for what their hands are doing, each two words and particular to this character: use their own mannerism and belongings, not a stock gesture. The exception is a character whose public text says others find them kind or harmless: show that face and never hint at a GM secret`;
+function npcBearingRule(random: Rng): string {
+  return `3 cues for how the character comes across to a stranger, from their manner and moral stance, not the usual face of their job or ancestry. First exactly one expression that shows their alignment or moral stance (a cruel or ruthless character does not look welcoming, a kind one does not look hostile), from this list: ${PORTRAIT_EXPRESSION_CUES.join(", ")}. Then two poses a still picture can show, at most four words each, never a repeated movement such as tapping or counting. The first is their body and one thing in their own scene, using whichever of these suits the expression best: ${drawThree(BODY_POSES, random)}. The second is their hands and one belonging of theirs, using whichever of these suits their temper best: ${drawThree(HAND_POSES, random)}. Always name the thing. The exception is a character whose public text says others find them kind or harmless: show that face and never hint at a GM secret`;
+}
 
 /** Shared NPC `visualCues` prompt instruction covering categorized portrait cues. */
-export function buildNpcVisualCuesInstruction(isHumanOnly: boolean): string {
+export function buildNpcVisualCuesInstruction(
+  isHumanOnly: boolean,
+  random: Rng = defaultRng,
+): string {
   const ancestryClause = isHumanOnly ? "" : "ancestry (if non-human) and ";
-  return `{ "primary": ["1–2 word lowercase kebab-case cues for ${ancestryClause}a single core role/occupation matching their main archetype (e.g. nomad, scholar, ranger, corporate-agent; no synonym role stacking; keep multi-word roles/ancestries hyphenated, do not split them into separate single words)"], "demographics": ["presentation and apparent age (e.g. female, male, androgynous, young, adult, aged)"], "features": ["static observable physical traits and attire/props reflecting the active role and physical appearance, not past background trade props (e.g. scarred, oil-stained, hooded, bearded, glasses; a fighter with an artisan background emits martial/fighter attire and traits rather than leather-apron unless the active role itself is blacksmith; for clerics, priests, paladins, and cultists include their deity's domain/portfolio e.g. sun-domain, death-domain, life-domain, nature-domain, tyranny-domain, war-domain, tempest-domain, trickery-domain plus visible vestments/iconography e.g. sunburst-medallion, bone-censer, iron-crown, leaf-stole; for wizards, mages, sorcerers, and warlocks include their arcane school/tradition e.g. necromancy, evocation, divination, illusion, abjuration, conjuration, transmutation, enchantment plus visible focus/props e.g. bone-tome, ember-staff, astral-astrolabe, warded-robes; no gestures or postures)"], "setting": ["environment cues reflecting the active role or current scene when relevant, not past background workspaces (e.g. culvert, alley, tavern, market; do not emit forge for an artisan-background fighter unless the active role itself is blacksmith)"], "mood": ["${NPC_BEARING_RULE}"], "time": ["canonical single-token time, lighting, or weather cues when relevant (e.g. night, noon, candlelit, lanternlit, rain, overcast; no schedule phrases) — emit as many short lowercase kebab-case cues (1–2 words each) as needed in each relevant category, hyphenate two-word cues, must agree with the content, no names"] }`;
+  return `{ "primary": ["1–2 word lowercase kebab-case cues for ${ancestryClause}a single core role/occupation matching their main archetype (e.g. nomad, scholar, ranger, corporate-agent; no synonym role stacking; keep multi-word roles/ancestries hyphenated, do not split them into separate single words)"], "demographics": ["presentation and apparent age (e.g. female, male, androgynous, young, adult, aged)"], "features": ["static observable physical traits and attire/props reflecting the active role and physical appearance, not past background trade props (e.g. scarred, oil-stained, hooded, bearded, glasses; a fighter with an artisan background emits martial/fighter attire and traits rather than leather-apron unless the active role itself is blacksmith; for clerics, priests, paladins, and cultists include their deity's domain/portfolio e.g. sun-domain, death-domain, life-domain, nature-domain, tyranny-domain, war-domain, tempest-domain, trickery-domain plus visible vestments/iconography e.g. sunburst-medallion, bone-censer, iron-crown, leaf-stole; for wizards, mages, sorcerers, and warlocks include their arcane school/tradition e.g. necromancy, evocation, divination, illusion, abjuration, conjuration, transmutation, enchantment plus visible focus/props e.g. bone-tome, ember-staff, astral-astrolabe, warded-robes; no gestures or postures)"], "setting": ["environment cues reflecting the active role or current scene when relevant, not past background workspaces (e.g. culvert, alley, tavern, market; do not emit forge for an artisan-background fighter unless the active role itself is blacksmith)"], "mood": ["${npcBearingRule(random)}"], "time": ["canonical single-token time, lighting, or weather cues when relevant (e.g. night, noon, candlelit, lanternlit, rain, overcast; no schedule phrases) — emit as many short lowercase kebab-case cues (1–2 words each, mood poses up to four) as needed in each relevant category, hyphenate multi-word cues, must agree with the content, no names"] }`;
 }
 
 export const npcConfig = {

@@ -90,4 +90,32 @@ describe("public-npc-constants open artwork cue normalization (#5977)", () => {
     );
     expect(mood[0]).toContain("never hint at a GM secret");
   });
+
+  it("draws different poses for each character and names three distinct ones of each kind (#6371)", () => {
+    const moodFor = (values: number[]) => {
+      let i = 0;
+      const { mood } = JSON.parse(
+        buildNpcVisualCuesInstruction(
+          false,
+          () => values[i++ % values.length]!,
+        ),
+      ) as { mood: string[] };
+      return mood[0]!;
+    };
+    const choices = (text: string) =>
+      [...text.matchAll(/best: ([^.]+)\./g)].map((match) =>
+        match[1]!.split(", "),
+      );
+    // 0 and just under 1 are the ends of the range a random source returns.
+    for (const values of [[0], [0.999999], [0.2, 0.7, 0.4]]) {
+      const lists = choices(moodFor(values));
+      expect(lists).toHaveLength(2);
+      for (const list of lists) {
+        expect(new Set(list).size).toBe(3);
+        expect(list).not.toContain("undefined");
+      }
+    }
+    expect(choices(moodFor([0]))).not.toEqual(choices(moodFor([0.999999])));
+    expect(moodFor([0])).toContain("never a repeated movement");
+  });
 });
