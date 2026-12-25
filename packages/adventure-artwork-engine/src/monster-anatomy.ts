@@ -1,6 +1,7 @@
 import {
   isCreatureAnchor,
   isCreatureCue,
+  isCreatureFamily,
   isCreatureForm,
   isCreatureSize,
   normalizeCreatureCue,
@@ -16,7 +17,11 @@ import {
   type ArtworkAliases,
 } from "./cues";
 import { isCreatureBearingCue } from "./creature-bearing";
-import { isMonsterDetailCue, NUMBER_WORDS } from "./monster-details";
+import {
+  isMonsterDetailCue,
+  namesCommonKind,
+  NUMBER_WORDS,
+} from "./monster-details";
 import { NON_CUE_META_LABELS } from "./static-lexicon";
 
 export type MonsterCueTier = "required" | "preferred" | "optional" | "setting";
@@ -193,6 +198,28 @@ const cuePriority = (cue: string): number =>
 export function compareMonsterCuePriority(a: string, b: string): number {
   return cuePriority(a) - cuePriority(b);
 }
+
+/** Whether a cue says what the creature is: "wolf", "three-pale-wraiths". */
+const namesCreature = (cue: string): boolean =>
+  namesCommonKind(cue) && classifyMonsterCue(cue) === "required";
+
+const identityRank = (cue: string): number => {
+  if (namesCreature(cue)) return 0;
+  if (isCreatureFamily(cue)) return 1;
+  return isCreatureSize(cue) ? 2 : 3;
+};
+
+/** The same cues with kind first, then family and size, then everything else. */
+export const monsterIdentityFirst = (cues: readonly string[]): string[] =>
+  [...cues].sort((a, b) => identityRank(a) - identityRank(b));
+
+/** Just the kind, family and size, or undefined when no cue names the kind. */
+export const monsterIdentityCues = (
+  cues: readonly string[],
+): string[] | undefined =>
+  cues.some(namesCreature)
+    ? monsterIdentityFirst(cues).filter((cue) => identityRank(cue) < 3)
+    : undefined;
 
 /** A cue naming a counted or structural body part, such as "bone-antlers". */
 export const isDefiningAnatomyCue = (cue: string): boolean =>
