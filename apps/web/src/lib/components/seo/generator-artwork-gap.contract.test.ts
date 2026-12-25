@@ -30,8 +30,11 @@ import {
   gapToStudioSeed,
   housePrompt,
   nextFreeId,
+  planNpcHousePrompt,
+  studioSeedToProposal,
   suggestedAlt,
 } from "#lib/services/admin/artwork-studio";
+import { toNpcIdentityCandidate } from "#lib/services/admin/artwork-studio-identity";
 import { cueInputsFromSeed } from "#lib/services/admin/artwork-studio-flow";
 import { adventureCoverFields } from "generator-engine/adventure/adventure-cover";
 import { oneShotCoverFields } from "generator-engine/one-shot-cover";
@@ -661,6 +664,80 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
       sqlite.close();
     }
   });
+
+  it.each([
+    [["cold-appraising", "stiff-backed", "coin-turning"], true],
+    [["measured", "watchful"], false],
+  ])(
+    "carries bearing cues %j from the generator to the Studio portrait: capture -> report -> D1 -> seed -> prompt (#6365)",
+    async (mood, namesExpression) => {
+      const { fetchThroughWorker, sqlite } = createWorkerHarness();
+      try {
+        const batch = captureGenerator(
+          "npc",
+          {
+            npc: { theme: "Classic Fantasy", role: "Innkeeper" },
+            curatedSelections: { npc: { role: true } },
+          } as never,
+          "Classic Fantasy",
+        )!({
+          title: "Oda Venn",
+          summary: "An innkeeper who counts every debt.",
+          content: "Oda Venn keeps the taproom.",
+          labels: ["innkeeper"],
+          visualCueGroups: {
+            primary: ["innkeeper"],
+            demographics: ["female", "adult"],
+            features: ["linen-shirt"],
+            mood,
+          },
+        } as unknown as GeneratorOutput)!;
+        await new GeneratorArtworkReporter({
+          enabled: async () => true,
+          catalogue: async () => [],
+          url: () => "https://proxy.test",
+          wait: async () => {},
+          post: (url, init) => fetchThroughWorker(url, init),
+        }).report({}, batch, new AbortController().signal);
+        const listRes = await fetchThroughWorker(
+          "https://proxy.test/api/admin/artwork/gaps?status=open&q=innkeeper",
+          { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+        );
+        const { items } = (await listRes.json()) as {
+          items: Parameters<typeof gapToStudioSeed>[0][];
+        };
+        expect(items).toHaveLength(1);
+        const seed = gapToStudioSeed(items[0]!);
+        expect([...seed.moodCues].sort()).toEqual([...mood].sort());
+
+        const plans = Array.from({ length: 8 }, (_, variantIndex) =>
+          planNpcHousePrompt(seed, { variantIndex }),
+        );
+        const expressions = new Set(
+          plans.map(({ plan }) => plan.composition.expression),
+        );
+        const { prompt, plan } = plans[0]!;
+        const { optionalCues } = toNpcIdentityCandidate(
+          studioSeedToProposal(seed),
+          plan.composition,
+          plan.clauses,
+        ).proposal;
+        if (namesExpression) {
+          expect([...expressions]).toEqual(["cold-appraising"]);
+          expect(prompt).toContain("cold, appraising stare");
+          expect(prompt).toContain("stiff backed");
+          expect(prompt).not.toContain("cold appraising");
+          expect(optionalCues).toContain("coin-turning");
+          expect(optionalCues).not.toContain("cold-appraising");
+        } else {
+          expect(expressions.size).toBeGreaterThan(1);
+          expect(optionalCues).toContain("watchful");
+        }
+      } finally {
+        sqlite.close();
+      }
+    },
+  );
 
   it("propagates categorized NPC cues and compound-deduped primaries end-to-end: capture -> report -> D1 0017 -> admin list -> Studio seed -> publish -> exact match", async () => {
     const { sqlite, bucket, fetchThroughWorker } = createWorkerHarness();

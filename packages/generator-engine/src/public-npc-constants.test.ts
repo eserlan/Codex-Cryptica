@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isArtworkCue,
+  PORTRAIT_EXPRESSION_CUES,
   sanitizePublicGeneratorCues,
 } from "@codex/adventure-artwork-engine";
 import {
@@ -77,5 +78,16 @@ describe("public-npc-constants open artwork cue normalization (#5977)", () => {
       expect(parsed.setting[0]).toContain("not past background workspaces");
       expect(parsed.setting[0]).toContain("forge");
     }
+  });
+
+  it("asks for one expression from the studio's list and keeps secrets out of the bearing (#6365)", () => {
+    const { mood } = JSON.parse(buildNpcVisualCuesInstruction(false)) as {
+      mood: string[];
+    };
+    for (const cue of PORTRAIT_EXPRESSION_CUES) expect(mood[0]).toContain(cue);
+    expect(mood[0]).toContain(
+      "exactly one expression that shows their alignment",
+    );
+    expect(mood[0]).toContain("never hint at a GM secret");
   });
 });
