@@ -137,6 +137,7 @@ describe("useGeneratorRefinement", () => {
         lore: expect.stringContaining(secret),
       }),
       "derived-1",
+      [],
     );
   });
 
@@ -187,6 +188,7 @@ describe("useGeneratorRefinement", () => {
         lore: "old lore",
       }),
       "derived-1",
+      [],
     );
   });
 
@@ -229,6 +231,7 @@ describe("useGeneratorRefinement", () => {
     expect(applyRefinedOutput).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Mira the Bold" }),
       "derived-1",
+      [],
     );
     expect(service.accept).toHaveBeenCalledOnce();
     expect(refinement.open).toBe(false);
@@ -285,6 +288,7 @@ describe("useGeneratorRefinement", () => {
     expect(applyRefinedOutput).toHaveBeenCalledWith(
       expect.objectContaining({ visualCues: ["female", "ranger"] }),
       "derived-1",
+      [],
     );
 
     vi.clearAllMocks();
@@ -309,6 +313,52 @@ describe("useGeneratorRefinement", () => {
     expect(hubCtx.applyRefinedOutput).toHaveBeenCalledWith(
       expect.objectContaining({ visualCues: ["male", "traveller"] }),
       "derived-1",
+      [],
+    );
+  });
+
+  it("carries the portrait cues of the refined character, not the one on the page (#6373)", async () => {
+    const applyRefinedOutput = vi.fn();
+    const refinement = useGeneratorRefinement({
+      getGeneratorType: () => "npc",
+      getGeneratedData: () => current as never,
+      getGeneratedCues: () => ["elf"],
+      getDocumentLayout: () => ({ content: "Body", lore: "old lore" }),
+      getCurrentEntityId: () => "entity-0",
+      getContextSelection: () => ({ entities: [], trimmed: false }) as never,
+      canRefineCurrentOutput: () => true,
+      applyRefinedOutput,
+      onOpenFromHub: vi.fn(),
+    });
+    refinement.openForCurrentOutput();
+    await refinement.accept(proposal);
+    expect(applyRefinedOutput.mock.lastCall?.[2]).toEqual(["elf"]);
+
+    refinement.openForHubEntity({
+      id: "hub-1",
+      type: "character",
+      title: "Nino",
+      content: "Body",
+      lore: "old lore",
+      labels: [],
+      visualCueGroups: { primary: ["rogue"] },
+      curatedCues: ["human"],
+      status: "draft",
+      reuseEnabled: true,
+      pinned: false,
+      createdOrder: 1,
+    });
+    await refinement.accept(proposal);
+    const cues = {
+      visualCueGroups: { primary: ["rogue"] },
+    };
+    expect(hub.addEntity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...cues, curatedCues: ["human"] }),
+    );
+    expect(applyRefinedOutput).toHaveBeenLastCalledWith(
+      expect.objectContaining(cues),
+      "derived-1",
+      ["human"],
     );
   });
 });

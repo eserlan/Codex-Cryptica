@@ -27,6 +27,8 @@ export function useGeneratorSharing(deps: {
   getCanonicalPath: () => string | undefined;
   getOgImage: () => string;
   getGeneratedData: () => GeneratorOutput | null;
+  /** Cues from the form choices behind the current result. */
+  getGeneratedCues?: () => readonly string[];
   getDocumentLayout: () => DocumentLayout;
 }) {
   const pageSharing = createGeneratorPageSharing({
@@ -63,6 +65,8 @@ export function useGeneratorSharing(deps: {
         summary: generatedData.summary,
         labels: generatedData.labels,
         visualCues: generatedData.visualCues,
+        visualCueGroups: generatedData.visualCueGroups,
+        curatedCues: [...(deps.getGeneratedCues?.() ?? [])],
         content: documentLayout.content,
         lore: documentLayout.lore,
         type: generatedData.type === "character" ? "character" : undefined,
