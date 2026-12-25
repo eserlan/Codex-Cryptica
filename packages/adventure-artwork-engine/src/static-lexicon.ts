@@ -422,6 +422,21 @@ export const MOOD_CUES: ReadonlySet<string> = new Set([
   "mysterious",
 ]);
 
+/**
+ * The expressions a portrait can have, which a generator can name as a mood
+ * cue so the studio draws that one (#6365).
+ */
+export const PORTRAIT_EXPRESSION_CUES = [
+  "focused-calm",
+  "wry-smile",
+  "guarded-suspicious",
+  "warm-welcoming",
+  "weary-steely",
+  "amused-curious",
+  "intense-determined",
+  "cold-appraising",
+] as const;
+
 export const TIME_CUES: ReadonlySet<string> = new Set([
   ...DAYPART_CUES,
   ...WEATHER_CUES,

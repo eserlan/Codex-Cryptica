@@ -76,7 +76,7 @@
   }
 </script>
 
-<div class="flex min-w-56 flex-col gap-2">
+<div class="flex min-w-0 flex-1 flex-col gap-2">
   <form class="flex items-center gap-2" onsubmit={submitAdd}>
     <input
       type="text"

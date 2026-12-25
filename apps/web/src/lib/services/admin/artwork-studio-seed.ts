@@ -1,9 +1,11 @@
 import {
   classifyMonsterCues,
   isKnownArtworkCue,
+  isMoodCue,
   isNpcAgeCue,
   isNpcFeatureCue,
   isNpcGenderCue,
+  isPortraitExpressionCue,
   partitionVisualCues,
   type IntendedPortraitComposition,
   type IntendedPortraitIdentity,
@@ -28,6 +30,7 @@ import type { ArtworkOrientation, ProposalIdentityContextData } from "schema";
 import type { ArtworkGapRow } from "./artwork-gaps";
 import { listFacet, singleFacet } from "./artwork-studio-cultural-context";
 import {
+  detailCues,
   toIntendedIdentityProvenance,
   type StudioIdentityProposal,
 } from "./artwork-studio-identity";
@@ -281,7 +284,21 @@ export function blankStudioSeed(
   };
 }
 
+/**
+ * The posture and hands cues, which the generator only sends next to a named
+ * expression. Older mood cues describe a tone, so they never set the pose.
+ */
+function seedBearingCues(seed: StudioSeed): string[] {
+  if (seed.type !== "npc" || !seed.moodCues.some(isPortraitExpressionCue)) {
+    return [];
+  }
+  return seed.moodCues.filter(
+    (cue) => !isPortraitExpressionCue(cue) && !isMoodCue(cue),
+  );
+}
+
 export function studioSeedToProposal(seed: StudioSeed): StudioIdentityProposal {
+  const bearingCues = seedBearingCues(seed);
   return {
     key: seed.key,
     type: seed.type,
@@ -295,6 +312,7 @@ export function studioSeedToProposal(seed: StudioSeed): StudioIdentityProposal {
       ...seed.timeCues,
       ...seed.featureCues,
     ],
+    ...(bearingCues.length ? { bearingCues } : {}),
     ...(seed.identityContext ? { identityContext: seed.identityContext } : {}),
   };
 }
@@ -316,9 +334,12 @@ export function planNpcHousePrompt(
   const proposal = studioSeedToProposal(seed);
   return assembleNpcPortraitPrompt(
     proposal,
-    buildNpcSubjectText(proposal, {
-      includeExplicitAppearance: !options.identity,
-    }),
+    buildNpcSubjectText(
+      { ...proposal, optionalCues: detailCues(proposal) },
+      {
+        includeExplicitAppearance: !options.identity,
+      },
+    ),
     options as never,
   );
 }

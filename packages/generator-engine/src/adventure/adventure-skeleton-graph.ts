@@ -43,10 +43,11 @@ export function skeletonAdjacency(
  * Whether travel times mean anything. Costs are scaled to a deadline that runs
  * on as time passes. When events move the count, or the story has no deadline,
  * they are the plan's placeholders: 54 hours across one district, or 8 days
- * between two sites in one city (#6345).
+ * between two sites in one city (#6345). A deadline of days sets no times
+ * inside one settlement either: 12 days along one city wall (#6360).
  */
 export const hasTravelTimes = (s: Skeleton): boolean =>
-  s.clock.moves === "time";
+  s.clock.moves === "time" && !s.clock.local;
 
 /**
  * The links in the direction the story moves, for act order and for fitting

@@ -1,8 +1,9 @@
-import type {
-  IntendedPortraitComposition,
-  IntendedPortraitIdentity,
-  NpcVisualIdentityProvenance,
-  ReviewedPortraitIdentity,
+import {
+  isPortraitExpressionCue,
+  type IntendedPortraitComposition,
+  type IntendedPortraitIdentity,
+  type NpcVisualIdentityProvenance,
+  type ReviewedPortraitIdentity,
 } from "@codex/adventure-artwork-engine";
 import {
   toIntendedPortraitIdentity,
@@ -159,6 +160,19 @@ export function clearStoredStudioIdentity(
   );
 }
 
+/**
+ * The optional cues without the expression, posture and hands: those have
+ * their own clauses in the prompt, so they are not repeated as details.
+ */
+export function detailCues(
+  proposal: Pick<StudioIdentityProposal, "optionalCues" | "bearingCues">,
+): string[] {
+  return proposal.optionalCues.filter(
+    (cue) =>
+      !isPortraitExpressionCue(cue) && !proposal.bearingCues?.includes(cue),
+  );
+}
+
 /** Extracts ONLY controlled candidate cues, identityContext, and composition axes (zero vault/campaign/operator text). */
 export function toNpcIdentityCandidate(
   proposal: Pick<
@@ -169,6 +183,7 @@ export function toNpcIdentityCandidate(
     | "requiredPrimary"
     | "requiredDemographic"
     | "optionalCues"
+    | "bearingCues"
     | "identityContext"
   >,
   composition: Required<IntendedPortraitComposition>,
@@ -184,7 +199,7 @@ export function toNpcIdentityCandidate(
       archetype: proposal.archetype,
       requiredPrimary: [...proposal.requiredPrimary],
       requiredDemographic: [...proposal.requiredDemographic],
-      optionalCues: [...proposal.optionalCues],
+      optionalCues: detailCues(proposal),
       ...(validatedContext?.success
         ? { identityContext: validatedContext.data }
         : {}),

@@ -1,5 +1,21 @@
 import { u } from "./user-content";
 
+/**
+ * How a character carries themselves, as things a model can draw (#6363). Without
+ * it every innkeeper gets the stock friendly face of the trade. The picture is
+ * shown to players, so it must not give away what the character hides.
+ */
+const BEARING_RULES = `If the subject is a person, or a creature with a personality, also write one line starting "BEARING:" that says how they carry themselves in front of strangers. Take it from their manner, habits, temperament and moral stance, and turn it into things that can be drawn:
+- gaze: where the eyes rest and how ("eyes sliding to the door")
+- mouth: ("lips pressed thin", "a broad, gap-toothed grin")
+- head and posture: ("shoulders hunched, head low")
+- hands: what each is doing, using a recorded habit if there is one ("thumb running along a rope splice")
+- one object from their work or habits that shows what they are like
+
+Do not fall back on the usual face of their trade or ancestry: an innkeeper is not welcoming, nor an orc angry, unless the vault says so. A character the vault calls warm looks warm.
+Show only what a stranger would see. If the vault marks something as secret, GM-only, hidden or concealed, leave it out and do not hint at it with a sly or guilty look: a traitor who acts kindly looks kind.
+Leave the BEARING line out for places, items and everything else.`;
+
 export function buildVisualCanonResolutionPrompt(
   query: string,
   context: string,
@@ -34,6 +50,8 @@ If no direct guidance exists, infer from related vault records, maintain interna
 Visual identity is part of canonical continuity.
 
 Output a distilled "Visual Canon Summary" describing the physical facts that must appear in the image.
+
+${BEARING_RULES}
 
 Then, on a final line by itself, classify the subject's standing in the world:
 
@@ -93,6 +111,7 @@ ${u(userQuery)}
 
 WRITE:
 - One or two clauses. Short. A third only when the canon supplies specific markers that would otherwise be cut.
+- When the summary has a BEARING line, one more clause for it: gaze, mouth, posture, hands and the object, each as something visible ("eyes sliding to the door, lips pressed thin, thumb running along a rope splice, a gutting knife within reach"). These are physical facts, not mood, so do not cut or soften them.
 - Concrete physical facts only: species, gender presentation, age range, role, build, clothing, materials, condition, equipment, expression, posture, and action.
 - Material and condition over abstract mood. Prefer "cracked lacquer over pine" to "ancient and mysterious".
 - One distinctive asymmetry, repair, or specific wear detail where it suits the subject.

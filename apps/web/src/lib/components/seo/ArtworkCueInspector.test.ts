@@ -1,8 +1,12 @@
 /** @vitest-environment jsdom */
-import { render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import ArtworkCueInspector from "./ArtworkCueInspector.svelte";
-import type { ArtworkCueDiagnostic } from "./generator-artwork-diagnostics";
+import {
+  formatDiagnosticForCopy,
+  type ArtworkCueDiagnostic,
+} from "./generator-artwork-diagnostics";
 
 function makeSnapshot(
   overrides: Partial<ArtworkCueDiagnostic> = {},
@@ -54,6 +58,11 @@ function makeSnapshot(
 }
 
 describe("ArtworkCueInspector", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("renders collapsed by default with a min-h-11 mobile tap target and all 4 diagnostic sections", () => {
     render(ArtworkCueInspector, { props: { snapshot: makeSnapshot() } });
 
@@ -158,5 +167,74 @@ describe("ArtworkCueInspector", () => {
     expect(screen.getByTestId("inspector-status-pill").textContent).toContain(
       "pending",
     );
+  });
+
+  it("copies formatted diagnostics, shows Copied briefly, and resets after 2s", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const snapshot = makeSnapshot();
+    const { unmount } = render(ArtworkCueInspector, { props: { snapshot } });
+
+    const button = screen.getByTestId(
+      "copy-cue-diagnostic",
+    ) as HTMLButtonElement;
+    expect(button.type).toBe("button");
+    expect(button.className).toContain("min-h-11");
+    expect(button.textContent).toContain("Copy");
+    expect(button.innerHTML).toContain("icon-[lucide--copy]");
+
+    await fireEvent.click(button);
+    await tick();
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(formatDiagnosticForCopy(snapshot));
+    expect(button.textContent).toContain("Copied");
+    expect(button.innerHTML).toContain("icon-[lucide--check]");
+
+    vi.advanceTimersByTime(2000);
+    await tick();
+    expect(button.textContent).toContain("Copy");
+    expect(button.innerHTML).toContain("icon-[lucide--copy]");
+
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+    await fireEvent.click(button);
+    await tick();
+    expect(button.textContent).toContain("Copied");
+    clearTimeoutSpy.mockClear();
+    unmount();
+    expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Copy failed when clipboard writeText rejects or clipboard is unavailable", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockRejectedValue(new Error("permission denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(ArtworkCueInspector, { props: { snapshot: makeSnapshot() } });
+
+    const button = screen.getByTestId("copy-cue-diagnostic");
+    await fireEvent.click(button);
+    await tick();
+
+    expect(button.textContent).toContain("Copy failed");
+    vi.advanceTimersByTime(2000);
+    await tick();
+    expect(button.textContent).toContain("Copy");
+
+    Object.defineProperty(navigator, "clipboard", {
+      value: undefined,
+      configurable: true,
+    });
+    await fireEvent.click(button);
+    await tick();
+    expect(button.textContent).toContain("Copy failed");
   });
 });

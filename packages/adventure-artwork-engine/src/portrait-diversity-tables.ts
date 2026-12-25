@@ -234,6 +234,11 @@ export const PORTRAIT_EXPRESSIONS: readonly PortraitAxisOption[] = [
     label: "Intense",
     prompt: "intense, determined expression",
   },
+  {
+    id: "cold-appraising",
+    label: "Cold",
+    prompt: "cold, appraising stare with a closed, unsmiling mouth",
+  },
 ] as const;
 
 export const PORTRAIT_AGES: readonly PortraitAxisOption[] = [

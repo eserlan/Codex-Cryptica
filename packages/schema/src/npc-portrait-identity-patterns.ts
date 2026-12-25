@@ -50,7 +50,7 @@ export const CLEAN_SHAVEN_RE =
 export const PUNCTUATION_ARTEFACT_RE = /[.,];|,[.,]|;;|::|\.\s*,|,\s*,/;
 
 export const RAW_AXIS_SLUGS_RE =
-  /\b(?:focused-calm|weary-steely|amused-curious|intense-determined|guarded-suspicious|average-build|lean-wiry|broad-stocky|environmental-medium|seated-command|leaning-negotiation|hunched-study|preparing-craft|imposing-stance|side-tinkering|watchful-perch|gesturing-address|crouched-inspecting|arms-behind-back|glancing-over-shoulder|underlit-glow|overcast-soft|warm-ambient|moody-backlit|three-quarter-angle|wry-smile)\b/i;
+  /\b(?:focused-calm|weary-steely|amused-curious|intense-determined|guarded-suspicious|warm-welcoming|cold-appraising|average-build|lean-wiry|broad-stocky|environmental-medium|seated-command|leaning-negotiation|hunched-study|preparing-craft|imposing-stance|side-tinkering|watchful-perch|gesturing-address|crouched-inspecting|arms-behind-back|glancing-over-shoulder|underlit-glow|overcast-soft|warm-ambient|moody-backlit|three-quarter-angle|wry-smile)\b/i;
 
 export const TIGHT_CROP_OUT_OF_FRAME_RE =
   /\bfull[- ]?length\b|\bfull[- ]?figure\b|\bhead[- ]?to[- ]?toe\b|\b(?:bare|furred|hairy|muddy|shod)\s+feet\b|\bboots?\b/i;

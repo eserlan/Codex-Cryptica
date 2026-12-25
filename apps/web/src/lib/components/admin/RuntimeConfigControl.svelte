@@ -22,7 +22,7 @@
   const fieldClass =
     "min-h-11 rounded border border-theme-text bg-theme-bg px-2 text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-dashed";
   const buttonClass =
-    "inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-theme-text text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-dashed";
+    "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border border-theme-text text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed disabled:border-dashed";
 
   function formatValue(val: RuntimeConfigValue): string {
     if (Array.isArray(val)) return val.length ? val.join(", ") : "none";
@@ -39,8 +39,8 @@
 </script>
 
 <div
-  class="flex {setting.type === 'nameList'
-    ? 'items-start'
+  class="flex min-w-0 {setting.type === 'nameList'
+    ? 'w-full items-start'
     : 'items-center'} gap-2"
 >
   {#if setting.type === "boolean"}
@@ -64,7 +64,7 @@
   {:else if setting.type === "choice"}
     <select
       aria-label={label}
-      class="{fieldClass} min-w-0"
+      class="{fieldClass} min-w-0 max-w-full flex-1 md:flex-initial"
       value={String(value)}
       {disabled}
       onchange={(event) => {
@@ -78,7 +78,7 @@
       {/each}
     </select>
   {:else if setting.type === "integer"}
-    <form class="flex items-center gap-2" onsubmit={submitNumber}>
+    <form class="flex min-w-0 items-center gap-2" onsubmit={submitNumber}>
       <input
         type="number"
         name="value"

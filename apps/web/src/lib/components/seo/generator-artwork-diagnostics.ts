@@ -52,7 +52,7 @@ export interface ArtworkCueDiagnostic {
   attempts?: number;
 }
 
-const CUE_GROUP_KEYS = [
+export const CUE_GROUP_KEYS = [
   "primary",
   "demographics",
   "features",
@@ -465,6 +465,120 @@ export async function dispatchGapReport(
     await deps.wait(signal);
   }
   return { postStatus: "skipped", postReason: "aborted" };
+}
+
+/** Formats identity hints into `"key: value"` display lines. */
+export function formatIdentityHints(identityHints?: IdentityHints): string[] {
+  if (!identityHints) return [];
+  return Object.entries(identityHints).flatMap(([key, value]) =>
+    Array.isArray(value) && value.length > 0
+      ? [`${key}: ${value.join(", ")}`]
+      : typeof value === "string" && value.length > 0
+        ? [`${key}: ${value}`]
+        : [],
+  );
+}
+
+function formatCueList(items: readonly string[] | undefined): string {
+  return items?.length ? items.join(", ") : "None";
+}
+
+/** Formats an in-memory artwork cue diagnostic snapshot for clipboard copy. */
+export function formatDiagnosticForCopy(
+  diagnostic: ArtworkCueDiagnostic,
+): string {
+  const lines: string[] = [
+    "## Artwork Cue & Signal Diagnostic",
+    `- slug: ${diagnostic.slug}`,
+    `- theme: ${diagnostic.theme}`,
+    `- genre: ${diagnostic.genre ?? "none"}`,
+    "",
+    "### 1. Raw LLM Cues",
+    `- visualCues: ${formatCueList(diagnostic.raw.visualCues)}`,
+  ];
+
+  const groupEntries = CUE_GROUP_KEYS.map((key) => ({
+    key,
+    values: diagnostic.raw.visualCueGroups?.[key] ?? [],
+  })).filter((entry) => entry.values.length > 0);
+
+  if (groupEntries.length > 0) {
+    lines.push("- visualCueGroups:");
+    for (const group of groupEntries) {
+      lines.push(`  - ${group.key}: ${formatCueList(group.values)}`);
+    }
+  } else {
+    lines.push("- visualCueGroups: None");
+  }
+
+  lines.push(`- coverLocation: ${diagnostic.raw.coverLocation ?? "None"}`);
+  lines.push("");
+  lines.push("### 2. Surviving Projected Cues (Post-Scrub)");
+
+  if (diagnostic.subjects.length === 0) {
+    lines.push("- No projected subjects.");
+  } else {
+    diagnostic.subjects.forEach((subject, idx) => {
+      lines.push(`- Subject #${idx + 1} (${subject.type}):`);
+      lines.push(`  - cues: ${formatCueList(subject.survivingCues)}`);
+      lines.push(
+        `  - demographicCues: ${formatCueList(subject.survivingDemographicCues)}`,
+      );
+      lines.push(
+        `  - featureCues: ${formatCueList(subject.survivingFeatureCues)}`,
+      );
+      lines.push(
+        `  - settingCues: ${formatCueList(subject.survivingSettingCues)}`,
+      );
+      lines.push(`  - moodCues: ${formatCueList(subject.survivingMoodCues)}`);
+      lines.push(`  - timeCues: ${formatCueList(subject.survivingTimeCues)}`);
+    });
+  }
+
+  lines.push("");
+  lines.push("### 3. Matcher Decision");
+
+  if (diagnostic.subjects.length === 0) {
+    lines.push(`- Matcher did not run (${diagnostic.postReason}).`);
+  } else {
+    diagnostic.subjects.forEach((subject, idx) => {
+      lines.push(
+        `- Subject #${idx + 1} (${subject.type}): outcome=${subject.outcome ?? "not evaluated"} | matchedAssetId=${subject.matchedAssetId ?? "null"}`,
+      );
+      lines.push(`  - requestedCues: ${formatCueList(subject.requestedCues)}`);
+      lines.push(
+        `  - demographicCues: ${formatCueList(subject.demographicCues)}`,
+      );
+      lines.push(`  - featureCues: ${formatCueList(subject.featureCues)}`);
+      lines.push(`  - settingCues: ${formatCueList(subject.settingCues)}`);
+      lines.push(`  - moodCues: ${formatCueList(subject.moodCues)}`);
+      lines.push(`  - timeCues: ${formatCueList(subject.timeCues)}`);
+      lines.push(
+        `  - identityHints: ${formatCueList(formatIdentityHints(subject.identityHints))}`,
+      );
+    });
+  }
+
+  lines.push("");
+  lines.push("### 4. POST /api/artwork-gaps");
+  lines.push(`- status: ${diagnostic.postStatus}`);
+  if (diagnostic.httpStatus !== undefined) {
+    lines.push(`- HTTP: ${diagnostic.httpStatus}`);
+  }
+  if (diagnostic.attempts !== undefined) {
+    lines.push(`- attempts: ${diagnostic.attempts}`);
+  }
+  lines.push(`- reason: ${diagnostic.postReason}`);
+
+  if (diagnostic.subjects.length > 1) {
+    diagnostic.subjects.forEach((subject, idx) => {
+      lines.push(
+        `- #${idx + 1} (${subject.type}): ${subject.postStatus} — ${subject.postReason}`,
+      );
+    });
+  }
+
+  return lines.join("\n");
 }
 
 /** Resolves after 60s or immediately when the signal aborts. */

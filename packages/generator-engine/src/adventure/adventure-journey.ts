@@ -173,7 +173,10 @@ function midpointIsLedTo(s: Skeleton, visited: readonly string[]): boolean {
  * has such a place (#6351).
  */
 export function midpointPlaces(s: Skeleton, acts: number): string[] {
-  const timed = { ...s, clock: { ...s.clock, moves: "time" as const } };
+  const timed = {
+    ...s,
+    clock: { ...s.clock, moves: "time" as const, local: false },
+  };
   const { id: entry } = entryNode(s) ?? {};
   const visits = actPlaceOptions(timed, acts).flatMap((places) =>
     places
