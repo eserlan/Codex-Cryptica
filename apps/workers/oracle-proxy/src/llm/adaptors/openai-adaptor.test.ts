@@ -687,29 +687,20 @@ describe("callOpenAi", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("translates tools, toolConfig, and returns functionCalls without failing structured validation on content: null", async () => {
+  it("routes tool-bearing callOpenAi to /v1/responses with store: false, reasoning.effort, and returns functionCalls without failing structured validation", async () => {
     const fetcher = vi.fn(
       async () =>
         new Response(
           JSON.stringify({
-            choices: [
+            output: [
               {
-                message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      id: "call_abc",
-                      type: "function",
-                      function: {
-                        name: "search_vault",
-                        arguments: '{"query":"Pagen"}',
-                      },
-                    },
-                  ],
-                },
+                type: "function_call",
+                call_id: "call_abc",
+                name: "search_vault",
+                arguments: '{"query":"Pagen"}',
               },
             ],
-            usage: { prompt_tokens: 12, completion_tokens: 5 },
+            usage: { input_tokens: 12, output_tokens: 5 },
           }),
           { status: 200 },
         ),
@@ -717,7 +708,11 @@ describe("callOpenAi", () => {
 
     const toolReq: LlmRequest = {
       operation: "structured-generation",
-      messages: [{ role: "user", content: "Who rules Pagen?" }],
+      messages: [
+        { role: "system", content: "Search before answering." },
+        { role: "user", content: "Who rules Pagen?" },
+      ],
+      reasoningEffort: "medium",
       schema: {
         type: "object",
         required: ["narration"],
@@ -755,29 +750,36 @@ describe("callOpenAi", () => {
     );
 
     expect(toolReq).toEqual(snapshot);
-    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const [url, init] = fetcher.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://api.openai.com/v1/responses");
     const sent = JSON.parse(init.body as string);
+    expect(sent.store).toBe(false);
+    expect(sent.instructions).toBe("Search before answering.");
+    expect(sent.input).toEqual([{ role: "user", content: "Who rules Pagen?" }]);
+    expect(sent.reasoning).toEqual({ effort: "medium" });
     expect(sent.tools).toEqual([
       {
         type: "function",
-        function: {
-          name: "search_vault",
-          description: "Search vault",
-          parameters: {
-            type: "object",
-            properties: { query: { type: "string" } },
-            required: ["query"],
-          },
+        name: "search_vault",
+        description: "Search vault",
+        parameters: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
         },
+        strict: false,
       },
     ]);
     expect(sent.tool_choice).toEqual({
       type: "function",
-      function: { name: "search_vault" },
+      name: "search_vault",
     });
-    expect(sent.response_format).toEqual({
-      type: "json_schema",
-      json_schema: {
+    expect(sent.text).toEqual({
+      format: {
+        type: "json_schema",
         name: "response",
         schema: toolReq.schema,
         strict: false,
@@ -794,6 +796,67 @@ describe("callOpenAi", () => {
       expect(result.response.usage).toEqual({
         promptTokens: 12,
         completionTokens: 5,
+      });
+    }
+  });
+
+  it("handles a 0-tool direct JSON answer from a tool-bearing /v1/responses call", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            output: [
+              {
+                type: "message",
+                role: "assistant",
+                content: [
+                  {
+                    type: "output_text",
+                    text: '{"narration":"Directly answered."}',
+                  },
+                ],
+              },
+            ],
+            usage: { input_tokens: 15, output_tokens: 7 },
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const result = await callOpenAi(
+      {
+        operation: "structured-generation",
+        messages: [{ role: "user", content: "Direct answer please." }],
+        reasoningEffort: "low",
+        schema: {
+          type: "object",
+          required: ["narration"],
+          properties: { narration: { type: "string" } },
+        },
+        tools: [{ functionDeclarations: [{ name: "search_vault" }] }],
+      },
+      model,
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    const [url, init] = fetcher.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://api.openai.com/v1/responses");
+    const sent = JSON.parse(init.body as string);
+    expect(sent.store).toBe(false);
+    expect(sent.reasoning).toEqual({ effort: "low" });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.response.content).toEqual({
+        narration: "Directly answered.",
+      });
+      expect(result.response.structuredOutputValid).toBe(true);
+      expect(result.response.usage).toEqual({
+        promptTokens: 15,
+        completionTokens: 7,
       });
     }
   });
@@ -818,7 +881,11 @@ describe("callOpenAi", () => {
       fetcher as unknown as typeof fetch,
     );
 
-    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const [url, init] = fetcher.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toContain("chat/completions");
     const sent = JSON.parse(init.body as string);
     expect("tools" in sent).toBe(false);
     expect("tool_choice" in sent).toBe(false);
@@ -1460,10 +1527,11 @@ describe("streamOpenAi", () => {
     });
   });
 
-  it("accumulates split delta.tool_calls chunks and skips structured validation on tool-call turns", async () => {
+  it("streams tool-bearing requests via /v1/responses SSE and skips structured validation on tool-call turns", async () => {
     const structuredToolRequest: LlmRequest = {
       operation: "structured-generation",
       messages: [{ role: "user", content: "Who rules Pagen?" }],
+      reasoningEffort: "low",
       schema: {
         type: "object",
         required: ["narration"],
@@ -1487,35 +1555,97 @@ describe("streamOpenAi", () => {
     const fetcher = vi.fn(async () =>
       sseResponse([
         {
-          choices: [
-            {
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: "call_1",
-                    type: "function",
-                    function: { name: "search_", arguments: '{"query":' },
-                  },
-                ],
-              },
-            },
-          ],
+          type: "response.output_item.done",
+          item: {
+            type: "function_call",
+            call_id: "call_1",
+            name: "search_vault",
+            arguments: '{"query":"Pagen"}',
+          },
         },
         {
-          choices: [
-            {
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    function: { name: "vault", arguments: '"Pagen"}' },
-                  },
-                ],
+          type: "response.completed",
+          response: {
+            output: [
+              {
+                type: "function_call",
+                call_id: "call_1",
+                name: "search_vault",
+                arguments: '{"query":"Pagen"}',
               },
-            },
-          ],
-          usage: { prompt_tokens: 8, completion_tokens: 4 },
+            ],
+            usage: { input_tokens: 8, output_tokens: 4 },
+          },
+        },
+      ]),
+    );
+
+    const events = await collect(
+      streamOpenAi(
+        structuredToolRequest,
+        model,
+        env,
+        fetcher as unknown as typeof fetch,
+      ),
+    );
+
+    const [url, init] = fetcher.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://api.openai.com/v1/responses");
+    const sent = JSON.parse(init.body as string);
+    expect(sent.store).toBe(false);
+    expect(sent.stream).toBe(true);
+    expect(sent.stream_options).toBeUndefined();
+    expect(sent.reasoning).toEqual({ effort: "low" });
+    expect(sent.text).toEqual({
+      format: {
+        type: "json_schema",
+        name: "response",
+        schema: structuredToolRequest.schema,
+        strict: false,
+      },
+    });
+
+    expect(events).toEqual([
+      { type: "started" },
+      {
+        type: "complete",
+        text: "",
+        usage: { promptTokens: 8, completionTokens: 4 },
+        functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+      },
+    ]);
+  });
+
+  it("streams text deltas via /v1/responses SSE for tool-bearing requests that answer directly", async () => {
+    const structuredToolRequest: LlmRequest = {
+      operation: "structured-generation",
+      messages: [{ role: "user", content: "Who rules Pagen?" }],
+      reasoningEffort: "low",
+      schema: {
+        type: "object",
+        required: ["narration"],
+        properties: { narration: { type: "string" } },
+      },
+      tools: [
+        {
+          functionDeclarations: [{ name: "search_vault" }],
+        },
+      ],
+    };
+
+    const fetcher = vi.fn(async () =>
+      sseResponse([
+        { type: "response.output_text.delta", delta: '{"narration":' },
+        { type: "response.output_text.delta", delta: '"King Tamas."}' },
+        {
+          type: "response.completed",
+          response: {
+            output: [],
+            usage: { input_tokens: 11, output_tokens: 6 },
+          },
         },
       ]),
     );
@@ -1531,11 +1661,12 @@ describe("streamOpenAi", () => {
 
     expect(events).toEqual([
       { type: "started" },
+      { type: "delta", text: '{"narration":' },
+      { type: "delta", text: '"King Tamas."}' },
       {
         type: "complete",
-        text: "",
-        usage: { promptTokens: 8, completionTokens: 4 },
-        functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+        text: '{"narration":"King Tamas."}',
+        usage: { promptTokens: 11, completionTokens: 6 },
       },
     ]);
   });

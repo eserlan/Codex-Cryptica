@@ -28,158 +28,21 @@ import {
   translateToolsToOpenAi,
   type OpenAiToolCallAccumulator,
 } from "./openai-tools";
+import {
+  buildOpenAiResponsesToolBody,
+  extractOpenAiResponsesToolCalls,
+  extractOpenAiResponsesUsage,
+  finalizeOpenAiResponsesStreamCalls,
+  processOpenAiResponsesSseChunk,
+  resolveOpenAiInteractionSchema,
+  type OpenAiResponsesStreamState,
+} from "./openai-responses-tools";
 
 /** See the matching constant in gemini-adaptor.ts. */
 const PROVIDER_TIMEOUT_MS = 120_000;
 const OPENAI_CHAT_COMPLETIONS_URL =
   "https://api.openai.com/v1/chat/completions";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function hasValidObjectSchemaShape(
-  schema: unknown,
-): schema is Record<string, unknown> {
-  if (!isPlainObject(schema) || schema.type !== "object") {
-    return false;
-  }
-  if (schema.properties !== undefined && !isPlainObject(schema.properties)) {
-    return false;
-  }
-  if (
-    schema.required !== undefined &&
-    (!Array.isArray(schema.required) ||
-      !schema.required.every((item) => typeof item === "string"))
-  ) {
-    return false;
-  }
-  return true;
-}
-
-function supportsOpenAiJsonSchema(schema: unknown): boolean {
-  return hasValidObjectSchemaShape(schema) && !Array.isArray(schema.oneOf);
-}
-
-type ObjectSchemaVariant = {
-  type: "object";
-  properties: Record<string, unknown>;
-  required?: unknown[];
-};
-
-function isObjectSchemaVariant(
-  variant: unknown,
-): variant is ObjectSchemaVariant {
-  return (
-    isPlainObject(variant) &&
-    variant.type === "object" &&
-    isPlainObject(variant.properties)
-  );
-}
-
-function getObjectVariants(schema: unknown): ObjectSchemaVariant[] | undefined {
-  if (!isPlainObject(schema)) {
-    return undefined;
-  }
-  const oneOf = schema.oneOf;
-  if (
-    !Array.isArray(oneOf) ||
-    oneOf.length === 0 ||
-    !oneOf.every(isObjectSchemaVariant)
-  ) {
-    return undefined;
-  }
-  return oneOf;
-}
-
-function extractStringLiterals(def: unknown): string[] {
-  if (!def || typeof def !== "object") {
-    return [];
-  }
-  const record = def as { enum?: unknown; const?: unknown };
-  if (Array.isArray(record.enum)) {
-    return record.enum.filter((v): v is string => typeof v === "string");
-  }
-  return typeof record.const === "string" ? [record.const] : [];
-}
-
-function mergeKindProperty(defs: unknown[]): unknown {
-  const kindEnums = Array.from(new Set(defs.flatMap(extractStringLiterals)));
-  if (kindEnums.length > 0) {
-    return { type: "string", enum: kindEnums };
-  }
-  return defs.length === 1 ? defs[0] : { anyOf: defs };
-}
-
-function mergeVariantProperties(
-  variants: ObjectSchemaVariant[],
-): Record<string, unknown> {
-  const propDefs = new Map<string, { seen: Set<string>; defs: unknown[] }>();
-  for (const variant of variants) {
-    for (const [key, def] of Object.entries(variant.properties)) {
-      const entry = propDefs.get(key) ?? { seen: new Set(), defs: [] };
-      const serialized = JSON.stringify(def);
-      if (!entry.seen.has(serialized)) {
-        entry.seen.add(serialized);
-        entry.defs.push(def);
-      }
-      propDefs.set(key, entry);
-    }
-  }
-
-  const properties: Record<string, unknown> = {};
-  for (const [key, { defs }] of propDefs.entries()) {
-    properties[key] =
-      key === "kind"
-        ? mergeKindProperty(defs)
-        : defs.length === 1
-          ? defs[0]
-          : { anyOf: defs };
-  }
-  return properties;
-}
-
-function intersectRequiredFields(variants: ObjectSchemaVariant[]): string[] {
-  const first = variants[0].required;
-  if (!Array.isArray(first)) {
-    return [];
-  }
-  const uniqueFirst = Array.from(
-    new Set(first.filter((item): item is string => typeof item === "string")),
-  );
-  return uniqueFirst.filter((field) =>
-    variants.every(
-      (variant) =>
-        Array.isArray(variant.required) && variant.required.includes(field),
-    ),
-  );
-}
-
-/**
- * Resolves a caller schema into an OpenAI Responses API `json_schema` object.
- * Flattens top-level `oneOf` object variants (e.g. `adventureTurnResponseSchema`)
- * into a single `type: "object"` schema with merged `properties` and
- * intersected `required` fields; returns `undefined` for unsupported shapes.
- */
-function resolveOpenAiInteractionSchema(
-  schema: unknown,
-): Record<string, unknown> | undefined {
-  if (supportsOpenAiJsonSchema(schema)) {
-    return schema as Record<string, unknown>;
-  }
-  const variants = getObjectVariants(schema);
-  if (!variants) {
-    return undefined;
-  }
-  const properties = mergeVariantProperties(variants);
-  const required = intersectRequiredFields(variants);
-  return {
-    type: "object",
-    properties,
-    ...(required.length > 0 ? { required } : {}),
-  };
-}
 
 function ensureJsonInstruction(
   messages: Array<{ role: string; content: string | null }>,
@@ -318,7 +181,14 @@ export async function callOpenAi(
     return { ok: false, reason: "aborted" };
   }
 
-  const body = buildChatCompletionsBody(request, model);
+  const openAiTools = translateToolsToOpenAi(request.tools);
+  const usesResponsesApi = !!openAiTools && openAiTools.length > 0;
+  const targetUrl = usesResponsesApi
+    ? OPENAI_RESPONSES_URL
+    : OPENAI_CHAT_COMPLETIONS_URL;
+  const body = usesResponsesApi
+    ? buildOpenAiResponsesToolBody(request, model, openAiTools)
+    : buildChatCompletionsBody(request, model);
 
   const signalHandle = createAdaptorSignal(
     request.signal,
@@ -327,7 +197,7 @@ export async function callOpenAi(
 
   let response: Response;
   try {
-    response = await fetcher(OPENAI_CHAT_COMPLETIONS_URL, {
+    response = await fetcher(targetUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -353,16 +223,22 @@ export async function callOpenAi(
     return { ok: false, reason: "invalid-upstream-json" };
   }
 
-  const message = data?.choices?.[0]?.message;
-  const text: string =
-    typeof message?.content === "string" ? message.content : "";
-  const functionCalls = extractOpenAiToolCalls(message?.tool_calls);
-  const usage = data?.usage
-    ? {
-        promptTokens: data.usage.prompt_tokens ?? 0,
-        completionTokens: data.usage.completion_tokens ?? 0,
-      }
-    : undefined;
+  const text: string = usesResponsesApi
+    ? extractOpenAiResponseText(data)
+    : typeof data?.choices?.[0]?.message?.content === "string"
+      ? data.choices[0].message.content
+      : "";
+  const functionCalls = usesResponsesApi
+    ? extractOpenAiResponsesToolCalls(data)
+    : extractOpenAiToolCalls(data?.choices?.[0]?.message?.tool_calls);
+  const usage = usesResponsesApi
+    ? extractOpenAiResponsesUsage(data)
+    : data?.usage
+      ? {
+          promptTokens: data.usage.prompt_tokens ?? 0,
+          completionTokens: data.usage.completion_tokens ?? 0,
+        }
+      : undefined;
 
   if (functionCalls.length > 0) {
     return {
@@ -430,17 +306,27 @@ export async function* streamOpenAi(
     return;
   }
 
-  const body = {
-    ...buildChatCompletionsBody(request, model),
-    stream: true,
-    // Only OpenAI's streaming mode supports requesting token usage on the
-    // final chunk — worth taking since usage is otherwise unavailable here.
-    stream_options: { include_usage: true },
-  };
+  const openAiTools = translateToolsToOpenAi(request.tools);
+  const usesResponsesApi = !!openAiTools && openAiTools.length > 0;
+  const targetUrl = usesResponsesApi
+    ? OPENAI_RESPONSES_URL
+    : OPENAI_CHAT_COMPLETIONS_URL;
+  const body = usesResponsesApi
+    ? {
+        ...buildOpenAiResponsesToolBody(request, model, openAiTools),
+        stream: true,
+      }
+    : {
+        ...buildChatCompletionsBody(request, model),
+        stream: true,
+        // Only OpenAI's streaming mode supports requesting token usage on the
+        // final chunk — worth taking since usage is otherwise unavailable here.
+        stream_options: { include_usage: true },
+      };
 
   let response: Response;
   try {
-    response = await fetcher(OPENAI_CHAT_COMPLETIONS_URL, {
+    response = await fetcher(targetUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -467,6 +353,9 @@ export async function* streamOpenAi(
   let fullText = "";
   let usage: LlmUsage | undefined;
   const toolCallAccumulator: OpenAiToolCallAccumulator = new Map();
+  const responsesStreamState: OpenAiResponsesStreamState = {
+    doneItemCalls: [],
+  };
 
   try {
     for await (const dataStr of readSseData(reader)) {
@@ -476,6 +365,21 @@ export async function* streamOpenAi(
       try {
         chunk = JSON.parse(dataStr);
       } catch {
+        continue;
+      }
+
+      if (usesResponsesApi) {
+        const deltaText = processOpenAiResponsesSseChunk(
+          chunk,
+          responsesStreamState,
+        );
+        if (deltaText) {
+          fullText += deltaText;
+          yield { type: "delta", text: deltaText };
+        }
+        if (responsesStreamState.usage) {
+          usage = responsesStreamState.usage;
+        }
         continue;
       }
 
@@ -503,7 +407,9 @@ export async function* streamOpenAi(
     return;
   }
 
-  const functionCalls = finalizeOpenAiToolCalls(toolCallAccumulator);
+  const functionCalls = usesResponsesApi
+    ? finalizeOpenAiResponsesStreamCalls(responsesStreamState)
+    : finalizeOpenAiToolCalls(toolCallAccumulator);
   if (functionCalls.length > 0) {
     yield { type: "complete", text: fullText, usage, functionCalls };
     return;
