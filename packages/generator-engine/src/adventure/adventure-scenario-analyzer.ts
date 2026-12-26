@@ -6,7 +6,7 @@ import { normName } from "../adventure-name";
 import {
   hasSeparateRivalryPairs,
   hasThreeActorWeb,
-} from "./adventure-cast-repair";
+} from "./adventure-opposition-web";
 import type { AdventureEdgeType } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import { buildLocationRouteAdjacency } from "./adventure-route-independence";

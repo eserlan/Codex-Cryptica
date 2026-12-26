@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AdventurePlan } from "./adventure-plan";
 import type { Skeleton } from "./adventure-skeleton";
+import { mergeDuplicateCastEntries } from "./adventure-cast-repair";
 import {
   hasSeparateRivalryPairs,
   hasThreeActorWeb,
-  mergeDuplicateCastEntries,
   opposesComponentSizes,
-} from "./adventure-cast-repair";
+} from "./adventure-opposition-web";
 
 type Json = Record<string, unknown>;
 

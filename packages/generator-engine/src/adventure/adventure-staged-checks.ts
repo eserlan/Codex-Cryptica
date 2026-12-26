@@ -39,7 +39,7 @@ import {
 import {
   hasSeparateRivalryPairs,
   hasThreeActorWeb,
-} from "./adventure-cast-repair";
+} from "./adventure-opposition-web";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import { unnamedDeciderProblems } from "./adventure-key-people";
 import { endingProblems } from "./adventure-endings";
