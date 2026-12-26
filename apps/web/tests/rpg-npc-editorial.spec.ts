@@ -160,7 +160,7 @@ test("RPG NPC Table Card and Full Dossier survive the fresh and existing vault j
     .getByRole("button", { name: "Close", exact: true })
     .click();
   await expect(page.getByTestId("zen-mode-modal")).toBeHidden();
-  const second = await generateNpc(page, "dossier", "/tools/rpg-npc-generator");
+  const second = await generateNpc(page, "dossier", "/generators/npc");
   await page.getByRole("button", { name: "Add to my Codex" }).focus();
   await page.keyboard.press("Enter");
   await assertArrival(page, second, "dossier");

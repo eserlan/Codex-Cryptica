@@ -27,12 +27,8 @@ import { seedOnboardingComplete } from "./test-helpers";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILD_DIR = path.join(__dirname, "..", "build");
-const PUBLIC_ROUTE = "/tools/quest-hook-generator";
-const PUBLIC_HTML_FILE = path.join(
-  BUILD_DIR,
-  "tools",
-  "quest-hook-generator.html",
-);
+const PUBLIC_ROUTE = "/generators/quest";
+const PUBLIC_HTML_FILE = path.join(BUILD_DIR, "generators", "quest.html");
 const SW_FILE = path.join(BUILD_DIR, "service-worker.js");
 const DEPLOY_MARKER = "SW-DEPLOY-B-5096";
 
@@ -246,7 +242,7 @@ test.describe("service worker: public bypass and offline vault (#5096)", () => {
     expect(match).toBe(false);
   });
 
-  test("(d) cross-navigation /tools/* <-> vault keeps both sides correct", async ({
+  test("(d) cross-navigation /generators/* <-> vault keeps both sides correct", async ({
     page,
   }) => {
     await page.goto(`${origin}${PUBLIC_ROUTE}`);

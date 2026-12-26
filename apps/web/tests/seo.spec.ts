@@ -145,11 +145,11 @@ test.describe("SEO and Prerendering", () => {
       const toolsResponse = await request.get("/tools");
       expect(toolsResponse.ok()).toBe(true);
       const toolsHtml = await toolsResponse.text();
-      expect(toolsHtml).toContain("RPG Tools, Generators, and Comparisons");
-      expect(toolsHtml).toContain("/tools/dnd-npc-generator");
-      expect(toolsHtml).toContain("/tools/faction-generator");
-      expect(toolsHtml).toContain("/solutions/campaign-manager");
-      expect(toolsHtml).toContain("/vs/world-anvil");
+      expect(toolsHtml).toContain("RPG Prep Tools");
+      expect(toolsHtml).toContain("/tools/idea-developer");
+      expect(toolsHtml).toContain("/tools/session-prep-builder");
+      expect(toolsHtml).toContain("/tools/magic-system-evaluator");
+      expect(toolsHtml).toContain("/generators");
 
       // Test Solutions page prerendering
       const response = await request.get("/solutions/campaign-manager");
@@ -173,10 +173,9 @@ test.describe("SEO and Prerendering", () => {
       page,
       request,
     }) => {
-      const response = await request.get("/tools/dnd-npc-generator");
+      const response = await request.get("/generators/npc");
       expect(response.ok()).toBe(true);
       const html = await response.text();
-      // Since tools redirects, html is generators/npc
       expect(html).toContain("RPG NPC Generator");
       expect(html).toContain(
         "Need someone to bargain with, question or revisit?",
@@ -199,7 +198,7 @@ test.describe("SEO and Prerendering", () => {
       );
 
       // 1. Navigate to generator
-      await page.goto("/tools/dnd-npc-generator");
+      await page.goto("/generators/npc");
       await expect(page.locator("#generator-title")).toContainText(
         "RPG NPC Generator",
       );
@@ -255,10 +254,9 @@ test.describe("SEO and Prerendering", () => {
       page,
       request,
     }) => {
-      const response = await request.get("/tools/faction-generator");
+      const response = await request.get("/generators/faction");
       expect(response.ok()).toBe(true);
       const html = await response.text();
-      // Since tools redirects, html is generators/faction
       expect(html).toContain("RPG Faction Generator");
       expect(html).toContain(
         "Build an organisation the party can bargain with, oppose or depend on.",
@@ -279,7 +277,7 @@ test.describe("SEO and Prerendering", () => {
         "How do I introduce a faction without a lore lecture?",
       );
 
-      await page.goto("/tools/faction-generator");
+      await page.goto("/generators/faction");
       await expect(page.locator("#generator-title")).toContainText(
         "Faction Generator",
       );
