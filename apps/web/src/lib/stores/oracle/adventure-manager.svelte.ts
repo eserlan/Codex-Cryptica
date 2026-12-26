@@ -438,11 +438,15 @@ export class AdventureManager extends AdventureState {
     return this.scenarios.launchContinuation(...args);
   }
 
-  /** Synchronously peeks the cached pinned package for the active session, or null. */
+  /**
+   * The active session's pinned package once it is loaded, or null. Reads
+   * reactive state, so a view derived from it updates after a reload.
+   */
   peekSourcePackage(): AdventureJsonV1 | null {
-    return this.session
-      ? (this.runtime.deps.packages.peek(this.session) ?? null)
-      : null;
+    if (!this.session) return null;
+    return (
+      this.effectivePinnedSourcePackage ?? this.peekPinnedPackage(this.session)
+    );
   }
 
   /** The session's pinned package, or null without one or when it cannot load. Read-only. */

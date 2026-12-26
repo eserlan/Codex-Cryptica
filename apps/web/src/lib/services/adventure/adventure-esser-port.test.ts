@@ -347,11 +347,11 @@ describe("previewCheck", () => {
       ok: false,
       reason: "This vault does not use ESSER.",
     });
-    expect(inactiveAdventureEsserPort.previewCheck?.(session, standard())).toEqual(
-      {
-        ok: false,
-        reason: "This vault does not use ESSER.",
-      },
-    );
+    expect(
+      inactiveAdventureEsserPort.previewCheck?.(session, standard()),
+    ).toEqual({
+      ok: false,
+      reason: "This vault does not use ESSER.",
+    });
   });
 });

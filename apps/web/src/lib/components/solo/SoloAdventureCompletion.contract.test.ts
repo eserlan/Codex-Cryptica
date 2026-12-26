@@ -750,7 +750,10 @@ describe("SoloAdventureCompletion contract (#6111)", () => {
     expect(turn2.value.packageProgress?.reachedEndingIds).toEqual([
       reachedEnding.id,
     ]);
-    const saved2 = await repository.save(controller.session!.revision, turn2.value);
+    const saved2 = await repository.save(
+      controller.session!.revision,
+      turn2.value,
+    );
     expect(saved2.ok).toBe(true);
     await controller.closeSession();
     expect(

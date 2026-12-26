@@ -79,7 +79,9 @@ describe("AdventureRollPrompt", () => {
       },
     });
 
-    expect(screen.queryByRole("button", { name: "Roll outcome bands" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Roll outcome bands" }),
+    ).toBeNull();
     expect(screen.queryByRole("tooltip")).toBeNull();
 
     const mechanics = screen.getByTestId("adventure-roll-mechanics");
