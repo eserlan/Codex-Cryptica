@@ -1,3 +1,10 @@
+export interface ThemeBootstrapOptions {
+  includeWorkspace?: boolean;
+  fallback?: boolean;
+  allowStored?: boolean;
+  publicMap?: Readonly<Record<string, string>>;
+}
+
 /**
  * Pre-paint theme bootstrap for prerendered public pages (#5149).
  *
@@ -8,20 +15,54 @@
  * applies the genre via a post-mount effect.
  *
  * Returns "" for no theme, and for the workspace theme (the app.html default)
- * unless `includeWorkspace` is set. app.html first applies the visitor's saved
- * theme, so a page that explicitly declares `workspace` has to ask for it.
+ * unless `includeWorkspace` or `fallback` is set. app.html first applies the
+ * visitor's saved theme, so a page that explicitly declares `workspace` has to
+ * ask for it.
  */
 export function themeBootstrapScript(
   themeId: string | null | undefined,
-  { includeWorkspace = false }: { includeWorkspace?: boolean } = {},
+  {
+    includeWorkspace = false,
+    fallback = false,
+    allowStored = true,
+    publicMap,
+  }: ThemeBootstrapOptions = {},
 ): string {
-  if (!themeId || (themeId === "workspace" && !includeWorkspace)) return "";
-  // Keep an arbitrary id from closing the inline script element.
-  const serializedTheme = JSON.stringify(themeId).replaceAll("<", "\\u003C");
+  if (!themeId || (themeId === "workspace" && !includeWorkspace && !fallback)) {
+    return "";
+  }
+  // Keep an arbitrary id or publicMap payload from closing the inline script element.
+  const escapeScriptJson = (value: unknown) =>
+    JSON.stringify(value).replaceAll("<", "\\u003C");
+  const serializedTheme = escapeScriptJson(themeId);
+  if (!fallback) {
+    return (
+      "<" +
+      "script>window.__codexApplyTheme && window.__codexApplyTheme(" +
+      serializedTheme +
+      ");</" +
+      "script>"
+    );
+  }
+
+  const options: {
+    fallback: true;
+    stored?: false;
+    publicMap?: Readonly<Record<string, string>>;
+  } = { fallback: true };
+  if (allowStored === false) {
+    options.stored = false;
+  }
+  if (publicMap && Object.keys(publicMap).length > 0) {
+    options.publicMap = publicMap;
+  }
+
   return (
     "<" +
     "script>window.__codexApplyTheme && window.__codexApplyTheme(" +
     serializedTheme +
+    "," +
+    escapeScriptJson(options) +
     ");</" +
     "script>"
   );

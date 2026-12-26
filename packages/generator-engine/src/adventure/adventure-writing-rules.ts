@@ -137,6 +137,10 @@ export const MYSTERY_ANSWERED_RULE =
 export const CHOICE_MEANING_RULE =
   'If the ending is a choice between sides, say in plain words what happens to each side under each option: who lives, who is lost, who pays. Never leave it at words such as "released", "sealed" or "spared" without saying whether that is good or bad for them, and use each such word the same way every time';
 
+/** The threat works one way, and winning prevents what losing causes. */
+export const ENDINGS_RULE =
+  "Settle how the threat works before writing the rest: what brings the disaster closer and what holds it off, the same way round in every section. If the party completes the primary objective, the disaster that comes when time runs out does not happen; success may cost something else, but never that. What the party must do never brings on the disaster they are racing to prevent";
+
 /** No option in the final choice is a hidden defeat (#6341). */
 export const EVERY_OPTION_WORKS_RULE =
   "In the final choice, every option can still achieve the primary objective, each at its own cost. If saving one thing is what makes success possible, giving it up is not an option but a defeat, so choose a different cost for it";
@@ -202,6 +206,7 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${WHY_NOW_RULE}.
    - ${MYSTERY_ANSWERED_RULE}.
    - ${CHOICE_MEANING_RULE}.
+   - ${ENDINGS_RULE}.
    - ${EVERY_SIDE_SPEAKS_RULE}.
    - ${EVERY_OPTION_WORKS_RULE}.
    - ${KEY_STEP_RULE}.

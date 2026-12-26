@@ -73,4 +73,18 @@ describe("Web App Smoke Test", () => {
     expect(appHtmlContent).toContain('"space-opera-resistance_dark": {');
     expect(appHtmlContent).toContain('"space-western_light": {');
   });
+
+  it("flushes per-theme fonts immediately after %sveltekit.head%", () => {
+    const appHtmlContent = fs.readFileSync(
+      path.resolve(__dirname, "app.html"),
+      "utf-8",
+    );
+    const headPlaceholderIdx = appHtmlContent.indexOf("%sveltekit.head%");
+    const flushCallIdx = appHtmlContent.indexOf(
+      "window.__codexFlushThemeFonts && window.__codexFlushThemeFonts()",
+    );
+    const headCloseIdx = appHtmlContent.indexOf("</head>");
+    expect(flushCallIdx).toBeGreaterThan(headPlaceholderIdx);
+    expect(flushCallIdx).toBeLessThan(headCloseIdx);
+  });
 });

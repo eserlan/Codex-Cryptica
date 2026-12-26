@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { UIPersistence } from "#lib/stores/ui/persistence.js";
 import {
   getHubMountPatch,
+  resolveGeneratorBootstrapConfig,
   resolveInitialActiveTheme,
   resolveOneShotGenre,
   resolveSupportedHubGenre,
@@ -323,5 +324,144 @@ describe("resolveOneShotGenre", () => {
         "Classic Fantasy",
       ),
     ).toBe("Classic Fantasy");
+  });
+});
+
+describe("resolveGeneratorBootstrapConfig", () => {
+  it("returns none when isThemeCustomizable is false", () => {
+    for (const slug of [
+      "urban-fantasy-faction",
+      "comic-book-event-generator",
+      "origin-generator",
+      "villain-scheme-generator",
+    ]) {
+      expect(
+        resolveGeneratorBootstrapConfig({
+          slug,
+          isThemeCustomizable: false,
+        }),
+      ).toEqual({ mode: "none" });
+      expect(
+        resolveGeneratorBootstrapConfig({
+          slug,
+          urlHubTheme: "cyberpunk",
+          isThemeCustomizable: false,
+        }),
+      ).toEqual({ mode: "none" });
+    }
+  });
+
+  it("forces the settled hub theme on themed URLs including mismatched or unsupported hubs", () => {
+    expect(
+      resolveGeneratorBootstrapConfig({
+        slug: "npc",
+        urlHubTheme: "space-western",
+        isThemeCustomizable: true,
+      }),
+    ).toEqual({ mode: "force", themeId: "space-western" });
+
+    expect(
+      resolveGeneratorBootstrapConfig({
+        slug: "npc",
+        urlHubTheme: "space-opera-resistance",
+        isThemeCustomizable: true,
+      }),
+    ).toEqual({ mode: "force", themeId: "space-opera-resistance" });
+
+    expect(
+      resolveGeneratorBootstrapConfig({
+        slug: "vampire-clan",
+        urlHubTheme: "cyberpunk",
+        isThemeCustomizable: true,
+      }),
+    ).toEqual({ mode: "force", themeId: "vampire" });
+
+    expect(
+      resolveGeneratorBootstrapConfig({
+        slug: "language-generator",
+        urlHubTheme: "western",
+        isThemeCustomizable: true,
+      }),
+    ).toEqual({ mode: "force", themeId: "fantasy" });
+  });
+
+  it("returns force mode for the 8 truly fixed flat slugs", () => {
+    const fixedExpectations: Record<string, string> = {
+      "vampire-clan": "vampire",
+      "nomad-clan": "cyberpunk",
+      tavern: "fantasy",
+      "dark-fantasy-faction": "fantasy",
+      "fantasy-names": "fantasy",
+      "dnd-npc": "fantasy",
+      "pantheon-generator": "fantasy",
+      "god-generator": "fantasy",
+    };
+
+    for (const [slug, themeId] of Object.entries(fixedExpectations)) {
+      expect(
+        resolveGeneratorBootstrapConfig({ slug, isThemeCustomizable: true }),
+      ).toEqual({ mode: "force", themeId });
+    }
+  });
+
+  it("returns fallback with allowStored:false and publicMap for the 10 public-aware slugs", () => {
+    const starSystem = resolveGeneratorBootstrapConfig({
+      slug: "star-system",
+      isThemeCustomizable: true,
+    });
+    expect(starSystem).toEqual({
+      mode: "fallback",
+      themeId: "scifi",
+      allowStored: false,
+      publicMap: {
+        cyberpunk: "cyberpunk",
+        apocalyptic: "apocalyptic",
+        "space-western": "space-western",
+      },
+    });
+
+    const settlement = resolveGeneratorBootstrapConfig({
+      slug: "settlement",
+      isThemeCustomizable: true,
+    });
+    expect(settlement).toMatchObject({
+      mode: "fallback",
+      themeId: "fantasy",
+      allowStored: false,
+    });
+    if (settlement.mode === "fallback") {
+      expect(settlement.publicMap?.cyberpunk).toBe("cyberpunk");
+      expect(settlement.publicMap?.lancer).toBe("lancer");
+      expect(settlement.publicMap?.superhero).toBe("superhero");
+      expect(settlement.publicMap?.fallout).toBeUndefined();
+    }
+
+    const oneShot = resolveGeneratorBootstrapConfig({
+      slug: "one-shot-adventure-generator",
+      isThemeCustomizable: true,
+    });
+    expect(oneShot).toMatchObject({
+      mode: "fallback",
+      themeId: "fantasy",
+      allowStored: false,
+    });
+    if (oneShot.mode === "fallback") {
+      expect(oneShot.publicMap?.fallout).toBe("apocalyptic");
+      expect(oneShot.publicMap?.starwars).toBe("scifi");
+      expect(oneShot.publicMap?.["space-opera-resistance"]).toBe("scifi");
+      expect(oneShot.publicMap?.["space-western"]).toBe("space-western");
+    }
+  });
+
+  it("returns full fallback mode for the 30 stored-theme-aware slugs", () => {
+    for (const slug of ["npc", "kingdom", "quest", "magic-system"]) {
+      expect(
+        resolveGeneratorBootstrapConfig({ slug, isThemeCustomizable: true }),
+      ).toEqual({
+        mode: "fallback",
+        themeId: "fantasy",
+        allowStored: true,
+      });
+    }
   });
 });

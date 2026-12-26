@@ -195,6 +195,30 @@ function setCssProps(
   }
 }
 
+const CHROME_PALETTES: Record<
+  ResolvedAppAppearanceId,
+  ReadonlyArray<readonly [string, string]>
+> = {
+  "neutral-light": [
+    ["--chrome-bg", "#fafaf9"],
+    ["--chrome-surface", "#ffffff"],
+    ["--chrome-border", "#e7e5e0"],
+    ["--chrome-text", "#1c1917"],
+    ["--chrome-muted", "#78716c"],
+    ["--chrome-accent", "#92400e"],
+    ["--chrome-danger", "#b91c1c"],
+  ],
+  "neutral-dark": [
+    ["--chrome-bg", "#1c1917"],
+    ["--chrome-surface", "#292524"],
+    ["--chrome-border", "#44403c"],
+    ["--chrome-text", "#f5f5f4"],
+    ["--chrome-muted", "#a8a29e"],
+    ["--chrome-accent", "#c8973a"],
+    ["--chrome-danger", "#f87171"],
+  ],
+};
+
 type RequiredColorTokenKey =
   | "text"
   | "primary"
@@ -382,6 +406,12 @@ export function applyThemeTokensToDocument(
   applySemanticTokens(root, theme.tokens);
   applyVisualBehaviorTokens(root, theme);
   applyTextureTokens(root, theme);
+  setCssProps(
+    root,
+    appearance === "neutral-dark"
+      ? CHROME_PALETTES["neutral-dark"]
+      : CHROME_PALETTES["neutral-light"],
+  );
 }
 
 let publicThemePreviewActive = false;

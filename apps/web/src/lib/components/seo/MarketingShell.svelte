@@ -62,7 +62,7 @@
     page.url.pathname.startsWith(`${cleanBase}${href}`) ? "page" : undefined;
 </script>
 
-<div class="min-h-screen flex flex-col">
+<div class="min-h-screen flex flex-col bg-theme-bg">
   <!-- chrome-shield: opts this header into the neutral chrome palette so world
        themes cannot bleed into site navigation. See app.css and #2578. -->
   <header
