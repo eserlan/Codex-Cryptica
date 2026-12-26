@@ -129,7 +129,7 @@ export const howDoYouRunFactionsInASandboxCampaign: AnswerConfigInput = {
       title: "Quest hook generator",
       description:
         "Turns a faction's scheduled move into a hook the party can pick up before or after it lands.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
     },
   ],
   relatedForPages: [
