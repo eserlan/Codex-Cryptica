@@ -25,10 +25,12 @@ import type {
   AdventureScenarioNode,
 } from "./adventure-scenario-graph";
 import type {
+  AdventureClockSpec,
   AdventureDiscoveryCard,
   AdventureHorizonSketch,
   AdventureLocationCard,
   AdventureNpcCard,
+  AdventureRouteSummary,
   AdventureScenarioDocument,
   AdventureThreatCard,
 } from "./adventure-scenario-types";
@@ -99,12 +101,15 @@ export function buildScenarioDocumentFromStages(params: {
   /** Travel times from the structure, rendered by code (#6149). */
   routes?: string;
   clock?: string;
+  clockSpec?: AdventureClockSpec;
+  routeSummary?: AdventureRouteSummary;
 }): AdventureScenarioDocument {
   const { situation, cast, consequences, options, graph } = params;
   const profile =
     params.scaleProfile ?? resolveAdventureScaleProfile(options.scale);
   const prepMode = resolveAdventurePrepMode(profile.label, options.prepMode);
   const finalAct = profile.acts.at(-1) ?? 3;
+  const villainMotive = text(situation.villainMotive);
 
   const rawLocations = asArray(cast.keyLocations).map(asRecord);
   const rawNpcs = asArray(cast.npcs).map(asRecord);
@@ -147,7 +152,10 @@ export function buildScenarioDocumentFromStages(params: {
       primaryObjective: text(situation.primaryObjective),
       ...(params.routes ? { routes: params.routes } : {}),
       ...(params.clock ? { clock: params.clock } : {}),
+      ...(params.clockSpec ? { clockSpec: params.clockSpec } : {}),
+      ...(params.routeSummary ? { routeSummary: params.routeSummary } : {}),
       hiddenTruth: text(situation.hiddenTruth),
+      ...(villainMotive ? { villainMotive } : {}),
       midpointTurn: text(situation.midpointTurn),
       assets: asArray(situation.assets).map((a) => {
         const r = asRecord(a);

@@ -647,6 +647,73 @@ The mayor is skimming grain taxes and the harvest is already short.
     expect(layout.lore).not.toContain("### Climax Crucible");
   });
 
+  it("keeps top-loaded Adventure Hooks & GM Briefing in content and defensively routes ### GM Briefing in lore to the rail", () => {
+    const topLoaded = getGeneratorDocumentLayout({
+      type: "note",
+      kind: "adventure",
+      title: "The Shattered Causeway",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Alarm bells sound across the bridge.",
+        "",
+        "## Primary Objective & Pressure",
+        "Hold the span until dawn.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Time |",
+        "",
+        "## Adventure Hooks",
+        "- **Urgent Dispatch**: A courier begs for escort.",
+        "",
+        "## GM Briefing",
+        "**GM Note:** The warden bribed the scouts.",
+        "",
+        "**Hidden Truth:** The bridge warden sold the keystone.",
+        "",
+        "**Villain Motive:** Wants to clear his guild debts.",
+        "",
+        "**Midpoint Turn:** The floodwall breaks.",
+      ].join("\n"),
+      lore: [
+        "### Escalation & Act Beats",
+        "- **Act I**: Scouts cut the anchor ropes.",
+        "### Climax Crucible",
+        "- **Span Collapse (Keystone Arch)**: Both forces meet on the cracking arch.",
+        "### Complications & Escalating Pressures",
+        "- Rising floodwaters.",
+        "### Rewards & Stakes",
+        "- Charter of the river road.",
+        "### Possible Outcomes",
+        "- The span holds.",
+      ].join("\n\n"),
+      labels: ["adventure", "event", "fantasy"],
+      status: "active",
+    });
+
+    expect(topLoaded.content).toContain("## Adventure Hooks");
+    expect(topLoaded.content).toContain("## GM Briefing");
+    expect(topLoaded.content).toContain("### Escalation & Act Beats");
+    expect(topLoaded.content).toContain("### Climax Crucible");
+    expect(topLoaded.lore).not.toContain("## GM Briefing");
+    expect(topLoaded.lore).toContain(
+      "### Complications & Escalating Pressures",
+    );
+    expect(topLoaded.lore).toContain("### Possible Outcomes");
+
+    const defensiveLore = getGeneratorDocumentLayout({
+      type: "note",
+      kind: "adventure",
+      title: "Legacy Draft",
+      content: "## Initial Situation\nCold open.",
+      lore: "### GM Briefing\n**Hidden Truth:** Secret.\n\n### Possible Outcomes\n- End.",
+      labels: ["adventure", "event", "fantasy"],
+      status: "active",
+    });
+    expect(defensiveLore.content).not.toContain("GM Briefing");
+    expect(defensiveLore.lore).toContain("### GM Briefing");
+  });
+
   it("keeps council-vote's quick-reference sections in the rail and moves the narrative payoff to the main document", () => {
     const layout = getGeneratorDocumentLayout({
       type: "event",

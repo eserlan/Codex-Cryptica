@@ -106,10 +106,9 @@ export const ROUTE_GZIP_BUDGETS_KB = {
   "/(marketing)/answers/[slug]": 575,
   "/(marketing)/generators/[slug=generator_slug]": 1600,
   "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
-  // Creature kinds and group sizes in @codex/adventure-artwork-engine plus
-  // share gallery/page lightbox CSS bring the CI measured route to ~621 KiB gzip
-  // (it was 619.91 before #6382/#6384).
-  "/(marketing)/tools/session-prep-builder": 625,
+  // Typed topology / top-loaded GM briefing additions in @codex/generator-engine
+  // bring the CI measured route to 625.09 KiB gzip (from ~621 KiB in #6382/#6384).
+  "/(marketing)/tools/session-prep-builder": 635,
   // Targeted user-text PII/name scrubbing in @codex/adventure-artwork-engine
   // brings the CI measured route to 605.36 KiB gzip (#6347).
   "/(marketing)/tools/idea-developer": 615,

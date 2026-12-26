@@ -17,6 +17,78 @@ export interface ParsedCardBlock {
   subBullets: Map<string, string>;
 }
 
+function splitTableRow(line: string): string[] {
+  const inner = line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "");
+  return inner
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.replace(/\\\|/g, "|").trim());
+}
+
+const TABLE_SEP_RE = /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/;
+
+function readPipeTableAt(
+  lines: readonly string[],
+  start: number,
+): { headers: string[]; rows: string[][]; endLine: number } | null {
+  const headerLine = lines[start] ?? "";
+  const sepLine = lines[start + 1] ?? "";
+  if (!headerLine.includes("|") || !TABLE_SEP_RE.test(sepLine.trim())) {
+    return null;
+  }
+  const headers = splitTableRow(headerLine);
+  if (headers.length < 2 || splitTableRow(sepLine).length !== headers.length) {
+    return null;
+  }
+  const rows: string[][] = [];
+  let endLine = start + 1;
+  for (let j = start + 2; j < lines.length; j += 1) {
+    const rowLine = lines[j]!;
+    if (!rowLine.trim() || !rowLine.includes("|")) break;
+    const cells = splitTableRow(rowLine);
+    while (cells.length < headers.length) cells.push("");
+    rows.push(cells.slice(0, headers.length));
+    endLine = j;
+  }
+  return { headers, rows, endLine };
+}
+
+function extractPipeTables(markdown: string) {
+  if (!markdown) return [];
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const tables = [];
+  for (let i = 0; i < lines.length - 1; i += 1) {
+    const table = readPipeTableAt(lines, i);
+    if (!table) continue;
+    tables.push({ ...table, startLine: i });
+    i = table.endLine;
+  }
+  return tables;
+}
+
+export function stripMarkdownTables(markdown: string): string {
+  if (!markdown) return "";
+  const tables = extractPipeTables(markdown);
+  if (tables.length === 0) return markdown.trim();
+  const skip = new Set(
+    tables.flatMap((t) =>
+      Array.from(
+        { length: t.endLine - t.startLine + 1 },
+        (_, k) => t.startLine + k,
+      ),
+    ),
+  );
+  return markdown
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((_, idx) => !skip.has(idx))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function parseSections(
   markdown: string | undefined,
 ): Map<string, string> {
@@ -363,22 +435,105 @@ export function buildThreats(body: string): CompilableThreatCard[] {
   });
 }
 
-export function buildDiscoveries(body: string): CompilableDiscoveryCard[] {
-  return parseBulletBlocks(body).map((block, idx) => {
-    const parsed = splitBoldHeader(block.header);
-    const horizon = readHorizon(block.subBullets);
-    return {
-      id: `clue-${idx}`,
-      title: parsed.title || `Clue ${idx + 1}`,
-      act: parsed.horizonAct ?? 2,
-      detailState: parsed.horizonAct ? "horizon" : "detailed",
-      text: parsed.body || parsed.title,
-      foundAt: [],
-      opens: "",
-      involves: [],
-      ...(horizon ? { horizon } : {}),
-    };
+interface DiscoveryTableEntry {
+  title: string;
+  foundAt: string[];
+  opens: string;
+}
+
+function splitPlaceList(raw: string): string[] {
+  if (!raw || /^[-—]+$/.test(raw)) return [];
+  const sep = raw.includes(";") ? ";" : ",";
+  return raw
+    .split(sep)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !/^[-—]+$/.test(s));
+}
+
+function parseDiscoveryTableEntries(body: string): DiscoveryTableEntry[] {
+  const table = extractPipeTables(body).find((t) =>
+    t.headers.some((h) => h.toLowerCase() === "discovery"),
+  );
+  if (!table) return [];
+  const cols = new Map(table.headers.map((h, i) => [h.toLowerCase(), i]));
+  const cell = (row: readonly string[], key: string) => {
+    const idx = cols.get(key);
+    return idx !== undefined ? (row[idx]?.trim() ?? "") : "";
+  };
+  return table.rows.flatMap((row): DiscoveryTableEntry[] => {
+    const title = cell(row, "discovery");
+    if (!title) return [];
+    const foundAt = splitPlaceList(cell(row, "found at"));
+    const opensRaw = cell(row, "opens");
+    const opens = opensRaw && !/^[-—]+$/.test(opensRaw) ? opensRaw : "";
+    return [{ title, foundAt, opens }];
   });
+}
+
+function parseLegacyDiscoveryClauses(text: string): {
+  cleanText: string;
+  foundAt: string[];
+  opens: string;
+} {
+  const foundMatch = /\s*\bFound at:([\s\S]*?)(?=\s*\bOpens:|$)/i.exec(text);
+  const opensMatch = /\s*\bOpens:([\s\S]*)$/i.exec(text);
+  let cleanText = text;
+  if (foundMatch) cleanText = cleanText.replace(foundMatch[0], "");
+  if (opensMatch) cleanText = cleanText.replace(opensMatch[0], "");
+  const cleanClause = (raw: string | undefined) =>
+    (raw ?? "").replace(/\.\s*$/, "").trim();
+  const foundAt = foundMatch ? splitPlaceList(cleanClause(foundMatch[1])) : [];
+  const opens = opensMatch ? cleanClause(opensMatch[1]) : "";
+  return { cleanText: cleanText.trim() || text, foundAt, opens };
+}
+
+function buildDiscoveryCardFromBlock(
+  block: ParsedCardBlock,
+  idx: number,
+  tableByTitle: ReadonlyMap<string, DiscoveryTableEntry>,
+): CompilableDiscoveryCard {
+  const parsed = splitBoldHeader(block.header);
+  const title = parsed.title || `Clue ${idx + 1}`;
+  const horizon = readHorizon(block.subBullets);
+  const tableRow = tableByTitle.get(normalizeLookupName(title));
+  const legacy = parseLegacyDiscoveryClauses(parsed.body || title);
+  const foundAt = tableRow?.foundAt.length ? tableRow.foundAt : legacy.foundAt;
+  const opens = tableRow?.opens || legacy.opens;
+  const hasLegacy = legacy.foundAt.length > 0 || Boolean(legacy.opens);
+  return {
+    id: `clue-${idx}`,
+    title,
+    act: parsed.horizonAct ?? 2,
+    detailState: parsed.horizonAct ? "horizon" : "detailed",
+    text: hasLegacy ? legacy.cleanText : parsed.body || title,
+    foundAt,
+    opens,
+    involves: [],
+    ...(horizon ? { horizon } : {}),
+  };
+}
+
+export function buildDiscoveries(body: string): CompilableDiscoveryCard[] {
+  const tableEntries = parseDiscoveryTableEntries(body);
+  const tableByTitle = new Map(
+    tableEntries.map((row) => [normalizeLookupName(row.title), row] as const),
+  );
+  const bulletBlocks = parseBulletBlocks(stripMarkdownTables(body));
+  if (bulletBlocks.length === 0 && tableEntries.length > 0) {
+    return tableEntries.map((row, idx) => ({
+      id: `clue-${idx}`,
+      title: row.title,
+      act: 2,
+      detailState: "detailed",
+      text: row.title,
+      foundAt: row.foundAt,
+      opens: row.opens,
+      involves: [],
+    }));
+  }
+  return bulletBlocks.map((block, idx) =>
+    buildDiscoveryCardFromBlock(block, idx, tableByTitle),
+  );
 }
 
 export function buildEscalation(body: string): CompilableEscalationBeat[] {
