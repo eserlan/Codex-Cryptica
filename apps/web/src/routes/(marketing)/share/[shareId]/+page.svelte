@@ -360,6 +360,7 @@
             theme={share!.metadata.theme}
             summary={parsedShare!.summary}
             content={parsedShare!.content}
+            adventureTopology={share!.metadata.adventureTopology}
           />
         {:else if adventureGateStatus === "error"}
           <div

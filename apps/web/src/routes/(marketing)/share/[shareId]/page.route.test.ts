@@ -1115,4 +1115,268 @@ describe("Public share page (/share/[shareId])", () => {
       expect(screen.getByText("Daxthas stole the will.")).toBeTruthy();
     });
   });
+
+  describe("shared scenario map & structured badges (#6421)", () => {
+    const MAP_SHARE_CONTENT = [
+      "# The Drowned Quay",
+      "*A desperate harbour rescue before midnight high tide.*",
+      "Labels: adventure, classic-fantasy",
+      "",
+      "## Initial Situation",
+      "**Cold Open:** Salt spray whips across Ash Pier as the warning bell tolls.",
+      "",
+      "## Primary Objective & Pressure",
+      "Reach Tide Vault and seal the floodgate before midnight.",
+      "",
+      "| Clock | Value |",
+      "| --- | --- |",
+      "| Mode | Time |",
+      "| Length | 8 hours |",
+      "| Fastest route | 4 hours |",
+      "",
+      "| From | To | Dir | Cost | Status |",
+      "| --- | --- | --- | --- | --- |",
+      "| Ash Pier | Lantern Gate | ↔ | 2 hours | Open |",
+      "| Lantern Gate | Tide Vault | → | 2 hours | Locked |",
+      "",
+      "*Fastest route from Ash Pier to Tide Vault: 4 hours.*",
+      "",
+      "## Adventure Hooks",
+      "- **Sinking Berth**: Your cutter is chained inside the lower harbour.",
+      "",
+      "## GM Briefing",
+      "**Hidden Truth:** GM_CANARY_TRUTH",
+      "",
+      "## Key Locations",
+      "- **Tide Vault**: GM_CANARY_LOCATION",
+      "",
+      "## Clues, Secrets & Discoveries",
+      "| Discovery | Found at | Opens |",
+      "| --- | --- | --- |",
+      "| Brass Tide-Key | Ash Pier | Tide Vault |",
+      "",
+      "- **Brass Tide-Key**: GM_CANARY_CLUE",
+      "",
+      "### Possible Outcomes",
+      "- **Vault Sealed**: GM_CANARY_OUTCOME",
+    ].join("\n");
+
+    const SAMPLE_TOPOLOGY = {
+      shapeLabel: "Guarded Gate",
+      hasTravelTimes: true,
+      unit: "hours",
+      clock: {
+        mode: "time" as const,
+        unit: "hours",
+        length: 8,
+        fastestRouteCost: 4,
+        spareBudget: 4,
+        delayCost: 1,
+        hasTravelTimes: true,
+      },
+      nodes: [
+        {
+          id: "loc-0",
+          title: "Ash Pier",
+          act: 1 as const,
+          tier: "entry" as const,
+          detailState: "detailed" as const,
+          isEntry: true,
+          isCrucible: false,
+          connectsTo: ["Lantern Gate"],
+        },
+        {
+          id: "loc-1",
+          title: "Lantern Gate",
+          act: 2 as const,
+          tier: "core" as const,
+          detailState: "horizon" as const,
+          isEntry: false,
+          isCrucible: false,
+          connectsTo: ["Ash Pier", "Tide Vault"],
+        },
+        {
+          id: "loc-2",
+          title: "Tide Vault",
+          act: 3 as const,
+          tier: "crucible" as const,
+          detailState: "detailed" as const,
+          isEntry: false,
+          isCrucible: true,
+          gatedBy: "Brass Tide-Key",
+          connectsTo: ["Lantern Gate"],
+        },
+      ],
+      edges: [
+        {
+          id: "edge-0",
+          from: "loc-0",
+          to: "loc-1",
+          twoWay: true,
+          status: "open" as const,
+          cost: 2,
+          unit: "hours",
+        },
+        {
+          id: "edge-1",
+          from: "loc-1",
+          to: "loc-2",
+          twoWay: false,
+          status: "locked" as const,
+          cost: 2,
+          unit: "hours",
+          gatedBy: "Brass Tide-Key",
+        },
+      ],
+      discoveries: [
+        {
+          id: "clue-0",
+          title: "Brass Tide-Key",
+          foundAt: ["Ash Pier"],
+          opens: "Tide Vault",
+        },
+      ],
+    };
+
+    it("renders only clock chips pre-reveal, lazily mounts map & full badges post-reveal, and tears them down on re-hide", async () => {
+      getShareMock.mockResolvedValue({
+        shareId: "adventure-drowned-quay-map-123456",
+        generatorId: "adventure-generator",
+        title: "The Drowned Quay",
+        createdAt: "2026-12-26T12:00:00Z",
+        content: MAP_SHARE_CONTENT,
+        metadata: {
+          description: "A desperate harbour rescue before midnight high tide.",
+          theme: "fantasy",
+          labels: ["adventure", "classic-fantasy"],
+          generatorPath: "/generators/adventure-generator",
+          adventureTopology: SAMPLE_TOPOLOGY,
+        },
+      });
+
+      const { container } = render(Page, {
+        props: { data: { shareId: "adventure-drowned-quay-map-123456" } },
+      });
+
+      await screen.findByTestId("share-spoiler-gate");
+
+      // Pre-reveal: clock badge group renders and Clock + Routes tables are stripped
+      const objective = await screen.findByTestId(
+        "share-pitch-primary-objective",
+      );
+      await waitFor(() => {
+        expect(
+          objective.querySelector('[data-adventure-badge-group="clock"]'),
+        ).toBeTruthy();
+        expect(objective.querySelectorAll("table")).toHaveLength(0);
+      });
+      expect(objective.textContent).toContain("Length: 8 hours");
+      expect(objective.textContent).toContain("Fastest route: 4 hours");
+
+      // Map, locations, and discoveries are NOT mounted before reveal
+      expect(screen.queryByTestId("adventure-scenario-map")).toBeNull();
+      expect(
+        container.querySelector('[data-adventure-badge-group="locations"]'),
+      ).toBeNull();
+      expect(
+        container.querySelector('[data-adventure-badge-group="discoveries"]'),
+      ).toBeNull();
+      expect(container.textContent).not.toContain("Lantern Gate");
+      expect(container.textContent).not.toContain("GM_CANARY_TRUTH");
+
+      // Post-reveal: lazily mounts AdventureScenarioMap + full badges and strips Clock/Routes/Discovery tables
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Reveal GM material (Spoilers)" }),
+      );
+
+      const revealed = await screen.findByTestId("share-adventure-revealed");
+      await waitFor(() => {
+        expect(
+          within(revealed).getByTestId("adventure-scenario-map"),
+        ).toBeTruthy();
+        expect(
+          revealed.querySelector('[data-adventure-badge-group="clock"]'),
+        ).toBeTruthy();
+        expect(
+          revealed.querySelector('[data-adventure-badge-group="locations"]'),
+        ).toBeTruthy();
+        expect(
+          revealed.querySelector('[data-adventure-badge-group="discoveries"]'),
+        ).toBeTruthy();
+        expect(revealed.querySelectorAll(".seo-md table, table")).toHaveLength(
+          0,
+        );
+      });
+
+      expect(within(revealed).getByText("Horizon sketch — Act 2")).toBeTruthy();
+      expect(revealed.textContent).toContain("GM_CANARY_TRUTH");
+
+      // Re-hide removes map and location/discovery badges again while restoring clock-only pitch
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Hide GM material again" }),
+      );
+      await screen.findByTestId("share-spoiler-gate");
+      expect(screen.queryByTestId("adventure-scenario-map")).toBeNull();
+      expect(
+        container.querySelector('[data-adventure-badge-group="locations"]'),
+      ).toBeNull();
+      expect(
+        container.querySelector('[data-adventure-badge-group="discoveries"]'),
+      ).toBeNull();
+      await waitFor(() => {
+        expect(
+          container.querySelector('[data-adventure-badge-group="clock"]'),
+        ).toBeTruthy();
+      });
+    });
+
+    it("renders clockless adventures without an empty badge wrapper pre-reveal and reveals map + locations post-reveal", async () => {
+      const { clock: _omitted, ...clocklessTopology } = SAMPLE_TOPOLOGY;
+      getShareMock.mockResolvedValue({
+        shareId: "adventure-clockless-map-123456",
+        generatorId: "adventure-generator",
+        title: "The Drowned Quay",
+        createdAt: "2026-12-26T12:00:00Z",
+        content: MAP_SHARE_CONTENT,
+        metadata: {
+          description: "Clockless rescue.",
+          theme: "fantasy",
+          labels: ["adventure"],
+          generatorPath: "/generators/adventure-generator",
+          adventureTopology: {
+            ...clocklessTopology,
+            hasTravelTimes: false,
+            edges: clocklessTopology.edges.map(
+              ({ cost: _c, unit: _u, ...e }) => e,
+            ),
+          },
+        },
+      });
+
+      const { container } = render(Page, {
+        props: { data: { shareId: "adventure-clockless-map-123456" } },
+      });
+
+      await screen.findByTestId("share-spoiler-gate");
+      await Promise.resolve();
+      expect(screen.queryByTestId("adventure-summary-badges")).toBeNull();
+      expect(screen.queryByTestId("adventure-scenario-map")).toBeNull();
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Reveal GM material (Spoilers)" }),
+      );
+      const revealed = await screen.findByTestId("share-adventure-revealed");
+      await waitFor(() => {
+        expect(
+          within(revealed).getByTestId("adventure-scenario-map"),
+        ).toBeTruthy();
+        expect(
+          revealed.querySelector('[data-adventure-badge-group="locations"]'),
+        ).toBeTruthy();
+      });
+      expect(
+        container.querySelector('[data-adventure-badge-group="clock"]'),
+      ).toBeNull();
+    });
+  });
 });

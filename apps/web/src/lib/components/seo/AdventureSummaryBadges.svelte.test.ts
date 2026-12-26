@@ -189,4 +189,27 @@ describe("AdventureSummaryBadges (#6421)", () => {
     render(AdventureSummaryBadges, { props: { badges: null } });
     expect(screen.queryByTestId("adventure-summary-badges")).toBeNull();
   });
+
+  it("renders only requested groups and emits nothing when the requested group is empty", () => {
+    const badges = buildAdventureBadgeView({ adventureScenario: makeDoc() })!;
+    const { container, rerender } = render(AdventureSummaryBadges, {
+      props: { badges, groups: ["clock"] },
+    });
+
+    expect(
+      container.querySelector('[data-adventure-badge-group="clock"]'),
+    ).toBeTruthy();
+    expect(
+      container.querySelector('[data-adventure-badge-group="locations"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-adventure-badge-group="discoveries"]'),
+    ).toBeNull();
+
+    rerender({
+      badges: { ...badges, clock: null },
+      groups: ["clock"],
+    });
+    expect(screen.queryByTestId("adventure-summary-badges")).toBeNull();
+  });
 });

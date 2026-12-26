@@ -159,7 +159,7 @@ function normTitle(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-function clampAct(act: unknown): 1 | 2 | 3 | 4 {
+export function clampAct(act: unknown): 1 | 2 | 3 | 4 {
   return VALID_ACTS.has(act as number) ? (act as 1 | 2 | 3 | 4) : 2;
 }
 
@@ -179,7 +179,7 @@ function positiveFinite(value: unknown): number | undefined {
     : undefined;
 }
 
-function formatCostBadge(cost: number, unit: string): string {
+export function formatCostBadge(cost: number, unit: string): string {
   return `${cost} ${cost === 1 ? singularUnit(unit) : unit}`;
 }
 
@@ -942,7 +942,7 @@ function buildTimeClockBadgeView(
   };
 }
 
-function buildClockBadgeView(
+export function buildClockBadgeView(
   spec: AdventureClockSpec | undefined,
 ): AdventureBadgeClockView | null {
   if (!spec) return null;
