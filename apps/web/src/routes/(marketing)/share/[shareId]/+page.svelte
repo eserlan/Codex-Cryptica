@@ -358,6 +358,8 @@
             shareId={share!.shareId}
             summary={parsedShare!.summary}
             content={parsedShare!.content}
+            adventureTopology={share!.metadata.adventureTopology}
+            title={share!.title}
           />
         {:else if adventureGateStatus === "error"}
           <div

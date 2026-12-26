@@ -6,7 +6,26 @@
     AdventureBadgeView,
   } from "generator-engine/adventure-scenario-map";
 
-  let { badges }: { badges: AdventureBadgeView | null } = $props();
+  let {
+    badges,
+    groups,
+  }: {
+    badges: AdventureBadgeView | null;
+    groups?: readonly ("clock" | "locations" | "discoveries")[];
+  } = $props();
+
+  const showClock = $derived(
+    Boolean(badges?.clock) && (!groups || groups.includes("clock")),
+  );
+  const showLocations = $derived(
+    Boolean(badges?.locations.length) &&
+      (!groups || groups.includes("locations")),
+  );
+  const showDiscoveries = $derived(
+    Boolean(badges?.discoveries.length) &&
+      (!groups || groups.includes("discoveries")),
+  );
+  const hasAnyVisible = $derived(showClock || showLocations || showDiscoveries);
 
   function clockChips(clock: AdventureBadgeClockView): string[] {
     return [
@@ -139,19 +158,19 @@
   </div>
 {/snippet}
 
-{#if badges}
+{#if badges && hasAnyVisible}
   <section
     class="mb-6 space-y-3"
     aria-label="Adventure summary badges"
     data-testid="adventure-summary-badges"
   >
-    {#if badges.clock}
+    {#if showClock && badges.clock}
       {@render clockGroup(badges.clock)}
     {/if}
-    {#if badges.locations.length > 0}
+    {#if showLocations}
       {@render locationGroup(badges.locations)}
     {/if}
-    {#if badges.discoveries.length > 0}
+    {#if showDiscoveries}
       {@render discoveryGroup(badges.discoveries)}
     {/if}
   </section>

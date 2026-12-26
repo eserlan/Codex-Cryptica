@@ -307,4 +307,23 @@ describe("AdventureScenarioMap (#6421)", () => {
     });
     expect(container.querySelector("svg")).toBeNull();
   });
+
+  it("renders directly from a hydrated projection prop without scenario or graph", async () => {
+    const { fromShareAdventureTopology, toShareAdventureTopology } =
+      await import("generator-engine/adventure-share-topology");
+    const topology = toShareAdventureTopology({
+      adventureScenario: sampleScenario(),
+    })!;
+    const { projection } = fromShareAdventureTopology(topology);
+
+    const { container } = render(AdventureScenarioMap, {
+      props: { projection, title: "The Sunken Belfry" },
+    });
+
+    expect(screen.getByTestId("adventure-scenario-map")).toBeTruthy();
+    expect(screen.getByText("Act 1")).toBeTruthy();
+    expect(screen.getByText("Horizon sketch — Act 2")).toBeTruthy();
+    expect(container.querySelectorAll("[data-edge-id]")).toHaveLength(2);
+    expect(container.textContent).toContain("0.75 stages");
+  });
 });

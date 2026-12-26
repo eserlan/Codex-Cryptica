@@ -258,6 +258,10 @@ export default defineConfig({
         __dirname,
         "../../packages/generator-engine/src/adventure/adventure-scenario-map.ts",
       ),
+      "generator-engine/adventure-share-topology": resolve(
+        __dirname,
+        "../../packages/generator-engine/src/adventure/adventure-share-topology.ts",
+      ),
       "generator-engine": resolve(
         __dirname,
         "../../packages/generator-engine/src",

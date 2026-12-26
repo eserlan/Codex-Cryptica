@@ -25,18 +25,22 @@
   let {
     scenario,
     graph,
+    projection: projectionProp,
     title,
   }: {
     scenario?: AdventureScenarioDocument;
     graph?: AdventureScenarioGraph;
+    projection?: AdventureScenarioMapProjection | null;
     title?: string;
   } = $props();
 
   const projection = $derived<AdventureScenarioMapProjection | null>(
-    projectAdventureScenarioMap({
-      adventureScenario: scenario,
-      adventureGraph: graph,
-    }),
+    projectionProp !== undefined
+      ? projectionProp
+      : projectAdventureScenarioMap({
+          adventureScenario: scenario,
+          adventureGraph: graph,
+        }),
   );
   const layout = $derived(
     projection ? buildAdventureScenarioMapLayout(projection) : null,
