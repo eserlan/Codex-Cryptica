@@ -1,6 +1,12 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AdventureJsonV1Schema,
@@ -589,8 +595,17 @@ describe("SoloAdventureJournal", () => {
     });
 
     await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
-    const panel = await screen.findByTestId("adventure-play-map-panel");
+    const journalDialog = screen.getByTestId("solo-journal-overlay");
+    const panel = await within(journalDialog).findByTestId(
+      "adventure-play-map-panel",
+    );
     expect(panel).toBeTruthy();
+    // The desktop scene sidebar has the same map, and the same shield.
+    const sidebar = screen.getByTestId("solo-scene-panel");
+    expect(
+      within(sidebar).getByTestId("adventure-play-map-panel"),
+    ).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("CANARY_SOLO");
 
     await fireEvent.click(panel.querySelector("summary")!);
     const map = await screen.findByTestId("adventure-scenario-map");

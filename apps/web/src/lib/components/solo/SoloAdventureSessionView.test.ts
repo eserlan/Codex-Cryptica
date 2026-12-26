@@ -19,6 +19,8 @@ import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 import { createRawSnippet } from "svelte";
+import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 
 function createMemoryDirectory(): FileSystemDirectoryHandle {
   const dirs = new Map<string, ReturnType<typeof createMemoryDirectory>>();
@@ -1434,5 +1436,77 @@ describe("SoloAdventureSessionView", () => {
 
     view.unmount();
     await controller.destroy();
+  });
+
+  it("lets the player edit their own counters but never lists one that names a secret", async () => {
+    const { makeController, repository } = await setup();
+    const loaded = await repository.load("vault-1", "session-1");
+    if (loaded.condition !== "normal") throw new Error("missing session");
+    const stamp = "2026-12-20T05:00:00.000Z";
+    await repository.save(loaded.session.revision, {
+      ...loaded.session,
+      hiddenState: {
+        ...loaded.session.hiddenState,
+        secrets: [{ id: "s1", text: "Crimson Mask", status: "hidden" }],
+      },
+      resourceCounters: [
+        {
+          id: "ammo",
+          label: "Ammo",
+          value: 3,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+        {
+          id: "leak",
+          label: "Crimson Mask",
+          value: 1,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      ],
+    } as never);
+    const controller = makeController();
+    expect(await controller.openSession("vault-1", "session-1")).toBe(true);
+    render(SoloAdventureSessionView, { props: { controller } });
+
+    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
+    expect(screen.getAllByText("Ammo")).toHaveLength(1);
+    expect(document.body.innerHTML).not.toContain("Crimson Mask");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Increase Ammo" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("counter-value-ammo").textContent).toBe("4"),
+    );
+  });
+
+  it("turns illustrations on and off from the options menu", async () => {
+    const { makeController } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    render(SoloAdventureSessionView, { props: { controller } });
+    await fireEvent.click(screen.getByTestId("solo-secondary-menu-trigger"));
+    const item = screen.getByRole("menuitemcheckbox", {
+      name: "Show illustrations",
+    });
+    expect(item.getAttribute("aria-checked")).toBe("true");
+    await fireEvent.click(item);
+    expect(item.getAttribute("aria-checked")).toBe("false");
+    expect(artworkPreferences.enabled).toBe(false);
+    await fireEvent.click(item);
+    expect(artworkPreferences.enabled).toBe(true);
+  });
+
+  it("offers no illustration setting while the feature is off", async () => {
+    vi.spyOn(featureFlags, "isEnabled").mockReturnValue(false);
+    const { makeController } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    render(SoloAdventureSessionView, { props: { controller } });
+    await fireEvent.click(screen.getByTestId("solo-secondary-menu-trigger"));
+    expect(screen.queryByTestId("solo-menu-illustrations")).toBeNull();
+    vi.restoreAllMocks();
   });
 });
