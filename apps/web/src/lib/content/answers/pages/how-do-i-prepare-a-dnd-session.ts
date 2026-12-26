@@ -195,7 +195,7 @@ export const howDoIPrepareADndSession: AnswerConfigInput = {
       title: "D&D NPC Generator",
       description:
         "A named D&D character with a want and a secret when the people slot is thin.",
-      href: "/tools/dnd-npc-generator",
+      href: "/generators/npc",
     },
     {
       title: "Encounter Generator",
@@ -207,7 +207,7 @@ export const howDoIPrepareADndSession: AnswerConfigInput = {
       title: "Quest Hook Generator",
       description:
         "A hook, patron request or rumour to give a clue a second route or start the next pressure.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
     },
     {
       title: "Settlement Generator",

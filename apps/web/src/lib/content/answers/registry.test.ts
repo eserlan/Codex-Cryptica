@@ -5,6 +5,7 @@ import {
   getAnswer,
   getAllAnswers,
   getAllAnswerSlugs,
+  getIndexableAnswers,
   getRelatedAnswers,
   answerPath,
 } from "./registry";
@@ -726,6 +727,24 @@ describe("answer registry", () => {
   describe("getAllAnswerSlugs", () => {
     it("returns the slugs used for prerendering and the sitemap", () => {
       expect(getAllAnswerSlugs(mockRegistry)).toEqual(["alpha", "beta"]);
+    });
+  });
+
+  describe("getIndexableAnswers", () => {
+    it("filters out noindex: true answers while retaining omitted/false and keeping all slugs registered", () => {
+      const registryWithNoindex: Record<string, AnswerConfig> = {
+        alpha: makeAnswer({ slug: "alpha" }),
+        beta: makeAnswer({ slug: "beta", noindex: false }),
+        hidden: makeAnswer({ slug: "hidden", noindex: true }),
+      };
+
+      expect(
+        getIndexableAnswers(registryWithNoindex).map((a) => a.slug),
+      ).toEqual(["alpha", "beta"]);
+      expect(getAllAnswerSlugs(registryWithNoindex)).toContain("hidden");
+      expect(getIndexableAnswers(mockRegistry)).toEqual(
+        getAllAnswers(mockRegistry),
+      );
     });
   });
 

@@ -1,65 +1,61 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * The hand-written `/tools/*` generator pages (chunk 12 phase 1).
+ * Canonical `/generators/*` pages that replaced the retired `/tools/*`
+ * generator wrappers (#6397).
  *
- * They now render the same `GeneratorPageContent` the `/generators/[slug]`
- * route uses, passing only their own copy, FAQs and canonical. These tests pin
- * the two things that refactor could break silently: that each page declares
- * its intended canonical (including deliberate consolidation) and the generator
- * on it still works.
+ * These tests pin that each canonical route declares its own canonical URL,
+ * renders its expected title and example draft on mount (without falling back
+ * to auto-generation), and can still generate locally.
  */
 
-const LIVE_PAGES = [
-  { path: "/tools/rpg-npc-generator", title: /RPG NPC Generator/ },
+const CANONICAL_PAGES = [
+  { path: "/generators/npc", title: /RPG NPC Generator/ },
   {
-    path: "/tools/fantasy-name-generator",
+    path: "/generators/fantasy-names",
     title: /Fantasy Name Generator/,
-    canonical: "/generators/fantasy-names",
   },
-  { path: "/tools/quest-hook-generator", title: /Quest Hook Generator/ },
-  { path: "/tools/vampire-clan-generator", title: /Vampire Clan Generator/ },
+  { path: "/generators/quest", title: /RPG Quest Hook Generator/ },
+  { path: "/generators/vampire-clan", title: /Vampire Clan Generator/ },
   {
-    path: "/tools/cyberpunk-nomad-clan-generator",
+    path: "/generators/nomad-clan",
     title: /Cyberpunk Nomad Clan Generator/,
   },
 ];
 
-test.describe("Tools generator pages", () => {
-  for (const { path, title, canonical: preferred } of LIVE_PAGES) {
-    test(`${path} keeps its intended canonical and copy`, async ({ page }) => {
+test.describe("Canonical generator pages", () => {
+  for (const { path, title } of CANONICAL_PAGES) {
+    test(`${path} keeps its canonical and copy`, async ({ page }) => {
       await page.goto(path);
 
-      // The whole point of metaOverrides: sharing the slug's wiring must not
-      // hand the slug's identity to a route with its own URL and pitch.
       await expect(page).toHaveTitle(title);
       const canonical = await page
         .locator('link[rel="canonical"]')
         .getAttribute("href");
-      expect(canonical).toBe(`https://codexcryptica.com${preferred ?? path}`);
+      expect(canonical).toBe(`https://codexcryptica.com${path}`);
 
       await expect(page.locator("#generate-button")).toBeVisible();
     });
   }
 
-  test("the two consolidated routes still redirect", async ({ page }) => {
-    // These were redirected to the canonical slug pages before this refactor;
-    // their page components were dead code and have been removed.
-    await page.goto("/tools/dnd-npc-generator");
+  test("the consolidated npc and faction routes declare self-canonicals", async ({
+    page,
+  }) => {
+    await page.goto("/generators/npc");
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
       "https://codexcryptica.com/generators/npc",
     );
 
-    await page.goto("/tools/faction-generator");
+    await page.goto("/generators/faction");
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
       "https://codexcryptica.com/generators/faction",
     );
   });
 
-  test("a tools page can still generate", async ({ page }) => {
-    await page.goto("/tools/vampire-clan-generator");
+  test("a canonical generator page can still generate", async ({ page }) => {
+    await page.goto("/generators/vampire-clan");
     await page.locator("#generate-button").click();
 
     // Local generation, no AI and no account.
@@ -69,34 +65,27 @@ test.describe("Tools generator pages", () => {
   });
 });
 
-test.describe("Tools pages show an example draft on load", () => {
+test.describe("Generator pages show an example draft on load", () => {
   /**
-   * The regression this guards against, found in review of the refactor that
-   * introduced this file: moving these routes onto the shared component
-   * silently dropped each page's own `initialDraft`. For a slug with no shared
-   * draft that is worse than a content change, because SEOGeneratorLayout
-   * falls back to auto-generating on mount, which replaces the above-the-fold
-   * example and disables Generate while it runs.
-   *
-   * Either source is fine, the page's own override or the shared slug draft.
-   * What must not happen is a page arriving with nothing.
+   * Regression guard: each canonical generator page backed by `slugDrafts`
+   * must land on its fixed example draft on mount rather than falling back to
+   * auto-generation (which replaces the above-the-fold example and disables
+   * Generate while it runs).
    */
   const EXPECTED_TITLES: Record<string, string> = {
-    // Four carry their own override; rpg-npc-generator relies on the shared
-    // slugDrafts["npc"], and is listed for the same reason as the rest: if that
-    // shared draft went away, this page would start auto-generating too.
-    "/tools/rpg-npc-generator": "Mara Reed",
-    "/tools/fantasy-name-generator": "Generic Fantasy Names",
-    "/tools/quest-hook-generator": "The Sunken Relic",
-    "/tools/vampire-clan-generator": "House of Thorn",
-    "/tools/cyberpunk-nomad-clan-generator": "Dustborn Convoy",
+    "/generators/npc": "Mara Reed",
+    "/generators/fantasy-names": "Generic Fantasy Names",
+    "/generators/quest": "The Millrace Ultimatum",
+    "/generators/vampire-clan": "House of the Glass Lantern",
+    "/generators/nomad-clan": "Dustborn Convoy",
+    "/generators/faction": "The Iron Syndicate",
   };
 
   for (const [path, title] of Object.entries(EXPECTED_TITLES)) {
     test(`${path} lands on its example, not a spinner`, async ({ page }) => {
       await page.goto(path);
 
-      if (path === "/tools/fantasy-name-generator") {
+      if (path === "/generators/fantasy-names") {
         await page
           .locator("summary")
           .filter({ hasText: "See example names with notes" })
@@ -104,15 +93,7 @@ test.describe("Tools pages show an example draft on load", () => {
       }
 
       // The deterministic guard. An on-mount generation produces a random
-      // title; the fixture's is fixed. So the exact title is the assertion
-      // that actually catches the regression, verified by detaching the quest
-      // override and watching this line fail.
-      //
-      // Timing-based checks were tried first and rejected: local generation
-      // finishes in well under a sampling interval, so the Generate button's
-      // disabled window is not reliably observable. A `toBeEnabled()` with the
-      // default timeout is worse than nothing here, since it retries for
-      // seconds and passes once the generation it should catch has completed.
+      // title; the fixture's is fixed.
       await expect(page.locator("#copy-markdown-btn")).toBeVisible({
         timeout: 15000,
       });

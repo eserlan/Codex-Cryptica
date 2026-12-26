@@ -9,14 +9,19 @@ import { VALID_HUB_THEMES } from "../../params/theme_hub";
 import { GENERATOR_SLUGS } from "../../params/generator_slug";
 import { getAllLandingPageSlugs } from "#lib/content/for/registry.js";
 import {
-  getAllAnswerSummaries,
+  getIndexableAnswerSummaries,
   answerPath,
 } from "#lib/content/answers/metadata-registry.js";
 import { getAllExamples, examplePath } from "#lib/content/examples/registry.js";
+import { slugMeta } from "#lib/components/seo/generator-page-meta.js";
 import {
   STATIC_SITEMAP_ROUTES,
   configPageRoutes,
   contentRoute,
+  generatorPageRoutes,
+  hubThemeRoutes,
+  importPageRoutes,
+  nonSelfCanonicalGeneratorSlugs,
   renderSitemapDocument,
   renderSitemapUrl,
 } from "#lib/seo/sitemap-routes.js";
@@ -38,20 +43,19 @@ export async function GET() {
     // Generator pages — derived from GENERATOR_SLUGS (the route matcher's own
     // slug list) rather than a hand-maintained copy, so a new generator can't
     // silently go missing from the sitemap the way /generators/puzzle did (#2850).
-    ...GENERATOR_SLUGS.map((slug) => contentRoute(`/generators/${slug}`)),
+    ...generatorPageRoutes(
+      GENERATOR_SLUGS,
+      nonSelfCanonicalGeneratorSlugs(slugMeta),
+    ),
     // Theme hub pages — derived from VALID_HUB_THEMES to stay in sync with the route matcher
-    ...[...VALID_HUB_THEMES].map((theme) =>
-      contentRoute(`/generators/${theme}`),
-    ),
-    ...Object.keys(importsConfig).map((slug) =>
-      contentRoute(`/import/${slug}`),
-    ),
+    ...hubThemeRoutes(VALID_HUB_THEMES),
+    ...importPageRoutes(importsConfig),
     // Landing pages (/for/[slug])
     ...getAllLandingPageSlugs().map((slug) => contentRoute(`/for/${slug}`)),
     // Answer pages (/answers/[slug]). Keyed off answerPath rather than the slug
     // so a page that canonicalises to another URL is never listed under one its
     // own <link rel="canonical"> disowns.
-    ...getAllAnswerSummaries().map((answer) =>
+    ...getIndexableAnswerSummaries().map((answer) =>
       contentRoute(answerPath(answer)),
     ),
     // Curated example pages (/examples/[slug]), keyed off the canonical path.

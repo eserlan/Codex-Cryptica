@@ -148,7 +148,7 @@ describe("Landing Page Registry", () => {
       expect(dnd?.disclaimer).toContain("Hasbro");
       expect(dnd?.useCases.length).toBeGreaterThanOrEqual(4);
       expect(
-        dnd?.recommendedTools.some((t) => t.href.includes("dnd-npc")),
+        dnd?.recommendedTools.some((t) => t.href === "/generators/npc"),
       ).toBe(true);
       expect(dnd?.exampleGraph?.steps.length).toBeGreaterThan(0);
     });
@@ -1177,7 +1177,7 @@ describe("Landing Page Registry", () => {
           expect.objectContaining({ href: "/generators/lancer" }),
           expect.objectContaining({ href: "/generators/npc" }),
           expect.objectContaining({ href: "/generators/faction" }),
-          expect.objectContaining({ href: "/tools/quest-hook-generator" }),
+          expect.objectContaining({ href: "/generators/quest" }),
         ]),
       );
     });

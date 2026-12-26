@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { HUB_THEME_SLUGS } from "#lib/content/hub-themes.js";
 import { GET } from "./+server";
 
 const { RA_SLUGS } = vi.hoisted(() => ({
@@ -69,15 +70,38 @@ describe("Sitemap.xml API Endpoint", () => {
     );
     expect(xml).toContain("https://codexcryptica.com/generators/constellation");
     expect(xml).toContain("https://codexcryptica.com/generators/encounter");
-    expect(xml).toContain(
-      "https://codexcryptica.com/tools/vampire-clan-generator",
-    );
+    for (const retiredSlug of [
+      "fantasy-name-generator",
+      "rpg-npc-generator",
+      "vampire-clan-generator",
+      "cyberpunk-nomad-clan-generator",
+      "quest-hook-generator",
+      "dnd-npc-generator",
+      "faction-generator",
+    ]) {
+      expect(xml).not.toContain(
+        `https://codexcryptica.com/tools/${retiredSlug}`,
+      );
+    }
     expect(xml).toContain("https://codexcryptica.com/solutions/test-sol");
     expect(xml).toContain("https://codexcryptica.com/vs/test-comp");
     expect(xml).toContain("https://codexcryptica.com/features/test-feat");
     expect(xml).toContain("https://codexcryptica.com/import/test-import");
     expect(xml).toContain("https://codexcryptica.com/generators/npc");
+    expect(xml).toContain(
+      "https://codexcryptica.com/generators/adventure-generator",
+    );
     expect(xml).toContain("https://codexcryptica.com/generators/random");
+    for (const theme of HUB_THEME_SLUGS) {
+      expect(xml).toContain(
+        `<loc>https://codexcryptica.com/generators/${theme}</loc>`,
+      );
+    }
+    expect(xml).not.toContain(
+      "https://codexcryptica.com/generators/adventure-idea-generator",
+    );
+    expect(xml).not.toContain("https://codexcryptica.com/llms.txt");
+    expect(xml).not.toContain("https://codexcryptica.com/llms-full.txt");
     expect(xml).toContain("https://codexcryptica.com/blog/test-blog-post");
     // Responsible AI pillar page
     expect(xml).toContain(
@@ -98,5 +122,17 @@ describe("Sitemap.xml API Endpoint", () => {
     expect(xml).toContain("https://codexcryptica.com/topics/solo-rpg");
     expect(xml).toContain("https://codexcryptica.com/topics/dnd");
     expect(xml).toContain("https://codexcryptica.com/topics/magic-systems");
+    expect(xml).not.toContain(
+      "https://codexcryptica.com/answers/how-do-i-find-a-tabletop-rpg-group-to-play-with",
+    );
+    expect(xml).not.toContain(
+      "https://codexcryptica.com/answers/which-dice-do-i-roll-in-dnd-and-when",
+    );
+    expect(xml).not.toContain(
+      "https://codexcryptica.com/answers/where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+    );
+    expect(xml).toContain(
+      "https://codexcryptica.com/answers/how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+    );
   });
 });

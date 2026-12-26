@@ -42,6 +42,11 @@ export const DEFAULT_BATCH_SIZE = 1_000;
 export const REDIRECT_STUBS = new Set([
   "/tools/dnd-npc-generator",
   "/tools/faction-generator",
+  "/tools/fantasy-name-generator",
+  "/tools/rpg-npc-generator",
+  "/tools/vampire-clan-generator",
+  "/tools/cyberpunk-nomad-clan-generator",
+  "/tools/quest-hook-generator",
   "/blog/presentation-templates",
 ]);
 

@@ -1,5 +1,14 @@
 # Retired blog post: consolidated into the Stat Sheet guide (issue 2392).
 /blog/presentation-templates /blog/custom-stat-sheet-templates 301
 
+# Legacy duplicate /tools/* generator wrappers consolidated into /generators/* (issue 6397).
+/tools/fantasy-name-generator /generators/fantasy-names 301
+/tools/rpg-npc-generator /generators/npc 301
+/tools/vampire-clan-generator /generators/vampire-clan 301
+/tools/cyberpunk-nomad-clan-generator /generators/nomad-clan 301
+/tools/quest-hook-generator /generators/quest 301
+/tools/dnd-npc-generator /generators/npc 301
+/tools/faction-generator /generators/faction 301
+
 # Serve the Svelte SPA for direct application and guest-share links.
 /* /index.html 200

@@ -14,7 +14,7 @@ const SHELL_PAGES = [
   "/blog",
   "/tools",
   "/features",
-  "/tools/dnd-npc-generator",
+  "/generators/npc",
   "/responsible-ai-worldbuilding",
   "/free-rpg-campaign-manager",
   "/migrations",
@@ -82,7 +82,7 @@ test.describe("Public shell", () => {
   });
 
   test("the header CTA keeps its campaign attribution", async ({ page }) => {
-    await page.goto("/tools/dnd-npc-generator");
+    await page.goto("/generators/npc");
     const href = await page.getByTestId("shell-cta").getAttribute("href");
     // Pinned because attribution reporting is built on these values.
     expect(href).toContain("utm_source=generator-header-cta");

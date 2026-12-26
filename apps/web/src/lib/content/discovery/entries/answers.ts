@@ -42,7 +42,7 @@ export const answerEntries: DiscoveryEntryInput[] = [
       ...(disc?.acknowledgedOverlap?.length
         ? { acknowledgedOverlap: disc.acknowledgedOverlap }
         : {}),
-      indexable: true,
+      indexable: !answer.noindex,
       status: "live",
     };
   }),

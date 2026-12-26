@@ -79,7 +79,7 @@
     yes: number;
   }): CommunityFavourite | null {
     const answer = getAnswerSummary(item.slug);
-    if (!answer) return null;
+    if (!answer || answer.noindex) return null;
     const category = getCategoryInfo(answer.category);
     return {
       slug: item.slug,

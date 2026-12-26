@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import FeedbackHost from "#lib/components/feedback/FeedbackHost.svelte";
   import { watchShellCanonical } from "#lib/seo/shell-canonical.js";
+  import { getGlobalRobotsOverride } from "#lib/seo/site.js";
   let { children } = $props();
 
   // Only render a global override when a staging/preview build sets it
@@ -13,7 +14,7 @@
   // stays indexable (#2762). With no env override, "no tag" already equals
   // the default directive, so per-page SeoHead is free to be the one source
   // of truth.
-  const robotsOverride = import.meta.env.VITE_ROBOTS_DIRECTIVE?.trim();
+  const robotsOverride = getGlobalRobotsOverride();
 
   onMount(() => {
     // The app booted, so its chunks loaded: hand chunk failures from here on

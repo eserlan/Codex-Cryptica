@@ -501,3 +501,103 @@ describe("RPG Item editorial example", () => {
     );
   });
 });
+
+describe("striking-distance generator SEO metadata (#6398)", () => {
+  const expectedMetadata: ReadonlyArray<{
+    slug: ValidSlug;
+    pageTitle: string;
+    metaDescription: string;
+    requiredPhrases: readonly string[];
+  }> = [
+    {
+      slug: "adventure-generator",
+      pageTitle: "Adventure Generator | RPG Hooks & Scenarios | Codex Cryptica",
+      metaDescription:
+        "Generate playable RPG adventure hooks with NPCs, factions, clues, complications and outcomes for any genre. Free, instant output with no login required.",
+      requiredPhrases: ["adventure generator"],
+    },
+    {
+      slug: "personality",
+      pageTitle: "RPG Character Personality Generator | Codex Cryptica",
+      metaDescription:
+        "Generate RPG character personalities (not a quiz) with drives, virtue and flaw, contradictions, speech cues and behaviour under pressure. No login.",
+      requiredPhrases: ["character personality generator"],
+    },
+    {
+      slug: "language-generator",
+      pageTitle: "Conlang & Fictional Language Generator | Codex Cryptica",
+      metaDescription:
+        "Free fictional language maker and conlang generator for worldbuilding. Draft pronunciation rules, naming patterns, sample names and a glossary. No login.",
+      requiredPhrases: ["conlang", "language maker"],
+    },
+    {
+      slug: "dnd-npc",
+      pageTitle: "D&D NPC Generator | 5e-Ready Characters | Codex Cryptica",
+      metaDescription:
+        "Create a 5e-ready D&D NPC with a matched portrait, ancestry, secret, faction tie and plot hook. Table Card or Dossier, instant output, no login.",
+      requiredPhrases: ["d&d npc generator"],
+    },
+    {
+      slug: "fantasy-names",
+      pageTitle: "Fantasy Name Generator | 10 Cultural Styles | Codex Cryptica",
+      metaDescription:
+        "Instant fantasy name generator for characters, places, factions and items across 10 styles (Elf, Dwarf, Orc, Norse and more). Pin favourites. No login.",
+      requiredPhrases: ["fantasy name generator"],
+    },
+    {
+      slug: "ship-generator",
+      pageTitle: "Ship Generator | Fantasy, Pirate & Sci-Fi | Codex Cryptica",
+      metaDescription:
+        "Generate ships for Fantasy, Pirate and Sci-Fi RPGs: galleons, sloops, starships and airships with crew, mission, complication and secret. No login.",
+      requiredPhrases: ["ship generator", "fantasy", "pirate", "sci-fi"],
+    },
+    {
+      slug: "god-generator",
+      pageTitle: "God & Deity Generator | RPG Worldbuilding | Codex Cryptica",
+      metaDescription:
+        "Generate fantasy gods, deities, spirits or pantheons with domains, symbols, rites, taboos, secrets and hooks. Instant RPG output, no login required.",
+      requiredPhrases: ["god & deity generator"],
+    },
+    {
+      slug: "puzzle",
+      pageTitle: "D&D & RPG Puzzle Generator | Clues & Hints | Codex Cryptica",
+      metaDescription:
+        "Build D&D and RPG puzzles with layered clues, escalating hints, GM-only solutions and multiple approaches. Instant output, no login required.",
+      requiredPhrases: ["d&d & rpg puzzle generator"],
+    },
+  ];
+
+  it.each(expectedMetadata)(
+    "enforces exact metadata, length caps, brand suffix, and query phrases for $slug",
+    ({ slug, pageTitle, metaDescription, requiredPhrases }) => {
+      const meta = slugMeta[slug];
+      expect(meta.pageTitle).toBe(pageTitle);
+      expect(meta.metaDescription).toBe(metaDescription);
+      expect(meta.pageTitle.length).toBeLessThanOrEqual(60);
+      expect(meta.pageTitle.endsWith(" | Codex Cryptica")).toBe(true);
+      expect(meta.metaDescription.length).toBeLessThanOrEqual(155);
+      expect(meta.metaDescription.endsWith("...")).toBe(false);
+      expect(meta.metaDescription.endsWith("…")).toBe(false);
+
+      const combinedLower =
+        `${meta.pageTitle} ${meta.metaDescription}`.toLowerCase();
+      for (const phrase of requiredPhrases) {
+        expect(combinedLower).toContain(phrase);
+      }
+    },
+  );
+
+  it("keeps all 8 striking-distance titles unique and guards against misleading claims", () => {
+    const titles = expectedMetadata.map(({ slug }) => slugMeta[slug].pageTitle);
+    expect(new Set(titles).size).toBe(expectedMetadata.length);
+
+    const dndNpcCombined =
+      `${slugMeta["dnd-npc"].pageTitle} ${slugMeta["dnd-npc"].metaDescription}`.toLowerCase();
+    expect(dndNpcCombined).not.toContain("full 5e stat");
+    expect(dndNpcCombined).not.toContain("ai-generated");
+
+    const fantasyNamesCombined =
+      `${slugMeta["fantasy-names"].pageTitle} ${slugMeta["fantasy-names"].metaDescription}`.toLowerCase();
+    expect(fantasyNamesCombined).not.toContain("10+");
+  });
+});

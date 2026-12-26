@@ -107,7 +107,7 @@ export const howDoYouKeepTrackOfNpcsInALongCampaign: AnswerConfigInput = {
       title: "RPG NPC generator",
       description:
         "System-agnostic NPCs for any genre, straight in the browser.",
-      href: "/tools/rpg-npc-generator",
+      href: "/generators/npc",
     },
   ],
   relatedForPages: [

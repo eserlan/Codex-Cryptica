@@ -27,12 +27,8 @@ import { seedOnboardingComplete } from "./test-helpers";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILD_DIR = path.join(__dirname, "..", "build");
-const PUBLIC_ROUTE = "/tools/quest-hook-generator";
-const PUBLIC_HTML_FILE = path.join(
-  BUILD_DIR,
-  "tools",
-  "quest-hook-generator.html",
-);
+const PUBLIC_ROUTE = "/generators/quest";
+const PUBLIC_HTML_FILE = path.join(BUILD_DIR, "generators", "quest.html");
 const SW_FILE = path.join(BUILD_DIR, "service-worker.js");
 const DEPLOY_MARKER = "SW-DEPLOY-B-5096";
 
@@ -146,24 +142,54 @@ async function cacheNames(page: Page): Promise<string[]> {
 }
 
 async function waitForVaultSeed(page: Page) {
-  await page.waitForFunction(
-    async () => {
-      const names = await caches.keys();
-      const current = names.find((name) => name.startsWith("cache-"));
-      if (!current) return false;
-      const cache = await caches.open(current);
-      const keys = await cache.keys();
-      const pathnames = keys.map((request) => new URL(request.url).pathname);
-      // The seed must contain the document itself, not just assets fetched
-      // while controlled: without it an offline reload has no shell.
-      return (
-        pathnames.includes("/") &&
-        pathnames.some((pathname) => pathname.startsWith("/_app/immutable/"))
-      );
-    },
-    undefined,
-    { timeout: 30_000 },
-  );
+  await expect
+    .poll(
+      async () => {
+        return page.evaluate(async () => {
+          const names = await caches.keys();
+          const current = names.find((name) => name.startsWith("cache-"));
+          if (!current) return false;
+          const cache = await caches.open(current);
+          const keys = await cache.keys();
+          const pathnames = keys.map(
+            (request) => new URL(request.url).pathname,
+          );
+          const expectedResources = performance
+            .getEntriesByType("resource")
+            .map((entry) => new URL(entry.name, location.origin))
+            .filter(
+              (url) =>
+                url.origin === location.origin &&
+                url.pathname.includes("/_app/immutable/"),
+            )
+            .map((url) => url.pathname);
+          const allCached =
+            pathnames.includes("/") &&
+            expectedResources.length > 0 &&
+            expectedResources.every((pathname) => pathnames.includes(pathname));
+          if (!allCached) {
+            delete (window as any).__swSeedSettled;
+            return false;
+          }
+          // Wait for deferred post-mount chunk loads (e.g. 1s prefetch timer)
+          // to settle and finish seeding into the cache before going offline.
+          const prev = (window as any).__swSeedSettled as
+            | { count: number; since: number }
+            | undefined;
+          const now = Date.now();
+          if (!prev || prev.count !== expectedResources.length) {
+            (window as any).__swSeedSettled = {
+              count: expectedResources.length,
+              since: now,
+            };
+            return false;
+          }
+          return now - prev.since >= 1200;
+        });
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
 }
 
 async function publicEntriesInCaches(page: Page): Promise<string[]> {
@@ -246,7 +272,7 @@ test.describe("service worker: public bypass and offline vault (#5096)", () => {
     expect(match).toBe(false);
   });
 
-  test("(d) cross-navigation /tools/* <-> vault keeps both sides correct", async ({
+  test("(d) cross-navigation /generators/* <-> vault keeps both sides correct", async ({
     page,
   }) => {
     await page.goto(`${origin}${PUBLIC_ROUTE}`);

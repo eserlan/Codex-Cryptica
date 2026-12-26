@@ -22,7 +22,7 @@ const pages = [
   "/",
   "/answers/how-do-you-build-a-point-crawl-for-an-rpg",
   "/generators/fantasy-names",
-  "/tools/quest-hook-generator",
+  "/generators/quest",
   "/for/fantasy-worldbuilding",
 ];
 

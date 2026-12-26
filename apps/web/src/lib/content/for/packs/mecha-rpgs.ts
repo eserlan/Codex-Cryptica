@@ -118,7 +118,7 @@ export const mechaRpgs: LandingPageConfig = {
       title: "Quest Hook Generator",
       description:
         "Generate deployment orders, extraction jobs, contested objectives, and complications for the next operation.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
       badge: "Generator",
     },
   ],

@@ -120,7 +120,7 @@ export const conspiracy: LandingPageConfig = {
       title: "Quest Hook Generator",
       description:
         "Generate conspiracy leads, blackmail schemes, leaks, missing persons, and cover-up operations.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
       badge: "Generator",
     },
   ],

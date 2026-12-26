@@ -125,4 +125,20 @@ describe("intent-fit Answer authoring contract", () => {
       ).toBe(false);
     },
   );
+
+  it("supports optional boolean noindex and rejects non-boolean values", () => {
+    expect(AnswerConfigSchema.parse(definition).noindex).toBeUndefined();
+    expect(
+      AnswerConfigSchema.parse({ ...definition, noindex: true }).noindex,
+    ).toBe(true);
+    expect(
+      AnswerConfigSchema.parse({ ...definition, noindex: false }).noindex,
+    ).toBe(false);
+    expect(
+      AnswerConfigSchema.safeParse({ ...definition, noindex: "yes" }).success,
+    ).toBe(false);
+    expect(
+      AnswerConfigSchema.safeParse({ ...definition, noindex: 1 }).success,
+    ).toBe(false);
+  });
 });

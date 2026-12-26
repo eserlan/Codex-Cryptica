@@ -121,7 +121,7 @@ export const howDoITurnEconomicPressuresIntoRpgAdventureHooks: AnswerConfigInput
         title: "Quest hook generator",
         description:
           "Turn a claimant's offer into a hook with a clear way in and room to manoeuvre.",
-        href: "/tools/quest-hook-generator",
+        href: "/generators/quest",
       },
       {
         title: "Settlement generator",

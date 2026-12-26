@@ -17,6 +17,7 @@ function toSummary(answer: AnswerConfig): AnswerSummary {
     category: answer.category,
     publishedAt: answer.publishedAt,
     labels: answer.labels,
+    ...(answer.noindex ? { noindex: true } : {}),
     ...(answer.discovery ? { discovery: answer.discovery } : {}),
     seo: {
       description: answer.seo.description,

@@ -26,6 +26,15 @@ export function getAllAnswers(
   );
 }
 
+/**
+ * Answers eligible for search indexation and sitemaps (excludes `noindex: true`).
+ */
+export function getIndexableAnswers(
+  registry: Record<string, AnswerConfig> = answers,
+): AnswerConfig[] {
+  return getAllAnswers(registry).filter((answer) => !answer.noindex);
+}
+
 /** All slugs, for `entries()` prerendering and the sitemap. */
 export function getAllAnswerSlugs(
   registry: Record<string, AnswerConfig> = answers,
