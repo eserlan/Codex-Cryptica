@@ -2,6 +2,7 @@ import {
   buildAdventureRecap,
   createSubstringMatcher,
   formatWorldElapsedMinutes,
+  projectPlayScenarioMap,
 } from "@codex/adventure-engine";
 import type {
   DeriveSoloPlayerViewInput,
@@ -110,6 +111,11 @@ export function deriveSoloPlayerView(
     provisionalFacts,
     discoveries: projectDiscoveries(sourcePackage, session, guard),
     leads: projectLeads(recap, guard),
+    scenarioMap: sourcePackage
+      ? projectPlayScenarioMap(sourcePackage, session, {
+          revealAllGmSpoilers: false,
+        })
+      : null,
     artworkByTurn: projectArtworkByTurn(
       session,
       artworkReveals,

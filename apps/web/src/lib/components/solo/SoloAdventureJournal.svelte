@@ -6,6 +6,7 @@
     portalTo,
   } from "#lib/components/oracle/adventure/adventure-phone-surface.js";
   import SoloAdventureCharacterPanel from "./SoloAdventureCharacterPanel.svelte";
+  import AdventurePlayMapPanel from "#lib/components/oracle/adventure/AdventurePlayMapPanel.svelte";
   import {
     SOLO_JOURNAL_TABS,
     type SoloJournalPersonDetail,
@@ -256,6 +257,7 @@
 
 {#snippet discoveriesPanel()}
   {@const hasAnything =
+    Boolean(journal.scenarioMap) ||
     journal.discoveries.length > 0 ||
     journal.facts.length > 0 ||
     journal.people.length > 0 ||
@@ -274,6 +276,13 @@
     {/if}
     {#if journal.facts.length > 0}
       {@render factsSection()}
+    {/if}
+    {#if journal.scenarioMap}
+      <AdventurePlayMapPanel
+        projection={journal.scenarioMap}
+        title={journal.location ?? undefined}
+        compact
+      />
     {/if}
     {#if journal.places.length > 0}
       {@render placesSection()}

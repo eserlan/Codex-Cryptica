@@ -43,6 +43,10 @@ export interface AdventureScenarioMapNode {
   isCrucible: boolean;
   gatedBy?: string;
   connectsTo: string[];
+  isCurrent?: boolean;
+  playState?: "visited" | "frontier";
+  isLocked?: boolean;
+  isGmOnly?: boolean;
 }
 
 export interface AdventureScenarioMapEdge {

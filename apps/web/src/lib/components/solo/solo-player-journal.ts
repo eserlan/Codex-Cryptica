@@ -2,6 +2,7 @@ import {
   createHiddenTextMatcher,
   extractEstablishedItemCustody,
   type AdventureSession,
+  type PlayScenarioMapProjection,
 } from "@codex/adventure-engine";
 import type {
   SoloPlayerDiscovery,
@@ -76,6 +77,7 @@ export interface SoloPlayerJournalData {
   discoveries: SoloPlayerDiscovery[];
   facts: SoloPlayerFact[];
   places: SoloPlayerPlace[];
+  scenarioMap: PlayScenarioMapProjection | null;
   people: SoloJournalPersonDetail[];
   situation: string | null;
   location: string | null;
@@ -364,6 +366,7 @@ export function deriveSoloPlayerJournal(
     discoveries: view.discoveries,
     facts: view.provisionalFacts,
     places: view.knownPlaces,
+    scenarioMap: view.scenarioMap,
     people: buildPeopleDetails(view),
     situation: view.situation,
     location: view.location,

@@ -1,6 +1,7 @@
 import type {
   AdventureJsonV1,
   AdventureSession,
+  PlayScenarioMapProjection,
   PlayerCharacter,
   ProvisionalFact,
 } from "@codex/adventure-engine";
@@ -135,6 +136,7 @@ export interface SoloPlayerView {
   provisionalFacts: SoloPlayerFact[];
   discoveries: SoloPlayerDiscovery[];
   leads: SoloPlayerLead[];
+  scenarioMap: PlayScenarioMapProjection | null;
   artworkByTurn: Record<number, SoloPlayerTurnArtwork>;
   completion: SoloPlayerCompletion | null;
 }

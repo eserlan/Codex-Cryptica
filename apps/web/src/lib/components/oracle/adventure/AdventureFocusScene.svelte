@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { projectPlayScenarioMap } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import type { AdventureFocusArtwork } from "./adventure-focus-artwork.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import AdventureStateSummary from "./AdventureStateSummary.svelte";
   import AdventureArtworkFeature from "./artwork/AdventureArtworkFeature.svelte";
+  import AdventurePlayMapPanel from "./AdventurePlayMapPanel.svelte";
+  import { trackSourcePackage } from "./adventure-source-package.svelte.js";
   let {
     manager,
     artwork,
@@ -18,6 +21,15 @@
     sceneDetailsMaxHeightPx?: number;
     onDetailsToggle?: (open: boolean) => void;
   } = $props();
+
+  const source = trackSourcePackage(() => manager);
+  const mapProjection = $derived(
+    variant === "panel" && source.current && manager.session
+      ? projectPlayScenarioMap(source.current, manager.session, {
+          revealAllGmSpoilers: false,
+        })
+      : null,
+  );
 </script>
 
 {#if manager.session && manager.recap}
@@ -55,6 +67,15 @@
           {/if}
         {/snippet}
       </AdventureStateSummary>
+      {#if mapProjection}
+        <div class="mt-4">
+          <AdventurePlayMapPanel
+            projection={mapProjection}
+            title={manager.session.title}
+            compact
+          />
+        </div>
+      {/if}
     </aside>
   {/if}
 {/if}

@@ -149,4 +149,62 @@ describe("AdventurePackageAudit", () => {
       "YARD-NOTE",
     );
   });
+
+  it("gates Show full map (Spoilers) behind GM reveal, shows gm-only rooms, and resets on Hide or session change", async () => {
+    const withGmRoom = {
+      ...structuredClone(pkg),
+      locations: [
+        ...pkg.locations,
+        {
+          id: "loc-secret-crypt",
+          name: "Hidden Sluice Crypt",
+          summary: "GM-only crypt",
+          visibility: "gm-only" as const,
+          epistemicStatus: "explicit" as const,
+          connections: [],
+        },
+      ],
+    };
+
+    const first = packageManager(withGmRoom, progress);
+    const { rerender } = render(AdventurePackageAudit, { manager: first });
+
+    await screen.findByRole("button", { name: "Show GM details" });
+    expect(screen.queryByTestId("adventure-audit-full-map-toggle")).toBeNull();
+
+    await press(screen.getByRole("button", { name: "Show GM details" }));
+    expect(screen.queryByTestId("adventure-audit-full-map-toggle")).toBeNull();
+
+    await press(screen.getByRole("button", { name: "Reveal GM details" }));
+    const mapToggle = screen.getByTestId("adventure-audit-full-map-toggle");
+    expect(mapToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(mapToggle.textContent).toContain("Show full map (Spoilers)");
+
+    await press(mapToggle);
+    expect(mapToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(mapToggle.textContent).toContain("Hide full map");
+    const map = await screen.findByTestId("adventure-scenario-map");
+    expect(map.textContent).toContain("Hidden Sluice Crypt");
+    expect(map.textContent).toContain("GM-only");
+
+    // Hide GM details resets showFullMap
+    await press(screen.getByRole("button", { name: "Hide GM details" }));
+    expect(screen.queryByTestId("adventure-play-map-panel")).toBeNull();
+
+    // Re-reveal and toggle map on, then verify session change resets it
+    await press(screen.getByRole("button", { name: "Show GM details" }));
+    await press(screen.getByRole("button", { name: "Reveal GM details" }));
+    expect(
+      screen
+        .getByTestId("adventure-audit-full-map-toggle")
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+    await press(screen.getByTestId("adventure-audit-full-map-toggle"));
+    expect(await screen.findByTestId("adventure-play-map-panel")).toBeTruthy();
+
+    const next = packageManager(withGmRoom, progress);
+    next.session = { ...next.session!, id: "adventure-2" };
+    await rerender({ manager: next });
+    expect(screen.queryByTestId("adventure-play-map-panel")).toBeNull();
+  });
 });

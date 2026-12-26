@@ -7,13 +7,32 @@ import {
 } from "@testing-library/svelte";
 import { createRawSnippet, type ComponentProps } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AdventureJsonV1Schema,
+  type AdventureJsonV1,
+} from "@codex/adventure-engine";
 import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
+
+const mapLoaderControl = vi.hoisted(() => ({ failOnce: false }));
+
+vi.mock("#lib/components/seo/AdventureScenarioMap.svelte", async () => {
+  if (mapLoaderControl.failOnce) {
+    mapLoaderControl.failOnce = false;
+    throw new Error("Simulated chunk load failure");
+  }
+  return await vi.importActual(
+    "#lib/components/seo/AdventureScenarioMap.svelte",
+  );
+});
+
 import AdventureFocusControls from "./AdventureFocusControls.svelte";
 import AdventureFocusFullscreenButton from "./AdventureFocusFullscreenButton.svelte";
 import AdventureFocusHeader from "./AdventureFocusHeader.svelte";
 import AdventureFocusTools from "./AdventureFocusTools.svelte";
 import AdventureFocusScene from "./AdventureFocusScene.svelte";
 import AdventureFocusStory from "./AdventureFocusStory.svelte";
+import AdventureJournal from "./AdventureJournal.svelte";
+import AdventurePlayMapPanel from "./AdventurePlayMapPanel.svelte";
 import { AdventureFocusCompletion } from "./adventure-focus-completion.svelte.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -214,6 +233,267 @@ describe("AdventureFocusScene", () => {
       expect(screen.queryByTestId("adventure-artwork-panel")).toBeNull();
     },
   );
+
+  it("mounts AdventurePlayMapPanel only in the desktop panel variant for packaged multi-location sessions", async () => {
+    const pkg: AdventureJsonV1 = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "panel-map-pkg",
+      title: "Panel Map",
+      version: "1.0.0",
+      premise: { background: "Fog", hook: "Explore" },
+      source: { title: "Panel Map" },
+      locations: [
+        {
+          id: "loc-1",
+          name: "Lantern Road",
+          summary: "Road",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [{ targetLocationId: "loc-2" }],
+        },
+        {
+          id: "loc-2",
+          name: "Mill Gate",
+          summary: "Gate",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [],
+        },
+      ],
+      actors: [],
+      factions: [],
+      scenes: [
+        {
+          id: "scene-1",
+          title: "Road",
+          summary: "Road",
+          locationId: "loc-1",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    const packagedManager = manager({
+      session: {
+        id: "sess-panel-map",
+        title: "Panel Map",
+        sourcePackage: {
+          packageId: pkg.id,
+          version: pkg.version,
+          formatVersion: "adventure-json/v1",
+          hash: "a".repeat(64),
+        },
+        packageProgress: { sceneId: "scene-1" },
+      } as unknown as NonNullable<AdventureManager["session"]>,
+      recap: {
+        location: { id: "road", text: "Lantern Road" },
+        situation: { id: "ward", text: "Mist gathers" },
+        objectives: [],
+        activeCharacters: [],
+        knownFacts: [],
+        recentTurnSummaries: [],
+      } as unknown as NonNullable<AdventureManager["recap"]>,
+      loadSourcePackage: vi.fn().mockResolvedValue(pkg),
+    });
+
+    const strip = render(AdventureFocusScene, {
+      manager: packagedManager,
+      artwork: props().artwork,
+      variant: "strip",
+    });
+    await Promise.resolve();
+    expect(screen.queryByTestId("adventure-play-map-panel")).toBeNull();
+    strip.unmount();
+
+    render(AdventureFocusScene, {
+      manager: packagedManager,
+      artwork: props().artwork,
+      variant: "panel",
+    });
+    expect(await screen.findByTestId("adventure-play-map-panel")).toBeTruthy();
+  });
+});
+
+describe("AdventurePlayMapPanel", () => {
+  const sampleProjection = {
+    hasTravelTimes: false,
+    nodes: [
+      {
+        id: "loc-1",
+        title: "Ash Pier",
+        act: 1 as const,
+        tier: "entry" as const,
+        detailState: "detailed" as const,
+        isEntry: true,
+        isCrucible: false,
+        isCurrent: true,
+        playState: "visited" as const,
+        connectsTo: ["Lantern Gate"],
+      },
+      {
+        id: "loc-2",
+        title: "Lantern Gate",
+        act: 1 as const,
+        tier: "core" as const,
+        detailState: "detailed" as const,
+        isEntry: false,
+        isCrucible: false,
+        playState: "frontier" as const,
+        connectsTo: ["Ash Pier"],
+      },
+    ],
+    edges: [
+      {
+        id: "edge-0",
+        from: "loc-1",
+        to: "loc-2",
+        twoWay: true,
+        status: "open" as const,
+      },
+    ],
+  };
+
+  it("renders nothing when projection is null", () => {
+    render(AdventurePlayMapPanel, { projection: null });
+    expect(screen.queryByTestId("adventure-play-map-panel")).toBeNull();
+  });
+
+  it("lazy-loads AdventureScenarioMap on expand and recovers cleanly from chunk failure", async () => {
+    mapLoaderControl.failOnce = true;
+    render(AdventurePlayMapPanel, {
+      projection: sampleProjection,
+      title: "The Sunken Belfry",
+      compact: true,
+    });
+
+    const panel = screen.getByTestId(
+      "adventure-play-map-panel",
+    ) as HTMLDetailsElement;
+    expect(panel.open).toBe(false);
+    expect(screen.queryByTestId("adventure-scenario-map")).toBeNull();
+
+    await fireEvent.click(panel.querySelector("summary")!);
+    expect(
+      await screen.findByText("Couldn't load the map right now."),
+    ).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("adventure-scenario-map")).toBeTruthy();
+    expect(screen.getByText("Ash Pier")).toBeTruthy();
+  });
+});
+
+describe("AdventureJournal", () => {
+  it("mounts AdventurePlayMapPanel in the Situation tab while preserving the Character tab", async () => {
+    const pkg: AdventureJsonV1 = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "journal-map-pkg",
+      title: "Journal Map",
+      version: "1.0.0",
+      premise: { background: "Fog", hook: "Explore" },
+      source: { title: "Journal Map" },
+      locations: [
+        {
+          id: "loc-1",
+          name: "Lantern Road",
+          summary: "Road",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [{ targetLocationId: "loc-2" }],
+        },
+        {
+          id: "loc-2",
+          name: "Mill Gate",
+          summary: "Gate",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [],
+        },
+      ],
+      actors: [],
+      factions: [],
+      scenes: [
+        {
+          id: "scene-1",
+          title: "Road",
+          summary: "Road",
+          locationId: "loc-1",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    const activeManager = manager({
+      session: {
+        id: "sess-journal-map",
+        title: "Journal Map",
+        playerCharacter: {
+          kind: "provisional",
+          name: "Mara",
+          description: "Courier",
+        },
+        sourcePackage: {
+          packageId: pkg.id,
+          version: pkg.version,
+          formatVersion: "adventure-json/v1",
+          hash: "d".repeat(64),
+        },
+        packageProgress: { sceneId: "scene-1" },
+        provisionalFacts: [],
+        visibleState: {
+          objectives: [],
+          activeCharacters: [],
+          knownFacts: [],
+          relationships: [],
+        },
+        turns: [],
+        dicePresets: [],
+        resourceCounters: [],
+      } as unknown as NonNullable<AdventureManager["session"]>,
+      loadSourcePackage: vi.fn().mockResolvedValue(pkg),
+    });
+
+    render(AdventureJournal, {
+      manager: activeManager,
+      existingTitles: [],
+      onAddProvisionalFact: vi.fn().mockResolvedValue(undefined),
+    });
+
+    await fireEvent.click(screen.getByTestId("adventure-journal-trigger"));
+    expect(
+      document.getElementById("adventure-journal-tab-character"),
+    ).toBeTruthy();
+
+    await fireEvent.click(
+      document.getElementById("adventure-journal-tab-situation")!,
+    );
+    const situationPanel = document.getElementById(
+      "adventure-journal-panel-situation",
+    )!;
+    await waitFor(() => {
+      expect(
+        situationPanel.querySelector(
+          '[data-testid="adventure-play-map-panel"]',
+        ),
+      ).toBeTruthy();
+    });
+  });
 });
 
 describe("AdventureFocusStory", () => {
