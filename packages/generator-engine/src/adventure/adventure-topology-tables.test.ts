@@ -151,6 +151,7 @@ describe("adventure-topology-tables (#6420)", () => {
 
     const routeSummary = buildRouteSummary(s, NAMES)!;
     expect(routeSummary.hasTravelTimes).toBe(false);
+    expect(routeSummary.quickestApproachFrom).toBeUndefined();
     expect(
       routeSummary.entries.every(
         (e) => e.cost === undefined && e.unit === undefined,
@@ -160,7 +161,7 @@ describe("adventure-topology-tables (#6420)", () => {
     const routesMd = renderRoutesTable(routeSummary);
     expect(routesMd).toContain("| From | To | Dir | Status |");
     expect(routesMd).not.toContain("| Cost |");
-    expect(routesMd).toContain("*Quickest way into Tide Vault");
+    expect(routesMd).not.toContain("Quickest way");
   });
 
   it("Case 4: renders event-driven clock without lengths/budgets/costs (#6345)", () => {
@@ -191,6 +192,34 @@ describe("adventure-topology-tables (#6420)", () => {
 
     const routesMd = renderRoutesTable(buildRouteSummary(s, NAMES));
     expect(routesMd).not.toContain("| Cost |");
+    expect(routesMd).not.toContain("Quickest way");
+  });
+
+  it("renders 4-step event clock table and omits Quickest way footer even on legacy untimed summaries", () => {
+    const s = baseSkeleton({
+      clock: {
+        unit: "days",
+        length: 4,
+        moves: "events",
+        steps: 4,
+        movedBy: "a district pump station fails",
+      },
+    });
+    const clockMd = renderClockTable(buildClockSpec(s, NAMES));
+    expect(clockMd).toContain("| Mode | Events |");
+    expect(clockMd).toContain("| Steps | 4 |");
+    expect(clockMd).toContain("| Trigger | a district pump station fails |");
+
+    const legacyUntimed = renderRoutesTable({
+      hasTravelTimes: false,
+      climaxPlace: "Tide Vault",
+      quickestApproachFrom: "Lantern Gate",
+      assumesLocksOpen: true,
+      entries: [
+        { from: "Ash Pier", to: "Tide Vault", twoWay: true, status: "open" },
+      ],
+    });
+    expect(legacyUntimed).not.toContain("Quickest way");
   });
 
   it("Case 5: omits clock table when moves is undefined or slack <= 0, and keeps untimed routeSummary", () => {

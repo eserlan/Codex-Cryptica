@@ -504,7 +504,8 @@ describe("runFillStage", () => {
       const names = new Map(
         locationNodes(s).map((n) => [n.id, `Site ${n.id}`]),
       );
-      expect(routesLine(s, names)).toMatch(/Quickest way into Site n\d/);
+      expect(routesLine(s, names)).not.toContain("Quickest way");
+      expect(routesLine(s, names)).toContain("↔");
       expect(routesLine(s, names)).not.toMatch(/\bdays?\b/);
       expect(clockLine(s, names)).toMatch(
         /^Time runs out 31 days after the start at Site n1\..* close together, .* spends 8 days\.$/,
@@ -649,6 +650,105 @@ describe("runFillStage", () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow();
+  });
+
+  it("extracts and promotes 4-failure event clocks without local travel flags", async () => {
+    const plan = candidates()[1]!;
+    const plumberObjective =
+      "Shut down the rogue relays before each system taken over makes another district’s pumps uncontrollable, and all four failures bring citywide pressure collapse.";
+
+    const runWith = (extra: object, primaryObjective = plumberObjective) =>
+      runFillStage({
+        ...input(async () => replyFor(plan, "B", extra)),
+        situation: { primaryObjective },
+      });
+
+    // (a) Explicit events + clockSteps + null clock
+    const a = await runWith({
+      clock: null,
+      clockMoves: "events",
+      clockSteps: 4,
+      clockMovedBy: "a district pump station fails",
+    });
+    expect(a.skeleton.clock).toMatchObject({
+      moves: "events",
+      steps: 4,
+      movedBy: "a district pump station fails",
+    });
+    expect(a.skeleton.clock).not.toHaveProperty("local");
+
+    // (b) Explicit events + clock.length fallback when clockSteps is null
+    const b = await runWith({
+      clock: { length: 4, unit: "failures" },
+      clockMoves: "events",
+      clockSteps: null,
+    });
+    expect(b.skeleton.clock).toMatchObject({
+      moves: "events",
+      steps: 4,
+    });
+
+    // (c) Null/omitted clockMoves + null clock promoted from objective
+    const cWithSteps = await runWith({
+      clock: null,
+      clockMoves: null,
+      clockSteps: 4,
+      clockMovedBy: "a pumping station is taken over",
+    });
+    expect(cWithSteps.skeleton.clock).toMatchObject({
+      moves: "events",
+      steps: 4,
+      movedBy: "a pumping station is taken over",
+    });
+
+    const cWithoutSteps = await runWith({
+      clock: null,
+      clockMoves: null,
+      clockSteps: null,
+    });
+    expect(cWithoutSteps.skeleton.clock).toMatchObject({
+      moves: "events",
+      steps: 4,
+    });
+
+    // (d) oneSettlement: true + moves: "events" never attaches local: true
+    const dExplicit = await runWith({
+      clock: null,
+      clockMoves: "events",
+      clockSteps: 4,
+      oneSettlement: true,
+    });
+    expect(dExplicit.skeleton.clock).not.toHaveProperty("local");
+
+    const dPromoted = await runWith({
+      clock: null,
+      clockMoves: null,
+      clockSteps: null,
+      oneSettlement: true,
+    });
+    expect(dPromoted.skeleton.clock).not.toHaveProperty("local");
+
+    // Negatives: invalid clockMoves, vague objective, unfitted time clock
+    const invalidMoves = await runWith({
+      clock: null,
+      clockMoves: "luck",
+      clockSteps: 4,
+    });
+    expect(invalidMoves.skeleton.clock).toEqual(plan.skeleton.clock);
+
+    const vagueObjective = await runWith(
+      { clock: null, clockMoves: null, clockSteps: null },
+      "Expose the cover-up. Delay makes the record harder to find.",
+    );
+    expect(vagueObjective.skeleton.clock).toEqual(plan.skeleton.clock);
+
+    const unfittedTime = await runWith({
+      clock: { length: 0.5, unit: "bells" },
+      clockMoves: "time",
+      clockSteps: 4,
+    });
+    expect(unfittedTime.clockNotFitted).toBe(true);
+    expect(unfittedTime.skeleton.clock).toEqual(plan.skeleton.clock);
   });
 });
 

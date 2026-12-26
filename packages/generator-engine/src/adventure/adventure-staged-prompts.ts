@@ -37,6 +37,7 @@ import {
   KEY_STEP_RULE,
   MYSTERY_ANSWERED_RULE,
   WHY_NOW_RULE,
+  NO_META_TERMS_RULE,
   NO_TRAVEL_TIMES_RULE,
   OBSERVABLE_TURN_RULE,
   PRONOUN_RULE,
@@ -207,7 +208,7 @@ export function castMessage(
   - The party (the players' characters) is never an npcs entry.
 - Asset Custody (if Stage 1 assets is non-empty):
   - Every asset's "place" must match a keyLocations name, and every non-empty "heldBy" must match an npcs name, unless it is "the party".
-- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage". ${TACTIC_NO_SPOILER_RULE}. ${SECRET_NOT_CLUE_RULE}. ${CLUE_NO_FALSE_SAFETY_RULE}.${villainMoveBullet}
+- Table Craft: give every location an interactive "hazard" and "leverage"; give every NPC an active "tactic", "secret" and "leverage". ${TACTIC_NO_SPOILER_RULE}. ${SECRET_NOT_CLUE_RULE}. ${CLUE_NO_FALSE_SAFETY_RULE}. ${NO_META_TERMS_RULE}.${villainMoveBullet}
 - ${NO_TRAVEL_TIMES_RULE}.
 - Dilemmas: give a "dilemma" only where a location or NPC forces a real choice tied to the primary objective, at most ${MAX_CAST_DILEMMAS} across all locations and NPCs together. Leave every other "dilemma" as "". Never write the same dilemma on two cards. This is the dilemma's one full statement; later sections only name it.
 - ${CHOICE_MEANING_RULE}. ${EVERY_OPTION_WORKS_RULE}. ${EVERY_SIDE_SPEAKS_RULE}. ${KEY_STEP_RULE}. ${GOAL_LEARNED_RULE}.
@@ -225,7 +226,7 @@ export function castMessage(
       "gatedBy": "",
       "description": "1-2 vivid active-scene sentences.",
       "hazard": "Interactive set-piece or environmental hazard.",
-      "leverage": "",
+      "leverage": "What the party can do here and its concrete in-world consequence (never echo schema labels)",
       "dilemma": "",
       "visualCues": { "primary": ["1–2 short, reusable 1–2 word lowercase kebab-case cues for the kind of place (e.g. tavern, lighthouse, stone-bridge, mountain-pass; no synonym stacking and no one-off poetic phrases)"], "setting": ["strictly visible environment, terrain, or architectural traits when relevant (e.g. interior, exterior, underground, cramped, industrial, cliffside, harbour, forest, ruin; avoid non-visual plot/status words like hidden, secret, forbidden, cursed)"], "mood": ["atmosphere or tone cues when relevant (e.g. ominous, quiet, tense, eerie)"], "time": ["canonical single-token time, lighting, or weather cues when relevant (e.g. night, dusk, candlelit, lanternlit, rain, fog, overcast) — omit empty categories, hyphenate two-word cues, must agree with the description, no names"] }
     }
@@ -239,9 +240,9 @@ export function castMessage(
       "role": "Role + telling visual or behavioural detail",
       "agenda": "What this one wants for themselves; shared with no other npcs entry",
       "goal": "What they want right now, specific and actionable",
-      "tactic": "Active move they are making right now (may hint at hiddenTruth or midpointTurn, never state them)",
+      "tactic": "Active in-world move they are making right now (may hint at the underlying truth or coming turn, never state them or echo schema labels)",
       "secret": "",
-      "leverage": "",
+      "leverage": "What the party can offer, threaten, or exploit, and its concrete in-world consequence",
       "dilemma": "",
       "pronouns": ""
     }
@@ -293,6 +294,7 @@ ${buildActFraming(profile)}${horizonNote}${structureBlock}
 - Outcomes are distinct world end-states after the adventure, not tactics or mid-scene events. ${CHOICE_MEANING_RULE}. ${EVERY_OPTION_WORKS_RULE}. ${KEY_STEP_RULE}.${villainConsequenceBullets}
 - Content Rules:
 ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
+  - ${NO_META_TERMS_RULE}.
   - ${GOAL_LEARNED_RULE}.
   - Write each discovery as observable evidence or a clue — never copy an established NPC's "secret" word for word into a discovery.
   - Set "foreshadowsMidpoint": true on the discoveries that lead to the established midpointTurn, and false on the rest. When discoveries are found in more than one place, at least two of them, found at different places, must foreshadow it. ${MIDPOINT_REASON_RULE}; one of these discoveries states that gain. ${CLUE_NO_FALSE_SAFETY_RULE}.`,

@@ -1215,4 +1215,36 @@ Curfew falls over The Weeping Salt-Bazaar.
     };
     expect(parseAdventureScenarioDocument(badRoute)).toBeNull();
   });
+
+  it("ignores A ↔ B route labels in Discovery Opens instead of substring-matching an endpoint", () => {
+    const graph = buildScenarioGraphFromMarkdown({
+      type: "note",
+      kind: "adventure",
+      title: "The Plumber's Last Pressure",
+      content: [
+        "## Initial Situation",
+        "Four pump failures will collapse the grid.",
+        "",
+        "## Key Locations",
+        "- **Rainwall Hotel**: Steam rises from the cellar.",
+        "- **Ninewell Concourse**: Brass valves line the tunnel.",
+        "- **Saffron Transfer**: Floodwater pools around the switchboard.",
+        "- **Glasshouse Exchange**: The central pressure governor shudders.",
+        "",
+        "## Clues, Secrets & Discoveries",
+        "| Discovery | Found at | Opens |",
+        "|---|---|---|",
+        "| Valve Schematic | Rainwall Hotel, Saffron Transfer | Ninewell Concourse ↔ Saffron Transfer |",
+        "",
+        "- **Valve Schematic**: Shows the sealed tunnel bypass code.",
+      ].join("\n"),
+      lore: "",
+      labels: ["adventure"],
+      status: "active",
+    });
+    const opensEdges = graph.edges.filter(
+      (e) => e.type === "leads_to" && e.label === "opens",
+    );
+    expect(opensEdges).toEqual([]);
+  });
 });

@@ -271,8 +271,6 @@ export function renderRoutesTable(
     const from = summary.entryPlace ? ` from ${summary.entryPlace}` : "";
     const to = summary.climaxPlace ? ` to ${summary.climaxPlace}` : "";
     footer = `\n\n*Fastest route${from}${to}${openNote}: ${travelCostLabel(summary.fastestRouteCost, summary.unit)}.*`;
-  } else if (!timed && summary.quickestApproachFrom && summary.climaxPlace) {
-    footer = `\n\n*Quickest way into ${summary.climaxPlace}${openNote}: from ${summary.quickestApproachFrom}.*`;
   }
 
   return `${[header, sep, ...rows].join("\n")}${footer}`;
