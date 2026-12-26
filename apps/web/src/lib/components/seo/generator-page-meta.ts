@@ -390,10 +390,9 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     ],
   },
   puzzle: {
-    pageTitle:
-      "RPG Puzzle Generator | Table-Ready Encounter Puzzles | Codex Cryptica",
+    pageTitle: "D&D & RPG Puzzle Generator | Clues & Hints | Codex Cryptica",
     metaDescription:
-      "Create adaptable RPG encounter puzzles with layered clues, multiple solutions, character spotlight opportunities, and fail-forward consequences.",
+      "Build D&D and RPG puzzles with layered clues, escalating hints, GM-only solutions and multiple approaches. Instant output, no login required.",
     introTitle: "RPG Puzzle Generator",
     eyebrow: "RPG Puzzle Generator",
     introText:
@@ -1112,10 +1111,9 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     ],
   },
   "fantasy-names": {
-    pageTitle:
-      "Fantasy Name Generator for Characters & Places | Codex Cryptica",
+    pageTitle: "Fantasy Name Generator | 10 Cultural Styles | Codex Cryptica",
     metaDescription:
-      "Create fantasy character, place, faction and item names. Pin your favourites, copy a shortlist or generate detailed names with notes.",
+      "Instant fantasy name generator for characters, places, factions and items across 10 styles (Elf, Dwarf, Orc, Norse and more). Pin favourites. No login.",
     introTitle: "Fantasy Name Generator",
     eyebrow: "Fantasy Name Generator",
     introText:
@@ -1153,10 +1151,9 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     ],
   },
   "dnd-npc": {
-    pageTitle:
-      "D&D NPC Generator | Free Fantasy Character Creator | Codex Cryptica",
+    pageTitle: "D&D NPC Generator | 5e-Ready Characters | Codex Cryptica",
     metaDescription:
-      "Create a fantasy NPC with ancestry, background, role, personality, secret, faction tie, and plot hook. Works without login. Save into your Codex Cryptica campaign vault.",
+      "Create a 5e-ready D&D NPC with a matched portrait, ancestry, secret, faction tie and plot hook. Table Card or Dossier, instant output, no login.",
     introTitle: "D&D NPC Generator",
     eyebrow: "D&D NPC Generator",
     introText:
@@ -1248,10 +1245,9 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     ],
   },
   "god-generator": {
-    pageTitle:
-      "RPG God & Deity Generator | Free Tabletop Worldbuilding Tool | Codex Cryptica",
+    pageTitle: "God & Deity Generator | RPG Worldbuilding | Codex Cryptica",
     metaDescription:
-      "Generate fantasy RPG deities, saints, spirits, and demons with domains, taboos, symbols, and hooks. Save drafts directly to your campaign vault.",
+      "Generate fantasy gods, deities, spirits or pantheons with domains, symbols, rites, taboos, secrets and hooks. Instant RPG output, no login required.",
     introTitle: "RPG God & Deity Generator",
     eyebrow: "Deity Generator",
     introText:
@@ -1297,10 +1293,9 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     ],
   },
   "ship-generator": {
-    pageTitle:
-      "RPG Ship Generator | Starships, Galleons & Vessels for Any Genre | Codex Cryptica",
+    pageTitle: "Ship Generator | Fantasy, Pirate & Sci-Fi | Codex Cryptica",
     metaDescription:
-      "Generate campaign-ready ships for any RPG genre — sci-fi starships, fantasy galleons, pirate sloops, steampunk airships, and more. Each vessel has a crew, a complication, and a secret. No login required.",
+      "Generate ships for Fantasy, Pirate and Sci-Fi RPGs: galleons, sloops, starships and airships with crew, mission, complication and secret. No login.",
     introTitle: "RPG Ship Generator",
     eyebrow: "Ship Generator",
     introText:
@@ -1346,10 +1341,9 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     ],
   },
   "language-generator": {
-    pageTitle:
-      "RPG Fictional Language Generator | Worldbuilding Conlang Tool | Codex Cryptica",
+    pageTitle: "Conlang & Fictional Language Generator | Codex Cryptica",
     metaDescription:
-      "Generate custom fictional language profiles for your tabletop worldbuilding campaign — pronunciations, naming rules, example names, and a vocabulary glossary. No login required.",
+      "Free fictional language maker and conlang generator for worldbuilding. Draft pronunciation rules, naming patterns, sample names and a glossary. No login.",
     introTitle: "RPG Fictional Language Generator",
     eyebrow: "Language Generator",
     introText:
@@ -1498,10 +1492,9 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     ],
   },
   "adventure-generator": {
-    pageTitle:
-      "Adventure Idea Generator | Multi-Genre RPG Scenario Generator | Codex Cryptica",
+    pageTitle: "Adventure Generator | RPG Hooks & Scenarios | Codex Cryptica",
     metaDescription:
-      "Generate campaign-ready adventure concepts for any RPG genre — initial situations, primary objectives, key locations, threats, clues, complications, and possible outcomes.",
+      "Generate playable RPG adventure hooks with NPCs, factions, clues, complications and outcomes for any genre. Free, instant output with no login required.",
     introTitle: "Adventure Idea Generator",
     eyebrow: "Adventure Generator",
     introText:
@@ -1653,10 +1646,9 @@ export const slugMeta: Record<ValidSlug, SlugMetaEntry> = {
     ],
   },
   personality: {
-    pageTitle:
-      "Personality Generator | Free RPG Character Personality Tool | Codex Cryptica",
+    pageTitle: "RPG Character Personality Generator | Codex Cryptica",
     metaDescription:
-      "Draft a character's personality with drives, virtue and flaw, a contradiction, speech cues and behaviour under pressure. Prepare roleplay for your RPG.",
+      "Generate RPG character personalities (not a quiz) with drives, virtue and flaw, contradictions, speech cues and behaviour under pressure. No login.",
     introTitle: "Personality Generator",
     eyebrow: "Character Personality Generator",
     introText:
