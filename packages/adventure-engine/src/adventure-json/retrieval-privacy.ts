@@ -9,6 +9,7 @@ import type { PackageProgress } from "../types";
 
 export interface AdventureJsonRevelationScope {
   readonly revealedReadAloudSceneIds?: ReadonlySet<string>;
+  readonly revealedEndingIds?: ReadonlySet<string>;
 }
 
 const REACHED_SCENE_STATUSES = new Set(["active", "resolved", "altered"]);
@@ -26,7 +27,8 @@ export function authorisedPackageRevelationScope(
       revealedReadAloudSceneIds.add(record.id);
     }
   }
-  return { revealedReadAloudSceneIds };
+  const revealedEndingIds = new Set<string>(progress?.reachedEndingIds ?? []);
+  return { revealedReadAloudSceneIds, revealedEndingIds };
 }
 
 function adventureJsonRecords(pkg: AdventureJsonV1) {
@@ -154,6 +156,7 @@ function collectFieldVisibilityText(
   out: Set<string>,
   record: Record<string, unknown>,
   allowReadAloud: boolean,
+  skipFields?: ReadonlySet<string>,
 ): void {
   const fv = record.fieldVisibility;
   if (!fv || typeof fv !== "object") return;
@@ -162,6 +165,7 @@ function collectFieldVisibilityText(
   )) {
     if (visibility !== "gm-only") continue;
     if (field === "readAloud" && allowReadAloud) continue;
+    if (skipFields?.has(field)) continue;
     const extract = STRUCTURED_FIELD_EXTRACTORS.get(field);
     if (extract) extract(out, record[field]);
     else if (GM_FIELD_TEXT_KEYS.has(field))
@@ -273,8 +277,17 @@ export function adventureJsonGmOnlyText(
     }
     collectGmRecordText(out, record, allowReadAloud);
   }
+  const revealedEndingIds = scope?.revealedEndingIds;
   for (const ending of pkg.endings) {
-    collectFieldVisibilityText(out, ending as Record<string, unknown>, false);
+    const skipFields = revealedEndingIds?.has(ending.id)
+      ? new Set(["description"])
+      : undefined;
+    collectFieldVisibilityText(
+      out,
+      ending as Record<string, unknown>,
+      false,
+      skipFields,
+    );
   }
   return [...out];
 }

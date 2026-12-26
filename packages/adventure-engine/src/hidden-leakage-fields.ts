@@ -67,6 +67,7 @@ export function playerFacingStrings(
       actorEvents: _actorEvents,
       causalCommitments: _commitments,
       clockAdvance: _clockAdvance,
+      reachedEndingId: _reachedEndingId,
       provisionalFacts,
       custodyUpdates,
       timeAdvance,

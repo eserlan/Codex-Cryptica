@@ -8,8 +8,10 @@ import {
   type AdventureJsonExcerpt,
 } from "./adventure-json/retrieval";
 import type {
+  AdventureEndingPromptItem,
   DirectorFocusSource,
   DirectorRecoveryReason,
+  GatedRouteSoftLock,
   ResolvedSourceExcerpt,
 } from "./types";
 
@@ -42,6 +44,8 @@ export interface PromptAdventurePackage {
   gmOnly: AdventureJsonExcerpt[];
   /** The authored clock, so the GM can judge a time limit. GM-only. */
   clockSpec?: CompilableClockSpec;
+  endings?: AdventureEndingPromptItem[];
+  softLocks?: GatedRouteSoftLock[];
 }
 
 export interface PromptBudgetInput {
