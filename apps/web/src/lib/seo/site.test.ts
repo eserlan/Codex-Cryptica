@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildAbsoluteUrl, getRobotsDirective } from "./site";
+import {
+  buildAbsoluteUrl,
+  getGlobalRobotsOverride,
+  getRobotsDirective,
+} from "./site";
 
 describe("site SEO helpers", () => {
   beforeEach(() => {
@@ -22,5 +26,20 @@ describe("site SEO helpers", () => {
   it("uses the configured robots directive", () => {
     vi.stubEnv("VITE_ROBOTS_DIRECTIVE", "noindex, nofollow");
     expect(getRobotsDirective()).toBe("noindex, nofollow");
+  });
+
+  it("ignores unset, blank, or default index/follow global robots overrides", () => {
+    expect(getGlobalRobotsOverride(undefined)).toBeUndefined();
+    expect(getGlobalRobotsOverride("")).toBeUndefined();
+    expect(getGlobalRobotsOverride("   ")).toBeUndefined();
+    expect(getGlobalRobotsOverride("index, follow")).toBeUndefined();
+    expect(getGlobalRobotsOverride(" Index , Follow ")).toBeUndefined();
+    expect(getGlobalRobotsOverride("noindex, nofollow")).toBe(
+      "noindex, nofollow",
+    );
+    vi.stubEnv("VITE_ROBOTS_DIRECTIVE", "noindex, nofollow");
+    expect(getGlobalRobotsOverride()).toBe("noindex, nofollow");
+    vi.stubEnv("VITE_ROBOTS_DIRECTIVE", "index, follow");
+    expect(getGlobalRobotsOverride()).toBeUndefined();
   });
 });

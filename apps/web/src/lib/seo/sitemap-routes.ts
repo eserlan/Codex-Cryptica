@@ -94,8 +94,6 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
   },
   { path: "/silhouettes", changefreq: "monthly", priority: "0.8" },
   { path: "/portraits", changefreq: "monthly", priority: "0.8" },
-  { path: "/llms.txt", changefreq: "weekly", priority: "0.7" },
-  { path: "/llms-full.txt", changefreq: "weekly", priority: "0.7" },
   { path: "/terms", changefreq: "yearly", priority: "0.5" },
   { path: "/privacy", changefreq: "yearly", priority: "0.5" },
 ];
@@ -117,6 +115,36 @@ export const configPageRoutes = (config: {
   ),
   ...Object.keys(config.comparisons).map((slug) => contentRoute(`/vs/${slug}`)),
 ];
+
+/** Routes for the genre theme hub pages (/generators/<theme>). */
+export const hubThemeRoutes = (themes: Iterable<string>): SitemapRoute[] =>
+  Array.from(themes, (theme) => contentRoute(`/generators/${theme}`));
+
+/** Routes for the importer landing pages (/import/<slug>). */
+export const importPageRoutes = (imports: object): SitemapRoute[] =>
+  Object.keys(imports).map((slug) => contentRoute(`/import/${slug}`));
+
+/** Returns generator slugs whose canonicalPath does not point to /generators/<slug>. */
+export const nonSelfCanonicalGeneratorSlugs = (
+  meta: Readonly<Record<string, { canonicalPath: string }>>,
+): Set<string> => {
+  const excluded = new Set<string>();
+  for (const [slug, entry] of Object.entries(meta)) {
+    if (entry.canonicalPath !== `/generators/${slug}`) {
+      excluded.add(slug);
+    }
+  }
+  return excluded;
+};
+
+/** Routes for canonical generator pages, skipping any excluded non-self-canonical slugs. */
+export const generatorPageRoutes = (
+  slugs: readonly string[],
+  excludedSlugs: ReadonlySet<string> = new Set(),
+): SitemapRoute[] =>
+  slugs
+    .filter((slug) => !excludedSlugs.has(slug))
+    .map((slug) => contentRoute(`/generators/${slug}`));
 
 export const escapeXml = (value: string) =>
   value

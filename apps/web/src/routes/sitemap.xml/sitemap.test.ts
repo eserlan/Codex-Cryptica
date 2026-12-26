@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { HUB_THEME_SLUGS } from "#lib/content/hub-themes.js";
 import { GET } from "./+server";
 
 const { RA_SLUGS } = vi.hoisted(() => ({
@@ -77,7 +78,20 @@ describe("Sitemap.xml API Endpoint", () => {
     expect(xml).toContain("https://codexcryptica.com/features/test-feat");
     expect(xml).toContain("https://codexcryptica.com/import/test-import");
     expect(xml).toContain("https://codexcryptica.com/generators/npc");
+    expect(xml).toContain(
+      "https://codexcryptica.com/generators/adventure-generator",
+    );
     expect(xml).toContain("https://codexcryptica.com/generators/random");
+    for (const theme of HUB_THEME_SLUGS) {
+      expect(xml).toContain(
+        `<loc>https://codexcryptica.com/generators/${theme}</loc>`,
+      );
+    }
+    expect(xml).not.toContain(
+      "https://codexcryptica.com/generators/adventure-idea-generator",
+    );
+    expect(xml).not.toContain("https://codexcryptica.com/llms.txt");
+    expect(xml).not.toContain("https://codexcryptica.com/llms-full.txt");
     expect(xml).toContain("https://codexcryptica.com/blog/test-blog-post");
     // Responsible AI pillar page
     expect(xml).toContain(
