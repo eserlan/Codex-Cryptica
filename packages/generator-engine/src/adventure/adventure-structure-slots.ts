@@ -5,6 +5,7 @@
  * skeleton owns structure, the stages own prose.
  */
 
+import { shortcutOpensAt } from "./adventure-free-shortcut";
 import { finaleReasonLine } from "./adventure-finale-reason";
 import { longDelay } from "./adventure-skeleton-quality";
 import { asArray, asRecord } from "../llm-response-utils";
@@ -22,7 +23,11 @@ import {
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { turnSpends } from "./adventure-midpoint-clock";
 import { SKELETON_SHAPES } from "./adventure-shapes";
-import { type Skeleton, locationNodes } from "./adventure-skeleton";
+import {
+  type Skeleton,
+  type SkeletonLink,
+  locationNodes,
+} from "./adventure-skeleton";
 import {
   hasTravelTimes,
   climaxApproaches,
@@ -81,6 +86,23 @@ function distanceLine(s: Skeleton): string {
   return `\n- Linked places are at least ${travelCostLabel(Math.min(...costs), unit)} apart${lasts}; the links above give each time. Each place is a separate site that far from the next, never two rooms of one building or two corners of one village, and never under or inside another. If the story already puts two close together, describe what makes the way slow: checkpoints, crowds, a search or a hard climb.`;
 }
 
+/** What has to happen before a locked or closed link opens. */
+function opensWhen(s: Skeleton, names: SlotNames, l: SkeletonLink): string {
+  const opensAt = shortcutOpensAt(s, l);
+  return opensAt
+    ? `the party has been to "${nameOf(names, opensAt)}"`
+    : `clue ${l.gatedBy} is found`;
+}
+
+/** What Stage 2 is told of a link that is locked or closed. */
+function castLockNote(s: Skeleton, l: SkeletonLink): string {
+  const opensAt = shortcutOpensAt(s, l);
+  if (opensAt) {
+    return ` (the direct way, closed until the party has been to ${opensAt}; say what in the story closes it and what at ${opensAt} opens it)`;
+  }
+  return l.gatedBy ? ` (locked until clue ${l.gatedBy} is found)` : "";
+}
+
 /** Stage 2 message block: one slot per place, plus the fixed links between them. */
 export function castStructureBlock(s: Skeleton): string {
   const places = locationNodes(s)
@@ -89,9 +111,7 @@ export function castStructureBlock(s: Skeleton): string {
   const links = travelLinks(s)
     .map((l) => {
       const arrow = l.twoWay ? "↔" : "→";
-      const lock = l.gatedBy
-        ? ` (locked until clue ${l.gatedBy} is found)`
-        : "";
+      const lock = castLockNote(s, l);
       const long = isWayPastLock(s, l)
         ? " (another way in, slower and not locked; say what it is, such as a roof or a drain)"
         : l.long
@@ -178,7 +198,9 @@ const foreshadowsFor = (s: Skeleton, id: string) =>
 /** The place a conclusion unlocks, when one of its clues is the key to a link. */
 function opensFor(s: Skeleton, names: SlotNames, id: string): string | null {
   const keys = new Set(cluesFor(s, id).map((c) => c.id));
-  const link = s.links.find((l) => l.gatedBy && keys.has(l.gatedBy));
+  const link = s.links.find(
+    (l) => l.gatedBy && !l.closedShortcut && keys.has(l.gatedBy),
+  );
   return link ? nameOf(names, link.to) : null;
 }
 
@@ -311,7 +333,7 @@ function checkCastLocationProse(
       );
       if (contradicts) {
         problems.push(
-          `keyLocations[${i}] describes the locked route to "${otherName}" as open or passable; it is locked until clue ${l.gatedBy} is found`,
+          `keyLocations[${i}] describes the locked route to "${otherName}" as open or passable; it is locked until ${opensWhen(s, names, l)}`,
         );
       }
     }
@@ -430,6 +452,16 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   };
 }
 
+/** What the GM's Routes line says of a link that is not simply open. */
+function lockNote(s: Skeleton, names: SlotNames, l: SkeletonLink): string {
+  const opensAt = shortcutOpensAt(s, l);
+  if (opensAt) {
+    return ` (closed until the party has been to ${nameOf(names, opensAt)})`;
+  }
+  if (l.gatedBy) return " (locked)";
+  return isWayPastLock(s, l) ? " (another way in, not locked)" : "";
+}
+
 /**
  * Every link's travel time and the fastest way to the climax, from the
  * skeleton's costs (#6149). The prose is told not to state travel times, so
@@ -444,21 +476,19 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
   const timed = hasTravelTimes(s);
   const legs = travelLinks(s).map((l) => {
     const arrow = l.twoWay ? "↔" : "→";
-    const lock = l.gatedBy
-      ? " (locked)"
-      : isWayPastLock(s, l)
-        ? " (another way in, not locked)"
-        : "";
+    const lock = lockNote(s, names, l);
     return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}${timed ? `, ${travelCostLabel(l.cost!, s.clock.unit)}` : ""}${lock}`;
   });
   const fastest = shortestRouteCost(asWalked(s));
   const entry = entryNode(s);
   const from = entry ? ` from ${nameOf(names, entry.id)}` : "";
-  const openNote = s.links.some((l) => Boolean(l.gatedBy))
+  const openNote = s.links.some((l) => l.gatedBy && !l.closedShortcut)
     ? " (assuming locked links are open)"
     : "";
   if (!timed) {
-    const via = climaxApproaches(asWalked(s)).fastest;
+    const via = climaxApproaches(
+      asWalked({ ...s, links: s.links.filter((l) => !l.closedShortcut) }),
+    ).fastest;
     const quickest = via
       ? ` Quickest way into ${nameOf(names, s.climax.at)}${openNote}: from ${nameOf(names, via)}.`
       : "";

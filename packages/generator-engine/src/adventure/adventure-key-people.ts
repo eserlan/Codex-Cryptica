@@ -15,7 +15,7 @@ import { entryNode } from "./adventure-skeleton-graph";
 type Json = Record<string, unknown>;
 
 /** Whether the prose names a person, by their given name or surname. */
-function namesPerson(prose: string, name: string): boolean {
+export function namesPerson(prose: string, name: string): boolean {
   const person = parsePersonName(name);
   if (!person) return prose.includes(name);
   const words = new Set(
@@ -24,6 +24,25 @@ function namesPerson(prose: string, name: string): boolean {
       .map((w) => normalizeToken(w.replace(/['’]s?(?=\P{L}*$)/u, ""))),
   );
   return [person.given, person.surname].some((n) => n && words.has(n));
+}
+
+const ANYBODY =
+  "(?:someone|somebody|(?:a|an|any|one|some)\\s+(?:of\\s+the\\s+)?(?:[a-z-]+\\s+){0,2}?(?:villagers?|townsperson|townsfolk|citizens?|residents?|locals?|neighbou?rs?|donors?|volunteers?|witness(?:es)?|elders?|survivors?|mourners?|descendants?|relatives?|person))";
+const GIVES =
+  "(?:apolog|confess|forgiv|volunteer|consent|admit|testif|sacrific|swear|vow|agree|speak|offer|renounc|give\\s+up)";
+/** "a villager publicly offers a true apology", "persuade someone to speak". */
+const UNNAMED_DECIDER = new RegExp(
+  `\\b(?:${ANYBODY}\\b[^.;,]{0,40}?\\b${GIVES}|(?:persuade|convince)\\s+${ANYBODY}\\b)`,
+  "i",
+);
+
+/** Soft problem: the objective hangs on somebody the situation never names (#6411). */
+export function unnamedDeciderProblems(situation: Json): string[] {
+  const found = UNNAMED_DECIDER.exec(text(situation.primaryObjective));
+  if (!found || keyPeopleOf(situation).length > 0) return [];
+  return [
+    `"primaryObjective" hangs on nobody in particular ("${found[0]}"); name the one person who must do it there and in "keyPeople" ("part": "persuade", "meet": "start"), and say in "hiddenTruth" what they did, to whom, and why they hold back. Use the villain only if that is who must do it`,
+  ];
 }
 
 /**

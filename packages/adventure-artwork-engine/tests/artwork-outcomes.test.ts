@@ -224,4 +224,86 @@ describe("artwork outcome classification", () => {
       }).outcome,
     ).toBe("catalogue-gap");
   });
+
+  it("downgrades role-only NPC matches on non-human portraits and guards synthetic complete evidence", () => {
+    const baseNpc = seedArtwork.find((a) => a.type === "npc")!;
+    const orcNobleAsset = {
+      ...structuredClone(baseNpc),
+      id: "npc-fantasy-noble-official-orc-01",
+      genres: ["fantasy" as const],
+      primaryCues: ["noble", "official", "orc"],
+      demographicCues: ["female", "adult"],
+      featureCues: [],
+      settingCues: [],
+      moodCues: [],
+      timeCues: [],
+    };
+
+    const match = matchArtworkWithEvidence([orcNobleAsset], {
+      type: "npc",
+      genre: "fantasy",
+      primaryCues: ["noble"],
+      demographicCues: ["female", "adult"],
+    });
+    expect(match).not.toBeNull();
+    expect(match!.evidence.coverage).toBe("partial");
+    expect(match!.evidence.additionalPrimary).toContain("orc");
+
+    const assessed = classifyArtworkOutcome({
+      ...base,
+      type: "npc",
+      genre: "fantasy",
+      primaryCues: ["noble"],
+      candidateEvidence: match!.evidence,
+      selection: {
+        source: "catalogue",
+        assetType: "npc",
+        evidence: match!.evidence,
+      },
+    });
+    expect(assessed).toMatchObject({
+      outcome: "partial",
+      reason: "optional-missing",
+      gap: "none",
+    });
+
+    // Defensive guard: synthetic evidence claiming coverage: "complete" with unrequested non-human ancestry
+    const syntheticCompleteEvidence = {
+      ...match!.evidence,
+      coverage: "complete" as const,
+      additionalPrimary: ["orc"],
+    };
+    expect(
+      classifyArtworkOutcome({
+        ...base,
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: ["noble"],
+        candidateEvidence: syntheticCompleteEvidence,
+        selection: {
+          source: "catalogue",
+          assetType: "npc",
+          evidence: syntheticCompleteEvidence,
+        },
+      }),
+    ).toMatchObject({
+      outcome: "partial",
+      reason: "optional-missing",
+    });
+
+    // Non-NPC types are not downgraded by the NPC ancestry guard on synthetic complete evidence
+    expect(
+      classifyArtworkOutcome({
+        ...base,
+        type: "location",
+        genre: "fantasy",
+        primaryCues: ["noble"],
+        selection: {
+          source: "catalogue",
+          assetType: "location",
+          evidence: syntheticCompleteEvidence,
+        },
+      }).outcome,
+    ).toBe("exact");
+  });
 });

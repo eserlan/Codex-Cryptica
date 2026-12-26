@@ -31,6 +31,7 @@ import {
   ENDINGS_RULE,
   EVERY_OPTION_WORKS_RULE,
   EVERY_SIDE_SPEAKS_RULE,
+  NAMED_DECIDER_RULE,
   COMES_TO_FINALE_RULE,
   GOAL_LEARNED_RULE,
   KEY_STEP_RULE,
@@ -148,7 +149,7 @@ Establish only:
 - "delivery": only when the objective has the party take, steal, find or free something or someone and THEN bring it to another place: "what" is its name, exactly as in "assets" when it is listed there, and "to" is the proper name of the place it must reach. Name both in the objective. The final scene happens at "to": the villain comes there to stop them, or is already waiting, and the taking happens earlier. "midpointTurn" happens before the party reaches "to", never there. Never use the place where the party starts, the place it is taken from or a person as "to". Leave both empty when the party already has it or is handed it at the start, when it is in pieces at several places, or when taking it is itself the end of the objective;
 - "hiddenTruth": the GM-only truth beneath the surface crisis that reframes what is really happening (and who, if anyone, is behind it). ${VILLAIN_OPPOSITION_RULE}. ${WHY_NOW_RULE}. ${MYSTERY_ANSWERED_RULE}. ${CHOICE_MEANING_RULE}. ${TURNCOAT_PRICE_RULE};
 - "midpointTurn": what flips or escalates irreversibly once the party commits past the opening act. Trigger it with something the party finds or does, not simply by arriving somewhere, and never with a person, proof or object they only reach in the final scene. ${OBSERVABLE_TURN_RULE}. ${MIDPOINT_NOT_YET_RULE}. ${MIDPOINT_REASON_RULE}. ${MIDPOINT_NOT_GOAL_RULE}. ${TAKEN_FIRST_RULE}. ${TURN_KEEPS_CLOCK_RULE}. ${COMES_TO_FINALE_RULE}. If the turn needs something made or done, do not say in "primaryObjective" where or when: the places are fixed later. Do not promise a hidden route or shortcut between places here because the routes are fixed after Stage 1. The turn happens after the party has left the opening place and before they reach the final one, so it never depends on someone or something that stays at either. The places are fixed later too, so do not set the turn on a road, bridge, causeway or other site of its own: say what the party does and what changes;
-- "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. ${EVERY_SIDE_SPEAKS_RULE}: when two groups must agree, these are the two people. Leave out the villain, groups and the party; [] if the objective hangs on nobody. "meet" says where the party first meets them: "start" only when the opening scene happens at their own home or workplace, or they are the one who brings the party in (the surgeon whose clinic the party is in); "climax" for anyone who is somewhere else, keeps the place of the final scene or must be reached (a queen in her court, a warden at the boundary). When two people must agree with each other, at least one is met at the "start", so open the adventure where they are;
+- "keyPeople": the one or two people the objective cannot succeed without, each with a proper name: someone the party must protect, bring, free or find ("protect"), or someone whose decision it hangs on ("persuade"). If the objective mentions such a person only by title ("the keep's commander"), name them here. ${EVERY_SIDE_SPEAKS_RULE}: when two groups must agree, these are the two people. ${NAMED_DECIDER_RULE}. Leave out the villain, groups and the party; [] if the objective hangs on nobody. "meet" says where the party first meets them: "start" only when the opening scene happens at their own home or workplace, or they are the one who brings the party in (the surgeon whose clinic the party is in); "climax" for anyone who is somewhere else, keeps the place of the final scene or must be reached (a queen in her court, a warden at the boundary). When two people must agree with each other, at least one is met at the "start", so open the adventure where they are;
 ${assetGuidance}`,
     `{
   "title": "Evocative, specific title for this adventure.",
@@ -257,6 +258,8 @@ export function consequencesMessage(
   profile: AdventureScaleProfile,
   prepMode: AdventurePrepMode = "full",
   structureBlock = "",
+  /** The reply also retells the midpoint turn as its act plays it (#6414). */
+  retellsTurn = false,
 ): string {
   const horizonNote =
     prepMode === "horizon" && profile.id !== "one-shot"
@@ -297,7 +300,7 @@ ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
   "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],
   "discoveries": [{ "title": "", "conclusion": "the conclusion id from the locked structure", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "foreshadowsMidpoint": false, "involves": [""] }],
   "escalationBeats": [{ "phase": "Act / Beat label", "trigger": "What triggers this shift", "consequence": "How the situation escalates", "involves": [""] }],
-  "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],
+${retellsTurn ? '  "midpointTurn": "The established turn as its act plays it, naming that place",\n' : ""}  "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],
   "complications": [{ "title": "", "text": "1-2 sentences", "involves": [""] }],
   "rewards": [{ "title": "", "text": "1 sentence, proportionate to the stakes", "involves": [""] }],
   "outcomes": [{ "title": "", "text": "2-3 sentences: a different world end-state", "involves": [""] }],

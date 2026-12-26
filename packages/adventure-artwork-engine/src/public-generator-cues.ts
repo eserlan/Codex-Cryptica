@@ -281,11 +281,12 @@ export function sanitizePublicGeneratorCues(
   const { safeTokens: safeConceptTokens, unsafeValues: unsafeCustomConcepts } =
     partitionCustomConcepts(input.customConceptText);
   const lowercaseProse = new Set(generatedText.flatMap(lowercaseWordTokens));
-  // A creature's title is often plain words ("Frost at the Door"). Those the
-  // write-up also uses in lowercase are not names; staff names stay blocked.
+  // A title often pairs a proper name with plain descriptors ("Lady Dulce the
+  // Confectioner (Archfey)", "Frost at the Door"). Words the write-up also
+  // uses in lowercase are not names; staff/explicit names stay blocked.
   const titleBlocklist = buildNameBlocklist(
     [input.title],
-    isMonster ? new Set([...genericTokens, ...lowercaseProse]) : genericTokens,
+    new Set([...genericTokens, ...lowercaseProse]),
   );
   const namedBlocklist = buildNameBlocklist(
     input.blockedNames ?? [],

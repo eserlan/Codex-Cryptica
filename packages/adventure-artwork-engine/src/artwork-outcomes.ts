@@ -1,5 +1,6 @@
 import type { ArtworkAsset } from "./catalogue";
 import type { ArtworkGenre, ArtworkMatchEvidence } from "./matching";
+import { hasUnrequestedNpcAncestry } from "./matching";
 import type { ArtworkSelectionReason } from "./subject-resolution";
 import { isCreatureAnchor } from "./creature-cues";
 import { isNpcAncestryCue, isNpcGenericRoleCue } from "./cues";
@@ -196,7 +197,10 @@ function nonAutomaticVerdict(input: ArtworkOutcomeInput): Verdict | null {
   return null;
 }
 
-function assessSelected(evidence: ArtworkMatchEvidence | null): Verdict {
+function assessSelected(
+  evidence: ArtworkMatchEvidence | null,
+  type: ArtworkSubjectType,
+): Verdict {
   const quality = qualityOfEvidence(evidence);
   if (quality === "none" || quality === "fallback") {
     return {
@@ -206,6 +210,14 @@ function assessSelected(evidence: ArtworkMatchEvidence | null): Verdict {
           ? "neutral-genre"
           : "required-missing",
     };
+  }
+  if (
+    quality === "exact" &&
+    type === "npc" &&
+    evidence &&
+    hasUnrequestedNpcAncestry(evidence)
+  ) {
+    return { outcome: "partial", reason: "optional-missing" };
   }
   return {
     outcome: quality,
@@ -248,7 +260,10 @@ function assessAutomatic(input: ArtworkOutcomeInput): Verdict {
   if (unresolved) return unresolved;
   if (selection.source === "none")
     return { outcome: "catalogue-gap", reason: "no-match" };
-  return assessSelected("evidence" in selection ? selection.evidence : null);
+  return assessSelected(
+    "evidence" in selection ? selection.evidence : null,
+    input.type,
+  );
 }
 
 export const ARTWORK_GAPS = [

@@ -8,7 +8,8 @@
 
 import { type Rng } from "../random-utils";
 import type { AdventureScaleProfile } from "./adventure-scale";
-import { type Skeleton } from "./adventure-skeleton";
+import { closeFreeShortcut } from "./adventure-free-shortcut";
+import { type Skeleton, validateSkeleton } from "./adventure-skeleton";
 import { runFillStage } from "./adventure-structure-fill";
 import { type AdventurePlan, validateAdventurePlan } from "./adventure-plan";
 
@@ -87,7 +88,11 @@ export async function runStructureStage(
     signal: input.signal,
     onCall: input.onCall,
   });
-  const { skeleton, plan } = filled;
+  const skeleton = closeFreeShortcut(
+    filled.skeleton,
+    (s) => validateSkeleton(s, input.profile).length === 0,
+  );
+  const plan = { ...filled.plan, skeleton };
   // Placing the story's people keeps a plan sound; if it ever did not, the
   // cast falls back to writing its own people.
   const sound = validateAdventurePlan(plan, input.profile.id).length === 0;

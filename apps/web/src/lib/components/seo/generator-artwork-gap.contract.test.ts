@@ -5,6 +5,8 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  classifyArtworkOutcome,
+  matchArtworkWithEvidence,
   parseCatalogue,
   selectIllustration,
 } from "@codex/adventure-artwork-engine";
@@ -2220,6 +2222,228 @@ describe("KISS artwork gap -> Studio -> public catalogue contract (#5977)", () =
         "inspired",
       ]) {
         expect(allCues).not.toContain(leaked);
+      }
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("Lady Dulce & role-only NPC ancestry contract: preserves lowercase prose title cues, grades unrequested non-human portraits as partial through Worker -> D1 -> gapToStudioSeed, and scrubs PII", async () => {
+    const { sqlite, fetchThroughWorker } = createWorkerHarness();
+    try {
+      const baseNpc = seedArtwork.find((a) => a.type === "npc")!;
+      const orcNobleAsset = {
+        ...structuredClone(baseNpc),
+        id: "npc-fantasy-noble-official-orc-01",
+        genres: ["fantasy" as const],
+        primaryCues: ["noble", "official", "orc"],
+        demographicCues: ["female", "adult"],
+        featureCues: [],
+        settingCues: [],
+        moodCues: [],
+        timeCues: [],
+      };
+
+      const dndForms = {
+        dndNpc: {
+          role: "Random",
+          race: "Random",
+          background:
+            "Inspired by Bram Kramp, Casse, and Vex at alice@example.com or @dulce_handle",
+        },
+      } as never;
+
+      // Case A: Lady Dulce (Archfey + noble)
+      const ladyDulceOutput = {
+        title: "Lady Dulce the Confectioner (Archfey)",
+        summary: "An archfey noble of the twilight confection court.",
+        content:
+          "## Overview\nLady Dulce the Confectioner is an archfey noble who bargains in candied oaths.",
+        lore: "She remembers every promise made to Vex and Bram Kramp.",
+        labels: ["archfey", "noble", "female", "adult"],
+        visualCueGroups: {
+          primary: [
+            "archfey",
+            "noble",
+            "dulce",
+            "lady-dulce",
+            "lady-dulce-the-confectioner-archfey",
+          ],
+          demographics: ["female", "adult"],
+          features: [],
+          setting: [],
+          mood: [],
+          time: [],
+        },
+      } as unknown as GeneratorOutput;
+
+      const batchA = captureGenerator("dnd-npc", dndForms, "Fantasy")!(
+        ladyDulceOutput,
+      )!;
+      expect(batchA.subjects[0]?.cues).toEqual(["archfey", "noble"]);
+      expect(batchA.subjects[0]?.demographicCues).toEqual(["female", "adult"]);
+
+      const postedPayloads: unknown[] = [];
+      const reporter = new GeneratorArtworkReporter({
+        enabled: async () => true,
+        catalogue: async () => [orcNobleAsset],
+        url: () => "https://proxy.test",
+        wait: async () => {},
+        post: async (url, init) => {
+          postedPayloads.push(JSON.parse(String(init.body)));
+          const res = await fetchThroughWorker(url, init);
+          expect(res.status).toBe(200);
+          return res;
+        },
+      });
+      await reporter.report({}, batchA, new AbortController().signal);
+
+      expect(postedPayloads).toHaveLength(1);
+      const validatedA = ArtworkGapReportSchema.parse(postedPayloads[0]);
+      expect(validatedA).toMatchObject({
+        genre: "fantasy",
+        type: "npc",
+        requestedCues: ["archfey", "noble"],
+        demographicCues: ["female", "adult"],
+        matchedAssetId: "npc-fantasy-noble-official-orc-01",
+        outcome: "partial",
+      });
+
+      const matchA = matchArtworkWithEvidence([orcNobleAsset], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: batchA.subjects[0]!.cues,
+        demographicCues: batchA.subjects[0]!.demographicCues,
+      })!;
+      expect(
+        classifyArtworkOutcome({
+          type: "npc",
+          genre: "fantasy",
+          primaryCues: batchA.subjects[0]!.cues,
+          unmapped: false,
+          candidateEvidence: matchA.evidence,
+          selection: {
+            source: "catalogue",
+            assetType: "npc",
+            evidence: matchA.evidence,
+          },
+        }).outcome,
+      ).not.toBe("exact");
+
+      // Case B: Role-only ["noble"] against orc portrait (no archfey cue)
+      const roleOnlyOutput = {
+        title: "Lady Dulce the Confectioner",
+        summary: "A courtly noble.",
+        content: "## Overview\nLady Dulce the Confectioner is a noble patron.",
+        lore: "Known by Casse and Bram Kramp.",
+        labels: ["noble", "female", "adult"],
+        visualCueGroups: {
+          primary: ["noble", "dulce", "lady-dulce"],
+          demographics: ["female", "adult"],
+          features: [],
+          setting: [],
+          mood: [],
+          time: [],
+        },
+      } as unknown as GeneratorOutput;
+
+      const batchB = captureGenerator("dnd-npc", dndForms, "Fantasy")!(
+        roleOnlyOutput,
+      )!;
+      expect(batchB.subjects[0]?.cues).toEqual(["noble"]);
+      expect(batchB.subjects[0]?.demographicCues).toEqual(["female", "adult"]);
+
+      const matchB = matchArtworkWithEvidence([orcNobleAsset], {
+        type: "npc",
+        genre: "fantasy",
+        primaryCues: batchB.subjects[0]!.cues,
+        demographicCues: batchB.subjects[0]!.demographicCues,
+      })!;
+      expect(
+        classifyArtworkOutcome({
+          type: "npc",
+          genre: "fantasy",
+          primaryCues: batchB.subjects[0]!.cues,
+          unmapped: false,
+          candidateEvidence: matchB.evidence,
+          selection: {
+            source: "catalogue",
+            assetType: "npc",
+            evidence: matchB.evidence,
+          },
+        }).outcome,
+      ).toBe("partial");
+
+      await reporter.report({}, batchB, new AbortController().signal);
+      expect(postedPayloads).toHaveLength(2);
+      const validatedB = ArtworkGapReportSchema.parse(postedPayloads[1]);
+      expect(validatedB).toMatchObject({
+        genre: "fantasy",
+        type: "npc",
+        requestedCues: ["noble"],
+        demographicCues: ["female", "adult"],
+        matchedAssetId: "npc-fantasy-noble-official-orc-01",
+        outcome: "partial",
+      });
+
+      const gapsRes = await fetchThroughWorker(
+        "https://proxy.test/api/admin/artwork/gaps?status=open&type=npc",
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(gapsRes.status).toBe(200);
+      const gapsJson = (await gapsRes.json()) as {
+        items: Array<Parameters<typeof gapToStudioSeed>[0]>;
+      };
+      expect(gapsJson.items).toHaveLength(2);
+
+      const archfeyGap = gapsJson.items.find((item) =>
+        item.requestedCues.includes("archfey"),
+      )!;
+      const roleOnlyGap = gapsJson.items.find(
+        (item) =>
+          item.requestedCues.length === 1 && item.requestedCues[0] === "noble",
+      )!;
+      expect(archfeyGap).toMatchObject({
+        requestedCues: ["archfey", "noble"],
+        demographicCues: ["adult", "female"],
+        matchedAssetId: "npc-fantasy-noble-official-orc-01",
+        outcome: "partial",
+      });
+      expect(roleOnlyGap).toMatchObject({
+        requestedCues: ["noble"],
+        demographicCues: ["adult", "female"],
+        matchedAssetId: "npc-fantasy-noble-official-orc-01",
+        outcome: "partial",
+      });
+
+      const archfeySeed = gapToStudioSeed(archfeyGap);
+      const roleOnlySeed = gapToStudioSeed(roleOnlyGap);
+
+      // Case C: PII / proper-name non-regression across surviving cues, payloads, D1 rows, and studio seeds
+      const serialized = JSON.stringify({
+        cuesA: batchA.subjects[0]?.cues,
+        displayCuesA: batchA.subjects[0]?.display?.subject.cues,
+        cuesB: batchB.subjects[0]?.cues,
+        displayCuesB: batchB.subjects[0]?.display?.subject.cues,
+        postedPayloads,
+        gaps: gapsJson.items,
+        archfeySeed,
+        roleOnlySeed,
+      }).toLowerCase();
+      for (const forbidden of [
+        "dulce",
+        "lady-dulce",
+        "bram",
+        "kramp",
+        "casse",
+        "vex",
+        "alice@example.com",
+        "alice",
+        "@dulce_handle",
+        "dulce_handle",
+        "lady-dulce-the-confectioner",
+      ]) {
+        expect(serialized).not.toContain(forbidden);
       }
     } finally {
       sqlite.close();

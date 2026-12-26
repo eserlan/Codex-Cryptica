@@ -239,7 +239,14 @@ export function matchingShapes(
 /** A `shape-mismatch` problem when the links do not fit the declared shape. */
 export function shapeMismatchProblems(s: Skeleton): SkeletonProblem[] {
   const places = locationNodes(s).length;
-  return matchesShape(s.shape, shapeFingerprint(s), places)
+  // A shortcut closed later is judged as the shape drew it: open.
+  const drawn = {
+    ...s,
+    links: s.links.map((l) =>
+      l.closedShortcut ? { ...l, gatedBy: undefined } : l,
+    ),
+  };
+  return matchesShape(s.shape, shapeFingerprint(drawn), places)
     ? []
     : [
         {
