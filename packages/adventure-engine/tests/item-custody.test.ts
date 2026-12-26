@@ -4,8 +4,9 @@ import {
   applyRollRequest,
   buildAdventureOocPrompt,
   buildAdventurePrompt,
-  detectItemCustodyContradiction,
+  detectHiddenLeakage,
   extractEstablishedItemCustody,
+  normalizeItemKey,
   parseAdventureSession,
   type AdventureSession,
   type AdventureTurnProposal,
@@ -43,6 +44,11 @@ function custodySession(): AdventureSession {
   const s = baseSession();
   return parseAdventureSession({
     ...s,
+    playerCharacter: {
+      kind: "provisional",
+      name: "Kael",
+      description: "Scout",
+    },
     people: [
       {
         id: "person-mara",
@@ -84,202 +90,93 @@ function custodySession(): AdventureSession {
   });
 }
 
-describe("item custody preservation (#5438)", () => {
-  it("extracts established custody and rejects contradicting narration on route-planning turn", () => {
-    const s = custodySession();
-    const custody = extractEstablishedItemCustody(s);
-    expect(custody).toHaveLength(2);
-    expect(
-      custody.find((c) => c.itemKey === "original signed compact")?.custodian,
-    ).toBe("Envoy Mara");
-    expect(
-      custody.find((c) => c.itemKey === "brass testimony seal")?.custodian,
-    ).toBe("Kael");
+describe("structured item custody (#6449)", () => {
+  it("applies acquisition, transfer, and clear tombstones over legacy knownFacts", () => {
+    let s = custodySession();
 
-    const contradicting = makeProposal(
-      "Envoy Mara taps her satchel while you trace the map. Both the original signed compact and the brass testimony seal remain with her for the journey.",
-    );
-    const contradiction = detectItemCustodyContradiction(
+    const acquired = applyCompletedTurn(
       s,
-      contradicting,
-      "Let's plan our route north.",
-    );
-    expect(contradiction).not.toBeNull();
-    expect(contradiction?.item).toBe("brass testimony seal");
-    expect(contradiction?.expectedCustodian).toBe("Kael");
-    expect(contradiction?.claimedCustodian).toBe("Envoy Mara");
-
-    const rejected = applyCompletedTurn(s, contradicting, {
-      turnId: "turn-1",
-      inputId: "input-1",
-      now,
-      playerAction: "Let's plan our route north.",
-    });
-    expect(rejected.ok).toBe(false);
-    if (!rejected.ok) {
-      expect(rejected.errors[0]?.code).toBe("conflicting-patch");
-      expect(rejected.errors[0]?.message).toContain("brass testimony seal");
-    }
-  });
-
-  it("keeps GM-only commitment custody out of player-visible and OOC projections", () => {
-    const s = parseAdventureSession({
-      ...custodySession(),
-      visibleState: {
-        ...custodySession().visibleState,
-        knownFacts: [],
-      },
-      causalCommitments: [
-        {
-          id: "cc-hidden-custody",
-          kind: "action",
-          commitmentClass: "supporting-explanation",
-          subject: "brass testimony seal",
-          summary: "Envoy Mara holds the brass testimony seal.",
-          status: "committed",
-          sourceTurnId: "turn-0",
-          sourceRevision: 0,
-        },
-      ],
-      provisionalFacts: [
-        {
-          id: "gm-item",
-          kind: "item",
-          name: "iron key",
-          summary: "Envoy Mara holds the iron key.",
-          visibility: "gm-only",
-        },
-      ],
-    });
-    const prompt = JSON.parse(
-      buildAdventurePrompt({
-        session: s,
-        phase: "action",
-        playerAction: "Look around.",
-        anchors: [],
-        relevant: [],
-      }).state,
-    ) as Record<string, unknown>;
-    const playerState = prompt.playerVisibleState as Record<string, unknown>;
-    expect(playerState.establishedCustody).toBeUndefined();
-    expect(prompt["GM-ONLY custody continuity"]).toEqual([
-      { item: "brass testimony seal", custodian: "Envoy Mara" },
-    ]);
-
-    const ooc = JSON.stringify(
-      buildAdventureOocPrompt({
-        session: s,
-        question: "Who holds the seal?",
-        anchors: [],
-        relevant: [],
+      makeProposal("You pocket the silver whistle and pass the seal to Mara.", {
+        custodyUpdates: [
+          {
+            item: "silver whistle",
+            action: "set",
+            custodian: "me",
+            visibility: "player-visible",
+          },
+          {
+            item: "brass testimony seal",
+            action: "set",
+            custodian: "Mara",
+            visibility: "player-visible",
+          },
+          {
+            item: "original signed compact",
+            action: "clear",
+            custodian: "ignored-stray",
+            visibility: "player-visible",
+          },
+        ],
       }),
+      {
+        turnId: "turn-1",
+        inputId: "input-1",
+        now,
+        playerAction: "Take the whistle and hand Mara the seal.",
+      },
     );
-    expect(ooc).not.toContain("brass testimony seal");
-    expect(ooc).not.toContain("iron key");
+    expect(acquired.ok).toBe(true);
+    if (!acquired.ok) return;
+    s = acquired.value;
+
+    const custody = extractEstablishedItemCustody(s, {
+      visibility: "player-visible",
+    });
+    expect(custody.find((c) => c.itemKey === "silver whistle")).toMatchObject({
+      custodian: "Kael",
+      custodianKey: "hero:kael",
+      source: "structured",
+    });
+    expect(
+      custody.find((c) => c.itemKey === "brass testimony seal"),
+    ).toMatchObject({
+      custodian: "Envoy Mara",
+      custodianKey: "person:person-mara",
+      source: "structured",
+    });
+    // Tombstone suppresses legacy knownFacts entry even though fact-compact remains in knownFacts.
+    expect(
+      custody.find((c) => c.itemKey === "original signed compact"),
+    ).toBeUndefined();
+    expect(
+      s.itemCustody?.find((r) => r.itemKey === "original signed compact"),
+    ).toEqual({
+      item: "original signed compact",
+      itemKey: "original signed compact",
+      status: "cleared",
+      visibility: "player-visible",
+      updatedOnTurnId: "turn-1",
+    });
   });
 
-  it("rejects structured item and commitment custody changes without a matching transfer", () => {
+  it("never hard-rejects complete or roll-required turns on prose mentions", () => {
     const s = custodySession();
-    const itemUpdate = makeProposal("You continue planning the route.", {
-      provisionalFacts: [
-        {
-          kind: "item",
-          name: "brass testimony seal",
-          summary: "Envoy Mara holds the brass testimony seal.",
-          visibility: "player-visible",
-        },
-      ],
-    });
-    const commitmentUpdate = makeProposal("You continue planning the route.", {
-      causalCommitments: [
-        {
-          kind: "action",
-          commitmentClass: "supporting-explanation",
-          subject: "brass testimony seal",
-          summary: "Envoy Mara holds the brass testimony seal.",
-        },
-      ],
-    });
-
-    for (const proposal of [itemUpdate, commitmentUpdate]) {
-      const result = applyCompletedTurn(s, proposal, {
-        turnId: "turn-structured",
-        inputId: `input-${proposal.provisionalFacts.length}`,
+    const complete = applyCompletedTurn(
+      s,
+      makeProposal(
+        "Envoy Mara taps her satchel while you trace the map. Both the original signed compact and the brass testimony seal remain with her for the journey.",
+      ),
+      {
+        turnId: "turn-1",
+        inputId: "input-1",
         now,
         playerAction: "Let's plan our route north.",
-      });
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors[0]?.code).toBe("conflicting-patch");
-    }
-  });
-
-  it("checks item names when custody is stated separately in the summary", () => {
-    const proposal = makeProposal("You continue planning the route.", {
-      provisionalFacts: [
-        {
-          kind: "item",
-          name: "brass testimony seal",
-          summary: "Held by Envoy Mara",
-          visibility: "player-visible",
-        },
-      ],
-    });
-
-    const contradiction = detectItemCustodyContradiction(
-      custodySession(),
-      proposal,
-      "Let's plan our route north.",
-    );
-    expect(contradiction?.item).toBe("brass testimony seal");
-    expect(contradiction?.claimedCustodian).toBe("Envoy Mara");
-
-    const result = applyCompletedTurn(custodySession(), proposal, {
-      turnId: "turn-split-custody",
-      inputId: "input-split-custody",
-      now,
-      playerAction: "Let's plan our route north.",
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors[0]?.code).toBe("conflicting-patch");
-  });
-
-  it("does not let a transfer of another item authorize a custody contradiction", () => {
-    const result = applyCompletedTurn(
-      custodySession(),
-      makeProposal(
-        "You hand Mara the map. She now keeps the brass testimony seal.",
-      ),
-      {
-        turnId: "turn-unrelated-transfer",
-        inputId: "input-unrelated-transfer",
-        now,
-        playerAction: "I hand Mara the map.",
       },
     );
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors[0]?.code).toBe("conflicting-patch");
-  });
+    expect(complete.ok).toBe(true);
 
-  it("does not associate a transfer with a different item across a clause", () => {
-    const result = applyCompletedTurn(
-      custodySession(),
-      makeProposal(
-        "You give Mara the map while the brass testimony seal stays with her.",
-      ),
-      {
-        turnId: "turn-unrelated-clause",
-        inputId: "input-unrelated-clause",
-        now,
-        playerAction: "I give Mara the map.",
-      },
-    );
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors[0]?.code).toBe("conflicting-patch");
-  });
-
-  it("rejects roll-required copy that contradicts established custody", () => {
-    const result = applyRollRequest(
-      custodySession(),
+    const roll = applyRollRequest(
+      s,
       {
         kind: "roll-required",
         setupNarration: "The brass testimony seal remains with Envoy Mara.",
@@ -294,224 +191,343 @@ describe("item custody preservation (#5438)", () => {
         playerAction: "Try to distract Mara.",
       },
     );
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors[0]?.code).toBe("conflicting-patch");
+    expect(roll.ok).toBe(true);
   });
 
-  it("preserves established custody across conversation, rest, scene movement, OOC, and reload", () => {
-    let s = custodySession();
-
-    // 1. Conversation turn
-    const conv = applyCompletedTurn(
-      s,
-      makeProposal(
-        "Envoy Mara adjusts her cloak. 'We leave at dawn,' she says, patting the satchel where she keeps the original signed compact.",
-      ),
-      {
-        turnId: "turn-1",
-        inputId: "input-1",
-        now,
-        playerAction: "Ask Mara when we depart.",
-      },
-    );
-    expect(conv.ok).toBe(true);
-    if (!conv.ok) return;
-    s = conv.value;
-
-    // 2. Rest / time advance turn
-    const rest = applyCompletedTurn(
-      s,
-      makeProposal(
-        "You rest until first light. Your pack and the brass testimony seal stay beside you.",
-        {
-          timeAdvance: {
-            minutes: 480,
-            cause: "Overnight rest",
-            developments: [],
-          },
-        },
-      ),
-      {
-        turnId: "turn-2",
-        inputId: "input-2",
-        now,
-        playerAction: "Rest until dawn.",
-      },
-    );
-    expect(rest.ok).toBe(true);
-    if (!rest.ok) return;
-    s = rest.value;
-
-    // 3. Scene movement to North Road (place-council facts move to `elsewhere`)
-    const moved = applyCompletedTurn(
-      s,
-      makeProposal("You and Mara set out onto the North Road.", {
-        moveTo: { placeId: "place-road" },
-      }),
-      {
-        turnId: "turn-3",
-        inputId: "input-3",
-        now,
-        playerAction: "Travel to the North Road.",
-      },
-    );
-    expect(moved.ok).toBe(true);
-    if (!moved.ok) return;
-    s = moved.value;
-
-    // Prompt state still surfaces establishedCustody even after moving away from place-council
-    const turnPrompt = buildAdventurePrompt({
-      session: s,
-      phase: "action",
-      playerAction: "Check our supplies.",
-      anchors: [],
-      relevant: [],
-    });
-    const state = JSON.parse(turnPrompt.state) as {
-      playerVisibleState: {
-        establishedCustody?: Array<{ item: string; custodian: string }>;
-      };
-    };
-    expect(state.playerVisibleState.establishedCustody).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          item: "original signed compact",
-          custodian: "Envoy Mara",
-        }),
-        expect.objectContaining({
-          item: "brass testimony seal",
-          custodian: "Kael",
-        }),
-      ]),
-    );
-
-    // 4. OOC prompt also preserves establishedCustody
-    const oocPrompt = buildAdventureOocPrompt({
-      session: s,
-      question: "Who has the brass testimony seal?",
-      anchors: [],
-      relevant: [],
-    });
-    const oocSerialized = JSON.stringify(oocPrompt);
-    expect(oocSerialized).toContain("brass testimony seal");
-    expect(oocSerialized).toContain("Kael");
-
-    // 5. Reset / reload round-trip
-    const reloaded = parseAdventureSession(JSON.parse(JSON.stringify(s)));
-    expect(extractEstablishedItemCustody(reloaded)).toHaveLength(2);
-  });
-
-  it("reflects explicit transfer and ignores unreliable testimony or intentions", () => {
+  it("uses word-boundary clearing so monkey prose never wipes key custody, and resolves first-person pronouns to hero", () => {
     const s = parseAdventureSession({
       ...custodySession(),
-      causalCommitments: [
+      visibleState: {
+        ...custodySession().visibleState,
+        knownFacts: [
+          {
+            id: "f-key",
+            text: "Kael holds the key.",
+            source: "provisional",
+          },
+          {
+            id: "f-monkey",
+            text: "Envoy Mara says a monkey startled the guard and is missing.",
+            source: "provisional",
+          },
+          {
+            id: "f-token",
+            text: "Envoy Mara carries the brass ferry token.",
+            source: "provisional",
+          },
+          {
+            id: "f-token-lost",
+            text: "Mara no longer has the brass ferry token.",
+            source: "provisional",
+          },
+          {
+            id: "f-coin",
+            text: "The copper coin is held by me.",
+            source: "provisional",
+          },
+        ],
+      },
+    });
+
+    const custody = extractEstablishedItemCustody(s, {
+      visibility: "player-visible",
+    });
+    expect(custody.find((c) => c.itemKey === "key")?.custodian).toBe("Kael");
+    expect(
+      custody.find((c) => c.itemKey === "brass ferry token"),
+    ).toBeUndefined();
+    expect(custody.find((c) => c.itemKey === "copper coin")).toMatchObject({
+      custodian: "Kael",
+      custodianKey: "hero:kael",
+    });
+
+    const myTurn = applyCompletedTurn(
+      s,
+      makeProposal("You tuck the lantern into your pack.", {
+        custodyUpdates: [
+          {
+            item: "storm lantern",
+            action: "set",
+            custodian: "my",
+            visibility: "player-visible",
+          },
+        ],
+      }),
+      {
+        turnId: "turn-my",
+        inputId: "input-my",
+        now,
+        playerAction: "Pack the lantern.",
+      },
+    );
+    expect(myTurn.ok).toBe(true);
+    if (!myTurn.ok) return;
+    expect(
+      extractEstablishedItemCustody(myTurn.value, {
+        visibility: "player-visible",
+      }).find((c) => c.itemKey === "storm lantern"),
+    ).toMatchObject({
+      custodian: "Kael",
+      custodianKey: "hero:kael",
+    });
+  });
+
+  it("isolates player-visible and gm-only channels, never self-rejects gm-only updates, and still rejects player-visible leaks", () => {
+    const base = parseAdventureSession({
+      ...custodySession(),
+      visibleState: {
+        ...custodySession().visibleState,
+        knownFacts: [],
+      },
+      hiddenState: {
+        secrets: [
+          {
+            id: "sec-1",
+            text: "Duke Vane forged the obsidian crown",
+            status: "hidden",
+          },
+        ],
+        gmThreads: [],
+      },
+      provisionalFacts: [
         {
-          id: "cc-testimony",
-          kind: "action",
-          commitmentClass: "belief-testimony",
-          subject: "brass testimony seal",
-          summary:
-            "Envoy Mara insists she kept the brass testimony seal in her satchel.",
-          status: "committed",
-          sourceTurnId: "turn-0",
-          sourceRevision: 0,
-        },
-        {
-          id: "cc-plan",
-          kind: "action",
-          commitmentClass: "speculative-plan",
-          subject: "brass testimony seal",
-          summary: "Kael plans to hand the brass testimony seal to Envoy Mara.",
-          status: "committed",
-          sourceTurnId: "turn-0",
-          sourceRevision: 0,
+          id: "gm-item",
+          kind: "item",
+          name: "iron key",
+          summary: "Envoy Mara holds the iron key.",
+          visibility: "gm-only",
         },
       ],
     });
 
-    // Unreliable belief-testimony and speculative-plan do NOT overwrite Kael's custody
-    const before = extractEstablishedItemCustody(s);
-    expect(
-      before.find((c) => c.itemKey === "brass testimony seal")?.custodian,
-    ).toBe("Kael");
-
-    // Disputed claim in narration is allowed without rejecting the turn
-    const disputed = applyCompletedTurn(
-      s,
-      makeProposal(
-        "Mara falsely claims she holds the brass testimony seal, though you feel its weight in your own pocket.",
-      ),
-      {
-        turnId: "turn-1",
-        inputId: "input-1",
-        now,
-        playerAction: "Ask about the seal.",
-      },
-    );
-    expect(disputed.ok).toBe(true);
-
-    // Intention in narration is allowed without rejecting the turn
-    const intention = applyCompletedTurn(
-      s,
-      makeProposal(
-        "Mara plans to hold the brass testimony seal once you reach the border.",
-      ),
-      {
-        turnId: "turn-2",
-        inputId: "input-2",
-        now,
-        playerAction: "Discuss the border handoff.",
-      },
-    );
-    expect(intention.ok).toBe(true);
-
-    // Explicit transfer updates custody cleanly
-    const transfer = applyCompletedTurn(
-      s,
-      makeProposal(
-        "You hand the brass testimony seal and original signed compact to Envoy Mara: she's tucking both beside her map.",
+    // Proposing gm-only custody does not self-reject in detectHiddenLeakage.
+    const gmProposal = makeProposal("The duke greets you politely.", {
+      custodyUpdates: [
         {
-          visiblePatch: {
-            knownFacts: {
-              add: [],
-              update: [
-                {
-                  id: "fact-seal",
-                  text: "Envoy Mara holds the brass testimony seal.",
-                  source: "provisional",
-                },
-              ],
-              removeIds: [],
-            },
-            activeCharacters: { add: [], update: [], removeIds: [] },
-            objectives: { add: [], update: [], removeIds: [] },
-            relationships: { add: [], update: [], removeIds: [] },
-          },
+          item: "obsidian crown",
+          action: "set",
+          custodian: "Duke Vane",
+          visibility: "gm-only",
         },
-      ),
+        {
+          item: "iron key",
+          action: "set",
+          custodian: "Envoy Mara",
+          visibility: "gm-only",
+        },
+      ],
+    });
+    expect(detectHiddenLeakage(base, gmProposal)).toEqual([]);
+
+    const committed = applyCompletedTurn(base, gmProposal, {
+      turnId: "turn-gm",
+      inputId: "input-gm",
+      now,
+      playerAction: "Bow to the duke.",
+    });
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) return;
+
+    // Player-visible update on same item key does not overwrite/clear gm-only channel.
+    const playerOverlay = applyCompletedTurn(
+      committed.value,
+      makeProposal("You spot a brass replica on display.", {
+        custodyUpdates: [
+          {
+            item: "obsidian crown",
+            action: "clear",
+            visibility: "player-visible",
+          },
+        ],
+      }),
       {
-        turnId: "turn-3",
-        inputId: "input-3",
+        turnId: "turn-player",
+        inputId: "input-player",
         now,
-        playerAction: "I hand the brass testimony seal to Mara.",
+        playerAction: "Inspect the pedestal.",
       },
     );
-    if (!transfer.ok) {
-      throw new Error(JSON.stringify(transfer.errors));
-    }
-    expect(transfer.ok).toBe(true);
-    const after = extractEstablishedItemCustody(transfer.value);
+    expect(playerOverlay.ok).toBe(true);
+    if (!playerOverlay.ok) return;
+
     expect(
-      after.find((c) => c.itemKey === "brass testimony seal")?.custodian,
-    ).toBe("Envoy Mara");
+      extractEstablishedItemCustody(playerOverlay.value, {
+        visibility: "player-visible",
+      }),
+    ).toEqual([]);
+    expect(
+      extractEstablishedItemCustody(playerOverlay.value, {
+        visibility: "gm-only",
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          itemKey: "obsidian crown",
+          custodian: "Duke Vane",
+          visibility: "gm-only",
+          source: "structured",
+        }),
+      ]),
+    );
+
+    const prompt = buildAdventurePrompt({
+      session: playerOverlay.value,
+      phase: "action",
+      playerAction: "Look around.",
+      anchors: [],
+      relevant: [],
+    });
+    const state = JSON.parse(prompt.state) as Record<string, unknown>;
+    const playerState = state.playerVisibleState as Record<string, unknown>;
+    expect(playerState.establishedCustody).toBeUndefined();
+    expect(state["GM-ONLY custody continuity"]).toEqual(
+      expect.arrayContaining([
+        { item: "obsidian crown", custodian: "Duke Vane" },
+      ]),
+    );
+    expect(prompt.behavior).not.toContain("Preserve establishedCustody");
+    expect(prompt.behavior).toContain("GM-ONLY custody continuity is private");
+
+    const ooc = JSON.stringify(
+      buildAdventureOocPrompt({
+        session: playerOverlay.value,
+        question: "Who holds the crown?",
+        anchors: [],
+        relevant: [],
+      }),
+    );
+    expect(ooc).not.toContain("obsidian crown");
+    expect(ooc).not.toContain("Duke Vane");
+
+    // Player-visible custody update leaking an unrevealed secret is still rejected.
+    const leakingProposal = makeProposal("Nothing unusual happens.", {
+      custodyUpdates: [
+        {
+          item: "Duke Vane forged the obsidian crown",
+          action: "set",
+          custodian: "Kael",
+          visibility: "player-visible",
+        },
+      ],
+    });
+    const leaked = applyCompletedTurn(playerOverlay.value, leakingProposal, {
+      turnId: "turn-leak",
+      inputId: "input-leak",
+      now,
+      playerAction: "Check pockets.",
+    });
+    expect(leaked.ok).toBe(false);
+    if (!leaked.ok) {
+      expect(leaked.errors[0]?.code).toBe("hidden-leakage");
+    }
   });
 
-  it("handles duplicate/similar item names, legacy sessions, and unknown custodians", () => {
+  it("soft-drops malformed set entries lacking custodian and clears unknown custodians", () => {
+    const s = custodySession();
+    const res = applyCompletedTurn(
+      s,
+      makeProposal("You check the table and drop the compact.", {
+        custodyUpdates: [
+          {
+            item: "missing-owner-ring",
+            action: "set",
+            visibility: "player-visible",
+          },
+          {
+            item: "original signed compact",
+            action: "set",
+            custodian: "unknown",
+            visibility: "player-visible",
+          },
+        ],
+      }),
+      {
+        turnId: "turn-drop",
+        inputId: "input-drop",
+        now,
+        playerAction: "Check the table.",
+      },
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const lastTurn = res.value.turns[res.value.turns.length - 1];
+    expect(lastTurn?.dropped).toEqual([
+      "custodyUpdates: missing custodian for missing-owner-ring",
+    ]);
+    expect(
+      extractEstablishedItemCustody(res.value, {
+        visibility: "player-visible",
+      }).find((c) => c.itemKey === "original signed compact"),
+    ).toBeUndefined();
+    expect(
+      res.value.itemCustody?.find(
+        (r) => r.itemKey === "original signed compact",
+      )?.status,
+    ).toBe("cleared");
+  });
+
+  it("caps itemCustody at 60 records, evicting oldest cleared tombstones before oldest held items", () => {
+    let s = custodySession();
+    const initialUpdates = [
+      ...Array.from({ length: 4 }, (_, i) => ({
+        item: `cleared-item-${i}`,
+        action: "clear" as const,
+        visibility: "player-visible" as const,
+      })),
+      ...Array.from({ length: 58 }, (_, i) => ({
+        item: `held-item-${i}`,
+        action: "set" as const,
+        custodian: "Kael",
+        visibility: "player-visible" as const,
+      })),
+    ];
+    // Apply in chunks of 8 (schema maxItems = 8)
+    for (let i = 0; i < initialUpdates.length; i += 8) {
+      const res = applyCompletedTurn(
+        s,
+        makeProposal("Inventory update.", {
+          custodyUpdates: initialUpdates.slice(i, i + 8),
+        }),
+        {
+          turnId: `turn-cap-${i}`,
+          inputId: `input-cap-${i}`,
+          now,
+          playerAction: "Sort gear.",
+        },
+      );
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      s = res.value;
+    }
+
+    expect(s.itemCustody).toHaveLength(60);
+    // Oldest 2 cleared tombstones evicted first, newer 2 cleared tombstones and all 58 held items kept.
+    expect(s.itemCustody?.some((r) => r.itemKey === "cleared-item-0")).toBe(
+      false,
+    );
+    expect(s.itemCustody?.some((r) => r.itemKey === "cleared-item-1")).toBe(
+      false,
+    );
+    expect(s.itemCustody?.some((r) => r.itemKey === "cleared-item-2")).toBe(
+      true,
+    );
+    expect(s.itemCustody?.filter((r) => r.status === "held")).toHaveLength(58);
+    expect(() =>
+      parseAdventureSession(JSON.parse(JSON.stringify(s))),
+    ).not.toThrow();
+  });
+
+  it("preserves legacy v2/v3 compatibility, normalizeItemKey, and ignores unverified commitments", () => {
+    expect(normalizeItemKey("  The Brass Testimony Seal! ")).toBe(
+      "brass testimony seal",
+    );
+
     const legacy = parseAdventureSession({
       ...baseSession(),
       schemaVersion: 2,
       places: undefined,
       people: undefined,
+      itemCustody: undefined,
       visibleState: {
         ...baseSession().visibleState,
         knownFacts: [
@@ -532,6 +548,28 @@ describe("item custody preservation (#5438)", () => {
           },
         ],
       },
+      causalCommitments: [
+        {
+          id: "cc-testimony",
+          kind: "action",
+          commitmentClass: "belief-testimony",
+          subject: "brass testimony seal",
+          summary: "Envoy Mara insists she holds the brass testimony seal.",
+          status: "committed",
+          sourceTurnId: "turn-0",
+          sourceRevision: 0,
+        },
+        {
+          id: "cc-plan",
+          kind: "action",
+          commitmentClass: "speculative-plan",
+          subject: "brass testimony seal",
+          summary: "Kael plans to hand the brass testimony seal to Envoy Mara.",
+          status: "committed",
+          sourceTurnId: "turn-0",
+          sourceRevision: 0,
+        },
+      ],
     });
 
     const custody = extractEstablishedItemCustody(legacy);
@@ -542,20 +580,5 @@ describe("item custody preservation (#5438)", () => {
       custody.find((c) => c.itemKey === "wax testimony seal")?.custodian,
     ).toBe("Clerk Orin");
     expect(custody.find((c) => c.itemKey === "iron key")).toBeUndefined();
-
-    // Mentioning Clerk Orin holding the wax testimony seal does NOT collide with brass testimony seal
-    const okTurn = applyCompletedTurn(
-      legacy,
-      makeProposal(
-        "Clerk Orin still holds the wax testimony seal at his desk.",
-      ),
-      {
-        turnId: "turn-1",
-        inputId: "input-1",
-        now,
-        playerAction: "Check with Clerk Orin.",
-      },
-    );
-    expect(okTurn.ok).toBe(true);
   });
 });

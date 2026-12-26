@@ -67,6 +67,7 @@ export function playerFacingStrings(
       actorEvents: _actorEvents,
       causalCommitments: _commitments,
       provisionalFacts,
+      custodyUpdates,
       timeAdvance,
       ...visible
     } = proposal;
@@ -82,6 +83,11 @@ export function playerFacingStrings(
         fact.visibility === "gm-only"
           ? []
           : strings(fact, `root.provisionalFacts[${index}]`),
+      ),
+      ...(custodyUpdates ?? []).flatMap((entry, index) =>
+        entry.visibility === "gm-only"
+          ? []
+          : strings(entry, `root.custodyUpdates[${index}]`),
       ),
     ];
   }

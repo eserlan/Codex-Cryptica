@@ -35,6 +35,19 @@ import { historicalAnchorSchema } from "./historical-anchor-schemas";
 
 export const CURRENT_ADVENTURE_SCHEMA_VERSION = 3;
 export const MAX_OOC_EXCHANGES = 50;
+export const MAX_ITEM_CUSTODY_RECORDS = 60;
+
+const itemCustodyRecordSchema = z
+  .object({
+    item: z.string().trim().min(1).max(120),
+    itemKey: z.string().trim().min(1).max(120),
+    status: z.enum(["held", "cleared"]),
+    custodian: z.string().trim().min(1).max(120).optional(),
+    custodianKey: z.string().trim().min(1).max(200).optional(),
+    visibility: z.enum(["player-visible", "gm-only"]),
+    updatedOnTurnId: id.optional(),
+  })
+  .strict();
 
 const sourceSchema = z.object({
   recordId: id,
@@ -144,6 +157,10 @@ export const adventureSessionSchema = z
     hiddenState: hiddenStateSchema,
     provisionalFacts: z.array(provisionalFactSchema).max(60),
     causalCommitments: z.array(causalCommitmentSchema).optional(),
+    itemCustody: z
+      .array(itemCustodyRecordSchema)
+      .max(MAX_ITEM_CUSTODY_RECORDS)
+      .optional(),
     emergentThreads: z.array(emergentThreadSchema).max(16).optional(),
     focusedEmergentThreadId: id.nullable().optional(),
     dismissedProvisionalFactIds: z.array(id).max(60).optional().default([]),

@@ -51,6 +51,15 @@ const threadOutcomeProposalSchema = z
   })
   .strict();
 
+const custodyUpdateProposalSchema = z
+  .object({
+    item: z.string().trim().min(1).max(120),
+    action: z.enum(["set", "clear"]),
+    custodian: z.string().trim().min(1).max(120).optional(),
+    visibility: z.enum(["player-visible", "gm-only"]),
+  })
+  .strict();
+
 // Package-authored secret IDs are opaque keys, including leading/trailing spaces.
 const secretIdSchema = z.string().min(1);
 const completeProposalSchema = z.object({
@@ -75,6 +84,7 @@ const completeProposalSchema = z.object({
     .max(8)
     .optional(),
   provisionalFacts: z.array(newProvisionalFactSchema),
+  custodyUpdates: z.array(custodyUpdateProposalSchema).max(8).optional(),
   causalCommitments: z.array(newCausalCommitmentSchema).max(4).optional(),
   sourceRecordIds: z.array(id),
   suggestedActions: z.array(text).length(3).optional(),

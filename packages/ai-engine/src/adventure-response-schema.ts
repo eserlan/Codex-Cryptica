@@ -179,6 +179,18 @@ const newProvisionalFactSchema = {
   },
 } as const;
 
+const custodyUpdateSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["item", "action", "visibility"],
+  properties: {
+    item: { type: "string", minLength: 1, maxLength: 120 },
+    action: { type: "string", enum: ["set", "clear"] },
+    custodian: { type: "string", minLength: 1, maxLength: 120 },
+    visibility: { type: "string", enum: ["player-visible", "gm-only"] },
+  },
+} as const;
+
 const newCausalCommitmentSchema = {
   type: "object",
   required: ["kind", "commitmentClass", "subject", "summary"],
@@ -317,6 +329,7 @@ export const adventureTurnResponseSchema = {
         "personRefs",
         "visiblePatch",
         "provisionalFacts",
+        "custodyUpdates",
         "causalCommitments",
         "esserStrikes",
         "sourceRecordIds",
@@ -458,6 +471,11 @@ export const adventureTurnResponseSchema = {
           items: threadOutcomeProposalSchema,
         },
         provisionalFacts: { type: "array", items: newProvisionalFactSchema },
+        custodyUpdates: {
+          type: "array",
+          maxItems: 8,
+          items: custodyUpdateSchema,
+        },
         causalCommitments: {
           type: "array",
           maxItems: 4,
@@ -608,6 +626,7 @@ export function formatAdventureTurnResponseSchemaContract(
     `  placeCues?: PlaceCues;`,
     `  personRefs?: Id[]; // <=8`,
     `  provisionalFacts: Array<{ kind: "person" | "place" | "faction" | "item" | "event" | "clue" | "other"; name: Str; summary: Str; visibility: "player-visible" | "gm-only"; scenarioId?: Id }>;`,
+    `  custodyUpdates?: Array<{ item: string /* <=120 */; action: "set" | "clear"; custodian?: string /* <=120 */; visibility: "player-visible" | "gm-only" }>; // <=8`,
     ...(directorEnabled
       ? [
           `  causalCommitments?: Array<{ kind: "motive" | "mechanism" | "identity" | "action" | "link"; commitmentClass: "supporting-explanation" | "belief-testimony" | "speculative-plan"; subject: Str; summary: Str; actorRef?: { tier: "source-record" | "provisional-fact" | "name"; value: Str }; scenarioId?: Id; contested?: boolean }>; // <=4`,
