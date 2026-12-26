@@ -1,5 +1,6 @@
 import { calendarEngine } from "chronology-engine";
 import type { WorldCalendar } from "chronology-engine";
+import { describeAdventureStartFailure } from "./adventure-start-failure";
 import type {
   AdventureSession,
   PlayerCharacter,
@@ -127,6 +128,9 @@ export function describeWorldEntryStartFailure(
   const message = cause instanceof Error ? cause.message : "";
   if (message === "vault-not-open") {
     return "Reopen the selected Vault and retry. Your setup has been preserved.";
+  }
+  if (cause instanceof Error && cause.name === "AbortError") {
+    return describeAdventureStartFailure("cancelled");
   }
   if (message === "control-lost") {
     return "Another tab controls this adventure. Use that tab and retry.";

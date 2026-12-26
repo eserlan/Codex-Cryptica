@@ -15,6 +15,7 @@ import {
 } from "@codex/adventure-engine";
 import type { AdventureStartFailure } from "#lib/services/adventure/adventure-start-failure.js";
 import {
+  hasCommittedOpening,
   initialSession,
   proposedSession,
   validateRollExpression,
@@ -84,6 +85,8 @@ function hasSourcePackageValidationIssue(cause: unknown): boolean {
 
 export class AdventureOpening {
   private readonly state;
+  /** Aborted by `cancelStart()`, for the start currently in flight. */
+  private startController: AbortController | null = null;
   constructor(private readonly runtime: AdventureRuntime) {
     this.state = runtime.state;
   }
@@ -106,45 +109,105 @@ export class AdventureOpening {
     // Validate with the reader's schema before archiving anything or writing,
     // so an invalid seed can never be saved and then fail to load.
     if (this.state.starting) throw new Error("start-in-progress");
-    const { startSceneId, signal, ...sessionInput } = input;
+    const { startSceneId, signal: externalSignal, ...sessionInput } = input;
     const validated = this.validatedNewSession(sessionInput);
     this.state.starting = true;
+    const cancelled = new AbortController();
+    this.startController = cancelled;
+    const forwardAbort = () => cancelled.abort();
+    externalSignal?.addEventListener("abort", forwardAbort, { once: true });
+    if (externalSignal?.aborted) forwardAbort();
+    const isPlayerCancel = () =>
+      cancelled.signal.aborted && !externalSignal?.aborted;
     try {
-      if (signal?.aborted) throw createAbortError();
-      try {
-        this.runtime.deps.warmArtworkCatalogue();
-      } catch {
-        // Artwork warming is optional and non-blocking.
-      }
-      const created = await this.withStartScene(validated, startSceneId);
-      if (signal?.aborted) throw createAbortError();
-      this.runtime.activeRestoreRequest += 1;
-      this.state.composerMode = "play";
-      this.state.oocDraft = "";
-      this.state.oocGenerating = false;
-      this.state.oocErrorMessage = null;
-      this.state.phase = "starting";
-      this.state.errorMessage = null;
-      this.state.errorCause = null;
-      const saved = await this.persistNewAdventure(created);
-      if (signal?.aborted) {
-        await this.cleanupAbortedStart(saved);
-        throw createAbortError();
-      }
-      await this.takeControlOfNewAdventure(saved);
-      if (signal?.aborted) {
-        await this.cleanupAbortedStart(saved);
-        throw createAbortError();
-      }
-      const openingStarted = await this.startOpeningIfOnline(saved, signal);
-      if (signal?.aborted && !openingStarted) {
-        await this.cleanupAbortedStart(saved);
-        throw createAbortError();
-      }
-      return this.state.session ?? saved;
+      return await this.runStart(
+        validated,
+        startSceneId,
+        cancelled.signal,
+        isPlayerCancel,
+      );
+    } catch (cause) {
+      if (isPlayerCancel() && !this.state.session)
+        this.state.errorCause = "cancelled";
+      throw cause;
     } finally {
+      externalSignal?.removeEventListener("abort", forwardAbort);
+      if (this.startController === cancelled) this.startController = null;
       this.state.starting = false;
     }
+  }
+
+  private async runStart(
+    validated: AdventureSession,
+    startSceneId: string | undefined,
+    signal: AbortSignal,
+    isPlayerCancel: () => boolean,
+  ): Promise<AdventureSession> {
+    if (signal.aborted) throw createAbortError();
+    try {
+      this.runtime.deps.warmArtworkCatalogue();
+    } catch {
+      // Artwork warming is optional and non-blocking.
+    }
+    const created = await this.withStartScene(validated, startSceneId);
+    if (signal.aborted) throw createAbortError();
+    this.runtime.activeRestoreRequest += 1;
+    this.state.composerMode = "play";
+    this.state.oocDraft = "";
+    this.state.oocGenerating = false;
+    this.state.oocErrorMessage = null;
+    this.state.phase = "starting";
+    this.state.errorMessage = null;
+    this.state.errorCause = null;
+    const saved = await this.persistNewAdventure(created);
+    if (signal.aborted) return this.discardAbortedStart(saved);
+    await this.takeControlOfNewAdventure(saved);
+    if (signal.aborted) return this.discardAbortedStart(saved);
+    const openingStarted = await this.startOpeningIfOnline(saved, signal);
+    if (isPlayerCancel()) {
+      if (!(await this.keepCommittedOpening(saved)))
+        return this.discardAbortedStart(saved);
+    } else if (signal.aborted && !openingStarted) {
+      return this.discardAbortedStart(saved);
+    }
+    return this.state.session ?? saved;
+  }
+
+  private async discardAbortedStart(session: AdventureSession): Promise<never> {
+    await this.cleanupAbortedStart(session);
+    throw createAbortError();
+  }
+
+  /**
+   * Cancels the start in flight and removes the unfinished adventure, so the
+   * player returns to their setup. An opening that was already saved is kept.
+   */
+  cancelStart(): void {
+    this.startController?.abort();
+  }
+
+  /** True when the opening reached storage before the cancel took effect. */
+  private async keepCommittedOpening(
+    session: AdventureSession,
+  ): Promise<boolean> {
+    const current = this.state.session;
+    if (current?.id === session.id && hasCommittedOpening(current)) return true;
+    const loaded = await this.runtime.deps.repository
+      .load(session.vaultId, session.id)
+      .catch(() => null);
+    if (
+      loaded?.condition !== "normal" ||
+      loaded.session.id !== session.id ||
+      !hasCommittedOpening(loaded.session)
+    )
+      return false;
+    // The player may have opened another adventure in the meantime.
+    if (current && current.id !== session.id) return true;
+    this.state.session = loaded.session;
+    this.state.errorMessage = null;
+    this.state.errorCause = null;
+    this.state.phase = loaded.session.pendingRoll ? "awaiting-roll" : "ready";
+    return true;
   }
 
   async retryOpening(signal?: AbortSignal): Promise<void> {
@@ -302,10 +365,15 @@ export class AdventureOpening {
       this.state.errorCause = null;
       this.state.phase = "idle";
     }
-    await this.runtime.deps.coordinator.stop().catch(() => {});
-    if (capturedLease) {
-      await this.runtime.deps.authority.release(capturedLease).catch(() => {});
-      this.state.lease = null;
+    // Never release the lease of another adventure opened in the meantime.
+    if (!capturedLease || capturedLease.sessionId === session.id) {
+      await this.runtime.deps.coordinator.stop().catch(() => {});
+      if (capturedLease) {
+        await this.runtime.deps.authority
+          .release(capturedLease)
+          .catch(() => {});
+        this.state.lease = null;
+      }
     }
     const archived = await this.runtime.deps.repository
       .archive(session.vaultId, session.id, session.revision)

@@ -8,7 +8,8 @@ export type AdventureStartFailure =
   | "storage-permission"
   | "control-lost"
   | "cleanup-failed"
-  | "package-unavailable";
+  | "package-unavailable"
+  | "cancelled";
 
 /** Fixed copy: never interpolates anything from the package itself. */
 export const PACKAGE_UNAVAILABLE_COPY =
@@ -55,6 +56,8 @@ export function describeAdventureStartFailure(
       return "Another tab controls this adventure. Use that tab and retry.";
     case "cleanup-failed":
       return "The opening failed and the unfinished adventure could not be removed. Archive it from the adventure menu, then retry.";
+    case "cancelled":
+      return "Opening cancelled. Your setup is still here when you're ready.";
     case "package-unavailable":
       return PACKAGE_UNAVAILABLE_COPY;
   }

@@ -134,6 +134,7 @@
       if (!startInFlight) draft.approach = "world";
     }}
     onStart={() => void worldEntry.start()}
+    onCancel={() => manager.cancelStart()}
   />
 {:else}
   {#if !selectedRumour}

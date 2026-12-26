@@ -1093,4 +1093,25 @@ describe("AdventureComposer layout and chips", () => {
       expect(screen.getByText(/package isn't in this Vault/)).toBeTruthy();
     });
   });
+
+  it("cancels the whole start while the opening is being written", async () => {
+    const starting = manager("generating");
+    starting.starting = true;
+    starting.cancelStart = vi.fn();
+    const { unmount } = render(AdventureComposer, {
+      props: { manager: starting },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(starting.cancelStart).toHaveBeenCalledOnce();
+    expect(starting.cancel).not.toHaveBeenCalled();
+    unmount();
+
+    const turn = manager("generating");
+    turn.starting = false;
+    turn.cancelStart = vi.fn();
+    render(AdventureComposer, { props: { manager: turn } });
+    await fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(turn.cancel).toHaveBeenCalledOnce();
+    expect(turn.cancelStart).not.toHaveBeenCalled();
+  });
 });

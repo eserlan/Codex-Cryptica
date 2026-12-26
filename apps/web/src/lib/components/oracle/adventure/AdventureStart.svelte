@@ -9,6 +9,7 @@
     startPrecheck,
   } from "#lib/services/adventure/adventure-start-failure.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+  import AdventureAiDisclosure from "./AdventureAiDisclosure.svelte";
   import type {
     AdventureSourcePackageRef,
     ScenarioState,
@@ -157,6 +158,8 @@
 
   function describeStartFailure(cause: unknown): string {
     const message = cause instanceof Error ? cause.message : "";
+    if (cause instanceof Error && cause.name === "AbortError")
+      return describeAdventureStartFailure("cancelled");
     if (message === "invalid-adventure-package")
       return "This adventure package reference is invalid. Re-import the package and retry. Your choices are preserved.";
     if (message === "invalid-adventure-setup")
@@ -298,14 +301,25 @@
     GM notes are hidden while you play, but they are not encrypted from the
     vault owner.
   </p>
+  <AdventureAiDisclosure />
   <button
     class="inline-flex min-h-12 items-center gap-2 rounded-md bg-theme-primary px-4 py-2 text-theme-on-primary disabled:opacity-50"
     type="submit"
-    disabled={submitting}
+    disabled={submitting || manager.starting}
   >
     <span class="icon-[lucide--sparkles] h-4 w-4" aria-hidden="true"
     ></span>{submitting ? "Starting…" : "Start adventure"}
   </button>
+  {#if submitting}
+    <button
+      type="button"
+      class="inline-flex min-h-12 items-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      onclick={() => manager.cancelStart()}
+      data-testid="adventure-start-cancel"
+    >
+      Cancel
+    </button>
+  {/if}
   {#if scenarioSeed && onCancelScenario}
     <button
       type="button"
