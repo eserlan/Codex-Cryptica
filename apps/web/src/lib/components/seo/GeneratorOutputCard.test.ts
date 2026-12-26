@@ -1,7 +1,14 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import GeneratorOutputCard from "./GeneratorOutputCard.svelte";
+import { slugDrafts } from "./generator-page-drafts";
+import {
+  renderClockTable,
+  renderDiscoveryTable,
+  renderRoutesTable,
+} from "generator-engine/adventure/adventure-topology-tables";
+import { splitMarkdownForCopy } from "./markdown-sections";
 import {
   generatePointCrawlNetworkLocal,
   pointCrawlNodeRoleLabel,
@@ -1307,6 +1314,406 @@ describe("GeneratorOutputCard", () => {
         placement: "draft_actions",
         variant: "inline_save",
       });
+    });
+  });
+
+  describe("adventure badges and display-only table stripping (#6421)", () => {
+    it("renders adventure summary badges, strips replaced tables from DOM only, and preserves full Copy/Copy MD markdown", async () => {
+      const clockMd = renderClockTable({
+        mode: "time",
+        unit: "hours",
+        length: 8,
+        fastestRouteCost: 4,
+        spareBudget: 4,
+        delayCost: 1,
+        midpointCost: 2,
+        hasTravelTimes: true,
+      });
+      const routesMd = renderRoutesTable({
+        hasTravelTimes: true,
+        unit: "hours",
+        entryPlace: "Ash Pier",
+        climaxPlace: "Tide Vault",
+        fastestRouteCost: 4,
+        entries: [
+          {
+            from: "Ash Pier",
+            to: "Tide Vault",
+            twoWay: false,
+            cost: 4,
+            unit: "hours",
+            status: "locked",
+            gatedBy: "Brass Tide-Key",
+          },
+        ],
+      });
+      const discMd = renderDiscoveryTable([
+        { title: "Wax Charter", foundAt: ["Ash Pier"], opens: "Tide Vault" },
+      ]);
+
+      const fullContent = [
+        "## Primary Objective & Pressure",
+        "Reach the vault before midnight.",
+        "",
+        clockMd,
+        "",
+        routesMd,
+        "",
+        discMd,
+        "",
+        "| Loot | Roll |",
+        "|---|---|",
+        "| Sea Compass | 1-2 |",
+      ].join("\n");
+
+      const adventureOutput: GeneratorOutput = {
+        type: "note",
+        kind: "adventure",
+        title: "The Sunken Belfry",
+        summary: "Save the pier.",
+        content: fullContent,
+        lore: "### Hidden Truth\nGM_CANARY_TRUTH",
+        labels: ["adventure"],
+        status: "active",
+        adventureScenario: {
+          version: 1,
+          prepMode: "full",
+          themeId: "fantasy",
+          genre: "Classic Fantasy",
+          archetype: "Investigation & Mystery",
+          scale: "One-Shot",
+          tone: "Heroic & High Stakes",
+          title: "The Sunken Belfry",
+          summary: "Save the pier.",
+          throughline: "Break the seal.",
+          lockedTruth: {
+            coldOpen: "Water surges.",
+            initialSituation: "GM_CANARY_SITUATION",
+            primaryObjective: "Reach the vault.",
+            hiddenTruth: "GM_CANARY_TRUTH",
+            midpointTurn: "GM_CANARY_MIDPOINT",
+            clockSpec: {
+              mode: "time",
+              unit: "hours",
+              length: 8,
+              fastestRouteCost: 4,
+              spareBudget: 4,
+              delayCost: 1,
+              midpointCost: 2,
+              hasTravelTimes: true,
+            },
+            routeSummary: {
+              hasTravelTimes: true,
+              unit: "hours",
+              entryPlace: "Ash Pier",
+              climaxPlace: "Tide Vault",
+              fastestRouteCost: 4,
+              entries: [
+                {
+                  from: "Ash Pier",
+                  to: "Tide Vault",
+                  twoWay: false,
+                  cost: 4,
+                  unit: "hours",
+                  status: "locked",
+                  gatedBy: "Brass Tide-Key",
+                },
+              ],
+            },
+            assets: [],
+          },
+          locations: [
+            {
+              id: "loc-0",
+              name: "Ash Pier",
+              act: 1,
+              tier: "entry",
+              detailState: "detailed",
+              isEntry: true,
+              connectsTo: ["Tide Vault"],
+              description: "Pier",
+            },
+            {
+              id: "loc-1",
+              name: "Tide Vault",
+              act: 3,
+              tier: "crucible",
+              detailState: "detailed",
+              isCrucible: true,
+              gatedBy: "Brass Tide-Key",
+              connectsTo: ["Ash Pier"],
+              description: "Vault",
+            },
+          ],
+          npcs: [],
+          threats: [],
+          discoveries: [
+            {
+              id: "clue-0",
+              title: "Wax Charter",
+              act: 1,
+              detailState: "detailed",
+              text: "GM_CANARY_CLUE_PROSE",
+              foundAt: ["Ash Pier"],
+              opens: "Tide Vault",
+              involves: [],
+            },
+          ],
+          escalationBeats: [],
+          climaxSetPieces: [],
+          complications: [],
+          rewards: [],
+          outcomes: [],
+          hooks: [],
+          graph: { nodes: [], edges: [] },
+          playUpdates: [],
+        },
+      };
+
+      const onCopyMarkdown = vi.fn();
+      const onCopySection = vi.fn();
+      const sections = [
+        {
+          id: "obj",
+          heading: "Objective",
+          markdown: `### Objective\n${fullContent}`,
+          body: fullContent,
+        },
+      ];
+
+      const { container } = render(GeneratorOutputCard, {
+        props: {
+          generatedData: adventureOutput,
+          aiFallbackDismissed: false,
+          isBusy: false,
+          isExampleDraft: false,
+          generatorType: "adventure-generator",
+          generatedSingular: "Adventure",
+          variant: "default",
+          worldTheme: "Classic Fantasy",
+          documentContent: fullContent,
+          documentSections: sections,
+          copied: false,
+          copiedSectionId: null,
+          contextTrimmed: false,
+          onDismissAiFallback: vi.fn(),
+          onSaveToCodex: vi.fn(),
+          onCopyMarkdown,
+          onCopySection,
+          onContainerClick: vi.fn(),
+          onContainerKeydown: vi.fn(),
+          onSelectHubEntity: vi.fn(),
+          onSaveHubToCodex: vi.fn(),
+        },
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("adventure-summary-badges")).toBeTruthy(),
+      );
+      expect(container.querySelectorAll(".seo-md table")).toHaveLength(1);
+      expect(container.querySelector(".seo-md")?.textContent).toContain(
+        "Sea Compass",
+      );
+      expect(container.querySelector(".seo-md")?.textContent).not.toContain(
+        "Fastest route from Ash Pier",
+      );
+
+      await fireEvent.click(screen.getByRole("button", { name: /^Copy$/ }));
+      expect(onCopyMarkdown).toHaveBeenCalledTimes(1);
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: /Copy Objective as Markdown/i }),
+      );
+      expect(onCopySection).toHaveBeenCalledWith(
+        "obj",
+        `### Objective\n${fullContent}`,
+      );
+    });
+
+    it("renders legacy ADVENTURE_DRAFT without badges or table stripping", () => {
+      const legacy = slugDrafts["adventure-generator"]!;
+      const sections = splitMarkdownForCopy(legacy.content);
+      const { container } = render(GeneratorOutputCard, {
+        props: {
+          generatedData: legacy,
+          aiFallbackDismissed: false,
+          isBusy: false,
+          isExampleDraft: true,
+          generatorType: "adventure-generator",
+          generatedSingular: "Adventure",
+          variant: "default",
+          worldTheme: "Classic Fantasy",
+          documentContent: legacy.content,
+          documentSections: sections,
+          copied: false,
+          copiedSectionId: null,
+          contextTrimmed: false,
+          onDismissAiFallback: vi.fn(),
+          onSaveToCodex: vi.fn(),
+          onCopyMarkdown: vi.fn(),
+          onCopySection: vi.fn(),
+          onContainerClick: vi.fn(),
+          onContainerKeydown: vi.fn(),
+          onSelectHubEntity: vi.fn(),
+          onSaveHubToCodex: vi.fn(),
+        },
+      });
+
+      expect(screen.queryByTestId("adventure-summary-badges")).toBeNull();
+      expect(container.textContent).toContain("The Sunken Promenade");
+      expect(screen.queryByTestId("adventure-structured-document")).toBeNull();
+    });
+
+    it("renders #6420 structured adventure with default-open GM Briefing, synced NPC secret hiding, and unredacted Copy / Copy MD (#6422)", async () => {
+      const structuredContent = [
+        "## Initial Situation",
+        "**Cold Open:** Salt spray lashes Ash Pier.",
+        "",
+        "## Primary Objective & Pressure",
+        "Seal the floodgate before midnight.",
+        "",
+        "## Adventure Hooks",
+        "- **Sinking Berth**: Your cutter is chained inside.",
+        "",
+        "## GM Briefing",
+        "**Hidden Truth:** Pell sold the cipher to erase guild debt.",
+        "",
+        "**Midpoint Turn:** The outer sluice collapses at hour four.",
+        "",
+        "## Important NPCs & Factions",
+        "- **Harbourmaster Pell**: Port official.",
+        "  - **Secret:** Forged the salvage charter.",
+        "  - **Leverage:** Owes sixty sovereigns.",
+        "",
+        "## Threats & Antagonists",
+        "- **Rising Tide**: Floods lower cellars.",
+      ].join("\n");
+
+      const onCopyMarkdown = vi.fn();
+      const onCopySection = vi.fn();
+      const data: GeneratorOutput = {
+        type: "note",
+        kind: "adventure",
+        title: "The Drowned Quay",
+        summary: "Save Ash Pier before midnight.",
+        content: structuredContent,
+        lore: "",
+        labels: ["adventure", "classic-fantasy"],
+        status: "active",
+      };
+
+      const { container } = render(GeneratorOutputCard, {
+        props: {
+          generatedData: data,
+          aiFallbackDismissed: false,
+          isBusy: false,
+          isExampleDraft: false,
+          generatorType: "adventure-generator",
+          generatedSingular: "Adventure",
+          variant: "default",
+          worldTheme: "Classic Fantasy",
+          documentContent: structuredContent,
+          documentSections: splitMarkdownForCopy(structuredContent),
+          copied: false,
+          copiedSectionId: null,
+          contextTrimmed: false,
+          onDismissAiFallback: vi.fn(),
+          onSaveToCodex: vi.fn(),
+          onCopyMarkdown,
+          onCopySection,
+          onContainerClick: vi.fn(),
+          onContainerKeydown: vi.fn(),
+          onSelectHubEntity: vi.fn(),
+          onSaveHubToCodex: vi.fn(),
+        },
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("adventure-structured-document"),
+        ).toBeTruthy(),
+      );
+      expect(screen.getByTestId("adventure-gm-briefing-card")).toBeTruthy();
+      expect(container.textContent).toContain("Pell sold the cipher");
+      expect(container.textContent).toContain("Forged the salvage charter.");
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Hide GM Spoilers" }),
+      );
+      expect(container.textContent).not.toContain("Pell sold the cipher");
+      expect(container.textContent).not.toContain(
+        "Forged the salvage charter.",
+      );
+      expect(container.textContent).toContain("Owes sixty sovereigns.");
+
+      await fireEvent.click(screen.getByRole("button", { name: /^Copy$/ }));
+      expect(onCopyMarkdown).toHaveBeenCalledTimes(1);
+
+      await fireEvent.click(
+        screen.getByRole("button", {
+          name: /Copy Important NPCs & Factions as Markdown/i,
+        }),
+      );
+      expect(onCopySection).toHaveBeenCalledWith(
+        "important-npcs",
+        expect.stringContaining("Forged the salvage charter."),
+      );
+    });
+
+    it("leaves one-shot-adventure-generator untouched by the #6422 spoiler shield", async () => {
+      const oneShotContent = [
+        "## The Premise",
+        "Recover the will before midnight.",
+        "",
+        "## GM Briefing",
+        "**What Happened:** Daxthas hid the papers.",
+        "",
+        "## Scenes",
+        "### 1. Act I: Diner",
+        "Meet the patron.",
+      ].join("\n");
+
+      const data: GeneratorOutput = {
+        type: "note",
+        kind: "adventure",
+        title: "One-Shot Mystery",
+        summary: "Recover the will.",
+        content: oneShotContent,
+        lore: "",
+        labels: ["one-shot", "adventure", "one-shot-generator"],
+        status: "active",
+      };
+
+      const { container } = render(GeneratorOutputCard, {
+        props: {
+          generatedData: data,
+          aiFallbackDismissed: false,
+          isBusy: false,
+          isExampleDraft: false,
+          generatorType: "one-shot-adventure-generator",
+          generatedSingular: "One-Shot Adventure",
+          variant: "default",
+          worldTheme: "Classic Fantasy",
+          documentContent: oneShotContent,
+          documentSections: splitMarkdownForCopy(oneShotContent),
+          copied: false,
+          copiedSectionId: null,
+          contextTrimmed: false,
+          onDismissAiFallback: vi.fn(),
+          onSaveToCodex: vi.fn(),
+          onCopyMarkdown: vi.fn(),
+          onCopySection: vi.fn(),
+          onContainerClick: vi.fn(),
+          onContainerKeydown: vi.fn(),
+          onSelectHubEntity: vi.fn(),
+          onSaveHubToCodex: vi.fn(),
+        },
+      });
+
+      await Promise.resolve();
+      expect(screen.queryByTestId("adventure-structured-document")).toBeNull();
+      expect(screen.queryByTestId("adventure-gm-briefing-card")).toBeNull();
+      expect(container.textContent).toContain("Daxthas hid the papers.");
     });
   });
 });

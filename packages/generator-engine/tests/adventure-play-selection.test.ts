@@ -417,4 +417,77 @@ describe("selectAdventureForPlay", () => {
       }
     }
   });
+
+  it("supports top-loaded ## GM Briefing, strips Clock/Routes tables before objective clamp, and keeps villainMotive GM-only (#6420)", () => {
+    const MOTIVE_CANARY = "VILLAIN-MOTIVE-DEBT-CANARY";
+    const HIDDEN_CANARY = "HIDDEN-TRUTH-BELL-CANARY";
+    const GM_NOTE_CANARY = "GM-NOTE-HARBOUR-CANARY";
+    const objectiveProse =
+      "Reach the Tide Vault and quench the sea-forge before the final bell breaks. ".repeat(
+        6,
+      );
+    const draft = {
+      title: "The Sea-Forge Bells",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Brine sprays across the slick stone pier as the warning bell tolls once.",
+        "## Primary Objective & Pressure",
+        [
+          objectiveProse.trim(),
+          "",
+          "| Clock | Value |",
+          "|---|---|",
+          "| Mode | Time |",
+          "| Length | 3 stages |",
+          "| Fastest route | 1.5 stages |",
+          "| Spare budget | 1.5 stages |",
+          "",
+          "| From | To | Dir | Cost | Status |",
+          "|---|---|---|---|---|",
+          "| Ash Pier | Lantern Gate | ↔ | 0.75 stages | Open |",
+          "| Lantern Gate | Tide Vault | → | 0.75 stages | Locked |",
+        ].join("\n"),
+        "## Adventure Hooks",
+        "- **Missing Boat**: Your cousin's skiff was dragged toward the pier.",
+        "## GM Briefing",
+        [
+          `**GM Note:** ${GM_NOTE_CANARY}`,
+          "",
+          `**Hidden Truth:** ${HIDDEN_CANARY}`,
+          "",
+          `**Villain Motive:** ${MOTIVE_CANARY}`,
+          "",
+          "**Midpoint Turn:** The tide gate jams halfway.",
+        ].join("\n"),
+        "## Key Locations",
+        "- **Ash Pier**: Wet timbers creak.\n  - **Set-Piece / Hazard:** Slick planks.",
+        "## Important NPCs & Factions",
+        "- **Warden Kess**: Gatekeeper\n  - **Secret:** Hides the spare key.\n  - **Leverage:** Needs passage inland.",
+        "## Threats & Antagonists",
+        "- **Drowned Choir**: Lurking beneath the piers.",
+        "## Clues, Secrets & Discoveries",
+        "| Discovery | Found at | Opens |\n|---|---|---|\n| Bronze Tag | Ash Pier | Tide Vault |",
+      ].join("\n\n"),
+      lore: "### Possible Outcomes\n- **Forge Quenched**: The tide recedes.",
+    };
+
+    const selected = selectAdventureForPlay(draft, undefined, "top-loaded-1");
+    expect(selected.playerVisible.openingSituation).toContain("**Cold Open:**");
+    expect(selected.playerVisible.primaryObjective.length).toBeLessThanOrEqual(
+      600,
+    );
+    expect(selected.playerVisible.primaryObjective).not.toContain("|");
+    expect(selected.playerVisible.primaryObjective).not.toContain(
+      "Spare budget",
+    );
+
+    const playerJson = JSON.stringify(selected.playerVisible);
+    expect(playerJson).not.toContain(MOTIVE_CANARY);
+    expect(playerJson).not.toContain(HIDDEN_CANARY);
+    expect(playerJson).not.toContain(GM_NOTE_CANARY);
+
+    expect(selected.gmOnly.truth).toContain(HIDDEN_CANARY);
+    expect(selected.gmOnly.truth).toContain(MOTIVE_CANARY);
+    expect(selected.gmOnly.truth).toContain(GM_NOTE_CANARY);
+  });
 });

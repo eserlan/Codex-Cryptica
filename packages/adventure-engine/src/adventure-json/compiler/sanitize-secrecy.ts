@@ -258,6 +258,7 @@ function collectSecretAutomaton(
 ): SecretAutomaton {
   const raw: Array<string | undefined> = [
     scenario.lockedTruth.hiddenTruth,
+    scenario.lockedTruth.villainMotive,
     scenario.lockedTruth.midpointTurn,
     ...scenario.outcomes,
     ...scenario.npcs.flatMap((n) => [

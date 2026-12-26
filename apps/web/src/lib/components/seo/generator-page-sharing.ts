@@ -6,6 +6,7 @@ import {
   GENERATOR_SHARE_LIMITS,
   isAllowedPortraitAssetUrl,
   isAllowedPublicAssetUrl,
+  type GeneratorShareAdventureTopology,
 } from "schema";
 import { ADVENTURE_COVER_SLUGS } from "./generator-adventure-cover";
 
@@ -29,6 +30,8 @@ export type GeneratorShareDocument = GeneratorCopyDocument & {
   visualCues?: string[];
   visualCueGroups?: SessionEntity["visualCueGroups"];
   curatedCues?: string[];
+  /** Optional spoiler-free topology for /share/[shareId] map & badges (#6421). */
+  adventureTopology?: GeneratorShareAdventureTopology;
 };
 
 export interface GeneratorSharePrepareOptions {
@@ -155,24 +158,26 @@ export function createGeneratorPageSharing(deps: GeneratorPageSharingDeps) {
           document.title,
         )) ?? matched)
       : matched;
+    const metadata: GeneratorShareCreateInput["metadata"] = {
+      description: buildShareDescription(document),
+      theme: worldTheme,
+      labels: document.labels
+        ?.slice(0, GENERATOR_SHARE_LIMITS.maxLabels)
+        .map((label) => label.slice(0, GENERATOR_SHARE_LIMITS.maxLabelLength)),
+      generatorPath: deps.getCanonicalPath() || "/generators",
+      ...resolveShareImageFields(asset, deps.getOgImage(), isAdventure),
+      silhouette: glyph?.id,
+    };
+    if (asset) metadata.illustrationId = asset.id;
+    if (document.adventureTopology) {
+      metadata.adventureTopology = document.adventureTopology;
+    }
     const share = await deps.createShare({
       generatorId: generatorType,
       title: document.title,
       content: buildGeneratorMarkdown(document),
       ...(options?.isPublic !== undefined ? { isPublic } : {}),
-      metadata: {
-        description: buildShareDescription(document),
-        theme: worldTheme,
-        labels: document.labels
-          ?.slice(0, GENERATOR_SHARE_LIMITS.maxLabels)
-          .map((label) =>
-            label.slice(0, GENERATOR_SHARE_LIMITS.maxLabelLength),
-          ),
-        generatorPath: deps.getCanonicalPath() || "/generators",
-        ...resolveShareImageFields(asset, deps.getOgImage(), isAdventure),
-        silhouette: glyph?.id,
-        ...(asset ? { illustrationId: asset.id } : {}),
-      },
+      metadata,
     });
     const resolvedIsPublic = share.share.isPublic ?? isPublic;
     const resolvedModerationStatus =

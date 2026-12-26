@@ -20,6 +20,13 @@ import {
   singularUnit,
   travelCostLabel,
 } from "./adventure-scenario-graph";
+import {
+  type AdventureClockSpec,
+  type AdventureClockStepMark,
+  type AdventureRouteEntry,
+  type AdventureRouteStatus,
+  type AdventureRouteSummary,
+} from "./adventure-scenario-types";
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { turnSpends } from "./adventure-midpoint-clock";
 import { SKELETON_SHAPES } from "./adventure-shapes";
@@ -60,7 +67,7 @@ export function namesBySlot(list: unknown): Map<string, string> {
   return names;
 }
 
-/** The map with every road walkable both ways, as the routes line prints it. */
+/** The map with every road walkable both ways, as the Routes table prints it. */
 const asWalked = (s: Skeleton): Skeleton => ({ ...s, links: travelLinks(s) });
 
 export const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
@@ -152,7 +159,7 @@ export function climaxApproachesLine(s: Skeleton, names?: SlotNames): string {
   const climax = names ? `"${nameOf(names, s.climax.at)}"` : s.climax.at;
   const tail =
     ids.length > 1
-      ? " Do not describe arrival as coming from only some of these; you may leave arrival out because the routes line covers it."
+      ? " Do not describe arrival as coming from only some of these; you may leave arrival out because the Routes table covers it."
       : "";
   return `${names ? "- " : ""}Places linking into ${climax}: ${ordered.map(fmt).join(", ")}.${tail}`;
 }
@@ -164,9 +171,15 @@ export function consequencesStructureBlock(
 ): string {
   const lines = s.conclusions.map((k) => {
     const found = foundAtFor(s, names, k.id).join(", ");
+    const lock = lockedLinkFor(s, k.id);
     const opens = opensFor(s, names, k.id);
     const foreshadows = foreshadowsFor(s, k.id);
-    return `- conclusion ${k.id}: "${k.statement}". Found at: ${found}.${opens ? ` It opens "${opens}", which is locked until the party learns this.` : ""}${foreshadows ? " It leads towards the midpoint." : ""}`;
+    const opensClause = opens
+      ? lock && !isGatedNode(s, lock.to)
+        ? ` It opens the locked route "${opens}", which is closed until the party learns this.`
+        : ` It opens "${opens}", which is locked until the party learns this.`
+      : "";
+    return `- conclusion ${k.id}: "${k.statement}". Found at: ${found}.${opensClause}${foreshadows ? " It leads towards the midpoint." : ""}`;
   });
   const approaches = climaxApproachesLine(s, names);
   return `
@@ -188,20 +201,40 @@ function triggerText(s: Skeleton): string {
 const cluesFor = (s: Skeleton, conclusionId: string) =>
   s.clues.filter((c) => c.supports === conclusionId);
 
+function isGatedNode(s: Skeleton, nodeId: string): boolean {
+  const inbound = s.links.filter((l) => l.to === nodeId);
+  return inbound.length > 0 && inbound.every((l) => Boolean(l.gatedBy));
+}
+
+function lockedLinkFor(s: Skeleton, id: string): SkeletonLink | undefined {
+  const keys = new Set(cluesFor(s, id).map((c) => c.id));
+  return travelLinks(s).find(
+    (l) => l.gatedBy && !l.closedShortcut && keys.has(l.gatedBy),
+  );
+}
+
 function foundAtFor(s: Skeleton, names: SlotNames, id: string): string[] {
-  return [...new Set(cluesFor(s, id).map((c) => holderName(names, c.at)))];
+  const all = [...new Set(cluesFor(s, id).map((c) => holderName(names, c.at)))];
+  const lock = lockedLinkFor(s, id);
+  if (!lock || !isGatedNode(s, lock.to)) return all;
+  const target = holderName(names, lock.to);
+  const filtered = all.filter((place) => !sameName(place, target));
+  return filtered.length > 0 ? filtered : all;
 }
 
 const foreshadowsFor = (s: Skeleton, id: string) =>
   cluesFor(s, id).some((c) => c.foreshadowsMidpoint);
 
-/** The place a conclusion unlocks, when one of its clues is the key to a link. */
+/**
+ * What a conclusion unlocks when one of its clues is the key to a link:
+ * the gated destination when every inbound link is locked, or the `A ↔ B`
+ * route label when the destination is already reachable another way.
+ */
 function opensFor(s: Skeleton, names: SlotNames, id: string): string | null {
-  const keys = new Set(cluesFor(s, id).map((c) => c.id));
-  const link = s.links.find(
-    (l) => l.gatedBy && !l.closedShortcut && keys.has(l.gatedBy),
-  );
-  return link ? nameOf(names, link.to) : null;
+  const link = lockedLinkFor(s, id);
+  if (!link) return null;
+  if (isGatedNode(s, link.to)) return nameOf(names, link.to);
+  return `${nameOf(names, link.from)} ${link.twoWay ? "↔" : "→"} ${nameOf(names, link.to)}`;
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
@@ -397,9 +430,7 @@ export function applyStructureToCast(cast: Json, s: Skeleton): Json {
     const e = asRecord(raw);
     const node = locationNodes(s).find((n) => n.id === text(e.slot));
     if (!node) return e;
-    const inbound = s.links.filter((l) => l.to === node.id);
-    const locked =
-      inbound.length > 0 && inbound.every((l) => Boolean(l.gatedBy));
+    const locked = isGatedNode(s, node.id);
     return {
       ...e,
       isEntry: node.role === "entry",
@@ -452,7 +483,7 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   };
 }
 
-/** What the GM's Routes line says of a link that is not simply open. */
+/** What the GM's Routes table says of a link that is not simply open. */
 function lockNote(s: Skeleton, names: SlotNames, l: SkeletonLink): string {
   const opensAt = shortcutOpensAt(s, l);
   if (opensAt) {
@@ -479,21 +510,13 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
     const lock = lockNote(s, names, l);
     return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}${timed ? `, ${travelCostLabel(l.cost!, s.clock.unit)}` : ""}${lock}`;
   });
+  if (!timed) return `${legs.join("; ")}.`;
   const fastest = shortestRouteCost(asWalked(s));
   const entry = entryNode(s);
   const from = entry ? ` from ${nameOf(names, entry.id)}` : "";
   const openNote = s.links.some((l) => l.gatedBy && !l.closedShortcut)
     ? " (assuming locked links are open)"
     : "";
-  if (!timed) {
-    const via = climaxApproaches(
-      asWalked({ ...s, links: s.links.filter((l) => !l.closedShortcut) }),
-    ).fastest;
-    const quickest = via
-      ? ` Quickest way into ${nameOf(names, s.climax.at)}${openNote}: from ${nameOf(names, via)}.`
-      : "";
-    return `${legs.join("; ")}.${quickest}`;
-  }
   const tail =
     fastest === undefined
       ? ""
@@ -557,6 +580,134 @@ export function clockLine(
   return `${start} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.${turn}`;
 }
 
+function computeStepMarks(
+  clock: Skeleton["clock"],
+): AdventureClockStepMark[] | undefined {
+  const { steps, length } = clock;
+  if (!steps || steps < 2) return undefined;
+  const step = length >= steps ? 0.5 : 0.25;
+  const at = Array.from({ length: steps }, (_, i) => {
+    if (i === steps - 1) return length;
+    if (steps === length) return i + 1;
+    return roundTo((length * (i + 1)) / steps, step);
+  });
+  if (new Set(at).size < steps) return undefined;
+  return at.map((val, i) => ({ step: i + 1, at: val }));
+}
+
+function buildEventClockSpec(clock: Skeleton["clock"]): AdventureClockSpec {
+  const movedBy = clock.movedBy?.trim();
+  return {
+    mode: "events",
+    hasTravelTimes: false,
+    ...(clock.steps ? { steps: clock.steps } : {}),
+    ...(movedBy ? { movedBy } : {}),
+  };
+}
+
+/** Build a typed `AdventureClockSpec` across all 5 skeleton clock cases (#6420). */
+export function buildClockSpec(
+  s: Skeleton,
+  names: SlotNames,
+  midpointTurn = "",
+): AdventureClockSpec | undefined {
+  const { moves, steps, length, unit, unitLasts, local } = s.clock;
+  if (moves === "events") return buildEventClockSpec(s.clock);
+  if (moves !== "time") return undefined;
+
+  const entry = entryNode(s);
+  const fastest = local ? 0 : shortestRouteCost(asWalked(s));
+  if (!entry || fastest === undefined) return undefined;
+
+  const slack = roundTo(length - fastest, 0.25);
+  if (slack <= 0) return undefined;
+
+  const stepMarks = computeStepMarks(s.clock);
+  const trimmedLasts = unitLasts?.trim();
+  const spent = turnSpends(midpointTurn, unit);
+
+  return {
+    mode: "time",
+    unit,
+    length,
+    ...(trimmedLasts ? { unitLasts: trimmedLasts } : {}),
+    ...(steps ? { steps } : {}),
+    ...(stepMarks ? { stepMarks } : {}),
+    ...(local ? { local: true } : {}),
+    startsAt: nameOf(names, entry.id),
+    climaxAt: nameOf(names, s.climax.at),
+    ...(!local ? { fastestRouteCost: fastest } : {}),
+    spareBudget: slack,
+    delayCost: longDelay(slack),
+    ...(spent > 0 ? { midpointCost: spent } : {}),
+    hasTravelTimes: hasTravelTimes(s),
+  };
+}
+
+function resolveRouteStatus(
+  s: Skeleton,
+  names: SlotNames,
+  l: SkeletonLink,
+): { status: AdventureRouteStatus; opensAt?: string } {
+  const opensAt = shortcutOpensAt(s, l);
+  if (opensAt) {
+    return { status: "closed-shortcut", opensAt: nameOf(names, opensAt) };
+  }
+  if (l.gatedBy) return { status: "locked" };
+  if (isWayPastLock(s, l)) return { status: "alternate-open" };
+  return { status: "open" };
+}
+
+/** Build a typed `AdventureRouteSummary` from skeleton links without inventing costs (#6420). */
+export function buildRouteSummary(
+  s: Skeleton,
+  names: SlotNames,
+): AdventureRouteSummary | undefined {
+  if (s.links.length === 0) return undefined;
+  const allCosted = s.links.every((l) => l.cost && l.cost > 0);
+  const timed = hasTravelTimes(s) && allCosted;
+  const walked = asWalked(s);
+  const entry = entryNode(s);
+  const assumesLocksOpen = s.links.some(
+    (l) => Boolean(l.gatedBy) && !l.closedShortcut,
+  );
+
+  const entries: AdventureRouteEntry[] = travelLinks(s).map((l) => {
+    const { status, opensAt } = resolveRouteStatus(s, names, l);
+    const past = wayPastLock(s, l);
+    return {
+      from: nameOf(names, l.from),
+      to: nameOf(names, l.to),
+      twoWay: Boolean(l.twoWay),
+      ...(timed ? { cost: l.cost!, unit: s.clock.unit } : {}),
+      status,
+      ...(opensAt ? { opensAt } : {}),
+      ...(timed && past?.cost ? { pastLockCost: past.cost } : {}),
+    };
+  });
+
+  if (!timed) {
+    return {
+      hasTravelTimes: false,
+      ...(entry ? { entryPlace: nameOf(names, entry.id) } : {}),
+      climaxPlace: nameOf(names, s.climax.at),
+      ...(assumesLocksOpen ? { assumesLocksOpen: true } : {}),
+      entries,
+    };
+  }
+
+  const fastest = shortestRouteCost(walked);
+  return {
+    hasTravelTimes: true,
+    unit: s.clock.unit,
+    ...(entry ? { entryPlace: nameOf(names, entry.id) } : {}),
+    climaxPlace: nameOf(names, s.climax.at),
+    ...(fastest !== undefined ? { fastestRouteCost: fastest } : {}),
+    ...(assumesLocksOpen ? { assumesLocksOpen: true } : {}),
+    entries,
+  };
+}
+
 /** Soft checks: climax prose must name all approaches or leave arrival out. */
 function checkClimaxApproaches(first: Json, s: Skeleton, names: SlotNames) {
   const seen = new Set<string>();
@@ -580,7 +731,7 @@ function checkClimaxApproaches(first: Json, s: Skeleton, names: SlotNames) {
   if (!mentioned.length || mentioned.length === approachNames.length) return [];
   const missing = approachNames.filter((n) => !matched.has(n));
   return [
-    `climaxSetPieces[0] names some approaches (${mentioned.join(", ")}) but omits ${missing.join(", ")}; name every approach or leave arrival out since the routes line covers it`,
+    `climaxSetPieces[0] names some approaches (${mentioned.join(", ")}) but omits ${missing.join(", ")}; name every approach or leave arrival out since the Routes table covers it`,
   ];
 }
 

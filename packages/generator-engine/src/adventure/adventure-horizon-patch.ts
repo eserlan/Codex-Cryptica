@@ -448,6 +448,7 @@ export function applyAiExpansionPatch(
   const analysis = analyzeScenarioGraph(
     nextDoc.graph,
     resolveAdventureScaleProfile(nextDoc.scale),
+    { allowSeparateRivalryPairs: true },
   );
   errors.push(...analysis.hard);
 

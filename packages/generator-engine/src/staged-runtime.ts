@@ -128,9 +128,11 @@ ${previous ? `\nPrevious answer:\n${JSON.stringify(previous, null, 2)}\n` : ""}
 Return the corrected JSON for this stage only. Keep whatever was already good; change only what the list requires.`;
 }
 
-export interface AskCheckedOptions extends AskOptions {
+export interface AskCheckedOptions<T = unknown> extends AskOptions {
   /** The problem reported when a reply cannot be read or the call fails. */
   unreadable?: string;
+  /** Deterministic repair run only after retries exhaust with no usable draft. */
+  repair?: (data: T) => T;
 }
 
 /**
@@ -148,10 +150,12 @@ export async function askChecked<T>(
     signal,
     attempts = 2,
     unreadable = "the response was not a valid JSON object",
-  }: AskCheckedOptions = {},
+    repair,
+  }: AskCheckedOptions<T> = {},
 ): Promise<CheckedDraft<T> | null> {
   let problems: string[] = [];
   let previous: T | null = null;
+  let finalData: T | null = null;
   let best: { data: T; soft: string[] } | null = null;
   for (let attempt = 0; attempt < attempts; attempt++) {
     const data = await askModel(
@@ -159,6 +163,7 @@ export async function askChecked<T>(
       read,
       { signal },
     );
+    finalData = data;
     const found =
       data === null ? { hard: [unreadable], soft: [] } : check(data);
     if (data !== null && found.hard.length === 0) {
@@ -168,7 +173,15 @@ export async function askChecked<T>(
     problems = [...found.hard, ...found.soft];
     previous = data ?? previous;
   }
-  return best ? { ...best, retried: attempts > 1 } : null;
+  if (best) return { ...best, retried: attempts > 1 };
+  if (repair && finalData !== null) {
+    const repaired = repair(finalData);
+    const repairedCheck = check(repaired);
+    if (repairedCheck.hard.length === 0) {
+      return { data: repaired, soft: repairedCheck.soft, retried: true };
+    }
+  }
+  return null;
 }
 
 /** What a staged run records about its stages. */
@@ -182,6 +195,7 @@ export interface StageRequest<Id extends StagedStepId> {
   system: string;
   message: string;
   check: (data: JsonObject) => DraftCheck;
+  repair?: (data: JsonObject) => JsonObject;
 }
 
 /**
@@ -193,7 +207,7 @@ export interface StageRequest<Id extends StagedStepId> {
 export async function runCheckedStage<Id extends StagedStepId>(
   complete: (systemInstruction: string, userMessage: string) => Promise<string>,
   { progress, stats }: StageRunState<Id>,
-  { id, system, message, check }: StageRequest<Id>,
+  { id, system, message, check, repair }: StageRequest<Id>,
   signal?: AbortSignal,
 ): Promise<CheckedDraft<JsonObject> | null> {
   const outcome = await askChecked(
@@ -204,7 +218,7 @@ export async function runCheckedStage<Id extends StagedStepId>(
     },
     readJsonObject,
     check,
-    { signal },
+    { signal, repair },
   );
   if (!outcome) {
     progress.abandon(id, ONE_PASS_DETAIL);

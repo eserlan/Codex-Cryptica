@@ -36,6 +36,10 @@ import {
   castNameEntries,
   similarCastNameProblems,
 } from "./adventure-cast-names";
+import {
+  hasSeparateRivalryPairs,
+  hasThreeActorWeb,
+} from "./adventure-opposition-web";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
 import { unnamedDeciderProblems } from "./adventure-key-people";
 import { endingProblems } from "./adventure-endings";
@@ -54,8 +58,10 @@ import {
   isPartyName,
   npcHolderName,
   opensIsDecision,
+  opensIsRoute,
   stage3RouteProblem,
 } from "./adventure-staged-route-hints";
+import { findMetaTermProblems } from "./adventure-status-labels";
 
 type Json = Record<string, unknown>;
 
@@ -390,28 +396,6 @@ function checkLocationConnectivity(
   }
 }
 
-function hasThreeActorWeb(opposesAdj: Map<string, Set<string>>): boolean {
-  const visited = new Set<string>();
-  for (const start of opposesAdj.keys()) {
-    if (visited.has(start)) continue;
-    let size = 0;
-    const stack = [start];
-    visited.add(start);
-    while (stack.length > 0) {
-      const cur = stack.pop()!;
-      size++;
-      for (const nxt of opposesAdj.get(cur) ?? []) {
-        if (!visited.has(nxt)) {
-          visited.add(nxt);
-          stack.push(nxt);
-        }
-      }
-    }
-    if (size >= 3) return true;
-  }
-  return false;
-}
-
 function checkStage2Graph(
   locations: Json[],
   npcs: Json[],
@@ -419,6 +403,7 @@ function checkStage2Graph(
   npcNames: string[],
   scaleProfile: AdventureScaleProfile,
   hard: string[],
+  soft: string[],
 ): void {
   checkLocationConnectivity(locations, locationNames, hard);
 
@@ -467,7 +452,8 @@ function checkStage2Graph(
     npcs.length >= 3 &&
     !hasThreeActorWeb(opposesAdj)
   ) {
-    hard.push(
+    const bucket = hasSeparateRivalryPairs(opposesAdj) ? soft : hard;
+    bucket.push(
       `connect at least 3 npcs via "opposes" into a multi-sided faction opposition web`,
     );
   } else if (npcs.length >= 2 && opposesCount === 0) {
@@ -598,6 +584,7 @@ export function checkCast(
     npcNames,
     scaleProfile,
     hard,
+    soft,
   );
   const horizonCheck = checkHorizonCastRequirements(
     locations,
@@ -609,6 +596,7 @@ export function checkCast(
   const given = [userText, ...fixedNames(situation)];
   hard.push(...nameProblems(all, avoid, given));
   soft.push(...ordinaryWordNameProblems(npcNames, given));
+  soft.push(...findMetaTermProblems(d, "cast"));
   return { hard, soft };
 }
 
@@ -720,6 +708,7 @@ function checkDiscoveriesAndSetPieces(
         );
       } else if (
         !opensIsDecision(opens) &&
+        !opensIsRoute(opens, established) &&
         !established.some((n) => isKnownName(n, [opens]))
       ) {
         soft.push(
@@ -911,6 +900,7 @@ export function checkConsequences(
     );
   }
   if (!stageContext?.structure) checkMidpointClue(d, stageContext, soft);
+  soft.push(...findMetaTermProblems(d, "consequences"));
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {
@@ -921,7 +911,9 @@ export function checkConsequences(
       scaleProfile,
       stageContext.structure,
     );
-    const analysis = analyzeScenarioGraph(graph, scaleProfile);
+    const analysis = analyzeScenarioGraph(graph, scaleProfile, {
+      allowSeparateRivalryPairs: true,
+    });
     hard.push(...analysis.hard.map(stage3RouteProblem));
     soft.push(...analysis.soft);
     if (hard.length > 0) return { hard, soft };

@@ -170,24 +170,34 @@ function readMovedBy(value: unknown): string | undefined {
     : undefined;
 }
 
+function readValidClockSteps(value: unknown): number | undefined {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 1 &&
+    value <= MAX_CLOCK_STEPS
+    ? value
+    : undefined;
+}
+
 /** How the situation's count runs (#6188); left out when the reply doesn't say. */
 function readClockRun(
   json: Record<string, unknown>,
 ): Pick<Skeleton["clock"], "moves" | "movedBy" | "steps"> {
   const moves = text(json.clockMoves);
   if (moves !== "time" && moves !== "events") return {};
-  const steps = json.clockSteps;
-  const counted =
-    typeof steps === "number" &&
-    Number.isInteger(steps) &&
-    steps > 1 &&
-    steps <= MAX_CLOCK_STEPS;
+  const rawSteps = json.clockSteps;
+  const explicitSteps = readValidClockSteps(rawSteps);
+  const fallbackSteps =
+    moves === "events" && rawSteps == null
+      ? readValidClockSteps(record(json.clock).length)
+      : undefined;
+  const steps = explicitSteps ?? fallbackSteps;
   const movedBy =
     moves === "events" ? readMovedBy(json.clockMovedBy) : undefined;
   return {
     moves,
     ...(movedBy ? { movedBy } : {}),
-    ...(counted ? { steps } : {}),
+    ...(steps !== undefined ? { steps } : {}),
   };
 }
 
@@ -218,7 +228,14 @@ function readClockFields(
   const run = readClockRun(json);
   // Travel never spends a count that only events move, so it can't set travel times.
   const stated = run.moves === "events" ? undefined : readClock(json.clock);
-  if (!stated) return { run: { ...run, ...readLocal(json, planClock) } };
+  if (!stated) {
+    return {
+      run:
+        run.moves === "events"
+          ? run
+          : { ...run, ...readLocal(json, planClock) },
+    };
+  }
   const unitLasts = readUnitLasts(json.clockUnitLasts, stated.unit);
   const clock = { ...stated, ...(unitLasts ? { unitLasts } : {}) };
   return {
@@ -349,9 +366,9 @@ Choose the plan whose shape suits this premise best. Then, for that plan only:
 - "midpointAction": only when the plan's midpoint is an action: what the party does and what they hope to gain by it, in a short sentence, that only makes sense once they have worked out the conclusions leading towards the midpoint. It must be possible with what the party can find before the climax. If it uses something the party must take first, say so ("once they have the key"), but it never uses what the party takes to bring to the climax, unless it happens where they take it. It must not invent a route absent from "Routes" or slower than an open direct route. Otherwise "".
 - "midpointAt": the id of the place where the midpoint turn happens, from the places the plan says can host it. Choose the plan and word the places so that the turn fits there: whoever and whatever it needs is at that place or comes with the party, and the line for that place in "places" says so.
 - "clock": if the situation states a deadline as a count ("before the sixth hour", "within three days", "three stages"), the TOTAL count until it runs out, and its unit: { "length": 6, "unit": "hours" }. Multiply steps out: four six-hour steps are { "length": 24, "unit": "hours" }, not 6. Code then fits the plan's travel times to it, so never change the deadline to match the plan. If the situation states no count, or only events move it, null, and the plan's clock is kept.
-- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work, riders or ships arriving one by one), or if the situation doesn't say what moves it. "events" only if the situation names what moves it and that is not time (a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
-- "clockMovedBy": only when "clockMoves" is "events": what the party does or fails to do that moves the count one step, taken from the situation where it says so, as a short clause that follows "when" ("the party breaks a promise in public"). Never the step itself ("another rider arrives"). Otherwise null.
-- "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks"), otherwise null. Answer this even when "clock" is null.
+- "clockMoves": what moves the situation's deadline or count. Answer this even when "clock" is null. "time" if it runs on as time passes (a sunrise, a countdown, an enemy finishing its work, riders or ships arriving one by one), or if the situation doesn't say what moves it. "events" if the situation names what moves it and that is not time — including a numbered count of failures, breaches, system takeovers, losses, strikes, or alarms ("all four failures bring citywide pressure collapse", "three breached seals", a broken promise, an injury, a lost witness). null if nothing runs out: no deadline and no numbered count. "Delay makes it worse" is not a deadline.
+- "clockMovedBy": only when "clockMoves" is "events": what the party does or fails to do that moves the count one step, taken from the situation where it says so, as a short clause that follows "when" ("the party breaks a promise in public", "a pumping station fails"). Never the step itself ("another rider arrives"). Otherwise null.
+- "clockSteps": how many steps the count has when the situation gives a number ("three stages", "four marks", "all four failures"), otherwise null. Answer this even when "clock" is null.
 - "clockUnitLasts": required when the unit in "clock" is a stage, step, round or anything else that is not ordinary time, so the GM knows how long one is. The situation will not say, so decide: a number and a unit of time, such as "about two hours" or "about half a day", that suits the places and the danger. Null only when "clock" is null or its unit is hours, days or the like.
 - "oneSettlement": true if every place, as you worded it in "places", is in or just outside the same city, town, village or castle, so the party can walk between any two within a few hours. false if any of them is a longer journey away, such as in the wilds or another settlement.
 - ${NO_TRAVEL_TIMES_RULE}.
@@ -556,6 +573,64 @@ function withoutInventedDeadline(
     : read;
 }
 
+const EVENT_COUNT_WORDS: Readonly<Record<string, number>> = {
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
+
+const STATED_EVENT_COUNT_RE =
+  /\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|1[0-2]|[2-9])\s+(?:failures?|breaches?|collapses?|strikes?|alarms?|losses?|outages?|takeovers?|blackouts?|incidents?|infractions?|violations?|fractures?|ruptures?)\b/i;
+
+function statedEventSteps(objective: string): number | undefined {
+  const match = STATED_EVENT_COUNT_RE.exec(objective);
+  if (!match?.[1]) return undefined;
+  const token = match[1].toLowerCase();
+  const parsed = EVENT_COUNT_WORDS[token] ?? Number(token);
+  return Number.isInteger(parsed) && parsed > 1 && parsed <= MAX_CLOCK_STEPS
+    ? parsed
+    : undefined;
+}
+
+/**
+ * Promote a numbered failure/event countdown stated in `primaryObjective` when
+ * the reply omitted `clockMoves` (missing or `null`, never overriding an
+ * explicit invalid value like `"luck"` or an explicit `"time"` clock).
+ */
+function withStatedEventClock(
+  read: FillRead,
+  json: Record<string, unknown>,
+  situation: Record<string, unknown>,
+): FillRead {
+  if (!read.plan || read.clock || json.clockMoves != null) return read;
+  const objectiveSteps = statedEventSteps(text(situation.primaryObjective));
+  if (!objectiveSteps) return read;
+  const steps = readValidClockSteps(json.clockSteps) ?? objectiveSteps;
+  const movedBy = readMovedBy(json.clockMovedBy);
+  const { unit, length } = read.plan.skeleton.clock;
+  const clock: Skeleton["clock"] = {
+    unit,
+    length,
+    moves: "events",
+    steps,
+    ...(movedBy ? { movedBy } : {}),
+  };
+  const skeleton: Skeleton = { ...read.plan.skeleton, clock };
+  return {
+    ...read,
+    skeleton,
+    plan: { ...read.plan, skeleton },
+  };
+}
+
 /** The read plan, on the situation's clock when it fits, if it passes its checks. */
 function usablePlan(
   read: FillRead,
@@ -648,8 +723,12 @@ export async function runFillStage(
   };
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const reply = await requestFillReply(input, message, feedback, attempt);
-    const read = withoutInventedDeadline(
-      readFill(reply, candidates, profile.escalationBeats.target),
+    const read = withStatedEventClock(
+      withoutInventedDeadline(
+        readFill(reply, candidates, profile.escalationBeats.target),
+        input.situation,
+      ),
+      readJsonObject(reply) ?? {},
       input.situation,
     );
     // Words never change links, but keep the code wording if they would fail.

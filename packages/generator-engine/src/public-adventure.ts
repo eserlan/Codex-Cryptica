@@ -54,8 +54,8 @@ import {
 } from "./adventure/adventure-scale";
 import { buildHorizonModeDirective } from "./adventure/adventure-horizon-prompts";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
+import { findMetaTermProblems } from "./adventure/adventure-status-labels";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
-import type { AdventurePrepMode } from "./adventure/adventure-scenario-types";
 import {
   type LocalAdventurePlan,
   buildLocalAdventurePlan,
@@ -94,6 +94,20 @@ import {
   buildOnePassSkeleton,
   onePassStructureBlock,
 } from "./adventure/adventure-one-pass-structure";
+import {
+  buildClockSpec,
+  buildRouteSummary,
+  clockLine,
+  routesLine,
+  slotNames,
+} from "./adventure/adventure-structure-slots";
+import { readDiscoveryClauses } from "./adventure/adventure-discovery-line";
+import type { DiscoveryTableRow } from "./adventure/adventure-topology-tables";
+import type {
+  AdventureClockSpec,
+  AdventurePrepMode,
+  AdventureRouteSummary,
+} from "./adventure/adventure-scenario-types";
 import type { Skeleton } from "./adventure/adventure-skeleton";
 import {
   type AdventureScenarioGraph,
@@ -643,7 +657,7 @@ Required JSON schema:
     }
   ],
   "threats": ["Format as '- **Evocative Threat Title**: 1-2 sentences describing who or what opposes the party, with ${THREAT_DETAIL_RULE}'"],
-  "discoveries": ["Format as '- **Evocative Clue Title**: 1-2 sentences describing an actionable revelation, where it is found, and what it opens'"],
+  "discoveries": ["Format as '- **Evocative Clue Title**: 1-2 sentences describing the actionable revelation as observable evidence (place links belong in structure.discoveries)'"],
   "escalationBeats": [
     { "phase": "Act / Beat label", "trigger": "What triggers escalation", "consequence": "How the situation worsens or shifts" }
   ],
@@ -1277,6 +1291,7 @@ function collectResponseProblems(
       asArray(parsed.discoveries),
       { target: "secret" },
     ),
+    ...findMetaTermProblems(parsed, "response"),
   ];
 }
 
@@ -1389,6 +1404,167 @@ function readListSectionFields(
   };
 }
 
+function trimStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((x): x is string => typeof x === "string")
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+interface ParsedDiscoveryItem {
+  title: string;
+  body: string;
+  rawLine: string;
+  foundAt: string[];
+  opens: string;
+  wasString: boolean;
+}
+
+function parseStringDiscoveryEntry(
+  raw: string,
+  idx: number,
+  structFoundAt: string[],
+  structOpens: string,
+): ParsedDiscoveryItem | null {
+  const clean = raw.trim();
+  if (!clean) return null;
+  const match = clean.match(/^(?:[-*]\s+)?\*\*([^*]+)\*\*\s*:?\s*([\s\S]*)$/);
+  const title = match?.[1]?.trim() || `Clue ${idx + 1}`;
+  const rawBody = match?.[2]?.trim() || clean.replace(/^[-*]\s+/, "").trim();
+  const clauses = readDiscoveryClauses(rawBody);
+  return {
+    title,
+    body: clauses.body || rawBody,
+    rawLine: clean,
+    foundAt: clauses.foundAt?.length ? clauses.foundAt : structFoundAt,
+    opens: clauses.opens?.[0] ?? structOpens,
+    wasString: true,
+  };
+}
+
+function parseObjectDiscoveryEntry(
+  obj: Record<string, unknown>,
+  idx: number,
+  structFoundAt: string[],
+  structOpens: string,
+): ParsedDiscoveryItem {
+  const title =
+    narrativeText(obj.title).replace(/\*\*/g, "") || `Clue ${idx + 1}`;
+  const rawBody = narrativeText(obj.text);
+  const clauses = readDiscoveryClauses(rawBody);
+  const objFoundAt = trimStringList(obj.foundAt);
+  const objOpens = typeof obj.opens === "string" ? obj.opens.trim() : "";
+  return {
+    title,
+    body: clauses.body || rawBody,
+    rawLine: title && rawBody ? `**${title}**: ${rawBody}` : title || rawBody,
+    foundAt: objFoundAt.length
+      ? objFoundAt
+      : clauses.foundAt?.length
+        ? clauses.foundAt
+        : structFoundAt,
+    opens: objOpens || clauses.opens?.[0] || structOpens,
+    wasString: false,
+  };
+}
+
+function parseSingleDiscoveryEntry(
+  entry: unknown,
+  idx: number,
+  structureRow: Record<string, unknown> | undefined,
+): ParsedDiscoveryItem | null {
+  const structFoundAt = trimStringList(structureRow?.foundAt);
+  const structOpens =
+    typeof structureRow?.opens === "string" ? structureRow.opens.trim() : "";
+  if (typeof entry === "string") {
+    return parseStringDiscoveryEntry(entry, idx, structFoundAt, structOpens);
+  }
+  if (!entry || typeof entry !== "object") return null;
+  return parseObjectDiscoveryEntry(
+    entry as Record<string, unknown>,
+    idx,
+    structFoundAt,
+    structOpens,
+  );
+}
+
+function buildOnePassDiscoveryPresentation(
+  parsed: Record<string, unknown>,
+  fallback: readonly string[],
+): {
+  discoveries: string[];
+  discoveryRows: DiscoveryTableRow[];
+  docDiscoveries?: unknown[];
+} {
+  const rawList = Array.isArray(parsed.discoveries) ? parsed.discoveries : [];
+  if (rawList.length === 0) {
+    return { discoveries: [...fallback], discoveryRows: [] };
+  }
+  const structureRows = asArray(asRecord(parsed.structure).discoveries).map(
+    asRecord,
+  );
+  const parsedEntries = rawList
+    .map((entry, idx) =>
+      parseSingleDiscoveryEntry(entry, idx, structureRows[idx]),
+    )
+    .filter((x): x is ParsedDiscoveryItem => Boolean(x));
+
+  const discoveryRows: DiscoveryTableRow[] = parsedEntries.map((e) => ({
+    title: e.title,
+    foundAt: e.foundAt,
+    ...(e.opens ? { opens: e.opens } : {}),
+  }));
+  const hasTable = discoveryRows.some(
+    (r) => r.foundAt.length > 0 || Boolean(r.opens),
+  );
+  const discoveries = parsedEntries.map((e) =>
+    hasTable
+      ? e.title && e.body
+        ? `**${e.title}**: ${e.body}`
+        : e.title || e.body
+      : e.rawLine,
+  );
+  const docDiscoveries = parsedEntries.some((e) => e.wasString)
+    ? parsedEntries.map((e) => ({
+        title: e.title,
+        text: e.body,
+        foundAt: e.foundAt,
+        opens: e.opens,
+        involves: e.foundAt,
+      }))
+    : undefined;
+  return {
+    discoveries,
+    discoveryRows: hasTable ? discoveryRows : [],
+    ...(docDiscoveries ? { docDiscoveries } : {}),
+  };
+}
+
+interface ParsedMapMetadata {
+  routes?: string;
+  clock?: string;
+  clockSpec?: AdventureClockSpec;
+  routeSummary?: AdventureRouteSummary;
+}
+
+function resolveOnePassMapMetadata(
+  skeleton: Skeleton | undefined,
+  fixedStructure: StageStructure | null | undefined,
+  rawLocations: unknown[],
+  midpointTurn: unknown,
+): ParsedMapMetadata {
+  if (!skeleton || !fixedStructure) return {};
+  const names = slotNames({ keyLocations: rawLocations });
+  const midpoint = readStrField(midpointTurn);
+  return {
+    routes: routesLine(skeleton, names) || undefined,
+    clock: clockLine(skeleton, names, midpoint) || undefined,
+    clockSpec: buildClockSpec(skeleton, names, midpoint),
+    routeSummary: buildRouteSummary(skeleton, names),
+  };
+}
+
 function buildRenderableInput(
   parsed: Record<string, unknown>,
   title: string,
@@ -1397,8 +1573,13 @@ function buildRenderableInput(
   rawLocations: unknown[],
   rawNpcs: unknown[],
   fallback: Partial<ResolvedAdventure>,
-  mapLines: { routes?: string; clock?: string } = {},
+  mapData: ParsedMapMetadata = {},
+  discoveryPresentation?: {
+    discoveries: string[];
+    discoveryRows: DiscoveryTableRow[];
+  },
 ): RenderAdventureDocumentInput {
+  const listFields = readListSectionFields(parsed, fallback);
   return {
     title,
     summary,
@@ -1412,8 +1593,9 @@ function buildRenderableInput(
       parsed.primaryObjective,
       fallback.primaryObjective ?? "",
     ),
-    ...mapLines,
+    ...mapData,
     hiddenTruth: readStrField(parsed.hiddenTruth) || undefined,
+    villainMotive: readStrField(parsed.villainMotive) || undefined,
     midpointTurn: readStrField(parsed.midpointTurn) || undefined,
     keyLocations: parseLocationInputs(
       rawLocations,
@@ -1422,7 +1604,8 @@ function buildRenderableInput(
     npcs: parseNpcInputs(rawNpcs, fallback.npcRoles ?? []),
     escalationBeats: parseEscalationInputs(parsed.escalationBeats),
     climaxSetPieces: parseClimaxInputs(parsed.climaxSetPieces),
-    ...readListSectionFields(parsed, fallback),
+    ...listFields,
+    ...(discoveryPresentation ?? {}),
   };
 }
 
@@ -1430,7 +1613,7 @@ function buildRenderableInput(
 function stagedMapLines(
   parsed: Record<string, unknown>,
   isStaged: boolean,
-): { routes?: string; clock?: string } {
+): ParsedMapMetadata {
   if (!isStaged) return {};
   return {
     routes: readStrField(parsed.routes) || undefined,
@@ -1464,6 +1647,47 @@ function resolveScenarioGraph(
   );
 }
 
+function prepareParsedAdventure(
+  parsed: Record<string, unknown>,
+  title: string,
+  summary: string,
+  genre: string,
+  rawLocations: unknown[],
+  rawNpcs: unknown[],
+  fallback: Partial<ResolvedAdventure>,
+  prebuiltGraph?: AdventureScenarioGraph,
+  structure?: StageStructure,
+  skeleton?: Skeleton,
+) {
+  const mapData = prebuiltGraph
+    ? stagedMapLines(parsed, true)
+    : resolveOnePassMapMetadata(
+        skeleton,
+        structure,
+        rawLocations,
+        parsed.midpointTurn,
+      );
+  const discoveryPresentation = buildOnePassDiscoveryPresentation(
+    parsed,
+    fallback.discoveries ?? [],
+  );
+  const input = buildRenderableInput(
+    parsed,
+    title,
+    summary,
+    genre,
+    rawLocations,
+    rawNpcs,
+    fallback,
+    mapData,
+    discoveryPresentation,
+  );
+  const consequences = discoveryPresentation.docDiscoveries
+    ? { ...parsed, discoveries: discoveryPresentation.docDiscoveries }
+    : parsed;
+  return { mapData, input, consequences };
+}
+
 function buildParsedAdventureOutput(
   parsed: Record<string, unknown>,
   title: string,
@@ -1474,10 +1698,11 @@ function buildParsedAdventureOutput(
   foundation?: ResolvedAdventure,
   prebuiltGraph?: AdventureScenarioGraph,
   structure?: StageStructure,
+  skeleton?: Skeleton,
 ): PublicGeneratorOutput {
   const themeId = options.themeId || "fantasy";
   const genre = options.genre || themeIdToLabel[themeId] || "Classic Fantasy";
-  const input = buildRenderableInput(
+  const { mapData, input, consequences } = prepareParsedAdventure(
     parsed,
     title,
     summary,
@@ -1485,7 +1710,9 @@ function buildParsedAdventureOutput(
     rawLocations,
     rawNpcs,
     foundation ?? {},
-    stagedMapLines(parsed, Boolean(prebuiltGraph)),
+    prebuiltGraph,
+    structure,
+    skeleton,
   );
   const baseOutput = renderAdventureOutput(input);
   const adventureGraph =
@@ -1501,9 +1728,10 @@ function buildParsedAdventureOutput(
   const adventureScenario = buildScenarioDocumentFromStages({
     situation: parsed,
     cast: { keyLocations: rawLocations, npcs: rawNpcs },
-    consequences: parsed,
+    consequences,
     options: { ...options, scale: options.scale ?? foundation?.scale },
     graph: adventureGraph,
+    ...mapData,
   });
   if (adventureScenario.prepMode === "horizon") {
     return renderAdventureScenarioToOutput(adventureScenario);
@@ -1537,11 +1765,13 @@ function collectGraphHardProblems(
   output: PublicGeneratorOutput,
   scaleId: string | undefined,
   requireOppositionWeb = true,
+  allowSeparateRivalryPairs = false,
 ): string[] {
   if (!output.adventureGraph) return [];
   const scaleProfile = resolveAdventureScaleProfile(scaleId);
   return analyzeScenarioGraph(output.adventureGraph, scaleProfile, {
     requireOppositionWeb,
+    allowSeparateRivalryPairs,
   }).hard;
 }
 
@@ -1616,6 +1846,7 @@ function parseAdventureResponseCore(
     foundation,
     prebuiltGraph,
     fixed?.structure ?? undefined,
+    skeleton,
   );
   // Links the code wrote from the skeleton do not make the reply a web.
   const requireOppositionWeb =
@@ -1624,6 +1855,7 @@ function parseAdventureResponseCore(
     output,
     options.scale ?? foundation?.scale,
     requireOppositionWeb,
+    Boolean(prebuiltGraph),
   );
   if (graphProblems.length > 0) {
     return buildFallbackAdventureResult(options, rng, foundation, [

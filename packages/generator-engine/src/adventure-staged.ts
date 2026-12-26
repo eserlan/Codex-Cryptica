@@ -101,11 +101,16 @@ import {
   deliveryOf,
   earlyDeliveryProblems,
 } from "./adventure/adventure-delivery";
-import { withoutStatusLabels } from "./adventure/adventure-status-labels";
+import {
+  withoutStatusLabels,
+  withoutTrailingMetaTurnClauses,
+} from "./adventure/adventure-status-labels";
 import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
   applyStructureToCast,
   applyStructureToConsequences,
+  buildClockSpec,
+  buildRouteSummary,
   castStructureBlock,
   nameOf,
   checkCastSlots,
@@ -118,7 +123,6 @@ import {
   structureOf,
   unfilledSlots,
 } from "./adventure/adventure-structure-slots";
-import { discoveryBodyWithPlaces } from "./adventure/adventure-discovery-line";
 import type { AdventurePlan } from "./adventure/adventure-plan";
 import type { AdventurePrepMode } from "./adventure/adventure-scenario-types";
 import {
@@ -135,6 +139,7 @@ import {
   withFixedPlaces,
   withoutExtraPeople,
 } from "./adventure/adventure-cast-fit";
+import { mergeDuplicateCastEntries } from "./adventure/adventure-cast-repair";
 import {
   castRepeatProblems,
   withoutCopiedDilemmas,
@@ -294,18 +299,6 @@ function entryLines(v: unknown): string[] {
     .filter(Boolean);
 }
 
-/** Clue lines keep the places they are found at and the place they open. */
-function discoveryLines(v: unknown): string[] {
-  return asArray(v)
-    .map(asRecord)
-    .map((e) => {
-      const title = text(e.title).replace(/\*\*/g, "");
-      const body = discoveryBodyWithPlaces(text(e.text), e.foundAt, e.opens);
-      return title && body ? `**${title}**: ${body}` : title || body;
-    })
-    .filter(Boolean);
-}
-
 /** The three stages as one document in the one-pass response shape. */
 export function assembleAdventure(
   situation: Json,
@@ -326,13 +319,16 @@ export function assembleAdventure(
     ...(text(situation.hiddenTruth)
       ? { hiddenTruth: text(situation.hiddenTruth) }
       : {}),
+    ...(text(situation.villainMotive)
+      ? { villainMotive: text(situation.villainMotive) }
+      : {}),
     ...(text(situation.midpointTurn)
       ? { midpointTurn: text(situation.midpointTurn) }
       : {}),
     keyLocations: asArray(cast.keyLocations),
     npcs: asArray(cast.npcs),
     threats: entryLines(consequences.threats),
-    discoveries: discoveryLines(consequences.discoveries),
+    discoveries: entryLines(consequences.discoveries),
     escalationBeats: asArray(consequences.escalationBeats),
     climaxSetPieces: asArray(consequences.climaxSetPieces),
     complications: entryLines(consequences.complications),
@@ -379,6 +375,7 @@ async function runStage(
   system: string,
   message: string,
   check: (data: Json) => DraftCheck,
+  repair?: (data: Json) => Json,
 ): Promise<CheckedDraft<Json> | null> {
   // The last draft's hard problems, recorded when the stage gives up.
   let last: string[] = ["no reply could be read"];
@@ -394,6 +391,7 @@ async function runStage(
         last = found.hard;
         return found;
       },
+      repair,
     },
     deps.signal,
   );
@@ -524,6 +522,8 @@ async function runCast(
         ],
       };
     },
+    (reply) =>
+      mergeDuplicateCastEntries(trimmed(reply), contract, skeleton, plan),
   );
   if (!cast) return null;
   // A slot with no name cannot carry the structure; use the one-pass route.
@@ -836,12 +836,16 @@ async function runStaged(
     (draft) => {
       const parts = {
         situation: withoutStatusLabels(draft.situation, contract),
-        cast: withoutStatusLabels(draft.cast, contract),
+        cast: withoutTrailingMetaTurnClauses(
+          withoutStatusLabels(draft.cast, contract),
+        ),
         // Again here, because the final check may reword a scene's place away.
-        consequences: withActPlaces(
-          withoutStatusLabels(draft.consequences, contract),
-          actPlaces,
-          names,
+        consequences: withoutTrailingMetaTurnClauses(
+          withActPlaces(
+            withoutStatusLabels(draft.consequences, contract),
+            actPlaces,
+            names,
+          ),
         ),
       };
       const graph = buildScenarioGraphFromStages(
@@ -872,21 +876,25 @@ async function runStaged(
           situation: parts.situation,
           cast: parts.cast,
           consequences: parts.consequences,
-          options,
+          options: {
+            ...options,
+            genre: options.genre || resolved.genre,
+            archetype: options.archetype || resolved.archetype,
+          },
           graph,
           scaleProfile,
           routes,
           clock,
+          clockSpec: buildClockSpec(
+            skeleton,
+            names,
+            asString(parts.situation.midpointTurn),
+          ),
+          routeSummary: buildRouteSummary(skeleton, names),
         });
         const rendered = renderAdventureScenarioToOutput(doc);
         parsed.output = {
-          ...(prepMode === "horizon"
-            ? rendered
-            : {
-                ...parsed.output,
-                adventureGraph: doc.graph,
-                adventureScenario: doc,
-              }),
+          ...rendered,
           ...adventureCoverFields(parts.cast, parts.consequences, established),
         };
       }

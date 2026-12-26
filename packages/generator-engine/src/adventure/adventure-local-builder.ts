@@ -27,13 +27,14 @@ import {
 import { rulesOutDeadline } from "../campaign-context";
 import { resolveAdventureScaleProfile } from "./adventure-scale";
 import type { AdventureScenarioGraph } from "./adventure-scenario-graph";
+import { buildLocalLocationName } from "./adventure-local-location-names";
 import {
   LOCAL_AGENDAS,
   LOCAL_HAZARDS,
   buildLocalScenarioDocument,
-  deriveLocationName,
   deriveNpcName,
   pickUnusedSeed,
+  stripAuthoringParentheticals,
 } from "./adventure-local-stage-planner";
 import type {
   AdventurePrepMode,
@@ -124,9 +125,13 @@ export function buildLocalAdventurePlan(
           rng,
         )
       : undefined;
-  const pressure = secondaryPressure
-    ? `${primaryPressure} coupled with ${secondaryPressure}`
-    : primaryPressure;
+  const primaryPressureLabel = stripAuthoringParentheticals(primaryPressure);
+  const secondaryPressureLabel = secondaryPressure
+    ? stripAuthoringParentheticals(secondaryPressure)
+    : undefined;
+  const pressure = secondaryPressureLabel
+    ? `${primaryPressureLabel} coupled with ${secondaryPressureLabel}`
+    : primaryPressureLabel;
 
   // 1. Locations (graph-first: unlocked entry -> branching mid-nodes -> gated Crucible)
   const locCount = profile.keyLocations.target;
@@ -136,11 +141,19 @@ export function buildLocalAdventurePlan(
   );
   const usedLocSeeds = new Set<string>();
   const usedLocNames = new Set<string>();
+  const usedLocPrefixes = new Set<string>();
   const rawLocationSeeds = Array.from({ length: locCount }, () =>
     pickUnusedSeed(locationPool, usedLocSeeds, rng),
   );
   const locationNames = rawLocationSeeds.map((seed, idx) =>
-    deriveLocationName(seed, idx, usedLocNames),
+    buildLocalLocationName(
+      seed,
+      options.genre,
+      idx,
+      usedLocNames,
+      usedLocPrefixes,
+      rng,
+    ),
   );
   const crucibleIdx = locCount - 1;
   const crucibleName = locationNames[crucibleIdx]!;
@@ -230,9 +243,9 @@ export function buildLocalAdventurePlan(
   const coldOpen = seedText
     ? `${seedText.replace(/[.!?]+$/, "")}. ${objectiveType} as ${incitingActor} forces an immediate flashpoint at ${locationNames[0]}.`
     : `Trouble erupts at ${locationNames[0]} as ${incitingActor} sets events in motion. ${objectiveType}${noDeadline ? ` at ${crucibleName}` : ` before ${crucibleName} locks down`}.`;
-  const primaryObjective = secondaryPressure
-    ? `${objectiveType} at ${crucibleName} — driven by ${primaryPressure} and complicated by ${secondaryPressure}.`
-    : `${objectiveType} at ${crucibleName} — driven by ${primaryPressure}.`;
+  const primaryObjective = secondaryPressureLabel
+    ? `${objectiveType} at ${crucibleName} — driven by ${primaryPressureLabel} and complicated by ${secondaryPressureLabel}.`
+    : `${objectiveType} at ${crucibleName} — driven by ${primaryPressureLabel}.`;
   const hiddenTruth = `${npcNames[0]} and ${incitingActor} share complicity in the crisis at ${crucibleName}; the stated threat masks a deeper bid for control.`;
   const midpointTurn = `Once the party breaches ${locationNames[Math.min(1, locCount - 1)]}, ${npcNames[1 % npcCount]} makes an irreversible move that turns ${crucibleName} into a multi-sided standoff.`;
 
@@ -307,7 +320,7 @@ export function buildLocalAdventurePlan(
     (_, idx) => ({
       phase: beatPhases[idx] ?? `Beat ${idx + 1}`,
       trigger: `Delay or open confrontation at ${locationNames[idx % locCount]}`,
-      consequence: `${npcNames[idx % npcCount]} advances their agenda, tightening ${primaryPressure.split("(")[0]!.trim().toLowerCase()}.`,
+      consequence: `${npcNames[idx % npcCount]} advances their agenda, tightening ${primaryPressureLabel.toLowerCase()}.`,
     }),
   );
 

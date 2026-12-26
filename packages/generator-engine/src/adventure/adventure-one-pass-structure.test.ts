@@ -144,6 +144,17 @@ describe("one-pass prompt builds from a skeleton (#6099)", () => {
     expect(userMessage).toContain("The midpoint is set off by");
     expect(userMessage).toContain('"slot"');
   });
+
+  it("keeps discovery place links in structure.discoveries without duplicating them in prose (#6426)", () => {
+    const { skeleton: s } = build(11);
+    const block = onePassStructureBlock(s);
+    expect(block).toContain('"structure.discoveries"');
+    expect(block).toContain("Say the same thing in every place it is found");
+    expect(block).toContain("Discovery table");
+    expect(block).not.toContain(
+      'in the "discoveries" text name the places the clue is found at and the place it opens',
+    );
+  });
 });
 
 describe("one-pass reply against the skeleton (#6099)", () => {
@@ -325,7 +336,7 @@ describe("one-pass climax approaches (#6212)", () => {
   it("lists all three approaches and the fastest route in onePassStructureBlock", () => {
     const block = onePassStructureBlock(threeApproach);
     expect(block).toContain(
-      "Places linking into n3: n2 (fastest route), n1, n4. Do not describe arrival as coming from only some of these; you may leave arrival out because the routes line covers it.",
+      "Places linking into n3: n2 (fastest route), n1, n4. Do not describe arrival as coming from only some of these; you may leave arrival out because the Routes table covers it.",
     );
   });
 

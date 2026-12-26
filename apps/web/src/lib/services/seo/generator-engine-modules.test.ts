@@ -898,6 +898,11 @@ describe("generator engine modules", () => {
       // cast fails twice, then the one-pass fallback runs.
       expect(runModel.mock.calls.length).toBeGreaterThanOrEqual(6);
       expect(output.title).toBe("The Missing Courier");
+      expect(output.content).toContain("| Discovery | Found at | Opens |");
+      expect(output.content).toContain("| Torn Manifest 1 |");
+      expect(output.content).not.toMatch(
+        /\*\*Torn Manifest 1\*\*:[^\n]*Found at:/,
+      );
     });
 
     it("uses a new story idea each time, and only remembers one that became an adventure", async () => {

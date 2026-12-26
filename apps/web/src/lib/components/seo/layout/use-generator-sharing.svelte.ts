@@ -59,20 +59,40 @@ export function useGeneratorSharing(deps: {
     if (!generatedData)
       throw new Error("There is no generated result to share.");
     const documentLayout = deps.getDocumentLayout();
-    return pageSharing.prepareCurrentOutputShare(
-      {
-        title: generatedData.title,
-        summary: generatedData.summary,
-        labels: generatedData.labels,
-        visualCues: generatedData.visualCues,
-        visualCueGroups: generatedData.visualCueGroups,
-        curatedCues: [...(deps.getGeneratedCues?.() ?? [])],
-        content: documentLayout.content,
-        lore: documentLayout.lore,
-        type: generatedData.type === "character" ? "character" : undefined,
-      },
-      options,
+    const baseDocument = {
+      title: generatedData.title,
+      summary: generatedData.summary,
+      labels: generatedData.labels,
+      visualCues: generatedData.visualCues,
+      visualCueGroups: generatedData.visualCueGroups,
+      curatedCues: [...(deps.getGeneratedCues?.() ?? [])],
+      content: documentLayout.content,
+      lore: documentLayout.lore,
+      type: generatedData.type === "character" ? "character" : undefined,
+    };
+    const hasTopologyInput = Boolean(
+      generatedData.adventureScenario || generatedData.adventureGraph,
     );
+    if (!hasTopologyInput) {
+      return pageSharing.prepareCurrentOutputShare(baseDocument, options);
+    }
+    return import("generator-engine/adventure-share-topology")
+      .then((mod) =>
+        mod.toShareAdventureTopology({
+          adventureScenario: generatedData.adventureScenario,
+          adventureGraph: generatedData.adventureGraph,
+        }),
+      )
+      .catch(() => null)
+      .then((adventureTopology) =>
+        pageSharing.prepareCurrentOutputShare(
+          {
+            ...baseDocument,
+            ...(adventureTopology ? { adventureTopology } : {}),
+          },
+          options,
+        ),
+      );
   }
 
   function prepareSessionEntityShare(

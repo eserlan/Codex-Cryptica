@@ -18,8 +18,12 @@ import {
 import { ADVENTURE_GENRE_TABLES } from "./adventure/genres";
 import {
   NPC_MOTIVATIONS,
+  PRESSURE_TYPES,
   forAdventureGenreTables,
 } from "./public-adventure-constants";
+import { normName, sameName } from "./adventure-name";
+import { BANNED_NAMES, isTitleBanned } from "./naming-policy";
+import { renderAdventureGmSheet } from "./adventure/adventure-horizon-local";
 import {
   MIDPOINT_CLUE_RULE,
   STAGE3_CONTENT_RULES,
@@ -90,6 +94,8 @@ describe("generateAdventureLocal", () => {
     expect(out.summary).toBeTruthy();
     expect(out.content).toContain("## Initial Situation");
     expect(out.content).toContain("## Primary Objective & Pressure");
+    expect(out.content).toContain("## Adventure Hooks");
+    expect(out.content).toContain("## GM Briefing");
     expect(out.content).toContain("## Key Locations");
     expect(out.content).toContain("## Important NPCs & Factions");
     expect(out.content).toContain("## Threats & Antagonists");
@@ -97,7 +103,7 @@ describe("generateAdventureLocal", () => {
     expect(out.lore).toContain("### Complications & Escalating Pressures");
     expect(out.lore).toContain("### Rewards & Stakes");
     expect(out.lore).toContain("### Possible Outcomes");
-    expect(out.lore).toContain("### Adventure Hooks");
+    expect(out.lore).not.toContain("### Adventure Hooks");
     expect(out.labels).toContain("adventure");
     expect(out.labels).toContain("event");
   });
@@ -260,6 +266,63 @@ describe("generateAdventureLocal", () => {
       "A stolen corporate neural key surfaces at Dock Nine.",
     );
   });
+
+  it("emits clean place names and strips PRESSURE_TYPES authoring parentheticals across all 17 genres (#6419)", () => {
+    const authoringParens = PRESSURE_TYPES.map((p) => p.slice(p.indexOf("(")));
+    const genres = [
+      ...Object.keys(ADVENTURE_GENRE_TABLES),
+      "Sci-Fi",
+      "Cyberpunk",
+      "Horror",
+      "UnknownGenre_XYZ",
+    ];
+
+    for (const genre of genres) {
+      const out = generateAdventureLocal(
+        { genre, scale: "Campaign Arc (4-6 Sessions)" },
+        seededRng(42),
+      );
+      const doc = out.adventureScenario!;
+      const gmSheet = renderAdventureGmSheet(doc);
+      const combined = [
+        out.content,
+        out.lore,
+        doc.lockedTruth.primaryObjective,
+        gmSheet,
+        ...doc.escalationBeats.map((b) => `${b.trigger} ${b.consequence}`),
+      ].join("\n");
+
+      for (const paren of authoringParens) {
+        expect(combined).not.toContain(paren);
+      }
+
+      const locNames = doc.locations.map((l) => l.name);
+      expect(locNames.length).toBeGreaterThanOrEqual(4);
+      for (let i = 0; i < locNames.length; i++) {
+        const name = locNames[i]!;
+        expect(isTitleBanned(name, BANNED_NAMES)).toBe(false);
+        expect(name).not.toMatch(/\b(?:A|At|With|In|Of)$/i);
+        expect(name).not.toMatch(/Sitting At|With A|Stranded$/i);
+        for (let j = i + 1; j < locNames.length; j++) {
+          expect(normName(name)).not.toBe(normName(locNames[j]!));
+          expect(sameName(name, locNames[j]!)).toBe(false);
+        }
+      }
+
+      const crucible = doc.locations.find((l) => l.gatedBy);
+      expect(crucible?.gatedBy).toBe(`${crucible!.name} Seal`);
+    }
+
+    // Identical seeds stay byte-identical; distinct seeds vary location names.
+    const a1 = generateAdventureLocal({ genre: "Fantasy" }, seededRng(42));
+    const a2 = generateAdventureLocal({ genre: "Fantasy" }, seededRng(42));
+    const b = generateAdventureLocal({ genre: "Fantasy" }, seededRng(99));
+    expect(a1.content).toBe(a2.content);
+    expect(a1.lore).toBe(a2.lore);
+    expect(a1.adventureScenario!.locations.map((l) => l.name)).not.toEqual(
+      b.adventureScenario!.locations.map((l) => l.name),
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -278,6 +341,16 @@ describe("buildAdventurePrompt", () => {
     expect(prompt.userMessage).toContain("Required JSON schema");
   });
 
+  it("points discovery place links at structure.discoveries rather than repeating them in clue prose (#6426)", () => {
+    const prompt = buildAdventurePrompt({ themeId: "fantasy" });
+    expect(prompt.userMessage).toContain(
+      "place links belong in structure.discoveries",
+    );
+    expect(prompt.userMessage).not.toContain(
+      "where it is found, and what it opens",
+    );
+  });
+
   it("returns systemInstruction, userMessage and resolved fields", () => {
     const prompt = buildAdventurePrompt({ themeId: "fantasy" });
     expect(prompt.systemInstruction).toBeTruthy();
@@ -285,6 +358,10 @@ describe("buildAdventurePrompt", () => {
     expect(prompt.resolved).toBeDefined();
     expect(prompt.resolved.archetype).toBeTruthy();
     expect(prompt.resolved.scale).toBeTruthy();
+    expect(prompt.userMessage).toContain("(");
+    expect(PRESSURE_TYPES.some((p) => prompt.userMessage.includes(p))).toBe(
+      true,
+    );
   });
 
   it("includes genre hint in the user message", () => {
@@ -364,7 +441,7 @@ describe("buildAdventurePrompt", () => {
       "lead to or foreshadow the midpoint turn",
       "Never restate the same event",
       "must not contradict how or why the party is already there",
-      "costs something (time, risk or a resource)",
+      "carries risk, exposure or a resource cost",
     ]) {
       expect(prompt.systemInstruction).toContain(phrase);
     }
@@ -541,6 +618,39 @@ describe("parseAdventureResponseDetailed", () => {
       genre: "Fantasy",
     });
     expect(result.rejected).toBe(false);
+  });
+
+  it("parses omitted or malformed structure.discoveries links cleanly without throwing (#6426)", () => {
+    const parsed = JSON.parse(VALID_AI_RESPONSE);
+    const withMalformedLinks = JSON.stringify({
+      ...parsed,
+      structure: {
+        discoveries: [
+          { conclusion: "k1", foundAt: [123, "  "], opens: null },
+          "not-an-object",
+        ],
+      },
+    });
+    const malformedResult = parseAdventureResponseDetailed(withMalformedLinks, {
+      genre: "Fantasy",
+    });
+    expect(malformedResult.rejected).toBe(false);
+    expect(malformedResult.output.content).not.toContain(
+      "| Discovery | Found at | Opens |",
+    );
+    expect(malformedResult.output.content).toContain("The ledger contains");
+
+    const withoutStructure = JSON.stringify({
+      ...parsed,
+      structure: undefined,
+    });
+    const omittedResult = parseAdventureResponseDetailed(withoutStructure, {
+      genre: "Fantasy",
+    });
+    expect(omittedResult.rejected).toBe(false);
+    expect(omittedResult.output.content).not.toContain(
+      "| Discovery | Found at | Opens |",
+    );
   });
 
   it("returns rejected=true for malformed JSON", () => {
@@ -1012,7 +1122,13 @@ describe("campaign context", () => {
       { genre: "Fantasy" },
     ).output;
     expect(content).toContain(
-      `**Cold Open:** ${coldOpen}\n\n**GM Note:** ${initialSituation}`,
+      `## Initial Situation\n**Cold Open:** ${coldOpen}`,
+    );
+    expect(content).not.toMatch(
+      /## Initial Situation[\s\S]*\*\*GM Note:\*\*[\s\S]*## Primary Objective/,
+    );
+    expect(content).toContain(
+      `## GM Briefing\n**GM Note:** ${initialSituation}`,
     );
     expect(content).toContain(primaryObjective);
   });
@@ -1112,18 +1228,29 @@ describe("campaign context", () => {
     expect(["direct", "hidden"]).toContain(prompt.variety?.threatCause);
   });
 
-  it("accepts omitted or empty villainMotive and strips canary villainMotive from all outputs (#6217)", () => {
+  it("keeps omitted or empty villainMotive out of GM Briefing/lockedTruth and confines non-empty villainMotive to GM-only fields (#6217, #6420)", () => {
     const omitted = parseAdventureResponseDetailed(VALID_AI_RESPONSE, {
       genre: "Fantasy",
     });
     expect(omitted.rejected).toBe(false);
     expect(omitted.output.aiFallback).toBeUndefined();
+    expect(
+      omitted.output.adventureScenario?.lockedTruth.villainMotive,
+    ).toBeUndefined();
+    expect(omitted.output.content).not.toContain("**Villain Motive:**");
 
     const emptyMotive = parseAdventureResponseDetailed(
-      JSON.stringify({ ...JSON.parse(VALID_AI_RESPONSE), villainMotive: "" }),
+      JSON.stringify({
+        ...JSON.parse(VALID_AI_RESPONSE),
+        villainMotive: "   ",
+      }),
       { genre: "Fantasy" },
     );
     expect(emptyMotive.rejected).toBe(false);
+    expect(
+      emptyMotive.output.adventureScenario?.lockedTruth.villainMotive,
+    ).toBeUndefined();
+    expect(emptyMotive.output.content).not.toContain("**Villain Motive:**");
 
     const canary = "CANARY_SECRET_MOTIVE_6217";
     const withCanary = parseAdventureResponseDetailed(
@@ -1134,13 +1261,118 @@ describe("campaign context", () => {
       { genre: "Fantasy" },
     );
     expect(withCanary.rejected).toBe(false);
-    const serialized = JSON.stringify(withCanary.output);
-    expect(serialized).not.toContain(canary);
-    expect(serialized).not.toContain("villainMotive");
+    expect(withCanary.output.adventureScenario?.lockedTruth.villainMotive).toBe(
+      canary,
+    );
+    expect(withCanary.output.content).toContain("## GM Briefing");
+    expect(withCanary.output.content).toContain(
+      `**Villain Motive:** ${canary}`,
+    );
 
     const play = selectAdventureForPlay(withCanary.output);
     expect(JSON.stringify(play.playerVisible)).not.toContain(canary);
     expect(JSON.stringify(play.playerVisible)).not.toContain("villainMotive");
+    expect(play.gmOnly.truth).toContain(canary);
+  });
+
+  it("wires one-pass skeleton into typed clockSpec and routeSummary when slots fill (#6420)", () => {
+    const prompt = buildAdventurePrompt({ genre: "Fantasy" }, seededRng(5));
+    const base = JSON.parse(VALID_AI_RESPONSE);
+    const slotIds = prompt.skeleton.nodes
+      .filter((n) => n.kind === "location")
+      .map((n) => n.id);
+    const slotted = {
+      ...base,
+      npcs: [
+        {
+          name: "Alden Venn",
+          role: "Council faction leader",
+          goal: "Destroy the ledger before dawn",
+          agenda: "Burn the ledger before the council convenes",
+          tactic: "Bribes dock guards",
+          operatesAt: "Site 1",
+          opposes: "Sera Osel",
+          secret: "Cooperating with the second faction.",
+          leverage: "Fears an audit.",
+          dilemma: "",
+        },
+        {
+          name: "Sera Osel",
+          role: "Magistrate clerk",
+          goal: "Deliver the ledger",
+          agenda: "Deliver the original ledger to the magistrate",
+          tactic: "Hires couriers",
+          operatesAt: "Site 2",
+          opposes: "Tamsin Kell",
+          secret: "Copied three pages.",
+          leverage: "Needs protection.",
+          dilemma: "",
+        },
+        {
+          name: "Tamsin Kell",
+          role: "Harbour factor",
+          goal: "Seize the dock charter",
+          agenda: "Auction the charter to the highest bidder",
+          tactic: "Locks the customs warehouse",
+          operatesAt: "Site 3",
+          opposes: "Alden Venn",
+          secret: "Holds the spare key.",
+          leverage: "Owes gambling debts.",
+          dilemma: "",
+        },
+      ],
+      keyLocations: slotIds.map((slot, i) => ({
+        name: `Site ${i + 1}`,
+        slot,
+        isEntry: i === 0,
+        connectsTo: [],
+        gatedBy: "",
+        description: `Description for site ${i + 1}.`,
+        hazard: "Loose stones.",
+        leverage: "A crowbar.",
+        dilemma: i === 0 ? "Go quick or stay quiet." : "",
+      })),
+      structure: {
+        discoveries: prompt.skeleton.conclusions.map((k) => {
+          const clues = prompt.skeleton.clues.filter(
+            (c) => c.supports === k.id,
+          );
+          const clueIds = new Set(clues.map((c) => c.id));
+          const gated = prompt.skeleton.links.find(
+            (l) => l.gatedBy && !l.closedShortcut && clueIds.has(l.gatedBy),
+          );
+          const nameFor = (id: string) => `Site ${slotIds.indexOf(id) + 1}`;
+          return {
+            conclusion: k.id,
+            foundAt: [...new Set(clues.map((c) => nameFor(c.at)))],
+            opens: gated ? nameFor(gated.to) : "",
+          };
+        }),
+      },
+      climaxSetPieces: [
+        {
+          title: "Final Confrontation",
+          location: `Site ${slotIds.indexOf(prompt.skeleton.climax.at) + 1}`,
+          situation: "Factions meet.",
+          dynamicElements: "Rising tide.",
+          stakes: "Control of the lock.",
+        },
+      ],
+    };
+    const res = parseAdventureResponseDetailed(
+      JSON.stringify(slotted),
+      { genre: "Fantasy" },
+      seededRng(5),
+      undefined,
+      prompt.skeleton,
+    );
+    expect(res.rejected).toBe(false);
+    expect(res.output.adventureScenario?.lockedTruth.clockSpec).toBeDefined();
+    expect(
+      res.output.adventureScenario?.lockedTruth.routeSummary,
+    ).toBeDefined();
+    expect(res.output.content).toContain("| Clock | Value |");
+    expect(res.output.content).toContain("| From | To | Dir |");
   });
 });
 
@@ -1349,7 +1581,8 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
       expect(out.content).toContain("**Set-Piece / Hazard:**");
       expect(out.content).toContain("**Drive & Faction:**");
       expect(out.content).toContain("**Active Move:**");
-      expect(out.lore).toContain("### Hidden Truth & Midpoint Turn");
+      expect(out.content).toContain("## GM Briefing");
+      expect(out.content).toContain("**Hidden Truth:**");
       expect(out.lore).toContain("### Escalation & Act Beats");
       expect(out.lore).toContain("### Climax Crucible");
       expect(out.adventureGraph).toBeDefined();
@@ -1455,11 +1688,13 @@ describe("Phase 1 craft, scale differentiation, and scenario graph", () => {
       { genre: "Fantasy" },
     );
     expect(modern.rejected).toBe(false);
-    // Read-aloud text and the GM's note are separate paragraphs (#6081).
-    expect(modern.output.content).toMatch(
-      /\*\*Cold Open:\*\* Ash rains across the courtyard as the bell tolls twice\.\n\n\*\*GM Note:\*\* \S/,
+    // Read-aloud text stays in Initial Situation; GM Note lives in GM Briefing (#6081, #6420).
+    expect(modern.output.content).toContain(
+      "## Initial Situation\n**Cold Open:** Ash rains across the courtyard as the bell tolls twice.",
     );
-    expect(modern.output.lore).toContain("### Hidden Truth & Midpoint Turn");
+    expect(modern.output.content).toContain("## GM Briefing");
+    expect(modern.output.content).toContain("**GM Note:**");
+    expect(modern.output.content).toContain("**Hidden Truth:**");
     expect(modern.output.lore).toContain("### Climax Crucible");
     expect(
       modern.output.adventureGraph!.nodes.some(

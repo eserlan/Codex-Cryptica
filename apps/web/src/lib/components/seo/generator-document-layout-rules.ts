@@ -256,6 +256,7 @@ const LAYOUT_RULES: LayoutRule[] = [
     unrecognizedLoreToRail: true,
     documentSections: new Set(["Escalation & Act Beats", "Climax Crucible"]),
     railSections: new Set([
+      "GM Briefing",
       "Hidden Truth & Midpoint Turn",
       "Complications & Escalating Pressures",
       "Rewards & Stakes",

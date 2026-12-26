@@ -1031,4 +1031,46 @@ describe("GuestExporter", () => {
     );
     expect(sourceCanvas.nodes[1].playState).toBe("resolved");
   });
+
+  it("strips villainMotive from both adventure situation nodes and legacy canvas nodes (#6420)", () => {
+    const MOTIVE_CANARY = "VILLAIN-MOTIVE-SECRET-CANARY";
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      canvases: [
+        {
+          id: "adv-canvas-motive",
+          name: "Board",
+          playerVisible: true,
+          nodes: [
+            {
+              id: "node-situation",
+              type: "situation",
+              data: {
+                title: "Flooded Quay",
+                type: "situation",
+                summary: "**Cold Open:** Rain lashes the pier.",
+                villainMotive: `${MOTIVE_CANARY}-situation`,
+              },
+            },
+            {
+              id: "node-legacy",
+              type: "text",
+              villainMotive: `${MOTIVE_CANARY}-top`,
+              data: {
+                text: "Safe public card",
+                villainMotive: `${MOTIVE_CANARY}-legacy`,
+              },
+            },
+          ],
+          edges: [],
+        } as any,
+      ],
+    });
+
+    const exported = bundle.canvases![0];
+    expect(exported.nodes[0].data.villainMotive).toBeUndefined();
+    expect(exported.nodes[1].villainMotive).toBeUndefined();
+    expect(exported.nodes[1].data.villainMotive).toBeUndefined();
+    expect(JSON.stringify(bundle)).not.toContain(MOTIVE_CANARY);
+  });
 });

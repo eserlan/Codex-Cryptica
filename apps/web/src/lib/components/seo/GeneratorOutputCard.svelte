@@ -3,6 +3,10 @@
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import type { MarkdownSectionForCopy } from "#lib/components/seo/markdown-sections.js";
+  import type {
+    AdventureCardHandoffPayload,
+    AdventureHandoffSource,
+  } from "./adventure-card-handoffs.js";
   import type { OneShotProgressStep } from "generator-engine/one-shot-staged";
   import type { SessionEntity } from "generator-engine/session-hub-helpers";
   import { resolveGeneratorEmptyState } from "./generator-empty-state.js";
@@ -91,6 +95,7 @@
     onGeneratePlotTwist,
     onGenerateRoster,
     onOpenMemberAsCharacter,
+    onAdventureCardHandoff,
     onSendToMonsterLabs,
     isSendingToMonsterLabs = false,
   }: {
@@ -143,12 +148,17 @@
       section: MarkdownSectionForCopy,
       data: GeneratorOutput,
     ) => void;
+    onAdventureCardHandoff?: (payload: AdventureCardHandoffPayload) => void;
     onSendToMonsterLabs?: (data: GeneratorOutput) => void;
     isSendingToMonsterLabs?: boolean;
   } = $props();
 
   const emptyState = $derived(resolveGeneratorEmptyState(generatorType));
 
+  import type {
+    AdventureBadgeView,
+    AdventureReplacedTables,
+  } from "generator-engine/adventure-scenario-map";
   import { getThemeLoadingMessages } from "generator-engine/loading-messages";
 
   const ctaImpressionGuard = createCtaImpressionGuard();
@@ -157,6 +167,40 @@
   let isMysteryDraft = $derived(
     generatedData?.labels?.includes("mystery-generator") ?? false,
   );
+  let adventureBadgeBundle = $state<{
+    Component: (typeof import("./AdventureSummaryBadges.svelte"))["default"];
+    badges: AdventureBadgeView;
+    strip: (
+      markdown: string,
+      replaced: Partial<AdventureReplacedTables>,
+    ) => string;
+  } | null>(null);
+
+  $effect(() => {
+    const data = generatedData;
+    if (!data?.adventureScenario) {
+      adventureBadgeBundle = null;
+      return;
+    }
+    let active = true;
+    void Promise.all([
+      import("./AdventureSummaryBadges.svelte"),
+      import("generator-engine/adventure-scenario-map"),
+    ]).then(([comp, mod]) => {
+      if (!active) return;
+      const badges = mod.buildAdventureBadgeView(data);
+      adventureBadgeBundle = badges
+        ? {
+            Component: comp.default,
+            badges,
+            strip: mod.stripRenderedAdventureTables,
+          }
+        : null;
+    });
+    return () => {
+      active = false;
+    };
+  });
   let continuationConfig = $derived(
     getGeneratorContinuationConfig(generatorType),
   );
@@ -170,6 +214,74 @@
     }),
   );
   let impressionResultIdentity = $derived(resultVersion ?? generatedData);
+  let isEligibleAdventureSlug = $derived(
+    variant !== "names" &&
+      (generatorType === "adventure-generator" ||
+        generatorType === "adventure-idea-generator"),
+  );
+  type AdventureStructuredBundle = {
+    Component: (typeof import("./AdventureStructuredDocument.svelte"))["default"];
+    isStructured: (markdown: string) => boolean;
+    extractHandoffSource: (typeof import("./adventure-card-handoffs.js"))["extractAdventureHandoffSource"];
+  };
+  let adventureStructuredBundle = $state<AdventureStructuredBundle | null>(
+    null,
+  );
+
+  $effect(() => {
+    if (!isEligibleAdventureSlug) {
+      adventureStructuredBundle = null;
+      return;
+    }
+    if (adventureStructuredBundle) return;
+    let active = true;
+    void Promise.all([
+      import("./AdventureStructuredDocument.svelte"),
+      import("./adventure-module-sections.js"),
+      import("./adventure-card-handoffs.js"),
+    ])
+      .then(([compMod, secMod, handoffMod]) => {
+        if (active) {
+          adventureStructuredBundle = {
+            Component: compMod.default,
+            isStructured: secMod.isStructuredAdventureMarkdown,
+            extractHandoffSource: handoffMod.extractAdventureHandoffSource,
+          };
+        }
+      })
+      .catch(() => {
+        if (active) adventureStructuredBundle = null;
+      });
+    return () => {
+      active = false;
+    };
+  });
+
+  let isStructuredAdventure = $derived(
+    Boolean(
+      isEligibleAdventureSlug &&
+      adventureStructuredBundle?.isStructured(documentContent),
+    ),
+  );
+
+  let adventureHandoffSource = $derived<AdventureHandoffSource | undefined>(
+    adventureStructuredBundle && onAdventureCardHandoff
+      ? adventureStructuredBundle.extractHandoffSource(
+          generatedData,
+          worldTheme,
+        )
+      : undefined,
+  );
+
+  let stripAdventureTables = $derived(
+    adventureBadgeBundle
+      ? (body: string) =>
+          adventureBadgeBundle!.strip(
+            body,
+            adventureBadgeBundle!.badges.replacedTables,
+          )
+      : undefined,
+  );
 
   $effect(() => {
     if (!isBusy) {
@@ -474,6 +586,11 @@
       {/snippet}
       {@render mechanicsPreview()}
 
+      {#if adventureBadgeBundle}
+        {@const BadgesComponent = adventureBadgeBundle.Component}
+        <BadgesComponent badges={adventureBadgeBundle.badges} />
+      {/if}
+
       {#snippet generatedDocument()}
         <div
           role="none"
@@ -487,6 +604,19 @@
         >
           {#if variant === "names"}
             {@html renderGeneratorMarkdown(documentContent, variant)}
+          {:else if isStructuredAdventure && adventureStructuredBundle}
+            {@const AdventureStructuredDocument =
+              adventureStructuredBundle.Component}
+            <AdventureStructuredDocument
+              markdown={documentContent}
+              resultKey={impressionResultIdentity}
+              {variant}
+              {copiedSectionId}
+              {onCopySection}
+              stripRenderedTables={stripAdventureTables}
+              handoffSource={adventureHandoffSource}
+              onCardHandoff={onAdventureCardHandoff}
+            />
           {:else}
             {#each documentSections as section (section.id)}
               <article
@@ -555,7 +685,15 @@
                   </div>
                 {/if}
                 <div>
-                  {@html renderGeneratorMarkdown(section.body, variant)}
+                  {@html renderGeneratorMarkdown(
+                    adventureBadgeBundle
+                      ? adventureBadgeBundle.strip(
+                          section.body,
+                          adventureBadgeBundle.badges.replacedTables,
+                        )
+                      : section.body,
+                    variant,
+                  )}
                 </div>
               </article>
             {/each}

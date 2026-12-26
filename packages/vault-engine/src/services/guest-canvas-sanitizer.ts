@@ -26,6 +26,7 @@ const GM_ONLY_CANVAS_METADATA_KEYS = [
 const GM_ONLY_CANVAS_NODE_DATA_KEYS = [
   "expandedFromPlayContext",
   "hiddenTruth",
+  "villainMotive",
   "secret",
   "midpointTurn",
   "escalationBeats",

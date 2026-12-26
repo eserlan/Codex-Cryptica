@@ -6,6 +6,7 @@ import {
   buildScenarioGraphFromStages,
   type AdventureScenarioGraph,
 } from "./adventure-scenario-graph";
+import { parseAdventureScenarioDocument } from "./adventure-scenario-schema";
 import type { PublicGeneratorOutput } from "../public-generator-types";
 
 describe("analyzeScenarioGraph", () => {
@@ -378,6 +379,119 @@ describe("analyzeScenarioGraph", () => {
         requireOppositionWeb: false,
       }).hard,
     ).toEqual([]);
+  });
+
+  it("downgrades separate rivalry pairs to soft only when allowSeparateRivalryPairs is true, while keeping isolated pairs, zero edges, and agenda gaps hard", () => {
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const baseNodes: AdventureScenarioGraph["nodes"] = [
+      {
+        id: "situation",
+        kind: "situation",
+        title: "Rivalry Web",
+        act: 1,
+        tier: "entry",
+        detailState: "detailed",
+      },
+      {
+        id: "loc-0",
+        kind: "location",
+        title: "Dock",
+        act: 1,
+        tier: "entry",
+        detailState: "detailed",
+        isEntry: true,
+      },
+      {
+        id: "npc-0",
+        kind: "npc",
+        title: "Broker A",
+        act: 1,
+        tier: "entry",
+        detailState: "detailed",
+        agenda: "Agenda A",
+      },
+      {
+        id: "npc-1",
+        kind: "npc",
+        title: "Broker B",
+        act: 2,
+        tier: "core",
+        detailState: "detailed",
+        agenda: "Agenda B",
+      },
+      {
+        id: "npc-2",
+        kind: "npc",
+        title: "Broker C",
+        act: 2,
+        tier: "core",
+        detailState: "detailed",
+        agenda: "Agenda C",
+      },
+      {
+        id: "npc-3",
+        kind: "npc",
+        title: "Broker D",
+        act: 3,
+        tier: "core",
+        detailState: "detailed",
+        agenda: "Agenda D",
+      },
+    ];
+    const baseEdges: AdventureScenarioGraph["edges"] = [
+      { from: "situation", to: "loc-0", type: "leads_to" },
+      { from: "loc-0", to: "npc-0", type: "leads_to" },
+      { from: "loc-0", to: "npc-1", type: "leads_to" },
+      { from: "loc-0", to: "npc-2", type: "leads_to" },
+      { from: "loc-0", to: "npc-3", type: "leads_to" },
+    ];
+
+    const twoPairsGraph: AdventureScenarioGraph = {
+      nodes: baseNodes,
+      edges: [
+        ...baseEdges,
+        { from: "npc-0", to: "npc-1", type: "opposes" },
+        { from: "npc-2", to: "npc-3", type: "opposes" },
+      ],
+    };
+    const defaultResult = analyzeScenarioGraph(twoPairsGraph, shortArc);
+    expect(
+      defaultResult.hard.some((h) => /3-actor faction opposition web/i.test(h)),
+    ).toBe(true);
+
+    const allowedResult = analyzeScenarioGraph(twoPairsGraph, shortArc, {
+      allowSeparateRivalryPairs: true,
+    });
+    expect(allowedResult.hard).toEqual([]);
+    expect(
+      allowedResult.soft.some((s) => /3-actor faction opposition web/i.test(s)),
+    ).toBe(true);
+
+    const singlePairGraph: AdventureScenarioGraph = {
+      nodes: baseNodes,
+      edges: [...baseEdges, { from: "npc-0", to: "npc-1", type: "opposes" }],
+    };
+    const singlePairAllowed = analyzeScenarioGraph(singlePairGraph, shortArc, {
+      allowSeparateRivalryPairs: true,
+    });
+    expect(
+      singlePairAllowed.hard.some((h) =>
+        /3-actor faction opposition web/i.test(h),
+      ),
+    ).toBe(true);
+
+    const noOpposesGraph: AdventureScenarioGraph = {
+      nodes: baseNodes,
+      edges: baseEdges,
+    };
+    const noOpposesAllowed = analyzeScenarioGraph(noOpposesGraph, shortArc, {
+      allowSeparateRivalryPairs: true,
+    });
+    expect(
+      noOpposesAllowed.hard.some((h) =>
+        /3-actor faction opposition web/i.test(h),
+      ),
+    ).toBe(true);
   });
 
   it("rejects fake Crucible redundancy from multiple clues at one location or behind a bottleneck", () => {
@@ -878,5 +992,259 @@ Curfew falls over The Weeping Salt-Bazaar.
     expect(analysis.hard).toEqual([]);
     expect(analysis.unreachableNodeIds).toEqual([]);
     expect(analysis.softlockCycles).toEqual([]);
+  });
+
+  it("omits cost and unit on AdventureScenarioEdge when structure link.unit is absent (#6420)", () => {
+    const graph = buildScenarioGraphFromStages(
+      { title: "Event Clock Siege" },
+      {
+        keyLocations: [
+          { name: "Ash Pier", isEntry: true },
+          { name: "Tide Vault" },
+        ],
+        npcs: [],
+      },
+      { discoveries: [], climaxSetPieces: [], outcomes: [] },
+      undefined,
+      {
+        links: [
+          {
+            from: "Ash Pier",
+            to: "Tide Vault",
+            cost: 2,
+            locked: true,
+            twoWay: true,
+          },
+        ],
+      },
+    );
+
+    const linkEdges = graph.edges.filter(
+      (e) => e.from.startsWith("loc-") && e.to.startsWith("loc-"),
+    );
+    expect(linkEdges).toHaveLength(2);
+    for (const edge of linkEdges) {
+      expect(edge.cost).toBeUndefined();
+      expect(edge.unit).toBeUndefined();
+      expect(edge.routeStatus).toBe("locked");
+      expect(edge.label).toBe("leads to · locked");
+    }
+  });
+
+  it("infers Routes table edges and Discovery table foundAt/opens edges from new Markdown layout (#6420)", () => {
+    const newLayout: PublicGeneratorOutput = {
+      type: "note",
+      kind: "adventure",
+      title: "The Tide Vault Incident",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Fog settles across the outer jetty.",
+        "## Primary Objective & Pressure",
+        [
+          "Seal the tide vault before the bells stop.",
+          "",
+          "| From | To | Dir | Cost | Status |",
+          "|---|---|---|---|---|",
+          "| Ash Pier | Lantern Gate | ↔ | 0.75 stages | Open |",
+          "| Lantern Gate | Tide Vault | → | 1 stage | Locked |",
+        ].join("\n"),
+        "## Adventure Hooks",
+        "- **Missing Pilot**: Your sister's boat drifted past the pier.",
+        "## GM Briefing",
+        "**GM Note:** The tide-master locked the vault.",
+        "",
+        "**Hidden Truth:** The bells keep the sea wall shut.",
+        "",
+        "**Villain Motive:** Pay off the smuggler guild.",
+        "",
+        "**Midpoint Turn:** The first bell cracks.",
+        "## Key Locations",
+        "- **Ash Pier**: A rotting timber wharf.",
+        "- **Lantern Gate**: A watchhouse on pilings.",
+        "- **Tide Vault**: A flooded sea-cave.",
+        "## Important NPCs & Factions",
+        "- **Warden Kess**: Gatekeeper",
+        "  - **Secret:** Keeps the spare lantern oil.",
+        "  - **Leverage:** Owes a debt to the pilot guild.",
+        "## Threats & Antagonists",
+        "- **Drowned Choir**: Shapes beneath the pier.",
+        "## Clues, Secrets & Discoveries",
+        [
+          "| Discovery | Found at | Opens |",
+          "|---|---|---|",
+          "| Floodgate Cipher | Ash Pier, Lantern Gate | Tide Vault |",
+          "",
+          "- **Floodgate Cipher**: Scratched brass tags clipped to the mooring chain.",
+        ].join("\n"),
+      ].join("\n\n"),
+      lore: "### Possible Outcomes\n- **Vault Sealed**: The sea wall holds.",
+      labels: ["adventure"],
+      status: "active",
+    };
+
+    const graph = buildScenarioGraphFromMarkdown(newLayout);
+    const pier = graph.nodes.find((n) => n.title === "Ash Pier")!;
+    const gate = graph.nodes.find((n) => n.title === "Lantern Gate")!;
+    const vault = graph.nodes.find((n) => n.title === "Tide Vault")!;
+    const clue = graph.nodes.find((n) => n.title === "Floodgate Cipher")!;
+
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.from === "situation" && e.to === pier.id && e.type === "leads_to",
+      ),
+    ).toBe(true);
+    const pierToGate = graph.edges.find(
+      (e) => e.from === pier.id && e.to === gate.id && e.type === "leads_to",
+    );
+    expect(pierToGate).toMatchObject({
+      cost: 0.75,
+      unit: "stages",
+      routeStatus: "open",
+    });
+    const gateToVault = graph.edges.find(
+      (e) => e.from === gate.id && e.to === vault.id && e.type === "leads_to",
+    );
+    expect(gateToVault).toMatchObject({
+      cost: 1,
+      unit: "stage",
+      routeStatus: "locked",
+    });
+    expect(
+      graph.edges.some(
+        (e) => e.from === vault.id && e.to === gate.id && e.type === "leads_to",
+      ),
+    ).toBe(false);
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.from === pier.id && e.to === clue.id && e.type === "holds_clue",
+      ),
+    ).toBe(true);
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.from === gate.id && e.to === clue.id && e.type === "holds_clue",
+      ),
+    ).toBe(true);
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.from === clue.id &&
+          e.to === vault.id &&
+          e.type === "leads_to" &&
+          e.label === "opens",
+      ),
+    ).toBe(true);
+  });
+
+  it("validates typed clockSpec/routeSummary/villainMotive and rejects malformed payloads (#6420)", () => {
+    const validDoc = {
+      version: 1,
+      prepMode: "full",
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Mystery",
+      scale: "One-Shot",
+      tone: "Grim",
+      title: "The Tide Vault Incident",
+      summary: "Summary",
+      throughline: "Throughline",
+      lockedTruth: {
+        coldOpen: "Fog rolls in.",
+        initialSituation: "The gate is locked.",
+        primaryObjective: "Seal the vault.",
+        clockSpec: {
+          mode: "time",
+          unit: "stages",
+          length: 3,
+          hasTravelTimes: true,
+        },
+        routeSummary: {
+          hasTravelTimes: true,
+          unit: "stages",
+          entries: [
+            {
+              from: "Ash Pier",
+              to: "Tide Vault",
+              twoWay: true,
+              cost: 1,
+              unit: "stages",
+              status: "open",
+            },
+          ],
+        },
+        hiddenTruth: "Truth",
+        villainMotive: "Debt",
+        midpointTurn: "Turn",
+        assets: [],
+      },
+      locations: [],
+      npcs: [],
+      threats: [],
+      discoveries: [],
+      escalationBeats: [],
+      climaxSetPieces: [],
+      complications: [],
+      rewards: [],
+      outcomes: [],
+      hooks: [],
+      graph: { nodes: [], edges: [] },
+      playUpdates: [],
+    };
+    expect(parseAdventureScenarioDocument(validDoc)).not.toBeNull();
+
+    const badClock = {
+      ...validDoc,
+      lockedTruth: {
+        ...validDoc.lockedTruth,
+        clockSpec: { mode: "lunar", hasTravelTimes: true },
+      },
+    };
+    expect(parseAdventureScenarioDocument(badClock)).toBeNull();
+
+    const badRoute = {
+      ...validDoc,
+      lockedTruth: {
+        ...validDoc.lockedTruth,
+        routeSummary: {
+          hasTravelTimes: false,
+          entries: [{ from: "A", to: "B", twoWay: true, status: "broken" }],
+        },
+      },
+    };
+    expect(parseAdventureScenarioDocument(badRoute)).toBeNull();
+  });
+
+  it("ignores A ↔ B route labels in Discovery Opens instead of substring-matching an endpoint", () => {
+    const graph = buildScenarioGraphFromMarkdown({
+      type: "note",
+      kind: "adventure",
+      title: "The Plumber's Last Pressure",
+      content: [
+        "## Initial Situation",
+        "Four pump failures will collapse the grid.",
+        "",
+        "## Key Locations",
+        "- **Rainwall Hotel**: Steam rises from the cellar.",
+        "- **Ninewell Concourse**: Brass valves line the tunnel.",
+        "- **Saffron Transfer**: Floodwater pools around the switchboard.",
+        "- **Glasshouse Exchange**: The central pressure governor shudders.",
+        "",
+        "## Clues, Secrets & Discoveries",
+        "| Discovery | Found at | Opens |",
+        "|---|---|---|",
+        "| Valve Schematic | Rainwall Hotel, Saffron Transfer | Ninewell Concourse ↔ Saffron Transfer |",
+        "",
+        "- **Valve Schematic**: Shows the sealed tunnel bypass code.",
+      ].join("\n"),
+      lore: "",
+      labels: ["adventure"],
+      status: "active",
+    });
+    const opensEdges = graph.edges.filter(
+      (e) => e.type === "leads_to" && e.label === "opens",
+    );
+    expect(opensEdges).toEqual([]);
   });
 });

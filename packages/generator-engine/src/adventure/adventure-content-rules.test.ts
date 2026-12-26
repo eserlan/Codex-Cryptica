@@ -11,6 +11,7 @@ import {
   TACTIC_SPOILER_MIN_SHARED,
   TACTIC_SPOILER_STRONG_SHARED,
   tacticSpoilerProblems,
+  TRAVEL_COST_RULE,
   wordOverlap,
 } from "./adventure-content-rules";
 
@@ -94,6 +95,17 @@ describe("adventure content rules (#6080)", () => {
         "Tell the players to keep the relay crystal hidden.",
       ),
     ).toBeCloseTo(0.5, 5);
+  });
+
+  it("narrows TRAVEL_COST_RULE to risk, exposure, or resource cost without inventing travel time (#6426)", () => {
+    expect(TRAVEL_COST_RULE).toContain("risk, exposure or a resource cost");
+    expect(TRAVEL_COST_RULE).toContain("do not invent a travel duration");
+    expect(TRAVEL_COST_RULE).toContain("Routes table");
+    expect(TRAVEL_COST_RULE).toContain(
+      "event or local clocks do not charge for walking",
+    );
+    expect(TRAVEL_COST_RULE).not.toContain("(time, risk or a resource)");
+    expect(ADVENTURE_CONTENT_RULES).toContain(TRAVEL_COST_RULE);
   });
 });
 

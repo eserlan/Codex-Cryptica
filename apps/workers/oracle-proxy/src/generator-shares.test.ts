@@ -1318,4 +1318,169 @@ describe("generator share worker handlers", () => {
       sqlite.close();
     }
   });
+
+  it("persists and serves spoiler-free adventureTopology across POST, GET, and GET /public while rejecting GM spoiler fields and oversized payloads", async () => {
+    const { sqlite, env } = createTestEnv();
+    try {
+      const adventureTopology = {
+        shapeLabel: "Locked Citadel",
+        hasTravelTimes: true,
+        unit: "watches",
+        clock: {
+          mode: "time" as const,
+          unit: "watches",
+          length: 6,
+          unitLasts: "4 hours",
+          fastestRouteCost: 4,
+          spareBudget: 2,
+          delayCost: 1,
+          hasTravelTimes: true,
+        },
+        nodes: [
+          {
+            id: "loc-1",
+            title: "Sunken Causeway",
+            act: 1 as const,
+            tier: "entry" as const,
+            detailState: "detailed" as const,
+            isEntry: true,
+            isCrucible: false,
+            connectsTo: ["Sanctum"],
+          },
+          {
+            id: "loc-2",
+            title: "Sanctum",
+            act: 4 as const,
+            tier: "crucible" as const,
+            detailState: "detailed" as const,
+            isEntry: false,
+            isCrucible: true,
+            gatedBy: "Sexton Seal",
+            connectsTo: [],
+          },
+        ],
+        edges: [
+          {
+            id: "edge-0",
+            from: "loc-1",
+            to: "loc-2",
+            twoWay: true,
+            status: "locked" as const,
+            cost: 2,
+            unit: "watches",
+            opensAt: "Act 2",
+            gatedBy: "Sexton Seal",
+            pastLockCost: 1.5,
+          },
+        ],
+        discoveries: [
+          {
+            id: "clue-1",
+            title: "Tide Ledger",
+            foundAt: ["Sunken Causeway"],
+            opens: "Sanctum",
+          },
+        ],
+      };
+
+      const adventurePayload = {
+        generatorId: "adventure-generator",
+        title: "The Sunken Causeway",
+        content: "# The Sunken Causeway\n\n## Cold Open\nRain lashes the pier.",
+        isPublic: true,
+        metadata: {
+          description: "Tidal ruins under a six-watch deadline.",
+          theme: "fantasy",
+          generatorPath: "/generators/adventure-generator",
+          adventureTopology,
+        },
+      };
+
+      const created = await handleCreateGeneratorShare(
+        request("POST", "/api/generator-shares", adventurePayload),
+        env,
+      );
+      expect(created.status).toBe(201);
+      const createdBody = await created.json();
+      expect(createdBody.share.metadata.adventureTopology).toEqual(
+        adventureTopology,
+      );
+
+      const shareId = createdBody.share.shareId;
+      const read = await handleGetGeneratorShare(
+        request("GET", `/api/generator-shares/${shareId}?preview=1`),
+        env,
+        shareId,
+      );
+      expect(read.status).toBe(200);
+      const readBody = await read.json();
+      expect(readBody.metadata.adventureTopology).toEqual(adventureTopology);
+
+      const galleryRes = await handleGeneratorSharesRoute(
+        request(
+          "GET",
+          "/api/generator-shares/public?generatorId=adventure-generator",
+        ),
+        env as any,
+        "/api/generator-shares/public",
+      );
+      expect(galleryRes?.status).toBe(200);
+      const gallery = PublicShareGalleryResponseSchema.parse(
+        await galleryRes?.json(),
+      );
+      expect(gallery.items).toHaveLength(1);
+      expect(gallery.items[0].metadata.adventureTopology).toEqual(
+        adventureTopology,
+      );
+
+      // Forbidden GM spoiler fields must return 400 and never persist to D1.
+      for (const spoilerCase of [
+        { hiddenTruth: "The mayor is the lich" },
+        { villainMotive: "Harvest the tide" },
+        { midpointTurn: "The causeway collapses" },
+        { gmNote: "Keep pressure on Act 2" },
+        { secret: "Underground tunnel" },
+        {
+          clock: {
+            ...adventureTopology.clock,
+            midpointCost: 3,
+          },
+        },
+      ]) {
+        const invalidRes = await handleCreateGeneratorShare(
+          request("POST", "/api/generator-shares", {
+            ...adventurePayload,
+            metadata: {
+              ...adventurePayload.metadata,
+              adventureTopology: {
+                ...adventureTopology,
+                ...spoilerCase,
+              },
+            },
+          }),
+          env,
+        );
+        expect(invalidRes.status).toBe(400);
+      }
+
+      // Combined share payload > 64 KiB with adventureTopology must return 413.
+      const tooLargeRes = await handleCreateGeneratorShare(
+        request("POST", "/api/generator-shares", {
+          ...adventurePayload,
+          content: "x".repeat(64 * 1024),
+        }),
+        env,
+      );
+      expect(tooLargeRes.status).toBe(413);
+
+      const countRow = sqlite
+        .prepare(
+          "SELECT COUNT(*) AS n FROM generator_shares WHERE generator_id = 'adventure-generator'",
+        )
+        .get() as { n: number };
+      expect(countRow.n).toBe(1);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

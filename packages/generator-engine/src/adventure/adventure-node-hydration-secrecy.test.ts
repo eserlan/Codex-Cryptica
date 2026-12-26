@@ -957,4 +957,47 @@ describe("adventure-node-hydration secrecy & real-graph regression", () => {
     expect(sanitizedUnlisted.content).not.toContain("<script");
     expect(sanitizedUnlisted.content).not.toContain("<img");
   });
+
+  it("strips ## GM Briefing, singular GM Note, and Villain Motive labels and blocks villainMotive leaks (#6420)", () => {
+    const npc = mkNode("n-motive", "npc", {
+      title: "Maren Holt",
+      role: "Harbour Clerk",
+      description: "Inspects incoming manifests.",
+      villainMotive: "PAY_BACK_DROWNED_MILL_DEBT",
+    });
+    const ctx = collectNodeHydrationContext({
+      node: npc,
+      nodes: [npc],
+      edges: [],
+      genre: "Gothic Horror",
+    });
+
+    const sanitized = sanitizeHydratedContentAndLore(
+      [
+        "### Overview",
+        "Quiet clerk at the pier.",
+        "",
+        "## GM Briefing",
+        "**GM Note:** CANARY_SINGULAR_GM_NOTE",
+        "**Villain Motive:** CANARY_VILLAIN_MOTIVE",
+        "",
+        "- **Villain Motive:** CANARY_BULLET_MOTIVE",
+      ].join("\n"),
+      "",
+    );
+    expect(sanitized.content).toBe("### Overview\nQuiet clerk at the pier.");
+    expect(sanitized.lore).toContain("CANARY_SINGULAR_GM_NOTE");
+    expect(sanitized.lore).toContain("CANARY_VILLAIN_MOTIVE");
+    expect(sanitized.lore).toContain("CANARY_BULLET_MOTIVE");
+
+    for (const leaky of [
+      "## GM Briefing\nPrivate notes.",
+      "**GM Note:** She forged the ledger.",
+      "**Villain Motive:** Greed.",
+      "This reveals her villainMotive.",
+      "She acts to PAY_BACK_DROWNED_MILL_DEBT.",
+    ]) {
+      expect(findPlayerContentLeaks(leaky, ctx).length).toBeGreaterThan(0);
+    }
+  });
 });

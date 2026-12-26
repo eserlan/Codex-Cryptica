@@ -23,13 +23,17 @@ import type {
   AdventureNodeType,
 } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
-import type { AdventureHorizonSketch } from "./adventure-scenario-types";
+import type {
+  AdventureHorizonSketch,
+  AdventureRouteStatus,
+} from "./adventure-scenario-types";
 import {
   addUniqueScenarioEdge as addUniqueEdge,
   buildScenarioGraphFromMarkdown,
   coerceScenarioConsequence,
   findScenarioNodesMentionedIn as findNodesMentionedIn,
 } from "./adventure-scenario-markdown";
+import { singularUnit, travelCostLabel } from "./adventure-topology-tables";
 import {
   clampAct,
   findNodeByName,
@@ -47,6 +51,8 @@ import {
 export {
   buildScenarioGraphFromMarkdown,
   analyzeScenarioGraph,
+  singularUnit,
+  travelCostLabel,
   type ScenarioGraphAnalysisOptions,
 };
 
@@ -78,6 +84,8 @@ export interface AdventureScenarioEdge {
   label?: string;
   /** Travel cost between two places, in the clock's unit (see `label`). */
   cost?: number;
+  unit?: string;
+  routeStatus?: AdventureRouteStatus;
 }
 
 /** A link fixed by the structure stage, between two place names (#6099). */
@@ -112,21 +120,6 @@ export interface AdventureScenarioGraph {
   shape?: AdventureShapeLabel;
 }
 
-/** One of a plural unit: "watches" is a "watch", "pulses" a "pulse", "days" a "day". */
-export function singularUnit(unit: string): string {
-  return unit.replace(/(?<=(?:ch|sh|x|ss))es$|(?<!s)s$/, "");
-}
-
-/** "1 day", "1 watch", "3 hours", "a quarter of a bell": the travel cost as the canvas and prompts word it. */
-export function travelCostLabel(cost: number, unit: string): string {
-  const singular = singularUnit(unit);
-  const article = /^(?:[aeiou]|hour)/i.test(singular) ? "an" : "a";
-  if (cost === 0.25) return `a quarter of ${article} ${singular}`;
-  if (cost === 0.5) return `half ${article} ${singular}`;
-  if (cost === 0.75) return `three quarters of ${article} ${singular}`;
-  return `${cost} ${cost === 1 ? singular : unit}`;
-}
-
 export interface ScenarioGraphAnalysis {
   hard: string[];
   soft: string[];
@@ -146,6 +139,24 @@ export interface ScenarioGraphAnalysis {
 
 type Json = Record<string, unknown>;
 
+function buildStructureEdgePayload(
+  link: StageStructureLink,
+): Omit<AdventureScenarioEdge, "from" | "to"> {
+  const unit = link.unit?.trim() || undefined;
+  const past =
+    link.pastLock === undefined
+      ? ""
+      : `, or ${unit ? `${travelCostLabel(link.pastLock, unit)} by ` : ""}another way in`;
+  const baseLabel = unit ? travelCostLabel(link.cost, unit) : "leads to";
+  const lockSuffix = link.locked ? " · locked" : "";
+  return {
+    type: "leads_to",
+    label: `${baseLabel}${lockSuffix}${past}`,
+    routeStatus: link.locked ? "locked" : "open",
+    ...(unit ? { cost: link.cost, unit } : {}),
+  };
+}
+
 /** Links the structure stage fixed win over anything the prose implies. */
 function addStructureLinkEdges(
   edges: AdventureScenarioEdge[],
@@ -156,18 +167,11 @@ function addStructureLinkEdges(
     const from = findNodeByName(locationNodes, link.from);
     const to = findNodeByName(locationNodes, link.to);
     if (!from || !to) continue;
-    const past =
-      link.pastLock === undefined
-        ? ""
-        : `, or ${link.unit ? `${travelCostLabel(link.pastLock, link.unit)} by ` : ""}another way in`;
-    const edge = {
-      type: "leads_to" as const,
-      label: `${link.unit ? travelCostLabel(link.cost, link.unit) : "leads to"}${link.locked ? " · locked" : ""}${past}`,
-      cost: link.cost,
-    };
+    const edge = buildStructureEdgePayload(link);
     addUniqueEdge(edges, { from: from.id, to: to.id, ...edge });
-    if (link.twoWay)
+    if (link.twoWay) {
       addUniqueEdge(edges, { from: to.id, to: from.id, ...edge });
+    }
   }
 }
 

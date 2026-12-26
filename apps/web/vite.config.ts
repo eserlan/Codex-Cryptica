@@ -254,6 +254,14 @@ export default defineConfig({
       ),
       "dice-engine": resolve(__dirname, "../../packages/dice-engine/src"),
       "editor-core": resolve(__dirname, "../../packages/editor-core/src"),
+      "generator-engine/adventure-scenario-map": resolve(
+        __dirname,
+        "../../packages/generator-engine/src/adventure/adventure-scenario-map.ts",
+      ),
+      "generator-engine/adventure-share-topology": resolve(
+        __dirname,
+        "../../packages/generator-engine/src/adventure/adventure-share-topology.ts",
+      ),
       "generator-engine": resolve(
         __dirname,
         "../../packages/generator-engine/src",

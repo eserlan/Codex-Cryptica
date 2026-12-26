@@ -31,6 +31,7 @@ import {
   STAGE3_CONTENT_RULES,
 } from "./adventure/adventure-content-rules";
 import {
+  buildClockSpec,
   applyStructureToCast,
   castStructureBlock,
   checkCastSlots,
@@ -90,6 +91,11 @@ import {
   buildScenarioGraphFromStages,
   travelCostLabel,
 } from "./adventure/adventure-scenario-graph";
+import { renderClockTable } from "./adventure/adventure-topology-tables";
+import {
+  fromShareAdventureTopology,
+  toShareAdventureTopology,
+} from "./adventure/adventure-share-topology";
 import { findNamed } from "./adventure-name";
 import {
   buildAdventurePrompt,
@@ -480,6 +486,8 @@ describe("generateAdventureStaged", () => {
     for (const heading of [
       "## Initial Situation",
       "## Primary Objective & Pressure",
+      "## Adventure Hooks",
+      "## GM Briefing",
       "## Key Locations",
       "## Important NPCs & Factions",
       "## Threats & Antagonists",
@@ -489,10 +497,16 @@ describe("generateAdventureStaged", () => {
     }
     expect(output.lore).toContain("### Possible Outcomes");
     expect(output.content).toContain("**Guild Bravos**: Guild Bravos happens");
-    // The clue's places and what it opens reach the page (#6099).
-    expect(output.content).toMatch(
-      /\*\*Sluice Ledger\*\*:[^\n]*Found at: Lantern Toll-House, Ferry Causeway\. Opens: Weir Mill\./,
+    // The clue's places and what it opens reach the page as a compact Discovery table (#6420).
+    expect(output.content).toContain("| Discovery | Found at | Opens |");
+    expect(output.content).toContain(
+      "| Sluice Ledger | Lantern Toll-House, Ferry Causeway | Ferry Causeway ↔ Weir Mill |",
     );
+    expect(output.content).not.toMatch(/\*\*Sluice Ledger\*\*:[^\n]*Found at:/);
+    // NPC cards split Secret and Leverage (#6420).
+    expect(output.content).not.toContain("**Secret & Leverage:**");
+    expect(output.content).toContain("  - **Secret:**");
+    expect(output.content).toContain("  - **Leverage:**");
     expect(stats).toMatchObject({
       outcome: "staged",
       aiCalls: 5,
@@ -633,7 +647,7 @@ describe("generateAdventureStaged", () => {
     expect(stage2Prompt).toContain(TACTIC_NO_SPOILER_RULE);
     expect(stage2Prompt).toContain(SECRET_NOT_CLUE_RULE);
     expect(stage2Prompt).toContain(
-      "may hint at hiddenTruth or midpointTurn, never state them",
+      "may hint at the underlying truth or coming turn, never state them",
     );
     expect(stage2Prompt).toContain(
       'npcs[1].tactic appears to state "midpointTurn" outright',
@@ -769,14 +783,12 @@ describe("generateAdventureStaged", () => {
     }
   });
 
-  it("carries canary villainMotive into Stage 2/3 prompts yet strips it from all rendered/play outputs (#6217)", async () => {
+  it("carries non-empty villainMotive into GM Briefing and lockedTruth while keeping playerVisible and empty cases clean (#6217, #6420)", async () => {
     const canary = "CANARY_SECRET_MOTIVE_6217";
     const sitWithCanary = { ...SITUATION, villainMotive: canary };
 
     const assembled = assembleAdventure(sitWithCanary, CAST, CONSEQUENCES);
-    const assembledStr = JSON.stringify(assembled);
-    expect(assembledStr).not.toContain(canary);
-    expect(assembledStr).not.toContain("villainMotive");
+    expect(assembled.villainMotive).toBe(canary);
 
     const { result, stats, sent } = await run(
       fakeModel({ 1: [sitWithCanary] }),
@@ -790,13 +802,16 @@ describe("generateAdventureStaged", () => {
     expect(lastOf(sent, 3).message).toContain("Reword one planned discovery");
     expect(lastOf(sent, 4).message).toContain(canary);
 
-    const outputStr = JSON.stringify(result!.output);
-    expect(outputStr).not.toContain(canary);
-    expect(outputStr).not.toContain("villainMotive");
+    expect(result!.output.adventureScenario?.lockedTruth.villainMotive).toBe(
+      canary,
+    );
+    expect(result!.output.content).toContain("## GM Briefing");
+    expect(result!.output.content).toContain(`**Villain Motive:** ${canary}`);
 
     const play = selectAdventureForPlay(result!.output);
     expect(JSON.stringify(play.playerVisible)).not.toContain(canary);
     expect(JSON.stringify(play.playerVisible)).not.toContain("villainMotive");
+    expect(play.gmOnly.truth).toContain(canary);
   });
 
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {
@@ -2109,15 +2124,25 @@ describe("Stage 3 content rules (#6080)", () => {
 });
 
 describe("assembleAdventure", () => {
-  it("renders consequence entries in the one-pass list format", () => {
+  it("renders consequence entries in the one-pass list format without appending Found at / Opens clauses (#6426)", () => {
     const doc = assembleAdventure(SITUATION, CAST, {
       threats: [
         { title: "**Bravos**", text: "Thugs." },
         { text: "Bare text." },
       ],
+      discoveries: [
+        {
+          title: "Ledger Note",
+          text: "Ink matches the clerk's pen.",
+          foundAt: ["Ferry Causeway"],
+          opens: "Weir Mill",
+        },
+      ],
     });
     expect(doc.threats).toEqual(["**Bravos**: Thugs.", "Bare text."]);
-    expect(doc.discoveries).toEqual([]);
+    expect(doc.discoveries).toEqual([
+      "**Ledger Note**: Ink matches the clerk's pen.",
+    ]);
   });
 });
 
@@ -3345,20 +3370,37 @@ describe("structure before prose (#6099)", () => {
     expect(lastOf(sent, 4).message).toContain("The structure is locked");
   });
 
-  it("shows travel times from the structure, not the model's prose (#6149)", async () => {
+  it("shows travel times and typed routeSummary from the structure, not the model's prose (#6149, #6420)", async () => {
     const { result, sent } = await run();
     const line =
       "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway ↔ Weir Mill, 2 hours (locked); Lantern Toll-House ↔ Weir Mill, 3 hours. Fastest route from Lantern Toll-House to Weir Mill (assuming locked links are open): 3 hours.";
     const output = result!.output;
+    expect(output.content).toContain("## Primary Objective & Pressure");
+    expect(output.content).toContain(String(SITUATION.primaryObjective));
+    expect(output.content).toContain("| From | To | Dir | Cost | Status |");
     expect(output.content).toContain(
-      `## Primary Objective & Pressure\n${String(SITUATION.primaryObjective)}\n\n**Routes:** ${line}`,
+      "| Lantern Toll-House | Ferry Causeway | ↔ | 1 hour | Open |",
+    );
+    expect(output.content).toContain(
+      "*Fastest route from Lantern Toll-House to Weir Mill (assuming locked links are open): 3 hours.*",
     );
     expect(output.adventureScenario?.lockedTruth.routes).toBe(line);
-    // The line survives the Canvas save and load, which re-validates the document.
+    expect(output.adventureScenario?.lockedTruth.routeSummary).toMatchObject({
+      hasTravelTimes: true,
+      unit: "hours",
+      entryPlace: "Lantern Toll-House",
+      climaxPlace: "Weir Mill",
+      fastestRouteCost: 3,
+      assumesLocksOpen: true,
+    });
+    // The line and typed routeSummary survive Canvas save and load, which re-validates the document.
     const saved = JSON.parse(JSON.stringify(output.adventureScenario));
     expect(parseAdventureScenarioDocument(saved)?.lockedTruth.routes).toBe(
       line,
     );
+    expect(
+      parseAdventureScenarioDocument(saved)?.lockedTruth.routeSummary?.entries,
+    ).toHaveLength(3);
     saved.lockedTruth.routes = 3;
     expect(parseAdventureScenarioDocument(saved)).toBeNull();
     // Every writing stage is told to leave travel times to this line.
@@ -3513,7 +3555,7 @@ describe("structure before prose (#6099)", () => {
       };
       const routes = routesLine(events, names);
       expect(routes).toContain("↔");
-      expect(routes).toMatch(/ Quickest way into .+: from .+\.$/);
+      expect(routes).not.toContain("Quickest way");
       expect(routes).not.toMatch(/\d/);
       expect(structureOf(events, names).links.every((l) => !l.unit)).toBe(true);
       expect(castStructureBlock(events)).not.toContain("the clock is");
@@ -3543,7 +3585,7 @@ describe("structure before prose (#6099)", () => {
     });
   });
 
-  it("shows the clock line under the routes and keeps it on the saved document (#6188)", async () => {
+  it("renders the typed Clock table and keeps clockSpec on the saved document across time, stage, local, and event cases (#6188, #6420)", async () => {
     const { result } = await run(
       fakeModel({
         0: [
@@ -3557,14 +3599,90 @@ describe("structure before prose (#6099)", () => {
     const output = result!.output;
     const clock = output.adventureScenario!.lockedTruth.clock!;
     expect(clock).toContain("Time runs out 6 hours after the start");
-    expect(output.content).toContain(`\n\n**Clock:** ${clock}\n`);
+    expect(output.content).toContain("| Clock | Value |");
+    expect(output.content).toContain("| Mode | Time |");
+    expect(output.content).toContain("| Length | 6 hours |");
+    expect(output.content).toContain("| Steps | 3 (at 2, 4, 6 hours) |");
+    expect(output.adventureScenario!.lockedTruth.clockSpec).toMatchObject({
+      mode: "time",
+      unit: "hours",
+      length: 6,
+      steps: 3,
+      hasTravelTimes: true,
+    });
     const saved = JSON.parse(JSON.stringify(output.adventureScenario));
     expect(parseAdventureScenarioDocument(saved)?.lockedTruth.clock).toBe(
       clock,
     );
+    expect(
+      parseAdventureScenarioDocument(saved)?.lockedTruth.clockSpec?.length,
+    ).toBe(6);
     // Documents saved before the clock line still load.
     delete saved.lockedTruth.clock;
+    delete saved.lockedTruth.clockSpec;
     expect(parseAdventureScenarioDocument(saved)).not.toBeNull();
+
+    // Stage/custom unit case with unitLasts.
+    const stageRun = await run(
+      fakeModel({
+        0: [
+          {
+            ...SKELETON,
+            clock: {
+              unit: "stages",
+              length: 6,
+              moves: "time",
+              steps: 3,
+              unitLasts: "about two hours",
+            },
+          },
+        ],
+      }),
+    );
+    expect(stageRun.result!.output.content).toContain(
+      "| Length | 6 stages (about two hours each) |",
+    );
+
+    // Local settlement case omits Cost column and Fastest route row.
+    const localRun = await run(
+      fakeModel({
+        0: [
+          {
+            ...SKELETON,
+            clock: { unit: "hours", length: 6, moves: "time", local: true },
+          },
+        ],
+      }),
+    );
+    expect(localRun.result!.output.content).toContain("| Travel | Local sites");
+    expect(localRun.result!.output.content).not.toContain("| Cost |");
+    expect(
+      localRun.result!.output.adventureScenario?.lockedTruth.clockSpec
+        ?.hasTravelTimes,
+    ).toBe(false);
+
+    // Event-driven clock omits Cost column and spare budget.
+    const eventRun = await run(
+      fakeModel({
+        0: [
+          {
+            ...SKELETON,
+            clock: {
+              unit: "tolls",
+              length: 4,
+              moves: "events",
+              steps: 3,
+              movedBy: "a bell cracks",
+            },
+          },
+        ],
+      }),
+    );
+    expect(eventRun.result!.output.content).toContain("| Mode | Events |");
+    expect(eventRun.result!.output.content).toContain(
+      "| Trigger | a bell cracks |",
+    );
+    expect(eventRun.result!.output.content).not.toContain("| Cost |");
   });
 
   it("shows a way back from a place nothing leads out of", () => {
@@ -3892,7 +4010,7 @@ describe("structure before prose (#6099)", () => {
     it("lists all three quoted approaches and arrival guidance in consequencesStructureBlock", () => {
       const block = consequencesStructureBlock(threeApproach, names);
       expect(block).toContain(
-        '- Places linking into "Weir Mill": "Ferry Causeway" (fastest route), "Lantern Toll-House", "Rook Stair". Do not describe arrival as coming from only some of these; you may leave arrival out because the routes line covers it.',
+        '- Places linking into "Weir Mill": "Ferry Causeway" (fastest route), "Lantern Toll-House", "Rook Stair". Do not describe arrival as coming from only some of these; you may leave arrival out because the Routes table covers it.',
       );
       // Single approach omits the "only some" clause.
       const single: Skeleton = {
@@ -4002,7 +4120,7 @@ describe("structure before prose (#6099)", () => {
           dupNames,
         ),
       ).toEqual([
-        "climaxSetPieces[0] names some approaches (North Gate) but omits Rook Stair; name every approach or leave arrival out since the routes line covers it",
+        "climaxSetPieces[0] names some approaches (North Gate) but omits Rook Stair; name every approach or leave arrival out since the Routes table covers it",
       ]);
       // 1 of 3 mentioned.
       const oneOfThree = checkConsequenceSlots(
@@ -4011,7 +4129,7 @@ describe("structure before prose (#6099)", () => {
         names,
       );
       expect(oneOfThree).toEqual([
-        "climaxSetPieces[0] names some approaches (Ferry Causeway) but omits Lantern Toll-House, Rook Stair; name every approach or leave arrival out since the routes line covers it",
+        "climaxSetPieces[0] names some approaches (Ferry Causeway) but omits Lantern Toll-House, Rook Stair; name every approach or leave arrival out since the Routes table covers it",
       ]);
       // 2 of 3 mentioned across title + stakes.
       const twoOfThree = checkConsequenceSlots(
@@ -4023,7 +4141,7 @@ describe("structure before prose (#6099)", () => {
         names,
       );
       expect(twoOfThree).toEqual([
-        "climaxSetPieces[0] names some approaches (Lantern Toll-House, Rook Stair) but omits Ferry Causeway; name every approach or leave arrival out since the routes line covers it",
+        "climaxSetPieces[0] names some approaches (Lantern Toll-House, Rook Stair) but omits Ferry Causeway; name every approach or leave arrival out since the Routes table covers it",
       ]);
       // All 3 mentioned.
       expect(
@@ -4067,7 +4185,7 @@ describe("structure before prose (#6099)", () => {
         gateNames,
       );
       expect(gateProblem).toEqual([
-        "climaxSetPieces[0] names some approaches (North Gate) but omits Gate, Mill; name every approach or leave arrival out since the routes line covers it",
+        "climaxSetPieces[0] names some approaches (North Gate) but omits Gate, Mill; name every approach or leave arrival out since the Routes table covers it",
       ]);
     });
 
@@ -5213,7 +5331,7 @@ describe("midpoint turn and beat routes match the map and clock (#6301)", () => 
 
     expect(stats?.repairedStages).toContain("consequences");
     expect(stats?.consistency?.appliedRevisions).toBe(1);
-    expect(result?.output.lore).toContain(
+    expect(result?.output.content).toContain(
       "draws Sera Rook out to seize the causeway",
     );
   });
@@ -5411,5 +5529,560 @@ describe("the party can reach the ending (#6348)", () => {
     const review = lastOf(sent, 4).message;
     expect(review).toContain("tell them who or what it is and where");
     expect(review).toContain("was last sent another way");
+  });
+});
+
+describe("cast stage repair and separate rivalry pairs (#6425)", () => {
+  it("retries Attempt 0 on duplicate names and succeeds without repair if Attempt 1 fixes it", async () => {
+    const duplicated = {
+      ...CAST,
+      keyLocations: [
+        ...(CAST.keyLocations as Json[]),
+        location("The Weir Mill", { description: "Duplicate mill." }),
+      ],
+    };
+    const { result, sent, stats } = await run(
+      fakeModel({ 2: [duplicated, CAST] }),
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(stats!.repairedStages).toContain("cast");
+    expect(stats!.outcome).toBe("staged");
+  });
+
+  it("repairs mergeable duplicate keyLocations and npcs after retries exhaust and preserves Stage 1 spelling", async () => {
+    const duplicatedCast: Json = {
+      keyLocations: [
+        location("Lantern Toll-House", {
+          isEntry: true,
+          connectsTo: ["Ferry Causeway", "The Weir Mill"],
+        }),
+        location("Ferry Causeway", { connectsTo: ["The Weir Mill"] }),
+        {
+          ...location("The Weir Mill", { gatedBy: "Sluice Key" }),
+          slot: "n3",
+        },
+        {
+          name: "Weir Mill",
+          slot: "",
+          description: "Waterlogged stone mill.",
+          hazard: "Slick millrace catwalks.",
+          connectsTo: [],
+        },
+      ],
+      npcs: [
+        npc("Oren Pell", {
+          operatesAt: "The Weir Mill",
+          opposes: "Mira Tallow",
+          agenda: "Seize the ford toll monopoly",
+        }),
+        npc("Mira Tallow", {
+          operatesAt: "Lantern Toll-House",
+          opposes: "Sera Rook",
+          agenda: "Expose the guild to the magistrate",
+        }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+          agenda: "Break both factions and claim the ferry charter",
+          holdsTarget: true,
+        }),
+        {
+          ...npc("the Sera Rook", {
+            operatesAt: "The Weir Mill",
+            opposes: "Oren Pell",
+            agenda: "Break both factions and claim the ferry charter",
+          }),
+          dilemma: "",
+        },
+      ],
+    };
+    const { result, sent, stats } = await run(
+      fakeModel({ 2: [duplicatedCast, duplicatedCast] }),
+    );
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(result).not.toBeNull();
+    expect(stats!.outcome).toBe("staged");
+    expect(stats!.repairedStages).toContain("cast");
+    expect(result!.output.content).toContain("Weir Mill");
+  });
+
+  it("retries separate rivalry pairs on Attempt 0 and accepts them across Stages 2-3 and assembly when Attempt 1 keeps them", async () => {
+    const fourNpcsCast: Json = {
+      ...CAST,
+      npcs: [
+        npc("Oren Pell", {
+          operatesAt: "Weir Mill",
+          opposes: "Mira Tallow",
+          agenda: "Seize the ford toll monopoly",
+        }),
+        npc("Mira Tallow", {
+          operatesAt: "Lantern Toll-House",
+          opposes: "Oren Pell",
+          agenda: "Expose the guild to the magistrate",
+        }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Dov Reed",
+          agenda: "Break both factions and claim the ferry charter",
+          holdsTarget: true,
+        }),
+        {
+          ...npc("Dov Reed", {
+            operatesAt: "Ferry Causeway",
+            opposes: "Sera Rook",
+            agenda: "Smuggle contraband past the blockade",
+          }),
+          dilemma: "",
+        },
+      ],
+    };
+    const { result, sent, stats } = await run(
+      fakeModel({ 2: [fourNpcsCast, fourNpcsCast] }),
+    );
+    const stage2 = sent.filter((s) => s.stage === 2);
+    expect(stage2).toHaveLength(2);
+    expect(stage2[1]!.message).toContain(
+      'connect at least 3 npcs via "opposes" into a multi-sided faction opposition web',
+    );
+    expect(result).not.toBeNull();
+    expect(stats!.outcome).toBe("staged");
+    expect(stats!.repairedStages).toContain("cast");
+  });
+
+  it("still falls back to one-pass on unreadable final JSON, cross-list collisions, distinct-slot duplicates, or isolated rivalry pairs", async () => {
+    const dupLoc = {
+      ...CAST,
+      keyLocations: [
+        ...(CAST.keyLocations as Json[]),
+        { name: "The Weir Mill", slot: "", description: "Extra" },
+      ],
+    };
+    const unreadableFinal = await run(fakeModel({ 2: [dupLoc, "not json"] }));
+    expect(unreadableFinal.result).toBeNull();
+    expect(unreadableFinal.stats?.stoppedAt).toBe("cast");
+
+    const crossList: Json = {
+      ...CAST,
+      npcs: [
+        ...(CAST.npcs as Json[]).slice(0, 2),
+        npc("The Weir Mill", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+          agenda: "Own the mill",
+          holdsTarget: true,
+        }),
+      ],
+    };
+    const crossResult = await run(fakeModel({ 2: [crossList, crossList] }));
+    expect(crossResult.result).toBeNull();
+    expect(crossResult.stats?.stoppedAt).toBe("cast");
+
+    const distinctSlots: Json = {
+      ...CAST,
+      keyLocations: [
+        location("Lantern Toll-House", {
+          isEntry: true,
+          connectsTo: ["Weir Mill"],
+        }),
+        { ...location("The Weir Mill"), slot: "n2" },
+        { ...location("Weir Mill"), slot: "n3" },
+      ],
+    };
+    const distinctSlotsResult = await run(
+      fakeModel({ 2: [distinctSlots, distinctSlots] }),
+    );
+    expect(distinctSlotsResult.result).toBeNull();
+    expect(distinctSlotsResult.stats?.stoppedAt).toBe("cast");
+
+    const isolatedPair: Json = {
+      ...CAST,
+      npcs: [
+        npc("Oren Pell", {
+          operatesAt: "Weir Mill",
+          opposes: "Mira Tallow",
+          agenda: "Seize the ford toll monopoly",
+        }),
+        npc("Mira Tallow", {
+          operatesAt: "Lantern Toll-House",
+          opposes: "Oren Pell",
+          agenda: "Expose the guild to the magistrate",
+        }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "",
+          agenda: "Break both factions and claim the ferry charter",
+          holdsTarget: true,
+        }),
+      ],
+    };
+    const isolatedResult = await run(
+      fakeModel({ 2: [isolatedPair, isolatedPair] }),
+    );
+    expect(isolatedResult.result).toBeNull();
+    expect(isolatedResult.stats?.stoppedAt).toBe("cast");
+  });
+
+  it("handles locked links between open places, meta-term warnings/sanitisation, and 4-failure event clock projection end-to-end", () => {
+    const plumberSkeleton: Skeleton = {
+      shape: "layered-descent",
+      nodes: [
+        { id: "n1", kind: "location", role: "entry", purpose: "Entry", act: 1 },
+        {
+          id: "n2",
+          kind: "location",
+          role: "waypoint",
+          purpose: "Hub",
+          act: 2,
+        },
+        {
+          id: "n3",
+          kind: "location",
+          role: "approach",
+          purpose: "Transfer",
+          act: 2,
+        },
+        {
+          id: "n4",
+          kind: "location",
+          role: "objective",
+          purpose: "Climax",
+          act: 3,
+        },
+      ],
+      links: [
+        { from: "n1", to: "n2", cost: 1, twoWay: true },
+        { from: "n1", to: "n3", cost: 1, twoWay: true },
+        { from: "n2", to: "n3", cost: 1, twoWay: true, gatedBy: "c1" },
+        { from: "n3", to: "n4", cost: 1, twoWay: true },
+      ],
+      clock: {
+        unit: "failures",
+        length: 4,
+        moves: "events",
+        steps: 4,
+        movedBy: "a district pump station fails",
+      },
+      conclusions: [
+        { id: "k1", statement: "The brass keycode opens the bypass." },
+      ],
+      clues: [
+        { id: "c1", at: "n1", supports: "k1", foreshadowsMidpoint: false },
+        { id: "c2", at: "n3", supports: "k1", foreshadowsMidpoint: true },
+      ],
+      midpoint: { trigger: { kind: "clue", ref: "c2" } },
+      climax: { at: "n4", objectiveNeeds: "seal the main valve" },
+    };
+    const names = new Map([
+      ["n1", "Rainwall Hotel"],
+      ["n2", "Ninewell Concourse"],
+      ["n3", "Saffron Transfer"],
+      ["n4", "Glasshouse Exchange"],
+    ]);
+
+    const block = consequencesStructureBlock(plumberSkeleton, names);
+    expect(block).toContain(
+      'It opens the locked route "Ninewell Concourse ↔ Saffron Transfer", which is closed until the party learns this.',
+    );
+
+    const slotProblems = checkConsequenceSlots(
+      {
+        discoveries: [
+          {
+            conclusion: "k1",
+            foundAt: ["Rainwall Hotel", "Saffron Transfer"],
+            opens: "Ninewell Concourse ↔ Saffron Transfer",
+          },
+        ],
+        climaxSetPieces: [
+          {
+            location: "Glasshouse Exchange",
+            situation: "The main valve blows.",
+          },
+        ],
+      },
+      plumberSkeleton,
+      names,
+    );
+    expect(slotProblems).toEqual([]);
+
+    const routes = routesLine(plumberSkeleton, names);
+    expect(routes).not.toContain("Quickest way");
+
+    const clockSpec = buildClockSpec(plumberSkeleton, names);
+    expect(clockSpec).toEqual({
+      mode: "events",
+      hasTravelTimes: false,
+      steps: 4,
+      movedBy: "a district pump station fails",
+    });
+    const clockTable = renderClockTable(clockSpec);
+    expect(clockTable).toContain("| Mode | Events |");
+    expect(clockTable).toContain("| Steps | 4 |");
+
+    const topology = toShareAdventureTopology({
+      adventureScenario: {
+        title: "The Plumber's Last Pressure",
+        summary: "Save the city pumps.",
+        throughline: "A saboteur rigs the pressure grid.",
+        lockedTruth: {
+          coldOpen: "Steam hisses from the grates.",
+          initialSituation: "Four pump failures will collapse the grid.",
+          primaryObjective: "Reach Glasshouse Exchange before four failures.",
+          clockSpec,
+          hiddenTruth: "The chief engineer sold the master key.",
+          midpointTurn: "The inner bypass bursts.",
+          assets: [],
+        },
+        locations: [
+          {
+            id: "loc-0",
+            name: "Rainwall Hotel",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+            isEntry: true,
+            connectsTo: ["Ninewell Concourse", "Saffron Transfer"],
+            description: "Steam rises from the cellar.",
+          },
+          {
+            id: "loc-1",
+            name: "Ninewell Concourse",
+            act: 2,
+            tier: "core",
+            detailState: "detailed",
+            connectsTo: ["Rainwall Hotel", "Saffron Transfer"],
+            description: "Brass valves line the tunnel.",
+          },
+          {
+            id: "loc-2",
+            name: "Saffron Transfer",
+            act: 2,
+            tier: "core",
+            detailState: "detailed",
+            connectsTo: [
+              "Rainwall Hotel",
+              "Ninewell Concourse",
+              "Glasshouse Exchange",
+            ],
+            description: "Floodwater pools around the switchboard.",
+          },
+          {
+            id: "loc-3",
+            name: "Glasshouse Exchange",
+            act: 3,
+            tier: "crucible",
+            detailState: "detailed",
+            isCrucible: true,
+            connectsTo: ["Saffron Transfer"],
+            description: "The central pressure governor shudders.",
+          },
+        ],
+        npcs: [],
+        threats: [],
+        discoveries: [
+          {
+            id: "clue-0",
+            title: "Valve Schematic",
+            text: "Shows the bypass code.",
+            foundAt: ["Rainwall Hotel", "Saffron Transfer"],
+            opens: "Ninewell Concourse ↔ Saffron Transfer",
+            act: 2,
+            detailState: "detailed",
+          },
+        ],
+        escalationBeats: [],
+        climaxSetPieces: [],
+        complications: [],
+        rewards: [],
+        outcomes: [],
+        hooks: [],
+        graph: {
+          shape: { id: "layered-descent", label: "Layered descent" },
+          nodes: [
+            {
+              id: "loc-0",
+              kind: "location",
+              title: "Rainwall Hotel",
+              act: 1,
+              tier: "entry",
+              detailState: "detailed",
+              isEntry: true,
+            },
+            {
+              id: "loc-1",
+              kind: "location",
+              title: "Ninewell Concourse",
+              act: 2,
+              tier: "core",
+              detailState: "detailed",
+            },
+            {
+              id: "loc-2",
+              kind: "location",
+              title: "Saffron Transfer",
+              act: 2,
+              tier: "core",
+              detailState: "detailed",
+            },
+            {
+              id: "loc-3",
+              kind: "location",
+              title: "Glasshouse Exchange",
+              act: 3,
+              tier: "crucible",
+              detailState: "detailed",
+              isCrucible: true,
+            },
+          ],
+          edges: [
+            { from: "loc-0", to: "loc-1", type: "leads_to", label: "leads to" },
+            { from: "loc-0", to: "loc-2", type: "leads_to", label: "leads to" },
+            { from: "loc-1", to: "loc-2", type: "leads_to", label: "leads to" },
+            { from: "loc-2", to: "loc-3", type: "leads_to", label: "leads to" },
+          ],
+        },
+        playUpdates: [],
+      },
+    });
+    expect(topology).not.toBeNull();
+    expect(topology!.clock).toMatchObject({ mode: "events", steps: 4 });
+    const hydrated = fromShareAdventureTopology(topology!);
+    expect(hydrated.badges.clock).toMatchObject({
+      mode: "events",
+      modeLabel: "Events",
+      stepsLabel: "4 steps",
+    });
+
+    const metaWarn = checkCast(
+      {
+        keyLocations: [
+          {
+            name: "Rainwall Hotel",
+            description: "Steam.",
+            leverage: "Pull the lever; doing so triggers the midpoint turn.",
+          },
+          { name: "Ninewell Concourse", description: "Valves." },
+          { name: "Saffron Transfer", description: "Pipes." },
+        ],
+        npcs: [
+          {
+            name: "Hollis",
+            role: "Engineer",
+            goal: "Seal the grid",
+            operatesAt: "Rainwall Hotel",
+            opposes: "Vesper",
+            agenda: "Save the pumps",
+          },
+          {
+            name: "Vesper",
+            role: "Saboteur",
+            goal: "Blow the main",
+            operatesAt: "Ninewell Concourse",
+            opposes: "Hollis",
+            agenda: "Flood the district",
+          },
+        ],
+      },
+      {
+        primaryObjective: "Seal the pumps.",
+        hiddenTruth: "Truth",
+        midpointTurn: "Turn",
+      },
+      [],
+    );
+    expect(metaWarn.soft.join("\n")).toContain("keyLocations[0].leverage");
+
+    // Gated-node self-reference exclusion: when every inbound link to n3 is locked,
+    // n3 is excluded from Found at whenever another clue place remains.
+    const gatedNodeSkeleton: Skeleton = {
+      ...plumberSkeleton,
+      links: [
+        { from: "n1", to: "n2", cost: 1, twoWay: true },
+        { from: "n2", to: "n3", cost: 1, twoWay: true, gatedBy: "c1" },
+        { from: "n2", to: "n4", cost: 1, twoWay: true },
+      ],
+    };
+    const gatedBlock = consequencesStructureBlock(gatedNodeSkeleton, names);
+    expect(gatedBlock).toContain("Found at: Rainwall Hotel.");
+    expect(gatedBlock).toContain(
+      'It opens "Saffron Transfer", which is locked until the party learns this.',
+    );
+
+    // checkDiscoveriesAndSetPieces accepts A ↔ B route labels without soft warning.
+    const routeCheck = checkConsequences(
+      {
+        ...CONSEQUENCES,
+        discoveries: [
+          {
+            title: "Valve Schematic",
+            text: "Shows the bypass code.",
+            foundAt: ["Rainwall Hotel", "Saffron Transfer"],
+            opens: "Ninewell Concourse ↔ Saffron Transfer",
+            foreshadowsMidpoint: true,
+            involves: ["Rainwall Hotel"],
+          },
+        ],
+      },
+      [
+        "Rainwall Hotel",
+        "Ninewell Concourse",
+        "Saffron Transfer",
+        "Glasshouse Exchange",
+      ],
+      () => [],
+    );
+    expect(routeCheck.soft.join("\n")).not.toContain('"opens" should name');
+
+    const onePassProblems = parseAdventureResponseDetailed(
+      JSON.stringify({
+        title: "The Plumber's Last Pressure",
+        summary: "Save the city pumps.",
+        throughline: "A saboteur rigs the pressure grid.",
+        coldOpen: "Before the cold open ends, steam hisses.",
+        initialSituation: "Four pump failures will collapse the grid.",
+        primaryObjective: "Reach Glasshouse Exchange before four failures.",
+        hiddenTruth: "The hiddenTruth is forged.",
+        midpointTurn: "The midpointTurn floods the lower shaft.",
+        villainMotive: "Revenge for the climax crucible collapse.",
+        keyLocations: [
+          {
+            name: "Rainwall Hotel",
+            description: "Steam.",
+            leverage: "Pull the lever; doing so triggers the midpoint turn.",
+          },
+          { name: "Ninewell Concourse", description: "Valves." },
+        ],
+        npcs: [{ name: "Hollis", role: "Engineer", goal: "Seal the grid" }],
+        threats: [{ title: "Pressure Surge", text: "Pipes burst." }],
+        discoveries: [{ title: "Valve Schematic", text: "Shows bypass." }],
+        escalationBeats: [
+          {
+            phase: "Act I: Midpoint Turn",
+            trigger: "Alarm rings.",
+            consequence: "Water rises.",
+          },
+        ],
+        climaxSetPieces: [
+          {
+            title: "Governor",
+            location: "Rainwall Hotel",
+            situation: "Blows.",
+          },
+        ],
+        complications: [{ title: "Leak", text: "Steam blocks." }],
+        rewards: [{ title: "Bonus", text: "Guild favour." }],
+        outcomes: [{ title: "Saved", text: "Grid holds." }],
+        hooks: [{ title: "Dispatch", text: "Chief calls." }],
+      }),
+    ).problems;
+    expect(
+      onePassProblems.some((p) => p.includes("keyLocations[0].leverage")),
+    ).toBe(true);
+    expect(
+      onePassProblems.some((p) =>
+        /coldOpen|hiddenTruth|midpointTurn|villainMotive|phase/i.test(p),
+      ),
+    ).toBe(false);
   });
 });

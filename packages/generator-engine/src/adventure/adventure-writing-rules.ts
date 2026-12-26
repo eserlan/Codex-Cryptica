@@ -40,7 +40,7 @@ export const CLOCK_UNITS_RULE =
 
 /**
  * Staged runs only: travel times come from the structure's link costs, which
- * code renders as the Routes line, so the prose never states its own.
+ * code renders as the Routes table, so the prose never states its own.
  */
 export const NO_TRAVEL_TIMES_RULE =
   "Do not say how long a journey between two places takes, in hours, days or any other unit; the routes and their travel times are added from the map";
@@ -177,6 +177,10 @@ export const ALLY_FIRST_RULE =
 export const TURNCOAT_PRICE_RULE =
   "If someone works against people who trust them, say what they were promised or threatened with, and by whom. It must answer the fear or want that drives them";
 
+/** Never echo internal schema or craft labels in player-facing or GM prose. */
+export const NO_META_TERMS_RULE =
+  'Write only in-world consequences and action: never use planning or schema terms such as "midpoint turn", "hidden truth", "cold open", "escalation beat", or "climax crucible" (or camelCase field names like "midpointTurn" or "hiddenTruth") inside descriptions, leverage, tactics, clues, beats, or outcomes';
+
 /** People in one cast should not sound alike at the table (#6273). */
 export const DISTINCT_CAST_NAMES_RULE =
   "Give every person in the cast a distinct sound at the table: do not give two people the same first name, names that share a first syllable or opening (such as Tomas and Tomasca, Wilem and Willa, or Ysabet and Ysella), names that differ by one letter (such as Venn and Fenn), or one person's name stem inside the start of another's given name or surname (such as Vey in Veyra or Sol in Sola). Shared surnames for a family are fine";
@@ -220,7 +224,8 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${SKIPPED_PLACE_RULE}.
    - ${ALLY_FIRST_RULE}.
    - ${TURNCOAT_PRICE_RULE}.
-   - ${DISTINCT_CAST_NAMES_RULE}.`;
+   - ${DISTINCT_CAST_NAMES_RULE}.
+   - ${NO_META_TERMS_RULE}.`;
 
 /** Common words long enough to count but never worth flagging. */
 const UNREMARKABLE = new Set(

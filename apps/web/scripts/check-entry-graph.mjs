@@ -104,15 +104,16 @@ export const ROUTE_GZIP_BUDGETS_KB = {
   // Adding the public gallery link in GeneratorShareModal (loaded via ShareButton
   // on answer pages) brings the CI measured route to 570.03 KiB gzip (#6287).
   "/(marketing)/answers/[slug]": 575,
-  "/(marketing)/generators/[slug=generator_slug]": 1600,
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
-  // Creature kinds and group sizes in @codex/adventure-artwork-engine plus
-  // share gallery/page lightbox CSS bring the CI measured route to ~621 KiB gzip
-  // (it was 619.91 before #6382/#6384).
-  "/(marketing)/tools/session-prep-builder": 625,
-  // Targeted user-text PII/name scrubbing in @codex/adventure-artwork-engine
-  // brings the CI measured route to 605.36 KiB gzip (#6347).
-  "/(marketing)/tools/idea-developer": 615,
+  // Per-card spoiler-safe adventure handoffs in GeneratorOutputCard and
+  // GeneratorPageContent bring the CI measured routes to 1600.92 / 1601.06 KiB gzip (#6423).
+  "/(marketing)/generators/[slug=generator_slug]": 1615,
+  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1615,
+  // Typed topology / top-loaded GM briefing additions in @codex/generator-engine
+  // bring the CI measured route to 625.09 KiB gzip (from ~621 KiB in #6382/#6384).
+  "/(marketing)/tools/session-prep-builder": 635,
+  // Spoiler shield (#6422) and adventure topology schema additions (#6421)
+  // bring the CI measured route to ~617 KiB gzip (from 615.77 KiB in #6422).
+  "/(marketing)/tools/idea-developer": 625,
 };
 
 const MANIFEST_PATH = ".svelte-kit/output/client/.vite/manifest.json";
