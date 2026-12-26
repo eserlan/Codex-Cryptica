@@ -40,7 +40,7 @@
     },
     "apps/web": {
       "name": "web",
-      "version": "0.39.17",
+      "version": "0.39.19",
       "dependencies": {
         "@capacitor/app": "^8.1.2",
         "@capacitor/core": "^8.6.2",
@@ -157,6 +157,12 @@
         "typescript": "^6.0.3",
         "vite": "^8.3.8",
         "vitest": "^5.1.1",
+      },
+    },
+    "apps/workers/mcp-relay": {
+      "name": "@codex/mcp-relay",
+      "dependencies": {
+        "@cloudflare/workers-oauth-provider": "1.5.0",
       },
     },
     "apps/workers/oracle-proxy": {
@@ -835,6 +841,8 @@
 
     "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261123.1", "", { "os": "win32", "cpu": "x64" }, "sha512-/zl++/e/0JLMttdz4lUsCo58NaLKQZKancI2YPciaLH9iLHq6UOP2BQZt+dejGRrV9UxdpPYPHUYU9Km5PcALA=="],
 
+    "@cloudflare/workers-oauth-provider": ["@cloudflare/workers-oauth-provider@1.5.0", "", {}, "sha512-XkvUdpCCW0sOPw7r/G4K9b4A0/Sngutp6fAhBa6syfSkch6wczzIXDyHDEq6Mzm+6SQja2Qt/kThPvZ0bDkWRw=="],
+
     "@cloudflare/workers-utils": ["@cloudflare/workers-utils@0.57.0", "", { "dependencies": { "@cspotcode/source-map-support": "0.8.1", "chalk": "5.3.0", "dotenv": "16.3.1", "undici": "7.30.2" }, "peerDependencies": { "vitest": "^4.1.0 || ^5.0.0" }, "optionalPeers": ["vitest"] }, "sha512-6NulTDuddhxZUvCmDeyIVtn54Wo0rTV58YztF46V8NKBpH+PISm3aiudkCn0vLlRWeyYReNu5XmdE7hyvTwoLg=="],
 
     "@codex/adventure-artwork-engine": ["@codex/adventure-artwork-engine@workspace:packages/adventure-artwork-engine"],
@@ -860,6 +868,8 @@
     "@codex/gdrive-sync": ["@codex/gdrive-sync@workspace:packages/gdrive-sync"],
 
     "@codex/importer": ["@codex/importer@workspace:packages/importer"],
+
+    "@codex/mcp-relay": ["@codex/mcp-relay@workspace:apps/workers/mcp-relay"],
 
     "@codex/oracle-engine": ["@codex/oracle-engine@workspace:packages/oracle-engine"],
 

@@ -1,0 +1,20 @@
+// Executed in the browser on the dedicated pilot origin, never on a CC origin.
+(async()=>{
+ const status=document.querySelector('output')
+ const root=await navigator.storage.getDirectory()
+ const file=await root.getFileHandle('synthetic-voice',{create:true})
+ const writer=await file.createWritable()
+ await writer.write('Writing Voice: Humour should arise naturally from the situation.')
+ await writer.close()
+ const socket=new WebSocket('/connect')
+ socket.onopen=()=>{status.textContent='Connected'}
+ socket.onclose=()=>{status.textContent='Disconnected. Open /fixture again to reconnect.'}
+ socket.onmessage=async event=>{
+ const {id,name,value}=JSON.parse(event.data)
+ let text
+ if(name==='search_entities')text=JSON.stringify('writing voice'.includes(value.toLowerCase())?[{id:'voice',title:'Writing Voice'}]:[])
+ else if(name==='get_entity'&&value==='voice')text=await (await file.getFile()).text()
+ else return
+ socket.send(JSON.stringify({id,text}))
+ }
+})()

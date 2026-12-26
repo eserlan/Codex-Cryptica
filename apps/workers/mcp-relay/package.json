@@ -1,0 +1,8 @@
+{
+  "name": "@codex/mcp-relay",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.5.0"
+  }
+}
