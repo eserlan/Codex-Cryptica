@@ -312,7 +312,9 @@
   tabindex="-1"
   role="region"
   aria-label="Generated Output Workspace"
-  class="relative flex-grow min-w-0 p-4 md:p-8 bg-theme-surface/30 border border-theme-border/60 rounded-2xl shadow-sm flex flex-col min-h-[400px]"
+  class="relative flex-grow min-w-0 p-4 md:p-8 bg-theme-surface/30 border border-theme-border/60 rounded-2xl shadow-sm flex flex-col min-h-[400px] {isEligibleAdventureSlug
+    ? 'max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:bg-theme-bg/85'
+    : ''}"
 >
   {#if isBusy}
     <div

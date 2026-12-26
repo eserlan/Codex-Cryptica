@@ -443,11 +443,16 @@ describe("Adventure Card Handoffs Cross-Generator & Cross-Route Contract (#6423)
       expect(revealedHref).not.toContain(forbidden);
     }
 
+    // The page's one control takes the secret, and the link carrying it, away again
+    expect(
+      screen.queryByRole("button", { name: ADVENTURE_SPOILER_COPY.toggleHide }),
+    ).toBeNull();
     await fireEvent.click(
-      screen.getByRole("button", { name: ADVENTURE_SPOILER_COPY.toggleHide }),
+      screen.getByRole("button", { name: ADVENTURE_SPOILER_COPY.shareHide }),
     );
-    const shieldedHref = shareNpcLink.getAttribute("href")!;
-    expect(shieldedHref).not.toContain(CANARIES.npcSecret);
-    expect(shieldedHref).toContain(CANARIES.npcLeverage);
+    expect(document.body.innerHTML).not.toContain(CANARIES.npcSecret);
+    expect(
+      screen.queryByRole("link", { name: /Flesh out .* in NPC Generator/i }),
+    ).toBeNull();
   });
 });

@@ -6,6 +6,7 @@
     type ParsedAdventureSection,
   } from "./adventure-module-sections.js";
   import AdventureGmBriefingCard from "./AdventureGmBriefingCard.svelte";
+  import AdventureCopyButton from "./AdventureCopyButton.svelte";
   import AdventureCollapsibleSection from "./AdventureCollapsibleSection.svelte";
   import AdventureCardList from "./AdventureCardList.svelte";
   import type {
@@ -23,6 +24,7 @@
     handoffSource = undefined,
     onCardHandoff = undefined,
     buildCardHandoffHref = undefined,
+    showSpoilerToggle = true,
   }: {
     markdown: string;
     resultKey?: unknown;
@@ -33,6 +35,8 @@
     handoffSource?: AdventureHandoffSource;
     onCardHandoff?: (payload: AdventureCardHandoffPayload) => void;
     buildCardHandoffHref?: (payload: AdventureCardHandoffPayload) => string;
+    /** Off where the page has its own control for all GM material. */
+    showSpoilerToggle?: boolean;
   } = $props();
 
   const resetIdentity = $derived(resultKey ?? markdown);
@@ -58,10 +62,7 @@
 </script>
 
 {#snippet openSection(section: ParsedAdventureSection)}
-  <article
-    data-testid="adventure-section-{section.id}"
-    class="group/section rounded-xl border border-transparent transition-colors hover:border-theme-border/35 hover:bg-theme-surface/10"
-  >
+  <article data-testid="adventure-section-{section.id}">
     <div
       class="mb-2 flex items-center justify-between gap-3 border-b border-theme-border/35 pb-2"
     >
@@ -71,21 +72,11 @@
         {section.heading}
       </h3>
       {#if onCopySection}
-        <button
-          type="button"
-          onclick={() => onCopySection(section.id, section.markdown)}
-          class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-theme-text/75 bg-theme-surface px-2.5 py-1 text-nano font-bold uppercase tracking-wider text-theme-text opacity-100 transition-all hover:bg-theme-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text md:opacity-0 md:group-hover/section:opacity-100 md:focus-visible:opacity-100"
-          aria-label="Copy {section.heading} as Markdown"
-          title="Copy this section as Markdown"
-        >
-          <span
-            class={copiedSectionId === section.id
-              ? "icon-[lucide--check] h-3.5 w-3.5"
-              : "icon-[lucide--copy] h-3.5 w-3.5"}
-            aria-hidden="true"
-          ></span>
-          {copiedSectionId === section.id ? "Copied" : "Copy MD"}
-        </button>
+        <AdventureCopyButton
+          heading={section.heading}
+          copied={copiedSectionId === section.id}
+          onCopy={() => onCopySection(section.id, section.markdown)}
+        />
       {/if}
     </div>
     <div>
@@ -122,7 +113,9 @@
     <AdventureGmBriefingCard
       body={parsed.gmBriefing.body}
       hidden={hideGmSpoilers}
-      onToggle={() => (hideGmSpoilers = !hideGmSpoilers)}
+      onToggle={showSpoilerToggle
+        ? () => (hideGmSpoilers = !hideGmSpoilers)
+        : undefined}
       sectionId={parsed.gmBriefing.id}
       markdownForCopy={parsed.gmBriefing.markdown}
       copied={copiedSectionId === parsed.gmBriefing.id}

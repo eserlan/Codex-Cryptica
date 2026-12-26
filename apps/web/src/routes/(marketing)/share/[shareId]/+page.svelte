@@ -349,7 +349,9 @@
       </header>
 
       <section
-        class="seo-md rounded-2xl border border-theme-border bg-theme-surface p-6 text-lg leading-relaxed shadow-md sm:p-10"
+        class="seo-md rounded-2xl border border-theme-border bg-theme-surface p-6 text-lg leading-relaxed shadow-md sm:p-10 {isStructuredAdventureShare
+          ? 'max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:px-4'
+          : ''}"
         aria-label="Shared generated result"
       >
         {#if adventureGateStatus === "ready"}
