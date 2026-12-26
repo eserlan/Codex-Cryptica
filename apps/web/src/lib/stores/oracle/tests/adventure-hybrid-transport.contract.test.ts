@@ -93,28 +93,20 @@ function makeOpenAiChatJsonSuccess(text: string) {
   );
 }
 
-function makeOpenAiChatToolCallSuccess(
+function makeOpenAiResponsesToolCallSuccess(
+  id: string,
   calls: Array<{ id: string; name: string; args: Record<string, unknown> }>,
 ) {
   return new Response(
     JSON.stringify({
-      choices: [
-        {
-          message: {
-            role: "assistant",
-            content: "",
-            tool_calls: calls.map((call) => ({
-              id: call.id,
-              type: "function",
-              function: {
-                name: call.name,
-                arguments: JSON.stringify(call.args),
-              },
-            })),
-          },
-        },
-      ],
-      usage: { prompt_tokens: 30, completion_tokens: 12 },
+      id,
+      output: calls.map((call) => ({
+        type: "function_call",
+        call_id: call.id,
+        name: call.name,
+        arguments: JSON.stringify(call.args),
+      })),
+      usage: { input_tokens: 30, output_tokens: 12 },
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
@@ -517,13 +509,23 @@ describe("hybrid adventure transport cross-layer contract (#6442)", () => {
     let chatRound = 0;
 
     const harness = createProxyClientHarness((url) => {
-      if (!url.includes("/v1/chat/completions")) {
-        throw new Error(`Expected /v1/chat/completions, got ${url}`);
-      }
       chatRound += 1;
+      if (mode === "repair" && chatRound === 2) {
+        if (!url.includes("/v1/chat/completions")) {
+          throw new Error(
+            `Expected /v1/chat/completions on repair, got ${url}`,
+          );
+        }
+        return makeOpenAiChatJsonSuccess(
+          makeTurnJson("Repaired structured turn succeeds."),
+        );
+      }
+      if (!url.includes("/v1/responses")) {
+        throw new Error(`Expected /v1/responses, got ${url}`);
+      }
       if (mode === "tool-call") {
         if (chatRound === 1) {
-          return makeOpenAiChatToolCallSuccess([
+          return makeOpenAiResponsesToolCallSuccess("resp-tool-1", [
             {
               id: "call-1",
               name: "search_vault",
@@ -536,22 +538,19 @@ describe("hybrid adventure transport cross-layer contract (#6442)", () => {
             },
           ]);
         }
-        return makeOpenAiChatJsonSuccess(
+        return makeOpenAiResponsesSuccess(
+          "resp-tool-2",
           makeTurnJson("Maren waves from the harbour beacon."),
         );
       }
       if (mode === "zero-tool") {
-        return makeOpenAiChatJsonSuccess(
+        return makeOpenAiResponsesSuccess(
+          "resp-zero-1",
           makeTurnJson("Fog lifts over the breakwater in a single round."),
         );
       }
-      // mode === "repair": valid JSON schema shape (whitespace narration) fails parseAdventureResponse -> triggers client repair round
-      if (chatRound === 1) {
-        return makeOpenAiChatJsonSuccess(makeTurnJson("   "));
-      }
-      return makeOpenAiChatJsonSuccess(
-        makeTurnJson("Repaired structured turn succeeds."),
-      );
+      // mode === "repair" round 1: valid JSON schema shape (whitespace narration) fails parseAdventureResponse -> triggers client repair round
+      return makeOpenAiResponsesSuccess("resp-bad-1", makeTurnJson("   "));
     });
     restoreCallbacks.push(harness.restoreFetch);
 
@@ -594,20 +593,36 @@ describe("hybrid adventure transport cross-layer contract (#6442)", () => {
       "search_vault",
       "get_entity",
     ]);
-    // Round 0 forwarded VAULT_TOOL_DECLARATIONS + flattened json_schema + default reasoning_effort ("low")
+    // Round 0 forwarded VAULT_TOOL_DECLARATIONS + flattened json_schema + default reasoning.effort ("low") via /v1/responses
+    expect(harness.upstreamCalls[0]!.url).toContain("/v1/responses");
     const round0Body = harness.upstreamCalls[0]!.body;
+    expect(round0Body.store).toBe(false);
     expect(round0Body.tools).toHaveLength(3);
-    expect(round0Body.response_format?.type).toBe("json_schema");
-    expect(round0Body.reasoning_effort).toBe("low");
-    // Round 1 (after tool call) received tool results WITHOUT lore while keeping json_schema + reasoning_effort
+    expect(round0Body.text?.format?.type).toBe("json_schema");
+    expect(round0Body.text?.format?.strict).toBe(false);
+    expect(round0Body.reasoning).toEqual({ effort: "low" });
+    // Round 1 (after tool call) received function_call + function_call_output WITHOUT lore while keeping json_schema + reasoning.effort
+    expect(harness.upstreamCalls[1]!.url).toContain("/v1/responses");
     const round1Body = harness.upstreamCalls[1]!.body;
+    expect(round1Body.store).toBe(false);
     expect(round1Body.tools).toHaveLength(3);
-    expect(round1Body.response_format?.type).toBe("json_schema");
-    expect(round1Body.reasoning_effort).toBe("low");
-    expect(JSON.stringify(round1Body.messages)).toContain(
+    expect(round1Body.text?.format?.type).toBe("json_schema");
+    expect(round1Body.reasoning).toEqual({ effort: "low" });
+    expect(
+      round1Body.input.some(
+        (item: Record<string, unknown>) =>
+          item.type === "function_call" && item.name === "search_vault",
+      ),
+    ).toBe(true);
+    expect(
+      round1Body.input.some(
+        (item: Record<string, unknown>) => item.type === "function_call_output",
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(round1Body.input)).toContain(
       "Tends the north breakwater beacon.",
     );
-    expect(JSON.stringify(round1Body.messages)).not.toContain(
+    expect(JSON.stringify(round1Body.input)).not.toContain(
       "GM-SECRET-LORE-LEDGER",
     );
 
@@ -618,14 +633,16 @@ describe("hybrid adventure transport cross-layer contract (#6442)", () => {
     await actions.submitAction("Watch the breakwater.");
     expect(harness.upstreamCalls.length - callsBeforeB).toBe(1);
     expect(state.session?.turns).toHaveLength(2);
-    expect(
-      harness.upstreamCalls[callsBeforeB]!.body.response_format?.type,
-    ).toBe("json_schema");
-    expect(harness.upstreamCalls[callsBeforeB]!.body.reasoning_effort).toBe(
-      "low",
+    expect(harness.upstreamCalls[callsBeforeB]!.url).toContain("/v1/responses");
+    expect(harness.upstreamCalls[callsBeforeB]!.body.store).toBe(false);
+    expect(harness.upstreamCalls[callsBeforeB]!.body.text?.format?.type).toBe(
+      "json_schema",
     );
+    expect(harness.upstreamCalls[callsBeforeB]!.body.reasoning).toEqual({
+      effort: "low",
+    });
 
-    // Case C: Malformed JSON on round 0 triggers single repair round without tools and preserves explicit reasoning_effort
+    // Case C: Malformed JSON on round 0 triggers single repair round without tools and preserves explicit reasoningEffort
     mode = "repair";
     chatRound = 0;
     const callsBeforeC = harness.upstreamCalls.length;
@@ -641,10 +658,13 @@ describe("hybrid adventure transport cross-layer contract (#6442)", () => {
     );
     expect(repaired.kind).toBe("complete");
     expect(harness.upstreamCalls.length - callsBeforeC).toBe(2);
-    expect(harness.upstreamCalls[callsBeforeC]!.body.reasoning_effort).toBe(
-      "medium",
-    );
-    const repairBody = harness.upstreamCalls[callsBeforeC + 1]!.body;
+    expect(harness.upstreamCalls[callsBeforeC]!.url).toContain("/v1/responses");
+    expect(harness.upstreamCalls[callsBeforeC]!.body.reasoning).toEqual({
+      effort: "medium",
+    });
+    const repairCall = harness.upstreamCalls[callsBeforeC + 1]!;
+    expect(repairCall.url).toContain("/v1/chat/completions");
+    const repairBody = repairCall.body;
     expect(repairBody.tools).toBeUndefined();
     expect(repairBody.response_format?.type).toBe("json_schema");
     expect(repairBody.reasoning_effort).toBe("medium");
@@ -652,12 +672,13 @@ describe("hybrid adventure transport cross-layer contract (#6442)", () => {
 
   it("preserves explicit request.executeVaultTool override even on an empty Vault", async () => {
     const harness = createProxyClientHarness((url) => {
-      if (url.includes("/v1/chat/completions")) {
-        return makeOpenAiChatJsonSuccess(
+      if (url.includes("/v1/responses")) {
+        return makeOpenAiResponsesSuccess(
+          "resp-override-1",
           makeTurnJson("Override executor route completed."),
         );
       }
-      throw new Error(`Expected /v1/chat/completions, got ${url}`);
+      throw new Error(`Expected /v1/responses, got ${url}`);
     });
     restoreCallbacks.push(harness.restoreFetch);
 
@@ -686,7 +707,11 @@ describe("hybrid adventure transport cross-layer contract (#6442)", () => {
 
     expect(proposal.kind).toBe("complete");
     expect(harness.upstreamCalls).toHaveLength(1);
-    expect(harness.upstreamCalls[0]!.url).toContain("/v1/chat/completions");
+    expect(harness.upstreamCalls[0]!.url).toContain("/v1/responses");
+    expect(harness.upstreamCalls[0]!.body.store).toBe(false);
     expect(harness.upstreamCalls[0]!.body.tools).toHaveLength(3);
+    expect(harness.upstreamCalls[0]!.body.text?.format?.type).toBe(
+      "json_schema",
+    );
   });
 });
