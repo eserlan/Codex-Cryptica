@@ -359,11 +359,15 @@ describe("generator form composition", () => {
       } as never,
       "Cyberpunk / Corporate",
     )!;
+    expect(projectCustom(output)?.subjects[0]?.cues).toEqual([
+      "human",
+      "hooded",
+    ]);
     expect(
       projectCustom({
         ...output,
         visualCues: ["netrunner", "hooded"],
       } as GeneratorOutput)?.subjects[0]?.cues,
-    ).toEqual(["human", "hooded"]);
+    ).toEqual(["human", "netrunner", "hooded"]);
   });
 });
