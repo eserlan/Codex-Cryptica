@@ -104,8 +104,10 @@ export const ROUTE_GZIP_BUDGETS_KB = {
   // Adding the public gallery link in GeneratorShareModal (loaded via ShareButton
   // on answer pages) brings the CI measured route to 570.03 KiB gzip (#6287).
   "/(marketing)/answers/[slug]": 575,
-  "/(marketing)/generators/[slug=generator_slug]": 1600,
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1600,
+  // Per-card spoiler-safe adventure handoffs in GeneratorOutputCard and
+  // GeneratorPageContent bring the CI measured routes to 1600.92 / 1601.06 KiB gzip (#6423).
+  "/(marketing)/generators/[slug=generator_slug]": 1615,
+  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1615,
   // Typed topology / top-loaded GM briefing additions in @codex/generator-engine
   // bring the CI measured route to 625.09 KiB gzip (from ~621 KiB in #6382/#6384).
   "/(marketing)/tools/session-prep-builder": 635,

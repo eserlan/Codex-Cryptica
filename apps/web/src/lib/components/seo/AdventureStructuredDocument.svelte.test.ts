@@ -9,6 +9,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AdventureStructuredDocument from "./AdventureStructuredDocument.svelte";
 import { ADVENTURE_SPOILER_COPY } from "./adventure-module-sections";
+import {
+  buildAdventureHandoffPath,
+  buildAdventureNpcHandoffContext,
+} from "./adventure-card-handoffs";
 
 const SAMPLE_ADVENTURE_MD = [
   "## Initial Situation",
@@ -216,5 +220,135 @@ describe("AdventureStructuredDocument", () => {
       resultKey: 2,
     });
     expect(threatsBtn.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("renders live-generator per-card handoff buttons and respects hideGmSpoilers", async () => {
+    mockMatchMedia(false);
+    const onCardHandoff = vi.fn();
+
+    render(AdventureStructuredDocument, {
+      props: {
+        markdown: SAMPLE_ADVENTURE_MD,
+        resultKey: 1,
+        handoffSource: {
+          title: "The Sunken Floodgate",
+          genre: "Classic Fantasy",
+          tone: "Tense & High Stakes",
+        },
+        onCardHandoff,
+      },
+    });
+
+    const encounterBtn = screen.getByRole("button", {
+      name: "Build Encounter at Ash Pier in Encounter Generator",
+    });
+    const dungeonBtn = screen.getByRole("button", {
+      name: "Build Dungeon for Ash Pier in Dungeon Generator",
+    });
+    const pellBtn = screen.getByRole("button", {
+      name: "Flesh out Harbourmaster Pell in NPC Generator",
+    });
+
+    await fireEvent.click(encounterBtn);
+    expect(onCardHandoff).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: "encounter",
+        card: expect.objectContaining({ name: "Ash Pier" }),
+      }),
+    );
+
+    await fireEvent.click(dungeonBtn);
+    expect(onCardHandoff).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: "dungeon-generator",
+        card: expect.objectContaining({ name: "Ash Pier" }),
+      }),
+    );
+
+    await fireEvent.click(pellBtn);
+    const visibleCall = onCardHandoff.mock.calls.at(-1)![0];
+    expect(visibleCall.target).toBe("npc");
+    expect(visibleCall.hideGmSpoilers).toBe(false);
+    expect(
+      buildAdventureNpcHandoffContext(visibleCall.card, visibleCall.source, {
+        hideGmSpoilers: visibleCall.hideGmSpoilers,
+      }),
+    ).toContain("Forged the salvage charter himself.");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: ADVENTURE_SPOILER_COPY.toggleHide }),
+    );
+    await fireEvent.click(pellBtn);
+    const hiddenCall = onCardHandoff.mock.calls.at(-1)![0];
+    expect(hiddenCall.hideGmSpoilers).toBe(true);
+    const hiddenContext = buildAdventureNpcHandoffContext(
+      hiddenCall.card,
+      hiddenCall.source,
+      { hideGmSpoilers: hiddenCall.hideGmSpoilers },
+    );
+    expect(hiddenContext).not.toContain("Forged the salvage charter himself.");
+    expect(hiddenContext).toContain("Owes sixty sovereigns");
+  });
+
+  it("updates reactive <a href> handoff links when GM spoilers toggle and falls back cleanly on prose-only sections", async () => {
+    mockMatchMedia(false);
+
+    render(AdventureStructuredDocument, {
+      props: {
+        markdown: SAMPLE_ADVENTURE_MD,
+        resultKey: 1,
+        handoffSource: {
+          title: "The Sunken Floodgate",
+          genre: "Classic Fantasy",
+        },
+        buildCardHandoffHref: (payload) =>
+          `/${buildAdventureHandoffPath(payload)}`,
+      },
+    });
+
+    const marrowLink = screen.getByRole("link", {
+      name: "Flesh out Captain Marrow in NPC Generator",
+    });
+    expect(marrowLink.getAttribute("href")).toContain(
+      "Holds+the+stolen+Tide-Key",
+    );
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: ADVENTURE_SPOILER_COPY.toggleHide }),
+    );
+
+    expect(marrowLink.getAttribute("href")).not.toContain(
+      "Holds+the+stolen+Tide-Key",
+    );
+    expect(marrowLink.getAttribute("href")).toContain("Needs+naval+clearance");
+
+    // Prose-only Key Locations / Important NPCs fall back without card lists or chips
+    cleanup();
+    render(AdventureStructuredDocument, {
+      props: {
+        markdown: [
+          "## Initial Situation",
+          "Cold rain.",
+          "## Primary Objective & Pressure",
+          "Survive.",
+          "## Adventure Hooks",
+          "- **Hook**: Start.",
+          "## Key Locations",
+          "The entire drowned harbour acts as one shifting labyrinth.",
+          "## Important NPCs & Factions",
+          "Only nameless dockhands wander the quay.",
+        ].join("\n"),
+        resultKey: 2,
+        onCardHandoff: vi.fn(),
+      },
+    });
+
+    expect(screen.queryByTestId("adventure-card-list-locations")).toBeNull();
+    expect(screen.queryByTestId("adventure-card-list-npcs")).toBeNull();
+    expect(
+      screen.getByText(
+        "The entire drowned harbour acts as one shifting labyrinth.",
+      ),
+    ).toBeTruthy();
   });
 });

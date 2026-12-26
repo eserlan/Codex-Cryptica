@@ -356,10 +356,11 @@
           {@const AdventureView = ShareAdventureModule!}
           <AdventureView
             shareId={share!.shareId}
+            title={share!.title}
+            theme={share!.metadata.theme}
             summary={parsedShare!.summary}
             content={parsedShare!.content}
             adventureTopology={share!.metadata.adventureTopology}
-            title={share!.title}
           />
         {:else if adventureGateStatus === "error"}
           <div

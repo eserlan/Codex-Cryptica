@@ -6,12 +6,18 @@
   } from "generator-engine/adventure-scenario-map";
   import AdventureStructuredDocument from "#lib/components/seo/AdventureStructuredDocument.svelte";
   import {
+    buildAdventureHandoffPath,
+    type AdventureCardHandoffPayload,
+    type AdventureHandoffSource,
+  } from "#lib/components/seo/adventure-card-handoffs.js";
+  import {
     ADVENTURE_SPOILER_COPY,
     parseAdventureModuleSections,
     stripRoutesFromObjectiveBody,
     type ParsedAdventureSection,
   } from "#lib/components/seo/adventure-module-sections.js";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
+  import { basePath } from "#lib/utils/base-path.js";
 
   type MapComponent =
     (typeof import("#lib/components/seo/AdventureScenarioMap.svelte"))["default"];
@@ -22,18 +28,21 @@
 
   let {
     shareId,
+    title,
+    theme,
     summary,
     content,
     adventureTopology,
-    title,
   }: {
     shareId: string;
+    title?: string;
+    theme?: string;
     summary?: string;
     content: string;
     adventureTopology?: GeneratorShareAdventureTopology;
-    title?: string;
   } = $props();
 
+  const cleanBase = basePath();
   let revealed = $state(false);
   let clockBundle = $state<{
     Badges: BadgesComponent;
@@ -126,6 +135,15 @@
   });
 
   const parsed = $derived(parseAdventureModuleSections(content));
+  const handoffSource = $derived<AdventureHandoffSource>({
+    title: title ?? "",
+    summary,
+    genre: theme,
+  });
+
+  function buildCardHandoffHref(payload: AdventureCardHandoffPayload): string {
+    return `${cleanBase}/${buildAdventureHandoffPath(payload)}`;
+  }
 
   function renderSetupSectionBody(section: ParsedAdventureSection): string {
     if (section.key !== "primary-objective") return section.body;
@@ -222,6 +240,8 @@
       <AdventureStructuredDocument
         markdown={content}
         resultKey={shareId}
+        {handoffSource}
+        {buildCardHandoffHref}
         stripRenderedTables={revealedBundle
           ? (body) =>
               revealedBundle!.strip(body, revealedBundle!.badges.replacedTables)

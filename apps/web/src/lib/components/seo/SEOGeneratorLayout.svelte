@@ -12,6 +12,7 @@
   import type { OneShotProgressStep } from "generator-engine/one-shot-staged";
   import type { MarkdownSectionForCopy } from "#lib/components/seo/markdown-sections.js";
   import { splitMarkdownForCopy } from "#lib/components/seo/markdown-sections.js";
+  import type { AdventureCardHandoffPayload } from "./adventure-card-handoffs.js";
   import {
     GENERATOR_CANVAS_CLASS,
     getGeneratorColumnClasses,
@@ -113,6 +114,7 @@
     onGeneratePlotTwist = undefined,
     onGenerateRoster = undefined,
     onOpenMemberAsCharacter = undefined,
+    onAdventureCardHandoff = undefined,
     clipboardService = defaultClipboardService,
     autoGenerateExplicit = false,
     initialDraftIsUserGenerated = false,
@@ -194,6 +196,7 @@
       section: MarkdownSectionForCopy,
       data: GeneratorOutput,
     ) => void;
+    onAdventureCardHandoff?: (payload: AdventureCardHandoffPayload) => void;
     clipboardService?: ClipboardService;
     autoGenerateExplicit?: boolean;
     initialDraftIsUserGenerated?: boolean;
@@ -503,6 +506,7 @@
     onGeneratePlotTwist={when(canFollowUp, onGeneratePlotTwist)}
     onGenerateRoster={when(canFollowUp, onGenerateRoster)}
     {onOpenMemberAsCharacter}
+    {onAdventureCardHandoff}
     onSendToMonsterLabs={when(canFollowUp, handoffs.handleSendToMonsterLabs)}
     isSendingToMonsterLabs={handoffs.monsterLabsFlow.state === "loading"}
   />
