@@ -352,28 +352,19 @@ describe("OpenAI tool-calling + oneOf structured-output contract (#6442)", () =>
   ];
 
   it("handles round-0 tool call and round-1 functionResponse with flattened oneOf schema through worker.fetch", async () => {
-    const sentBodies: Record<string, any>[] = [];
-    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    const sentCalls: Array<{ url: string; body: Record<string, any> }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const parsedBody = JSON.parse(String(init?.body ?? "{}"));
-      sentBodies.push(parsedBody);
-      if (sentBodies.length === 1) {
+      sentCalls.push({ url: String(url), body: parsedBody });
+      if (sentCalls.length === 1) {
         return new Response(
           JSON.stringify({
-            choices: [
+            output: [
               {
-                message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      id: "call_r0",
-                      type: "function",
-                      function: {
-                        name: "search_vault",
-                        arguments: '{"query":"Pagen"}',
-                      },
-                    },
-                  ],
-                },
+                type: "function_call",
+                call_id: "call_r0",
+                name: "search_vault",
+                arguments: '{"query":"Pagen"}',
               },
             ],
           }),
@@ -382,15 +373,20 @@ describe("OpenAI tool-calling + oneOf structured-output contract (#6442)", () =>
       }
       return new Response(
         JSON.stringify({
-          choices: [
+          output: [
             {
-              message: {
-                content: JSON.stringify({
-                  kind: "complete",
-                  narration: "Király Tamas VII rules Pagen.",
-                  sourceRecordIds: ["king-tamas"],
-                }),
-              },
+              type: "message",
+              role: "assistant",
+              content: [
+                {
+                  type: "output_text",
+                  text: JSON.stringify({
+                    kind: "complete",
+                    narration: "Király Tamas VII rules Pagen.",
+                    sourceRecordIds: ["king-tamas"],
+                  }),
+                },
+              ],
             },
           ],
         }),
@@ -418,10 +414,18 @@ describe("OpenAI tool-calling + oneOf structured-output contract (#6442)", () =>
       { name: "search_vault", args: { query: "Pagen" } },
     ]);
     expect(round0Body.structuredOutputValid).toBeUndefined();
-    expect(sentBodies[0].tools[0].function.parameters.type).toBe("object");
-    expect(sentBodies[0].tool_choice).toBe("auto");
-    expect(sentBodies[0].response_format.type).toBe("json_schema");
-    expect(sentBodies[0].response_format.json_schema.strict).toBe(false);
+    expect(sentCalls[0].url).toBe("https://api.openai.com/v1/responses");
+    expect(sentCalls[0].body.store).toBe(false);
+    expect(sentCalls[0].body.reasoning).toEqual({ effort: "low" });
+    expect(sentCalls[0].body.tools[0]).toMatchObject({
+      type: "function",
+      name: "search_vault",
+      strict: false,
+    });
+    expect(sentCalls[0].body.tools[0].parameters.type).toBe("object");
+    expect(sentCalls[0].body.tool_choice).toBe("auto");
+    expect(sentCalls[0].body.text.format.type).toBe("json_schema");
+    expect(sentCalls[0].body.text.format.strict).toBe(false);
 
     const round1Res = await worker.fetch(
       post({
@@ -471,24 +475,19 @@ describe("OpenAI tool-calling + oneOf structured-output contract (#6442)", () =>
       narration: "Király Tamas VII rules Pagen.",
       sourceRecordIds: ["king-tamas"],
     });
-    expect(sentBodies[1].messages[1]).toEqual({
-      role: "assistant",
-      content: null,
-      tool_calls: [
-        {
-          id: "tc_0_0",
-          type: "function",
-          function: {
-            name: "search_vault",
-            arguments: '{"query":"Pagen"}',
-          },
-        },
-      ],
+    expect(sentCalls[1].url).toBe("https://api.openai.com/v1/responses");
+    expect(sentCalls[1].body.store).toBe(false);
+    expect(sentCalls[1].body.reasoning).toEqual({ effort: "low" });
+    expect(sentCalls[1].body.input[1]).toEqual({
+      type: "function_call",
+      call_id: "tc_0_0",
+      name: "search_vault",
+      arguments: '{"query":"Pagen"}',
     });
-    expect(sentBodies[1].messages[2]).toEqual({
-      role: "tool",
-      tool_call_id: "tc_0_0",
-      content: '{"results":[{"id":"king-tamas","title":"Király Tamas VII"}]}',
+    expect(sentCalls[1].body.input[2]).toEqual({
+      type: "function_call_output",
+      call_id: "tc_0_0",
+      output: '{"results":[{"id":"king-tamas","title":"Király Tamas VII"}]}',
     });
   });
 
@@ -497,7 +496,7 @@ describe("OpenAI tool-calling + oneOf structured-output contract (#6442)", () =>
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       capturedCalls.push({ url: String(url), body });
-      if (String(url).includes("chat/completions")) {
+      if (String(url).includes("/v1/responses")) {
         return new Response("upstream error", { status: 500 });
       }
       return new Response(
@@ -564,7 +563,7 @@ describe("OpenAI tool-calling + oneOf structured-output contract (#6442)", () =>
     const body = await response.json();
     expect(body.modelKey).toBe("gemini-flash-lite");
     expect(capturedCalls).toHaveLength(2);
-    expect(capturedCalls[0].url).toContain("chat/completions");
+    expect(capturedCalls[0].url).toContain("/v1/responses");
     expect(capturedCalls[1].url).toContain("generativelanguage");
     expect(capturedCalls[1].body.tools).toEqual(vaultTools);
     expect(capturedCalls[1].body.contents[1].parts[0].functionCall).toEqual({
