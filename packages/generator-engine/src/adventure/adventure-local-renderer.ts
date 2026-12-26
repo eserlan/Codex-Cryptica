@@ -8,9 +8,17 @@
 import type { PublicGeneratorOutput } from "../public-generator-types";
 import type { AdventureScenarioGraph } from "./adventure-scenario-graph";
 import type {
+  AdventureClockSpec,
   AdventureHorizonSketch,
+  AdventureRouteSummary,
   AdventureScenarioDocument,
 } from "./adventure-scenario-types";
+import {
+  type DiscoveryTableRow,
+  renderClockTable,
+  renderDiscoveryTable,
+  renderRoutesTable,
+} from "./adventure-topology-tables";
 
 export interface RenderedLocationInput {
   name: string;
@@ -73,12 +81,16 @@ export interface RenderAdventureDocumentInput {
   routes?: string;
   /** How the countdown runs, from the structure's clock (#6188). */
   clock?: string;
+  clockSpec?: AdventureClockSpec;
+  routeSummary?: AdventureRouteSummary;
   hiddenTruth?: string;
+  villainMotive?: string;
   midpointTurn?: string;
   keyLocations: (RenderedLocationInput | string)[];
   npcs: (RenderedNpcInput | string)[];
   threats: string[];
   discoveries: string[];
+  discoveryRows?: DiscoveryTableRow[];
   escalationBeats?: (RenderedEscalationBeat | string)[];
   climaxSetPieces?: (RenderedClimaxSetPiece | string)[];
   complications: string[];
@@ -248,16 +260,11 @@ function formatFourBeatNpcCard(header: string, npc: RenderedNpcInput): string {
     .filter(Boolean)
     .map((s) => stripEmdashes(s!))
     .join(" | ");
-  const secretAndLev = [
-    npc.secret ? stripEmdashes(npc.secret) : "",
-    npc.leverage ? `Leverage: ${stripEmdashes(npc.leverage)}` : "",
-  ]
-    .filter(Boolean)
-    .join(" | ");
   const bullets = pushLabeledBullets([
     ["Drive & Faction", drive],
     ["Active Move", ensurePeriod(npc.tactic || npc.goal)],
-    ["Secret & Leverage", secretAndLev],
+    ["Secret", npc.secret],
+    ["Leverage", npc.leverage],
     ["Dilemma", npc.dilemma],
   ]);
   return bullets.length > 0 ? `${header}\n${bullets.join("\n")}` : header;
@@ -294,16 +301,53 @@ function formatSituationBlock(
   const open = coldOpen?.trim();
   const sit = initialSituation.trim();
   if (!open) return sit;
-  const labelled = /^\*\*Cold Open:\*\*/i.test(open)
-    ? open
-    : `**Cold Open:** ${open}`;
-  if (!sit || labelled.toLowerCase().includes(sit.toLowerCase())) {
-    return labelled;
+  return /^\*\*Cold Open:\*\*/i.test(open) ? open : `**Cold Open:** ${open}`;
+}
+
+function formatGmBriefingBlock(input: RenderAdventureDocumentInput): string {
+  const open = input.coldOpen?.trim();
+  const sit = input.initialSituation.trim();
+  const parts: string[] = [];
+  if (open && sit && !open.toLowerCase().includes(sit.toLowerCase())) {
+    parts.push(`${GM_NOTE_LABEL} ${sit}`);
   }
-  // The cold open is read aloud to the players; the situation is the GM's
-  // note, kept in its own paragraph so the two voices never mix (#6081).
-  // Neither is shortened here; solo play shortens its own copy.
-  return `${labelled}\n\n${GM_NOTE_LABEL} ${sit}`;
+  if (input.hiddenTruth?.trim()) {
+    parts.push(`**Hidden Truth:** ${input.hiddenTruth.trim()}`);
+  }
+  if (input.villainMotive?.trim()) {
+    parts.push(`**Villain Motive:** ${input.villainMotive.trim()}`);
+  }
+  if (input.midpointTurn?.trim()) {
+    parts.push(`**Midpoint Turn:** ${input.midpointTurn.trim()}`);
+  }
+  return parts.length > 0 ? `## GM Briefing\n${parts.join("\n\n")}\n` : "";
+}
+
+function formatObjectiveBody(input: RenderAdventureDocumentInput): string {
+  const objective = input.primaryObjective.trim();
+  const clockBlock = input.clockSpec
+    ? renderClockTable(input.clockSpec)
+    : input.clock?.trim()
+      ? `**Clock:** ${input.clock.trim()}`
+      : "";
+  const routesBlock = input.routeSummary
+    ? renderRoutesTable(input.routeSummary)
+    : input.routes?.trim()
+      ? `**Routes:** ${input.routes.trim()}`
+      : "";
+  return [objective, clockBlock, routesBlock].filter(Boolean).join("\n\n");
+}
+
+function formatDiscoveriesSection(
+  discoveries: string[],
+  discoveryRows?: DiscoveryTableRow[],
+): string {
+  const table = discoveryRows?.length
+    ? renderDiscoveryTable(discoveryRows)
+    : "";
+  const bullets = discoveries.length > 0 ? formatList(discoveries) : "";
+  const body = [table, bullets].filter(Boolean).join("\n\n");
+  return body ? `## Clues, Secrets & Discoveries\n${body}` : "";
 }
 
 function formatEscalationBeats(
@@ -357,16 +401,14 @@ function renderContentMarkdown(input: RenderAdventureDocumentInput): string {
     input.coldOpen,
     input.initialSituation,
   );
-  const objective = input.primaryObjective.trim();
-  const routes = input.routes?.trim();
-  const clock = input.clock?.trim();
-  const objectiveBody = [
-    objective,
-    ...(routes ? [`**Routes:** ${routes}`] : []),
-    ...(clock ? [`**Clock:** ${clock}`] : []),
-  ].join("\n\n");
+  const objectiveBody = formatObjectiveBody(input);
+  const gmBriefing = formatGmBriefingBlock(input);
   const locLines = input.keyLocations.map(formatLocationCard).filter(Boolean);
   const npcLines = input.npcs.map(formatNpcCard).filter(Boolean);
+  const discoveriesSection = formatDiscoveriesSection(
+    input.discoveries,
+    input.discoveryRows,
+  );
   const sec = (title: string, items: string[], trail = "\n") =>
     items.length > 0 ? `## ${title}\n${formatList(items)}${trail}` : "";
 
@@ -377,24 +419,18 @@ function renderContentMarkdown(input: RenderAdventureDocumentInput): string {
     `## Primary Objective & Pressure`,
     objectiveBody,
     ``,
+    sec("Adventure Hooks", input.hooks),
+    gmBriefing,
     sec("Key Locations", locLines),
     sec("Important NPCs & Factions", npcLines),
     sec("Threats & Antagonists", input.threats),
-    sec("Clues, Secrets & Discoveries", input.discoveries, ""),
+    discoveriesSection,
   ]
     .filter(Boolean)
     .join("\n");
 }
 
 function renderLoreMarkdown(input: RenderAdventureDocumentInput): string {
-  const truth = [
-    input.hiddenTruth?.trim() || "",
-    input.midpointTurn?.trim()
-      ? `**Midpoint Turn:** ${input.midpointTurn.trim()}`
-      : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
   const sec = (title: string, items: string[], trail = "\n") =>
     items.length > 0 ? `### ${title}\n${formatList(items)}${trail}` : "";
 
@@ -403,7 +439,6 @@ function renderLoreMarkdown(input: RenderAdventureDocumentInput): string {
   );
 
   return [
-    truth ? `### Hidden Truth & Midpoint Turn\n${truth}\n` : "",
     input.escalationBeats?.length
       ? `### Escalation & Act Beats\n${formatEscalationBeats(input.escalationBeats)}\n`
       : "",
@@ -413,11 +448,11 @@ function renderLoreMarkdown(input: RenderAdventureDocumentInput): string {
     sec("Play Updates & Table Choices", playUpdateLines),
     sec("Complications & Escalating Pressures", input.complications),
     sec("Rewards & Stakes", input.rewards),
-    sec("Possible Outcomes", input.outcomes),
-    sec("Adventure Hooks", input.hooks, ""),
+    sec("Possible Outcomes", input.outcomes, ""),
   ]
     .filter(Boolean)
-    .join("\n");
+    .join("\n")
+    .trimEnd();
 }
 
 /** Render an adventure into the canonical PublicGeneratorOutput shape. */

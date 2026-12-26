@@ -8,6 +8,7 @@ import {
   findSection,
   parseBulletBlocks,
   parseSections,
+  stripMarkdownTables,
 } from "./extract-markdown-sections";
 import type {
   CompilableAdventureScenarioDocument,
@@ -15,36 +16,104 @@ import type {
   CompilableLocationCard,
 } from "./types";
 
+interface GmBriefingParsed {
+  gmNote?: string;
+  hiddenTruth?: string;
+  villainMotive?: string;
+  midpointTurn?: string;
+}
+
+const BRIEFING_FIELD_MAP: Record<string, keyof GmBriefingParsed> = {
+  "gm note": "gmNote",
+  "hidden truth": "hiddenTruth",
+  "villain motive": "villainMotive",
+  "midpoint turn": "midpointTurn",
+};
+
+const BRIEFING_LABEL_RE =
+  /(?:^|\n)\s*(?:[-*]\s+)?\*\*(GM Note|Hidden Truth|Villain Motive|Midpoint Turn)(?::\*\*|\*\*:)[ \t]*/gi;
+
+function splitGmBriefing(body: string): GmBriefingParsed {
+  const normalized = body.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return {};
+  const matches = [...normalized.matchAll(BRIEFING_LABEL_RE)];
+  if (matches.length === 0) return { hiddenTruth: normalized };
+
+  const result: GmBriefingParsed = {};
+  const lead = normalized.slice(0, matches[0]!.index!).trim();
+  if (lead) result.hiddenTruth = lead;
+
+  matches.forEach((m, i) => {
+    const key = BRIEFING_FIELD_MAP[m[1]!.toLowerCase()];
+    const start = m.index! + m[0].length;
+    const end = matches[i + 1]?.index ?? normalized.length;
+    const value = normalized.slice(start, end).trim();
+    if (key && value) result[key] = value;
+  });
+  return result;
+}
+
+function cleanObjectiveProse(rawObjective: string): string {
+  const stripped = stripMarkdownTables(rawObjective);
+  return stripped
+    .replace(/\n+\*(?:Fastest route|Quickest way into)\b[^*\n]*\*\s*$/i, "")
+    .trim();
+}
+
 function parseSituationTexts(
   situationRaw: string,
   summary: string | undefined,
   content: string | undefined,
+  briefingGmNote?: string,
 ): { coldOpen: string; initialSituation: string } {
   const coldOpenMatch = situationRaw.match(
     /^\*\*Cold Open:\*\*\s*(.+?)(?:\n\n|$)/is,
   );
   const coldOpen = coldOpenMatch?.[1]?.trim() ?? "";
   if (coldOpenMatch) {
+    const inlineGmNote = situationRaw
+      .slice(coldOpenMatch[0].length)
+      .trim()
+      .replace(/^\*\*GM Note:\*\*\s*/i, "");
     return {
       coldOpen,
-      // Generated adventures label the GM-only paragraph "**GM Note:**".
-      initialSituation:
-        situationRaw
-          .slice(coldOpenMatch[0].length)
-          .trim()
-          .replace(/^\*\*GM Note:\*\*\s*/i, "") || coldOpen,
+      // Generated adventures place GM Note in ## GM Briefing (or inline in legacy drafts).
+      initialSituation: inlineGmNote || briefingGmNote || coldOpen,
     };
   }
   return {
     coldOpen,
-    initialSituation: situationRaw || summary?.trim() || content?.trim() || "",
+    initialSituation:
+      situationRaw ||
+      briefingGmNote ||
+      summary?.trim() ||
+      content?.trim() ||
+      "",
   };
 }
 
 function parseTruthTexts(
   loreSections: Map<string, string>,
   contentSections: Map<string, string>,
-): { hiddenTruth: string; midpointTurn: string } {
+): {
+  gmNote?: string;
+  hiddenTruth: string;
+  villainMotive?: string;
+  midpointTurn: string;
+} {
+  const gmBriefingBody =
+    findSection(contentSections, ["gm briefing"]) ||
+    findSection(loreSections, ["gm briefing"]);
+  if (gmBriefingBody) {
+    const parsed = splitGmBriefing(gmBriefingBody);
+    return {
+      ...(parsed.gmNote ? { gmNote: parsed.gmNote } : {}),
+      hiddenTruth: parsed.hiddenTruth ?? "",
+      ...(parsed.villainMotive ? { villainMotive: parsed.villainMotive } : {}),
+      midpointTurn: parsed.midpointTurn ?? "",
+    };
+  }
+
   const truthBody =
     findSection(loreSections, ["hidden truth", "midpoint turn"]) ||
     findSection(contentSections, ["hidden truth", "midpoint turn"]);
@@ -78,10 +147,11 @@ export function extractScenarioFromMarkdown(
   const contentSections = parseSections(input.content);
   const loreSections = parseSections(input.lore);
   const situationRaw = findSection(contentSections, ["initial situation"]);
-  const objective = findSection(contentSections, [
+  const rawObjective = findSection(contentSections, [
     "primary objective",
     "objective",
   ]);
+  const objective = cleanObjectiveProse(rawObjective);
   const locations = buildLocations(
     findSection(contentSections, ["key locations", "locations"]),
     input.adventureGraph,
@@ -95,17 +165,21 @@ export function extractScenarioFromMarkdown(
     return null;
   }
 
+  const { gmNote, hiddenTruth, villainMotive, midpointTurn } = parseTruthTexts(
+    loreSections,
+    contentSections,
+  );
   const { coldOpen, initialSituation } = parseSituationTexts(
     situationRaw,
     input.summary,
     input.content,
+    gmNote,
   );
-  const { hiddenTruth, midpointTurn } = parseTruthTexts(
-    loreSections,
-    contentSections,
-  );
-  const listLines = (kw: readonly string[]) =>
-    parseBulletBlocks(findSection(loreSections, kw)).map((b) => b.header);
+  const listLines = (kw: readonly string[], primary = loreSections) =>
+    parseBulletBlocks(findSection(primary, kw)).map((b) => b.header);
+  const hooksBody =
+    findSection(contentSections, ["adventure hooks", "hooks"]) ||
+    findSection(loreSections, ["adventure hooks", "hooks"]);
   wireLinearLocations(locations, Boolean(input.adventureGraph));
 
   const trimmedSummary = input.summary?.trim() || "";
@@ -127,6 +201,7 @@ export function extractScenarioFromMarkdown(
       initialSituation,
       primaryObjective: objective || trimmedSummary || title,
       hiddenTruth,
+      ...(villainMotive ? { villainMotive } : {}),
       midpointTurn,
       assets: [],
     },
@@ -149,7 +224,7 @@ export function extractScenarioFromMarkdown(
     complications: listLines(["complications"]),
     rewards: listLines(["rewards"]),
     outcomes: listLines(["outcomes"]),
-    hooks: listLines(["hooks"]),
+    hooks: parseBulletBlocks(hooksBody).map((b) => b.header),
     graph: input.adventureGraph ?? { nodes: [], edges: [] },
     playUpdates: [],
   };

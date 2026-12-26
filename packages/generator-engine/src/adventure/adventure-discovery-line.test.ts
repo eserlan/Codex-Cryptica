@@ -157,7 +157,8 @@ describe("the scenario renderer", () => {
   it("shows places on detailed and horizon clues", () => {
     for (const state of ["detailed", "horizon"] as const) {
       const out = renderAdventureScenarioToOutput(doc(state));
-      expect(out.content).toContain("Found at: Kettle Gate. Opens: Shrine.");
+      expect(out.content).toContain("| Discovery | Found at | Opens |");
+      expect(out.content).toContain("| Ledger | Kettle Gate | Shrine |");
     }
   });
 });

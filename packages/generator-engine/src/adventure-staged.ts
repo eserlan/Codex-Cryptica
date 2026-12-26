@@ -106,6 +106,8 @@ import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
   applyStructureToCast,
   applyStructureToConsequences,
+  buildClockSpec,
+  buildRouteSummary,
   castStructureBlock,
   nameOf,
   checkCastSlots,
@@ -326,6 +328,9 @@ export function assembleAdventure(
     ...(clock ? { clock } : {}),
     ...(text(situation.hiddenTruth)
       ? { hiddenTruth: text(situation.hiddenTruth) }
+      : {}),
+    ...(text(situation.villainMotive)
+      ? { villainMotive: text(situation.villainMotive) }
       : {}),
     ...(text(situation.midpointTurn)
       ? { midpointTurn: text(situation.midpointTurn) }
@@ -877,21 +882,25 @@ async function runStaged(
           situation: parts.situation,
           cast: parts.cast,
           consequences: parts.consequences,
-          options,
+          options: {
+            ...options,
+            genre: options.genre || resolved.genre,
+            archetype: options.archetype || resolved.archetype,
+          },
           graph,
           scaleProfile,
           routes,
           clock,
+          clockSpec: buildClockSpec(
+            skeleton,
+            names,
+            asString(parts.situation.midpointTurn),
+          ),
+          routeSummary: buildRouteSummary(skeleton, names),
         });
         const rendered = renderAdventureScenarioToOutput(doc);
         parsed.output = {
-          ...(prepMode === "horizon"
-            ? rendered
-            : {
-                ...parsed.output,
-                adventureGraph: doc.graph,
-                adventureScenario: doc,
-              }),
+          ...rendered,
           ...adventureCoverFields(parts.cast, parts.consequences, established),
         };
       }

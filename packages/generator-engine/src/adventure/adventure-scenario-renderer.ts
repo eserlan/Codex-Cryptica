@@ -7,7 +7,8 @@ import type {
   AdventureHorizonSketch,
   AdventureScenarioDocument,
 } from "./adventure-scenario-types";
-import { discoveryBodyWithPlaces } from "./adventure-discovery-line";
+import { readDiscoveryClauses } from "./adventure-discovery-line";
+import type { DiscoveryTableRow } from "./adventure-topology-tables";
 import {
   formatSingleClimaxPiece,
   renderAdventureOutput,
@@ -46,6 +47,15 @@ function formatScenarioCardBullet(
 export function renderAdventureScenarioToOutput(
   doc: AdventureScenarioDocument,
 ): PublicGeneratorOutput {
+  const discoveryRows: DiscoveryTableRow[] = doc.discoveries.map((d) => ({
+    title: stripAdventureEmdashes(d.title),
+    foundAt: d.foundAt.map(stripAdventureEmdashes),
+    ...(d.opens ? { opens: stripAdventureEmdashes(d.opens) } : {}),
+  }));
+  const hasDiscoveryTable = discoveryRows.some(
+    (r) => r.foundAt.length > 0 || Boolean(r.opens?.trim()),
+  );
+
   return renderAdventureOutput({
     title: doc.title,
     summary: doc.summary,
@@ -56,7 +66,10 @@ export function renderAdventureScenarioToOutput(
     primaryObjective: doc.lockedTruth.primaryObjective,
     routes: doc.lockedTruth.routes,
     clock: doc.lockedTruth.clock,
+    clockSpec: doc.lockedTruth.clockSpec,
+    routeSummary: doc.lockedTruth.routeSummary,
     hiddenTruth: doc.lockedTruth.hiddenTruth,
+    villainMotive: doc.lockedTruth.villainMotive,
     midpointTurn: doc.lockedTruth.midpointTurn,
     keyLocations: doc.locations.map((l) => ({
       name: l.name,
@@ -111,17 +124,16 @@ export function renderAdventureScenarioToOutput(
       formatScenarioCardBullet(
         d.title,
         d.detailState === "horizon"
-          ? discoveryBodyWithPlaces(
-              `Act ${d.act} Horizon lead awaiting play expansion.`,
-              d.foundAt,
-              d.opens,
-            )
-          : discoveryBodyWithPlaces(d.text, d.foundAt, d.opens),
+          ? `Act ${d.act} Horizon lead awaiting play expansion.`
+          : hasDiscoveryTable
+            ? readDiscoveryClauses(d.text).body || d.text
+            : d.text,
         d.detailState,
         d.act,
         d.horizon,
       ),
     ),
+    ...(hasDiscoveryTable ? { discoveryRows } : {}),
     escalationBeats: doc.escalationBeats,
     climaxSetPieces: doc.climaxSetPieces.map(formatSingleClimaxPiece),
     complications: doc.complications,

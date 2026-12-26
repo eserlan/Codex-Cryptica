@@ -107,11 +107,70 @@ export interface CompilableAsset {
   heldBy: string;
 }
 
+export type CompilableClockMode = "time" | "events";
+
+export interface CompilableClockStepMark {
+  step: number;
+  at: number;
+}
+
+export interface CompilableClockSpec {
+  mode: CompilableClockMode;
+  unit?: string;
+  length?: number;
+  unitLasts?: string;
+  steps?: number;
+  stepMarks?: readonly CompilableClockStepMark[];
+  movedBy?: string;
+  local?: boolean;
+  startsAt?: string;
+  climaxAt?: string;
+  fastestRouteCost?: number;
+  spareBudget?: number;
+  delayCost?: number;
+  midpointCost?: number;
+  hasTravelTimes: boolean;
+}
+
+export type CompilableRouteStatus =
+  | "open"
+  | "locked"
+  | "closed-shortcut"
+  | "alternate-open";
+
+export interface CompilableRouteEntry {
+  from: string;
+  to: string;
+  twoWay: boolean;
+  cost?: number;
+  unit?: string;
+  status: CompilableRouteStatus;
+  opensAt?: string;
+  gatedBy?: string;
+  pastLockCost?: number;
+}
+
+export interface CompilableRouteSummary {
+  hasTravelTimes: boolean;
+  unit?: string;
+  entryPlace?: string;
+  climaxPlace?: string;
+  fastestRouteCost?: number;
+  quickestApproachFrom?: string;
+  assumesLocksOpen?: boolean;
+  entries: readonly CompilableRouteEntry[];
+}
+
 export interface CompilableLockedTruth {
   coldOpen: string;
   initialSituation: string;
   primaryObjective: string;
+  routes?: string;
+  clock?: string;
+  clockSpec?: CompilableClockSpec;
+  routeSummary?: CompilableRouteSummary;
   hiddenTruth: string;
+  villainMotive?: string;
   midpointTurn: string;
   assets: readonly CompilableAsset[];
 }
@@ -136,6 +195,9 @@ export interface CompilableAdventureEdge {
   to: string;
   type: string;
   label?: string;
+  cost?: number;
+  unit?: string;
+  routeStatus?: CompilableRouteStatus;
 }
 
 export interface CompilableAdventureGraph {

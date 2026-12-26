@@ -480,6 +480,8 @@ describe("generateAdventureStaged", () => {
     for (const heading of [
       "## Initial Situation",
       "## Primary Objective & Pressure",
+      "## Adventure Hooks",
+      "## GM Briefing",
       "## Key Locations",
       "## Important NPCs & Factions",
       "## Threats & Antagonists",
@@ -489,10 +491,16 @@ describe("generateAdventureStaged", () => {
     }
     expect(output.lore).toContain("### Possible Outcomes");
     expect(output.content).toContain("**Guild Bravos**: Guild Bravos happens");
-    // The clue's places and what it opens reach the page (#6099).
-    expect(output.content).toMatch(
-      /\*\*Sluice Ledger\*\*:[^\n]*Found at: Lantern Toll-House, Ferry Causeway\. Opens: Weir Mill\./,
+    // The clue's places and what it opens reach the page as a compact Discovery table (#6420).
+    expect(output.content).toContain("| Discovery | Found at | Opens |");
+    expect(output.content).toContain(
+      "| Sluice Ledger | Lantern Toll-House, Ferry Causeway | Weir Mill |",
     );
+    expect(output.content).not.toMatch(/\*\*Sluice Ledger\*\*:[^\n]*Found at:/);
+    // NPC cards split Secret and Leverage (#6420).
+    expect(output.content).not.toContain("**Secret & Leverage:**");
+    expect(output.content).toContain("  - **Secret:**");
+    expect(output.content).toContain("  - **Leverage:**");
     expect(stats).toMatchObject({
       outcome: "staged",
       aiCalls: 5,
@@ -769,14 +777,12 @@ describe("generateAdventureStaged", () => {
     }
   });
 
-  it("carries canary villainMotive into Stage 2/3 prompts yet strips it from all rendered/play outputs (#6217)", async () => {
+  it("carries non-empty villainMotive into GM Briefing and lockedTruth while keeping playerVisible and empty cases clean (#6217, #6420)", async () => {
     const canary = "CANARY_SECRET_MOTIVE_6217";
     const sitWithCanary = { ...SITUATION, villainMotive: canary };
 
     const assembled = assembleAdventure(sitWithCanary, CAST, CONSEQUENCES);
-    const assembledStr = JSON.stringify(assembled);
-    expect(assembledStr).not.toContain(canary);
-    expect(assembledStr).not.toContain("villainMotive");
+    expect(assembled.villainMotive).toBe(canary);
 
     const { result, stats, sent } = await run(
       fakeModel({ 1: [sitWithCanary] }),
@@ -790,13 +796,16 @@ describe("generateAdventureStaged", () => {
     expect(lastOf(sent, 3).message).toContain("Reword one planned discovery");
     expect(lastOf(sent, 4).message).toContain(canary);
 
-    const outputStr = JSON.stringify(result!.output);
-    expect(outputStr).not.toContain(canary);
-    expect(outputStr).not.toContain("villainMotive");
+    expect(result!.output.adventureScenario?.lockedTruth.villainMotive).toBe(
+      canary,
+    );
+    expect(result!.output.content).toContain("## GM Briefing");
+    expect(result!.output.content).toContain(`**Villain Motive:** ${canary}`);
 
     const play = selectAdventureForPlay(result!.output);
     expect(JSON.stringify(play.playerVisible)).not.toContain(canary);
     expect(JSON.stringify(play.playerVisible)).not.toContain("villainMotive");
+    expect(play.gmOnly.truth).toContain(canary);
   });
 
   it("clears no-holder sentinels from the established Stage 2 situation", async () => {
@@ -3345,20 +3354,37 @@ describe("structure before prose (#6099)", () => {
     expect(lastOf(sent, 4).message).toContain("The structure is locked");
   });
 
-  it("shows travel times from the structure, not the model's prose (#6149)", async () => {
+  it("shows travel times and typed routeSummary from the structure, not the model's prose (#6149, #6420)", async () => {
     const { result, sent } = await run();
     const line =
       "Lantern Toll-House ↔ Ferry Causeway, 1 hour; Ferry Causeway ↔ Weir Mill, 2 hours (locked); Lantern Toll-House ↔ Weir Mill, 3 hours. Fastest route from Lantern Toll-House to Weir Mill (assuming locked links are open): 3 hours.";
     const output = result!.output;
+    expect(output.content).toContain("## Primary Objective & Pressure");
+    expect(output.content).toContain(String(SITUATION.primaryObjective));
+    expect(output.content).toContain("| From | To | Dir | Cost | Status |");
     expect(output.content).toContain(
-      `## Primary Objective & Pressure\n${String(SITUATION.primaryObjective)}\n\n**Routes:** ${line}`,
+      "| Lantern Toll-House | Ferry Causeway | ↔ | 1 hour | Open |",
+    );
+    expect(output.content).toContain(
+      "*Fastest route from Lantern Toll-House to Weir Mill (assuming locked links are open): 3 hours.*",
     );
     expect(output.adventureScenario?.lockedTruth.routes).toBe(line);
-    // The line survives the Canvas save and load, which re-validates the document.
+    expect(output.adventureScenario?.lockedTruth.routeSummary).toMatchObject({
+      hasTravelTimes: true,
+      unit: "hours",
+      entryPlace: "Lantern Toll-House",
+      climaxPlace: "Weir Mill",
+      fastestRouteCost: 3,
+      assumesLocksOpen: true,
+    });
+    // The line and typed routeSummary survive Canvas save and load, which re-validates the document.
     const saved = JSON.parse(JSON.stringify(output.adventureScenario));
     expect(parseAdventureScenarioDocument(saved)?.lockedTruth.routes).toBe(
       line,
     );
+    expect(
+      parseAdventureScenarioDocument(saved)?.lockedTruth.routeSummary?.entries,
+    ).toHaveLength(3);
     saved.lockedTruth.routes = 3;
     expect(parseAdventureScenarioDocument(saved)).toBeNull();
     // Every writing stage is told to leave travel times to this line.
@@ -3543,7 +3569,7 @@ describe("structure before prose (#6099)", () => {
     });
   });
 
-  it("shows the clock line under the routes and keeps it on the saved document (#6188)", async () => {
+  it("renders the typed Clock table and keeps clockSpec on the saved document across time, stage, local, and event cases (#6188, #6420)", async () => {
     const { result } = await run(
       fakeModel({
         0: [
@@ -3557,14 +3583,90 @@ describe("structure before prose (#6099)", () => {
     const output = result!.output;
     const clock = output.adventureScenario!.lockedTruth.clock!;
     expect(clock).toContain("Time runs out 6 hours after the start");
-    expect(output.content).toContain(`\n\n**Clock:** ${clock}\n`);
+    expect(output.content).toContain("| Clock | Value |");
+    expect(output.content).toContain("| Mode | Time |");
+    expect(output.content).toContain("| Length | 6 hours |");
+    expect(output.content).toContain("| Steps | 3 (at 2, 4, 6 hours) |");
+    expect(output.adventureScenario!.lockedTruth.clockSpec).toMatchObject({
+      mode: "time",
+      unit: "hours",
+      length: 6,
+      steps: 3,
+      hasTravelTimes: true,
+    });
     const saved = JSON.parse(JSON.stringify(output.adventureScenario));
     expect(parseAdventureScenarioDocument(saved)?.lockedTruth.clock).toBe(
       clock,
     );
+    expect(
+      parseAdventureScenarioDocument(saved)?.lockedTruth.clockSpec?.length,
+    ).toBe(6);
     // Documents saved before the clock line still load.
     delete saved.lockedTruth.clock;
+    delete saved.lockedTruth.clockSpec;
     expect(parseAdventureScenarioDocument(saved)).not.toBeNull();
+
+    // Stage/custom unit case with unitLasts.
+    const stageRun = await run(
+      fakeModel({
+        0: [
+          {
+            ...SKELETON,
+            clock: {
+              unit: "stages",
+              length: 6,
+              moves: "time",
+              steps: 3,
+              unitLasts: "about two hours",
+            },
+          },
+        ],
+      }),
+    );
+    expect(stageRun.result!.output.content).toContain(
+      "| Length | 6 stages (about two hours each) |",
+    );
+
+    // Local settlement case omits Cost column and Fastest route row.
+    const localRun = await run(
+      fakeModel({
+        0: [
+          {
+            ...SKELETON,
+            clock: { unit: "hours", length: 6, moves: "time", local: true },
+          },
+        ],
+      }),
+    );
+    expect(localRun.result!.output.content).toContain("| Travel | Local sites");
+    expect(localRun.result!.output.content).not.toContain("| Cost |");
+    expect(
+      localRun.result!.output.adventureScenario?.lockedTruth.clockSpec
+        ?.hasTravelTimes,
+    ).toBe(false);
+
+    // Event-driven clock omits Cost column and spare budget.
+    const eventRun = await run(
+      fakeModel({
+        0: [
+          {
+            ...SKELETON,
+            clock: {
+              unit: "tolls",
+              length: 4,
+              moves: "events",
+              steps: 3,
+              movedBy: "a bell cracks",
+            },
+          },
+        ],
+      }),
+    );
+    expect(eventRun.result!.output.content).toContain("| Mode | Events |");
+    expect(eventRun.result!.output.content).toContain(
+      "| Trigger | a bell cracks |",
+    );
+    expect(eventRun.result!.output.content).not.toContain("| Cost |");
   });
 
   it("shows a way back from a place nothing leads out of", () => {
@@ -5213,7 +5315,7 @@ describe("midpoint turn and beat routes match the map and clock (#6301)", () => 
 
     expect(stats?.repairedStages).toContain("consequences");
     expect(stats?.consistency?.appliedRevisions).toBe(1);
-    expect(result?.output.lore).toContain(
+    expect(result?.output.content).toContain(
       "draws Sera Rook out to seize the causeway",
     );
   });
