@@ -1751,4 +1751,112 @@ describe("compileAdventureToJsonV1", () => {
     expect(dangling[0]!.message).toContain("Outer Gatehouse");
     expect(result.package.scenes[0]?.branches?.length).toBe(1);
   });
+
+  it("uses Unicode word boundaries in sanitizePackageSecrecy so short GM-only labels do not collide with substrings (#6443)", () => {
+    const scenario = makeFullScenario();
+    const pkg: AdventureJsonV1 = {
+      formatVersion: "adventure-json/v1",
+      id: "pkg-boundary",
+      title: "Harbour Bells",
+      version: "1.0.0",
+      source: { title: "Harbour Bells" },
+      premise: {
+        background:
+          "A crowd gathers near the ashes in the hall outside Åsen, watching a crow-faced statue.",
+        hook: "Ring the bell.",
+      },
+      locations: [],
+      actors: [
+        {
+          id: "actor-crow",
+          name: "Crow",
+          summary: "Secret assassin on the roof.",
+          aliases: ["Blackwing"],
+          role: "assassin",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "actor-ash",
+          name: "Ash",
+          summary: "Secret arsonist.",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "actor-al",
+          name: "Al",
+          summary: "Secret informant.",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "actor-aas",
+          name: "Ås",
+          summary: "Secret northern contact.",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+      ],
+      factions: [],
+      scenes: [],
+      encounters: [
+        {
+          id: "enc-crow",
+          title: "Crow",
+          description: "Secret rooftop ambush.",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+      ],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    };
+
+    sanitizePackageSecrecy(pkg, scenario);
+
+    // Substrings ("crowd", "ashes", "hall", "Åsen", "crow-faced") do NOT flip gm-only records
+    expect(pkg.actors.map((a) => a.visibility)).toEqual([
+      "gm-only",
+      "gm-only",
+      "gm-only",
+      "gm-only",
+    ]);
+    expect(pkg.encounters[0]!.visibility).toBe("gm-only");
+
+    // Whole-word mentions ("Crow's nest", "near Ås,") reveal label only with all other redactable fields kept gm-only
+    pkg.premise.background = "Rumours speak of Crow's nest near Ås, at dusk.";
+    sanitizePackageSecrecy(pkg, scenario);
+
+    expect(pkg.actors.find((a) => a.id === "actor-crow")?.visibility).toBe(
+      "player-visible",
+    );
+    expect(
+      pkg.actors.find((a) => a.id === "actor-crow")?.fieldVisibility,
+    ).toEqual(
+      expect.objectContaining({
+        summary: "gm-only",
+        aliases: "gm-only",
+        role: "gm-only",
+      }),
+    );
+    expect(pkg.actors.find((a) => a.id === "actor-aas")?.visibility).toBe(
+      "player-visible",
+    );
+    expect(pkg.encounters[0]!.visibility).toBe("player-visible");
+    expect(pkg.encounters[0]!.fieldVisibility).toEqual(
+      expect.objectContaining({ description: "gm-only" }),
+    );
+    // Non-mentioned "Ash" and "Al" stay gm-only
+    expect(pkg.actors.find((a) => a.id === "actor-ash")?.visibility).toBe(
+      "gm-only",
+    );
+    expect(pkg.actors.find((a) => a.id === "actor-al")?.visibility).toBe(
+      "gm-only",
+    );
+  });
 });
