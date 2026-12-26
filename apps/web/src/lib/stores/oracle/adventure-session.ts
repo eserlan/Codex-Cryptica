@@ -1,7 +1,11 @@
 import {
   applyCompletedTurn,
   applyRollRequest,
+  createEventClockFromSpec,
+  readScenarioExtension,
   seedPlaces,
+  type AdventureJsonV1,
+  type CompilableClockSpec,
 } from "@codex/adventure-engine";
 import type {
   CommitMetadata,
@@ -56,11 +60,17 @@ export function initialSession(input: {
   playerCharacter: PlayerCharacter;
   sourceRecords?: AdventureSession["sourceRecords"];
   sourcePackage?: AdventureSourcePackageRef;
+  initialClockSpec?: CompilableClockSpec;
+  sourcePackageDoc?: AdventureJsonV1;
   scenarioSeed?: ScenarioState;
   worldEntry?: WorldEntryContext;
   now: string;
   idGenerator: () => string;
 }): AdventureSession {
+  const clockSpec =
+    input.initialClockSpec ??
+    readScenarioExtension(input.sourcePackageDoc)?.clockSpec;
+  const eventClock = createEventClockFromSpec(clockSpec);
   const session: AdventureSession = {
     schemaVersion: 3,
     id: input.idGenerator(),
@@ -77,6 +87,7 @@ export function initialSession(input: {
     ...(input.sourcePackage
       ? { sourcePackage: copySourcePackageRef(input.sourcePackage) }
       : {}),
+    ...(eventClock ? { eventClock } : {}),
     ...(input.scenarioSeed
       ? {
           scenarioCollection: {

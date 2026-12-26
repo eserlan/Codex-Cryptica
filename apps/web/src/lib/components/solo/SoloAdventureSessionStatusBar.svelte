@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import AdventureClockReadout from "#lib/components/oracle/adventure/AdventureClockReadout.svelte";
+  import AdventureHorizonBadge from "#lib/components/oracle/adventure/AdventureHorizonBadge.svelte";
   import SoloAdventureJournal from "./SoloAdventureJournal.svelte";
   import SoloAdventureSecondaryMenu from "./SoloAdventureSecondaryMenu.svelte";
   import type { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
@@ -51,7 +53,14 @@
   let sceneSummaryEl = $state<HTMLElement>();
 
   const hasPhoneSceneDetails = $derived(
-    phone && Boolean(locationText || situation || elapsedLabel),
+    phone &&
+      Boolean(
+        locationText ||
+        situation ||
+        elapsedLabel ||
+        journal?.clock ||
+        journal?.isUnexpandedHorizon,
+      ),
   );
 
   $effect(() => {
@@ -86,10 +95,15 @@
       {turnCount}
       {turnCount === 1 ? "turn" : "turns"}
     </span>
-    {#if elapsedLabel}
+    {#if journal?.clock}
+      <AdventureClockReadout clock={journal.clock} compact />
+    {:else if elapsedLabel}
       <span data-testid="solo-elapsed-time">
         {elapsedLabel} elapsed
       </span>
+    {/if}
+    {#if journal?.isUnexpandedHorizon}
+      <AdventureHorizonBadge compact={phone} />
     {/if}
     {#if controller.hasUnsavedProgress}
       <span
@@ -104,13 +118,19 @@
 {/snippet}
 
 {#snippet phoneStatusMeta()}
-  <div class="flex min-w-0 flex-1 items-center gap-2 sm:hidden">
+  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:hidden">
     <span class="truncate text-xs font-medium text-theme-text">
       {turnCount}
-      {turnCount === 1 ? "turn" : "turns"}{elapsedLabel
+      {turnCount === 1 ? "turn" : "turns"}{!journal?.clock && elapsedLabel
         ? ` · ${elapsedLabel}`
         : ""}
     </span>
+    {#if journal?.clock}
+      <AdventureClockReadout clock={journal.clock} compact />
+    {/if}
+    {#if journal?.isUnexpandedHorizon}
+      <AdventureHorizonBadge compact={phone} />
+    {/if}
     {#if controller.hasUnsavedProgress}
       <span
         role="status"
@@ -189,8 +209,15 @@
         {#if situation}
           <p class="break-words">{situation}</p>
         {/if}
-        {#if elapsedLabel}
+        {#if journal?.clock}
+          <AdventureClockReadout clock={journal.clock} compact />
+        {:else if elapsedLabel}
           <p class="text-xs">{elapsedLabel} elapsed</p>
+        {/if}
+        {#if journal?.isUnexpandedHorizon}
+          <div>
+            <AdventureHorizonBadge compact={phone} />
+          </div>
         {/if}
       </div>
     </details>

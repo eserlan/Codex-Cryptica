@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import {
   applyCompletedTurn,
+  compileAdventureJsonV1Sync,
   parseAdventureSession,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
@@ -223,7 +224,11 @@ async function setup() {
   });
   saveStore.registerSoloVault("vault-1");
 
-  function makeController() {
+  function makeController(
+    overrides: Partial<
+      ConstructorParameters<typeof SoloAdventureSessionController>[0]
+    > = {},
+  ) {
     return new SoloAdventureSessionController({
       repository,
       authority,
@@ -247,6 +252,7 @@ async function setup() {
       isOnline: () => true,
       bootstrapStorage: async () => {},
       getDefaultVaultId: () => "vault-1",
+      ...overrides,
     });
   }
 
@@ -1219,6 +1225,130 @@ describe("SoloAdventureSessionView", () => {
     expect(screen.getByText("Slot zero question?")).toBeTruthy();
     expect(scrollTop).toBe(820);
 
+    await controller.destroy();
+  });
+
+  it("renders AdventureClockReadout and AdventureHorizonBadge in SoloAdventureSessionStatusBar for pinned Horizon clock packages", async () => {
+    const compiled = compileAdventureJsonV1Sync({
+      title: "Clockwork Pier",
+      summary: "Stop the tide gate.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Cold surf crashes against the iron pier.",
+        "",
+        "## Primary Objective & Pressure",
+        "Stop the tide gate.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Events |",
+        "| Steps | 3 |",
+        "| Trigger | a lock gate snaps |",
+        "| Climax at | SECRET_UNDERPIER_CLIMAX |",
+        "",
+        "## Key Locations",
+        "- **Iron Pier**: Salt-crusted pilings.",
+        "- **[Horizon — Act 2] Underpier Lock**: Flooded lock.",
+        "  - **Hook:** Chains rattle underwater.",
+        "  - **Stakes:** Secret underpier stakes.",
+      ].join("\n"),
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const { makeController, repository } = await setup();
+
+    const base = initialSession({
+      vaultId: "vault-1",
+      title: "Clockwork Pier",
+      premise: "Stop the tide gate.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Courier",
+      },
+      sourcePackage: {
+        formatVersion: "adventure-json/v1",
+        packageId: compiled.package.id,
+        version: compiled.package.version,
+        hash: "a".repeat(64),
+      },
+      sourcePackageDoc: compiled.package,
+      now: "2026-12-20T05:00:00.000Z",
+      idGenerator: () => "session-clock",
+    });
+    let clockId = 0;
+    const turnResult = applyCompletedTurn(
+      base,
+      {
+        kind: "complete",
+        narration: "Spray stings your cheeks.",
+        visiblePatch: {
+          location: { text: "Iron Pier", source: "provisional" },
+          situation: { text: "Tide rises.", source: "provisional" },
+          objectives: { add: [], update: [], removeIds: [] },
+          activeCharacters: { add: [], update: [], removeIds: [] },
+          knownFacts: { add: [], update: [], removeIds: [] },
+          relationships: { add: [], update: [], removeIds: [] },
+        },
+        hiddenPatch: {
+          secrets: { add: [], update: [], removeIds: [] },
+          gmThreads: { add: [], update: [], removeIds: [] },
+        },
+        revealSecretIds: [],
+        provisionalFacts: [],
+        sourceRecordIds: [],
+        suggestedActions: [
+          "Check the chain",
+          "Climb the piling",
+          "Signal the tower",
+        ],
+        clockAdvance: {
+          steps: 1,
+          cause: "SECRET_GM_CAUSE_HIDDEN",
+        },
+      },
+      {
+        turnId: "t1",
+        inputId: "in-1",
+        playerAction: "Inspect the pier",
+        now: "2026-12-20T05:05:00.000Z",
+      },
+      "2026-12-20T05:05:00.000Z",
+      () => `id-clock-${++clockId}`,
+    );
+    if (!turnResult.ok) {
+      throw new Error(JSON.stringify(turnResult));
+    }
+    const session = parseAdventureSession({
+      ...turnResult.value,
+      worldTime: { version: 1, elapsedMinutes: 30, events: [] },
+    });
+    await repository.save(null, session);
+
+    const controller = makeController({
+      packages: {
+        verifyPin: async () => ({ status: "available" }),
+        load: async () => compiled.package,
+        peek: () => compiled.package,
+      },
+    });
+    expect(await controller.openSession("vault-1", "session-clock")).toBe(true);
+
+    const view = render(SoloAdventureSessionView, { controller });
+
+    expect(screen.queryByTestId("solo-elapsed-time")).toBeNull();
+    const meters = screen.getAllByRole("meter", { name: "Event clock" });
+    expect(meters.length).toBeGreaterThanOrEqual(1);
+    expect(meters[0]?.getAttribute("aria-valuenow")).toBe("1");
+    expect(meters[0]?.getAttribute("aria-valuemax")).toBe("3");
+    expect(
+      screen.getAllByTestId("adventure-horizon-badge")[0]?.textContent,
+    ).toContain("Act I prepped");
+    expect(view.container.textContent).not.toContain("SECRET_GM_CAUSE_HIDDEN");
+    expect(view.container.textContent).not.toContain("SECRET_UNDERPIER_CLIMAX");
+
+    view.unmount();
     await controller.destroy();
   });
 });

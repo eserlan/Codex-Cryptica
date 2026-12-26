@@ -1,8 +1,10 @@
 import { AdventureGroundingError } from "#lib/services/adventure/adventure-grounding-service.js";
 import {
+  createEventClockFromSpec,
   entrySceneId,
   startSceneCandidates,
   parseAdventureSession,
+  readScenarioExtension,
   type AdventureSession,
   type AdventureSourcePackageRef,
   type PlayerCharacter,
@@ -180,8 +182,12 @@ export class AdventureOpening {
     if (sceneId === undefined) {
       throw new Error("adventure-package-has-no-scenes");
     }
+    const clockSpec = readScenarioExtension(pkg)?.clockSpec;
+    const eventClock =
+      created.eventClock ?? createEventClockFromSpec(clockSpec);
     return parseAdventureSession({
       ...created,
+      ...(eventClock ? { eventClock } : {}),
       packageProgress: { sceneId },
     });
   }

@@ -5,6 +5,8 @@
     containTab,
     portalTo,
   } from "#lib/components/oracle/adventure/adventure-phone-surface.js";
+  import AdventureClockReadout from "#lib/components/oracle/adventure/AdventureClockReadout.svelte";
+  import AdventureHorizonBadge from "#lib/components/oracle/adventure/AdventureHorizonBadge.svelte";
   import SoloAdventureCharacterPanel from "./SoloAdventureCharacterPanel.svelte";
   import AdventurePlayMapPanel from "#lib/components/oracle/adventure/AdventurePlayMapPanel.svelte";
   import {
@@ -354,6 +356,19 @@
 
 {#snippet situationPanel()}
   <div class="space-y-5 text-theme-text">
+    {#if journal.clock || journal.isUnexpandedHorizon}
+      <section
+        class="flex flex-wrap items-center gap-2"
+        data-testid="solo-journal-clock-status"
+      >
+        {#if journal.clock}
+          <AdventureClockReadout clock={journal.clock} />
+        {/if}
+        {#if journal.isUnexpandedHorizon}
+          <AdventureHorizonBadge />
+        {/if}
+      </section>
+    {/if}
     {#if journal.situation}
       <section class="space-y-1">
         <h4

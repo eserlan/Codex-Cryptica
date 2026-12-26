@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyCompletedTurn,
+  compileAdventureJsonV1Sync,
   parseAdventureSession,
   type AdventureJsonV1,
   type AdventureSession,
@@ -1201,5 +1202,97 @@ describe("deriveSoloPlayerView (#6105)", () => {
       "Some details from this scene are hidden.",
     );
     expect(gmNotesReads).toBe(150);
+  });
+
+  it("projects clock and isUnexpandedHorizon while omitting GM-only clock fields and initializing eventClock", () => {
+    const compiled = compileAdventureJsonV1Sync({
+      title: "Horizon Bell",
+      summary: "Stop the bell.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Fog settles over the pier.",
+        "",
+        "## Primary Objective & Pressure",
+        "Stop the bell.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Events |",
+        "| Steps | 3 |",
+        "| Trigger | a lantern goes dark |",
+        "| Climax at | SECRET_SANCTUM_CLIMAX |",
+        "| Midpoint turn | -1 step |",
+        "",
+        "## Key Locations",
+        "- **Dock**: Timber pier.",
+        "- **[Horizon — Act 2] Deep Vault**: Flooded crypt.",
+        "  - **Hook:** Something knocks below.",
+        "  - **Stakes:** Secret vault stakes.",
+      ].join("\n"),
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const session = initialSession({
+      vaultId: "vault-clock",
+      title: "Horizon Bell",
+      premise: "Stop the bell.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Courier",
+      },
+      sourcePackageDoc: compiled.package,
+      now: "2026-12-20T05:00:00.000Z",
+      idGenerator: () => "sess-clock-1",
+    });
+
+    expect(session.eventClock).toEqual({
+      version: 1,
+      steps: 3,
+      currentStep: 0,
+      movedBy: "a lantern goes dark",
+      events: [],
+    });
+
+    const withSecretCause: AdventureSession = {
+      ...session,
+      eventClock: {
+        ...session.eventClock!,
+        currentStep: 1,
+        events: [
+          {
+            id: "t1:clock",
+            turnId: "t1",
+            fromStep: 0,
+            toStep: 1,
+            cause: "SECRET_GM_CAUSE_DO_NOT_LEAK",
+          },
+        ],
+      },
+    };
+
+    const view = deriveSoloPlayerView({
+      session: withSecretCause,
+      sourcePackage: compiled.package,
+    });
+    expect(view.isUnexpandedHorizon).toBe(true);
+    expect(view.clock).toEqual({
+      mode: "events",
+      steps: 3,
+      currentStep: 1,
+      movedBy: "a lantern goes dark",
+    });
+    const serialized = JSON.stringify(view);
+    expect(serialized).not.toContain("SECRET_GM_CAUSE_DO_NOT_LEAK");
+    expect(serialized).not.toContain("SECRET_SANCTUM_CLIMAX");
+    expect(serialized).not.toContain("midpointCost");
+
+    const plainView = deriveSoloPlayerView({
+      session: makeEmergentSession(),
+      sourcePackage: null,
+    });
+    expect(plainView.clock).toBeNull();
+    expect(plainView.isUnexpandedHorizon).toBe(false);
   });
 });

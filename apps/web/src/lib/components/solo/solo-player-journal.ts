@@ -3,6 +3,7 @@ import {
   extractEstablishedItemCustody,
   type AdventureSession,
   type PlayScenarioMapProjection,
+  type PlayerClockProjection,
 } from "@codex/adventure-engine";
 import type {
   SoloPlayerDiscovery,
@@ -82,6 +83,8 @@ export interface SoloPlayerJournalData {
   situation: string | null;
   location: string | null;
   elapsedLabel: string | null;
+  clock: PlayerClockProjection | null;
+  isUnexpandedHorizon: boolean;
   activeObjectives: Array<{ id: string; text: string }>;
   activeLeads: SoloPlayerLead[];
   resolvedLeads: SoloPlayerLead[];
@@ -371,6 +374,8 @@ export function deriveSoloPlayerJournal(
     situation: view.situation,
     location: view.location,
     elapsedLabel: view.elapsedLabel,
+    clock: view.clock,
+    isUnexpandedHorizon: view.isUnexpandedHorizon,
     activeObjectives: view.objectives,
     activeLeads: view.leads.filter((lead) => lead.status === "open"),
     resolvedLeads: view.leads.filter((lead) => lead.status === "resolved"),

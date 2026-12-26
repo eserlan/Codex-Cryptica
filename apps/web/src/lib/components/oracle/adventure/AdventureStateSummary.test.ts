@@ -2,13 +2,15 @@
 
 import { createRawSnippet } from "svelte";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import AdventureStateSummary from "./AdventureStateSummary.svelte";
+import AdventureFocusHeader from "./AdventureFocusHeader.svelte";
 
-function manager(recap: any) {
+function manager(recap: any, overrides: Record<string, unknown> = {}) {
   return {
     session: { title: "The Drowned March" },
     recap,
+    ...overrides,
   } as any;
 }
 
@@ -364,6 +366,110 @@ describe("AdventureStateSummary", () => {
         .map((h) => h.id);
       expect(ids).toHaveLength(2);
       expect(new Set(ids).size).toBe(2);
+    });
+
+    it("renders AdventureClockReadout and AdventureHorizonBadge in both strip and panel variants and hides plain elapsed label when playerClock is active", () => {
+      const recapWithElapsed = {
+        ...recap,
+        elapsedTimeLabel: "2h",
+      };
+      const clock = {
+        mode: "events" as const,
+        steps: 3,
+        currentStep: 1,
+        movedBy: "a bell cracks",
+      };
+      const mgr = manager(recapWithElapsed, {
+        playerClock: clock,
+        isUnexpandedHorizon: true,
+      });
+
+      const strip = render(AdventureStateSummary, {
+        manager: mgr,
+        variant: "strip",
+      });
+      expect(screen.queryByTestId("adventure-scene-elapsed")).toBeNull();
+      expect(screen.getByRole("meter", { name: "Event clock" })).toBeTruthy();
+      expect(
+        screen.getByTestId("adventure-horizon-badge").textContent,
+      ).toContain("Act I prepped · AI improvising beyond Act I");
+      strip.unmount();
+
+      render(AdventureStateSummary, {
+        manager: mgr,
+        variant: "panel",
+      });
+      expect(screen.getByRole("meter", { name: "Event clock" })).toBeTruthy();
+      expect(screen.getByTestId("adventure-horizon-badge")).toBeTruthy();
+    });
+
+    it("renders compact clock readout and Horizon badge in AdventureFocusHeader", () => {
+      const desktop = render(AdventureFocusHeader, {
+        manager: {
+          session: {
+            title: "The Drowned March",
+            worldTime: { elapsedMinutes: 60, events: [] },
+          },
+          phase: "ready",
+          readOnly: false,
+          recap: null,
+          playerClock: {
+            mode: "events",
+            steps: 3,
+            currentStep: 2,
+            movedBy: "the tide rises",
+          },
+          isUnexpandedHorizon: true,
+          close: vi.fn().mockResolvedValue(undefined),
+        } as any,
+        existingTitles: [],
+        onAddProvisionalFact: vi.fn(),
+        phone: false,
+        adventureTitle: "The Drowned March",
+        toolsOpen: false,
+        onToggleTools: vi.fn(),
+        controls: createRawSnippet(() => ({ render: () => "<span></span>" })),
+        fullscreenControl: createRawSnippet(() => ({
+          render: () => "<span></span>",
+        })),
+        management: createRawSnippet(() => ({ render: () => "<span></span>" })),
+      });
+
+      expect(screen.getByRole("meter", { name: "Event clock" })).toBeTruthy();
+      expect(
+        screen.getByTestId("adventure-header-status").textContent,
+      ).not.toContain("elapsed");
+      expect(
+        screen.getByTestId("adventure-horizon-badge").textContent,
+      ).toContain("Act I prepped · AI improvising beyond Act I");
+      desktop.unmount();
+
+      render(AdventureFocusHeader, {
+        manager: {
+          session: { title: "The Drowned March" },
+          phase: "ready",
+          readOnly: false,
+          recap: null,
+          playerClock: null,
+          isUnexpandedHorizon: true,
+          close: vi.fn().mockResolvedValue(undefined),
+        } as any,
+        existingTitles: [],
+        onAddProvisionalFact: vi.fn(),
+        phone: true,
+        adventureTitle: "The Drowned March",
+        toolsOpen: false,
+        onToggleTools: vi.fn(),
+        controls: createRawSnippet(() => ({ render: () => "<span></span>" })),
+        fullscreenControl: createRawSnippet(() => ({
+          render: () => "<span></span>",
+        })),
+        management: createRawSnippet(() => ({ render: () => "<span></span>" })),
+      });
+
+      expect(
+        screen.getByTestId("adventure-horizon-badge").textContent?.trim(),
+      ).toBe("Act I prepped");
     });
   });
 });
