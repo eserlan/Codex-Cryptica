@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { seeded } from "../business-test-helpers";
 import {
   finaleDecidersLine,
+  unnamedDeciderProblems,
   unseenDeciderHint,
   unseenDeciderProblems,
   withEarlyBargainer,
@@ -147,4 +148,30 @@ describe("someone who waits at the finale is known before it (#6315)", () => {
       [],
     );
   });
+});
+
+describe("an ending that hangs on nobody in particular (#6411)", () => {
+  const problems = (primaryObjective: string, keyPeople: unknown[] = []) =>
+    unnamedDeciderProblems({ primaryObjective, keyPeople });
+
+  it.each([
+    "Ring the bell after a villager publicly offers a true apology to someone they have wronged.",
+    "Persuade one of the elders to open the gate.",
+    "End the curse by having someone in the crowd confess before dawn.",
+  ])("asks for a name: %s", (objective) =>
+    expect(problems(objective)[0]).toContain("nobody in particular"),
+  );
+
+  it.each([
+    "Persuade Sella Orsenn to apologise before the third bell.",
+    "Bring the bell to the market before another villager is lost.",
+    "Stop the flood before someone drowns.",
+  ])("leaves alone: %s", (objective) =>
+    expect(problems(objective)).toEqual([]),
+  );
+
+  it("accepts the wording once a key person is named", () =>
+    expect(
+      problems("Have a villager apologise at the market.", [SELLA]),
+    ).toEqual([]));
 });
