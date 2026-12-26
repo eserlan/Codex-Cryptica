@@ -15,6 +15,15 @@
  */
 
 import { endingsBlock } from "./adventure/adventure-endings";
+import {
+  finaleCompanyLine,
+  leftBehindProblems,
+} from "./adventure/adventure-finale-company";
+import { fundingLine, fundingProblems } from "./adventure/adventure-funding";
+import {
+  retoldTurnLine,
+  withRetoldTurn,
+} from "./adventure/adventure-midpoint-retold";
 import { withFinaleReason } from "./adventure/adventure-finale-reason";
 import {
   avoidNamesExcludingContext,
@@ -478,6 +487,7 @@ async function runCast(
               asString(contract.villain).trim().length > 0,
             )
           : "") +
+        fundingLine(contract) +
         endingsBlock(contract),
     ),
     (reply) => {
@@ -497,6 +507,7 @@ async function runCast(
           ...found.soft,
           ...checkCastSlots(d, skeleton),
           ...castRepeatProblems(d),
+          ...fundingProblems(contract, d),
           ...misplacedPeopleProblems(
             applyStructureToCast(d, skeleton),
             asString(contract.coldOpen),
@@ -736,6 +747,11 @@ async function runStaged(
       actPlaces,
       names,
     );
+  const retoldTurn = retoldTurnLine(
+    skeleton,
+    names,
+    scaleProfile.escalationBeats.target,
+  );
   const consequences = await runStage(
     deps,
     run,
@@ -754,7 +770,10 @@ async function runStaged(
         skippedNeedLine(skeleton, names) +
         actPlacesLine(actPlaces) +
         finaleDecidersLine(contract, plan, finalePlace) +
+        finaleCompanyLine(plan, finalePlace) +
+        retoldTurn +
         facts,
+      retoldTurn !== "",
     ),
     (d) => {
       const fixed = withStructure(d);
@@ -790,18 +809,27 @@ async function runStaged(
           ...actPlaceProblems(fixed, actPlaces, names),
           ...earlyDeliveryProblems(fixed, plan?.delivery, skeleton, names),
           ...unseenDeciderProblems(contract, d, castData, finalePlace, plan),
+          ...leftBehindProblems(fixed, plan, finalePlace),
         ],
       };
     },
   );
   if (!consequences) return stop("consequences");
-  const consequenceData = withStructure(consequences.data);
+  const { midpointTurn: retold, ...consequenceData } = withStructure(
+    consequences.data,
+  );
 
   return finishStagedAdventure(
     deps,
     run,
     {
-      situation: contract,
+      situation: withRetoldTurn(
+        contract,
+        { midpointTurn: retold },
+        skeleton,
+        names,
+        scaleProfile.escalationBeats.target,
+      ),
       cast: castData,
       consequences: consequenceData,
     },

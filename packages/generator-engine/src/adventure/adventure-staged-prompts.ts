@@ -258,6 +258,8 @@ export function consequencesMessage(
   profile: AdventureScaleProfile,
   prepMode: AdventurePrepMode = "full",
   structureBlock = "",
+  /** The reply also retells the midpoint turn as its act plays it (#6414). */
+  retellsTurn = false,
 ): string {
   const horizonNote =
     prepMode === "horizon" && profile.id !== "one-shot"
@@ -298,7 +300,7 @@ ${STAGE3_CONTENT_RULES.map((rule) => `  - ${rule}.`).join("\n")}
   "threats": [{ "title": "", "text": "1-2 sentences: who or what opposes the party, with ${THREAT_DETAIL_RULE}", "escalates": "How this worsens if unchecked", "involves": [""] }],
   "discoveries": [{ "title": "", "conclusion": "the conclusion id from the locked structure", "text": "1-2 sentences: an actionable revelation", "foundAt": ["Exact established location or NPC name"], "opens": "Exact established location or decision it unlocks", "foreshadowsMidpoint": false, "involves": [""] }],
   "escalationBeats": [{ "phase": "Act / Beat label", "trigger": "What triggers this shift", "consequence": "How the situation escalates", "involves": [""] }],
-  "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],
+${retellsTurn ? '  "midpointTurn": "The established turn as its act plays it, naming that place",\n' : ""}  "climaxSetPieces": [{ "title": "", "location": "Exact keyLocations name", "situation": "What erupts at the crucible", "dynamicElements": "Interactive terrain, shifting hazards, or timers", "stakes": "What is permanently decided", "involves": [""] }],
   "complications": [{ "title": "", "text": "1-2 sentences", "involves": [""] }],
   "rewards": [{ "title": "", "text": "1 sentence, proportionate to the stakes", "involves": [""] }],
   "outcomes": [{ "title": "", "text": "2-3 sentences: a different world end-state", "involves": [""] }],
