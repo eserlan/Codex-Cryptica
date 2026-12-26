@@ -14,6 +14,7 @@
  * 4. Consistency check: refines prose while keeping graph links locked.
  */
 
+import { endingsBlock } from "./adventure/adventure-endings";
 import { withFinaleReason } from "./adventure/adventure-finale-reason";
 import {
   avoidNamesExcludingContext,
@@ -476,7 +477,8 @@ async function runCast(
               names,
               asString(contract.villain).trim().length > 0,
             )
-          : ""),
+          : "") +
+        endingsBlock(contract),
     ),
     (reply) => {
       const raw = trimmed(reply);
@@ -695,14 +697,16 @@ async function runStaged(
   const structure: StageStructure = structureOf(skeleton, names);
   const routes = routesLine(skeleton, names);
   const clock = clockLine(skeleton, names, asString(contract.midpointTurn));
-  const facts = plan
-    ? storyFactsBlock(
-        plan,
-        names,
-        namesBySlot(castData.npcs),
-        midpointFact(skeleton, names, scaleProfile.escalationBeats.target),
-      )
-    : "";
+  const facts =
+    endingsBlock(contract) +
+    (plan
+      ? storyFactsBlock(
+          plan,
+          names,
+          namesBySlot(castData.npcs),
+          midpointFact(skeleton, names, scaleProfile.escalationBeats.target),
+        )
+      : "");
 
   const established = establishedNames(situation.data, castData, options);
   const conclusions = skeleton.conclusions.length;

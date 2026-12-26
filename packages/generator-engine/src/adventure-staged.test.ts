@@ -118,6 +118,13 @@ const SITUATION: Json = {
   midpointTurn:
     "At midnight, the ferry folk seize the causeway and threaten to burn the mill.",
   villain: "",
+  endings: {
+    threatRule:
+      "Each hour of silence helps the guild; the joined assay stops it.",
+    success: "The ferry folk keep the toll and the ford is cleaned.",
+    timeRunsOut: "The guild owns the ford and the ferry folk are driven out.",
+    villainWins: "",
+  },
   assets: [
     {
       name: "First assay half",
@@ -558,6 +565,17 @@ describe("generateAdventureStaged", () => {
     expect(consequences).toContain('"pronouns": "she/her"');
     const review = lastOf(sent, 4).message;
     expect(review).toContain("a person's pronouns change between sections");
+  });
+
+  it("gives every later stage the endings as fixed facts", async () => {
+    const { sent } = await run();
+    for (const stage of [2, 3, 4]) {
+      const { message } = lastOf(sent, stage);
+      expect(message).toContain("HOW IT ENDS (fixed)");
+      expect(message).toContain(
+        "- If the time runs out: The guild owns the ford",
+      );
+    }
   });
 
   it("asks for villain opposition to the party objective across stages (#6211)", async () => {

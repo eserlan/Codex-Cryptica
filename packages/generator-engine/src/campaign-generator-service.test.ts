@@ -2833,6 +2833,13 @@ describe("staged adventure generation", () => {
         midpointTurn:
           "The harbour watch seals Salt Stair, forcing a race before sunset.",
         villain: "",
+        endings: {
+          threatRule:
+            "The buyer nears as sunset does; the ledger stops the sale.",
+          success: "The ledger proves the theft was faked.",
+          timeRunsOut: "The buyer burns the only proof.",
+          villainWins: "",
+        },
         assets: [
           { name: "Ledger", status: "essential", place: "Copper Market" },
         ],
