@@ -326,4 +326,126 @@ describe("AdventureScenarioMap (#6421)", () => {
     expect(container.querySelectorAll("[data-edge-id]")).toHaveLength(2);
     expect(container.textContent).toContain("0.75 stages");
   });
+
+  it("renders play-mode fog-of-war states, omits Act/Climax/Horizon tags, truncates gatedBy at word boundaries, and supports compact layout", async () => {
+    const playProjection = {
+      hasTravelTimes: true,
+      unit: "watches",
+      nodes: [
+        {
+          id: "loc-1",
+          title: "Ash Pier",
+          act: 1 as const,
+          tier: "entry" as const,
+          detailState: "detailed" as const,
+          isEntry: true,
+          isCrucible: false,
+          isCurrent: true,
+          playState: "visited" as const,
+          connectsTo: ["Lantern Gate", "Sea Crypt"],
+        },
+        {
+          id: "loc-2",
+          title: "Lantern Gate",
+          act: 1 as const,
+          tier: "core" as const,
+          detailState: "detailed" as const,
+          isEntry: false,
+          isCrucible: false,
+          playState: "frontier" as const,
+          isLocked: true,
+          gatedBy: "Harbormaster Brass Lantern Key",
+          connectsTo: ["Ash Pier"],
+        },
+        {
+          id: "loc-3",
+          title: "Sea Crypt",
+          act: 1 as const,
+          tier: "core" as const,
+          detailState: "detailed" as const,
+          isEntry: false,
+          isCrucible: false,
+          playState: "frontier" as const,
+          isLocked: true,
+          connectsTo: ["Ash Pier"],
+        },
+        {
+          id: "loc-4",
+          title: "Hidden Cellar",
+          act: 1 as const,
+          tier: "core" as const,
+          detailState: "detailed" as const,
+          isEntry: false,
+          isCrucible: false,
+          isGmOnly: true,
+          connectsTo: [],
+        },
+      ],
+      edges: [
+        {
+          id: "edge-0",
+          from: "loc-1",
+          to: "loc-2",
+          twoWay: true,
+          status: "locked" as const,
+          cost: 1,
+          unit: "watches",
+          costBadge: "1 watch",
+          costLabel: "1 watch",
+          gatedBy: "Harbormaster Brass Lantern Key",
+        },
+        {
+          id: "edge-1",
+          from: "loc-1",
+          to: "loc-3",
+          twoWay: false,
+          status: "locked" as const,
+        },
+      ],
+    };
+
+    const { container } = render(AdventureScenarioMap, {
+      props: { projection: playProjection, title: "Belfry", compact: true },
+    });
+
+    const section = screen.getByTestId("adventure-scenario-map");
+    expect(section.className).toContain("mb-0");
+    expect(section.className).toContain("rounded-xl");
+    expect(section.className).toContain("p-2.5");
+
+    // BFS Stage columns instead of Act columns
+    expect(screen.getByText("Stage 1")).toBeTruthy();
+    expect(screen.getByText("Stage 2")).toBeTruthy();
+    expect(section.textContent).not.toContain("Act 1");
+    expect(section.textContent).not.toContain("Entry");
+    expect(section.textContent).not.toContain("Climax");
+    expect(section.textContent).not.toContain("Horizon");
+
+    // Play-mode subtitles and word-boundary truncation (#6452)
+    expect(screen.getByText("Current location")).toBeTruthy();
+    expect(screen.getByText("Locked · Harbormaster…")).toBeTruthy();
+    expect(screen.getByText("Unexplored · Locked")).toBeTruthy();
+    expect(container.textContent).toContain("GM-only");
+
+    // Legend includes play-mode items including GM-only when present
+    const legend = screen.getByRole("list", { name: "Map legend" });
+    expect(legend.textContent).toContain("Current");
+    expect(legend.textContent).toContain("Visited");
+    expect(legend.textContent).toContain("Unexplored");
+    expect(legend.textContent).toContain("Locked");
+    expect(legend.textContent).toContain("GM-only");
+
+    // Inspector omits Act/Entry/Climax tags and renders Current / GM-only badges
+    const currentNode = container.querySelector<SVGGElement>(
+      '[data-node-id="loc-1"]',
+    )!;
+    expect(currentNode.getAttribute("aria-label")).toBe(
+      "Ash Pier (current location)",
+    );
+    await fireEvent.click(currentNode);
+    const inspector = screen.getByTestId("adventure-map-inspector");
+    expect(inspector.textContent).toContain("Current");
+    expect(inspector.textContent).not.toContain("Act 1");
+    expect(inspector.textContent).not.toContain("Entry");
+  });
 });

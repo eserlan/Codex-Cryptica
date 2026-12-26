@@ -64,3 +64,4 @@ export * from "./oracle-play-context";
 export * from "./esser-adjudication";
 export * from "./roll-outcome-bands";
 export * from "./package-endings";
+export * from "./play-scenario-map";

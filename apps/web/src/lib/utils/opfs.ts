@@ -14,6 +14,7 @@ export interface FileEntry {
 }
 
 export const VAULTS_DIR = "vaults";
+export const ADVENTURE_UNDO_DIR = "adventure-undo";
 
 function normalizeVaultId(vaultId?: string | null): string | null {
   if (!vaultId) return null;
@@ -366,6 +367,8 @@ export async function deleteVaultDir(
       throw err;
     }
   }
+
+  await deleteOpfsEntry(root, [ADVENTURE_UNDO_DIR, normalized]).catch(() => {});
 
   // Best-effort cache cleanup for the entire vault
   try {

@@ -208,6 +208,10 @@ export class AdventureRuntime {
   readonly summarizer: AdventureSummarizer;
   readonly placeLinker: AdventurePlaceLinker;
   readonly artwork: AdventureArtworkSession;
+  onTurnSaved?: (
+    previous: AdventureSession,
+    saved: AdventureSession,
+  ) => Promise<void>;
   constructor(
     readonly state: AdventureState,
     readonly deps: Required<AdventureManagerDependencies>,
@@ -330,7 +334,7 @@ export class AdventureRuntime {
     }
   }
 
-  private assertCurrentSession(session: AdventureSession): void {
+  assertCurrentSession(session: AdventureSession): void {
     const current = this.state.session;
     if (
       this.state.readOnly ||
@@ -343,7 +347,7 @@ export class AdventureRuntime {
       throw new Error("stale-adventure-context");
   }
 
-  private async verifySession(session: AdventureSession): Promise<void> {
+  async verifySession(session: AdventureSession): Promise<void> {
     this.assertCurrentSession(session);
     await this.verifyControl();
     this.assertCurrentSession(session);
@@ -551,6 +555,11 @@ export class AdventureRuntime {
       revision: saved.session.revision,
       op: "turn-commit",
     };
+    try {
+      await this.onTurnSaved?.(previous, saved.session);
+    } catch {
+      // Sidecar persistence is supplementary and must never fail a committed turn.
+    }
     this.state.session = saved.session;
     this.lastLocalSave = {
       sessionId: saved.session.id,
@@ -645,6 +654,11 @@ export class AdventureRuntime {
       revision: saved.session.revision,
       op: "turn-commit",
     };
+    try {
+      await this.onTurnSaved?.(previous, saved.session);
+    } catch {
+      // Sidecar persistence is supplementary and must never fail a committed turn.
+    }
     // A provider reply is provisional until the OPFS write has succeeded.
     // A failed acknowledgement cannot undo a saved turn; discard the remote
     // optimization and reconstruct from saved local state on the next action.

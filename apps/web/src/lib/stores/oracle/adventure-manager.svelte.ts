@@ -9,6 +9,7 @@ import { AdventureLifecycle } from "./adventure-lifecycle";
 import { AdventureActions } from "./adventure-actions";
 import { AdventureRolls } from "./adventure-rolls";
 import { AdventureEsser } from "./adventure-esser";
+import { AdventureRewind } from "./adventure-rewind.svelte";
 import { AdventureTools } from "./adventure-tools";
 import type { AdventureScenarios } from "./adventure-scenarios";
 import type { AdventureArtworkSession } from "#lib/services/adventure/artwork/adventure-artwork-session.js";
@@ -24,6 +25,7 @@ export class AdventureManager extends AdventureState {
   private readonly actions: AdventureActions;
   private readonly rolls: AdventureRolls;
   private readonly esser: AdventureEsser;
+  private readonly rewind: AdventureRewind;
   private readonly tools: AdventureTools;
   private readonly scenarios: AdventureScenarios;
 
@@ -36,6 +38,11 @@ export class AdventureManager extends AdventureState {
     this.opening = new AdventureOpening(this.runtime);
     this.rolls = new AdventureRolls(this.runtime);
     this.esser = new AdventureEsser(this.runtime, this.rolls);
+    this.rewind = new AdventureRewind(this.runtime);
+    this.runtime.onTurnSaved = (previous, saved) =>
+      this.rewind.onTurnSaved(previous, saved);
+    this.esser.onEntryApplied = (entry, appliedDelta) =>
+      this.rewind.recordEsserDelta(entry, appliedDelta);
     this.rolls.onRollResolved = () => this.esser.settlePending();
     this.lifecycle = new AdventureLifecycle(this.runtime, () =>
       this.resolveRoll(),
@@ -65,6 +72,7 @@ export class AdventureManager extends AdventureState {
     ...args: Parameters<AdventureLifecycle["open"]>
   ): ReturnType<AdventureLifecycle["open"]> {
     await this.lifecycle.open(...args);
+    await this.rewind.refresh();
     // Finishes any Strike change a closed tab left pending; settled ones never repeat.
     await this.esser.settlePending();
   }
@@ -80,7 +88,10 @@ export class AdventureManager extends AdventureState {
   ): ReturnType<AdventureLifecycle["tryTakeControl"]> {
     const took = await this.lifecycle.tryTakeControl(...args);
     // Changes waiting from a read-only open can now be written.
-    if (took) await this.esser.settlePending();
+    if (took) {
+      await this.rewind.refresh();
+      await this.esser.settlePending();
+    }
     return took;
   }
 
@@ -90,28 +101,38 @@ export class AdventureManager extends AdventureState {
     return this.lifecycle.openActive(...args);
   }
 
-  switchTo(
+  async switchTo(
     ...args: Parameters<AdventureLifecycle["switchTo"]>
   ): ReturnType<AdventureLifecycle["switchTo"]> {
-    return this.lifecycle.switchTo(...args);
+    const changing =
+      this.session?.vaultId !== args[0] || this.session?.id !== args[1];
+    if (changing) this.rewind.clearLocalState();
+    await this.lifecycle.switchTo(...args);
+    await this.rewind.refresh();
   }
 
-  end(
+  async end(
     ...args: Parameters<AdventureLifecycle["end"]>
   ): ReturnType<AdventureLifecycle["end"]> {
-    return this.lifecycle.end(...args);
+    await this.lifecycle.end(...args);
+    this.rewind.clearLocalState();
   }
 
-  close(
+  async close(
     ...args: Parameters<AdventureLifecycle["close"]>
   ): ReturnType<AdventureLifecycle["close"]> {
-    return this.lifecycle.close(...args);
+    try {
+      await this.lifecycle.close(...args);
+    } finally {
+      this.rewind.clearLocalState();
+    }
   }
 
-  forceEnd(
+  async forceEnd(
     ...args: Parameters<AdventureLifecycle["forceEnd"]>
   ): ReturnType<AdventureLifecycle["forceEnd"]> {
-    return this.lifecycle.forceEnd(...args);
+    await this.lifecycle.forceEnd(...args);
+    this.rewind.clearLocalState();
   }
 
   resumeArchived(
@@ -123,10 +144,49 @@ export class AdventureManager extends AdventureState {
   destroy(
     ...args: Parameters<AdventureLifecycle["destroy"]>
   ): ReturnType<AdventureLifecycle["destroy"]> {
+    this.rewind.clearLocalState();
     if (!args[0]) {
       this.runtime.dispose();
     }
     return this.lifecycle.destroy(...args);
+  }
+
+  get canRewindLatestTurn(): boolean {
+    return this.rewind.canRewindLatestTurn;
+  }
+
+  get rewinding(): boolean {
+    return this.rewind.rewinding;
+  }
+
+  undoLatestTurn(): Promise<boolean> {
+    return this.rewind.restore(null);
+  }
+
+  async editAndRerunLatestTurn(editedAction: string): Promise<boolean> {
+    const trimmed = editedAction.trim();
+    if (!trimmed) return false;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      this.phase = "offline";
+      return false;
+    }
+    const restored = await this.rewind.restore(trimmed);
+    if (!restored) return false;
+    await this.submitAction(trimmed, true);
+    return true;
+  }
+
+  async regenerateLatestTurn(): Promise<boolean> {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      this.phase = "offline";
+      return false;
+    }
+    const restored = await this.rewind.restore(null);
+    if (!restored) return false;
+    const action = this.draft;
+    if (!action.trim()) return false;
+    await this.submitAction(action, true);
+    return true;
   }
 
   submitAction(

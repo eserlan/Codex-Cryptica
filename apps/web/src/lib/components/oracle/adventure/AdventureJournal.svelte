@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import type { ProvisionalFact } from "@codex/adventure-engine";
+  import {
+    projectPlayScenarioMap,
+    type ProvisionalFact,
+  } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { batchFilterPromotableFacts } from "#lib/services/adventure/adventure-provisional-fact-creator.js";
   import { extractHeardScenarios } from "#lib/stores/oracle/adventure-scenarios.js";
@@ -18,6 +21,8 @@
   import AdventureSituationsDialog from "./AdventureSituationsDialog.svelte";
   import AdventureRecapPanel from "./AdventureRecapPanel.svelte";
   import AdventureJournalTabs from "./AdventureJournalTabs.svelte";
+  import AdventurePlayMapPanel from "./AdventurePlayMapPanel.svelte";
+  import { trackSourcePackage } from "./adventure-source-package.svelte.js";
   import {
     adventureJournalState,
     type AdventureJournalState,
@@ -49,6 +54,14 @@
   let dialogPanel = $state<HTMLElement>();
   let activeTab = $state<JournalTab>("discoveries");
   const characterBridge = new AdventureCharacterSheetBridge();
+  const source = trackSourcePackage(() => manager);
+  const mapProjection = $derived(
+    source.current && manager.session
+      ? projectPlayScenarioMap(source.current, manager.session, {
+          revealAllGmSpoilers: false,
+        })
+      : null,
+  );
 
   $effect(() => characterBridge.bind(manager));
 
@@ -283,6 +296,15 @@
           activeTab === "situation" ? "flex" : "hidden",
         ]}
       >
+        {#if mapProjection}
+          <div class="shrink-0 max-h-[45dvh] overflow-y-auto px-4 pt-3">
+            <AdventurePlayMapPanel
+              projection={mapProjection}
+              title={manager.session?.title}
+              compact
+            />
+          </div>
+        {/if}
         <AdventureSituationsDialog
           variant="panel"
           {manager}
