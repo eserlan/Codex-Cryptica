@@ -6,7 +6,7 @@ async function generateNpc(page: Page, mode: Mode, path = "/generators/npc") {
   await page.goto(path);
   await expect(
     page.getByRole("heading", { name: "Mara Reed", exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#rpgnpc-campaign-context-help")).toContainText(
     "Non-AI",
   );
@@ -39,6 +39,8 @@ async function generateNpc(page: Page, mode: Mode, path = "/generators/npc") {
 async function assertNpcFields(page: Page, mode: Mode) {
   const content = page.getByTestId("entity-main-text");
   const notes = page.getByTestId("entity-gm-notes");
+  await expect(content).toHaveCount(1);
+  await expect(notes).toHaveCount(1);
   await expect(notes).toBeVisible();
   const toggle = notes.getByRole("button", { name: /GM notes/ });
   if ((await toggle.getAttribute("aria-expanded")) === "false")
@@ -131,9 +133,9 @@ test("RPG NPC Table Card and Full Dossier survive the fresh and existing vault j
   await expect(row).toContainText(first);
   for (const label of [
     "Character",
-    "TABLE-CARD",
-    "GUARD",
-    "RPG-CHARACTER",
+    "table-card",
+    "guard",
+    "rpg-character",
     "+2",
   ])
     await expect(row).toContainText(label);

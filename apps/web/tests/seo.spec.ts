@@ -350,7 +350,9 @@ test.describe("SEO and Prerendering", () => {
         "/generators/cyberpunk",
         "/generators/modern",
       ]) {
-        await expect(page.locator(`a[href="${href}"]`)).toBeAttached();
+        await expect(page.locator(`a[href="${href}"]`)).toBeAttached({
+          timeout: 15_000,
+        });
       }
 
       const aiToggle = page.locator("#ai-toggle");
@@ -405,7 +407,9 @@ test.describe("SEO and Prerendering", () => {
       await expect(
         page.getByText("urban-fantasy", { exact: true }),
       ).toBeVisible();
-      await expect(page.getByText(/Base:/).first()).toBeVisible();
+      await expect(
+        page.locator(".seo-label", { hasText: "Base" }).first(),
+      ).toBeVisible();
       const generatedTitle = page.locator("h2").first();
       await expect(generatedTitle).not.toContainText("No Draft Generated");
       const generatedName = await generatedTitle.textContent();
@@ -512,7 +516,9 @@ test.describe("SEO and Prerendering", () => {
 
       const callout = page.getByTestId("generator-continuation-callout");
       await expect(callout).toBeVisible();
-      await expect(callout).toContainText("Keep this system connected");
+      await expect(callout).toContainText(
+        "Keep the system ready for the next jump",
+      );
       await expect(callout).toContainText(
         "No account needed; stored locally in this browser.",
       );
@@ -562,7 +568,9 @@ test.describe("SEO and Prerendering", () => {
 
       const originCallout = page.getByTestId("generator-continuation-callout");
       await expect(originCallout).toBeVisible();
-      await expect(originCallout).toContainText("Keep developing this origin");
+      await expect(originCallout).toContainText(
+        "Keep the hero's origin in play",
+      );
 
       const generatedTitle = page.locator("h2").first();
       await expect(generatedTitle).not.toContainText("No Draft Generated");

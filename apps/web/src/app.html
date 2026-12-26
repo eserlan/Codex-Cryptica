@@ -8,6 +8,13 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <script>
+      try {
+        window.performance &&
+          window.performance.setResourceTimingBufferSize &&
+          window.performance.setResourceTimingBufferSize(2000);
+      } catch (e) {}
+    </script>
+    <script>
       // Group link capture: a shared-vault link carries its credential in the
       // fragment (/join#<backup>:<token>). Take it and clear it from the address
       // bar before anything else can read location: SvelteKit's page.url, the
@@ -736,7 +743,10 @@
               header: "'Spectral', serif",
               body: "'Spectral', serif",
             },
-            vampire: { header: "'Spectral', serif", body: "'Inter', sans-serif" },
+            vampire: {
+              header: "'Spectral', serif",
+              body: "'Inter', sans-serif",
+            },
             vampire_light: {
               header: "'Spectral', serif",
               body: "'Inter', sans-serif",
