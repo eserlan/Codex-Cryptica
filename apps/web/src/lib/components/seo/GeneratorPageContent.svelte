@@ -78,6 +78,7 @@
   import { syncGeneratorTheme } from "./generator-theme-sync";
   import { generatorShareService } from "#lib/services/sharing/GeneratorShareService.js";
   import {
+    resolveGeneratorBootstrapConfig,
     resolveInitialActiveTheme,
     resolveOneShotGenre,
   } from "./generator-page-hub-state";
@@ -122,6 +123,15 @@
   )?.[0];
   const initialHubTheme =
     _initialUrlHubTheme ?? initialPublicHub ?? hubContext.theme;
+
+  const _isThemeCustomizable = untrack(() => shouldSyncGeneratorTheme(slug));
+  const themeBootstrapConfig = untrack(() =>
+    resolveGeneratorBootstrapConfig({
+      slug: _initialSlug,
+      urlHubTheme: _initialUrlHubTheme,
+      isThemeCustomizable: _isThemeCustomizable,
+    }),
+  );
 
   // A themed generator URL also establishes browsing context, even for a
   // generator whose own genre is fixed and not user-customizable.
@@ -490,6 +500,7 @@
   {relatedLinks}
   bind:theme={activeTheme}
   isThemeCustomizable={shouldSyncGeneratorTheme(slug)}
+  {themeBootstrapConfig}
   supportsStreaming={isStreamableSlug(slug)}
   {generationReady}
   {generationSetupError}

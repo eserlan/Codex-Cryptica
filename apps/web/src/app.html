@@ -103,77 +103,6 @@
         this.rel = 'stylesheet';
       "
     />
-    <!-- Theme fonts: deferred until idle and skipped on default workspace theme -->
-    <script>
-      (function () {
-        var themeFontsLoaded = false;
-        var themeObserver = null;
-        var nonWorkspaceThemeSelector =
-          "[data-world-theme]:not([data-world-theme='workspace'])";
-
-        function hasNonWorkspaceTheme() {
-          return Boolean(document.querySelector(nonWorkspaceThemeSelector));
-        }
-
-        function containsNonWorkspaceTheme(node) {
-          if (node.nodeType !== 1) return false;
-          return (
-            node.matches(nonWorkspaceThemeSelector) ||
-            Boolean(node.querySelector(nonWorkspaceThemeSelector))
-          );
-        }
-
-        function onThemeMutation(records) {
-          for (var i = 0; i < records.length; i++) {
-            var record = records[i];
-            if (
-              record.type === "attributes" &&
-              record.target.matches(nonWorkspaceThemeSelector)
-            ) {
-              loadThemeFonts();
-              return;
-            }
-            for (var j = 0; j < record.addedNodes.length; j++) {
-              if (containsNonWorkspaceTheme(record.addedNodes[j])) {
-                loadThemeFonts();
-                return;
-              }
-            }
-          }
-        }
-
-        function loadThemeFonts() {
-          if (themeFontsLoaded) return;
-          var activeTheme = (
-            localStorage.getItem("codex-cryptica-active-theme") || "workspace"
-          ).replace(/_(light|dark)$/, "");
-          if (activeTheme === "workspace" && !hasNonWorkspaceTheme()) {
-            if (!themeObserver && "MutationObserver" in window) {
-              themeObserver = new MutationObserver(onThemeMutation);
-              themeObserver.observe(document.documentElement, {
-                attributes: true,
-                attributeFilter: ["data-world-theme"],
-                childList: true,
-                subtree: true,
-              });
-            }
-            return;
-          }
-          themeFontsLoaded = true;
-          if (themeObserver) themeObserver.disconnect();
-          var l = document.createElement("link");
-          l.rel = "stylesheet";
-          l.href =
-            "https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,700;1,400;1,700&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Fira+Code:wght@300;500;700&family=Orbitron:wght@400;700&family=Oswald:wght@400;500;600;700&family=Share+Tech+Mono&family=Spectral:ital,wght@0,400;0,700;1,400&family=Bangers&family=Comic+Neue:ital,wght@0,300;0,400;0,700;1,400&display=swap";
-          document.head.appendChild(l);
-        }
-        if ("requestIdleCallback" in window) {
-          requestIdleCallback(loadThemeFonts);
-        } else {
-          window.addEventListener("load", loadThemeFonts);
-        }
-      })();
-    </script>
     <noscript>
       <link
         rel="stylesheet"
@@ -186,20 +115,27 @@
     <script>
       // Prevent FOUC for Skip Welcome and Theme
       try {
+        const safeLocalGet = function (key) {
+          try {
+            return localStorage.getItem(key);
+          } catch (e) {
+            return null;
+          }
+        };
         var params = new URLSearchParams(window.location.search);
         if (
-          localStorage.getItem("codex_skip_landing") === "true" ||
+          safeLocalGet("codex_skip_landing") === "true" ||
           params.has("demo")
         ) {
           document.documentElement.classList.add("skip-landing");
         }
         // Returning users who dismissed the landing: hide it before first paint
         // to prevent the SSR-rendered marketing layer from flashing on hydration.
-        if (localStorage.getItem("codex_dismissed_landing") === "true") {
+        if (safeLocalGet("codex_dismissed_landing") === "true") {
           document.documentElement.classList.add("dismissed-landing");
         }
         let appearance =
-          localStorage.getItem("codex-cryptica-app-appearance") || "system";
+          safeLocalGet("codex-cryptica-app-appearance") || "system";
         if (
           appearance !== "neutral-light" &&
           appearance !== "neutral-dark" &&
@@ -217,33 +153,62 @@
         document.documentElement.dataset.appAppearance = resolvedAppearance;
         document.documentElement.dataset.appAppearanceChoice = appearance;
 
-        let storedTheme = (
-          localStorage.getItem("codex-cryptica-active-theme") || "workspace"
-        ).replace(/_(light|dark)$/, "");
-        const baseThemes = [
-          "workspace",
-          "fantasy",
-          "modern",
-          "scifi",
-          "cyberpunk",
-          "apocalyptic",
-          "horror",
-          "vampire",
-          "fallout",
-          "starwars",
-          "startrek",
-          "western",
-          "superhero",
-          "pirate",
-          "cosmic_horror",
-          "lancer",
-          "steampunk",
-          "space-opera-resistance",
-          "space-western",
-        ];
-        if (!baseThemes.includes(storedTheme)) {
-          storedTheme = "workspace";
+        const hasOwn = function (obj, key) {
+          return Object.prototype.hasOwnProperty.call(obj, key);
+        };
+        const publicRouteRe =
+          /^\/(?:adventure-import|ai-rpg-campaign-manager|alternatives|answers|biomes|blog|changelog|cif-import|examples|explore|features|for|free-rpg-campaign-manager|generators|migrations|my-stuff|portraits|privacy|resources|responsible-ai-worldbuilding|shares?|silhouettes|solutions|terms|tools|topics|vs|worldbuilding-tool|worlds)(?:\/|$)|^\/import\/[^/]/;
+        const baseThemeMap = {
+          workspace: 1,
+          fantasy: 1,
+          modern: 1,
+          scifi: 1,
+          cyberpunk: 1,
+          apocalyptic: 1,
+          horror: 1,
+          vampire: 1,
+          fallout: 1,
+          starwars: 1,
+          startrek: 1,
+          western: 1,
+          superhero: 1,
+          pirate: 1,
+          cosmic_horror: 1,
+          lancer: 1,
+          steampunk: 1,
+          "space-opera-resistance": 1,
+          "space-western": 1,
+        };
+        function normalizeAlias(id) {
+          if (id === "starwars" || id === "space-opera-resistance") {
+            return "scifi";
+          }
+          if (id === "fallout") return "apocalyptic";
+          return id;
         }
+        function readPublicGenre() {
+          try {
+            const raw = sessionStorage.getItem("cc-public-genre");
+            return raw && hasOwn(baseThemeMap, raw) ? raw : null;
+          } catch (e) {
+            return null;
+          }
+        }
+        function readStoredTheme() {
+          try {
+            const raw = (
+              localStorage.getItem("codex-cryptica-active-theme") || ""
+            ).replace(/_(light|dark)$/, "");
+            return raw && hasOwn(baseThemeMap, raw) ? raw : null;
+          } catch (e) {
+            return null;
+          }
+        }
+        const isPublic = publicRouteRe.test(window.location.pathname);
+        let storedTheme =
+          (isPublic ? readPublicGenre() : null) ||
+          readStoredTheme() ||
+          "workspace";
         document.documentElement.dataset.worldTheme = storedTheme;
 
         const themes = {
@@ -254,8 +219,9 @@
             primary: "#57534e",
             secondary: "#78716c",
             border: "rgba(231, 229, 228, 1)",
-            muted: "#78716c",
-            dim: "#a8a29e",
+            a: "#c8973a",
+            texture: "workspace_grain.svg",
+            r: "8px",
           },
           workspace_dark: {
             bg: "#1c1917",
@@ -264,8 +230,9 @@
             primary: "#d6d3d1",
             secondary: "#a8a29e",
             border: "rgba(68, 64, 60, 1)",
-            muted: "#a8a29e",
-            dim: "#78716c",
+            a: "#c8973a",
+            texture: "workspace_grain.svg",
+            r: "8px",
           },
           fantasy: {
             bg: "#fdf6e3",
@@ -274,9 +241,28 @@
             primary: "#5e3018",
             secondary: "#423830",
             border: "rgba(94, 48, 24, 0.52)",
+            a: "#c8973a",
             texture: "parchment.svg",
-            muted: "#6b4c2a",
-            dim: "#8b6532",
+            r: "3px",
+            bw: 2,
+            ew: 2,
+            o: {
+              titleInk: "#24180f",
+              sectionTitle: "#3a3225",
+              metaText: "#6b5e50",
+              iconDefault: "#6b5e4e",
+              iconActive: "#5e3018",
+              focus: "#c8973a",
+              panelFill: "color-mix(in srgb, #f0ddb8, #fdf6e3 62%)",
+              panelMuted: "color-mix(in srgb, #f0ddb8, #fdf6e3 74%)",
+              selectedBg: "color-mix(in srgb, #c8973a, #fdf6e3 88%)",
+              selectedBorder: "color-mix(in srgb, #c8973a, #fdf6e3 42%)",
+              focusBg: "color-mix(in srgb, #c8973a, #fdf6e3 72%)",
+              focusBorder: "#c8973a",
+              actionBg: "color-mix(in srgb, #5e3018, #fdf6e3 74%)",
+              actionHover: "color-mix(in srgb, #5e3018, #fdf6e3 64%)",
+              actionText: "#24180f",
+            },
           },
           fantasy_dark: {
             bg: "#1c1410",
@@ -285,9 +271,28 @@
             primary: "#d4a85a",
             secondary: "#c4a468",
             border: "rgba(212, 168, 90, 0.32)",
+            a: "#f0c879",
             texture: "leather.svg",
-            muted: "#bfa68b",
-            dim: "#bfa68b",
+            r: "3px",
+            bw: 2,
+            ew: 2,
+            o: {
+              titleInk: "#f1eee5",
+              sectionTitle: "#d4a85a",
+              metaText: "#bfa68b",
+              iconDefault: "#bfa68b",
+              iconActive: "#d4a85a",
+              focus: "#f0c879",
+              panelFill: "#2a1e16",
+              panelMuted: "#1f1712",
+              selectedBg: "color-mix(in srgb, #d4a85a, #1c1410 82%)",
+              selectedBorder: "#d4a85a",
+              focusBg: "color-mix(in srgb, #f0c879, #1c1410 80%)",
+              focusBorder: "#f0c879",
+              actionBg: "#d4a85a",
+              actionHover: "#e2b868",
+              actionText: "#1c1410",
+            },
           },
           modern: {
             bg: "#f8fafc",
@@ -296,8 +301,9 @@
             primary: "#2563eb",
             secondary: "#1d4ed8",
             border: "rgba(203, 213, 225, 1)",
-            muted: "#475569",
-            dim: "#64748b",
+            a: "#4f46e5",
+            texture: "modern_dots.svg",
+            r: "12px",
           },
           modern_dark: {
             bg: "#09090b",
@@ -306,8 +312,8 @@
             primary: "#60a5fa",
             secondary: "#93c5fd",
             border: "rgba(96, 165, 250, 0.3)",
-            muted: "#a1a1aa",
-            dim: "#71717a",
+            a: "#a78bfa",
+            texture: "modern_dots.svg",
           },
           scifi: {
             bg: "#050505",
@@ -316,18 +322,25 @@
             primary: "#4ade80",
             secondary: "#86efac",
             border: "rgba(22, 163, 74, 0.5)",
-            muted: "#4ade80",
-            dim: "#22c55e",
+            a: "#a855f7",
+            texture: "scifi_grid.svg",
+            o: {
+              panelFill: "rgba(12, 12, 12, 0.88)",
+              panelMuted: "rgba(5, 5, 5, 0.88)",
+            },
           },
           scifi_light: {
-            bg: "#f0f4ec",
+            bg: "#f0f4f8",
             surface: "#ffffff",
-            text: "#14532d",
-            primary: "#15803d",
-            secondary: "#166534",
-            border: "rgba(21, 128, 61, 0.3)",
-            muted: "#166534",
-            dim: "#15803d",
+            text: "#0f172a",
+            primary: "#1e40af",
+            secondary: "#0f766e",
+            border: "rgba(30, 64, 175, 0.25)",
+            a: "#b45309",
+            o: {
+              panelFill: "rgba(255, 255, 255, 0.98)",
+              panelMuted: "rgba(240, 245, 251, 0.98)",
+            },
           },
           cyberpunk: {
             bg: "#020617",
@@ -336,8 +349,9 @@
             primary: "#f472b6",
             secondary: "#f9a8d4",
             border: "rgba(244, 114, 182, 0.6)",
-            muted: "#67e8f9",
-            dim: "#38bdf8",
+            a: "#facc15",
+            texture: "cyberpunk.svg",
+            bw: 2,
           },
           cyberpunk_light: {
             bg: "#fdf2f8",
@@ -346,8 +360,9 @@
             primary: "#be185d",
             secondary: "#9d174d",
             border: "rgba(190, 24, 93, 0.35)",
-            muted: "#9d174d",
-            dim: "#be185d",
+            a: "#b45309",
+            texture: "cyberpunk.svg",
+            bw: 2,
           },
           apocalyptic: {
             bg: "#1c1917",
@@ -356,9 +371,8 @@
             primary: "#f97316",
             secondary: "#fdba74",
             border: "rgba(120, 113, 108, 0.5)",
+            a: "#f87171",
             texture: "rust.svg",
-            muted: "#a8a29e",
-            dim: "#78716c",
           },
           apocalyptic_light: {
             bg: "#f0e9d6",
@@ -367,9 +381,8 @@
             primary: "#9a3412",
             secondary: "#7c2d12",
             border: "rgba(154, 52, 18, 0.3)",
+            a: "#991b1b",
             texture: "rust.svg",
-            muted: "#7c2d12",
-            dim: "#9a3412",
           },
           horror: {
             bg: "#050505",
@@ -378,20 +391,40 @@
             primary: "#dc2626",
             secondary: "#f87171",
             border: "rgba(220, 38, 38, 0.3)",
+            a: "#991b1b",
             texture: "blood.svg",
-            muted: "#9ca3af",
-            dim: "#6b7280",
+            r: "0px",
+            bw: 2,
           },
           horror_light: {
-            bg: "#f1eee5",
-            surface: "#fafaf6",
+            bg: "#e4dfd5",
+            surface: "#eee9df",
             text: "#1c1917",
-            primary: "#7f1d1d",
-            secondary: "#450a0a",
-            border: "rgba(127, 29, 29, 0.25)",
-            texture: "blood.svg",
-            muted: "#7f1d1d",
-            dim: "#991b1b",
+            primary: "#801414",
+            secondary: "#4a4543",
+            border: "rgba(128, 20, 20, 0.28)",
+            a: "#801414",
+            texture: "autopsy_smudge.svg",
+            r: "0px",
+            bw: 2,
+            ew: 1.5,
+            o: {
+              titleInk: "#141211",
+              sectionTitle: "#801414",
+              metaText: "#5c5652",
+              iconDefault: "#5c5652",
+              iconActive: "#801414",
+              focus: "#801414",
+              panelFill: "color-mix(in srgb, #eee9df, #e4dfd5 40%)",
+              panelMuted: "color-mix(in srgb, #eee9df, #e4dfd5 70%)",
+              selectedBg: "color-mix(in srgb, #801414, #e4dfd5 90%)",
+              selectedBorder: "color-mix(in srgb, #801414, #e4dfd5 45%)",
+              focusBg: "color-mix(in srgb, #801414, #e4dfd5 80%)",
+              focusBorder: "#801414",
+              actionBg: "#801414",
+              actionHover: "#630f0f",
+              actionText: "#f4f0e8",
+            },
           },
           vampire: {
             bg: "#0b090e",
@@ -400,9 +433,26 @@
             primary: "#fb5570",
             secondary: "#fda4af",
             border: "rgba(251, 85, 112, 0.32)",
+            a: "#f43f5e",
             texture: "blood.svg",
-            muted: "#c4b5c9",
-            dim: "#9d8ca5",
+            bw: 2,
+            ew: 1.5,
+            o: {
+              titleInk: "#f4eff5",
+              sectionTitle: "#fb5570",
+              metaText: "#c4b5c9",
+              link: "#fda4af",
+              iconDefault: "#c4b5c9",
+              iconActive: "#fb5570",
+              focus: "#fda4af",
+              selectedBg: "color-mix(in srgb, #fb5570, #0b090e 86%)",
+              selectedBorder: "#fb5570",
+              focusBg: "color-mix(in srgb, #fda4af, #0b090e 82%)",
+              focusBorder: "#fda4af",
+              actionBg: "#fb5570",
+              actionHover: "#fd7489",
+              actionText: "#0b090e",
+            },
           },
           vampire_light: {
             bg: "#eceaf0",
@@ -411,9 +461,28 @@
             primary: "#881337",
             secondary: "#475569",
             border: "rgba(136, 19, 55, 0.28)",
+            a: "#9f1239",
             texture: "autopsy_smudge.svg",
-            muted: "#4c4654",
-            dim: "#3d3845",
+            bw: 2,
+            ew: 1.5,
+            o: {
+              titleInk: "#18141d",
+              sectionTitle: "#881337",
+              metaText: "#4c4654",
+              link: "#475569",
+              iconDefault: "#4c4654",
+              iconActive: "#881337",
+              focus: "#881337",
+              panelFill: "color-mix(in srgb, #f7f5fa, #eceaf0 40%)",
+              panelMuted: "color-mix(in srgb, #f7f5fa, #eceaf0 70%)",
+              selectedBg: "color-mix(in srgb, #881337, #eceaf0 90%)",
+              selectedBorder: "color-mix(in srgb, #881337, #eceaf0 45%)",
+              focusBg: "color-mix(in srgb, #881337, #eceaf0 80%)",
+              focusBorder: "#881337",
+              actionBg: "#881337",
+              actionHover: "#6b0f2b",
+              actionText: "#faf8fc",
+            },
           },
           fallout: {
             bg: "#0a0a08",
@@ -422,19 +491,23 @@
             primary: "#39ff14",
             secondary: "#86efac",
             border: "rgba(57, 255, 20, 0.4)",
+            a: "#f5c518",
             texture: "crt.svg",
-            muted: "#78c900",
-            dim: "#4ade80",
+            alpha: "60",
           },
           fallout_light: {
             bg: "#f8f3e1",
             surface: "#ffffff",
-            text: "#292524",
+            text: "#334155",
             primary: "#1e40af",
             secondary: "#1e3a8a",
-            border: "rgba(30, 64, 175, 0.3)",
-            muted: "#1e3a8a",
-            dim: "#1e40af",
+            border: "rgba(30, 64, 175, 0.55)",
+            a: "#d97706",
+            texture: "vault_blueprint.svg",
+            o: {
+              panelFill: "rgba(255, 255, 255, 1.0)",
+              panelMuted: "rgba(255, 255, 255, 1.0)",
+            },
           },
           starwars: {
             bg: "#000000",
@@ -443,8 +516,8 @@
             primary: "#FFE81F",
             secondary: "#cbd5e1",
             border: "rgba(74, 144, 226, 0.5)",
-            muted: "#94a3b8",
-            dim: "#64748b",
+            a: "#EF4444",
+            texture: "holocron.svg",
           },
           starwars_light: {
             bg: "#f5f0e3",
@@ -453,8 +526,8 @@
             primary: "#1e3a8a",
             secondary: "#1d4ed8",
             border: "rgba(30, 58, 138, 0.3)",
-            muted: "#3b4c6b",
-            dim: "#475569",
+            a: "#b45309",
+            texture: "holocron.svg",
           },
           startrek: {
             bg: "#000000",
@@ -463,8 +536,8 @@
             primary: "#FF9900",
             secondary: "#fbcfe8",
             border: "rgba(255, 153, 0, 0.4)",
-            muted: "#d1d5db",
-            dim: "#9ca3af",
+            a: "#FF3333",
+            texture: "stellar_map.svg",
           },
           startrek_light: {
             bg: "#f1f4f6",
@@ -473,8 +546,8 @@
             primary: "#c2410c",
             secondary: "#ea580c",
             border: "rgba(194, 65, 12, 0.3)",
-            muted: "#7c3d17",
-            dim: "#c2410c",
+            a: "#6d28d9",
+            texture: "stellar_map.svg",
           },
           western: {
             bg: "#f5ece1",
@@ -483,9 +556,9 @@
             primary: "#8c5a3c",
             secondary: "#5c4033",
             border: "rgba(140, 90, 60, 0.4)",
+            a: "#d48227",
             texture: "parchment.svg",
-            muted: "#8c5a3c",
-            dim: "#5c4033",
+            r: "4px",
           },
           western_dark: {
             bg: "#1a120c",
@@ -494,9 +567,9 @@
             primary: "#d48227",
             secondary: "#a0785a",
             border: "rgba(212, 130, 39, 0.3)",
+            a: "#e6994d",
             texture: "leather.svg",
-            muted: "#a0785a",
-            dim: "#805c43",
+            r: "4px",
           },
           superhero: {
             bg: "#fdfdfb",
@@ -504,9 +577,22 @@
             text: "#182033",
             primary: "#dc2626",
             secondary: "#1d4ed8",
-            border: "rgba(24, 32, 51, 0.18)",
-            muted: "#4b5568",
-            dim: "#6b7280",
+            border: "rgba(24, 32, 51, 0.5)",
+            a: "#b45309",
+            bw: 2,
+            o: {
+              titleInk: "#182033",
+              sectionTitle: "#dc2626",
+              metaText: "#4b5568",
+              link: "#1d4ed8",
+              iconDefault: "#4b5568",
+              iconActive: "#dc2626",
+              selectedBg: "color-mix(in srgb, #dc2626, #fdfdfb 94%)",
+              selectedBorder: "#dc2626",
+              actionBg: "#dc2626",
+              actionHover: "#ef4444",
+              actionText: "#ffffff",
+            },
           },
           superhero_dark: {
             bg: "#090b16",
@@ -515,8 +601,21 @@
             primary: "#f0444b",
             secondary: "#4f8cff",
             border: "rgba(186, 197, 221, 0.16)",
-            muted: "#bac5dd",
-            dim: "#8896b3",
+            a: "#ffd447",
+            bw: 2,
+            o: {
+              titleInk: "#f4f1e8",
+              sectionTitle: "#f0444b",
+              metaText: "#bac5dd",
+              link: "#4f8cff",
+              iconDefault: "#bac5dd",
+              iconActive: "#f0444b",
+              selectedBg: "color-mix(in srgb, #f0444b, #090b16 90%)",
+              selectedBorder: "#f0444b",
+              actionBg: "#f0444b",
+              actionHover: "#ff575e",
+              actionText: "#090b16",
+            },
           },
           pirate: {
             bg: "#f3ead8",
@@ -525,9 +624,29 @@
             primary: "#164e63",
             secondary: "#475569",
             border: "rgba(92, 72, 48, 0.48)",
+            a: "#a9782f",
             texture: "nautical_chart.svg",
-            muted: "#52616b",
-            dim: "#52616b",
+            alpha: "18",
+            r: "4px",
+            bw: 2,
+            ew: 2,
+            o: {
+              titleInk: "#17212b",
+              sectionTitle: "#164e63",
+              metaText: "#52616b",
+              iconDefault: "#52616b",
+              iconActive: "#164e63",
+              focus: "#a9782f",
+              panelFill: "color-mix(in srgb, #e8dcc4, #f3ead8 48%)",
+              panelMuted: "color-mix(in srgb, #e8dcc4, #f3ead8 68%)",
+              selectedBg: "color-mix(in srgb, #a9782f, #f3ead8 86%)",
+              selectedBorder: "color-mix(in srgb, #a9782f, #f3ead8 38%)",
+              focusBg: "color-mix(in srgb, #a9782f, #f3ead8 76%)",
+              focusBorder: "#a9782f",
+              actionBg: "#164e63",
+              actionHover: "#0f3c4c",
+              actionText: "#f8f1e4",
+            },
           },
           pirate_dark: {
             bg: "#101c24",
@@ -536,9 +655,29 @@
             primary: "#67a6b8",
             secondary: "#9aaab0",
             border: "rgba(119, 153, 158, 0.46)",
+            a: "#d0a456",
             texture: "harbour_night.svg",
-            muted: "#b2c0c0",
-            dim: "#b2c0c0",
+            alpha: "24",
+            r: "4px",
+            bw: 2,
+            ew: 2,
+            o: {
+              titleInk: "#f1eee5",
+              sectionTitle: "#9ed0d1",
+              metaText: "#b2c0c0",
+              iconDefault: "#9aaab0",
+              iconActive: "#67a6b8",
+              focus: "#e0b766",
+              panelFill: "#21343c",
+              panelMuted: "#17272f",
+              selectedBg: "color-mix(in srgb, #67a6b8, #101c24 78%)",
+              selectedBorder: "#67a6b8",
+              focusBg: "color-mix(in srgb, #d0a456, #101c24 78%)",
+              focusBorder: "#d0a456",
+              actionBg: "#2d7183",
+              actionHover: "#3c8b9b",
+              actionText: "#f5f3e9",
+            },
           },
           cosmic_horror: {
             bg: "#07131a",
@@ -547,9 +686,10 @@
             primary: "#5eead4",
             secondary: "#99f6e4",
             border: "rgba(94, 234, 212, 0.32)",
+            a: "#a78bfa",
             texture: "eldritch_cartography.svg",
-            muted: "#99f6e4",
-            dim: "#5eead4",
+            alpha: "86",
+            bw: 2,
           },
           cosmic_horror_light: {
             bg: "#edf4f0",
@@ -558,9 +698,9 @@
             primary: "#0f766e",
             secondary: "#115e59",
             border: "rgba(15, 118, 110, 0.3)",
+            a: "#6d28d9",
             texture: "eldritch_cartography.svg",
-            muted: "#115e59",
-            dim: "#0f766e",
+            bw: 2,
           },
           lancer: {
             bg: "#0b0f17",
@@ -569,9 +709,8 @@
             primary: "#22d3ee",
             secondary: "#67b8cc",
             border: "rgba(34, 211, 238, 0.22)",
+            a: "#f97316",
             texture: "tactical_hud.svg",
-            muted: "#67b8cc",
-            dim: "#22d3ee",
           },
           lancer_light: {
             bg: "#f1f4f7",
@@ -580,9 +719,8 @@
             primary: "#1d4ed8",
             secondary: "#2563eb",
             border: "rgba(29, 78, 216, 0.25)",
+            a: "#ea580c",
             texture: "tactical_hud.svg",
-            muted: "#2563eb",
-            dim: "#1d4ed8",
           },
           steampunk: {
             bg: "#0d0b08",
@@ -591,9 +729,9 @@
             primary: "#c9921a",
             secondary: "#d4a852",
             border: "rgba(201, 146, 26, 0.35)",
+            a: "#b34b1a",
             texture: "rust.svg",
-            muted: "#d4a852",
-            dim: "#c9921a",
+            bw: 2,
           },
           steampunk_dark: {
             bg: "#070503",
@@ -602,9 +740,9 @@
             primary: "#d4a852",
             secondary: "#c9921a",
             border: "rgba(212, 168, 82, 0.3)",
+            a: "#c05e1a",
             texture: "rust.svg",
-            muted: "#c9921a",
-            dim: "#d4a852",
+            bw: 2,
           },
           "space-opera-resistance": {
             bg: "#020617",
@@ -613,9 +751,8 @@
             primary: "#eab308",
             secondary: "#fef08a",
             border: "rgba(234, 179, 8, 0.4)",
+            a: "#ef4444",
             texture: "resistance_console.svg",
-            muted: "#cbd5e1",
-            dim: "#94a3b8",
           },
           "space-opera-resistance_dark": {
             bg: "#000000",
@@ -624,9 +761,9 @@
             primary: "#ef4444",
             secondary: "#b91c1c",
             border: "rgba(239, 68, 68, 0.3)",
+            a: "#eab308",
             texture: "resistance_console.svg",
-            muted: "#94a3b8",
-            dim: "#64748b",
+            r: "0px",
           },
           "space-western": {
             bg: "#0f1117",
@@ -635,9 +772,9 @@
             primary: "#d97706",
             secondary: "#b45309",
             border: "rgba(217, 119, 6, 0.35)",
+            a: "#f59e0b",
             texture: "rust.svg",
-            muted: "#d1d5db",
-            dim: "#9ca3af",
+            r: "4px",
           },
           "space-western_light": {
             bg: "#f7f1e7",
@@ -646,11 +783,112 @@
             primary: "#b45309",
             secondary: "#78350f",
             border: "rgba(180, 83, 9, 0.4)",
+            a: "#d97706",
             texture: "rust.svg",
-            muted: "#78350f",
-            dim: "#92400e",
+            r: "4px",
           },
         };
+
+        function hexToRgb(hex) {
+          let r = 0,
+            g = 0,
+            b = 0;
+          if (hex.length === 4) {
+            r = parseInt(hex[1] + hex[1], 16);
+            g = parseInt(hex[2] + hex[2], 16);
+            b = parseInt(hex[3] + hex[3], 16);
+          } else if (hex.length === 7) {
+            r = parseInt(hex.substring(1, 3), 16);
+            g = parseInt(hex.substring(3, 5), 16);
+            b = parseInt(hex.substring(5, 7), 16);
+          }
+          return r + ", " + g + ", " + b;
+        }
+
+        const semanticMap = [
+          ["--text-primary", "text", "text"],
+          ["--text-secondary", "sectionTitle", "secondary"],
+          ["--text-muted", "metaText", "secondary"],
+          ["--link", "link", "primary"],
+          ["--icon-interactive", "iconActive", "primary"],
+          ["--border-interactive", "selectedBorder", "primary"],
+          ["--color-theme-accent", "primary", "primary"],
+          ["--theme-title-ink", "titleInk", "text"],
+          ["--theme-section-title", "sectionTitle", "secondary"],
+          ["--theme-meta-text", "metaText", "secondary"],
+          ["--theme-icon-default", "iconDefault", "secondary"],
+          ["--theme-icon-active", "iconActive", "primary"],
+          ["--theme-focus", "focus", "a"],
+          ["--theme-panel-fill", "panelFill", "surface"],
+          ["--theme-action-bg", "actionBg", "primary"],
+          ["--theme-action-hover", "actionHover", "secondary"],
+          ["--theme-action-text", "actionText", "bg"],
+          ["--color-oracle-primary", "primary", "primary"],
+        ];
+        const mixedMap = [
+          ["--theme-panel-muted", "panelMuted", "surface", 28],
+          ["--theme-selected-bg", "selectedBg", "primary", 86],
+          ["--theme-selected-border", "selectedBorder", "primary", 42],
+          ["--theme-focus-bg", "focusBg", "a", 84],
+          ["--theme-focus-border", "focusBorder", "a", 42],
+        ];
+        const themeFontQueries = {
+          fantasy: "Alegreya:ital,wght@0,400;0,700;1,400;1,700",
+          western: "Alegreya:ital,wght@0,400;0,700;1,400;1,700",
+          pirate: "Alegreya:ital,wght@0,400;0,700;1,400;1,700",
+          "space-western": "Alegreya:ital,wght@0,400;0,700;1,400;1,700",
+          scifi: "Orbitron:wght@400;700",
+          starwars: "Orbitron:wght@400;700",
+          startrek: "Orbitron:wght@400;700",
+          "space-opera-resistance": "Orbitron:wght@400;700",
+          cyberpunk: "Fira+Code:wght@300;500;700",
+          apocalyptic: "Courier+Prime:ital,wght@0,400;0,700;1,400",
+          horror: "Spectral:ital,wght@0,400;0,700;1,400",
+          vampire: "Spectral:ital,wght@0,400;0,700;1,400",
+          cosmic_horror: "Spectral:ital,wght@0,400;0,700;1,400",
+          steampunk: "Spectral:ital,wght@0,400;0,700;1,400",
+          fallout: "Share+Tech+Mono",
+          lancer: "Share+Tech+Mono",
+          superhero:
+            "Oswald:wght@400;500;600;700&family=Comic+Neue:ital,wght@0,300;0,400;0,700;1,400&family=Bangers",
+        };
+        let pendingFontTheme = null;
+        const loadedFontQueries = {};
+        let fontObserver = null;
+
+        function injectThemeFont(baseTheme, displayMode) {
+          if (!baseTheme || !hasOwn(themeFontQueries, baseTheme)) return;
+          const query = themeFontQueries[baseTheme];
+          if (hasOwn(loadedFontQueries, query)) return;
+          loadedFontQueries[query] = 1;
+          const l = document.createElement("link");
+          const href =
+            "https://fonts.googleapis.com/css2?family=" +
+            query +
+            "&display=" +
+            displayMode;
+          if (displayMode === "optional") {
+            l.rel = "preload";
+            l.as = "style";
+            l.onload = function () {
+              this.onload = null;
+              this.rel = "stylesheet";
+            };
+          } else {
+            l.rel = "stylesheet";
+          }
+          l.href = href;
+          document.head.appendChild(l);
+        }
+
+        function extractWorldTheme(node) {
+          if (!node || node.nodeType !== 1) return null;
+          const own = node.getAttribute && node.getAttribute("data-world-theme");
+          if (own) return own;
+          const nested =
+            node.querySelector && node.querySelector("[data-world-theme]");
+          return nested ? nested.getAttribute("data-world-theme") : null;
+        }
 
         function applyTheme(baseTheme) {
           const isDark = resolvedAppearance === "neutral-dark";
@@ -682,7 +920,7 @@
               theme = "space-western_light";
           }
 
-          if (!themes[theme]) return;
+          if (!hasOwn(themes, theme)) return;
           const t = themes[theme];
           const root = document.documentElement;
           // First-paint font stacks (#3145): mirror the theme store so
@@ -843,44 +1081,192 @@
             },
           };
           const f = fonts[theme] || fonts.workspace;
-          root.style.setProperty("--font-header-val", f.header);
-          root.style.setProperty("--font-body-val", f.body);
-          root.style.setProperty("--font-display-val", f.display || f.header);
+          const o = t.o || {};
+          const primaryRgb = hexToRgb(t.primary);
+          const metaText = hasOwn(o, "metaText") ? o.metaText : t.secondary;
           root.dataset.theme = theme;
           root.dataset.worldTheme = baseTheme;
           root.style.setProperty("--color-bg-primary", t.bg);
           root.style.setProperty("--color-bg-surface", t.surface);
-          root.style.setProperty("--color-text-primary", t.text);
           root.style.setProperty("--color-accent-primary", t.primary);
           root.style.setProperty("--color-accent-dim", t.secondary);
           root.style.setProperty("--color-accent-dark", t.secondary);
+          root.style.setProperty("--color-accent-deep", t.bg);
           root.style.setProperty("--color-border-primary", t.border);
-          if (t.muted) root.style.setProperty("--color-text-muted", t.muted);
-          if (t.dim) root.style.setProperty("--color-text-dim", t.dim);
+          root.style.setProperty("--color-accent", t.a);
+          root.style.setProperty("--color-accent-primary-rgb", primaryRgb);
+          root.style.setProperty("--color-theme-accent-rgb", primaryRgb);
+          root.style.setProperty("--theme-primary-rgb", primaryRgb);
+          root.style.setProperty("--theme-accent-rgb", primaryRgb);
+          root.style.setProperty("--color-text-primary", t.text);
+          root.style.setProperty("--color-text-muted", metaText);
+          root.style.setProperty("--color-text-dim", metaText);
+          for (let i = 0; i < semanticMap.length; i++) {
+            const entry = semanticMap[i];
+            root.style.setProperty(
+              entry[0],
+              hasOwn(o, entry[1]) ? o[entry[1]] : t[entry[2]],
+            );
+          }
+          for (let i = 0; i < mixedMap.length; i++) {
+            const entry = mixedMap[i];
+            root.style.setProperty(
+              entry[0],
+              hasOwn(o, entry[1])
+                ? o[entry[1]]
+                : "color-mix(in srgb, " +
+                    t[entry[2]] +
+                    ", " +
+                    t.bg +
+                    " " +
+                    entry[3] +
+                    "%)",
+            );
+          }
+          root.style.setProperty(
+            "--color-oracle-dim",
+            "color-mix(in srgb, " + t.a + ", " + t.bg + " 30%)",
+          );
+          root.style.setProperty(
+            "--color-oracle-dark",
+            "color-mix(in srgb, " + t.a + ", " + t.bg + " 60%)",
+          );
+          root.style.setProperty("--font-header-val", f.header);
+          root.style.setProperty("--font-body-val", f.body);
+          root.style.setProperty("--font-display-val", f.display || f.header);
+          root.style.setProperty("--theme-border-width", (t.bw || 1) + "px");
+          root.style.setProperty(
+            "--theme-edge-stroke-width",
+            (t.ew || 1) + "px",
+          );
+          const glow =
+            theme === "cyberpunk"
+              ? "0 0 15px " + t.primary + "44"
+              : theme === "horror"
+                ? "0 0 20px " + t.primary + "33"
+                : theme === "fantasy"
+                  ? "0 0 14px " + t.a + "44"
+                  : theme === "fallout"
+                    ? "0 0 18px " +
+                      t.primary +
+                      "55, 0 0 6px " +
+                      t.primary +
+                      "33"
+                    : "none";
+          root.style.setProperty("--theme-glow", glow);
+          root.style.setProperty(
+            "--theme-text-glow",
+            theme === "fallout"
+              ? "0 0 4px " + t.primary + "80, 0 0 1px " + t.primary
+              : "none",
+          );
+          root.style.setProperty("--theme-border-radius", t.r || "2px");
           root.style.backgroundColor = t.bg;
           root.style.color = t.text;
-          if (t.texture) {
-            root.style.setProperty(
-              "--bg-texture",
-              `url('/themes/${t.texture}')`,
-            );
+          const backdrop = t.blur ? "blur(" + t.blur + ")" : "none";
+          if (t.texture === "workspace_grain.svg") {
+            root.style.setProperty("--bg-texture", "none");
             root.style.setProperty(
               "--bg-texture-overlay",
-              `linear-gradient(${t.bg}80, ${t.bg}80), url('/themes/${t.texture}')`,
+              "radial-gradient(ellipse 80% 50% at 50% 0%, color-mix(in srgb, " +
+                t.a +
+                " 5%, transparent), transparent 70%)",
             );
+            root.style.setProperty("--theme-card-backdrop", backdrop);
+          } else if (t.texture) {
+            const alpha = t.alpha || "80";
+            root.style.setProperty(
+              "--bg-texture",
+              "url('/themes/" + t.texture + "')",
+            );
+            const vignette =
+              theme === "fallout"
+                ? "radial-gradient(ellipse at center, transparent 55%, " +
+                  t.bg +
+                  "CC 100%), "
+                : "";
+            root.style.setProperty(
+              "--bg-texture-overlay",
+              vignette +
+                "linear-gradient(" +
+                t.bg +
+                alpha +
+                ", " +
+                t.bg +
+                alpha +
+                "), url('/themes/" +
+                t.texture +
+                "')",
+            );
+            root.style.setProperty("--theme-card-backdrop", backdrop);
           } else {
-            root.style.removeProperty("--bg-texture");
-            root.style.removeProperty("--bg-texture-overlay");
+            root.style.setProperty("--bg-texture", "none");
+            root.style.setProperty("--bg-texture-overlay", "none");
+            root.style.setProperty("--theme-card-backdrop", "none");
           }
+          pendingFontTheme = baseTheme;
         }
 
-        window.__codexApplyTheme = applyTheme;
+        window.__codexApplyTheme = function (themeId, opts) {
+          if (opts && opts.fallback) {
+            const pub = readPublicGenre();
+            let resolved = null;
+            if (pub) {
+              if (opts.publicMap) {
+                if (hasOwn(opts.publicMap, pub)) {
+                  resolved = opts.publicMap[pub];
+                } else if (opts.stored === false || pub !== "workspace") {
+                  resolved = themeId;
+                }
+              } else if (pub !== "workspace") {
+                resolved = normalizeAlias(pub);
+              }
+            }
+            if (!resolved && opts.stored !== false) {
+              const stored = readStoredTheme();
+              if (stored && stored !== "workspace") {
+                resolved = normalizeAlias(stored);
+              }
+            }
+            applyTheme(resolved || themeId);
+            return;
+          }
+          applyTheme(themeId);
+        };
+        window.__codexFlushThemeFonts = function () {
+          injectThemeFont(pendingFontTheme, "optional");
+          if (!fontObserver && "MutationObserver" in window) {
+            fontObserver = new MutationObserver(function (records) {
+              for (let i = 0; i < records.length; i++) {
+                const record = records[i];
+                if (record.type === "attributes") {
+                  const t = extractWorldTheme(record.target);
+                  if (t) injectThemeFont(t, "swap");
+                } else if (record.addedNodes) {
+                  for (let j = 0; j < record.addedNodes.length; j++) {
+                    const t = extractWorldTheme(record.addedNodes[j]);
+                    if (t) injectThemeFont(t, "swap");
+                  }
+                }
+              }
+            });
+            fontObserver.observe(document.documentElement, {
+              attributes: true,
+              attributeFilter: ["data-world-theme"],
+              childList: true,
+              subtree: true,
+            });
+          }
+        };
         applyTheme(storedTheme);
         // The themed /for/[slug] page emits a head script that calls this same
         // function before its body is parsed, preventing a workspace-theme flash.
       } catch (e) {}
     </script>
     %sveltekit.head%
+    <script>
+      window.__codexFlushThemeFonts && window.__codexFlushThemeFonts();
+    </script>
   </head>
 
   <body data-sveltekit-preload-data="tap">

@@ -144,6 +144,29 @@ describe("SEOGeneratorLayout Theming Sync", () => {
     expect(document.head.innerHTML).not.toContain("window.__codexApplyTheme");
   });
 
+  it("emits fallback themeBootstrapConfig when provided", () => {
+    const mockGenerate = vi.fn().mockResolvedValue({});
+    render(SEOGeneratorLayout, {
+      props: {
+        theme: "Sci-Fi / Space Opera",
+        isThemeCustomizable: true,
+        themeBootstrapConfig: {
+          mode: "fallback",
+          themeId: "scifi",
+          allowStored: false,
+          publicMap: { cyberpunk: "cyberpunk" },
+        },
+        generate: mockGenerate,
+        formFields: noopSnippet,
+      },
+    });
+
+    expect(document.head.innerHTML).toContain("window.__codexApplyTheme");
+    expect(document.head.innerHTML).toContain('"fallback":true');
+    expect(document.head.innerHTML).toContain('"stored":false');
+    expect(document.head.innerHTML).toContain('"cyberpunk":"cyberpunk"');
+  });
+
   it("does not overwrite the next public page's explicit theme on navigation", async () => {
     render(SEOGeneratorLayout, {
       props: {

@@ -29,6 +29,7 @@
   } from "#lib/services/ClipboardService.js";
   import { when } from "#lib/utils/when.js";
   import { themeBootstrapScript } from "#lib/theme/theme-bootstrap.js";
+  import type { GeneratorBootstrapConfig } from "./generator-page-hub-state";
   import { preloadTurnstile } from "#lib/services/publishing/turnstile.js";
   import { registerShellCtaHandler } from "./marketing-shell";
 
@@ -89,6 +90,7 @@
     guide = undefined,
     theme = $bindable("Classic Fantasy"),
     isThemeCustomizable = false,
+    themeBootstrapConfig = undefined,
     supportsStreaming = false,
     beginDemand,
     onDemandSkip = undefined,
@@ -163,6 +165,7 @@
     guide?: GeneratorGuide;
     theme?: string;
     isThemeCustomizable?: boolean;
+    themeBootstrapConfig?: GeneratorBootstrapConfig;
     supportsStreaming?: boolean;
     beginDemand?: import("./layout/use-generator-session.svelte").BeginDemand;
     onDemandSkip?: (reason: DemandSkipReason) => void;
@@ -293,9 +296,20 @@
   // Pre-paint genre bootstrap (#5149): the prerendered head applies the
   // initial genre before the body parses, so the page does not flash the
   // workspace theme until the effect below runs on hydration.
-  const themeBootstrap = themeBootstrapScript(
-    untrack(() => (isThemeCustomizable ? activeThemeId : null)),
-  );
+  const themeBootstrap = untrack(() => {
+    const config =
+      themeBootstrapConfig ??
+      (isThemeCustomizable
+        ? ({ mode: "force", themeId: activeThemeId } as const)
+        : ({ mode: "none" } as const));
+    if (config.mode === "none") return "";
+    if (config.mode === "force") return themeBootstrapScript(config.themeId);
+    return themeBootstrapScript(config.themeId, {
+      fallback: true,
+      allowStored: config.allowStored,
+      publicMap: config.publicMap,
+    });
+  });
   // Stable per-page generator identifier for analytics (#1796) — derived from
   // the page's own canonical path (or the eyebrow label as a fallback) so
   // it's available immediately, before any generation happens, unlike

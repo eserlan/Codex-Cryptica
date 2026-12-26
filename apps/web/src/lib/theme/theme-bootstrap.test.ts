@@ -31,4 +31,22 @@ describe("themeBootstrapScript", () => {
     expect(script).not.toContain("</script><script>");
     expect(script).toContain("\\u003C/script>");
   });
+
+  it("emits fallback mode options and escapes < across the entire payload", () => {
+    const script = themeBootstrapScript("scifi", {
+      fallback: true,
+      allowStored: false,
+      publicMap: {
+        cyberpunk: "cyberpunk",
+        "x</script>": "fantasy</script>",
+      },
+    });
+    expect(script).toContain("window.__codexApplyTheme");
+    expect(script).toContain('"scifi"');
+    expect(script).toContain('"fallback":true');
+    expect(script).toContain('"stored":false');
+    expect(script).toContain('"publicMap"');
+    expect(script).not.toContain('</script>"');
+    expect(script).toContain("\\u003C/script>");
+  });
 });
