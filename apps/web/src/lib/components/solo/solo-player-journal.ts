@@ -140,6 +140,9 @@ function buildSanitizedCustodySession(
       visiblePeopleIds.has(person.id),
     ),
     causalCommitments: [],
+    itemCustody: (session.itemCustody ?? []).filter(
+      (entry) => entry.visibility === "player-visible",
+    ),
   };
 }
 
@@ -180,7 +183,9 @@ function extractPlayInventory(
 ): SoloCharacterInventoryItem[] {
   const items: SoloCharacterInventoryItem[] = [];
   const sanitized = buildSanitizedCustodySession(session, view, visibleFactIds);
-  for (const entry of extractEstablishedItemCustody(sanitized)) {
+  for (const entry of extractEstablishedItemCustody(sanitized, {
+    visibility: "player-visible",
+  })) {
     if (!entry.custodianKey.startsWith("hero:")) continue;
     const name = safeJournalText(isHiddenText, entry.item);
     if (!name) continue;

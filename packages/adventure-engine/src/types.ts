@@ -242,6 +242,26 @@ export type NewCausalCommitment = Omit<
   "id" | "status" | "sourceTurnId" | "sourceRevision"
 > & { contested?: boolean };
 
+export type ItemCustodyAction = "set" | "clear";
+export type ItemCustodyVisibility = "player-visible" | "gm-only";
+
+export interface ItemCustodyUpdateProposal {
+  item: string;
+  action: ItemCustodyAction;
+  custodian?: string;
+  visibility: ItemCustodyVisibility;
+}
+
+export interface ItemCustodyRecord {
+  item: string;
+  itemKey: string;
+  status: "held" | "cleared";
+  custodian?: string;
+  custodianKey?: string;
+  visibility: ItemCustodyVisibility;
+  updatedOnTurnId?: string;
+}
+
 /**
  * One dice group or modifier from a resolved roll's trace. Structurally the
  * same shape as `dice-engine`'s `PartResult` (#3443), but declared locally
@@ -824,6 +844,8 @@ export interface AdventureSession {
   provisionalFacts: ProvisionalFact[];
   /** GM-only emergent causal commitments (#5111); absent on older sessions. */
   causalCommitments?: CausalCommitment[];
+  /** Durable structured item custody state (#6449); absent on legacy sessions. */
+  itemCustody?: ItemCustodyRecord[];
   /** Durable player-led emergent investigation threads (#5177); separate from scenarioCollection. */
   emergentThreads?: EmergentThread[];
   /** Optional player-focused emergent thread ID; never fabricates a scenarioId. */
@@ -889,6 +911,8 @@ export interface CompletedTurnProposal {
   provisionalFacts: NewProvisionalFact[];
   /** Meaningful emergent causal commitments only; never fleeting detail. */
   causalCommitments?: NewCausalCommitment[];
+  /** Structured item custody deltas for acquisition, transfer, drop, loss, or consumption. */
+  custodyUpdates?: ItemCustodyUpdateProposal[];
   sourceRecordIds: string[];
   suggestedActions?: string[];
   /** GM-only package progress; checked by the ledger reducer. */

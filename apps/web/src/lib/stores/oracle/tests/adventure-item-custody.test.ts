@@ -1,41 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   applyCompletedTurn,
+  buildAdventureOocPrompt,
+  buildAdventurePrompt,
   extractEstablishedItemCustody,
   parseAdventureSession,
-  type AdventureTurnProposal,
 } from "@codex/adventure-engine";
-import { generateAcceptedTurn } from "../adventure-turn-retry";
-import { acceptedSession } from "../adventure-session";
+import { parseAdventureResponse } from "../../../../../../../packages/ai-engine/src/adventure-response-schema";
+import { deriveSoloPlayerView } from "#lib/components/solo/solo-player-view.js";
+import { deriveSoloPlayerJournal } from "#lib/components/solo/solo-player-journal.js";
+import {
+  AdventureTurnRejectedError,
+  TURN_REJECTED_COPY,
+  turnErrorCopy,
+} from "../adventure-turn-retry";
 
 const now = "2026-12-03T09:00:00.000Z";
 
-function makeTurn(
-  narration: string,
-): Extract<AdventureTurnProposal, { kind: "complete" }> {
-  return {
-    kind: "complete",
-    narration,
-    visiblePatch: {
-      knownFacts: { add: [], update: [], removeIds: [] },
-      activeCharacters: { add: [], update: [], removeIds: [] },
-      objectives: { add: [], update: [], removeIds: [] },
-      relationships: { add: [], update: [], removeIds: [] },
-    },
-    hiddenPatch: {
-      secrets: { add: [], update: [], removeIds: [] },
-      gmThreads: { add: [], update: [], removeIds: [] },
-    },
-    provisionalFacts: [],
-    revealSecretIds: [],
-    sourceRecordIds: [],
-    suggestedActions: ["Continue", "Inspect", "Ask"],
-  };
-}
-
-describe("adventure item custody replay (#5438)", () => {
-  it("retries with correction when model narration contradicts established item custody", async () => {
-    const session = parseAdventureSession({
+describe("structured item custody cross-layer contract (#6449)", () => {
+  it("flows custodyUpdates from parseAdventureResponse through prompts, Solo View/Journal, and keeps gm-only custody private", () => {
+    let session = parseAdventureSession({
       schemaVersion: 3,
       id: "adv-custody-1",
       vaultId: "vault-1",
@@ -63,18 +47,7 @@ describe("adventure item custody replay (#5438)", () => {
       visibleState: {
         objectives: [],
         activeCharacters: [],
-        knownFacts: [
-          {
-            id: "fact-compact",
-            text: "Envoy Mara holds the original signed compact.",
-            source: "provisional",
-          },
-          {
-            id: "fact-seal",
-            text: "Kael holds the brass testimony seal.",
-            source: "provisional",
-          },
-        ],
+        knownFacts: [],
         relationships: [],
       },
       hiddenState: { secrets: [], gmThreads: [] },
@@ -85,48 +58,178 @@ describe("adventure item custody replay (#5438)", () => {
       resourceCounters: [],
     });
 
-    const corrections: Array<string | undefined> = [];
-    let resetCount = 0;
+    const emptyPatch = { add: [], update: [], removeIds: [] };
+    const turn1Proposal = parseAdventureResponse(
+      JSON.stringify({
+        kind: "complete",
+        narration:
+          "You pocket the brass testimony seal while Envoy Mara tucks the original signed compact into her satchel.",
+        visiblePatch: {
+          objectives: emptyPatch,
+          activeCharacters: emptyPatch,
+          knownFacts: emptyPatch,
+          relationships: emptyPatch,
+        },
+        hiddenPatch: {
+          secrets: emptyPatch,
+          gmThreads: emptyPatch,
+        },
+        revealSecretIds: [],
+        provisionalFacts: [],
+        custodyUpdates: [
+          {
+            item: "brass testimony seal",
+            action: "set",
+            custodian: "Kael",
+            visibility: "player-visible",
+          },
+          {
+            item: "original signed compact",
+            action: "set",
+            custodian: "Envoy Mara",
+            visibility: "player-visible",
+          },
+          {
+            item: "obsidian crown",
+            action: "set",
+            custodian: "Duke Vane",
+            visibility: "gm-only",
+          },
+        ],
+        sourceRecordIds: [],
+        suggestedActions: ["Continue", "Inspect", "Ask"],
+      }),
+    );
 
-    const committed = await generateAcceptedTurn({
-      signal: new AbortController().signal,
-      resetProviderContext: () => {
-        resetCount += 1;
-      },
-      generate: async (correction) => {
-        corrections.push(correction);
-        if (!correction) {
-          return makeTurn(
-            "Envoy Mara spreads the map. Both the original signed compact and the brass testimony seal remain with her for safekeeping.",
-          );
-        }
-        return makeTurn(
-          "Envoy Mara checks that the original signed compact is secure in her satchel while you confirm the brass testimony seal is in your pocket.",
-        );
-      },
-      apply: (proposal) =>
-        acceptedSession(
-          applyCompletedTurn(session, proposal, {
-            turnId: "turn-1",
-            inputId: "input-1",
-            now,
-            playerAction: "Let's plan our route north.",
-          }),
-          "turn-rejected",
-        ),
+    const committed1 = applyCompletedTurn(session, turn1Proposal, {
+      turnId: "turn-1",
+      inputId: "input-1",
+      now,
+      playerAction: "Take the seal and prepare to depart.",
     });
+    expect(committed1.ok).toBe(true);
+    if (!committed1.ok) return;
+    session = committed1.value;
 
-    expect(resetCount).toBe(1);
-    expect(corrections[0]).toBeUndefined();
-    expect(corrections[1]).toContain("brass testimony seal");
-    expect(committed.turns).toHaveLength(1);
-    expect(committed.turns[0]?.narration).toContain("in your pocket");
-    const custody = extractEstablishedItemCustody(committed);
+    const prompt1 = buildAdventurePrompt({
+      session,
+      phase: "action",
+      playerAction: "Check our gear.",
+      anchors: [],
+      relevant: [],
+    });
+    const prompt1State = JSON.parse(prompt1.state) as Record<string, unknown>;
+    const playerState1 = prompt1State.playerVisibleState as {
+      establishedCustody?: Array<{ item: string; custodian: string }>;
+    };
+    expect(playerState1.establishedCustody).toEqual([
+      { item: "brass testimony seal", custodian: "Kael" },
+      { item: "original signed compact", custodian: "Envoy Mara" },
+    ]);
+    expect(prompt1State["GM-ONLY custody continuity"]).toEqual([
+      { item: "obsidian crown", custodian: "Duke Vane" },
+    ]);
+
+    const ooc1 = JSON.stringify(
+      buildAdventureOocPrompt({
+        session,
+        question: "Who holds what?",
+        anchors: [],
+        relevant: [],
+      }),
+    );
+    expect(ooc1).toContain("brass testimony seal");
+    expect(ooc1).toContain("Kael");
+    expect(ooc1).not.toContain("obsidian crown");
+    expect(ooc1).not.toContain("Duke Vane");
+
+    const view1 = deriveSoloPlayerView({ session });
+    const journal1 = deriveSoloPlayerJournal({ session, view: view1 });
+    expect(journal1.character.inventory).toEqual([
+      {
+        id: "play-item:brass testimony seal",
+        name: "brass testimony seal",
+        source: "play",
+      },
+    ]);
+    expect(JSON.stringify(view1)).not.toContain("obsidian crown");
+    expect(JSON.stringify(journal1)).not.toContain("obsidian crown");
+    expect(JSON.stringify(journal1)).not.toContain("Duke Vane");
+
+    // Turn 2: transfer brass testimony seal to Mara and clear original signed compact.
+    const turn2Proposal = parseAdventureResponse(
+      JSON.stringify({
+        kind: "complete",
+        narration:
+          "You hand the brass testimony seal to Mara as the original signed compact burns to ash in the brazier.",
+        visiblePatch: {
+          objectives: emptyPatch,
+          activeCharacters: emptyPatch,
+          knownFacts: emptyPatch,
+          relationships: emptyPatch,
+        },
+        custodyUpdates: [
+          {
+            item: "brass testimony seal",
+            action: "set",
+            custodian: "Mara",
+            visibility: "player-visible",
+          },
+          {
+            item: "original signed compact",
+            action: "clear",
+            visibility: "player-visible",
+          },
+        ],
+        sourceRecordIds: [],
+      }),
+    );
+    const committed2 = applyCompletedTurn(session, turn2Proposal, {
+      turnId: "turn-2",
+      inputId: "input-2",
+      now,
+      playerAction: "Give Mara the seal and burn the compact.",
+    });
+    expect(committed2.ok).toBe(true);
+    if (!committed2.ok) return;
+    session = committed2.value;
+
     expect(
-      custody.find((c) => c.itemKey === "brass testimony seal")?.custodian,
-    ).toBe("Kael");
+      extractEstablishedItemCustody(session, { visibility: "player-visible" }),
+    ).toEqual([
+      expect.objectContaining({
+        item: "brass testimony seal",
+        custodian: "Envoy Mara",
+        custodianKey: "person:person-mara",
+      }),
+    ]);
     expect(
-      custody.find((c) => c.itemKey === "original signed compact")?.custodian,
-    ).toBe("Envoy Mara");
+      extractEstablishedItemCustody(session, { visibility: "gm-only" }),
+    ).toEqual([
+      expect.objectContaining({
+        item: "obsidian crown",
+        custodian: "Duke Vane",
+      }),
+    ]);
+
+    const view2 = deriveSoloPlayerView({ session });
+    const journal2 = deriveSoloPlayerJournal({ session, view: view2 });
+    expect(journal2.character.inventory).toEqual([]);
+
+    // Refusal logging never leaks raw cause.reason.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const copy = turnErrorCopy(
+      new AdventureTurnRejectedError("obsidian crown held by Duke Vane", {
+        guard: "scenario-secret",
+        field: "root.narration",
+        sourceRef: "session-secret",
+      }),
+      "fallback",
+    );
+    expect(copy).toBe(TURN_REJECTED_COPY);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls[0])).not.toContain("obsidian crown");
+    expect(JSON.stringify(warn.mock.calls[0])).not.toContain("Duke Vane");
+    warn.mockRestore();
   });
 });

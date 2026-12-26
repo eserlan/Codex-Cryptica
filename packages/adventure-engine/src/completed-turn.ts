@@ -1,6 +1,6 @@
 import { mergeProvisionalFacts } from "./provisional-facts";
 import { mergeCausalCommitments } from "./causal-commitments";
-import { detectItemCustodyContradiction } from "./item-custody";
+import { applyCustodyUpdates } from "./item-custody";
 import { reconcileSessionScenarioPressures } from "./scenario-pressure";
 import { systemIdGenerator } from "@codex/runtime";
 import {
@@ -90,17 +90,6 @@ function completedTurnProposalError(
 ): ReturnType<typeof error> | null {
   if (hasImmutableScenarioRewrite(session, proposal)) {
     return error("conflicting-patch", "Scenario baseline truth is immutable.");
-  }
-  const custodyContradiction = detectItemCustodyContradiction(
-    session,
-    proposal,
-    meta.playerAction ?? "",
-  );
-  if (custodyContradiction) {
-    return error(
-      "conflicting-patch",
-      `Item custody contradiction: "${custodyContradiction.item}" is held by ${custodyContradiction.expectedCustodian}, not ${custodyContradiction.claimedCustodian}.`,
-    );
   }
   const leakage =
     detectPackageLeakage(proposal, meta, session)[0] ??
@@ -368,6 +357,12 @@ export function applyCompletedTurn(
   );
   if (!placeStep.ok) return error("conflicting-patch", placeStep.message);
   applyCausalCommitments(candidate, materialized);
+  applyTurnCustodyUpdates(
+    candidate,
+    proposal.custodyUpdates,
+    meta.turnId,
+    dropped,
+  );
   const turn = createCommittedTurn(
     session,
     proposal,
@@ -556,6 +551,27 @@ function applyClockAndPressures(
     "state-budget-exceeded",
     "A scenario event history has reached its limit.",
   );
+}
+
+function applyTurnCustodyUpdates(
+  candidate: AdventureSession,
+  custodyUpdates: Extract<
+    AdventureTurnProposal,
+    { kind: "complete" }
+  >["custodyUpdates"],
+  turnId: string,
+  dropped: string[],
+): void {
+  if (!custodyUpdates?.length) return;
+  const nextCustody = applyCustodyUpdates(
+    candidate,
+    custodyUpdates,
+    turnId,
+    dropped,
+  );
+  if (nextCustody.length > 0) {
+    candidate.itemCustody = nextCustody;
+  }
 }
 
 function applyCausalCommitments(

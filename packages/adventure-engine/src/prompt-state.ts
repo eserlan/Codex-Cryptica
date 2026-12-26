@@ -57,16 +57,22 @@ export function projectVisibleState(
         })),
       }
     : {};
-  // Causal commitments are GM-only. Only facts already in player-visible
-  // state may appear under playerVisibleState.establishedCustody.
+  // Causal commitments and gm-only custody records are GM-only. Only facts
+  // already in player-visible state may appear under playerVisibleState.establishedCustody.
   const custodyEntries = prioritizeCustodyEntries(
-    extractEstablishedItemCustody({
-      ...session,
-      provisionalFacts: session.provisionalFacts.filter(
-        (fact) => fact.visibility === "player-visible",
-      ),
-      causalCommitments: [],
-    }),
+    extractEstablishedItemCustody(
+      {
+        ...session,
+        provisionalFacts: session.provisionalFacts.filter(
+          (fact) => fact.visibility === "player-visible",
+        ),
+        causalCommitments: [],
+        itemCustody: (session.itemCustody ?? []).filter(
+          (entry) => entry.visibility === "player-visible",
+        ),
+      },
+      { visibility: "player-visible" },
+    ),
     relevance ?? buildPromptRelevanceContext(session, ""),
     12,
   );

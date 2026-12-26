@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { turnProposalSchema } from "@codex/adventure-engine";
 import {
   adventureTurnResponseSchema,
   buildAdventureContentInput,
@@ -651,6 +652,85 @@ describe("response patch normalization edge cases", () => {
         },
       ]);
       expect(parsed.suggestedActions).toEqual(suggestedActions);
+    }
+  });
+
+  it("keeps custodyUpdates in 3-way lockstep across turnProposalSchema, adventureTurnResponseSchema, and contract formatter", () => {
+    const completeJsonSchema = adventureTurnResponseSchema.oneOf[0];
+    const custodySchema = completeJsonSchema.properties.custodyUpdates;
+    expect(completeJsonSchema.required).not.toContain("custodyUpdates");
+    expect(custodySchema.maxItems).toBe(8);
+    expect(custodySchema.items).toEqual({
+      type: "object",
+      additionalProperties: false,
+      required: ["item", "action", "visibility"],
+      properties: {
+        item: { type: "string", minLength: 1, maxLength: 120 },
+        action: { type: "string", enum: ["set", "clear"] },
+        custodian: { type: "string", minLength: 1, maxLength: 120 },
+        visibility: { type: "string", enum: ["player-visible", "gm-only"] },
+      },
+    });
+    const order = completeJsonSchema.propertyOrdering;
+    expect(order.indexOf("custodyUpdates")).toBeGreaterThan(
+      order.indexOf("provisionalFacts"),
+    );
+    expect(order.indexOf("custodyUpdates")).toBeLessThan(
+      order.indexOf("sourceRecordIds"),
+    );
+
+    const full = formatAdventureTurnResponseSchemaContract();
+    const minimal = formatAdventureTurnResponseSchemaContract({
+      phase: "roll-resolution",
+      hasPackage: false,
+      directorEnabled: false,
+      hasScenariosOrThreads: false,
+    });
+    const expectedLine =
+      'custodyUpdates?: Array<{ item: string /* <=120 */; action: "set" | "clear"; custodian?: string /* <=120 */; visibility: "player-visible" | "gm-only" }>; // <=8';
+    expect(full).toContain(expectedLine);
+    expect(minimal).toContain(expectedLine);
+    expect(full.length).toBeLessThan(4_500);
+    expect(minimal.length).toBeLessThan(3_000);
+
+    const base = JSON.parse(completeResponse) as Record<string, unknown>;
+    const validUpdates = [
+      {
+        item: "brass testimony seal",
+        action: "set",
+        custodian: "Envoy Mara",
+        visibility: "player-visible",
+      },
+      {
+        item: "obsidian crown",
+        action: "clear",
+        visibility: "gm-only",
+      },
+    ];
+    expect(
+      turnProposalSchema.parse({ ...base, custodyUpdates: validUpdates }),
+    ).toMatchObject({
+      custodyUpdates: validUpdates,
+    });
+    expect(
+      parseAdventureResponse(
+        JSON.stringify({ ...base, custodyUpdates: validUpdates }),
+      ),
+    ).toMatchObject({ custodyUpdates: validUpdates });
+
+    for (const invalid of [
+      Array(9).fill(validUpdates[0]),
+      [{ ...validUpdates[0], extra: "nope" }],
+      [{ ...validUpdates[0], action: "transfer" }],
+      [{ ...validUpdates[0], visibility: "public" }],
+      [{ ...validUpdates[0], item: "x".repeat(121) }],
+      [{ ...validUpdates[0], custodian: "x".repeat(121) }],
+    ]) {
+      expect(() =>
+        parseAdventureResponse(
+          JSON.stringify({ ...base, custodyUpdates: invalid }),
+        ),
+      ).toThrow("invalid-adventure-response");
     }
   });
 });
