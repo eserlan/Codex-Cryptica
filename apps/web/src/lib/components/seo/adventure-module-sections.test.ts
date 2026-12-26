@@ -119,9 +119,8 @@ describe("adventure-module-sections", () => {
     it("provides exact honest visual-only copy", () => {
       expect(ADVENTURE_SPOILER_COPY.toggleHide).toBe("Hide GM Spoilers");
       expect(ADVENTURE_SPOILER_COPY.toggleShow).toBe("Show GM Spoilers");
-      expect(ADVENTURE_SPOILER_COPY.toggleHelp).toContain("Visual only");
-      expect(ADVENTURE_SPOILER_COPY.toggleHelp).toContain(
-        "GM Briefing and NPC secrets",
+      expect(ADVENTURE_SPOILER_COPY.toggleHelp).toBe(
+        "Hides this and NPC secrets, not clues or endings.",
       );
       expect(ADVENTURE_SPOILER_COPY.shareReveal).toBe(
         "Reveal GM material (Spoilers)",

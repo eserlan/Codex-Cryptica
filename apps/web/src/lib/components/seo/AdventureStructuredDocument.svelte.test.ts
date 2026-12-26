@@ -94,6 +94,46 @@ describe("AdventureStructuredDocument", () => {
     vi.unstubAllGlobals();
   });
 
+  it("draws no box inside the page frame, and leaves out the spoiler toggle where the page has its own", () => {
+    mockMatchMedia(true);
+    const { container } = render(AdventureStructuredDocument, {
+      props: {
+        markdown: SAMPLE_ADVENTURE_MD,
+        resultKey: 1,
+        showSpoilerToggle: false,
+        buildCardHandoffHref: () => "/generators/npc",
+      },
+    });
+
+    const blocks = container.querySelectorAll("article, section, div");
+    expect(blocks.length).toBeGreaterThan(10);
+    const boxed = [...blocks].filter((el) => el.classList.contains("border"));
+    expect(boxed.map((el) => el.outerHTML.slice(0, 120))).toEqual([]);
+
+    expect(
+      screen.queryByRole("button", { name: ADVENTURE_SPOILER_COPY.toggleHide }),
+    ).toBeNull();
+    expect(container.textContent).toContain(
+      "Pell sold the cipher to erase debt.",
+    );
+  });
+
+  it("confirms a copied section to screen readers", () => {
+    mockMatchMedia(true);
+    render(AdventureStructuredDocument, {
+      props: {
+        markdown: SAMPLE_ADVENTURE_MD,
+        resultKey: 1,
+        copiedSectionId: "important-npcs",
+        onCopySection: vi.fn(),
+      },
+    });
+    const said = screen
+      .getAllByRole("status")
+      .filter((el) => el.textContent === "Copied");
+    expect(said).toHaveLength(1);
+  });
+
   it("renders GM Briefing open by default with honest visual-only copy and syncs NPC secret hiding", async () => {
     mockMatchMedia(false);
     const onCopySection = vi.fn();

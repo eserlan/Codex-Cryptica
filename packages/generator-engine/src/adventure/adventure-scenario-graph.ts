@@ -23,6 +23,7 @@ import type {
   AdventureNodeType,
 } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
+import { opensPlace } from "./adventure-staged-route-hints";
 import type {
   AdventureHorizonSketch,
   AdventureRouteStatus,
@@ -360,7 +361,7 @@ export function buildScenarioGraphFromStages(
       });
     }
 
-    const opensTarget = findNodeByName(castNodes, text(disc.opens));
+    const opensTarget = findNodeByName(castNodes, opensPlace(text(disc.opens)));
     if (opensTarget) {
       addUniqueEdge(edges, {
         from: clueNode.id,

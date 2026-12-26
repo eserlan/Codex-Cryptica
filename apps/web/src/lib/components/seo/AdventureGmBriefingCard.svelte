@@ -1,5 +1,6 @@
 <script lang="ts">
   import { renderGeneratorMarkdown } from "./markdown-renderers.js";
+  import AdventureCopyButton from "./AdventureCopyButton.svelte";
   import {
     ADVENTURE_SPOILER_COPY,
     splitGmBriefingForDisplay,
@@ -16,7 +17,8 @@
   }: {
     body: string;
     hidden: boolean;
-    onToggle: () => void;
+    /** Left out where the page has its own control for all GM material. */
+    onToggle?: () => void;
     sectionId?: string;
     markdownForCopy?: string;
     copied?: boolean;
@@ -53,19 +55,15 @@
       : ADVENTURE_SPOILER_COPY.toggleHide,
   );
   const canCopy = $derived(Boolean(onCopySection && markdownForCopy));
-  const copyIcon = $derived(
-    copied ? "icon-[lucide--check]" : "icon-[lucide--copy]",
-  );
-  const copyLabel = $derived(copied ? "Copied" : "Copy MD");
 </script>
 
 {#if entries.length > 0}
   <section
     aria-label="GM Briefing"
     data-testid="adventure-gm-briefing-card"
-    class="rounded-2xl border border-theme-primary/40 bg-theme-primary/5 p-4 md:p-5"
+    class="border-l-4 border-theme-primary/60 pl-4"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center justify-between gap-3">
       <h3
         class="flex items-center gap-2 font-header text-base font-bold text-theme-text md:text-lg"
       >
@@ -75,7 +73,17 @@
         ></span>
         GM Briefing
       </h3>
-      <div class="flex flex-wrap items-center gap-2">
+      {#if canCopy}
+        <AdventureCopyButton
+          heading="GM Briefing"
+          {copied}
+          onCopy={() => onCopySection?.(sectionId, markdownForCopy ?? "")}
+        />
+      {/if}
+    </div>
+
+    {#if onToggle}
+      <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <button
           type="button"
           onclick={onToggle}
@@ -86,40 +94,21 @@
           <span class="{toggleIcon} h-3.5 w-3.5" aria-hidden="true"></span>
           {toggleLabel}
         </button>
-        {#if canCopy}
-          <button
-            type="button"
-            onclick={() => onCopySection?.(sectionId, markdownForCopy ?? "")}
-            class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-theme-text/75 bg-theme-surface px-2.5 py-1 text-nano font-bold uppercase tracking-wider text-theme-text transition-colors hover:bg-theme-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
-            aria-label="Copy GM Briefing as Markdown"
-            title="Copy this section as Markdown"
-          >
-            <span class="{copyIcon} h-3.5 w-3.5" aria-hidden="true"></span>
-            {copyLabel}
-          </button>
-        {/if}
+        <span class="text-xs leading-relaxed text-theme-text">
+          {ADVENTURE_SPOILER_COPY.toggleHelp}
+        </span>
       </div>
-    </div>
+    {/if}
 
-    <p class="mt-2 text-xs leading-relaxed text-theme-text">
-      {ADVENTURE_SPOILER_COPY.toggleHelp}
-    </p>
-
-    <div id={contentId}>
+    <div id={contentId} class="mt-4">
       {#if hidden}
-        <p
-          data-testid="gm-briefing-shielded"
-          class="mt-3 rounded-xl border border-theme-border/60 bg-theme-surface/70 px-3 py-2 text-sm text-theme-text"
-        >
-          GM Briefing and NPC secrets are hidden from view. Select "{ADVENTURE_SPOILER_COPY.toggleShow}"
-          to reveal them.
+        <p data-testid="gm-briefing-shielded" class="text-sm text-theme-text">
+          The briefing and NPC secrets are hidden.
         </p>
       {:else}
-        <div class="mt-4 space-y-3">
+        <div class="space-y-4">
           {#each entries as entry (entry.label)}
-            <div
-              class="rounded-xl border border-theme-border/60 bg-theme-surface/70 p-3"
-            >
+            <div>
               <p
                 class="mb-1 font-header text-xs font-bold uppercase tracking-widest text-theme-text"
               >

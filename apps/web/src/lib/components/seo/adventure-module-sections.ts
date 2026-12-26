@@ -16,8 +16,7 @@ export function isAdventureSpoilerSlug(slug?: string | null): boolean {
 export const ADVENTURE_SPOILER_COPY = {
   toggleHide: "Hide GM Spoilers",
   toggleShow: "Show GM Spoilers",
-  toggleHelp:
-    "Visual only — hides GM Briefing and NPC secrets. Clues, climax, and outcomes stay visible.",
+  toggleHelp: "Hides this and NPC secrets, not clues or endings.",
   shareReveal: "Reveal GM material (Spoilers)",
   shareHide: "Hide GM material again",
   shareNote:

@@ -212,12 +212,7 @@
     </div>
   {:else}
     <div data-testid="share-adventure-revealed">
-      <div
-        class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-theme-border/60 bg-theme-bg/50 px-3.5 py-2.5"
-      >
-        <p class="text-xs leading-relaxed text-theme-text">
-          {ADVENTURE_SPOILER_COPY.shareNote}
-        </p>
+      <div class="mb-5">
         <button
           type="button"
           onclick={() => (revealed = false)}
@@ -240,6 +235,7 @@
       <AdventureStructuredDocument
         markdown={content}
         resultKey={shareId}
+        showSpoilerToggle={false}
         {handoffSource}
         {buildCardHandoffHref}
         stripRenderedTables={revealedBundle
