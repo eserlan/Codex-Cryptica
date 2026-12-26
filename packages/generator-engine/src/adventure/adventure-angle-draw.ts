@@ -2,13 +2,17 @@
  * Draws a story angle. An angle can hold slots, `{a troll|a ghost} is mayor`,
  * and one option is drawn for each, so an idea reads differently when it comes
  * back. The idea is remembered whatever words were drawn: swapping a troll for
- * a ghost is still the same story. A genre's ideas are all used before one
- * returns, and then the longest unused come first.
+ * a ghost is still the same story. An idea may end in twists,
+ * `{+she is lying|he is ill}`; they are left out of what is remembered, so they
+ * can be added to an idea already used. A genre's ideas are all used before
+ * one returns, and then the longest unused come first.
  */
 
 import { pickFrom, type Rng } from "../random-utils";
 
 const SLOT = /\{([^{}]+)\}/g;
+/** The clauses an idea can end in, one of which is added after it. */
+const TWIST = /\{\+([^{}]+)\}$/;
 
 export interface DrawnAngle {
   /** The angle with its slots filled. */
@@ -17,14 +21,16 @@ export interface DrawnAngle {
   key: string;
 }
 
-/** The angle with the first option in every slot. */
+/** The angle with the first option in every slot, and no twist. */
 export const angleKey = (angle: string): string =>
-  angle.replace(SLOT, (_, options: string) => options.split("|")[0]!);
+  angle
+    .replace(TWIST, "")
+    .replace(SLOT, (_, options: string) => options.split("|")[0]!);
 
 const fillAngle = (angle: string, rng: Rng): string =>
-  angle.replace(SLOT, (_, options: string) =>
-    pickFrom(options.split("|"), rng),
-  );
+  angle
+    .replace(TWIST, "; {$1}")
+    .replace(SLOT, (_, options: string) => pickFrom(options.split("|"), rng));
 
 /**
  * The angles that may be drawn, given the keys used so far, most recent first.
