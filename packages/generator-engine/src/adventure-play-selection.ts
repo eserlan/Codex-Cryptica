@@ -1,6 +1,10 @@
 import { type IdGenerator, systemIdGenerator } from "@codex/runtime";
 import { GM_NOTE_LABEL } from "./adventure/adventure-local-renderer";
 import { clampSentenceBoundary } from "./adventure/adventure-scale";
+import {
+  splitGmBriefingSection,
+  stripMarkdownTables,
+} from "./adventure/adventure-topology-tables";
 
 export interface SelectedAdventureForPlay {
   origin: {
@@ -113,6 +117,66 @@ function splitSituation(sections: Map<string, string>) {
   };
 }
 
+function resolveTruthLead(
+  contentSections: Map<string, string>,
+  loreSections: Map<string, string>,
+  gmNote: string,
+): { leadParts: string[]; resolvedGmNote: string } {
+  const gmBriefingSection =
+    findSection(contentSections, ["gm briefing"]) ??
+    findSection(loreSections, ["gm briefing"]);
+  if (gmBriefingSection) {
+    const briefing = splitGmBriefingSection(gmBriefingSection);
+    const resolvedGmNote =
+      gmNote || (briefing.gmNote ? `GM Note: ${briefing.gmNote}` : "");
+    return {
+      resolvedGmNote,
+      leadParts: [
+        briefing.hiddenTruth ? `Hidden Truth: ${briefing.hiddenTruth}` : "",
+        briefing.villainMotive
+          ? `Villain Motive: ${briefing.villainMotive}`
+          : "",
+        briefing.midpointTurn ? `Midpoint Turn: ${briefing.midpointTurn}` : "",
+      ],
+    };
+  }
+  const hiddenTruthSection =
+    findSection(loreSections, ["hidden truth", "midpoint turn"]) ??
+    findSection(contentSections, ["hidden truth", "midpoint turn"]);
+  return {
+    resolvedGmNote: gmNote,
+    leadParts: [
+      hiddenTruthSection
+        ? `Hidden Truth & Midpoint Turn: ${hiddenTruthSection.trim()}`
+        : "",
+    ],
+  };
+}
+
+function buildGmTruthText(params: {
+  contentSections: Map<string, string>;
+  loreSections: Map<string, string>;
+  gmNote: string;
+  threats: string;
+  discoveries?: string;
+  complications?: string;
+}): string {
+  const { leadParts, resolvedGmNote } = resolveTruthLead(
+    params.contentSections,
+    params.loreSections,
+    params.gmNote,
+  );
+  const truthParts = [
+    ...leadParts,
+    resolvedGmNote,
+    `Threats: ${params.threats.trim()}`,
+    params.discoveries ? `Discoveries: ${params.discoveries.trim()}` : "",
+    params.complications ? `Complications: ${params.complications.trim()}` : "",
+  ].filter(Boolean);
+
+  return clampText(truthParts.join("\n\n"), 600);
+}
+
 export function selectAdventureForPlay(
   draft: {
     title?: string;
@@ -138,14 +202,17 @@ export function selectAdventureForPlay(
   const loreSections = parseMarkdownSections(draft.lore);
 
   const { initialSituation, gmNote } = splitSituation(contentSections);
-  const primaryObjective = findSection(contentSections, [
+  const rawPrimaryObjective = findSection(contentSections, [
     "primary objective",
     "objective",
   ]);
 
-  if (!initialSituation || !primaryObjective) {
+  if (!initialSituation || !rawPrimaryObjective) {
     throw new AdventureSelectionError("missing-player-section");
   }
+  const primaryObjective =
+    stripMarkdownTables(rawPrimaryObjective).trim() ||
+    rawPrimaryObjective.trim();
 
   const threats = findSection(contentSections, ["threats", "antagonists"]);
   const discoveries = findSection(contentSections, [
@@ -153,9 +220,6 @@ export function selectAdventureForPlay(
     "secrets",
     "discoveries",
   ]);
-  const hiddenTruthSection =
-    findSection(loreSections, ["hidden truth", "midpoint turn"]) ??
-    findSection(contentSections, ["hidden truth", "midpoint turn"]);
   const climaxSection =
     findSection(loreSections, ["climax crucible", "climax"]) ??
     findSection(contentSections, ["climax crucible", "climax"]);
@@ -167,25 +231,21 @@ export function selectAdventureForPlay(
     throw new AdventureSelectionError("missing-gm-section");
   }
 
-  const keyLocationsBody = findSection(contentSections, [
-    "key locations",
-    "locations",
-  ]);
-  const startingLocations = extractTopLevelBullets(keyLocationsBody);
+  const startingLocations = extractTopLevelBullets(
+    findSection(contentSections, ["key locations", "locations"]),
+  );
+  const npcsAndFactions = extractItemsOrLines(
+    findSection(contentSections, ["npcs", "factions"]),
+  );
 
-  const npcsBody = findSection(contentSections, ["npcs", "factions"]);
-  const npcsAndFactions = extractItemsOrLines(npcsBody);
-
-  const truthParts = [
-    hiddenTruthSection
-      ? `Hidden Truth & Midpoint Turn: ${hiddenTruthSection.trim()}`
-      : "",
+  const truth = buildGmTruthText({
+    contentSections,
+    loreSections,
     gmNote,
-    `Threats: ${threats.trim()}`,
-    discoveries ? `Discoveries: ${discoveries.trim()}` : "",
-    complications ? `Complications: ${complications.trim()}` : "",
-  ].filter(Boolean);
-  const truth = clampText(truthParts.join("\n\n"), 600);
+    threats,
+    discoveries,
+    complications,
+  });
 
   const investigatedParts = [
     `Possible Outcomes: ${outcomes.trim()}`,
@@ -194,12 +254,10 @@ export function selectAdventureForPlay(
   ].filter(Boolean);
   const ifInvestigated = clampText(investigatedParts.join("\n\n"), 600);
 
-  const resolvedManualId = manualId ?? idGenerator.uuid();
-
   return {
     origin: {
       kind: "manual",
-      manualId: resolvedManualId,
+      manualId: manualId ?? idGenerator.uuid(),
       ...(sourceRecordId ? { sourceRecordId } : {}),
     },
     playerVisible: {

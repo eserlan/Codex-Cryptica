@@ -20,6 +20,13 @@ import {
   singularUnit,
   travelCostLabel,
 } from "./adventure-scenario-graph";
+import {
+  type AdventureClockSpec,
+  type AdventureClockStepMark,
+  type AdventureRouteEntry,
+  type AdventureRouteStatus,
+  type AdventureRouteSummary,
+} from "./adventure-scenario-types";
 import { checkFindBeatCast, findBeatNode } from "./adventure-find-target";
 import { turnSpends } from "./adventure-midpoint-clock";
 import { SKELETON_SHAPES } from "./adventure-shapes";
@@ -555,6 +562,138 @@ export function clockLine(
     return `${start} The places are close together, so going from one to another uses almost none of it; a long delay, such as going into hiding or a failed plan that must be set up again, spends ${travelCostLabel(delay, unit)}.${turn}`;
   }
   return `${start} The fastest route leaves ${travelCostLabel(slack, unit)} to spare, and any trip onward from ${nameOf(names, s.climax.at)} uses that time too. Travel spends the times above; a long delay, such as a rest or a failed attempt, spends ${travelCostLabel(delay, unit)}.${turn}`;
+}
+
+function computeStepMarks(
+  clock: Skeleton["clock"],
+): AdventureClockStepMark[] | undefined {
+  const { steps, length } = clock;
+  if (!steps || steps < 2) return undefined;
+  const step = length >= steps ? 0.5 : 0.25;
+  const at = Array.from({ length: steps }, (_, i) => {
+    if (i === steps - 1) return length;
+    if (steps === length) return i + 1;
+    return roundTo((length * (i + 1)) / steps, step);
+  });
+  if (new Set(at).size < steps) return undefined;
+  return at.map((val, i) => ({ step: i + 1, at: val }));
+}
+
+function buildEventClockSpec(clock: Skeleton["clock"]): AdventureClockSpec {
+  const movedBy = clock.movedBy?.trim();
+  return {
+    mode: "events",
+    hasTravelTimes: false,
+    ...(clock.steps ? { steps: clock.steps } : {}),
+    ...(movedBy ? { movedBy } : {}),
+  };
+}
+
+/** Build a typed `AdventureClockSpec` across all 5 skeleton clock cases (#6420). */
+export function buildClockSpec(
+  s: Skeleton,
+  names: SlotNames,
+  midpointTurn = "",
+): AdventureClockSpec | undefined {
+  const { moves, steps, length, unit, unitLasts, local } = s.clock;
+  if (moves === "events") return buildEventClockSpec(s.clock);
+  if (moves !== "time") return undefined;
+
+  const entry = entryNode(s);
+  const fastest = local ? 0 : shortestRouteCost(asWalked(s));
+  if (!entry || fastest === undefined) return undefined;
+
+  const slack = roundTo(length - fastest, 0.25);
+  if (slack <= 0) return undefined;
+
+  const stepMarks = computeStepMarks(s.clock);
+  const trimmedLasts = unitLasts?.trim();
+  const spent = turnSpends(midpointTurn, unit);
+
+  return {
+    mode: "time",
+    unit,
+    length,
+    ...(trimmedLasts ? { unitLasts: trimmedLasts } : {}),
+    ...(steps ? { steps } : {}),
+    ...(stepMarks ? { stepMarks } : {}),
+    ...(local ? { local: true } : {}),
+    startsAt: nameOf(names, entry.id),
+    climaxAt: nameOf(names, s.climax.at),
+    ...(!local ? { fastestRouteCost: fastest } : {}),
+    spareBudget: slack,
+    delayCost: longDelay(slack),
+    ...(spent > 0 ? { midpointCost: spent } : {}),
+    hasTravelTimes: hasTravelTimes(s),
+  };
+}
+
+function resolveRouteStatus(
+  s: Skeleton,
+  names: SlotNames,
+  l: SkeletonLink,
+): { status: AdventureRouteStatus; opensAt?: string } {
+  const opensAt = shortcutOpensAt(s, l);
+  if (opensAt) {
+    return { status: "closed-shortcut", opensAt: nameOf(names, opensAt) };
+  }
+  if (l.gatedBy) return { status: "locked" };
+  if (isWayPastLock(s, l)) return { status: "alternate-open" };
+  return { status: "open" };
+}
+
+/** Build a typed `AdventureRouteSummary` from skeleton links without inventing costs (#6420). */
+export function buildRouteSummary(
+  s: Skeleton,
+  names: SlotNames,
+): AdventureRouteSummary | undefined {
+  if (s.links.length === 0) return undefined;
+  const allCosted = s.links.every((l) => l.cost && l.cost > 0);
+  const timed = hasTravelTimes(s) && allCosted;
+  const walked = asWalked(s);
+  const entry = entryNode(s);
+  const assumesLocksOpen = s.links.some(
+    (l) => Boolean(l.gatedBy) && !l.closedShortcut,
+  );
+
+  const entries: AdventureRouteEntry[] = travelLinks(s).map((l) => {
+    const { status, opensAt } = resolveRouteStatus(s, names, l);
+    const past = wayPastLock(s, l);
+    return {
+      from: nameOf(names, l.from),
+      to: nameOf(names, l.to),
+      twoWay: Boolean(l.twoWay),
+      ...(timed ? { cost: l.cost!, unit: s.clock.unit } : {}),
+      status,
+      ...(opensAt ? { opensAt } : {}),
+      ...(timed && past?.cost ? { pastLockCost: past.cost } : {}),
+    };
+  });
+
+  if (!timed) {
+    const via = climaxApproaches(
+      asWalked({ ...s, links: s.links.filter((l) => !l.closedShortcut) }),
+    ).fastest;
+    return {
+      hasTravelTimes: false,
+      ...(entry ? { entryPlace: nameOf(names, entry.id) } : {}),
+      climaxPlace: nameOf(names, s.climax.at),
+      ...(via ? { quickestApproachFrom: nameOf(names, via) } : {}),
+      ...(assumesLocksOpen ? { assumesLocksOpen: true } : {}),
+      entries,
+    };
+  }
+
+  const fastest = shortestRouteCost(walked);
+  return {
+    hasTravelTimes: true,
+    unit: s.clock.unit,
+    ...(entry ? { entryPlace: nameOf(names, entry.id) } : {}),
+    climaxPlace: nameOf(names, s.climax.at),
+    ...(fastest !== undefined ? { fastestRouteCost: fastest } : {}),
+    ...(assumesLocksOpen ? { assumesLocksOpen: true } : {}),
+    entries,
+  };
 }
 
 /** Soft checks: climax prose must name all approaches or leave arrival out. */

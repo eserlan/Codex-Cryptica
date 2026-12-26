@@ -27,9 +27,10 @@ const INLINE_HTML_WRAPPER_TAG_REGEX =
 const FORBIDDEN_CONTENT_MARKERS = (
   "knowledge & secrets|why they are dangerous|wants / drive|escalation beats|" +
   "author's central interpretation|deliberate deception|fatal misunderstanding|" +
-  "hiddentruth|hidden_truth|midpointturn|midpoint_turn|gatedby|gated_by|" +
+  "hiddentruth|hidden_truth|villainmotive|villain_motive|villain motive|" +
+  "midpointturn|midpoint_turn|gatedby|gated_by|" +
   "climaxsetpiece|climax_set_piece|scenario hidden truth|midpoint turn tie-in|" +
-  "gm operational notes|gm interpretation|ground truth for the gm|unlocks / opens"
+  "gm operational notes|gm interpretation|gm briefing|gm note|ground truth for the gm|unlocks / opens"
 ).split("|");
 
 const COMMON_SHORT_STOPWORDS = new Set(
@@ -47,7 +48,9 @@ export type SecrecyCheckContext = Pick<
       AdventureNodeHydrationContext,
       "node" | "neighbors" | "hiddenTruth" | "midpointTurn"
     >
-  >;
+  > & {
+    villainMotive?: string;
+  };
 
 function isShortOrExemptSeedTerm(
   normalized: string,
@@ -73,6 +76,7 @@ export function collectSensitiveTerms(
   node: AdventureNode,
   scenario?: {
     hiddenTruth?: string;
+    villainMotive?: string;
     midpointTurn?: string;
     hiddenNeighborTitles?: readonly string[];
   },
@@ -100,6 +104,7 @@ export function collectSensitiveTerms(
     node.data.gatedBy,
     node.data.climaxSetPiece,
     node.data.hiddenTruth,
+    node.data.villainMotive,
     node.data.midpointTurn,
     ...(node.data.escalationBeats ?? []),
     node.data.horizon?.hook,
@@ -107,6 +112,7 @@ export function collectSensitiveTerms(
     node.data.horizon?.gate,
     node.data.horizon?.factionOwner,
     scenario?.hiddenTruth,
+    scenario?.villainMotive,
     scenario?.midpointTurn,
   ];
 
@@ -155,6 +161,7 @@ export function resolveEffectiveSensitiveTerms(
     ...new Set([
       ...collectSensitiveTerms(context.node, {
         hiddenTruth: context.hiddenTruth,
+        villainMotive: context.villainMotive,
         midpointTurn: context.midpointTurn,
         hiddenNeighborTitles,
       }),

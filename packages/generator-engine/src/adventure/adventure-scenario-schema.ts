@@ -32,12 +32,68 @@ const ScenarioGraphNodeSchema = z
   })
   .passthrough();
 
+const ClockStepMarkSchema = z.object({
+  step: z.number().int().positive(),
+  at: z.number().finite().nonnegative(),
+});
+
+const ClockSpecSchema = z.object({
+  mode: z.enum(["time", "events"]),
+  unit: z.string().optional(),
+  length: z.number().finite().positive().optional(),
+  unitLasts: z.string().optional(),
+  steps: z.number().int().positive().optional(),
+  stepMarks: z.array(ClockStepMarkSchema).optional(),
+  movedBy: z.string().optional(),
+  local: z.boolean().optional(),
+  startsAt: z.string().optional(),
+  climaxAt: z.string().optional(),
+  fastestRouteCost: z.number().finite().nonnegative().optional(),
+  spareBudget: z.number().finite().nonnegative().optional(),
+  delayCost: z.number().finite().positive().optional(),
+  midpointCost: z.number().finite().nonnegative().optional(),
+  hasTravelTimes: z.boolean(),
+});
+
+const RouteStatusSchema = z.enum([
+  "open",
+  "locked",
+  "closed-shortcut",
+  "alternate-open",
+]);
+
+const RouteEntrySchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  twoWay: z.boolean(),
+  cost: z.number().finite().positive().optional(),
+  unit: z.string().optional(),
+  status: RouteStatusSchema,
+  opensAt: z.string().optional(),
+  gatedBy: z.string().optional(),
+  pastLockCost: z.number().finite().positive().optional(),
+});
+
+const RouteSummarySchema = z.object({
+  hasTravelTimes: z.boolean(),
+  unit: z.string().optional(),
+  entryPlace: z.string().optional(),
+  climaxPlace: z.string().optional(),
+  fastestRouteCost: z.number().finite().nonnegative().optional(),
+  quickestApproachFrom: z.string().optional(),
+  assumesLocksOpen: z.boolean().optional(),
+  entries: z.array(RouteEntrySchema),
+});
+
 const ScenarioGraphEdgeSchema = z
   .object({
     from: z.string(),
     to: z.string(),
     type: z.enum(ADVENTURE_EDGE_TYPES),
     label: z.string().optional(),
+    cost: z.number().finite().optional(),
+    unit: z.string().optional(),
+    routeStatus: RouteStatusSchema.optional(),
   })
   .passthrough();
 
@@ -60,7 +116,10 @@ const AdventureScenarioDocumentSchema = z
         primaryObjective: z.string(),
         routes: z.string().optional(),
         clock: z.string().optional(),
+        clockSpec: ClockSpecSchema.optional(),
+        routeSummary: RouteSummarySchema.optional(),
         hiddenTruth: z.string(),
+        villainMotive: z.string().optional(),
         midpointTurn: z.string(),
         assets: z.array(
           z

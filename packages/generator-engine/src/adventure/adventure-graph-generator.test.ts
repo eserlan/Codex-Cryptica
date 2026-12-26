@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateAdventureLocal } from "../public-adventure";
 import { generateAdventureGraphTopology } from "./adventure-graph-generator";
+import { syncSituationFromCanvas } from "./adventure-horizon-situation-projection";
 import { validateAdventureGraph } from "./adventure-graph-validator";
 import type { PublicGeneratorOutput } from "../public-generator-types";
 
@@ -630,5 +631,94 @@ describe("semantic Adventure Canvas conversion (Phase 1)", () => {
     expect(serialized).not.toContain("LEAK-HOOK-CANARY");
     expect(serialized).not.toContain("LEAK-STAKES-CANARY");
     expect(serialized).not.toContain("LEAK-GATE-CANARY");
+  });
+
+  it("reads ## GM Briefing, split **Secret:**/**Leverage:** bullets, and Discovery tables without creating table-row nodes (#6420)", () => {
+    const output: PublicGeneratorOutput = {
+      type: "note",
+      kind: "adventure",
+      title: "The Drowned Bell",
+      summary: "Save the harbour before the final bell breaks.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Cold mist rolls across Ash Pier.",
+        "## Primary Objective & Pressure",
+        "Silence the submerged bell before dawn.\n\n| Clock | Value |\n|---|---|\n| Mode | Time |\n| Length | 3 stages |",
+        "## Adventure Hooks",
+        "- **Toll Debt**: The guild offered double coin.",
+        "## GM Briefing",
+        "**GM Note:** The harbourmaster cut the anchor chain.\n\n**Hidden Truth:** The bell summons a sleeping leviathan.\n\n**Villain Motive:** Reclaim his family's sunken cargo.\n\n**Midpoint Turn:** The inner chain snaps.",
+        "## Key Locations",
+        "- **Ash Pier**: A rotting wharf.",
+        "## Important NPCs & Factions",
+        "- **Captain Vex**: Harbourmaster\n  - **Drive & Faction:** Guard the pier | Operates at Ash Pier\n  - **Active Move:** Locks the chain winch.\n  - **Secret:** Cut the anchor chain himself.\n  - **Leverage:** Fears the salvage crew mutiny.\n  - **Dilemma:** Burn the pier or lose the cargo.",
+        "## Threats & Antagonists",
+        "- **Harbour Patrol**: Armed skiffs.",
+        "## Clues, Secrets & Discoveries",
+        "| Discovery | Found at | Opens |\n|---|---|---|\n| Brass Clapper | Ash Pier | Tide Vault |\n\n- **Brass Clapper**: Wrapped in salt-stained oilcloth.",
+      ].join("\n\n"),
+      lore: "### Possible Outcomes\n- **Bell Silenced**: The harbour holds.",
+      labels: ["adventure"],
+      status: "active",
+    };
+
+    const doc = generateAdventureGraphTopology(output, { now: () => 500 });
+    const sit = doc.nodes.find((n) => n.type === "situation")!;
+    const vex = doc.nodes.find((n) => n.data.title === "Captain Vex")!;
+    const clues = doc.nodes.filter((n) => n.type === "clue");
+
+    expect(sit.data.summary).toBe(
+      "**Cold Open:** Cold mist rolls across Ash Pier.",
+    );
+    expect(sit.data.summary).not.toContain("cut the anchor chain");
+    expect(sit.data.description).toBe(
+      "Objective: Silence the submerged bell before dawn.",
+    );
+    expect(sit.data.hiddenTruth).toBe("The bell summons a sleeping leviathan.");
+    expect(sit.data.villainMotive).toBe("Reclaim his family's sunken cargo.");
+    expect(sit.data.midpointTurn).toBe("The inner chain snaps.");
+    expect(vex.data.secret).toBe("Cut the anchor chain himself.");
+    expect(vex.data.leverage).toBe("Fears the salvage crew mutiny.");
+    expect(clues).toHaveLength(1);
+    expect(clues[0]!.data.title).toBe("Brass Clapper");
+  });
+
+  it("preserves doc.summary across both legacy and new cold-open-only situation projections (#6420)", () => {
+    const local = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "One-Shot (Single Session)",
+    });
+    const scenarioDoc = structuredClone(local.adventureScenario!);
+    scenarioDoc.lockedTruth.coldOpen = "Mist curls across the jetty.";
+    scenarioDoc.lockedTruth.initialSituation =
+      "The warden secretly sold the keys.";
+    scenarioDoc.summary = "Original scenario summary.";
+
+    const sitGraphNode = scenarioDoc.graph.nodes.find(
+      (n) => n.kind === "situation",
+    )!;
+    const canvasMap = new Map([
+      [
+        sitGraphNode.id,
+        {
+          id: "node-situation",
+          type: "situation" as const,
+          position: { x: 0, y: 0 },
+          data: {
+            title: scenarioDoc.title,
+            type: "situation" as const,
+            summary: "**Cold Open:** Mist curls across the jetty.",
+            coldOpen: "Mist curls across the jetty.",
+            villainMotive: "Wants to buy back his dock.",
+          },
+        },
+      ],
+    ]);
+
+    syncSituationFromCanvas(scenarioDoc, sitGraphNode, canvasMap);
+    expect(scenarioDoc.summary).toBe("Original scenario summary.");
+    expect(scenarioDoc.lockedTruth.villainMotive).toBe(
+      "Wants to buy back his dock.",
+    );
   });
 });

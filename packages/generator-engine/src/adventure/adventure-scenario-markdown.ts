@@ -13,6 +13,11 @@ import type {
   AdventureScenarioNode,
   AdventureScenarioNodeKind,
 } from "./adventure-scenario-graph";
+import {
+  parseDiscoveryTable,
+  parseRoutesTable,
+  travelCostLabel,
+} from "./adventure-topology-tables";
 
 export function addUniqueScenarioEdge(
   edges: AdventureScenarioEdge[],
@@ -192,6 +197,243 @@ function parseBulletBlocks(sectionBody: string): Array<{
   }));
 }
 
+function addTableRouteEdges(
+  edges: AdventureScenarioEdge[],
+  locationNodes: readonly AdventureScenarioNode[],
+  pressureSec: string,
+): number {
+  let added = 0;
+  for (const entry of parseRoutesTable(pressureSec)) {
+    const from = locationNodes.find(
+      (n) => n.title.toLowerCase() === entry.from.toLowerCase(),
+    );
+    const to = locationNodes.find(
+      (n) => n.title.toLowerCase() === entry.to.toLowerCase(),
+    );
+    if (!from || !to) continue;
+    const hasCost = entry.cost !== undefined && Boolean(entry.unit);
+    const label = `${hasCost ? travelCostLabel(entry.cost!, entry.unit!) : "leads to"}${entry.status === "locked" ? " · locked" : ""}`;
+    const edgeData = {
+      type: "leads_to" as const,
+      label,
+      routeStatus: entry.status,
+      ...(hasCost ? { cost: entry.cost, unit: entry.unit } : {}),
+    };
+    addUniqueScenarioEdge(edges, { from: from.id, to: to.id, ...edgeData });
+    if (entry.twoWay) {
+      addUniqueScenarioEdge(edges, { from: to.id, to: from.id, ...edgeData });
+    }
+    added += 1;
+  }
+  return added;
+}
+
+function addProseLocationEdges(
+  edges: AdventureScenarioEdge[],
+  locationNodes: readonly AdventureScenarioNode[],
+  locBlocks: ReadonlyArray<{ title: string; body: string }>,
+): void {
+  locBlocks.forEach((b, idx) => {
+    const src = locationNodes[idx]!;
+    const hits = findScenarioNodesMentionedIn(
+      locationNodes.filter((l) => l.id !== src.id),
+      b.body,
+    );
+    for (const target of hits) {
+      addUniqueScenarioEdge(edges, {
+        from: src.id,
+        to: target.id,
+        type: "leads_to",
+        label: "leads to",
+      });
+    }
+  });
+}
+
+function addMarkdownLocationEdges(
+  edges: AdventureScenarioEdge[],
+  locationNodes: readonly AdventureScenarioNode[],
+  locBlocks: ReadonlyArray<{ title: string; body: string }>,
+  pressureSec: string,
+  initialSit: string,
+): void {
+  if (addTableRouteEdges(edges, locationNodes, pressureSec) === 0) {
+    addProseLocationEdges(edges, locationNodes, locBlocks);
+  }
+  const mentionedInSit = findScenarioNodesMentionedIn(
+    locationNodes,
+    initialSit,
+  );
+  for (const loc of locationNodes) {
+    const hasIncoming = edges.some(
+      (e) => e.to === loc.id && e.type === "leads_to",
+    );
+    if (mentionedInSit.includes(loc) || !hasIncoming) {
+      addUniqueScenarioEdge(edges, {
+        from: "situation",
+        to: loc.id,
+        type: "leads_to",
+        label: loc.id === "loc-0" ? "starts at" : "leads to",
+      });
+    }
+  }
+  if (
+    locationNodes[0] &&
+    !edges.some((e) => e.from === "situation" && e.type === "leads_to")
+  ) {
+    addUniqueScenarioEdge(edges, {
+      from: "situation",
+      to: locationNodes[0].id,
+      type: "leads_to",
+      label: "starts at",
+    });
+  }
+}
+
+function findCastMatch(
+  castNodes: readonly AdventureScenarioNode[],
+  name: string,
+): AdventureScenarioNode | undefined {
+  const clean = name.trim().toLowerCase();
+  if (!clean) return undefined;
+  return (
+    castNodes.find((n) => n.title.toLowerCase() === clean) ??
+    findScenarioNodesMentionedIn(castNodes, name)[0]
+  );
+}
+
+function wireSingleClueNode(
+  clueNode: AdventureScenarioNode,
+  body: string,
+  idx: number,
+  tableRow: { foundAt: string[]; opens?: string } | undefined,
+  edges: AdventureScenarioEdge[],
+  castNodes: readonly AdventureScenarioNode[],
+  locationNodes: readonly AdventureScenarioNode[],
+): void {
+  const clauses = readDiscoveryClauses(body);
+  const foundNames = tableRow?.foundAt.length
+    ? tableRow.foundAt
+    : (clauses.foundAt ?? []);
+  const matchedSources = foundNames
+    .map((name) => findCastMatch(castNodes, name))
+    .filter((n): n is AdventureScenarioNode => Boolean(n));
+
+  if (matchedSources.length === 0) {
+    const locHit = findScenarioNodesMentionedIn(castNodes, body)[0];
+    const fallback =
+      locHit ?? locationNodes[idx % Math.max(1, locationNodes.length)];
+    if (fallback) matchedSources.push(fallback);
+  }
+
+  const sourceIds =
+    matchedSources.length > 0 ? matchedSources.map((s) => s.id) : ["situation"];
+  for (const from of sourceIds) {
+    addUniqueScenarioEdge(edges, {
+      from,
+      to: clueNode.id,
+      type: "holds_clue",
+      label: "holds clue",
+    });
+  }
+
+  const opensName = tableRow?.opens ?? clauses.opens?.[0] ?? "";
+  const opensTarget = findCastMatch(castNodes, opensName);
+  if (opensTarget) {
+    addUniqueScenarioEdge(edges, {
+      from: clueNode.id,
+      to: opensTarget.id,
+      type: "leads_to",
+      label: "opens",
+    });
+  }
+}
+
+function addMarkdownClueNodes(
+  nodes: AdventureScenarioNode[],
+  edges: AdventureScenarioEdge[],
+  clueSec: string,
+  castNodes: readonly AdventureScenarioNode[],
+  locationNodes: readonly AdventureScenarioNode[],
+): void {
+  const discoveryRows = parseDiscoveryTable(clueSec);
+  const parsedClueBlocks = parseBulletBlocks(clueSec);
+  const clueBlocks =
+    parsedClueBlocks.length > 0
+      ? parsedClueBlocks
+      : discoveryRows.map((row) => ({ title: row.title, body: row.title }));
+
+  clueBlocks.forEach((b, idx) => {
+    const clueNode: AdventureScenarioNode = {
+      id: `clue-${idx}`,
+      kind: "clue",
+      title: b.title,
+      act: 2,
+      tier: "core",
+      detailState: "detailed",
+    };
+    nodes.push(clueNode);
+    const tableRow = discoveryRows.find(
+      (r) => r.title.toLowerCase() === b.title.toLowerCase(),
+    );
+    wireSingleClueNode(
+      clueNode,
+      b.body,
+      idx,
+      tableRow,
+      edges,
+      castNodes,
+      locationNodes,
+    );
+  });
+}
+
+function addMarkdownNpcNodes(
+  nodes: AdventureScenarioNode[],
+  edges: AdventureScenarioEdge[],
+  npcSec: string,
+  locationNodes: readonly AdventureScenarioNode[],
+): AdventureScenarioNode[] {
+  const npcBlocks = parseBulletBlocks(npcSec);
+  const npcNodes: AdventureScenarioNode[] = npcBlocks.map((b, idx) => ({
+    id: `npc-${idx}`,
+    kind: "npc",
+    title: b.title,
+    act: 2,
+    tier: "core",
+    detailState: "detailed",
+  }));
+  nodes.push(...npcNodes);
+
+  npcBlocks.forEach((b, idx) => {
+    const npcNode = npcNodes[idx]!;
+    const locHits = findScenarioNodesMentionedIn(locationNodes, b.body);
+    const sourceLoc =
+      locHits[0] ?? locationNodes[idx % Math.max(1, locationNodes.length)];
+    if (sourceLoc) {
+      addUniqueScenarioEdge(edges, {
+        from: sourceLoc.id,
+        to: npcNode.id,
+        type: "leads_to",
+        label: "operates at",
+      });
+    }
+    const rivalHits = findScenarioNodesMentionedIn(
+      npcNodes.filter((n) => n.id !== npcNode.id),
+      b.body,
+    );
+    for (const rival of rivalHits) {
+      addUniqueScenarioEdge(edges, {
+        from: npcNode.id,
+        to: rival.id,
+        type: "opposes",
+        label: "opposes",
+      });
+    }
+  });
+  return npcNodes;
+}
+
 /**
  * Infer a semantic AdventureScenarioGraph from Markdown when `output.adventureGraph`
  * is absent (legacy drafts or manually edited Markdown).
@@ -202,6 +444,7 @@ export function buildScenarioGraphFromMarkdown(
   const combined = [output.content, output.lore].filter(Boolean).join("\n\n");
   const sections = splitSections(combined);
   const initialSit = findSec(sections, ["initial situation"]);
+  const pressureSec = findSec(sections, ["primary objective", "objective"]);
   const climaxText = findSec(sections, ["climax crucible", "climax"]);
 
   const nodes: AdventureScenarioNode[] = [
@@ -234,105 +477,29 @@ export function buildScenarioGraphFromMarkdown(
   });
   nodes.push(...locationNodes);
 
-  locBlocks.forEach((b, idx) => {
-    const src = locationNodes[idx];
-    const hits = findScenarioNodesMentionedIn(
-      locationNodes.filter((l) => l.id !== src.id),
-      b.body,
-    );
-    for (const target of hits) {
-      addUniqueScenarioEdge(edges, {
-        from: src.id,
-        to: target.id,
-        type: "leads_to",
-        label: "leads to",
-      });
-    }
-  });
-
-  const mentionedInSit = findScenarioNodesMentionedIn(
+  addMarkdownLocationEdges(
+    edges,
     locationNodes,
+    locBlocks,
+    pressureSec,
     initialSit,
   );
-  for (const loc of locationNodes) {
-    const hasIncoming = edges.some(
-      (e) => e.to === loc.id && e.type === "leads_to",
-    );
-    if (mentionedInSit.includes(loc) || !hasIncoming) {
-      addUniqueScenarioEdge(edges, {
-        from: "situation",
-        to: loc.id,
-        type: "leads_to",
-        label: loc.id === "loc-0" ? "starts at" : "leads to",
-      });
-    }
-  }
 
-  const npcBlocks = parseBulletBlocks(
+  const npcNodes = addMarkdownNpcNodes(
+    nodes,
+    edges,
     findSec(sections, ["important npcs", "npcs & factions", "npcs"]),
+    locationNodes,
   );
-  const npcNodes: AdventureScenarioNode[] = npcBlocks.map((b, idx) => ({
-    id: `npc-${idx}`,
-    kind: "npc",
-    title: b.title,
-    act: 2,
-    tier: "core",
-    detailState: "detailed",
-  }));
-  nodes.push(...npcNodes);
-
-  npcBlocks.forEach((b, idx) => {
-    const npcNode = npcNodes[idx];
-    const locHits = findScenarioNodesMentionedIn(locationNodes, b.body);
-    const sourceLoc =
-      locHits[0] ?? locationNodes[idx % Math.max(1, locationNodes.length)];
-    if (sourceLoc) {
-      addUniqueScenarioEdge(edges, {
-        from: sourceLoc.id,
-        to: npcNode.id,
-        type: "leads_to",
-        label: "operates at",
-      });
-    }
-    const rivalHits = findScenarioNodesMentionedIn(
-      npcNodes.filter((n) => n.id !== npcNode.id),
-      b.body,
-    );
-    for (const rival of rivalHits) {
-      addUniqueScenarioEdge(edges, {
-        from: npcNode.id,
-        to: rival.id,
-        type: "opposes",
-        label: "opposes",
-      });
-    }
-  });
-
   const castNodes = [...locationNodes, ...npcNodes];
 
-  const clueBlocks = parseBulletBlocks(
+  addMarkdownClueNodes(
+    nodes,
+    edges,
     findSec(sections, ["clues, secrets", "discoveries", "clues"]),
+    castNodes,
+    locationNodes,
   );
-  clueBlocks.forEach((b, idx) => {
-    const clueNode: AdventureScenarioNode = {
-      id: `clue-${idx}`,
-      kind: "clue",
-      title: b.title,
-      act: 2,
-      tier: "core",
-      detailState: "detailed",
-    };
-    nodes.push(clueNode);
-    const locHit = findScenarioNodesMentionedIn(castNodes, b.body)[0];
-    const src =
-      locHit ?? locationNodes[idx % Math.max(1, locationNodes.length)];
-    addUniqueScenarioEdge(edges, {
-      from: src ? src.id : "situation",
-      to: clueNode.id,
-      type: "holds_clue",
-      label: "holds clue",
-    });
-  });
 
   const threatBlocks = parseBulletBlocks(
     findSec(sections, ["threats & antagonists", "threats"]),
