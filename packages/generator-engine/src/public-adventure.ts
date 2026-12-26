@@ -656,7 +656,7 @@ Required JSON schema:
     }
   ],
   "threats": ["Format as '- **Evocative Threat Title**: 1-2 sentences describing who or what opposes the party, with ${THREAT_DETAIL_RULE}'"],
-  "discoveries": ["Format as '- **Evocative Clue Title**: 1-2 sentences describing an actionable revelation, where it is found, and what it opens'"],
+  "discoveries": ["Format as '- **Evocative Clue Title**: 1-2 sentences describing the actionable revelation as observable evidence (place links belong in structure.discoveries)'"],
   "escalationBeats": [
     { "phase": "Act / Beat label", "trigger": "What triggers escalation", "consequence": "How the situation worsens or shifts" }
   ],

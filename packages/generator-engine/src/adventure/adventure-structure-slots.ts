@@ -67,7 +67,7 @@ export function namesBySlot(list: unknown): Map<string, string> {
   return names;
 }
 
-/** The map with every road walkable both ways, as the routes line prints it. */
+/** The map with every road walkable both ways, as the Routes table prints it. */
 const asWalked = (s: Skeleton): Skeleton => ({ ...s, links: travelLinks(s) });
 
 export const nameOf = (names: SlotNames, id: string) => names.get(id) ?? id;
@@ -159,7 +159,7 @@ export function climaxApproachesLine(s: Skeleton, names?: SlotNames): string {
   const climax = names ? `"${nameOf(names, s.climax.at)}"` : s.climax.at;
   const tail =
     ids.length > 1
-      ? " Do not describe arrival as coming from only some of these; you may leave arrival out because the routes line covers it."
+      ? " Do not describe arrival as coming from only some of these; you may leave arrival out because the Routes table covers it."
       : "";
   return `${names ? "- " : ""}Places linking into ${climax}: ${ordered.map(fmt).join(", ")}.${tail}`;
 }
@@ -459,7 +459,7 @@ export function structureOf(s: Skeleton, names: SlotNames): StageStructure {
   };
 }
 
-/** What the GM's Routes line says of a link that is not simply open. */
+/** What the GM's Routes table says of a link that is not simply open. */
 function lockNote(s: Skeleton, names: SlotNames, l: SkeletonLink): string {
   const opensAt = shortcutOpensAt(s, l);
   if (opensAt) {
@@ -719,7 +719,7 @@ function checkClimaxApproaches(first: Json, s: Skeleton, names: SlotNames) {
   if (!mentioned.length || mentioned.length === approachNames.length) return [];
   const missing = approachNames.filter((n) => !matched.has(n));
   return [
-    `climaxSetPieces[0] names some approaches (${mentioned.join(", ")}) but omits ${missing.join(", ")}; name every approach or leave arrival out since the routes line covers it`,
+    `climaxSetPieces[0] names some approaches (${mentioned.join(", ")}) but omits ${missing.join(", ")}; name every approach or leave arrival out since the Routes table covers it`,
   ];
 }
 

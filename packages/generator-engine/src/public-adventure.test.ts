@@ -280,6 +280,16 @@ describe("buildAdventurePrompt", () => {
     expect(prompt.userMessage).toContain("Required JSON schema");
   });
 
+  it("points discovery place links at structure.discoveries rather than repeating them in clue prose (#6426)", () => {
+    const prompt = buildAdventurePrompt({ themeId: "fantasy" });
+    expect(prompt.userMessage).toContain(
+      "place links belong in structure.discoveries",
+    );
+    expect(prompt.userMessage).not.toContain(
+      "where it is found, and what it opens",
+    );
+  });
+
   it("returns systemInstruction, userMessage and resolved fields", () => {
     const prompt = buildAdventurePrompt({ themeId: "fantasy" });
     expect(prompt.systemInstruction).toBeTruthy();
@@ -366,7 +376,7 @@ describe("buildAdventurePrompt", () => {
       "lead to or foreshadow the midpoint turn",
       "Never restate the same event",
       "must not contradict how or why the party is already there",
-      "costs something (time, risk or a resource)",
+      "carries risk, exposure or a resource cost",
     ]) {
       expect(prompt.systemInstruction).toContain(phrase);
     }
@@ -543,6 +553,39 @@ describe("parseAdventureResponseDetailed", () => {
       genre: "Fantasy",
     });
     expect(result.rejected).toBe(false);
+  });
+
+  it("parses omitted or malformed structure.discoveries links cleanly without throwing (#6426)", () => {
+    const parsed = JSON.parse(VALID_AI_RESPONSE);
+    const withMalformedLinks = JSON.stringify({
+      ...parsed,
+      structure: {
+        discoveries: [
+          { conclusion: "k1", foundAt: [123, "  "], opens: null },
+          "not-an-object",
+        ],
+      },
+    });
+    const malformedResult = parseAdventureResponseDetailed(withMalformedLinks, {
+      genre: "Fantasy",
+    });
+    expect(malformedResult.rejected).toBe(false);
+    expect(malformedResult.output.content).not.toContain(
+      "| Discovery | Found at | Opens |",
+    );
+    expect(malformedResult.output.content).toContain("The ledger contains");
+
+    const withoutStructure = JSON.stringify({
+      ...parsed,
+      structure: undefined,
+    });
+    const omittedResult = parseAdventureResponseDetailed(withoutStructure, {
+      genre: "Fantasy",
+    });
+    expect(omittedResult.rejected).toBe(false);
+    expect(omittedResult.output.content).not.toContain(
+      "| Discovery | Found at | Opens |",
+    );
   });
 
   it("returns rejected=true for malformed JSON", () => {
