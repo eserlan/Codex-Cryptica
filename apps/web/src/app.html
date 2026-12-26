@@ -152,6 +152,32 @@
         }
         document.documentElement.dataset.appAppearance = resolvedAppearance;
         document.documentElement.dataset.appAppearanceChoice = appearance;
+        const chromeTokens =
+          resolvedAppearance === "neutral-dark"
+            ? [
+                ["--chrome-bg", "#1c1917"],
+                ["--chrome-surface", "#292524"],
+                ["--chrome-border", "#44403c"],
+                ["--chrome-text", "#f5f5f4"],
+                ["--chrome-muted", "#a8a29e"],
+                ["--chrome-accent", "#c8973a"],
+                ["--chrome-danger", "#f87171"],
+              ]
+            : [
+                ["--chrome-bg", "#fafaf9"],
+                ["--chrome-surface", "#ffffff"],
+                ["--chrome-border", "#e7e5e0"],
+                ["--chrome-text", "#1c1917"],
+                ["--chrome-muted", "#78716c"],
+                ["--chrome-accent", "#92400e"],
+                ["--chrome-danger", "#b91c1c"],
+              ];
+        for (let i = 0; i < chromeTokens.length; i++) {
+          document.documentElement.style.setProperty(
+            chromeTokens[i][0],
+            chromeTokens[i][1],
+          );
+        }
 
         const hasOwn = function (obj, key) {
           return Object.prototype.hasOwnProperty.call(obj, key);
@@ -883,7 +909,8 @@
 
         function extractWorldTheme(node) {
           if (!node || node.nodeType !== 1) return null;
-          const own = node.getAttribute && node.getAttribute("data-world-theme");
+          const own =
+            node.getAttribute && node.getAttribute("data-world-theme");
           if (own) return own;
           const nested =
             node.querySelector && node.querySelector("[data-world-theme]");

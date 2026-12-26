@@ -39,8 +39,10 @@ import { mountGeneratorPage } from "../components/seo/generator-page-mount";
 import { syncGeneratorTheme } from "../components/seo/generator-theme-sync";
 
 const WEB_ROOT = path.resolve(process.cwd());
+const APP_CSS_PATH = path.resolve(WEB_ROOT, "src/app.css");
 const APP_HTML_PATH = path.resolve(WEB_ROOT, "src/app.html");
 const MARKETING_DIR = path.resolve(WEB_ROOT, "src/routes/(marketing)");
+const APP_CSS = fs.readFileSync(APP_CSS_PATH, "utf-8");
 const APP_HTML = fs.readFileSync(APP_HTML_PATH, "utf-8");
 
 const [HEAD_BEFORE_SK, HEAD_AFTER_SK] = APP_HTML.split("%sveltekit.head%");
@@ -622,5 +624,105 @@ describe("First-paint theme & font contract", () => {
     expect(afterThirdMutation[1].rel).toBe("stylesheet");
     expect(afterThirdMutation[1].href).toContain("Fira+Code");
     expect(afterThirdMutation[1].href).toContain("display=swap");
+  });
+
+  it("sets all 7 --chrome-* vars inline in app.html and theme-dom.ts matching app.css for both appearances", () => {
+    const extractChromeVarsFromCss = (
+      appearance: "neutral-light" | "neutral-dark",
+    ): Record<string, string> => {
+      const match = APP_CSS.match(
+        new RegExp(
+          `html\\[data-app-appearance="${appearance}"\\]\\s*\\{([^}]*)\\}`,
+        ),
+      );
+      expect(
+        match,
+        `Missing ${appearance} chrome block in app.css`,
+      ).not.toBeNull();
+      const vars: Record<string, string> = {};
+      for (const [, name, value] of match![1].matchAll(
+        /(--chrome-[a-z-]+):\s*([^;]+);/g,
+      )) {
+        vars[name] = value.trim();
+      }
+      expect(Object.keys(vars).sort()).toEqual([
+        "--chrome-accent",
+        "--chrome-bg",
+        "--chrome-border",
+        "--chrome-danger",
+        "--chrome-muted",
+        "--chrome-surface",
+        "--chrome-text",
+      ]);
+      return vars;
+    };
+
+    const pickChromeVars = (el: HTMLElement): Record<string, string> => {
+      const all = collectCssCustomProperties(el);
+      return Object.fromEntries(
+        Object.entries(all).filter(([k]) => k.startsWith("--chrome-")),
+      );
+    };
+
+    const expectedLight = extractChromeVarsFromCss("neutral-light");
+    const expectedDark = extractChromeVarsFromCss("neutral-dark");
+
+    // 1. app.html inline first-paint script sets all 7 --chrome-* vars for both appearances
+    for (const [appearance, expected] of [
+      ["neutral-light", expectedLight],
+      ["neutral-dark", expectedDark],
+    ] as const) {
+      resetDomAndStorage();
+      bootFirstPaint({
+        pathname: "/generators/npc",
+        isDark: appearance === "neutral-dark",
+        flush: false,
+      });
+      expect(
+        pickChromeVars(document.documentElement),
+        `app.html first-paint --chrome-* (${appearance})`,
+      ).toEqual(expected);
+
+      resetDomAndStorage();
+      localStorage.setItem("codex-cryptica-app-appearance", appearance);
+      bootFirstPaint({
+        pathname: "/generators/npc",
+        isDark: appearance !== "neutral-dark",
+        flush: false,
+      });
+      expect(
+        pickChromeVars(document.documentElement),
+        `app.html stored --chrome-* (${appearance})`,
+      ).toEqual(expected);
+    }
+
+    // 2. applyThemeTokensToDocument() updates all 7 --chrome-* vars when toggling light <-> dark
+    const toggleRoot = document.createElement("div");
+    applyThemeTokensToDocument({
+      theme: resolveStylingTemplate("workspace", "neutral-light"),
+      worldThemeId: "workspace",
+      appearance: "neutral-light",
+      appearanceChoice: "neutral-light",
+      root: toggleRoot,
+    });
+    expect(pickChromeVars(toggleRoot)).toEqual(expectedLight);
+
+    applyThemeTokensToDocument({
+      theme: resolveStylingTemplate("workspace", "neutral-dark"),
+      worldThemeId: "workspace",
+      appearance: "neutral-dark",
+      appearanceChoice: "neutral-dark",
+      root: toggleRoot,
+    });
+    expect(pickChromeVars(toggleRoot)).toEqual(expectedDark);
+
+    applyThemeTokensToDocument({
+      theme: resolveStylingTemplate("workspace", "neutral-light"),
+      worldThemeId: "workspace",
+      appearance: "neutral-light",
+      appearanceChoice: "neutral-light",
+      root: toggleRoot,
+    });
+    expect(pickChromeVars(toggleRoot)).toEqual(expectedLight);
   });
 });
