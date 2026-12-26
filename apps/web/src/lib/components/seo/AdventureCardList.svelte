@@ -170,12 +170,9 @@
     {@html renderBodyHtml(body)}
   </div>
 {:else}
-  <div class="space-y-3" data-testid="adventure-card-list-{kind}">
+  <div class="space-y-7" data-testid="adventure-card-list-{kind}">
     {#each cards as entry, idx (entry.id)}
-      <div
-        data-testid="adventure-card-{kind}-{idx}"
-        class="rounded-lg border border-theme-border/35 bg-theme-surface/20 p-3"
-      >
+      <div data-testid="adventure-card-{kind}-{idx}">
         <div>
           {@html renderBodyHtml(entry.rawMarkdown)}
         </div>

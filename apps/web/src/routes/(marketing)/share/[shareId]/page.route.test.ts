@@ -957,12 +957,10 @@ describe("Public share page (/share/[shareId])", () => {
       expect(revealed.textContent).toContain("Fastest route to Tide Vault");
       expect(revealed.textContent).toContain("GM_CANARY_OUTCOME");
 
-      // Synced GM Briefing toggle works inside revealed share
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Hide GM Spoilers" }),
-      );
-      expect(revealed.textContent).not.toContain("GM_CANARY_TRUTH");
-      expect(revealed.textContent).not.toContain("GM_CANARY_NPC_SECRET");
+      // One control covers all GM material: the briefing has no second toggle
+      expect(
+        screen.queryByRole("button", { name: "Hide GM Spoilers" }),
+      ).toBeNull();
       expect(revealed.textContent).toContain("Owes sixty sovereigns");
 
       // Re-hide gate removes GM material from DOM again
@@ -1028,13 +1026,6 @@ describe("Public share page (/share/[shareId])", () => {
         /^\/generators\/dungeon-generator\?/,
       );
 
-      // Toggling Hide GM Spoilers strips NPC secret from the href immediately
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Hide GM Spoilers" }),
-      );
-      expect(npcLink.getAttribute("href")).not.toContain(
-        "GM_CANARY_NPC_SECRET",
-      );
       expect(npcLink.getAttribute("href")).toContain("Owes+sixty+sovereigns");
 
       // Re-hiding GM material unmounts all handoff links again
