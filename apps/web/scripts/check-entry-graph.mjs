@@ -109,8 +109,8 @@ export const ROUTE_GZIP_BUDGETS_KB = {
   // Typed topology / top-loaded GM briefing additions in @codex/generator-engine
   // bring the CI measured route to 625.09 KiB gzip (from ~621 KiB in #6382/#6384).
   "/(marketing)/tools/session-prep-builder": 635,
-  // Spoiler shield / collapsible adventure module loaders in GeneratorOutputCard
-  // and GeneratorRail bring the CI measured route to 615.77 KiB gzip (#6422).
+  // Spoiler shield (#6422) and adventure topology schema additions (#6421)
+  // bring the CI measured route to ~617 KiB gzip (from 615.77 KiB in #6422).
   "/(marketing)/tools/idea-developer": 625,
 };
 

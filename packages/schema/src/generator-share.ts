@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GeneratorShareAdventureTopologySchema } from "./generator-share-adventure";
 import { createShareListQueryFields } from "./share-query-helpers";
 import {
   MAX_GENERATOR_SHARE_ID_LENGTH,
@@ -118,6 +119,7 @@ function buildGeneratorShareMetadataSchema(imageSchema: z.ZodType<string>) {
         .max(100)
         .regex(/^[a-z0-9][a-z0-9-]*$/)
         .optional(),
+      adventureTopology: GeneratorShareAdventureTopologySchema.optional(),
     })
     .strict();
 }
