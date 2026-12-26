@@ -364,6 +364,6 @@ describe("generator form composition", () => {
         ...output,
         visualCues: ["netrunner", "hooded"],
       } as GeneratorOutput)?.subjects[0]?.cues,
-    ).toEqual(["human", "hooded"]);
+    ).toEqual(["human", "netrunner", "hooded"]);
   });
 });

@@ -197,7 +197,12 @@ describe("applyHostRobotsPolicy", () => {
   );
 
   it("returns status 101 Switching Protocols untouched", () => {
-    const upgrade = new Response(null, { status: 101 });
+    const upgrade = {
+      status: 101,
+      statusText: "Switching Protocols",
+      body: null,
+      headers: new Headers(),
+    } as unknown as Response;
 
     const result = applyHostRobotsPolicy(
       "https://staging.codexcryptica.com/ws",
