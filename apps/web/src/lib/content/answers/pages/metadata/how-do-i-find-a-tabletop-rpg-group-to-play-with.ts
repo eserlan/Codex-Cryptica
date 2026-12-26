@@ -48,6 +48,7 @@ const summary: AnswerSummary = {
   category: "getting-started",
   publishedAt: "2026-08-31",
   labels: [],
+  noindex: true,
   discovery: {
     ...{ clusters: [], userJob: "understand", acknowledgedOverlap: [] },
     ...discovery,

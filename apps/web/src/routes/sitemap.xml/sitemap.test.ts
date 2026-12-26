@@ -122,5 +122,17 @@ describe("Sitemap.xml API Endpoint", () => {
     expect(xml).toContain("https://codexcryptica.com/topics/solo-rpg");
     expect(xml).toContain("https://codexcryptica.com/topics/dnd");
     expect(xml).toContain("https://codexcryptica.com/topics/magic-systems");
+    expect(xml).not.toContain(
+      "https://codexcryptica.com/answers/how-do-i-find-a-tabletop-rpg-group-to-play-with",
+    );
+    expect(xml).not.toContain(
+      "https://codexcryptica.com/answers/which-dice-do-i-roll-in-dnd-and-when",
+    );
+    expect(xml).not.toContain(
+      "https://codexcryptica.com/answers/where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+    );
+    expect(xml).toContain(
+      "https://codexcryptica.com/answers/how-do-you-make-travel-interesting-in-a-tabletop-rpg",
+    );
   });
 });

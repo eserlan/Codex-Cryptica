@@ -76,6 +76,7 @@ const summary: AnswerSummary = {
   category: "getting-started",
   publishedAt: "2026-10-08",
   labels: [],
+  noindex: true,
   discovery: { ...{ userJob: "understand" }, ...discovery },
   seo: {
     description:

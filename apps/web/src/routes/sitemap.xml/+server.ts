@@ -9,7 +9,7 @@ import { VALID_HUB_THEMES } from "../../params/theme_hub";
 import { GENERATOR_SLUGS } from "../../params/generator_slug";
 import { getAllLandingPageSlugs } from "#lib/content/for/registry.js";
 import {
-  getAllAnswerSummaries,
+  getIndexableAnswerSummaries,
   answerPath,
 } from "#lib/content/answers/metadata-registry.js";
 import { getAllExamples, examplePath } from "#lib/content/examples/registry.js";
@@ -55,7 +55,7 @@ export async function GET() {
     // Answer pages (/answers/[slug]). Keyed off answerPath rather than the slug
     // so a page that canonicalises to another URL is never listed under one its
     // own <link rel="canonical"> disowns.
-    ...getAllAnswerSummaries().map((answer) =>
+    ...getIndexableAnswerSummaries().map((answer) =>
       contentRoute(answerPath(answer)),
     ),
     // Curated example pages (/examples/[slug]), keyed off the canonical path.

@@ -170,6 +170,7 @@
   image={answer.seo.image ?? buildAbsoluteUrl("/og-image.png")}
   imageAlt={answer.seo.imageAlt ?? answer.question}
   type="article"
+  robots={answer.noindex ? "noindex, follow" : undefined}
   jsonLd={[buildAnswerFaqJsonLd(answer), buildAnswerBreadcrumbJsonLd(answer)]}
 />
 

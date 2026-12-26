@@ -6,8 +6,10 @@ import {
   getAllAnswerSlugs,
   getAllAnswerSummaries,
   getAnswerSummary,
+  getIndexableAnswerSummaries,
   getRelatedAnswerSummaries,
 } from "./metadata-registry";
+import type { AnswerSummary } from "./schema";
 import { loadAnswer } from "./loader";
 
 describe("answer metadata-registry", () => {
@@ -91,5 +93,50 @@ describe("answer metadata-registry", () => {
   it("returns undefined when lazily loading an unknown slug", async () => {
     const loaded = await loadAnswer("non-existent-answer-slug");
     expect(loaded).toBeUndefined();
+  });
+
+  it("filters noindex: true from getIndexableAnswerSummaries while keeping all slugs registered", () => {
+    const makeSummary = (slug: string, noindex?: boolean): AnswerSummary => ({
+      slug,
+      question: `${slug}?`,
+      kind: "definition",
+      shortAnswer: "Short answer.",
+      category: "getting-started",
+      publishedAt: "2026-10-01",
+      labels: [],
+      ...(noindex !== undefined ? { noindex } : {}),
+      seo: { description: "Description." },
+    });
+
+    const unflaggedRegistry = {
+      first: makeSummary("first"),
+      second: makeSummary("second", false),
+    };
+    expect(getIndexableAnswerSummaries(unflaggedRegistry)).toEqual(
+      getAllAnswerSummaries(unflaggedRegistry),
+    );
+
+    const mixedRegistry = {
+      ...unflaggedRegistry,
+      hidden: makeSummary("hidden", true),
+    };
+    expect(
+      getIndexableAnswerSummaries(mixedRegistry).map((item) => item.slug),
+    ).toEqual(["first", "second"]);
+    expect(getAllAnswerSlugs(mixedRegistry)).toContain("hidden");
+
+    const batch1Slugs = [
+      "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+      "which-dice-do-i-roll-in-dnd-and-when",
+      "where-do-i-start-if-i-have-never-played-a-tabletop-rpg",
+    ];
+    const indexableSlugs = new Set(
+      getIndexableAnswerSummaries().map((item) => item.slug),
+    );
+    const allSlugs = new Set(getAllAnswerSlugs());
+    for (const slug of batch1Slugs) {
+      expect(allSlugs.has(slug)).toBe(true);
+      expect(indexableSlugs.has(slug)).toBe(false);
+    }
   });
 });
