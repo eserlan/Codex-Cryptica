@@ -21,6 +21,8 @@ export const THEME_TO_WORLD_ID: Record<string, string> = {
   Steampunk: "steampunk",
   Lancer: "lancer",
   "Optimistic Exploration Sci-Fi": "startrek",
+  "Space Opera Resistance": "space-opera-resistance",
+  "Space Western": "space-western",
   "Superhero / Comic Book": "superhero",
 };
 

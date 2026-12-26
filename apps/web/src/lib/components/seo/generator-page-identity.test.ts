@@ -16,6 +16,10 @@ describe("resolveWorldThemeId", () => {
     expect(resolveWorldThemeId("Vampire / Urban Noir")).toBe("vampire");
     expect(resolveWorldThemeId("Vampire / Gothic Noir")).toBe("horror");
     expect(resolveWorldThemeId("Sci-Fi / Space Opera")).toBe("scifi");
+    expect(resolveWorldThemeId("Space Western")).toBe("space-western");
+    expect(resolveWorldThemeId("Space Opera Resistance")).toBe(
+      "space-opera-resistance",
+    );
     expect(resolveWorldThemeId("Superhero / Comic Book")).toBe("superhero");
   });
 

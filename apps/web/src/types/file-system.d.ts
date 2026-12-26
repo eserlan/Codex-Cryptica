@@ -2,7 +2,15 @@ export {};
 
 declare global {
   interface Window {
-    __codexApplyTheme?: (theme: string) => void;
+    __codexApplyTheme?: (
+      theme: string,
+      options?: {
+        fallback?: boolean;
+        stored?: boolean;
+        publicMap?: Record<string, string>;
+      },
+    ) => void;
+    __codexFlushThemeFonts?: () => void;
     showDirectoryPicker(options?: {
       id?: string;
       mode?: "read" | "readwrite";
