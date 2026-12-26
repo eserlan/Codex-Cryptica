@@ -120,7 +120,7 @@ export const cyberpunkRed: LandingPageConfig = {
       title: "Quest Hook Generator",
       description:
         "Generate gig briefs, corporate jobs, street conflicts, and recovery contracts.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
       badge: "Generator",
     },
   ],

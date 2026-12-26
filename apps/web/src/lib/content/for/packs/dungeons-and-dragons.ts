@@ -95,7 +95,7 @@ export const dungeonsAndDragons: LandingPageConfig = {
       title: "D&D NPC Generator",
       description:
         "Create an NPC with a name, a motive, and a reason to care about the party — during prep or mid-session.",
-      href: "/tools/dnd-npc-generator",
+      href: "/generators/npc",
       badge: "Generator",
     },
     {
@@ -109,7 +109,7 @@ export const dungeonsAndDragons: LandingPageConfig = {
       title: "Quest Hook Generator",
       description:
         "Create hooks, patron requests, rumours, and complications to drop in when the party finishes early.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
       badge: "Generator",
     },
     {

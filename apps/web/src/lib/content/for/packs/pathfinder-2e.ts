@@ -112,7 +112,7 @@ export const pathfinder2e: LandingPageConfig = {
       title: "Quest Hook Generator",
       description:
         "Generate hooks, patron requests, and complications for the side quest your party invented themselves.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
       badge: "Generator",
     },
   ],

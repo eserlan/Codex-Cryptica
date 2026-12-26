@@ -100,7 +100,7 @@ export const sandboxCampaigns: LandingPageConfig = {
       title: "Quest Hook Generator",
       description:
         "Keep more leads on the table than the party can follow, which is what makes the choice theirs.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
       badge: "Generator",
     },
     {

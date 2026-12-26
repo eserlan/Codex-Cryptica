@@ -93,18 +93,7 @@ Codex Cryptica is local-first: vault data is stored locally by default and does 
 - [Session Prep Builder](https://codexcryptica.com/tools/session-prep-builder): Turn a hook or campaign situation into pressure, people, places, clues and a one-page run sheet, offline or with opt-in AI suggestions.
 - [Interactive Magic System Evaluator](https://codexcryptica.com/tools/magic-system-evaluator): Self-assess a magic system across ten dimensions against Hard, Soft, or Hybrid design intent with N/A support, deterministic diagnostics, and linked Vault notes.
 
-## Free Generators
-
-- [D&D NPC Generator](https://codexcryptica.com/tools/dnd-npc-generator): Client-side name, trait, motive, and backstory generator.
-- [RPG NPC Generator](https://codexcryptica.com/tools/rpg-npc-generator): System-agnostic NPC generator for tabletop games.
-- [Faction Generator](https://codexcryptica.com/tools/faction-generator): Fantasy faction generator with agendas, rivals, conflicts, and hooks.
-- [Fantasy Name Generator](https://codexcryptica.com/tools/fantasy-name-generator): Client-side fantasy name generator.
-- [Quest Hook Generator](https://codexcryptica.com/tools/quest-hook-generator): RPG quest hook and adventure seed generator.
-- [Vampire Clan Generator](https://codexcryptica.com/tools/vampire-clan-generator): Gothic vampire clan generator for World of Darkness-style games.
-
 ## Live In-Browser Generators
-
-The pages above are informational landing pages; these are the canonical, no-login-required tools that actually generate and let you save a draft into a vault. The `/tools/*` pages above link into these for the interactive experience.
 
 - [Generators Hub](https://codexcryptica.com/generators): Directory of every live in-browser RPG generator, grouped by what it makes (characters, places, adventures, items and more), with theme hubs for genre.
 <!-- LLMS-GENERATORS:START -->
