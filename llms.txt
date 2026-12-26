@@ -75,18 +75,7 @@ Codex Cryptica is local-first: vault data is stored locally by default and does 
 - [Import from Kanka](https://codexcryptica.com/import/kanka-json): Migrate a Kanka JSON export to a local vault.
 - [Import from LegendKeeper](https://codexcryptica.com/import/legendkeeper-json): Migrate a LegendKeeper export to a local vault.
 
-## Free Generators
-
-- [D&D NPC Generator](https://codexcryptica.com/tools/dnd-npc-generator): Client-side name, trait, motive, and backstory generator.
-- [RPG NPC Generator](https://codexcryptica.com/tools/rpg-npc-generator): System-agnostic NPC generator for tabletop games.
-- [Faction Generator](https://codexcryptica.com/tools/faction-generator): Fantasy faction generator with agendas, rivals, conflicts, and hooks.
-- [Fantasy Name Generator](https://codexcryptica.com/tools/fantasy-name-generator): Client-side fantasy name generator.
-- [Quest Hook Generator](https://codexcryptica.com/tools/quest-hook-generator): RPG quest hook and adventure seed generator.
-- [Vampire Clan Generator](https://codexcryptica.com/tools/vampire-clan-generator): Gothic vampire clan generator for World of Darkness-style games.
-
 ## Live In-Browser Generators
-
-The pages above are informational landing pages; these are the canonical, no-login-required tools that actually generate and let you save a draft into a vault. The `/tools/*` pages above link into these for the interactive experience.
 
 - [Generators Hub](https://codexcryptica.com/generators): Directory of every live in-browser RPG generator, grouped by genre.
 - [RPG NPC Generator](https://codexcryptica.com/generators/npc): Generate a full NPC — name, ancestry, role, secret, faction tie, and GM hook — across any genre, no account required.

@@ -120,7 +120,7 @@ export const dystopianSciFi: LandingPageConfig = {
       title: "Quest Hook Generator",
       description:
         "Generate plot hooks you can adapt into propaganda leaks, sabotage attempts, border crackdowns, defections, and supply crises.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
       badge: "Generator",
     },
   ],

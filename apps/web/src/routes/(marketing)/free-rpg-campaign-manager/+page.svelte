@@ -378,7 +378,7 @@
           >AI RPG Campaign Manager</a
         >
         <a
-          href="{basePath()}/tools/dnd-npc-generator"
+          href="{basePath()}/generators/npc"
           class="hover:text-theme-primary transition-colors"
           >DnD NPC Generator</a
         >

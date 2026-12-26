@@ -102,7 +102,7 @@ export const westMarches: LandingPageConfig = {
       title: "Quest Hook Generator",
       description:
         "Stock the rumour board with more leads than any one party can chase, so players choose where to go.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
       badge: "Generator",
     },
     {
