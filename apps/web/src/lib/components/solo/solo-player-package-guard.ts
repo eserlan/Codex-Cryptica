@@ -12,6 +12,7 @@ import { setBoundedMapEntry } from "./solo-player-text.js";
 const MAX_PACKAGE_SCOPE_CACHE = 16;
 const EMPTY_GUARD_SESSION = {
   hiddenState: { secrets: [], gmThreads: [] },
+  provisionalFacts: [],
   turns: [],
 } as unknown as AdventureSession;
 

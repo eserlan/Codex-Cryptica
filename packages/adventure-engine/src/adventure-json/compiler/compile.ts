@@ -301,8 +301,7 @@ function buildPremiseBlock(
   title: string,
 ): AdventureJsonV1["premise"] {
   const lt = scenario.lockedTruth;
-  const background =
-    summary || lt.initialSituation.trim() || lt.coldOpen.trim() || title;
+  const background = summary || lt.coldOpen.trim() || title;
   const hook =
     lt.primaryObjective.trim() ||
     scenario.hooks[0]?.trim() ||

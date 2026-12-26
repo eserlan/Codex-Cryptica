@@ -341,13 +341,13 @@ describe("SoloAdventureJournal", () => {
         .getByTestId("solo-journal-tab-character")
         .getAttribute("aria-selected"),
     ).toBe("true");
-    expect(screen.getByTestId("solo-character-unstructured-note")).toBeTruthy();
-    expect(screen.queryByTestId("solo-character-abilities")).toBeNull();
-    expect(screen.queryByTestId("solo-character-conditions")).toBeNull();
-    expect(screen.queryByTestId("solo-character-resources")).toBeNull();
     expect(
       screen.getByTestId("solo-character-inventory").textContent,
     ).toContain("brass ferry token");
+    expect(screen.queryByTestId("solo-character-unstructured-note")).toBeNull();
+    expect(screen.queryByTestId("solo-character-abilities")).toBeNull();
+    expect(screen.queryByTestId("solo-character-conditions")).toBeNull();
+    expect(screen.queryByTestId("solo-character-resources")).toBeNull();
 
     await fireEvent.keyDown(screen.getByTestId("solo-journal-tab-character"), {
       key: "Home",
@@ -431,6 +431,14 @@ describe("SoloAdventureJournal", () => {
     const inv = screen.getByTestId("solo-character-inventory");
     expect(inv.textContent).not.toContain("brass ferry token");
     expect(inv.textContent).toContain("No carried items recorded yet.");
+    expect(
+      screen
+        .getByTestId("solo-character-unstructured-note")
+        .textContent?.replace(/\s+/g, " ")
+        .trim(),
+    ).toContain(
+      "Narrative character — items, resources, and strikes earned in play appear below.",
+    );
     view2.unmount();
   });
 

@@ -17,6 +17,7 @@
   } from "./artwork/adventure-artwork-lightbox.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { themeStore } from "#lib/stores/theme.svelte.js";
+  import { resolveVaultStructuredCharacter } from "#lib/components/solo/solo-character-sheet-adapter.js";
   import { AdventureFocusArtwork } from "./adventure-focus-artwork.svelte.js";
   import AdventureFocusStory from "./AdventureFocusStory.svelte";
   import AdventureFocusScene from "./AdventureFocusScene.svelte";
@@ -63,6 +64,9 @@
   );
   const pendingCompletion = $derived(completion.pending);
   const adventureTitle = $derived(manager.session?.title ?? "Adventure");
+  const structuredCharacter = $derived(
+    resolveVaultStructuredCharacter(manager.session, vault),
+  );
   const artwork = new AdventureFocusArtwork(() => ({
     session: manager.session,
     readOnly: manager.readOnly,
@@ -138,6 +142,7 @@
     {onAddAllProvisionalFacts}
     {inToolsSheet}
     {focusElement}
+    {structuredCharacter}
   />
 {/snippet}
 
@@ -196,6 +201,7 @@
     onJournalOpenChange={(open) => (journalOpen = open)}
     {onReturnToSolo}
     {returningToSolo}
+    {structuredCharacter}
   />
 
   <AdventureFocusScene

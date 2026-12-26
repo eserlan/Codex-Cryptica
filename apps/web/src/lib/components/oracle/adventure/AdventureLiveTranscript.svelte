@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import type { ArtworkDisplayService } from "#lib/services/adventure/artwork/artwork-display-service.js";
@@ -10,11 +11,23 @@
   import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import AdventureTurnArtwork from "./artwork/AdventureTurnArtwork.svelte";
-  import AdventureNarrativeTurn from "./AdventureNarrativeTurn.svelte";
   import AdventureOocTurn from "./AdventureOocTurn.svelte";
+  import AdventureTranscriptList from "./AdventureTranscriptList.svelte";
   import { computeTurnSceneTransitions } from "./adventure-scene-transitions.js";
 
-  let { manager }: { manager: AdventureManager } = $props();
+  type TranscriptTurn = NonNullable<
+    AdventureManager["transcript"]
+  >["turns"][number];
+
+  let {
+    manager,
+    getScrollContainer,
+    latestTurnActions,
+  }: {
+    manager: AdventureManager;
+    getScrollContainer?: () => HTMLElement | undefined;
+    latestTurnActions?: Snippet<[turn: TranscriptTurn]>;
+  } = $props();
 
   let preferencesEnabled = $state(artworkPreferences.enabled);
   $effect(() => {
@@ -95,59 +108,7 @@
   let oocExchanges = $derived(
     manager.oocExchanges ?? manager.session?.oocExchanges ?? [],
   );
-
-  function oocForTurnCount(turnCount: number, isLatestSlot: boolean) {
-    return oocExchanges.filter((exchange) =>
-      isLatestSlot
-        ? exchange.afterTurnCount >= turnCount
-        : exchange.afterTurnCount === turnCount,
-    );
-  }
 </script>
-
-{#snippet committedTurnBlock(
-  turn: NonNullable<AdventureManager["transcript"]>["turns"][number],
-  index: number,
-  totalTurns: number,
-)}
-  {@const reveal = turnReveals.get(turn.sequence)}
-  {@const sceneTransition = sceneTransitions.get(turn.sequence)}
-  {@const turnCountAfter = index + 1}
-  {@const isLastTurn = index === totalTurns - 1}
-  <div class="space-y-3">
-    {#if sceneTransition}
-      <div
-        class="flex items-center gap-3 py-1 motion-safe:transition-opacity motion-safe:duration-200 motion-reduce:transition-none"
-        role="separator"
-        aria-label={`Scene transition: ${sceneTransition}`}
-        data-testid="adventure-scene-transition"
-      >
-        <div class="h-px flex-1 bg-theme-border/60" aria-hidden="true"></div>
-        <span
-          class="inline-flex max-w-[80%] items-center gap-1.5 rounded-full border border-theme-border/60 bg-theme-surface px-2.5 py-0.5 text-xs font-medium text-theme-text"
-        >
-          <span
-            aria-hidden="true"
-            class="icon-[lucide--map-pin] h-3.5 w-3.5 shrink-0 text-theme-primary"
-          ></span>
-          <span class="truncate">{sceneTransition}</span>
-        </span>
-        <div class="h-px flex-1 bg-theme-border/60" aria-hidden="true"></div>
-      </div>
-    {/if}
-    <AdventureNarrativeTurn {turn} roll={rollFor(turn.sequence)} />
-    {#if reveal && artworkDisplay}
-      <AdventureTurnArtwork
-        {reveal}
-        display={artworkDisplay}
-        resolve={(path) => vault.resolveImageUrl(path)}
-      />
-    {/if}
-    {#each oocForTurnCount(turnCountAfter, isLastTurn) as exchange (exchange.id)}
-      <AdventureOocTurn {exchange} {manager} />
-    {/each}
-  </div>
-{/snippet}
 
 <div
   class="space-y-5"
@@ -155,40 +116,48 @@
   aria-label="Adventure transcript"
   data-testid="adventure-narrative"
 >
-  {#each oocForTurnCount(0, (manager.transcript?.turns.length ?? 0) === 0) as exchange (exchange.id)}
-    <AdventureOocTurn {exchange} {manager} />
-  {/each}
-  {#if manager.transcript}
-    {#each manager.transcript.turns as turn, index (turn.sequence)}
-      {@render committedTurnBlock(turn, index, manager.transcript.turns.length)}
-    {/each}
-  {/if}
-  {#if manager.phase === "generating" && manager.consultingVault}
-    <div
-      class="flex items-center gap-2 px-3 py-1.5 text-xs text-theme-text"
-      role="status"
-      aria-live="polite"
-      data-testid="adventure-vault-tool-status"
-    >
-      <span
-        class="icon-[lucide--search] h-3.5 w-3.5 motion-safe:animate-pulse"
-        aria-hidden="true"
-      ></span>
-      <span>Consulting vault…</span>
-    </div>
-  {/if}
-  {#if manager.phase === "generating" && manager.streamedNarration}
-    <!-- Same component as a committed turn, so committing swaps content in
-         place instead of re-flowing the page (type size, "You" bubble). -->
-    <span class="sr-only">Oracle is writing…</span>
-    <AdventureNarrativeTurn
-      testId="adventure-stream-preview"
-      streaming={true}
-      turn={{
-        playerAction:
-          manager.session?.pendingRoll?.playerAction ?? manager.draft ?? "",
-        narration: manager.streamedNarration,
-      }}
-    />
-  {/if}
+  <AdventureTranscriptList
+    sessionId={manager.session?.id ?? manager.transcript?.sessionId ?? null}
+    turns={manager.transcript?.turns ?? []}
+    {oocExchanges}
+    isGenerating={manager.phase === "generating"}
+    streamedNarration={manager.streamedNarration ?? ""}
+    pendingPlayerAction={manager.session?.pendingRoll?.playerAction ??
+      manager.draft ??
+      ""}
+    getRoll={rollFor}
+    getSceneTransition={(sequence) => sceneTransitions.get(sequence) ?? null}
+    {getScrollContainer}
+    {latestTurnActions}
+  >
+    {#snippet turnArtwork(turn)}
+      {@const reveal = turnReveals.get(turn.sequence)}
+      {#if reveal && artworkDisplay}
+        <AdventureTurnArtwork
+          {reveal}
+          display={artworkDisplay}
+          resolve={(path) => vault.resolveImageUrl(path)}
+        />
+      {/if}
+    {/snippet}
+    {#snippet renderOoc(exchange)}
+      <AdventureOocTurn {exchange} {manager} />
+    {/snippet}
+    {#snippet statusBanner()}
+      {#if manager.phase === "generating" && manager.consultingVault}
+        <div
+          class="flex items-center gap-2 px-3 py-1.5 text-xs text-theme-text"
+          role="status"
+          aria-live="polite"
+          data-testid="adventure-vault-tool-status"
+        >
+          <span
+            class="icon-[lucide--search] h-3.5 w-3.5 motion-safe:animate-pulse"
+            aria-hidden="true"
+          ></span>
+          <span>Consulting vault…</span>
+        </div>
+      {/if}
+    {/snippet}
+  </AdventureTranscriptList>
 </div>

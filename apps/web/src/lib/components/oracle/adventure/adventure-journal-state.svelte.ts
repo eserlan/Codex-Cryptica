@@ -1,12 +1,22 @@
-import type { ScenarioItem } from "@codex/adventure-engine";
+import type { AdventureJsonV1, ScenarioItem } from "@codex/adventure-engine";
+import {
+  deriveAdventureCharacterSheet,
+  syncSessionSourcePackage,
+} from "#lib/components/solo/solo-character-sheet-adapter.js";
+import type {
+  SoloPlayerCharacterSheet,
+  SoloStructuredCharacterInput,
+} from "#lib/components/solo/solo-player-journal.js";
+import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
 import type { StorageLike } from "#lib/stores/ui/persistence.js";
 
-export type JournalTab = "discoveries" | "situation" | "recap";
+export type JournalTab = "discoveries" | "situation" | "recap" | "character";
 
 export const JOURNAL_TABS: readonly { id: JournalTab; label: string }[] = [
   { id: "discoveries", label: "Discoveries" },
   { id: "situation", label: "Situation" },
   { id: "recap", label: "Recap" },
+  { id: "character", label: "Character" },
 ];
 
 type SeenTab = JournalTab;
@@ -22,7 +32,7 @@ const MAX_SEEN_IDS = 300;
 function emptyJournal(): StoredJournal {
   return {
     tab: "discoveries",
-    seen: { discoveries: [], situation: [], recap: [] },
+    seen: { discoveries: [], situation: [], recap: [], character: [] },
   };
 }
 
@@ -46,6 +56,7 @@ function parseStored(raw: string | null): StoredJournal {
         discoveries: readIds(parsed.seen?.discoveries),
         situation: readIds(parsed.seen?.situation),
         recap: readIds(parsed.seen?.recap),
+        character: readIds(parsed.seen?.character),
       },
     };
   } catch {
@@ -179,4 +190,26 @@ export function discoveryToken(fact: { id: string }): string {
 /** Changes whenever the player-visible recap changes. */
 export function recapToken(recap: unknown): string {
   return `recap:${shortHash(JSON.stringify(recap ?? null))}`;
+}
+
+/** Reactive loader bridging `/adventure`'s pinned source package with the shared character sheet. */
+export class AdventureCharacterSheetBridge {
+  #loadedPackage = $state.raw<AdventureJsonV1 | null>(null);
+
+  bind(manager: AdventureManager): (() => void) | undefined {
+    return syncSessionSourcePackage(manager, (pkg) => {
+      this.#loadedPackage = pkg;
+    });
+  }
+
+  derive(
+    manager: AdventureManager,
+    structuredCharacter: SoloStructuredCharacterInput | null,
+  ): SoloPlayerCharacterSheet {
+    return deriveAdventureCharacterSheet(
+      manager.session,
+      this.#loadedPackage,
+      structuredCharacter,
+    );
+  }
 }

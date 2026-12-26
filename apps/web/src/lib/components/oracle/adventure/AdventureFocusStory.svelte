@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import type { AdventureFocusCompletion } from "./adventure-focus-completion.svelte.js";
   import AdventureScenarioControls from "./AdventureScenarioControls.svelte";
@@ -17,6 +17,7 @@
     onPromoteToVault,
     onViewportElement,
     onProgrammaticScroll,
+    latestTurnActions,
   }: {
     manager: AdventureManager;
     completion: AdventureFocusCompletion;
@@ -29,6 +30,9 @@
       targetTop: number,
       behavior: "auto" | "smooth",
     ) => void;
+    latestTurnActions?: Snippet<
+      [turn: NonNullable<AdventureManager["transcript"]>["turns"][number]]
+    >;
   } = $props();
   let playViewport = $state<HTMLElement>();
   let pinnedToBottom = true;
@@ -145,7 +149,12 @@
   >
     <div class="mx-auto max-w-3xl space-y-4">
       <AdventureScenarioControls {manager} />
-      <AdventurePlay {manager} showComposer={false} />
+      <AdventurePlay
+        {manager}
+        showComposer={false}
+        getScrollContainer={() => playViewport}
+        {latestTurnActions}
+      />
       <AdventureRollPrompt {manager} />
       <AdventureEsserStrikes {manager} />
       {#if pendingCompletion}

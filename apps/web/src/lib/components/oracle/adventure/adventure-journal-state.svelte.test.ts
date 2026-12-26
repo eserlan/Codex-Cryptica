@@ -173,4 +173,20 @@ describe("journal persistence edge cases", () => {
     state.markSeen("a1", "situation", ["current", "new-1"]);
     expect(state.unseenCount("a1", "situation", ["current", "new-1"])).toBe(0);
   });
+
+  it("persists the character tab and parses legacy entries missing seen.character", () => {
+    const storage = memoryStorage({
+      "codex-adventure-journal:legacy": JSON.stringify({
+        tab: "situation",
+        seen: { discoveries: ["d1"], situation: ["s1"], recap: [] },
+      }),
+    });
+    const state = new AdventureJournalState(storage);
+    expect(state.lastTab("legacy")).toBe("situation");
+    expect(state.unseenCount("legacy", "character", ["c1"])).toBe(1);
+
+    state.setTab("legacy", "character");
+    const reloaded = new AdventureJournalState(storage);
+    expect(reloaded.lastTab("legacy")).toBe("character");
+  });
 });

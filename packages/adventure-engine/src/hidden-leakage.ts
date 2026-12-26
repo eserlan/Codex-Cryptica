@@ -231,7 +231,7 @@ function storedHiddenSources(session: AdventureSession) {
     text: secret.text,
     status: secret.revealed ? ("revealed" as const) : ("hidden" as const),
   }));
-  const gmProvisionalFacts = session.provisionalFacts
+  const gmProvisionalFacts = (session.provisionalFacts ?? [])
     .filter((fact) => fact.visibility === "gm-only")
     .map((fact) => ({
       id: `gm-provisional-fact:${fact.id}`,

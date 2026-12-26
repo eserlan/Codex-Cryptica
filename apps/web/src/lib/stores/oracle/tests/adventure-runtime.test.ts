@@ -379,6 +379,89 @@ describe("AdventureRuntime", () => {
     expect(runtime.generationController).toBeNull();
   });
 
+  it("holds clean streamedNarration on authorised pending reveals, clears on abort/error, and hard-suppresses unauthorised leaks or missing meta", () => {
+    const authorisedSecret = "The steward forged the charter.";
+    const unrevealedSecret = "The basement holds the stolen crown.";
+    const { runtime, state } = createAdventureRuntime();
+    state.session = {
+      ...state.session!,
+      hiddenState: {
+        secrets: [
+          { id: "sec-1", text: authorisedSecret, status: "hidden" },
+          { id: "sec-2", text: unrevealedSecret, status: "hidden" },
+        ],
+        gmThreads: [],
+      },
+    };
+
+    // 1. Authorised pending reveal freezes streamedNarration at the last clean prefix.
+    const signal = runtime.startTurnGeneration();
+    const preview = runtime.narrationPreview(state.session.id, signal);
+    preview("Rain drums on the slate roof.");
+    expect(state.streamedNarration).toBe("Rain drums on the slate roof.");
+
+    preview(`Rain drums on the slate roof. ${authorisedSecret}`, {
+      revealSecretIds: ["sec-1"],
+    });
+    expect(state.streamedNarration).toBe("Rain drums on the slate roof.");
+
+    preview(
+      `Rain drums on the slate roof. ${authorisedSecret} Silence follows.`,
+      { revealSecretIds: ["sec-1"] },
+    );
+    expect(state.streamedNarration).toBe("Rain drums on the slate roof.");
+
+    // Abort / endTurnGeneration clears held prefix without ever displaying the secret.
+    runtime.generationController?.abort();
+    runtime.endTurnGeneration(signal);
+    expect(state.streamedNarration).toBe("");
+
+    // Error path after holding clean prefix also clears streamedNarration.
+    const errorSignal = runtime.startTurnGeneration();
+    const errorPreview = runtime.narrationPreview(
+      state.session.id,
+      errorSignal,
+    );
+    errorPreview("Wind rattles the shutters.");
+    errorPreview(`Wind rattles the shutters. ${authorisedSecret}`, {
+      revealSecretIds: ["sec-1"],
+    });
+    expect(state.streamedNarration).toBe("Wind rattles the shutters.");
+    runtime.recordTurnGenerationError(new Error("boom"), errorSignal, "ready");
+    expect(state.streamedNarration).toBe("");
+    runtime.endTurnGeneration(errorSignal);
+
+    // 2. Missing meta hard-suppresses to "" and blocks further chunks for the turn.
+    const missingMetaSignal = runtime.startTurnGeneration();
+    const missingMetaPreview = runtime.narrationPreview(
+      state.session.id,
+      missingMetaSignal,
+    );
+    missingMetaPreview("Clean opening.");
+    expect(state.streamedNarration).toBe("Clean opening.");
+    missingMetaPreview(`Clean opening. ${authorisedSecret}`);
+    expect(state.streamedNarration).toBe("");
+    missingMetaPreview("Another clean sentence.");
+    expect(state.streamedNarration).toBe("");
+    runtime.endTurnGeneration(missingMetaSignal);
+
+    // 3. Secondary unrevealed leak alongside an authorised reveal hard-suppresses to "".
+    const secondaryLeakSignal = runtime.startTurnGeneration();
+    const secondaryLeakPreview = runtime.narrationPreview(
+      state.session.id,
+      secondaryLeakSignal,
+    );
+    secondaryLeakPreview("Clean opening.");
+    secondaryLeakPreview(
+      `Clean opening. ${authorisedSecret} ${unrevealedSecret}`,
+      { revealSecretIds: ["sec-1"] },
+    );
+    expect(state.streamedNarration).toBe("");
+    secondaryLeakPreview("Follow-up clean text.");
+    expect(state.streamedNarration).toBe("");
+    runtime.endTurnGeneration(secondaryLeakSignal);
+  });
+
   it("retains retry phases on cancellation and distinguishes offline actions", () => {
     const { runtime, state } = createAdventureRuntime();
     const signal = runtime.startTurnGeneration();
