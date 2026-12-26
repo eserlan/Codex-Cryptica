@@ -714,7 +714,8 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
       }),
     ).toEqual(["tiefling-ranger", "rusted-chains", "wicker-pack"]);
 
-    // When title itself echoes "(The Solstice Bounty Hunter)": nameBlocklist blocks bounty-hunter
+    // When title echoes "(The Solstice Bounty Hunter)" and prose uses lowercase "bounty hunter":
+    // "bounty-hunter" survives while full title phrase "solstice-bounty-hunter", "bram", "kramp", "switch", "solstice" stay blocked
     expect(
       sanitizePublicGeneratorCues({
         type: "npc",
@@ -728,7 +729,88 @@ describe("sanitizePublicGeneratorCues (#5977)", () => {
           "rusted-chains",
         ],
       }),
-    ).toEqual(["tiefling-ranger", "rusted-chains"]);
+    ).toEqual(["bounty-hunter", "tiefling-ranger", "rusted-chains"]);
+  });
+
+  it("preserves Lady Dulce lowercase-prose title descriptors while keeping names, blockedNames, and PII scrubbed", () => {
+    // With lowercase "archfey" in prose, "archfey" survives for NPCs even when "Archfey" appears in title
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: "Lady Dulce the Confectioner (Archfey)",
+        generatedText: [
+          "Lady Dulce the Confectioner is an archfey noble holding court in a sugar-spun conservatory.",
+        ],
+        visualCues: [
+          "archfey",
+          "noble",
+          "dulce",
+          "lady-dulce",
+          "lady-dulce-the-confectioner-archfey",
+          "vex",
+        ],
+        userText: [
+          "Contact alice@example.com or @dulce_handle in Vex's court.",
+        ],
+      }),
+    ).toEqual(["archfey", "noble"]);
+
+    // Works both with and without customConceptText: ["Archfey"] and blockedNames: ["Lady Dulce"]
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: "Lady Dulce the Confectioner (Archfey)",
+        customConceptText: ["Archfey"],
+        blockedNames: ["Lady Dulce"],
+        generatedText: [
+          "An archfey noble with spun-sugar filigree and sharp courtly poise.",
+        ],
+        visualCues: [
+          "archfey",
+          "noble",
+          "dulce",
+          "lady-dulce",
+          "lady-dulce-the-confectioner-archfey",
+          "alice",
+          "example",
+        ],
+        userText: ["Reach alice@example.com or @vex_handle."],
+      }),
+    ).toEqual(["archfey", "noble"]);
+
+    // Negative: "Archfey" appearing ONLY capitalised in title and prose (no lowercase evidence) remains blocked
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: "Lady Dulce the Confectioner (Archfey)",
+        generatedText: [
+          "Lady Dulce the Confectioner spoke to Archfey retainers.",
+        ],
+        visualCues: ["archfey", "noble"],
+      }),
+    ).toEqual(["noble"]);
+
+    // Negative: customConceptText: ["Bob"] with title: "Bob" (no lowercase prose evidence) stays scrubbed
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: "Bob",
+        customConceptText: ["Bob"],
+        generatedText: ["Bob met the noble."],
+        visualCues: ["bob", "noble"],
+      }),
+    ).toEqual(["noble"]);
+
+    // Negative: explicit blockedNames still scrubs tokens even when echoed lowercase in generatedText
+    expect(
+      sanitizePublicGeneratorCues({
+        type: "npc",
+        title: "Masked Envoy",
+        blockedNames: ["Dulce", "Vex"],
+        generatedText: ["A dulce vex noble stood in the hall."],
+        visualCues: ["dulce", "vex", "noble"],
+      }),
+    ).toEqual(["noble"]);
   });
 
   it("blocks line-initial names, parenthetical names, emails, URLs, domains, handles, and digit tokens while allowing Title-Cased generic headings and sentence typos", () => {

@@ -1292,3 +1292,144 @@ it("reports specific reportingAllowed block reasons and surfaces refresh failure
     vi.unstubAllGlobals();
   }
 });
+
+it("reports unrequested non-human NPC portraits as partial while keeping requested ancestry and omitted human as exact", async () => {
+  const baseNpc = seedArtwork.find((a) => a.type === "npc")!;
+  const orcNobleAsset = {
+    ...structuredClone(baseNpc),
+    id: "npc-fantasy-noble-official-orc-01",
+    genres: ["fantasy" as const],
+    primaryCues: ["noble", "official", "orc"],
+    demographicCues: ["female", "adult"],
+    featureCues: [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+  };
+  const elfScholarAsset = {
+    ...structuredClone(baseNpc),
+    id: "npc-fantasy-scholar-elf-01",
+    genres: ["fantasy" as const],
+    primaryCues: ["scholar", "elf"],
+    demographicCues: ["female", "adult"],
+    featureCues: [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+  };
+  const humanNobleAsset = {
+    ...structuredClone(baseNpc),
+    id: "npc-fantasy-human-noble-01",
+    genres: ["fantasy" as const],
+    primaryCues: ["human", "noble"],
+    demographicCues: ["female", "adult"],
+    featureCues: [],
+    settingCues: [],
+    moodCues: [],
+    timeCues: [],
+  };
+
+  const post = vi.fn(async () => Response.json({ ok: true, key: "gap-1" }));
+  const reporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [orcNobleAsset],
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+
+  // 1. Role-only ["noble"] matching orc portrait -> POSTs "partial"
+  await reporter.report(
+    {},
+    {
+      genre: "Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["noble"],
+          demographicCues: ["female", "adult"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(post.mock.calls[0]![1].body))).toMatchObject({
+    type: "npc",
+    requestedCues: ["noble"],
+    demographicCues: ["female", "adult"],
+    matchedAssetId: "npc-fantasy-noble-official-orc-01",
+    outcome: "partial",
+  });
+
+  // 2. Explicitly requesting ["orc", "noble"] against the same orc portrait -> exact (no POST)
+  await reporter.report(
+    {},
+    {
+      genre: "Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["orc", "noble"],
+          demographicCues: ["female", "adult"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+
+  // 3. Second non-human ancestry ("elf") unrequested against role-only ["scholar"] -> POSTs "partial"
+  const elfReporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [elfScholarAsset],
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+  await elfReporter.report(
+    {},
+    {
+      genre: "Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["scholar"],
+          demographicCues: ["female", "adult"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(post.mock.calls[1]![1].body))).toMatchObject({
+    type: "npc",
+    requestedCues: ["scholar"],
+    matchedAssetId: "npc-fantasy-scholar-elf-01",
+    outcome: "partial",
+  });
+
+  // 4. Omitting "human" against a "human"-tagged noble portrait -> exact (no POST)
+  const humanReporter = new GeneratorArtworkReporter({
+    enabled: async () => true,
+    catalogue: async () => [humanNobleAsset],
+    post,
+    url: () => "https://worker.test",
+    wait: async () => {},
+  });
+  await humanReporter.report(
+    {},
+    {
+      genre: "Fantasy",
+      subjects: [
+        {
+          type: "npc",
+          cues: ["noble"],
+          demographicCues: ["female", "adult"],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  expect(post).toHaveBeenCalledTimes(2);
+});

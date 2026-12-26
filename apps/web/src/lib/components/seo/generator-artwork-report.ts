@@ -1,6 +1,7 @@
 import {
   artworkGenreForTheme,
   compareMonsterCuePriority,
+  hasUnrequestedNpcAncestry,
   isArtworkGenre,
   matchArtworkWithEvidence,
   normalizeArtworkCues,
@@ -176,6 +177,7 @@ function isPartialGapMatch(
     evidence.identityCoverage !== "complete";
   if (
     (subjectType !== "npc" && evidence.coverage !== "complete") ||
+    (subjectType === "npc" && hasUnrequestedNpcAncestry(evidence)) ||
     evidence.missingPrimary.length > 0 ||
     evidence.missingDemographic.length > 0 ||
     incompleteIdentity
