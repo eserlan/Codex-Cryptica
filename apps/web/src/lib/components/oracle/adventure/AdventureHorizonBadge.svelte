@@ -5,7 +5,7 @@
 </script>
 
 <span
-  role="status"
+  role="note"
   data-testid="adventure-horizon-badge"
   title={FULL_LABEL}
   aria-label={FULL_LABEL}

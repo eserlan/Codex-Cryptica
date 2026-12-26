@@ -19,6 +19,7 @@ import {
 import {
   retrieveAdventureJsonContext,
   type PromptAdventurePackage,
+  readScenarioExtension,
 } from "@codex/adventure-engine";
 import {
   adventurePackageContextCache,
@@ -123,7 +124,8 @@ export class AdventureGroundingService {
     const { playerSafe, gmOnly } = retrieveAdventureJsonContext(pkg, {
       sceneId: intent.session.packageProgress?.sceneId,
     });
-    return { playerSafe, gmOnly };
+    const clockSpec = readScenarioExtension(pkg)?.clockSpec;
+    return { playerSafe, gmOnly, ...(clockSpec ? { clockSpec } : {}) };
   }
 
   /**

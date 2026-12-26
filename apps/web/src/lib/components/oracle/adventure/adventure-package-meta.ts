@@ -50,7 +50,7 @@ function formatTimeBudgetText(
   }
   const remaining =
     clock.remainingUnits ?? Math.max(0, clock.length - clock.elapsedUnits);
-  return `${formatClockNumber(clock.elapsedUnits)}/${formatClockNumber(clock.length)} ${unitLabel} (${formatClockNumber(remaining)} left)`;
+  return `${formatClockNumber(remaining)} of ${formatClockNumber(clock.length)} ${unitLabel} left`;
 }
 
 /**
@@ -112,9 +112,10 @@ export function deriveTimeClockDisplay(
   if (delayText) titleParts.push(delayText);
 
   return {
-    valueText: budgetText
-      ? `${clock.elapsedLabel} elapsed · ${budgetText}`
-      : `${clock.elapsedLabel} elapsed`,
+    valueText:
+      budgetText && clock.elapsedUnits !== undefined
+        ? budgetText
+        : titleParts.slice(0, budgetText ? 2 : 1).join(" · "),
     title: titleParts.join(" · "),
     unit: clock.unit,
     unitLasts: clock.unitLasts,
@@ -123,4 +124,11 @@ export function deriveTimeClockDisplay(
     delayText,
     marksText,
   };
+}
+
+/** One short line for the phone scene strip, where a full readout won't fit. */
+export function clockStripText(clock: PlayerClockProjection): string {
+  return clock.mode === "events"
+    ? `Clock ${deriveEventClockDisplay(clock).valueText}`
+    : deriveTimeClockDisplay(clock).valueText;
 }

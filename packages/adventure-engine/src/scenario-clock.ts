@@ -10,6 +10,7 @@ import type {
   AdventureSession,
   ClockAdvanceProposal,
   EventClockState,
+  GmTimeLimit,
   PlayerClockProjection,
   ScenarioExtensionData,
 } from "./types";
@@ -412,6 +413,31 @@ function projectTimeClock(
     if (v !== undefined) (out as Record<string, unknown>)[k] = v;
   }
   return out;
+}
+
+/**
+ * GM-only view of a `time` clock: the limit, what is left of it and what a delay
+ * costs. Returns `null` for event clocks and for clocks without a length.
+ */
+export function projectGmTimeLimit(
+  session: AdventureSession,
+  clockSpec: CompilableClockSpec | undefined,
+): GmTimeLimit | null {
+  if (clockSpec?.mode !== "time" || clockSpec.length === undefined) return null;
+  const { elapsedUnits, remainingUnits } = computeTimeUnits(
+    Math.max(0, session.worldTime?.elapsedMinutes ?? 0),
+    clockSpec,
+  );
+  return {
+    limit: clockSpec.length,
+    unit: clockSpec.unit ?? "units",
+    ...(clockSpec.unitLasts ? { unitLasts: clockSpec.unitLasts } : {}),
+    ...(elapsedUnits !== undefined ? { used: elapsedUnits } : {}),
+    ...(remainingUnits !== undefined ? { left: remainingUnits } : {}),
+    ...(clockSpec.delayCost !== undefined
+      ? { longDelayCosts: clockSpec.delayCost }
+      : {}),
+  };
 }
 
 /**

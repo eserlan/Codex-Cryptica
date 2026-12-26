@@ -5,6 +5,7 @@ import { generateAdventureLocal } from "generator-engine";
 import { expandAdventureHorizonTarget } from "generator-engine/adventure";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 import AdventureModuleActions from "./AdventureModuleActions.svelte";
+import AdventureModuleActionsHost from "./test-fixtures/AdventureModuleActionsHost.svelte";
 
 describe("AdventureModuleActions", () => {
   it("exports a validated .v1.json file offline and shows Horizon helper note for Horizon drafts", async () => {
@@ -275,6 +276,42 @@ describe("AdventureModuleActions", () => {
     ).toBe(false);
     expect(await screen.findByRole("status")).toBeTruthy();
   });
+
+  it.each([false, true])(
+    "expands every act when the parent keeps the output in deep $state (useAI: %s)",
+    async (useAI) => {
+      const onSeen = vi.fn();
+      const loadEngine = (async () => ({
+        expandAdventureHorizon: async (doc: any, target: any) =>
+          expandAdventureHorizonTarget(doc, target, { useAI: false }),
+      })) as any;
+      render(AdventureModuleActionsHost, {
+        props: {
+          initial: generateAdventureLocal({
+            genre: "Classic Fantasy",
+            scale: "Short Arc (2-3 Sessions)",
+            prepMode: "horizon",
+          }) as GeneratorOutput,
+          useAI,
+          loadEngine,
+          onSeen,
+        },
+      });
+
+      await fireEvent.click(screen.getByTestId("expand-all-acts-first"));
+
+      await waitFor(
+        () =>
+          expect(screen.getByRole("status").textContent).toContain(
+            "All acts expanded",
+          ),
+        { timeout: 8000 },
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByTestId("expand-all-acts-first")).toBeNull();
+      expect(onSeen.mock.calls.length).toBeGreaterThanOrEqual(2);
+    },
+  );
 
   it("preserves partial act expansion progress when a later act fails", async () => {
     let currentOutput = generateAdventureLocal({

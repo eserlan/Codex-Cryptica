@@ -3,6 +3,7 @@
   import type { Snippet } from "svelte";
   import AdventureClockReadout from "./AdventureClockReadout.svelte";
   import AdventureHorizonBadge from "./AdventureHorizonBadge.svelte";
+  import { clockStripText } from "./adventure-package-meta.js";
   let {
     manager,
     variant = "strip",
@@ -37,6 +38,7 @@
     manager.recap?.elapsedTimeLabel?.trim() || null,
   );
   const playerClock = $derived(manager.playerClock ?? null);
+  const stripClock = $derived(playerClock ? clockStripText(playerClock) : null);
   const isUnexpandedHorizon = $derived(Boolean(manager.isUnexpandedHorizon));
 
   // Only non-empty groups are listed.
@@ -142,7 +144,7 @@
     >
       <summary
         bind:this={summaryEl}
-        aria-label={`Scene details: ${summaryLocation}`}
+        aria-label={`Scene details: ${summaryLocation}${stripClock ? `. ${stripClock}` : ""}`}
         title={summaryLocation}
         class="touch-target flex cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 text-xs text-theme-text transition-colors hover:bg-theme-surface/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-theme-primary sm:px-4 [&::-webkit-details-marker]:hidden"
       >
@@ -153,6 +155,13 @@
         <span class="min-w-0 flex-1 truncate font-medium text-theme-text/90">
           {summaryLocation}
         </span>
+        {#if stripClock}
+          <!-- Phones have no clock in the header; wider screens do. -->
+          <span
+            class="max-w-[50%] shrink-0 truncate font-medium tabular-nums sm:hidden"
+            data-testid="adventure-scene-strip-clock">{stripClock}</span
+          >
+        {/if}
         <span
           class="icon-[lucide--chevron-down] h-3.5 w-3.5 shrink-0 text-theme-muted transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
           aria-hidden="true"

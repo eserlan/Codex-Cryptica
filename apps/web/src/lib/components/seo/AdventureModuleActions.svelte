@@ -137,7 +137,9 @@
   let actionsDestroyed = false;
   let expandingAct = $state<2 | 3 | 4 | null>(null);
   let lastSlug: string | undefined = undefined;
-  const emittedScenarios = new Set<unknown>();
+  // Set while our own replacement travels back through the parent. The parent
+  // keeps the output in deep $state, so object identity cannot recognise it.
+  let awaitingOwnOutput = false;
 
   function abortExpansion(): void {
     expandController?.abort();
@@ -149,15 +151,11 @@
   $effect(() => {
     const currentScenario = output.adventureScenario;
     const currentSlug = slug;
-    if (
-      currentScenario &&
-      emittedScenarios.has(currentScenario) &&
-      currentSlug === lastSlug
-    ) {
-      emittedScenarios.delete(currentScenario);
+    if (currentScenario && awaitingOwnOutput && currentSlug === lastSlug) {
+      awaitingOwnOutput = false;
       return;
     }
-    emittedScenarios.clear();
+    awaitingOwnOutput = false;
     lastSlug = currentSlug;
     abortExpansion();
     lifecycle.resetOnInputChange();
@@ -282,8 +280,10 @@
       status: workingOutput.status,
       adventureScenario: result.document,
     } as GeneratorOutput;
-    emittedScenarios.add(result.document);
-    onReplace?.(nextOutput);
+    if (onReplace) {
+      awaitingOwnOutput = true;
+      onReplace(nextOutput);
+    }
     return nextOutput;
   }
 
@@ -335,7 +335,7 @@
       const summary = await expandActsSequentially(
         expander,
         actsToExpand,
-        output,
+        $state.snapshot(output) as GeneratorOutput,
         run,
         controller,
         () => {

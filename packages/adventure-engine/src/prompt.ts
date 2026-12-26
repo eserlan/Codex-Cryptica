@@ -32,6 +32,7 @@ import { projectGmHistoricalAnchor } from "./historical-anchor";
 import { projectOocPromptExchanges } from "./ooc";
 import { extractEstablishedItemCustody } from "./item-custody";
 import { reconcileScenarioPressure } from "./scenario-pressure";
+import { projectGmTimeLimit } from "./scenario-clock";
 import { formatWorldElapsedMinutes } from "./world-time";
 import type {
   AdventureSession,
@@ -300,6 +301,7 @@ function buildBasePromptState(
   const focusedScenarioId = input.session.scenarioCollection?.focusedScenarioId;
   const worldEntry = input.session.worldEntry;
   const oocExchanges = projectOocPromptExchanges(input.session);
+  const timeLimit = gmTimeLimit(input);
   return {
     playerVisibleState: projectVisibleState(input.session, relevance),
     ...gmOnlyCustodyPromptState(input.session, relevance),
@@ -341,6 +343,7 @@ function buildBasePromptState(
       : {}),
     "GM-ONLY fictional time": input.session.worldTime,
     ...eventClockPromptEntry(input.session),
+    ...(timeLimit ? { "GM-ONLY time limit": timeLimit } : {}),
     // Turns older than the transcript window, written from player-visible text only.
     storySoFar: input.session.storySoFar?.text,
     ...provisionalFactsPromptState(input.session.provisionalFacts),
@@ -380,6 +383,7 @@ function buildPromptBehavior(
     ...scenarioBehavior(options.scenarioCount > 0, options.directorEnabled),
     ...worldTimeBehavior(),
     ...(input.session.eventClock ? eventClockBehavior() : []),
+    ...(gmTimeLimit(input) ? timeLimitBehavior() : []),
     ...directorStateBehavior(options.directorEnabled),
     ...custodyBehavior(),
     ...gmCustodyBehavior(input.session),
@@ -543,6 +547,19 @@ function worldTimeBehavior(): string[] {
 function eventClockBehavior(): string[] {
   return [
     "GM-ONLY event clock tracks story milestones (0..steps); it does NOT advance on travel or rest. Return clockAdvance ({ steps: 1..4, cause }) only when a listed trigger or consequential story failure occurs; omit clockAdvance otherwise and never expose eventClock.events[].cause.",
+  ];
+}
+
+/** The authored time limit; an event clock replaces it. */
+function gmTimeLimit(input: AdventurePromptInput) {
+  return input.session.eventClock
+    ? null
+    : projectGmTimeLimit(input.session, input.adventurePackage?.clockSpec);
+}
+
+function timeLimitBehavior(): string[] {
+  return [
+    "GM-ONLY time limit is the authored deadline, and the player sees the time left. Charge timeAdvance for travel, rest and long delays (longDelayCosts is the price of one long delay) in the length unitLasts gives. When left is absent, judge it from fictional time. As it runs low, show the deadline approaching in the scene. When left is 0, bring the threatened consequence into play and carry on from there; never end the session or decide the player's response because of it.",
   ];
 }
 

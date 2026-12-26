@@ -393,7 +393,21 @@ describe("AdventureStateSummary", () => {
       expect(
         screen.getByTestId("adventure-horizon-badge").textContent,
       ).toContain("Act I prepped · AI improvising beyond Act I");
+      // The collapsed strip is all a phone shows, so it carries the clock too.
+      expect(
+        screen.getByTestId("adventure-scene-strip-clock").textContent,
+      ).toBe("Clock 1 of 3 steps");
+      expect(
+        strip.container.querySelector("summary")?.getAttribute("aria-label"),
+      ).toContain("Clock 1 of 3 steps");
       strip.unmount();
+
+      const unclocked = render(AdventureStateSummary, {
+        manager: manager(recapWithElapsed),
+        variant: "strip",
+      });
+      expect(screen.queryByTestId("adventure-scene-strip-clock")).toBeNull();
+      unclocked.unmount();
 
       render(AdventureStateSummary, {
         manager: mgr,

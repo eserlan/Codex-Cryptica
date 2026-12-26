@@ -116,7 +116,7 @@ describe("AdventureClockReadout", () => {
     });
 
     expect(screen.getByTestId("adventure-clock-value").textContent).toContain(
-      "3h elapsed · 1.5/4 watches (2.5 left)",
+      "2.5 of 4 watches left",
     );
     expect(screen.getByTestId("adventure-clock-local").textContent).toContain(
       "Local clock",
