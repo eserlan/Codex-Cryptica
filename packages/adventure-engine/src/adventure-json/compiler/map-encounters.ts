@@ -74,7 +74,12 @@ function resolveClueLeadTarget(
   nameIndex: NameIndex,
   unresolved: AdventureJsonUnresolved[],
 ): string | undefined {
-  return resolveDeclaredTargets(disc.opens.trim() ? [disc.opens] : [], {
+  // A clue that opens a locked route ("A ↔ B") leads to the far end of it.
+  const opens = disc.opens
+    .split(/\s+[↔→]\s+/)
+    .at(-1)!
+    .trim();
+  return resolveDeclaredTargets(opens ? [opens] : [], {
     ownerId: clueId,
     context: `clues[${clueId}].leadTargetId`,
     nameIndex,

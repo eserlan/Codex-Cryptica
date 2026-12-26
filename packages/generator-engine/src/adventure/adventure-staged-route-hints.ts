@@ -45,6 +45,10 @@ export function opensIsDecision(opens: string): boolean {
 
 const ROUTE_LABEL_SPLIT_RE = /\s+[↔→]\s+/;
 
+/** The place a discovery opens: the far end of a locked-route label, else "opens" as written. */
+export const opensPlace = (opens: string): string =>
+  opens.split(ROUTE_LABEL_SPLIT_RE).at(-1)!.trim();
+
 /**
  * Whether a discovery's "opens" is a locked-route label (`A ↔ B` or `A → B`)
  * whose endpoints are both established names.

@@ -598,6 +598,29 @@ describe("compileAdventureToJsonV1", () => {
     ).toBe(true);
   });
 
+  it("leads a clue that opens a locked route to the far end of that route (#6438)", () => {
+    const leadOf = (opens: string) => {
+      const scenario = makeFullScenario();
+      scenario.discoveries[0]!.opens = opens;
+      const result = compileAdventureJsonV1Sync(scenario, {});
+      if (!result.ok) throw new Error("did not compile");
+      const { clues, locations, unresolved } = result.package;
+      const lead = clues[0]!.leadTargetId;
+      return {
+        name: locations.find((l) => l.id === lead)?.name,
+        missing: unresolved.filter((u) => u.context?.includes("leadTargetId")),
+      };
+    };
+    expect(leadOf("Silt Landing ↔ Drowned Bell Tower")).toEqual({
+      name: "Drowned Bell Tower",
+      missing: [],
+    });
+    // A route to a place that does not exist is still reported.
+    const broken = leadOf("Silt Landing ↔ Ghost Watchtower");
+    expect(broken.name).toBeUndefined();
+    expect(broken.missing).toHaveLength(1);
+  });
+
   it("scrubs hidden-truth phrases echoed in threat descriptions from player-visible encounter context", async () => {
     const scenario = makeFullScenario();
     const secretPhrase = scenario.lockedTruth.hiddenTruth.trim();

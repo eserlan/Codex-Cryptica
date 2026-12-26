@@ -40,7 +40,9 @@ import {
   climaxApproaches,
   entryNode,
   isWayPastLock,
+  reachableFrom,
   shortestRouteCost,
+  skeletonAdjacency,
   travelLinks,
   wayPastLock,
 } from "./adventure-skeleton-graph";
@@ -201,9 +203,25 @@ function triggerText(s: Skeleton): string {
 const cluesFor = (s: Skeleton, conclusionId: string) =>
   s.clues.filter((c) => c.supports === conclusionId);
 
+/** Whether the party can walk there from the entry by open roads, short of passing the climax. */
+function hasOpenWayIn(s: Skeleton, nodeId: string): boolean {
+  const entry = entryNode(s);
+  if (!entry) return false;
+  const open = skeletonAdjacency(asWalked(s), (l) => !l.gatedBy);
+  return reachableFrom(open, entry.id, s.climax.at).has(nodeId);
+}
+
+/**
+ * Whether a place is locked, not just one road to it. Every road can be walked
+ * both ways, so a road that leaves the place may also be an open way in (#6438).
+ */
 function isGatedNode(s: Skeleton, nodeId: string): boolean {
   const inbound = s.links.filter((l) => l.to === nodeId);
-  return inbound.length > 0 && inbound.every((l) => Boolean(l.gatedBy));
+  return (
+    inbound.length > 0 &&
+    inbound.every((l) => Boolean(l.gatedBy)) &&
+    !hasOpenWayIn(s, nodeId)
+  );
 }
 
 function lockedLinkFor(s: Skeleton, id: string): SkeletonLink | undefined {
