@@ -38,4 +38,27 @@ describe("WorldEntryContextPreview", () => {
     expect(onBack).toHaveBeenCalledOnce();
     expect(onStart).toHaveBeenCalledOnce();
   });
+
+  it("shows the AI notice, and Cancel only while starting", async () => {
+    const onCancel = vi.fn();
+    const props = {
+      onBack: vi.fn(),
+      onStart: vi.fn(),
+      onCancel,
+      starting: false,
+      preview: {
+        records: [],
+        omitted: 0,
+        warnings: [],
+        dated: false,
+        counts: { people: 0, locations: 0, events: 0 },
+      },
+    };
+    const { rerender } = render(WorldEntryContextPreview, { props });
+    expect(screen.getByTestId("adventure-ai-disclosure")).toBeTruthy();
+    expect(screen.queryByTestId("world-entry-cancel")).toBeNull();
+    await rerender({ ...props, starting: true });
+    await fireEvent.click(screen.getByTestId("world-entry-cancel"));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
 });

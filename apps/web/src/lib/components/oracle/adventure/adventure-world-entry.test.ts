@@ -132,4 +132,15 @@ describe("adventure world entry", () => {
     await world.start();
     expect(manager.start).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps the setup when the player cancels the start", async () => {
+    const { world, manager, deps } = setup();
+    manager.start.mockRejectedValueOnce(
+      Object.assign(new Error("stop"), { name: "AbortError" }),
+    );
+    await world.start();
+    expect(world.error).toContain("Opening cancelled");
+    expect(world.setup.provisionalCharacterName).toBe("Lira");
+    expect(deps.onStarted).not.toHaveBeenCalled();
+  });
 });

@@ -127,6 +127,10 @@ export class AdventureManager extends AdventureState {
     }
   }
 
+  cancelStart(): void {
+    this.opening.cancelStart();
+  }
+
   retryOpening(signal?: AbortSignal): Promise<void> {
     return this.opening.retryOpening(signal);
   }

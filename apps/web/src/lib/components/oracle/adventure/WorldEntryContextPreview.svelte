@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AdventureAiDisclosure from "./AdventureAiDisclosure.svelte";
   import type {
     WorldEntryContextPreview,
     WorldEntryPreviewRecord,
@@ -8,12 +9,14 @@
     preview,
     onBack,
     onStart,
+    onCancel,
     starting = false,
     error = null,
   }: {
     preview: WorldEntryContextPreview;
     onBack: () => void;
     onStart: () => void;
+    onCancel?: () => void;
     starting?: boolean;
     error?: string | null;
   } = $props();
@@ -123,6 +126,8 @@
     {/if}
   </details>
 
+  <AdventureAiDisclosure />
+
   {#if error}
     <p role="alert" class="text-sm text-theme-danger">{error}</p>
   {/if}
@@ -145,5 +150,15 @@
     >
       {starting ? "Starting…" : "Start playing"}
     </button>
+    {#if starting && onCancel}
+      <button
+        type="button"
+        data-testid="world-entry-cancel"
+        onclick={onCancel}
+        class="inline-flex min-h-12 items-center rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+      >
+        Cancel
+      </button>
+    {/if}
   </div>
 </section>
