@@ -312,7 +312,7 @@ describe("SoloAdventure launch contract (#6112)", () => {
     });
     expect(first.generate).not.toHaveBeenCalled();
 
-    // Acknowledge AI disclosure and launch published package into solo play
+    // Acknowledge AI disclosure and open package launch Character Picker
     await fireEvent.click(
       screen.getByTestId("solo-catalog-ai-disclosure-checkbox"),
     );
@@ -320,9 +320,20 @@ describe("SoloAdventure launch contract (#6112)", () => {
       screen.getByTestId("solo-catalog-play-the-last-grind"),
     );
     await waitFor(() => {
+      expect(screen.getByTestId("solo-consent-launch-card")).toBeTruthy();
+    });
+    expect(first.generate).not.toHaveBeenCalled();
+    expect(
+      screen
+        .getByTestId("solo-pkg-preset-kaelen-ward")
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    await fireEvent.click(screen.getByTestId("solo-consent-continue"));
+    await waitFor(() => {
       expect(first.controller.status).toBe("playing");
     });
     expect(first.generate).toHaveBeenCalledOnce();
+    expect(first.controller.session?.playerCharacter.name).toBe("Kaelen Ward");
     expect(first.controller.session?.sourcePackage?.packageId).toBe(
       "the-last-grind",
     );
@@ -373,6 +384,11 @@ describe("SoloAdventure launch contract (#6112)", () => {
     );
     first.controller.setAiDisclosureAccepted(true);
     await first.controller.boot({ incomingLaunch: intent });
+    expect(first.controller.pendingLaunchConsent?.pkg.id).toBe(
+      compiled.package.id,
+    );
+    expect(first.generate).not.toHaveBeenCalled();
+    expect(await first.controller.continuePendingPackageLaunch()).toBe(true);
     expect(first.controller.status).toBe("playing");
     expect(first.generate).toHaveBeenCalledOnce();
     const sessionId = first.controller.session!.id;
@@ -406,6 +422,8 @@ describe("SoloAdventure launch contract (#6112)", () => {
     // Start a real package run, then delete its stored package file -> fails closed
     bad.controller.setAiDisclosureAccepted(true);
     await bad.controller.launchPublishedAdventure("the-last-grind");
+    expect(bad.controller.pendingLaunchConsent?.pkg.id).toBe("the-last-grind");
+    await bad.controller.continuePendingPackageLaunch();
     expect(bad.controller.status).toBe("playing");
     const vaultId = bad.controller.session!.vaultId;
     const sessionId = bad.controller.session!.id;
@@ -511,9 +529,8 @@ describe("SoloAdventure launch contract (#6112)", () => {
     // Seed an active package run first
     const first = createHarness(shared);
     first.controller.setAiDisclosureAccepted(true);
-    expect(
-      await first.controller.launchPublishedAdventure("the-last-grind"),
-    ).toBe(true);
+    await first.controller.launchPublishedAdventure("the-last-grind");
+    expect(await first.controller.continuePendingPackageLaunch()).toBe(true);
     const targetVaultId = first.controller.session!.vaultId;
     const targetSessionId = first.controller.session!.id;
     await first.controller.closeSession();

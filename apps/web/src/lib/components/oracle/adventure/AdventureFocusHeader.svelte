@@ -5,6 +5,7 @@
   import type { ProvisionalFact } from "@codex/adventure-engine";
   import { deriveAdventureHeaderStatus } from "./adventure-header-state.js";
   import AdventureJournal from "./AdventureJournal.svelte";
+  import type { SoloStructuredCharacterInput } from "#lib/components/solo/solo-player-journal.js";
   import { isAdventureManagerBusy } from "#lib/components/solo/solo-full-gm-handoff.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   let {
@@ -30,6 +31,7 @@
     onJournalOpenChange,
     onReturnToSolo,
     returningToSolo = false,
+    structuredCharacter = null,
   }: {
     manager: AdventureManager;
     existingTitles: string[];
@@ -53,6 +55,7 @@
     onJournalOpenChange?: (open: boolean) => void;
     onReturnToSolo?: () => void | Promise<void>;
     returningToSolo?: boolean;
+    structuredCharacter?: SoloStructuredCharacterInput | null;
   } = $props();
   let focusAnnouncement = $state("");
   function handleLeave(): void {
@@ -230,6 +233,7 @@
               {onAddProvisionalFact}
               {onAddAllProvisionalFacts}
               overlayHost={focusElement}
+              {structuredCharacter}
               onOpenChange={onJournalOpenChange}
             />
           {/if}

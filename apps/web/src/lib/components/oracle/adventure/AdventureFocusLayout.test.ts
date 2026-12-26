@@ -504,6 +504,25 @@ describe("AdventureFocusControls", () => {
     dismiss.click();
     expect(options.manager.dismissDiscoveries).not.toHaveBeenCalled();
   });
+
+  it("opens the desktop Character sheet dialog with structured stats when provided", async () => {
+    const options = props(false);
+    options.structuredCharacter = {
+      abilities: [{ id: "wit", label: "Wit", value: 4 }],
+      resources: [{ id: "hp", label: "HP", value: 8, detail: "of 10" }],
+      inventory: [{ id: "inv-1", name: "Lantern", source: "sheet" }],
+    };
+    render(AdventureFocusControls, options);
+    await fireEvent.click(screen.getByTestId("adventure-character-trigger"));
+    const dialog = screen.getByTestId("adventure-character-dialog");
+    expect(dialog.textContent).toContain("Wit");
+    expect(dialog.textContent).toContain("of 10");
+    expect(dialog.textContent).toContain("Lantern");
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByTestId("adventure-character-dialog")).toBeNull();
+    });
+  });
 });
 
 describe("AdventureFocusTools", () => {

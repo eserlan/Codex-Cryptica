@@ -5,6 +5,8 @@ import {
   entrySceneId as resolveEntrySceneId,
   validateAdventureJson,
   type AdventureJsonV1,
+  type PlayerCharacter,
+  type SourceRecordReference,
 } from "@codex/adventure-engine";
 import {
   SOLO_READY_CHARACTERS,
@@ -61,6 +63,8 @@ export interface SoloPendingConsentLaunch {
   card: SoloSpoilerSafePackageCard;
   ownerToken?: string;
   forceFresh?: boolean;
+  playerCharacter?: PlayerCharacter;
+  sourceRecords?: SourceRecordReference[];
 }
 
 export interface SoloPendingLaunchPrompt {
@@ -150,19 +154,11 @@ const ALLOWED_SOLO_URL_KEYS = new Set([
 const GENERIC_SAFE_TEASER = "A prepared adventure ready to play in solo mode.";
 const MIN_GM_PHRASE_LEN = 4;
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function normalizeBase(base: string): string {
-  return base.replace(/\/+$/, "");
-}
-
-function findCatalogEntry(
-  packageId: string,
-): SoloPublishedCatalogEntry | undefined {
-  return SOLO_PUBLISHED_PACKAGES.find((entry) => entry.id === packageId);
-}
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const normalizeBase = (base: string) => base.replace(/\/+$/, "");
+const findCatalogEntry = (packageId: string) =>
+  SOLO_PUBLISHED_PACKAGES.find((entry) => entry.id === packageId);
 
 /**
  * Parses and validates URL launch intents strictly against allowlisted values,
@@ -266,14 +262,18 @@ function collectPackageGmTerms(pkg: AdventureJsonV1): PackageGmTermSet {
   for (const secret of pkg.secrets ?? []) {
     pushGmTerm(secret.text, longOut, shortOut);
   }
-  collectGmPhrasesFromRecords(pkg.locations ?? [], longOut, shortOut);
-  collectGmPhrasesFromRecords(pkg.actors ?? [], longOut, shortOut);
-  collectGmPhrasesFromRecords(pkg.factions ?? [], longOut, shortOut);
-  collectGmPhrasesFromRecords(pkg.scenes ?? [], longOut, shortOut);
-  collectGmPhrasesFromRecords(pkg.encounters ?? [], longOut, shortOut);
-  collectGmPhrasesFromRecords(pkg.clues ?? [], longOut, shortOut);
-  collectGmPhrasesFromRecords(pkg.rumours ?? [], longOut, shortOut);
-  collectGmPhrasesFromRecords(pkg.items ?? [], longOut, shortOut);
+  for (const list of [
+    pkg.locations,
+    pkg.actors,
+    pkg.factions,
+    pkg.scenes,
+    pkg.encounters,
+    pkg.clues,
+    pkg.rumours,
+    pkg.items,
+  ]) {
+    collectGmPhrasesFromRecords(list ?? [], longOut, shortOut);
+  }
   const shortTermMatchers = [...shortOut].map(
     (term) =>
       new RegExp(

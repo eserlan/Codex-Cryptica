@@ -5,14 +5,18 @@
   import { basePath } from "#lib/utils/base-path.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
+  import { vault } from "#lib/stores/vault.svelte.js";
   import { isLiveSessionGuest } from "#lib/components/layout/live-session.js";
   import { pendingAdventurePackageService } from "#lib/services/adventure/pending-adventure-package.js";
+  import { isEntityHidden } from "#lib/services/adventure/adventure-context-service.js";
+  import { characterChoices } from "#lib/services/solo-characters.js";
   import SoloAdventureShell from "#lib/components/solo/SoloAdventureShell.svelte";
   import SoloAdventureCatalog from "#lib/components/solo/SoloAdventureCatalog.svelte";
   import SoloAdventureLibraryPanel from "#lib/components/solo/SoloAdventureLibraryPanel.svelte";
   import SoloAdventureSessionView from "#lib/components/solo/SoloAdventureSessionView.svelte";
   import SoloAdventureStartForm from "#lib/components/solo/SoloAdventureStartForm.svelte";
   import { parseSoloLaunchIntent } from "#lib/components/solo/solo-adventure-launch.js";
+  import { resolveVaultStructuredCharacter } from "#lib/components/solo/solo-character-sheet-adapter.js";
   import { buildReturnToSoloUrl } from "#lib/components/solo/solo-full-gm-handoff.js";
   import { downloadSoloBackupFile } from "#lib/components/solo/solo-adventure-saves.js";
   import { SoloAdventureSessionController } from "#lib/components/solo/solo-adventure-session.svelte.js";
@@ -53,6 +57,14 @@
           canExport: stagedPendingForGuest.gmRevealed === true,
         }
       : null,
+  );
+  const vaultCharacters = $derived(
+    !vault.isGuest && vault.isInitialized
+      ? characterChoices(vault.entities, isEntityHidden)
+      : [],
+  );
+  const structuredCharacter = $derived(
+    resolveVaultStructuredCharacter(controller.session, vault),
   );
 
   onMount(() => {
@@ -152,7 +164,7 @@
     <SoloAdventureStartForm {controller} />
   {/snippet}
   {#snippet chooserView()}
-    <SoloAdventureCatalog {controller} />
+    <SoloAdventureCatalog {controller} {vaultCharacters} />
   {/snippet}
   {#snippet libraryFooter()}
     <SoloAdventureLibraryPanel
@@ -175,6 +187,7 @@
   {#snippet activeView()}
     <SoloAdventureSessionView
       {controller}
+      {structuredCharacter}
       onNavigateToFullGm={(url) => goto(url)}
     />
   {/snippet}

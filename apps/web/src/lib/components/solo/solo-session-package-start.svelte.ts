@@ -7,7 +7,10 @@ import {
   type SoloPendingConsentLaunch,
 } from "./solo-adventure-launch.js";
 import { SoloSaveError } from "./solo-adventure-saves.js";
-import { SOLO_READY_CHARACTERS } from "./solo-adventure-start.js";
+import {
+  createDefaultPackageCharacterChoice,
+  resolveDefaultPackageCharacter,
+} from "./solo-package-character.js";
 import { sessionKey } from "./solo-session-helpers.js";
 import type { SoloAdventureSessionController } from "./solo-session-runtime.svelte.js";
 
@@ -54,6 +57,8 @@ export async function runPackageStart(
   );
   if (isStale()) return false;
   this.boundVaultId = vaultId;
+  const playerCharacter =
+    input.playerCharacter ?? resolveDefaultPackageCharacter(input.pkg);
   await this.manager.start({
     vaultId,
     title: input.pkg.title,
@@ -61,11 +66,10 @@ export async function runPackageStart(
       input.card.teaser ||
       input.pkg.premise.hook ||
       input.pkg.premise.background,
-    playerCharacter: {
-      kind: "provisional",
-      name: SOLO_READY_CHARACTERS[0]!.name,
-      description: SOLO_READY_CHARACTERS[0]!.description,
-    },
+    playerCharacter,
+    ...(input.sourceRecords?.length
+      ? { sourceRecords: input.sourceRecords }
+      : {}),
     sourcePackage: {
       formatVersion: "adventure-json/v1",
       packageId: input.pkg.id,
@@ -105,6 +109,7 @@ export async function completePackageOpening(
     return false;
   }
   this.pendingLaunchConsent = null;
+  this.selectedPackageCharacter = null;
   commitPackageOpening.call(this, vaultId, current, input);
   return true;
 }
@@ -161,7 +166,7 @@ export async function startValidatedPackage(
   ) {
     return false;
   }
-  if (!this.aiDisclosureAccepted) {
+  if (!this.aiDisclosureAccepted || !input.playerCharacter) {
     this.pendingLaunchConsent = {
       pkg: input.pkg,
       hash: input.hash,
@@ -170,8 +175,12 @@ export async function startValidatedPackage(
       ...(input.ownerToken ? { ownerToken: input.ownerToken } : {}),
       ...(input.forceFresh ? { forceFresh: true } : {}),
     };
-    this.handoffError =
-      "Confirm the AI disclosure below before starting this adventure.";
+    this.selectedPackageCharacter = createDefaultPackageCharacterChoice(
+      input.pkg,
+    );
+    this.handoffError = this.aiDisclosureAccepted
+      ? null
+      : "Confirm the AI disclosure below before starting this adventure.";
     this.chooserOpen = true;
     return false;
   }
@@ -180,6 +189,7 @@ export async function startValidatedPackage(
   const abortController = new AbortController();
   this.launchAbortController = abortController;
   this.pendingLaunchConsent = null;
+  this.selectedPackageCharacter = null;
   this.handoffError = null;
   this.starting = true;
   return this.executeValidatedPackageLaunch(

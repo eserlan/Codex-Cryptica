@@ -1111,6 +1111,15 @@ describe("AdventureFocusPlay", () => {
       expect(tabs.join("|")).toContain("Discoveries");
       expect(tabs.join("|")).toContain("Situation");
       expect(tabs.join("|")).toContain("Recap");
+      expect(tabs.join("|")).toContain("Character");
+
+      await fireEvent.click(
+        screen.getByTestId("adventure-journal-tab-character"),
+      );
+      expect(screen.getByTestId("solo-character-panel")).toBeTruthy();
+      await fireEvent.click(
+        screen.getByTestId("adventure-journal-tab-discoveries"),
+      );
 
       // Discoveries is open and read; Situation is still unseen.
       expect(
