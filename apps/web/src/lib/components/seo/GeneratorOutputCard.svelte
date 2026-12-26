@@ -3,6 +3,10 @@
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import type { MarkdownSectionForCopy } from "#lib/components/seo/markdown-sections.js";
+  import type {
+    AdventureCardHandoffPayload,
+    AdventureHandoffSource,
+  } from "./adventure-card-handoffs.js";
   import type { OneShotProgressStep } from "generator-engine/one-shot-staged";
   import type { SessionEntity } from "generator-engine/session-hub-helpers";
   import { resolveGeneratorEmptyState } from "./generator-empty-state.js";
@@ -91,6 +95,7 @@
     onGeneratePlotTwist,
     onGenerateRoster,
     onOpenMemberAsCharacter,
+    onAdventureCardHandoff,
     onSendToMonsterLabs,
     isSendingToMonsterLabs = false,
   }: {
@@ -143,6 +148,7 @@
       section: MarkdownSectionForCopy,
       data: GeneratorOutput,
     ) => void;
+    onAdventureCardHandoff?: (payload: AdventureCardHandoffPayload) => void;
     onSendToMonsterLabs?: (data: GeneratorOutput) => void;
     isSendingToMonsterLabs?: boolean;
   } = $props();
@@ -216,6 +222,7 @@
   type AdventureStructuredBundle = {
     Component: (typeof import("./AdventureStructuredDocument.svelte"))["default"];
     isStructured: (markdown: string) => boolean;
+    extractHandoffSource: (typeof import("./adventure-card-handoffs.js"))["extractAdventureHandoffSource"];
   };
   let adventureStructuredBundle = $state<AdventureStructuredBundle | null>(
     null,
@@ -231,12 +238,14 @@
     void Promise.all([
       import("./AdventureStructuredDocument.svelte"),
       import("./adventure-module-sections.js"),
+      import("./adventure-card-handoffs.js"),
     ])
-      .then(([compMod, secMod]) => {
+      .then(([compMod, secMod, handoffMod]) => {
         if (active) {
           adventureStructuredBundle = {
             Component: compMod.default,
             isStructured: secMod.isStructuredAdventureMarkdown,
+            extractHandoffSource: handoffMod.extractAdventureHandoffSource,
           };
         }
       })
@@ -253,6 +262,15 @@
       isEligibleAdventureSlug &&
       adventureStructuredBundle?.isStructured(documentContent),
     ),
+  );
+
+  let adventureHandoffSource = $derived<AdventureHandoffSource | undefined>(
+    adventureStructuredBundle && onAdventureCardHandoff
+      ? adventureStructuredBundle.extractHandoffSource(
+          generatedData,
+          worldTheme,
+        )
+      : undefined,
   );
 
   let stripAdventureTables = $derived(
@@ -596,6 +614,8 @@
               {copiedSectionId}
               {onCopySection}
               stripRenderedTables={stripAdventureTables}
+              handoffSource={adventureHandoffSource}
+              onCardHandoff={onAdventureCardHandoff}
             />
           {:else}
             {#each documentSections as section (section.id)}

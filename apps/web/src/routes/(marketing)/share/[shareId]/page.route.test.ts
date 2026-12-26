@@ -973,6 +973,80 @@ describe("Public share page (/share/[shareId])", () => {
       expect(container.textContent).not.toContain("GM_CANARY_OUTCOME");
     });
 
+    it("mounts zero handoff links pre-reveal and live spoiler-safe links post-reveal (#6423)", async () => {
+      getShareMock.mockResolvedValue({
+        shareId: "adventure-drowned-quay-handoffs",
+        generatorId: "adventure-generator",
+        title: "The Drowned Quay",
+        createdAt: "2026-12-26T12:00:00Z",
+        content: STRUCTURED_SHARE_CONTENT,
+        metadata: {
+          description: "A desperate harbour rescue before midnight high tide.",
+          theme: "fantasy",
+          labels: ["adventure", "classic-fantasy"],
+          generatorPath: "/generators/adventure-generator",
+        },
+      });
+
+      render(Page, {
+        props: { data: { shareId: "adventure-drowned-quay-handoffs" } },
+      });
+
+      await screen.findByTestId("share-spoiler-gate");
+      expect(
+        screen.queryByRole("link", { name: /Flesh out .* in NPC Generator/i }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("link", { name: /Build Encounter/i }),
+      ).toBeNull();
+      expect(screen.queryByRole("link", { name: /Build Dungeon/i })).toBeNull();
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Reveal GM material (Spoilers)" }),
+      );
+      await screen.findByTestId("share-adventure-revealed");
+
+      const npcLink = screen.getByRole("link", {
+        name: "Flesh out Harbourmaster Pell in NPC Generator",
+      });
+      const encLink = screen.getByRole("link", {
+        name: "Build Encounter at Secret Cavern in Encounter Generator",
+      });
+      const dunLink = screen.getByRole("link", {
+        name: "Build Dungeon for Secret Cavern in Dungeon Generator",
+      });
+
+      expect(npcLink.getAttribute("href")).toMatch(/^\/generators\/npc\?/);
+      expect(npcLink.getAttribute("href")).toContain(
+        "handoffTheme=Classic+Fantasy",
+      );
+      expect(npcLink.getAttribute("href")).toContain("GM_CANARY_NPC_SECRET");
+      expect(encLink.getAttribute("href")).toMatch(
+        /^\/generators\/encounter\?/,
+      );
+      expect(dunLink.getAttribute("href")).toMatch(
+        /^\/generators\/dungeon-generator\?/,
+      );
+
+      // Toggling Hide GM Spoilers strips NPC secret from the href immediately
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Hide GM Spoilers" }),
+      );
+      expect(npcLink.getAttribute("href")).not.toContain(
+        "GM_CANARY_NPC_SECRET",
+      );
+      expect(npcLink.getAttribute("href")).toContain("Owes+sixty+sovereigns");
+
+      // Re-hiding GM material unmounts all handoff links again
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Hide GM material again" }),
+      );
+      await screen.findByTestId("share-spoiler-gate");
+      expect(
+        screen.queryByRole("link", { name: /Flesh out .* in NPC Generator/i }),
+      ).toBeNull();
+    });
+
     it("renders legacy flat-Markdown adventure shares and one-shot shares without spoiler gates", async () => {
       getShareMock.mockResolvedValueOnce({
         shareId: "adventure-legacy-111111",

@@ -61,6 +61,8 @@
     openPlotTwistFromQuest,
     openRosterFromFaction,
     openMemberAsCharacter,
+    openAdventureCardHandoff,
+    consumeAdventureCardHandoffParams,
     applyPendingDevelopWorld as applyDevelopWorldHandoff,
     type GeneratorHandoffState,
   } from "./generator-page-handoffs";
@@ -236,18 +238,25 @@
         forms.factionRoster.factionContext = updates.factionContext;
       if (updates.npcContext !== undefined)
         forms.npc.campaignContext = updates.npcContext;
+      if (updates.encounterContext !== undefined)
+        forms.encounter.context = updates.encounterContext;
+      if (updates.dungeonContext !== undefined)
+        forms.dungeon.campaignContext = updates.dungeonContext;
+      if (updates.handoffTone) forms.encounter.tone = updates.handoffTone;
+      if (updates.handoffTheme) activeTheme = updates.handoffTheme;
     },
   );
 
   let activeTheme = $state(
-    resolveInitialActiveTheme({
-      urlHubTheme: _initialUrlHubTheme,
-      publicThemeId: _initialPublicThemeId,
-      slug: _initialSlug,
-      persistence,
-      browser: Boolean(browser),
-      fallbackTheme: factionConfig.themes[0],
-    }),
+    _initialHandoff.handoffTheme ||
+      resolveInitialActiveTheme({
+        urlHubTheme: _initialUrlHubTheme,
+        publicThemeId: _initialPublicThemeId,
+        slug: _initialSlug,
+        persistence,
+        browser: Boolean(browser),
+        fallbackTheme: factionConfig.themes[0],
+      }),
   );
   const setupRecovery = untrack(() =>
     browser
@@ -328,6 +337,12 @@
       setActiveTheme,
       applyWorldHandoff: applyPendingDevelopWorld,
     });
+    if (_initialHandoff.handoffTheme && !setupRecovery) {
+      setActiveTheme(_initialHandoff.handoffTheme);
+    }
+    if (browser) {
+      consumeAdventureCardHandoffParams(slug, page.url);
+    }
     return cleanup;
   });
 
@@ -412,7 +427,9 @@
       remixDraft ??
       ((handoffState.questPremise && slug === "plot-twist-generator") ||
       (handoffState.factionContext && slug === "faction-roster") ||
-      (handoffState.npcContext && slug === "npc")
+      (handoffState.npcContext && slug === "npc") ||
+      (handoffState.encounterContext && slug === "encounter") ||
+      (handoffState.dungeonContext && slug === "dungeon-generator")
         ? null
         : (initialDraftOverride ?? slugDrafts[slug] ?? null)),
   );
@@ -455,6 +472,11 @@
     }
     window.location.reload();
   }
+  const adventureCardHandoffHandler = $derived(
+    slug === "adventure-generator" || slug === "adventure-idea-generator"
+      ? openAdventureCardHandoff
+      : undefined,
+  );
 </script>
 
 {#snippet quickNames()}
@@ -535,6 +557,7 @@
   onOpenMemberAsCharacter={slug === "faction-roster"
     ? openMemberAsCharacter
     : undefined}
+  onAdventureCardHandoff={adventureCardHandoffHandler}
   autoGenerateExplicit={slug === "faction-roster"}
   outputLead={isNamesPage ? quickNames : undefined}
   generateLabel={isNamesPage ? "Generate names with notes" : undefined}

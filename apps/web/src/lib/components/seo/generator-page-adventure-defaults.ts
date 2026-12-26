@@ -25,7 +25,13 @@ import type { GeneratorHandoffState } from "./generator-page-handoffs";
 
 /** Fresh, page-local adventure form defaults. */
 export function createAdventureDefaults(
-  handoff: Pick<GeneratorHandoffState, "questPremise">,
+  handoff: Pick<GeneratorHandoffState, "questPremise"> &
+    Partial<
+      Pick<
+        GeneratorHandoffState,
+        "encounterContext" | "dungeonContext" | "handoffTone"
+      >
+    >,
 ) {
   return {
     magicItem: {
@@ -96,8 +102,8 @@ export function createAdventureDefaults(
         encounterConfig.encounterTypes[0],
       environment: encounterConfig.environments[0],
       threat: encounterConfig.threats[0],
-      tone: encounterConfig.tones[0],
-      context: "",
+      tone: handoff.handoffTone || encounterConfig.tones[0],
+      context: handoff.encounterContext ?? "",
     },
     puzzle: {
       genre: puzzleConfig.genres[0],
@@ -160,7 +166,7 @@ export function createAdventureDefaults(
       purpose: dungeonConfig.purposes[0],
       currentState: dungeonConfig.currentStates[0],
       scale: dungeonConfig.scales[1],
-      campaignContext: "",
+      campaignContext: handoff.dungeonContext ?? "",
     },
     adventure: {
       genre: factionConfig.themes[0],
