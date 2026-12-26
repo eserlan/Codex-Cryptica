@@ -61,6 +61,27 @@ describe("slots", () => {
     for (const d of drawn) expect(d.text).not.toMatch(/[{}|]/);
   });
 
+  it("adds one twist, and remembers the idea as it was without it", () => {
+    const drawn = Array.from({ length: 40 }, (_, i) =>
+      wordAngle(`${troll}{+she is lying|he is ill}`, seeded((i + 1) * 7919)),
+    );
+    expect(new Set(drawn.map((d) => d.text)).size).toBe(12);
+    for (const d of drawn) {
+      expect(d.text).toMatch(/agrees; (?:she is lying|he is ill)$/);
+      expect(d.key).toBe(angleKey(troll));
+    }
+  });
+
+  it("keeps a used cyberpunk idea used now that it has twists", () => {
+    const angles = ADVENTURE_ANGLES["Cyberpunk / Corporate"]!;
+    const printer =
+      "a community kitchen's cheap protein printer has begun producing food nobody has a recipe for";
+    const left = freshAngles(angles, [printer]);
+    expect(left).toHaveLength(angles.length - 1);
+    expect(left.join()).not.toContain("protein printer");
+    for (const angle of angles) expect(angle).toMatch(/\{\+(?:[^|{}]+\|){3}/);
+  });
+
   it("leaves an angle without slots as it is", () => {
     const plain = "a well has run dry";
     expect(wordAngle(plain, seeded(3))).toEqual({ text: plain, key: plain });
