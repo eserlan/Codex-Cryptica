@@ -9,6 +9,9 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
 import * as libraryArtwork from "#lib/services/library-artwork.js";
+import { pendingAdventurePackageService } from "#lib/services/adventure/pending-adventure-package.js";
+import { ADVENTURE_JSON_V1_FORMAT_VERSION } from "@codex/adventure-engine";
+import ShareAdventureModule from "./ShareAdventureModule.svelte";
 import Page from "./+page.svelte";
 
 const getShareMock = vi.hoisted(() => vi.fn());
@@ -19,6 +22,11 @@ const hasManagementTokenMock = vi.hoisted(() => vi.fn(() => false));
 const revokeShareMock = vi.hoisted(() => vi.fn());
 const updateVisibilityMock = vi.hoisted(() => vi.fn());
 const trackMock = vi.hoisted(() => vi.fn());
+const gotoMock = vi.hoisted(() => vi.fn(async () => {}));
+
+vi.mock("$app/navigation", () => ({
+  goto: gotoMock,
+}));
 
 vi.mock("$app/paths", () => ({
   base: "",
@@ -28,6 +36,12 @@ vi.mock("$app/paths", () => ({
 
 vi.mock("$app/environment", () => ({
   browser: true,
+  dev: false,
+}));
+
+vi.mock("$app/env", () => ({
+  browser: true,
+  dev: false,
 }));
 
 vi.mock("#lib/services/sharing/GeneratorShareService.js", () => ({
@@ -56,12 +70,14 @@ describe("Public share page (/share/[shareId])", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     listPublicMock.mockResolvedValue({ items: [], cursor: null });
+    localStorage.clear();
     sessionStorage.clear();
     publicThemeStore.clear();
     document.head.innerHTML = "";
   });
 
   afterEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
     publicThemeStore.clear();
     document.head.innerHTML = "";
@@ -1368,6 +1384,183 @@ describe("Public share page (/share/[shareId])", () => {
       expect(
         container.querySelector('[data-adventure-badge-group="clock"]'),
       ).toBeNull();
+    });
+  });
+
+  describe("zero-login Play & gated Export CTAs (#6444)", () => {
+    const FUNNEL_SHARE_CONTENT = [
+      "# The Drowned Quay",
+      "*A desperate harbour rescue before midnight high tide.*",
+      "Labels: adventure, classic-fantasy",
+      "",
+      "## Initial Situation",
+      "**Cold Open:** Salt spray whips across Ash Pier as the warning bell tolls.",
+      "",
+      "## Primary Objective & Pressure",
+      "Reach Tide Vault and seal the floodgate before midnight.",
+      "",
+      "## Adventure Hooks",
+      "- **Sinking Berth**: Your cutter is chained inside the lower harbour.",
+      "",
+      "## GM Briefing",
+      "**GM Note:** GM_CANARY_NOTE",
+      "",
+      "**Hidden Truth:** GM_CANARY_TRUTH",
+      "",
+      "## Key Locations",
+      "- **Ash Pier**: Timber wharf lashed by spray.",
+      "  - **Connections:** Tide Vault",
+      "- **Tide Vault**: Flooded chamber below the seawall.",
+      "",
+      "### Escalation & Act Beats",
+      "- **Act I**: Harbour sirens sound as the lower sluice cracks.",
+      "",
+      "### Possible Outcomes",
+      "- **Vault Sealed**: The town survives the surge.",
+    ].join("\n");
+
+    it("renders Play pre-reveal, hides Export until reveal, and stages gmRevealed accurately", async () => {
+      const longShareId =
+        "one-shot-adventure-generator-the-tower-of-endless-whispering-shadows-04196b";
+      getShareMock.mockResolvedValue({
+        shareId: longShareId,
+        generatorId: "adventure-generator",
+        title: "The Drowned Quay",
+        createdAt: "2026-12-26T12:00:00Z",
+        content: FUNNEL_SHARE_CONTENT,
+        metadata: {
+          description: "A desperate harbour rescue before midnight high tide.",
+          theme: "Sci-Fi",
+          labels: ["adventure", "classic-fantasy"],
+          generatorPath: "/generators/adventure-generator",
+        },
+      });
+
+      render(Page, { props: { data: { shareId: longShareId } } });
+
+      const gate = await screen.findByTestId("share-spoiler-gate");
+      const preRevealPlay = within(gate).getByTestId("share-play-adventure");
+      expect(preRevealPlay).toBeTruthy();
+      expect(screen.queryByTestId("share-export-v1-json")).toBeNull();
+
+      await fireEvent.click(preRevealPlay);
+
+      await waitFor(() => {
+        expect(gotoMock).toHaveBeenCalledWith("/play/solo?launch=pending");
+      });
+      const stagedPre = pendingAdventurePackageService.peek();
+      expect(stagedPre).not.toBeNull();
+      expect(stagedPre!.gmRevealed).toBe(false);
+      expect(stagedPre!.pkg.formatVersion).toBe(
+        ADVENTURE_JSON_V1_FORMAT_VERSION,
+      );
+      expect(stagedPre!.pkg.id).toMatch(/^[a-zA-Z0-9_-]{3,64}$/);
+      expect(stagedPre!.pkg.id.endsWith("-04196b")).toBe(true);
+      expect(stagedPre!.pkg.premise.theme).toContain("Sci-Fi");
+
+      // Reveal GM material -> Export .v1.json mounts and Play stages gmRevealed: true
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Reveal GM material (Spoilers)" }),
+      );
+      const revealed = await screen.findByTestId("share-adventure-revealed");
+      const exportBtn = within(revealed).getByTestId("share-export-v1-json");
+      expect(exportBtn).toBeTruthy();
+
+      const createObjectUrlSpy = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:share-export");
+      const revokeObjectUrlSpy = vi
+        .spyOn(URL, "revokeObjectURL")
+        .mockImplementation(() => {});
+      const anchorClickSpy = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {});
+
+      await fireEvent.click(exportBtn);
+      const status = await screen.findByTestId("share-action-status");
+      expect(status.textContent).toContain(
+        "the-drowned-quay.adventure.v1.json",
+      );
+
+      createObjectUrlSpy.mockRestore();
+      revokeObjectUrlSpy.mockRestore();
+      anchorClickSpy.mockRestore();
+
+      gotoMock.mockClear();
+      await fireEvent.click(
+        within(revealed).getByTestId("share-play-adventure"),
+      );
+      await waitFor(() => {
+        expect(gotoMock).toHaveBeenCalledWith("/play/solo?launch=pending");
+      });
+      expect(pendingAdventurePackageService.peek()?.gmRevealed).toBe(true);
+    });
+
+    it("surfaces compile failures inline without staging or navigating", async () => {
+      getShareMock.mockResolvedValue({
+        shareId: "adventure-empty-123456",
+        generatorId: "adventure-generator",
+        title: "Empty Share",
+        createdAt: "2026-12-26T12:00:00Z",
+        content: "",
+        metadata: {
+          description: "Missing adventure sections.",
+          theme: "fantasy",
+          labels: ["adventure"],
+          generatorPath: "/generators/adventure-generator",
+        },
+      });
+
+      const { rerender } = render(ShareAdventureModule, {
+        props: {
+          shareId: "adventure-empty-123456",
+          title: "",
+          content: "",
+          onNavigateSolo: gotoMock,
+        },
+      });
+
+      await fireEvent.click(screen.getByTestId("share-play-adventure"));
+      const alert = await screen.findByTestId("share-action-error");
+      expect(alert.getAttribute("role")).toBe("alert");
+      expect(pendingAdventurePackageService.peek()).toBeNull();
+      expect(gotoMock).not.toHaveBeenCalled();
+
+      // Changing shareId mid-flight cancels navigation and clears owned pending package
+      let resolveStage!: (res: { ok: true }) => void;
+      const onStagePending = vi.fn(
+        (_pkg: unknown, _slug: string, _ownerToken?: string) =>
+          new Promise<{ ok: true }>((resolve) => {
+            resolveStage = resolve;
+          }),
+      );
+      const onClearOwnedPending = vi.fn();
+      await rerender({
+        shareId: "adventure-first-111111",
+        title: "First Share",
+        content: FUNNEL_SHARE_CONTENT,
+        onStagePending,
+        onClearOwnedPending,
+        onNavigateSolo: gotoMock,
+      });
+
+      await fireEvent.click(screen.getByTestId("share-play-adventure"));
+      await waitFor(() => expect(onStagePending).toHaveBeenCalledTimes(1));
+      const ownerToken = onStagePending.mock.calls[0]![2];
+
+      await rerender({
+        shareId: "adventure-second-222222",
+        title: "Second Share",
+        content: FUNNEL_SHARE_CONTENT,
+        onStagePending,
+        onClearOwnedPending,
+        onNavigateSolo: gotoMock,
+      });
+      resolveStage({ ok: true });
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(onClearOwnedPending).toHaveBeenCalledWith(ownerToken);
+      expect(gotoMock).not.toHaveBeenCalled();
     });
   });
 });

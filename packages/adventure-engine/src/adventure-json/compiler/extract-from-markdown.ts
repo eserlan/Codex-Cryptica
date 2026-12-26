@@ -138,6 +138,14 @@ function wireLinearLocations(
   }
 }
 
+function findFirstSection(
+  primary: Map<string, string>,
+  secondary: Map<string, string>,
+  keywords: readonly string[],
+): string {
+  return findSection(primary, keywords) || findSection(secondary, keywords);
+}
+
 /** Extract a compilable scenario document from Phase 1 or legacy markdown. */
 export function extractScenarioFromMarkdown(
   input: CompilableLegacyMarkdownInput,
@@ -177,9 +185,10 @@ export function extractScenarioFromMarkdown(
   );
   const listLines = (kw: readonly string[], primary = loreSections) =>
     parseBulletBlocks(findSection(primary, kw)).map((b) => b.header);
-  const hooksBody =
-    findSection(contentSections, ["adventure hooks", "hooks"]) ||
-    findSection(loreSections, ["adventure hooks", "hooks"]);
+  const hooksBody = findFirstSection(contentSections, loreSections, [
+    "adventure hooks",
+    "hooks",
+  ]);
   wireLinearLocations(locations, Boolean(input.adventureGraph));
 
   const trimmedSummary = input.summary?.trim() || "";
@@ -216,10 +225,11 @@ export function extractScenarioFromMarkdown(
     discoveries: buildDiscoveries(
       findSection(contentSections, ["clues", "discoveries", "secrets"]),
     ),
-    escalationBeats: buildEscalation(findSection(loreSections, ["escalation"])),
+    escalationBeats: buildEscalation(
+      findFirstSection(loreSections, contentSections, ["escalation"]),
+    ),
     climaxSetPieces: buildClimaxes(
-      findSection(loreSections, ["climax"]) ||
-        findSection(contentSections, ["climax"]),
+      findFirstSection(loreSections, contentSections, ["climax"]),
     ),
     complications: listLines(["complications"]),
     rewards: listLines(["rewards"]),

@@ -59,11 +59,13 @@ vi.mock("#lib/services/adventure/configure-adventure-repository.js", () => ({
   configureAdventureRepository: mocks.configureAdventureRepository,
 }));
 
+import { SOLO_SAVE_INDEX_KEY } from "#lib/components/solo/solo-adventure-saves.js";
 import FrontPageResumePlay from "./FrontPageResumePlay.svelte";
 
 describe("FrontPageResumePlay", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     mocks.vault.activeVaultId = "vault-1";
     mocks.vault.isInitialized = true;
     mocks.vault.isGuest = false;
@@ -88,7 +90,7 @@ describe("FrontPageResumePlay", () => {
     expect(queryByTestId("front-page-resume-play")).toBeNull();
   });
 
-  it("renders Solo Session action when soloSessionStore.isActive is true", async () => {
+  it("renders Solo Tabletop Companion action when soloSessionStore.isActive is true", async () => {
     mocks.soloSessionStore.isActive = true;
 
     const { getByTestId, queryByTestId } = render(FrontPageResumePlay, {
@@ -97,6 +99,7 @@ describe("FrontPageResumePlay", () => {
 
     expect(getByTestId("front-page-resume-play")).toBeTruthy();
     const soloButton = getByTestId("resume-play-solo");
+    expect(soloButton.textContent).toContain("Solo Tabletop Companion");
     await fireEvent.click(soloButton);
 
     expect(mocks.soloSessionStore.resume).toHaveBeenCalledTimes(1);
@@ -201,5 +204,55 @@ describe("FrontPageResumePlay", () => {
     });
 
     expect(queryByTestId("front-page-resume-play")).toBeNull();
+  });
+
+  it("renders active /play/solo save link (even when aiDisabled) and deduplicates matching activeAdventure (#6444)", async () => {
+    localStorage.setItem(
+      SOLO_SAVE_INDEX_KEY,
+      JSON.stringify({
+        version: 1,
+        vaultIds: ["solo-v1"],
+        lastPlayed: { vaultId: "solo-v1", sessionId: "solo-s1" },
+        pendingVault: null,
+      }),
+    );
+    mocks.discoveryPolicyStore.aiDisabled = true;
+    mocks.listAdventures.mockImplementation(async (vId: string) =>
+      vId === "solo-v1"
+        ? {
+            effectiveActiveId: "solo-s1",
+            entries: [
+              { id: "solo-s1", title: "The Drowned Quay", status: "active" },
+            ],
+          }
+        : { effectiveActiveId: null, entries: [] },
+    );
+
+    const first = render(FrontPageResumePlay, {
+      props: { isGuest: false, isEmpty: false },
+    });
+
+    const soloLink = await first.findByTestId("resume-play-solo-adventure");
+    expect(soloLink.getAttribute("href")).toBe(
+      "/play/solo?vault=solo-v1&session=solo-s1",
+    );
+    expect(soloLink.textContent).toContain("The Drowned Quay");
+    first.unmount();
+
+    // When activeAdventure in the same vault/session matches, deduplicate to one pill
+    mocks.discoveryPolicyStore.aiDisabled = false;
+    mocks.vault.activeVaultId = "solo-v1";
+    const second = render(FrontPageResumePlay, {
+      props: { isGuest: false, isEmpty: false },
+    });
+
+    await second.findByTestId("resume-play-adventure");
+    expect(second.queryByTestId("resume-play-solo-adventure")).toBeNull();
+
+    // Hidden in guest or empty vault even when solo index exists
+    await second.rerender({ isGuest: true, isEmpty: false });
+    expect(second.queryByTestId("front-page-resume-play")).toBeNull();
+    await second.rerender({ isGuest: false, isEmpty: true });
+    expect(second.queryByTestId("front-page-resume-play")).toBeNull();
   });
 });
