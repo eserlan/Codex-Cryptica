@@ -5413,3 +5413,195 @@ describe("the party can reach the ending (#6348)", () => {
     expect(review).toContain("was last sent another way");
   });
 });
+
+describe("cast stage repair and separate rivalry pairs (#6425)", () => {
+  it("retries Attempt 0 on duplicate names and succeeds without repair if Attempt 1 fixes it", async () => {
+    const duplicated = {
+      ...CAST,
+      keyLocations: [
+        ...(CAST.keyLocations as Json[]),
+        location("The Weir Mill", { description: "Duplicate mill." }),
+      ],
+    };
+    const { result, sent, stats } = await run(
+      fakeModel({ 2: [duplicated, CAST] }),
+    );
+    expect(result).not.toBeNull();
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(stats!.repairedStages).toContain("cast");
+    expect(stats!.outcome).toBe("staged");
+  });
+
+  it("repairs mergeable duplicate keyLocations and npcs after retries exhaust and preserves Stage 1 spelling", async () => {
+    const duplicatedCast: Json = {
+      keyLocations: [
+        location("Lantern Toll-House", {
+          isEntry: true,
+          connectsTo: ["Ferry Causeway", "The Weir Mill"],
+        }),
+        location("Ferry Causeway", { connectsTo: ["The Weir Mill"] }),
+        {
+          ...location("The Weir Mill", { gatedBy: "Sluice Key" }),
+          slot: "n3",
+        },
+        {
+          name: "Weir Mill",
+          slot: "",
+          description: "Waterlogged stone mill.",
+          hazard: "Slick millrace catwalks.",
+          connectsTo: [],
+        },
+      ],
+      npcs: [
+        npc("Oren Pell", {
+          operatesAt: "The Weir Mill",
+          opposes: "Mira Tallow",
+          agenda: "Seize the ford toll monopoly",
+        }),
+        npc("Mira Tallow", {
+          operatesAt: "Lantern Toll-House",
+          opposes: "Sera Rook",
+          agenda: "Expose the guild to the magistrate",
+        }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+          agenda: "Break both factions and claim the ferry charter",
+          holdsTarget: true,
+        }),
+        {
+          ...npc("the Sera Rook", {
+            operatesAt: "The Weir Mill",
+            opposes: "Oren Pell",
+            agenda: "Break both factions and claim the ferry charter",
+          }),
+          dilemma: "",
+        },
+      ],
+    };
+    const { result, sent, stats } = await run(
+      fakeModel({ 2: [duplicatedCast, duplicatedCast] }),
+    );
+    expect(sent.filter((s) => s.stage === 2)).toHaveLength(2);
+    expect(result).not.toBeNull();
+    expect(stats!.outcome).toBe("staged");
+    expect(stats!.repairedStages).toContain("cast");
+    expect(result!.output.content).toContain("Weir Mill");
+  });
+
+  it("retries separate rivalry pairs on Attempt 0 and accepts them across Stages 2-3 and assembly when Attempt 1 keeps them", async () => {
+    const fourNpcsCast: Json = {
+      ...CAST,
+      npcs: [
+        npc("Oren Pell", {
+          operatesAt: "Weir Mill",
+          opposes: "Mira Tallow",
+          agenda: "Seize the ford toll monopoly",
+        }),
+        npc("Mira Tallow", {
+          operatesAt: "Lantern Toll-House",
+          opposes: "Oren Pell",
+          agenda: "Expose the guild to the magistrate",
+        }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Dov Reed",
+          agenda: "Break both factions and claim the ferry charter",
+          holdsTarget: true,
+        }),
+        {
+          ...npc("Dov Reed", {
+            operatesAt: "Ferry Causeway",
+            opposes: "Sera Rook",
+            agenda: "Smuggle contraband past the blockade",
+          }),
+          dilemma: "",
+        },
+      ],
+    };
+    const { result, sent, stats } = await run(
+      fakeModel({ 2: [fourNpcsCast, fourNpcsCast] }),
+    );
+    const stage2 = sent.filter((s) => s.stage === 2);
+    expect(stage2).toHaveLength(2);
+    expect(stage2[1]!.message).toContain(
+      'connect at least 3 npcs via "opposes" into a multi-sided faction opposition web',
+    );
+    expect(result).not.toBeNull();
+    expect(stats!.outcome).toBe("staged");
+    expect(stats!.repairedStages).toContain("cast");
+  });
+
+  it("still falls back to one-pass on unreadable final JSON, cross-list collisions, distinct-slot duplicates, or isolated rivalry pairs", async () => {
+    const dupLoc = {
+      ...CAST,
+      keyLocations: [
+        ...(CAST.keyLocations as Json[]),
+        { name: "The Weir Mill", slot: "", description: "Extra" },
+      ],
+    };
+    const unreadableFinal = await run(fakeModel({ 2: [dupLoc, "not json"] }));
+    expect(unreadableFinal.result).toBeNull();
+    expect(unreadableFinal.stats?.stoppedAt).toBe("cast");
+
+    const crossList: Json = {
+      ...CAST,
+      npcs: [
+        ...(CAST.npcs as Json[]).slice(0, 2),
+        npc("The Weir Mill", {
+          operatesAt: "Ferry Causeway",
+          opposes: "Oren Pell",
+          agenda: "Own the mill",
+          holdsTarget: true,
+        }),
+      ],
+    };
+    const crossResult = await run(fakeModel({ 2: [crossList, crossList] }));
+    expect(crossResult.result).toBeNull();
+    expect(crossResult.stats?.stoppedAt).toBe("cast");
+
+    const distinctSlots: Json = {
+      ...CAST,
+      keyLocations: [
+        location("Lantern Toll-House", {
+          isEntry: true,
+          connectsTo: ["Weir Mill"],
+        }),
+        { ...location("The Weir Mill"), slot: "n2" },
+        { ...location("Weir Mill"), slot: "n3" },
+      ],
+    };
+    const distinctSlotsResult = await run(
+      fakeModel({ 2: [distinctSlots, distinctSlots] }),
+    );
+    expect(distinctSlotsResult.result).toBeNull();
+    expect(distinctSlotsResult.stats?.stoppedAt).toBe("cast");
+
+    const isolatedPair: Json = {
+      ...CAST,
+      npcs: [
+        npc("Oren Pell", {
+          operatesAt: "Weir Mill",
+          opposes: "Mira Tallow",
+          agenda: "Seize the ford toll monopoly",
+        }),
+        npc("Mira Tallow", {
+          operatesAt: "Lantern Toll-House",
+          opposes: "Oren Pell",
+          agenda: "Expose the guild to the magistrate",
+        }),
+        npc("Sera Rook", {
+          operatesAt: "Ferry Causeway",
+          opposes: "",
+          agenda: "Break both factions and claim the ferry charter",
+          holdsTarget: true,
+        }),
+      ],
+    };
+    const isolatedResult = await run(
+      fakeModel({ 2: [isolatedPair, isolatedPair] }),
+    );
+    expect(isolatedResult.result).toBeNull();
+    expect(isolatedResult.stats?.stoppedAt).toBe("cast");
+  });
+});

@@ -135,6 +135,7 @@ import {
   withFixedPlaces,
   withoutExtraPeople,
 } from "./adventure/adventure-cast-fit";
+import { mergeDuplicateCastEntries } from "./adventure/adventure-cast-repair";
 import {
   castRepeatProblems,
   withoutCopiedDilemmas,
@@ -379,6 +380,7 @@ async function runStage(
   system: string,
   message: string,
   check: (data: Json) => DraftCheck,
+  repair?: (data: Json) => Json,
 ): Promise<CheckedDraft<Json> | null> {
   // The last draft's hard problems, recorded when the stage gives up.
   let last: string[] = ["no reply could be read"];
@@ -394,6 +396,7 @@ async function runStage(
         last = found.hard;
         return found;
       },
+      repair,
     },
     deps.signal,
   );
@@ -524,6 +527,8 @@ async function runCast(
         ],
       };
     },
+    (reply) =>
+      mergeDuplicateCastEntries(trimmed(reply), contract, skeleton, plan),
   );
   if (!cast) return null;
   // A slot with no name cannot carry the structure; use the one-pass route.

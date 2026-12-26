@@ -380,6 +380,119 @@ describe("analyzeScenarioGraph", () => {
     ).toEqual([]);
   });
 
+  it("downgrades separate rivalry pairs to soft only when allowSeparateRivalryPairs is true, while keeping isolated pairs, zero edges, and agenda gaps hard", () => {
+    const shortArc = resolveAdventureScaleProfile("Short Arc (2-3 Sessions)");
+    const baseNodes: AdventureScenarioGraph["nodes"] = [
+      {
+        id: "situation",
+        kind: "situation",
+        title: "Rivalry Web",
+        act: 1,
+        tier: "entry",
+        detailState: "detailed",
+      },
+      {
+        id: "loc-0",
+        kind: "location",
+        title: "Dock",
+        act: 1,
+        tier: "entry",
+        detailState: "detailed",
+        isEntry: true,
+      },
+      {
+        id: "npc-0",
+        kind: "npc",
+        title: "Broker A",
+        act: 1,
+        tier: "entry",
+        detailState: "detailed",
+        agenda: "Agenda A",
+      },
+      {
+        id: "npc-1",
+        kind: "npc",
+        title: "Broker B",
+        act: 2,
+        tier: "core",
+        detailState: "detailed",
+        agenda: "Agenda B",
+      },
+      {
+        id: "npc-2",
+        kind: "npc",
+        title: "Broker C",
+        act: 2,
+        tier: "core",
+        detailState: "detailed",
+        agenda: "Agenda C",
+      },
+      {
+        id: "npc-3",
+        kind: "npc",
+        title: "Broker D",
+        act: 3,
+        tier: "core",
+        detailState: "detailed",
+        agenda: "Agenda D",
+      },
+    ];
+    const baseEdges: AdventureScenarioGraph["edges"] = [
+      { from: "situation", to: "loc-0", type: "leads_to" },
+      { from: "loc-0", to: "npc-0", type: "leads_to" },
+      { from: "loc-0", to: "npc-1", type: "leads_to" },
+      { from: "loc-0", to: "npc-2", type: "leads_to" },
+      { from: "loc-0", to: "npc-3", type: "leads_to" },
+    ];
+
+    const twoPairsGraph: AdventureScenarioGraph = {
+      nodes: baseNodes,
+      edges: [
+        ...baseEdges,
+        { from: "npc-0", to: "npc-1", type: "opposes" },
+        { from: "npc-2", to: "npc-3", type: "opposes" },
+      ],
+    };
+    const defaultResult = analyzeScenarioGraph(twoPairsGraph, shortArc);
+    expect(
+      defaultResult.hard.some((h) => /3-actor faction opposition web/i.test(h)),
+    ).toBe(true);
+
+    const allowedResult = analyzeScenarioGraph(twoPairsGraph, shortArc, {
+      allowSeparateRivalryPairs: true,
+    });
+    expect(allowedResult.hard).toEqual([]);
+    expect(
+      allowedResult.soft.some((s) => /3-actor faction opposition web/i.test(s)),
+    ).toBe(true);
+
+    const singlePairGraph: AdventureScenarioGraph = {
+      nodes: baseNodes,
+      edges: [...baseEdges, { from: "npc-0", to: "npc-1", type: "opposes" }],
+    };
+    const singlePairAllowed = analyzeScenarioGraph(singlePairGraph, shortArc, {
+      allowSeparateRivalryPairs: true,
+    });
+    expect(
+      singlePairAllowed.hard.some((h) =>
+        /3-actor faction opposition web/i.test(h),
+      ),
+    ).toBe(true);
+
+    const noOpposesGraph: AdventureScenarioGraph = {
+      nodes: baseNodes,
+      edges: baseEdges,
+    };
+    const noOpposesAllowed = analyzeScenarioGraph(noOpposesGraph, shortArc, {
+      allowSeparateRivalryPairs: true,
+    });
+    expect(
+      noOpposesAllowed.hard.some((h) =>
+        /3-actor faction opposition web/i.test(h),
+      ),
+    ).toBe(true);
+  });
+
   it("rejects fake Crucible redundancy from multiple clues at one location or behind a bottleneck", () => {
     // Graph A: sole entry has direct edge + clue to Crucible; loc-1 is a dead end.
     const sameOriginGraph: AdventureScenarioGraph = {
