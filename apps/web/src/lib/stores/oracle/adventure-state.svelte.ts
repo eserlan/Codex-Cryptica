@@ -2,8 +2,12 @@ import {
   createPlayerTranscript,
   buildAdventureRecap,
   getRollHistory,
+  projectPlayerClock,
+  type AdventureJsonV1,
   type AdventureSession,
+  type PlayerClockProjection,
 } from "@codex/adventure-engine";
+import { derivePinnedPackageMeta } from "#lib/components/oracle/adventure/adventure-package-meta.js";
 import type { AdventureControlLease } from "#lib/services/adventure/adventure-control-lease.js";
 import type { TurnRejectionDiagnostic } from "#lib/services/adventure/adventure-review-capture.js";
 import type { AdventureStartFailure } from "#lib/services/adventure/adventure-start-failure.js";
@@ -57,6 +61,28 @@ export class AdventureState {
   } | null>(null);
   readOnly = $state(false);
   lease = $state<AdventureControlLease | null>(null);
+  /** Read-only pinned `.v1.json` package cached for synchronous UI projections. */
+  pinnedSourcePackage = $state.raw<AdventureJsonV1 | null>(null);
+  pinnedSourcePackageHash = $state<string | null>(null);
+
+  private get effectivePinnedSourcePackage(): AdventureJsonV1 | null {
+    const hash = this.session?.sourcePackage?.hash ?? null;
+    if (!hash || !this.pinnedSourcePackage) return null;
+    if (this.pinnedSourcePackageHash && this.pinnedSourcePackageHash !== hash) {
+      return null;
+    }
+    return this.pinnedSourcePackage;
+  }
+
+  get playerClock(): PlayerClockProjection | null {
+    return projectPlayerClock(this.session, this.effectivePinnedSourcePackage);
+  }
+
+  get isUnexpandedHorizon(): boolean {
+    if (!this.session?.sourcePackage) return false;
+    return derivePinnedPackageMeta(this.effectivePinnedSourcePackage)
+      .isUnexpandedHorizon;
+  }
 
   get transcript() {
     return this.session ? createPlayerTranscript(this.session) : null;

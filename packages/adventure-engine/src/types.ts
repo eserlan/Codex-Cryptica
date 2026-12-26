@@ -501,6 +501,17 @@ export interface ScenarioExtensionData {
   routeSummary?: import("./adventure-json/compiler/types").CompilableCompiledRouteSummary;
 }
 
+/** GM-only view of a `time` clock, in the clock's own unit. */
+export interface GmTimeLimit {
+  limit: number;
+  unit: string;
+  unitLasts?: string;
+  /** Absent when `unitLasts` is a story duration such as "a tide". */
+  used?: number;
+  left?: number;
+  longDelayCosts?: number;
+}
+
 export type PlayerClockProjection =
   | {
       mode: "time";

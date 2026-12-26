@@ -3,6 +3,7 @@ import type {
   AdventureSession,
   PlayScenarioMapProjection,
   PlayerCharacter,
+  PlayerClockProjection,
   ProvisionalFact,
 } from "@codex/adventure-engine";
 import type { TurnArtworkReveal } from "#lib/services/adventure/artwork/turn-artwork-reveals.js";
@@ -124,6 +125,8 @@ export interface SoloPlayerView {
   situation: string | null;
   elapsedMinutes: number | null;
   elapsedLabel: string | null;
+  clock: PlayerClockProjection | null;
+  isUnexpandedHorizon: boolean;
   playerCharacter: SoloPlayerCharacterView;
   transcript: SoloPlayerTurn[];
   oocExchanges: SoloPlayerOocExchange[];

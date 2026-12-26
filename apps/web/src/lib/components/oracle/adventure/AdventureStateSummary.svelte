@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import type { Snippet } from "svelte";
+  import AdventureClockReadout from "./AdventureClockReadout.svelte";
+  import AdventureHorizonBadge from "./AdventureHorizonBadge.svelte";
+  import { clockStripText } from "./adventure-package-meta.js";
   let {
     manager,
     variant = "strip",
@@ -34,6 +37,9 @@
   const elapsedTimeLabel = $derived(
     manager.recap?.elapsedTimeLabel?.trim() || null,
   );
+  const playerClock = $derived(manager.playerClock ?? null);
+  const stripClock = $derived(playerClock ? clockStripText(playerClock) : null);
+  const isUnexpandedHorizon = $derived(Boolean(manager.isUnexpandedHorizon));
 
   // Only non-empty groups are listed.
   const groups = $derived.by(() => {
@@ -63,7 +69,12 @@
 
   const hasExpandedDetails = $derived(
     Boolean(
-      locationText || elapsedTimeLabel || situationText || groups.length > 0,
+      locationText ||
+      playerClock ||
+      elapsedTimeLabel ||
+      isUnexpandedHorizon ||
+      situationText ||
+      groups.length > 0,
     ),
   );
 
@@ -101,6 +112,16 @@
         {recap.location.text}
       </p>
     {/if}
+    {#if playerClock || isUnexpandedHorizon}
+      <div class="flex flex-wrap items-center gap-2">
+        {#if playerClock}
+          <AdventureClockReadout clock={playerClock} />
+        {/if}
+        {#if isUnexpandedHorizon}
+          <AdventureHorizonBadge />
+        {/if}
+      </div>
+    {/if}
     {@render media?.()}
     {#if recap.situation}
       <p>{recap.situation.text}</p>
@@ -123,7 +144,7 @@
     >
       <summary
         bind:this={summaryEl}
-        aria-label={`Scene details: ${summaryLocation}`}
+        aria-label={`Scene details: ${summaryLocation}${stripClock ? `. ${stripClock}` : ""}`}
         title={summaryLocation}
         class="touch-target flex cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 text-xs text-theme-text transition-colors hover:bg-theme-surface/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-theme-primary sm:px-4 [&::-webkit-details-marker]:hidden"
       >
@@ -134,6 +155,13 @@
         <span class="min-w-0 flex-1 truncate font-medium text-theme-text/90">
           {summaryLocation}
         </span>
+        {#if stripClock}
+          <!-- Phones have no clock in the header; wider screens do. -->
+          <span
+            class="max-w-[50%] shrink-0 truncate font-medium tabular-nums sm:hidden"
+            data-testid="adventure-scene-strip-clock">{stripClock}</span
+          >
+        {/if}
         <span
           class="icon-[lucide--chevron-down] h-3.5 w-3.5 shrink-0 text-theme-muted transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
           aria-hidden="true"
@@ -147,9 +175,9 @@
           ? `${maxExpandedHeightPx}px`
           : undefined}
       >
-        {#if locationText || elapsedTimeLabel}
+        {#if locationText || playerClock || elapsedTimeLabel || isUnexpandedHorizon}
           <div
-            class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
+            class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5"
           >
             {#if locationText}
               <!-- The summary line truncates; the full place name is always here. -->
@@ -161,7 +189,9 @@
                 <span>{locationText}</span>
               </p>
             {/if}
-            {#if elapsedTimeLabel}
+            {#if playerClock}
+              <AdventureClockReadout clock={playerClock} />
+            {:else if elapsedTimeLabel}
               <p
                 class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-theme-text"
                 data-testid="adventure-scene-elapsed"
@@ -173,6 +203,9 @@
                 ></span>
                 <span>{elapsedTimeLabel}</span>
               </p>
+            {/if}
+            {#if isUnexpandedHorizon}
+              <AdventureHorizonBadge />
             {/if}
           </div>
         {/if}

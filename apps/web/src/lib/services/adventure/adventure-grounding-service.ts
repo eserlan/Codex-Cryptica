@@ -21,6 +21,7 @@ import {
   projectGmEndings,
   retrieveAdventureJsonContext,
   type PromptAdventurePackage,
+  readScenarioExtension,
 } from "@codex/adventure-engine";
 import {
   adventurePackageContextCache,
@@ -129,6 +130,7 @@ export class AdventureGroundingService {
     if (!includeGmMeta) {
       return { playerSafe, gmOnly };
     }
+    const clockSpec = readScenarioExtension(pkg)?.clockSpec;
     const endings = projectGmEndings(pkg);
     const softLocks = deriveGatedRouteSoftLocks(
       pkg,
@@ -137,6 +139,7 @@ export class AdventureGroundingService {
     return {
       playerSafe,
       gmOnly,
+      ...(clockSpec ? { clockSpec } : {}),
       ...(endings.length > 0 ? { endings } : {}),
       ...(softLocks.length > 0 ? { softLocks } : {}),
     };

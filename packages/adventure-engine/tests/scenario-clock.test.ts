@@ -6,6 +6,7 @@ import {
   convertMinutesToClockUnits,
   createEventClockFromSpec,
   isPackageUnexpandedHorizon,
+  projectGmTimeLimit,
   projectPlayerClock,
   readScenarioExtension,
 } from "../src";
@@ -264,5 +265,79 @@ describe("scenario-clock runtime engine (#6445)", () => {
     });
     expect(prompted.state).toContain("GM-ONLY event clock");
     expect(prompted.behavior).toContain("GM-ONLY event clock");
+  });
+
+  describe("GM time limit", () => {
+    const clockSpec = {
+      mode: "time" as const,
+      hasTravelTimes: true,
+      unit: "watches",
+      unitLasts: "2 hours",
+      length: 4,
+      delayCost: 1,
+      climaxAt: "Bell Vault",
+    };
+    const at = (elapsedMinutes: number) => ({
+      ...session(),
+      worldTime: { version: 1 as const, elapsedMinutes, events: [] },
+    });
+    const prompt = (
+      current: ReturnType<typeof session>,
+      spec?: typeof clockSpec,
+    ) =>
+      buildAdventurePrompt({
+        session: current,
+        phase: "action",
+        playerAction: "I rest by the gate.",
+        anchors: [],
+        relevant: [],
+        ...(spec
+          ? {
+              adventurePackage: { playerSafe: [], gmOnly: [], clockSpec: spec },
+            }
+          : {}),
+      });
+
+    it("tells the GM the limit, what is left and the price of a delay", () => {
+      expect(projectGmTimeLimit(at(180), clockSpec)).toEqual({
+        limit: 4,
+        unit: "watches",
+        unitLasts: "2 hours",
+        used: 1.5,
+        left: 2.5,
+        longDelayCosts: 1,
+      });
+      expect(projectGmTimeLimit(at(6000), clockSpec)?.left).toBe(0);
+      const sent = prompt(at(180), clockSpec);
+      expect(sent.serialized).toContain('"left":2.5');
+      expect(sent.behavior).toContain("When left is 0");
+    });
+
+    it("leaves the remainder to the GM when the unit is a story duration", () => {
+      const limit = projectGmTimeLimit(at(180), {
+        ...clockSpec,
+        unitLasts: "a tide",
+      });
+      expect(limit).toMatchObject({ limit: 4, unitLasts: "a tide" });
+      expect(limit).not.toHaveProperty("left");
+    });
+
+    it("says nothing without a limit or when an event clock runs", () => {
+      expect(
+        projectGmTimeLimit(at(0), { ...clockSpec, length: undefined }),
+      ).toBeNull();
+      expect(prompt(at(180)).serialized).not.toContain("GM-ONLY time limit");
+      const events = {
+        ...at(180),
+        eventClock: createEventClockFromSpec({
+          mode: "events",
+          hasTravelTimes: false,
+          steps: 3,
+        }),
+      };
+      expect(prompt(events, clockSpec).serialized).not.toContain(
+        "GM-ONLY time limit",
+      );
+    });
   });
 });

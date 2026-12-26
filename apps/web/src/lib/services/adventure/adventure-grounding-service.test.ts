@@ -7,7 +7,11 @@ import {
   startInput,
 } from "#lib/stores/oracle/tests/adventure-fixtures.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
-import { createScenarioState } from "@codex/adventure-engine";
+import {
+  buildAdventurePrompt,
+  compileAdventureJsonV1Sync,
+  createScenarioState,
+} from "@codex/adventure-engine";
 import {
   packageRef,
   referencePackage,
@@ -70,6 +74,54 @@ describe("AdventureGroundingService package context", () => {
       ).toBe(true);
     },
   );
+
+  it("carries a compiled time limit through to the GM prompt, and not to OOC", async () => {
+    const compiled = compileAdventureJsonV1Sync({
+      title: "Timed Siege",
+      summary: "Hold the pier.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Fog settles.",
+        "",
+        "## Primary Objective & Pressure",
+        "Hold the causeway.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Time |",
+        "| Length | 4 watches (2 hours each) |",
+        "| Long delay | 1 watch |",
+        "",
+        "## Key Locations",
+        "- **West Gate**: Stone arch.",
+      ].join("\n"),
+    });
+    if (!compiled.ok) throw new Error("fixture did not compile");
+    const current = packageSession();
+    current.worldTime = { version: 1, elapsedMinutes: 480, events: [] };
+    const transport = { generate: vi.fn(async () => completeProposal) };
+    const service = new AdventureGroundingService(
+      context(),
+      async () => {},
+      () => undefined,
+      { load: async () => compiled.package },
+    );
+    await service.wrap(transport).generate({
+      session: current,
+      phase: "action",
+      playerAction: "Rest",
+      anchors: [],
+      relevant: [],
+    });
+    const sent = (transport.generate.mock.calls[0] as unknown[])[0] as any;
+    const prompt = buildAdventurePrompt(sent);
+    expect(prompt.serialized).toContain("GM-ONLY time limit");
+    expect(prompt.serialized).toContain('"left":0');
+    expect(prompt.behavior).toContain("When left is 0");
+
+    const ooc = await service.prepareOoc(current, "How long do I have?");
+    expect(JSON.stringify(ooc)).not.toContain("time limit");
+  });
 
   describe("with the real Vault lookup", () => {
     const LANDING = "loc-ferry-landing";
