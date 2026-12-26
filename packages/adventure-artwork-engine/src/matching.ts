@@ -240,6 +240,15 @@ function collectEvidence(
   };
 }
 
+/** Whether an NPC match carries a reviewed non-human ancestry the query did not request. */
+export function hasUnrequestedNpcAncestry(
+  evidence: Pick<ArtworkMatchEvidence, "additionalPrimary">,
+): boolean {
+  return evidence.additionalPrimary.some(
+    (cue) => isNpcAncestryCue(cue) && cue !== "human",
+  );
+}
+
 /** Extra identity the subject did not ask for. A further reviewed role on a
  * portrait whose requested role already matched is not a different person,
  * whereas unrequested open identity cues still keep coverage partial. */
