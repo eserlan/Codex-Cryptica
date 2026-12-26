@@ -15,6 +15,7 @@
     "./public-generator-adapters": "./src/public-generator-adapters.ts",
     "./public-generator-types": "./src/public-generator-types.ts",
     "./adventure": "./src/adventure/index.ts",
+    "./adventure-scenario-map": "./src/adventure/adventure-scenario-map.ts",
     "./session-hub-helpers": "./src/session-hub-helpers.ts",
     "./session-prep": "./src/public-session-prep.ts",
     "./magic-evaluator": "./src/public-magic-evaluator.ts",

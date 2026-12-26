@@ -284,12 +284,15 @@
   // fallow-ignore-next-line complexity
   const hasGeneratorDiagrams = $derived.by(() => {
     const output = session.generatedData;
+    const adventureNodes =
+      output?.adventureScenario?.graph?.nodes ?? output?.adventureGraph?.nodes;
     return Boolean(
       output &&
       ((output.bodies?.length ?? 0) > 0 ||
         (output.pattern?.stars?.length ?? 0) > 0 ||
         (output.pointCrawl?.nodes?.length ?? 0) > 0 ||
-        output.mysteryGraph),
+        output.mysteryGraph ||
+        adventureNodes?.some((node) => node.kind === "location")),
     );
   });
   const activeThemeId = $derived(resolveWorldThemeId(theme));

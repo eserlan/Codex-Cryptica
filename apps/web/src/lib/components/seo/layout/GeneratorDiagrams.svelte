@@ -8,6 +8,7 @@
   import ConstellationChart from "../ConstellationChart.svelte";
   import PointCrawlGraph from "../PointCrawlGraph.svelte";
   import MysteryClueGraph from "../MysteryClueGraph.svelte";
+  import AdventureScenarioMap from "../AdventureScenarioMap.svelte";
   import { onDestroy } from "svelte";
   import { blobToDataUrl } from "#lib/utils/svg-export.js";
   import { regeneratePointCrawlPartLocal } from "generator-engine/point-crawl-repair";
@@ -36,6 +37,17 @@
   > | null>(null);
   let pointCrawlGraphRef = $state<ReturnType<typeof PointCrawlGraph> | null>(
     null,
+  );
+  let adventureScenarioMapRef = $state<ReturnType<
+    typeof AdventureScenarioMap
+  > | null>(null);
+  const hasAdventureMap = $derived(
+    Boolean(
+      (
+        generatedData?.adventureScenario?.graph?.nodes ??
+        generatedData?.adventureGraph?.nodes
+      )?.some((n) => n.kind === "location"),
+    ),
   );
   let selectedPointCrawlNodeIds = $state<string[]>([]);
   let pointCrawlBusyId = $state<string | null>(null);
@@ -77,6 +89,8 @@
       blob = (await constellationChartRef.exportPng()) ?? undefined;
     } else if (pointCrawlGraphRef) {
       blob = (await pointCrawlGraphRef.exportPng()) ?? undefined;
+    } else if (adventureScenarioMapRef) {
+      blob = (await adventureScenarioMapRef.exportPng()) ?? undefined;
     }
     return blob ? blobToDataUrl(blob) : undefined;
   }
@@ -255,3 +269,13 @@
   </div>
 {/if}
 <MysteryClueGraph graph={generatedData?.mysteryGraph} />
+{#if hasAdventureMap}
+  <div class="mb-6">
+    <AdventureScenarioMap
+      bind:this={adventureScenarioMapRef}
+      scenario={generatedData?.adventureScenario}
+      graph={generatedData?.adventureGraph}
+      title={generatedData?.title}
+    />
+  </div>
+{/if}

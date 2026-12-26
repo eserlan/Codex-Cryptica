@@ -149,6 +149,10 @@
 
   const emptyState = $derived(resolveGeneratorEmptyState(generatorType));
 
+  import type {
+    AdventureBadgeView,
+    AdventureReplacedTables,
+  } from "generator-engine/adventure-scenario-map";
   import { getThemeLoadingMessages } from "generator-engine/loading-messages";
 
   const ctaImpressionGuard = createCtaImpressionGuard();
@@ -157,6 +161,40 @@
   let isMysteryDraft = $derived(
     generatedData?.labels?.includes("mystery-generator") ?? false,
   );
+  let adventureBadgeBundle = $state<{
+    Component: (typeof import("./AdventureSummaryBadges.svelte"))["default"];
+    badges: AdventureBadgeView;
+    strip: (
+      markdown: string,
+      replaced: Partial<AdventureReplacedTables>,
+    ) => string;
+  } | null>(null);
+
+  $effect(() => {
+    const data = generatedData;
+    if (!data?.adventureScenario) {
+      adventureBadgeBundle = null;
+      return;
+    }
+    let active = true;
+    void Promise.all([
+      import("./AdventureSummaryBadges.svelte"),
+      import("generator-engine/adventure-scenario-map"),
+    ]).then(([comp, mod]) => {
+      if (!active) return;
+      const badges = mod.buildAdventureBadgeView(data);
+      adventureBadgeBundle = badges
+        ? {
+            Component: comp.default,
+            badges,
+            strip: mod.stripRenderedAdventureTables,
+          }
+        : null;
+    });
+    return () => {
+      active = false;
+    };
+  });
   let continuationConfig = $derived(
     getGeneratorContinuationConfig(generatorType),
   );
@@ -474,6 +512,11 @@
       {/snippet}
       {@render mechanicsPreview()}
 
+      {#if adventureBadgeBundle}
+        {@const BadgesComponent = adventureBadgeBundle.Component}
+        <BadgesComponent badges={adventureBadgeBundle.badges} />
+      {/if}
+
       {#snippet generatedDocument()}
         <div
           role="none"
@@ -555,7 +598,15 @@
                   </div>
                 {/if}
                 <div>
-                  {@html renderGeneratorMarkdown(section.body, variant)}
+                  {@html renderGeneratorMarkdown(
+                    adventureBadgeBundle
+                      ? adventureBadgeBundle.strip(
+                          section.body,
+                          adventureBadgeBundle.badges.replacedTables,
+                        )
+                      : section.body,
+                    variant,
+                  )}
                 </div>
               </article>
             {/each}
