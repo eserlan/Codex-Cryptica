@@ -596,7 +596,10 @@ export const generatorEntries: DiscoveryEntryInput[] = [
     uniqueValue:
       "Short adventure seeds for a reader who wants a premise rather than a structured scenario.",
     parentCluster: "adventure-design",
-    indexable: true,
+    relatedIntents: ["generator-adventure-generator"],
+    // Non-self-canonical alias pointing to /generators/adventure-generator (#6396),
+    // so it is kept out of the sitemap.
+    indexable: false,
     status: "live",
   },
   {

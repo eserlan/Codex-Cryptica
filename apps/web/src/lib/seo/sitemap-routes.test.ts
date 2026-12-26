@@ -4,6 +4,10 @@ import {
   configPageRoutes,
   contentRoute,
   escapeXml,
+  generatorPageRoutes,
+  hubThemeRoutes,
+  importPageRoutes,
+  nonSelfCanonicalGeneratorSlugs,
   renderSitemapDocument,
   renderSitemapUrl,
 } from "./sitemap-routes";
@@ -15,12 +19,14 @@ describe("sitemap routes", () => {
     expect(paths.every((path) => path.startsWith("/"))).toBe(true);
   });
 
-  it("keeps the 301 stub tool pages out of the sitemap", () => {
+  it("keeps the 301 stub tool pages and llms text files out of the sitemap", () => {
     const paths = STATIC_SITEMAP_ROUTES.map((route) => route.path);
     expect(paths).not.toContain("/tools/dnd-npc-generator");
     expect(paths).not.toContain("/tools/faction-generator");
     // The old alias still renders, but /generators/fantasy-names owns search intent.
     expect(paths).not.toContain("/tools/fantasy-name-generator");
+    expect(paths).not.toContain("/llms.txt");
+    expect(paths).not.toContain("/llms-full.txt");
   });
 
   it("builds generated pages as monthly, priority 0.8", () => {
@@ -76,5 +82,59 @@ describe("configPageRoutes", () => {
 
   it("returns nothing for empty configs", () => {
     expect(configPageRoutes({ solutions: {}, comparisons: {} })).toEqual([]);
+  });
+});
+
+describe("hubThemeRoutes", () => {
+  it("maps theme slugs to /generators/<theme> routes", () => {
+    expect(hubThemeRoutes(["fantasy", "sci-fi"]).map((r) => r.path)).toEqual([
+      "/generators/fantasy",
+      "/generators/sci-fi",
+    ]);
+  });
+
+  it("handles empty iterables", () => {
+    expect(hubThemeRoutes([])).toEqual([]);
+    expect(hubThemeRoutes(new Set())).toEqual([]);
+  });
+});
+
+describe("importPageRoutes", () => {
+  it("maps importer config keys to /import/<slug> routes", () => {
+    expect(
+      importPageRoutes({ "obsidian-vault": {}, scabbard: {} }).map(
+        (r) => r.path,
+      ),
+    ).toEqual(["/import/obsidian-vault", "/import/scabbard"]);
+  });
+
+  it("returns nothing for an empty object", () => {
+    expect(importPageRoutes({})).toEqual([]);
+  });
+});
+
+describe("nonSelfCanonicalGeneratorSlugs & generatorPageRoutes", () => {
+  it("identifies generator slugs whose canonicalPath does not point to /generators/<slug>", () => {
+    const excluded = nonSelfCanonicalGeneratorSlugs({
+      "adventure-generator": {
+        canonicalPath: "/generators/adventure-generator",
+      },
+      "adventure-idea-generator": {
+        canonicalPath: "/generators/adventure-generator",
+      },
+    });
+    expect([...excluded]).toEqual(["adventure-idea-generator"]);
+    expect(nonSelfCanonicalGeneratorSlugs({})).toEqual(new Set());
+  });
+
+  it("emits generator routes while skipping excluded non-self-canonical slugs", () => {
+    const excluded = new Set(["adventure-idea-generator"]);
+    expect(
+      generatorPageRoutes(
+        ["adventure-generator", "adventure-idea-generator", "random"],
+        excluded,
+      ).map((r) => r.path),
+    ).toEqual(["/generators/adventure-generator", "/generators/random"]);
+    expect(generatorPageRoutes([])).toEqual([]);
   });
 });

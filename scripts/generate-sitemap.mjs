@@ -1,8 +1,13 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { solutions } from "../apps/web/src/lib/config/seo-pages.ts";
+import {
+  solutions,
+  importsConfig,
+} from "../apps/web/src/lib/config/seo-pages.ts";
 import { comparisons } from "../apps/web/src/lib/config/seo-comparisons.ts";
+import { HUB_THEME_SLUGS } from "../apps/web/src/lib/content/hub-themes.ts";
+import { slugMeta } from "../apps/web/src/lib/components/seo/generator-page-meta.ts";
 import { getAllLandingPageSlugs } from "../apps/web/src/lib/content/for/registry.ts";
 import {
   getAllAnswers,
@@ -17,6 +22,10 @@ import {
   STATIC_SITEMAP_ROUTES,
   configPageRoutes,
   contentRoute,
+  generatorPageRoutes,
+  hubThemeRoutes,
+  importPageRoutes,
+  nonSelfCanonicalGeneratorSlugs,
   renderSitemapDocument,
   renderSitemapUrl,
 } from "../apps/web/src/lib/seo/sitemap-routes.ts";
@@ -72,10 +81,15 @@ const buildXml = async (entries) => {
   const blogRows = entries.map(renderSitemapUrl);
 
   // Generator pages — derived from GENERATOR_SLUGS so this stops drifting
-  // from the route matcher's own slug list (see #2850).
-  const generatorRoutes = GENERATOR_SLUGS.map((slug) =>
-    contentRoute(`/generators/${slug}`),
+  // from the route matcher's own slug list (see #2850), excluding aliases
+  // whose canonicalPath points elsewhere (#6396).
+  const excludedGeneratorSlugs = nonSelfCanonicalGeneratorSlugs(slugMeta);
+  const generatorRoutes = generatorPageRoutes(
+    GENERATOR_SLUGS,
+    excludedGeneratorSlugs,
   );
+  const themeHubRoutes = hubThemeRoutes(HUB_THEME_SLUGS);
+  const importRoutes = importPageRoutes(importsConfig);
 
   // Registry-backed pages (/for, /answers, /examples). A registry that fails to
   // load is skipped with a warning so the rest of the sitemap still builds.
@@ -104,6 +118,8 @@ const buildXml = async (entries) => {
     ...STATIC_SITEMAP_ROUTES,
     ...configPageRoutes({ solutions, comparisons }),
     ...generatorRoutes,
+    ...themeHubRoutes,
+    ...importRoutes,
     ...landingPageRoutes,
     ...answerRoutes,
     ...exampleRoutes,

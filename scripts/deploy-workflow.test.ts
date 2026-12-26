@@ -5,6 +5,14 @@ const workflow = await readFile(
   new URL("../.github/workflows/deploy.yml", import.meta.url),
   "utf8",
 );
+const blogWorkflow = await readFile(
+  new URL("../.github/workflows/deploy-blog-content.yml", import.meta.url),
+  "utf8",
+);
+const coverageWorkflow = await readFile(
+  new URL("../.github/workflows/coverage-deploy.yml", import.meta.url),
+  "utf8",
+);
 
 describe("deploy workflow critical path", () => {
   test("starts the web build after scope selection", () => {
@@ -19,14 +27,25 @@ describe("deploy workflow critical path", () => {
     );
   });
 
-  test("runs coverage after deployment in its dedicated job", () => {
-    expect(workflow).toContain('bun run --filter "$workspace" test:coverage');
-    expect(workflow).toContain(
-      "coverage-deploy:\n    name: Coverage Deploy\n    needs: [select-validation, deploy]",
+  test("runs coverage in its dedicated workflow instead of blocking deploy", () => {
+    expect(workflow).not.toContain(
+      'bun run --filter "$workspace" test:coverage',
     );
-    expect(workflow).toContain(
-      "if: github.event_name == 'pull_request' && env.CLOUDFLARE_API_TOKEN != ''",
+    expect(coverageWorkflow).toContain(
+      'bun run --filter "$workspace" test:coverage',
     );
-    expect(workflow).toContain('if [ -d "apps/web/coverage" ]; then');
+    expect(coverageWorkflow).toContain(
+      "coverage-deploy:\n    name: Coverage Deploy\n    needs: resolve",
+    );
+    expect(coverageWorkflow).toContain('if [ -d "apps/web/coverage" ]; then');
+  });
+
+  test("does not set default index, follow VITE_ROBOTS_DIRECTIVE in production deploy workflows", () => {
+    expect(workflow).not.toMatch(
+      /VITE_ROBOTS_DIRECTIVE:\s*["']index,\s*follow["']/i,
+    );
+    expect(blogWorkflow).not.toMatch(
+      /VITE_ROBOTS_DIRECTIVE:\s*["']index,\s*follow["']/i,
+    );
   });
 });

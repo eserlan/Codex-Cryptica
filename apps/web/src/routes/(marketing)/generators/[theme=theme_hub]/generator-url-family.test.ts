@@ -93,14 +93,21 @@ describe("Generator URL family consolidation (#6378)", () => {
     expect(new Set(mappedThemeIds).size).toBe(HUB_THEME_SLUGS.length);
   });
 
-  it("lists every primary generator slug in sitemap.xml with zero themed or double-slash URLs", () => {
+  it("lists every primary generator slug and genre hub in sitemap.xml with zero aliases, duplicates, or themed URLs", () => {
     const locs = readSitemapLocs();
     expect(findInvalidSitemapLocs(locs)).toEqual([]);
 
     const locSet = new Set(locs);
+    expect(locSet.size).toBe(locs.length);
     for (const slug of GENERATOR_SLUGS) {
-      if (slug === "random") continue;
+      if (slug === "random" || slug in ALLOWED_CANONICAL_ALIASES) continue;
       expect(locSet.has(`${hubOrigin}/generators/${slug}`), slug).toBe(true);
+    }
+    for (const alias of Object.keys(ALLOWED_CANONICAL_ALIASES)) {
+      expect(locSet.has(`${hubOrigin}/generators/${alias}`), alias).toBe(false);
+    }
+    for (const theme of HUB_THEME_SLUGS) {
+      expect(locSet.has(`${hubOrigin}/generators/${theme}`), theme).toBe(true);
     }
   });
 
