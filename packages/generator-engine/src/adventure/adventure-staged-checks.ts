@@ -58,8 +58,10 @@ import {
   isPartyName,
   npcHolderName,
   opensIsDecision,
+  opensIsRoute,
   stage3RouteProblem,
 } from "./adventure-staged-route-hints";
+import { findMetaTermProblems } from "./adventure-status-labels";
 
 type Json = Record<string, unknown>;
 
@@ -594,6 +596,7 @@ export function checkCast(
   const given = [userText, ...fixedNames(situation)];
   hard.push(...nameProblems(all, avoid, given));
   soft.push(...ordinaryWordNameProblems(npcNames, given));
+  soft.push(...findMetaTermProblems(d, "cast"));
   return { hard, soft };
 }
 
@@ -705,6 +708,7 @@ function checkDiscoveriesAndSetPieces(
         );
       } else if (
         !opensIsDecision(opens) &&
+        !opensIsRoute(opens, established) &&
         !established.some((n) => isKnownName(n, [opens]))
       ) {
         soft.push(
@@ -896,6 +900,7 @@ export function checkConsequences(
     );
   }
   if (!stageContext?.structure) checkMidpointClue(d, stageContext, soft);
+  soft.push(...findMetaTermProblems(d, "consequences"));
   if (hard.length > 0) return { hard, soft };
 
   if (stageContext) {

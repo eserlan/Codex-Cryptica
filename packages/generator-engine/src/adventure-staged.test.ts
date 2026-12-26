@@ -31,6 +31,7 @@ import {
   STAGE3_CONTENT_RULES,
 } from "./adventure/adventure-content-rules";
 import {
+  buildClockSpec,
   applyStructureToCast,
   castStructureBlock,
   checkCastSlots,
@@ -90,6 +91,11 @@ import {
   buildScenarioGraphFromStages,
   travelCostLabel,
 } from "./adventure/adventure-scenario-graph";
+import { renderClockTable } from "./adventure/adventure-topology-tables";
+import {
+  fromShareAdventureTopology,
+  toShareAdventureTopology,
+} from "./adventure/adventure-share-topology";
 import { findNamed } from "./adventure-name";
 import {
   buildAdventurePrompt,
@@ -494,7 +500,7 @@ describe("generateAdventureStaged", () => {
     // The clue's places and what it opens reach the page as a compact Discovery table (#6420).
     expect(output.content).toContain("| Discovery | Found at | Opens |");
     expect(output.content).toContain(
-      "| Sluice Ledger | Lantern Toll-House, Ferry Causeway | Weir Mill |",
+      "| Sluice Ledger | Lantern Toll-House, Ferry Causeway | Ferry Causeway ↔ Weir Mill |",
     );
     expect(output.content).not.toMatch(/\*\*Sluice Ledger\*\*:[^\n]*Found at:/);
     // NPC cards split Secret and Leverage (#6420).
@@ -641,7 +647,7 @@ describe("generateAdventureStaged", () => {
     expect(stage2Prompt).toContain(TACTIC_NO_SPOILER_RULE);
     expect(stage2Prompt).toContain(SECRET_NOT_CLUE_RULE);
     expect(stage2Prompt).toContain(
-      "may hint at hiddenTruth or midpointTurn, never state them",
+      "may hint at the underlying truth or coming turn, never state them",
     );
     expect(stage2Prompt).toContain(
       'npcs[1].tactic appears to state "midpointTurn" outright',
@@ -3549,7 +3555,7 @@ describe("structure before prose (#6099)", () => {
       };
       const routes = routesLine(events, names);
       expect(routes).toContain("↔");
-      expect(routes).toMatch(/ Quickest way into .+: from .+\.$/);
+      expect(routes).not.toContain("Quickest way");
       expect(routes).not.toMatch(/\d/);
       expect(structureOf(events, names).links.every((l) => !l.unit)).toBe(true);
       expect(castStructureBlock(events)).not.toContain("the clock is");
@@ -5715,5 +5721,368 @@ describe("cast stage repair and separate rivalry pairs (#6425)", () => {
     );
     expect(isolatedResult.result).toBeNull();
     expect(isolatedResult.stats?.stoppedAt).toBe("cast");
+  });
+
+  it("handles locked links between open places, meta-term warnings/sanitisation, and 4-failure event clock projection end-to-end", () => {
+    const plumberSkeleton: Skeleton = {
+      shape: "layered-descent",
+      nodes: [
+        { id: "n1", kind: "location", role: "entry", purpose: "Entry", act: 1 },
+        {
+          id: "n2",
+          kind: "location",
+          role: "waypoint",
+          purpose: "Hub",
+          act: 2,
+        },
+        {
+          id: "n3",
+          kind: "location",
+          role: "approach",
+          purpose: "Transfer",
+          act: 2,
+        },
+        {
+          id: "n4",
+          kind: "location",
+          role: "objective",
+          purpose: "Climax",
+          act: 3,
+        },
+      ],
+      links: [
+        { from: "n1", to: "n2", cost: 1, twoWay: true },
+        { from: "n1", to: "n3", cost: 1, twoWay: true },
+        { from: "n2", to: "n3", cost: 1, twoWay: true, gatedBy: "c1" },
+        { from: "n3", to: "n4", cost: 1, twoWay: true },
+      ],
+      clock: {
+        unit: "failures",
+        length: 4,
+        moves: "events",
+        steps: 4,
+        movedBy: "a district pump station fails",
+      },
+      conclusions: [
+        { id: "k1", statement: "The brass keycode opens the bypass." },
+      ],
+      clues: [
+        { id: "c1", at: "n1", supports: "k1", foreshadowsMidpoint: false },
+        { id: "c2", at: "n3", supports: "k1", foreshadowsMidpoint: true },
+      ],
+      midpoint: { trigger: { kind: "clue", ref: "c2" } },
+      climax: { at: "n4", objectiveNeeds: "seal the main valve" },
+    };
+    const names = new Map([
+      ["n1", "Rainwall Hotel"],
+      ["n2", "Ninewell Concourse"],
+      ["n3", "Saffron Transfer"],
+      ["n4", "Glasshouse Exchange"],
+    ]);
+
+    const block = consequencesStructureBlock(plumberSkeleton, names);
+    expect(block).toContain(
+      'It opens the locked route "Ninewell Concourse ↔ Saffron Transfer", which is closed until the party learns this.',
+    );
+
+    const slotProblems = checkConsequenceSlots(
+      {
+        discoveries: [
+          {
+            conclusion: "k1",
+            foundAt: ["Rainwall Hotel", "Saffron Transfer"],
+            opens: "Ninewell Concourse ↔ Saffron Transfer",
+          },
+        ],
+        climaxSetPieces: [
+          {
+            location: "Glasshouse Exchange",
+            situation: "The main valve blows.",
+          },
+        ],
+      },
+      plumberSkeleton,
+      names,
+    );
+    expect(slotProblems).toEqual([]);
+
+    const routes = routesLine(plumberSkeleton, names);
+    expect(routes).not.toContain("Quickest way");
+
+    const clockSpec = buildClockSpec(plumberSkeleton, names);
+    expect(clockSpec).toEqual({
+      mode: "events",
+      hasTravelTimes: false,
+      steps: 4,
+      movedBy: "a district pump station fails",
+    });
+    const clockTable = renderClockTable(clockSpec);
+    expect(clockTable).toContain("| Mode | Events |");
+    expect(clockTable).toContain("| Steps | 4 |");
+
+    const topology = toShareAdventureTopology({
+      adventureScenario: {
+        title: "The Plumber's Last Pressure",
+        summary: "Save the city pumps.",
+        throughline: "A saboteur rigs the pressure grid.",
+        lockedTruth: {
+          coldOpen: "Steam hisses from the grates.",
+          initialSituation: "Four pump failures will collapse the grid.",
+          primaryObjective: "Reach Glasshouse Exchange before four failures.",
+          clockSpec,
+          hiddenTruth: "The chief engineer sold the master key.",
+          midpointTurn: "The inner bypass bursts.",
+          assets: [],
+        },
+        locations: [
+          {
+            id: "loc-0",
+            name: "Rainwall Hotel",
+            act: 1,
+            tier: "entry",
+            detailState: "detailed",
+            isEntry: true,
+            connectsTo: ["Ninewell Concourse", "Saffron Transfer"],
+            description: "Steam rises from the cellar.",
+          },
+          {
+            id: "loc-1",
+            name: "Ninewell Concourse",
+            act: 2,
+            tier: "core",
+            detailState: "detailed",
+            connectsTo: ["Rainwall Hotel", "Saffron Transfer"],
+            description: "Brass valves line the tunnel.",
+          },
+          {
+            id: "loc-2",
+            name: "Saffron Transfer",
+            act: 2,
+            tier: "core",
+            detailState: "detailed",
+            connectsTo: [
+              "Rainwall Hotel",
+              "Ninewell Concourse",
+              "Glasshouse Exchange",
+            ],
+            description: "Floodwater pools around the switchboard.",
+          },
+          {
+            id: "loc-3",
+            name: "Glasshouse Exchange",
+            act: 3,
+            tier: "crucible",
+            detailState: "detailed",
+            isCrucible: true,
+            connectsTo: ["Saffron Transfer"],
+            description: "The central pressure governor shudders.",
+          },
+        ],
+        npcs: [],
+        threats: [],
+        discoveries: [
+          {
+            id: "clue-0",
+            title: "Valve Schematic",
+            text: "Shows the bypass code.",
+            foundAt: ["Rainwall Hotel", "Saffron Transfer"],
+            opens: "Ninewell Concourse ↔ Saffron Transfer",
+            act: 2,
+            detailState: "detailed",
+          },
+        ],
+        escalationBeats: [],
+        climaxSetPieces: [],
+        complications: [],
+        rewards: [],
+        outcomes: [],
+        hooks: [],
+        graph: {
+          shape: { id: "layered-descent", label: "Layered descent" },
+          nodes: [
+            {
+              id: "loc-0",
+              kind: "location",
+              title: "Rainwall Hotel",
+              act: 1,
+              tier: "entry",
+              detailState: "detailed",
+              isEntry: true,
+            },
+            {
+              id: "loc-1",
+              kind: "location",
+              title: "Ninewell Concourse",
+              act: 2,
+              tier: "core",
+              detailState: "detailed",
+            },
+            {
+              id: "loc-2",
+              kind: "location",
+              title: "Saffron Transfer",
+              act: 2,
+              tier: "core",
+              detailState: "detailed",
+            },
+            {
+              id: "loc-3",
+              kind: "location",
+              title: "Glasshouse Exchange",
+              act: 3,
+              tier: "crucible",
+              detailState: "detailed",
+              isCrucible: true,
+            },
+          ],
+          edges: [
+            { from: "loc-0", to: "loc-1", type: "leads_to", label: "leads to" },
+            { from: "loc-0", to: "loc-2", type: "leads_to", label: "leads to" },
+            { from: "loc-1", to: "loc-2", type: "leads_to", label: "leads to" },
+            { from: "loc-2", to: "loc-3", type: "leads_to", label: "leads to" },
+          ],
+        },
+        playUpdates: [],
+      },
+    });
+    expect(topology).not.toBeNull();
+    expect(topology!.clock).toMatchObject({ mode: "events", steps: 4 });
+    const hydrated = fromShareAdventureTopology(topology!);
+    expect(hydrated.badges.clock).toMatchObject({
+      mode: "events",
+      modeLabel: "Events",
+      stepsLabel: "4 steps",
+    });
+
+    const metaWarn = checkCast(
+      {
+        keyLocations: [
+          {
+            name: "Rainwall Hotel",
+            description: "Steam.",
+            leverage: "Pull the lever; doing so triggers the midpoint turn.",
+          },
+          { name: "Ninewell Concourse", description: "Valves." },
+          { name: "Saffron Transfer", description: "Pipes." },
+        ],
+        npcs: [
+          {
+            name: "Hollis",
+            role: "Engineer",
+            goal: "Seal the grid",
+            operatesAt: "Rainwall Hotel",
+            opposes: "Vesper",
+            agenda: "Save the pumps",
+          },
+          {
+            name: "Vesper",
+            role: "Saboteur",
+            goal: "Blow the main",
+            operatesAt: "Ninewell Concourse",
+            opposes: "Hollis",
+            agenda: "Flood the district",
+          },
+        ],
+      },
+      {
+        primaryObjective: "Seal the pumps.",
+        hiddenTruth: "Truth",
+        midpointTurn: "Turn",
+      },
+      [],
+    );
+    expect(metaWarn.soft.join("\n")).toContain("keyLocations[0].leverage");
+
+    // Gated-node self-reference exclusion: when every inbound link to n3 is locked,
+    // n3 is excluded from Found at whenever another clue place remains.
+    const gatedNodeSkeleton: Skeleton = {
+      ...plumberSkeleton,
+      links: [
+        { from: "n1", to: "n2", cost: 1, twoWay: true },
+        { from: "n2", to: "n3", cost: 1, twoWay: true, gatedBy: "c1" },
+        { from: "n2", to: "n4", cost: 1, twoWay: true },
+      ],
+    };
+    const gatedBlock = consequencesStructureBlock(gatedNodeSkeleton, names);
+    expect(gatedBlock).toContain("Found at: Rainwall Hotel.");
+    expect(gatedBlock).toContain(
+      'It opens "Saffron Transfer", which is locked until the party learns this.',
+    );
+
+    // checkDiscoveriesAndSetPieces accepts A ↔ B route labels without soft warning.
+    const routeCheck = checkConsequences(
+      {
+        ...CONSEQUENCES,
+        discoveries: [
+          {
+            title: "Valve Schematic",
+            text: "Shows the bypass code.",
+            foundAt: ["Rainwall Hotel", "Saffron Transfer"],
+            opens: "Ninewell Concourse ↔ Saffron Transfer",
+            foreshadowsMidpoint: true,
+            involves: ["Rainwall Hotel"],
+          },
+        ],
+      },
+      [
+        "Rainwall Hotel",
+        "Ninewell Concourse",
+        "Saffron Transfer",
+        "Glasshouse Exchange",
+      ],
+      () => [],
+    );
+    expect(routeCheck.soft.join("\n")).not.toContain('"opens" should name');
+
+    const onePassProblems = parseAdventureResponseDetailed(
+      JSON.stringify({
+        title: "The Plumber's Last Pressure",
+        summary: "Save the city pumps.",
+        throughline: "A saboteur rigs the pressure grid.",
+        coldOpen: "Before the cold open ends, steam hisses.",
+        initialSituation: "Four pump failures will collapse the grid.",
+        primaryObjective: "Reach Glasshouse Exchange before four failures.",
+        hiddenTruth: "The hiddenTruth is forged.",
+        midpointTurn: "The midpointTurn floods the lower shaft.",
+        villainMotive: "Revenge for the climax crucible collapse.",
+        keyLocations: [
+          {
+            name: "Rainwall Hotel",
+            description: "Steam.",
+            leverage: "Pull the lever; doing so triggers the midpoint turn.",
+          },
+          { name: "Ninewell Concourse", description: "Valves." },
+        ],
+        npcs: [{ name: "Hollis", role: "Engineer", goal: "Seal the grid" }],
+        threats: [{ title: "Pressure Surge", text: "Pipes burst." }],
+        discoveries: [{ title: "Valve Schematic", text: "Shows bypass." }],
+        escalationBeats: [
+          {
+            phase: "Act I: Midpoint Turn",
+            trigger: "Alarm rings.",
+            consequence: "Water rises.",
+          },
+        ],
+        climaxSetPieces: [
+          {
+            title: "Governor",
+            location: "Rainwall Hotel",
+            situation: "Blows.",
+          },
+        ],
+        complications: [{ title: "Leak", text: "Steam blocks." }],
+        rewards: [{ title: "Bonus", text: "Guild favour." }],
+        outcomes: [{ title: "Saved", text: "Grid holds." }],
+        hooks: [{ title: "Dispatch", text: "Chief calls." }],
+      }),
+    ).problems;
+    expect(
+      onePassProblems.some((p) => p.includes("keyLocations[0].leverage")),
+    ).toBe(true);
+    expect(
+      onePassProblems.some((p) =>
+        /coldOpen|hiddenTruth|midpointTurn|villainMotive|phase/i.test(p),
+      ),
+    ).toBe(false);
   });
 });

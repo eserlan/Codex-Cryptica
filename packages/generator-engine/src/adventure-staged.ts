@@ -101,7 +101,10 @@ import {
   deliveryOf,
   earlyDeliveryProblems,
 } from "./adventure/adventure-delivery";
-import { withoutStatusLabels } from "./adventure/adventure-status-labels";
+import {
+  withoutStatusLabels,
+  withoutTrailingMetaTurnClauses,
+} from "./adventure/adventure-status-labels";
 import { storyFactsBlock } from "./adventure/adventure-story-facts";
 import {
   applyStructureToCast,
@@ -833,12 +836,16 @@ async function runStaged(
     (draft) => {
       const parts = {
         situation: withoutStatusLabels(draft.situation, contract),
-        cast: withoutStatusLabels(draft.cast, contract),
+        cast: withoutTrailingMetaTurnClauses(
+          withoutStatusLabels(draft.cast, contract),
+        ),
         // Again here, because the final check may reword a scene's place away.
-        consequences: withActPlaces(
-          withoutStatusLabels(draft.consequences, contract),
-          actPlaces,
-          names,
+        consequences: withoutTrailingMetaTurnClauses(
+          withActPlaces(
+            withoutStatusLabels(draft.consequences, contract),
+            actPlaces,
+            names,
+          ),
         ),
       };
       const graph = buildScenarioGraphFromStages(

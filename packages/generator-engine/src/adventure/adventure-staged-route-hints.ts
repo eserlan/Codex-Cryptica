@@ -1,3 +1,5 @@
+import { sameName } from "../adventure-name";
+
 /**
  * Stage 3 cannot edit the location links Stage 2 wrote, so the scenario
  * analyser's route findings ("add an alternate route") give it nothing it can
@@ -39,6 +41,24 @@ export function stage3RouteProblem(problem: string): string {
  */
 export function opensIsDecision(opens: string): boolean {
   return /\b(decision|decide|decides|choice|choose|chooses)\b/i.test(opens);
+}
+
+const ROUTE_LABEL_SPLIT_RE = /\s+[↔→]\s+/;
+
+/**
+ * Whether a discovery's "opens" is a locked-route label (`A ↔ B` or `A → B`)
+ * whose endpoints are both established names.
+ */
+export function opensIsRoute(
+  opens: string,
+  established: readonly string[],
+): boolean {
+  const parts = opens.split(ROUTE_LABEL_SPLIT_RE).map((p) => p.trim());
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  return (
+    established.some((n) => sameName(n, parts[0]!)) &&
+    established.some((n) => sameName(n, parts[1]!))
+  );
 }
 
 // The whole value, or followed by punctuation, so "the Unknown Hand" and

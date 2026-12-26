@@ -54,6 +54,7 @@ import {
 } from "./adventure/adventure-scale";
 import { buildHorizonModeDirective } from "./adventure/adventure-horizon-prompts";
 import { isPartyName } from "./adventure/adventure-staged-route-hints";
+import { findMetaTermProblems } from "./adventure/adventure-status-labels";
 import { buildScenarioDocumentFromStages } from "./adventure/adventure-scenario-doc";
 import {
   type LocalAdventurePlan,
@@ -1290,6 +1291,7 @@ function collectResponseProblems(
       asArray(parsed.discoveries),
       { target: "secret" },
     ),
+    ...findMetaTermProblems(parsed, "response"),
   ];
 }
 

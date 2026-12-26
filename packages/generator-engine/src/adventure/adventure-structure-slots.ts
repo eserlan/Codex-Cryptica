@@ -171,9 +171,15 @@ export function consequencesStructureBlock(
 ): string {
   const lines = s.conclusions.map((k) => {
     const found = foundAtFor(s, names, k.id).join(", ");
+    const lock = lockedLinkFor(s, k.id);
     const opens = opensFor(s, names, k.id);
     const foreshadows = foreshadowsFor(s, k.id);
-    return `- conclusion ${k.id}: "${k.statement}". Found at: ${found}.${opens ? ` It opens "${opens}", which is locked until the party learns this.` : ""}${foreshadows ? " It leads towards the midpoint." : ""}`;
+    const opensClause = opens
+      ? lock && !isGatedNode(s, lock.to)
+        ? ` It opens the locked route "${opens}", which is closed until the party learns this.`
+        : ` It opens "${opens}", which is locked until the party learns this.`
+      : "";
+    return `- conclusion ${k.id}: "${k.statement}". Found at: ${found}.${opensClause}${foreshadows ? " It leads towards the midpoint." : ""}`;
   });
   const approaches = climaxApproachesLine(s, names);
   return `
@@ -195,20 +201,40 @@ function triggerText(s: Skeleton): string {
 const cluesFor = (s: Skeleton, conclusionId: string) =>
   s.clues.filter((c) => c.supports === conclusionId);
 
+function isGatedNode(s: Skeleton, nodeId: string): boolean {
+  const inbound = s.links.filter((l) => l.to === nodeId);
+  return inbound.length > 0 && inbound.every((l) => Boolean(l.gatedBy));
+}
+
+function lockedLinkFor(s: Skeleton, id: string): SkeletonLink | undefined {
+  const keys = new Set(cluesFor(s, id).map((c) => c.id));
+  return travelLinks(s).find(
+    (l) => l.gatedBy && !l.closedShortcut && keys.has(l.gatedBy),
+  );
+}
+
 function foundAtFor(s: Skeleton, names: SlotNames, id: string): string[] {
-  return [...new Set(cluesFor(s, id).map((c) => holderName(names, c.at)))];
+  const all = [...new Set(cluesFor(s, id).map((c) => holderName(names, c.at)))];
+  const lock = lockedLinkFor(s, id);
+  if (!lock || !isGatedNode(s, lock.to)) return all;
+  const target = holderName(names, lock.to);
+  const filtered = all.filter((place) => !sameName(place, target));
+  return filtered.length > 0 ? filtered : all;
 }
 
 const foreshadowsFor = (s: Skeleton, id: string) =>
   cluesFor(s, id).some((c) => c.foreshadowsMidpoint);
 
-/** The place a conclusion unlocks, when one of its clues is the key to a link. */
+/**
+ * What a conclusion unlocks when one of its clues is the key to a link:
+ * the gated destination when every inbound link is locked, or the `A ↔ B`
+ * route label when the destination is already reachable another way.
+ */
 function opensFor(s: Skeleton, names: SlotNames, id: string): string | null {
-  const keys = new Set(cluesFor(s, id).map((c) => c.id));
-  const link = s.links.find(
-    (l) => l.gatedBy && !l.closedShortcut && keys.has(l.gatedBy),
-  );
-  return link ? nameOf(names, link.to) : null;
+  const link = lockedLinkFor(s, id);
+  if (!link) return null;
+  if (isGatedNode(s, link.to)) return nameOf(names, link.to);
+  return `${nameOf(names, link.from)} ${link.twoWay ? "↔" : "→"} ${nameOf(names, link.to)}`;
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
@@ -404,9 +430,7 @@ export function applyStructureToCast(cast: Json, s: Skeleton): Json {
     const e = asRecord(raw);
     const node = locationNodes(s).find((n) => n.id === text(e.slot));
     if (!node) return e;
-    const inbound = s.links.filter((l) => l.to === node.id);
-    const locked =
-      inbound.length > 0 && inbound.every((l) => Boolean(l.gatedBy));
+    const locked = isGatedNode(s, node.id);
     return {
       ...e,
       isEntry: node.role === "entry",
@@ -486,21 +510,13 @@ export function routesLine(s: Skeleton, names: SlotNames): string {
     const lock = lockNote(s, names, l);
     return `${nameOf(names, l.from)} ${arrow} ${nameOf(names, l.to)}${timed ? `, ${travelCostLabel(l.cost!, s.clock.unit)}` : ""}${lock}`;
   });
+  if (!timed) return `${legs.join("; ")}.`;
   const fastest = shortestRouteCost(asWalked(s));
   const entry = entryNode(s);
   const from = entry ? ` from ${nameOf(names, entry.id)}` : "";
   const openNote = s.links.some((l) => l.gatedBy && !l.closedShortcut)
     ? " (assuming locked links are open)"
     : "";
-  if (!timed) {
-    const via = climaxApproaches(
-      asWalked({ ...s, links: s.links.filter((l) => !l.closedShortcut) }),
-    ).fastest;
-    const quickest = via
-      ? ` Quickest way into ${nameOf(names, s.climax.at)}${openNote}: from ${nameOf(names, via)}.`
-      : "";
-    return `${legs.join("; ")}.${quickest}`;
-  }
   const tail =
     fastest === undefined
       ? ""
@@ -671,14 +687,10 @@ export function buildRouteSummary(
   });
 
   if (!timed) {
-    const via = climaxApproaches(
-      asWalked({ ...s, links: s.links.filter((l) => !l.closedShortcut) }),
-    ).fastest;
     return {
       hasTravelTimes: false,
       ...(entry ? { entryPlace: nameOf(names, entry.id) } : {}),
       climaxPlace: nameOf(names, s.climax.at),
-      ...(via ? { quickestApproachFrom: nameOf(names, via) } : {}),
       ...(assumesLocksOpen ? { assumesLocksOpen: true } : {}),
       entries,
     };

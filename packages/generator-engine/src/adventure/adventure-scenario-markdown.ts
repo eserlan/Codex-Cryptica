@@ -302,6 +302,15 @@ function findCastMatch(
   );
 }
 
+function resolveOpensTarget(
+  castNodes: readonly AdventureScenarioNode[],
+  opensName: string,
+): AdventureScenarioNode | undefined {
+  return /\s[↔→]\s/.test(opensName)
+    ? undefined
+    : findCastMatch(castNodes, opensName);
+}
+
 function wireSingleClueNode(
   clueNode: AdventureScenarioNode,
   body: string,
@@ -337,8 +346,10 @@ function wireSingleClueNode(
     });
   }
 
-  const opensName = tableRow?.opens ?? clauses.opens?.[0] ?? "";
-  const opensTarget = findCastMatch(castNodes, opensName);
+  const opensTarget = resolveOpensTarget(
+    castNodes,
+    tableRow?.opens ?? clauses.opens?.[0] ?? "",
+  );
   if (opensTarget) {
     addUniqueScenarioEdge(edges, {
       from: clueNode.id,
