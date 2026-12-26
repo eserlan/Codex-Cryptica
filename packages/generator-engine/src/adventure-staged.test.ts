@@ -2118,15 +2118,25 @@ describe("Stage 3 content rules (#6080)", () => {
 });
 
 describe("assembleAdventure", () => {
-  it("renders consequence entries in the one-pass list format", () => {
+  it("renders consequence entries in the one-pass list format without appending Found at / Opens clauses (#6426)", () => {
     const doc = assembleAdventure(SITUATION, CAST, {
       threats: [
         { title: "**Bravos**", text: "Thugs." },
         { text: "Bare text." },
       ],
+      discoveries: [
+        {
+          title: "Ledger Note",
+          text: "Ink matches the clerk's pen.",
+          foundAt: ["Ferry Causeway"],
+          opens: "Weir Mill",
+        },
+      ],
     });
     expect(doc.threats).toEqual(["**Bravos**: Thugs.", "Bare text."]);
-    expect(doc.discoveries).toEqual([]);
+    expect(doc.discoveries).toEqual([
+      "**Ledger Note**: Ink matches the clerk's pen.",
+    ]);
   });
 });
 
@@ -3994,7 +4004,7 @@ describe("structure before prose (#6099)", () => {
     it("lists all three quoted approaches and arrival guidance in consequencesStructureBlock", () => {
       const block = consequencesStructureBlock(threeApproach, names);
       expect(block).toContain(
-        '- Places linking into "Weir Mill": "Ferry Causeway" (fastest route), "Lantern Toll-House", "Rook Stair". Do not describe arrival as coming from only some of these; you may leave arrival out because the routes line covers it.',
+        '- Places linking into "Weir Mill": "Ferry Causeway" (fastest route), "Lantern Toll-House", "Rook Stair". Do not describe arrival as coming from only some of these; you may leave arrival out because the Routes table covers it.',
       );
       // Single approach omits the "only some" clause.
       const single: Skeleton = {
@@ -4104,7 +4114,7 @@ describe("structure before prose (#6099)", () => {
           dupNames,
         ),
       ).toEqual([
-        "climaxSetPieces[0] names some approaches (North Gate) but omits Rook Stair; name every approach or leave arrival out since the routes line covers it",
+        "climaxSetPieces[0] names some approaches (North Gate) but omits Rook Stair; name every approach or leave arrival out since the Routes table covers it",
       ]);
       // 1 of 3 mentioned.
       const oneOfThree = checkConsequenceSlots(
@@ -4113,7 +4123,7 @@ describe("structure before prose (#6099)", () => {
         names,
       );
       expect(oneOfThree).toEqual([
-        "climaxSetPieces[0] names some approaches (Ferry Causeway) but omits Lantern Toll-House, Rook Stair; name every approach or leave arrival out since the routes line covers it",
+        "climaxSetPieces[0] names some approaches (Ferry Causeway) but omits Lantern Toll-House, Rook Stair; name every approach or leave arrival out since the Routes table covers it",
       ]);
       // 2 of 3 mentioned across title + stakes.
       const twoOfThree = checkConsequenceSlots(
@@ -4125,7 +4135,7 @@ describe("structure before prose (#6099)", () => {
         names,
       );
       expect(twoOfThree).toEqual([
-        "climaxSetPieces[0] names some approaches (Lantern Toll-House, Rook Stair) but omits Ferry Causeway; name every approach or leave arrival out since the routes line covers it",
+        "climaxSetPieces[0] names some approaches (Lantern Toll-House, Rook Stair) but omits Ferry Causeway; name every approach or leave arrival out since the Routes table covers it",
       ]);
       // All 3 mentioned.
       expect(
@@ -4169,7 +4179,7 @@ describe("structure before prose (#6099)", () => {
         gateNames,
       );
       expect(gateProblem).toEqual([
-        "climaxSetPieces[0] names some approaches (North Gate) but omits Gate, Mill; name every approach or leave arrival out since the routes line covers it",
+        "climaxSetPieces[0] names some approaches (North Gate) but omits Gate, Mill; name every approach or leave arrival out since the Routes table covers it",
       ]);
     });
 

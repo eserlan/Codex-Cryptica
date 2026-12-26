@@ -27,7 +27,7 @@ export const HOOK_COLD_OPEN_RULE =
 
 /** Moving between key locations is never free. */
 export const TRAVEL_COST_RULE =
-  "Travel costs: moving between key locations costs something (time, risk or a resource) that the pressure or clock can use. Make at least one threat or complication charge for a journey between two named locations";
+  "Travel costs: moving between key locations carries risk, exposure or a resource cost (do not invent a travel duration; travel times belong in the Routes table, and event or local clocks do not charge for walking). Make at least one threat or complication press on a journey between two named locations";
 
 /** A rival's threat must not take over the crime the hidden truth explains. */
 export const CULPRIT_RULE =

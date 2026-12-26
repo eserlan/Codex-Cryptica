@@ -1,42 +1,14 @@
 /**
- * Plain-wording clue text that keeps a discovery's places on the page:
+ * Parses legacy trailing clue place clauses out of a discovery line:
  * "Text. Found at: Place A, Place B. Opens: Place C."
  *
- * The skeleton's `foundAt` and `opens` are structure; the page must show them
- * so the table can see where each clue is found. Empty parts are left out; an existing
- * "Found at:" or "Opens:" clause is replaced by the structured values.
+ * Empty parts are omitted when absent so callers can fall back to guessing
+ * from prose or reading structured `foundAt` / `opens` fields.
  */
 
-/** Clauses this helper writes: "Found at: ..." then "Opens: ..." at the end. */
+/** Clauses written by legacy drafts: "Found at: ..." then "Opens: ..." at the end. */
 const FOUND_AT_CLAUSE = /\s*\bFound at:[\s\S]*?(?=\s*\bOpens:|$)/i;
 const OPENS_CLAUSE = /\s*\bOpens:[\s\S]*$/i;
-
-function names(v: unknown): string[] {
-  const list = Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of list) {
-    // The clause adds its own full stop, so a name must not bring another.
-    const name =
-      typeof item === "string" ? item.replace(/[\s.]+$/, "").trim() : "";
-    if (!name || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    out.push(name);
-  }
-  return out;
-}
-
-const formatList = (items: readonly string[]) => {
-  if (!items.some((item) => item.includes(","))) return items.join(", ");
-  if (items.length === 1) return `"${items[0]}"`;
-  return items
-    .map((item) =>
-      item.includes(";") || item.includes('"')
-        ? `"${item.replace(/"/g, '""')}"`
-        : item,
-    )
-    .join("; ");
-};
 
 function splitList(raw: string, separator: ";" | ","): string[] {
   const items: string[] = [];
@@ -102,23 +74,4 @@ export function readDiscoveryClauses(raw: string): {
     ...(found ? { foundAt: labelledList(found, /^\s*Found at:/i) } : {}),
     ...(opens ? { opens: labelledList(opens, /^\s*Opens:/i) } : {}),
   };
-}
-
-export function discoveryBodyWithPlaces(
-  body: string,
-  foundAt: unknown,
-  opens: unknown,
-): string {
-  const places = names(foundAt);
-  const unlocks = names(opens);
-  // The structured values are authoritative: they replace any clause the
-  // text already carries, so a stale clause never contradicts them and a
-  // second render gives the same line.
-  let main = body;
-  if (places.length > 0) main = main.replace(FOUND_AT_CLAUSE, "");
-  if (unlocks.length > 0) main = main.replace(OPENS_CLAUSE, "");
-  const parts = [main.trim()];
-  if (places.length > 0) parts.push(`Found at: ${formatList(places)}.`);
-  if (unlocks.length > 0) parts.push(`Opens: ${formatList(unlocks)}.`);
-  return parts.filter(Boolean).join(" ");
 }

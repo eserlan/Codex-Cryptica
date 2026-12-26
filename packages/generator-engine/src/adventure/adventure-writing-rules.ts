@@ -40,7 +40,7 @@ export const CLOCK_UNITS_RULE =
 
 /**
  * Staged runs only: travel times come from the structure's link costs, which
- * code renders as the Routes line, so the prose never states its own.
+ * code renders as the Routes table, so the prose never states its own.
  */
 export const NO_TRAVEL_TIMES_RULE =
   "Do not say how long a journey between two places takes, in hours, days or any other unit; the routes and their travel times are added from the map";
