@@ -75,6 +75,114 @@ function isCardHeader(
   );
 }
 
+function isOptStrKeys(
+  obj: Record<string, unknown>,
+  keys: readonly string[],
+): boolean {
+  return keys.every((k) => isOptStr(obj[k]));
+}
+
+function isOptBool(val: unknown): boolean {
+  return val === undefined || typeof val === "boolean";
+}
+
+function isOptNum(val: unknown, check: (n: number) => boolean): boolean {
+  return (
+    val === undefined ||
+    (typeof val === "number" && Number.isFinite(val) && check(val))
+  );
+}
+
+const isPositive = (n: number) => n > 0;
+const isNonNegative = (n: number) => n >= 0;
+const isPosInt = (val: unknown): boolean =>
+  typeof val === "number" && Number.isInteger(val) && val > 0;
+
+const ROUTE_STATUSES = new Set([
+  "open",
+  "locked",
+  "closed-shortcut",
+  "alternate-open",
+]);
+
+function isValidStepMarks(val: unknown): boolean {
+  return (
+    val === undefined ||
+    everyRecord(
+      val,
+      (m) =>
+        isPosInt(m.step) &&
+        typeof m.at === "number" &&
+        Number.isFinite(m.at) &&
+        m.at >= 0,
+    )
+  );
+}
+
+function isOptNumKeys(
+  obj: Record<string, unknown>,
+  keys: readonly string[],
+  check: (n: number) => boolean,
+): boolean {
+  return keys.every((k) => isOptNum(obj[k], check));
+}
+
+function isOptClockSpec(val: unknown): boolean {
+  if (val === undefined) return true;
+  if (!isPlainRecord(val)) return false;
+  if (val.mode !== "time" && val.mode !== "events") return false;
+  if (typeof val.hasTravelTimes !== "boolean") return false;
+  return (
+    isValidStepMarks(val.stepMarks) &&
+    isOptStrKeys(val, [
+      "unit",
+      "unitLasts",
+      "movedBy",
+      "startsAt",
+      "climaxAt",
+    ]) &&
+    isOptBool(val.local) &&
+    (val.steps === undefined || isPosInt(val.steps)) &&
+    isOptNumKeys(val, ["length", "delayCost"], isPositive) &&
+    isOptNumKeys(
+      val,
+      ["fastestRouteCost", "spareBudget", "midpointCost"],
+      isNonNegative,
+    )
+  );
+}
+
+function isValidRouteEntry(e: Record<string, unknown>): boolean {
+  return (
+    typeof e.from === "string" &&
+    e.from.length > 0 &&
+    typeof e.to === "string" &&
+    e.to.length > 0 &&
+    typeof e.twoWay === "boolean" &&
+    typeof e.status === "string" &&
+    ROUTE_STATUSES.has(e.status) &&
+    isOptNumKeys(e, ["cost", "pastLockCost"], isPositive) &&
+    isOptStrKeys(e, ["unit", "opensAt", "gatedBy"])
+  );
+}
+
+function isOptRouteSummary(val: unknown): boolean {
+  if (val === undefined) return true;
+  if (!isPlainRecord(val)) return false;
+  if (typeof val.hasTravelTimes !== "boolean") return false;
+  return (
+    everyRecord(val.entries, isValidRouteEntry) &&
+    isOptStrKeys(val, [
+      "unit",
+      "entryPlace",
+      "climaxPlace",
+      "quickestApproachFrom",
+    ]) &&
+    isOptBool(val.assumesLocksOpen) &&
+    isOptNum(val.fastestRouteCost, isNonNegative)
+  );
+}
+
 function isLockedTruth(val: unknown): boolean {
   if (!isPlainRecord(val)) return false;
   const truthKeys = [
@@ -86,6 +194,11 @@ function isLockedTruth(val: unknown): boolean {
   ];
   return (
     hasStrings(val, truthKeys) &&
+    isOptStr(val.routes) &&
+    isOptStr(val.clock) &&
+    isOptStr(val.villainMotive) &&
+    isOptClockSpec(val.clockSpec) &&
+    isOptRouteSummary(val.routeSummary) &&
     everyRecord(val.assets, (a) =>
       hasStrings(a, ["name", "status", "place", "heldBy"]),
     )
@@ -105,7 +218,14 @@ function isGraph(val: unknown): boolean {
   );
   const validEdges = everyRecord(
     val.edges,
-    (e) => hasStrings(e, ["from", "to", "type"]) && isOptStr(e.label),
+    (e) =>
+      hasStrings(e, ["from", "to", "type"]) &&
+      isOptStr(e.label) &&
+      isOptNum(e.cost, () => true) &&
+      isOptStr(e.unit) &&
+      (e.routeStatus === undefined ||
+        (typeof e.routeStatus === "string" &&
+          ROUTE_STATUSES.has(e.routeStatus))),
   );
   return validNodes && validEdges;
 }
