@@ -79,6 +79,8 @@ export const SkeletonSchema = z.object({
       twoWay: z.boolean().optional(),
       /** A long way round: every route that uses it costs more than the quickest route without one. */
       long: z.boolean().optional(),
+      /** A free direct road to the climax, locked after the shape was drawn (#6411). */
+      closedShortcut: z.boolean().optional(),
     }),
   ),
   clock: z.object({

@@ -153,6 +153,10 @@ export const KEY_STEP_RULE =
 export const EVERY_SIDE_SPEAKS_RULE =
   "If groups must agree, each has one named person who can give its answer and whom the party can persuade. The villain is never a group's only voice";
 
+/** The ending hangs on someone the GM can play (#6411). */
+export const NAMED_DECIDER_RULE =
+  'If the objective needs somebody to do something, such as apologise, confess, forgive or volunteer, it names that person and never says "a villager" or "someone". Say what they did, to whom, and why they hold back';
+
 /** The party can find out who or what the objective needs (#6348). */
 export const GOAL_LEARNED_RULE =
   "If the party must reach someone or something at the final place, they can find out on the way who or what it is, why it is needed and where it is. A discovery or someone they meet earlier tells them; the GM's note and the objective do not count";
@@ -208,6 +212,7 @@ export const ADVENTURE_WRITING_RULES = `GM-READY WRITING:
    - ${CHOICE_MEANING_RULE}.
    - ${ENDINGS_RULE}.
    - ${EVERY_SIDE_SPEAKS_RULE}.
+   - ${NAMED_DECIDER_RULE}.
    - ${EVERY_OPTION_WORKS_RULE}.
    - ${KEY_STEP_RULE}.
    - ${GOAL_LEARNED_RULE}.

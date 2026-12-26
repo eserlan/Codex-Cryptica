@@ -37,6 +37,7 @@ import {
   similarCastNameProblems,
 } from "./adventure-cast-names";
 import { checkHorizonCastRequirements } from "./adventure-horizon-prompts";
+import { unnamedDeciderProblems } from "./adventure-key-people";
 import { endingProblems } from "./adventure-endings";
 import { turnRouteProblems } from "./adventure-journey";
 import { turnClockProblems } from "./adventure-midpoint-clock";
@@ -242,6 +243,7 @@ export function checkSituation(
     ...turnRouteProblems(text(d.midpointTurn)),
     ...turnClockProblems(text(d.primaryObjective), text(d.midpointTurn)),
     ...endingProblems(d, userSuppliedText(options)),
+    ...unnamedDeciderProblems(d),
   );
 
   const villain = villainProblem(d.villain);
