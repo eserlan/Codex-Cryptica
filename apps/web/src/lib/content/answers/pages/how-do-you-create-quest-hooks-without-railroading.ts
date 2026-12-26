@@ -107,14 +107,14 @@ export const howDoYouCreateQuestHooksWithoutRailroading: AnswerConfigInput = {
       "Draft open, volatile situations using the Quest Hook Generator and Quest Generator, then pin them directly to locations, factions, and NPCs in your campaign vault. When your party chooses one lead over another, Codex Cryptica's timeline and relationship graph track how rival factions advance their agendas, turning player decisions and ignored hooks into organic future sessions.",
     ],
     linkText: "Try the Quest Hook Generator",
-    href: "/tools/quest-hook-generator",
+    href: "/generators/quest",
   },
   relatedTools: [
     {
       title: "Quest hook generator",
       description:
         "Generate situation-based hooks with clients, complications, and conflicting motives.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
     },
     {
       title: "Quest generator",

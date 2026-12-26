@@ -145,7 +145,7 @@ export const howDoYouTrackFactionTurnsBetweenRpgSessions: AnswerConfigInput = {
       title: "Quest hook generator",
       description:
         "Transform faction turn consequences into actionable adventure hooks for your players.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
     },
   ],
   relatedForPages: [

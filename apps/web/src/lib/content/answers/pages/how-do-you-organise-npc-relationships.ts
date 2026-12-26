@@ -133,7 +133,7 @@ export const howDoYouOrganiseNpcRelationships: AnswerConfigInput = {
       title: "RPG NPC generator",
       description:
         "System-agnostic NPCs for any genre, straight in the browser.",
-      href: "/tools/rpg-npc-generator",
+      href: "/generators/npc",
     },
     {
       title: "Secret society generator",

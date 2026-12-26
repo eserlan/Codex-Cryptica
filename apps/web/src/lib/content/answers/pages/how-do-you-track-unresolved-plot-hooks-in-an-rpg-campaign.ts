@@ -100,7 +100,7 @@ export const howDoYouTrackUnresolvedPlotHooksInAnRpgCampaign: AnswerConfigInput 
         title: "Quest Hook Generator",
         description:
           "Generate multi-stage adventure leads with conflicting faction stakes and concrete time pressures.",
-        href: "/tools/quest-hook-generator",
+        href: "/generators/quest",
       },
       {
         title: "Faction Generator",
@@ -112,7 +112,7 @@ export const howDoYouTrackUnresolvedPlotHooksInAnRpgCampaign: AnswerConfigInput 
         title: "RPG NPC Generator",
         description:
           "Quickly create patrons, informants, and rival investigators to anchor open plot threads.",
-        href: "/tools/rpg-npc-generator",
+        href: "/generators/npc",
       },
     ],
     relatedForPages: [

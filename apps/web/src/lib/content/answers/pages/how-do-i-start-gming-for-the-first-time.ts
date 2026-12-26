@@ -134,7 +134,7 @@ export const howDoIStartGmingForTheFirstTime: AnswerConfigInput = {
       title: "RPG NPC generator",
       description:
         "A quick name, role, and want for the two or three people your opening scene actually needs.",
-      href: "/tools/rpg-npc-generator",
+      href: "/generators/npc",
     },
   ],
   relatedAnswers: [

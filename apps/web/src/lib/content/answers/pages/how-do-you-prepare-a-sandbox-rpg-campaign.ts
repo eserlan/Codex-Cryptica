@@ -120,13 +120,13 @@ export const howDoYouPrepareASandboxRpgCampaign: AnswerConfigInput = {
       title: "Quest Hook Generator",
       description:
         "Create branching adventure hooks and actionable rumours tailored to your frontier setting.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
     },
     {
       title: "RPG NPC Generator",
       description:
         "Generate memorable frontier personalities, trade merchants, and faction agents in seconds.",
-      href: "/tools/rpg-npc-generator",
+      href: "/generators/npc",
     },
   ],
   relatedForPages: [

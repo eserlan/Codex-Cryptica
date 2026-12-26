@@ -125,7 +125,7 @@ export const howDoYouBuildAPointCrawlForAnRpg: AnswerConfigInput = {
       title: "Quest Hook Generator",
       description:
         "Generate regional travel objectives, lost ruins, and faction rumours to anchor your point crawl nodes.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
     },
     {
       title: "Faction Generator",
@@ -137,7 +137,7 @@ export const howDoYouBuildAPointCrawlForAnRpg: AnswerConfigInput = {
       title: "RPG NPC Generator",
       description:
         "Generate frontier guides, bridge toll-keepers, and wilderness hermits to populate travel paths.",
-      href: "/tools/rpg-npc-generator",
+      href: "/generators/npc",
     },
   ],
   relatedForPages: [
