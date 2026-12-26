@@ -106,6 +106,62 @@ export interface AdventureClimaxSetPiece {
   expandedFromPlayContext?: string;
 }
 
+export type AdventureClockMode = "time" | "events";
+
+export interface AdventureClockStepMark {
+  step: number;
+  at: number;
+}
+
+export interface AdventureClockSpec {
+  mode: AdventureClockMode;
+  unit?: string;
+  length?: number;
+  unitLasts?: string;
+  steps?: number;
+  stepMarks?: AdventureClockStepMark[];
+  movedBy?: string;
+  local?: boolean;
+  startsAt?: string;
+  climaxAt?: string;
+  fastestRouteCost?: number;
+  spareBudget?: number;
+  delayCost?: number;
+  midpointCost?: number;
+  /** True iff edge travel costs are meaningful (false for events, local, or unclocked). */
+  hasTravelTimes: boolean;
+}
+
+export type AdventureRouteStatus =
+  | "open"
+  | "locked"
+  | "closed-shortcut"
+  | "alternate-open";
+
+export interface AdventureRouteEntry {
+  from: string;
+  to: string;
+  twoWay: boolean;
+  /** Omitted whenever `hasTravelTimes === false`. */
+  cost?: number;
+  unit?: string;
+  status: AdventureRouteStatus;
+  opensAt?: string;
+  gatedBy?: string;
+  pastLockCost?: number;
+}
+
+export interface AdventureRouteSummary {
+  hasTravelTimes: boolean;
+  unit?: string;
+  entryPlace?: string;
+  climaxPlace?: string;
+  fastestRouteCost?: number;
+  quickestApproachFrom?: string;
+  assumesLocksOpen?: boolean;
+  entries: AdventureRouteEntry[];
+}
+
 export interface AdventureLockedTruth {
   coldOpen: string;
   initialSituation: string;
@@ -114,7 +170,11 @@ export interface AdventureLockedTruth {
   routes?: string;
   /** How the countdown runs, from the structure's clock (#6188). */
   clock?: string;
+  clockSpec?: AdventureClockSpec;
+  routeSummary?: AdventureRouteSummary;
   hiddenTruth: string;
+  /** Optional GM-only motive when a person or faction leads the threat (#6420). */
+  villainMotive?: string;
   midpointTurn: string;
   assets: Array<{
     name: string;

@@ -102,6 +102,8 @@ export interface AdventureNodeData {
   tactic?: string;
   coldOpen?: string;
   hiddenTruth?: string;
+  /** Optional GM-only motive when a person or faction leads the threat (#6420). */
+  villainMotive?: string;
   midpointTurn?: string;
   escalationBeats?: string[];
   climaxSetPiece?: string;

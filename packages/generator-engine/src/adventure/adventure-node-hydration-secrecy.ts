@@ -13,8 +13,9 @@ import {
 
 const GM_OPERATIONAL_LABELS = (
   "Knowledge\\s*&\\s*Secrets|Why\\s+they\\s+are\\s+dangerous|Author's\\s+Central\\s+Interpretation|" +
-  "GM\\s+Operational\\s+Notes|GM\\s+Interpretation|GM\\s+Notes|GM\\s+Advice|GM\\s+Reference|" +
+  "GM\\s+Operational\\s+Notes|GM\\s+Interpretation|GM\\s+Briefing|GM\\s+Notes?|GM\\s+Advice|GM\\s+Reference|" +
   "Scenario\\s+Hidden\\s*Truths?|Tie\\s+to\\s+Hidden\\s+Truth|Hidden\\s*Truths?|" +
+  "Villain\\s+Motive|" +
   "Midpoint\\s*Turns?(?:\\s+Tie-?Ins?)?|Unlocks\\s*\\/\\s*Opens|Gated\\s*By|" +
   "Set-?Piece\\s*\\/\\s*Hazard|Climax\\s+Set-?Piece|Escalation(?:\\s+Beats)?|Escalates|" +
   "Secret\\s*&\\s*Leverage|Secret\\s+Leverage|Secret\\s+Weaknesses|Secrets?|" +

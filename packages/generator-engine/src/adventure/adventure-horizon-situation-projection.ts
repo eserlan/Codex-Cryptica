@@ -38,14 +38,18 @@ export function normalizeGraphComparable(value: string | undefined): string {
     .trim();
 }
 
-function buildRenderedColdBlock(cold: string, sit: string): string {
+function buildRenderedColdBlocks(cold: string, sit: string): string[] {
+  const blocks: string[] = [];
   if (cold && sit && !cold.toLowerCase().includes(sit.toLowerCase())) {
-    return normalizeGraphComparable(
-      `**Cold Open:** ${cold}\n\n${GM_NOTE_LABEL} ${sit}`,
+    blocks.push(
+      normalizeGraphComparable(
+        `**Cold Open:** ${cold}\n\n${GM_NOTE_LABEL} ${sit}`,
+      ),
     );
   }
-  if (cold) return normalizeGraphComparable(`**Cold Open:** ${cold}`);
-  return normalizeGraphComparable(sit);
+  if (cold) blocks.push(normalizeGraphComparable(`**Cold Open:** ${cold}`));
+  else blocks.push(normalizeGraphComparable(sit));
+  return blocks;
 }
 
 function syncSituationSummary(
@@ -55,11 +59,11 @@ function syncSituationSummary(
   if (!Object.hasOwn(sitData, "summary") || sitData.summary === undefined) {
     return;
   }
-  const coldBlock = buildRenderedColdBlock(
+  const coldBlocks = buildRenderedColdBlocks(
     doc.lockedTruth.coldOpen.trim(),
     doc.lockedTruth.initialSituation.trim(),
   );
-  if (normalizeGraphComparable(sitData.summary) === coldBlock) return;
+  if (coldBlocks.includes(normalizeGraphComparable(sitData.summary))) return;
   doc.summary = sitData.summary;
   if (!Object.hasOwn(sitData, "coldOpen")) {
     doc.lockedTruth.initialSituation = sitData.summary;
@@ -102,6 +106,16 @@ export function syncSituationFromCanvas(
   doc.lockedTruth.hiddenTruth =
     readOwnCanvasField(sitData, "hiddenTruth", doc.lockedTruth.hiddenTruth) ??
     "";
+  const nextVillainMotive = readOwnCanvasField(
+    sitData,
+    "villainMotive",
+    doc.lockedTruth.villainMotive,
+  );
+  if (nextVillainMotive?.trim()) {
+    doc.lockedTruth.villainMotive = nextVillainMotive.trim();
+  } else {
+    delete doc.lockedTruth.villainMotive;
+  }
   doc.lockedTruth.midpointTurn =
     readOwnCanvasField(sitData, "midpointTurn", doc.lockedTruth.midpointTurn) ??
     "";

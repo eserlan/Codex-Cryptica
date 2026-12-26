@@ -22,6 +22,10 @@ import {
   splitTopLevelBulletLines,
   stripHorizonTitlePrefix,
 } from "./adventure-graph-metadata";
+import {
+  splitGmBriefingSection,
+  stripMarkdownTables,
+} from "./adventure-topology-tables";
 
 function extractTitleAndDesc(
   rawText: string,
@@ -228,9 +232,10 @@ export function buildNpcNodes(
           wants:
             matchSubField(block, /-\s*\*\*Wants:\*\*\s*(.*)/) ?? firstDrivePart,
           secret:
-            matchSubField(block, /-\s*\*\*Secret:\*\*\s*(.*)/) ?? parsedSecret,
+            matchSubField(block, /-\s*\*\*Secret(?::\*\*|\*\*:)\s*(.*)/) ??
+            parsedSecret,
           leverage:
-            matchSubField(block, /-\s*\*\*Leverage:\*\*\s*(.*)/) ??
+            matchSubField(block, /-\s*\*\*Leverage(?::\*\*|\*\*:)\s*(.*)/) ??
             parsedLeverage,
           dilemma: matchSubField(block, /-\s*\*\*Dilemma:\*\*\s*(.*)/),
           entityCategory: "character",
@@ -285,6 +290,44 @@ export function buildLineNodes(
   });
 }
 
+function extractSituationBriefing(combinedText: string): {
+  hiddenTruth?: string;
+  villainMotive?: string;
+  midpointTurn?: string;
+} {
+  const gmBriefingRaw =
+    matchMarkdownSection(
+      combinedText,
+      /## GM Briefing\n([\s\S]*?)(?=\n##|\n###|$)/,
+    ) ||
+    matchMarkdownSection(
+      combinedText,
+      /### GM Briefing\n([\s\S]*?)(?=\n##|\n###|$)/,
+    );
+  if (gmBriefingRaw) {
+    const briefing = splitGmBriefingSection(gmBriefingRaw);
+    return {
+      hiddenTruth: cleanGraphText(briefing.hiddenTruth),
+      villainMotive: cleanGraphText(briefing.villainMotive),
+      midpointTurn: cleanGraphText(briefing.midpointTurn),
+    };
+  }
+  const hiddenTruthRaw = matchMarkdownSection(
+    combinedText,
+    /### Hidden Truth & Midpoint Turn\n([\s\S]*?)(?=\n##|\n###|$)/,
+  );
+  const midpointMatch = hiddenTruthRaw.match(
+    /\*\*Midpoint Turn:\*\*\s*([\s\S]*)$/i,
+  );
+  const hiddenTruthOnly = midpointMatch
+    ? hiddenTruthRaw.slice(0, midpointMatch.index).trim()
+    : hiddenTruthRaw;
+  return {
+    hiddenTruth: cleanGraphText(hiddenTruthOnly),
+    midpointTurn: cleanGraphText(midpointMatch?.[1]),
+  };
+}
+
 export function buildSituationNode(
   combinedText: string,
   output: PublicGeneratorOutput,
@@ -301,31 +344,28 @@ export function buildSituationNode(
     ) ||
     output.summary ||
     "Adventure Starting Situation";
-  const primaryObjectiveRaw = matchMarkdownSection(
-    combinedText,
-    /## Primary Objective & Pressure\n([\s\S]*?)(?=\n##|\n###|$)/,
-  );
-  const hiddenTruthRaw = matchMarkdownSection(
-    combinedText,
-    /### Hidden Truth & Midpoint Turn\n([\s\S]*?)(?=\n##|\n###|$)/,
+  const primaryObjectiveClean = cleanGraphText(
+    stripMarkdownTables(
+      matchMarkdownSection(
+        combinedText,
+        /## Primary Objective & Pressure\n([\s\S]*?)(?=\n##|\n###|$)/,
+      ),
+    ),
   );
   const escalationRaw = matchMarkdownSection(
     combinedText,
     /### Escalation & Act Beats\n([\s\S]*?)(?=\n##|\n###|$)/,
   );
-
   const sitScenario =
     graphNodeById.get("situation") ??
     scenarioGraph.nodes.find((n) => n.kind === "situation");
-  const coldOpen = initialSituationRaw.match(
-    /^\*\*Cold Open:\*\*\s*([\s\S]*?)(?:\n\n\*\*GM Note:\*\*[\s\S]*)?$/i,
-  )?.[1];
-  const midpointMatch = hiddenTruthRaw.match(
-    /\*\*Midpoint Turn:\*\*\s*([\s\S]*)$/i,
+  const coldOpen = cleanGraphText(
+    initialSituationRaw.match(
+      /^\*\*Cold Open:\*\*\s*([\s\S]*?)(?:\n\n\*\*GM Note:\*\*[\s\S]*)?$/i,
+    )?.[1],
   );
-  const hiddenTruthOnly = midpointMatch
-    ? hiddenTruthRaw.slice(0, midpointMatch.index).trim()
-    : hiddenTruthRaw;
+  const { hiddenTruth, villainMotive, midpointTurn } =
+    extractSituationBriefing(combinedText);
   const escalationBeats = escalationRaw
     ? splitTopLevelBulletLines(escalationRaw)
         .map((l) => cleanGraphText(l))
@@ -342,16 +382,13 @@ export function buildSituationNode(
         title: cleanGraphText(output.title) || "Initial Situation",
         type: "situation",
         summary: cleanGraphText(initialSituationRaw),
-        description: cleanGraphText(primaryObjectiveRaw)
-          ? `Objective: ${cleanGraphText(primaryObjectiveRaw)}`
+        description: primaryObjectiveClean
+          ? `Objective: ${primaryObjectiveClean}`
           : undefined,
-        ...(coldOpen ? { coldOpen: cleanGraphText(coldOpen) } : {}),
-        ...(hiddenTruthOnly
-          ? { hiddenTruth: cleanGraphText(hiddenTruthOnly) }
-          : {}),
-        ...(midpointMatch?.[1]
-          ? { midpointTurn: cleanGraphText(midpointMatch[1]) }
-          : {}),
+        ...(coldOpen ? { coldOpen } : {}),
+        ...(hiddenTruth ? { hiddenTruth } : {}),
+        ...(villainMotive ? { villainMotive } : {}),
+        ...(midpointTurn ? { midpointTurn } : {}),
         ...(escalationBeats?.length ? { escalationBeats } : {}),
         ...(climaxRaw ? { climaxSetPiece: cleanGraphText(climaxRaw) } : {}),
       },
