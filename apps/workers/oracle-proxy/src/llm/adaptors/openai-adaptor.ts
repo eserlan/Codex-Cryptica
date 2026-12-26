@@ -19,6 +19,15 @@ import {
 } from "../schema-validation";
 import { readSseData } from "../sse";
 import { createAdaptorSignal } from "./abort-signal";
+import {
+  accumulateOpenAiToolCallDeltas,
+  extractOpenAiToolCalls,
+  finalizeOpenAiToolCalls,
+  translateMessagesToOpenAi,
+  translateToolConfigToOpenAi,
+  translateToolsToOpenAi,
+  type OpenAiToolCallAccumulator,
+} from "./openai-tools";
 
 /** See the matching constant in gemini-adaptor.ts. */
 const PROVIDER_TIMEOUT_MS = 120_000;
@@ -173,10 +182,14 @@ function resolveOpenAiInteractionSchema(
 }
 
 function ensureJsonInstruction(
-  messages: Array<{ role: string; content: string }>,
+  messages: Array<{ role: string; content: string | null }>,
 ): void {
   if (
-    messages.some((message) => message.content.toLowerCase().includes("json"))
+    messages.some(
+      (message) =>
+        typeof message.content === "string" &&
+        message.content.toLowerCase().includes("json"),
+    )
   ) {
     return;
   }
@@ -196,6 +209,46 @@ interface OpenAiEnv {
  * provider-call timeout itself (FR-005) — the resolver never
  * calls `fetch`/a provider directly.
  */
+function applyStructuredOutputFormat(
+  body: Record<string, unknown>,
+  messages: Array<{ role: string; content: string | null }>,
+  request: LlmRequest,
+): void {
+  if (!wantsStructuredOutput(request)) return;
+
+  const resolvedSchema = request.schema
+    ? resolveOpenAiInteractionSchema(request.schema)
+    : undefined;
+  if (resolvedSchema) {
+    // OpenAI's `strict: true` structured-output mode rejects any schema
+    // that doesn't set `additionalProperties: false` on every object level
+    // and list every property as `required` — callers of this pipeline
+    // aren't expected to know or satisfy that OpenAI-specific constraint.
+    // Non-strict json_schema mode is more lenient, and schema-validation.ts
+    // already re-validates the parsed response against `request.schema`
+    // afterward, so correctness doesn't depend on OpenAI's strict enforcement.
+    body.response_format = {
+      type: "json_schema",
+      json_schema: {
+        name: "response",
+        schema: resolvedSchema,
+        strict: false,
+      },
+    };
+    return;
+  }
+
+  // Schema-less structured-generation: OpenAI's dedicated "give me
+  // valid JSON, no schema" mode — mirrors Gemini's schema-less
+  // response_mime_type: "application/json". Note: OpenAI requires the
+  // word "json" to appear somewhere in the messages when using this
+  // mode, or the API rejects the request — callers should ensure their
+  // prompt mentions JSON when requesting structured-generation without
+  // a schema.
+  body.response_format = { type: "json_object" };
+  ensureJsonInstruction(messages);
+}
+
 /**
  * Builds the `chat/completions` request body shared by `callOpenAi` and its
  * streaming counterpart `streamOpenAi` — every field below (except `stream`
@@ -206,10 +259,7 @@ function buildChatCompletionsBody(
   request: LlmRequest,
   model: LlmModelDefinition,
 ): Record<string, unknown> {
-  const messages = request.messages.map((m) => ({
-    role: m.role,
-    content: m.content,
-  }));
+  const messages = translateMessagesToOpenAi(request.messages);
 
   const body: Record<string, unknown> = {
     model: model.modelId,
@@ -240,31 +290,16 @@ function buildChatCompletionsBody(
     body.reasoning_effort = request.reasoningEffort;
   }
 
-  if (wantsStructuredOutput(request)) {
-    if (request.schema && supportsOpenAiJsonSchema(request.schema)) {
-      // OpenAI's `strict: true` structured-output mode rejects any schema
-      // that doesn't set `additionalProperties: false` on every object level
-      // and list every property as `required` — callers of this pipeline
-      // aren't expected to know or satisfy that OpenAI-specific constraint.
-      // Non-strict json_schema mode is more lenient, and schema-validation.ts
-      // already re-validates the parsed response against `request.schema`
-      // afterward, so correctness doesn't depend on OpenAI's strict enforcement.
-      body.response_format = {
-        type: "json_schema",
-        json_schema: { name: "response", schema: request.schema },
-      };
-    } else {
-      // Schema-less structured-generation: OpenAI's dedicated "give me
-      // valid JSON, no schema" mode — mirrors Gemini's schema-less
-      // response_mime_type: "application/json". Note: OpenAI requires the
-      // word "json" to appear somewhere in the messages when using this
-      // mode, or the API rejects the request — callers should ensure their
-      // prompt mentions JSON when requesting structured-generation without
-      // a schema.
-      body.response_format = { type: "json_object" };
-      ensureJsonInstruction(messages);
+  const tools = translateToolsToOpenAi(request.tools);
+  if (tools && tools.length > 0) {
+    body.tools = tools;
+    const toolChoice = translateToolConfigToOpenAi(request.toolConfig);
+    if (toolChoice !== undefined) {
+      body.tool_choice = toolChoice;
     }
   }
+
+  applyStructuredOutputFormat(body, messages, request);
 
   return body;
 }
@@ -318,13 +353,28 @@ export async function callOpenAi(
     return { ok: false, reason: "invalid-upstream-json" };
   }
 
-  const text: string = data?.choices?.[0]?.message?.content ?? "";
+  const message = data?.choices?.[0]?.message;
+  const text: string =
+    typeof message?.content === "string" ? message.content : "";
+  const functionCalls = extractOpenAiToolCalls(message?.tool_calls);
   const usage = data?.usage
     ? {
         promptTokens: data.usage.prompt_tokens ?? 0,
         completionTokens: data.usage.completion_tokens ?? 0,
       }
     : undefined;
+
+  if (functionCalls.length > 0) {
+    return {
+      ok: true,
+      response: {
+        content: text,
+        modelKey: model.key,
+        usage,
+        functionCalls,
+      },
+    };
+  }
 
   if (wantsStructuredOutput(request)) {
     let parsed: any;
@@ -416,6 +466,7 @@ export async function* streamOpenAi(
   const reader = response.body.getReader();
   let fullText = "";
   let usage: LlmUsage | undefined;
+  const toolCallAccumulator: OpenAiToolCallAccumulator = new Map();
 
   try {
     for await (const dataStr of readSseData(reader)) {
@@ -428,10 +479,15 @@ export async function* streamOpenAi(
         continue;
       }
 
-      const deltaText: string = chunk?.choices?.[0]?.delta?.content ?? "";
+      const delta = chunk?.choices?.[0]?.delta;
+      const deltaText: string =
+        typeof delta?.content === "string" ? delta.content : "";
       if (deltaText) {
         fullText += deltaText;
         yield { type: "delta", text: deltaText };
+      }
+      if (Array.isArray(delta?.tool_calls)) {
+        accumulateOpenAiToolCallDeltas(toolCallAccumulator, delta.tool_calls);
       }
       if (chunk?.usage) {
         usage = {
@@ -444,6 +500,12 @@ export async function* streamOpenAi(
     const isAbort =
       (err as { name?: string } | undefined)?.name === "AbortError";
     yield { type: "error", error: isAbort ? "aborted" : "stream-read-error" };
+    return;
+  }
+
+  const functionCalls = finalizeOpenAiToolCalls(toolCallAccumulator);
+  if (functionCalls.length > 0) {
+    yield { type: "complete", text: fullText, usage, functionCalls };
     return;
   }
 

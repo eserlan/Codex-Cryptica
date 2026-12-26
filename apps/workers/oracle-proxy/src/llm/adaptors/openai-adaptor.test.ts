@@ -247,12 +247,103 @@ describe("callOpenAi", () => {
     }
   });
 
-  it("uses JSON mode for schemas with an unsupported root oneOf", async () => {
+  it("flattens a valid top-level oneOf object-variants schema into json_schema with strict: false", async () => {
     const fetcher = vi.fn(
       async () =>
         new Response(
           JSON.stringify({
-            choices: [{ message: { content: '{"kind":"complete"}' } }],
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    kind: "complete",
+                    narration: "The vault opens.",
+                    sourceRecordIds: ["rec-1"],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const oneOfSchema = {
+      oneOf: [
+        {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["complete"] },
+            narration: { type: "string" },
+            sourceRecordIds: { type: "array", items: { type: "string" } },
+          },
+          required: ["kind", "narration", "sourceRecordIds"],
+        },
+        {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["roll-required"] },
+            prompt: { type: "string" },
+            sourceRecordIds: { type: "array", items: { type: "string" } },
+          },
+          required: ["kind", "prompt", "sourceRecordIds"],
+        },
+      ],
+    };
+
+    const result = await callOpenAi(
+      {
+        ...request,
+        operation: "structured-generation",
+        schema: oneOfSchema,
+      },
+      model,
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect(sent.response_format).toEqual({
+      type: "json_schema",
+      json_schema: {
+        name: "response",
+        strict: false,
+        schema: {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["complete", "roll-required"] },
+            narration: { type: "string" },
+            prompt: { type: "string" },
+            sourceRecordIds: { type: "array", items: { type: "string" } },
+          },
+          required: ["kind", "sourceRecordIds"],
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.response.structuredOutputValid).toBe(true);
+    }
+  });
+
+  it("still validates parsed JSON against the original oneOf schema after flattening", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  // Satisfies the flattened required ["kind", "sourceRecordIds"],
+                  // but violates the "complete" variant's required "narration".
+                  content: JSON.stringify({
+                    kind: "complete",
+                    sourceRecordIds: ["rec-1"],
+                  }),
+                },
+              },
+            ],
           }),
           { status: 200 },
         ),
@@ -266,12 +357,75 @@ describe("callOpenAi", () => {
           oneOf: [
             {
               type: "object",
-              properties: { kind: { enum: ["complete"] } },
+              properties: {
+                kind: { type: "string", enum: ["complete"] },
+                narration: { type: "string" },
+                sourceRecordIds: { type: "array", items: { type: "string" } },
+              },
+              required: ["kind", "narration", "sourceRecordIds"],
             },
             {
               type: "object",
-              properties: { kind: { enum: ["roll-required"] } },
+              properties: {
+                kind: { type: "string", enum: ["roll-required"] },
+                prompt: { type: "string" },
+                sourceRecordIds: { type: "array", items: { type: "string" } },
+              },
+              required: ["kind", "prompt", "sourceRecordIds"],
             },
+          ],
+        },
+      },
+      model,
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("structured-output-schema-mismatch");
+      expect(result.structuredOutputValidationFailed).toBe(true);
+    }
+  });
+
+  it("falls back to json_object when oneOf contains non-object or empty variants and handles content: null messages", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '{"ok":true}' } }],
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const result = await callOpenAi(
+      {
+        operation: "structured-generation",
+        messages: [
+          { role: "user", content: "Who rules Pagen?" },
+          {
+            role: "assistant",
+            content: "",
+            parts: [{ functionCall: { name: "search_vault", args: {} } }],
+          },
+          {
+            role: "user",
+            content: "",
+            parts: [
+              {
+                functionResponse: {
+                  name: "search_vault",
+                  response: { ok: true },
+                },
+              },
+            ],
+          },
+        ],
+        schema: {
+          oneOf: [
+            { type: "object", properties: { ok: { type: "boolean" } } },
+            { type: "string" },
           ],
         },
       },
@@ -283,11 +437,11 @@ describe("callOpenAi", () => {
     const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     const sent = JSON.parse(init.body as string);
     expect(sent.response_format).toEqual({ type: "json_object" });
-    expect(
-      sent.messages.some((message: { content: string }) =>
-        message.content.toLowerCase().includes("json"),
-      ),
-    ).toBe(true);
+    expect(sent.messages[0]).toEqual({
+      role: "system",
+      content: "Respond with valid JSON.",
+    });
+    expect(sent.messages[2].content).toBeNull();
     expect(result.ok).toBe(true);
   });
 
@@ -531,6 +685,227 @@ describe("callOpenAi", () => {
     );
     expect(result.ok).toBe(false);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("translates tools, toolConfig, and returns functionCalls without failing structured validation on content: null", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "call_abc",
+                      type: "function",
+                      function: {
+                        name: "search_vault",
+                        arguments: '{"query":"Pagen"}',
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 12, completion_tokens: 5 },
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const toolReq: LlmRequest = {
+      operation: "structured-generation",
+      messages: [{ role: "user", content: "Who rules Pagen?" }],
+      schema: {
+        type: "object",
+        required: ["narration"],
+        properties: { narration: { type: "string" } },
+      },
+      tools: [
+        {
+          functionDeclarations: [
+            {
+              name: "search_vault",
+              description: "Search vault",
+              parameters: {
+                type: "OBJECT",
+                properties: { query: { type: "STRING" } },
+                required: ["query"],
+              },
+            },
+          ],
+        },
+      ],
+      toolConfig: {
+        functionCallingConfig: {
+          mode: "ANY",
+          allowedFunctionNames: ["search_vault"],
+        },
+      },
+    };
+    const snapshot = structuredClone(toolReq);
+
+    const result = await callOpenAi(
+      toolReq,
+      model,
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    expect(toolReq).toEqual(snapshot);
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect(sent.tools).toEqual([
+      {
+        type: "function",
+        function: {
+          name: "search_vault",
+          description: "Search vault",
+          parameters: {
+            type: "object",
+            properties: { query: { type: "string" } },
+            required: ["query"],
+          },
+        },
+      },
+    ]);
+    expect(sent.tool_choice).toEqual({
+      type: "function",
+      function: { name: "search_vault" },
+    });
+    expect(sent.response_format).toEqual({
+      type: "json_schema",
+      json_schema: {
+        name: "response",
+        schema: toolReq.schema,
+        strict: false,
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.response.content).toBe("");
+      expect(result.response.functionCalls).toEqual([
+        { name: "search_vault", args: { query: "Pagen" } },
+      ]);
+      expect(result.response.structuredOutputValid).toBeUndefined();
+      expect(result.response.usage).toEqual({
+        promptTokens: 12,
+        completionTokens: 5,
+      });
+    }
+  });
+
+  it("omits tools and tool_choice for empty tools arrays and keeps tool-less bodies identical", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "ok" } }] }),
+          { status: 200 },
+        ),
+    );
+
+    await callOpenAi(
+      {
+        ...request,
+        tools: [],
+        toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+      },
+      model,
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect("tools" in sent).toBe(false);
+    expect("tool_choice" in sent).toBe(false);
+  });
+
+  it("replays round-1 functionResponse parts as tool messages and validates structured JSON response", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              { message: { content: '{"narration":"King Tamas rules."}' } },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const result = await callOpenAi(
+      {
+        operation: "structured-generation",
+        messages: [
+          { role: "user", content: "Who rules Pagen?" },
+          {
+            role: "assistant",
+            content: "",
+            parts: [
+              {
+                functionCall: {
+                  name: "search_vault",
+                  args: { query: "Pagen" },
+                },
+              },
+            ],
+          },
+          {
+            role: "user",
+            content: "",
+            parts: [
+              {
+                functionResponse: {
+                  name: "search_vault",
+                  response: { ruler: "Tamas VII" },
+                },
+              },
+            ],
+          },
+        ],
+        schema: {
+          type: "object",
+          properties: { narration: { type: "string" } },
+          required: ["narration"],
+        },
+      },
+      model,
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(init.body as string);
+    expect(sent.messages).toEqual([
+      { role: "user", content: "Who rules Pagen?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "tc_0_0",
+            type: "function",
+            function: { name: "search_vault", arguments: '{"query":"Pagen"}' },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "tc_0_0",
+        content: '{"ruler":"Tamas VII"}',
+      },
+    ]);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.response.content).toEqual({
+        narration: "King Tamas rules.",
+      });
+      expect(result.response.structuredOutputValid).toBe(true);
+    }
   });
 });
 
@@ -1083,5 +1458,85 @@ describe("streamOpenAi", () => {
       type: "error",
       error: "structured-output-schema-mismatch",
     });
+  });
+
+  it("accumulates split delta.tool_calls chunks and skips structured validation on tool-call turns", async () => {
+    const structuredToolRequest: LlmRequest = {
+      operation: "structured-generation",
+      messages: [{ role: "user", content: "Who rules Pagen?" }],
+      schema: {
+        type: "object",
+        required: ["narration"],
+        properties: { narration: { type: "string" } },
+      },
+      tools: [
+        {
+          functionDeclarations: [
+            {
+              name: "search_vault",
+              parameters: {
+                type: "OBJECT",
+                properties: { query: { type: "STRING" } },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const fetcher = vi.fn(async () =>
+      sseResponse([
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "search_", arguments: '{"query":' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    function: { name: "vault", arguments: '"Pagen"}' },
+                  },
+                ],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 8, completion_tokens: 4 },
+        },
+      ]),
+    );
+
+    const events = await collect(
+      streamOpenAi(
+        structuredToolRequest,
+        model,
+        env,
+        fetcher as unknown as typeof fetch,
+      ),
+    );
+
+    expect(events).toEqual([
+      { type: "started" },
+      {
+        type: "complete",
+        text: "",
+        usage: { promptTokens: 8, completionTokens: 4 },
+        functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+      },
+    ]);
   });
 });

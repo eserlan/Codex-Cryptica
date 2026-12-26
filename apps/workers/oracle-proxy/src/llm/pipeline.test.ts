@@ -307,3 +307,313 @@ describe("Story 3 — Luna (GPT-6 Luna) available through the shared pipeline", 
     }
   });
 });
+
+describe("OpenAI tool-calling + oneOf structured-output contract (#6442)", () => {
+  const oneOfTurnSchema = {
+    oneOf: [
+      {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["complete"] },
+          narration: { type: "string" },
+          sourceRecordIds: { type: "array", items: { type: "string" } },
+        },
+        required: ["kind", "narration", "sourceRecordIds"],
+      },
+      {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["roll-required"] },
+          prompt: { type: "string" },
+          sourceRecordIds: { type: "array", items: { type: "string" } },
+        },
+        required: ["kind", "prompt", "sourceRecordIds"],
+      },
+    ],
+  };
+
+  const vaultTools = [
+    {
+      functionDeclarations: [
+        {
+          name: "search_vault",
+          description: "Search the campaign vault",
+          parameters: {
+            type: "OBJECT",
+            properties: {
+              query: { type: "STRING" },
+              limit: { type: "INTEGER" },
+            },
+            required: ["query"],
+          },
+        },
+      ],
+    },
+  ];
+
+  it("handles round-0 tool call and round-1 functionResponse with flattened oneOf schema through worker.fetch", async () => {
+    const sentBodies: Record<string, any>[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const parsedBody = JSON.parse(String(init?.body ?? "{}"));
+      sentBodies.push(parsedBody);
+      if (sentBodies.length === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "call_r0",
+                      type: "function",
+                      function: {
+                        name: "search_vault",
+                        arguments: '{"query":"Pagen"}',
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  kind: "complete",
+                  narration: "Király Tamas VII rules Pagen.",
+                  sourceRecordIds: ["king-tamas"],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const round0Res = await worker.fetch(
+      post({
+        operation: "structured-generation",
+        messages: [{ role: "user", content: "Who rules Pagen?" }],
+        schema: oneOfTurnSchema,
+        tools: vaultTools,
+        toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+
+    expect(round0Res.status).toBe(200);
+    const round0Body = await round0Res.json();
+    expect(round0Body.modelKey).toBe("luna-fast");
+    expect(round0Body.functionCalls).toEqual([
+      { name: "search_vault", args: { query: "Pagen" } },
+    ]);
+    expect(round0Body.structuredOutputValid).toBeUndefined();
+    expect(sentBodies[0].tools[0].function.parameters.type).toBe("object");
+    expect(sentBodies[0].tool_choice).toBe("auto");
+    expect(sentBodies[0].response_format.type).toBe("json_schema");
+    expect(sentBodies[0].response_format.json_schema.strict).toBe(false);
+
+    const round1Res = await worker.fetch(
+      post({
+        operation: "structured-generation",
+        messages: [
+          { role: "user", content: "Who rules Pagen?" },
+          {
+            role: "assistant",
+            content: "",
+            parts: [
+              {
+                functionCall: {
+                  name: "search_vault",
+                  args: { query: "Pagen" },
+                },
+              },
+            ],
+          },
+          {
+            role: "user",
+            content: "",
+            parts: [
+              {
+                functionResponse: {
+                  name: "search_vault",
+                  response: {
+                    results: [{ id: "king-tamas", title: "Király Tamas VII" }],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        schema: oneOfTurnSchema,
+        tools: vaultTools,
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+
+    expect(round1Res.status).toBe(200);
+    const round1Body = await round1Res.json();
+    expect(round1Body.modelKey).toBe("luna-fast");
+    expect(round1Body.structuredOutputValid).toBe(true);
+    expect(round1Body.content).toEqual({
+      kind: "complete",
+      narration: "Király Tamas VII rules Pagen.",
+      sourceRecordIds: ["king-tamas"],
+    });
+    expect(sentBodies[1].messages[1]).toEqual({
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "tc_0_0",
+          type: "function",
+          function: {
+            name: "search_vault",
+            arguments: '{"query":"Pagen"}',
+          },
+        },
+      ],
+    });
+    expect(sentBodies[1].messages[2]).toEqual({
+      role: "tool",
+      tool_call_id: "tc_0_0",
+      content: '{"results":[{"id":"king-tamas","title":"Király Tamas VII"}]}',
+    });
+  });
+
+  it("falls back to Gemini with unmutated Gemini-shaped parts and uppercase tools when OpenAI returns 500", async () => {
+    const capturedCalls: Array<{ url: string; body: Record<string, any> }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      capturedCalls.push({ url: String(url), body });
+      if (String(url).includes("chat/completions")) {
+        return new Response("upstream error", { status: 500 });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      kind: "complete",
+                      narration: "Fallback answer.",
+                      sourceRecordIds: ["king-tamas"],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const response = await worker.fetch(
+      post({
+        operation: "structured-generation",
+        messages: [
+          { role: "user", content: "Who rules Pagen?" },
+          {
+            role: "assistant",
+            content: "",
+            parts: [
+              {
+                functionCall: {
+                  name: "search_vault",
+                  args: { query: "Pagen" },
+                },
+              },
+            ],
+          },
+          {
+            role: "user",
+            content: "",
+            parts: [
+              {
+                functionResponse: {
+                  name: "search_vault",
+                  response: { ok: true },
+                },
+              },
+            ],
+          },
+        ],
+        schema: oneOfTurnSchema,
+        tools: vaultTools,
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.modelKey).toBe("gemini-flash-lite");
+    expect(capturedCalls).toHaveLength(2);
+    expect(capturedCalls[0].url).toContain("chat/completions");
+    expect(capturedCalls[1].url).toContain("generativelanguage");
+    expect(capturedCalls[1].body.tools).toEqual(vaultTools);
+    expect(capturedCalls[1].body.contents[1].parts[0].functionCall).toEqual({
+      name: "search_vault",
+      args: { query: "Pagen" },
+    });
+    expect(capturedCalls[1].body.contents[2].parts[0].functionResponse).toEqual(
+      {
+        name: "search_vault",
+        response: { ok: true },
+      },
+    );
+  });
+
+  it("keeps legacy Branch B raw Gemini passthrough unchanged", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(String(url)).toContain("generativelanguage");
+      const sent = JSON.parse(String(init?.body ?? "{}"));
+      expect(sent.tools).toEqual(vaultTools);
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: "model",
+                parts: [{ text: "raw gemini response" }],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const response = await worker.fetch(
+      post({
+        contents: [{ role: "user", parts: [{ text: "Who rules Pagen?" }] }],
+        tools: vaultTools,
+        generationConfig: { temperature: 0.2 },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.candidates[0].content.parts[0].text).toBe(
+      "raw gemini response",
+    );
+  });
+});
