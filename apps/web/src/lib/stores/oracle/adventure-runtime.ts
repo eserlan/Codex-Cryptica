@@ -183,6 +183,7 @@ export class AdventureRuntime {
       | "packageRecordKinds"
       | "packageSceneBranches"
       | "packageActorIds"
+      | "packageEndingIds"
     >;
   } | null = null;
   private cachedScopedPackageMetadata: {
@@ -196,6 +197,7 @@ export class AdventureRuntime {
       | "packageRecordKinds"
       | "packageSceneBranches"
       | "packageActorIds"
+      | "packageEndingIds"
     >;
     scopeKey: string;
     metadata: ReturnType<AdventureRuntime["packageMetadata"]>;
@@ -473,6 +475,7 @@ export class AdventureRuntime {
     const base = {
       ...packageProgressIndex(pkg),
       packageSceneIds: pkg.scenes.map((scene) => scene.id),
+      packageEndingIds: pkg.endings.map((ending) => ending.id),
       packageRecordIds:
         gmOnlyReferenceIds.length === 0
           ? hiddenRecordIds
@@ -499,6 +502,7 @@ export class AdventureRuntime {
     | "packageRecordKinds"
     | "packageSceneBranches"
     | "packageActorIds"
+    | "packageEndingIds"
   > {
     const session = this.state.session;
     const pkg = session && this.deps.packages.peek(session);
@@ -508,9 +512,10 @@ export class AdventureRuntime {
       session.sourcePackage?.hash ?? "",
     );
     const scope = authorisedPackageRevelationScope(session.packageProgress);
-    const scopeKey = scope.revealedReadAloudSceneIds
-      ? [...scope.revealedReadAloudSceneIds].sort().join("\0")
-      : "";
+    const scopeKey = [
+      [...(scope.revealedReadAloudSceneIds ?? [])].sort().join("\0"),
+      [...(scope.revealedEndingIds ?? [])].sort().join("\0"),
+    ].join("\x1f");
     const scopedCache = this.cachedScopedPackageMetadata;
     if (
       scopedCache &&

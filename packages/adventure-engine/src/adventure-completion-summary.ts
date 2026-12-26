@@ -4,7 +4,7 @@ import type { AdventureSession, ThreadOutcome } from "./types";
 
 export interface AdventureCompletionSummary {
   eventId: string;
-  source: "emergent" | "scenario";
+  source: "emergent" | "scenario" | "ending";
   targetId: string;
   result: "achieved" | "failed";
   heading: string;
@@ -37,7 +37,7 @@ function resolveCommittedWorldImpacts(
 
 export function buildCompletionCandidate(
   session: AdventureSession,
-  source: "emergent" | "scenario",
+  source: "emergent" | "scenario" | "ending",
   targetId: string,
   heading: string,
   outcome: ThreadOutcome,

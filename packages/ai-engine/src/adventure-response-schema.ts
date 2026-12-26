@@ -322,6 +322,7 @@ export const adventureTurnResponseSchema = {
         "actorEvents",
         "elaborateScenarios",
         "threadOutcomes",
+        "reachedEndingId",
         "clockAdvance",
         "narration",
         "timeAdvance",
@@ -480,6 +481,7 @@ export const adventureTurnResponseSchema = {
           maxItems: 4,
           items: threadOutcomeProposalSchema,
         },
+        reachedEndingId: idSchema,
         provisionalFacts: { type: "array", items: newProvisionalFactSchema },
         custodyUpdates: {
           type: "array",
@@ -631,6 +633,7 @@ export function formatAdventureTurnResponseSchemaContract(
           `  packageEvents?: Array<{ recordId: Id; kind: "scene" | "encounter" | "clue" | "secret"; to: "unvisited" | "available" | "active" | "resolved" | "altered" | "skipped"; certainty: "claimed" | "confirmed"; note: string /* <=240 */; supersedes?: Id }>; // <=8`,
           `  actorEvents?: Array<{ actorId: Id; status?: "present" | "absent" | "dead"; disposition?: "hostile" | "wary" | "neutral" | "friendly" | "allied"; fact?: string /* <=160 */; certainty: "claimed" | "confirmed"; note: string /* <=240 */; supersedes?: Id }>; // <=8`,
           `  sceneTransition?: { sceneId?: Id; title?: string /* <=120 */ };`,
+          `  reachedEndingId?: Id;`,
         ]
       : []),
     `  timeAdvance?: { minutes: number /* int 1..43200 */; cause: Str; developments: Array<{ threadId: Id; text: Str }> /* <=3 */ };`,
