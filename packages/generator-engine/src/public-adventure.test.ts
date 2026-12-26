@@ -18,8 +18,12 @@ import {
 import { ADVENTURE_GENRE_TABLES } from "./adventure/genres";
 import {
   NPC_MOTIVATIONS,
+  PRESSURE_TYPES,
   forAdventureGenreTables,
 } from "./public-adventure-constants";
+import { normName, sameName } from "./adventure-name";
+import { BANNED_NAMES, isTitleBanned } from "./naming-policy";
+import { renderAdventureGmSheet } from "./adventure/adventure-horizon-local";
 import {
   MIDPOINT_CLUE_RULE,
   STAGE3_CONTENT_RULES,
@@ -262,6 +266,63 @@ describe("generateAdventureLocal", () => {
       "A stolen corporate neural key surfaces at Dock Nine.",
     );
   });
+
+  it("emits clean place names and strips PRESSURE_TYPES authoring parentheticals across all 17 genres (#6419)", () => {
+    const authoringParens = PRESSURE_TYPES.map((p) => p.slice(p.indexOf("(")));
+    const genres = [
+      ...Object.keys(ADVENTURE_GENRE_TABLES),
+      "Sci-Fi",
+      "Cyberpunk",
+      "Horror",
+      "UnknownGenre_XYZ",
+    ];
+
+    for (const genre of genres) {
+      const out = generateAdventureLocal(
+        { genre, scale: "Campaign Arc (4-6 Sessions)" },
+        seededRng(42),
+      );
+      const doc = out.adventureScenario!;
+      const gmSheet = renderAdventureGmSheet(doc);
+      const combined = [
+        out.content,
+        out.lore,
+        doc.lockedTruth.primaryObjective,
+        gmSheet,
+        ...doc.escalationBeats.map((b) => `${b.trigger} ${b.consequence}`),
+      ].join("\n");
+
+      for (const paren of authoringParens) {
+        expect(combined).not.toContain(paren);
+      }
+
+      const locNames = doc.locations.map((l) => l.name);
+      expect(locNames.length).toBeGreaterThanOrEqual(4);
+      for (let i = 0; i < locNames.length; i++) {
+        const name = locNames[i]!;
+        expect(isTitleBanned(name, BANNED_NAMES)).toBe(false);
+        expect(name).not.toMatch(/\b(?:A|At|With|In|Of)$/i);
+        expect(name).not.toMatch(/Sitting At|With A|Stranded$/i);
+        for (let j = i + 1; j < locNames.length; j++) {
+          expect(normName(name)).not.toBe(normName(locNames[j]!));
+          expect(sameName(name, locNames[j]!)).toBe(false);
+        }
+      }
+
+      const crucible = doc.locations.find((l) => l.gatedBy);
+      expect(crucible?.gatedBy).toBe(`${crucible!.name} Seal`);
+    }
+
+    // Identical seeds stay byte-identical; distinct seeds vary location names.
+    const a1 = generateAdventureLocal({ genre: "Fantasy" }, seededRng(42));
+    const a2 = generateAdventureLocal({ genre: "Fantasy" }, seededRng(42));
+    const b = generateAdventureLocal({ genre: "Fantasy" }, seededRng(99));
+    expect(a1.content).toBe(a2.content);
+    expect(a1.lore).toBe(a2.lore);
+    expect(a1.adventureScenario!.locations.map((l) => l.name)).not.toEqual(
+      b.adventureScenario!.locations.map((l) => l.name),
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -297,6 +358,10 @@ describe("buildAdventurePrompt", () => {
     expect(prompt.resolved).toBeDefined();
     expect(prompt.resolved.archetype).toBeTruthy();
     expect(prompt.resolved.scale).toBeTruthy();
+    expect(prompt.userMessage).toContain("(");
+    expect(PRESSURE_TYPES.some((p) => prompt.userMessage.includes(p))).toBe(
+      true,
+    );
   });
 
   it("includes genre hint in the user message", () => {
