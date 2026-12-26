@@ -239,7 +239,6 @@ export class AdventureGroundingService {
     };
   }
 }
-export const adventureGroundingService = new AdventureGroundingService();
 
 function selectPartitionedExcerpts(
   anchors: ResolvedSourceExcerpt[],

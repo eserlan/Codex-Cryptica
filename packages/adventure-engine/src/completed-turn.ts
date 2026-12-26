@@ -228,6 +228,29 @@ function dropMissingPackageProposals(
   }
 }
 
+function applyReachedEnding(
+  candidate: AdventureSession,
+  proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
+  meta: CommitMetadata,
+  dropped: string[],
+): string | undefined {
+  const reachedEndingId = validateReachedEndingId(
+    candidate,
+    proposal,
+    meta,
+    dropped,
+  );
+  if (!reachedEndingId || !candidate.packageProgress) return reachedEndingId;
+  const existingEndings = candidate.packageProgress.reachedEndingIds ?? [];
+  if (!existingEndings.includes(reachedEndingId)) {
+    candidate.packageProgress.reachedEndingIds = [
+      ...existingEndings,
+      reachedEndingId,
+    ].slice(-32);
+  }
+  return reachedEndingId;
+}
+
 function resolvePackageProgress(
   candidate: AdventureSession,
   proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
@@ -368,21 +391,12 @@ export function applyCompletedTurn(
     meta,
     dropped,
   );
-  const reachedEndingId = validateReachedEndingId(
+  const reachedEndingId = applyReachedEnding(
     candidate,
     proposal,
     meta,
     dropped,
   );
-  if (reachedEndingId && candidate.packageProgress) {
-    const existingEndings = candidate.packageProgress.reachedEndingIds ?? [];
-    if (!existingEndings.includes(reachedEndingId)) {
-      candidate.packageProgress.reachedEndingIds = [
-        ...existingEndings,
-        reachedEndingId,
-      ].slice(-32);
-    }
-  }
   candidate.visibleState = materialized.visibleState;
   candidate.hiddenState = materialized.hiddenState;
   candidate.provisionalFacts = mergeProvisionalFacts(
