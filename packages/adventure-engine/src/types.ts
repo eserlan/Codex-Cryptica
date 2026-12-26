@@ -353,6 +353,27 @@ export interface OutcomeBand {
   maximum?: number;
 }
 
+export interface MatchedOutcomeBand {
+  id: string;
+  label: string;
+  range: string;
+}
+
+export interface AdventureEndingPromptItem {
+  id: string;
+  title?: string;
+  description: string;
+  conditions?: string[];
+}
+
+export interface GatedRouteSoftLock {
+  fromLocationId: string;
+  toLocationId: string;
+  toLocationName: string;
+  condition: string;
+  unlockedByClueIds?: string[];
+}
+
 export interface PendingRoll {
   id: string;
   inputId: string;
@@ -665,6 +686,8 @@ export interface CommittedAdventureTurn {
   timeAdvance?: { minutes: number; cause: string };
   /** Player-safe event-clock step delta; GM-only cause stays in `eventClock.events`. */
   clockAdvance?: { steps: number };
+  /** Validated ID of a reached `pkg.endings[]` entry on this turn. */
+  reachedEndingId?: string;
   suggestedActions?: string[];
   /**
    * What the engine left out of this turn because the model got it wrong in a way
@@ -980,6 +1003,8 @@ export interface CompletedTurnProposal {
   threadOutcomes?: ThreadOutcomeProposal[];
   /** ESSER vaults only; ignored elsewhere. Strikes the GM declares this turn. */
   esserStrikes?: EsserStrikeDeclaration[];
+  /** Package sessions only: exact ID of a reached `pkg.endings[]` entry. */
+  reachedEndingId?: string;
 }
 
 export interface RollRequiredProposal {
@@ -1058,6 +1083,7 @@ export interface PackageProgress {
   actors?: PackageActorState[];
   actorEvents?: PackageActorEvent[];
   revealedSecretIds?: string[];
+  reachedEndingIds?: string[];
 }
 
 export interface CommitMetadata {
@@ -1071,6 +1097,8 @@ export interface CommitMetadata {
   playerAction?: string;
   /** Scene IDs of the pinned package, so a reported scene move can be checked. */
   packageSceneIds?: readonly string[];
+  /** Ending IDs of the pinned package, so a proposed `reachedEndingId` can be checked. */
+  packageEndingIds?: readonly string[];
   /** Record ID to kind for the pinned package; turns the progress ledger on. */
   packageRecordKinds?: Readonly<Record<string, PackageRecordKind>>;
   /** Scene ID to the target scene IDs of its branches. */

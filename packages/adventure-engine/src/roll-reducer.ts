@@ -7,6 +7,8 @@ import { parseTurnProposal } from "./schemas";
 import { applyCompletedTurn } from "./completed-turn";
 import { classifyTurnProgress } from "./turn-progression";
 import { classifyActionResolution } from "./action-resolution";
+import { normalizePlaceName } from "./place-names";
+import { enrichOutcomeWithMatchedBand } from "./roll-outcome-bands";
 import { error, updatedSession } from "./reducer-result";
 import type {
   AdventureSession,
@@ -86,9 +88,13 @@ export function recordPendingRollOutcome(
     );
   }
   const candidate = structuredClone(session);
+  const bands = candidate.pendingRoll?.dice?.bands;
+  const suppliedOutcome = bands
+    ? enrichOutcomeWithMatchedBand(bands, outcome).outcome
+    : outcome;
   candidate.pendingRoll = {
     ...candidate.pendingRoll!,
-    suppliedOutcome: outcome,
+    suppliedOutcome,
     resolutionStatus: "ready-to-resolve",
     outcomeRecordedAt: meta.now,
   };
@@ -140,10 +146,32 @@ export function resolveRecordedRoll(
   };
   if (resolvedTurn.generation) {
     const progress = classifyTurnProgress(resolvedTurn, session);
+    const packageSceneMoved = Boolean(
+      session.packageProgress?.sceneId &&
+      candidate.packageProgress?.sceneId &&
+      candidate.packageProgress.sceneId !== session.packageProgress.sceneId,
+    );
+    const placeMoved = Boolean(
+      session.currentPlaceId &&
+      candidate.currentPlaceId &&
+      candidate.currentPlaceId !== session.currentPlaceId,
+    );
+    const previousLocationText = session.visibleState.location?.text;
+    const nextLocation = resolvedTurn.visiblePatch.location;
+    const locationChanged =
+      nextLocation != null &&
+      (previousLocationText === undefined ||
+        normalizePlaceName(nextLocation.text) !==
+          normalizePlaceName(previousLocationText));
     resolvedTurn.generation.progressCategory = progress.kind;
     resolvedTurn.generation.actionResolution = classifyActionResolution(
       resolvedTurn,
       progress,
+      {
+        packageSceneMoved,
+        placeMoved,
+        locationChanged,
+      },
     );
   }
   return { ok: true, value: candidate };

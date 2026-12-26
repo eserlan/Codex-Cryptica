@@ -7,8 +7,10 @@ import {
   type AdventureJsonExcerpt,
 } from "./adventure-json/retrieval";
 import type {
+  AdventureEndingPromptItem,
   DirectorFocusSource,
   DirectorRecoveryReason,
+  GatedRouteSoftLock,
   ResolvedSourceExcerpt,
 } from "./types";
 
@@ -39,6 +41,8 @@ const PACKAGE_GM_ONLY_KEY = "GM-ONLY adventure package";
 export interface PromptAdventurePackage {
   playerSafe: AdventureJsonExcerpt[];
   gmOnly: AdventureJsonExcerpt[];
+  endings?: AdventureEndingPromptItem[];
+  softLocks?: GatedRouteSoftLock[];
 }
 
 export interface PromptBudgetInput {
