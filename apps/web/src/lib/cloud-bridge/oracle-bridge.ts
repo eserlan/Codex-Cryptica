@@ -4,7 +4,10 @@ import type {
   TextGenerationService,
   TextGenerationToolTurnRequest,
 } from "schema";
-import type { CachedToken } from "@codex/ai-engine";
+import type {
+  AdventureTurnGenerationRequest,
+  CachedToken,
+} from "@codex/ai-engine";
 import { lazyOracleAIServices } from "#lib/stores/oracle/lazy-ai-engine-services.js";
 import { registerWorkerSessionBridge } from "./worker-session-bridge.js";
 
@@ -201,7 +204,7 @@ export class OracleBridge {
     request: unknown,
     requestId: string,
     options?: { apiKey?: string; modelName?: string },
-    onNarration?: (text: string) => void,
+    onNarration?: AdventureTurnGenerationRequest["onNarration"],
     executeVaultTool?: (call: {
       name: string;
       args?: Record<string, unknown>;

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AdventureJsonV1 } from "@codex/adventure-engine";
+import {
+  buildAdventurePrompt,
+  type AdventureJsonV1,
+} from "@codex/adventure-engine";
 import { AdventureManager } from "../adventure-manager.svelte";
 import { TURN_REJECTED_COPY } from "../adventure-turn-retry";
 import {
@@ -150,15 +153,11 @@ describe("Adventure package leakage guards, diagnostics & opening retry (#5052)"
     expect(ctx.manager.phase).toBe("error");
     expect(ctx.manager.errorMessage).toBe(TURN_REJECTED_COPY);
     expect(ctx.manager.session?.turns).toHaveLength(1);
-    expect(warn).toHaveBeenCalledWith(
-      "Adventure turn refused:",
-      expect.any(String),
-      {
-        guard: "package-id",
-        field: "root.narration",
-        sourceRef: "pinned-package-id",
-      },
-    );
+    expect(warn).toHaveBeenCalledWith("Adventure turn refused:", {
+      guard: "package-id",
+      field: "root.narration",
+      sourceRef: "pinned-package-id",
+    });
     expect(JSON.stringify(warn.mock.calls)).not.toContain(hiddenActorId);
 
     warn.mockClear();
@@ -167,15 +166,11 @@ describe("Adventure package leakage guards, diagnostics & opening retry (#5052)"
     expect(ctx.manager.phase).toBe("error");
     expect(ctx.manager.errorMessage).toBe(TURN_REJECTED_COPY);
     expect(ctx.manager.session?.pendingRoll).toBeNull();
-    expect(warn).toHaveBeenCalledWith(
-      "Adventure turn refused:",
-      expect.any(String),
-      {
-        guard: "package-text",
-        field: "root.setupNarration",
-        sourceRef: "pinned-package-text",
-      },
-    );
+    expect(warn).toHaveBeenCalledWith("Adventure turn refused:", {
+      guard: "package-text",
+      field: "root.setupNarration",
+      sourceRef: "pinned-package-text",
+    });
     expect(JSON.stringify(warn.mock.calls)).not.toContain(secretText);
   });
 
@@ -272,15 +267,11 @@ describe("Adventure package leakage guards, diagnostics & opening retry (#5052)"
     expect(ctx.manager.errorMessage).not.toContain(secretText);
     expect(ctx.manager.session?.turns).toHaveLength(0);
     expect(ctx.deps.clearGenerationInteraction).toHaveBeenCalledTimes(2);
-    expect(warn).toHaveBeenCalledWith(
-      "Adventure turn refused:",
-      expect.any(String),
-      {
-        guard: "package-text",
-        field: "root.narration",
-        sourceRef: "pinned-package-text",
-      },
-    );
+    expect(warn).toHaveBeenCalledWith("Adventure turn refused:", {
+      guard: "package-text",
+      field: "root.narration",
+      sourceRef: "pinned-package-text",
+    });
     expect(JSON.stringify(warn.mock.calls)).not.toContain(secretText);
 
     // Simulate reload: open the saved 0-turn session in a fresh manager instance, then retry opening.
@@ -513,6 +504,316 @@ describe("Adventure package leakage guards, diagnostics & opening retry (#5052)"
     expect(ctx.manager.phase).toBe("ready");
     expect(ctx.manager.session?.packageProgress?.revealedSecretIds).toContain(
       longSecret.id,
+    );
+  });
+});
+
+describe("Cross-layer secrecy contracts (#6443)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("enforces Play .sourceRecordIds provenance and gm-only provisional fact secrecy across commit and prompt projection", async () => {
+    const { pkg, secretText } = makeFixtureWithGmMetadata();
+    const secretId = pkg.secrets.find((s) => s.text === secretText)!.id;
+    const gmFactSummary =
+      "The harbourmaster burned the real manifest at dawn inside the lighthouse.";
+    let mode:
+      | "open"
+      | "commit-gm-fact"
+      | "unrevealed-source-id"
+      | "spoof-gm-fact-leak"
+      | "revealed-source-id" = "open";
+
+    const ctx = setupManager(pkg, async () => {
+      if (mode === "open") return completeProposal;
+      if (mode === "commit-gm-fact") {
+        return {
+          ...completeProposal,
+          narration: "A charred ledger spine sits beside the tide table.",
+          provisionalFacts: [
+            {
+              kind: "clue" as const,
+              name: "Dockside Ledger",
+              summary: gmFactSummary,
+              visibility: "gm-only" as const,
+            },
+          ],
+        };
+      }
+      if (mode === "unrevealed-source-id") {
+        return {
+          ...completeProposal,
+          narration: "You examine the tide table.",
+          sourceRecordIds: [secretId],
+        };
+      }
+      if (mode === "spoof-gm-fact-leak") {
+        const gmFactId = ctx.manager.session!.provisionalFacts[0]!.id;
+        return {
+          ...completeProposal,
+          narration: `You uncover a note: ${gmFactSummary}`,
+          revealSecretIds: [gmFactId, `gm-provisional-fact:${gmFactId}`],
+        };
+      }
+      return {
+        ...completeProposal,
+        narration: `The confession is plain: ${secretText}.`,
+        revealSecretIds: [secretId],
+        sourceRecordIds: [secretId],
+      };
+    });
+
+    await ctx.start();
+    expect(ctx.manager.phase).toBe("ready");
+
+    mode = "commit-gm-fact";
+    await ctx.manager.submitAction("Inspect the tide table");
+    expect(ctx.manager.phase).toBe("ready");
+    expect(ctx.manager.session?.provisionalFacts).toHaveLength(1);
+    expect(ctx.manager.session?.provisionalFacts[0]).toMatchObject({
+      name: "Dockside Ledger",
+      summary: gmFactSummary,
+      visibility: "gm-only",
+    });
+    expect(JSON.stringify(ctx.manager.transcript)).not.toContain(gmFactSummary);
+    expect(JSON.stringify(ctx.manager.recap)).not.toContain(gmFactSummary);
+
+    const prompt = buildAdventurePrompt({
+      session: ctx.manager.session!,
+      phase: "action",
+      playerAction: "Look around",
+      anchors: [],
+      relevant: [],
+    });
+    const parsedPromptState = JSON.parse(prompt.state) as Record<
+      string,
+      unknown
+    >;
+    expect(parsedPromptState.provisionalFacts).toEqual([]);
+    expect(parsedPromptState["GM-ONLY provisionalFacts"]).toEqual([
+      expect.objectContaining({
+        name: "Dockside Ledger",
+        summary: gmFactSummary,
+        visibility: "gm-only",
+      }),
+    ]);
+
+    mode = "unrevealed-source-id";
+    await ctx.manager.submitAction("Check provenance");
+    expect(ctx.manager.phase).toBe("error");
+    expect(ctx.manager.errorMessage).toBe(TURN_REJECTED_COPY);
+    expect(ctx.manager.session?.turns).toHaveLength(2);
+
+    mode = "spoof-gm-fact-leak";
+    await ctx.manager.submitAction("Probe the ledger");
+    expect(ctx.manager.phase).toBe("error");
+    expect(ctx.manager.errorMessage).toBe(TURN_REJECTED_COPY);
+    expect(ctx.manager.session?.turns).toHaveLength(2);
+
+    mode = "revealed-source-id";
+    await ctx.manager.submitAction("Confront the harbourmaster");
+    expect(ctx.manager.phase).toBe("ready");
+    expect(ctx.manager.session?.turns).toHaveLength(3);
+    expect(ctx.manager.session?.packageProgress?.revealedSecretIds).toContain(
+      secretId,
+    );
+  });
+
+  it("isolates gm-only provisional facts when an OOC decision collides by (kind, name)", async () => {
+    const { pkg } = makeFixtureWithGmMetadata();
+    const gmSecretSummary =
+      "The forged cargo manifest is locked inside the lighthouse bell room.";
+    const oocReplies = [
+      {
+        kind: "ooc" as const,
+        answer: "The manifest appears blank on the surface.",
+        classification: "established" as const,
+        decisions: [
+          {
+            kind: "clue" as const,
+            name: "Harbour Manifest",
+            summary: "   ",
+            visibility: "player-visible" as const,
+          },
+        ],
+      },
+      {
+        kind: "ooc" as const,
+        answer: "The public copy lists grain and wool shipments.",
+        classification: "established" as const,
+        decisions: [
+          {
+            kind: "clue" as const,
+            name: "Harbour Manifest",
+            summary: "Public copy lists grain and wool shipments.",
+            visibility: "player-visible" as const,
+          },
+        ],
+      },
+    ];
+    let oocIndex = 0;
+
+    const base = dependencies();
+    const manager = new AdventureManager({
+      ...base,
+      packages: packageCacheFor(pkg),
+      generation: {
+        generate: vi.fn(async () => ({
+          ...completeProposal,
+          narration: "Lantern light glints across the harbour desk.",
+          provisionalFacts: [
+            {
+              kind: "clue" as const,
+              name: "Harbour Manifest",
+              summary: gmSecretSummary,
+              visibility: "gm-only" as const,
+            },
+          ],
+        })),
+      },
+      ooc: {
+        ask: vi.fn(async () => oocReplies[oocIndex++]!),
+      },
+    } as any);
+
+    await manager.start({ ...startInput, sourcePackage: packageRefFor(pkg) });
+    expect(manager.session?.provisionalFacts).toHaveLength(1);
+    const originalGmFactId = manager.session!.provisionalFacts[0]!.id;
+
+    await manager.submitOocQuestion(
+      "Is anything else written on the manifest?",
+    );
+    expect(manager.session?.provisionalFacts).toHaveLength(1);
+    expect(manager.session?.provisionalFacts[0]).toMatchObject({
+      id: originalGmFactId,
+      visibility: "gm-only",
+      summary: gmSecretSummary,
+    });
+    expect(JSON.stringify(manager.oocExchanges)).not.toContain(gmSecretSummary);
+
+    await manager.submitOocQuestion("What cargo does the public copy list?");
+    expect(manager.session?.provisionalFacts).toHaveLength(2);
+    expect(manager.session?.provisionalFacts[0]).toMatchObject({
+      id: originalGmFactId,
+      visibility: "gm-only",
+      summary: gmSecretSummary,
+    });
+    expect(manager.session?.provisionalFacts[1]).toMatchObject({
+      kind: "clue",
+      name: "Harbour Manifest",
+      visibility: "player-visible",
+      summary: "Public copy lists grain and wool shipments.",
+      provenance: "ooc",
+    });
+    expect(manager.session?.provisionalFacts[1]?.id).not.toBe(originalGmFactId);
+  });
+
+  it("holds clean prefix on pending authorised reveals for both pkg.secrets and session secrets, then swaps on commit or clears on failure/abort", async () => {
+    const { pkg, secretText } = makeFixtureWithGmMetadata();
+    const pkgSecretId = pkg.secrets.find((s) => s.text === secretText)!.id;
+    const sessionSecretText =
+      "Captain Brell hides the brass key beneath the galley floorboards.";
+
+    let step = 0;
+    const observedDuringPkgReveal: string[] = [];
+    const observedDuringSessionFailure: string[] = [];
+    const observedDuringSessionAbort: string[] = [];
+    const ctx = setupManager(pkg, async (request) => {
+      step += 1;
+      if (step === 1) {
+        return {
+          ...completeProposal,
+          hiddenPatch: {
+            secrets: {
+              add: [{ text: sessionSecretText, status: "hidden" as const }],
+              update: [],
+              removeIds: [],
+            },
+            gmThreads: { add: [], update: [], removeIds: [] },
+          },
+        };
+      }
+      if (step === 2) {
+        request.onNarration?.("Lanterns sway above the pier.");
+        observedDuringPkgReveal.push(ctx.manager.streamedNarration);
+        request.onNarration?.(`Lanterns sway above the pier. ${secretText}.`, {
+          revealSecretIds: [pkgSecretId],
+        });
+        observedDuringPkgReveal.push(ctx.manager.streamedNarration);
+        return {
+          ...completeProposal,
+          narration: `Lanterns sway above the pier. ${secretText}.`,
+          revealSecretIds: [pkgSecretId],
+        };
+      }
+      const sessionSecretId = ctx.manager.session!.hiddenState.secrets[0]!.id;
+      if (step === 3 || step === 4) {
+        request.onNarration?.("Footsteps echo in the corridor.");
+        observedDuringSessionFailure.push(ctx.manager.streamedNarration);
+        request.onNarration?.(
+          `Footsteps echo in the corridor. ${sessionSecretText}`,
+          { revealSecretIds: [sessionSecretId] },
+        );
+        observedDuringSessionFailure.push(ctx.manager.streamedNarration);
+        // Fail commit validation with an unrevealed secret reference after holding clean prefix.
+        return {
+          ...completeProposal,
+          narration: `Footsteps echo in the corridor. ${sessionSecretText}`,
+          revealSecretIds: ["non-existent-secret"],
+        };
+      }
+      request.onNarration?.("Cold mist gathers on the deck.");
+      observedDuringSessionAbort.push(ctx.manager.streamedNarration);
+      request.onNarration?.(
+        `Cold mist gathers on the deck. ${sessionSecretText}`,
+        { revealSecretIds: [sessionSecretId] },
+      );
+      observedDuringSessionAbort.push(ctx.manager.streamedNarration);
+      ctx.manager.cancel();
+      return Promise.reject(
+        request.signal?.reason ?? new DOMException("Cancelled", "AbortError"),
+      );
+    });
+
+    await ctx.start();
+    expect(ctx.manager.phase).toBe("ready");
+    expect(ctx.manager.session?.hiddenState.secrets).toHaveLength(1);
+
+    // 1. Authorised pkg.secrets reveal holds clean prefix, then swaps in full narration on commit.
+    await ctx.manager.submitAction("Search the harbour records");
+    expect(ctx.manager.phase).toBe("ready");
+    expect(observedDuringPkgReveal).toEqual([
+      "Lanterns sway above the pier.",
+      "Lanterns sway above the pier.",
+    ]);
+    expect(ctx.manager.streamedNarration).toBe("");
+    expect(ctx.manager.session?.turns.at(-1)?.narration).toBe(
+      `Lanterns sway above the pier. ${secretText}.`,
+    );
+
+    // 2. Authorised session secret hold-back followed by rejected commit clears streamedNarration with zero exposure.
+    await ctx.manager.submitAction("Search the galley");
+    expect(ctx.manager.phase).toBe("error");
+    expect(ctx.manager.errorMessage).toBe(TURN_REJECTED_COPY);
+    expect(ctx.manager.streamedNarration).toBe("");
+    expect(observedDuringSessionFailure).not.toContain(
+      expect.stringContaining(sessionSecretText),
+    );
+    expect(JSON.stringify(ctx.manager.transcript)).not.toContain(
+      sessionSecretText,
+    );
+
+    // 3. Authorised session secret hold-back followed by cancel/abort clears streamedNarration with zero exposure.
+    await ctx.manager.submitAction("Check the deck");
+    expect(ctx.manager.phase).toBe("ready");
+    expect(ctx.manager.streamedNarration).toBe("");
+    expect(observedDuringSessionAbort).toEqual([
+      "Cold mist gathers on the deck.",
+      "Cold mist gathers on the deck.",
+    ]);
+    expect(JSON.stringify(ctx.manager.transcript)).not.toContain(
+      sessionSecretText,
     );
   });
 });
