@@ -107,6 +107,61 @@ describe("SoloAdventureShell", () => {
     );
     expect(screen.queryByTestId("fixture-story")).toBeNull();
     expect(screen.queryByTestId("solo-adventure-menu")).toBeNull();
+    expect(screen.queryByTestId("solo-guest-exit-local")).toBeNull();
+    expect(screen.queryByTestId("solo-guest-export-v1")).toBeNull();
+  });
+
+  it("offers guest escape and gates .v1.json export on canExport === true (#6444)", async () => {
+    const onExitGuestAndPlay = vi.fn(async () => {});
+    const onExportPendingGuest = vi.fn(async () => {});
+    const { rerender } = render(SoloAdventureShell, {
+      status: "ready",
+      isGuest: true,
+      guestReturnHref: "/guest/pub-1",
+      pendingGuestExport: { title: "The Drowned Quay", canExport: false },
+      onExitGuestAndPlay,
+      onExportPendingGuest,
+    });
+
+    expect(screen.getByTestId("solo-guest-exit-local")).toBeTruthy();
+    expect(screen.queryByTestId("solo-guest-export-v1")).toBeNull();
+    expect(screen.getByTestId("solo-guest-return")).toBeTruthy();
+
+    await rerender({
+      status: "ready",
+      isGuest: true,
+      guestReturnHref: "/guest/pub-1",
+      pendingGuestExport: { title: "The Drowned Quay", canExport: true },
+      onExitGuestAndPlay,
+      onExportPendingGuest,
+    });
+
+    const exportBtn = screen.getByTestId("solo-guest-export-v1");
+    await fireEvent.click(exportBtn);
+    expect(onExportPendingGuest).toHaveBeenCalledOnce();
+    expect(
+      (await screen.findByTestId("solo-guest-status")).textContent,
+    ).toContain(".v1.json");
+
+    await fireEvent.click(screen.getByTestId("solo-guest-exit-local"));
+    expect(onExitGuestAndPlay).toHaveBeenCalledOnce();
+  });
+
+  it("renders an inline alert when guest escape fails", async () => {
+    const onExitGuestAndPlay = vi
+      .fn()
+      .mockRejectedValue(new Error("Leave failed"));
+    render(SoloAdventureShell, {
+      status: "ready",
+      isGuest: true,
+      guestReturnHref: "/guest/pub-1",
+      onExitGuestAndPlay,
+    });
+
+    await fireEvent.click(screen.getByTestId("solo-guest-exit-local"));
+    const alert = await screen.findByTestId("solo-guest-error");
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(screen.getByTestId("solo-adventure-guest-notice")).toBeTruthy();
   });
 
   it("exits to the solo library without losing progress, guards double taps, and restores focus", async () => {

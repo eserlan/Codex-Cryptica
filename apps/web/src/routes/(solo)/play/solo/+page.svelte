@@ -5,6 +5,8 @@
   import { basePath } from "#lib/utils/base-path.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { guestVault } from "#lib/stores/guest-vault.svelte.js";
+  import { isLiveSessionGuest } from "#lib/components/layout/live-session.js";
+  import { pendingAdventurePackageService } from "#lib/services/adventure/pending-adventure-package.js";
   import SoloAdventureShell from "#lib/components/solo/SoloAdventureShell.svelte";
   import SoloAdventureCatalog from "#lib/components/solo/SoloAdventureCatalog.svelte";
   import SoloAdventureLibraryPanel from "#lib/components/solo/SoloAdventureLibraryPanel.svelte";
@@ -38,6 +40,19 @@
     launchIntent
       ? `${launchIntent.kind}:${launchIntent.kind === "published" ? launchIntent.packageId : ""}`
       : "",
+  );
+  const stagedPendingForGuest = $derived.by(() => {
+    if (!isGuest) return null;
+    void launchKey;
+    return pendingAdventurePackageService.peek();
+  });
+  const pendingGuestExport = $derived(
+    stagedPendingForGuest
+      ? {
+          title: stagedPendingForGuest.pkg.title,
+          canExport: stagedPendingForGuest.gmRevealed === true,
+        }
+      : null,
   );
 
   onMount(() => {
@@ -86,6 +101,25 @@
     const payload = await controller.exportBackup(vaultId, sessionId);
     downloadSoloBackupFile(payload);
   }
+
+  async function handleExitGuestAndPlay(): Promise<void> {
+    if (isLiveSessionGuest()) {
+      const { p2pGuestService } =
+        await import("#lib/cloud-bridge/p2p/guest-service.js");
+      await p2pGuestService.leaveSession();
+    }
+    guestVault.clear();
+    sessionModeStore.guestUsername = null;
+    sessionModeStore.isGuestMode = false;
+  }
+
+  async function handleExportPendingGuest(): Promise<void> {
+    const staged = pendingAdventurePackageService.peek();
+    if (!staged || staged.gmRevealed !== true) return;
+    const { exportAdventurePackageFile } =
+      await import("#lib/services/adventure/compiled-adventure-package.js");
+    exportAdventurePackageFile({ package: staged.pkg });
+  }
 </script>
 
 <svelte:head>
@@ -99,6 +133,9 @@
   status={controller.status}
   {isGuest}
   {guestReturnHref}
+  {pendingGuestExport}
+  onExitGuestAndPlay={handleExitGuestAndPlay}
+  onExportPendingGuest={handleExportPendingGuest}
   playHubHref="{basePath()}/play"
   capabilities={controller.capabilities}
   activeTitle={controller.activeTitle}

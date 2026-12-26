@@ -362,6 +362,7 @@
             theme={share!.metadata.theme}
             summary={parsedShare!.summary}
             content={parsedShare!.content}
+            labels={share!.metadata.labels}
             adventureTopology={share!.metadata.adventureTopology}
           />
         {:else if adventureGateStatus === "error"}

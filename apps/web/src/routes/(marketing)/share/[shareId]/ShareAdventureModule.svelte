@@ -4,6 +4,11 @@
     AdventureBadgeView,
     AdventureScenarioMapProjection,
   } from "generator-engine/adventure-scenario-map";
+  import type { AdventureJsonV1 } from "@codex/adventure-engine";
+  import type {
+    AdventureExportCompileResult,
+    TextDownloader,
+  } from "#lib/services/adventure/compiled-adventure-package.js";
   import AdventureStructuredDocument from "#lib/components/seo/AdventureStructuredDocument.svelte";
   import {
     buildAdventureHandoffPath,
@@ -18,6 +23,10 @@
   } from "#lib/components/seo/adventure-module-sections.js";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import { basePath } from "#lib/utils/base-path.js";
+  import ShareAdventureActions, {
+    type ShareCompileInput,
+    type ShareCompileOptions,
+  } from "./ShareAdventureActions.svelte";
 
   type MapComponent =
     (typeof import("#lib/components/seo/AdventureScenarioMap.svelte"))["default"];
@@ -25,6 +34,7 @@
     (typeof import("#lib/components/seo/AdventureSummaryBadges.svelte"))["default"];
   type StripTablesFn =
     typeof import("generator-engine/adventure-share-topology").stripRenderedAdventureTables;
+  type CompiledOk = Extract<AdventureExportCompileResult, { ok: true }>;
 
   let {
     shareId,
@@ -32,14 +42,39 @@
     theme,
     summary,
     content,
+    labels,
     adventureTopology,
+    onCompile,
+    onExportFile,
+    onStagePending,
+    onClearOwnedPending,
+    onNavigateSolo,
   }: {
     shareId: string;
     title?: string;
     theme?: string;
     summary?: string;
     content: string;
+    labels?: readonly string[];
     adventureTopology?: GeneratorShareAdventureTopology;
+    onCompile?: (
+      item: ShareCompileInput,
+      options: ShareCompileOptions,
+    ) => Promise<AdventureExportCompileResult>;
+    onExportFile?: (
+      compiled: Pick<CompiledOk, "package">,
+      downloader?: TextDownloader,
+    ) => { filename: string } | Promise<{ filename: string }>;
+    onStagePending?: (
+      pkg: AdventureJsonV1,
+      sourceSlug: string,
+      ownerToken?: string,
+      options?: { gmRevealed?: boolean },
+    ) =>
+      | ({ ok: true } | { ok: false; error: string })
+      | Promise<{ ok: true } | { ok: false; error: string }>;
+    onClearOwnedPending?: (ownerToken: string) => void | Promise<void>;
+    onNavigateSolo?: () => unknown;
   } = $props();
 
   const cleanBase = basePath();
@@ -200,28 +235,58 @@
         <p class="text-sm leading-relaxed text-theme-text">
           {ADVENTURE_SPOILER_COPY.shareNote}
         </p>
-        <button
-          type="button"
-          onclick={() => (revealed = true)}
-          class="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-theme-primary px-4 py-2.5 font-header text-xs font-bold uppercase tracking-wider text-theme-on-primary transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
-        >
-          <span class="icon-[lucide--eye] h-4 w-4" aria-hidden="true"></span>
-          {ADVENTURE_SPOILER_COPY.shareReveal}
-        </button>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick={() => (revealed = true)}
+            class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-theme-primary px-4 py-2.5 font-header text-xs font-bold uppercase tracking-wider text-theme-on-primary transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+          >
+            <span class="icon-[lucide--eye] h-4 w-4" aria-hidden="true"></span>
+            {ADVENTURE_SPOILER_COPY.shareReveal}
+          </button>
+          <ShareAdventureActions
+            {shareId}
+            {title}
+            {theme}
+            {summary}
+            {content}
+            {labels}
+            revealed={false}
+            {onCompile}
+            {onExportFile}
+            {onStagePending}
+            {onClearOwnedPending}
+            {onNavigateSolo}
+          />
+        </div>
       </div>
     </div>
   {:else}
     <div data-testid="share-adventure-revealed">
-      <div class="mb-5">
+      <div class="mb-5 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onclick={() => (revealed = false)}
-          class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-theme-text/75 bg-theme-surface px-3 py-1.5 font-header text-xs font-bold uppercase tracking-wider text-theme-text transition-colors hover:bg-theme-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+          class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border border-theme-text/75 bg-theme-surface px-3 py-1.5 font-header text-xs font-bold uppercase tracking-wider text-theme-text transition-colors hover:bg-theme-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
         >
           <span class="icon-[lucide--eye-off] h-3.5 w-3.5" aria-hidden="true"
           ></span>
           {ADVENTURE_SPOILER_COPY.shareHide}
         </button>
+        <ShareAdventureActions
+          {shareId}
+          {title}
+          {theme}
+          {summary}
+          {content}
+          {labels}
+          revealed={true}
+          {onCompile}
+          {onExportFile}
+          {onStagePending}
+          {onClearOwnedPending}
+          {onNavigateSolo}
+        />
       </div>
 
       {#if summary}

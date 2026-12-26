@@ -35,6 +35,7 @@ vi.mock(
 );
 
 import PlayPage from "./PlayPage.svelte";
+import { SOLO_SAVE_INDEX_KEY } from "./solo-adventure-saves.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
@@ -42,6 +43,7 @@ import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
 import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
 
 beforeEach(() => {
+  localStorage.clear();
   instance.soloSessionStore.isActive = false;
   instance.soloSessionStore.session = null;
   instance.soloSessionStore.resume.mockReset();
@@ -55,10 +57,10 @@ beforeEach(() => {
 });
 
 describe("PlayPage", () => {
-  it("offers Start Solo Session as the main action when no session is running", () => {
+  it("offers Start Solo Tabletop Companion as the main action when no session is running", () => {
     render(PlayPage);
     const start = screen.getByTestId("play-start-solo");
-    expect(start.textContent).toMatch(/Start Solo Session/);
+    expect(start.textContent).toMatch(/Start Solo Tabletop Companion/);
     expect(screen.queryByTestId("play-resume-solo")).toBeNull();
   });
 
@@ -72,15 +74,15 @@ describe("PlayPage", () => {
     expect(solo.textContent).toContain("Solo Adventure Mode");
   });
 
-  it("keeps the AI GM card, off and saying why, when AI is turned off", () => {
+  it("keeps the AI GM card off while keeping Solo Adventure Mode reachable when AI is turned off", () => {
     discoveryPolicyStore.aiDisabled = true;
     render(PlayPage);
     const card = screen.getByTestId("play-adventure-mode");
     expect(card.getAttribute("href")).toBeNull();
-    expect(card.textContent).toContain(
-      "Off because AI is disabled. Solo sessions still work.",
-    );
-    expect(screen.queryByTestId("play-solo-adventure")).toBeNull();
+    expect(card.textContent).toContain("Off because AI is disabled");
+    const solo = screen.getByTestId("play-solo-adventure");
+    expect(solo.getAttribute("href")).toMatch(/\/play\/solo$/);
+    expect(solo.textContent).toContain("Solo Adventure Mode");
     expect(screen.getByTestId("play-start-solo")).toBeTruthy();
   });
 
@@ -103,12 +105,12 @@ describe("PlayPage", () => {
     expect(screen.queryByTestId("play-solo-adventure")).toBeNull();
   });
 
-  it("shows Resume Solo Session in place of Start while a session is running", () => {
+  it("shows Resume Solo Tabletop Companion in place of Start while a session is running", () => {
     instance.soloSessionStore.isActive = true;
     instance.soloSessionStore.session = { mapId: "m1" };
     render(PlayPage);
     expect(screen.getByTestId("play-resume-solo").textContent).toMatch(
-      /Resume Solo Session/,
+      /Resume Solo Tabletop Companion/,
     );
     expect(screen.queryByTestId("play-start-solo")).toBeNull();
   });
@@ -243,6 +245,43 @@ describe("PlayPage", () => {
       sessionModeStore.isGuestMode = true;
       render(PlayPage);
       expect(adventures.list).not.toHaveBeenCalled();
+    });
+
+    it("surfaces an active /play/solo save resume link even when AI is disabled (#6444)", async () => {
+      localStorage.setItem(
+        SOLO_SAVE_INDEX_KEY,
+        JSON.stringify({
+          version: 1,
+          vaultIds: ["solo-v1"],
+          lastPlayed: { vaultId: "solo-v1", sessionId: "solo-s1" },
+          pendingVault: null,
+        }),
+      );
+      adventures.list.mockImplementation(async (vId: string) =>
+        vId === "solo-v1"
+          ? {
+              effectiveActiveId: "solo-s1",
+              entries: [
+                entry({
+                  id: "solo-s1",
+                  title: "The Drowned Quay",
+                  status: "active",
+                }),
+              ],
+            }
+          : { effectiveActiveId: null, entries: [] },
+      );
+      discoveryPolicyStore.aiDisabled = true;
+
+      render(PlayPage);
+
+      const soloLink = await screen.findByTestId("play-solo-adventure");
+      await vi.waitFor(() => {
+        expect(soloLink.getAttribute("href")).toBe(
+          "/play/solo?vault=solo-v1&session=solo-s1",
+        );
+      });
+      expect(soloLink.textContent).toContain("Resume “The Drowned Quay”");
     });
   });
 });

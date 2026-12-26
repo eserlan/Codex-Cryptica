@@ -5,8 +5,13 @@
   import { sessionJournalStore } from "#lib/stores/session-journal.svelte.js";
   import { soloSessionStore } from "#lib/stores/solo-session-instance.js";
   import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
-  import { adventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
-  import { configureAdventureRepository } from "#lib/services/adventure/configure-adventure-repository.js";
+  import { buildReturnToSoloUrl } from "#lib/components/solo/solo-full-gm-handoff.js";
+  import {
+    loadActiveWorkspaceAdventure,
+    startSoloResumeEffect,
+    type ActiveAdventureSummary,
+    type ActiveSoloResumeSummary,
+  } from "#lib/components/solo/solo-resume-lookup.js";
 
   let {
     isGuest = false,
@@ -18,7 +23,8 @@
 
   const effectiveGuest = $derived(isGuest || vault.isGuest);
 
-  let activeAdventure = $state<{ id: string; title: string } | null>(null);
+  let activeAdventure = $state<ActiveAdventureSummary | null>(null);
+  let activeSoloAdventure = $state<ActiveSoloResumeSummary | null>(null);
 
   $effect(() => {
     const vaultId = vault.activeVaultId;
@@ -28,24 +34,17 @@
       effectiveGuest ||
       isEmpty ||
       !vaultId ||
-      discoveryPolicyStore.aiDisabled
+      discoveryPolicyStore.aiDisabled ||
+      !vault.isInitialized
     ) {
       return;
     }
-    if (!vault.isInitialized) return;
 
-    void Promise.resolve()
-      .then(() => {
-        configureAdventureRepository(vault);
-        return adventureSessionRepository.list(vaultId);
-      })
-      .then(({ effectiveActiveId, entries }) => {
-        if (cancelled || vault.activeVaultId !== vaultId) return;
-        const entry = entries.find((item) => item.id === effectiveActiveId);
-        activeAdventure =
-          entry && entry.status === "active"
-            ? { id: entry.id, title: entry.title }
-            : null;
+    void loadActiveWorkspaceAdventure(vaultId)
+      .then((entry) => {
+        if (!cancelled && vault.activeVaultId === vaultId) {
+          activeAdventure = entry;
+        }
       })
       .catch(() => {
         if (!cancelled) activeAdventure = null;
@@ -56,14 +55,39 @@
     };
   });
 
+  $effect(() => {
+    if (effectiveGuest || isEmpty) {
+      activeSoloAdventure = null;
+      return;
+    }
+    return startSoloResumeEffect(effectiveGuest, (entry) => {
+      activeSoloAdventure = entry;
+    });
+  });
+
   const hasSolo = $derived(soloSessionStore.isActive);
   const journalState = $derived(sessionJournalStore.controlState);
   const hasJournal = $derived(journalState !== "start");
   const hasAdventure = $derived(
     !discoveryPolicyStore.aiDisabled && activeAdventure !== null,
   );
+  const soloAdventure = $derived.by(() => {
+    if (!activeSoloAdventure) return null;
+    if (
+      hasAdventure &&
+      activeAdventure &&
+      vault.activeVaultId === activeSoloAdventure.vaultId &&
+      activeAdventure.id === activeSoloAdventure.sessionId
+    ) {
+      return null;
+    }
+    return activeSoloAdventure;
+  });
+  const hasSoloAdventure = $derived(soloAdventure !== null);
   const visible = $derived(
-    !effectiveGuest && !isEmpty && (hasSolo || hasAdventure || hasJournal),
+    !effectiveGuest &&
+      !isEmpty &&
+      (hasSolo || hasAdventure || hasSoloAdventure || hasJournal),
   );
 
   function handleOpenJournal(): void {
@@ -100,7 +124,7 @@
             aria-hidden="true"
             class="icon-[lucide--compass] h-4 w-4 text-theme-primary"
           ></span>
-          <span>Solo Session</span>
+          <span>Solo Tabletop Companion</span>
         </button>
       {/if}
 
@@ -115,6 +139,23 @@
             class="icon-[lucide--sparkles] h-4 w-4 text-theme-primary"
           ></span>
           <span>{activeAdventure.title || "AI GM Adventure"}</span>
+        </a>
+      {/if}
+
+      {#if soloAdventure}
+        <a
+          href={buildReturnToSoloUrl(basePath(), {
+            vaultId: soloAdventure.vaultId,
+            sessionId: soloAdventure.sessionId,
+          })}
+          data-testid="resume-play-solo-adventure"
+          class="inline-flex min-h-11 items-center gap-2 rounded-full border border-theme-text/75 bg-theme-primary/10 px-4 py-1.5 text-xs font-bold text-theme-text transition-colors hover:bg-theme-primary/20 focus-visible:outline-2 focus-visible:outline-theme-primary md:min-h-9"
+        >
+          <span
+            aria-hidden="true"
+            class="icon-[lucide--book-open-text] h-4 w-4 text-theme-primary"
+          ></span>
+          <span>{soloAdventure.title || "Solo Adventure"}</span>
         </a>
       {/if}
 

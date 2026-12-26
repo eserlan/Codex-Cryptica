@@ -302,4 +302,82 @@ describe("PendingAdventurePackageService", () => {
     expect(corruptService.peek()).toBeNull();
     expect(storage.getItem(PENDING_ADVENTURE_PACKAGE_KEY)).toBeNull();
   });
+
+  it("preserves optional gmRevealed metadata on peek and guest-blocked outcomes (fail-closed when absent)", async () => {
+    const storage = createMemoryStorage();
+    const service = new PendingAdventurePackageService(storage);
+
+    expect(
+      service.stage(samplePackage, "share-unrevealed", "tok-unrev", {
+        gmRevealed: false,
+      }),
+    ).toEqual({ ok: true });
+    expect(service.peek()?.gmRevealed).toBe(false);
+
+    const blockedUnrevealed = await service.consumeAndSaveToVault({
+      vaultId: "vault-1",
+      isGuest: true,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+    });
+    expect(blockedUnrevealed).toEqual({
+      status: "guest-blocked",
+      pkg: samplePackage,
+      sourceSlug: "share-unrevealed",
+      ownerToken: "tok-unrev",
+      gmRevealed: false,
+    });
+
+    expect(
+      service.stage(samplePackage, "share-revealed", "tok-rev", {
+        gmRevealed: true,
+      }),
+    ).toEqual({ ok: true });
+    expect(service.peek()?.gmRevealed).toBe(true);
+
+    const blockedRevealed = await service.consumeAndSaveToVault({
+      vaultId: "vault-1",
+      isGuest: true,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+    });
+    expect(blockedRevealed).toEqual({
+      status: "guest-blocked",
+      pkg: samplePackage,
+      sourceSlug: "share-revealed",
+      ownerToken: "tok-rev",
+      gmRevealed: true,
+    });
+
+    const hash = "c".repeat(64);
+    expect(
+      service.stageReadyStart(
+        samplePackage,
+        hash,
+        "vault-1",
+        "ready-src",
+        "tok-ready",
+        { gmRevealed: true },
+      ),
+    ).toEqual({ ok: true });
+    expect(service.peek()?.gmRevealed).toBe(true);
+
+    // Absent gmRevealed stays undefined (fail-closed by consumers).
+    expect(service.stage(samplePackage, "legacy-src", "tok-legacy")).toEqual({
+      ok: true,
+    });
+    expect(service.peek()?.gmRevealed).toBeUndefined();
+    const blockedLegacy = await service.consumeAndSaveToVault({
+      vaultId: "vault-1",
+      isGuest: true,
+      saveApprovedJson: vi.fn(),
+      loadStoredPackage: vi.fn(async () => null),
+    });
+    expect(blockedLegacy).toEqual({
+      status: "guest-blocked",
+      pkg: samplePackage,
+      sourceSlug: "legacy-src",
+      ownerToken: "tok-legacy",
+    });
+  });
 });
