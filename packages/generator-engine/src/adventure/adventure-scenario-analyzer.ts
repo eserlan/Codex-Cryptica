@@ -3,6 +3,10 @@
  */
 
 import { normName } from "../adventure-name";
+import {
+  hasSeparateRivalryPairs,
+  hasThreeActorWeb,
+} from "./adventure-cast-repair";
 import type { AdventureEdgeType } from "./adventure-graph-types";
 import type { AdventureScaleProfile } from "./adventure-scale";
 import { buildLocationRouteAdjacency } from "./adventure-route-independence";
@@ -267,59 +271,78 @@ function checkCrucibleRedundancy(
   return { crucibleLocationIds, chokepointLocationIds };
 }
 
-function exploreComponent(
-  start: string,
-  adj: Map<string, Set<string>>,
-  seen: Set<string>,
-): number {
-  let size = 0;
-  const stack = [start];
-  seen.add(start);
-  while (stack.length > 0) {
-    const cur = stack.pop()!;
-    size++;
-    for (const next of adj.get(cur) ?? []) {
-      if (!seen.has(next)) {
-        seen.add(next);
-        stack.push(next);
-      }
-    }
-  }
-  return size;
-}
-
-function buildOpposesAdjacency(edges: readonly AdventureScenarioEdge[]) {
+function buildOpposesAdjacency(
+  edges: readonly AdventureScenarioEdge[],
+  npcIds: ReadonlySet<string>,
+) {
   const adj = new Map<string, Set<string>>();
   let opposesEdgesCount = 0;
   for (const e of edges) {
-    if (e.type !== "opposes") continue;
+    if (
+      e.type !== "opposes" ||
+      e.from === e.to ||
+      !npcIds.has(e.from) ||
+      !npcIds.has(e.to)
+    ) {
+      continue;
+    }
     opposesEdgesCount++;
     if (!adj.has(e.from)) adj.set(e.from, new Set());
     if (!adj.has(e.to)) adj.set(e.to, new Set());
     adj.get(e.from)!.add(e.to);
     adj.get(e.to)!.add(e.from);
   }
-  const seen = new Set<string>();
-  let hasTriangleOrChain = false;
-  for (const id of adj.keys()) {
-    if (!seen.has(id) && exploreComponent(id, adj, seen) >= 3) {
-      hasTriangleOrChain = true;
-      break;
-    }
-  }
-  return { opposesEdgesCount, hasTriangleOrChain };
+  return {
+    opposesEdgesCount,
+    hasTriangleOrChain: hasThreeActorWeb(adj),
+    separateRivalryPairs: hasSeparateRivalryPairs(adj),
+  };
 }
 
 export interface ScenarioGraphAnalysisOptions {
   /** Whether insufficient NPC agendas or missing opposition-web edges fail as hard errors (default true). */
   requireOppositionWeb?: boolean;
+  /** Allow >=2 separate rivalry pairs to pass as soft instead of hard (#6425). */
+  allowSeparateRivalryPairs?: boolean;
+}
+
+function pushOppositionEdgeFindings(
+  edges: readonly AdventureScenarioEdge[],
+  npcNodes: readonly AdventureScenarioNode[],
+  scaleProfile: AdventureScaleProfile | undefined,
+  hardBucket: string[],
+  softBucket: string[],
+  allowSeparateRivalryPairs: boolean,
+) {
+  const npcIds = new Set(npcNodes.map((n) => n.id));
+  const { opposesEdgesCount, hasTriangleOrChain, separateRivalryPairs } =
+    buildOpposesAdjacency(edges, npcIds);
+  const needsThreeWeb = Boolean(
+    scaleProfile && scaleProfile.id !== "one-shot" && npcNodes.length >= 3,
+  );
+  if (needsThreeWeb && !hasTriangleOrChain) {
+    const bucket =
+      allowSeparateRivalryPairs && separateRivalryPairs
+        ? softBucket
+        : hardBucket;
+    bucket.push(
+      `Scale "${scaleProfile!.label}" needs a 3-actor faction opposition web ("opposes" links connecting at least 3 actors).`,
+    );
+  } else if (npcNodes.length >= 2 && opposesEdgesCount === 0) {
+    hardBucket.push(
+      `Add at least one "opposes" relationship between competing NPCs or factions.`,
+    );
+  }
+  return { opposesEdgesCount, hasTriangleOrChain };
 }
 
 function analyzeOppositionWeb(
   edges: readonly AdventureScenarioEdge[],
   npcNodes: readonly AdventureScenarioNode[],
   scaleProfile: AdventureScaleProfile | undefined,
-  bucket: string[],
+  hardBucket: string[],
+  softBucket: string[],
+  allowSeparateRivalryPairs = false,
 ) {
   const distinctAgendas = [
     ...new Set(
@@ -330,24 +353,18 @@ function analyzeOppositionWeb(
   ];
   const minAgendas = scaleProfile?.minDistinctAgendas ?? 2;
   if (npcNodes.length >= minAgendas && distinctAgendas.length < minAgendas) {
-    bucket.push(
+    hardBucket.push(
       `Only ${distinctAgendas.length} distinct NPC/faction agendas found; establish at least ${minAgendas} competing agendas.`,
     );
   }
-  const { opposesEdgesCount, hasTriangleOrChain } =
-    buildOpposesAdjacency(edges);
-  const needsThreeWeb = Boolean(
-    scaleProfile && scaleProfile.id !== "one-shot" && npcNodes.length >= 3,
+  const { opposesEdgesCount, hasTriangleOrChain } = pushOppositionEdgeFindings(
+    edges,
+    npcNodes,
+    scaleProfile,
+    hardBucket,
+    softBucket,
+    allowSeparateRivalryPairs,
   );
-  if (needsThreeWeb && !hasTriangleOrChain) {
-    bucket.push(
-      `Scale "${scaleProfile!.label}" needs a 3-actor faction opposition web ("opposes" links connecting at least 3 actors).`,
-    );
-  } else if (npcNodes.length >= 2 && opposesEdgesCount === 0) {
-    bucket.push(
-      `Add at least one "opposes" relationship between competing NPCs or factions.`,
-    );
-  }
   return { distinctAgendas, opposesEdgesCount, hasTriangleOrChain };
 }
 
@@ -441,7 +458,14 @@ export function analyzeScenarioGraph(
     );
   const oppositionBucket = options.requireOppositionWeb === false ? soft : hard;
   const { distinctAgendas, opposesEdgesCount, hasTriangleOrChain } =
-    analyzeOppositionWeb(graph.edges, npcNodes, scaleProfile, oppositionBucket);
+    analyzeOppositionWeb(
+      graph.edges,
+      npcNodes,
+      scaleProfile,
+      oppositionBucket,
+      soft,
+      options.allowSeparateRivalryPairs,
+    );
 
   return {
     hard,

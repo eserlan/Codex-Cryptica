@@ -1537,11 +1537,13 @@ function collectGraphHardProblems(
   output: PublicGeneratorOutput,
   scaleId: string | undefined,
   requireOppositionWeb = true,
+  allowSeparateRivalryPairs = false,
 ): string[] {
   if (!output.adventureGraph) return [];
   const scaleProfile = resolveAdventureScaleProfile(scaleId);
   return analyzeScenarioGraph(output.adventureGraph, scaleProfile, {
     requireOppositionWeb,
+    allowSeparateRivalryPairs,
   }).hard;
 }
 
@@ -1624,6 +1626,7 @@ function parseAdventureResponseCore(
     output,
     options.scale ?? foundation?.scale,
     requireOppositionWeb,
+    Boolean(prebuiltGraph),
   );
   if (graphProblems.length > 0) {
     return buildFallbackAdventureResult(options, rng, foundation, [

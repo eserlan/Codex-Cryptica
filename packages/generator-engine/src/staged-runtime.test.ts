@@ -243,6 +243,76 @@ describe("askChecked", () => {
       ),
     ).rejects.toThrow();
   });
+
+  it("runs repair only after retries exhaust with no usable draft and valid final JSON", async () => {
+    let repairs = 0;
+    const { send } = scripted(['{"n": -1}', '{"n": -3}']);
+    const repaired = await askChecked(
+      send,
+      readJsonObject,
+      (d) => check(d as Draft),
+      {
+        repair: (d) => {
+          repairs++;
+          return { ...d, n: 4 };
+        },
+      },
+    );
+    expect(repairs).toBe(1);
+    expect(repaired).toEqual({ data: { n: 4 }, soft: [], retried: true });
+  });
+
+  it("skips repair when a draft already passed, when best was kept, or when final reply is unreadable", async () => {
+    let repairs = 0;
+    const repair = (d: Record<string, unknown>) => {
+      repairs++;
+      return { ...d, n: 4 };
+    };
+
+    const clean = await askChecked(
+      scripted(['{"n": 2}']).send,
+      readJsonObject,
+      (d) => check(d as Draft),
+      { repair },
+    );
+    expect(clean).toEqual({ data: { n: 2 }, soft: [], retried: false });
+
+    const retryClean = await askChecked(
+      scripted(['{"n": -1}', '{"n": 2}']).send,
+      readJsonObject,
+      (d) => check(d as Draft),
+      { repair },
+    );
+    expect(retryClean).toEqual({ data: { n: 2 }, soft: [], retried: true });
+
+    const keptBest = await askChecked(
+      scripted(['{"n": 3}', '{"n": -1}']).send,
+      readJsonObject,
+      (d) => check(d as Draft),
+      { repair },
+    );
+    expect(keptBest).toEqual({ data: { n: 3 }, soft: ["odd"], retried: true });
+
+    const unreadableFinal = await askChecked(
+      scripted(['{"n": -1}', "not json"]).send,
+      readJsonObject,
+      (d) => check(d as Draft),
+      { repair },
+    );
+    expect(unreadableFinal).toBeNull();
+    expect(repairs).toBe(0);
+  });
+
+  it("returns null when the repaired draft still has hard errors", async () => {
+    const { send } = scripted(['{"n": -1}', '{"n": -3}']);
+    const result = await askChecked(
+      send,
+      readJsonObject,
+      (d) => check(d as Draft),
+      { repair: (d) => ({ ...d, n: -5 }) },
+    );
+    expect(result).toBeNull();
+  });
 });
 
 describe("runCheckedStage", () => {
@@ -303,6 +373,20 @@ describe("runCheckedStage", () => {
       },
       { id: "cast", label: "Two", status: "skipped", detail: undefined },
     ]);
+  });
+
+  it("applies stage repair after retries exhaust on readable JSON and marks the stage repaired", async () => {
+    const { run, snapshots } = setup();
+    const outcome = await runCheckedStage(async () => '{"ok": false}', run, {
+      id: "cast",
+      system: "s",
+      message: "m",
+      check,
+      repair: (d) => ({ ...d, ok: true }),
+    });
+    expect(outcome).toEqual({ data: { ok: true }, soft: [], retried: true });
+    expect(run.stats).toEqual({ aiCalls: 2, repairedStages: ["cast"] });
+    expect(snapshots.at(-1)!.map((s) => s.status)).toEqual(["pending", "done"]);
   });
 });
 
