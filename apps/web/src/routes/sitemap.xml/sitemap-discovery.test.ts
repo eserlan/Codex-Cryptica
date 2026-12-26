@@ -24,14 +24,22 @@ describe("sitemap and discovery registry", () => {
     expect(missing).toEqual([]);
   });
 
-  it("leaves redirect stubs the registry marks as not indexable out", async () => {
+  it("leaves retired /tools/* redirect paths out of sitemap.xml and marks them non-indexable", async () => {
     const listed = await sitemapPaths();
 
-    expect(listed.has("/tools/dnd-npc-generator")).toBe(false);
-    expect(
-      entries.find(
-        (entry) => entry.canonicalPath === "/tools/dnd-npc-generator",
-      )?.indexable,
-    ).toBe(false);
+    for (const retiredPath of [
+      "/tools/dnd-npc-generator",
+      "/tools/faction-generator",
+      "/tools/fantasy-name-generator",
+      "/tools/rpg-npc-generator",
+      "/tools/vampire-clan-generator",
+      "/tools/cyberpunk-nomad-clan-generator",
+      "/tools/quest-hook-generator",
+    ]) {
+      expect(listed.has(retiredPath)).toBe(false);
+      const entry = entries.find((item) => item.canonicalPath === retiredPath);
+      expect(entry?.indexable).toBe(false);
+      expect(entry?.status).toBe("retired");
+    }
   });
 });

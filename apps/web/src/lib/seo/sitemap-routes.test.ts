@@ -19,12 +19,22 @@ describe("sitemap routes", () => {
     expect(paths.every((path) => path.startsWith("/"))).toBe(true);
   });
 
-  it("keeps the 301 stub tool pages and llms text files out of the sitemap", () => {
+  it("keeps retired /tools/* wrappers and llms text files out while retaining prep tools", () => {
     const paths = STATIC_SITEMAP_ROUTES.map((route) => route.path);
-    expect(paths).not.toContain("/tools/dnd-npc-generator");
-    expect(paths).not.toContain("/tools/faction-generator");
-    // The old alias still renders, but /generators/fantasy-names owns search intent.
-    expect(paths).not.toContain("/tools/fantasy-name-generator");
+    for (const retiredPath of [
+      "/tools/dnd-npc-generator",
+      "/tools/faction-generator",
+      "/tools/fantasy-name-generator",
+      "/tools/rpg-npc-generator",
+      "/tools/vampire-clan-generator",
+      "/tools/cyberpunk-nomad-clan-generator",
+      "/tools/quest-hook-generator",
+    ]) {
+      expect(paths).not.toContain(retiredPath);
+    }
+    expect(paths).toContain("/tools/idea-developer");
+    expect(paths).toContain("/tools/session-prep-builder");
+    expect(paths).toContain("/tools/magic-system-evaluator");
     expect(paths).not.toContain("/llms.txt");
     expect(paths).not.toContain("/llms-full.txt");
   });

@@ -977,11 +977,6 @@ export const generatorEntries: DiscoveryEntryInput[] = [
         reason:
           "Vampire clans are one supernatural group; this generator covers many faction types and does not assume vampires or horror.",
       },
-      {
-        with: "tools-vampire-clan-generator",
-        reason:
-          "The legacy tool is a vampire-only entry point; this page builds varied modern city institutions and supernatural factions rather than a vampire clan.",
-      },
     ],
     indexable: true,
     status: "live",
