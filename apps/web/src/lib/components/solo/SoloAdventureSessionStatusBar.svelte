@@ -19,6 +19,7 @@
     statusActions,
     getScrollTop,
     onCloseRestore,
+    characterTools,
     onNavigateToFullGm,
     collapsed,
     animating,
@@ -39,6 +40,7 @@
     statusActions?: Snippet;
     getScrollTop: () => number;
     onCloseRestore: (savedScrollTop: number) => void;
+    characterTools?: Snippet;
     onNavigateToFullGm?: (url: string) => void | Promise<void>;
     collapsed: boolean;
     animating: boolean;
@@ -151,6 +153,7 @@
           {overlayHost}
           {getScrollTop}
           {onCloseRestore}
+          {characterTools}
         />
       {/if}
       {#if journal || controller.switchingToFullGm}

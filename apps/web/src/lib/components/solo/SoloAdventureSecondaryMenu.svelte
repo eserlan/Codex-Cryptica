@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
+  import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
   import { basePath } from "#lib/utils/base-path.js";
   import type { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
   import {
@@ -30,8 +32,14 @@
   let errorMessage = $state<string | null>(null);
   let triggerButton = $state<HTMLButtonElement>();
   let firstMenuItem = $state<HTMLButtonElement>();
+  let illustrations = $state(artworkPreferences.enabled);
+  let illustrationsSaved = $state(true);
   let savedScrollTop = 0;
   let confirmToken = 0;
+
+  $effect(() =>
+    artworkPreferences.subscribe((enabled) => (illustrations = enabled)),
+  );
 
   function toggleMenu(): void {
     menuOpen = !menuOpen;
@@ -160,6 +168,34 @@
         ></span>
         <span>Open in full AI GM</span>
       </button>
+      {#if featureFlags.isEnabled("adventureArtwork")}
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={illustrations}
+          data-testid="solo-menu-illustrations"
+          class="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary"
+          onclick={() =>
+            (illustrationsSaved =
+              artworkPreferences.setEnabled(!illustrations))}
+        >
+          <span
+            aria-hidden="true"
+            class={[
+              "h-4 w-4 shrink-0",
+              illustrations
+                ? "icon-[lucide--square-check]"
+                : "icon-[lucide--square]",
+            ]}
+          ></span>
+          <span>Show illustrations</span>
+        </button>
+        {#if !illustrationsSaved}
+          <p role="status" class="px-3 pb-2 text-xs text-theme-text">
+            This may not be remembered after you close the app.
+          </p>
+        {/if}
+      {/if}
     </div>
   {/if}
 </div>

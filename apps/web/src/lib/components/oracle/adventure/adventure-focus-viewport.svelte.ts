@@ -19,12 +19,14 @@ export class AdventureFocusViewport {
       typeof notificationStore,
       "notify"
     > = notificationStore,
+    /** `overlay` covers the whole phone; `inline` stays inside its page. */
+    private readonly placement: "overlay" | "inline" = "overlay",
   ) {
     $effect(() => this.watchPhoneWidth());
     $effect(() => {
       if (this.phone) return this.keyboard.start();
     });
-    $effect(() => this.focusPhoneSurface());
+    if (placement === "overlay") $effect(() => this.focusPhoneSurface());
   }
 
   private get keyboardOverlays(): boolean {
@@ -36,6 +38,12 @@ export class AdventureFocusViewport {
   get keyboardStyle(): string | undefined {
     // Resizing browsers already place 100dvh above the keyboard. Pin only when
     // the visual viewport leaves an overlay gap, including small chrome gaps.
+    if (this.placement === "inline") {
+      const { offsetTop, visibleHeight } = this.keyboard;
+      return this.keyboardOverlays
+        ? `position: fixed; left: 0; right: 0; top: ${offsetTop}px; height: ${visibleHeight}px; max-height: ${visibleHeight}px; z-index: 20;`
+        : undefined;
+    }
     return this.keyboardOverlays
       ? `top: ${this.keyboard.offsetTop}px; height: ${this.keyboard.visibleHeight}px; bottom: auto;`
       : undefined;

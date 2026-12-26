@@ -30,7 +30,8 @@ import AdventureFocusFullscreenButton from "./AdventureFocusFullscreenButton.sve
 import AdventureFocusHeader from "./AdventureFocusHeader.svelte";
 import AdventureFocusTools from "./AdventureFocusTools.svelte";
 import AdventureFocusScene from "./AdventureFocusScene.svelte";
-import AdventureFocusStory from "./AdventureFocusStory.svelte";
+import PlayShellHarness from "./__fixtures__/PlayShellHarness.svelte";
+import type { AdventurePlayLayout } from "./adventure-play-layout.svelte.js";
 import AdventureJournal from "./AdventureJournal.svelte";
 import AdventurePlayMapPanel from "./AdventurePlayMapPanel.svelte";
 import { AdventureFocusCompletion } from "./adventure-focus-completion.svelte.js";
@@ -496,21 +497,19 @@ describe("AdventureJournal", () => {
   });
 });
 
-describe("AdventureFocusStory", () => {
+describe("AdventurePlayShell story", () => {
   function props(
     activeManager: AdventureManager,
-  ): ComponentProps<typeof AdventureFocusStory> {
+  ): ComponentProps<typeof PlayShellHarness> {
     return {
       manager: activeManager,
       completion: new AdventureFocusCompletion(() => activeManager, vi.fn()),
-      phone: false,
-      keyboardOpen: false,
     };
   }
 
   it("follows generation while keeping the composer mounted outside the transcript", async () => {
     const options = props(manager());
-    const { rerender } = render(AdventureFocusStory, options);
+    const { rerender } = render(PlayShellHarness, options);
     const viewport = screen.getByTestId("adventure-play-viewport");
     const composer = screen.getByLabelText("What do you do?");
     const scrollTo = vi.fn();
@@ -534,7 +533,7 @@ describe("AdventureFocusStory", () => {
 
   it("avoids smooth scrolling when reduced motion is requested", async () => {
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
-    render(AdventureFocusStory, props(manager()));
+    render(PlayShellHarness, props(manager()));
     const viewport = screen.getByTestId("adventure-play-viewport");
     const scrollTo = vi.fn();
     Object.defineProperty(viewport, "scrollTo", { value: scrollTo });
@@ -545,7 +544,7 @@ describe("AdventureFocusStory", () => {
 
   it("preserves scroll position when reading older turns and resumes follow at the bottom", async () => {
     const options = props(manager());
-    const { rerender } = render(AdventureFocusStory, options);
+    const { rerender } = render(PlayShellHarness, options);
     const viewport = screen.getByTestId("adventure-play-viewport");
     const scrollTo = vi.fn();
     let scrollTop = 100;
@@ -598,7 +597,7 @@ describe("AdventureFocusStory", () => {
 
   it("keeps following through intermediate smooth-scroll events", async () => {
     const options = props(manager());
-    const { rerender } = render(AdventureFocusStory, options);
+    const { rerender } = render(PlayShellHarness, options);
     const viewport = screen.getByTestId("adventure-play-viewport");
     let scrollTop = 700;
     const scrollTo = vi.fn(() => {
@@ -637,7 +636,7 @@ describe("AdventureFocusStory", () => {
 
   it("pauses follow when a scrollbar pointer drag moves away during smooth scrolling", async () => {
     const options = props(manager());
-    const { rerender } = render(AdventureFocusStory, options);
+    const { rerender } = render(PlayShellHarness, options);
     const viewport = screen.getByTestId("adventure-play-viewport");
     let scrollTop = 700;
     const scrollTo = vi.fn();
@@ -674,25 +673,18 @@ describe("AdventureFocusStory", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
-  it("reports viewport element lifecycle and programmatic scrolls", async () => {
-    const onViewportElement = vi.fn();
-    const onProgrammaticScroll = vi.fn();
-    const { unmount } = render(AdventureFocusStory, {
+  it("gives the collapsing header the story element, and releases it", async () => {
+    let layout!: AdventurePlayLayout;
+    const { unmount } = render(PlayShellHarness, {
       ...props(manager()),
-      onViewportElement,
-      onProgrammaticScroll,
+      onLayout: (value) => (layout = value),
     });
     const viewport = screen.getByTestId("adventure-play-viewport");
-    const scrollTo = vi.fn();
-    Object.defineProperty(viewport, "scrollTo", { value: scrollTo });
-    Object.defineProperty(viewport, "scrollHeight", { value: 640 });
     expect(viewport.getAttribute("tabindex")).toBe("-1");
-    expect(onViewportElement).toHaveBeenCalledWith(viewport);
-    await waitFor(() =>
-      expect(onProgrammaticScroll).toHaveBeenCalledWith(640, "smooth"),
-    );
+    await waitFor(() => expect(layout.header.viewportElement).toBe(viewport));
+    const { header } = layout;
     unmount();
-    expect(onViewportElement).toHaveBeenLastCalledWith(undefined);
+    expect(header.viewportElement).toBeUndefined();
   });
 });
 
