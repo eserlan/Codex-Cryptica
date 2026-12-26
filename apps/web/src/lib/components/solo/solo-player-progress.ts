@@ -101,6 +101,7 @@ export function projectLeads(
 export function projectCompletion(
   session: AdventureSession,
   guard: TextGuard,
+  sourcePackage?: AdventureJsonV1 | null,
 ): SoloPlayerCompletion | null {
   const hasOocFinishIntent = Boolean(
     session.oocExchanges?.some(
@@ -111,6 +112,7 @@ export function projectCompletion(
   );
   const pending = selectPendingAdventureCompletion(session, {
     includeUnacknowledged: hasOocFinishIntent,
+    sourcePackage: sourcePackage ?? undefined,
   });
   if (!pending) return null;
   const heading = guard.safeText(pending.heading);

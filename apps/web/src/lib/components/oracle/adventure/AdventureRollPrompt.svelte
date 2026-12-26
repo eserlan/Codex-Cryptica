@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatOutcomeBandRange } from "@codex/adventure-engine";
   import AdventureEsserCheck from "./AdventureEsserCheck.svelte";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   let {
@@ -22,6 +23,12 @@
   );
   let esserRequired = $derived(
     manager.esserActive && Boolean(manager.session?.pendingRoll?.esserCheck),
+  );
+  let esserBonusPreview = $derived(
+    esserRequired && manager.session?.pendingRoll?.esserCheck
+      ? (manager.previewEsserCheck?.(manager.session.pendingRoll.esserCheck) ??
+          null)
+      : null,
   );
   let esserRollBlocked = $derived(actionsDisabled || manager.readOnly);
   let resolveBlocked = $derived(
@@ -74,8 +81,17 @@
     void (onResolveRoll ? onResolveRoll() : manager.resolveRoll());
   }
   async function report() {
-    if (outcome.trim())
-      await manager.recordRollOutcome({ kind: "narrative", value: outcome });
+    const text = outcome.trim();
+    if (!text) return;
+    // A bare total from physical dice picks its outcome band just as an app roll does.
+    const isTotal =
+      Boolean(manager.session?.pendingRoll?.dice) &&
+      /^[+-]?\d{1,4}$/.test(text);
+    await manager.recordRollOutcome(
+      isTotal
+        ? { kind: "numeric", value: Number(text), label: `Rolled ${text}` }
+        : { kind: "narrative", value: outcome },
+    );
   }
 </script>
 
@@ -119,50 +135,36 @@
         class="rounded-md border border-theme-border/60 bg-theme-surface/50 px-3 py-2"
         data-testid="adventure-roll-mechanics"
       >
-        <div class="flex items-center gap-1.5 text-xs text-theme-text">
+        <div
+          class="flex items-center gap-1.5 text-xs font-semibold text-theme-text"
+        >
           <span aria-hidden="true" class="icon-[lucide--dices] h-3.5 w-3.5"
           ></span>
           <span>Roll {manager.session.pendingRoll.dice.expression}</span>
-          <span class="group relative inline-flex">
-            <button
-              type="button"
-              class="inline-flex h-6 w-6 items-center justify-center text-theme-secondary transition-colors hover:text-theme-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-              aria-describedby="adventure-roll-outcome-bands"
-              aria-label="Roll outcome bands"
-            >
-              <span aria-hidden="true" class="icon-[lucide--info] h-4 w-4"
-              ></span>
-            </button>
-            <span
-              id="adventure-roll-outcome-bands"
-              class="invisible pointer-events-none absolute left-0 top-full z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] translate-y-1 rounded-md border border-theme-primary/30 bg-theme-surface px-3 py-2.5 text-sm text-theme-secondary opacity-0 shadow-lg transition duration-150 group-hover:visible group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100"
-              role="tooltip"
-              data-testid="adventure-roll-outcome-bands"
-            >
-              <span
-                class="block text-xs font-semibold uppercase tracking-wide text-theme-primary"
-              >
-                Outcome bands
-              </span>
-              <ul
-                class="mt-1.5 list-disc space-y-1.5 pl-4 marker:text-theme-primary"
-              >
-                {#each outcomeBands as band (`${band.minimum ?? "?"}-${band.maximum ?? "?"}-${band.label}`)}
-                  <li class="pl-0.5 leading-relaxed">
-                    <span class="font-semibold text-theme-primary"
-                      >{band.minimum ?? "?"}–{band.maximum ?? "?"}</span
-                    >
-                    <span class="text-theme-secondary">{band.label}</span>
-                  </li>
-                {/each}
-              </ul>
-            </span>
-          </span>
         </div>
+        {#if outcomeBands.length > 0}
+          <ul
+            id="adventure-roll-outcome-bands"
+            data-testid="adventure-roll-outcome-bands"
+            class="mt-1.5 space-y-1 text-sm text-theme-text"
+          >
+            {#each outcomeBands as band, idx (`${band.id ?? idx}-${band.minimum ?? "?"}-${band.maximum ?? "?"}-${band.label}`)}
+              <li class="leading-relaxed">
+                <span class="font-semibold text-theme-text"
+                  >{formatOutcomeBandRange(band)}</span
+                >
+                <span class="text-theme-text">{band.label}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </div>
     {/if}
     {#if manager.esserActive}
-      <AdventureEsserCheck pendingRoll={manager.session.pendingRoll} />
+      <AdventureEsserCheck
+        pendingRoll={manager.session.pendingRoll}
+        bonusPreview={esserBonusPreview}
+      />
     {/if}
     <!-- Both branches below stay mounted and are hidden with a class rather
          than an {#if}/{:else} swap. The buttons here are the ones the user
@@ -186,41 +188,67 @@
       {/if}
     </div>
     <div class={recorded ? "hidden" : "space-y-2"}>
-      {#if !esserRequired}
-        <label class="block text-sm text-theme-text" for="roll-outcome"
-          >Your outcome</label
-        >
-        <input
-          id="roll-outcome"
-          class="w-full rounded-md border border-theme-text/70 bg-theme-surface px-3 py-2 text-theme-text"
-          bind:value={outcome}
-          disabled={actionsDisabled}
-        />
-      {/if}
       <div class="flex flex-wrap gap-2">
-        {#if !esserRequired}<button
-            class="min-h-12 rounded-md bg-theme-primary px-4 py-2 text-theme-on-primary"
-            type="button"
-            disabled={actionsDisabled}
-            onclick={() => void report()}>Report outcome</button
-          >{/if}{#if esserRequired}<button
-            class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
+        {#if esserRequired}<button
+            class="min-h-12 rounded-md bg-theme-primary px-4 py-2 font-medium text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
             type="button"
             disabled={esserRollBlocked}
             onclick={() => void manager.rollEsserCheck()}>Roll check</button
-          >{/if}{#if manager.session.pendingRoll.dice}<button
-            class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
+          >{:else if manager.session.pendingRoll.dice}<button
+            class="min-h-12 rounded-md bg-theme-primary px-4 py-2 font-medium text-theme-on-primary transition hover:ring-2 hover:ring-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
             type="button"
             disabled={actionsDisabled}
             onclick={() => void manager.rollCodexDice()}
             >Roll {manager.session.pendingRoll.dice.expression}</button
           >{/if}<button
-          class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text"
+          class="min-h-12 rounded-md border border-theme-text/70 px-4 py-2 text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
           type="button"
           disabled={actionsDisabled}
           onclick={() => void manager.dismissRoll()}>Change approach</button
         >
       </div>
+      {#if !esserRequired}
+        <details
+          class="rounded-md border border-theme-border/60 bg-theme-surface/30 px-3 py-1"
+          data-testid="adventure-physical-dice-disclosure"
+          open={!manager.session.pendingRoll.dice}
+        >
+          <summary
+            class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          >
+            <span>Use physical dice</span>
+            <span
+              aria-hidden="true"
+              class="icon-[lucide--chevron-down] h-4 w-4 text-theme-text"
+            ></span>
+          </summary>
+          <div class="space-y-2 pb-2 pt-1">
+            <label class="block text-sm text-theme-text" for="roll-outcome"
+              >Your outcome</label
+            >
+            <input
+              id="roll-outcome"
+              class="w-full rounded-md border border-theme-text/70 bg-theme-surface px-3 py-2 text-theme-text"
+              bind:value={outcome}
+              disabled={actionsDisabled}
+              aria-describedby={manager.session.pendingRoll.dice
+                ? "roll-outcome-hint"
+                : undefined}
+            />
+            {#if manager.session.pendingRoll.dice}
+              <p id="roll-outcome-hint" class="text-xs text-theme-text">
+                Enter your total with modifiers, or describe the result.
+              </p>
+            {/if}
+            <button
+              class="min-h-11 rounded-md border border-theme-text/70 px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
+              type="button"
+              disabled={actionsDisabled || outcome.trim().length === 0}
+              onclick={() => void report()}>Report outcome</button
+            >
+          </div>
+        </details>
+      {/if}
     </div>
   </section>
 {/if}

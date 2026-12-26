@@ -50,7 +50,7 @@ describe("deriveAdventureHeaderStatus", () => {
       }),
     ).toEqual({
       phoneLabel: "Roll needed",
-      desktopLabel: "generating",
+      desktopLabel: "Generating…",
       tone: "primary",
       icon: "icon-[lucide--dices]",
       urgent: true,
@@ -66,7 +66,7 @@ describe("deriveAdventureHeaderStatus", () => {
       }),
     ).toEqual({
       phoneLabel: "Generating…",
-      desktopLabel: "generating",
+      desktopLabel: "Generating…",
       tone: "primary",
       icon: "icon-[lucide--loader-2]",
       urgent: false,
@@ -82,7 +82,7 @@ describe("deriveAdventureHeaderStatus", () => {
       }),
     ).toEqual({
       phoneLabel: "Needs attention",
-      desktopLabel: "error",
+      desktopLabel: "Needs attention",
       tone: "danger",
       icon: "icon-[lucide--alert-circle]",
       urgent: true,
@@ -97,8 +97,8 @@ describe("deriveAdventureHeaderStatus", () => {
         elapsedLabel: "2h",
       }),
     ).toEqual({
-      phoneLabel: "ready · 2h",
-      desktopLabel: "ready",
+      phoneLabel: "Ready · 2h",
+      desktopLabel: "Ready",
       tone: "neutral",
       icon: null,
       urgent: false,
@@ -106,14 +106,33 @@ describe("deriveAdventureHeaderStatus", () => {
     });
   });
 
-  it("distinguishes pending roll states with and without a supplied outcome", () => {
+  it("humanizes every phase label on both desktop and phone fallbacks", () => {
+    expect(
+      deriveAdventureHeaderStatus({
+        readOnly: false,
+        phase: "idle",
+        pendingRoll: null,
+      }),
+    ).toMatchObject({ phoneLabel: "Idle", desktopLabel: "Idle" });
+
+    expect(
+      deriveAdventureHeaderStatus({
+        readOnly: false,
+        phase: "ready",
+        pendingRoll: null,
+      }),
+    ).toMatchObject({ phoneLabel: "Ready", desktopLabel: "Ready" });
+
     expect(
       deriveAdventureHeaderStatus({
         readOnly: false,
         phase: "awaiting-roll",
         pendingRoll: { id: "r1", prompt: "Jump" } as any,
-      }).phoneLabel,
-    ).toBe("Roll needed");
+      }),
+    ).toMatchObject({
+      phoneLabel: "Roll needed",
+      desktopLabel: "Awaiting roll",
+    });
 
     expect(
       deriveAdventureHeaderStatus({
@@ -124,8 +143,11 @@ describe("deriveAdventureHeaderStatus", () => {
           prompt: "Jump",
           suppliedOutcome: { kind: "narrative", value: "Success" },
         } as any,
-      }).phoneLabel,
-    ).toBe("Resolving roll");
+      }),
+    ).toMatchObject({
+      phoneLabel: "Resolving roll",
+      desktopLabel: "Ready to resolve",
+    });
   });
 
   it("uses safe, actionable copy when the pinned package is unavailable", () => {

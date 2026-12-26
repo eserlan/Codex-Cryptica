@@ -370,7 +370,8 @@
       {#if manager.session?.pendingRoll}
         <AdventureRollPrompt
           {manager}
-          manualResolve={true}
+          manualResolve={manager.phase === "ready-to-resolve" &&
+            !manager.rollMutationPending}
           resolveDisabled={busy}
           onResolveRoll={() => controller.resolvePendingRoll()}
         />

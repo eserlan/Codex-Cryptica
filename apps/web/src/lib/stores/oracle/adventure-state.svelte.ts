@@ -65,7 +65,7 @@ export class AdventureState {
   pinnedSourcePackage = $state.raw<AdventureJsonV1 | null>(null);
   pinnedSourcePackageHash = $state<string | null>(null);
 
-  private get effectivePinnedSourcePackage(): AdventureJsonV1 | null {
+  protected get effectivePinnedSourcePackage(): AdventureJsonV1 | null {
     const hash = this.session?.sourcePackage?.hash ?? null;
     if (!hash || !this.pinnedSourcePackage) return null;
     if (this.pinnedSourcePackageHash && this.pinnedSourcePackageHash !== hash) {

@@ -44,11 +44,25 @@ export type EsserStrikeReversalResult =
   | { ok: true; appliedDelta: number }
   | { ok: false; reason: string };
 
+export type EsserCheckBonusPreview =
+  | {
+      ok: true;
+      bonus: number;
+      attributeLabel: string;
+      skillLabel: string;
+    }
+  | { ok: false; reason: string };
+
 export interface AdventureEsserPort {
   /** True when the vault plays ESSER. Reactive in the app. */
   isActive(): boolean;
   /** Compact rules and sheet state for the GM prompt, or undefined. */
   promptContext(session: AdventureSession): string | undefined;
+  /** Read-only bonus preview for the pending ESSER check, or an error reason. */
+  previewCheck?(
+    session: AdventureSession,
+    check: EsserCheckRequest,
+  ): EsserCheckBonusPreview;
   runCheck(
     session: AdventureSession,
     check: EsserCheckRequest,
@@ -204,6 +218,22 @@ export function createAdventureEsserPort(
       });
     },
 
+    previewCheck(session, check) {
+      if (!deps.isActive()) {
+        return { ok: false, reason: "This vault does not use ESSER." };
+      }
+      const sheet = sheetOf(deps.getPlayerEntity(session));
+      if (!sheet) return { ok: false, reason: NO_SHEET };
+      const actor = resolveEsserAiActorBonus(sheet.fields, check);
+      if (!actor.ok) return actor;
+      return {
+        ok: true,
+        bonus: actor.bonus,
+        attributeLabel: actor.attributeLabel,
+        skillLabel: actor.skillLabel,
+      };
+    },
+
     async runCheck(session, check) {
       if (!deps.isActive()) {
         return { ok: false, reason: "This vault does not use ESSER." };
@@ -303,6 +333,10 @@ export function createAdventureEsserPort(
 export const inactiveAdventureEsserPort: AdventureEsserPort = {
   isActive: () => false,
   promptContext: () => undefined,
+  previewCheck: () => ({
+    ok: false,
+    reason: "This vault does not use ESSER.",
+  }),
   runCheck: async () => ({
     ok: false,
     reason: "This vault does not use ESSER.",
