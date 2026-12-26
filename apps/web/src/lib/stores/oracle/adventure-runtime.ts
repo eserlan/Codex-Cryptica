@@ -202,24 +202,32 @@ export class AdventureRuntime {
     const groundedGeneration = grounding.wrap(deps.generation);
     deps.generation = {
       generate: (request, options) => {
+        const {
+          executeVaultTool: requestedVaultTool,
+          onToolStatus: requestedToolStatus,
+          ...baseRequest
+        } = request;
         const executeVaultTool =
-          request.executeVaultTool ??
+          requestedVaultTool ??
           deps.createVaultToolExecutor(
             request.session.vaultId,
             request.session,
           );
         const esserContext =
           request.esserContext ?? deps.esser.promptContext(request.session);
+        const onToolStatus =
+          requestedToolStatus ??
+          (executeVaultTool
+            ? (searching: boolean) => {
+                this.state.consultingVault = searching;
+              }
+            : undefined);
         return groundedGeneration.generate(
           {
-            ...request,
+            ...baseRequest,
             ...(esserContext ? { esserContext } : {}),
-            executeVaultTool,
-            onToolStatus:
-              request.onToolStatus ??
-              ((searching) => {
-                this.state.consultingVault = searching;
-              }),
+            ...(executeVaultTool ? { executeVaultTool } : {}),
+            ...(onToolStatus ? { onToolStatus } : {}),
           },
           options,
         );

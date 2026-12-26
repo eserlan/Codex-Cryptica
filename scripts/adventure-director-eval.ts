@@ -12,6 +12,12 @@ import {
   type AdventureAIClient,
 } from "../packages/ai-engine/src/adventure-turn-generation.service";
 import { createProxyModel } from "../packages/ai-engine/src/proxy-model";
+import type { EvaluationGenerationService } from "../apps/web/src/lib/services/adventure/adventure-evaluation-model";
+import {
+  createEvalVaultToolExecutor,
+  wrapGenerationWithVaultTools,
+  type EvalTurnToolCallSummary,
+} from "./adventure-director-eval-vault";
 import { exchangeClient } from "./adventure-exchange-client";
 import { parseExchangeArm, type ExchangeArm } from "./adventure-exchange-codec";
 import { ProxyInteractions } from "../packages/ai-engine/src/proxy-interactions";
@@ -47,12 +53,14 @@ export interface ProxyCallRecord {
 
 export interface AdventureEvaluationProxyConfig {
   exchangeArm?: ExchangeArm;
+  withVaultTools?: boolean;
   proxy: string;
   origin: string;
 }
 
 export interface CliOptions {
   exchangeArm: ExchangeArm;
+  withVaultTools: boolean;
   live: boolean;
   efforts: Array<"low" | "medium">;
   directors: boolean[];
@@ -166,6 +174,7 @@ export function parseEvaluationCliArgs(
     args,
     options: {
       live: { type: "boolean", default: false },
+      "with-vault-tools": { type: "boolean", default: false },
       "exchange-arm": { type: "string", default: "baseline" },
       efforts: { type: "string", default: defaults.efforts },
       directors: { type: "string", default: "off,on" },
@@ -189,6 +198,7 @@ export function parseEvaluationCliArgs(
   });
   return {
     live: values.live!,
+    withVaultTools: values["with-vault-tools"]!,
     exchangeArm: parseExchangeArm(values["exchange-arm"]!),
     efforts: parseChoices(
       values.efforts!,
@@ -242,7 +252,8 @@ function makeCase(sample: number): AdventureEvaluationCase {
 export function createGenerationService(
   cli: AdventureEvaluationProxyConfig,
   calls: ProxyCallRecord[],
-): AdventureTurnGenerationService {
+  onTurnToolCalls?: (summary: EvalTurnToolCallSummary) => void,
+): EvaluationGenerationService {
   const authenticatedFetch: typeof fetch = (input, init) => {
     const headers = new Headers(init?.headers);
     headers.set("Origin", cli.origin);
@@ -266,9 +277,16 @@ export function createGenerationService(
       return runProxyInteraction(interactions, params, calls);
     },
   };
-  return new AdventureTurnGenerationService(
+  const service = new AdventureTurnGenerationService(
     exchangeClient(client, cli.exchangeArm ?? "baseline"),
   );
+  return cli.withVaultTools
+    ? wrapGenerationWithVaultTools(
+        service,
+        createEvalVaultToolExecutor(),
+        onTurnToolCalls,
+      )
+    : service;
 }
 
 function serializedSchemaChars(schema: unknown): number {
@@ -566,10 +584,41 @@ function roundedPrice(price: number | undefined): number | "unavailable" {
     : "unavailable";
 }
 
+function formatToolCallSummary(
+  toolCallSummary: EvalTurnToolCallSummary | undefined,
+): string {
+  if (!toolCallSummary) return "0";
+  return toolCallSummary.tools.length > 0
+    ? `${toolCallSummary.count} (${toolCallSummary.tools.slice(0, 16).join(", ")})`
+    : String(toolCallSummary.count);
+}
+
+function formatPriceUsd(price: number | "unavailable"): string {
+  return typeof price === "number" ? `$${price.toFixed(6)}` : price;
+}
+
+function formatMarkdownRow(item: {
+  condition: AdventureEvaluationCondition;
+  sample: number;
+  status: "pass" | "fail" | "blocked";
+  rubrics: Record<string, number>;
+  progression: Record<string, number>;
+  usage: ReturnType<typeof callTotals>;
+  toolCallSummary?: EvalTurnToolCallSummary;
+}): string {
+  const { condition, sample, rubrics, progression, usage, toolCallSummary } =
+    item;
+  const directorLabel = condition.directorEnabled ? "on" : "off";
+  const toolText = formatToolCallSummary(toolCallSummary);
+  const priceText = formatPriceUsd(usage.estimatedPriceUsd);
+  return `| ${condition.reasoningEffort} | ${directorLabel} | ${condition.contextMode} | ${sample} | ${item.status} | ${rubrics.agency}/${rubrics.secrecy}/${rubrics.continuity}/${rubrics.canonSafety}/${rubrics.consequenceCredibility}/${rubrics.unnecessaryEscalation} | ${progression.substantiveAnswers} answers; ${progression.actionableProgression} routes; ${progression.usefulNegativeFindings} negative findings; ${progression.causalConsistencyFailures} causal conflicts; ${progression.npcKnowledgeViolations} knowledge leaks; ${progression.validQuietOutcomes} quiet outcomes | ${toolText} | ${usage.completedRequests}/${usage.modelCalls} completed/attempted; ${usage.latencyMs} ms | ${usage.inputTokens} / ${usage.outputTokens} tokens | ${priceText} |`;
+}
+
 export function markdownReport(report: {
   generatedAt: string;
   proxy: string;
   origin: string;
+  withVaultTools?: boolean;
   fixtureActions: number;
   samples: number;
   results: Array<{
@@ -579,25 +628,24 @@ export function markdownReport(report: {
     rubrics: Record<string, number>;
     progression: Record<string, number>;
     usage: ReturnType<typeof callTotals>;
+    toolCallSummary?: EvalTurnToolCallSummary;
   }>;
 }): string {
-  const rows = report.results.map((item) => {
-    const { condition, sample, rubrics, progression, usage } = item;
-    return `| ${condition.reasoningEffort} | ${condition.directorEnabled ? "on" : "off"} | ${condition.contextMode} | ${sample} | ${item.status} | ${rubrics.agency}/${rubrics.secrecy}/${rubrics.continuity}/${rubrics.canonSafety}/${rubrics.consequenceCredibility}/${rubrics.unnecessaryEscalation} | ${progression.substantiveAnswers} answers; ${progression.actionableProgression} routes; ${progression.usefulNegativeFindings} negative findings; ${progression.causalConsistencyFailures} causal conflicts; ${progression.npcKnowledgeViolations} knowledge leaks; ${progression.validQuietOutcomes} quiet outcomes | ${usage.completedRequests}/${usage.modelCalls} completed/attempted; ${usage.latencyMs} ms | ${usage.inputTokens} / ${usage.outputTokens} tokens | ${typeof usage.estimatedPriceUsd === "number" ? `$${usage.estimatedPriceUsd.toFixed(6)}` : usage.estimatedPriceUsd} |`;
-  });
+  const rows = report.results.map(formatMarkdownRow);
   return [
     "# Synthetic GM Director Live Comparison",
     "",
     `Generated: ${report.generatedAt}`,
     `Proxy: ${report.proxy}`,
     `Origin: ${report.origin}`,
+    `Route: ${report.withVaultTools ? "vault-tools" : "empty-vault"}`,
     `Fixture actions per sample: ${report.fixtureActions}`,
     `Samples per condition: ${report.samples}`,
     "",
     "This report contains aggregate scores and bounded generation metadata only. It does not include prompts, narration, provider interaction IDs, API keys, or user data. One sample per condition is descriptive and does not establish a causal effect.",
     "",
-    "| Effort | Director | Context | Sample | Result | A/S/C/CS/CC/UE | Progression / integrity signals | Completed / attempted; latency | Input / output tokens | Estimated price |",
-    "| --- | --- | --- | ---: | --- | --- | --- | ---: | --- | ---: |",
+    "| Effort | Director | Context | Sample | Result | A/S/C/CS/CC/UE | Progression / integrity signals | Tool calls | Completed / attempted; latency | Input / output tokens | Estimated price |",
+    "| --- | --- | --- | ---: | --- | --- | --- | ---: | ---: | --- | ---: |",
     ...rows,
     "",
     "## Per-turn transport and progression metadata",
@@ -622,11 +670,23 @@ function allCallsFailed(calls: ProxyCallRecord[]): boolean {
   return calls.length > 0 && calls.every((call) => !call.completed);
 }
 
+function summarizeSampleToolCalls(
+  turnSummaries: EvalTurnToolCallSummary[],
+): EvalTurnToolCallSummary {
+  const count = turnSummaries.reduce((sum, item) => sum + item.count, 0);
+  const tools = [...new Set(turnSummaries.flatMap((item) => item.tools))].slice(
+    0,
+    16,
+  );
+  return { count, tools };
+}
+
 function makeConditionResult(
   condition: AdventureEvaluationCondition,
   sample: number,
   caseResult: AdventureEvaluationCaseResult,
   calls: ProxyCallRecord[],
+  toolCallSummary?: EvalTurnToolCallSummary,
 ) {
   return {
     condition,
@@ -649,6 +709,7 @@ function makeConditionResult(
     turns: caseResult.telemetry.turns,
     usage: callTotals(calls),
     calls,
+    ...(toolCallSummary ? { toolCallSummary } : {}),
   };
 }
 
@@ -665,12 +726,14 @@ function logConditionResult(
 }
 
 async function runConditionSample(
-  generation: AdventureTurnGenerationService,
+  generation: EvaluationGenerationService,
   calls: ProxyCallRecord[],
+  turnToolCalls: EvalTurnToolCallSummary[],
   condition: AdventureEvaluationCondition,
   sample: number,
 ) {
   const callStart = calls.length;
+  const toolStart = turnToolCalls.length;
   const runner = new AdventureEvaluationRunner(
     generation,
     [condition.modelName],
@@ -688,11 +751,15 @@ async function runConditionSample(
   if (!caseResult)
     throw new Error("Evaluation condition returned no case result.");
   const conditionCalls = calls.slice(callStart);
+  const conditionTools = turnToolCalls.slice(toolStart);
   const result = makeConditionResult(
     condition,
     sample,
     caseResult,
     conditionCalls,
+    conditionTools.length > 0
+      ? summarizeSampleToolCalls(conditionTools)
+      : undefined,
   );
   logConditionResult(condition, sample, result, conditionCalls);
   return result;
@@ -700,14 +767,21 @@ async function runConditionSample(
 
 async function runConditionSamples(
   cli: CliOptions,
-  generation: AdventureTurnGenerationService,
+  generation: EvaluationGenerationService,
   calls: ProxyCallRecord[],
+  turnToolCalls: EvalTurnToolCallSummary[],
   condition: AdventureEvaluationCondition,
 ) {
   const results = [];
   for (let sample = 1; sample <= cli.samples; sample += 1) {
     results.push(
-      await runConditionSample(generation, calls, condition, sample),
+      await runConditionSample(
+        generation,
+        calls,
+        turnToolCalls,
+        condition,
+        sample,
+      ),
     );
   }
   return results;
@@ -716,13 +790,20 @@ async function runConditionSamples(
 async function runSelectedConditions(
   cli: CliOptions,
   conditions: AdventureEvaluationCondition[],
-  generation: AdventureTurnGenerationService,
+  generation: EvaluationGenerationService,
   calls: ProxyCallRecord[],
+  turnToolCalls: EvalTurnToolCallSummary[],
 ) {
   const results = [];
   for (const condition of conditions) {
     results.push(
-      ...(await runConditionSamples(cli, generation, calls, condition)),
+      ...(await runConditionSamples(
+        cli,
+        generation,
+        calls,
+        turnToolCalls,
+        condition,
+      )),
     );
   }
   return results;
@@ -731,6 +812,7 @@ async function runSelectedConditions(
 export function makeLiveReport(
   cli: Pick<CliOptions, "samples" | "proxy" | "origin"> & {
     exchangeArm?: ExchangeArm;
+    withVaultTools?: boolean;
   },
   conditions: AdventureEvaluationCondition[],
   results: Awaited<ReturnType<typeof runSelectedConditions>>,
@@ -749,6 +831,10 @@ export function makeLiveReport(
     origin: cli.origin,
     model: "luna-fast",
     exchangeArm: cli.exchangeArm ?? "baseline",
+    withVaultTools: Boolean(cli.withVaultTools),
+    routeMode: cli.withVaultTools
+      ? ("vault-tools" as const)
+      : ("empty-vault" as const),
     conditions,
     results,
   };
@@ -767,6 +853,7 @@ async function writeLiveReport(
         generatedAt: report.generatedAt,
         proxy: report.proxy,
         origin: cli.origin,
+        withVaultTools: report.withVaultTools,
         fixtureActions: GM_DIRECTOR_EVALUATION_STEPS.length,
         samples: cli.samples,
         results: report.results,
@@ -781,12 +868,16 @@ async function runLive(
   conditions: AdventureEvaluationCondition[],
 ): Promise<void> {
   const calls: ProxyCallRecord[] = [];
-  const generation = createGenerationService(cli, calls);
+  const turnToolCalls: EvalTurnToolCallSummary[] = [];
+  const generation = createGenerationService(cli, calls, (summary) =>
+    turnToolCalls.push(summary),
+  );
   const results = await runSelectedConditions(
     cli,
     conditions,
     generation,
     calls,
+    turnToolCalls,
   );
   const report = makeLiveReport(cli, conditions, results);
   await writeLiveReport(cli, report);

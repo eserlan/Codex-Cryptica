@@ -36,6 +36,7 @@ import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import {
   defaultExecuteVaultTool,
+  defaultExecuteVaultToolIfEligible,
   defaultGenerationService,
   defaultOocService,
   defaultSummaryService,
@@ -75,7 +76,7 @@ export interface AdventureManagerDependencies {
   createVaultToolExecutor?: (
     vaultId: string,
     session?: AdventureSession,
-  ) => AdventureVaultToolExecutor;
+  ) => AdventureVaultToolExecutor | undefined;
   /** Subscribes to vault switch events so active generations abort synchronously. */
   subscribeVaultSwitch?: (listener: (vaultId: string) => void) => () => void;
   /** Checks that the live active vault still matches the turn session's vault. */
@@ -191,7 +192,7 @@ export function resolveAdventureDependencies(
     createVaultToolExecutor = dependencies.executeVaultTool
       ? () => dependencies.executeVaultTool!
       : (vaultId: string, session?: AdventureSession) =>
-          defaultExecuteVaultTool(vaultId, session),
+          defaultExecuteVaultToolIfEligible(vaultId, session),
     subscribeVaultSwitch = defaultSubscribeVaultSwitch,
     isVaultCurrent = isAdventureVaultCurrent,
     esser = defaultAdventureEsserPort,
