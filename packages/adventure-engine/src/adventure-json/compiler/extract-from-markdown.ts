@@ -10,6 +10,11 @@ import {
   parseSections,
   stripMarkdownTables,
 } from "./extract-markdown-sections";
+import {
+  mergeTopologyFallback,
+  parseClockTableFromSection,
+  parseRoutesTableFromSection,
+} from "./extract-markdown-tables";
 import type {
   CompilableAdventureScenarioDocument,
   CompilableLegacyMarkdownInput,
@@ -56,7 +61,10 @@ function splitGmBriefing(body: string): GmBriefingParsed {
 function cleanObjectiveProse(rawObjective: string): string {
   const stripped = stripMarkdownTables(rawObjective);
   return stripped
-    .replace(/\n+\*(?:Fastest route|Quickest way into)\b[^*\n]*\*\s*$/i, "")
+    .replace(
+      /(?:^|\n+)\*(?:Fastest route|Quickest way into)\b[^*\n]*\*\s*$/i,
+      "",
+    )
     .trim();
 }
 
@@ -159,6 +167,11 @@ export function extractScenarioFromMarkdown(
     "primary objective",
     "objective",
   ]);
+  const { clockSpec, routeSummary } = mergeTopologyFallback(
+    parseClockTableFromSection(rawObjective),
+    parseRoutesTableFromSection(rawObjective),
+    input.adventureTopology,
+  );
   const objective = cleanObjectiveProse(rawObjective);
   const locations = buildLocations(
     findSection(contentSections, ["key locations", "locations"]),
@@ -209,6 +222,8 @@ export function extractScenarioFromMarkdown(
       coldOpen,
       initialSituation,
       primaryObjective: objective || trimmedSummary || title,
+      ...(clockSpec ? { clockSpec } : {}),
+      ...(routeSummary ? { routeSummary } : {}),
       hiddenTruth,
       ...(villainMotive ? { villainMotive } : {}),
       midpointTurn,

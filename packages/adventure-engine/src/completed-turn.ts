@@ -13,6 +13,7 @@ import {
 } from "./hidden-state";
 import { withoutRepeatedPrivateNotes } from "./proposed-hidden-sources";
 import { applyScenarioTimePressures, applyTimeAdvance } from "./world-time";
+import { applyClockAdvance } from "./scenario-clock";
 import {
   MAX_DURABLE_STATE_CHARS,
   parseTurnProposal,
@@ -128,6 +129,24 @@ function resolveClock(
     timeAdvance: undefined,
     applied: false,
   };
+}
+
+function resolveEventClock(
+  candidate: AdventureSession,
+  session: AdventureSession,
+  proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
+  turnId: string,
+  dropped: string[],
+) {
+  const requested = applyClockAdvance(session, proposal.clockAdvance, turnId);
+  if (requested.ok) {
+    if (proposal.clockAdvance && requested.value) {
+      candidate.eventClock = requested.value;
+    }
+    return proposal.clockAdvance;
+  }
+  dropped.push(`clockAdvance: ${requested.reason}`);
+  return undefined;
 }
 
 function packageIndexFromMeta(
@@ -332,6 +351,13 @@ export function applyCompletedTurn(
   const dropped = [...repeatedNotes, ...materialized.dropped];
   const clock = resolveClock(session, proposal, meta.turnId, dropped);
   const { timeAdvance } = clock;
+  const clockAdvance = resolveEventClock(
+    candidate,
+    session,
+    proposal,
+    meta.turnId,
+    dropped,
+  );
   const packageSceneMoved = resolvePackageProgress(
     candidate,
     proposal,
@@ -370,6 +396,7 @@ export function applyCompletedTurn(
     meta,
     now,
     timeAdvance,
+    clockAdvance,
   );
   const sameTurnResolvedScenarioIds = validResolvedScenarioIdsForTurn(
     candidate,
@@ -696,6 +723,10 @@ function createCommittedTurn(
     AdventureTurnProposal,
     { kind: "complete" }
   >["timeAdvance"],
+  clockAdvance: Extract<
+    AdventureTurnProposal,
+    { kind: "complete" }
+  >["clockAdvance"],
 ): CommittedAdventureTurn {
   const turn: CommittedAdventureTurn = {
     id: meta.turnId,
@@ -725,6 +756,7 @@ function createCommittedTurn(
           },
         }
       : {}),
+    ...(clockAdvance ? { clockAdvance: { steps: clockAdvance.steps } } : {}),
     suggestedActions: proposal.suggestedActions,
   };
   if (meta.generation) {

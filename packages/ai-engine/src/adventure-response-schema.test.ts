@@ -733,4 +733,66 @@ describe("response patch normalization edge cases", () => {
       ).toThrow("invalid-adventure-response");
     }
   });
+
+  it("keeps clockAdvance in 3-way lockstep and gates its contract line behind hasEventClock", () => {
+    const completeJsonSchema = adventureTurnResponseSchema.oneOf[0];
+    expect(completeJsonSchema.required).not.toContain("clockAdvance");
+    expect(completeJsonSchema.properties.clockAdvance).toEqual({
+      type: "object",
+      additionalProperties: false,
+      required: ["steps", "cause"],
+      properties: {
+        steps: { type: "integer", minimum: 1, maximum: 4 },
+        cause: { type: "string", minLength: 1, maxLength: 240 },
+      },
+    });
+    const order = completeJsonSchema.propertyOrdering;
+    expect(order.indexOf("clockAdvance")).toBeLessThan(
+      order.indexOf("narration"),
+    );
+
+    const withoutClock = formatAdventureTurnResponseSchemaContract();
+    const withClock = formatAdventureTurnResponseSchemaContract({
+      hasEventClock: true,
+    });
+    const minimal = formatAdventureTurnResponseSchemaContract({
+      phase: "roll-resolution",
+      hasPackage: false,
+      directorEnabled: false,
+      hasScenariosOrThreads: false,
+      hasEventClock: false,
+    });
+    const expectedLine =
+      "  clockAdvance?: { steps: number /* int 1..4 */; cause: string /* <=240 */ };";
+    expect(withoutClock).not.toContain("clockAdvance?:");
+    expect(withClock).toContain(expectedLine);
+    expect(withClock.length).toBeLessThan(4_500);
+    expect(minimal.length).toBeLessThan(3_000);
+
+    const base = JSON.parse(completeResponse) as Record<string, unknown>;
+    const validAdvance = { steps: 2, cause: "A floodgate ruptures." };
+    expect(
+      turnProposalSchema.parse({ ...base, clockAdvance: validAdvance }),
+    ).toMatchObject({ clockAdvance: validAdvance });
+    expect(
+      parseAdventureResponse(
+        JSON.stringify({ ...base, clockAdvance: validAdvance }),
+      ),
+    ).toMatchObject({ clockAdvance: validAdvance });
+
+    for (const invalid of [
+      { steps: 0, cause: "Too small" },
+      { steps: 5, cause: "Too big" },
+      { steps: 1.5, cause: "Not integer" },
+      { steps: 1, cause: "" },
+      { steps: 1, cause: "x".repeat(241) },
+      { steps: 1, cause: "Valid", extra: true },
+    ]) {
+      expect(() =>
+        parseAdventureResponse(
+          JSON.stringify({ ...base, clockAdvance: invalid }),
+        ),
+      ).toThrow("invalid-adventure-response");
+    }
+  });
 });

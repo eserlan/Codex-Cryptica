@@ -23,7 +23,7 @@ import {
   esserCheckRequestSchema,
   esserStrikeDeclarationSchema,
 } from "./esser-adjudication";
-import { timeAdvanceSchema } from "./world-time-schemas";
+import { clockAdvanceSchema, timeAdvanceSchema } from "./world-time-schemas";
 import { placeMoveSchema, placeCuesSchema } from "./place-schemas";
 import {
   packageEventProposalSchema,
@@ -66,6 +66,7 @@ const completeProposalSchema = z.object({
   kind: z.literal("complete"),
   narration,
   timeAdvance: timeAdvanceSchema.optional(),
+  clockAdvance: clockAdvanceSchema.optional(),
   moveTo: placeMoveSchema.optional(),
   placeCues: placeCuesSchema,
   personRefs: z.array(id).max(8).optional(),
@@ -276,6 +277,10 @@ export const persistedTurnSchema = z.object({
   committedAt: timestamp,
   timeAdvance: timeAdvanceSchema
     .pick({ minutes: true, cause: true })
+    .optional(),
+  clockAdvance: z
+    .object({ steps: z.number().int().min(1).max(4) })
+    .strict()
     .optional(),
   suggestedActions: z.array(text).length(3).optional(),
   dropped: z.array(z.string().max(240)).max(24).optional(),

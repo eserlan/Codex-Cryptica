@@ -1,14 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  applyCompletedTurn,
   compileAdventureToJsonV1,
+  createEventClockFromSpec,
   preflightAdventureJson,
+  projectPlayerClock,
   retrieveAdventureJsonContext,
   saveApprovedAdventureJson,
   loadStoredAdventurePackage,
   validateAdventureJson,
   type AdventurePackageFileIO,
+  type AdventureSession,
 } from "@codex/adventure-engine";
 import { generateAdventureLocal } from "generator-engine";
+import { toShareAdventureTopology } from "generator-engine/adventure-share-topology";
 import { rollProposal } from "./adventure-fixtures";
 import { assertNoGmLeak, collectGmOnlyStrings } from "./gm-leak-harness";
 import { createPlay, turn } from "./gm-play-support";
@@ -279,5 +284,161 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
     play.queue.push(turn("Waves lap against the pilings as the fog lifts."));
     await play.start();
     await play.checkPlayerOutputs("short secret opening");
+  });
+
+  it("preserves #6420 clocks, routes, and GM-only villainMotive across JSON, Markdown, and Markdown + adventureTopology without leaking", async () => {
+    const generated = generateAdventureLocal({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+      tone: "Tense & Atmospheric",
+      seed: "Clocked Harbour",
+    });
+    const baseScenario = structuredClone(generated.adventureScenario!);
+    const entryLoc = baseScenario.locations[0]!;
+    const climaxLoc =
+      baseScenario.locations[baseScenario.locations.length - 1]!;
+    baseScenario.lockedTruth.villainMotive =
+      "CANARY_MOTIVE_CONTRACT: The factor needs the insurance payout.";
+    baseScenario.lockedTruth.clockSpec = {
+      mode: "events",
+      hasTravelTimes: false,
+      steps: 3,
+      movedBy: "a harbour chain snaps",
+    };
+    baseScenario.lockedTruth.routeSummary = {
+      hasTravelTimes: false,
+      entryPlace: entryLoc.name,
+      climaxPlace: climaxLoc.name,
+      entries: [
+        {
+          from: entryLoc.name,
+          to: climaxLoc.name,
+          twoWay: false,
+          status: "locked",
+          gatedBy: "Harbour Key",
+        },
+      ],
+    };
+
+    const jsonCompiled = await compileAdventureToJsonV1(baseScenario);
+    expect(jsonCompiled.ok).toBe(true);
+    if (!jsonCompiled.ok) return;
+
+    const topology = toShareAdventureTopology({
+      adventureScenario: baseScenario,
+    });
+    expect(topology).not.toBeNull();
+
+    const mdContent = [
+      String(generated.content),
+      "",
+      "## GM Briefing",
+      `**Hidden Truth:** ${baseScenario.lockedTruth.hiddenTruth}`,
+      "",
+      `**Villain Motive:** ${baseScenario.lockedTruth.villainMotive}`,
+      "",
+      `**Midpoint Turn:** ${baseScenario.lockedTruth.midpointTurn}`,
+    ].join("\n");
+
+    const mdPlusTopoCompiled = await compileAdventureToJsonV1({
+      output: {
+        title: generated.title,
+        summary: generated.summary,
+        content: mdContent,
+        lore: generated.lore,
+      },
+      adventureTopology: topology!,
+    });
+    expect(mdPlusTopoCompiled.ok).toBe(true);
+    if (!mdPlusTopoCompiled.ok) return;
+
+    for (const pkg of [jsonCompiled.package, mdPlusTopoCompiled.package]) {
+      expect(validateAdventureJson(pkg).ok).toBe(true);
+      const ext = pkg.extensions?.["com.codexcryptica.scenario"] as Record<
+        string,
+        unknown
+      >;
+      expect(ext.clockSpec).toMatchObject({ mode: "events", steps: 3 });
+      expect(ext.routeSummary).toMatchObject({
+        hasTravelTimes: false,
+        entries: expect.arrayContaining([
+          expect.objectContaining({
+            from: entryLoc.name,
+            to: climaxLoc.name,
+            fromLocationId: expect.any(String),
+            toLocationId: expect.any(String),
+            status: "locked",
+          }),
+        ]),
+      });
+      expect(JSON.stringify(ext)).not.toContain("CANARY_MOTIVE_CONTRACT");
+      expect(JSON.stringify(ext)).not.toContain(
+        baseScenario.lockedTruth.hiddenTruth,
+      );
+      expect(JSON.stringify(ext)).not.toContain(
+        baseScenario.lockedTruth.midpointTurn,
+      );
+
+      const io = createMemoryIo();
+      const saved = await saveApprovedAdventureJson(io, pkg);
+      const reloaded = await loadStoredAdventurePackage(io, saved.hash);
+      expect(reloaded?.package).toEqual(pkg);
+
+      const guarded = collectGmOnlyStrings(pkg);
+      expect(
+        guarded.some((g) => g.text.includes("CANARY_MOTIVE_CONTRACT")),
+      ).toBe(true);
+      for (const scene of pkg.scenes) {
+        const ctx = retrieveAdventureJsonContext(pkg, { sceneId: scene.id });
+        assertNoGmLeak(guarded, ctx.playerSafe, `clock contract ${scene.id}`);
+      }
+    }
+
+    const play = createPlay(mdPlusTopoCompiled.package);
+    cleanups.push(() => play.stop());
+    play.queue.push(turn("Salt mist curls across the harbour chains."));
+    await play.start();
+    const activeSession: AdventureSession = {
+      ...play.session!,
+      eventClock: createEventClockFromSpec({
+        mode: "events",
+        hasTravelTimes: false,
+        steps: 3,
+        movedBy: "a harbour chain snaps",
+      }),
+    };
+    const next = applyCompletedTurn(
+      activeSession,
+      {
+        ...turn("A heavy link parts beneath the pier."),
+        clockAdvance: {
+          steps: 1,
+          cause: "GM_SECRET_CLOCK_CAUSE: Divers cut the main shackle.",
+        },
+      },
+      {
+        turnId: "turn-clock-1",
+        inputId: "input-clock-1",
+        now: "2026-12-26T12:00:00.000Z",
+      },
+    );
+    expect(next.ok).toBe(true);
+    if (next.ok) {
+      const projection = projectPlayerClock(
+        next.value,
+        mdPlusTopoCompiled.package,
+      );
+      expect(projection).toEqual({
+        mode: "events",
+        steps: 3,
+        currentStep: 1,
+        movedBy: "a harbour chain snaps",
+      });
+      expect(JSON.stringify(projection)).not.toContain("GM_SECRET_CLOCK_CAUSE");
+      expect(next.value.turns.at(-1)?.clockAdvance).toEqual({ steps: 1 });
+    }
   });
 });

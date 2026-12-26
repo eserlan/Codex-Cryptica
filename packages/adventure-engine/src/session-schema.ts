@@ -18,7 +18,7 @@ import {
   causalCommitmentSchema,
 } from "./state-schemas";
 import { dicePresetSchema, pendingRollSchema } from "./roll-schemas";
-import { worldTimeSchema } from "./world-time-schemas";
+import { eventClockSchema, worldTimeSchema } from "./world-time-schemas";
 import { placeSchema, MAX_PLACES } from "./place-schemas";
 import { worldEntrySchema } from "./world-entry-schema";
 import {
@@ -124,6 +124,7 @@ export const adventureSessionSchema = z
     worldEntry: worldEntrySchema.optional(),
     historicalAnchor: historicalAnchorSchema.optional(),
     worldTime: worldTimeSchema.optional(),
+    eventClock: eventClockSchema.optional(),
     places: z.array(placeSchema).max(MAX_PLACES).optional(),
     currentPlaceId: id.optional(),
     storySoFar: storySoFarSchema.optional(),

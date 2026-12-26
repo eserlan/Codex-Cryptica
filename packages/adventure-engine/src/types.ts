@@ -451,6 +451,58 @@ export interface WorldTimeState {
   }>;
 }
 
+export interface EventClockEvent {
+  id: string;
+  turnId: string;
+  fromStep: number;
+  toStep: number;
+  cause: string;
+}
+
+export interface EventClockState {
+  version: 1;
+  steps: number;
+  currentStep: number;
+  movedBy?: string;
+  /** Private event ledger. Never expose `cause` to players. */
+  events: EventClockEvent[];
+}
+
+export interface ClockAdvanceProposal {
+  steps: number;
+  cause: string;
+}
+
+export interface ScenarioExtensionData {
+  prepMode?: "full" | "horizon";
+  horizonRecordIds?: string[];
+  clockSpec?: import("./adventure-json/compiler/types").CompilableClockSpec;
+  routeSummary?: import("./adventure-json/compiler/types").CompilableCompiledRouteSummary;
+}
+
+export type PlayerClockProjection =
+  | {
+      mode: "time";
+      elapsedMinutes: number;
+      elapsedLabel: string;
+      unit?: string;
+      length?: number;
+      unitLasts?: string;
+      local?: boolean;
+      delayCost?: number;
+      hasTravelTimes: boolean;
+      elapsedUnits?: number;
+      remainingUnits?: number;
+      steps?: number;
+      reachedStepMarks?: Array<{ step: number; at: number }>;
+    }
+  | {
+      mode: "events";
+      steps: number;
+      currentStep: number;
+      movedBy?: string;
+    };
+
 /**
  * Privacy-conscious generation diagnostics stamped on a committed turn.
  * Registry keys, bounded enums and counts only — never prompt bodies,
@@ -611,6 +663,8 @@ export interface CommittedAdventureTurn {
   committedAt: string;
   /** Player-safe time interval; private developments live in worldTime. */
   timeAdvance?: { minutes: number; cause: string };
+  /** Player-safe event-clock step delta; GM-only cause stays in `eventClock.events`. */
+  clockAdvance?: { steps: number };
   suggestedActions?: string[];
   /**
    * What the engine left out of this turn because the model got it wrong in a way
@@ -827,6 +881,8 @@ export interface AdventureSession {
   historicalAnchor?: HistoricalAnchor;
   /** Optional for backwards-compatible local-first sessions. */
   worldTime?: WorldTimeState;
+  /** Optional scenario event-stepped clock; absent when unclocked or time-based. */
+  eventClock?: EventClockState;
   /** Places visited so far. Absent on sessions from before places existed. */
   places?: Place[];
   /** Where the player is now. Absent when unknown; unplaced facts then apply everywhere. */
@@ -897,6 +953,7 @@ export interface CompletedTurnProposal {
   kind: "complete";
   narration: string;
   timeAdvance?: TimeAdvanceProposal;
+  clockAdvance?: ClockAdvanceProposal;
   /** Set only when the player changes place in this turn. */
   moveTo?: PlaceMoveProposal;
   /** Optional artwork cues to attach to the current place if untagged. */

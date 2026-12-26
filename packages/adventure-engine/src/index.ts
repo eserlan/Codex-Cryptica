@@ -14,6 +14,7 @@ export * from "./scenario-migration";
 export * from "./scenario-collection";
 export * from "./cross-scenario-causality";
 export * from "./world-time";
+export * from "./scenario-clock";
 export * from "./manual-world-time";
 export * from "./world-entry-pacing";
 export * from "./scene-pacing";
