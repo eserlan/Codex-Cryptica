@@ -1,0 +1,127 @@
+// Run only against the isolated local Worker. Never send test credentials to staging.
+import assert from "node:assert/strict";
+import { randomBytes, createHash } from "node:crypto";
+import { chromium } from "@playwright/test";
+const base = "http://127.0.0.1:8791";
+const password = process.env.PILOT_SECRET;
+assert(password?.length >= 32);
+const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+const post = (path, body, headers = {}) =>
+  fetch(base + path, { method: "POST", body, headers, redirect: "manual" });
+const register = (url) =>
+  post(
+    "/register",
+    JSON.stringify({
+      client_name: "Pilot",
+      redirect_uris: [url],
+      token_endpoint_auth_method: "none",
+    }),
+    { "content-type": "application/json" },
+  );
+const challenge = await post("/mcp", "{}");
+assert.equal(challenge.status, 401);
+assert.match(challenge.headers.get("www-authenticate"), /resource_metadata/);
+const discovery = await (
+  await fetch(base + "/.well-known/oauth-authorization-server")
+).json();
+assert.equal(discovery.registration_endpoint, base + "/register");
+assert(discovery.code_challenge_methods_supported.includes("S256"));
+assert.equal((await fetch(base + "/connect")).status, 403);
+assert.equal((await register("https://example.org/callback")).status, 400);
+const registration = await register(redirect);
+assert.equal(registration.status, 201);
+const { client_id } = await registration.json();
+const verifier = randomBytes(32).toString("base64url");
+const params = new URLSearchParams({
+  client_id,
+  redirect_uri: redirect,
+  response_type: "code",
+  scope: "vault:read",
+  state: "test-state",
+  resource: base + "/mcp",
+  code_challenge_method: "S256",
+  code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+});
+const consent = (secret) =>
+  post("/authorize?" + params, new URLSearchParams({ secret }), {
+    origin: base,
+  });
+assert.equal((await consent("incorrect")).status, 403);
+assert.equal(
+  (
+    await post(
+      "/authorize?" + params,
+      new URLSearchParams({ secret: password }),
+      { origin: "https://example.org" },
+    )
+  ).status,
+  403,
+);
+const res = await consent(password);
+assert.equal(res.status, 303);
+const location = new URL(res.headers.get("location"));
+assert.equal(location.searchParams.get("state"), "test-state");
+const exchange = (code_verifier) =>
+  post(
+    "/token",
+    new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id,
+      redirect_uri: redirect,
+      code: location.searchParams.get("code"),
+      code_verifier,
+      resource: base + "/mcp",
+    }),
+  );
+const token = await exchange(verifier);
+assert.equal(token.status, 200);
+const { access_token } = await token.json();
+let seq = 0;
+async function rpc(method, params = {}) {
+  const response = await post(
+    "/mcp",
+    JSON.stringify({ id: ++seq, jsonrpc: "2.0", method, params }),
+    {
+      authorization: "Bearer " + access_token,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+  );
+  assert.equal(response.status, 200);
+  return response.json();
+}
+assert.equal(
+  (await rpc("initialize", { protocolVersion: "2025-03-26" })).result
+    .protocolVersion,
+  "2025-03-26",
+);
+assert.deepEqual(
+  (await rpc("tools/list")).result.tools.map((t) => t.name),
+  ["search_entities", "get_entity"],
+);
+const call = async (name, args) =>
+  await rpc("tools/call", { name, arguments: args });
+const read = () => call("get_entity", { id: "voice" });
+assert((await read()).result.isError);
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+try {
+  const page = await browser.newPage();
+  await page.goto(base + "/fixture");
+  await page.locator("input").fill(password);
+  await page.locator("button").click();
+  await page.getByText("Connected", { exact: true }).waitFor({ timeout: 5000 });
+  const second = await browser.newPage();
+  await second.goto(base + "/fixture");
+  await second.locator("input").fill(password);
+  await second.locator("button").click();
+  await second.getByText(/^Disconnected/).waitFor({ timeout: 5000 });
+  const hit = await call("search_entities", { query: "Voice" });
+  assert.match(hit.result.content[0].text, /Writing Voice/);
+  assert.match((await read()).result.content[0].text, /Humour/);
+  assert((await call("get_entity", { id: "private" })).result.isError);
+  assert((await call("get_entity", { id: "voice", vault: "other" })).error);
+  assert((await call("update_entity", { id: "voice" })).error);
+} finally {
+  await browser.close();
+}
+console.log("OAuth, MCP, relay and browser fixture checks passed");
