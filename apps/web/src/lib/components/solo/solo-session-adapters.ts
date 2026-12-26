@@ -18,7 +18,6 @@ import { pendingAdventurePackageService } from "#lib/services/adventure/pending-
 import {
   clearDefaultGenerationInteraction,
   confirmDefaultGenerationInteraction,
-  createAdventureVaultToolExecutor,
   defaultGenerationService,
   defaultOocService,
   defaultSummaryService,
@@ -33,7 +32,6 @@ import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { basePath } from "#lib/utils/base-path.js";
 import { entityDb } from "#lib/utils/entity-db.js";
-import type { AdventureSession } from "@codex/adventure-engine";
 import { isAIEnabled } from "@codex/ai-engine";
 import { OracleSettingsService } from "@codex/oracle-engine";
 import { type SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
@@ -70,25 +68,8 @@ function createSoloContextService(): AdventureContextService {
   });
 }
 
-function createIsolatedVaultToolExecutor(
-  vaultId: string,
-  session?: AdventureSession,
-) {
-  return createAdventureVaultToolExecutor(
-    vaultId,
-    {
-      activeVaultId: vaultId,
-      isInitialized: true,
-      entities: {},
-      allEntities: [],
-      inboundConnections: {},
-      defaultVisibility: "visible",
-      isGuest: false,
-    },
-    null,
-    undefined,
-    session,
-  );
+function createIsolatedVaultToolExecutor(): undefined {
+  return undefined;
 }
 
 export function createSoloVaultHandleSource(

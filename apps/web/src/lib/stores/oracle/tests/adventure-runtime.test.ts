@@ -727,6 +727,47 @@ describe("AdventureRuntime", () => {
     );
   });
 
+  it("omits executeVaultTool and default onToolStatus when createVaultToolExecutor returns undefined, while preserving explicit request overrides", async () => {
+    const receivedRequests: Array<Record<string, unknown>> = [];
+    const { state, runtime } = createAdventureRuntime({
+      createVaultToolExecutor: () => undefined,
+      generation: {
+        async generate(request) {
+          receivedRequests.push(request as unknown as Record<string, unknown>);
+          return completeProposal;
+        },
+      },
+    });
+
+    await runtime.deps.generation.generate({
+      session: state.session!,
+      phase: "action",
+      playerAction: "Look around",
+      anchors: [],
+      relevant: [],
+    });
+
+    expect(receivedRequests).toHaveLength(1);
+    expect(receivedRequests[0]).not.toHaveProperty("executeVaultTool");
+    expect(receivedRequests[0]).not.toHaveProperty("onToolStatus");
+
+    const explicitExecutor = vi.fn();
+    const explicitToolStatus = vi.fn();
+    await runtime.deps.generation.generate({
+      session: state.session!,
+      phase: "action",
+      playerAction: "Search override",
+      anchors: [],
+      relevant: [],
+      executeVaultTool: explicitExecutor,
+      onToolStatus: explicitToolStatus,
+    });
+
+    expect(receivedRequests).toHaveLength(2);
+    expect(receivedRequests[1]?.executeVaultTool).toBe(explicitExecutor);
+    expect(receivedRequests[1]?.onToolStatus).toBe(explicitToolStatus);
+  });
+
   it("caches packageMetadata object and packageRecordIds array references for the same immutable package", async () => {
     const pkg = structuredClone(referencePackage);
     const cache = packageCacheFor(pkg);

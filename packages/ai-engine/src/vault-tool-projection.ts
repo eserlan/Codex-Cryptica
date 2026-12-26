@@ -9,6 +9,7 @@ import { isRetrievalEntityVisible } from "./context-retrieval-records";
 import type {
   VaultToolDependencies,
   VaultToolTemporalApplicability,
+  VaultToolTemporalPolicy,
 } from "./vault-tool-contract";
 import { findEntityById } from "./vault-tool-entities";
 import {
@@ -26,11 +27,42 @@ export function isPlayerVisibleMode(deps: VaultToolDependencies): boolean {
 
 function isTemporalAllowed(
   entity: Entity,
-  deps: VaultToolDependencies,
+  temporalPolicy?: VaultToolTemporalPolicy,
 ): boolean {
-  if (!deps.temporalPolicy) return true;
-  const applicability = deps.temporalPolicy.classifyEntity(entity);
+  if (!temporalPolicy) return true;
+  const applicability = temporalPolicy.classifyEntity(entity);
   return applicability === "established" || applicability === "historical";
+}
+
+export interface SearchablePlayerSafeEntitiesOptions {
+  defaultVisibility?: "visible" | "hidden";
+  authorizedEntityIds?: ReadonlySet<string>;
+  temporalPolicy?: VaultToolTemporalPolicy;
+  liveEntities?: Readonly<Record<string, Entity>>;
+}
+
+/**
+ * Returns `true` when at least one entity is player-safe and temporally
+ * eligible for read-only vault tool retrieval, short-circuiting on the first match.
+ */
+export function hasSearchablePlayerSafeEntities(
+  entities: readonly Entity[] | undefined,
+  options: SearchablePlayerSafeEntitiesOptions = {},
+): boolean {
+  if (!entities?.length) return false;
+  const defaultVisibility = options.defaultVisibility ?? "visible";
+  const { authorizedEntityIds, temporalPolicy, liveEntities } = options;
+  return entities.some((entity) => {
+    const resolved =
+      liveEntities &&
+      Object.prototype.hasOwnProperty.call(liveEntities, entity.id)
+        ? (liveEntities[entity.id] ?? entity)
+        : entity;
+    return (
+      isPlayerSafeEntity(resolved, defaultVisibility, authorizedEntityIds) &&
+      isTemporalAllowed(resolved, temporalPolicy)
+    );
+  });
 }
 
 export function isAllowedEntity(
@@ -51,7 +83,7 @@ export function isAllowedEntity(
   ) {
     return false;
   }
-  return isTemporalAllowed(entity, deps);
+  return isTemporalAllowed(entity, deps.temporalPolicy);
 }
 
 export function isHiddenVaultEntity(
