@@ -340,6 +340,7 @@ function buildBasePromptState(
         }
       : {}),
     "GM-ONLY fictional time": input.session.worldTime,
+    ...eventClockPromptEntry(input.session),
     // Turns older than the transcript window, written from player-visible text only.
     storySoFar: input.session.storySoFar?.text,
     ...provisionalFactsPromptState(input.session.provisionalFacts),
@@ -378,6 +379,7 @@ function buildPromptBehavior(
     ...sceneBehavior(input, options),
     ...scenarioBehavior(options.scenarioCount > 0, options.directorEnabled),
     ...worldTimeBehavior(),
+    ...(input.session.eventClock ? eventClockBehavior() : []),
     ...directorStateBehavior(options.directorEnabled),
     ...custodyBehavior(),
     ...gmCustodyBehavior(input.session),
@@ -525,10 +527,22 @@ function scenarioDirectorBehavior(directorEnabled: boolean): string[] {
   ];
 }
 
+function eventClockPromptEntry(session: AdventureSession) {
+  return session.eventClock
+    ? { "GM-ONLY event clock": session.eventClock }
+    : {};
+}
+
 function worldTimeBehavior(): string[] {
   return [
     "World time is elapsed fictional minutes (Never invent a precise calendar date or advance for mere talk). Return timeAdvance only when meaningful fictional time passes (waiting, sleeping, travel, timed event) with whole positive minutes, a causal description, and a developments array.",
     "TimeAdvance developments are GM-ONLY events tied to existing hidden gmThreads or open scenario IDs. Pending processes without a gmThread or open scenario: keep timeAdvance.developments empty and never invent a threadId; even unthreaded waits may commit a grounded outcome without forcing a crisis or artificial deadline, nor may they deny player choice (accept, reject, abandon, wait). Update changed gmThreads via hiddenPatch and describe off-screen consequences only when the player has a justified way to observe them.",
+  ];
+}
+
+function eventClockBehavior(): string[] {
+  return [
+    "GM-ONLY event clock tracks story milestones (0..steps); it does NOT advance on travel or rest. Return clockAdvance ({ steps: 1..4, cause }) only when a listed trigger or consequential story failure occurs; omit clockAdvance otherwise and never expose eventClock.events[].cause.",
   ];
 }
 

@@ -1,3 +1,9 @@
+import {
+  parseDiscoveryTableEntries,
+  splitPlaceList,
+  stripMarkdownTables,
+  type DiscoveryTableEntry,
+} from "./extract-markdown-tables";
 import { normalizeLookupName } from "./id-allocator";
 import type {
   CompilableAct,
@@ -12,81 +18,11 @@ import type {
   CompilableThreatCard,
 } from "./types";
 
+export { stripMarkdownTables };
+
 export interface ParsedCardBlock {
   header: string;
   subBullets: Map<string, string>;
-}
-
-function splitTableRow(line: string): string[] {
-  const inner = line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/(?<!\\)\|$/, "");
-  return inner
-    .split(/(?<!\\)\|/)
-    .map((cell) => cell.replace(/\\\|/g, "|").trim());
-}
-
-const TABLE_SEP_RE = /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/;
-
-function readPipeTableAt(
-  lines: readonly string[],
-  start: number,
-): { headers: string[]; rows: string[][]; endLine: number } | null {
-  const headerLine = lines[start] ?? "";
-  const sepLine = lines[start + 1] ?? "";
-  if (!headerLine.includes("|") || !TABLE_SEP_RE.test(sepLine.trim())) {
-    return null;
-  }
-  const headers = splitTableRow(headerLine);
-  if (headers.length < 2 || splitTableRow(sepLine).length !== headers.length) {
-    return null;
-  }
-  const rows: string[][] = [];
-  let endLine = start + 1;
-  for (let j = start + 2; j < lines.length; j += 1) {
-    const rowLine = lines[j]!;
-    if (!rowLine.trim() || !rowLine.includes("|")) break;
-    const cells = splitTableRow(rowLine);
-    while (cells.length < headers.length) cells.push("");
-    rows.push(cells.slice(0, headers.length));
-    endLine = j;
-  }
-  return { headers, rows, endLine };
-}
-
-function extractPipeTables(markdown: string) {
-  if (!markdown) return [];
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
-  const tables = [];
-  for (let i = 0; i < lines.length - 1; i += 1) {
-    const table = readPipeTableAt(lines, i);
-    if (!table) continue;
-    tables.push({ ...table, startLine: i });
-    i = table.endLine;
-  }
-  return tables;
-}
-
-export function stripMarkdownTables(markdown: string): string {
-  if (!markdown) return "";
-  const tables = extractPipeTables(markdown);
-  if (tables.length === 0) return markdown.trim();
-  const skip = new Set(
-    tables.flatMap((t) =>
-      Array.from(
-        { length: t.endLine - t.startLine + 1 },
-        (_, k) => t.startLine + k,
-      ),
-    ),
-  );
-  return markdown
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .filter((_, idx) => !skip.has(idx))
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 export function parseSections(
@@ -432,41 +368,6 @@ export function buildThreats(body: string): CompilableThreatCard[] {
       involves: [],
       ...(horizon ? { horizon } : {}),
     };
-  });
-}
-
-interface DiscoveryTableEntry {
-  title: string;
-  foundAt: string[];
-  opens: string;
-}
-
-function splitPlaceList(raw: string): string[] {
-  if (!raw || /^[-—]+$/.test(raw)) return [];
-  const sep = raw.includes(";") ? ";" : ",";
-  return raw
-    .split(sep)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0 && !/^[-—]+$/.test(s));
-}
-
-function parseDiscoveryTableEntries(body: string): DiscoveryTableEntry[] {
-  const table = extractPipeTables(body).find((t) =>
-    t.headers.some((h) => h.toLowerCase() === "discovery"),
-  );
-  if (!table) return [];
-  const cols = new Map(table.headers.map((h, i) => [h.toLowerCase(), i]));
-  const cell = (row: readonly string[], key: string) => {
-    const idx = cols.get(key);
-    return idx !== undefined ? (row[idx]?.trim() ?? "") : "";
-  };
-  return table.rows.flatMap((row): DiscoveryTableEntry[] => {
-    const title = cell(row, "discovery");
-    if (!title) return [];
-    const foundAt = splitPlaceList(cell(row, "found at"));
-    const opensRaw = cell(row, "opens");
-    const opens = opensRaw && !/^[-—]+$/.test(opensRaw) ? opensRaw : "";
-    return [{ title, foundAt, opens }];
   });
 }
 

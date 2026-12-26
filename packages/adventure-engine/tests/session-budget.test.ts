@@ -52,6 +52,7 @@ describe("session budgets", () => {
       worldEntry: input.worldEntry,
       historicalAnchor: input.historicalAnchor,
       worldTime: input.worldTime,
+      eventClock: input.eventClock,
       places: input.places,
       storySoFar: input.storySoFar,
     }).length;
@@ -86,6 +87,7 @@ describe("session budgets", () => {
       "worldEntry",
       "historicalAnchor",
       "worldTime",
+      "eventClock",
       "places",
       "storySoFar",
     ]);

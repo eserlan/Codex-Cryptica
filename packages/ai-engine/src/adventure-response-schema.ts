@@ -322,6 +322,7 @@ export const adventureTurnResponseSchema = {
         "actorEvents",
         "elaborateScenarios",
         "threadOutcomes",
+        "clockAdvance",
         "narration",
         "timeAdvance",
         "moveTo",
@@ -353,6 +354,15 @@ export const adventureTurnResponseSchema = {
                 properties: { threadId: idSchema, text: textSchema },
               },
             },
+          },
+        },
+        clockAdvance: {
+          type: "object",
+          additionalProperties: false,
+          required: ["steps", "cause"],
+          properties: {
+            steps: { type: "integer", minimum: 1, maximum: 4 },
+            cause: { ...textSchema, maxLength: 240 },
           },
         },
         moveTo: {
@@ -565,6 +575,7 @@ export interface SchemaContractOptions {
   hasPackage?: boolean;
   directorEnabled?: boolean;
   hasScenariosOrThreads?: boolean;
+  hasEventClock?: boolean;
   /** ESSER vaults: the model may name a check and declare Strikes (#5841). */
   esser?: boolean;
 }
@@ -578,6 +589,7 @@ export function formatAdventureTurnResponseSchemaContract(
     hasPackage = true,
     directorEnabled = true,
     hasScenariosOrThreads = true,
+    hasEventClock = false,
     esser = false,
   } = options;
   const includeRoll = phase !== "roll-resolution";
@@ -622,6 +634,11 @@ export function formatAdventureTurnResponseSchemaContract(
         ]
       : []),
     `  timeAdvance?: { minutes: number /* int 1..43200 */; cause: Str; developments: Array<{ threadId: Id; text: Str }> /* <=3 */ };`,
+    ...(hasEventClock
+      ? [
+          `  clockAdvance?: { steps: number /* int 1..4 */; cause: string /* <=240 */ };`,
+        ]
+      : []),
     `  moveTo?: { placeId?: Id; name?: string /* <=120 */; relation?: Str; cues?: PlaceCues };`,
     `  placeCues?: PlaceCues;`,
     `  personRefs?: Id[]; // <=8`,

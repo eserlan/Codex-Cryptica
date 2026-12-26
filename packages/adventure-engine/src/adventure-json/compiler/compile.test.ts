@@ -1860,3 +1860,173 @@ describe("compileAdventureToJsonV1", () => {
     );
   });
 });
+
+describe("PR 4a compiler fidelity for clocks, routes, edge locks, and villainMotive (#6445)", () => {
+  it("preserves clockSpec, routeSummary (with fromLocationId/toLocationId), travelConditions, and GM-only villainMotive", async () => {
+    const scenario = makeFullScenario();
+    scenario.lockedTruth.villainMotive =
+      "CANARY_MOTIVE: Corvo fears bankruptcy at the autumn audit.";
+    scenario.lockedTruth.clockSpec = {
+      mode: "time",
+      unit: "watches",
+      length: 6,
+      unitLasts: "2 hours",
+      steps: 3,
+      stepMarks: [
+        { step: 1, at: 2 },
+        { step: 2, at: 4 },
+        { step: 3, at: 6 },
+      ],
+      startsAt: "Silt Landing",
+      climaxAt: "Drowned Bell Tower",
+      fastestRouteCost: 3,
+      spareBudget: 3,
+      delayCost: 1,
+      midpointCost: 1,
+      hasTravelTimes: true,
+    };
+    scenario.lockedTruth.routeSummary = {
+      hasTravelTimes: true,
+      unit: "watches",
+      entryPlace: "Silt Landing",
+      climaxPlace: "Drowned Bell Tower",
+      fastestRouteCost: 3,
+      assumesLocksOpen: true,
+      entries: [
+        {
+          from: "Silt Landing",
+          to: "Sluice House",
+          twoWay: true,
+          cost: 1,
+          unit: "watch",
+          status: "open",
+        },
+        {
+          from: "Sluice House",
+          to: "Drowned Bell Tower",
+          twoWay: false,
+          cost: 2,
+          unit: "watches",
+          status: "locked",
+          gatedBy: "Brass Tide Key",
+          pastLockCost: 1,
+        },
+        {
+          from: "Silt Landing",
+          to: "Missing Ghost Isle",
+          twoWay: false,
+          cost: 4,
+          unit: "watches",
+          status: "open",
+        },
+      ],
+    };
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    expect(validateAdventureJson(compiled.package).ok).toBe(true);
+    const ext = compiled.package.extensions?.[
+      "com.codexcryptica.scenario"
+    ] as Record<string, unknown>;
+    expect(ext.clockSpec).toEqual(scenario.lockedTruth.clockSpec);
+    expect(JSON.stringify(ext)).not.toContain("CANARY_MOTIVE");
+    expect(JSON.stringify(ext)).not.toContain(scenario.lockedTruth.hiddenTruth);
+    expect(JSON.stringify(ext)).not.toContain(
+      scenario.lockedTruth.midpointTurn,
+    );
+
+    const silt = compiled.package.locations.find(
+      (l) => l.name === "Silt Landing",
+    )!;
+    const sluice = compiled.package.locations.find(
+      (l) => l.name === "Sluice House",
+    )!;
+    const tower = compiled.package.locations.find(
+      (l) => l.name === "Drowned Bell Tower",
+    )!;
+
+    const routeSummary = ext.routeSummary as {
+      entries: Array<{ fromLocationId?: string; toLocationId?: string }>;
+    };
+    expect(routeSummary.entries).toHaveLength(2);
+    expect(routeSummary.entries[0]).toMatchObject({
+      fromLocationId: silt.id,
+      toLocationId: sluice.id,
+    });
+    expect(routeSummary.entries[1]).toMatchObject({
+      fromLocationId: sluice.id,
+      toLocationId: tower.id,
+      gatedBy: "Brass Tide Key",
+      pastLockCost: 1,
+    });
+
+    const sluiceToTower = sluice.connections?.find(
+      (c) => c.targetLocationId === tower.id,
+    );
+    expect(sluiceToTower?.travelConditions).toEqual([
+      "Gated by: Brass Tide Key",
+      "Travel: 2 watches",
+    ]);
+
+    expect(
+      compiled.package.secrets.some((s) => s.text.includes("CANARY_MOTIVE")),
+    ).toBe(true);
+    const retrieval = retrieveAdventureJsonContext(compiled.package, {
+      sceneId: compiled.package.scenes[0]!.id,
+    });
+    expect(retrieval.playerSafe.map((e) => e.text).join("\n")).not.toContain(
+      "CANARY_MOTIVE",
+    );
+    expect(retrieval.gmOnly.map((e) => e.text).join("\n")).toContain(
+      "CANARY_MOTIVE",
+    );
+  });
+
+  it("preserves #6439 edge-level locks and closed shortcuts even without node-level gatedBy", async () => {
+    const compiled = await compileAdventureToJsonV1({
+      title: "Bridge of Rust",
+      summary: "Two towers connected by a locked chain bridge.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Chains rattle over the gorge.",
+        "",
+        "## Primary Objective & Pressure",
+        "Cross before dusk.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Time |",
+        "| Length | 4 hours |",
+        "",
+        "| From | To | Dir | Cost | Status |",
+        "|---|---|---|---|---|",
+        "| West Pier | East Bastion | → | 1 hour | Locked |",
+        "| East Bastion | West Pier | → | 2 hours | Closed until Gatehouse |",
+        "",
+        "## Key Locations",
+        "- **West Pier**: Weathered dock.",
+        "- **East Bastion**: Stone fort.",
+      ].join("\n"),
+    });
+
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const west = compiled.package.locations.find(
+      (l) => l.name === "West Pier",
+    )!;
+    const east = compiled.package.locations.find(
+      (l) => l.name === "East Bastion",
+    )!;
+    expect(west.connections?.[0]?.travelConditions).toEqual([
+      "Locked route",
+      "Travel: 1 hour",
+    ]);
+    expect(east.connections?.[0]?.travelConditions).toEqual([
+      "Closed shortcut until Gatehouse",
+      "Travel: 2 hours",
+    ]);
+  });
+});

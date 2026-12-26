@@ -66,6 +66,7 @@ export function playerFacingStrings(
       packageEvents: _packageEvents,
       actorEvents: _actorEvents,
       causalCommitments: _commitments,
+      clockAdvance: _clockAdvance,
       provisionalFacts,
       custodyUpdates,
       timeAdvance,

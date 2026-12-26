@@ -13,6 +13,7 @@ import { validateAdventureJson } from "../validator";
 import { isPlainRecord } from "./extract-canvas-helpers";
 import { extractScenarioFromCanvas } from "./extract-from-canvas";
 import { extractScenarioFromMarkdown } from "./extract-from-markdown";
+import { omitUndefined } from "./extract-markdown-tables";
 import { isScenarioDoc } from "./extract-scenario-schema";
 import {
   NameIndex,
@@ -26,7 +27,11 @@ import type {
   AdventureCompileInput,
   AdventureCompileOptions,
   CompilableAdventureScenarioDocument,
+  CompilableAdventureTopology,
   CompilableCanvasInput,
+  CompilableClockSpec,
+  CompilableCompiledRouteEntry,
+  CompilableCompiledRouteSummary,
   CompilableLegacyMarkdownInput,
   CompiledAdventureJsonResult,
   CompiledAdventureJsonSyncResult,
@@ -214,6 +219,29 @@ function validateScenarioCandidate(
     : { status: "invalid", message };
 }
 
+function resolveMarkdownInput(
+  input: Record<string, unknown>,
+): ScenarioResolution {
+  const mdSource = (
+    isPlainRecord(input.output) ? input.output : input
+  ) as CompilableLegacyMarkdownInput;
+  if (mdSource.adventureScenario !== undefined) {
+    return validateScenarioCandidate(
+      mdSource.adventureScenario,
+      "Embedded adventure scenario failed structural validation.",
+    );
+  }
+  const adventureTopology = isPlainRecord(input.output)
+    ? ((input.adventureTopology as CompilableAdventureTopology | undefined) ??
+      mdSource.adventureTopology)
+    : mdSource.adventureTopology;
+  return wrapExtractedScenario(
+    extractScenarioFromMarkdown(
+      adventureTopology ? { ...mdSource, adventureTopology } : mdSource,
+    ),
+  );
+}
+
 function resolveScenarioInput(
   input: AdventureCompileInput,
 ): ScenarioResolution {
@@ -235,16 +263,7 @@ function resolveScenarioInput(
       "Scenario document is missing required fields or contains invalid entries.",
     );
   }
-  const mdSource = (
-    isPlainRecord(input.output) ? input.output : input
-  ) as CompilableLegacyMarkdownInput;
-  if (mdSource.adventureScenario !== undefined) {
-    return validateScenarioCandidate(
-      mdSource.adventureScenario,
-      "Embedded adventure scenario failed structural validation.",
-    );
-  }
-  return wrapExtractedScenario(extractScenarioFromMarkdown(mdSource));
+  return resolveMarkdownInput(input);
 }
 
 function emptyFailure(
@@ -323,11 +342,92 @@ function buildSystemBlock(
   return system;
 }
 
+function allowlistClockSpec(
+  spec: CompilableClockSpec | undefined,
+): Record<string, unknown> | undefined {
+  if (!spec) return undefined;
+  return omitUndefined({
+    mode: spec.mode,
+    unit: spec.unit,
+    length: spec.length,
+    unitLasts: spec.unitLasts,
+    steps: spec.steps,
+    stepMarks: spec.stepMarks?.map((mark) => ({
+      step: mark.step,
+      at: mark.at,
+    })),
+    movedBy: spec.movedBy,
+    local: spec.local,
+    startsAt: spec.startsAt,
+    climaxAt: spec.climaxAt,
+    fastestRouteCost: spec.fastestRouteCost,
+    spareBudget: spec.spareBudget,
+    delayCost: spec.delayCost,
+    midpointCost: spec.midpointCost,
+    hasTravelTimes: spec.hasTravelTimes,
+  });
+}
+
+function allowlistRouteEntry(
+  entry: CompilableCompiledRouteEntry,
+): Record<string, unknown> {
+  return omitUndefined({
+    from: entry.from,
+    to: entry.to,
+    fromLocationId: entry.fromLocationId,
+    toLocationId: entry.toLocationId,
+    twoWay: entry.twoWay,
+    cost: entry.cost,
+    unit: entry.unit,
+    status: entry.status,
+    opensAt: entry.opensAt,
+    gatedBy: entry.gatedBy,
+    pastLockCost: entry.pastLockCost,
+  });
+}
+
+function allowlistRouteSummary(
+  summary: CompilableCompiledRouteSummary | undefined,
+): Record<string, unknown> | undefined {
+  if (!summary) return undefined;
+  return omitUndefined({
+    hasTravelTimes: summary.hasTravelTimes,
+    unit: summary.unit,
+    entryPlace: summary.entryPlace,
+    climaxPlace: summary.climaxPlace,
+    fastestRouteCost: summary.fastestRouteCost,
+    quickestApproachFrom: summary.quickestApproachFrom,
+    assumesLocksOpen: summary.assumesLocksOpen,
+    entries: summary.entries.map(allowlistRouteEntry),
+  });
+}
+
+function buildScenarioExtension(
+  scenario: CompilableAdventureScenarioDocument,
+  horizonRecordIds: string[],
+  routeSummary: CompilableCompiledRouteSummary | undefined,
+): Record<string, unknown> {
+  const clockSpec = allowlistClockSpec(scenario.lockedTruth.clockSpec);
+  const compiledRouteSummary = allowlistRouteSummary(routeSummary);
+  return omitUndefined({
+    version: 1,
+    prepMode: scenario.prepMode,
+    scale: scenario.scale,
+    genre: scenario.genre,
+    archetype: scenario.archetype,
+    themeId: scenario.themeId,
+    horizonRecordIds,
+    clockSpec,
+    routeSummary: compiledRouteSummary,
+  });
+}
+
 function buildPackageMetadata(
   scenario: CompilableAdventureScenarioDocument,
   options: AdventureCompileOptions,
   title: string,
   horizonRecordIds: string[],
+  routeSummary: CompilableCompiledRouteSummary | undefined,
 ): Pick<
   AdventureJsonV1,
   | "formatVersion"
@@ -350,15 +450,15 @@ function buildPackageMetadata(
     source: buildSourceBlock(options, title),
     system: buildSystemBlock(options),
     extensions: {
-      "com.codexcryptica.scenario": {
-        version: 1,
-        prepMode: scenario.prepMode,
-        scale: scenario.scale,
-        genre: scenario.genre,
-        archetype: scenario.archetype,
-        themeId: scenario.themeId,
+      "com.codexcryptica.scenario": buildScenarioExtension(
+        scenario,
         horizonRecordIds,
-      },
+        routeSummary,
+      ) as AdventureJsonV1["extensions"] extends
+        | Record<string, infer V>
+        | undefined
+        ? V
+        : never,
     },
   };
   if (summary) base.description = summary;
@@ -415,7 +515,13 @@ export function compileAdventureJsonV1Sync(
       .map((u) => u.relatedEntityId ?? u.id);
 
     const pkg: AdventureJsonV1 = {
-      ...buildPackageMetadata(scenario, options, title, horizonRecordIds),
+      ...buildPackageMetadata(
+        scenario,
+        options,
+        title,
+        horizonRecordIds,
+        world.routeSummary,
+      ),
       locations: world.locations,
       actors: world.actors,
       factions: world.factions,

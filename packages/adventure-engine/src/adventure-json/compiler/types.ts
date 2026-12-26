@@ -150,6 +150,11 @@ export interface CompilableRouteEntry {
   pastLockCost?: number;
 }
 
+export interface CompilableCompiledRouteEntry extends CompilableRouteEntry {
+  fromLocationId?: string;
+  toLocationId?: string;
+}
+
 export interface CompilableRouteSummary {
   hasTravelTimes: boolean;
   unit?: string;
@@ -159,6 +164,69 @@ export interface CompilableRouteSummary {
   quickestApproachFrom?: string;
   assumesLocksOpen?: boolean;
   entries: readonly CompilableRouteEntry[];
+}
+
+export interface CompilableCompiledRouteSummary extends Omit<
+  CompilableRouteSummary,
+  "entries"
+> {
+  entries: readonly CompilableCompiledRouteEntry[];
+}
+
+export interface CompilableAdventureTopologyClock {
+  mode: CompilableClockMode;
+  unit?: string;
+  length?: number;
+  unitLasts?: string;
+  steps?: number;
+  movedBy?: string;
+  local?: boolean;
+  fastestRouteCost?: number;
+  spareBudget?: number;
+  delayCost?: number;
+  hasTravelTimes: boolean;
+}
+
+export interface CompilableAdventureTopologyNode {
+  id: string;
+  title: string;
+  act?: CompilableAct;
+  tier?: CompilableTier;
+  detailState?: CompilableDetailState;
+  isEntry?: boolean;
+  isCrucible?: boolean;
+  gatedBy?: string;
+  connectsTo?: readonly string[];
+}
+
+export interface CompilableAdventureTopologyEdge {
+  id?: string;
+  from: string;
+  to: string;
+  twoWay: boolean;
+  status: CompilableRouteStatus;
+  cost?: number;
+  unit?: string;
+  opensAt?: string;
+  gatedBy?: string;
+  pastLockCost?: number;
+}
+
+export interface CompilableAdventureTopologyDiscovery {
+  id: string;
+  title: string;
+  foundAt: readonly string[];
+  opens?: string;
+}
+
+export interface CompilableAdventureTopology {
+  shapeLabel?: string;
+  hasTravelTimes: boolean;
+  unit?: string;
+  clock?: CompilableAdventureTopologyClock;
+  nodes: readonly CompilableAdventureTopologyNode[];
+  edges: readonly CompilableAdventureTopologyEdge[];
+  discoveries?: readonly CompilableAdventureTopologyDiscovery[];
 }
 
 export interface CompilableLockedTruth {
@@ -244,6 +312,7 @@ export interface CompilableLegacyMarkdownInput {
   labels?: readonly string[];
   adventureGraph?: CompilableAdventureGraph;
   adventureScenario?: CompilableAdventureScenarioDocument;
+  adventureTopology?: CompilableAdventureTopology;
 }
 
 export interface CompilableCanvasNode {
@@ -279,6 +348,7 @@ export type AdventureCompileInput =
       scenario?: CompilableAdventureScenarioDocument;
       output?: CompilableLegacyMarkdownInput;
       canvas?: CompilableCanvasInput;
+      adventureTopology?: CompilableAdventureTopology;
     };
 
 export interface AdventureCompileOptions {

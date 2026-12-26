@@ -16,6 +16,7 @@ export type StateBudgetSectionKey =
   | "worldEntry"
   | "historicalAnchor"
   | "worldTime"
+  | "eventClock"
   | "places"
   | "storySoFar";
 
@@ -40,6 +41,7 @@ function budgetedStatePayload(session: AdventureSession) {
     worldEntry: session.worldEntry,
     historicalAnchor: session.historicalAnchor,
     worldTime: session.worldTime,
+    eventClock: session.eventClock,
     places: session.places,
     storySoFar: session.storySoFar,
   };
@@ -65,6 +67,7 @@ export function measureStateBudget(
     worldEntry: serializedSectionLength(payload.worldEntry),
     historicalAnchor: serializedSectionLength(payload.historicalAnchor),
     worldTime: serializedSectionLength(payload.worldTime),
+    eventClock: serializedSectionLength(payload.eventClock),
     places: serializedSectionLength(payload.places),
     storySoFar: serializedSectionLength(payload.storySoFar),
   };
