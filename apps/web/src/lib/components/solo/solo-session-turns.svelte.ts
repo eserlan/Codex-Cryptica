@@ -12,7 +12,8 @@ export function isBusy(this: SoloAdventureSessionController): boolean {
     this.completionMutationPending ||
     this.manager.phase === "generating" ||
     Boolean(this.manager.oocGenerating) ||
-    Boolean(this.manager.rollMutationPending)
+    Boolean(this.manager.rollMutationPending) ||
+    Boolean(this.manager.rewinding)
   );
 }
 
@@ -124,6 +125,66 @@ export async function submitPlayAction(
     () => this.manager.submitAction(text, true),
     () => this.settlePhaseRecovery("play"),
   );
+}
+
+export async function undoLatestTurn(
+  this: SoloAdventureSessionController,
+): Promise<boolean> {
+  if (!this.canRunTurnAction() || !this.manager.canRewindLatestTurn) {
+    return false;
+  }
+  this.cancelledRecordedRollId = null;
+  let ok = false;
+  await this.runTrackedTurn(async () => {
+    ok = await this.manager.undoLatestTurn();
+  });
+  return ok;
+}
+
+async function runPreFlightRewind(
+  controller: SoloAdventureSessionController,
+  action: () => Promise<boolean>,
+): Promise<boolean> {
+  if (
+    !controller.canRunTurnAction() ||
+    !controller.manager.canRewindLatestTurn
+  ) {
+    return false;
+  }
+  await controller.ensureSettingsBeforeAction();
+  if (
+    !controller.canRunTurnAction() ||
+    !controller.manager.canRewindLatestTurn ||
+    !controller.checkActionEligibility("play")
+  ) {
+    return false;
+  }
+  controller.cancelledRecordedRollId = null;
+  let ok = false;
+  await controller.runTrackedTurn(
+    async () => {
+      ok = await action();
+    },
+    () => controller.settlePhaseRecovery("play"),
+  );
+  return ok;
+}
+
+export async function editAndRerunLatestTurn(
+  this: SoloAdventureSessionController,
+  editedAction: string,
+): Promise<boolean> {
+  const trimmed = editedAction.trim();
+  if (!trimmed) return false;
+  return runPreFlightRewind(this, () =>
+    this.manager.editAndRerunLatestTurn(trimmed),
+  );
+}
+
+export async function regenerateLatestTurn(
+  this: SoloAdventureSessionController,
+): Promise<boolean> {
+  return runPreFlightRewind(this, () => this.manager.regenerateLatestTurn());
 }
 
 export async function runOocAction(

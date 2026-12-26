@@ -17,6 +17,10 @@ import type { AdventureRolls } from "./adventure-rolls";
 export class AdventureEsser {
   private settling = false;
   private rolling = false;
+  onEntryApplied?: (
+    entry: EsserLedgerEntry,
+    appliedDelta: -1 | 0 | 1,
+  ) => Promise<void>;
 
   constructor(
     private readonly runtime: AdventureRuntime,
@@ -104,6 +108,9 @@ export class AdventureEsser {
     // The session may have moved on while the sheet was written.
     const current = state.session;
     if (!current || current.id !== session.id) return false;
+    if (applied.ok) {
+      await this.onEntryApplied?.(entry, applied.appliedDelta ?? 0);
+    }
     await this.commit(
       current,
       resolveEsserLedgerEntry(
