@@ -1864,6 +1864,8 @@ describe("compileAdventureToJsonV1", () => {
 describe("PR 4a compiler fidelity for clocks, routes, edge locks, and villainMotive (#6445)", () => {
   it("preserves clockSpec, routeSummary (with fromLocationId/toLocationId), travelConditions, and GM-only villainMotive", async () => {
     const scenario = makeFullScenario();
+    // Keep opening scene retrieval under MAX_ADVENTURE_RETRIEVAL_CHARS after openingScene.body (#6461).
+    scenario.lockedTruth.assets = [];
     scenario.lockedTruth.villainMotive =
       "CANARY_MOTIVE: Corvo fears bankruptcy at the autumn audit.";
     scenario.lockedTruth.clockSpec = {
