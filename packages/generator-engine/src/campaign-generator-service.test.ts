@@ -2916,7 +2916,7 @@ describe("staged adventure generation", () => {
           phase: "Act II",
           trigger: "Watch cordon tightens",
           consequence:
-            "Iko Brand moves armed thugs onto the stairs. If they never go to Salt Stair, Iko Brand moves the thugs to Bell Wharf instead.",
+            "Iko Brand moves armed thugs onto the stairs. If they never go to Salt Stair, Iko Brand posts them at Bell Wharf instead.",
           involves: ["Iko Brand", "Copper Market"],
         },
         {

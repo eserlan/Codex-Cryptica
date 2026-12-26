@@ -122,7 +122,7 @@ export const howToCreateACyberpunkCityDistrict: AnswerConfigInput = {
       title: "Quest hook generator",
       description:
         "Turn a district tension into a job with a client, pressure, and difficult choice.",
-      href: "/tools/quest-hook-generator",
+      href: "/generators/quest",
     },
   ],
   relatedForPages: [

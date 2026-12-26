@@ -17,7 +17,6 @@ const discovery = {
   uniqueValue:
     "A non-railroaded quest design method framing hooks as volatile situations with visible information, tangible stakes, multiple entry points, and living consequences for inaction.",
   relatedIntents: [
-    "tools-quest-hook-generator",
     "generator-quest",
     "answer-unresolved-plot-hooks",
     "answer-sandbox-campaign-prep",

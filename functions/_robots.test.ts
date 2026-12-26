@@ -200,8 +200,8 @@ describe("applyHostRobotsPolicy", () => {
     const upgrade = {
       status: 101,
       statusText: "Switching Protocols",
-      headers: new Headers({ upgrade: "websocket" }),
       body: null,
+      headers: new Headers(),
     } as unknown as Response;
 
     const result = applyHostRobotsPolicy(
