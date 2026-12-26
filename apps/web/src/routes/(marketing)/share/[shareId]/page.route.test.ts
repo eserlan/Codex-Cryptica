@@ -825,4 +825,220 @@ describe("Public share page (/share/[shareId])", () => {
       expect(screen.queryByText("Stale NPC")).toBeNull();
     });
   });
+
+  describe("structured #6420 adventure spoiler gate (#6422)", () => {
+    const STRUCTURED_SHARE_CONTENT = [
+      "# The Drowned Quay",
+      "*A desperate harbour rescue before midnight high tide.*",
+      "Labels: adventure, classic-fantasy",
+      "",
+      "## Initial Situation",
+      "**Cold Open:** Salt spray whips across Ash Pier as the warning bell tolls.",
+      "",
+      "## Primary Objective & Pressure",
+      "Reach Tide Vault and seal the floodgate before midnight.",
+      "",
+      "| Clock | Value |",
+      "| --- | --- |",
+      "| Mode | time (hours) |",
+      "| Length | 8 hours |",
+      "",
+      "| From | To | Dir | Cost | Status |",
+      "| --- | --- | --- | --- | --- |",
+      "| Ash Pier | Tide Vault | -> | 4h | locked (Brass Tide-Key) |",
+      "",
+      "*Fastest route to Tide Vault: 4 hours (4 hours spare).*",
+      "",
+      "## Adventure Hooks",
+      "- **Sinking Berth**: Your cutter is chained inside the lower harbour.",
+      "",
+      "## GM Briefing",
+      "**GM Note:** GM_CANARY_NOTE",
+      "",
+      "**Hidden Truth:** GM_CANARY_TRUTH",
+      "",
+      "**Villain Motive:** GM_CANARY_MOTIVE",
+      "",
+      "**Midpoint Turn:** GM_CANARY_MIDPOINT",
+      "",
+      "## Key Locations",
+      "- **Secret Cavern**: GM_CANARY_LOCATION",
+      "",
+      "## Important NPCs & Factions",
+      "- **Harbourmaster Pell**: Port official.",
+      "  - **Secret:** GM_CANARY_NPC_SECRET",
+      "  - **Leverage:** Owes sixty sovereigns to the Dock Guild.",
+      "",
+      "## Threats & Antagonists",
+      "- **Rising Tide**: GM_CANARY_THREAT",
+      "",
+      "## Clues, Secrets & Discoveries",
+      "- **Brass Tide-Key**: GM_CANARY_CLUE",
+      "",
+      "### Escalation & Act Beats",
+      "- **Act I**: GM_CANARY_ESCALATION",
+      "",
+      "### Climax Crucible",
+      "- **Flooded Vault**: GM_CANARY_CLIMAX",
+      "",
+      "### Complications & Escalating Pressures",
+      "- **Welded Bulkheads**: GM_CANARY_COMPLICATION",
+      "",
+      "### Rewards & Stakes",
+      "- **Harbour Charter**: GM_CANARY_REWARD",
+      "",
+      "### Possible Outcomes",
+      "- **Vault Sealed**: GM_CANARY_OUTCOME",
+    ].join("\n");
+
+    it("mounts only player pitch, hooks, objective, and clock before reveal and hides GM text + Routes", async () => {
+      getShareMock.mockResolvedValue({
+        shareId: "adventure-drowned-quay-abc123",
+        generatorId: "adventure-generator",
+        title: "The Drowned Quay",
+        createdAt: "2026-12-26T12:00:00Z",
+        content: STRUCTURED_SHARE_CONTENT,
+        metadata: {
+          description: "A desperate harbour rescue before midnight high tide.",
+          theme: "fantasy",
+          labels: ["adventure", "classic-fantasy"],
+          generatorPath: "/generators/adventure-generator",
+        },
+      });
+
+      const { container } = render(Page, {
+        props: { data: { shareId: "adventure-drowned-quay-abc123" } },
+      });
+
+      const gate = await screen.findByTestId("share-spoiler-gate");
+      expect(gate.textContent).toContain(
+        "Visual only — the full module text is sent to this browser.",
+      );
+
+      // Player pitch is visible
+      expect(container.textContent).toContain(
+        "Salt spray whips across Ash Pier",
+      );
+      expect(container.textContent).toContain(
+        "Reach Tide Vault and seal the floodgate before midnight.",
+      );
+      expect(container.textContent).toContain("8 hours");
+      expect(container.textContent).toContain("Sinking Berth");
+
+      // Routes & GM material are NOT mounted in DOM before reveal
+      for (const canary of [
+        "Fastest route to Tide Vault",
+        "From",
+        "GM_CANARY_NOTE",
+        "GM_CANARY_TRUTH",
+        "GM_CANARY_MOTIVE",
+        "GM_CANARY_MIDPOINT",
+        "GM_CANARY_LOCATION",
+        "GM_CANARY_NPC_SECRET",
+        "GM_CANARY_THREAT",
+        "GM_CANARY_CLUE",
+        "GM_CANARY_ESCALATION",
+        "GM_CANARY_CLIMAX",
+        "GM_CANARY_COMPLICATION",
+        "GM_CANARY_REWARD",
+        "GM_CANARY_OUTCOME",
+      ]) {
+        expect(container.textContent).not.toContain(canary);
+      }
+
+      // Click reveal -> full structured module mounts with GM Briefing toggle & NPC secrets
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Reveal GM material (Spoilers)" }),
+      );
+
+      const revealed = await screen.findByTestId("share-adventure-revealed");
+      expect(revealed.textContent).toContain("GM_CANARY_TRUTH");
+      expect(revealed.textContent).toContain("GM_CANARY_NPC_SECRET");
+      expect(revealed.textContent).toContain("Fastest route to Tide Vault");
+      expect(revealed.textContent).toContain("GM_CANARY_OUTCOME");
+
+      // Synced GM Briefing toggle works inside revealed share
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Hide GM Spoilers" }),
+      );
+      expect(revealed.textContent).not.toContain("GM_CANARY_TRUTH");
+      expect(revealed.textContent).not.toContain("GM_CANARY_NPC_SECRET");
+      expect(revealed.textContent).toContain("Owes sixty sovereigns");
+
+      // Re-hide gate removes GM material from DOM again
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Hide GM material again" }),
+      );
+      expect(await screen.findByTestId("share-spoiler-gate")).toBeTruthy();
+      expect(container.textContent).not.toContain("GM_CANARY_OUTCOME");
+    });
+
+    it("renders legacy flat-Markdown adventure shares and one-shot shares without spoiler gates", async () => {
+      getShareMock.mockResolvedValueOnce({
+        shareId: "adventure-legacy-111111",
+        generatorId: "adventure-generator",
+        title: "Legacy Harbour",
+        createdAt: "2026-12-10T12:00:00Z",
+        content: [
+          "# Legacy Harbour",
+          "*Old format.*",
+          "Labels: adventure",
+          "",
+          "## Initial Situation",
+          "Storm hits the bay.",
+          "",
+          "## Primary Objective & Pressure",
+          "Stop the cult.",
+          "",
+          "### Hidden Truth & Midpoint Turn",
+          "Legacy GM truth stays rendered as-is.",
+        ].join("\n"),
+        metadata: {
+          description: "Old format.",
+          theme: "fantasy",
+          labels: ["adventure"],
+          generatorPath: "/generators/adventure-generator",
+        },
+      });
+
+      const view = render(Page, {
+        props: { data: { shareId: "adventure-legacy-111111" } },
+      });
+
+      await screen.findByRole("heading", { name: "Legacy Harbour" });
+      expect(screen.queryByTestId("share-spoiler-gate")).toBeNull();
+      expect(
+        screen.getByText("Legacy GM truth stays rendered as-is."),
+      ).toBeTruthy();
+
+      getShareMock.mockResolvedValueOnce({
+        shareId: "one-shot-mystery-222222",
+        generatorId: "one-shot-adventure-generator",
+        title: "One-Shot Mystery",
+        createdAt: "2026-12-10T12:00:00Z",
+        content: [
+          "# One-Shot Mystery",
+          "*Three-hour session.*",
+          "Labels: one-shot, adventure, one-shot-generator",
+          "",
+          "## The Premise",
+          "Recover the missing will.",
+          "",
+          "## GM Briefing",
+          "Daxthas stole the will.",
+        ].join("\n"),
+        metadata: {
+          description: "Three-hour session.",
+          theme: "fantasy",
+          labels: ["one-shot", "adventure", "one-shot-generator"],
+          generatorPath: "/generators/one-shot-adventure-generator",
+        },
+      });
+
+      await view.rerender({ data: { shareId: "one-shot-mystery-222222" } });
+      await screen.findByRole("heading", { name: "One-Shot Mystery" });
+      expect(screen.queryByTestId("share-spoiler-gate")).toBeNull();
+      expect(screen.getByText("Daxthas stole the will.")).toBeTruthy();
+    });
+  });
 });

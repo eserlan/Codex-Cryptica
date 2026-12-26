@@ -6,21 +6,88 @@
     SessionEntity,
   } from "generator-engine/session-hub-helpers";
   import { renderGeneratorLore } from "#lib/components/seo/markdown-renderers.js";
+  import type { ParsedAdventureSection } from "../adventure-module-sections.js";
   import ProvenanceBadge from "../ProvenanceBadge.svelte";
 
   let {
     generatedData,
     lore,
     variant,
+    generatorType = undefined,
     provenance,
     onSelectEntity,
   }: {
     generatedData: GeneratorOutput | null;
     lore: string;
     variant: "default" | "names";
+    generatorType?: string;
     provenance: ProvenanceRecord | undefined;
     onSelectEntity: (entity: SessionEntity) => void;
   } = $props();
+
+  const isEligibleAdventureRail = $derived(
+    variant !== "names" &&
+      (generatorType === "adventure-generator" ||
+        generatorType === "adventure-idea-generator") &&
+      Boolean(lore.trim()),
+  );
+
+  type RailAdventureBundle = {
+    Component: (typeof import("../AdventureCollapsibleSection.svelte"))["default"];
+    isStructured: (markdown: string) => boolean;
+    parseRail: (markdown: string) => ParsedAdventureSection[];
+  };
+  let railAdventureBundle = $state<RailAdventureBundle | null>(null);
+
+  $effect(() => {
+    if (!isEligibleAdventureRail) {
+      railAdventureBundle = null;
+      return;
+    }
+    if (railAdventureBundle) return;
+    let active = true;
+    void Promise.all([
+      import("../AdventureCollapsibleSection.svelte"),
+      import("../adventure-module-sections.js"),
+    ])
+      .then(([compMod, secMod]) => {
+        if (active) {
+          railAdventureBundle = {
+            Component: compMod.default,
+            isStructured: secMod.isStructuredAdventureMarkdown,
+            parseRail: secMod.parseAdventureRailSections,
+          };
+        }
+      })
+      .catch(() => {
+        if (active) railAdventureBundle = null;
+      });
+    return () => {
+      active = false;
+    };
+  });
+
+  const railAdventureSections = $derived.by(() => {
+    if (!isEligibleAdventureRail || !railAdventureBundle) return null;
+    if (
+      generatedData?.content &&
+      !railAdventureBundle.isStructured(generatedData.content)
+    ) {
+      return null;
+    }
+    const sections = railAdventureBundle.parseRail(lore);
+    return sections.some((section) => section.collapsible) ? sections : null;
+  });
+  const railClass = $derived(
+    `seo-rail seo-md min-w-0 text-lg lg:text-base leading-relaxed text-theme-text/85 ${
+      variant === "names" ? "py-2" : ""
+    }`,
+  );
+  const showAdventureRail = $derived(
+    Boolean(railAdventureSections && railAdventureBundle),
+  );
+  const railSections = $derived(railAdventureSections ?? []);
+  const activeProvenance = $derived(generatedData ? provenance : undefined);
 </script>
 
 <!-- Mobile label — hidden on lg where the sticky card makes the context clear -->
@@ -34,16 +101,32 @@
     class="min-w-0 p-4 md:p-5 bg-theme-surface/50 border border-theme-border/50 rounded-2xl shadow-sm backdrop-blur-sm"
   >
     {#if generatedData}
-      <div
-        in:fade={{ duration: 250 }}
-        class="seo-rail seo-md min-w-0 text-lg lg:text-base leading-relaxed text-theme-text/85 {variant ===
-        'names'
-          ? 'py-2'
-          : ''}"
-      >
-        {@html renderGeneratorLore(lore, variant)}
-        {#if provenance}
-          <ProvenanceBadge record={provenance} onSelect={onSelectEntity} />
+      <div in:fade={{ duration: 250 }} class={railClass}>
+        {#if showAdventureRail}
+          {@const Collapsible = railAdventureBundle!.Component}
+          <div class="space-y-3" data-testid="adventure-rail-sections">
+            {#each railSections as section (section.id)}
+              {#if section.collapsible}
+                <Collapsible
+                  id={`rail-${section.id}`}
+                  heading={section.heading}
+                  itemCount={section.itemCount}
+                  resetKey={lore}
+                  variant="rail"
+                >
+                  <div>
+                    {@html renderGeneratorLore(section.body, variant)}
+                  </div>
+                </Collapsible>
+              {:else}
+                <div>
+                  {@html renderGeneratorLore(section.markdown, variant)}
+                </div>
+              {/if}
+            {/each}
+          </div>
+        {:else}
+          {@html renderGeneratorLore(lore, variant)}
         {/if}
       </div>
     {:else}
@@ -56,6 +139,11 @@
         <p class="text-base mt-2 leading-relaxed">
           GM utility details appear here after generation.
         </p>
+      </div>
+    {/if}
+    {#if activeProvenance}
+      <div class="seo-rail seo-md">
+        <ProvenanceBadge record={activeProvenance} onSelect={onSelectEntity} />
       </div>
     {/if}
   </div>
