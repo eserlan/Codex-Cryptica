@@ -1,6 +1,9 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { basePath } from "#lib/utils/base-path.js";
+  import SoloGuestNotice, {
+    type PendingGuestExportInfo,
+  } from "./SoloGuestNotice.svelte";
   import {
     deriveSoloLibraryActions,
     type SoloAdventureAction,
@@ -12,6 +15,9 @@
     status = "ready",
     isGuest = false,
     guestReturnHref = `${basePath()}/play`,
+    pendingGuestExport = null,
+    onExitGuestAndPlay,
+    onExportPendingGuest,
     playHubHref = `${basePath()}/play`,
     errorMessage = null,
     noticeMessage = null,
@@ -31,6 +37,9 @@
     status?: SoloAdventureShellStatus;
     isGuest?: boolean;
     guestReturnHref?: string;
+    pendingGuestExport?: PendingGuestExportInfo | null;
+    onExitGuestAndPlay?: () => void | Promise<void>;
+    onExportPendingGuest?: () => void | Promise<void>;
     playHubHref?: string;
     errorMessage?: string | null;
     noticeMessage?: string | null;
@@ -151,43 +160,6 @@
       : "flex min-h-11 w-full items-start gap-3 rounded-lg border border-theme-text/75 bg-theme-surface px-4 py-3 text-left text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary";
   }
 </script>
-
-{#snippet guestNotice()}
-  <header
-    class="flex shrink-0 items-center justify-between gap-3 border-b border-theme-border bg-theme-surface px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))]"
-    data-testid="solo-library-header"
-  >
-    <h1 class="font-header truncate text-lg font-bold text-theme-text">
-      Solo Adventures
-    </h1>
-  </header>
-  <main
-    id="solo-adventure-main"
-    tabindex="-1"
-    bind:this={mainElement}
-    class="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center gap-4 px-4 py-8 focus:outline-none"
-  >
-    <section
-      class="space-y-4 rounded-xl border border-theme-border bg-theme-surface p-6"
-      data-testid="solo-adventure-guest-notice"
-    >
-      <p class="text-base text-theme-text">
-        Solo adventures are not available in guest mode.
-      </p>
-      <a
-        href={guestReturnHref}
-        class="inline-flex min-h-11 items-center gap-2 rounded-md border border-theme-text/75 bg-theme-bg px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
-        data-testid="solo-guest-return"
-      >
-        <span
-          aria-hidden="true"
-          class="icon-[lucide--arrow-left] h-4 w-4 shrink-0"
-        ></span>
-        <span>Return</span>
-      </a>
-    </section>
-  </main>
-{/snippet}
 
 {#snippet activeShell()}
   <!-- One screen tall, so only the story scrolls and the composer stays put. -->
@@ -427,7 +399,13 @@
 {/snippet}
 
 {#if isGuest}
-  {@render guestNotice()}
+  <SoloGuestNotice
+    {guestReturnHref}
+    {pendingGuestExport}
+    {onExitGuestAndPlay}
+    {onExportPendingGuest}
+    bind:mainElement
+  />
 {:else if status === "playing"}
   {@render activeShell()}
 {:else if showStartForm && startView}

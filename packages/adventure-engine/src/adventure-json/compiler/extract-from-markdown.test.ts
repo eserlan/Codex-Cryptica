@@ -144,4 +144,32 @@ describe("extractScenarioFromMarkdown situation", () => {
       expect(publicLoc?.summary).not.toContain("CANARY_MOTIVE_VEIL");
     }
   });
+
+  it("extracts escalation beats from contentSections when lore is absent", () => {
+    const doc = extractScenarioFromMarkdown({
+      title: "The Drowned Quay",
+      summary: "Floodwaters rise beneath the harbour.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Salt spray lashes Ash Pier.",
+        "",
+        "## Primary Objective & Pressure",
+        "Seal the floodgate before midnight.",
+        "",
+        "## Key Locations",
+        "- **Ash Pier**: Old timber dock.",
+        "",
+        "### Escalation & Act Beats",
+        "- **Act I**: The harbour bell tolls as the outer gate jams.",
+        "- **Act II**: Water floods the smuggling tunnels.",
+      ].join("\n"),
+    });
+
+    expect(doc).not.toBeNull();
+    expect(doc!.escalationBeats).toHaveLength(2);
+    expect(doc!.escalationBeats[0]?.phase).toBe("Act I");
+    expect(doc!.escalationBeats[0]?.trigger).toContain("harbour bell tolls");
+    expect(doc!.escalationBeats[1]?.phase).toBe("Act II");
+    expect(doc!.escalationBeats[1]?.trigger).toContain("smuggling tunnels");
+  });
 });

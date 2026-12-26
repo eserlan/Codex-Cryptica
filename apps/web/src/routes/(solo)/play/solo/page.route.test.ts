@@ -1,13 +1,15 @@
 /** @vitest-environment jsdom */
 
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { createRawSnippet } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AdventureJsonV1Schema,
   applyCompletedTurn,
   parseAdventureSession,
 } from "@codex/adventure-engine";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
+import { pendingAdventurePackageService } from "#lib/services/adventure/pending-adventure-package.js";
 
 const basePathState = vi.hoisted(() => ({ value: "" }));
 vi.mock("#lib/utils/base-path.js", () => ({
@@ -211,6 +213,91 @@ describe("(solo)/play/solo route", () => {
     expect(screen.getByTestId("solo-guest-return").getAttribute("href")).toBe(
       "/play",
     );
+  });
+
+  it("exits guest mode while preserving pending package and hides .v1.json export unless gmRevealed === true (#6444)", async () => {
+    const samplePkg = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "drowned-quay-abc123",
+      title: "The Drowned Quay",
+      version: "1.0.0",
+      premise: {
+        background: "Salt spray lashes Ash Pier.",
+        hook: "Seal the floodgate before midnight.",
+      },
+      source: { title: "The Drowned Quay" },
+      system: { name: "System-Agnostic TTRPG" },
+      locations: [
+        {
+          id: "loc-ash-pier",
+          name: "Ash Pier",
+          summary: "Timber wharf above dark water.",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      actors: [],
+      factions: [],
+      scenes: [
+        {
+          id: "scene-opening",
+          title: "Opening: Ash Pier",
+          summary: "The warning bell tolls.",
+          locationId: "loc-ash-pier",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    // Case 1: unrevealed share launch (gmRevealed: false) -> export hidden
+    pendingAdventurePackageService.stage(samplePkg, "share-quay", "tok-1", {
+      gmRevealed: false,
+    });
+    sessionModeStore.isGuestMode = true;
+    sessionModeStore.guestUsername = null;
+    guestVault.publishId = "pub-99";
+    appPageState.url = new URL("http://localhost/play/solo?launch=pending");
+
+    const view1 = render(SoloPage);
+    expect(screen.getByTestId("solo-guest-exit-local")).toBeTruthy();
+    expect(screen.queryByTestId("solo-guest-export-v1")).toBeNull();
+    view1.unmount();
+
+    // Case 2: legacy payload without gmRevealed -> still fail-closed (export hidden)
+    pendingAdventurePackageService.stage(samplePkg, "legacy-quay", "tok-2");
+    const view2 = render(SoloPage);
+    expect(screen.queryByTestId("solo-guest-export-v1")).toBeNull();
+    view2.unmount();
+
+    // Case 3: revealed share launch (gmRevealed: true) -> export visible
+    pendingAdventurePackageService.stage(samplePkg, "share-quay", "tok-3", {
+      gmRevealed: true,
+    });
+    const view = render(SoloPage);
+    expect(screen.getByTestId("solo-guest-export-v1")).toBeTruthy();
+
+    // Clicking "Exit guest view & play locally" clears guest state, keeps pending package, and boots launch
+    await fireEvent.click(screen.getByTestId("solo-guest-exit-local"));
+    await waitFor(() => {
+      expect(sessionModeStore.isGuestMode).toBe(false);
+      expect(guestVault.publishId).toBeNull();
+      expect(screen.queryByTestId("solo-adventure-guest-notice")).toBeNull();
+    });
+    expect(pendingAdventurePackageService.peek()?.pkg.id).toBe(
+      "drowned-quay-abc123",
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("solo-consent-launch-card")).toBeTruthy();
+    });
+    view.unmount();
   });
 
   it("opens a session by stable URL identity and cleans up on unmount", async () => {

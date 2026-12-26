@@ -318,7 +318,7 @@ export const HELP_ARTICLE_METADATA = [
   },
   {
     id: "adventure-mode",
-    title: "Solo Adventure Mode",
+    title: "Adventure Mode (AI GM)",
   },
   {
     id: "urban-fantasy-faction-generator",
