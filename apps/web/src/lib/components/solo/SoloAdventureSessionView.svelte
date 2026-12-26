@@ -2,6 +2,7 @@
   import { onDestroy, tick, type Snippet } from "svelte";
   import "#lib/components/oracle/adventure/adventure-focus-scrollbar.css";
   import AdventureRollPrompt from "#lib/components/oracle/adventure/AdventureRollPrompt.svelte";
+  import AdventureLatestTurnActions from "#lib/components/oracle/adventure/AdventureLatestTurnActions.svelte";
   import AdventureTranscriptList from "#lib/components/oracle/adventure/AdventureTranscriptList.svelte";
   import { computeTurnSceneTransitions } from "#lib/components/oracle/adventure/adventure-scene-transitions.js";
   import { AdventureHeaderScroll } from "#lib/components/oracle/adventure/adventure-header-scroll.svelte.js";
@@ -105,7 +106,8 @@
       controller.completionMutationPending ||
       manager.phase === "generating" ||
       Boolean(manager.oocGenerating) ||
-      Boolean(manager.rollMutationPending),
+      Boolean(manager.rollMutationPending) ||
+      Boolean(manager.rewinding),
   );
   const locationText = $derived(view?.location ?? null);
   const elapsedLabel = $derived(view?.elapsedLabel ?? null);
@@ -297,6 +299,27 @@
   </article>
 {/snippet}
 
+{#snippet defaultLatestTurnActions(turn: SoloPlayerTurn)}
+  <AdventureLatestTurnActions
+    visible={Boolean(manager.canRewindLatestTurn)}
+    {busy}
+    readOnly={Boolean(manager.readOnly)}
+    playerAction={turn.playerAction}
+    testIdPrefix="solo-rewind"
+    onUndo={async () => {
+      const ok = await controller.undoLatestTurn();
+      if (ok && !phone) {
+        await tick();
+        document
+          .querySelector<HTMLTextAreaElement>("#solo-composer-input")
+          ?.focus();
+      }
+    }}
+    onEditAndRerun={(edited) => controller.editAndRerunLatestTurn(edited)}
+    onRegenerate={() => controller.regenerateLatestTurn()}
+  />
+{/snippet}
+
 {#snippet transcriptRegion()}
   <div
     bind:this={playViewport}
@@ -326,7 +349,7 @@
         showEarlierTestId="solo-show-earlier-turns"
         streamPreviewTestId="solo-stream-preview"
         writingSrLabel="Game Master is writing…"
-        {latestTurnActions}
+        latestTurnActions={latestTurnActions ?? defaultLatestTurnActions}
       >
         {#snippet turnArtwork(turn)}
           {@const reveal = view?.artworkByTurn[turn.sequence]}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import type { ArtworkAsset } from "@codex/adventure-artwork-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import type { ArtworkDisplayService } from "#lib/services/adventure/artwork/artwork-display-service.js";
@@ -11,6 +11,7 @@
   import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import AdventureTurnArtwork from "./artwork/AdventureTurnArtwork.svelte";
+  import AdventureLatestTurnActions from "./AdventureLatestTurnActions.svelte";
   import AdventureOocTurn from "./AdventureOocTurn.svelte";
   import AdventureTranscriptList from "./AdventureTranscriptList.svelte";
   import { computeTurnSceneTransitions } from "./adventure-scene-transitions.js";
@@ -108,7 +109,38 @@
   let oocExchanges = $derived(
     manager.oocExchanges ?? manager.session?.oocExchanges ?? [],
   );
+
+  function isPhoneViewport(): boolean {
+    return (
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(max-width: 639px)").matches)
+    );
+  }
 </script>
+
+{#snippet defaultLatestTurnActions(turn: TranscriptTurn)}
+  <AdventureLatestTurnActions
+    visible={Boolean(manager.canRewindLatestTurn)}
+    busy={manager.phase === "generating" ||
+      Boolean(manager.oocGenerating) ||
+      Boolean(manager.rollMutationPending) ||
+      Boolean(manager.rewinding)}
+    readOnly={Boolean(manager.readOnly)}
+    playerAction={turn.playerAction}
+    testIdPrefix="adventure-rewind"
+    onUndo={async () => {
+      const ok = await manager.undoLatestTurn();
+      if (ok && !isPhoneViewport()) {
+        await tick();
+        document
+          .querySelector<HTMLTextAreaElement>("#adventure-action")
+          ?.focus();
+      }
+    }}
+    onEditAndRerun={(edited) => manager.editAndRerunLatestTurn(edited)}
+    onRegenerate={() => manager.regenerateLatestTurn()}
+  />
+{/snippet}
 
 <div
   class="space-y-5"
@@ -128,7 +160,7 @@
     getRoll={rollFor}
     getSceneTransition={(sequence) => sceneTransitions.get(sequence) ?? null}
     {getScrollContainer}
-    {latestTurnActions}
+    latestTurnActions={latestTurnActions ?? defaultLatestTurnActions}
   >
     {#snippet turnArtwork(turn)}
       {@const reveal = turnReveals.get(turn.sequence)}

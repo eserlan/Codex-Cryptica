@@ -16,6 +16,10 @@ import {
   type AdventurePackagePinLock,
 } from "./adventure-package-pin-lock.js";
 import { emitOpfsMutation } from "#lib/utils/opfs.js";
+import {
+  defaultAdventureUndoStore,
+  type AdventureUndoStore,
+} from "./adventure-undo-storage.js";
 
 export type AdventureLoadCondition =
   | "normal"
@@ -214,6 +218,7 @@ export class AdventureSessionRepository {
   private readonly idGenerator: IdGenerator;
   private readonly clock: Clock;
   private readonly withPackagePinLock: AdventurePackagePinLock;
+  private readonly undoStore: AdventureUndoStore;
   private hasApprovedPackage?: (
     vaultId: string,
     hash: string,
@@ -227,6 +232,7 @@ export class AdventureSessionRepository {
       clock?: Clock;
       withPackagePinLock?: AdventurePackagePinLock;
       hasApprovedPackage?: (vaultId: string, hash: string) => Promise<boolean>;
+      undoStore?: AdventureUndoStore;
     } = {},
   ) {
     this.rootResolver = resolveVaultRoot;
@@ -234,6 +240,7 @@ export class AdventureSessionRepository {
     this.clock = deps.clock ?? systemClock;
     this.withPackagePinLock =
       deps.withPackagePinLock ?? withAdventurePackagePinLock;
+    this.undoStore = deps.undoStore ?? defaultAdventureUndoStore;
     this.hasApprovedPackage = deps.hasApprovedPackage;
   }
 
@@ -770,6 +777,7 @@ export class AdventureSessionRepository {
     try {
       const directory = await this.adventuresDirectory(vaultId);
       await directory.removeEntry(`${sessionId}.json`);
+      await this.undoStore.delete(vaultId, sessionId).catch(() => {});
       bumpCrossTabVaultRevision(vaultId);
       this.invalidateListCache(vaultId);
       emitOpfsMutation({

@@ -31,6 +31,10 @@ import {
 } from "#lib/services/adventure/adventure-package-context.js";
 import { defaultAdventureEsserPort } from "#lib/services/adventure/adventure-esser-port.default.js";
 import type { AdventureEsserPort } from "#lib/services/adventure/adventure-esser-port.js";
+import {
+  defaultAdventureUndoStore,
+  type AdventureUndoStore,
+} from "#lib/services/adventure/adventure-undo-storage.js";
 import { diceEngine as defaultDiceEngine } from "dice-engine";
 import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
@@ -85,6 +89,8 @@ export interface AdventureManagerDependencies {
   esser?: AdventureEsserPort;
   /** Whether opening a session with a recorded pending roll auto-dispatches AI resolution (defaults to true). */
   autoResumeRecordedRoll?: boolean;
+  /** Latest-turn undo sidecar store (OPFS root with in-memory fallback). */
+  undoStore?: AdventureUndoStore;
 }
 
 let vaultSwitchSubscriptionSeq = 0;
@@ -197,6 +203,7 @@ export function resolveAdventureDependencies(
     isVaultCurrent = isAdventureVaultCurrent,
     esser = defaultAdventureEsserPort,
     autoResumeRecordedRoll = true,
+    undoStore = defaultAdventureUndoStore,
   } = dependencies;
   return {
     repository,
@@ -220,5 +227,6 @@ export function resolveAdventureDependencies(
     isVaultCurrent,
     esser,
     autoResumeRecordedRoll,
+    undoStore,
   };
 }
