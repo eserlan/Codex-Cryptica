@@ -1,4 +1,7 @@
-import { AdventureContextService } from "#lib/services/adventure/adventure-context-service.js";
+import {
+  AdventureContextService,
+  isEntityHidden,
+} from "#lib/services/adventure/adventure-context-service.js";
 import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-control-coordinator.js";
 import {
   adventureControlAuthority,
@@ -26,6 +29,7 @@ import {
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
+import { vault } from "#lib/stores/vault.svelte.js";
 import { basePath } from "#lib/utils/base-path.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { isAIEnabled } from "@codex/ai-engine";
@@ -41,10 +45,22 @@ const inertSoloEsserPort: AdventureEsserPort = {
   runCheck: async () => ({ ok: false, reason: "esser-inactive" }),
   applyLedgerEntry: async () => ({ ok: false, reason: "esser-inactive" }),
 };
-function createEmptyContextService(): AdventureContextService {
+function createSoloContextService(): AdventureContextService {
   return new AdventureContextService({
-    async getById() {
-      return null;
+    async getById(_vaultId, id) {
+      if (vault.isGuest || !vault.isInitialized) return null;
+      const entity = vault.entities[id];
+      if (!entity || entity.type !== "character" || isEntityHidden(entity)) {
+        return null;
+      }
+      return {
+        id: entity.id,
+        title: entity.title,
+        type: entity.type,
+        text: entity.content || entity.title,
+        visibility: entity.visibility,
+        labels: entity.labels,
+      };
     },
     async search() {
       return [];
@@ -206,7 +222,7 @@ function buildCoreManagerDeps(
       deps.clearGenerationInteraction ?? clearDefaultGenerationInteraction,
     confirmGenerationInteraction:
       deps.confirmGenerationInteraction ?? confirmDefaultGenerationInteraction,
-    context: deps.context ?? createEmptyContextService(),
+    context: deps.context ?? createSoloContextService(),
     ...(deps.artworkCatalogue
       ? { artworkCatalogue: deps.artworkCatalogue }
       : {}),

@@ -18,6 +18,7 @@ import {
   type SoloPendingConsentLaunch,
   type SoloPendingLaunchPrompt,
 } from "./solo-adventure-launch.js";
+import type { SoloPackageCharacterChoice } from "./solo-package-character.js";
 import type {
   SoloAdventureCapabilities,
   SoloAdventureShellStatus,
@@ -88,6 +89,9 @@ export class SoloAdventureSessionController {
   chooserOpen = $state(false);
   handoffPrompt = $state.raw<SoloPendingLaunchPrompt | null>(null);
   pendingLaunchConsent = $state.raw<SoloPendingConsentLaunch | null>(null);
+  selectedPackageCharacter = $state.raw<SoloPackageCharacterChoice | null>(
+    null,
+  );
   handoffError = $state<string | null>(null);
   launchingId = $state<string | null>(null);
   resumingHandoff = $state(false);
@@ -340,6 +344,7 @@ export class SoloAdventureSessionController {
   declare launchPremiseStarter: typeof launchIntake.launchPremiseStarter;
   declare confirmHandoffResume: typeof launchIntake.confirmHandoffResume;
   declare confirmHandoffFresh: typeof launchIntake.confirmHandoffFresh;
+  declare setPendingLaunchCharacter: typeof launchIntake.setPendingLaunchCharacter;
   declare continuePendingPackageLaunch: typeof launchIntake.continuePendingPackageLaunch;
   declare cleanupAbortedPackageStart: typeof packageStart.cleanupAbortedPackageStart;
   declare runPackageStart: typeof packageStart.runPackageStart;

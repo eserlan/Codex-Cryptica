@@ -142,6 +142,11 @@ describe("extractScenarioFromMarkdown situation", () => {
         (l) => l.name === "Debt Gallery",
       );
       expect(publicLoc?.summary).not.toContain("CANARY_MOTIVE_VEIL");
+      expect(compiled.package.scenes[0]?.summary).not.toContain(
+        "Cantor Vael flooded",
+      );
+      expect(compiled.package.scenes[0]?.fieldVisibility?.body).toBe("gm-only");
+      expect(compiled.package.scenes[0]?.body).toContain("Cantor Vael flooded");
     }
   });
 

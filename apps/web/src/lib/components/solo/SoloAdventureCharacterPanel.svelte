@@ -116,12 +116,13 @@
     {/if}
   </section>
 
-  {#if !character.hasStructuredSheet}
+  {#if !character.hasStructuredSheet && character.inventory.length === 0 && character.dicePresets.length === 0}
     <p
       class="rounded-lg border border-dashed border-theme-border bg-theme-bg px-3 py-2.5 text-sm text-theme-text"
       data-testid="solo-character-unstructured-note"
     >
-      This adventure uses narrative play without a structured stat sheet.
+      Narrative character — items, resources, and strikes earned in play appear
+      below.
     </p>
   {/if}
 
