@@ -208,6 +208,62 @@
     }),
   );
   let impressionResultIdentity = $derived(resultVersion ?? generatedData);
+  let isEligibleAdventureSlug = $derived(
+    variant !== "names" &&
+      (generatorType === "adventure-generator" ||
+        generatorType === "adventure-idea-generator"),
+  );
+  type AdventureStructuredBundle = {
+    Component: (typeof import("./AdventureStructuredDocument.svelte"))["default"];
+    isStructured: (markdown: string) => boolean;
+  };
+  let adventureStructuredBundle = $state<AdventureStructuredBundle | null>(
+    null,
+  );
+
+  $effect(() => {
+    if (!isEligibleAdventureSlug) {
+      adventureStructuredBundle = null;
+      return;
+    }
+    if (adventureStructuredBundle) return;
+    let active = true;
+    void Promise.all([
+      import("./AdventureStructuredDocument.svelte"),
+      import("./adventure-module-sections.js"),
+    ])
+      .then(([compMod, secMod]) => {
+        if (active) {
+          adventureStructuredBundle = {
+            Component: compMod.default,
+            isStructured: secMod.isStructuredAdventureMarkdown,
+          };
+        }
+      })
+      .catch(() => {
+        if (active) adventureStructuredBundle = null;
+      });
+    return () => {
+      active = false;
+    };
+  });
+
+  let isStructuredAdventure = $derived(
+    Boolean(
+      isEligibleAdventureSlug &&
+      adventureStructuredBundle?.isStructured(documentContent),
+    ),
+  );
+
+  let stripAdventureTables = $derived(
+    adventureBadgeBundle
+      ? (body: string) =>
+          adventureBadgeBundle!.strip(
+            body,
+            adventureBadgeBundle!.badges.replacedTables,
+          )
+      : undefined,
+  );
 
   $effect(() => {
     if (!isBusy) {
@@ -530,6 +586,17 @@
         >
           {#if variant === "names"}
             {@html renderGeneratorMarkdown(documentContent, variant)}
+          {:else if isStructuredAdventure && adventureStructuredBundle}
+            {@const AdventureStructuredDocument =
+              adventureStructuredBundle.Component}
+            <AdventureStructuredDocument
+              markdown={documentContent}
+              resultKey={impressionResultIdentity}
+              {variant}
+              {copiedSectionId}
+              {onCopySection}
+              stripRenderedTables={stripAdventureTables}
+            />
           {:else}
             {#each documentSections as section (section.id)}
               <article

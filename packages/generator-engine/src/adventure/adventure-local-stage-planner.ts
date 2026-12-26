@@ -34,9 +34,20 @@ export const LOCAL_HAZARDS = [
   "Escalating containment seals threaten to trap anyone left inside",
 ] as const;
 
-const LOCATION_STOP_PATTERN =
-  /\s+(?:whose|where|that|which|straining|abandoned|built|corrupted|floating|crawling|buried|carved|perched|hidden)\b[\s\S]*$/i;
 const NPC_STOP_PATTERN = /\s+(?:who|whose|with|that|which)\b[\s\S]*$/i;
+
+/**
+ * Strip authoring-guide parenthetical definitions (e.g. from `PRESSURE_TYPES`)
+ * before rendering local adventure prose, handling nested parentheses cleanly.
+ */
+export function stripAuthoringParentheticals(label: string): string {
+  let current = label;
+  while (/\([^()]*\)/.test(current)) {
+    current = current.replace(/\([^()]*\)/g, " ");
+  }
+  const cleaned = current.replace(/\s+/g, " ").trim();
+  return cleaned || label.trim();
+}
 
 export function pickUnusedSeed<T extends string>(
   pool: readonly T[],
@@ -74,21 +85,6 @@ function deriveSeededName(
   const numbered = `${candidate} ${index + 1}`;
   used.add(numbered.toLowerCase());
   return numbered;
-}
-
-export function deriveLocationName(
-  rawSeed: string,
-  index: number,
-  used: Set<string>,
-): string {
-  return deriveSeededName(
-    rawSeed,
-    LOCATION_STOP_PATTERN,
-    4,
-    "Sector",
-    index,
-    used,
-  );
 }
 
 export function deriveNpcName(

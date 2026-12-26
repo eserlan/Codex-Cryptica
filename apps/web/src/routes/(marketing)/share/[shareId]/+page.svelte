@@ -18,6 +18,10 @@
   import ShareOwnerControls from "./ShareOwnerControls.svelte";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
   import { parseGeneratorShareMarkdown } from "#lib/components/seo/generator-copy.js";
+  import {
+    isAdventureSpoilerSlug,
+    isStructuredAdventureMarkdown,
+  } from "#lib/components/seo/adventure-module-sections.js";
   import { resolveShareThemeId } from "#lib/components/seo/generator-page-identity.js";
   import { buildAbsoluteUrl } from "#lib/seo/site.js";
   import { publicThemeStore } from "#lib/stores/public-theme.svelte.js";
@@ -85,6 +89,41 @@
   const parsedShare = $derived(
     share ? parseGeneratorShareMarkdown(share.content) : null,
   );
+  const isStructuredAdventureShare = $derived(
+    Boolean(
+      share &&
+      isAdventureSpoilerSlug(share.generatorId) &&
+      parsedShare &&
+      isStructuredAdventureMarkdown(parsedShare.content),
+    ),
+  );
+  type ShareAdventureModuleComponent =
+    (typeof import("./ShareAdventureModule.svelte"))["default"];
+  let ShareAdventureModule = $state<ShareAdventureModuleComponent | null>(null);
+  let shareModuleError = $state(false);
+  let shareModuleRetryCount = $state(0);
+
+  $effect(() => {
+    if (!isStructuredAdventureShare) {
+      ShareAdventureModule = null;
+      shareModuleError = false;
+      return;
+    }
+    void shareModuleRetryCount;
+    if (ShareAdventureModule) return;
+    let active = true;
+    shareModuleError = false;
+    void import("./ShareAdventureModule.svelte")
+      .then((mod) => {
+        if (active) ShareAdventureModule = mod.default;
+      })
+      .catch(() => {
+        if (active) shareModuleError = true;
+      });
+    return () => {
+      active = false;
+    };
+  });
   const resolvedThemeId = $derived(resolveShareThemeId(share?.metadata.theme));
   const silhouette = $derived(
     share
@@ -194,6 +233,24 @@
       updatingVisibility = false;
     }
   }
+  const mainClass = $derived(
+    `min-h-screen bg-theme-bg px-4 py-12 text-theme-text sm:px-6 sm:py-20 ${
+      isWinterVillain ? "winter-villain-share" : ""
+    }`,
+  );
+  const mainBgImage = $derived(
+    isWinterVillain ? undefined : "var(--bg-texture-overlay)",
+  );
+  const shareLabels = $derived(share?.metadata.labels ?? []);
+  const adventureGateStatus = $derived(
+    !isStructuredAdventureShare
+      ? null
+      : ShareAdventureModule && share && parsedShare
+        ? ("ready" as const)
+        : shareModuleError
+          ? ("error" as const)
+          : ("loading" as const),
+  );
 </script>
 
 <SeoHead
@@ -210,14 +267,7 @@
   jsonLd={[]}
 />
 
-<main
-  class="min-h-screen bg-theme-bg px-4 py-12 text-theme-text sm:px-6 sm:py-20 {isWinterVillain
-    ? 'winter-villain-share'
-    : ''}"
-  style:background-image={isWinterVillain
-    ? undefined
-    : "var(--bg-texture-overlay)"}
->
+<main class={mainClass} style:background-image={mainBgImage}>
   {#if isWinterVillain}
     <div class="winter-snow" aria-hidden="true"></div>
   {/if}
@@ -291,20 +341,46 @@
             Theme: {share.metadata.theme}
           </p>
         {/if}
-        {#if share.metadata.labels?.length}
-          <div class="mt-4 flex flex-wrap gap-2">
-            {#each share.metadata.labels as label (label)}
-              <PublicLabelChip {label} />
-            {/each}
-          </div>
-        {/if}
+        <div class="mt-4 flex flex-wrap gap-2">
+          {#each shareLabels as label (label)}
+            <PublicLabelChip {label} />
+          {/each}
+        </div>
       </header>
 
       <section
         class="seo-md rounded-2xl border border-theme-border bg-theme-surface p-6 text-lg leading-relaxed shadow-md sm:p-10"
         aria-label="Shared generated result"
       >
-        {@html renderGeneratorMarkdown(displayContent)}
+        {#if adventureGateStatus === "ready"}
+          {@const AdventureView = ShareAdventureModule!}
+          <AdventureView
+            shareId={share!.shareId}
+            summary={parsedShare!.summary}
+            content={parsedShare!.content}
+          />
+        {:else if adventureGateStatus === "error"}
+          <div
+            role="alert"
+            class="rounded-xl border border-theme-danger/40 bg-theme-danger/10 p-4 text-sm text-theme-text"
+            data-testid="share-adventure-module-error"
+          >
+            <p>The spoiler-shielded adventure view could not be loaded.</p>
+            <button
+              type="button"
+              onclick={() => (shareModuleRetryCount += 1)}
+              class="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-theme-text/75 bg-theme-surface px-3 py-1.5 font-header text-xs font-bold uppercase tracking-wider text-theme-text hover:bg-theme-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+            >
+              Retry
+            </button>
+          </div>
+        {:else if adventureGateStatus === "loading"}
+          <p role="status" aria-live="polite" class="text-sm text-theme-text">
+            Loading adventure view…
+          </p>
+        {:else}
+          {@html renderGeneratorMarkdown(displayContent)}
+        {/if}
       </section>
 
       <footer
