@@ -142,7 +142,9 @@ function detectHiddenTextFields(
   const hidden = [...hiddenById.values(), ...proposed].filter(
     (secret) =>
       secret.status === "hidden" &&
-      (secret.id.startsWith("proposed-") || !revealed.has(secret.id)),
+      (secret.id.startsWith("proposed-") ||
+        secret.id.startsWith("gm-provisional-fact:") ||
+        !revealed.has(secret.id)),
   );
   const findings: HiddenLeakageFinding[] = [];
   for (const secret of hidden) {
@@ -229,6 +231,13 @@ function storedHiddenSources(session: AdventureSession) {
     text: secret.text,
     status: secret.revealed ? ("revealed" as const) : ("hidden" as const),
   }));
+  const gmProvisionalFacts = session.provisionalFacts
+    .filter((fact) => fact.visibility === "gm-only")
+    .map((fact) => ({
+      id: `gm-provisional-fact:${fact.id}`,
+      text: fact.summary,
+      status: "hidden" as const,
+    }));
   return new Map(
     [
       ...session.hiddenState.secrets,
@@ -238,6 +247,7 @@ function storedHiddenSources(session: AdventureSession) {
         text: entry.summary,
         status: "hidden" as const,
       })),
+      ...gmProvisionalFacts,
       ...structuredSecrets,
     ].map((secret) => [secret.id, secret]),
   );

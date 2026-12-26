@@ -3,6 +3,7 @@ import type {
   AdventureTurnProposal,
   CommitMetadata,
 } from "./types";
+import type { PreviewLeakageContext } from "./hidden-leakage";
 import {
   type HiddenLeakageFinding,
   normalize,
@@ -57,6 +58,34 @@ function buildAllowedProvenanceIds(
   return allowed;
 }
 
+const SOURCE_RECORD_IDS_ELEMENT = /\.sourceRecordIds\[\d+\]$/;
+
+function emptyPatchList() {
+  return { add: [], update: [], removeIds: [] };
+}
+
+function previewRevealProposal(
+  revealSecretIds: readonly string[],
+): AdventureTurnProposal {
+  return {
+    kind: "complete",
+    narration: "",
+    visiblePatch: {
+      objectives: emptyPatchList(),
+      activeCharacters: emptyPatchList(),
+      knownFacts: emptyPatchList(),
+      relationships: emptyPatchList(),
+    },
+    hiddenPatch: {
+      secrets: emptyPatchList(),
+      gmThreads: emptyPatchList(),
+    },
+    revealSecretIds: [...revealSecretIds],
+    provisionalFacts: [],
+    sourceRecordIds: [],
+  };
+}
+
 /** Checks player-facing proposal text against the current pinned package. */
 export function detectPackageLeakage(
   proposal: AdventureTurnProposal,
@@ -83,9 +112,9 @@ export function detectPackageLeakage(
       !(
         field === "root.sceneTransition.sceneId" && packageSceneIdSet.has(value)
       ) &&
-      !field.includes(".sourceRecordIds") &&
       !(
-        field.endsWith(".sourceRecordId") &&
+        (field.endsWith(".sourceRecordId") ||
+          SOURCE_RECORD_IDS_ELEMENT.test(field)) &&
         (revealedIds.has(value) || allowedProvenanceIds.has(value))
       ),
   );
@@ -100,8 +129,12 @@ export function detectPackageTextLeakage(
     "packageGmOnlyText" | "packageRecordIds" | "packageSecretTexts"
   >,
   session?: AdventureSession,
+  context?: Pick<PreviewLeakageContext, "revealSecretIds">,
 ): HiddenLeakageFinding[] {
-  return detectPackageFieldsLeakage([["root", text]], meta, session);
+  const proposal = context?.revealSecretIds?.length
+    ? previewRevealProposal(context.revealSecretIds)
+    : undefined;
+  return detectPackageFieldsLeakage([["root", text]], meta, session, proposal);
 }
 
 function actorEventSecretTexts(

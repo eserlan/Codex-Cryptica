@@ -35,6 +35,7 @@ import { reconcileScenarioPressure } from "./scenario-pressure";
 import { formatWorldElapsedMinutes } from "./world-time";
 import type {
   AdventureSession,
+  ProvisionalFact,
   ResolvedSourceExcerpt,
   SuppliedRollOutcome,
 } from "./types";
@@ -281,6 +282,15 @@ export function buildAdventurePrompt(input: AdventurePromptInput) {
   });
 }
 
+function provisionalFactsPromptState(facts: readonly ProvisionalFact[]) {
+  const gmOnly = facts.filter((fact) => fact.visibility === "gm-only");
+  const playerVisible = facts.filter((fact) => fact.visibility !== "gm-only");
+  return {
+    provisionalFacts: playerVisible,
+    ...(gmOnly.length > 0 ? { "GM-ONLY provisionalFacts": gmOnly } : {}),
+  };
+}
+
 function buildBasePromptState(
   input: AdventurePromptInput,
   scenarios: ReturnType<typeof candidateScenariosForLocation>,
@@ -332,7 +342,7 @@ function buildBasePromptState(
     "GM-ONLY fictional time": input.session.worldTime,
     // Turns older than the transcript window, written from player-visible text only.
     storySoFar: input.session.storySoFar?.text,
-    provisionalFacts: input.session.provisionalFacts,
+    ...provisionalFactsPromptState(input.session.provisionalFacts),
     pendingRoll:
       input.phase === "roll-resolution" ? input.session.pendingRoll : undefined,
     worldEntry: worldEntry
