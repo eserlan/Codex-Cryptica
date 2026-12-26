@@ -39,9 +39,9 @@ export const toolEntries: DiscoveryEntryInput[] = [
       "Long-standing entry point for D&D-qualified NPC queries, with fuller on-page explanation than the generator route carries.",
     parentCluster: "npc-creation",
     relatedIntents: ["generator-dnd-npc"],
-    // A 301 stub to /generators/npc (#2567), so it is kept out of the sitemap.
+    // Consolidated into /generators/npc via edge 301 (#2567, #6397).
     indexable: false,
-    status: "live",
+    status: "retired",
   },
   {
     id: "tools-rpg-npc-generator",
@@ -54,8 +54,8 @@ export const toolEntries: DiscoveryEntryInput[] = [
       "Entry point for genre-neutral NPC queries across six themes, with explanatory copy the generator route does not carry.",
     parentCluster: "npc-creation",
     relatedIntents: ["generator-npc"],
-    indexable: true,
-    status: "live",
+    indexable: false,
+    status: "retired",
   },
   {
     id: "tools-faction-generator",
@@ -68,9 +68,9 @@ export const toolEntries: DiscoveryEntryInput[] = [
       "Fantasy-qualified entry point for faction queries, with worked examples of agendas and rivalries on the page.",
     parentCluster: "faction-creation",
     relatedIntents: ["generator-faction"],
-    // A 301 stub to /generators/faction (#2567), so it is kept out of the sitemap.
+    // Consolidated into /generators/faction via edge 301 (#2567, #6397).
     indexable: false,
-    status: "live",
+    status: "retired",
   },
   {
     id: "tools-fantasy-name-generator",
@@ -84,7 +84,7 @@ export const toolEntries: DiscoveryEntryInput[] = [
     parentCluster: "naming",
     relatedIntents: ["generator-fantasy-names"],
     indexable: false,
-    status: "live",
+    status: "retired",
   },
   {
     id: "tools-quest-hook-generator",
@@ -97,8 +97,8 @@ export const toolEntries: DiscoveryEntryInput[] = [
       "Entry point for quest-hook and adventure-seed queries specifically, as distinct from full quest structures.",
     parentCluster: "quest-design",
     relatedIntents: ["generator-quest"],
-    indexable: true,
-    status: "live",
+    indexable: false,
+    status: "retired",
   },
   {
     id: "tools-vampire-clan-generator",
@@ -111,8 +111,8 @@ export const toolEntries: DiscoveryEntryInput[] = [
       "Entry point for World of Darkness-style clan queries, with gothic framing the generic generator route does not use.",
     parentCluster: "faction-creation",
     relatedIntents: ["generator-vampire-clan"],
-    indexable: true,
-    status: "live",
+    indexable: false,
+    status: "retired",
   },
   {
     id: "tools-cyberpunk-nomad-clan-generator",
@@ -125,8 +125,8 @@ export const toolEntries: DiscoveryEntryInput[] = [
       "Entry point for cyberpunk nomad queries, with convoy-culture framing on the page.",
     parentCluster: "faction-creation",
     relatedIntents: ["generator-nomad-clan"],
-    indexable: true,
-    status: "live",
+    indexable: false,
+    status: "retired",
   },
   {
     id: "tools-idea-developer",

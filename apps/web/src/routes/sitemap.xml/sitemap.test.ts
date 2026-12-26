@@ -70,9 +70,19 @@ describe("Sitemap.xml API Endpoint", () => {
     );
     expect(xml).toContain("https://codexcryptica.com/generators/constellation");
     expect(xml).toContain("https://codexcryptica.com/generators/encounter");
-    expect(xml).toContain(
-      "https://codexcryptica.com/tools/vampire-clan-generator",
-    );
+    for (const retiredSlug of [
+      "fantasy-name-generator",
+      "rpg-npc-generator",
+      "vampire-clan-generator",
+      "cyberpunk-nomad-clan-generator",
+      "quest-hook-generator",
+      "dnd-npc-generator",
+      "faction-generator",
+    ]) {
+      expect(xml).not.toContain(
+        `https://codexcryptica.com/tools/${retiredSlug}`,
+      );
+    }
     expect(xml).toContain("https://codexcryptica.com/solutions/test-sol");
     expect(xml).toContain("https://codexcryptica.com/vs/test-comp");
     expect(xml).toContain("https://codexcryptica.com/features/test-feat");

@@ -60,27 +60,9 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
   { path: "/topics/star-systems", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/magic-systems", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/crime-campaigns", changefreq: "weekly", priority: "0.8" },
-  // /tools/dnd-npc-generator and /tools/faction-generator are 301 stubs to
-  // /generators/npc and /generators/faction. Static hosting prerenders them as
-  // empty meta-refresh pages, so listing them handed discovery crawlers two
-  // content-free URLs (#2567). The redirects stay; only the sitemap entries go.
-  {
-    path: "/tools/vampire-clan-generator",
-    changefreq: "monthly",
-    priority: "0.8",
-  },
-  {
-    path: "/tools/quest-hook-generator",
-    changefreq: "monthly",
-    priority: "0.8",
-  },
+  // All 7 duplicate /tools/* generator wrappers were consolidated into
+  // /generators/* via edge HTTP 301 rules in apps/web/static/_redirects (#6397).
   { path: "/biomes", changefreq: "monthly", priority: "0.8" },
-  { path: "/tools/rpg-npc-generator", changefreq: "monthly", priority: "0.8" },
-  {
-    path: "/tools/cyberpunk-nomad-clan-generator",
-    changefreq: "monthly",
-    priority: "0.8",
-  },
   { path: "/tools/idea-developer", changefreq: "monthly", priority: "0.8" },
   {
     path: "/tools/session-prep-builder",
