@@ -7,6 +7,11 @@
   } from "./adventure-module-sections.js";
   import AdventureGmBriefingCard from "./AdventureGmBriefingCard.svelte";
   import AdventureCollapsibleSection from "./AdventureCollapsibleSection.svelte";
+  import AdventureCardList from "./AdventureCardList.svelte";
+  import type {
+    AdventureCardHandoffPayload,
+    AdventureHandoffSource,
+  } from "./adventure-card-handoffs.js";
 
   let {
     markdown,
@@ -15,6 +20,9 @@
     copiedSectionId = null,
     onCopySection,
     stripRenderedTables,
+    handoffSource = undefined,
+    onCardHandoff = undefined,
+    buildCardHandoffHref = undefined,
   }: {
     markdown: string;
     resultKey?: unknown;
@@ -22,6 +30,9 @@
     copiedSectionId?: string | null;
     onCopySection?: (sectionId: string, markdown: string) => void;
     stripRenderedTables?: (body: string) => string;
+    handoffSource?: AdventureHandoffSource;
+    onCardHandoff?: (payload: AdventureCardHandoffPayload) => void;
+    buildCardHandoffHref?: (payload: AdventureCardHandoffPayload) => string;
   } = $props();
 
   const resetIdentity = $derived(resultKey ?? markdown);
@@ -78,7 +89,20 @@
       {/if}
     </div>
     <div>
-      {@html renderSectionHtml(section)}
+      {#if (section.key === "key-locations" || section.key === "important-npcs") && (onCardHandoff || buildCardHandoffHref)}
+        <AdventureCardList
+          kind={section.key === "key-locations" ? "locations" : "npcs"}
+          body={section.body}
+          {variant}
+          {hideGmSpoilers}
+          {stripRenderedTables}
+          {handoffSource}
+          onHandoff={onCardHandoff}
+          buildHandoffHref={buildCardHandoffHref}
+        />
+      {:else}
+        {@html renderSectionHtml(section)}
+      {/if}
     </div>
   </article>
 {/snippet}

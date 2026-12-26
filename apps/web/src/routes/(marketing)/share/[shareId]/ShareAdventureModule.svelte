@@ -1,22 +1,33 @@
 <script lang="ts">
   import AdventureStructuredDocument from "#lib/components/seo/AdventureStructuredDocument.svelte";
   import {
+    buildAdventureHandoffPath,
+    type AdventureCardHandoffPayload,
+    type AdventureHandoffSource,
+  } from "#lib/components/seo/adventure-card-handoffs.js";
+  import {
     ADVENTURE_SPOILER_COPY,
     parseAdventureModuleSections,
     stripRoutesFromObjectiveBody,
   } from "#lib/components/seo/adventure-module-sections.js";
   import { renderGeneratorMarkdown } from "#lib/components/seo/markdown-renderers.js";
+  import { basePath } from "#lib/utils/base-path.js";
 
   let {
     shareId,
+    title,
+    theme,
     summary,
     content,
   }: {
     shareId: string;
+    title?: string;
+    theme?: string;
     summary?: string;
     content: string;
   } = $props();
 
+  const cleanBase = basePath();
   let revealed = $state(false);
 
   $effect(() => {
@@ -25,6 +36,15 @@
   });
 
   const parsed = $derived(parseAdventureModuleSections(content));
+  const handoffSource = $derived<AdventureHandoffSource>({
+    title: title ?? "",
+    summary,
+    genre: theme,
+  });
+
+  function buildCardHandoffHref(payload: AdventureCardHandoffPayload): string {
+    return `${cleanBase}/${buildAdventureHandoffPath(payload)}`;
+  }
 </script>
 
 <div data-testid="share-adventure-module">
@@ -93,7 +113,12 @@
         </p>
       {/if}
 
-      <AdventureStructuredDocument markdown={content} resultKey={shareId} />
+      <AdventureStructuredDocument
+        markdown={content}
+        resultKey={shareId}
+        {handoffSource}
+        {buildCardHandoffHref}
+      />
     </div>
   {/if}
 </div>
