@@ -904,4 +904,108 @@ describe("tool calling pass-through (#5649)", () => {
       "search_vault",
     );
   });
+
+  it("callGemini returns functionCalls in structured-generation mode without failing JSON.parse", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [
+                    {
+                      functionCall: {
+                        name: "search_vault",
+                        args: { query: "Pagen" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 4 },
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const result = await callGemini(
+      {
+        operation: "structured-generation",
+        messages: [{ role: "user", content: "Who rules Pagen?" }],
+        schema: {
+          type: "object",
+          required: ["narration"],
+          properties: { narration: { type: "string" } },
+        },
+        tools: sampleTools,
+      },
+      geminiModel,
+      env,
+      fetcher as unknown as typeof fetch,
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.response.content).toBe("");
+      expect(result.response.functionCalls).toEqual([
+        { name: "search_vault", args: { query: "Pagen" } },
+      ]);
+      expect(result.response.structuredOutputValid).toBeUndefined();
+    }
+  });
+
+  it("streamGemini completes with functionCalls in structured-generation mode without failing JSON.parse", async () => {
+    const fetcher = vi.fn(async () =>
+      sseResponse([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    functionCall: {
+                      name: "search_vault",
+                      args: { query: "Pagen" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 3 },
+        },
+      ]),
+    );
+
+    const events = await collect(
+      streamGemini(
+        {
+          operation: "structured-generation",
+          messages: [{ role: "user", content: "Who rules Pagen?" }],
+          schema: {
+            type: "object",
+            required: ["narration"],
+            properties: { narration: { type: "string" } },
+          },
+          tools: sampleTools,
+        },
+        geminiModel,
+        env,
+        fetcher as unknown as typeof fetch,
+      ),
+    );
+
+    expect(events).toEqual([
+      { type: "started" },
+      {
+        type: "complete",
+        text: "",
+        usage: { promptTokens: 9, completionTokens: 3 },
+        functionCalls: [{ name: "search_vault", args: { query: "Pagen" } }],
+      },
+    ]);
+  });
 });
