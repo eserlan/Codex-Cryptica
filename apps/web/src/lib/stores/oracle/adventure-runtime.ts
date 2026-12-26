@@ -26,7 +26,10 @@ import {
   type GenerationThreadMode,
   type LocalSaveOperation,
 } from "@codex/adventure-engine";
-import type { AdventureGenerationInfo } from "@codex/ai-engine";
+import type {
+  AdventureGenerationInfo,
+  AdventureTurnGenerationRequest,
+} from "@codex/ai-engine";
 import type { AdventureManagerDependencies } from "./adventure-dependencies";
 import type { AdventureState } from "./adventure-state.svelte";
 import { AdventureBackground } from "./adventure-background";
@@ -41,6 +44,21 @@ import { AdventureArtworkSession } from "#lib/services/adventure/artwork/adventu
 import { assignCommittedPlaceArtwork } from "#lib/services/adventure/artwork/committed-place-artwork.js";
 import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
+
+function hasPreviewLeak(
+  session: AdventureSession,
+  text: string,
+  guardMeta: ReturnType<AdventureRuntime["packageMetadata"]>,
+  revealSecretIds?: readonly string[],
+): boolean {
+  const context = revealSecretIds
+    ? { revealSecretIds: [...revealSecretIds] }
+    : undefined;
+  return (
+    detectHiddenTextLeakage(session, text, context).length > 0 ||
+    detectPackageTextLeakage(text, guardMeta, session, context).length > 0
+  );
+}
 
 /**
  * #5112: builds the committed-turn generation descriptor from the actual
@@ -413,23 +431,35 @@ export class AdventureRuntime {
     }
   }
 
-  narrationPreview(sessionId: string, signal?: AbortSignal) {
+  narrationPreview(
+    sessionId: string,
+    signal?: AbortSignal,
+  ): NonNullable<AdventureTurnGenerationRequest["onNarration"]> {
     const session = this.state.session;
     const guardMeta = session?.id === sessionId ? this.packageMetadata() : {};
     let suppressed = false;
-    return (text: string) => {
-      if (signal?.aborted || this.state.session?.id !== sessionId) return;
-      if (this.state.phase !== "generating" || suppressed) return;
+    return (text, meta) => {
       const currentSession = this.state.session;
       if (
-        detectHiddenTextLeakage(currentSession, text).length > 0 ||
-        detectPackageTextLeakage(text, guardMeta, currentSession).length > 0
+        signal?.aborted ||
+        !currentSession ||
+        currentSession.id !== sessionId ||
+        this.state.phase !== "generating" ||
+        suppressed
+      ) {
+        return;
+      }
+      if (!hasPreviewLeak(currentSession, text, guardMeta)) {
+        this.state.streamedNarration = text;
+        return;
+      }
+      if (
+        !meta?.revealSecretIds?.length ||
+        hasPreviewLeak(currentSession, text, guardMeta, meta.revealSecretIds)
       ) {
         suppressed = true;
         this.state.streamedNarration = "";
-        return;
       }
-      this.state.streamedNarration = text;
     };
   }
 
@@ -654,6 +684,7 @@ export class AdventureRuntime {
     if (this.generationController?.signal === signal) {
       this.generationController = null;
       this.state.consultingVault = false;
+      this.state.streamedNarration = "";
       if (signal.aborted && this.state.phase === "generating") {
         this.state.phase = this.recoverablePhaseFor(this.state.session);
       }

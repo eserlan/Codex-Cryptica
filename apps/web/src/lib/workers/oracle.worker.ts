@@ -346,7 +346,7 @@ class OracleWorker {
     >,
     requestId: string,
     options?: { apiKey?: string; modelName?: string },
-    onNarration?: (text: string) => void,
+    onNarration?: AdventureTurnGenerationRequest["onNarration"],
     executeVaultTool?: AdventureTurnGenerationRequest["executeVaultTool"],
     onToolStatus?: (searching: boolean) => void,
   ): Promise<any> {
