@@ -4,10 +4,17 @@
   import { MAX_TEXT_CHARS } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import AdventureControlRetry from "./AdventureControlRetry.svelte";
+  import AdventureInlineRecovery from "./AdventureInlineRecovery.svelte";
   import AdventureMobileModeMenu from "./AdventureMobileModeMenu.svelte";
   import AdventurePackageUnavailable from "./AdventurePackageUnavailable.svelte";
   import AdventurePendingGenerationRow from "./AdventurePendingGenerationRow.svelte";
   import AdventureSuggestedActions from "./AdventureSuggestedActions.svelte";
+  import {
+    buildAdventureRecoveryHandlers,
+    defaultAdventureRecoveryPorts,
+    deriveAdventureRecovery,
+    type AdventureRecoveryPorts,
+  } from "./adventure-composer-recovery.js";
 
   let {
     manager,
@@ -15,12 +22,14 @@
     keyboardOpen = false,
     suggestionChips = false,
     overlayHost,
+    recoveryPorts,
   }: {
     manager: AdventureManager;
     phone?: boolean;
     keyboardOpen?: boolean;
     suggestionChips?: boolean;
     overlayHost?: HTMLElement;
+    recoveryPorts?: AdventureRecoveryPorts;
   } = $props();
 
   let isOocMode = $derived(manager.composerMode === "ooc");
@@ -121,6 +130,53 @@
   // reachable when an on-screen keyboard reduces the available height.
   let suggestionsVisible = $derived(
     !isOocMode && actionControlsVisible && !(phone && (keyboardOpen || typing)),
+  );
+  let hasRecoveryTrigger = $derived(
+    manager.phase !== "package-unavailable" &&
+      (Boolean(manager.errorMessage) ||
+        manager.phase === "offline" ||
+        Boolean(manager.oocErrorMessage)),
+  );
+  let resolvedRecoveryPorts = $derived(
+    hasRecoveryTrigger
+      ? (recoveryPorts ?? defaultAdventureRecoveryPorts())
+      : undefined,
+  );
+  let hasPersonalKey = $derived(
+    Boolean(
+      resolvedRecoveryPorts?.settings.effectiveApiKey?.trim() ||
+      resolvedRecoveryPorts?.settings.apiKey?.trim(),
+    ),
+  );
+  let playRecovery = $derived(
+    resolvedRecoveryPorts
+      ? deriveAdventureRecovery(manager, "play", resolvedRecoveryPorts)
+      : null,
+  );
+  let oocRecovery = $derived(
+    resolvedRecoveryPorts
+      ? deriveAdventureRecovery(manager, "ooc", resolvedRecoveryPorts)
+      : null,
+  );
+  let playRecoveryHandlers = $derived(
+    resolvedRecoveryPorts && playRecovery
+      ? buildAdventureRecoveryHandlers(
+          manager,
+          resolvedRecoveryPorts,
+          playRecovery.target,
+          playRecovery.kind,
+        )
+      : undefined,
+  );
+  let oocRecoveryHandlers = $derived(
+    resolvedRecoveryPorts && oocRecovery
+      ? buildAdventureRecoveryHandlers(
+          manager,
+          resolvedRecoveryPorts,
+          oocRecovery.target,
+          oocRecovery.kind,
+        )
+      : undefined,
   );
 </script>
 
@@ -243,12 +299,26 @@
     {overlayHost}
     onSubmitStart={focusCancelAfterSuggestion}
   />
-  {#if manager.errorMessage}
-    <p class="text-sm text-theme-text" role="alert">
-      {manager.errorMessage}
-    </p>
+  {#if playRecovery && playRecoveryHandlers}
+    <AdventureInlineRecovery
+      recovery={playRecovery}
+      {hasPersonalKey}
+      {busy}
+      {...playRecoveryHandlers}
+      rootTestId="adventure-recovery"
+      testIdPrefix="adventure-recovery"
+    />
   {/if}
-  {#if manager.oocErrorMessage}
+  {#if oocRecovery && oocRecoveryHandlers && !playRecovery}
+    <AdventureInlineRecovery
+      recovery={oocRecovery}
+      {hasPersonalKey}
+      {busy}
+      {...oocRecoveryHandlers}
+      rootTestId="adventure-ooc-error"
+      testIdPrefix="adventure-ooc-recovery"
+    />
+  {:else if oocRecovery && manager.oocErrorMessage}
     <p
       class="text-sm text-theme-text"
       role="alert"

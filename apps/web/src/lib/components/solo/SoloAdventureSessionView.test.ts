@@ -1057,4 +1057,168 @@ describe("SoloAdventureSessionView", () => {
     );
     await controller.destroy();
   });
+
+  it("keeps the submitted player action bubble visible during streaming preview and omits it when blank", async () => {
+    const { makeController } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    render(SoloAdventureSessionView, { controller });
+
+    controller.manager.draft = "Climb the lighthouse steps";
+    controller.manager.phase = "generating";
+    controller.manager.streamedNarration =
+      "Salt spray clings to the iron rail.";
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-stream-preview")).toBeTruthy(),
+    );
+    let preview = screen.getByTestId("solo-stream-preview");
+    expect(preview.textContent).toContain("You");
+    expect(preview.textContent).toContain("Climb the lighthouse steps");
+    expect(preview.textContent).toContain(
+      "Salt spray clings to the iron rail.",
+    );
+
+    controller.manager.session = parseAdventureSession({
+      ...controller.manager.session!,
+      pendingRoll: {
+        id: "roll-stream-1",
+        inputId: "in-roll-stream-1",
+        playerAction: "Leap the broken span",
+        uncertainty: "Will you clear the gap?",
+        stakes: "Plunge into the surf.",
+        sourceRecordIds: [],
+        resolutionStatus: "ready-to-resolve",
+        createdAt: "2026-12-20T05:00:00.000Z",
+        suppliedOutcome: { kind: "numeric", value: 15 },
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("solo-stream-preview").textContent).toContain(
+        "Leap the broken span",
+      ),
+    );
+
+    controller.manager.session = parseAdventureSession({
+      ...controller.manager.session!,
+      pendingRoll: null,
+    });
+    controller.manager.draft = "   ";
+    await waitFor(() => {
+      preview = screen.getByTestId("solo-stream-preview");
+      expect(preview.textContent).not.toContain("You");
+    });
+
+    await controller.destroy();
+  });
+
+  it("renders latestTurnActions only on the latest turn, preserves scroll anchor on Show earlier turns, and gates unvisited places", async () => {
+    const { makeController, repository } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Harbor Chronicle",
+      premise: "Survive sixty-five nights.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Kestrel",
+        description: "Harbor scout",
+      },
+      idGenerator: () => "session-anchor",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    for (let i = 1; i <= 65; i++) {
+      const next = applyCompletedTurn(
+        session,
+        {
+          ...proposal(`Scene beat ${i}`),
+          visiblePatch: {
+            ...proposal("").visiblePatch,
+            location:
+              i === 65
+                ? { text: "Secret Vault", source: "provisional" }
+                : { text: "Stone Quay", source: "provisional" },
+          },
+        },
+        {
+          turnId: `turn-a-${i}`,
+          inputId: `input-a-${i}`,
+          playerAction: `Action ${i}`,
+          now: "2026-12-20T05:00:00.000Z",
+        },
+      );
+      if (!next.ok) throw new Error(`Failed to seed turn ${i}`);
+      session = next.value;
+    }
+    session = parseAdventureSession({
+      ...session,
+      places: [
+        { id: "place-quay", name: "Stone Quay" },
+        { id: "place-secret", name: "Secret Vault" },
+      ],
+      currentPlaceId: "place-quay",
+      visibleState: {
+        ...session.visibleState,
+        location: { id: "loc-quay", text: "Stone Quay", source: "provisional" },
+      },
+      oocExchanges: [
+        {
+          id: "ooc-slot0",
+          kind: "ooc",
+          afterTurnCount: 0,
+          question: "Slot zero question?",
+          answer: "Slot zero answer.",
+          classification: "established",
+          status: "answered",
+          createdAt: "2026-12-20T05:00:00.000Z",
+          updatedAt: "2026-12-20T05:00:00.000Z",
+        },
+      ],
+    });
+    await repository.save(null, session);
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-anchor");
+    const latestTurnActions = createRawSnippet<[any]>((turn) => ({
+      render: () =>
+        `<div data-testid="solo-latest-actions">Latest:${turn().sequence}</div>`,
+    }));
+    render(SoloAdventureSessionView, {
+      controller,
+      latestTurnActions,
+    });
+
+    // Latest turn action slot appears only once for the 65th turn (sequence 64).
+    const actionSlots = screen.getAllByTestId("solo-latest-actions");
+    expect(actionSlots).toHaveLength(1);
+    expect(actionSlots[0]?.textContent).toBe("Latest:64");
+
+    // Unvisited future place transition is blocked by allowedPlaceNames.
+    expect(screen.queryByTestId("solo-scene-transition")).toBeNull();
+    expect(screen.queryByText("Secret Vault")).toBeNull();
+
+    // Slot-0 OOC exchange stays hidden until older turns are expanded.
+    expect(screen.queryByText("Slot zero question?")).toBeNull();
+
+    const viewport = screen.getByTestId("solo-session-transcript");
+    let scrollTop = 120;
+    Object.defineProperty(viewport, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    Object.defineProperty(viewport, "scrollHeight", {
+      configurable: true,
+      get: () => (screen.queryByText("Scene beat 1") ? 1600 : 900),
+    });
+
+    await fireEvent.click(screen.getByTestId("solo-show-earlier-turns"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("solo-turn")).toHaveLength(65),
+    );
+    expect(screen.getByText("Slot zero question?")).toBeTruthy();
+    expect(scrollTop).toBe(820);
+
+    await controller.destroy();
+  });
 });
