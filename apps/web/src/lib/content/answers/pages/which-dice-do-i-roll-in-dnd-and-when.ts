@@ -8,6 +8,7 @@ export const whichDiceDoIRollInDndAndWhen: AnswerConfigInput = {
   question: metadata.summary.question,
   kind: metadata.summary.kind,
   shortAnswer: metadata.summary.shortAnswer,
+  noindex: metadata.summary.noindex,
   sections: [
     {
       kind: "table",

@@ -22,6 +22,15 @@ export function getAllAnswerSummaries(
   return Object.values(registry);
 }
 
+/**
+ * Answer summaries eligible for search indexation and sitemaps (excludes `noindex: true`).
+ */
+export function getIndexableAnswerSummaries(
+  registry: Record<string, AnswerSummary> = answerSummaries,
+): AnswerSummary[] {
+  return getAllAnswerSummaries(registry).filter((answer) => !answer.noindex);
+}
+
 /** All answer slugs, for `entries()` prerendering and the sitemap. */
 export function getAllAnswerSlugs(
   registry: Record<string, AnswerSummary> = answerSummaries,

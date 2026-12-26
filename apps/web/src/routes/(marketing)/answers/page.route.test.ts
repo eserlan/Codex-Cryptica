@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, fireEvent, screen, waitFor } from "@testing-library/svelte";
 import Page from "./+page.svelte";
+import { load } from "./+page";
 import {
   AnswerConfigSchema,
   type AnswerConfig,
@@ -327,5 +328,64 @@ describe("/answers route", () => {
       expect(allFormats?.getAttribute("aria-pressed")).toBe("true");
       expect(window.location.search).not.toContain("kind=");
     });
+  });
+
+  it("excludes noindex answers from the +page.ts load listing", () => {
+    const result = load({} as never) as {
+      answers: Array<{ slug: string; noindex?: boolean }>;
+    };
+    const slugs = new Set(result.answers.map((item) => item.slug));
+
+    expect(slugs.has("how-do-i-find-a-tabletop-rpg-group-to-play-with")).toBe(
+      false,
+    );
+    expect(slugs.has("which-dice-do-i-roll-in-dnd-and-when")).toBe(false);
+    expect(
+      slugs.has("where-do-i-start-if-i-have-never-played-a-tabletop-rpg"),
+    ).toBe(false);
+    expect(
+      slugs.has("how-do-you-make-travel-interesting-in-a-tabletop-rpg"),
+    ).toBe(true);
+    expect(result.answers.every((item) => !item.noindex)).toBe(true);
+  });
+
+  it("skips noindex answers in community favourites", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          items: [
+            {
+              slug: "how-do-i-find-a-tabletop-rpg-group-to-play-with",
+              yes: 40,
+            },
+            { slug: "how-do-you-run-a-heist-in-a-tabletop-rpg", yes: 30 },
+            { slug: "what-is-a-point-crawl", yes: 18 },
+            {
+              slug: "how-do-you-build-a-point-crawl-for-an-rpg",
+              yes: 12,
+            },
+            {
+              slug: "what-makes-a-good-heist-target-in-a-tabletop-rpg",
+              yes: 11,
+            },
+          ],
+        }),
+      })),
+    );
+
+    render(Page, { props: { data: { answers: mockAnswers } } });
+
+    const section = await screen.findByRole("region", {
+      name: "Community favourites",
+    });
+    const hrefs = Array.from(section.querySelectorAll("a")).map((a) =>
+      a.getAttribute("href"),
+    );
+    expect(hrefs).toHaveLength(4);
+    expect(hrefs).not.toContain(
+      "/answers/how-do-i-find-a-tabletop-rpg-group-to-play-with",
+    );
   });
 });

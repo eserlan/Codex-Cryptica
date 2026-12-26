@@ -10,7 +10,7 @@ import { HUB_THEME_SLUGS } from "../apps/web/src/lib/content/hub-themes.ts";
 import { slugMeta } from "../apps/web/src/lib/components/seo/generator-page-meta.ts";
 import { getAllLandingPageSlugs } from "../apps/web/src/lib/content/for/registry.ts";
 import {
-  getAllAnswers,
+  getIndexableAnswers,
   answerPath,
 } from "../apps/web/src/lib/content/answers/registry.ts";
 import {
@@ -108,7 +108,7 @@ const buildXml = async (entries) => {
     })),
   );
   const answerRoutes = fromRegistry("answer", () =>
-    getAllAnswers().map((answer) => contentRoute(answerPath(answer))),
+    getIndexableAnswers().map((answer) => contentRoute(answerPath(answer))),
   );
   const exampleRoutes = fromRegistry("example", () =>
     getAllExamples().map((example) => contentRoute(examplePath(example))),

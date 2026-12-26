@@ -72,6 +72,36 @@ describe("Answer theme", () => {
   });
 });
 
+describe("Answer robots directive", () => {
+  const sections = [{ kind: "prose", paragraphs: ["Body."] }];
+
+  it("renders noindex, follow when answer.noindex is true", () => {
+    document.head.innerHTML = "";
+    const { unmount } = renderAnswer(sections, { noindex: true });
+    flushSync();
+    const robots = document.head
+      .querySelector('meta[name="robots"]')
+      ?.getAttribute("content");
+    expect(robots).toBe("noindex, follow");
+    unmount();
+    document.head.innerHTML = "";
+  });
+
+  it("keeps the default robots directive when noindex is omitted or false", () => {
+    for (const extra of [{}, { noindex: false }]) {
+      document.head.innerHTML = "";
+      const { unmount } = renderAnswer(sections, extra);
+      flushSync();
+      const robots = document.head
+        .querySelector('meta[name="robots"]')
+        ?.getAttribute("content");
+      expect(robots).toBe("index, follow");
+      unmount();
+      document.head.innerHTML = "";
+    }
+  });
+});
+
 describe("contextual naming links", () => {
   it.each([
     howManyNpcsDoesAnRpgTownNeed,

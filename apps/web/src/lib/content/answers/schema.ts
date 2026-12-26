@@ -262,6 +262,12 @@ export const AnswerConfigSchema = z.object({
     .optional(),
   /** Optional discovery intent governance metadata. */
   discovery: AnswerDiscoverySchema.optional(),
+  /**
+   * When true, keeps the route live at HTTP 200 for internal/topic links
+   * while emitting `<meta name="robots" content="noindex, follow">` and
+   * excluding the entry from sitemaps and the `/answers` index listing.
+   */
+  noindex: z.boolean().optional(),
   seo: z.object({
     title: z.string().min(1),
     description: z.string().min(1),
@@ -285,6 +291,7 @@ export interface AnswerSummary {
   category: AnswerCategoryId;
   publishedAt: string;
   labels: AnswerConfig["labels"];
+  noindex?: boolean;
   discovery?: AnswerDiscovery;
   seo: {
     description: string;
