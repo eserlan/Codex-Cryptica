@@ -81,8 +81,17 @@
     void (onResolveRoll ? onResolveRoll() : manager.resolveRoll());
   }
   async function report() {
-    if (outcome.trim())
-      await manager.recordRollOutcome({ kind: "narrative", value: outcome });
+    const text = outcome.trim();
+    if (!text) return;
+    // A bare total from physical dice picks its outcome band just as an app roll does.
+    const isTotal =
+      Boolean(manager.session?.pendingRoll?.dice) &&
+      /^[+-]?\d{1,4}$/.test(text);
+    await manager.recordRollOutcome(
+      isTotal
+        ? { kind: "numeric", value: Number(text), label: `Rolled ${text}` }
+        : { kind: "narrative", value: outcome },
+    );
   }
 </script>
 
@@ -222,7 +231,15 @@
               class="w-full rounded-md border border-theme-text/70 bg-theme-surface px-3 py-2 text-theme-text"
               bind:value={outcome}
               disabled={actionsDisabled}
+              aria-describedby={manager.session.pendingRoll.dice
+                ? "roll-outcome-hint"
+                : undefined}
             />
+            {#if manager.session.pendingRoll.dice}
+              <p id="roll-outcome-hint" class="text-xs text-theme-text">
+                Enter your total with modifiers, or describe the result.
+              </p>
+            {/if}
             <button
               class="min-h-11 rounded-md border border-theme-text/70 px-4 py-2 text-sm font-medium text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary disabled:cursor-not-allowed"
               type="button"

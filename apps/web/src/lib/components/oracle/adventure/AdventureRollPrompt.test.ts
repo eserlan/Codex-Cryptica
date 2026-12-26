@@ -56,6 +56,25 @@ describe("AdventureRollPrompt", () => {
     });
   });
 
+  it.each([
+    ["14", { kind: "numeric", value: 14, label: "Rolled 14" }],
+    ["14, but barely", { kind: "narrative", value: "14, but barely" }],
+  ])("records %j typed from physical dice", async (typed, expected) => {
+    const m = manager();
+    m.session.pendingRoll.dice = {
+      expression: "1d20",
+      bands: [{ minimum: 10, label: "Success" }],
+    };
+    render(AdventureRollPrompt, { props: { manager: m } });
+    await fireEvent.input(screen.getByLabelText("Your outcome"), {
+      target: { value: typed },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Report outcome" }),
+    );
+    expect(m.recordRollOutcome).toHaveBeenCalledWith(expected);
+  });
+
   it("renders inline outcomeBands without a hover tooltip and promotes digital Roll as primary", () => {
     render(AdventureRollPrompt, {
       props: {
