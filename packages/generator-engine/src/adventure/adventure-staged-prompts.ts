@@ -28,6 +28,7 @@ import {
   MIDPOINT_REASON_RULE,
   SKIPPED_PLACE_RULE,
   CHOICE_MEANING_RULE,
+  ENDINGS_RULE,
   EVERY_OPTION_WORKS_RULE,
   EVERY_SIDE_SPEAKS_RULE,
   COMES_TO_FINALE_RULE,
@@ -140,6 +141,7 @@ Establish only:
 - the title and a ONE-sentence throughline that governs everything else;
 - "villain": the proper name of the one person who leads the threat, never an organisation or a title. They face the party in the final scene; use this name wherever the text means them. Leave it empty when the threat is not led by a person (a flood, beast or machine). ${ALLY_FIRST_RULE};
 - optional internal GM-only "villainMotive": when a person leads the threat, one sentence in the villain's own terms before writing the opening and objective — never a separate section or read-aloud text. ${driversGuidance}
+- "endings": plain sentences that every later stage must follow. ${ENDINGS_RULE}. "threatRule" says what brings the disaster closer and what holds it off; "success", "timeRunsOut" and "villainWins" say what is true afterwards for the community, the people and things the objective is about, and the villain. Leave "villainWins" empty when no person leads the threat;
 - "coldOpen": a vivid, in-medias-res Cold Open (2 sentences) placing the party inside immediate sensory tension — NOT a dry executive summary. Write it as ${COLD_OPEN_RULE}. ${OPENING_PLACE_RULE};
 - "initialSituation": the GM's note (1-2 sentences): what or who set events in motion, why inaction is fatal right now, and the party's stake;
 - ONE primary objective with explicit success conditions and the pressure that makes delay costly (<= 550 chars). ${CLOCK_UNITS_RULE}. ${CLOCK_NAME_RULE}. ${CLOCK_MOVER_RULE}. ${NO_TRAVEL_TIMES_RULE};
@@ -154,6 +156,7 @@ ${assetGuidance}`,
   "throughline": "ONE sentence: what or who set events in motion, what is at stake, and how that leads to the initial situation and primary objective.",
   "villain": "Proper name of the person who leads the threat, or empty",
   "villainMotive": "Optional (GM-only): when a person leads the threat, one sentence in the villain's own terms (not necessarily sympathetic; greedy, cruel and monstrous remain valid), or empty/omitted for a flood, beast or machine.",
+  "endings": { "threatRule": "", "success": "", "timeRunsOut": "", "villainWins": "" },
   "coldOpen": "2 vivid in-medias-res sentences putting the party straight into immediate tension.",
   "initialSituation": "1-2 sentences establishing the inciting crisis and PC stake.",
   "primaryObjective": "One clear objective with explicit success conditions and the pressure that makes inaction costly.",
@@ -162,7 +165,7 @@ ${assetGuidance}`,
   "midpointTurn": "The irreversible escalation or reversal at the midpoint.",
   "keyPeople": [{ "name": "", "part": "protect | persuade", "meet": "start | climax" }],
   "assets": [
-    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named place it is in now, never a person", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty", "holderKind": "person | group | thing" }
+    { "name": "", "status": "essential | expendable | optional | secretly critical", "place": "the named building or spot it is in now, never a person or a whole village or town", "heldBy": "the named person or faction holding it, 'the party' if the players have it, or empty", "holderKind": "person | group | thing" }
   ]
 }`,
   );
