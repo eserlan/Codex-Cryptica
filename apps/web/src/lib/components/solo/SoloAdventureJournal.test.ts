@@ -3,8 +3,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AdventureJsonV1Schema,
   applyCompletedTurn,
   parseAdventureSession,
+  type AdventureJsonV1,
   type AdventureSession,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
@@ -480,6 +482,123 @@ describe("SoloAdventureJournal", () => {
     expect(
       screen.getByTestId("solo-character-resources-item-coins").textContent,
     ).toContain("0");
+    unmount();
+  });
+
+  it("renders Turn 1 fog-of-war map inside Journal Discoveries even when places is empty and leaks zero GM rooms", async () => {
+    const pkg: AdventureJsonV1 = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "solo-journal-map-pkg",
+      title: "Harbor Lantern",
+      version: "1.0.0",
+      premise: { background: "Mist", hook: "Find the bell" },
+      source: { title: "Harbor Lantern" },
+      locations: [
+        {
+          id: "loc-quay",
+          name: "Stone Quay",
+          summary: "Quay",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [
+            { targetLocationId: "loc-tower" },
+            { targetLocationId: "loc-secret" },
+          ],
+        },
+        {
+          id: "loc-tower",
+          name: "Bell Tower",
+          summary: "Tower",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [
+            {
+              targetLocationId: "loc-vault",
+              travelConditions: ["Gated by: CANARY_SOLO_KEY"],
+            },
+          ],
+        },
+        {
+          id: "loc-vault",
+          name: "Deep Vault",
+          summary: "Vault",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [],
+        },
+        {
+          id: "loc-secret",
+          name: "CANARY_SOLO_SECRET_ROOM",
+          summary: "Hidden",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+          connections: [],
+        },
+      ],
+      actors: [],
+      factions: [],
+      scenes: [
+        {
+          id: "scene-quay",
+          title: "Quay Arrival",
+          summary: "Mist rolls in.",
+          locationId: "loc-quay",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    const root = createMemoryDirectory();
+    const { controller, repository } = makeHarness(root);
+    const base = initialSession({
+      vaultId: "vault-journal-ui",
+      title: "Harbor Lantern",
+      premise: "Find the bell.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Courier",
+      },
+      now: "2026-12-20T05:00:00.000Z",
+      idGenerator: () => "sess-solo-map",
+    });
+    const turn1Session: AdventureSession = {
+      ...base,
+      packageProgress: { sceneId: "scene-quay" },
+      places: undefined,
+    };
+    const saved = await repository.save(null, turn1Session);
+    expect(saved.ok).toBe(true);
+    vi.spyOn(controller.manager, "loadSourcePackage").mockResolvedValue(pkg);
+    expect(
+      await controller.openSession(turn1Session.vaultId, turn1Session.id),
+    ).toBe(true);
+    await waitFor(() => expect(controller.sourcePackage).not.toBeNull());
+
+    const { unmount } = render(SoloAdventureSessionView, {
+      props: { controller },
+    });
+
+    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    const panel = await screen.findByTestId("adventure-play-map-panel");
+    expect(panel).toBeTruthy();
+
+    await fireEvent.click(panel.querySelector("summary")!);
+    const map = await screen.findByTestId("adventure-scenario-map");
+    expect(map.textContent).toContain("Stone Quay");
+    expect(map.textContent).toContain("Bell Tower");
+    expect(map.textContent).not.toContain("Deep Vault");
+    expect(map.textContent).not.toContain("CANARY_SOLO_SECRET_ROOM");
+    expect(map.textContent).not.toContain("CANARY_SOLO_KEY");
+    expect(screen.queryByTestId("solo-journal-places")).toBeNull();
     unmount();
   });
 });

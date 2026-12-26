@@ -1,14 +1,19 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { projectPackageProgressAudit } from "@codex/adventure-engine";
+  import {
+    projectPackageProgressAudit,
+    projectPlayScenarioMap,
+  } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import AdventurePackageAuditList from "./AdventurePackageAuditList.svelte";
+  import AdventurePlayMapPanel from "./AdventurePlayMapPanel.svelte";
   import { trackSourcePackage } from "./adventure-source-package.svelte.js";
 
   let { manager }: { manager: AdventureManager } = $props();
 
   type Mode = "hidden" | "warning" | "revealed";
   let mode = $state<Mode>("hidden");
+  let showFullMap = $state(false);
   let warning = $state<HTMLElement>();
   let showButton = $state<HTMLButtonElement>();
   let hideButton = $state<HTMLButtonElement>();
@@ -23,6 +28,7 @@
   $effect(() => {
     void sessionPackageKey;
     mode = "hidden";
+    showFullMap = false;
   });
 
   const audit = $derived(
@@ -33,6 +39,13 @@
         )
       : [],
   );
+  const fullMapProjection = $derived(
+    mode === "revealed" && showFullMap && source.current && manager.session
+      ? projectPlayScenarioMap(source.current, manager.session, {
+          revealAllGmSpoilers: true,
+        })
+      : null,
+  );
 
   async function askToReveal() {
     mode = "warning";
@@ -42,6 +55,7 @@
 
   async function cancel() {
     mode = "hidden";
+    showFullMap = false;
     await tick();
     showButton?.focus();
   }
@@ -52,6 +66,43 @@
     hideButton?.focus();
   }
 </script>
+
+{#snippet revealedDetails()}
+  <div class="flex flex-wrap gap-2">
+    <button
+      bind:this={hideButton}
+      type="button"
+      class="flex min-h-10 items-center gap-2 rounded border border-theme-primary px-3 py-2 text-sm text-theme-text hover:bg-theme-surface focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
+      aria-expanded="true"
+      onclick={cancel}
+    >
+      <span class="icon-[lucide--eye-off] h-4 w-4" aria-hidden="true"></span>
+      Hide GM details
+    </button>
+    {#if (source.current?.locations.length ?? 0) >= 2}
+      <button
+        type="button"
+        data-testid="adventure-audit-full-map-toggle"
+        class="flex min-h-10 items-center gap-2 rounded border border-theme-primary px-3 py-2 text-sm text-theme-text hover:bg-theme-surface focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
+        aria-expanded={showFullMap}
+        onclick={() => (showFullMap = !showFullMap)}
+      >
+        <span class="icon-[lucide--map] h-4 w-4" aria-hidden="true"></span>
+        {showFullMap ? "Hide full map" : "Show full map (Spoilers)"}
+      </button>
+    {/if}
+  </div>
+  {#if showFullMap && fullMapProjection}
+    <AdventurePlayMapPanel
+      projection={fullMapProjection}
+      title={manager.session?.title}
+      heading="Full map (Spoilers)"
+      defaultOpen
+      compact
+    />
+  {/if}
+  <AdventurePackageAuditList entries={audit} />
+{/snippet}
 
 {#if manager.session?.sourcePackage && source.current}
   <section
@@ -105,17 +156,7 @@
         </div>
       </div>
     {:else}
-      <button
-        bind:this={hideButton}
-        type="button"
-        class="flex min-h-10 items-center gap-2 rounded border border-theme-primary px-3 py-2 text-sm text-theme-text hover:bg-theme-surface focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
-        aria-expanded="true"
-        onclick={cancel}
-      >
-        <span class="icon-[lucide--eye-off] h-4 w-4" aria-hidden="true"></span>
-        Hide GM details
-      </button>
-      <AdventurePackageAuditList entries={audit} />
+      {@render revealedDetails()}
     {/if}
   </section>
 {/if}

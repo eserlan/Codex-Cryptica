@@ -62,3 +62,4 @@ export * from "./item-custody";
 export * from "./scenario-pressure";
 export * from "./oracle-play-context";
 export * from "./esser-adjudication";
+export * from "./play-scenario-map";
