@@ -1561,6 +1561,159 @@ describe("GeneratorOutputCard", () => {
 
       expect(screen.queryByTestId("adventure-summary-badges")).toBeNull();
       expect(container.textContent).toContain("The Sunken Promenade");
+      expect(screen.queryByTestId("adventure-structured-document")).toBeNull();
+    });
+
+    it("renders #6420 structured adventure with default-open GM Briefing, synced NPC secret hiding, and unredacted Copy / Copy MD (#6422)", async () => {
+      const structuredContent = [
+        "## Initial Situation",
+        "**Cold Open:** Salt spray lashes Ash Pier.",
+        "",
+        "## Primary Objective & Pressure",
+        "Seal the floodgate before midnight.",
+        "",
+        "## Adventure Hooks",
+        "- **Sinking Berth**: Your cutter is chained inside.",
+        "",
+        "## GM Briefing",
+        "**Hidden Truth:** Pell sold the cipher to erase guild debt.",
+        "",
+        "**Midpoint Turn:** The outer sluice collapses at hour four.",
+        "",
+        "## Important NPCs & Factions",
+        "- **Harbourmaster Pell**: Port official.",
+        "  - **Secret:** Forged the salvage charter.",
+        "  - **Leverage:** Owes sixty sovereigns.",
+        "",
+        "## Threats & Antagonists",
+        "- **Rising Tide**: Floods lower cellars.",
+      ].join("\n");
+
+      const onCopyMarkdown = vi.fn();
+      const onCopySection = vi.fn();
+      const data: GeneratorOutput = {
+        type: "note",
+        kind: "adventure",
+        title: "The Drowned Quay",
+        summary: "Save Ash Pier before midnight.",
+        content: structuredContent,
+        lore: "",
+        labels: ["adventure", "classic-fantasy"],
+        status: "active",
+      };
+
+      const { container } = render(GeneratorOutputCard, {
+        props: {
+          generatedData: data,
+          aiFallbackDismissed: false,
+          isBusy: false,
+          isExampleDraft: false,
+          generatorType: "adventure-generator",
+          generatedSingular: "Adventure",
+          variant: "default",
+          worldTheme: "Classic Fantasy",
+          documentContent: structuredContent,
+          documentSections: splitMarkdownForCopy(structuredContent),
+          copied: false,
+          copiedSectionId: null,
+          contextTrimmed: false,
+          onDismissAiFallback: vi.fn(),
+          onSaveToCodex: vi.fn(),
+          onCopyMarkdown,
+          onCopySection,
+          onContainerClick: vi.fn(),
+          onContainerKeydown: vi.fn(),
+          onSelectHubEntity: vi.fn(),
+          onSaveHubToCodex: vi.fn(),
+        },
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("adventure-structured-document"),
+        ).toBeTruthy(),
+      );
+      expect(screen.getByTestId("adventure-gm-briefing-card")).toBeTruthy();
+      expect(container.textContent).toContain("Pell sold the cipher");
+      expect(container.textContent).toContain("Forged the salvage charter.");
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Hide GM Spoilers" }),
+      );
+      expect(container.textContent).not.toContain("Pell sold the cipher");
+      expect(container.textContent).not.toContain(
+        "Forged the salvage charter.",
+      );
+      expect(container.textContent).toContain("Owes sixty sovereigns.");
+
+      await fireEvent.click(screen.getByRole("button", { name: /^Copy$/ }));
+      expect(onCopyMarkdown).toHaveBeenCalledTimes(1);
+
+      await fireEvent.click(
+        screen.getByRole("button", {
+          name: /Copy Important NPCs & Factions as Markdown/i,
+        }),
+      );
+      expect(onCopySection).toHaveBeenCalledWith(
+        "important-npcs",
+        expect.stringContaining("Forged the salvage charter."),
+      );
+    });
+
+    it("leaves one-shot-adventure-generator untouched by the #6422 spoiler shield", async () => {
+      const oneShotContent = [
+        "## The Premise",
+        "Recover the will before midnight.",
+        "",
+        "## GM Briefing",
+        "**What Happened:** Daxthas hid the papers.",
+        "",
+        "## Scenes",
+        "### 1. Act I: Diner",
+        "Meet the patron.",
+      ].join("\n");
+
+      const data: GeneratorOutput = {
+        type: "note",
+        kind: "adventure",
+        title: "One-Shot Mystery",
+        summary: "Recover the will.",
+        content: oneShotContent,
+        lore: "",
+        labels: ["one-shot", "adventure", "one-shot-generator"],
+        status: "active",
+      };
+
+      const { container } = render(GeneratorOutputCard, {
+        props: {
+          generatedData: data,
+          aiFallbackDismissed: false,
+          isBusy: false,
+          isExampleDraft: false,
+          generatorType: "one-shot-adventure-generator",
+          generatedSingular: "One-Shot Adventure",
+          variant: "default",
+          worldTheme: "Classic Fantasy",
+          documentContent: oneShotContent,
+          documentSections: splitMarkdownForCopy(oneShotContent),
+          copied: false,
+          copiedSectionId: null,
+          contextTrimmed: false,
+          onDismissAiFallback: vi.fn(),
+          onSaveToCodex: vi.fn(),
+          onCopyMarkdown: vi.fn(),
+          onCopySection: vi.fn(),
+          onContainerClick: vi.fn(),
+          onContainerKeydown: vi.fn(),
+          onSelectHubEntity: vi.fn(),
+          onSaveHubToCodex: vi.fn(),
+        },
+      });
+
+      await Promise.resolve();
+      expect(screen.queryByTestId("adventure-structured-document")).toBeNull();
+      expect(screen.queryByTestId("adventure-gm-briefing-card")).toBeNull();
+      expect(container.textContent).toContain("Daxthas hid the papers.");
     });
   });
 });

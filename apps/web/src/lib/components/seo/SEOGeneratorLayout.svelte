@@ -715,6 +715,7 @@
         generatedData={session.generatedData}
         lore={documentLayout.lore}
         {variant}
+        {generatorType}
         provenance={session.currentEntityId
           ? sessionHubStore.provenance[session.currentEntityId]
           : undefined}
