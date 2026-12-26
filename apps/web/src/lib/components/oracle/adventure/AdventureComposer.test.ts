@@ -3,6 +3,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import AdventureComposer from "./AdventureComposer.svelte";
+import type { AdventureRecoveryPorts } from "./adventure-composer-recovery.js";
 
 function manager(
   phase: "ready" | "generating" | "awaiting-roll" | "ready-to-resolve",
@@ -869,6 +870,227 @@ describe("AdventureComposer layout and chips", () => {
     it("shows the other-version line only when flagged", () => {
       render(AdventureComposer, { props: { manager: unavailable(true) } });
       expect(screen.getByTestId("package-other-version")).toBeTruthy();
+    });
+  });
+
+  describe("inline AI recovery", () => {
+    function makePorts(
+      overrides: {
+        aiDisabled?: boolean;
+        apiKey?: string | null;
+        connectionMode?: "system-proxy" | "custom-key";
+        online?: boolean;
+      } = {},
+    ): AdventureRecoveryPorts {
+      const policy = {
+        aiDisabled: overrides.aiDisabled ?? false,
+        toggleAiDisabled: vi.fn((enabled: boolean) => {
+          policy.aiDisabled = enabled;
+        }),
+      };
+      let apiKey = overrides.apiKey ?? null;
+      let connectionMode = overrides.connectionMode ?? "system-proxy";
+      return {
+        policy,
+        settings: {
+          get apiKey() {
+            return apiKey;
+          },
+          get effectiveApiKey() {
+            return apiKey;
+          },
+          get connectionMode() {
+            return connectionMode;
+          },
+          setKey: vi.fn(async (key: string) => {
+            apiKey = key;
+            connectionMode = "custom-key";
+          }),
+          clearKey: vi.fn(async () => {
+            apiKey = null;
+            connectionMode = "system-proxy";
+          }),
+        },
+        isOnline: () => overrides.online ?? true,
+      };
+    }
+
+    it("renders ai-disabled recovery and enables AI without clearing the draft", async () => {
+      const m = manager("ready");
+      m.phase = "error";
+      m.session = { turns: [{}], pendingRoll: null };
+      m.errorMessage = "AI disabled";
+      const ports = makePorts({ aiDisabled: true });
+      render(AdventureComposer, {
+        props: { manager: m, recoveryPorts: ports },
+      });
+
+      expect(screen.getByTestId("adventure-recovery").textContent).toContain(
+        "AI is turned off",
+      );
+      await fireEvent.click(screen.getByTestId("adventure-recovery-enable-ai"));
+      expect(ports.policy.toggleAiDisabled).toHaveBeenCalledWith(false);
+      expect(m.errorMessage).toBeNull();
+      expect(m.phase).toBe("ready");
+      expect(m.draft).toBe("Cross the flooded causeway");
+    });
+
+    it("renders credentials recovery with inline API key validation, error handling, and save", async () => {
+      const m = manager("ready");
+      m.phase = "error";
+      m.session = { turns: [{}], pendingRoll: null };
+      m.errorMessage = "401 unauthorized";
+      const ports = makePorts();
+      render(AdventureComposer, {
+        props: { manager: m, recoveryPorts: ports },
+      });
+
+      const keyInput = screen.getByTestId(
+        "adventure-recovery-api-key-input",
+      ) as HTMLInputElement;
+      const form = keyInput.closest("form")!;
+
+      // Blank submission validates locally.
+      await fireEvent.submit(form);
+      expect(screen.getByText("Enter a valid API key.")).toBeTruthy();
+      expect(ports.settings.setKey).not.toHaveBeenCalled();
+
+      // Failing persistence displays safe error and stops saving spinner.
+      vi.mocked(ports.settings.setKey).mockRejectedValueOnce(new Error("idb"));
+      await fireEvent.input(keyInput, { target: { value: "sk-valid-key" } });
+      await fireEvent.click(screen.getByTestId("adventure-recovery-save-key"));
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "Couldn't save your API key on this device. Try again.",
+          ),
+        ).toBeTruthy(),
+      );
+
+      await fireEvent.click(screen.getByTestId("adventure-recovery-save-key"));
+      await waitFor(() => expect(m.errorMessage).toBeNull());
+      expect(ports.settings.setKey).toHaveBeenCalledWith("sk-valid-key");
+      expect(m.phase).toBe("ready");
+    });
+
+    it("offers Use free shared AI on rate-limit when a personal key exists", async () => {
+      const m = manager("ready");
+      m.phase = "error";
+      m.errorMessage = "429 rate limit";
+      const ports = makePorts({
+        apiKey: "sk-personal",
+        connectionMode: "custom-key",
+      });
+      render(AdventureComposer, {
+        props: { manager: m, recoveryPorts: ports },
+      });
+
+      await fireEvent.click(
+        screen.getByTestId("adventure-recovery-use-shared-ai"),
+      );
+      await waitFor(() => expect(m.errorMessage).toBeNull());
+      expect(ports.settings.clearKey).toHaveBeenCalledOnce();
+    });
+
+    it("renders offline recovery and retries the drafted action", async () => {
+      const m = manager("ready");
+      m.phase = "offline";
+      render(AdventureComposer, {
+        props: { manager: m, recoveryPorts: makePorts() },
+      });
+
+      expect(screen.getByTestId("adventure-recovery").textContent).toContain(
+        "You are offline",
+      );
+      await fireEvent.click(screen.getByTestId("adventure-recovery-retry"));
+      expect(m.submitAction).toHaveBeenCalledWith("Cross the flooded causeway");
+    });
+
+    it("reloads the latest story on revision-conflict while preserving drafts and composer mode", async () => {
+      const m = manager("ready");
+      m.phase = "error";
+      m.errorMessage = "revision-conflict";
+      m.oocDraft = "Unsent OOC";
+      m.composerMode = "ooc";
+      m.setComposerMode = vi.fn();
+      m.session = { vaultId: "vault-1", id: "session-1", turns: [{}] };
+      m.close = vi.fn(async () => {
+        m.draft = "";
+        m.oocDraft = "";
+      });
+      m.open = vi.fn(async () => {});
+      render(AdventureComposer, {
+        props: { manager: m, recoveryPorts: makePorts() },
+      });
+
+      await fireEvent.click(screen.getByTestId("adventure-recovery-reload"));
+      await waitFor(() =>
+        expect(m.open).toHaveBeenCalledWith("vault-1", "session-1"),
+      );
+      expect(m.draft).toBe("Cross the flooded causeway");
+      expect(m.oocDraft).toBe("Unsent OOC");
+      expect(m.setComposerMode).toHaveBeenCalledWith("ooc");
+    });
+
+    it("renders inline OOC recovery when only oocErrorMessage is set, and avoids duplicate key forms when both fail", () => {
+      const oocOnly = manager("ready");
+      oocOnly.oocErrorMessage = "429 rate limit";
+      const first = render(AdventureComposer, {
+        props: { manager: oocOnly, recoveryPorts: makePorts() },
+      });
+      const oocRoot = screen.getByTestId("adventure-ooc-error");
+      expect(oocRoot.textContent).toContain("Rate limit reached");
+      expect(screen.getByTestId("adventure-ooc-recovery-retry")).toBeTruthy();
+      first.unmount();
+
+      const both = manager("ready");
+      both.phase = "error";
+      both.errorMessage = "401 unauthorized";
+      both.oocErrorMessage = "OOC request failed";
+      render(AdventureComposer, {
+        props: { manager: both, recoveryPorts: makePorts() },
+      });
+      expect(
+        screen.getAllByTestId("adventure-recovery-api-key-input"),
+      ).toHaveLength(1);
+      expect(screen.queryByTestId("adventure-ooc-recovery-retry")).toBeNull();
+      expect(screen.getByTestId("adventure-ooc-error").textContent).toContain(
+        "OOC request failed",
+      );
+    });
+
+    it("suppresses mutating actions when readOnly and hides recovery on package-unavailable", () => {
+      const readOnly = manager("ready");
+      readOnly.readOnly = true;
+      readOnly.phase = "error";
+      readOnly.session = { status: "active", turns: [{}] };
+      readOnly.errorMessage = "401 unauthorized";
+      const first = render(AdventureComposer, {
+        props: { manager: readOnly, recoveryPorts: makePorts() },
+      });
+      expect(screen.getByTestId("adventure-recovery")).toBeTruthy();
+      expect(
+        screen.queryByTestId("adventure-recovery-api-key-input"),
+      ).toBeNull();
+      expect(screen.queryByTestId("adventure-recovery-retry")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Try to take control" }),
+      ).toBeTruthy();
+      first.unmount();
+
+      const pkg = manager("ready");
+      pkg.phase = "package-unavailable";
+      pkg.readOnly = true;
+      pkg.session = { status: "active", turns: [{}] };
+      pkg.packageUnavailable = { otherVersionAvailable: false };
+      pkg.errorMessage = "401 unauthorized";
+      pkg.oocErrorMessage = "429 rate limit";
+      render(AdventureComposer, {
+        props: { manager: pkg, recoveryPorts: makePorts() },
+      });
+      expect(screen.queryByTestId("adventure-recovery")).toBeNull();
+      expect(screen.queryByTestId("adventure-ooc-error")).toBeNull();
+      expect(screen.getByText(/package isn't in this Vault/)).toBeTruthy();
     });
   });
 });

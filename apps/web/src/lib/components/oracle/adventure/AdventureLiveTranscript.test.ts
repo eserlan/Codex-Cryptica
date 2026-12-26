@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import { createRawSnippet } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultArtworkCatalogue } from "#lib/services/adventure/artwork/default-artwork-catalogue.js";
 import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
@@ -352,5 +353,170 @@ describe("AdventureLiveTranscript", () => {
     });
     await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
     unloaded.unmount();
+  });
+
+  it("paginates at 40 turns, gates slot-0/early OOC exchanges, clamps orphaned OOC, resets on sessionId change, and restores scroll anchor", async () => {
+    const turns = Array.from({ length: 65 }, (_, index) => ({
+      sequence: index + 1,
+      playerAction: `Action ${index + 1}`,
+      narration: `Turn narration ${index + 1}`,
+      committedAt: "2026-08-18T00:00:00.000Z",
+    }));
+    const oocExchanges = [
+      {
+        id: "ooc-slot0",
+        kind: "ooc",
+        afterTurnCount: 0,
+        question: "Opening OOC question?",
+        answer: "Opening OOC answer.",
+        status: "answered",
+        createdAt: "2026-08-18T00:00:00.000Z",
+        updatedAt: "2026-08-18T00:00:00.000Z",
+      },
+      {
+        id: "ooc-early",
+        kind: "ooc",
+        afterTurnCount: 5,
+        question: "Early OOC question?",
+        answer: "Early OOC answer.",
+        status: "answered",
+        createdAt: "2026-08-18T00:01:00.000Z",
+        updatedAt: "2026-08-18T00:01:00.000Z",
+      },
+      {
+        id: "ooc-orphan",
+        kind: "ooc",
+        afterTurnCount: 99,
+        question: "Orphaned OOC question?",
+        answer: "Orphaned OOC answer.",
+        status: "answered",
+        createdAt: "2026-08-18T00:02:00.000Z",
+        updatedAt: "2026-08-18T00:02:00.000Z",
+      },
+    ];
+    let scrollTop = 100;
+    const container = {
+      get scrollTop() {
+        return scrollTop;
+      },
+      set scrollTop(value: number) {
+        scrollTop = value;
+      },
+      get scrollHeight() {
+        return screen.queryByText("Turn narration 1") ? 1400 : 800;
+      },
+    } as unknown as HTMLElement;
+
+    const first = manager({
+      session: { id: "session-1", turns, oocExchanges },
+      transcript: { sessionId: "session-1", title: "Chronicle", turns },
+      oocExchanges,
+    });
+    const { rerender } = render(AdventureLiveTranscript, {
+      props: {
+        manager: first,
+        getScrollContainer: () => container,
+      },
+    });
+
+    expect(screen.getByText("Turn narration 26")).toBeTruthy();
+    expect(screen.queryByText("Turn narration 25")).toBeNull();
+    expect(screen.queryByText("Opening OOC question?")).toBeNull();
+    expect(screen.queryByText("Early OOC question?")).toBeNull();
+    expect(screen.getByText("Orphaned OOC question?")).toBeTruthy();
+    const showEarlier = screen.getByTestId("adventure-show-earlier-turns");
+    expect(showEarlier.textContent).toContain("25 hidden");
+
+    await fireEvent.click(showEarlier);
+    expect(screen.getByText("Turn narration 1")).toBeTruthy();
+    expect(screen.getByText("Opening OOC question?")).toBeTruthy();
+    expect(screen.getByText("Early OOC question?")).toBeTruthy();
+    expect(screen.queryByTestId("adventure-show-earlier-turns")).toBeNull();
+    expect(scrollTop).toBe(700);
+
+    const second = manager({
+      session: { id: "session-2", turns, oocExchanges },
+      transcript: { sessionId: "session-2", title: "Chronicle 2", turns },
+      oocExchanges,
+    });
+    await rerender({
+      manager: second,
+      getScrollContainer: () => container,
+    });
+    expect(screen.queryByText("Turn narration 1")).toBeNull();
+    expect(
+      screen.getByTestId("adventure-show-earlier-turns").textContent,
+    ).toContain("25 hidden");
+  });
+
+  it("renders latestTurnActions only on the latest committed turn before trailing OOC exchanges", () => {
+    const turns = [
+      {
+        sequence: 1,
+        playerAction: "Open the gate",
+        narration: "Rust flakes off the hinges.",
+        committedAt: "2026-08-18T00:00:00.000Z",
+      },
+      {
+        sequence: 2,
+        playerAction: "Step inside",
+        narration: "Cold air drifts from the vault.",
+        committedAt: "2026-08-18T00:01:00.000Z",
+      },
+    ];
+    const oocExchanges = [
+      {
+        id: "ooc-tail",
+        kind: "ooc",
+        afterTurnCount: 2,
+        question: "Is the air breathable?",
+        answer: "Yes, though damp.",
+        status: "answered",
+        createdAt: "2026-08-18T00:02:00.000Z",
+        updatedAt: "2026-08-18T00:02:00.000Z",
+      },
+    ];
+    const latestTurnActions = createRawSnippet<[any]>((turn) => ({
+      render: () =>
+        `<div data-testid="latest-turn-actions">Actions:${turn().sequence}</div>`,
+    }));
+
+    const { rerender } = render(AdventureLiveTranscript, {
+      props: {
+        manager: manager({
+          phase: "generating",
+          draft: "Look around",
+          streamedNarration: "Shadows stir ahead.",
+          transcript: { sessionId: "session-1", title: "Vault", turns },
+          oocExchanges,
+        }),
+        latestTurnActions,
+      },
+    });
+
+    const actionSlots = screen.getAllByTestId("latest-turn-actions");
+    expect(actionSlots).toHaveLength(1);
+    expect(actionSlots[0]?.textContent).toBe("Actions:2");
+    const narration = screen.getByText("Cold air drifts from the vault.");
+    const oocCard = screen.getByTestId("adventure-ooc-exchange");
+    expect(
+      narration.compareDocumentPosition(actionSlots[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      actionSlots[0]!.compareDocumentPosition(oocCard) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Empty transcript renders slot-0 OOC exchanges and omits latestTurnActions.
+    void rerender({
+      manager: manager({
+        transcript: { sessionId: "session-empty", title: "Vault", turns: [] },
+        oocExchanges: [{ ...oocExchanges[0]!, afterTurnCount: 0 }],
+      }),
+      latestTurnActions,
+    });
+    expect(screen.queryByTestId("latest-turn-actions")).toBeNull();
+    expect(screen.getByText("Is the air breathable?")).toBeTruthy();
   });
 });
