@@ -3,9 +3,13 @@ import {
   recordEsserRest,
   resolveEsserLedgerEntry,
   type AdventureSession,
+  type EsserCheckRequest,
   type EsserLedgerEntry,
 } from "@codex/adventure-engine";
-import type { EsserLedgerApplyResult } from "#lib/services/adventure/adventure-esser-port.js";
+import type {
+  EsserCheckBonusPreview,
+  EsserLedgerApplyResult,
+} from "#lib/services/adventure/adventure-esser-port.js";
 import { acceptedSession } from "./adventure-session";
 import type { AdventureRuntime } from "./adventure-runtime";
 import type { AdventureRolls } from "./adventure-rolls";
@@ -29,6 +33,13 @@ export class AdventureEsser {
 
   get active(): boolean {
     return this.runtime.deps.esser.isActive();
+  }
+
+  /** Read-only bonus preview for the pending ESSER check, if active. */
+  previewCheck(check: EsserCheckRequest): EsserCheckBonusPreview | null {
+    const session = this.runtime.state.session;
+    if (!this.active || !session) return null;
+    return this.runtime.deps.esser.previewCheck?.(session, check) ?? null;
   }
 
   /** Rolls the pending ESSER check in the app and records the result. */

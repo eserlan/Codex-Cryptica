@@ -13,7 +13,11 @@ import { AdventureRewind } from "./adventure-rewind.svelte";
 import { AdventureTools } from "./adventure-tools";
 import type { AdventureScenarios } from "./adventure-scenarios";
 import type { AdventureArtworkSession } from "#lib/services/adventure/artwork/adventure-artwork-session.js";
-import type { AdventureJsonV1 } from "@codex/adventure-engine";
+import type { EsserCheckBonusPreview } from "#lib/services/adventure/adventure-esser-port.js";
+import type {
+  AdventureJsonV1,
+  EsserCheckRequest,
+} from "@codex/adventure-engine";
 export type { AdventureManagerDependencies } from "./adventure-dependencies";
 export { hasCommittedOpening } from "./adventure-session";
 
@@ -310,6 +314,10 @@ export class AdventureManager extends AdventureState {
     return this.esser.active;
   }
 
+  previewEsserCheck(check: EsserCheckRequest): EsserCheckBonusPreview | null {
+    return this.esser.previewCheck(check);
+  }
+
   rollEsserCheck(): Promise<void> {
     return this.esser.rollCheck();
   }
@@ -428,6 +436,13 @@ export class AdventureManager extends AdventureState {
     ...args: Parameters<AdventureScenarios["launchContinuation"]>
   ) {
     return this.scenarios.launchContinuation(...args);
+  }
+
+  /** Synchronously peeks the cached pinned package for the active session, or null. */
+  peekSourcePackage(): AdventureJsonV1 | null {
+    return this.session
+      ? (this.runtime.deps.packages.peek(this.session) ?? null)
+      : null;
   }
 
   /** The session's pinned package, or null without one or when it cannot load. Read-only. */

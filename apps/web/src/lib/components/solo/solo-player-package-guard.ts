@@ -108,7 +108,7 @@ function getCachedScopePhrases(
   session: AdventureSession,
 ): { scopeKey: string; basePhrases: readonly string[] } {
   const scope = authorisedPackageRevelationScope(session.packageProgress);
-  const scopeKey = sortedKey(scope.revealedReadAloudSceneIds ?? []);
+  const scopeKey = `${sortedKey(scope.revealedReadAloudSceneIds ?? [])}\u0001${sortedKey(scope.revealedEndingIds ?? [])}`;
   const cached = cache.scopePhrases.get(scopeKey);
   if (cached) return { scopeKey, basePhrases: cached };
   const phrases = new Set<string>(cache.gmNotes);

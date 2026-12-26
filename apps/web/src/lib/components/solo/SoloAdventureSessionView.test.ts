@@ -598,6 +598,90 @@ describe("SoloAdventureSessionView", () => {
     await controller.destroy();
   });
 
+  it("auto-resolves a live 1-click digital roll without flashing Resume resolution", async () => {
+    const { repository, makeController, generation } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Live Roll",
+      premise: "Cross the ridge.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Kestrel",
+        description: "Harbor scout",
+      },
+      idGenerator: () => "session-live-roll",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    const opened = applyCompletedTurn(
+      session,
+      proposal("Wind sweeps the ridge."),
+      {
+        turnId: "turn-0",
+        inputId: "input-0",
+        playerAction: "",
+        now: "2026-12-20T05:00:00.000Z",
+      },
+    );
+    if (!opened.ok) throw new Error("Failed to seed opening turn");
+    session = parseAdventureSession({
+      ...opened.value,
+      pendingRoll: {
+        id: "roll-live-1",
+        inputId: "input-roll-live-1",
+        playerAction: "Leap the chasm",
+        uncertainty: "Do you clear the gap?",
+        stakes: "A hard fall onto the rocks.",
+        sourceRecordIds: [],
+        resolutionStatus: "awaiting-outcome",
+        createdAt: "2026-12-20T05:00:00.000Z",
+        dice: {
+          expression: "1d20",
+          bands: [
+            { id: "b-fail", maximum: 9, label: "Slip" },
+            { id: "b-ok", minimum: 10, label: "Clear it" },
+          ],
+        },
+      },
+    });
+    await repository.save(null, session);
+
+    let releaseResolve!: (value: AdventureTurnProposal) => void;
+    let resolveStarted!: () => void;
+    const resolveCalled = new Promise<void>((resolve) => {
+      resolveStarted = resolve;
+    });
+    generation.generate.mockImplementationOnce(
+      () =>
+        new Promise<AdventureTurnProposal>((resolve) => {
+          resolveStarted();
+          releaseResolve = resolve;
+        }),
+    );
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-live-roll");
+    render(SoloAdventureSessionView, { controller });
+
+    const rollButton = screen.getByRole("button", { name: "Roll 1d20" });
+    expect(rollButton.className).toContain("bg-theme-primary");
+    await fireEvent.click(rollButton);
+    await resolveCalled;
+
+    // During live resolution, manual "Resume resolution" must never flash.
+    expect(screen.queryByTestId("adventure-roll-resume-resolution")).toBeNull();
+    expect(
+      screen.getByText("Result recorded. Oracle is resolving it."),
+    ).toBeTruthy();
+
+    releaseResolve(proposal("You land cleanly on the far ledge."));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("solo-turn")).toHaveLength(2),
+    );
+    expect(controller.session?.pendingRoll).toBeNull();
+
+    await controller.destroy();
+  });
+
   it("disables OOC retry while a roll mutation is pending and shows closeError notice after cleanup failure on exit", async () => {
     const { repository, makeController } = await setup();
     let session = initialSession({

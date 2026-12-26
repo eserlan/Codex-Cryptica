@@ -129,6 +129,6 @@ export function deriveSoloPlayerView(
       matchesBlockedTerm,
       guard,
     ),
-    completion: projectCompletion(session, guard),
+    completion: projectCompletion(session, guard, sourcePackage),
   };
 }
