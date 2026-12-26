@@ -15,7 +15,7 @@ import { entryNode } from "./adventure-skeleton-graph";
 type Json = Record<string, unknown>;
 
 /** Whether the prose names a person, by their given name or surname. */
-function namesPerson(prose: string, name: string): boolean {
+export function namesPerson(prose: string, name: string): boolean {
   const person = parsePersonName(name);
   if (!person) return prose.includes(name);
   const words = new Set(
