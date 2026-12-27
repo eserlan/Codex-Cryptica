@@ -15,7 +15,7 @@
   import VaultFolderStatusControl from "./layout/VaultFolderStatusControl.svelte";
   import { entityTemplateService } from "#lib/services/EntityTemplateService.svelte.js";
   import { entityTemplateStore } from "#lib/stores/entity-templates/entity-template-store.svelte.js";
-  import { proposerStore } from "#lib/stores/proposer.svelte.js";
+  import { proposerDraft } from "#lib/stores/ui/proposer-draft.svelte.js";
   import { tick } from "svelte";
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
   import { isLiveSessionGuest } from "./layout/live-session";
@@ -89,13 +89,13 @@
   });
 
   $effect(() => {
-    const draft = proposerStore.draftEntity;
+    const draft = proposerDraft.draftEntity;
     if (draft) {
       newTitle = draft.title || "";
       newType = draft.type || "rumor";
       draftContent = draft.content || "";
       showForm = true;
-      proposerStore.clearDraftEntity();
+      proposerDraft.clearDraftEntity();
     }
   });
 

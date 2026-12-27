@@ -39,11 +39,21 @@ import { debugStore } from "#lib/stores/debug.svelte.js";
 import { oracle } from "#lib/stores/oracle.svelte.js";
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
 import { writeOpfsFile, deleteOpfsEntry } from "#lib/utils/opfs.js";
+import {
+  vaultEventBus,
+  type VaultEvent,
+} from "#lib/stores/vault/events.svelte.js";
+import {
+  hasConnectionProposer,
+  type ConnectionProposer,
+} from "#lib/stores/oracle/hooks.js";
+import { loadConnectionProposer } from "#lib/stores/oracle/proposer-loader.js";
 
 export function initializeLayoutBootstrap(
   isPopup: () => boolean,
   setDocumentVisible: (visible: boolean) => void,
 ) {
+  let disposed = false;
   let hasBooted = $state(false);
   let globalListenersCleanup: (() => void) | null = null;
   let crossTabBroadcaster: InstanceType<typeof CrossTabBroadcaster> | null =
@@ -51,6 +61,107 @@ export function initializeLayoutBootstrap(
   let serviceWorkerSession = $state<VaultServiceWorkerSession | undefined>(
     undefined,
   );
+  let pendingConnectionRemovals: Array<
+    Extract<VaultEvent, { type: "CONNECTION_REMOVED" }>
+  > = [];
+  let proposerWarmupScheduled = false;
+  let proposerWarmupIdleId: number | undefined;
+  let proposerWarmupTimerId: ReturnType<typeof setTimeout> | undefined;
+
+  const replayPendingConnectionRemovals = (proposer: ConnectionProposer) => {
+    if (disposed || pendingConnectionRemovals.length === 0) {
+      pendingConnectionRemovals = [];
+      return;
+    }
+    const queued = pendingConnectionRemovals;
+    pendingConnectionRemovals = [];
+    for (const removal of queued) {
+      if (vault.activeVaultId !== removal.vaultId) continue;
+      void proposer
+        .handleManualRemoval?.(
+          removal.vaultId,
+          removal.sourceId,
+          removal.targetId,
+          removal.connectionType,
+        )
+        ?.catch((error) => {
+          console.warn(
+            "[Proposer] Failed to replay manual connection removal",
+            error,
+          );
+        });
+    }
+  };
+
+  const unsubscribeVaultProposerRelay = browser
+    ? vaultEventBus.subscribe((event) => {
+        if (event.type === "VAULT_DELETED") {
+          pendingConnectionRemovals = pendingConnectionRemovals.filter(
+            (queued) => queued.vaultId !== event.vaultId,
+          );
+          return;
+        }
+        if (event.type === "VAULT_SWITCHED") {
+          pendingConnectionRemovals = pendingConnectionRemovals.filter(
+            (queued) => queued.vaultId === event.vaultId,
+          );
+          return;
+        }
+        if (event.type !== "CONNECTION_REMOVED") return;
+        if (hasConnectionProposer()) return;
+
+        pendingConnectionRemovals.push(event);
+        void loadConnectionProposer()
+          .then((proposer) => {
+            replayPendingConnectionRemovals(proposer);
+          })
+          .catch((error) => {
+            console.warn(
+              "[Proposer] Failed to load proposer for connection removal",
+              error,
+            );
+          });
+      })
+    : null;
+
+  $effect(() => {
+    const activeVaultId = vault.activeVaultId;
+    if (
+      !browser ||
+      !activeVaultId ||
+      sessionModeStore.isGuestMode ||
+      hasConnectionProposer() ||
+      proposerWarmupScheduled
+    ) {
+      return;
+    }
+    proposerWarmupScheduled = true;
+    const warmUp = () => {
+      proposerWarmupIdleId = undefined;
+      proposerWarmupTimerId = undefined;
+      if (
+        disposed ||
+        !vault.activeVaultId ||
+        sessionModeStore.isGuestMode ||
+        hasConnectionProposer()
+      ) {
+        return;
+      }
+      void loadConnectionProposer()
+        .then((proposer) => {
+          replayPendingConnectionRemovals(proposer);
+        })
+        .catch((error) => {
+          console.warn("[Proposer] Idle warmup failed", error);
+        });
+    };
+    if (typeof requestIdleCallback === "function") {
+      proposerWarmupIdleId = requestIdleCallback(warmUp, { timeout: 3000 });
+    } else {
+      proposerWarmupTimerId = setTimeout(warmUp, 1500);
+    }
+  });
+
   const isVaultCacheSessionActive = () => {
     const base = basePath();
     const pathname =
@@ -243,6 +354,18 @@ export function initializeLayoutBootstrap(
     serviceWorkerSession?.setVaultSessionActive(isVaultCacheSessionActive());
   });
   onDestroy(() => {
+    disposed = true;
+    unsubscribeVaultProposerRelay?.();
+    pendingConnectionRemovals = [];
+    if (
+      proposerWarmupIdleId !== undefined &&
+      typeof cancelIdleCallback === "function"
+    ) {
+      cancelIdleCallback(proposerWarmupIdleId);
+    }
+    if (proposerWarmupTimerId !== undefined) {
+      clearTimeout(proposerWarmupTimerId);
+    }
     serviceWorkerSession?.destroy();
     serviceWorkerSession = undefined;
     crossTabBroadcaster?.destroy();

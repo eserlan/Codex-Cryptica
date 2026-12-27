@@ -9,7 +9,7 @@
   import { focusTrap } from "#lib/actions/focusTrap.js";
   import { entityTemplateService } from "#lib/services/EntityTemplateService.svelte.js";
   import { entityTemplateStore } from "#lib/stores/entity-templates/entity-template-store.svelte.js";
-  import { proposerStore } from "#lib/stores/proposer.svelte.js";
+  import { proposerDraft } from "#lib/stores/ui/proposer-draft.svelte.js";
 
   let newTitle = $state("");
   let newType = $state<string>("character");
@@ -37,12 +37,12 @@
 
   // Consume draft from proposer (e.g. AI-suggested entity), including body content
   $effect(() => {
-    const draft = proposerStore.draftEntity;
+    const draft = proposerDraft.draftEntity;
     if (draft && modalUIStore.showMobileCreateSheet) {
       newTitle = draft.title || "";
       newType = draft.type || "character";
       draftContent = draft.content || "";
-      proposerStore.clearDraftEntity();
+      proposerDraft.clearDraftEntity();
     }
   });
 

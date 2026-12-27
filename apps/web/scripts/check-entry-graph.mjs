@@ -50,6 +50,9 @@ export const ENTRY_GRAPH_DENYLIST = [
   "packages/stat-sheet-engine/src/",
   "src/lib/stores/vtt/",
   "packages/help-engine/src/",
+  "packages/proposer/src/",
+  "node_modules/@google/generative-ai/",
+  "src/lib/content/changelog/releases.json",
 ];
 
 /** Heavy runtime that must stay off the first-load graph of public marketing routes. */
@@ -146,7 +149,10 @@ export const MARKETING_ROUTE_CHECKS = [
  * adjust the route's entry here with a brief note in the PR description.
  */
 export const ROUTE_GZIP_BUDGETS_KB = {
-  "/(app)": 750,
+  // Deferring proposer (@codex/proposer + @google/generative-ai) and
+  // releases.json off /(app) (#6502 slice 1) drops measured route from
+  // 693.84 KiB to 665.15 KiB gzip (152 -> 148 JS files).
+  "/(app)": 705,
   "/(marketing)/for/[slug]": 290,
   // Serving /answers/[slug] metadata via +page.server.ts and decoupling
   // answerPath brings the measured route to 243.16 KiB gzip (59 JS files)
@@ -307,6 +313,15 @@ export function analyzeRouteEntryGraph({ manifest, readText, routePath }) {
       seenCss.add(item.file);
     } else if (item.file.endsWith(".js") && !seenJs.has(item.file)) {
       seenJs.add(item.file);
+      // Vite's JSON plugin emits empty `sources` in the chunk sourcemap, so track
+      // the `releases` manifest chunk name explicitly for denylist enforcement.
+      if (item.name === "releases") {
+        addChunkRef(
+          modules,
+          "src/lib/content/changelog/releases.json",
+          item.file,
+        );
+      }
       jsGzipBytes += inspectJsChunk(item.file, readText, modules, workers);
     }
   }

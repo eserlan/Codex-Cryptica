@@ -3,7 +3,7 @@ import {
   type DiscoveryProposal,
 } from "@codex/oracle-engine";
 import type { Entity } from "schema";
-import { getConnectionProposer } from "./hooks";
+import { proposeConnectionsForEntity } from "./proposer-loader";
 import { withLoreTemplate } from "./lore-template";
 import { interactionSessions } from "@codex/ai-engine/interaction-session";
 import type {
@@ -290,18 +290,7 @@ export class OracleRevisionManager {
     entityId: string,
     options?: { apply?: boolean; analysisText?: string },
   ) {
-    const proposerStore = getConnectionProposer();
-    if (options?.apply) {
-      return proposerStore.analyzeAndApplyEntityById(
-        entityId,
-        options.analysisText,
-      );
-    }
-    return proposerStore.analyzeEntityById(
-      entityId,
-      false,
-      options?.analysisText,
-    );
+    return proposeConnectionsForEntity(entityId, options);
   }
 
   async handleDiscoveryConnectionsForEntity(

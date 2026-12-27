@@ -8,14 +8,27 @@ import * as sessionBootstrap from "#lib/services/ai/session-bootstrap.js";
 import * as turnstileService from "#lib/services/publishing/turnstile.js";
 import * as capacitorBridgeModule from "#lib/services/mobile/capacitor-bridge.js";
 
-const { quickNoteScratchpadMock, setVaultSessionActiveMock } = vi.hoisted(
-  () => ({
-    quickNoteScratchpadMock: vi.fn(() => ({
-      $$render: () => "",
-    })),
-    setVaultSessionActiveMock: vi.fn(),
-  }),
-);
+const {
+  quickNoteScratchpadMock,
+  setVaultSessionActiveMock,
+  mockProposerStore,
+  releasesMockState,
+} = vi.hoisted(() => ({
+  quickNoteScratchpadMock: vi.fn(() => ({
+    $$render: () => "",
+  })),
+  setVaultSessionActiveMock: vi.fn(),
+  mockProposerStore: {
+    analyzeEntityById: vi.fn(),
+    analyzeAndApplyEntityById: vi.fn(),
+    handleManualRemoval: vi.fn().mockResolvedValue(undefined),
+  },
+  releasesMockState: {
+    entries: [{ version: "0.39.0" }] as Array<{ version?: string }>,
+    shouldThrow: false,
+    reads: 0,
+  },
+}));
 
 vi.mock("$app/environment", () => ({ browser: true }));
 vi.mock("$app/paths", () => ({
@@ -164,7 +177,9 @@ vi.mock("@codex/gdrive-sync", () => ({
   initGDriveSync: vi.fn(),
   configureGDriveSync: vi.fn(),
 }));
-vi.mock("#lib/stores/proposer.svelte.js", () => ({}));
+vi.mock("#lib/stores/proposer.svelte.js", () => ({
+  proposerStore: mockProposerStore,
+}));
 vi.mock("#lib/cloud-bridge/p2p/guest-bootstrap.js", () => ({}));
 vi.mock("#lib/config/help-content.js", () => ({
   HELP_ARTICLES: [{ id: "family-tree" }],
@@ -175,7 +190,13 @@ vi.mock("#lib/config/index.js", () => ({
   DISCORD_URL: "https://discord.gg/codexcryptica",
 }));
 vi.mock("#lib/content/changelog/releases.json", () => ({
-  default: [],
+  get default() {
+    releasesMockState.reads += 1;
+    if (releasesMockState.shouldThrow) {
+      throw new Error("releases chunk failed");
+    }
+    return releasesMockState.entries;
+  },
 }));
 vi.mock("schema", async (importOriginal) => {
   const actual = await importOriginal<typeof import("schema")>();
@@ -288,6 +309,11 @@ import { vaultThemePromptStore } from "#lib/stores/ui/vault-theme-prompt.svelte.
 import { vault } from "#lib/stores/vault.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { page } from "$app/state";
+import {
+  hasConnectionProposer,
+  setConnectionProposer,
+} from "#lib/stores/oracle/hooks.js";
+import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 
 describe("+layout.svelte", () => {
   beforeAll(() => {
@@ -312,6 +338,11 @@ describe("+layout.svelte", () => {
   });
 
   beforeEach(() => {
+    setConnectionProposer(null);
+    mockProposerStore.handleManualRemoval.mockClear();
+    releasesMockState.entries = [{ version: "0.39.0" }];
+    releasesMockState.shouldThrow = false;
+    releasesMockState.reads = 0;
     layoutUIStore.leftSidebarOpen = false;
     layoutUIStore.activeSidebarTool = "none";
     layoutUIStore.isWideViewport = false;
@@ -325,9 +356,12 @@ describe("+layout.svelte", () => {
     (onboardingStore as any).isLandingPageVisible = false;
     onboardingStore.dismissedWorldPage = true;
     onboardingStore.showChangelog = false;
+    onboardingStore.lastSeenVersion = "0.0.0";
+    vi.mocked(onboardingStore.markVersionAsSeen).mockClear();
     onboardingStore.goalInvitation = null;
     onboardingStore.firstRunGuidanceActive = false;
     sessionModeStore.isGuestMode = false;
+    sessionModeStore.isDemoMode = false;
     (modalUIStore as any).isAnyModalOpen = false;
     modalUIStore.showVaultSwitcher = false;
     vi.mocked(modalUIStore.openVaultThemePrompt).mockClear();
@@ -814,6 +848,210 @@ describe("+layout.svelte", () => {
         expect(helpStore.openHelpToArticle).not.toHaveBeenCalled();
       } finally {
         vi.useRealTimers();
+      }
+    });
+
+    it("does not read releases.json when lastSeenVersion is already recorded", async () => {
+      onboardingStore.lastSeenVersion = "0.39.0";
+      render(LayoutTestHost);
+      await tick();
+      expect(releasesMockState.reads).toBe(0);
+      expect(onboardingStore.markVersionAsSeen).not.toHaveBeenCalled();
+    });
+
+    it("dynamically loads releases.json on first launch and records the latest release version", async () => {
+      onboardingStore.lastSeenVersion = null;
+      releasesMockState.entries = [{ version: "0.39.0" }];
+
+      render(LayoutTestHost);
+
+      await waitFor(() => {
+        expect(onboardingStore.markVersionAsSeen).toHaveBeenCalledWith(
+          "0.39.0",
+        );
+      });
+      expect(releasesMockState.reads).toBe(1);
+    });
+
+    it("falls back to VERSION and logs a warning when releases.json fails to load", async () => {
+      onboardingStore.lastSeenVersion = null;
+      releasesMockState.shouldThrow = true;
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      try {
+        render(LayoutTestHost);
+
+        await waitFor(() => {
+          expect(onboardingStore.markVersionAsSeen).toHaveBeenCalledWith(
+            "0.0.0",
+          );
+        });
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("falls back to VERSION when releases.json is empty", async () => {
+      onboardingStore.lastSeenVersion = null;
+      releasesMockState.entries = [];
+
+      render(LayoutTestHost);
+
+      await waitFor(() => {
+        expect(onboardingStore.markVersionAsSeen).toHaveBeenCalledWith("0.0.0");
+      });
+    });
+
+    it("skips marking version as seen if the layout unmounts before releases.json resolves", async () => {
+      onboardingStore.lastSeenVersion = null;
+      releasesMockState.entries = [{ version: "0.39.0" }];
+      const { unmount } = render(LayoutTestHost);
+      unmount();
+      await tick();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(onboardingStore.markVersionAsSeen).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("proposer deferral and CONNECTION_REMOVED replay", () => {
+    it("does not eagerly load the proposer on mount before idle warmup or events", async () => {
+      const originalIdle = (globalThis as any).requestIdleCallback;
+      const queuedCallbacks: Array<() => void> = [];
+      (globalThis as any).requestIdleCallback = vi.fn((cb: () => void) => {
+        queuedCallbacks.push(cb);
+        return queuedCallbacks.length;
+      });
+
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+
+        expect(hasConnectionProposer()).toBe(false);
+        expect(queuedCallbacks).toHaveLength(1);
+
+        queuedCallbacks[0]();
+        await waitFor(() => {
+          expect(hasConnectionProposer()).toBe(true);
+        });
+
+        unmount();
+      } finally {
+        (globalThis as any).requestIdleCallback = originalIdle;
+      }
+    });
+
+    it("skips idle proposer warmup in guest mode", async () => {
+      const originalIdle = (globalThis as any).requestIdleCallback;
+      const idleSpy = vi.fn(() => 1);
+      (globalThis as any).requestIdleCallback = idleSpy;
+      sessionModeStore.isGuestMode = true;
+
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+
+        expect(hasConnectionProposer()).toBe(false);
+        expect(idleSpy).not.toHaveBeenCalled();
+
+        unmount();
+      } finally {
+        (globalThis as any).requestIdleCallback = originalIdle;
+      }
+    });
+
+    it("loads proposer and replays CONNECTION_REMOVED fired before proposer was loaded", async () => {
+      const originalIdle = (globalThis as any).requestIdleCallback;
+      (globalThis as any).requestIdleCallback = vi.fn(() => 1);
+
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+        expect(hasConnectionProposer()).toBe(false);
+
+        vaultEventBus.emit({
+          type: "CONNECTION_REMOVED",
+          vaultId: "v1",
+          sourceId: "entity-a",
+          targetId: "entity-b",
+          connectionType: "ally_of",
+        });
+
+        await waitFor(() => {
+          expect(mockProposerStore.handleManualRemoval).toHaveBeenCalledWith(
+            "v1",
+            "entity-a",
+            "entity-b",
+            "ally_of",
+          );
+        });
+        expect(mockProposerStore.handleManualRemoval).toHaveBeenCalledTimes(1);
+
+        // Once proposer is loaded, layout-bootstrap does not replay events for it.
+        vaultEventBus.emit({
+          type: "CONNECTION_REMOVED",
+          vaultId: "v1",
+          sourceId: "entity-c",
+          targetId: "entity-d",
+          connectionType: "rival_of",
+        });
+        await tick();
+        expect(mockProposerStore.handleManualRemoval).toHaveBeenCalledTimes(1);
+
+        unmount();
+      } finally {
+        (globalThis as any).requestIdleCallback = originalIdle;
+      }
+    });
+
+    it("drops queued CONNECTION_REMOVED events if the vault is deleted or switched before proposer loads", async () => {
+      const originalIdle = (globalThis as any).requestIdleCallback;
+      (globalThis as any).requestIdleCallback = vi.fn(() => 1);
+
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+
+        vaultEventBus.emit({
+          type: "CONNECTION_REMOVED",
+          vaultId: "v1",
+          sourceId: "entity-a",
+          targetId: "entity-b",
+          connectionType: "ally_of",
+        });
+        vaultEventBus.emit({
+          type: "VAULT_DELETED",
+          vaultId: "v1",
+        });
+
+        await waitFor(() => {
+          expect(hasConnectionProposer()).toBe(true);
+        });
+        expect(mockProposerStore.handleManualRemoval).not.toHaveBeenCalled();
+
+        setConnectionProposer(null);
+        vaultEventBus.emit({
+          type: "CONNECTION_REMOVED",
+          vaultId: "v1",
+          sourceId: "entity-a",
+          targetId: "entity-b",
+          connectionType: "ally_of",
+        });
+        (vault as any).activeVaultId = "v2";
+        vaultEventBus.emit({
+          type: "VAULT_SWITCHED",
+          vaultId: "v2",
+        });
+
+        await waitFor(() => {
+          expect(hasConnectionProposer()).toBe(true);
+        });
+        expect(mockProposerStore.handleManualRemoval).not.toHaveBeenCalled();
+
+        unmount();
+      } finally {
+        (globalThis as any).requestIdleCallback = originalIdle;
       }
     });
   });
