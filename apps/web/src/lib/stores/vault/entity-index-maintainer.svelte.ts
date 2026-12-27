@@ -3,16 +3,18 @@ import {
   isGraphRelevantEntityChange,
   stringArrayEqual,
 } from "./entity-equality";
+import {
+  appendTitleAndAliasEntries,
+  collectUniqueLabels,
+  indexFieldsChanged,
+  insertTitleAndAliasEntries,
+  replaceOrAppendById,
+  replaceTitleAndAliasEntries,
+  sortTitleAndAliasIndex,
+  type TitleAndAliasIndexEntry,
+} from "./entity-index-helpers";
 
-export interface TitleAndAliasIndexEntry {
-  lowercaseText: string;
-  entityId: string;
-  actualTitle: string;
-  isAlias: boolean;
-  visibility?: string;
-  labels?: string[];
-  status: string;
-}
+export type { TitleAndAliasIndexEntry };
 
 /**
  * More index-relevant changes than this in one batch (adds, deletes, and edits
@@ -23,18 +25,6 @@ export interface TitleAndAliasIndexEntry {
  */
 const REBUILD_ABOVE_CHANGES = 3;
 
-/** The fields the secondary indexes (title, labels, hierarchy, status) read. */
-function indexFieldsChanged(oldEnt: LocalEntity, newEnt: LocalEntity): boolean {
-  return (
-    oldEnt.title !== newEnt.title ||
-    !stringArrayEqual(oldEnt.aliases, newEnt.aliases) ||
-    !stringArrayEqual(oldEnt.labels, newEnt.labels) ||
-    oldEnt.parent !== newEnt.parent ||
-    oldEnt.status !== newEnt.status ||
-    oldEnt.visibility !== newEnt.visibility
-  );
-}
-
 /**
  * Owns the secondary indexes derived from the entity map (label/title/alias
  * lookups, parent-child mapping, graph-relevant entity list). Rebuilds are
@@ -42,14 +32,14 @@ function indexFieldsChanged(oldEnt: LocalEntity, newEnt: LocalEntity): boolean {
  * indexes in sync without a full rebuild on every entity mutation.
  */
 export class EntityIndexMaintainer {
-  allEntities = $state<LocalEntity[]>([]);
-  allActiveEntities = $state<LocalEntity[]>([]);
-  graphEntities = $state<LocalEntity[]>([]);
+  allEntities = $state.raw<LocalEntity[]>([]);
+  allActiveEntities = $state.raw<LocalEntity[]>([]);
+  graphEntities = $state.raw<LocalEntity[]>([]);
   graphStructureVersion = $state(0);
   parentToChildren = $state<Record<string, string[]>>({});
   labelIndex = $state<string[]>([]);
   labelCounts = $state<Record<string, number>>({});
-  titleAndAliasIndex = $state<TitleAndAliasIndexEntry[]>([]);
+  titleAndAliasIndex = $state.raw<TitleAndAliasIndexEntry[]>([]);
 
   /**
    * Replacements gathered while one batch is processed, applied once at the end
@@ -139,7 +129,6 @@ export class EntityIndexMaintainer {
     for (let i = 0; i < all.length; i++) {
       const entity = all[i];
 
-      // Parent to children mapping
       if (entity.parent) {
         if (!parentMap[entity.parent]) {
           parentMap[entity.parent] = [];
@@ -147,7 +136,6 @@ export class EntityIndexMaintainer {
         parentMap[entity.parent].push(entity.id);
       }
 
-      // Label index and counts
       if (entity.labels) {
         const isDraft = entity.status === "draft";
         for (let j = 0; j < entity.labels.length; j++) {
@@ -161,44 +149,13 @@ export class EntityIndexMaintainer {
         }
       }
 
-      // Title matching index
-      if (entity.title) {
-        titleAndAlias.push({
-          lowercaseText: entity.title.toLowerCase(),
-          entityId: entity.id,
-          actualTitle: entity.title,
-          isAlias: false,
-          visibility: entity.visibility,
-          labels: entity.labels,
-          status: entity.status || "active",
-        });
-      }
-
-      // Alias matching index
-      if (entity.aliases && Array.isArray(entity.aliases)) {
-        for (let j = 0; j < entity.aliases.length; j++) {
-          const alias = entity.aliases[j];
-          if (alias) {
-            titleAndAlias.push({
-              lowercaseText: alias.toLowerCase(),
-              entityId: entity.id,
-              actualTitle: entity.title,
-              isAlias: true,
-              visibility: entity.visibility,
-              labels: entity.labels,
-              status: entity.status || "active",
-            });
-          }
-        }
-      }
+      appendTitleAndAliasEntries(titleAndAlias, entity);
     }
 
     this.parentToChildren = parentMap;
     this.labelIndex = Array.from(labelsSet).sort();
     this.labelCounts = counts;
-    this.titleAndAliasIndex = titleAndAlias.sort(
-      (a, b) => b.lowercaseText.length - a.lowercaseText.length,
-    );
+    this.titleAndAliasIndex = sortTitleAndAliasIndex(titleAndAlias);
   }
 
   handleEntitiesUpdate(
@@ -285,12 +242,12 @@ export class EntityIndexMaintainer {
   private incrementalAdd(entity: LocalEntity) {
     const id = entity.id;
 
-    this.allEntities.push(entity);
-    this.graphEntities.push(entity);
+    this.allEntities = [...this.allEntities, entity];
+    this.graphEntities = [...this.graphEntities, entity];
     this.bumpGraphStructureVersion();
     this.recordMutation(id);
     if (entity.status !== "draft") {
-      this.allActiveEntities.push(entity);
+      this.allActiveEntities = [...this.allActiveEntities, entity];
     }
 
     if (entity.parent) {
@@ -302,41 +259,10 @@ export class EntityIndexMaintainer {
       }
     }
 
-    let addedToTitleIndex = false;
-    if (entity.title) {
-      this.titleAndAliasIndex.push({
-        lowercaseText: entity.title.toLowerCase(),
-        entityId: entity.id,
-        actualTitle: entity.title,
-        isAlias: false,
-        visibility: entity.visibility,
-        labels: entity.labels,
-        status: entity.status || "active",
-      });
-      addedToTitleIndex = true;
-    }
-    if (entity.aliases && Array.isArray(entity.aliases)) {
-      for (let j = 0; j < entity.aliases.length; j++) {
-        const alias = entity.aliases[j];
-        if (alias) {
-          this.titleAndAliasIndex.push({
-            lowercaseText: alias.toLowerCase(),
-            entityId: entity.id,
-            actualTitle: entity.title,
-            isAlias: true,
-            visibility: entity.visibility,
-            labels: entity.labels,
-            status: entity.status || "active",
-          });
-          addedToTitleIndex = true;
-        }
-      }
-    }
-    if (addedToTitleIndex) {
-      this.titleAndAliasIndex.sort(
-        (a, b) => b.lowercaseText.length - a.lowercaseText.length,
-      );
-    }
+    this.titleAndAliasIndex = insertTitleAndAliasEntries(
+      this.titleAndAliasIndex,
+      entity,
+    );
 
     if (entity.labels) {
       const isDraft = entity.status === "draft";
@@ -400,16 +326,7 @@ export class EntityIndexMaintainer {
         }
       }
 
-      const remainingLabels = new Set<string>();
-      for (let j = 0; j < this.allEntities.length; j++) {
-        const e = this.allEntities[j];
-        if (e.labels) {
-          for (let k = 0; k < e.labels.length; k++) {
-            remainingLabels.add(e.labels[k]);
-          }
-        }
-      }
-      this.labelIndex = Array.from(remainingLabels).sort();
+      this.labelIndex = collectUniqueLabels(this.allEntities);
     }
   }
 
@@ -417,12 +334,7 @@ export class EntityIndexMaintainer {
     const id = newEntity.id;
     this.recordMutation(id);
 
-    const idx = this.allEntities.findIndex((e) => e.id === id);
-    if (idx !== -1) {
-      this.allEntities[idx] = newEntity;
-    } else {
-      this.allEntities.push(newEntity);
-    }
+    this.allEntities = replaceOrAppendById(this.allEntities, newEntity);
     this.patchGraphEntity(newEntity);
 
     const wasActive = oldEntity.status !== "draft";
@@ -433,14 +345,12 @@ export class EntityIndexMaintainer {
         (e) => e.id !== id,
       );
     } else if (!wasActive && isActive) {
-      this.allActiveEntities.push(newEntity);
+      this.allActiveEntities = [...this.allActiveEntities, newEntity];
     } else if (isActive) {
-      const activeIdx = this.allActiveEntities.findIndex((e) => e.id === id);
-      if (activeIdx !== -1) {
-        this.allActiveEntities[activeIdx] = newEntity;
-      } else {
-        this.allActiveEntities.push(newEntity);
-      }
+      this.allActiveEntities = replaceOrAppendById(
+        this.allActiveEntities,
+        newEntity,
+      );
     }
 
     if (oldEntity.parent !== newEntity.parent) {
@@ -462,44 +372,11 @@ export class EntityIndexMaintainer {
       }
     }
 
-    this.titleAndAliasIndex = this.titleAndAliasIndex.filter(
-      (item) => item.entityId !== id,
+    this.titleAndAliasIndex = replaceTitleAndAliasEntries(
+      this.titleAndAliasIndex,
+      id,
+      newEntity,
     );
-    let addedToTitleIndex = false;
-    if (newEntity.title) {
-      this.titleAndAliasIndex.push({
-        lowercaseText: newEntity.title.toLowerCase(),
-        entityId: newEntity.id,
-        actualTitle: newEntity.title,
-        isAlias: false,
-        visibility: newEntity.visibility,
-        labels: newEntity.labels,
-        status: newEntity.status || "active",
-      });
-      addedToTitleIndex = true;
-    }
-    if (newEntity.aliases && Array.isArray(newEntity.aliases)) {
-      for (let j = 0; j < newEntity.aliases.length; j++) {
-        const alias = newEntity.aliases[j];
-        if (alias) {
-          this.titleAndAliasIndex.push({
-            lowercaseText: alias.toLowerCase(),
-            entityId: newEntity.id,
-            actualTitle: newEntity.title,
-            isAlias: true,
-            visibility: newEntity.visibility,
-            labels: newEntity.labels,
-            status: newEntity.status || "active",
-          });
-          addedToTitleIndex = true;
-        }
-      }
-    }
-    if (addedToTitleIndex) {
-      this.titleAndAliasIndex.sort(
-        (a, b) => b.lowercaseText.length - a.lowercaseText.length,
-      );
-    }
 
     if (wasActive && oldEntity.labels) {
       const uniqueOldLabels = new Set(oldEntity.labels);
@@ -519,19 +396,8 @@ export class EntityIndexMaintainer {
       }
     }
 
-    const oldLabelsStr = JSON.stringify(oldEntity.labels || []);
-    const newLabelsStr = JSON.stringify(newEntity.labels || []);
-    if (oldLabelsStr !== newLabelsStr) {
-      const remainingLabels = new Set<string>();
-      for (let j = 0; j < this.allEntities.length; j++) {
-        const e = this.allEntities[j];
-        if (e.labels) {
-          for (let k = 0; k < e.labels.length; k++) {
-            remainingLabels.add(e.labels[k]);
-          }
-        }
-      }
-      this.labelIndex = Array.from(remainingLabels).sort();
+    if (!stringArrayEqual(oldEntity.labels, newEntity.labels)) {
+      this.labelIndex = collectUniqueLabels(this.allEntities);
     }
   }
 
@@ -546,10 +412,20 @@ export class EntityIndexMaintainer {
       this.allEntities = this.allEntities.map(
         (e) => replacements.get(e.id) ?? e,
       );
-      this.allActiveEntities = this.allActiveEntities.map((e) => {
+
+      let activeChanged = false;
+      const nextActive = this.allActiveEntities.map((e) => {
         const replacement = replacements.get(e.id);
-        return replacement && replacement.status !== "draft" ? replacement : e;
+        if (replacement && replacement.status !== "draft") {
+          activeChanged = true;
+          return replacement;
+        }
+        return e;
       });
+      if (activeChanged) {
+        this.allActiveEntities = nextActive;
+      }
+
       replacements.clear();
     }
 
