@@ -369,16 +369,16 @@
     }
   });
 
-  // Entity auto-link reactivity bridge: when entityIndex, currentEntityId, or
-  // onEntityClick props change, dispatch a no-op transaction so the plugin's
-  // apply hook re-sorts options.entityIndex and rebuilds decorations.
-  // The options object uses getters so it always reads current prop values;
-  // these reads declare reactive dependencies that fire this $effect on change.
+  // Entity auto-link reactivity bridge: when entityIndex or currentEntityId
+  // props change, dispatch a no-op transaction so the plugin's apply hook can
+  // refresh decorations (skipping unchanged index snapshots).
+  // The options object uses getters so it always reads current prop values
+  // (onEntityClick is read at click time so callback identity changes do not
+  // trigger decoration rebuilds).
   $effect(() => {
     // Declare reactive dependencies (getters read current prop values at call-time).
     void entityIndex;
     void currentEntityId;
-    void onEntityClick;
     // Always dispatch when deps change so the cached DecorationSet stays current
     // even when entityIndex updates while the editor is in edit mode.
     // The editable gate lives in props.decorations() — not here — so dispatching
