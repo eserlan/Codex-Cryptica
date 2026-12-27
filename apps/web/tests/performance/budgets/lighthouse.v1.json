@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "mode": "report-only",
+  "preset": "mobile",
+  "routes": [
+    "/",
+    "/generators/npc",
+    "/answers/how-do-you-run-a-heist-in-a-tabletop-rpg",
+    "/for/fantasy-worldbuilding"
+  ],
+  "thresholds": {
+    "performanceScoreMin": 0.75,
+    "lcpMsMax": 3500,
+    "clsMax": 0.1,
+    "tbtMsMax": 300,
+    "fcpMsMax": 2200
+  },
+  "notes": "Initial report-only Core Web Vitals budgets for #6509. Tune after capturing the first staging baseline. Accessibility, Best Practices, and SEO scores are recorded as informational only because staging emits X-Robots-Tag: noindex, nofollow."
+}
