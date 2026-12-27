@@ -11,6 +11,8 @@ import { isPlayerSafeEntity, type Entity } from "schema";
 import {
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
+  CHAT_BRIDGE_CHANNEL,
+  CHAT_BRIDGE_NEW_CHANGES,
 } from "../config/chat-bridge";
 import type {
   AppSettingRecord,
@@ -179,14 +181,19 @@ export async function handleChatPush({
     addChange,
     fetch,
     // A sound for the first one only, as a session can bring many.
-    onStored: ({ kind, title }, waiting) =>
-      notify(
+    onStored: ({ kind, title }, waiting) => {
+      // A page that was only slow to answer can save it right away.
+      const channel = new BroadcastChannel(CHAT_BRIDGE_CHANNEL);
+      channel.postMessage(CHAT_BRIDGE_NEW_CHANGES);
+      channel.close();
+      return notify(
         `ChatGPT ${DONE[kind]} ${title}`,
         waiting === 1
           ? "Open Codex Cryptica to add this to your vault."
           : `Open Codex Cryptica to add ${waiting} changes to your vault.`,
         waiting === 1,
-      ),
+      );
+    },
     onWaitingWrite: () =>
       notify(
         "ChatGPT wants to change your vault",

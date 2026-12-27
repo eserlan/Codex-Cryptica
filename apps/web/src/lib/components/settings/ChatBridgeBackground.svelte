@@ -38,9 +38,9 @@
     </label>
     <div id="chat-bridge-background-help" class="space-y-2">
       <p class="text-xs text-chrome-muted">
-        ChatGPT can then search and read this vault until {until}, even after
-        you close Codex Cryptica. You get a silent notification when it does.
-        Changes still need this page open.
+        ChatGPT can then use this vault until {until}, even after you close
+        Codex Cryptica. You get a notification when it does. Its changes are
+        kept on this device and added to your vault when you open it again.
       </p>
       {#if isAndroid}
         <p class="text-xs text-chrome-muted">

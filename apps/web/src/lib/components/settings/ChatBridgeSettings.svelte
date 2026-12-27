@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
   import ChatBridgeForm from "./ChatBridgeForm.svelte";
   import ChatBridgeLive from "./ChatBridgeLive.svelte";
   import {
@@ -56,6 +57,7 @@
     >
       Share this vault with ChatGPT (trial)
     </h3>
+    <ChatBridgeChanges {clipboard} />
     {#if bridge.isActive}
       <ChatBridgeLive
         {connection}
