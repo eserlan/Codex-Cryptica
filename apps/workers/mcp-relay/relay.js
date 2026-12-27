@@ -176,6 +176,8 @@ export class Relay {
     this.announce(server, session);
     for (const item of [...this.pending.values()]) {
       const status = refusal(session, item);
+      // The service worker is storing this one, and will answer for it.
+      if (item.taken && !status) continue;
       // A write that went out may have run, so it is never sent again.
       if (status || item.sent) this.fail(item, status ?? 503);
       else this.offer(item, server);

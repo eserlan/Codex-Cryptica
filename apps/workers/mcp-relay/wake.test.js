@@ -245,6 +245,10 @@ describe("waking a phone", () => {
     page.send = vi.fn();
     relay.webSocketMessage(page, JSON.stringify({ id, refused: true }));
     expect(page.send).not.toHaveBeenCalled();
+    // Even a page that connects again leaves the change to the worker.
+    relay.ctx.acceptWebSocket = vi.fn();
+    relay.adopt(page, await relay.live());
+    expect(page.send).not.toHaveBeenCalledWith(expect.stringContaining(id));
     await send("/answer", { id, text: "stored" });
     expect(await (await held).text()).toBe("stored");
     expect((await send("/answer", { id, text: "again" })).status).toBe(404);
