@@ -1,15 +1,21 @@
 <script lang="ts">
   import type { BridgeState } from "chat-bridge-engine";
   import { CHAT_BRIDGE_RELAY_URL } from "#lib/config/chat-bridge.js";
+  import type { ChatBridgeStore } from "#lib/stores/chat-bridge.svelte.js";
+  import ChatBridgeBackground from "./ChatBridgeBackground.svelte";
 
   let {
     connection,
     vaultName,
+    background,
+    onBackgroundChange,
     onDisconnect,
     clipboard,
   }: {
     connection: BridgeState;
     vaultName: string;
+    background: ChatBridgeStore["background"];
+    onBackgroundChange: (on: boolean) => void;
     onDisconnect: () => void;
     clipboard: Pick<Clipboard, "writeText">;
   } = $props();
@@ -71,7 +77,7 @@
   {:else if connection.status === "reconnecting"}
     Connection lost. Trying again…
     <span class="block text-xs text-chrome-muted">
-      You do not need a new code. ChatGPT cannot read anything meanwhile.
+      You do not need a new code.
     </span>
   {:else if connection.pairingCode}
     Waiting for ChatGPT. Nothing is shared yet.
@@ -95,9 +101,14 @@
   </ol>
 {/if}
 
+<ChatBridgeBackground
+  {background}
+  until={timeOf(connection.grant?.expiresAt ?? 0)}
+  onChange={onBackgroundChange}
+/>
+
 <p class="text-xs text-chrome-muted">
-  Keep this tab open. On a phone, ChatGPT can only connect while this tab is in
-  front. Opening another vault disconnects ChatGPT.
+  Opening another vault disconnects ChatGPT.
 </p>
 <button
   type="button"

@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHAT_BRIDGE_BACKGROUND_KEY } from "../config/chat-bridge";
 import { cacheService } from "../services/cache.svelte";
+import { ChatBridgeBackground } from "../services/chat-bridge-background";
 import type { LocalEntity } from "../stores/vault/types";
 import { entityDb } from "../utils/entity-db";
 import {
@@ -99,6 +100,38 @@ describe("ChatGPT answers from the service worker", () => {
     });
     expect(showNotification).toHaveBeenCalledOnce();
     expect(showNotification.mock.calls[0][1]).toMatchObject({ silent: true });
+  });
+
+  it("acts on what the settings switch stored, until it is turned off", async () => {
+    const pushManager = {
+      subscribe: async () => ({ endpoint: "https://push/1" }),
+      getSubscription: async () => null,
+    };
+    const background = new ChatBridgeBackground({
+      fetch: async () => new Response("key"),
+      notifications: {
+        permission: "granted",
+        requestPermission: async () => "granted",
+      },
+      worker: async () => ({ pushManager }) as never,
+    });
+    expect(await background.turnOn(share, "hidden", () => true)).toBeNull();
+    const reads = [{ name: "get_entity", value: "duke" }];
+    const on = setup(reads);
+    // The real relay address is stored, so accept any here.
+    await handleChatPush({
+      showNotification: on.showNotification,
+      fetch: (url, init) =>
+        on.fetch("https://relay" + new URL(url).pathname, init),
+    });
+    expect(JSON.parse(on.sent[0].text)).toMatchObject({
+      text: "Loyal.",
+      hiddenFromPlayers: true,
+    });
+    await background.turnOff(share.key);
+    const off = setup(reads);
+    await off.push();
+    expect(off.fetch).not.toHaveBeenCalled();
   });
 
   it("never reaches into another vault", async () => {

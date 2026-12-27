@@ -25,6 +25,8 @@
       | "start"
       | "disconnect"
       | "forgetPassword"
+      | "background"
+      | "setBackground"
     >;
     vault?: Pick<typeof defaultVault, "vaultName" | "isGuest">;
     policy?: { aiDisabled: boolean };
@@ -59,6 +61,8 @@
         {connection}
         vaultName={vault.vaultName}
         {clipboard}
+        background={bridge.background}
+        onBackgroundChange={(on) => void bridge.setBackground(on)}
         onDisconnect={() => bridge.disconnect()}
       />
     {:else}

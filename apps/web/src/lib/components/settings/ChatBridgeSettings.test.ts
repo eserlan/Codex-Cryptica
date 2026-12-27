@@ -21,6 +21,7 @@ function setup(
     aiDisabled = false,
     flagOn = true,
     hasPassword = false,
+    background = {} as object,
   } = {},
 ) {
   const status = state.status ?? "off";
@@ -31,6 +32,14 @@ function setup(
     start: vi.fn(async () => {}),
     disconnect: vi.fn(),
     forgetPassword: vi.fn(),
+    background: {
+      isSupported: true,
+      isOn: false,
+      isBusy: false,
+      failure: null,
+      ...background,
+    },
+    setBackground: vi.fn(async () => {}),
   };
   const writeText = vi.fn(async (_: string) => {});
   const props = {
@@ -108,6 +117,33 @@ describe("ChatBridgeSettings", () => {
       canWrite: true,
     });
     expect(screen.getByText(/saved immediately/)).toBeTruthy();
+  });
+
+  const paired = { status: "paired", grant, client: "ChatGPT" } as const;
+
+  it("offers background answers, and shows them on only once they are", async () => {
+    const { bridge } = setup(paired);
+    const box = screen.getByRole("checkbox", {
+      name: /Answer while this page is in the background/,
+    }) as HTMLInputElement;
+    expect(screen.getByText(/Keep this tab open/)).toBeTruthy();
+    await fireEvent.click(box);
+    expect(bridge.setBackground).toHaveBeenCalledWith(true);
+    expect(box.checked).toBe(false);
+  });
+
+  it("can turn background answers off again", async () => {
+    const { bridge } = setup(paired, { background: { isOn: true } });
+    expect(screen.queryByText(/Keep this tab open/)).toBeNull();
+    await fireEvent.click(screen.getByRole("checkbox"));
+    expect(bridge.setBackground).toHaveBeenCalledWith(false);
+  });
+
+  it("explains blocked notifications, and hides what a browser lacks", () => {
+    const { unmount } = setup(paired, { background: { failure: "blocked" } });
+    expect(screen.getByText(/blocks notifications/)).toBeTruthy();
+    unmount();
+    setup(paired, { background: { isSupported: false } });
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 

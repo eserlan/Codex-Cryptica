@@ -72,7 +72,7 @@ export type BridgeEndReason =
 
 /** What a reloaded page needs to pick its own share up again. */
 export interface SavedShare {
-  /** Lets its holder answer for this session, so keep it in this tab only. */
+  /** Lets its holder answer for this session, so it never leaves the device. */
   key: string;
   grant: ShareGrant;
   pairingCode: string;
