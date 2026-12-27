@@ -1,12 +1,19 @@
 import { answerCommand, rankNotes } from "./answer";
+import {
+  revisionOf,
+  storeChange,
+  withChanges,
+  type AddResult,
+  type StoredChange,
+  type StoredVault,
+} from "./changes";
+import { isEditable } from "./edits";
 import { connectionsOf, toSharedNote, type VaultEntry } from "./entries";
 import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
 
 // A browser stops a service worker that runs for five minutes. Whatever comes
 // after this gets a new wake-up.
 const MAX_RUN_MS = 4 * 60 * 1000;
-const READ_ONLY =
-  "Codex Cryptica is in the background, so this copy cannot be edited. To edit it, ask the user to open Codex Cryptica, then read it again.";
 
 /** What a service worker needs to answer without the page. */
 export interface BackgroundShare {
@@ -21,11 +28,24 @@ export interface BackgroundDependencies {
   /** Forgets this share, unless another one has replaced it. */
   forgetShare(key: string): Promise<void>;
   /** Reads the vault as it is stored on this device now. */
-  openVault(share: BackgroundShare): Promise<NoteSource>;
-  /** A change is waiting that only the page can save. */
+  openVault(share: BackgroundShare): Promise<OpenedVault>;
+  /** Stores a change for the page. See `ChangeStore.add`. */
+  addChange(
+    share: BackgroundShare,
+    change: StoredChange,
+    seen: StoredChange[],
+  ): Promise<AddResult>;
+  /** A change is stored, and so many are waiting for the page in all. */
+  onStored(change: StoredChange, waiting: number): Promise<void>;
+  /** A change is waiting at a relay that leaves it to the page. */
   onWaitingWrite(): Promise<void>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
+}
+
+/** The stored vault, and which of its entries players cannot see. */
+export interface OpenedVault extends StoredVault {
+  isSecret: (entry: VaultEntry) => boolean;
 }
 
 /** A vault as stored on this device: entries, and their text by entry ID. */
@@ -57,15 +77,21 @@ export function storedVault<Entry extends VaultEntry>(
 }
 
 interface Work {
-  reads: ({ id: string } & BridgeCommand)[];
+  reads: Request[];
   writes: number;
+  /** Missing at a relay that leaves changes to the page. */
+  changes?: Request[];
 }
+type Request = { id: string } & BridgeCommand;
 
-/** An answer read here has no revision, so tell the client how to get one. */
-const explain = (command: BridgeCommand, text: string) =>
-  command.name === "get_entity"
-    ? JSON.stringify({ ...JSON.parse(text), note: READ_ONLY })
+/** Adds the revision that an edit of this entry has to name. */
+async function addRevision(text: string, source: NoteSource): Promise<string> {
+  const answer = JSON.parse(text);
+  const note = isEditable(answer, text) && (await source.readNote(answer.id));
+  return note
+    ? JSON.stringify({ ...answer, revision: await revisionOf(note) })
     : text;
+}
 
 /** One wake-up. Each round reads the share again, as the user can end it. */
 class BackgroundRun {
@@ -83,6 +109,8 @@ class BackgroundRun {
       const share = await this.deps.loadShare();
       const work = share && (await this.take(share));
       if (!work) return;
+      // In order and first, so that a read after a change shows it.
+      for (const change of work.changes ?? []) await this.store(share, change);
       await this.handle(share, work);
     }
   }
@@ -90,7 +118,9 @@ class BackgroundRun {
   /** What is waiting. Null when there is nothing, or the share has ended. */
   private async take(share: BackgroundShare): Promise<Work | null> {
     const expired = this.now() >= share.grant.expiresAt;
-    const response = expired ? null : await this.post(share, "/take");
+    const response = expired
+      ? null
+      : await this.post(share, "/take", { changes: "true" });
     if (!response || response.status === 410 || response.status === 403) {
       await this.deps.forgetShare(share.key);
       return null;
@@ -98,32 +128,56 @@ class BackgroundRun {
     if (!response.ok) return null;
     const work = (await response.json()) as Work;
     // The relay already waited for a while, so an empty answer is the end.
-    return work.reads.length > 0 || work.writes > 0 ? work : null;
+    const count = work.reads.length + work.writes + (work.changes ?? []).length;
+    return count > 0 ? work : null;
   }
 
   private async handle(share: BackgroundShare, { reads, writes }: Work) {
     if (writes > 0) await this.deps.onWaitingWrite();
     if (reads.length === 0) return;
-    const source = await this.deps.openVault(share);
+    const vault = await this.deps.openVault(share);
+    const { byId, texts } = withChanges(vault);
+    const source = storedVault(
+      share.grant.vaultId,
+      [...byId.values()],
+      texts,
+      vault.isSecret,
+    );
     await Promise.all(reads.map((read) => this.answer(share, source, read)));
   }
 
   private async answer(
     share: BackgroundShare,
     source: NoteSource,
-    { id, ...command }: Work["reads"][number],
+    { id, ...command }: Request,
   ) {
-    const text = await answerCommand(
-      command,
-      share.grant,
-      source,
-      this.now,
-    ).catch(() => null);
+    const text = await answerCommand(command, share.grant, source, this.now)
+      .then((found) =>
+        found && command.name === "get_entity"
+          ? addRevision(found, source)
+          : found,
+      )
+      .catch(() => null);
     // The user can end the share while the vault loads.
     if ((await this.deps.loadShare())?.key !== share.key) return;
-    const answer =
-      text === null ? { refused: "true" } : { text: explain(command, text) };
-    await this.post(share, "/answer", { id, ...answer });
+    await this.reply(share, id, text);
+  }
+
+  private async store(share: BackgroundShare, { id, ...command }: Request) {
+    const { openVault, addChange, onStored } = this.deps;
+    // An error means that it was not stored, which is what a refusal says.
+    const answer = await storeChange(command, {
+      open: () => openVault(share),
+      add: (change, seen) => addChange(share, change, seen),
+    }).catch(() => null);
+    await this.reply(share, id, answer?.text ?? null);
+    if (answer?.added)
+      await onStored(answer.added.change, answer.added.waiting);
+  }
+
+  private reply(share: BackgroundShare, id: string, text: string | null) {
+    const answer = text === null ? { refused: "true" } : { text };
+    return this.post(share, "/answer", { id, ...answer });
   }
 
   private post(share: BackgroundShare, path: string, fields = {}) {

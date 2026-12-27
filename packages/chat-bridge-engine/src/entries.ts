@@ -7,6 +7,7 @@ export interface VaultEntry {
   type: string;
   aliases?: string[];
   parent?: string | null;
+  visibility?: string;
   connections?: {
     target: string;
     type: string;

@@ -6,6 +6,7 @@ export * from "./graph";
 export * from "./search";
 export * from "./theme";
 export * from "./visibility";
+export { sanitizeId } from "./sanitize-id";
 export * from "./jargon";
 export * from "./map";
 export * from "./ai";

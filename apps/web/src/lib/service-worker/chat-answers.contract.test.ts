@@ -1,6 +1,9 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAT_BRIDGE_BACKGROUND_KEY } from "../config/chat-bridge";
+import {
+  CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_CHANGES_PREFIX,
+} from "../config/chat-bridge";
 import { cacheService } from "../services/cache.svelte";
 import { ChatBridgeBackground } from "../services/chat-bridge-background";
 import type { LocalEntity } from "../stores/vault/types";
@@ -36,7 +39,11 @@ const allow = (value: object = share) =>
   });
 const allowed = () => entityDb.appSettings.get(CHAT_BRIDGE_BACKGROUND_KEY);
 
-function setup(reads: { name: string; value: string }[], status = 200) {
+const waiting = async (vaultId = "vault-a") =>
+  (await entityDb.appSettings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId))?.value;
+
+type Command = { name: string; value: string };
+function setup(reads: Command[], status = 200, writes: Command[] = []) {
   const sent: Record<string, string>[] = [];
   let given = false;
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
@@ -44,9 +51,12 @@ function setup(reads: { name: string; value: string }[], status = 200) {
       const work = given
         ? []
         : reads.map((read, i) => ({ id: `${i}`, ...read }));
+      const changes = given
+        ? []
+        : writes.map((write, i) => ({ id: `w${i}`, ...write }));
       given = true;
       return status === 200
-        ? Response.json({ reads: work, writes: 0 })
+        ? Response.json({ reads: work, writes: 0, changes })
         : new Response(null, { status });
     }
     sent.push(Object.fromEntries(init.body as URLSearchParams) as never);
@@ -155,6 +165,90 @@ describe("ChatGPT answers from the service worker", () => {
     const { sent, push } = setup([{ name: "get_entity", value: "duke" }]);
     await push();
     expect(JSON.parse(sent[0].text).hiddenFromPlayers).toBe(true);
+  });
+
+  it("stores changes and reads them back, without touching the entries", async () => {
+    await allow();
+    const before = setup([{ name: "get_entity", value: "king" }]);
+    await before.push();
+    const { revision } = JSON.parse(before.sent[0].text);
+    const entries = await entityDb.graphEntities.toArray();
+    const texts = await entityDb.entityContent.toArray();
+
+    const { sent, showNotification, push } = setup(
+      [{ name: "get_entity", value: "king" }],
+      200,
+      [
+        {
+          name: "update_entity",
+          value: JSON.stringify({
+            id: "king",
+            revision,
+            requestId: "e1",
+            field: "gmOnlyLore",
+            body: "Did not do it.",
+          }),
+        },
+        {
+          name: "create_entity",
+          value: JSON.stringify({
+            requestId: "c1",
+            title: "Queen",
+            hidden: true,
+            parentId: "duke",
+          }),
+        },
+      ],
+    );
+    await push();
+    const answers = sent.map(({ text }) => JSON.parse(text));
+    expect(answers).toMatchObject([
+      { status: "stored", id: "king" },
+      { status: "stored", id: "queen" },
+      { text: "Rules the north.", gmOnlyLore: "Did not do it." },
+    ]);
+    expect(await waiting()).toMatchObject([
+      { kind: "edit", requestId: "e1" },
+      { kind: "entry", id: "queen" },
+    ]);
+    expect(await waiting("vault-b")).toBeUndefined();
+    expect(await entityDb.graphEntities.toArray()).toEqual(entries);
+    expect(await entityDb.entityContent.toArray()).toEqual(texts);
+    expect(showNotification.mock.calls.slice(1)).toMatchObject([
+      ["ChatGPT changed king", { silent: false }],
+      [
+        "ChatGPT created Queen",
+        { silent: true, body: expect.stringContaining("2 changes") },
+      ],
+    ]);
+
+    // A later wake-up starts from nothing but what is stored.
+    const later = setup([{ name: "get_entity", value: "queen" }]);
+    await later.push();
+    expect(JSON.parse(later.sent[0].text)).toMatchObject({
+      hiddenFromPlayers: true,
+      connections: [{ id: "duke", relation: "is inside" }],
+    });
+  });
+
+  it("stores nothing once the user has disconnected", async () => {
+    await allow();
+    const command = {
+      name: "create_entity",
+      value: JSON.stringify({ requestId: "c1", title: "Queen" }),
+    };
+    const { sent, fetch, showNotification } = setup([], 200, [command]);
+    await handleChatPush({
+      showNotification,
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        if (url.endsWith("/take"))
+          await entityDb.appSettings.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+        return response;
+      },
+    });
+    expect(sent).toEqual([{ key: "k1", id: "w0", refused: "true" }]);
+    expect(await waiting()).toBeUndefined();
   });
 
   it("asks the relay nothing while background answers are off", async () => {

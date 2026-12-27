@@ -2,7 +2,16 @@ export {
   answerInBackground,
   storedVault,
   type BackgroundShare,
+  type OpenedVault,
 } from "./background";
+export {
+  hasLink,
+  MAX_STORED_CHANGES,
+  normalTitle,
+  type AddResult,
+  type StoredChange,
+  type StoredVault,
+} from "./changes";
 export { ChatBridgeConnection } from "./connection";
 export { connectionsOf, toSharedNote } from "./entries";
 export type {

@@ -8,7 +8,7 @@ import * as engine from "chat-bridge-engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_dev } from "wrangler";
 
-const { answerInBackground, ChatBridgeConnection, storedVault } = engine;
+const { answerInBackground, ChatBridgeConnection } = engine;
 // The Worker accepts plain HTTP on this one loopback origin only.
 const base = "http://127.0.0.1:8791";
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -597,55 +597,6 @@ describe("the browser tab", () => {
     expect(textOf({ result: await reading })).toBe("From the worker");
   });
 
-  it("runs the app's own background answers end to end", async () => {
-    const { browserKey: key, bearer } = sleeper;
-    await openTab(key, () => null);
-    const reading = readNote(bearer);
-    const searching = call("search_entities", { query: "humour" }, bearer);
-    const saving = call(
-      "create_entity",
-      { requestId: "r1", title: "Sleepy" },
-      bearer,
-    );
-    const share = {
-      key,
-      relayUrl: base,
-      grant: { vaultId: "v", expiresAt: Date.now() + 60_000 },
-    };
-    const entry = { id: "voice", title: "Writing Voice", type: "note" };
-    const text = { content: "Humour is dry.", lore: "Secret." };
-    let writes = 0;
-    let answered = false;
-    void answerInBackground({
-      // The user ends the share once both answers are in.
-      loadShare: async () => (answered ? null : share),
-      forgetShare: async () => {},
-      openVault: async () =>
-        storedVault("v", [entry], new Map([["voice", text]]), () => true),
-      onWaitingWrite: async () => void writes++,
-      fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
-    });
-
-    expect(JSON.parse(textOf({ result: await reading }))).toMatchObject({
-      text: "Humour is dry.",
-      gmOnlyLore: "Secret.",
-      hiddenFromPlayers: true,
-      note: expect.stringMatching(/cannot be edited/),
-    });
-    expect(JSON.parse(textOf(await searching))).toMatchObject([
-      { id: "voice" },
-    ]);
-    answered = true;
-    expect(writes).toBe(1);
-
-    // The user opens the page, which then saves the change itself.
-    const saved = JSON.stringify({ status: "saved", id: "sleepy" });
-    await openTab(key, ({ name }) =>
-      name === "awake" ? { refused: true } : { text: saved },
-    );
-    expect(textOf(await saving)).toBe(saved);
-  });
-
   it("takes a change stored by the service worker as done", async () => {
     const { browserKey: key, bearer } = sleeper;
     await openTab(key, () => null);
@@ -672,6 +623,73 @@ describe("the browser tab", () => {
       });
     }
   });
+
+  it("runs the app's own background answers and changes end to end", async () => {
+    const { browserKey: key, bearer } = sleeper;
+    await openTab(key, () => null);
+    const share = {
+      key,
+      relayUrl: base,
+      grant: { vaultId: "v", expiresAt: Date.now() + 60_000 },
+    };
+    const entry = { id: "voice", title: "Writing Voice", type: "note" };
+    const text = { content: "Humour is dry.", lore: "Secret." };
+    const changes = [];
+    const stop = new AbortController();
+    const running = answerInBackground({
+      loadShare: async () => share,
+      forgetShare: async () => {},
+      openVault: async () => ({
+        entries: [entry],
+        texts: new Map([["voice", text]]),
+        changes: [...changes],
+        isSecret: () => true,
+      }),
+      addChange: async (_share, change) => {
+        changes.push(change);
+        return "added";
+      },
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      fetch: (url, init) =>
+        fetch(url, { ...init, headers: { origin: app }, signal: stop.signal }),
+    });
+
+    const read = async () =>
+      JSON.parse(textOf({ result: await readNote(bearer) }));
+    const searching = call("search_entities", { query: "humour" }, bearer);
+    const before = await read();
+    expect(before).toMatchObject({
+      text: "Humour is dry.",
+      gmOnlyLore: "Secret.",
+      hiddenFromPlayers: true,
+    });
+    expect(JSON.parse(textOf(await searching))).toMatchObject([
+      { id: "voice" },
+    ]);
+
+    const edit = {
+      id: "voice",
+      revision: before.revision,
+      requestId: "r1",
+      field: "content",
+      body: "Humour is absent.",
+    };
+    const saved = await call("update_entity", edit, bearer);
+    expect(saved.result.isError).toBe(false);
+    expect(JSON.parse(textOf(saved)).status).toBe("stored");
+    // The same revision cannot be used for a second edit.
+    const [after, stale] = await Promise.all([
+      read(),
+      call("update_entity", { ...edit, requestId: "r2" }, bearer),
+    ]);
+    expect(after.text).toBe("Humour is absent.");
+    expect(stale.result.isError).toBe(true);
+    expect(changes).toHaveLength(1);
+    // It is still waiting for more.
+    stop.abort();
+    await expect(running).rejects.toThrow(/abort/i);
+  }, 15_000);
 
   it("gives the app its public push key, and refuses a made-up address", async () => {
     const ask = (origin) =>
