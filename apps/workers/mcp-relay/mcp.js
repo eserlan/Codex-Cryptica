@@ -1,3 +1,4 @@
+import { updateTool, encodeEdit } from "./update.js";
 import { readThrough } from "./relay.js";
 // Entry IDs come from titles, so they can be long.
 const MAX_ARGUMENT_CHARS = 300;
@@ -74,6 +75,18 @@ async function read(env, props, name, value) {
 const failure = (code, message) => ({ error: { code, message } });
 
 async function callTool(env, props, params) {
+  if (params?.name === "update_entity" && props.canWrite) {
+    const value = encodeEdit(params.arguments);
+    if (!value) return failure(-32602, "Invalid edit");
+    const response = await readThrough(env, props, {
+      name: updateTool.name,
+      value,
+    });
+    const result = response.ok ? await response.text() : '{"status":"unknown"}';
+    return {
+      result: { ...text(result), isError: result !== '{"status":"saved"}' },
+    };
+  }
   const tool = tools.find((t) => t.name === params?.name);
   if (!tool) return failure(-32602, "Unknown tool");
   const value = argument(tool, params.arguments);
@@ -88,7 +101,9 @@ function dispatch(env, props, method, params) {
     case "ping":
       return { result: {} };
     case "tools/list":
-      return { result: { tools } };
+      return {
+        result: { tools: props.canWrite ? [...tools, updateTool] : tools },
+      };
     case "tools/call":
       return callTool(env, props, params);
     default:
@@ -115,7 +130,14 @@ export const apiHandler = {
     if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
       return new Response(null, { status: 400 });
     if (msg.id === undefined) return new Response(null, { status: 202 });
-    const outcome = await dispatch(env, ctx.props, msg.method, msg.params);
+    const canWrite =
+      ctx.props.canWrite === true && ctx.auth.scope.includes("vault:write");
+    const outcome = await dispatch(
+      env,
+      { ...ctx.props, canWrite },
+      msg.method,
+      msg.params,
+    );
     return Response.json({ jsonrpc: "2.0", id: msg.id, ...outcome });
   },
 };

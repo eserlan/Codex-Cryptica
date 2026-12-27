@@ -100,6 +100,17 @@ describe("ChatBridgeSettings", () => {
     expect(bridge.disconnect).toHaveBeenCalled();
   });
 
+  it("shows immediate editing for a write-capable pairing", () => {
+    setup({
+      status: "paired",
+      client: "ChatGPT",
+      grant,
+      canWrite: true,
+    });
+    expect(screen.getByText(/saved immediately/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
   it("explains why sharing ended", () => {
     setup({ status: "ended", endReason: "vault-changed" });
     expect(screen.getByText(/because you changed vault/)).toBeTruthy();

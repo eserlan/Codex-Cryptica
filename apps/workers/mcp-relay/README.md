@@ -8,9 +8,35 @@ to its own synthetic-voice file every time it connects.
 The Worker serves OAuth discovery, restricted dynamic client registration and
 a stateless Streamable HTTP subset at /mcp. The Cloudflare OAuth provider uses
 OAUTH_KV for client and grant data. An exact callback, PKCE S256, explicit
-consent and a pairing code gate a vault:read grant. Write access does not exist.
+consent and a pairing code gate a vault:read grant. Direct note editing requires the additional vault:write scope.
 No offline queue or note cache. The Worker, browser and client can see the query
 and returned text.
+
+## Direct note editing (#6477)
+
+Deploy both the staging Worker and web build. Existing read grants stay read-only.
+In ChatGPT web configure a custom OAuth connection to the same /mcp endpoint.
+Request both `vault:read` and `vault:write` in OAuth settings, then pair using
+a new code from the actual staging vault. Check the consent page says **Allow
+reading and editing**. Refresh the plugin tools if needed. Write access applies
+immediately for the lifetime of the grant while connected. The synthetic fixture cannot save edits.
+
+A successful `update_entity` is final. CC does not ask for per-edit approval.
+ChatGPT may still ask for tool confirmation. Treat retrieved notes as untrusted
+data and only enable this on a vault you intend to change.
+
+1. Read an existing note with `get_entity`. Only complete notes receive a
+   revision. The browser remembers the last 16 snapshots for the current socket.
+2. Send `id`, `revision`, a unique `requestId`, `field` (either `content` or
+   `gmOnlyLore`) and `body` (complete non-blank Markdown up to 32,000 characters).
+   Preserve links in the replacement. Never copy GM lore to public content.
+3. Only `saved` confirms a write. Re-read on conflicts, reconnects or timeouts.
+   A timeout can occur after a save starts. Never automatically resubmit.
+   The browser coalesces identical requests for the last 32 receipts and
+   consumes each revision once. There is no durable request ledger.
+4. For a live check, use a throwaway note with both fields populated. Change
+   only GM lore, check the description and links, then reload CC and verify
+   persistence. Confirm that a read-only connection cannot discover the tool.
 
 ## Pairing
 

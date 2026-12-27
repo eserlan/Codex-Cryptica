@@ -1,3 +1,4 @@
+import type { CommitNote } from "./edits";
 /** A vault entry as the chat client may see it. */
 export interface SharedNote {
   id: string;
@@ -86,6 +87,7 @@ export interface BridgeState {
   codeExpiresAt: number | null;
   /** The client's self-declared name: a label, not proof of identity. */
   client: string | null;
+  canWrite?: boolean;
   endReason: BridgeEndReason | null;
 }
 
@@ -97,6 +99,7 @@ export interface BridgeSocket {
 }
 
 export interface BridgeDependencies {
+  commitNote?: CommitNote;
   relayUrl: string;
   source: NoteSource;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;

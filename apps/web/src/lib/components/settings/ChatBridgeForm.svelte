@@ -25,10 +25,11 @@
 </script>
 
 <p class="text-sm leading-relaxed text-chrome-text/70">
-  Let ChatGPT search and read every entry and connection in <strong
-    >{vaultName}</strong
-  >, including drafts, entries hidden from players and GM-only lore. It cannot
-  change them. What it reads goes through our relay to OpenAI.
+  Let ChatGPT search and read every entry and connection in
+  <strong>{vaultName}</strong>, including drafts, entries hidden from players
+  and GM-only lore. If you grant write access, ChatGPT can immediately edit
+  existing notes and GM-only lore without further review in CC. What it reads
+  goes through our relay to OpenAI.
 </p>
 
 <form class="space-y-4" onsubmit={start}>
@@ -51,14 +52,16 @@
     type="submit"
     disabled={!hasPassword && !password.trim()}
     class="min-h-11 rounded border border-chrome-accent px-4 text-sm font-semibold text-chrome-accent hover:bg-chrome-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent disabled:cursor-not-allowed disabled:opacity-50"
-    >Get a pairing code</button
   >
+    Get a pairing code
+  </button>
   {#if hasPassword}
     <button
       type="button"
       onclick={onForget}
       class="min-h-11 px-3 text-xs font-semibold text-chrome-muted underline hover:text-chrome-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
-      >Forget the saved password</button
     >
+      Forget the saved password
+    </button>
   {/if}
 </form>

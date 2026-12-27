@@ -1,3 +1,4 @@
+import { NoteEdits } from "./edits";
 import { answerCommand, isGrantCurrent } from "./answer";
 import type {
   BridgeCommand,
@@ -40,6 +41,7 @@ interface RelayMessage {
   name?: string;
   value?: string;
   client?: string | null;
+  canWrite?: boolean;
   reason?: string;
 }
 
@@ -47,6 +49,7 @@ interface RelayMessage {
 interface Attempt {
   readonly share: SavedShare;
   socket: BridgeSocket | null;
+  edits?: NoteEdits;
   drops: number;
   retry: ReturnType<typeof setTimeout> | null;
 }
@@ -62,7 +65,7 @@ function parseMessage(data: unknown): RelayMessage | null {
 }
 
 /**
- * Shares one vault with one chat client, read-only.
+ * Shares one vault with one chat client. Editing requires a separate grant.
  *
  * A dropped connection is retried with the same key until the share expires, so
  * a locked phone or a reload does not need a new pairing. Disconnecting, another
@@ -203,18 +206,24 @@ export class ChatBridgeConnection {
     const message = parseMessage(data);
     if (message?.type === "state") {
       attempt.drops = 0;
-      this.showClient(message.client ?? null);
+      const canWrite =
+        message.canWrite === true && !!message.client && !!this.deps.commitNote;
+      attempt.edits = canWrite
+        ? new NoteEdits(this.deps.commitNote!)
+        : undefined;
+      this.showClient(message.client ?? null, canWrite);
     } else if (message?.type === "ended")
       this.stop(END_REASONS[message.reason ?? ""] ?? "disconnected");
     else if (message?.type === "read")
       await this.answer(attempt, socket, message);
   }
 
-  private showClient(client: string | null): void {
+  private showClient(client: string | null, canWrite: boolean): void {
     this.update({
       ...this.current,
       status: client ? "paired" : "waiting-for-client",
       client,
+      canWrite,
       ...(client ? { pairingCode: null, codeExpiresAt: null } : {}),
     });
   }
@@ -225,15 +234,27 @@ export class ChatBridgeConnection {
     { id, name = "", value = "" }: RelayMessage,
   ): Promise<void> {
     const command: BridgeCommand = { name, value };
-    const text = await answerCommand(
-      command,
-      attempt.share.grant,
-      this.deps.source,
-      this.now,
-    ).catch(() => null);
+    const edits = attempt.edits;
+    const current = () =>
+      this.attempt === attempt &&
+      attempt.socket === socket &&
+      attempt.edits === edits &&
+      this.current.status === "paired" &&
+      this.stillShared(attempt);
+    let text =
+      name === "update_entity" && edits
+        ? await edits.apply(value, current)
+        : await answerCommand(
+            command,
+            attempt.share.grant,
+            this.deps.source,
+            this.now,
+          ).catch(() => null);
     // The share may have ended, or the socket changed, while the note loaded.
     if (this.attempt !== attempt || !this.stillShared(attempt)) return;
     if (attempt.socket !== socket) return;
+    if (name === "get_entity" && text && edits && current())
+      text = edits.remember(text);
     socket.send(
       JSON.stringify(text === null ? { id, refused: true } : { id, text }),
     );

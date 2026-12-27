@@ -1,3 +1,6 @@
+import { vaultWriter } from "./chat-bridge-write";
+import { entityEditingRegistry } from "./entity-editing-registry";
+import type { CommitNote } from "chat-bridge-engine";
 import {
   ChatBridgeConnection,
   type BridgeDependencies,
@@ -33,6 +36,7 @@ type Bridge = Pick<
 
 export interface ChatBridgeStoreDependencies {
   source: NoteSource;
+  write: CommitNote;
   createBridge: (deps: BridgeDependencies) => Bridge;
   /** Reports a vault as it starts opening. Returns an unsubscribe function. */
   onVaultOpening: (listener: (vaultId: string) => void) => () => void;
@@ -140,6 +144,7 @@ export function createVaultNoteSource(
 }
 
 const defaults = (): ChatBridgeStoreDependencies => ({
+  write: vaultWriter(vault, (id) => entityEditingRegistry.isEditing(id)),
   source: createVaultNoteSource(vault, () => discoveryPolicyStore.aiDisabled),
   createBridge: (deps) => new ChatBridgeConnection(deps),
   onVaultOpening: (listener) =>
@@ -207,6 +212,16 @@ export class ChatBridgeStore {
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
+      commitNote: async (before, edit, current) => {
+        const allowed = () => this.deps.isAllowed() && current();
+        const result = await this.deps.write(before, edit, allowed);
+        if (result === "saved")
+          this.deps.notify(
+            "ChatGPT saved changes to " + before.title + ".",
+            "info",
+          );
+        return result;
+      },
       onChange: (state) => this.handleChange(state),
       remember: (share) => this.remember(share),
     });
@@ -276,7 +291,12 @@ export class ChatBridgeStore {
     const before = this.state;
     this.state = next;
     if (next.client && !before.client)
-      this.deps.notify(`${next.client} can now read this vault.`, "info");
+      this.deps.notify(
+        next.canWrite
+          ? `${next.client} can now read and edit this vault.`
+          : `${next.client} can now read this vault.`,
+        "info",
+      );
     if (next.status !== "ended") return;
     this.tried = null;
     if (next.endReason === "refused") this.forgetPassword();
