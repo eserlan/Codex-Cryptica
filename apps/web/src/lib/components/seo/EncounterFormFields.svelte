@@ -1,9 +1,7 @@
 <script lang="ts">
-  import {
-    encounterConfig,
-    factionConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { encounterConfig } from "generator-engine/public-encounter";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   const encounterTypeChoices = encounterConfig.encounterTypes.filter(
@@ -11,7 +9,7 @@
   );
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     encounterType = $bindable(encounterTypeChoices[0]),
     environment = $bindable(encounterConfig.environments[0]),
     threat = $bindable(encounterConfig.threats[0]),
@@ -57,7 +55,7 @@
   id="encounter-theme-select"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+  choices={FACTION_THEMES.map((t: string) => ({ value: t, label: t }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}

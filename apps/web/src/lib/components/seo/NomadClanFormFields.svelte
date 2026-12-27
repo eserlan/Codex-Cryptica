@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { nomadClanConfig } from "#lib/services/seo/generator-config.js";
+  import { nomadClanConfig } from "generator-engine/public-faction-constants";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

@@ -353,6 +353,19 @@ describe("generator route entry graphs", () => {
       "../../../src/lib/components/seo/generator-page-drafts-extended.ts",
       "../../../src/lib/components/seo/QuickNamesPanel.svelte",
       "../../../src/lib/components/seo/generator-page-bootstrap.ts",
+      "../../../src/lib/components/seo/generator-page-server-data.ts",
+      "../../../src/lib/services/seo/generator-config.ts",
+      "../../../src/lib/components/seo/generator-page-character-defaults.ts",
+      "../../../src/lib/components/seo/generator-page-setting-defaults.ts",
+      "../../../src/lib/components/seo/generator-page-adventure-defaults.ts",
+      "../../../packages/generator-engine/src/public-adventure.ts",
+      "../../../packages/generator-engine/src/public-one-shot.ts",
+      "../../../packages/generator-engine/src/public-business.ts",
+      "../../../packages/generator-engine/src/public-dungeon.ts",
+      "../../../packages/generator-engine/src/public-faction.ts",
+      "../../../packages/generator-engine/src/public-quest.ts",
+      "../../../packages/generator-engine/src/public-names.ts",
+      "../../../packages/generator-engine/src/public-point-crawl.ts",
     ];
 
     for (const [index, routePath] of slugRoutes.entries()) {
@@ -377,6 +390,19 @@ describe("generator route entry graphs", () => {
         "generator-page-drafts",
         "QuickNamesPanel.svelte",
         "generator-page-bootstrap.ts",
+        "generator-page-server-data.ts",
+        "services/seo/generator-config.ts",
+        "generator-page-character-defaults.ts",
+        "generator-page-setting-defaults.ts",
+        "generator-page-adventure-defaults.ts",
+        "public-adventure.ts",
+        "public-one-shot.ts",
+        "public-business.ts",
+        "public-dungeon.ts",
+        "public-faction.ts",
+        "public-quest.ts",
+        "public-names.ts",
+        "public-point-crawl.ts",
       ]) {
         expect(violations.some((msg) => msg.includes(pattern))).toBe(true);
       }
@@ -400,7 +426,7 @@ describe("generator route entry graphs", () => {
     }
   });
 
-  it("keeps decoupled shared SEO helpers free of heavy generator-engine barrel imports", () => {
+  it("keeps decoupled shared SEO helpers, loaders, and forms free of heavy generator-engine barrel imports", () => {
     const seoDir = resolve(process.cwd(), "src/lib/components/seo");
     const forbiddenStaticImports = [
       /from\s+["']#lib\/services\/seo\/generator-config\.js["']/,
@@ -415,6 +441,9 @@ describe("generator route entry graphs", () => {
       "generator-page-hub-state.ts",
       "quick-names.ts",
       "GeneratorPageContent.svelte",
+      "GeneratorPageFormFields.svelte",
+      "generator-page-form-loader.ts",
+      "generator-page-defaults-loader.ts",
     ];
     for (const file of decoupledFiles) {
       const source = readFileSync(join(seoDir, file), "utf8");

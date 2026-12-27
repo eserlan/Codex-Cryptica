@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { darkFactionConfig } from "#lib/services/seo/generator-config.js";
+  import { darkFactionConfig } from "generator-engine/public-faction-constants";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

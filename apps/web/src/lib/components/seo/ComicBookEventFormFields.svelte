@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    comicBookEventConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { comicBookEventConfig } from "generator-engine/public-comic-book-event";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

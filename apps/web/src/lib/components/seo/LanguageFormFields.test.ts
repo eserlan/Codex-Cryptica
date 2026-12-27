@@ -4,13 +4,16 @@ import { render, screen, fireEvent } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import LanguageFormFields from "./LanguageFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
+vi.mock("generator-engine/public-language", () => ({
   languageConfig: {
     genres: ["Classic Fantasy", "Sci-Fi"],
     tones: ["Lyrical & Vowel-rich", "Guttural & Harsh"],
     roles: ["Common Speech", "Sacred / Ritual"],
     structures: ["Compound Words", "Agglutinative / Appending"],
   },
+}));
+
+vi.mock("#lib/services/seo/generator-helpers.js", () => ({
   pickFrom: <T>(arr: readonly T[]) => arr[0],
 }));
 

@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import FactionFormFields from "./FactionFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
+vi.mock("generator-engine/public-faction-constants", () => ({
   factionConfig: {
     themes: [
       "Classic Fantasy",

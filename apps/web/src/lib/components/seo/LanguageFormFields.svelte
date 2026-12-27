@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    languageConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { languageConfig } from "generator-engine/public-language";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

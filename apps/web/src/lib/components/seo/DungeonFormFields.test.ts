@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import DungeonFormFields from "./DungeonFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
+vi.mock("generator-engine/public-dungeon-constants", () => ({
   dungeonConfig: {
     purposes: [
       "Temple & Shrine",
@@ -35,22 +35,26 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
       "Vampire / Urban Noir": ["Abandoned Ruins", "Active Monster Lair"],
     },
   },
-  factionConfig: {
-    themes: [
-      "Fantasy",
-      "Cyberpunk / Corporate",
-      "Gothic Horror",
-      "Vampire / Urban Noir",
-      "Sci-Fi / Space Opera",
-    ],
-  },
-  pickFrom: (arr: string[]) => arr[0],
-  forDungeonGenre: (record: Record<string, string[]>, genre: string) =>
+  forGenre: (record: Record<string, string[]>, genre: string) =>
     record[genre] ??
     record[genre.replace(/^Classic /, "")] ??
     record[genre.replace(/ \/ .*/, "")] ??
     record["Fantasy"] ??
     record["Classic Fantasy"],
+}));
+
+vi.mock("generator-engine/public-faction-themes", () => ({
+  FACTION_THEMES: [
+    "Fantasy",
+    "Cyberpunk / Corporate",
+    "Gothic Horror",
+    "Vampire / Urban Noir",
+    "Sci-Fi / Space Opera",
+  ],
+}));
+
+vi.mock("#lib/services/seo/generator-helpers.js", () => ({
+  pickFrom: (arr: string[]) => arr[0],
 }));
 
 describe("DungeonFormFields theme selector", () => {

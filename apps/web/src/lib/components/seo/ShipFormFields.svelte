@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { shipConfig, pickFrom } from "#lib/services/seo/generator-config.js";
+  import { shipConfig } from "generator-engine/public-ship-constants";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

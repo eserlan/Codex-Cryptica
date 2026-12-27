@@ -1,15 +1,15 @@
 <script lang="ts">
   import {
     adventureConfig,
-    factionConfig,
     forAdventureGenre,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  } from "generator-engine/public-adventure-constants";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import { resolveAdventureScaleProfile } from "generator-engine/adventure/adventure-scale";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     archetype = $bindable(adventureConfig.archetypes[0]),
     scale = $bindable(adventureConfig.scales[0]),
     tone = $bindable(adventureConfig.tones[0]),
@@ -76,7 +76,7 @@
   name="adventure_theme"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+  choices={FACTION_THEMES.map((t: string) => ({ value: t, label: t }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}

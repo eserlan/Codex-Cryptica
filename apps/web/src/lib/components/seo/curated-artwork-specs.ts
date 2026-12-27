@@ -1,5 +1,5 @@
-import { alienRaceConfig } from "generator-engine/public-alien-race";
-import { creatureConfig } from "generator-engine/public-creature";
+import { alienRaceConfig } from "generator-engine/public-alien-race-constants";
+import { creatureConfig } from "generator-engine/public-creature-constants";
 import { dungeonConfig } from "generator-engine/public-dungeon-constants";
 import {
   isHumanOnlyNpcTheme,

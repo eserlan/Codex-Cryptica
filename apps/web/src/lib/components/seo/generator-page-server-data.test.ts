@@ -93,7 +93,7 @@ describe("generator-page-server-data and lazy point-crawl draft", () => {
     });
   });
 
-  it("returns JSON-serialisable data for every valid generator slug", () => {
+  it("returns JSON-serialisable data including per-slug initialFormDefaults for every valid generator slug", () => {
     const validSlugs = GENERATOR_SLUGS.filter(
       (slug): slug is ValidSlug => slug !== "random",
     );
@@ -103,7 +103,14 @@ describe("generator-page-server-data and lazy point-crawl draft", () => {
       expect(data.guide.summary.length).toBeGreaterThan(0);
       expect(data.initialDraft).toBeTruthy();
       expect(data.themeBootstrapConfig).toBeDefined();
+      expect(Object.keys(data.initialFormDefaults)).toHaveLength(1);
       expect(JSON.parse(JSON.stringify(data))).toEqual(data);
     }
+
+    const lancerWorld = loadGeneratorPageData("world", "lancer");
+    expect(lancerWorld.initialFormDefaults.world?.genre).toBe("Lancer");
+
+    const fantasyNpc = loadGeneratorPageData("npc");
+    expect(fantasyNpc.initialFormDefaults.npc?.theme).toBe("Classic Fantasy");
   });
 });

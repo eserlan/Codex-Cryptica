@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { npcConfig } from "#lib/services/seo/generator-config.js";
+  import { npcConfig } from "generator-engine/public-npc-constants";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

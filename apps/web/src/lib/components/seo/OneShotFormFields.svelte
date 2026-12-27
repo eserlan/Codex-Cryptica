@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    oneShotConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { oneShotConfig } from "generator-engine/public-one-shot";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

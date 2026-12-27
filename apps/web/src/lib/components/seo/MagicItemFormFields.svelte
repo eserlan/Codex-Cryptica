@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { magicItemConfig } from "#lib/services/seo/generator-config.js";
+  import { magicItemConfig } from "generator-engine/public-magic-item";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

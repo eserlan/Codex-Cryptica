@@ -1,14 +1,14 @@
 <script lang="ts">
   import {
     dungeonConfig,
-    factionConfig,
-    forDungeonGenre,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+    forGenre as forDungeonGenre,
+  } from "generator-engine/public-dungeon-constants";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     purpose = $bindable(dungeonConfig.purposes[0]),
     currentState = $bindable(dungeonConfig.currentStates[0]),
     scale = $bindable(dungeonConfig.scales[1]),
@@ -107,7 +107,7 @@
   name="dungeon_theme"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+  choices={FACTION_THEMES.map((t: string) => ({ value: t, label: t }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}

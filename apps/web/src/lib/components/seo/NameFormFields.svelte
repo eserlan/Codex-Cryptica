@@ -1,14 +1,12 @@
 <script lang="ts">
-  import {
-    nameGeneratorConfig,
-    factionConfig,
-  } from "#lib/services/seo/generator-config.js";
+  import { nameGeneratorConfig } from "generator-engine/public-names-constants";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
   import { untrack } from "svelte";
   import { culturesForTheme } from "./quick-names";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     showTheme = false,
     culture = $bindable(nameGeneratorConfig.cultures[0]),
     gender = $bindable(nameGeneratorConfig.genders[0]),
@@ -51,7 +49,7 @@
     id="name-theme-select"
     label="Choose a vibe"
     bind:value={theme}
-    choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+    choices={FACTION_THEMES.map((t: string) => ({ value: t, label: t }))}
     className="flex flex-col gap-1.5"
     {labelClass}
     inputClass={selectClass}

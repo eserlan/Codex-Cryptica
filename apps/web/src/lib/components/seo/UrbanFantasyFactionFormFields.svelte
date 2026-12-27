@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { urbanFantasyFactionConfig } from "#lib/services/seo/generator-config.js";
+  import { urbanFantasyFactionConfig } from "generator-engine/public-urban-fantasy-faction";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

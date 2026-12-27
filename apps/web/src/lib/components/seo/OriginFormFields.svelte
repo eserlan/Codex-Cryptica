@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    originConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { originConfig } from "generator-engine/public-origin";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   // Superhero / Comic Book only, by design (#3111) — no theme/genre select

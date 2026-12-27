@@ -4,14 +4,17 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import PlotTwistFormFields from "./PlotTwistFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
-  factionConfig: { themes: ["Classic Fantasy"] },
+vi.mock("generator-engine/public-plot-twist", () => ({
   plotTwistConfig: {
     twistTypes: ["Random"],
     impacts: ["Subtle", "Significant"],
     timings: ["Any"],
     foreshadowing: ["Surprise me"],
   },
+}));
+
+vi.mock("generator-engine/public-faction-themes", () => ({
+  FACTION_THEMES: ["Classic Fantasy"],
 }));
 
 describe("PlotTwistFormFields", () => {

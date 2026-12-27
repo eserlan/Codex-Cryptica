@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    personalityConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { personalityConfig } from "generator-engine/public-personality";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

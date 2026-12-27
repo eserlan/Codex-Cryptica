@@ -15,6 +15,7 @@ describe("Generators SvelteKit Route", () => {
         themeId: "fantasy",
         allowStored: true,
       });
+      expect(res.initialFormDefaults?.npc?.theme).toBe("Classic Fantasy");
     });
 
     it("should throw error for invalid generator slugs", () => {

@@ -1,13 +1,11 @@
 <script lang="ts">
-  import {
-    factionConfig,
-    mysteryConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { mysteryConfig } from "generator-engine/public-mystery";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    genre = $bindable(factionConfig.themes[0]),
+    genre = $bindable(FACTION_THEMES[0]),
     tone = $bindable(mysteryConfig.tones[1]),
     mysteryType = $bindable(mysteryConfig.types[0]),
     scope = $bindable(mysteryConfig.scopes[0]),
@@ -50,7 +48,7 @@
   id="mystery-genre"
   label="Genre / setting"
   bind:value={genre}
-  choices={choices(factionConfig.themes)}
+  choices={choices(FACTION_THEMES)}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}
