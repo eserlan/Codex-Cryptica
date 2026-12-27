@@ -69,6 +69,16 @@ export const MARKETING_ROUTE_DENYLIST = [
   "packages/graph-engine/src/",
 ];
 
+/** Answer detail pages must never pull the eager metadata glob, registry, or loader into the client bundle. */
+export const ANSWER_DETAIL_ROUTE_DENYLIST = [
+  ...MARKETING_ROUTE_DENYLIST,
+  "discover-metadata.vite.ts",
+  "answers/pages/metadata",
+  "answers/metadata-registry.ts",
+  "answers/pages/related.ts",
+  "answers/loader.ts",
+];
+
 /** Heavy runtime that must stay off the first-load graph of public generators. */
 export const GENERATOR_ROUTE_CHECKS = [
   "/(marketing)/generators/[slug=generator_slug]",
@@ -82,14 +92,15 @@ export const GENERATOR_ROUTE_CHECKS = [
 
 /** Representative marketing routes checked alongside `/` on every build. */
 export const MARKETING_ROUTE_CHECKS = [
-  "/(marketing)/for/[slug]",
-  "/(marketing)/answers/[slug]",
-]
-  .map((route) => ({
-    route,
+  {
+    route: "/(marketing)/for/[slug]",
     denylist: MARKETING_ROUTE_DENYLIST,
-  }))
-  .concat(GENERATOR_ROUTE_CHECKS);
+  },
+  {
+    route: "/(marketing)/answers/[slug]",
+    denylist: ANSWER_DETAIL_ROUTE_DENYLIST,
+  },
+].concat(GENERATOR_ROUTE_CHECKS);
 
 /**
  * Per-route compressed (gzip) static JS+CSS budgets in KiB (~17% headroom
@@ -101,9 +112,10 @@ export const MARKETING_ROUTE_CHECKS = [
 export const ROUTE_GZIP_BUDGETS_KB = {
   "/(app)": 750,
   "/(marketing)/for/[slug]": 290,
-  // Adding the public gallery link in GeneratorShareModal (loaded via ShareButton
-  // on answer pages) brings the CI measured route to 570.03 KiB gzip (#6287).
-  "/(marketing)/answers/[slug]": 575,
+  // Serving /answers/[slug] metadata via +page.server.ts and decoupling
+  // answerPath brings the measured route to 243.16 KiB gzip (59 JS files)
+  // from 570.87 KiB / 279 JS files (#6499).
+  "/(marketing)/answers/[slug]": 285,
   // Per-card spoiler-safe adventure handoffs in GeneratorOutputCard and
   // GeneratorPageContent bring the CI measured routes to 1600.92 / 1601.06 KiB gzip (#6423).
   "/(marketing)/generators/[slug=generator_slug]": 1615,
@@ -146,16 +158,22 @@ function escapeRegExp(value) {
 /** Manifest entry nodes for one built route plus its shared layout nodes. */
 export function findRouteEntryKeys(manifest, appCode, routePath) {
   const route = new RegExp(
-    `${escapeRegExp(JSON.stringify(routePath))}:\\[(\\d+),\\[([\\d,]*)\\]\\]`,
+    `${escapeRegExp(JSON.stringify(routePath))}:\\[(-?\\d+),\\[([\\d,-]*)\\]\\]`,
   ).exec(appCode);
   if (!route) {
     throw new Error(
       `Could not find the "${routePath}" route in the built app.js`,
     );
   }
-  const nodeIndexes = new Set([0, Number(route[1])]);
+  // SvelteKit encodes routes with a server load (`+page.server.ts` / `+layout.server.ts`)
+  // as bitwise-NOT `~index` (`-(index + 1)`).
+  const decodeNodeIndex = (raw) => {
+    const n = Number(raw);
+    return n < 0 ? ~n : n;
+  };
+  const nodeIndexes = new Set([0, decodeNodeIndex(route[1])]);
   for (const n of route[2].split(",").filter(Boolean))
-    nodeIndexes.add(Number(n));
+    nodeIndexes.add(decodeNodeIndex(n));
   const keys = [];
   for (const [key, item] of Object.entries(manifest)) {
     if (!item.isEntry) continue;

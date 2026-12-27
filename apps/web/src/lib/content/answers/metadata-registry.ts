@@ -63,9 +63,4 @@ export function getRelatedAnswerSummaries(
     .filter((related): related is AnswerSummary => Boolean(related));
 }
 
-/** The canonical URL path for an answer or answer summary. */
-export function answerPath(
-  answer: Pick<AnswerSummary, "slug" | "seo">,
-): string {
-  return answer.seo.canonical ?? `/answers/${answer.slug}`;
-}
+export { answerPath } from "./path";
