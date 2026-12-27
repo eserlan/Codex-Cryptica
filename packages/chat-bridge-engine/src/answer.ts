@@ -6,7 +6,7 @@ import type {
 } from "./types";
 
 const MAX_SEARCH_RESULTS = 10;
-// Extra candidates, because some match only on private fields and are dropped.
+// Extra candidates, because some match only on unsent fields and are dropped.
 const MAX_CANDIDATES = 30;
 const EXCERPT_CHARS = 240;
 /** The relay drops any larger message, so an answer must stay below this. */
@@ -53,16 +53,29 @@ function excerptAround(content: string, words: string[]): string {
   );
 }
 
-/** Scores visible text only, so 0 means the match came from private fields. */
+/** Scores sent text only, so 0 means the match came from an unsent field. */
 function score(note: SharedNote, words: string[], phrase: string): number {
   const names = [note.title, ...note.aliases].join("\n").toLowerCase();
   const content = note.content.toLowerCase();
+  const lore = note.lore.toLowerCase();
   if (words.length === 0) return names.includes(phrase) ? 1 : 0;
   return words.reduce(
     (sum, word) =>
-      sum + (names.includes(word) ? 3 : 0) + (content.includes(word) ? 1 : 0),
+      sum +
+      (names.includes(word) ? 3 : 0) +
+      (content.includes(word) || lore.includes(word) ? 1 : 0),
     0,
   );
+}
+
+/** An excerpt around the match. One taken from lore is marked as a secret. */
+function excerptOf(note: SharedNote, words: string[]) {
+  const has = (text: string) =>
+    words.some((word) => text.toLowerCase().includes(word));
+  const fromLore = !has(note.content) && has(note.lore);
+  return fromLore
+    ? { gmOnlyExcerpt: excerptAround(note.lore, words) }
+    : { excerpt: excerptAround(note.content, words) };
 }
 
 async function search(
@@ -90,14 +103,15 @@ async function search(
       id: note.id,
       title: note.title.slice(0, EXCERPT_CHARS),
       type: note.type,
-      excerpt: excerptAround(note.content, words),
+      ...excerptOf(note, words),
     }));
   return JSON.stringify(results);
 }
 
-function describe({ id, title, type, aliases, content }: SharedNote): string {
+function describe(note: SharedNote): string {
+  const { id, title, type, aliases, content, lore } = note;
   // Escaping can lengthen text, so shorten until the whole answer fits.
-  let kept = content.slice(0, MAX_CONTENT_CHARS);
+  let limit = MAX_CONTENT_CHARS;
   for (;;) {
     const answer = JSON.stringify({
       id,
@@ -106,12 +120,15 @@ function describe({ id, title, type, aliases, content }: SharedNote): string {
       aliases: aliases
         .slice(0, MAX_ALIASES)
         .map((alias) => alias.slice(0, EXCERPT_CHARS)),
-      content: kept,
-      ...(kept.length < content.length ? { truncated: true } : {}),
+      content: content.slice(0, limit),
+      ...(lore ? { gmOnlyLore: lore.slice(0, limit) } : {}),
+      ...(Math.max(content.length, lore.length) > limit
+        ? { truncated: true }
+        : {}),
     });
     // The answer is escaped once more inside the message that carries it.
     if (JSON.stringify(answer).length <= MAX_REPLY_CHARS - 200) return answer;
-    kept = kept.slice(0, Math.floor(kept.length / 2));
+    limit = Math.floor(limit / 2);
   }
 }
 

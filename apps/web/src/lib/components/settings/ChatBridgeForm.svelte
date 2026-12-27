@@ -17,9 +17,8 @@
 
 <p class="text-sm leading-relaxed text-chrome-text/70">
   Let ChatGPT search and read every entry in <strong>{vaultName}</strong>,
-  including drafts and entries hidden from players. It cannot change them. What
-  it reads goes through our relay to OpenAI. The separate GM-only lore field is
-  never sent.
+  including drafts, entries hidden from players and GM-only lore. It cannot
+  change them. What it reads goes through our relay to OpenAI.
 </p>
 
 <form class="space-y-4" onsubmit={start}>

@@ -300,17 +300,17 @@ describe("the browser tab", () => {
 
   it("carries the app's own sharing rules end to end", async () => {
     let vault = "vault-a";
-    const entry = (id, content) => ({
+    const entry = (id, content, lore = "") => ({
       id,
       title: id,
       type: "note",
       aliases: [],
       content,
+      lore,
     });
     const notes = {
       guide: entry("guide", "Tone. ".repeat(6000)),
-      // The app's index found this one through its private lore.
-      secretive: entry("secretive", "Nothing to see."),
+      king: entry("king", "Nothing to see.", "He poisoned his brother."),
     };
     const bridge = new ChatBridgeConnection({
       relayUrl: base,
@@ -332,6 +332,11 @@ describe("the browser tab", () => {
     expect(JSON.parse(textOf(found)).map((n) => n.id)).toEqual(["guide"]);
     const guide = await call("get_entity", { id: "guide" }, bearer);
     expect(JSON.parse(textOf(guide)).truncated).toBe(true);
+    const king = await call("get_entity", { id: "king" }, bearer);
+    expect(JSON.parse(textOf(king))).toMatchObject({
+      content: "Nothing to see.",
+      gmOnlyLore: "He poisoned his brother.",
+    });
     const missing = await call("get_entity", { id: "missing" }, bearer);
     expect(missing.result.isError).toBe(true);
 

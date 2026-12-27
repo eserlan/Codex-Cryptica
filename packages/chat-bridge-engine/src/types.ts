@@ -1,10 +1,12 @@
-/** A vault entry as the chat client may see it. GM-only lore has no field. */
+/** A vault entry as the chat client may see it. */
 export interface SharedNote {
   id: string;
   title: string;
   type: string;
   aliases: string[];
   content: string;
+  /** GM secrets. Always sent apart from `content` and named as such. */
+  lore: string;
 }
 
 /** The app's view of the vault that is open right now. */
@@ -12,7 +14,7 @@ export interface NoteSource {
   activeVaultId(): string | null;
   /**
    * IDs of likely matches in the active vault, best first. These may match on
-   * private fields, so the bridge checks each one before revealing it.
+   * fields the client is not sent, so the bridge checks each one first.
    */
   findNotes(query: string, limit: number): Promise<string[]>;
   /** Reads one entry of the active vault, or null when it does not exist. */

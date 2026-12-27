@@ -21,6 +21,7 @@ function setup(reply: () => Promise<Response> = async () => json(session)) {
     type: "note",
     aliases: [],
     content: vault ?? "",
+    lore: "",
   }));
   const bridge = new ChatBridgeConnection({
     relayUrl: "https://relay.test",

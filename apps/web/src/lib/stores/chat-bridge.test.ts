@@ -108,7 +108,7 @@ describe("createVaultNoteSource", () => {
     ),
   });
 
-  it("returns the note without its GM lore, or null when it is gone", async () => {
+  it("returns the entry with its GM lore, or null when it is gone", async () => {
     const source = createVaultNoteSource(notes(), () => false);
     expect(await source.readNote("1")).toEqual({
       id: "1",
@@ -116,6 +116,7 @@ describe("createVaultNoteSource", () => {
       type: "note",
       aliases: [],
       content: "Body",
+      lore: "GM secret",
     });
     expect(await source.readNote("2")).toBeNull();
   });

@@ -8,6 +8,7 @@ const voice: SharedNote = {
   type: "note",
   aliases: ["House style"],
   content: "Humour should arise naturally from the situation.",
+  lore: "",
 };
 const king: SharedNote = {
   id: "king",
@@ -15,6 +16,7 @@ const king: SharedNote = {
   type: "character",
   aliases: [],
   content: "Rules the north.",
+  lore: "Secretly poisoned his brother.",
 };
 
 function setup(notes: SharedNote[] = [voice, king]) {
@@ -48,23 +50,29 @@ function setup(notes: SharedNote[] = [voice, king]) {
 describe("answerCommand", () => {
   it("returns any entry of the vault, and nothing for an unknown ID", async () => {
     const { ask } = setup();
-    expect(JSON.parse((await ask("get_entity", "voice"))!)).toEqual(voice);
-    expect(JSON.parse((await ask("get_entity", "king"))!)).toEqual(king);
+    const { lore: _none, ...plain } = voice;
+    expect(JSON.parse((await ask("get_entity", "voice"))!)).toEqual(plain);
+    const { lore, ...open } = king;
+    expect(JSON.parse((await ask("get_entity", "king"))!)).toEqual({
+      ...open,
+      gmOnlyLore: lore,
+    });
     expect(await ask("get_entity", "missing")).toBeNull();
   });
 
-  it("does not reveal that a word appears only in private text", async () => {
-    // The index returned the king for a word found only in GM lore.
-    const { ask } = setup([king]);
-    expect(await ask("search_entities", "poisoned")).toBe("[]");
-    expect(JSON.parse((await ask("search_entities", "king"))!)).toEqual([
-      {
-        id: "king",
-        title: "The King",
-        type: "character",
-        excerpt: king.content,
-      },
+  it("finds GM-only lore and marks where the excerpt came from", async () => {
+    const { ask } = setup();
+    const found = async (query: string) =>
+      JSON.parse((await ask("search_entities", query))!);
+    const named = { id: "king", title: "The King", type: "character" };
+    expect(await found("poisoned")).toEqual([
+      { ...named, gmOnlyExcerpt: king.lore },
     ]);
+    expect(await found("king north")).toEqual([
+      { ...named, excerpt: king.content },
+    ]);
+    // The index also covers fields we never send, such as labels.
+    expect(await found("label-only")).toEqual([]);
   });
 
   it("refuses another vault, an expired share and unknown tools", async () => {
@@ -122,5 +130,12 @@ describe("answerCommand", () => {
     expect(answer.truncated).toBe(true);
     expect(long.content.startsWith(answer.content)).toBe(true);
     expect(answer.content.length).toBeGreaterThan(5000);
+
+    const both = setup([{ ...long, lore: long.content }]);
+    const reply = (await both.ask("get_entity", "voice"))!;
+    expect(JSON.stringify({ id: "x", text: reply }).length).toBeLessThan(
+      MAX_REPLY_CHARS,
+    );
+    expect(JSON.parse(reply).gmOnlyLore.length).toBeGreaterThan(2500);
   });
 });

@@ -46,7 +46,7 @@ describe("ChatBridgeSettings", () => {
     const { bridge } = setup();
     expect(screen.getByText("Dalespire")).toBeTruthy();
     expect(
-      screen.getByText(/including drafts and entries hidden/),
+      screen.getByText(/hidden from players and GM-only lore/),
     ).toBeTruthy();
     const password = screen.getByLabelText("Trial password");
     expect(submit().disabled).toBe(true);

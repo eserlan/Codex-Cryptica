@@ -35,7 +35,7 @@ export const END_MESSAGES: Record<BridgeEndReason, string> = {
   unreachable: "The relay could not be reached. Check your connection.",
 };
 
-/** Reads whole entries without changing the vault, and never returns GM lore. */
+/** Reads whole entries, GM lore included, without changing the vault. */
 export function createVaultNoteSource(
   notes: Pick<typeof vault, "activeVaultId" | "isGuest" | "readFullEntity">,
   isAiDisabled: () => boolean,
@@ -58,6 +58,7 @@ export function createVaultNoteSource(
             type: entity.type,
             aliases: entity.aliases ?? [],
             content: entity.content ?? "",
+            lore: entity.lore ?? "",
           }
         : null;
     },
