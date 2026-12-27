@@ -1,4 +1,4 @@
-import { fixture } from "./relay.js";
+import { readThrough } from "./relay.js";
 const tools = ["search_entities", "get_entity"].map((name, i) => {
   const key = i ? "id" : "query";
   return {
@@ -46,26 +46,28 @@ function argument(tool, args) {
   return value;
 }
 
-async function read(env, name, value) {
-  if (name === "get_entity" && value !== "voice") return unavailable();
-  const response = await fixture(env).fetch("https://relay/read", {
-    method: "POST",
-    body: JSON.stringify({ name, value }),
-  });
+const ended = () => ({
+  isError: true,
+  ...text("This connection has ended. Pair again from Codex Cryptica."),
+});
+
+async function read(env, props, name, value) {
+  const response = await readThrough(env, props, { name, value });
+  if (response.status === 410) return ended();
   return response.ok ? text(await response.text()) : unavailable();
 }
 
 const failure = (code, message) => ({ error: { code, message } });
 
-async function callTool(env, params) {
+async function callTool(env, props, params) {
   const tool = tools.find((t) => t.name === params?.name);
   if (!tool) return failure(-32602, "Unknown tool");
   const value = argument(tool, params.arguments);
   if (value === null) return failure(-32602, "Invalid arguments");
-  return { result: await read(env, tool.name, value) };
+  return { result: await read(env, props, tool.name, value) };
 }
 
-function dispatch(env, method, params) {
+function dispatch(env, props, method, params) {
   switch (method) {
     case "initialize":
       return { result: initialize(params) };
@@ -74,7 +76,7 @@ function dispatch(env, method, params) {
     case "tools/list":
       return { result: { tools } };
     case "tools/call":
-      return callTool(env, params);
+      return callTool(env, props, params);
     default:
       return failure(-32601, "Unknown method");
   }
@@ -82,7 +84,7 @@ function dispatch(env, method, params) {
 
 // The HTTP error for a request we will not read, or null when it may proceed.
 function refuse(r, ctx) {
-  if (!ctx.auth?.scope.includes("vault:read") || ctx.props?.fixture !== true)
+  if (!ctx.auth?.scope.includes("vault:read") || !ctx.props?.session)
     return new Response(null, { status: 403 });
   if (r.method !== "POST")
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
@@ -99,7 +101,7 @@ export const apiHandler = {
     if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
       return new Response(null, { status: 400 });
     if (msg.id === undefined) return new Response(null, { status: 202 });
-    const outcome = await dispatch(env, msg.method, msg.params);
+    const outcome = await dispatch(env, ctx.props, msg.method, msg.params);
     return Response.json({ jsonrpc: "2.0", id: msg.id, ...outcome });
   },
 };

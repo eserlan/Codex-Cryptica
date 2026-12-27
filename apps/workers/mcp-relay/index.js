@@ -1,54 +1,84 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { apiHandler } from "./mcp.js";
-import { fixture } from "./relay.js";
+import {
+  claimSession,
+  connectBrowser,
+  openSession,
+  parseCredential,
+  revokeSession,
+} from "./relay.js";
 import script from "./fixture.txt";
 export { Relay } from "./relay.js";
 
 const deny = () => new Response("Access denied", { status: 403 });
 // One shared count per path: the pilot has a single operator, and a count per
 // address would not stop many addresses filling the client store.
-const LIMITED = new Set(["/register", "/authorize", "/fixture"]);
+const LIMITED = new Set(["/register", "/authorize", "/fixture", "/pair"]);
 async function overLimit(r, env) {
   const { pathname } = new URL(r.url);
   if (!LIMITED.has(pathname)) return false;
   return !(await env.LIMITER.limit({ key: pathname })).success;
 }
-function page(body, nonce = crypto.randomUUID(), cookie) {
-  const headers = new Headers({
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "no-store",
-    "Referrer-Policy": "same-origin",
-    "Content-Security-Policy":
-      "default-src 'none'; script-src 'nonce-" +
-      nonce +
-      "'; connect-src 'self' " +
-      (cookie?.origin.replace(/^http/, "ws") ?? "") +
-      "; frame-ancestors 'none'; base-uri 'none'",
-  });
-  if (cookie)
-    headers.set(
-      "Set-Cookie",
-      "__Host-relay=" +
-        cookie.ticket +
-        "; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=30",
-    );
+const escapeHtml = (value) =>
+  value.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+function page(body, env, nonce = crypto.randomUUID()) {
   return new Response(
     "<!doctype html><title>CC relay pilot</title><h1>CC staging · synthetic data only</h1>" +
       body,
-    { headers },
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "same-origin",
+        "Content-Security-Policy":
+          "default-src 'none'; script-src 'nonce-" +
+          nonce +
+          "'; connect-src 'self' " +
+          env.ORIGIN.replace(/^http/, "ws") +
+          "; frame-ancestors 'none'; base-uri 'none'",
+      },
+    },
   );
 }
-async function approved(r, env) {
+const form = (env, intro, label, name, action) =>
+  page(
+    "<p>" +
+      intro +
+      '</p><form method="post"><label>' +
+      label +
+      ' <input type="password" name="' +
+      name +
+      '" autocomplete="off" required></label> <button>' +
+      action +
+      "</button></form>",
+    env,
+  );
+
+// The CC app may call /pair, /revoke and /connect. Only our own pages may
+// post to /authorize and /fixture.
+const fromApp = (r, env) =>
+  Boolean(env.APP_ORIGIN) && r.headers.get("Origin") === env.APP_ORIGIN;
+const fromSelf = (r, env) => r.headers.get("Origin") === env.ORIGIN;
+function shareWithApp(r, env, response) {
+  if (!fromApp(r, env)) return response;
+  const shared = new Response(response.body, response);
+  shared.headers.set("Access-Control-Allow-Origin", env.APP_ORIGIN);
+  shared.headers.set("Vary", "Origin");
+  return shared;
+}
+async function field(r, name) {
+  const type = r.headers.get("Content-Type");
   if (
     r.method !== "POST" ||
-    r.headers.get("Origin") !== env.ORIGIN ||
-    !r.headers
-      .get("Content-Type")
-      ?.startsWith("application/x-www-form-urlencoded")
+    !type?.startsWith("application/x-www-form-urlencoded")
   )
-    return false;
-  const value = (await r.formData()).get("secret");
-  if (typeof value !== "string") return false;
+    return null;
+  const value = (await r.formData()).get(name);
+  return typeof value === "string" ? value : null;
+}
+async function passwordMatches(r, env) {
+  const value = await field(r, "secret");
+  if (value === null) return false;
   const bytes = new TextEncoder();
   const secret = bytes.encode(env.PILOT_SECRET);
   const provided = bytes.encode(value);
@@ -57,26 +87,41 @@ async function approved(r, env) {
     crypto.subtle.timingSafeEqual(secret, provided)
   );
 }
+
+async function pair(r, env) {
+  if (!fromApp(r, env) || !(await passwordMatches(r, env)))
+    return shareWithApp(r, env, deny());
+  const session = Response.json(await openSession(env), {
+    headers: { "Cache-Control": "no-store" },
+  });
+  return shareWithApp(r, env, session);
+}
+async function revoke(r, env) {
+  const allowed = fromApp(r, env) || fromSelf(r, env);
+  const done = allowed && (await revokeSession(env, await field(r, "key")));
+  return shareWithApp(
+    r,
+    env,
+    done ? new Response(null, { status: 204 }) : deny(),
+  );
+}
+// Browsers cannot set headers on a WebSocket, so the key travels as a second
+// subprotocol. That keeps it out of the URL.
 function connect(r, env) {
+  const [protocol, key] = (r.headers.get("Sec-WebSocket-Protocol") ?? "")
+    .split(",")
+    .map((part) => part.trim());
+  const credential = parseCredential(key);
   if (
-    r.headers.get("Origin") !== env.ORIGIN ||
-    r.headers.get("Upgrade") !== "websocket"
+    !(fromApp(r, env) || fromSelf(r, env)) ||
+    r.headers.get("Upgrade") !== "websocket" ||
+    protocol !== "cc-relay" ||
+    !credential
   )
     return deny();
-  const ticket = r.headers
-    .get("Cookie")
-    ?.match(/(?:^|; *)__Host-relay=([a-f0-9-]+)/)?.[1];
-  if (!ticket) return deny();
-  return fixture(env).fetch("https://relay/connect", {
-    headers: { Upgrade: "websocket", "X-Ticket": ticket },
-  });
+  return connectBrowser(env, credential);
 }
-const form = (action) =>
-  page(
-    '<form method="post"><label>Pilot password <input type="password" name="secret" required></label> <button>' +
-      action +
-      "</button></form>",
-  );
+
 async function authRequest(r, env) {
   const request = await env.OAUTH_PROVIDER.parseAuthRequest(r).catch(
     () => null,
@@ -92,42 +137,65 @@ async function authRequest(r, env) {
 async function authorize(r, env) {
   const request = await authRequest(r, env);
   if (!request) return deny();
+  const { clientName } =
+    (await env.OAUTH_PROVIDER.lookupClient(request.clientId)) ?? {};
+  // The client chooses its own name, so it is a label and not proof.
+  const name = (clientName || "Unnamed client").slice(0, 80);
   if (r.method === "GET")
     return form(
-      "Allow ChatGPT to search and read the synthetic Writing Voice note",
+      env,
+      "<strong>" +
+        escapeHtml(name) +
+        "</strong> wants to search and read the notes you shared. Continue only if you started this from your own ChatGPT.",
+      "Pairing code",
+      "code",
+      "Allow reading",
     );
-  if (!(await approved(r, env))) return deny();
+  if (!fromSelf(r, env)) return deny();
+  const client = { id: request.clientId, name };
+  const session = await claimSession(env, await field(r, "code"), client);
+  if (!session) return deny();
   const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
     request,
-    userId: "pilot",
+    userId: session,
     metadata: {},
     scope: ["vault:read"],
-    props: { fixture: true },
+    props: { session, client: client.id },
   });
   return Response.redirect(redirectTo, 303);
 }
 async function openFixture(r, env) {
   if (r.method === "GET")
-    return form("Connect this tab to the synthetic vault");
-  if (!(await approved(r, env))) return deny();
+    return form(
+      env,
+      "Connect this tab to the synthetic vault",
+      "Pilot password",
+      "secret",
+      "Connect",
+    );
+  if (!fromSelf(r, env) || !(await passwordMatches(r, env))) return deny();
   const nonce = crypto.randomUUID();
-  const ticket = await (
-    await fixture(env).fetch("https://relay/ticket")
-  ).text();
+  const { browserKey, pairingCode } = await openSession(env);
   return page(
-    '<output>Connecting</output><script nonce="' +
+    "<output>Connecting</output><p>Pairing code, valid once for 10 minutes: <code>" +
+      pairingCode +
+      '</code></p><script nonce="' +
       nonce +
-      '">' +
+      '">const BROWSER_KEY="' +
+      browserKey +
+      '";\n' +
       script +
       "</script>",
+    env,
     nonce,
-    { ticket, origin: env.ORIGIN },
   );
 }
 const routes = new Map([
   ["/connect", connect],
   ["/authorize", authorize],
   ["/fixture", openFixture],
+  ["/pair", pair],
+  ["/revoke", revoke],
 ]);
 const defaultHandler = {
   async fetch(r, env) {
@@ -158,10 +226,14 @@ export default {
     )
       return deny();
     if (await overLimit(r, env))
-      return new Response("Too many requests", {
-        status: 429,
-        headers: { "Retry-After": "60" },
-      });
+      return shareWithApp(
+        r,
+        env,
+        new Response("Too many requests", {
+          status: 429,
+          headers: { "Retry-After": "60" },
+        }),
+      );
     return new OAuthProvider({
       clientIdMetadataDocumentEnabled: false,
       apiRoute: "/mcp",
@@ -177,7 +249,8 @@ export default {
           ? undefined
           : { description: "Unexpected pilot callback" },
       accessTokenTTL: 900,
-      refreshTokenTTL: 3600,
+      // As long as a pairing. The session object still refuses once it ends.
+      refreshTokenTTL: 14400,
       clientRegistrationTTL: 86400,
       scopesSupported: ["vault:read"],
       requiredScopes: ["vault:read"],

@@ -42,79 +42,71 @@ const params = new URLSearchParams({
   code_challenge_method: "S256",
   code_challenge: createHash("sha256").update(verifier).digest("base64url"),
 });
-const consent = (secret) =>
-  post("/authorize?" + params, new URLSearchParams({ secret }), {
-    origin: base,
-  });
-assert.equal((await consent("incorrect")).status, 403);
-assert.equal(
-  (
-    await post(
-      "/authorize?" + params,
-      new URLSearchParams({ secret: password }),
-      { origin: "https://example.org" },
-    )
-  ).status,
-  403,
-);
-const res = await consent(password);
-assert.equal(res.status, 303);
-const location = new URL(res.headers.get("location"));
-assert.equal(location.searchParams.get("state"), "test-state");
-const exchange = (code_verifier) =>
-  post(
-    "/token",
-    new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id,
-      redirect_uri: redirect,
-      code: location.searchParams.get("code"),
-      code_verifier,
-      resource: base + "/mcp",
-    }),
-  );
-const token = await exchange(verifier);
-assert.equal(token.status, 200);
-const { access_token } = await token.json();
-let seq = 0;
-async function rpc(method, params = {}) {
-  const response = await post(
-    "/mcp",
-    JSON.stringify({ id: ++seq, jsonrpc: "2.0", method, params }),
-    {
-      authorization: "Bearer " + access_token,
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-  );
-  assert.equal(response.status, 200);
-  return response.json();
-}
-assert.equal(
-  (await rpc("initialize", { protocolVersion: "2025-03-26" })).result
-    .protocolVersion,
-  "2025-03-26",
-);
-assert.deepEqual(
-  (await rpc("tools/list")).result.tools.map((t) => t.name),
-  ["search_entities", "get_entity"],
-);
-const call = async (name, args) =>
-  await rpc("tools/call", { name, arguments: args });
-const read = () => call("get_entity", { id: "voice" });
-assert((await read()).result.isError);
+const consent = (code, origin = base) =>
+  post("/authorize?" + params, new URLSearchParams({ code }), { origin });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
-try {
+async function openFixture() {
   const page = await browser.newPage();
   await page.goto(base + "/fixture");
   await page.locator("input").fill(password);
   await page.locator("button").click();
   await page.getByText("Connected", { exact: true }).waitFor({ timeout: 5000 });
-  const second = await browser.newPage();
-  await second.goto(base + "/fixture");
-  await second.locator("input").fill(password);
-  await second.locator("button").click();
-  await second.getByText(/^Disconnected/).waitFor({ timeout: 5000 });
+  return { page, code: await page.locator("code").textContent() };
+}
+try {
+  const { page, code } = await openFixture();
+  assert.equal((await consent("incorrect")).status, 403);
+  assert.equal((await consent(code, "https://example.org")).status, 403);
+  const res = await consent(code);
+  assert.equal(res.status, 303);
+  assert.equal((await consent(code)).status, 403);
+  await page.getByText("Paired with Pilot").waitFor({ timeout: 5000 });
+  const location = new URL(res.headers.get("location"));
+  assert.equal(location.searchParams.get("state"), "test-state");
+  const exchange = (code_verifier) =>
+    post(
+      "/token",
+      new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id,
+        redirect_uri: redirect,
+        code: location.searchParams.get("code"),
+        code_verifier,
+        resource: base + "/mcp",
+      }),
+    );
+  const token = await exchange(verifier);
+  assert.equal(token.status, 200);
+  const { access_token } = await token.json();
+  let seq = 0;
+  async function rpc(method, params = {}) {
+    const response = await post(
+      "/mcp",
+      JSON.stringify({ id: ++seq, jsonrpc: "2.0", method, params }),
+      {
+        authorization: "Bearer " + access_token,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+    );
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  assert.equal(
+    (await rpc("initialize", { protocolVersion: "2025-03-26" })).result
+      .protocolVersion,
+    "2025-03-26",
+  );
+  assert.deepEqual(
+    (await rpc("tools/list")).result.tools.map((t) => t.name),
+    ["search_entities", "get_entity"],
+  );
+  const call = async (name, args) =>
+    await rpc("tools/call", { name, arguments: args });
+  const read = () => call("get_entity", { id: "voice" });
+  // A second tab is a separate session, so it changes nothing here.
+  const second = await openFixture();
+  assert.notEqual(second.code, code);
   const hit = await call("search_entities", { query: "Voice" });
   assert.match(hit.result.content[0].text, /Writing Voice/);
   const topic = await call("search_entities", {
@@ -127,6 +119,9 @@ try {
   assert((await call("get_entity", { id: "private" })).result.isError);
   assert((await call("get_entity", { id: "voice", vault: "other" })).error);
   assert((await call("update_entity", { id: "voice" })).error);
+  await page.close();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert((await read()).result.isError);
 } finally {
   await browser.close();
 }
