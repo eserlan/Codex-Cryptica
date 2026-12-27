@@ -1,3 +1,4 @@
+import { apiHandler } from "./mcp.js";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -78,7 +79,7 @@ function authorizePath(overrides = {}) {
     client_id: client,
     redirect_uri: callback,
     response_type: "code",
-    scope: "vault:read",
+    scope: "vault:read vault:write",
     state: "s",
     resource: base + "/mcp",
     code_challenge_method: "S256",
@@ -88,7 +89,11 @@ function authorizePath(overrides = {}) {
   return { verifier, path: "/authorize?" + query };
 }
 
-async function signIn(code, client_id = client, scope = "vault:read") {
+async function signIn(
+  code,
+  client_id = client,
+  scope = "vault:read vault:write",
+) {
   const { verifier, path } = authorizePath({ client_id, scope });
   const consent = await submit(path, { code });
   const response = await post(
@@ -171,6 +176,7 @@ describe("pairing", () => {
 
   it("shows the client's own name safely on the consent page", async () => {
     const page = await (await fetch(base + authorizePath().path)).text();
+    expect(page).toContain("Allow reading and editing");
     expect(page).toContain("Test &#60;b&#62;");
     expect(page).not.toContain("Test <b>");
   });
@@ -184,17 +190,48 @@ describe("pairing", () => {
       expect((await submit(path, { code }, origin)).status).toBe(403);
   });
 
-  it("refuses other callbacks, plain PKCE and the write scope", async () => {
+  it("refuses other callbacks, plain PKCE and incomplete scopes", async () => {
     expect((await register("https://example.org/callback")).status).toBe(400);
     for (const bad of [
       { code_challenge_method: "plain" },
-      { scope: "vault:write" },
+      { scope: "vault:read" },
     ])
       expect((await fetch(base + authorizePath(bad).path)).status).toBe(403);
   });
 });
 
+async function legacy(method, params) {
+  const request = new Request(base + "/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  return (
+    await apiHandler.fetch(
+      request,
+      {},
+      { auth: { scope: ["vault:read"] }, props: { session: "old" } },
+    )
+  ).json();
+}
+
 describe("/mcp", () => {
+  it("keeps existing read grants read-only", async () => {
+    expect(
+      (await legacy("tools/list")).result.tools.map((t) => t.name),
+    ).toEqual(["search_entities", "get_entity"]);
+  });
+  it("requests both scopes in the challenge and resource metadata", async () => {
+    const challenge = (await post("/mcp", "{}")).headers.get(
+      "www-authenticate",
+    );
+    expect(challenge).toContain('scope="vault:read vault:write"');
+    const url = challenge.match(/resource_metadata="([^"]+)"/)[1];
+    expect((await (await fetch(url)).json()).scopes_supported).toEqual([
+      "vault:read",
+      "vault:write",
+    ]);
+  });
   it("refuses missing or invalid tokens and foreign origins", async () => {
     expect((await post("/mcp", "{}")).status).toBe(401);
     const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
@@ -206,11 +243,12 @@ describe("/mcp", () => {
     );
   });
 
-  it("offers only the two read tools", async () => {
+  it("offers all three tools after consent", async () => {
     const { result } = await rpc("tools/list");
     expect(result.tools.map((tool) => tool.name)).toEqual([
       "search_entities",
       "get_entity",
+      "update_entity",
     ]);
     expect((await call("update_entity", { id: "voice" })).error.code).toBe(
       -32602,
@@ -377,7 +415,10 @@ describe("the browser tab", () => {
       body: "Canon",
     };
     expect(edit.revision).toBeTruthy();
-    expect((await call("update_entity", edit, token)).error).toBeTruthy();
+    expect(
+      (await legacy("tools/call", { name: "update_entity", arguments: edit }))
+        .error,
+    ).toBeTruthy();
     expect(
       (await call("update_entity", { ...edit, field: "labels" }, bearer)).error,
     ).toBeTruthy();
@@ -455,7 +496,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(2);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(3);
   });
 
   it("limits the password and pairing pages as well", async () => {
