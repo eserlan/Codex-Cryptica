@@ -1,7 +1,5 @@
-import {
-  normalizeArtworkCue,
-  sanitizePublicGeneratorCues,
-} from "@codex/adventure-artwork-engine";
+import { normalizeArtworkCue } from "@codex/adventure-artwork-engine/cues";
+import { sanitizePublicGeneratorCues } from "@codex/adventure-artwork-engine/public-generator-cues";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type { ValidSlug } from "./generator-slugs";
 

@@ -5,6 +5,8 @@ import {
   ANSWER_DETAIL_ROUTE_DENYLIST,
   ENTRY_GRAPH_DENYLIST,
   GENERATOR_SLUG_DENYLIST,
+  GENERATOR_TOOLS_DENYLIST,
+  LIGHT_ROUTE_SCHEMA_DENYLIST,
   analyzeEntryGraph,
   analyzeRouteEntryGraph,
   checkEntryGraph,
@@ -651,6 +653,157 @@ describe("generator route entry graphs", () => {
     expect(findViolations(cleanGraph, ANSWER_DETAIL_ROUTE_DENYLIST)).toEqual(
       [],
     );
+  });
+
+  it("enforces LIGHT_ROUTE_SCHEMA_DENYLIST on /for/[slug] and keeps heavy schema modules off /answers/[slug] and /for/[slug]", () => {
+    const forCheck = MARKETING_ROUTE_CHECKS.find(
+      ({ route }) => route === "/(marketing)/for/[slug]",
+    );
+    const answersCheck = MARKETING_ROUTE_CHECKS.find(
+      ({ route }) => route === "/(marketing)/answers/[slug]",
+    );
+    expect(forCheck?.denylist).toBe(LIGHT_ROUTE_SCHEMA_DENYLIST);
+    expect(answersCheck?.denylist).toBe(ANSWER_DETAIL_ROUTE_DENYLIST);
+
+    const sharedForbidden = [
+      "../../../packages/schema/src/art-direction-catalogue.ts",
+      "../../../packages/schema/src/silhouettes/loader.ts",
+      "../../../packages/schema/src/game-system.ts",
+    ];
+    for (const routePath of [
+      "/(marketing)/for/[slug]",
+      "/(marketing)/answers/[slug]",
+    ]) {
+      const denylist =
+        routePath === "/(marketing)/answers/[slug]"
+          ? ANSWER_DETAIL_ROUTE_DENYLIST
+          : LIGHT_ROUTE_SCHEMA_DENYLIST;
+      const leaky = fixture({
+        extraRoutes: [{ routePath, node: 16, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              ...sharedForbidden,
+              ...(routePath === "/(marketing)/answers/[slug]"
+                ? ["../../../packages/schema/src/stat-sheet.ts"]
+                : []),
+            ],
+          }),
+        },
+      });
+      const leakyGraph = analyzeRouteEntryGraph({
+        manifest: leaky.manifest,
+        readText: leaky.readText,
+        routePath,
+      });
+      const violations = findViolations(leakyGraph, denylist);
+      expect(violations).toHaveLength(
+        routePath === "/(marketing)/answers/[slug]" ? 4 : 3,
+      );
+      expect(
+        violations.some((m) => m.includes("art-direction-catalogue.ts")),
+      ).toBe(true);
+      expect(violations.some((m) => m.includes("silhouettes/"))).toBe(true);
+      expect(violations.some((m) => m.includes("game-system.ts"))).toBe(true);
+
+      const clean = fixture({
+        extraRoutes: [{ routePath, node: 16, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              "../../../packages/schema/src/theme.ts",
+              "../../../packages/schema/src/theme-templates.ts",
+            ],
+          }),
+        },
+      });
+      const cleanGraph = analyzeRouteEntryGraph({
+        manifest: clean.manifest,
+        readText: clean.readText,
+        routePath,
+      });
+      expect(findViolations(cleanGraph, denylist)).toEqual([]);
+    }
+  });
+
+  it("enforces GENERATOR_TOOLS_DENYLIST on /tools/session-prep-builder and /tools/idea-developer", () => {
+    for (const routePath of [
+      "/(marketing)/tools/session-prep-builder",
+      "/(marketing)/tools/idea-developer",
+    ]) {
+      const check = GENERATOR_ROUTE_CHECKS.find(
+        (entry) => entry.route === routePath,
+      );
+      expect(check?.denylist).toBe(GENERATOR_TOOLS_DENYLIST);
+
+      const leaky = fixture({
+        extraRoutes: [{ routePath, node: 17, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              "../../../packages/adventure-artwork-engine/src/catalogue.ts",
+              "../../../packages/adventure-artwork-engine/src/matching.ts",
+            ],
+          }),
+        },
+      });
+      const leakyGraph = analyzeRouteEntryGraph({
+        manifest: leaky.manifest,
+        readText: leaky.readText,
+        routePath,
+      });
+      const violations = findViolations(leakyGraph, GENERATOR_TOOLS_DENYLIST);
+      expect(violations).toHaveLength(2);
+      expect(violations.some((m) => m.includes("catalogue.ts"))).toBe(true);
+      expect(violations.some((m) => m.includes("matching.ts"))).toBe(true);
+
+      const clean = fixture({
+        extraRoutes: [{ routePath, node: 17, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              "../../../packages/adventure-artwork-engine/src/cues.ts",
+              "../../../packages/adventure-artwork-engine/src/public-generator-cues.ts",
+            ],
+          }),
+        },
+      });
+      const cleanGraph = analyzeRouteEntryGraph({
+        manifest: clean.manifest,
+        readText: clean.readText,
+        routePath,
+      });
+      expect(findViolations(cleanGraph, GENERATOR_TOOLS_DENYLIST)).toEqual([]);
+    }
+  });
+
+  it("places schema subpath aliases before bare schema in vite.config.ts and resolves narrow artwork subpath", async () => {
+    const viteConfig = readFileSync(
+      resolve(process.cwd(), "vite.config.ts"),
+      "utf8",
+    );
+    const bareSchemaIdx = viteConfig.search(/\bschema:\s*resolve\(/);
+    expect(bareSchemaIdx).toBeGreaterThan(-1);
+    for (const subpath of [
+      "schema/theme",
+      "schema/theme-templates",
+      "schema/jargon",
+    ]) {
+      const idx = viteConfig.indexOf(JSON.stringify(subpath));
+      expect(
+        idx,
+        `${subpath} alias must exist in vite.config.ts`,
+      ).toBeGreaterThan(-1);
+      expect(
+        idx,
+        `${subpath} alias must precede bare schema prefix alias`,
+      ).toBeLessThan(bareSchemaIdx);
+    }
+
+    const cuesMod =
+      await import("@codex/adventure-artwork-engine/public-generator-cues");
+    expect(typeof cuesMod.sanitizePublicGeneratorCues).toBe("function");
+    expect(typeof cuesMod.suppressCoveredComponentCues).toBe("function");
   });
 
   it("decodes negative ~node server-load indexes in app.js route dictionaries", () => {

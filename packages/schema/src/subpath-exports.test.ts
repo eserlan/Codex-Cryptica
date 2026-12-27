@@ -1,0 +1,64 @@
+import { describe, expect, it } from "bun:test";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+
+const SCHEMA_PKG_DIR = path.resolve(import.meta.dir, "..");
+const SCHEMA_PKG_JSON = JSON.parse(
+  readFileSync(path.join(SCHEMA_PKG_DIR, "package.json"), "utf8"),
+) as {
+  main?: string;
+  types?: string;
+  exports?: Record<string, string>;
+};
+
+describe("schema subpath exports (#6503 slice 2)", () => {
+  it("declares valid exports mapping to existing files on disk", () => {
+    expect(SCHEMA_PKG_JSON.exports).toEqual({
+      ".": "./src/index.ts",
+      "./theme": "./src/theme.ts",
+      "./theme-templates": "./src/theme-templates.ts",
+      "./jargon": "./src/jargon.ts",
+      "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts",
+    });
+    expect(SCHEMA_PKG_JSON.exports?.["."]).toBe(SCHEMA_PKG_JSON.main);
+
+    for (const [subpath, target] of Object.entries(
+      SCHEMA_PKG_JSON.exports ?? {},
+    )) {
+      const resolved = path.resolve(SCHEMA_PKG_DIR, target);
+      expect(existsSync(resolved), `${subpath} -> ${target} must exist`).toBe(
+        true,
+      );
+      expect(statSync(resolved).isFile()).toBe(true);
+    }
+  });
+
+  it("resolves root and targeted subpaths cleanly", async () => {
+    const rootMod = await import("schema");
+    const themeMod = await import("schema/theme");
+    const templatesMod = await import("schema/theme-templates");
+    const jargonMod = await import("schema/jargon");
+    const bridgeMod = await import("schema/src/chat-bridge-creation");
+
+    expect(themeMod.DEFAULT_JARGON.entity).toBe("Note");
+    expect(themeMod.ThemeTokensSchema).toBeDefined();
+    expect(themeMod.StylingTemplateSchema).toBeDefined();
+    expect(templatesMod.THEMES.workspace.id).toBe("workspace");
+    expect(templatesMod.DEFAULT_THEME.id).toBe("workspace");
+    expect(rootMod.DEFAULT_THEME.id).toBe(templatesMod.DEFAULT_THEME.id);
+    expect(jargonMod).toBeDefined();
+    expect(typeof bridgeMod.parseCreation).toBe("function");
+    expect(Array.isArray(bridgeMod.creationTools)).toBe(true);
+  });
+
+  it("rejects unexported internal subpaths once exports map is active", async () => {
+    for (const sub of [
+      "art-direction-catalogue",
+      "src/entity",
+      "nonexistent-subpath",
+    ]) {
+      const specifier = `schema/${sub}`;
+      await expect(import(specifier)).rejects.toThrow();
+    }
+  });
+});

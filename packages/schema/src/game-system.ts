@@ -206,7 +206,7 @@ export class GameSystemRegistry {
   }
 }
 
-export const gameSystemRegistry = new GameSystemRegistry();
+export const gameSystemRegistry = /* @__PURE__ */ new GameSystemRegistry();
 
 export function resolveGameSystemProfile(context?: {
   entitySystemId?: string | null;

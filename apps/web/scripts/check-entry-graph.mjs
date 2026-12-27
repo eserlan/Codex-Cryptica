@@ -85,9 +85,18 @@ export const MARKETING_ROUTE_DENYLIST = [
   "node_modules/dexie/",
 ];
 
+/** Light marketing routes must not retain heavy schema catalogue, silhouette, or game-system modules. */
+export const LIGHT_ROUTE_SCHEMA_DENYLIST = [
+  ...MARKETING_ROUTE_DENYLIST,
+  "packages/schema/src/art-direction-catalogue.ts",
+  "packages/schema/src/silhouettes/",
+  "packages/schema/src/game-system.ts",
+];
+
 /** Answer detail pages must never pull the eager metadata glob, registry, or loader into the client bundle. */
 export const ANSWER_DETAIL_ROUTE_DENYLIST = [
-  ...MARKETING_ROUTE_DENYLIST,
+  ...LIGHT_ROUTE_SCHEMA_DENYLIST,
+  "packages/schema/src/stat-sheet.ts",
   "discover-metadata.vite.ts",
   "answers/pages/metadata",
   "answers/metadata-registry.ts",
@@ -118,6 +127,13 @@ export const GENERATOR_SLUG_DENYLIST = [
   "public-point-crawl.ts",
 ];
 
+/** Public tool pages must not pull artwork catalogue or matching tables into the static entry graph. */
+export const GENERATOR_TOOLS_DENYLIST = [
+  ...MARKETING_ROUTE_DENYLIST,
+  "packages/adventure-artwork-engine/src/catalogue.ts",
+  "packages/adventure-artwork-engine/src/matching.ts",
+];
+
 /** Heavy runtime that must stay off the first-load graph of public generators. */
 export const GENERATOR_ROUTE_CHECKS = [
   {
@@ -130,11 +146,11 @@ export const GENERATOR_ROUTE_CHECKS = [
   },
   {
     route: "/(marketing)/tools/session-prep-builder",
-    denylist: MARKETING_ROUTE_DENYLIST,
+    denylist: GENERATOR_TOOLS_DENYLIST,
   },
   {
     route: "/(marketing)/tools/idea-developer",
-    denylist: MARKETING_ROUTE_DENYLIST,
+    denylist: GENERATOR_TOOLS_DENYLIST,
   },
 ];
 
@@ -142,7 +158,7 @@ export const GENERATOR_ROUTE_CHECKS = [
 export const MARKETING_ROUTE_CHECKS = [
   {
     route: "/(marketing)/for/[slug]",
-    denylist: MARKETING_ROUTE_DENYLIST,
+    denylist: LIGHT_ROUTE_SCHEMA_DENYLIST,
   },
   {
     route: "/(marketing)/answers/[slug]",
@@ -158,20 +174,19 @@ export const MARKETING_ROUTE_CHECKS = [
  * adjust the route's entry here with a brief note in the PR description.
  */
 export const ROUTE_GZIP_BUDGETS_KB = {
-  // Declaring explicit sideEffects across all 41 workspace packages (#6503
-  // slice 1) drops measured route from 571.22 KiB to 528.55 KiB gzip (-42.67 KiB).
+  // #6503 slice 1+2 + #6505 slice 2 measured: 527.09 KiB gzip.
   "/(app)": 565,
-  // #6503 slice 1 drops measured route from 261.39 KiB to 222.50 KiB gzip (-38.89 KiB).
-  "/(marketing)/for/[slug]": 250,
-  // #6503 slice 1 drops measured route from 242.00 KiB to 197.69 KiB gzip (-44.31 KiB).
-  "/(marketing)/answers/[slug]": 225,
-  // #6503 slice 1 drops measured routes from 675.39 / 675.41 KiB to 620.34 / 620.36 KiB gzip (-55.05 KiB).
-  "/(marketing)/generators/[slug=generator_slug]": 665,
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 665,
-  // #6503 slice 1 drops measured route from 466.77 KiB to 432.37 KiB gzip (-34.40 KiB).
-  "/(marketing)/tools/session-prep-builder": 455,
-  // #6503 slice 1 drops measured route from 455.55 KiB to 421.83 KiB gzip (-33.72 KiB).
-  "/(marketing)/tools/idea-developer": 445,
+  // #6503 slice 1+2 + #6505 slice 2 measured: 212.85 KiB gzip.
+  "/(marketing)/for/[slug]": 245,
+  // #6503 slice 1+2 + #6505 slice 2 measured: 188.03 KiB gzip.
+  "/(marketing)/answers/[slug]": 220,
+  // #6503 slice 2 drops artwork catalogue/matching (~-13.94 KiB vs 7a6dcef): 597.07 / 597.08 KiB gzip.
+  "/(marketing)/generators/[slug=generator_slug]": 645,
+  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 645,
+  // #6503 slice 2 drops artwork barrel (~-16.36 KiB vs 7a6dcef): 406.66 KiB gzip.
+  "/(marketing)/tools/session-prep-builder": 435,
+  // #6503 slice 2 drops artwork barrel (~-16.36 KiB vs 7a6dcef): 396.12 KiB gzip.
+  "/(marketing)/tools/idea-developer": 425,
 };
 
 const MANIFEST_PATH = ".svelte-kit/output/client/.vite/manifest.json";

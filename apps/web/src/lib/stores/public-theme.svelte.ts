@@ -1,5 +1,4 @@
-import { THEMES } from "schema";
-import type { WorldThemeId } from "schema";
+import { THEMES, type WorldThemeId } from "schema/theme-templates";
 import {
   browserSessionStorage,
   type StorageLike,
