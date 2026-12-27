@@ -274,9 +274,15 @@ function measureGzipBytes(text) {
   return gzipSync(Buffer.from(text, "utf8")).length;
 }
 
-function inspectJsChunk(file, readText, modules, workers) {
+function inspectJsChunk(item, readText, modules, workers) {
+  const file = item.file;
   const code = readText(file);
   if (code === null) throw new Error(`Missing build file ${file}`);
+  // Vite's JSON plugin emits empty `sources` in the chunk sourcemap, so track
+  // the `releases` manifest chunk name explicitly for denylist enforcement.
+  if (item.name === "releases") {
+    addChunkRef(modules, "src/lib/content/changelog/releases.json", file);
+  }
   // Rollup emits no map for some tiny helper chunks; they list no modules.
   const map = readText(`${file}.map`);
   const sources = map === null ? [] : (JSON.parse(map).sources ?? []);
@@ -286,7 +292,7 @@ function inspectJsChunk(file, readText, modules, workers) {
   for (const ref of new Set(code.match(WORKER_REF) ?? [])) {
     addChunkRef(workers, ref, file);
   }
-  return measureGzipBytes(code);
+  return { gzipBytes: measureGzipBytes(code), hasMap: map === null ? 0 : 1 };
 }
 
 function measureCssFiles(seenCss, readText) {
@@ -315,25 +321,23 @@ export function analyzeRouteEntryGraph({ manifest, readText, routePath }) {
   const modules = new Map(); // module -> chunk files
   const workers = new Map(); // worker file -> chunk files
   let jsGzipBytes = 0;
+  let foundMaps = 0;
 
   for (const key of keys) {
     const item = manifest[key];
     for (const cssFile of item.css ?? []) seenCss.add(cssFile);
-    if (item.file.endsWith(".css")) {
-      seenCss.add(item.file);
-    } else if (item.file.endsWith(".js") && !seenJs.has(item.file)) {
+    if (item.file.endsWith(".css")) seenCss.add(item.file);
+    else if (item.file.endsWith(".js") && !seenJs.has(item.file)) {
       seenJs.add(item.file);
-      // Vite's JSON plugin emits empty `sources` in the chunk sourcemap, so track
-      // the `releases` manifest chunk name explicitly for denylist enforcement.
-      if (item.name === "releases") {
-        addChunkRef(
-          modules,
-          "src/lib/content/changelog/releases.json",
-          item.file,
-        );
-      }
-      jsGzipBytes += inspectJsChunk(item.file, readText, modules, workers);
+      const chunk = inspectJsChunk(item, readText, modules, workers);
+      jsGzipBytes += chunk.gzipBytes;
+      foundMaps += chunk.hasMap;
     }
+  }
+  if (seenJs.size > 0 && foundMaps === 0) {
+    throw new Error(
+      `No sourcemaps found for ${routePath} (${seenJs.size} JS chunks); refusing to skip module denylist checks.`,
+    );
   }
 
   const cssGzipBytes = measureCssFiles(seenCss, readText);
@@ -424,6 +428,7 @@ export function checkEntryGraph({
 }) {
   const manifestPath = join(appDir, MANIFEST_PATH);
   const buildDir = join(appDir, "build");
+  const clientDir = join(appDir, ".svelte-kit/output/client");
   if (!exists(manifestPath)) {
     return {
       errors: [`Client manifest not found: ${manifestPath}`],
@@ -437,7 +442,10 @@ export function checkEntryGraph({
     const manifest = JSON.parse(read(manifestPath));
     const readText = (file) => {
       const path = join(buildDir, file);
-      return exists(path) ? read(path) : null;
+      if (exists(path)) return read(path);
+      if (!file.endsWith(".map")) return null;
+      const fallback = join(clientDir, file);
+      return exists(fallback) ? read(fallback) : null;
     };
     const graph = analyzeEntryGraph({ manifest, readText });
     const routeGraphs = generatorRouteChecks.map(({ route }) =>

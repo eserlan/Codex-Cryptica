@@ -304,10 +304,10 @@ export default defineConfig({
     format: "es",
   },
   build: {
-    sourcemap: true,
+    sourcemap: "hidden",
     chunkSizeWarningLimit: 900,
     minify: "esbuild",
-    target: "es2020",
+    target: ["es2022", "safari15"],
     rollupOptions: {},
   },
   test: {
