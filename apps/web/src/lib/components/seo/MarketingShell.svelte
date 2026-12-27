@@ -22,6 +22,7 @@
   import ReportProblemButton from "#lib/components/feedback/ReportProblemButton.svelte";
   import { feedbackAreaFor } from "feedback-engine";
   import { lightboxStore } from "#lib/stores/ui/lightbox.svelte.js";
+  import { PhoneChrome } from "#lib/stores/ui/phone-chrome.svelte.js";
   import {
     MARKETING_NAV,
     PUBLIC_LAYOUT,
@@ -29,6 +30,16 @@
     shellFooterLinks,
     runShellCtaHandler,
   } from "./marketing-shell";
+
+  // On a phone the header slides away while the reader scrolls down. The page
+  // itself scrolls here, so it slides over the text instead of taking its space
+  // out of the page, which would make the text jump.
+  const chrome = new PhoneChrome();
+  $effect(() => chrome.watch(document) ?? undefined);
+  $effect(() => {
+    void page.url.pathname;
+    chrome.show();
+  });
 
   let hasOpenedLightbox = $state(false);
   $effect(() => {
@@ -66,7 +77,11 @@
   <!-- chrome-shield: opts this header into the neutral chrome palette so world
        themes cannot bleed into site navigation. See app.css and #2578. -->
   <header
-    class="chrome-shield w-full border-b border-theme-border/60 bg-theme-surface/40 backdrop-blur-md py-4 sticky top-0 z-50"
+    class="site-header chrome-shield w-full border-b border-theme-border/60 bg-theme-surface/40 backdrop-blur-md py-4 sticky top-0 z-50"
+    class:folded={chrome.hidden}
+    onfocusin={() => chrome.show()}
+    data-testid="shell-header"
+    {@attach chrome.bar}
   >
     <!-- Same canvas and gutters as full-width page content, so the wordmark
          and the page edge line up. Narrower pages sit centred beneath it. -->
@@ -217,3 +232,25 @@
     {/await}
   {/if}
 </div>
+
+<style>
+  @media (max-width: 767.98px) {
+    /* Same pace as the app's bars, see PhoneTopBar.svelte. */
+    .site-header {
+      transition:
+        transform 260ms cubic-bezier(0.3, 0.7, 0.2, 1),
+        opacity 260ms ease-out;
+    }
+
+    .site-header.folded {
+      transform: translateY(-100%);
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .site-header {
+      transition: none;
+    }
+  }
+</style>
