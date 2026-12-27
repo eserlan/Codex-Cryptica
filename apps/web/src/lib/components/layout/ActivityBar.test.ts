@@ -7,7 +7,7 @@ import ActivityBar from "./ActivityBar.svelte";
 import { page } from "$app/state";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
-import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
+import { guestChatUI } from "#lib/stores/ui/guest-chat-ui.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -34,12 +34,6 @@ vi.mock("$app/paths", () => ({
   resolve: (route: string) => route.replace(/\/\([^)]+\)/g, "") || "/",
 }));
 
-vi.mock("#lib/stores/guest-chat.svelte.js", () => ({
-  guestChatStore: {
-    showChatModal: false,
-  },
-}));
-
 describe("ActivityBar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -51,7 +45,7 @@ describe("ActivityBar", () => {
     layoutUIStore.leftSidebarOpen = false;
     layoutUIStore.mainViewMode = "visualization";
     layoutUIStore.toggleSidebarTool = vi.fn();
-    guestChatStore.showChatModal = false;
+    guestChatUI.showChatModal = false;
     sessionModeStore.isGuestMode = false;
     vault.isInitialized = true;
     vaultRegistry.activeVaultId = "vault-1";
@@ -200,7 +194,7 @@ describe("ActivityBar", () => {
 
     await fireEvent.click(screen.getByTestId("activity-bar-guest-chat"));
 
-    expect(guestChatStore.showChatModal).toBe(true);
+    expect(guestChatUI.showChatModal).toBe(true);
     expect(layoutUIStore.leftSidebarOpen).toBe(false);
     expect(layoutUIStore.mainViewMode).toBe("visualization");
   });

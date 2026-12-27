@@ -1,7 +1,16 @@
 import { appEventBus } from "@codex/events";
-import { ORACLE_EVENTS } from "@codex/oracle-engine";
+import type { ORACLE_EVENTS as OracleEventsMap } from "@codex/oracle-engine";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { debugStore } from "#lib/stores/debug.svelte.js";
+
+const ORACLE_EVENTS = {
+  UNDO_PERFORMED: "ORACLE:UNDO_PERFORMED",
+  COMMAND_STARTED: "ORACLE:COMMAND_STARTED",
+  COMMAND_COMPLETED: "ORACLE:COMMAND_COMPLETED",
+  COMMAND_FAILED: "ORACLE:COMMAND_FAILED",
+  ENTITY_DISCOVERED: "ORACLE:ENTITY_DISCOVERED",
+  ENTITY_CREATED: "ORACLE:ENTITY_CREATED",
+} as const satisfies typeof OracleEventsMap;
 
 /**
  * Initializes global event listeners for Oracle actions.

@@ -55,6 +55,13 @@ export const ENTRY_GRAPH_DENYLIST = [
   "src/lib/content/changelog/releases.json",
   "packages/solo-session-engine/src/",
   "src/lib/stores/solo-session-instance.ts",
+  "packages/oracle-engine/src/",
+  "src/lib/stores/oracle.svelte.ts",
+  "packages/random-source-engine/src/",
+  "src/lib/features/random/index.ts",
+  "src/lib/stores/guest-chat.svelte.ts",
+  "packages/audio-engine/src/",
+  "packages/ai-engine/src/vault-tools.ts",
 ];
 
 /** Heavy runtime that must stay off the first-load graph of public marketing routes. */
@@ -151,10 +158,11 @@ export const MARKETING_ROUTE_CHECKS = [
  * adjust the route's entry here with a brief note in the PR description.
  */
 export const ROUTE_GZIP_BUDGETS_KB = {
-  // Deferring SoloSessionBar and solo-session-instance / solo-session-engine
-  // off /(app) (#6502 slice 2) drops measured route from 665.15 KiB to
-  // 646.38 KiB gzip (148 -> 147 JS files, plus 14 inlined Solo* modules out of nodes/2).
-  "/(app)": 690,
+  // Deferring oracle, random-source-engine, guest-chat, audio-engine, and
+  // ai-engine/vault-tools off /(app) (#6502 slice 3) drops measured route from
+  // 646.38 KiB (147 JS files) to 577.31 KiB gzip (135 JS files; -69.07 KiB in
+  // slice 3, -114.64 KiB total from 691.95 KiB across slices 1-3).
+  "/(app)": 615,
   "/(marketing)/for/[slug]": 290,
   // Serving /answers/[slug] metadata via +page.server.ts and decoupling
   // answerPath brings the measured route to 243.16 KiB gzip (59 JS files)

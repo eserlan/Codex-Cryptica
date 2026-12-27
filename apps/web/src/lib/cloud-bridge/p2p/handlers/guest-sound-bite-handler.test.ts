@@ -1,25 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GuestSoundBiteHandler } from "./guest-sound-bite-handler";
-import { soundBiteService } from "@codex/audio-engine";
-
-vi.mock("@codex/audio-engine", () => {
-  return {
-    soundBiteService: {
-      loadFromEntity: vi.fn(),
-      pendingAutoPlay: false,
-    },
-  };
-});
 
 describe("GuestSoundBiteHandler", () => {
   let handler: GuestSoundBiteHandler;
   let mockContext: any;
+  let mockSoundBiteService: {
+    loadFromEntity: ReturnType<typeof vi.fn>;
+    pendingAutoPlay: boolean;
+  };
+  let loadAudioEngine: ReturnType<typeof vi.fn>;
   const conn = { peer: "host", send: vi.fn(), close: vi.fn() } as any;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    handler = new GuestSoundBiteHandler();
-    soundBiteService.pendingAutoPlay = false;
+    mockSoundBiteService = {
+      loadFromEntity: vi.fn(),
+      pendingAutoPlay: false,
+    };
+    loadAudioEngine = vi.fn().mockResolvedValue({
+      soundBiteService: mockSoundBiteService,
+    });
+    handler = new GuestSoundBiteHandler(loadAudioEngine as any);
 
     mockContext = {
       vault: {
@@ -49,7 +50,7 @@ describe("GuestSoundBiteHandler", () => {
     expect(handler.canHandle({ type: "ENTITY_UPDATE" } as any)).toBe(false);
   });
 
-  it("loads sound bite, sets autoplay, and opens the modal if entity has sound bite", async () => {
+  it("lazily initializes audio engine, loads sound bite, sets autoplay, and opens the modal", async () => {
     const msg = {
       type: "SOUND_BITE_PLAY",
       entityId: "entity-1",
@@ -57,16 +58,17 @@ describe("GuestSoundBiteHandler", () => {
 
     await handler.handle(msg, conn, mockContext);
 
-    expect(soundBiteService.loadFromEntity).toHaveBeenCalledWith(
+    expect(loadAudioEngine).toHaveBeenCalledTimes(1);
+    expect(mockSoundBiteService.loadFromEntity).toHaveBeenCalledWith(
       mockContext.vault.entities["entity-1"],
     );
-    expect(soundBiteService.pendingAutoPlay).toBe(true);
+    expect(mockSoundBiteService.pendingAutoPlay).toBe(true);
     expect(mockContext.modalUIStore.openSoundBite).toHaveBeenCalledWith(
       "entity-1",
     );
   });
 
-  it("returns early and does not open modal if entity has no sound bite", async () => {
+  it("returns early without loading audio engine if entity has no sound bite", async () => {
     const msg = {
       type: "SOUND_BITE_PLAY",
       entityId: "entity-no-soundbite",
@@ -74,12 +76,13 @@ describe("GuestSoundBiteHandler", () => {
 
     await handler.handle(msg, conn, mockContext);
 
-    expect(soundBiteService.loadFromEntity).not.toHaveBeenCalled();
-    expect(soundBiteService.pendingAutoPlay).toBe(false);
+    expect(loadAudioEngine).not.toHaveBeenCalled();
+    expect(mockSoundBiteService.loadFromEntity).not.toHaveBeenCalled();
+    expect(mockSoundBiteService.pendingAutoPlay).toBe(false);
     expect(mockContext.modalUIStore.openSoundBite).not.toHaveBeenCalled();
   });
 
-  it("returns early and does not open modal if entity does not exist", async () => {
+  it("returns early without loading audio engine if entity does not exist", async () => {
     const msg = {
       type: "SOUND_BITE_PLAY",
       entityId: "non-existent-entity",
@@ -87,8 +90,23 @@ describe("GuestSoundBiteHandler", () => {
 
     await handler.handle(msg, conn, mockContext);
 
-    expect(soundBiteService.loadFromEntity).not.toHaveBeenCalled();
-    expect(soundBiteService.pendingAutoPlay).toBe(false);
+    expect(loadAudioEngine).not.toHaveBeenCalled();
+    expect(mockSoundBiteService.loadFromEntity).not.toHaveBeenCalled();
+    expect(mockSoundBiteService.pendingAutoPlay).toBe(false);
+    expect(mockContext.modalUIStore.openSoundBite).not.toHaveBeenCalled();
+  });
+
+  it("propagates loader failure without opening the sound bite modal", async () => {
+    loadAudioEngine.mockRejectedValueOnce(new Error("audio load failed"));
+
+    await expect(
+      handler.handle(
+        { type: "SOUND_BITE_PLAY", entityId: "entity-1" } as any,
+        conn,
+        mockContext,
+      ),
+    ).rejects.toThrow("audio load failed");
+
     expect(mockContext.modalUIStore.openSoundBite).not.toHaveBeenCalled();
   });
 });

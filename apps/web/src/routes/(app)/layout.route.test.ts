@@ -14,6 +14,7 @@ const {
   mockProposerStore,
   releasesMockState,
   soloBarMockState,
+  randomMockState,
 } = vi.hoisted(() => ({
   quickNoteScratchpadMock: vi.fn(() => ({
     $$render: () => "",
@@ -32,6 +33,12 @@ const {
   soloBarMockState: {
     shouldThrow: false,
     reads: 0,
+  },
+  randomMockState: {
+    shouldThrow: false,
+    reads: 0,
+    ensureLoaded: vi.fn().mockResolvedValue(undefined),
+    gate: null as Promise<void> | null,
   },
 }));
 
@@ -300,18 +307,32 @@ vi.mock("#lib/stores/graph.svelte.js", () => ({
 vi.mock("#lib/stores/oracle.svelte.js", () => ({
   oracle: {
     init: vi.fn(),
+    undo: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+vi.mock("#lib/features/random/index.js", () => ({
+  get ensureRandomSourcesLoaded() {
+    randomMockState.reads += 1;
+    if (randomMockState.shouldThrow) {
+      throw new Error("random sources chunk failed");
+    }
+    return randomMockState.ensureLoaded;
   },
 }));
 vi.mock("#lib/stores/calendar.svelte.js", () => ({
   calendarStore: {},
 }));
 
+import { flushSync } from "svelte";
 import LayoutHeader from "./LayoutHeader.svelte";
 import {
   registerServiceWorker,
   initializeGlobalListeners,
   bootSystem,
 } from "#lib/app/init/app-init.js";
+import { useGlobalShortcuts } from "#lib/hooks/useGlobalShortcuts.svelte.js";
+import { oracleShell } from "#lib/stores/oracle/shell-facade.svelte.js";
+import { oracle } from "#lib/stores/oracle.svelte.js";
 import { searchStore } from "#lib/stores/search.svelte.js";
 import LayoutTestHost from "./__tests__/LayoutTestHost.svelte";
 import SoloSessionBarStub from "./__tests__/SoloSessionBarStub.svelte";
@@ -355,6 +376,8 @@ describe("+layout.svelte", () => {
   });
 
   beforeEach(() => {
+    oracleShell.resetForTests();
+    vi.mocked(oracle.undo).mockClear();
     setConnectionProposer(null);
     mockProposerStore.handleManualRemoval.mockClear();
     releasesMockState.entries = [{ version: "0.39.0" }];
@@ -362,6 +385,10 @@ describe("+layout.svelte", () => {
     releasesMockState.reads = 0;
     soloBarMockState.shouldThrow = false;
     soloBarMockState.reads = 0;
+    randomMockState.shouldThrow = false;
+    randomMockState.reads = 0;
+    randomMockState.ensureLoaded.mockClear();
+    randomMockState.ensureLoaded.mockResolvedValue(undefined);
     soloPlayState.setLiveActiveReader(null);
     (vaultRegistry as any).activeVaultId = null;
     localStorage.clear();
@@ -1199,6 +1226,85 @@ describe("+layout.svelte", () => {
       } finally {
         (globalThis as any).requestIdleCallback = originalIdle;
       }
+    });
+  });
+
+  describe("deferred random-source loading and oracle shell shortcuts (#6502 slice 3)", () => {
+    it("does not load random sources when no active vault exists", async () => {
+      (vault as any).activeVaultId = null;
+
+      render(LayoutTestHost);
+      await tick();
+
+      expect(randomMockState.reads).toBe(0);
+      expect(randomMockState.ensureLoaded).not.toHaveBeenCalled();
+    });
+
+    it("dynamically loads random sources when an active vault is open", async () => {
+      render(LayoutTestHost);
+
+      await waitFor(() => {
+        expect(randomMockState.ensureLoaded).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("ignores stale random-source loads when the active vault switches mid-import", async () => {
+      flushSync(() => {
+        render(LayoutTestHost);
+      });
+      (vault as any).activeVaultId = "v2";
+
+      await tick();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(randomMockState.ensureLoaded).not.toHaveBeenCalled();
+    });
+
+    it("ignores stale random-source loads when the layout unmounts mid-import", async () => {
+      let unmount!: () => void;
+      flushSync(() => {
+        ({ unmount } = render(LayoutTestHost));
+      });
+      unmount();
+
+      await tick();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(randomMockState.ensureLoaded).not.toHaveBeenCalled();
+    });
+
+    it("logs a warning without crashing when random-source loading fails", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      randomMockState.shouldThrow = true;
+
+      try {
+        render(LayoutTestHost);
+
+        await waitFor(() => {
+          expect(randomMockState.reads).toBe(1);
+        });
+        expect(warnSpy).toHaveBeenCalledWith(
+          "[RandomSources] Failed to load random sources",
+          expect.any(Error),
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("passes oracleShell to useGlobalShortcuts and lazily executes undo()", async () => {
+      render(LayoutTestHost);
+      await tick();
+
+      const shortcutConfig = vi
+        .mocked(useGlobalShortcuts)
+        .mock.calls.at(-1)?.[0];
+      expect(shortcutConfig?.oracle).toBe(oracleShell);
+
+      await shortcutConfig!.oracle.undo();
+      expect(oracle.undo).toHaveBeenCalledTimes(1);
     });
   });
 });

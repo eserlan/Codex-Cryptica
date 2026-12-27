@@ -1,15 +1,54 @@
+import type { OracleShellUiState } from "./shell-state.svelte";
 import type { IOracleStore } from "./types";
 
 export class OracleUiManager {
-  isOpen = $state(false);
-  isModal = $state(false);
+  private _isOpen = $state(false);
+  private _isModal = $state(false);
   _thinkingCount = $state(0);
   visualizingEntityId = $state<string | null>(null);
   visualizingMessageId = $state<string | null>(null);
   /** A question a solo shortcut has prefilled; the chat takes it once. */
-  pendingPrompt = $state<string | null>(null);
+  private _pendingPrompt = $state<string | null>(null);
 
-  constructor(private store: IOracleStore) {}
+  constructor(
+    private store: IOracleStore,
+    private shellState?: OracleShellUiState,
+  ) {}
+
+  get isOpen() {
+    return this.shellState ? this.shellState.isOpen : this._isOpen;
+  }
+  set isOpen(value: boolean) {
+    if (this.shellState) {
+      this.shellState.isOpen = value;
+    } else {
+      this._isOpen = value;
+    }
+  }
+
+  get isModal() {
+    return this.shellState ? this.shellState.isModal : this._isModal;
+  }
+  set isModal(value: boolean) {
+    if (this.shellState) {
+      this.shellState.isModal = value;
+    } else {
+      this._isModal = value;
+    }
+  }
+
+  get pendingPrompt() {
+    return this.shellState
+      ? this.shellState.pendingPrompt
+      : this._pendingPrompt;
+  }
+  set pendingPrompt(value: string | null) {
+    if (this.shellState) {
+      this.shellState.pendingPrompt = value;
+    } else {
+      this._pendingPrompt = value;
+    }
+  }
 
   get isThinking() {
     return this._thinkingCount > 0;

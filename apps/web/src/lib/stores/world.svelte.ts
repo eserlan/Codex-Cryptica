@@ -7,9 +7,9 @@ import {
 } from "@codex/vault-engine";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { vault } from "#lib/stores/vault.svelte.js";
-import { oracle } from "#lib/stores/oracle.svelte.js";
+import { oracleShell } from "#lib/stores/oracle/shell-facade.svelte.js";
 import { lazyOracleAIServices } from "#lib/stores/oracle/lazy-ai-engine-services.js";
-import { DEFAULT_CF_IMAGE_MODEL } from "@codex/oracle-engine";
+import { DEFAULT_CF_IMAGE_MODEL } from "#lib/config/image-defaults.js";
 import type { BriefingVaultSource } from "./world-briefing-tools";
 
 const WORLD_IMAGE_MODEL = "gemini-2.5-flash-image";
@@ -64,7 +64,12 @@ function snapshotBriefingVault(
 const worldService = new WorldServiceImplementation({
   db: entityDb,
   imageGenerator: {
-    generateImage: (apiKey: string, prompt: string, modelName: string) => {
+    generateImage: async (
+      apiKey: string,
+      prompt: string,
+      modelName: string,
+    ) => {
+      const oracle = await oracleShell.loadOracle();
       const isCustom = oracle.settings.imageProvider === "custom";
       const isCloudflare = oracle.settings.imageProvider === "cloudflare";
 
@@ -104,13 +109,15 @@ const worldService = new WorldServiceImplementation({
       return vault.saveImageToVault(blob, entityId, originalName);
     },
   },
-  getApiKey: () => oracle.effectiveApiKey || "",
+  getApiKey: () => oracleShell.getLoadedOracle()?.effectiveApiKey || "",
   getImageModel: () => WORLD_IMAGE_MODEL,
-  getSummaryModel: () => oracle.modelName,
+  getSummaryModel: () => oracleShell.getLoadedOracle()?.modelName ?? "",
   getSummaryGenerator: () => lazyOracleAIServices.textGenerationService,
   generateWorldBriefingWithTools: async (params) => {
-    const { runBriefingWithVaultTools } =
-      await import("./world-briefing-tools.js");
+    const [oracle, { runBriefingWithVaultTools }] = await Promise.all([
+      oracleShell.loadOracle(),
+      import("./world-briefing-tools.js"),
+    ]);
     return runBriefingWithVaultTools({
       ...params,
       vaultSource: snapshotBriefingVault(params.vaultId),
@@ -135,6 +142,10 @@ export class WorldStore {
   constructor(
     private worldServiceImpl: WorldServiceImplementation = worldService,
     private activityServiceImpl: ActivityServiceImplementation = activityService,
+    private prepareOracle: () => Promise<unknown> = worldServiceImpl ===
+    worldService
+      ? () => oracleShell.loadOracle()
+      : async () => {},
   ) {}
 
   private loadSequence = 0;
@@ -281,6 +292,10 @@ export class WorldStore {
     this.error = null;
 
     try {
+      await this.prepareOracle();
+      if (this.isBriefingStale(vaultId, requestId, controller.signal)) {
+        return "";
+      }
       const generated = await this.worldServiceImpl.generateWorldBriefing(
         vaultId,
         promptBase,
@@ -311,12 +326,15 @@ export class WorldStore {
   }
 
   async generateCoverImage(promptBase: string) {
-    if (!this.activeVaultId) return "";
+    const vaultId = this.activeVaultId;
+    if (!vaultId) return "";
     this.isSaving = true;
     this.error = null;
     try {
+      await this.prepareOracle();
+      if (this.activeVaultId !== vaultId) return "";
       const image = await this.worldServiceImpl.generateCoverImage(
-        this.activeVaultId,
+        vaultId,
         promptBase,
       );
       await this.refresh();

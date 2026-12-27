@@ -33,7 +33,7 @@
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
-  import { oracle } from "#lib/stores/oracle.svelte.js";
+  import { oracleShell } from "#lib/stores/oracle/shell-facade.svelte.js";
 
   let { children } = $props();
 
@@ -138,7 +138,7 @@
     searchStore,
     modalUIStore,
     quickNoteStore,
-    oracle,
+    oracle: oracleShell,
     sharedMode: { toggle: () => soloPlayGuard.toggleSharedMode() },
   });
 </script>
