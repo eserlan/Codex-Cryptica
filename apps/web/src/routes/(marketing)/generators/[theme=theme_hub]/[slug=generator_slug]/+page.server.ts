@@ -1,7 +1,9 @@
 import { error } from "@sveltejs/kit";
-import type { EntryGenerator, PageLoad } from "./$types";
+import type { EntryGenerator, PageServerLoad } from "./$types";
 import { VALID_HUB_THEMES } from "../../../../../params/theme_hub";
 import { GENERATOR_SLUGS } from "../../../../../params/generator_slug";
+import { loadGeneratorPageData } from "#lib/components/seo/generator-page-server-data.js";
+import type { ValidSlug } from "#lib/components/seo/generator-types.js";
 
 export const prerender = true;
 
@@ -9,16 +11,18 @@ const validSlugs = new Set<string>(
   GENERATOR_SLUGS.filter((slug) => slug !== "random"),
 );
 
-export const load: PageLoad = ({ params }) => {
+export const load: PageServerLoad = ({ params }) => {
   if (!VALID_HUB_THEMES.has(params.theme)) {
-    throw error(404, "Theme not found");
+    error(404, "Theme not found");
   }
   if (!validSlugs.has(params.slug)) {
-    throw error(404, "Generator not found");
+    error(404, "Generator not found");
   }
+  const slug = params.slug as ValidSlug;
   return {
     theme: params.theme,
-    slug: params.slug,
+    slug,
+    ...loadGeneratorPageData(slug),
   };
 };
 

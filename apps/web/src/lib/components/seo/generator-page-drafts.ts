@@ -525,7 +525,16 @@ export const slugDrafts: Partial<Record<ValidSlug, GeneratorOutput>> = {
     labels: ["tome-generator", "forbidden-book", "liturgy", "item"],
     status: "draft",
   },
-  "point-crawl": generatePointCrawlLocal({
+};
+
+let cachedPointCrawlDraft: GeneratorOutput | null = null;
+export function getSlugDraft(slug: ValidSlug): GeneratorOutput | null {
+  if (slug !== "point-crawl") {
+    return Object.prototype.hasOwnProperty.call(slugDrafts, slug)
+      ? (slugDrafts[slug] ?? null)
+      : null;
+  }
+  return (cachedPointCrawlDraft ??= generatePointCrawlLocal({
     genre: "Classic Fantasy",
     scale: "Wilderness",
     pointCount: 8,
@@ -534,5 +543,5 @@ export const slugDrafts: Partial<Record<ValidSlug, GeneratorOutput>> = {
     secretFrequency: "Standard (1-2 secret routes)",
     instruction:
       "A mist-choked pilgrimage trail climbing through flooded watchtowers and basalt ravines toward the Sunken Reliquary.",
-  }) as GeneratorOutput,
-};
+  }) as GeneratorOutput);
+}

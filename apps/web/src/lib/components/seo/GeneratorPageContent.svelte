@@ -34,13 +34,8 @@
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 
   import { createGeneratorRemixLoader } from "./generator-page-remix";
-  import {
-    type SlugMetaEntry,
-    type ValidSlug,
-    slugMeta,
-  } from "./generator-page-meta";
-  import { slugDrafts } from "./generator-page-drafts";
-  import { getGeneratorGuide } from "./generator-page-guides";
+  import type { SlugMetaEntry, ValidSlug } from "./generator-types";
+  import type { GeneratorGuide } from "./generator-page-guides";
   import { withCategoryRelatedLinks } from "#lib/content/generator-catalogue.js";
   import {
     createGenerate,
@@ -89,6 +84,9 @@
   let {
     slug,
     urlHubTheme = undefined,
+    meta: metaProp = undefined,
+    guide: guideProp = undefined,
+    initialDraft: initialDraftProp = undefined,
     metaOverrides = undefined,
     initialDraftOverride = undefined,
     persistence = new UIPersistence(),
@@ -104,16 +102,34 @@
      * once while the pages keep their distinct content and URLs.
      */
     /**
-     * Replaces the slug's default initial draft (from slugDrafts) when provided.
+     * Replaces the slug's default initial draft (from server-loaded data) when provided.
      * Used by alternative routes that need a different default draft on first load.
      */
   }: {
     slug: ValidSlug;
     urlHubTheme?: string;
+    meta?: SlugMetaEntry;
+    guide?: GeneratorGuide;
+    initialDraft?: GeneratorOutput | null;
     metaOverrides?: Partial<SlugMetaEntry>;
     initialDraftOverride?: GeneratorOutput;
     persistence?: UIPersistence;
   } = $props();
+
+  function createFallbackMeta(targetSlug: ValidSlug): SlugMetaEntry {
+    return {
+      pageTitle: `${targetSlug} | Codex Cryptica`,
+      metaDescription: `Generate ${targetSlug} ideas for your tabletop RPG.`,
+      introTitle: targetSlug,
+      eyebrow: "Free RPG Tool",
+      introText: "Customize options and generate structured drafts.",
+      canonicalPath: `/generators/${targetSlug}`,
+      keywords: [],
+      labels: [],
+      faqs: [],
+      relatedLinks: [],
+    };
+  }
 
   // When arriving via a themed URL, seed hubContext immediately so derived
   // values (backHref, initialHubGenre) compute correctly on first render.
@@ -166,7 +182,11 @@
     (backHubTheme && HUB_LABELS[backHubTheme]) ?? "All generators",
   );
   const initialHubGenre = resolveHubGeneratorGenre(initialHubTheme);
-  const meta = $derived({ ...slugMeta[slug], ...(metaOverrides ?? {}) });
+  const meta = $derived({
+    ...(metaProp ?? createFallbackMeta(slug)),
+    ...(metaOverrides ?? {}),
+  });
+  const guide = $derived(meta.guide ?? guideProp);
   const relatedLinks = $derived(
     withCategoryRelatedLinks(slug, meta.relatedLinks ?? []),
   );
@@ -431,7 +451,7 @@
       (handoffState.encounterContext && slug === "encounter") ||
       (handoffState.dungeonContext && slug === "dungeon-generator")
         ? null
-        : (initialDraftOverride ?? slugDrafts[slug] ?? null)),
+        : (initialDraftOverride ?? initialDraftProp ?? null)),
   );
 
   // Recovery saves the route form, AI preference, and current output as one operation.
@@ -518,7 +538,7 @@
   keywords={meta.keywords ?? []}
   labels={meta.labels ?? []}
   faqs={meta.faqs ?? []}
-  guide={meta.guide ?? getGeneratorGuide(slug, meta.introTitle)}
+  {guide}
   {relatedLinks}
   bind:theme={activeTheme}
   isThemeCustomizable={shouldSyncGeneratorTheme(slug)}
