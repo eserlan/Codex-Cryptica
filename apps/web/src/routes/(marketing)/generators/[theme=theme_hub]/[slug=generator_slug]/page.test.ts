@@ -18,6 +18,7 @@ describe("Themed Generator Route", () => {
         mode: "force",
         themeId: "lancer",
       });
+      expect(res.initialFormDefaults?.npc?.theme).toBe("Classic Fantasy");
     });
 
     it("loads the World Generator from a sci-fi hub", () => {
@@ -30,6 +31,7 @@ describe("Themed Generator Route", () => {
         slug: "world",
         meta: { canonicalPath: "/generators/world" },
         initialDraft: { title: "Khepri IV" },
+        initialFormDefaults: { world: { genre: "Hard Sci-Fi" } },
       });
       expect(res.guide?.summary).toBeTruthy();
     });

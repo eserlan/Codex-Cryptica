@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    pointCrawlConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { pointCrawlConfig } from "generator-engine/public-point-crawl";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

@@ -4,9 +4,14 @@
   import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
   import { curatedArtworkCues } from "./generator-artwork-subjects";
   import { mountGeneratorPage } from "./generator-page-mount";
-  import { createCharacterDefaults } from "./generator-page-character-defaults";
-  import { createSettingDefaults } from "./generator-page-setting-defaults";
-  import { createAdventureDefaults } from "./generator-page-adventure-defaults";
+  import {
+    SLUG_FORM_KEY,
+    createEmptyFormsState,
+    loadSlugDefaults,
+    type FullGeneratorFormsState,
+    type GeneratorFormKey,
+    type GeneratorFormsState,
+  } from "./generator-page-defaults-loader";
   import type { OneShotProgressStep } from "generator-engine/one-shot-staged";
   import GeneratorPageOutputExtras from "./GeneratorPageOutputExtras.svelte";
   import {
@@ -84,10 +89,12 @@
     guide: guideProp = undefined,
     initialDraft: initialDraftProp = undefined,
     themeBootstrapConfig: themeBootstrapConfigProp = undefined,
+    initialFormDefaults: initialFormDefaultsProp = undefined,
     metaOverrides = undefined,
     initialDraftOverride = undefined,
     persistence = new UIPersistence(),
     loadQuickNamesOverride = undefined,
+    loadDefaultsOverride = undefined,
 
     /**
      * Page copy that differs from the slug's own, for routes that present the
@@ -110,12 +117,14 @@
     guide?: GeneratorGuide;
     initialDraft?: GeneratorOutput | null;
     themeBootstrapConfig?: GeneratorBootstrapConfig;
+    initialFormDefaults?: Partial<FullGeneratorFormsState>;
     metaOverrides?: Partial<SlugMetaEntry>;
     initialDraftOverride?: GeneratorOutput;
     persistence?: UIPersistence;
     loadQuickNamesOverride?: () => Promise<
       typeof import("./QuickNamesPanel.svelte")
     >;
+    loadDefaultsOverride?: typeof loadSlugDefaults;
   } = $props();
 
   function createFallbackMeta(targetSlug: ValidSlug): SlugMetaEntry {
@@ -194,11 +203,14 @@
   });
   let quickNamesPinned = $state<string[]>([]);
 
-  const forms = $state({
-    ...createCharacterDefaults(_initialSlug, _initialHandoff),
-    ...createSettingDefaults(initialHubGenre),
-    ...createAdventureDefaults(_initialHandoff),
-  });
+  const _initialFormDefaults = untrack(() => initialFormDefaultsProp);
+  const _initialFormKey = SLUG_FORM_KEY[_initialSlug];
+  const _initialSeededFromProp = Boolean(
+    _initialFormDefaults && _initialFormDefaults[_initialFormKey],
+  );
+  const forms = $state<GeneratorFormsState>(
+    createEmptyFormsState(_initialFormDefaults),
+  );
   const curatedSelections = $state({
     npc: { role: false, ancestry: false },
     dndNpc: { role: false, race: false },
@@ -208,8 +220,49 @@
     curatedArtworkCues(slug, {
       ...$state.snapshot(forms),
       curatedSelections: $state.snapshot(curatedSelections),
-    }),
+    } as Parameters<typeof curatedArtworkCues>[1]),
   );
+
+  function applyHandoffToForms(
+    targetSlug: ValidSlug,
+    handoff: Pick<
+      GeneratorHandoffState,
+      | "npcContext"
+      | "factionContext"
+      | "questPremise"
+      | "encounterContext"
+      | "dungeonContext"
+      | "handoffTone"
+    >,
+  ): void {
+    const patchers: Partial<Record<ValidSlug, () => void>> = {
+      npc: () => {
+        if (handoff.npcContext) forms.npc.campaignContext = handoff.npcContext;
+      },
+      "faction-roster": () => {
+        if (handoff.factionContext)
+          forms.factionRoster.factionContext = handoff.factionContext;
+      },
+      "plot-twist-generator": () => {
+        if (handoff.questPremise)
+          forms.plotTwist.premise = handoff.questPremise;
+      },
+      encounter: () => {
+        if (handoff.encounterContext)
+          forms.encounter.context = handoff.encounterContext;
+        if (handoff.handoffTone) forms.encounter.tone = handoff.handoffTone;
+      },
+      "dungeon-generator": () => {
+        if (handoff.dungeonContext)
+          forms.dungeon.campaignContext = handoff.dungeonContext;
+      },
+    };
+    patchers[targetSlug]?.();
+  }
+
+  if (_initialSeededFromProp) {
+    applyHandoffToForms(_initialSlug, _initialHandoff);
+  }
 
   function handleCustomSelectionChange(
     group: "npc" | "dndNpc" | "villain",
@@ -282,8 +335,14 @@
   );
   if (setupRecovery) {
     for (const [key, value] of Object.entries(setupRecovery.forms)) {
-      if (key in forms && value && typeof value === "object")
-        Object.assign(forms[key as keyof typeof forms], value);
+      if (key in forms && value && typeof value === "object") {
+        const existing = forms[key as keyof typeof forms];
+        if (existing && typeof existing === "object") {
+          Object.assign(existing, value);
+        } else {
+          (forms as Record<string, unknown>)[key] = { ...value };
+        }
+      }
     }
     activeTheme = setupRecovery.activeTheme;
   }
@@ -297,15 +356,143 @@
 
   // The one-shot genre drives its skin (see syncGeneratorTheme), so a hub URL
   // must seed the genre, otherwise the default genre overrides the hub theme.
-  forms.oneShot.genre = resolveOneShotGenre(
-    _initialSlug,
-    activeTheme,
-    FACTION_THEMES,
-    forms.oneShot.genre,
-  );
+  if (
+    _initialSeededFromProp &&
+    _initialSlug === "one-shot-adventure-generator"
+  ) {
+    forms.oneShot.genre = resolveOneShotGenre(
+      _initialSlug,
+      activeTheme,
+      FACTION_THEMES,
+      forms.oneShot.genre,
+    );
+  }
 
   const setActiveTheme = (theme: string) => (activeTheme = theme);
   const genreHandlers = createPageGenreChangeHandlers(setActiveTheme);
+
+  let loadedFormKeys = $state<Partial<Record<GeneratorFormKey, boolean>>>(
+    _initialSeededFromProp ? { [_initialFormKey]: true } : {},
+  );
+  const activeFormKey = $derived(SLUG_FORM_KEY[slug]);
+  const defaultsReady = $derived(Boolean(loadedFormKeys[activeFormKey]));
+  let defaultsErrorSlug = $state<ValidSlug | null>(null);
+  const defaultsLoadError = $derived(defaultsErrorSlug === slug);
+  let defaultsLoadRequest = 0;
+  let defaultsRetryAttempt = $state(0);
+  let pendingMountReconcile = !_initialSeededFromProp;
+
+  function assignSeededFormSlice(
+    formKey: GeneratorFormKey,
+    slice: Record<string, unknown>,
+  ): void {
+    const existing = forms[formKey];
+    if (existing && typeof existing === "object") {
+      Object.assign(existing, slice);
+    } else {
+      (forms as Record<string, unknown>)[formKey] = { ...slice };
+    }
+  }
+
+  function applySlugModeDefaults(targetSlug: ValidSlug): void {
+    if (targetSlug === "one-shot-adventure-generator") {
+      forms.oneShot.genre = resolveOneShotGenre(
+        targetSlug,
+        activeTheme,
+        FACTION_THEMES,
+        forms.oneShot.genre,
+      );
+    } else if (
+      targetSlug === "pantheon-generator" ||
+      targetSlug === "god-generator"
+    ) {
+      forms.pantheon.mode =
+        targetSlug === "pantheon-generator" ? "pantheon" : "single";
+    }
+  }
+
+  function applySlugSetupRecovery(targetFormKey: GeneratorFormKey): void {
+    if (!setupRecovery || meta.canonicalPath !== setupRecoveryPath) return;
+    const recoveredSlice = setupRecovery.forms[targetFormKey];
+    if (recoveredSlice && typeof recoveredSlice === "object") {
+      assignSeededFormSlice(
+        targetFormKey,
+        recoveredSlice as Record<string, unknown>,
+      );
+    }
+  }
+
+  function reconcileInitialMount(targetSlug: ValidSlug): void {
+    pendingMountReconcile = false;
+    if (!browser) return;
+    mountGeneratorPage({
+      slug: targetSlug,
+      hubTheme: initialHubTheme,
+      urlHubTheme,
+      publicThemeId: _initialPublicThemeId,
+      persistence,
+      browser: Boolean(browser),
+      forms: forms as Parameters<typeof mountGeneratorPage>[0]["forms"],
+      setActiveTheme,
+      applyWorldHandoff: applyPendingDevelopWorld,
+    });
+    if (_initialHandoff.handoffTheme && !setupRecovery) {
+      setActiveTheme(_initialHandoff.handoffTheme);
+    }
+  }
+
+  function finalizeSeededSlug(
+    targetSlug: ValidSlug,
+    targetFormKey: GeneratorFormKey,
+  ): void {
+    applyHandoffToForms(targetSlug, handoffState);
+    applySlugModeDefaults(targetSlug);
+    applySlugSetupRecovery(targetFormKey);
+    if (pendingMountReconcile) reconcileInitialMount(targetSlug);
+    loadedFormKeys[targetFormKey] = true;
+    defaultsErrorSlug = null;
+  }
+
+  $effect(() => {
+    const currentSlug = slug;
+    const propDefaults = initialFormDefaultsProp;
+    void defaultsRetryAttempt;
+    const targetFormKey = SLUG_FORM_KEY[currentSlug];
+
+    if (untrack(() => loadedFormKeys[targetFormKey])) {
+      defaultsLoadRequest += 1;
+      defaultsErrorSlug = null;
+      return;
+    }
+
+    const propSlice = propDefaults?.[targetFormKey];
+    if (propSlice && typeof propSlice === "object") {
+      defaultsLoadRequest += 1;
+      assignSeededFormSlice(
+        targetFormKey,
+        propSlice as Record<string, unknown>,
+      );
+      finalizeSeededSlug(currentSlug, targetFormKey);
+      return;
+    }
+
+    const request = ++defaultsLoadRequest;
+    defaultsErrorSlug = null;
+    const loadDefaults = loadDefaultsOverride ?? loadSlugDefaults;
+    void loadDefaults(currentSlug, {
+      initialHubGenre,
+      handoff: untrack(() => ({ ...handoffState })),
+    })
+      .then(({ formKey, defaults }) => {
+        if (request !== defaultsLoadRequest) return;
+        assignSeededFormSlice(formKey, defaults as Record<string, unknown>);
+        finalizeSeededSlug(currentSlug, formKey);
+      })
+      .catch(() => {
+        if (request !== defaultsLoadRequest) return;
+        defaultsErrorSlug = currentSlug;
+      });
+  });
 
   $effect(() => {
     if (slug !== lastSlug) {
@@ -316,6 +503,7 @@
   });
 
   $effect(() => {
+    if (!defaultsReady) return;
     syncGeneratorTheme({
       slug,
       activeTheme,
@@ -343,24 +531,12 @@
   }
 
   onMount(() => {
-    const cleanup = mountGeneratorPage({
-      slug,
-      hubTheme: initialHubTheme,
-      urlHubTheme,
-      publicThemeId: _initialPublicThemeId,
-      persistence,
-      browser: Boolean(browser),
-      forms,
-      setActiveTheme,
-      applyWorldHandoff: applyPendingDevelopWorld,
-    });
-    if (_initialHandoff.handoffTheme && !setupRecovery) {
-      setActiveTheme(_initialHandoff.handoffTheme);
+    if (defaultsReady) {
+      reconcileInitialMount(slug);
     }
     if (browser) {
       consumeAdventureCardHandoffParams(slug, page.url);
     }
-    return cleanup;
   });
 
   const loadRemixDraft = createGeneratorRemixLoader({
@@ -403,16 +579,6 @@
     void prepareGeneratorEngine(currentSlug);
   });
 
-  const GENERATE_HANDLERS = createGeneratorHandlers({
-    ...forms,
-    getActiveTheme: () => activeTheme,
-    getPlotTwistPremise: () => forms.plotTwist.premise,
-    getHandoffQuestPremise: () => handoffState.questPremise,
-    getSessionEntities: () => sessionHubStore.entities,
-    onOneShotProgress: (steps) => (oneShotProgress = steps),
-    oneShotRuns,
-  });
-
   let cueInspector = $state.raw<ArtworkCueDiagnostic | null>(null);
   const demand = createDemandObserver({
     onDiagnostic: (next) => (cueInspector = next),
@@ -424,7 +590,17 @@
   });
   const generate = createGenerate({
     getSlug: () => slug,
-    getHandlers: () => GENERATE_HANDLERS,
+    getHandlers: () =>
+      createGeneratorHandlers({
+        ...forms,
+        tome: forms.tome ?? {},
+        getActiveTheme: () => activeTheme,
+        getPlotTwistPremise: () => forms.plotTwist.premise,
+        getHandoffQuestPremise: () => handoffState.questPremise,
+        getSessionEntities: () => sessionHubStore.entities,
+        onOneShotProgress: (steps) => (oneShotProgress = steps),
+        oneShotRuns,
+      }),
   });
 
   const isNamesPage = $derived(slug === "names" || slug === "fantasy-names");
@@ -628,71 +804,105 @@
     />
   {/snippet}
   {#snippet formFields(trigger, isBusy)}
-    <GeneratorPageFormFields
-      {slug}
-      bind:activeTheme
-      {urlHubTheme}
-      {trigger}
-      {isBusy}
-      bind:npc={forms.npc}
-      bind:settlement={forms.settlement}
-      bind:magicItem={forms.magicItem}
-      bind:minorMagicItem={forms.minorMagicItem}
-      bind:artifact={forms.artifact}
-      bind:faction={forms.faction}
-      bind:factionRoster={forms.factionRoster}
-      bind:quest={forms.quest}
-      bind:personality={forms.personality}
-      bind:rumour={forms.rumour}
-      bind:encounter={forms.encounter}
-      bind:puzzle={forms.puzzle}
-      bind:councilVote={forms.councilVote}
-      bind:heist={forms.heist}
-      bind:holiday={forms.holiday}
-      bind:secretSociety={forms.secretSociety}
-      bind:kingdom={forms.kingdom}
-      bind:nation={forms.nation}
-      bind:socialHub={forms.socialHub}
-      bind:tavern={forms.tavern}
-      bind:vampireClan={forms.vampireClan}
-      bind:nomadClan={forms.nomadClan}
-      bind:darkFaction={forms.darkFaction}
-      bind:urbanFantasyFaction={forms.urbanFantasyFaction}
-      bind:names={forms.names}
-      bind:dndNpc={forms.dndNpc}
-      bind:pantheon={forms.pantheon}
-      bind:ship={forms.ship}
-      bind:language={forms.language}
-      bind:newsSheet={forms.newsSheet}
-      bind:dungeon={forms.dungeon}
-      bind:adventure={forms.adventure}
-      bind:plotTwist={forms.plotTwist}
-      bind:villain={forms.villain}
-      bind:comicBookEvent={forms.comicBookEvent}
-      bind:origin={forms.origin}
-      bind:villainScheme={forms.villainScheme}
-      bind:oneShot={forms.oneShot}
-      bind:pointCrawl={forms.pointCrawl}
-      bind:business={forms.business}
-      bind:world={forms.world}
-      bind:starSystem={forms.starSystem}
-      bind:constellation={forms.constellation}
-      bind:alienRace={forms.alienRace}
-      bind:creature={forms.creature}
-      bind:tome={forms.tome}
-      bind:magicSystem={forms.magicSystem}
-      bind:mysteryInvestigation={forms.mysteryInvestigation}
-      onPersonalityGenreChange={genreHandlers.personality}
-      onBusinessGenreChange={genreHandlers.business}
-      onMagicSystemGenreChange={genreHandlers.magicSystem}
-      onRumourGenreChange={genreHandlers.rumour}
-      onPuzzleGenreChange={genreHandlers.puzzle}
-      onShipGenreChange={genreHandlers.ship}
-      onWorldGenreChange={genreHandlers.world}
-      onStarSystemGenreChange={genreHandlers.starSystem}
-      onAlienRaceGenreChange={genreHandlers.alienRace}
-      onCreatureGenreChange={genreHandlers.creature}
-      onCustomSelectionChange={handleCustomSelectionChange}
-    />
+    {#if defaultsLoadError}
+      <div
+        class="rounded-xl border border-theme-border bg-theme-surface p-4 text-sm text-theme-text"
+        role="alert"
+      >
+        <p class="flex items-center gap-2">
+          <span
+            class="icon-[lucide--alert-triangle] h-4 w-4 shrink-0"
+            aria-hidden="true"
+          ></span>
+          <span>Generator options could not load.</span>
+        </p>
+        <button
+          type="button"
+          class="mt-2 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          onclick={() => (defaultsRetryAttempt += 1)}
+        >
+          Retry
+        </button>
+      </div>
+    {:else if !defaultsReady}
+      <div
+        class="flex items-center gap-2 rounded-xl border border-theme-border bg-theme-surface p-4 text-sm text-theme-text"
+        role="status"
+        aria-live="polite"
+      >
+        <span
+          class="icon-[lucide--loader-2] h-4 w-4 shrink-0 animate-spin"
+          aria-hidden="true"
+        ></span>
+        <span>Loading generator options…</span>
+      </div>
+    {:else}
+      <GeneratorPageFormFields
+        {slug}
+        bind:activeTheme
+        {urlHubTheme}
+        {trigger}
+        {isBusy}
+        bind:npc={forms.npc}
+        bind:settlement={forms.settlement}
+        bind:magicItem={forms.magicItem}
+        bind:minorMagicItem={forms.minorMagicItem}
+        bind:artifact={forms.artifact}
+        bind:faction={forms.faction}
+        bind:factionRoster={forms.factionRoster}
+        bind:quest={forms.quest}
+        bind:personality={forms.personality}
+        bind:rumour={forms.rumour}
+        bind:encounter={forms.encounter}
+        bind:puzzle={forms.puzzle}
+        bind:councilVote={forms.councilVote}
+        bind:heist={forms.heist}
+        bind:holiday={forms.holiday}
+        bind:secretSociety={forms.secretSociety}
+        bind:kingdom={forms.kingdom}
+        bind:nation={forms.nation}
+        bind:socialHub={forms.socialHub}
+        bind:tavern={forms.tavern}
+        bind:vampireClan={forms.vampireClan}
+        bind:nomadClan={forms.nomadClan}
+        bind:darkFaction={forms.darkFaction}
+        bind:urbanFantasyFaction={forms.urbanFantasyFaction}
+        bind:names={forms.names}
+        bind:dndNpc={forms.dndNpc}
+        bind:pantheon={forms.pantheon}
+        bind:ship={forms.ship}
+        bind:language={forms.language}
+        bind:newsSheet={forms.newsSheet}
+        bind:dungeon={forms.dungeon}
+        bind:adventure={forms.adventure}
+        bind:plotTwist={forms.plotTwist}
+        bind:villain={forms.villain}
+        bind:comicBookEvent={forms.comicBookEvent}
+        bind:origin={forms.origin}
+        bind:villainScheme={forms.villainScheme}
+        bind:oneShot={forms.oneShot}
+        bind:pointCrawl={forms.pointCrawl}
+        bind:business={forms.business}
+        bind:world={forms.world}
+        bind:starSystem={forms.starSystem}
+        bind:constellation={forms.constellation}
+        bind:alienRace={forms.alienRace}
+        bind:creature={forms.creature}
+        bind:tome={forms.tome}
+        bind:magicSystem={forms.magicSystem}
+        bind:mysteryInvestigation={forms.mysteryInvestigation}
+        onPersonalityGenreChange={genreHandlers.personality}
+        onBusinessGenreChange={genreHandlers.business}
+        onMagicSystemGenreChange={genreHandlers.magicSystem}
+        onRumourGenreChange={genreHandlers.rumour}
+        onPuzzleGenreChange={genreHandlers.puzzle}
+        onShipGenreChange={genreHandlers.ship}
+        onWorldGenreChange={genreHandlers.world}
+        onStarSystemGenreChange={genreHandlers.starSystem}
+        onAlienRaceGenreChange={genreHandlers.alienRace}
+        onCreatureGenreChange={genreHandlers.creature}
+        onCustomSelectionChange={handleCustomSelectionChange}
+      />
+    {/if}
   {/snippet}
 </SEOGeneratorLayout>

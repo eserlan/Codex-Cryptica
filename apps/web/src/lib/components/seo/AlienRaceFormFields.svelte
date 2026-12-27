@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    pickFrom,
-    alienRaceConfig,
-  } from "#lib/services/seo/generator-config.js";
+  import { alienRaceConfig } from "generator-engine/public-alien-race-constants";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

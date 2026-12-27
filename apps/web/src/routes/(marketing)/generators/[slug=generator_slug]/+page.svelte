@@ -15,4 +15,5 @@
   guide={data.guide}
   initialDraft={data.initialDraft}
   themeBootstrapConfig={data.themeBootstrapConfig}
+  initialFormDefaults={data.initialFormDefaults}
 />

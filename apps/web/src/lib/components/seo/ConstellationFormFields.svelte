@@ -1,14 +1,12 @@
 <script lang="ts">
-  import {
-    pickFrom,
-    factionConfig,
-    constellationConfig,
-  } from "#lib/services/seo/generator-config.js";
+  import { constellationConfig } from "generator-engine/public-constellation";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
     mode = $bindable("single"),
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     visualImpression = $bindable(constellationConfig.visualImpressions[0]),
     practicalUse = $bindable(constellationConfig.practicalUses[0]),
     culturalMeaning = $bindable(constellationConfig.culturalMeanings[0]),
@@ -48,7 +46,7 @@
   id="constellation-theme-select"
   label="Genre"
   bind:value={theme}
-  choices={factionConfig.themes.map((value) => ({ value, label: value }))}
+  choices={FACTION_THEMES.map((value) => ({ value, label: value }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}

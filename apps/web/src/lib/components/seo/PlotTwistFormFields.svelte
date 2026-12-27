@@ -1,12 +1,10 @@
 <script lang="ts">
-  import {
-    factionConfig,
-    plotTwistConfig,
-  } from "#lib/services/seo/generator-config.js";
+  import { plotTwistConfig } from "generator-engine/public-plot-twist";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     twistType = $bindable(plotTwistConfig.twistTypes[0]),
     impact = $bindable(plotTwistConfig.impacts[1]),
     timing = $bindable(plotTwistConfig.timings[4]),
@@ -38,7 +36,7 @@
   name="plot_twist_theme"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((value: string) => ({
+  choices={FACTION_THEMES.map((value: string) => ({
     value,
     label: value,
   }))}

@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    pickFrom,
-    starSystemConfig,
-  } from "#lib/services/seo/generator-config.js";
+  import { starSystemConfig } from "generator-engine/public-star-system";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

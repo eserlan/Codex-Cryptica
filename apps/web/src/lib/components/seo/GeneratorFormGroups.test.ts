@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { Component, ComponentProps } from "svelte";
 import GeneratorFormThemeHarness from "./test-fixtures/GeneratorFormThemeHarness.svelte";
@@ -166,11 +166,13 @@ describe("generator form composition", () => {
     "constellation",
     "alien-race",
     "creature",
-  ])("renders controls for %s", (slug) => {
+  ])("renders controls for %s", async (slug) => {
     const { container } = render(GeneratorPageFormFields, {
       props: createProps(slug),
     });
-    expect(container.querySelector("select, input, textarea")).toBeTruthy();
+    await waitFor(() =>
+      expect(container.querySelector("select, input, textarea")).toBeTruthy(),
+    );
   });
 
   it.each([
@@ -180,20 +182,22 @@ describe("generator form composition", () => {
     ["business", "business"],
   ] as const)(
     "renders nothing when optional %s state is missing",
-    (slug, key) => {
+    async (slug, key) => {
       const props = createProps(slug);
       props[key] = undefined;
       const { container } = render(GeneratorPageFormFields, { props });
+      await vi.dynamicImportSettled();
       expect(
         container.querySelector("input, select, textarea, button"),
       ).toBeNull();
     },
   );
 
-  it("renders nothing for an unknown slug", () => {
+  it("renders nothing for an unknown slug", async () => {
     const { container } = render(GeneratorPageFormFields, {
       props: createProps("unknown"),
     });
+    await vi.dynamicImportSettled();
     expect(
       container.querySelector("input, select, textarea, button"),
     ).toBeNull();
@@ -220,9 +224,9 @@ describe("generator form composition", () => {
     async (slug, state, callback, label) => {
       const props = createProps(slug);
       render(GeneratorPageFormFields, { props });
-      const select = screen.getByRole("combobox", {
+      const select = (await screen.findByRole("combobox", {
         name: label,
-      }) as HTMLSelectElement;
+      })) as HTMLSelectElement;
       const nextGenre = Array.from(select.options).find(
         (option) => option.value !== select.value && option.value !== "custom",
       )!.value;
@@ -250,7 +254,7 @@ describe("generator form composition", () => {
       props: { formProps: createProps(slug) },
     });
     await fireEvent.change(
-      screen.getByRole("combobox", {
+      await screen.findByRole("combobox", {
         name: slug === "constellation" ? "Genre" : "Choose a vibe",
       }),
       {
@@ -266,7 +270,7 @@ describe("generator form composition", () => {
     const formProps = createProps("names");
     const view = render(GeneratorPageFormFields, { props: formProps });
     expect(
-      screen.getByRole("combobox", { name: "Choose a vibe" }),
+      await screen.findByRole("combobox", { name: "Choose a vibe" }),
     ).toBeTruthy();
     await view.rerender({ ...formProps, slug: "fantasy-names" });
     expect(
@@ -274,9 +278,9 @@ describe("generator form composition", () => {
     ).toBeNull();
     const cultures = Array.from(
       (
-        screen.getByRole("combobox", {
+        (await screen.findByRole("combobox", {
           name: "Culture / Style",
-        }) as HTMLSelectElement
+        })) as HTMLSelectElement
       ).options,
     ).map((option) => option.value);
     expect(cultures).toContain("High Elf");
@@ -292,9 +296,9 @@ describe("generator form composition", () => {
     const props = createProps("urban-fantasy-faction");
     props.isBusy = true;
     render(GeneratorPageFormFields, { props });
-    const button = screen.getByRole("button", {
+    const button = (await screen.findByRole("button", {
       name: "Surprise Me",
-    }) as HTMLButtonElement;
+    })) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     await fireEvent.click(button);
     expect(props.trigger).not.toHaveBeenCalled();
@@ -317,9 +321,9 @@ describe("generator form composition", () => {
     };
     render(GeneratorFormThemeHarness, { props: { formProps: props } });
 
-    const roleSelect = screen.getByLabelText(
+    const roleSelect = (await screen.findByLabelText(
       "Choose their role",
-    ) as HTMLSelectElement;
+    )) as HTMLSelectElement;
     await fireEvent.change(roleSelect, { target: { value: "Netrunner" } });
     expect(curatedSelections.npc?.role).toBe(true);
     expect(screen.getByLabelText("NPC role").textContent).toBe("Netrunner");

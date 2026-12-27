@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    rumourConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { rumourConfig } from "generator-engine/public-rumour-constants";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

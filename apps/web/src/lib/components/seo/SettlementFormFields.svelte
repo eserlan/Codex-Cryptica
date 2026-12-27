@@ -1,15 +1,15 @@
 <script lang="ts">
+  import { settlementConfig } from "generator-engine/public-settlement-constants";
+  import { SETTLEMENT_PRESETS } from "generator-engine/public-settlement-presets";
+  import { SETTLEMENT_LEXICON } from "generator-engine/public-settlement-lexicon";
+  import { settlementSchema } from "generator-engine/public-settlement-schema";
   import {
-    settlementConfig,
-    SETTLEMENT_PRESETS,
-    SETTLEMENT_LEXICON,
-    settlementSchema,
     presetsFor,
     analyseIntent,
     applyIntent,
     resolveSmart,
     type InferredChoice,
-  } from "#lib/services/seo/generator-config.js";
+  } from "generator-engine/smart";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

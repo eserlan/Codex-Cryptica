@@ -1,13 +1,11 @@
 <script lang="ts">
-  import {
-    factionConfig,
-    pickFrom,
-    secretSocietyConfig,
-  } from "#lib/services/seo/generator-config.js";
+  import { secretSocietyConfig } from "generator-engine/public-secret-society";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     tone = $bindable(secretSocietyConfig.tones[0]),
     scale = $bindable(secretSocietyConfig.scales[0]),
     publicFace = $bindable(secretSocietyConfig.publicFaces[0]),
@@ -45,7 +43,7 @@
   id="secret-society-theme"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((value) => ({ value, label: value }))}
+  choices={FACTION_THEMES.map((value) => ({ value, label: value }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   {inputClass}

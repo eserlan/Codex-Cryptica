@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    pantheonConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { pantheonConfig } from "generator-engine/public-pantheon-constants";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

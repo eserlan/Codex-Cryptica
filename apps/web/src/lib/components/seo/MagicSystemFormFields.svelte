@@ -1,11 +1,9 @@
 <script lang="ts">
-  import {
-    magicSystemConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import {
     AUTO_OPTION,
     OPTIONAL_SOFT_LIMITS,
+    magicSystemConfig,
   } from "generator-engine/public-magic-system-constants";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 

@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    pickFrom,
-    creatureConfig,
-  } from "#lib/services/seo/generator-config.js";
+  import { creatureConfig } from "generator-engine/public-creature-constants";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

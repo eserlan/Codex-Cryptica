@@ -4,10 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import MysteryInvestigationFormFields from "./MysteryInvestigationFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
-  factionConfig: {
-    themes: ["Classic Fantasy", "Cyberpunk / Corporate", "Western"],
-  },
+vi.mock("generator-engine/public-mystery", () => ({
   mysteryConfig: {
     tones: ["Grounded", "Eerie", "Tense"],
     types: ["Murder", "Disappearance", "Heist"],
@@ -16,6 +13,13 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
     clueDensities: ["Sparse", "Balanced", "Rich"],
     pressures: ["Low", "Moderate", "High"],
   },
+}));
+
+vi.mock("generator-engine/public-faction-themes", () => ({
+  FACTION_THEMES: ["Classic Fantasy", "Cyberpunk / Corporate", "Western"],
+}));
+
+vi.mock("#lib/services/seo/generator-helpers.js", () => ({
   // Always pick the last option so a changed value is easy to see.
   pickFrom: (values: string[]) => values[values.length - 1],
 }));

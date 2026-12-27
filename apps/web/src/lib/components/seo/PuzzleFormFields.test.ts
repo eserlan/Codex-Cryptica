@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import PuzzleFormFields from "./PuzzleFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
+vi.mock("generator-engine/public-puzzle", () => ({
   puzzleConfig: {
     genres: ["Fantasy", "Lancer"],
     purposes: ["Sealed door", "Disable device"],
@@ -17,6 +17,9 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
     failurePressures: ["None", "Danger"],
     systems: ["System-neutral", "D&D 5e"],
   },
+}));
+
+vi.mock("#lib/services/seo/generator-helpers.js", () => ({
   pickFrom: <T>(values: readonly T[]) => values[values.length - 1],
 }));
 

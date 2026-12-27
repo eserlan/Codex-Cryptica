@@ -1,13 +1,11 @@
 <script lang="ts">
-  import {
-    councilVoteConfig,
-    factionConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { councilVoteConfig } from "generator-engine/public-council-vote-constants";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     proposal = $bindable(""),
     governingBodyType = $bindable(councilVoteConfig.bodyTypes[0]),
     councilSize = $bindable(councilVoteConfig.sizes[1]),
@@ -56,7 +54,7 @@
   id="council-vote-theme-select"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+  choices={FACTION_THEMES.map((t: string) => ({ value: t, label: t }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   {inputClass}

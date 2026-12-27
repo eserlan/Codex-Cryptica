@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { pickFrom, worldConfig } from "#lib/services/seo/generator-config.js";
+  import { worldConfig } from "generator-engine/public-world";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

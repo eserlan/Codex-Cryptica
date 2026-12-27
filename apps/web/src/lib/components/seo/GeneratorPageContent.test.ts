@@ -86,19 +86,16 @@ function renderBusiness() {
 }
 
 describe("generator page composition", () => {
-  it("inherits the public browsing genre in a generic generator form", () => {
+  it("inherits the public browsing genre in a generic generator form", async () => {
     publicThemeStore.setTheme("cyberpunk");
     renderBusiness();
     expect(screen.getByTestId("page-theme").textContent).toBe(
       "Cyberpunk / Corporate",
     );
-    expect(
-      (
-        screen.getByRole("combobox", {
-          name: "Genre / Setting",
-        }) as HTMLSelectElement
-      ).value,
-    ).toBe("Cyberpunk / Corporate");
+    const select = (await screen.findByRole("combobox", {
+      name: "Genre / Setting",
+    })) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("Cyberpunk / Corporate"));
   });
 
   beforeEach(() => {
@@ -110,11 +107,14 @@ describe("generator page composition", () => {
     preloadLocalGenerator.mockReset().mockResolvedValue(undefined);
   });
 
-  it("preloads the selected local generator after a client-side slug change", async () => {
+  it("preloads the selected local generator and target form controls after a client-side slug change", async () => {
     const view = renderBusiness();
     await waitFor(() =>
       expect(preloadLocalGenerator).toHaveBeenCalledWith("business"),
     );
+    expect(
+      await screen.findByRole("combobox", { name: /Business type/i }),
+    ).toBeTruthy();
 
     await view.rerender({
       slug: "social-hub",
@@ -125,6 +125,99 @@ describe("generator page composition", () => {
     await waitFor(() =>
       expect(preloadLocalGenerator).toHaveBeenLastCalledWith("social-hub"),
     );
+    expect(
+      await screen.findByRole("combobox", { name: /Venue type/i }),
+    ).toBeTruthy();
+  });
+
+  it("shows an inline retry state when lazy defaults fail to load and recovers on retry", async () => {
+    const loadDefaultsOverride = vi
+      .fn<typeof import("./generator-page-defaults-loader").loadSlugDefaults>()
+      .mockRejectedValueOnce(new Error("defaults offline"))
+      .mockImplementation(async (targetSlug, ctx) => {
+        const mod = await import("./generator-page-defaults-loader");
+        return mod.loadSlugDefaults(targetSlug, ctx);
+      });
+
+    render(GeneratorPageContent, {
+      props: {
+        slug: "business",
+        persistence,
+        meta: businessMeta,
+        guide: businessGuide,
+        initialDraftOverride: draft,
+        loadDefaultsOverride,
+      },
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Generator options could not load.");
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByRole("combobox", { name: /Business type/i }),
+    ).toBeTruthy();
+    expect(loadDefaultsOverride).toHaveBeenCalledTimes(2);
+  });
+
+  it("discards stale defaults resolutions when switching slugs rapidly", async () => {
+    const defaultsMod = await import("./generator-page-defaults-loader");
+    let resolveBusiness!: (
+      value: Awaited<ReturnType<typeof defaultsMod.loadSlugDefaults>>,
+    ) => void;
+    let resolveQuest!: (
+      value: Awaited<ReturnType<typeof defaultsMod.loadSlugDefaults>>,
+    ) => void;
+
+    const loadDefaultsOverride = vi.fn<typeof defaultsMod.loadSlugDefaults>(
+      (targetSlug) => {
+        if (targetSlug === "business") {
+          return new Promise((resolve) => {
+            resolveBusiness = resolve;
+          });
+        }
+        if (targetSlug === "quest") {
+          return new Promise((resolve) => {
+            resolveQuest = resolve;
+          });
+        }
+        throw new Error(`Unexpected slug: ${targetSlug}`);
+      },
+    );
+
+    const view = render(GeneratorPageContent, {
+      props: {
+        slug: "business",
+        persistence,
+        meta: businessMeta,
+        guide: businessGuide,
+        loadDefaultsOverride,
+      },
+    });
+
+    await view.rerender({
+      slug: "quest",
+      persistence,
+      loadDefaultsOverride,
+    } as never);
+
+    const questDefaults = await defaultsMod.loadSlugDefaults("quest", {
+      initialHubGenre: null,
+      handoff: { npcContext: "", factionContext: "", questPremise: "" },
+    });
+    const businessDefaults = await defaultsMod.loadSlugDefaults("business", {
+      initialHubGenre: null,
+      handoff: { npcContext: "", factionContext: "", questPremise: "" },
+    });
+
+    resolveQuest(questDefaults);
+    expect(await screen.findByRole("combobox", { name: "Scope" })).toBeTruthy();
+
+    resolveBusiness(businessDefaults);
+    await vi.dynamicImportSettled();
+    expect(
+      screen.queryByRole("combobox", { name: /Business type/i }),
+    ).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Scope" })).toBeTruthy();
   });
 
   it("clears a recovered output when switching to another generator slug", async () => {
@@ -155,9 +248,12 @@ describe("generator page composition", () => {
       screen.getByRole("heading", { name: "Alternative business page" }),
     ).toBeTruthy();
     expect(screen.getByTestId("initial-draft").textContent).toBe(draft.title);
-    await fireEvent.input(screen.getByLabelText(/Location \(optional\)/), {
-      target: { value: "The old harbour" },
-    });
+    await fireEvent.input(
+      await screen.findByLabelText(/Location \(optional\)/),
+      {
+        target: { value: "The old harbour" },
+      },
+    );
     await fireEvent.click(
       screen.getByRole("checkbox", { name: /Players own this business/ }),
     );
@@ -198,9 +294,9 @@ describe("generator page composition", () => {
   it("keeps edited fields available after a failed generation and retries them", async () => {
     generateBusiness.mockRejectedValueOnce(new Error("offline"));
     renderBusiness();
-    const location = screen.getByLabelText(
+    const location = (await screen.findByLabelText(
       /Location \(optional\)/,
-    ) as HTMLInputElement;
+    )) as HTMLInputElement;
     await fireEvent.input(location, { target: { value: "The market" } });
     await fireEvent.click(
       screen.getByRole("button", { name: "Generate from harness" }),

@@ -1,12 +1,10 @@
 <script lang="ts">
-  import {
-    factionConfig,
-    factionRosterConfig,
-  } from "#lib/services/seo/generator-config.js";
+  import { factionRosterConfig } from "generator-engine/public-faction-roster";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     size = $bindable(factionRosterConfig.sizes[1]),
     structure = $bindable(factionRosterConfig.structures[0]),
     emphasis = $bindable(factionRosterConfig.emphases[0]),
@@ -56,7 +54,7 @@
   name="faction_roster_theme"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+  choices={FACTION_THEMES.map((t: string) => ({ value: t, label: t }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}

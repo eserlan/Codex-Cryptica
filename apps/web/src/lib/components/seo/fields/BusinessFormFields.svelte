@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    businessConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { businessConfig } from "generator-engine/public-business";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
   import { businessTypeAfterGenreChange } from "./business-form";
 
