@@ -2,6 +2,11 @@ const SESSION_MS = 4 * 60 * 60 * 1000;
 // Keep above MAX_REPLY_CHARS in packages/chat-bridge-engine.
 const MAX_MESSAGE_CHARS = 65_536;
 const CODE_MS = 10 * 60 * 1000;
+// Long enough for the user to switch to a tab that the phone has frozen.
+const HOLD_MS = 25_000;
+const READS = new Set(["get_entity", "search_entities"]);
+// No tab knows this name, so an awake one refuses it and changes nothing.
+const PROBE = { name: "awake", value: "" };
 const CREDENTIAL =
   /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.([0-9a-f]{64})$/;
 
@@ -67,9 +72,19 @@ export function connectBrowser(env, { session, secret }) {
 
 /** `props` come from the OAuth grant, never from the caller's arguments. */
 export const readThrough = (env, props, command) =>
-  ask(env, props.session, "/read", { client: props.client, command });
+  // A restarted object forgets its requests, so the outcome is unknown.
+  ask(env, props.session, "/read", { client: props.client, command }).catch(
+    () => empty(504),
+  );
 
 const empty = (status) => new Response(null, { status });
+
+/** Why this client may not run this command now, as a status, or null. */
+function refusal(session, { client, command }) {
+  if (!session) return 410;
+  if (!session.client || session.client.id !== client) return 403;
+  return session.client.canWrite || READS.has(command.name) ? null : 403;
+}
 
 /** One object per pairing. It stores hashes and expiry, never note text. */
 export class Relay {
@@ -134,20 +149,26 @@ export class Relay {
     if (!session) {
       server.accept();
       this.dismiss(server, "Gone");
-    } else {
-      // The same tab coming back after a drop we have not noticed yet.
-      for (const old of this.ctx.getWebSockets()) {
-        this.failReads(old);
-        this.dismiss(old, "Replaced");
-      }
-      this.ctx.acceptWebSocket(server);
-      this.announce(server, session);
-    }
+    } else this.adopt(server, session);
     return new Response(null, {
       status: 101,
       webSocket: client,
       headers: { "Sec-WebSocket-Protocol": "cc-relay" },
     });
+  }
+
+  /** Makes this the session's only socket and offers it what is waiting. */
+  adopt(server, session) {
+    // The same tab coming back after a drop we have not noticed yet.
+    for (const old of this.ctx.getWebSockets()) this.dismiss(old, "Replaced");
+    this.ctx.acceptWebSocket(server);
+    this.announce(server, session);
+    for (const item of [...this.pending.values()]) {
+      const status = refusal(session, item);
+      // A write that went out may have run, so it is never sent again.
+      if (status || item.sent) this.fail(item, status ?? 503);
+      else this.offer(item, server);
+    }
   }
 
   async revoke({ secret }) {
@@ -166,7 +187,7 @@ export class Relay {
   async end(reason) {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    for (const { done } of [...this.pending.values()]) done(410);
+    for (const item of [...this.pending.values()]) this.fail(item, 410);
     for (const ws of this.ctx.getWebSockets()) this.dismiss(ws, reason);
   }
 
@@ -193,31 +214,55 @@ export class Relay {
   }
 
   async read({ client, command }) {
-    const session = await this.live();
-    if (!session) return empty(410);
-    if (!session.client || session.client.id !== client) return empty(403);
-    if (
-      !session.client.canWrite &&
-      !["get_entity", "search_entities"].includes(command.name)
-    )
-      return empty(403);
-    const ws = this.socket();
-    if (!ws || this.pending.size >= 8) return empty(503);
-    const id = crypto.randomUUID();
+    const status = refusal(await this.live(), { client, command });
+    if (status) return empty(status);
+    if (this.pending.size >= 8) return empty(503);
     return new Promise((resolve) => {
-      const done = (status, text = null) => {
+      const id = crypto.randomUUID();
+      // `sent` means a write has gone out, so it may have run.
+      const item = { id, client, command, ws: null, sent: false };
+      const timer = setTimeout(() => this.fail(item, 503), HOLD_MS);
+      item.done = (status, text = null) => {
         clearTimeout(timer);
         this.pending.delete(id);
         resolve(new Response(text, { status }));
       };
-      const timer = setTimeout(() => done(504), 5000);
-      this.pending.set(id, { ws, done });
-      try {
-        ws.send(JSON.stringify({ type: "read", id, ...command }));
-      } catch {
-        done(503);
-      }
+      this.pending.set(id, item);
+      const ws = this.socket();
+      if (ws) this.offer(item, ws);
     });
+  }
+
+  /** 504 means a write may have run. Any other status means it did not. */
+  fail(item, status) {
+    item.done(item.sent ? 504 : status);
+  }
+
+  /** Sends a read, or asks whether the tab is awake before a write. */
+  offer(item, ws) {
+    item.ws = ws;
+    const command = READS.has(item.command.name) ? item.command : PROBE;
+    try {
+      ws.send(JSON.stringify({ type: "read", id: item.id, ...command }));
+    } catch {
+      item.ws = null;
+    }
+  }
+
+  /** The tab is awake, so a held write goes out, once. */
+  async sendWrite(item) {
+    // Set before waiting, so that nothing can send it a second time.
+    item.sent = true;
+    const status = refusal(await this.live(), item);
+    if (!this.pending.has(item.id)) return;
+    if (status) return item.done(status);
+    try {
+      item.ws.send(
+        JSON.stringify({ type: "read", id: item.id, ...item.command }),
+      );
+    } catch {
+      this.fail(item, 503);
+    }
   }
 
   // Called by the Workers runtime.
@@ -232,21 +277,28 @@ export class Relay {
     }
     const item = this.pending.get(message?.id);
     if (item?.ws !== ws) return;
+    if (!item.sent && !READS.has(item.command.name))
+      return this.sendWrite(item);
     if (typeof message.text === "string") item.done(200, message.text);
     else if (message.refused === true) item.done(404);
   }
   // fallow-ignore-next-line unused-class-member
   webSocketClose(ws) {
-    this.failReads(ws);
+    this.release(ws);
     // Completes the closing handshake, so that the tab notices at once.
     ws.close();
   }
-  failReads(ws) {
-    for (const p of [...this.pending.values()]) if (p.ws === ws) p.done(503);
+  /** Reads and unsent writes wait for the next socket. */
+  release(ws) {
+    for (const item of [...this.pending.values()]) {
+      if (item.ws !== ws) continue;
+      if (item.sent) this.fail(item, 503);
+      else item.ws = null;
+    }
   }
   // Called by the Workers runtime.
   // fallow-ignore-next-line unused-class-member
   webSocketError(ws) {
-    this.failReads(ws);
+    this.release(ws);
   }
 }

@@ -287,11 +287,11 @@ describe("the browser tab", () => {
       expect(empty.content[0].text).toMatch(/empty answer/);
     }
 
-    // The other vault's tab closing must not fall back to this one.
+    // A request held for the other vault must never reach this one's tab.
     unpaired.socket.close();
-    await expect
-      .poll(async () => (await readNote(otherToken)).isError)
-      .toBe(true);
+    const held = readNote(otherToken);
+    await openTab(other.browserKey, () => ({ text: "Vault B again" }));
+    expect(textOf({ result: await held })).toBe("Vault B again");
     expect(textOf({ result: await readNote() })).toBe("Vault A");
   });
 
@@ -498,13 +498,50 @@ describe("the browser tab", () => {
     ).toMatchObject({ text: "Plan", gmOnlyLore: "Budget" });
     const readGuide = async () =>
       textOf(await call("get_entity", { id: "guide" }, bearer));
+    // A frozen tab gets only the probe, and the write once it has thawed.
+    const thaw = live.onmessage;
+    const queued = [];
+    live.onmessage = (event) => queued.push(event);
+    const frozen = call(
+      "create_entity",
+      { title: "Harbour", requestId: "frozen" },
+      bearer,
+    );
+    await expect.poll(() => queued.length).toBe(1);
+    expect(queued[0].data).not.toContain("Harbour");
+    live.onmessage = thaw;
+    queued.forEach((event) => thaw(event));
+    expect(textOf(await frozen)).toContain("saved");
+
+    // Requests made while the tab reconnects wait for its new socket.
+    const fresh = await call("get_entity", { id: "king" }, bearer);
+    const late = {
+      ...edit,
+      requestId: "late",
+      revision: JSON.parse(textOf(fresh)).revision,
+      body: "Late",
+    };
     live.close();
     await expect.poll(() => bridge.state.status).toBe("reconnecting");
-    expect(await readGuide()).toMatch(/not answering/);
+    const [guideAfter, heldCreate, heldUpdate] = await Promise.all([
+      readGuide(),
+      call("create_entity", { title: "Docks", requestId: "held" }, bearer),
+      call("update_entity", late, bearer),
+    ]);
+    expect(guideAfter).toMatch(/Tone/);
+    expect(textOf(heldCreate)).toContain("saved");
+    // Its revision went with the old socket, so nothing is written.
+    expect(textOf(heldUpdate)).toContain("conflict");
+    expect(created.map((cmd) => cmd.requestId)).toEqual([
+      "new",
+      "link",
+      "frozen",
+      "held",
+    ]);
+    expect(notes.king.lore).toBe("Canon");
     await expect
       .poll(() => bridge.state.status, { timeout: 4000 })
       .toBe("paired");
-    expect(await readGuide()).toMatch(/Tone/);
 
     // A reloaded tab takes over from the socket it left behind.
     const reloaded = new ChatBridgeConnection(bridge.deps);
