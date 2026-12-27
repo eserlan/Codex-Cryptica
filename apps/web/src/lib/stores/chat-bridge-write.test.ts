@@ -42,6 +42,12 @@ it("saves only the chosen field without a review step", async () => {
   );
   expect(updateEntity).toHaveBeenLastCalledWith("voice", { content: "Canon" });
 });
+it("saves an entry that is not a note", async () => {
+  const { write, live, updateEntity } = setup();
+  live.type = "character";
+  expect(await write(before, edit, () => true)).toBe("saved");
+  expect(updateEntity).toHaveBeenCalledWith("voice", { lore: "Canon" });
+});
 it("checks the live editor, vault and note again after loading", async () => {
   const { write, live, notes, editing, updateEntity } = setup();
   let active = true;
