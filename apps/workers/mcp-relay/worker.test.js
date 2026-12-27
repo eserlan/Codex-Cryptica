@@ -229,3 +229,29 @@ describe("the browser tab", () => {
     expect((await openTab()).status).toMatch(/^Disconnected/);
   });
 });
+
+// Last, because it uses up the minute's allowance for /register.
+describe("rate limits", () => {
+  it("stops a flood of sign-ups without blocking the other routes", async () => {
+    // Over twice the limit, so a minute boundary mid-flood cannot hide it.
+    const replies = await Promise.all(
+      Array.from({ length: 25 }, () =>
+        register("https://example.org/callback"),
+      ),
+    );
+    const refused = replies.filter((reply) => reply.status === 429);
+    expect(refused.length).toBeGreaterThan(0);
+    expect(refused[0].headers.get("retry-after")).toBe("60");
+    expect((await fetch(base + "/fixture")).status).toBe(200);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(2);
+  });
+
+  it("limits the two password pages as well", async () => {
+    for (const path of ["/authorize", "/fixture"]) {
+      const replies = await Promise.all(
+        Array.from({ length: 25 }, () => submitPassword(path, "wrong")),
+      );
+      expect(replies.some((reply) => reply.status === 429)).toBe(true);
+    }
+  });
+});

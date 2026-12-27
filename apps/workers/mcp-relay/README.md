@@ -54,8 +54,10 @@ real Worker locally and runs the fixture script against an in-memory file.
    callback above provisionally and replace it before registration.
 3. Set a random 32-byte password using
    `bunx wrangler secret put PILOT_SECRET --env staging`. Never enter the
-   password into chat. Apply request rate limits before a public trial,
-   especially to /register, /authorize and /fixture. Limit the trial window.
+   password into chat. /register, /authorize and /fixture each accept about ten
+   requests a minute across all callers, then answer 429. Cloudflare counts per
+   location, so this slows a flood but is not an exact cap, and a flood can
+   also lock you out for a minute. Limit the trial window.
 4. Open /fixture on the staging origin. Enter the password and leave the tab
    connected. In ChatGPT web add the HTTPS /mcp URL with OAuth and dynamic
    client registration. Approve only the synthetic read grant on the Worker.

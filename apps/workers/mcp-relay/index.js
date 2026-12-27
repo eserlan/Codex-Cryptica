@@ -5,6 +5,14 @@ import script from "./fixture.txt";
 export { Relay } from "./relay.js";
 
 const deny = () => new Response("Access denied", { status: 403 });
+// One shared count per path: the pilot has a single operator, and a count per
+// address would not stop many addresses filling the client store.
+const LIMITED = new Set(["/register", "/authorize", "/fixture"]);
+async function overLimit(r, env) {
+  const { pathname } = new URL(r.url);
+  if (!LIMITED.has(pathname)) return false;
+  return !(await env.LIMITER.limit({ key: pathname })).success;
+}
 function page(body, nonce = crypto.randomUUID(), cookie) {
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
@@ -129,9 +137,10 @@ const defaultHandler = {
 };
 
 export default {
-  fetch(r, env, ctx) {
+  async fetch(r, env, ctx) {
     const origin = env.ORIGIN;
     if (
+      !env.LIMITER ||
       !env.PILOT_SECRET ||
       env.PILOT_SECRET.length < 32 ||
       !env.CALLBACK ||
@@ -148,6 +157,11 @@ export default {
       !["https://chatgpt.com", origin].includes(r.headers.get("Origin"))
     )
       return deny();
+    if (await overLimit(r, env))
+      return new Response("Too many requests", {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      });
     return new OAuthProvider({
       clientIdMetadataDocumentEnabled: false,
       apiRoute: "/mcp",
