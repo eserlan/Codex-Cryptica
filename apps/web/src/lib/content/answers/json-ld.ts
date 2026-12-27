@@ -1,7 +1,7 @@
 import { safeJsonLd } from "#lib/utils/json-ld.js";
 import { buildAbsoluteUrl } from "#lib/seo/site.js";
 import type { AnswerConfig, AnswerSummary } from "./schema";
-import { answerPath } from "./metadata-registry";
+import { answerPath } from "./path";
 
 /**
  * FAQPage carrying the one question the page owns and its direct answer.

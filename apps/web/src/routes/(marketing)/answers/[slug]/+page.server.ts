@@ -4,14 +4,14 @@ import {
   getRelatedAnswerSummaries,
 } from "#lib/content/answers/metadata-registry.js";
 import { loadAnswer } from "#lib/content/answers/loader.js";
-import type { PageLoad, EntryGenerator } from "./$types";
+import type { PageServerLoad, EntryGenerator } from "./$types";
 
 export const prerender = true;
 
 export const entries: EntryGenerator = () =>
   getAllAnswerSlugs().map((slug) => ({ slug }));
 
-export const load: PageLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params }) => {
   const answer = await loadAnswer(params.slug);
 
   if (!answer) {
