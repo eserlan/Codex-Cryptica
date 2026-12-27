@@ -16,6 +16,7 @@
     onApplyPreset,
     onResetFilters,
     presetsStore = viewPresetsStore,
+    isOpen = $bindable(false),
   }: {
     activeVaultId: string | null | undefined;
     currentFilterState: {
@@ -29,9 +30,10 @@
     onApplyPreset: (preset: ViewPreset) => void;
     onResetFilters: () => void;
     presetsStore?: ViewPresetsStore;
+    /** Bindable because a phone opens this from the table's "More" menu. */
+    isOpen?: boolean;
   } = $props();
 
-  let isOpen = $state(false);
   let newPresetName = $state("");
   let editingId = $state<string | null>(null);
   let editingName = $state("");
@@ -129,11 +131,12 @@
   );
 </script>
 
-<div class="relative inline-block">
+<!-- On a phone there is no button here, and the panel spans the controls row. -->
+<div class="contents md:relative md:inline-block">
   <button
     type="button"
     class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
-    `inline-flex min-h-11 md:min-h-8 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 ${
+    `hidden md:inline-flex md:min-h-8 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 ${
       isOpen
         ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "border-theme-primary bg-theme-primary/15 text-theme-primary"
         : activePreset
@@ -161,7 +164,7 @@
     <div
       bind:this={panelEl}
       tabindex="-1"
-      class="absolute top-full mt-1 left-0 w-72 max-w-[calc(100vw-2.5rem)] rounded-lg border border-theme-border bg-theme-surface/95 p-3 text-xs text-theme-text shadow-xl backdrop-blur z-40 focus:outline-none"
+      class="absolute top-full mt-1 inset-x-0 md:right-auto md:w-72 rounded-lg border border-theme-border bg-theme-surface/95 p-3 text-xs text-theme-text shadow-xl backdrop-blur z-40 focus:outline-none"
       data-testid="table-view-presets-panel"
     >
       <div
