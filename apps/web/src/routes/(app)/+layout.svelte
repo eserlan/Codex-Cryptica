@@ -26,7 +26,7 @@
   import DeferredLayoutHosts from "#lib/components/layout/DeferredLayoutHosts.svelte";
   import { mapControlsUIStore } from "#lib/stores/ui/map-controls-ui.svelte.js";
   import { useGlobalShortcuts } from "#lib/hooks/useGlobalShortcuts.svelte.js";
-  import { soloPlayGuard } from "#lib/stores/solo-session-instance.js";
+  import { soloPlayGuard } from "#lib/stores/ui/solo-play-state.svelte.js";
   import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";

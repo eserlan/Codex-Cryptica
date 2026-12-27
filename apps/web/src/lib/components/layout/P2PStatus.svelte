@@ -2,7 +2,7 @@
   import { p2pHost } from "#lib/cloud-bridge/p2p/host-service.svelte.js";
   import { p2pGuestService } from "#lib/cloud-bridge/p2p/guest-service.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
-  import { soloPlayGuard } from "#lib/stores/solo-session-instance.js";
+  import { soloPlayGuard } from "#lib/stores/ui/solo-play-state.svelte.js";
 
   // Determine current role and state
   const isHost = $derived(p2pHost.isHosting);

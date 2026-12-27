@@ -36,7 +36,7 @@ vi.mock("#lib/cloud-bridge/p2p/guest-service.js", () => ({
 vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
   sessionModeStore: mocks.sessionModeStore,
 }));
-vi.mock("#lib/stores/solo-session-instance.js", () => ({
+vi.mock("#lib/stores/ui/solo-play-state.svelte.js", () => ({
   soloPlayGuard: mocks.soloPlayGuard,
 }));
 

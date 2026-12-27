@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { preloadCode } from "$app/navigation";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,7 @@ const {
   setVaultSessionActiveMock,
   mockProposerStore,
   releasesMockState,
+  soloBarMockState,
 } = vi.hoisted(() => ({
   quickNoteScratchpadMock: vi.fn(() => ({
     $$render: () => "",
@@ -25,6 +26,10 @@ const {
   },
   releasesMockState: {
     entries: [{ version: "0.39.0" }] as Array<{ version?: string }>,
+    shouldThrow: false,
+    reads: 0,
+  },
+  soloBarMockState: {
     shouldThrow: false,
     reads: 0,
   },
@@ -80,12 +85,18 @@ vi.mock("#lib/components/layout/ActivityBar.svelte", () => ({
     return { $$render: () => "<div data-testid='activity-bar'></div>" };
   },
 }));
-vi.mock("#lib/stores/solo-session-instance.js", () => ({
-  soloPlayGuard: { toggleSharedMode: () => true, requestShare: () => true },
-}));
-vi.mock("#lib/components/solo/SoloSessionBar.svelte", () => ({
-  default: function SoloSessionBarStub() {},
-}));
+vi.mock("#lib/components/solo/SoloSessionBar.svelte", async () => {
+  const mod = await import("./__tests__/SoloSessionBarStub.svelte");
+  return {
+    get default() {
+      soloBarMockState.reads += 1;
+      if (soloBarMockState.shouldThrow) {
+        throw new Error("SoloSessionBar chunk failed");
+      }
+      return mod.default;
+    },
+  };
+});
 vi.mock("#lib/components/layout/SidebarPanelHost.svelte", () => ({
   default: function SidebarPanelHostMock() {
     return { $$render: () => "<div data-testid='sidebar-host'></div>" };
@@ -139,7 +150,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
   },
 }));
 vi.mock("#lib/stores/vault-registry.svelte.js", () => ({
-  vaultRegistry: {},
+  vaultRegistry: { activeVaultId: null as string | null },
 }));
 vi.mock("#lib/stores/theme.svelte.js", () => ({
   themeStore: {
@@ -237,6 +248,7 @@ vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
     isGuestMode: false,
     isDemoMode: false,
     wasConverted: false,
+    sharedMode: false,
   },
 }));
 vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
@@ -249,6 +261,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
     showMobileCreateSheet: false,
     closeZenMode: vi.fn(),
     openVaultThemePrompt: vi.fn(),
+    openShare: vi.fn(),
     lightbox: { show: false },
   },
 }));
@@ -263,6 +276,7 @@ vi.mock("#lib/stores/ui/vault-theme-prompt.svelte.js", () => ({
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: {
     confirmationDialog: { open: false },
+    notify: vi.fn(),
   },
 }));
 vi.mock("#lib/stores/ui/discovery-policy.svelte.js", () => ({
@@ -300,6 +314,7 @@ import {
 } from "#lib/app/init/app-init.js";
 import { searchStore } from "#lib/stores/search.svelte.js";
 import LayoutTestHost from "./__tests__/LayoutTestHost.svelte";
+import SoloSessionBarStub from "./__tests__/SoloSessionBarStub.svelte";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { helpStore } from "#lib/stores/help.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -307,7 +322,9 @@ import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { themeStore } from "#lib/stores/theme.svelte.js";
 import { vaultThemePromptStore } from "#lib/stores/ui/vault-theme-prompt.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+import { soloPlayState } from "#lib/stores/ui/solo-play-state.svelte.js";
 import { page } from "$app/state";
 import {
   hasConnectionProposer,
@@ -343,6 +360,12 @@ describe("+layout.svelte", () => {
     releasesMockState.entries = [{ version: "0.39.0" }];
     releasesMockState.shouldThrow = false;
     releasesMockState.reads = 0;
+    soloBarMockState.shouldThrow = false;
+    soloBarMockState.reads = 0;
+    soloPlayState.setLiveActiveReader(null);
+    (vaultRegistry as any).activeVaultId = null;
+    localStorage.clear();
+    soloPlayState.refresh();
     layoutUIStore.leftSidebarOpen = false;
     layoutUIStore.activeSidebarTool = "none";
     layoutUIStore.isWideViewport = false;
@@ -362,6 +385,7 @@ describe("+layout.svelte", () => {
     onboardingStore.firstRunGuidanceActive = false;
     sessionModeStore.isGuestMode = false;
     sessionModeStore.isDemoMode = false;
+    sessionModeStore.sharedMode = false;
     (modalUIStore as any).isAnyModalOpen = false;
     modalUIStore.showVaultSwitcher = false;
     vi.mocked(modalUIStore.openVaultThemePrompt).mockClear();
@@ -772,6 +796,128 @@ describe("+layout.svelte", () => {
       });
       expect(container.querySelector("header")).toBeNull();
       expect(screen.queryByTestId("cold-welcome-wordmark")).toBeNull();
+    });
+
+    it("does not load SoloSessionBar or reserve bar height when no solo session is active", async () => {
+      render(LayoutHeader, { visible: true, coldWelcome: false });
+      await tick();
+
+      expect(soloBarMockState.reads).toBe(0);
+      expect(screen.queryByTestId("solo-bar-loading")).toBeNull();
+      expect(screen.queryByTestId("solo-bar-load-error")).toBeNull();
+      expect(screen.queryByTestId("solo-bar-stub")).toBeNull();
+    });
+
+    it("does not load SoloSessionBar in guest mode even when a solo session exists", async () => {
+      sessionModeStore.isGuestMode = true;
+      soloPlayState.setLiveActiveReader(() => true);
+
+      render(LayoutHeader, { visible: true, coldWelcome: false });
+      await tick();
+
+      expect(soloBarMockState.reads).toBe(0);
+      expect(screen.queryByTestId("solo-bar-loading")).toBeNull();
+      expect(screen.queryByTestId("solo-bar-stub")).toBeNull();
+    });
+
+    it("reserves height while loading and mounts SoloSessionBar once an active session loads", async () => {
+      let resolveLoad!: (mod: { default: typeof SoloSessionBarStub }) => void;
+      const loadSoloBar = vi.fn(
+        () =>
+          new Promise<{ default: typeof SoloSessionBarStub }>((resolve) => {
+            resolveLoad = resolve;
+          }),
+      );
+      soloPlayState.setLiveActiveReader(() => true);
+
+      render(LayoutHeader, {
+        visible: true,
+        coldWelcome: false,
+        loadSoloBar: loadSoloBar as any,
+      });
+      await tick();
+
+      const loading = screen.getByTestId("solo-bar-loading");
+      expect(loading.className).toContain("min-h-10");
+      expect(loadSoloBar).toHaveBeenCalledTimes(1);
+
+      // Re-triggering reactive read while in-flight keeps single-flight promise.
+      soloPlayState.setLiveActiveReader(() => true);
+      await tick();
+      expect(loadSoloBar).toHaveBeenCalledTimes(1);
+
+      resolveLoad({ default: SoloSessionBarStub });
+      await waitFor(() => {
+        expect(screen.getByTestId("solo-bar-stub")).toBeTruthy();
+      });
+      expect(screen.queryByTestId("solo-bar-loading")).toBeNull();
+    });
+
+    it("shows inline retry UI on chunk failure and recovers on retry", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      soloBarMockState.shouldThrow = true;
+      soloPlayState.setLiveActiveReader(() => true);
+
+      try {
+        render(LayoutHeader, { visible: true, coldWelcome: false });
+
+        const errorBar = await waitFor(() =>
+          screen.getByTestId("solo-bar-load-error"),
+        );
+        expect(errorBar.className).toContain("min-h-10");
+        expect(errorBar.className).toContain("bg-theme-surface");
+        expect(errorBar.className).toContain("border-theme-border");
+        expect(
+          errorBar.querySelector(".icon-\\[lucide--alert-circle\\]"),
+        ).toBeTruthy();
+        expect(soloBarMockState.reads).toBe(1);
+
+        soloBarMockState.shouldThrow = false;
+        await fireEvent.click(screen.getByTestId("solo-bar-retry"));
+
+        await waitFor(() => {
+          expect(screen.getByTestId("solo-bar-stub")).toBeTruthy();
+        });
+        expect(soloBarMockState.reads).toBe(2);
+        expect(screen.queryByTestId("solo-bar-load-error")).toBeNull();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("ignores late resolution and rejection when LayoutHeader unmounts mid-import", async () => {
+      let rejectLoad!: (reason?: unknown) => void;
+      const loadSoloBar = vi.fn(
+        () =>
+          new Promise<{ default: typeof SoloSessionBarStub }>(
+            (_resolve, rej) => {
+              rejectLoad = rej;
+            },
+          ),
+      );
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      soloPlayState.setLiveActiveReader(() => true);
+
+      try {
+        const { unmount } = render(LayoutHeader, {
+          visible: true,
+          coldWelcome: false,
+          loadSoloBar: loadSoloBar as any,
+        });
+        await tick();
+        expect(screen.getByTestId("solo-bar-loading")).toBeTruthy();
+
+        unmount();
+        rejectLoad(new Error("aborted after unmount"));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(warnSpy).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("solo-bar-load-error")).toBeNull();
+        expect(screen.queryByTestId("solo-bar-stub")).toBeNull();
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 
