@@ -646,6 +646,33 @@ describe("the browser tab", () => {
     expect(textOf(await saving)).toBe(saved);
   });
 
+  it("takes a change stored by the service worker as done", async () => {
+    const { browserKey: key, bearer } = sleeper;
+    await openTab(key, () => null);
+    const args = { requestId: "r2", title: "Sleepier" };
+    for (const [status, isError] of [
+      ["stored", false],
+      ["conflict", true],
+    ]) {
+      const saving = call("create_entity", args, bearer);
+      const taken = await submit("/take", { key, changes: "true" }, app);
+      const { changes } = await taken.json();
+      expect(changes).toEqual([
+        {
+          id: expect.any(String),
+          name: "create_entity",
+          value: JSON.stringify(args),
+        },
+      ]);
+      const text = JSON.stringify({ status, id: "sleepier" });
+      await submit("/answer", { key, id: changes[0].id, text }, app);
+      expect((await saving).result).toMatchObject({
+        isError,
+        content: [{ text }],
+      });
+    }
+  });
+
   it("gives the app its public push key, and refuses a made-up address", async () => {
     const ask = (origin) =>
       fetch(base + "/push-key", { headers: { origin } }).then(async (r) => [

@@ -32,7 +32,7 @@ const hints = {
   openWorldHint: false,
 };
 const guidance =
-  " Saves immediately. Use a fresh requestId. Only saved confirms success. On uncertainty search or read before retrying.";
+  " Saves immediately. Use a fresh requestId. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty search or read before retrying.";
 export const creationTools = [
   {
     name: "create_entity",

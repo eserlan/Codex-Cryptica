@@ -103,9 +103,10 @@ async function read(env, props, name, value) {
 
 const failure = (code, message) => ({ error: { code, message } });
 
-function saved(result) {
+/** Saved in the vault, or stored on the device until the app opens. */
+function accepted(result) {
   try {
-    return JSON.parse(result)?.status === "saved";
+    return ["saved", "stored"].includes(JSON.parse(result)?.status);
   } catch {
     return false;
   }
@@ -129,7 +130,7 @@ async function callTool(env, props, params) {
     if (!response.ok) return { result: unconfirmed(response.status) };
     const result = await response.text();
     return {
-      result: { ...text(result), isError: !saved(result) },
+      result: { ...text(result), isError: !accepted(result) },
     };
   }
   const tool = tools.find((t) => t.name === params?.name);

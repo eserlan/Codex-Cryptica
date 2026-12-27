@@ -2,7 +2,7 @@ const identifier = { type: "string", minLength: 1, maxLength: 300 };
 export const updateTool = {
   name: "update_entity",
   description:
-    "Immediately replace ONE field of an existing note. Get the full note first. Use its revision once and a unique requestId. The content field is what get_entity returns as text. Supply complete Markdown including links. Keep GM secrets in gmOnlyLore. Only saved confirms success. On uncertainty re-read before doing anything else.",
+    "Immediately replace ONE field of an existing note. Get the full note first. Use its revision once and a unique requestId. The content field is what get_entity returns as text. Supply complete Markdown including links. Keep GM secrets in gmOnlyLore. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

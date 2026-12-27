@@ -43,7 +43,8 @@ data and only enable this on a vault you intend to change.
 2. Send `id`, `revision`, a unique `requestId`, `field` (either `content` or
    `gmOnlyLore`) and `body` (complete non-blank Markdown up to 32,000 characters).
    Preserve links in the replacement. Never copy GM lore to public content.
-3. Only `saved` confirms a write. Re-read on conflicts, reconnects or timeouts.
+3. Only `saved` or `stored` confirms a write. `stored` means that the service worker
+   keeps it on the device until the app opens. Re-read on conflicts, reconnects or timeouts.
    A timeout can occur after a save starts. Never automatically resubmit.
    The browser coalesces identical requests for the last 32 receipts and
    consumes each revision once. There is no durable request ledger.
@@ -101,9 +102,12 @@ with the browser key in `key`.
    about the request.
 4. POST /take returns `{reads:[{id, name, value}], writes}`. It waits up to 20
    seconds for work, so a follow-up question needs no new push. `writes` counts
-   changes that are waiting for the page, which the service worker cannot make.
-   Each is reported once.
-5. POST /answer with `id` and either `text` or `refused` answers one read. 404
+   changes that are waiting for the page. Each is reported once. With
+   `changes=true` the reply has `changes:[{id, name, value}]` instead, for a
+   service worker that can store them. Each is handed over once, and the page never
+   gets it afterwards.
+5. POST /answer with `id` and either `text` or `refused` answers a read, or a
+   change that was handed over. A change without an answer ends as `unknown`. 404
    means that somebody else answered it first, or that it has timed out.
 
 An ended session answers 410, and the service worker must then forget its key.
