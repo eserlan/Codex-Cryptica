@@ -277,6 +277,15 @@ export default defineConfig({
         __dirname,
         "../../packages/random-source-engine/src",
       ),
+      "schema/theme": resolve(__dirname, "../../packages/schema/src/theme.ts"),
+      "schema/theme-templates": resolve(
+        __dirname,
+        "../../packages/schema/src/theme-templates.ts",
+      ),
+      "schema/jargon": resolve(
+        __dirname,
+        "../../packages/schema/src/jargon.ts",
+      ),
       schema: resolve(__dirname, "../../packages/schema/src/index.ts"),
       "#answers-pages": resolve(
         __dirname,

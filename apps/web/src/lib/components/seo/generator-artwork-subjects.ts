@@ -35,7 +35,7 @@ import {
   filterSubjectCues,
   scrubCuratedAndVisual,
 } from "./generator-artwork-cue-projection";
-import { sanitizePublicGeneratorCues } from "@codex/adventure-artwork-engine";
+import { sanitizePublicGeneratorCues } from "@codex/adventure-artwork-engine/public-generator-cues";
 
 type Forms = GeneratorSubjectForms;
 

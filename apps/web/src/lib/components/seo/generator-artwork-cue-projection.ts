@@ -2,9 +2,11 @@ import {
   isNpcAgeCue,
   isNpcGenderCue,
   normalizeArtworkCue,
+} from "@codex/adventure-artwork-engine/cues";
+import {
   sanitizePublicGeneratorCues,
   suppressCoveredComponentCues,
-} from "@codex/adventure-artwork-engine";
+} from "@codex/adventure-artwork-engine/public-generator-cues";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine";
 import type {
   PublicGeneratorSubject,

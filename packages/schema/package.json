@@ -6,6 +6,13 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme": "./src/theme.ts",
+    "./theme-templates": "./src/theme-templates.ts",
+    "./jargon": "./src/jargon.ts",
+    "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts"
+  },
   "scripts": {
     "test": "bun test",
     "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
