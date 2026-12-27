@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { join } from "path";
+import { readFileSync } from "fs";
+import { join, resolve } from "path";
 import {
   ANSWER_DETAIL_ROUTE_DENYLIST,
   ENTRY_GRAPH_DENYLIST,
@@ -333,7 +334,7 @@ describe("generator route entry graphs", () => {
     );
   });
 
-  it("applies GENERATOR_SLUG_DENYLIST to both [slug=generator_slug] routes and rejects all-slug meta, guide, and draft modules", () => {
+  it("applies GENERATOR_SLUG_DENYLIST to both [slug=generator_slug] routes and rejects all-slug data, QuickNamesPanel, and bootstrap modules", () => {
     const slugRoutes = [
       "/(marketing)/generators/[slug=generator_slug]",
       "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]",
@@ -350,6 +351,8 @@ describe("generator route entry graphs", () => {
       "../../../src/lib/components/seo/generator-page-guides.ts",
       "../../../src/lib/components/seo/generator-page-drafts.ts",
       "../../../src/lib/components/seo/generator-page-drafts-extended.ts",
+      "../../../src/lib/components/seo/QuickNamesPanel.svelte",
+      "../../../src/lib/components/seo/generator-page-bootstrap.ts",
     ];
 
     for (const [index, routePath] of slugRoutes.entries()) {
@@ -372,6 +375,8 @@ describe("generator route entry graphs", () => {
         "generator-page-meta.ts",
         "generator-page-guides.ts",
         "generator-page-drafts",
+        "QuickNamesPanel.svelte",
+        "generator-page-bootstrap.ts",
       ]) {
         expect(violations.some((msg) => msg.includes(pattern))).toBe(true);
       }
@@ -392,6 +397,33 @@ describe("generator route entry graphs", () => {
         routePath,
       });
       expect(findViolations(cleanGraph, GENERATOR_SLUG_DENYLIST)).toEqual([]);
+    }
+  });
+
+  it("keeps decoupled shared SEO helpers free of heavy generator-engine barrel imports", () => {
+    const seoDir = resolve(process.cwd(), "src/lib/components/seo");
+    const forbiddenStaticImports = [
+      /from\s+["']#lib\/services\/seo\/generator-config\.js["']/,
+      /from\s+["']generator-engine\/public-(?:dungeon|faction|quest|names|point-crawl)["']/,
+    ];
+    const decoupledFiles = [
+      "generator-page-local-generation.ts",
+      "generator-page-generation.ts",
+      "generator-theme-maps.ts",
+      "generator-page-mount.ts",
+      "generator-page-form-theme.ts",
+      "generator-page-hub-state.ts",
+      "quick-names.ts",
+      "GeneratorPageContent.svelte",
+    ];
+    for (const file of decoupledFiles) {
+      const source = readFileSync(join(seoDir, file), "utf8");
+      for (const pattern of forbiddenStaticImports) {
+        expect(
+          source,
+          `${file} must not statically import ${pattern}`,
+        ).not.toMatch(pattern);
+      }
     }
   });
 

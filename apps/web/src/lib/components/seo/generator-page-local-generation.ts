@@ -4,7 +4,7 @@ import type { ValidSlug } from "./generator-page-meta.js";
 import {
   collectSessionNames,
   collectSessionTraits,
-} from "generator-engine/public-dungeon";
+} from "generator-engine/session-diversity";
 import { BANNED_NAMES } from "generator-engine/naming-policy";
 import { isHumanOnlyNpcTheme } from "generator-engine/public-npc-constants";
 import {

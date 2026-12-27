@@ -1,5 +1,7 @@
 import { type Rng, defaultRng, pickFrom } from "./random-utils";
-import { NAME_BAN_PROMPT } from "./public-npc";
+import { NAME_BAN_PROMPT } from "./naming-policy";
+import { FACTION_THEMES } from "./public-faction-themes";
+export { FACTION_THEMES } from "./public-faction-themes";
 export { themeIdToLabel } from "./theme-id-labels";
 
 /** Hooks and internal conflicts for each group of faction vibes. */
@@ -112,24 +114,7 @@ function poolsByVibe(key: "hooks" | "conflicts"): Record<string, string[]> {
 export const factionConfig = {
   hooksByTheme: poolsByVibe("hooks"),
   conflictsByTheme: poolsByVibe("conflicts"),
-  themes: [
-    "Classic Fantasy",
-    "Pirate",
-    "Cyberpunk / Corporate",
-    "Gothic Horror",
-    "Vampire / Urban Noir",
-    "Cosmic Horror",
-    "Sci-Fi / Space Opera",
-    "Modern Conspiracy",
-    "Post-Apocalyptic",
-    "Western / Frontier",
-    "Steampunk",
-    "Lancer",
-    "Space Opera Resistance",
-    "Optimistic Exploration Sci-Fi",
-    "Space Western",
-    "Superhero / Comic Book",
-  ],
+  themes: [...FACTION_THEMES],
   typesByTheme: {
     "Classic Fantasy": [
       "Merchant Guild",

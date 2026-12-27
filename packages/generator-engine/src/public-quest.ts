@@ -20,27 +20,8 @@ import { parseFencedJson } from "./llm-response-utils";
 import { formatCampaignContextBlock } from "./campaign-context";
 import { formatPublicScenarioConcept } from "./public-scenario-diversity";
 import { INHABITANT_NAMES_BY_GENRE } from "./public-settlement-inhabitant-names";
-
-export const themeToQuestGenre: Record<string, string> = {
-  "Classic Fantasy": "Classic Fantasy",
-  Pirate: "Pirate",
-  "Cyberpunk / Corporate": "Cyberpunk",
-  "Gothic Horror": "Dark Fantasy",
-  "Vampire / Urban Noir": "Urban Noir",
-  "Vampire / Gothic Noir": "Dark Fantasy",
-  vampire: "Urban Noir",
-  "Cosmic Horror": "Cosmic Horror",
-  "Sci-Fi / Space Opera": "Sci-Fi",
-  "Modern Conspiracy": "Political Intrigue",
-  "Post-Apocalyptic": "Post-Apocalyptic",
-  "Western / Frontier": "Western",
-  Steampunk: "Steampunk",
-  Lancer: "Lancer",
-  "Space Opera Resistance": "Space Fantasy",
-  "Optimistic Exploration Sci-Fi": "Optimistic Exploration Sci-Fi",
-  "Space Western": "Space Western",
-  "Superhero / Comic Book": "Superhero",
-};
+import { themeToQuestGenre } from "./quest-theme-map";
+export { themeToQuestGenre };
 
 export function questGenreForTheme(theme: string): string {
   return themeToQuestGenre[theme] ?? theme;

@@ -14,6 +14,10 @@ describe("Themed Generator Route", () => {
       expect(res.meta?.canonicalPath).toBe("/generators/npc");
       expect(res.guide?.summary).toBeTruthy();
       expect(res.initialDraft?.title).toBe("Mara Reed");
+      expect(res.themeBootstrapConfig).toEqual({
+        mode: "force",
+        themeId: "lancer",
+      });
     });
 
     it("loads the World Generator from a sci-fi hub", () => {

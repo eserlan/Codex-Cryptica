@@ -84,7 +84,7 @@ import {
   isMystery,
 } from "./one-shot-finale-links";
 import { addLocalTurn } from "./one-shot-turn";
-import { factionConfig } from "./public-faction-constants";
+import { FACTION_THEMES } from "./public-faction-themes";
 import { normaliseState, scheduleSentence } from "./one-shot-state";
 import { renderGmSheet, renderOneShotMarkdown } from "./one-shot-render";
 import { checkPlayability } from "./one-shot-playability";
@@ -103,7 +103,7 @@ import {
 
 export const oneShotConfig = {
   // The same themes every other generator and the page skin use.
-  genres: [...factionConfig.themes],
+  genres: [...FACTION_THEMES],
   systems: [
     "System-neutral",
     "Tales of the Valiant",

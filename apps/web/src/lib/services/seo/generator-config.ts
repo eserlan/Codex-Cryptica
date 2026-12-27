@@ -10,7 +10,6 @@ export {
 export { holidayConfig } from "generator-engine/public-holiday";
 export {
   factionConfig,
-  themeIdToLabel,
   vampireConfig,
   nomadClanConfig,
   darkFactionConfig,

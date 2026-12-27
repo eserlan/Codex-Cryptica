@@ -1,9 +1,9 @@
-import { factionConfig } from "generator-engine/public-faction";
+import { FACTION_THEMES } from "generator-engine/public-faction-themes";
 // Pure lookup tables and functions for reconciling a hub genre/theme (from
 // the URL or localStorage) with the per-generator theme/genre state used
 // across the SEO generator pages.
 
-export const GENERATOR_SLUGS_WITH_THEME = new Set([
+const GENERATOR_SLUGS_WITH_THEME = new Set([
   "alien-race",
   "npc",
   "settlement",
@@ -58,7 +58,7 @@ export function shouldSyncGeneratorTheme(s: string) {
   return GENERATOR_SLUGS_WITH_THEME.has(s);
 }
 
-export const HUB_THEME_TO_GENERATOR_GENRE: Record<string, string> = {
+const HUB_THEME_TO_GENERATOR_GENRE: Record<string, string> = {
   fantasy: "Fantasy",
   pirate: "Pirate",
   cyberpunk: "Cyberpunk",
@@ -265,6 +265,6 @@ const LEGACY_ONE_SHOT_GENRES: Record<string, string> = {
  * themes, so they are their own skin; a custom genre keeps the current one.
  */
 export function mapOneShotGenreToTheme(genre: string): string | null {
-  if (factionConfig.themes.includes(genre)) return genre;
+  if (FACTION_THEMES.includes(genre)) return genre;
   return LEGACY_ONE_SHOT_GENRES[genre] ?? null;
 }

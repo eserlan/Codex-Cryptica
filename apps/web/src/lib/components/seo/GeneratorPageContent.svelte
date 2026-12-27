@@ -9,13 +9,12 @@
   import { createAdventureDefaults } from "./generator-page-adventure-defaults";
   import type { OneShotProgressStep } from "generator-engine/one-shot-staged";
   import GeneratorPageOutputExtras from "./GeneratorPageOutputExtras.svelte";
-  import QuickNamesPanel from "./QuickNamesPanel.svelte";
   import {
     FANTASY_NAME_THEME,
     askQuickNamesAi,
     culturesForTheme,
   } from "./quick-names";
-  import { nameGeneratorConfig } from "#lib/services/seo/generator-config.js";
+  import { nameGeneratorConfig } from "generator-engine/public-names-constants";
   import { onlineStatus } from "#lib/stores/online.svelte.js";
   import { onDestroy, onMount, untrack } from "svelte";
   import { browser } from "$app/env";
@@ -26,11 +25,8 @@
   import { UIPersistence } from "#lib/stores/ui/persistence.js";
   import SEOGeneratorLayout from "./SEOGeneratorLayout.svelte";
   import GeneratorPageFormFields from "./GeneratorPageFormFields.svelte";
-  import {
-    factionConfig,
-    oneShotConfig,
-    themeToQuestGenre,
-  } from "#lib/services/seo/generator-config.js";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { themeToQuestGenre } from "generator-engine/quest-theme-map";
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 
   import { createGeneratorRemixLoader } from "./generator-page-remix";
@@ -75,10 +71,10 @@
   import { syncGeneratorTheme } from "./generator-theme-sync";
   import { generatorShareService } from "#lib/services/sharing/GeneratorShareService.js";
   import {
-    resolveGeneratorBootstrapConfig,
     resolveInitialActiveTheme,
     resolveOneShotGenre,
   } from "./generator-page-hub-state";
+  import type { GeneratorBootstrapConfig } from "./generator-page-bootstrap";
   import { createPageGenreChangeHandlers } from "./generator-page-form-theme";
 
   let {
@@ -87,9 +83,11 @@
     meta: metaProp = undefined,
     guide: guideProp = undefined,
     initialDraft: initialDraftProp = undefined,
+    themeBootstrapConfig: themeBootstrapConfigProp = undefined,
     metaOverrides = undefined,
     initialDraftOverride = undefined,
     persistence = new UIPersistence(),
+    loadQuickNamesOverride = undefined,
 
     /**
      * Page copy that differs from the slug's own, for routes that present the
@@ -111,9 +109,13 @@
     meta?: SlugMetaEntry;
     guide?: GeneratorGuide;
     initialDraft?: GeneratorOutput | null;
+    themeBootstrapConfig?: GeneratorBootstrapConfig;
     metaOverrides?: Partial<SlugMetaEntry>;
     initialDraftOverride?: GeneratorOutput;
     persistence?: UIPersistence;
+    loadQuickNamesOverride?: () => Promise<
+      typeof import("./QuickNamesPanel.svelte")
+    >;
   } = $props();
 
   function createFallbackMeta(targetSlug: ValidSlug): SlugMetaEntry {
@@ -142,13 +144,8 @@
   const initialHubTheme =
     _initialUrlHubTheme ?? initialPublicHub ?? hubContext.theme;
 
-  const _isThemeCustomizable = untrack(() => shouldSyncGeneratorTheme(slug));
-  const themeBootstrapConfig = untrack(() =>
-    resolveGeneratorBootstrapConfig({
-      slug: _initialSlug,
-      urlHubTheme: _initialUrlHubTheme,
-      isThemeCustomizable: _isThemeCustomizable,
-    }),
+  const themeBootstrapConfig = $derived<GeneratorBootstrapConfig>(
+    themeBootstrapConfigProp ?? { mode: "none" },
   );
 
   // A themed generator URL also establishes browsing context, even for a
@@ -275,7 +272,7 @@
         slug: _initialSlug,
         persistence,
         browser: Boolean(browser),
-        fallbackTheme: factionConfig.themes[0],
+        fallbackTheme: FACTION_THEMES[0],
       }),
   );
   const setupRecovery = untrack(() =>
@@ -303,7 +300,7 @@
   forms.oneShot.genre = resolveOneShotGenre(
     _initialSlug,
     activeTheme,
-    oneShotConfig.genres,
+    FACTION_THEMES,
     forms.oneShot.genre,
   );
 
@@ -497,31 +494,67 @@
       ? openAdventureCardHandoff
       : undefined,
   );
+  let quickNamesRetryAttempt = $state(0);
+
+  function loadQuickNamesPanel(): Promise<
+    typeof import("./QuickNamesPanel.svelte")
+  > {
+    if (loadQuickNamesOverride) return loadQuickNamesOverride();
+    return quickNamesRetryAttempt === 0
+      ? import("./QuickNamesPanel.svelte")
+      : (import("./QuickNamesPanel.svelte?retry") as Promise<
+          typeof import("./QuickNamesPanel.svelte")
+        >);
+  }
 </script>
 
 {#snippet quickNames()}
-  <QuickNamesPanel
-    generatorType={slug}
-    bind:culture={forms.names.culture}
-    gender={forms.names.gender}
-    bind:nameType={forms.names.nameType}
-    bind:pinned={quickNamesPinned}
-    cultureChoices={culturesForTheme(namesTheme)}
-    nameTypeChoices={nameGeneratorConfig.nameTypes}
-    isOnline={onlineStatus.current}
-    askAi={(query) =>
-      askQuickNamesAi(
-        async (options) =>
-          (
-            await import("#lib/services/seo/generator-engine.js")
-          ).generatorEngine.generateNames(options),
-        {
-          ...forms.names,
-          theme: namesTheme,
-          query,
-        },
-      )}
-  />
+  {#key quickNamesRetryAttempt}
+    {#await loadQuickNamesPanel() then { default: QuickNamesPanel }}
+      <QuickNamesPanel
+        generatorType={slug}
+        bind:culture={forms.names.culture}
+        gender={forms.names.gender}
+        bind:nameType={forms.names.nameType}
+        bind:pinned={quickNamesPinned}
+        cultureChoices={culturesForTheme(namesTheme)}
+        nameTypeChoices={nameGeneratorConfig.nameTypes}
+        isOnline={onlineStatus.current}
+        askAi={(query) =>
+          askQuickNamesAi(
+            async (options) =>
+              (
+                await import("#lib/services/seo/generator-engine.js")
+              ).generatorEngine.generateNames(options),
+            {
+              ...forms.names,
+              theme: namesTheme,
+              query,
+            },
+          )}
+      />
+    {:catch}
+      <div
+        class="rounded-xl border border-theme-border bg-theme-surface p-4 text-sm text-theme-text"
+        role="alert"
+      >
+        <p class="flex items-center gap-2">
+          <span
+            class="icon-[lucide--alert-triangle] h-4 w-4 shrink-0"
+            aria-hidden="true"
+          ></span>
+          <span>Quick names could not load.</span>
+        </p>
+        <button
+          type="button"
+          class="mt-2 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          onclick={() => (quickNamesRetryAttempt += 1)}
+        >
+          Retry
+        </button>
+      </div>
+    {/await}
+  {/key}
 {/snippet}
 
 <SEOGeneratorLayout

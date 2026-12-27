@@ -67,6 +67,32 @@ describe("generator-page-server-data and lazy point-crawl draft", () => {
     }
   });
 
+  it("includes themeBootstrapConfig for flat and themed URLs and falls back on unknown themes", () => {
+    expect(loadGeneratorPageData("npc").themeBootstrapConfig).toEqual({
+      mode: "fallback",
+      themeId: "fantasy",
+      allowStored: true,
+    });
+    expect(
+      loadGeneratorPageData("npc", "cyberpunk").themeBootstrapConfig,
+    ).toEqual({
+      mode: "force",
+      themeId: "cyberpunk",
+    });
+    expect(
+      loadGeneratorPageData("origin-generator", "cyberpunk")
+        .themeBootstrapConfig,
+    ).toEqual({
+      mode: "none",
+    });
+    expect(
+      loadGeneratorPageData("npc", "not-a-theme").themeBootstrapConfig,
+    ).toEqual({
+      mode: "force",
+      themeId: "fantasy",
+    });
+  });
+
   it("returns JSON-serialisable data for every valid generator slug", () => {
     const validSlugs = GENERATOR_SLUGS.filter(
       (slug): slug is ValidSlug => slug !== "random",
@@ -76,6 +102,7 @@ describe("generator-page-server-data and lazy point-crawl draft", () => {
       expect(data.meta.canonicalPath).toBe(slugMeta[slug].canonicalPath);
       expect(data.guide.summary.length).toBeGreaterThan(0);
       expect(data.initialDraft).toBeTruthy();
+      expect(data.themeBootstrapConfig).toBeDefined();
       expect(JSON.parse(JSON.stringify(data))).toEqual(data);
     }
   });
