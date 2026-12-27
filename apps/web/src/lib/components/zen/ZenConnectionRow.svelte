@@ -44,7 +44,7 @@
   </div>
 {:else}
   <div
-    class="[content-visibility:auto] [contain-intrinsic-size:auto_96px] md:[contain-intrinsic-size:auto_56px] w-full flex items-center gap-3 px-2 py-3 md:py-2 rounded border border-transparent hover:border-theme-border hover:bg-theme-primary/10 transition text-left group"
+    class="[content-visibility:auto] [contain-intrinsic-size:auto_64px] md:[contain-intrinsic-size:auto_56px] w-full flex items-center gap-3 px-2 py-1 md:py-2 rounded border border-transparent hover:border-theme-border hover:bg-theme-primary/10 transition text-left group"
   >
     <button
       type="button"
@@ -86,7 +86,7 @@
           <button
             type="button"
             onclick={onStartEditing}
-            class="text-theme-muted hover:text-theme-primary transition p-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 shrink-0"
+            class="text-theme-text transition p-1 touch-target inline-flex items-center justify-center md:opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 shrink-0"
             aria-label="Edit connection to {conn.title}"
             title="Edit connection"
           >
@@ -98,7 +98,7 @@
           <button
             type="button"
             onclick={() => onOpenChild(conn)}
-            class="text-theme-muted hover:text-theme-primary transition p-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 shrink-0"
+            class="text-theme-text transition p-1 touch-target inline-flex items-center justify-center md:opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 shrink-0"
             aria-label="Establish custom connection to {conn.title}"
             title="Establish custom connection"
           >
@@ -109,7 +109,7 @@
         <button
           type="button"
           onclick={() => onDelete(conn)}
-          class="text-theme-muted hover:text-theme-danger transition p-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 shrink-0"
+          class="text-theme-text transition p-1 touch-target inline-flex items-center justify-center md:opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 shrink-0"
           aria-label="Delete connection to {conn.title}"
           title="Delete connection"
         >
@@ -122,7 +122,7 @@
     <button
       type="button"
       onclick={() => onNavigate(conn.id)}
-      class="icon-[lucide--chevron-right] w-4 h-4 text-theme-muted group-hover:text-theme-primary group-focus-within:text-theme-primary focus-visible:text-theme-primary opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition shrink-0"
+      class="max-md:hidden icon-[lucide--chevron-right] w-4 h-4 text-theme-muted group-hover:text-theme-primary group-focus-within:text-theme-primary focus-visible:text-theme-primary opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition shrink-0"
       aria-label="Navigate to {conn.title}"
     ></button>
   </div>

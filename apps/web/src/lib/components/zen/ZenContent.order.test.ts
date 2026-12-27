@@ -83,14 +83,14 @@ afterEach(() => {
 });
 
 describe("ZenContent ordering", () => {
-  it("reads text, revise, connections, GM notes, then tools", () => {
+  it("reads text, revise, GM notes, tools, then connections", () => {
     renderZen();
     const sections = [
       screen.getByTestId("entity-main-text"),
       screen.getByRole("button", { name: "AI Revise Chronicle and Lore" }),
-      screen.getByRole("heading", { name: "Connections" }),
       screen.getByTestId("entity-gm-notes"),
       screen.getByTestId("entity-overview-tools"),
+      screen.getByRole("heading", { name: "Connections" }),
     ];
     for (let i = 1; i < sections.length; i++) {
       expect(follows(sections[i - 1], sections[i])).toBe(true);

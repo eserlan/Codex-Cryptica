@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { render } from "@testing-library/svelte";
+import { fireEvent, render } from "@testing-library/svelte";
 import { describe, it, expect, vi } from "vitest";
 import ZenSidebar from "./ZenSidebar.svelte";
 import { vault } from "#lib/stores/vault.svelte.js";
@@ -131,5 +131,41 @@ describe("ZenSidebar labels addition when not editing", () => {
 
     const combobox = queryByRole("combobox", { name: "Quick add label" });
     expect(combobox).toBeFalsy();
+  });
+});
+
+describe("ZenSidebar label tools on phones", () => {
+  const props = (id: string) => ({
+    entity: { id, title: id, labels: ["label1"], aliases: [] } as any,
+    editState: { isEditing: false, aliases: [] },
+    resolvedImageUrl: "",
+    onShowLightbox: () => {},
+    onNavigate: () => {},
+    onDelete: async () => {},
+  });
+
+  it("folds the label field until asked, and again for the next entry", async () => {
+    (vault as any).isGuest = false;
+    const { getByTestId, rerender } = render(ZenSidebar, props("entity-1"));
+    const tools = getByTestId("zen-label-tools");
+    const toggle = getByTestId("zen-label-tools-toggle");
+
+    expect(tools.className).toContain("max-md:hidden");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    await fireEvent.click(toggle);
+    expect(tools.className).not.toContain("max-md:hidden");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    await rerender(props("entity-2"));
+    expect(getByTestId("zen-label-tools").className).toContain("max-md:hidden");
+  });
+
+  it("offers a guest no label tools", () => {
+    (vault as any).isGuest = true;
+    const { queryByTestId } = render(ZenSidebar, props("entity-1"));
+
+    expect(queryByTestId("zen-label-tools-toggle")).toBeNull();
+    expect(queryByTestId("zen-label-tools")).toBeNull();
   });
 });

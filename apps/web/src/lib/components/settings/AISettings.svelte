@@ -63,7 +63,7 @@
       <h3
         class="font-semibold text-theme-primary uppercase tracking-wider text-base font-header"
       >
-        Lore Oracle (Luna AI)
+        Lore Oracle
       </h3>
     </div>
 
@@ -78,8 +78,8 @@
   </div>
 
   <p class="text-sm text-theme-text/80 mb-4 leading-relaxed">
-    The Oracle uses OpenAI/Luna for AI-powered lore assistance. Use the free
-    shared AI, or add your own API key for direct access.
+    The Oracle helps you with your lore. Use the free shared AI, or add your own
+    Google Gemini API key for direct access.
   </p>
 
   <!-- Connection Mode Display -->
@@ -230,7 +230,7 @@
   {#if !oracle.apiKey}
     <div class="pt-2 border-t border-theme-border">
       <p class="text-sm text-theme-text/80 mb-3">
-        Add your own API key for direct access and enhanced rate limits.
+        Add your own Gemini API key for direct access and enhanced rate limits.
       </p>
       <InlineKeySetup />
     </div>
@@ -271,7 +271,7 @@
             disabled={!oracle.apiKey}
             onchange={() => oracle.updateSettings({ imageProvider: "gemini" })}
           />
-          OpenAI/Luna API
+          Google Gemini API
           {#if !oracle.apiKey}
             <span
               class="text-micro whitespace-nowrap bg-theme-muted/20 px-1.5 py-0.5 rounded text-theme-text"

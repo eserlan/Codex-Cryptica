@@ -516,9 +516,15 @@
   }
 
   .tiptap-editor-wrapper.readonly {
+    min-height: 0;
     border-color: transparent;
     background: transparent;
     padding: 0;
+  }
+
+  /* Short text needs no spare room under it when it cannot be edited. */
+  .tiptap-editor-wrapper.readonly :global(.ProseMirror) {
+    min-height: 0;
   }
 
   :global(.ProseMirror) {

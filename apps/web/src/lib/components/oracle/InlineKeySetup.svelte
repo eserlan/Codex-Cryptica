@@ -38,11 +38,11 @@
       <h3
         class="text-base font-bold text-theme-primary uppercase font-header tracking-wider"
       >
-        Oracle Connection Required
+        Use your own Gemini key
       </h3>
       <p class="text-sm text-theme-text/80 leading-relaxed">
-        Intelligent archive importing requires a direct connection to the Google
-        Gemini API. Provide your personal key to enable updates.
+        Your key connects the Oracle directly to Google Gemini and is saved in
+        this browser. Keys from other providers will not work here.
       </p>
     </div>
   </div>
@@ -52,7 +52,8 @@
       <div class="relative">
         <input
           type={showKey ? "text" : "password"}
-          placeholder="Paste your OpenAI/Luna API key..."
+          placeholder="Paste your Gemini API key..."
+          aria-label="Gemini API key"
           class="w-full bg-theme-bg border border-theme-border hover:border-theme-primary/50 focus:border-theme-primary rounded-lg px-4 py-3 text-sm text-theme-text outline-none pr-12 font-mono transition-all shadow-inner"
           bind:value={inputKey}
           onkeydown={(e) => e.key === "Enter" && handleSave()}

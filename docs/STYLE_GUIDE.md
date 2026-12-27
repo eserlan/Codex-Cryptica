@@ -110,6 +110,8 @@ Rules:
 - DOM, keyboard and visual order match. Do not reorder with CSS.
 - On wide screens the full view may keep labels, image and connections in a sidebar. On phones that sidebar comes
   first in the DOM and ignores the desktop "collapsed" choice.
+- On phones the full view puts Connections last, after GM notes, suggestions and creation tools, so the entry's text
+  reads without a break. They also have their own tab. The label field and suggestions fold behind "Add label".
 - An entry without artwork gets one compact row, never a large empty frame.
 - With AI turned off, show the manual route (for example "Copy image prompt"), not a dead AI button. Guests see no
   editing, generation or GM-only content.
