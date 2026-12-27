@@ -472,16 +472,16 @@ export class GraphContextMenuController {
       await this.deps.vault.updateEntity(nodesToUpdate[0], {
         imageFocus: focus,
       });
-      // The crop is a plain-function style mapper (`background-position-*`
-      // reading `data("imageFocus")`), not cytoscape's own `data(field)`
-      // mapper syntax — cytoscape only tracks dependencies for the latter, so
-      // a plain data write alone doesn't invalidate/redraw it. Patch the live
-      // node directly rather than waiting on the reactive vault->elements
-      // sync (whose timing isn't guaranteed relative to this handler), then
-      // force the style recompute the crop needs to actually repaint.
-      const node = this.getCy().getElementById(nodesToUpdate[0]);
-      if (node.length) node.data("imageFocus", focus);
-      this.getCy().style().update();
+      const cy = this.getCy();
+      if (!cy || cy.destroyed?.()) return;
+      // In Cytoscape 3.35+, `node.data(key, value)` sets `updateStyle: true`,
+      // so writing `"imageFocus"` marks only this node dirty, emits its
+      // `style` event, and re-evaluates `getPortraitStyle()`'s function
+      // mappers (`background-position-x`/`-y`) without a full stylesheet update.
+      // Never use inline `node.style(...)` here: `NodeHighlight` calls
+      // `node.removeStyle()` on every selection pulse, which wipes inline styles.
+      const node = cy.getElementById(nodesToUpdate[0]);
+      if (node.length > 0) node.data("imageFocus", focus);
     } catch (err: any) {
       console.error("Failed to update image focus", err);
       this.deps.notificationStore.notify(

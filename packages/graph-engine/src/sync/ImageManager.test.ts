@@ -842,10 +842,76 @@ describe("GraphImageManager", () => {
       );
       expect(cy.$id("portrait").style("border-width")).toBe("7px");
       expect(update).not.toHaveBeenCalled();
+
+      // Add an untouched node without resolvedImage and pre-read both styles so
+      // both start with styleDirty === false before clearing images.
+      cy.add({ data: { id: "untouched" } });
+      expect(cy.$id("untouched").style("border-width")).toBe("0px");
+      expect((cy.$id("portrait") as any)._private.styleDirty).toBe(false);
+      expect((cy.$id("untouched") as any)._private.styleDirty).toBe(false);
+
+      const styleEvents: string[] = [];
+      cy.on("style", "node", (evt) => styleEvents.push(evt.target.id()));
+
       manager.sync({ ...options, showImages: false });
+      expect(update).not.toHaveBeenCalled();
+      expect(styleEvents).toEqual(["portrait"]);
+      expect((cy.$id("untouched") as any)._private.styleDirty).toBe(false);
       expect(cy.$id("portrait").style("border-width")).toBe("0px");
       manager.destroy(options);
       cy.destroy();
+    });
+
+    it("skips batching and style updates when clearing images with zero resolved nodes", () => {
+      const cy = cytoscape({
+        headless: true,
+        styleEnabled: true,
+        elements: [{ data: { id: "plain" } }],
+        style: [{ selector: "node", style: { "border-width": 0 } }],
+      });
+      expect(cy.$id("plain").style("border-width")).toBe("0px");
+      const batch = vi.spyOn(cy, "batch");
+      const update = vi.spyOn(cy.style(), "update");
+      const styleEvents: string[] = [];
+      cy.on("style", "node", (evt) => styleEvents.push(evt.target.id()));
+
+      const manager = new GraphImageManager(cy);
+      const options = {
+        showImages: false,
+        resolveImageUrl: async () => "blob:unused",
+        releaseImageUrl: vi.fn(),
+      };
+      manager.sync(options);
+
+      expect(batch).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(styleEvents).toEqual([]);
+      expect((cy.$id("plain") as any)._private.styleDirty).toBe(false);
+      manager.destroy(options);
+      cy.destroy();
+    });
+
+    it("does not query nodes, batch, or restyle when clearing a destroyed graph (negative)", () => {
+      mockCy.destroyed.mockReturnValue(true);
+      const manager = new GraphImageManager(mockCy);
+      manager.sync({
+        showImages: false,
+        resolveImageUrl: vi.fn(),
+        releaseImageUrl: vi.fn(),
+      });
+
+      // Also verify clearImages() internal guard when destroyed flips after sync() entry.
+      mockCy.destroyed.mockReturnValueOnce(false).mockReturnValue(true);
+      manager.sync({
+        showImages: false,
+        resolveImageUrl: vi.fn(),
+        releaseImageUrl: vi.fn(),
+      });
+
+      expect(mockCy.nodes).not.toHaveBeenCalled();
+      expect(mockCy.batch).not.toHaveBeenCalled();
+      expect(mockCy.style).not.toHaveBeenCalled();
+      expect(mockStyle.update).not.toHaveBeenCalled();
     });
 
     it("keeps painting the rest when one image fails, and retries the failure next sync", async () => {
