@@ -1,6 +1,8 @@
 <script lang="ts">
   import WorldSwitcher from "#lib/components/layout/WorldSwitcher.svelte";
   import EntityExplorerWorkspace from "#lib/components/layout/EntityExplorerWorkspace.svelte";
+  import PhoneTopBar from "#lib/components/layout/PhoneTopBar.svelte";
+  import { usePhoneChrome } from "#lib/stores/ui/phone-chrome.svelte.js";
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
   import type { Snippet } from "svelte";
   let {
@@ -14,11 +16,18 @@
     routeContentEl?: HTMLElement;
     children: Snippet;
   } = $props();
+
+  const phoneChrome = usePhoneChrome();
 </script>
 
-<main class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+<main
+  class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+  {@attach phoneChrome?.watch}
+>
   {#if phone}
-    <WorldSwitcher />
+    <PhoneTopBar>
+      <WorldSwitcher />
+    </PhoneTopBar>
   {/if}
   <div
     bind:this={routeContentEl}

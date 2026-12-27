@@ -15,6 +15,7 @@
   import { quickNoteStore } from "#lib/stores/quicknote.svelte.js";
   import NotificationToast from "#lib/components/layout/NotificationToast.svelte";
   import FatalErrorOverlay from "#lib/components/layout/FatalErrorOverlay.svelte";
+  import PhoneTopBar from "#lib/components/layout/PhoneTopBar.svelte";
   import ShellNav from "#lib/components/layout/ShellNav.svelte";
   import {
     isColdWelcomeVisible,
@@ -33,6 +34,7 @@
   import { guidedModeStore } from "#lib/stores/ui/guided-mode.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { providePhoneChrome } from "#lib/stores/ui/phone-chrome.svelte.js";
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
   import { oracleShell } from "#lib/stores/oracle/shell-facade.svelte.js";
 
@@ -42,6 +44,7 @@
   let isMobileMenuOpen = $state(false);
   let headerEl = $state<HTMLElement>();
   let routeContentEl = $state<HTMLElement>();
+  const phoneChrome = providePhoneChrome();
   const mapFeatures = initializeLayoutMap();
   let isDocumentVisible = $state(true);
   // Derived
@@ -131,7 +134,14 @@
     () => headerEl,
     () => mapFullscreen,
     () => anyModalOpen,
+    () => phoneChrome.hidden,
   );
+
+  // A new page starts with its bars in place.
+  $effect(() => {
+    void page.url.pathname;
+    phoneChrome.show();
+  });
 
   // Keyboard Shortcuts
   const handleKeydown = useGlobalShortcuts({
@@ -172,12 +182,14 @@
       <DeferredLayoutHosts includeOnboarding={!isPopup} />
     {/if}
 
-    <LayoutHeader
-      visible={!isPopup && !mapFullscreen && !isZenPopout}
-      {coldWelcome}
-      bind:isMobileMenuOpen
-      bind:headerEl
-    />
+    <PhoneTopBar screenTop class="bg-chrome-surface">
+      <LayoutHeader
+        visible={!isPopup && !mapFullscreen && !isZenPopout}
+        {coldWelcome}
+        bind:isMobileMenuOpen
+        bind:headerEl
+      />
+    </PhoneTopBar>
 
     <div
       class="flex-1 flex flex-col-reverse md:flex-row min-h-0 relative overflow-hidden"
