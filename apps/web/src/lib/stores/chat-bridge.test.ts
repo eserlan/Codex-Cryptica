@@ -1,5 +1,13 @@
-import type { BridgeDependencies, BridgeState } from "chat-bridge-engine";
+import type {
+  BridgeDependencies,
+  BridgeState,
+  SavedShare,
+} from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
+import {
+  CHAT_BRIDGE_PASSWORD_KEY as PASSWORD,
+  CHAT_BRIDGE_SHARE_KEY as SHARE,
+} from "#lib/config/chat-bridge.js";
 import { ChatBridgeStore, createVaultNoteSource } from "./chat-bridge.svelte";
 
 const OFF: BridgeState = {
@@ -12,7 +20,33 @@ const OFF: BridgeState = {
 };
 const grant = { vaultId: "a", expiresAt: 1 };
 
-function setup() {
+function memory(initial: Record<string, string> = {}) {
+  const items = new Map(Object.entries(initial));
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+    key: () => null,
+    get length() {
+      return items.size;
+    },
+  };
+}
+const share = {
+  key: "k",
+  grant: { vaultId: "a", expiresAt: 1 },
+  pairingCode: "c",
+  codeExpiresAt: 1,
+};
+
+function setup({
+  tabStorage = memory(),
+  deviceStorage = memory(),
+  allowed = true,
+} = {}) {
+  let remember = (_: SavedShare | null) => {};
+  let wake = () => {};
+  let ready = () => {};
   let change = (_: BridgeState) => {};
   let opening = (_: string) => {};
   const unsubscribe = vi.fn();
@@ -22,6 +56,8 @@ function setup() {
     start: vi.fn(async () => {}),
     disconnect: vi.fn(),
     checkVault: vi.fn(),
+    resume: vi.fn(),
+    reconnect: vi.fn(),
   };
   const store = new ChatBridgeStore({
     source: {
@@ -32,13 +68,25 @@ function setup() {
     },
     createBridge: (deps: BridgeDependencies) => {
       change = deps.onChange!;
+      remember = deps.remember!;
       return bridge;
     },
     onVaultOpening: (listener) => {
       opening = listener;
       return unsubscribe;
     },
+    onWake: (listener) => {
+      wake = listener;
+      return unsubscribe;
+    },
+    whenVaultReady: (listener) => {
+      ready = listener;
+      return unsubscribe;
+    },
+    isAllowed: () => allowed,
     notify,
+    tabStorage,
+    deviceStorage,
   });
   const become = (next: Partial<BridgeState>) => change({ ...OFF, ...next });
   return {
@@ -47,6 +95,11 @@ function setup() {
     notify,
     unsubscribe,
     become,
+    tabStorage,
+    deviceStorage,
+    remember: (saved: SavedShare | null) => remember(saved),
+    wake: () => wake(),
+    vaultReady: () => ready(),
     open: (id: string) => opening(id),
   };
 }
@@ -78,8 +131,69 @@ describe("ChatBridgeStore", () => {
       expect.stringContaining("changed vault"),
       "error",
     );
-    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).toHaveBeenCalledTimes(2);
     expect(store.isActive).toBe(false);
+  });
+
+  it("does not announce the same client again after a drop", async () => {
+    const { store, bridge, become, notify, wake } = setup();
+    await store.start("password");
+    become({ status: "paired", grant, client: "ChatGPT" });
+    become({ status: "reconnecting", grant, client: "ChatGPT" });
+    expect(store.isActive).toBe(true);
+    wake();
+    expect(bridge.reconnect).toHaveBeenCalled();
+    become({ status: "paired", grant, client: "ChatGPT" });
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a password only once the relay accepted it", async () => {
+    const { store, bridge, remember, become, deviceStorage } = setup();
+    await store.start();
+    expect(bridge.start).not.toHaveBeenCalled();
+    await store.start("good");
+    expect(deviceStorage.getItem(PASSWORD)).toBeNull();
+    remember(share);
+    expect(deviceStorage.getItem(PASSWORD)).toBe("good");
+    expect(store.hasPassword).toBe(true);
+    await store.start();
+    expect(bridge.start).toHaveBeenLastCalledWith("good");
+    // It was changed on the relay, so ask again.
+    become({ status: "ended", endReason: "refused" });
+    expect(deviceStorage.getItem(PASSWORD)).toBeNull();
+    expect(store.hasPassword).toBe(false);
+  });
+
+  it("resumes this tab's share once the vault is ready", () => {
+    const first = setup();
+    first.remember(share);
+    const { store, bridge, vaultReady } = setup(first);
+    store.resume();
+    expect(bridge.resume).not.toHaveBeenCalled();
+    vaultReady();
+    expect(bridge.resume).toHaveBeenCalledWith(share);
+    expect(bridge.disconnect).not.toHaveBeenCalled();
+
+    first.remember(null);
+    expect(first.tabStorage.getItem(SHARE)).toBeNull();
+  });
+
+  it("resumes nothing without a valid share, and ends one that is not allowed", () => {
+    for (const saved of ["{", "null", '{"key":"k"}']) {
+      const { store, bridge, vaultReady } = setup({
+        tabStorage: memory({ [SHARE]: saved }),
+      });
+      store.resume();
+      vaultReady();
+      expect(bridge.resume).not.toHaveBeenCalled();
+    }
+    const off = setup({
+      tabStorage: memory({ [SHARE]: JSON.stringify(share) }),
+      allowed: false,
+    });
+    off.store.resume();
+    off.vaultReady();
+    expect(off.bridge.disconnect).toHaveBeenCalled();
   });
 
   it("stays quiet when the user disconnects or the start fails", async () => {

@@ -7,3 +7,8 @@ const STAGING_RELAY_URL = "https://cc-mcp-staging.espen-erlandsen.workers.dev";
 
 export const CHAT_BRIDGE_RELAY_URL: string =
   import.meta.env?.VITE_CHAT_BRIDGE_URL || STAGING_RELAY_URL;
+
+/** This tab's running share, so that a reload can pick it up again. */
+export const CHAT_BRIDGE_SHARE_KEY = "codex-chat-bridge-share";
+/** The trial password, kept on this device once the relay accepted it. */
+export const CHAT_BRIDGE_PASSWORD_KEY = "codex-chat-bridge-password";

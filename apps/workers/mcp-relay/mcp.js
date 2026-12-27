@@ -24,9 +24,13 @@ const tools = ["search_entities", "get_entity"].map((name, i) => {
   };
 });
 const text = (value) => ({ content: [{ type: "text", text: value }] });
-const unavailable = () => ({
+const unavailable = (status) => ({
   isError: true,
-  ...text("Note or browser unavailable"),
+  ...text(
+    status === 404
+      ? "No entry with that ID, or it could not be read."
+      : "The Codex Cryptica tab is not answering. It reconnects by itself once it is open and in front. Ask the user to open it, then try again.",
+  ),
 });
 
 function initialize(params) {
@@ -62,7 +66,9 @@ const ended = () => ({
 async function read(env, props, name, value) {
   const response = await readThrough(env, props, { name, value });
   if (response.status === 410) return ended();
-  return response.ok ? text(await response.text()) : unavailable();
+  return response.ok
+    ? text(await response.text())
+    : unavailable(response.status);
 }
 
 const failure = (code, message) => ({ error: { code, message } });

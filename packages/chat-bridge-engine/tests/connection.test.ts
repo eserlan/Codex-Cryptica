@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatBridgeConnection } from "../src/connection";
-import type { BridgeSocket, BridgeState } from "../src/types";
+import type { BridgeSocket, BridgeState, SavedShare } from "../src/types";
 
 const session = {
   browserKey: "key",
@@ -15,6 +15,7 @@ function setup(reply: () => Promise<Response> = async () => json(session)) {
   const posts: { path: string; body: string }[] = [];
   const sockets: (BridgeSocket & { sent: string[]; closed: boolean })[] = [];
   const states: BridgeState[] = [];
+  const saved: (SavedShare | null)[] = [];
   const readNote = vi.fn(async (id: string) => ({
     id,
     title: "Title",
@@ -34,6 +35,7 @@ function setup(reply: () => Promise<Response> = async () => json(session)) {
     },
     now: () => time,
     onChange: (state) => states.push(state),
+    remember: (share) => saved.push(share),
     fetch: async (url, init) => {
       const path = new URL(url).pathname;
       posts.push({ path, body: String(init.body) });
@@ -68,6 +70,7 @@ function setup(reply: () => Promise<Response> = async () => json(session)) {
     posts,
     sockets,
     states,
+    saved,
     readNote,
     receive,
     pair,
@@ -80,6 +83,8 @@ const json = (value: unknown) => Response.json(value);
 const read = { type: "read", id: "1", name: "get_entity", value: "voice" };
 
 describe("ChatBridgeConnection", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("shows the code until a client pairs, then the client", async () => {
     const { bridge, receive, states } = setup();
     await bridge.start("password");
@@ -158,19 +163,122 @@ describe("ChatBridgeConnection", () => {
     expect(bridge.state.endReason).toBe("disconnected");
   });
 
-  it("ends when the share expires or the connection drops", async () => {
-    const expired = setup();
-    await expired.pair();
-    expired.advanceTo(1000);
-    await expired.receive(read);
-    expect(expired.bridge.state.endReason).toBe("expired");
-    expect(expired.sockets[0].sent).toEqual([]);
+  it("ends when the share expires", async () => {
+    const { bridge, pair, advanceTo, receive, sockets } = setup();
+    await pair();
+    advanceTo(1000);
+    await receive(read);
+    expect(bridge.state.endReason).toBe("expired");
+    expect(sockets[0].sent).toEqual([]);
+  });
 
-    const dropped = setup();
-    await dropped.pair();
-    dropped.sockets[0].onclose?.();
-    expect(dropped.bridge.state.endReason).toBe("connection-lost");
-    expect(dropped.revoked()).toBe(1);
+  it("reconnects by itself after a drop, with the same key", async () => {
+    const { bridge, pair, receive, sockets, revoked } = setup();
+    await pair();
+    vi.useFakeTimers();
+    sockets[0].onclose?.();
+    expect(bridge.state).toMatchObject({
+      status: "reconnecting",
+      client: "ChatGPT",
+      grant: { vaultId: "vault-a" },
+    });
+    // Waits longer each time.
+    vi.advanceTimersByTime(500);
+    expect(sockets).toHaveLength(2);
+    sockets[1].onclose?.();
+    vi.advanceTimersByTime(500);
+    expect(sockets).toHaveLength(2);
+    vi.advanceTimersByTime(1500);
+    expect(sockets).toHaveLength(3);
+    vi.useRealTimers();
+
+    await receive({ type: "state", client: "ChatGPT" }, 2);
+    expect(bridge.state.status).toBe("paired");
+    await receive(read, 0); // a late message on the dead socket
+    await receive(read, 2);
+    expect(sockets[0].sent).toEqual([]);
+    expect(sockets[2].sent).toHaveLength(1);
+    expect(revoked()).toBe(0);
+  });
+
+  it("retries at once when the page wakes, and only if it dropped", async () => {
+    const { bridge, pair, sockets } = setup();
+    bridge.reconnect();
+    await pair();
+    bridge.reconnect();
+    expect(sockets).toHaveLength(1);
+    vi.useFakeTimers();
+    sockets[0].onclose?.();
+    bridge.reconnect();
+    vi.advanceTimersByTime(60_000);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("stops retrying once the share must end", async () => {
+    for (const [change, reason] of [
+      ["expiry", "expired"],
+      ["vault", "vault-changed"],
+      ["user", "disconnected"],
+    ]) {
+      const { bridge, pair, sockets, saved, revoked, ...set } = setup();
+      await pair();
+      vi.useFakeTimers();
+      sockets[0].onclose?.();
+      if (change === "expiry") set.advanceTo(1000);
+      if (change === "vault") set.openVault("vault-b");
+      if (change === "user") bridge.disconnect();
+      vi.advanceTimersByTime(60_000);
+      vi.useRealTimers();
+      expect(bridge.state.endReason).toBe(reason);
+      expect(sockets).toHaveLength(1);
+      expect(revoked()).toBe(1);
+      expect(saved.at(-1)).toBeNull();
+    }
+  });
+
+  it("drops an answer whose socket was replaced while the note loaded", async () => {
+    const { bridge, pair, receive, readNote, sockets } = setup();
+    await pair();
+    let finish = (_: unknown) => {};
+    readNote.mockReturnValueOnce(new Promise((r) => (finish = r)) as never);
+    await receive(read);
+    sockets[0].onclose?.();
+    bridge.reconnect();
+    finish({ id: "voice", title: "T", aliases: [], content: "", lore: "" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sockets.map((socket) => socket.sent)).toEqual([[], []]);
+    bridge.disconnect();
+  });
+
+  it("resumes a saved share after a reload, but not in another vault", async () => {
+    const first = setup();
+    await first.pair();
+    const share = first.saved[0]!;
+
+    const reloaded = setup();
+    reloaded.bridge.resume(share);
+    expect(reloaded.bridge.state.status).toBe("reconnecting");
+    await reloaded.receive({ type: "state", client: "ChatGPT" });
+    expect(reloaded.bridge.state).toMatchObject({
+      status: "paired",
+      grant: share.grant,
+    });
+
+    const elsewhere = setup();
+    elsewhere.openVault("vault-b");
+    elsewhere.bridge.resume(share);
+    expect(elsewhere.bridge.state.endReason).toBe("vault-changed");
+    expect(elsewhere.sockets).toEqual([]);
+    expect(elsewhere.revoked()).toBe(1);
+  });
+
+  it("lets go without revoking when another tab takes over", async () => {
+    const { bridge, pair, receive, saved, revoked } = setup();
+    await pair();
+    await receive({ type: "ended", reason: "Replaced" });
+    expect(bridge.state.endReason).toBe("opened-elsewhere");
+    expect(saved.at(-1)).toBeNull();
+    expect(revoked()).toBe(0);
   });
 
   it("revokes a session that arrives after the user cancelled", async () => {

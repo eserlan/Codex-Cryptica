@@ -58,6 +58,11 @@
     <span class="block text-xs text-chrome-muted">
       It chose that name itself. If you did not just connect it, disconnect.
     </span>
+  {:else if connection.status === "reconnecting"}
+    Connection lost. Trying again…
+    <span class="block text-xs text-chrome-muted">
+      You do not need a new code. ChatGPT cannot read anything meanwhile.
+    </span>
   {:else if connection.pairingCode}
     Waiting for ChatGPT. Nothing is shared yet.
   {:else}
@@ -82,8 +87,8 @@
 {/if}
 
 <p class="text-xs text-chrome-muted">
-  Keep this tab open. Reloading it, or opening another vault, disconnects
-  ChatGPT.
+  Keep this tab open. On a phone, ChatGPT can only read while this tab is in
+  front. Opening another vault disconnects ChatGPT.
 </p>
 <button
   type="button"
