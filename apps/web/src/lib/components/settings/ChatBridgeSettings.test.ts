@@ -26,7 +26,6 @@ function setup(
   const status = state.status ?? "off";
   const bridge = {
     state: { ...OFF, ...state },
-    writesEnabled: false,
     isActive: status !== "off" && status !== "ended",
     hasPassword,
     start: vi.fn(async () => {}),
@@ -101,17 +100,15 @@ describe("ChatBridgeSettings", () => {
     expect(bridge.disconnect).toHaveBeenCalled();
   });
 
-  it("keeps direct edits off until enabled for a write-capable pairing", async () => {
-    const { bridge } = setup({
+  it("shows immediate editing for a write-capable pairing", () => {
+    setup({
       status: "paired",
       client: "ChatGPT",
       grant,
       canWrite: true,
     });
-    const toggle = screen.getByRole("checkbox");
-    expect(bridge.writesEnabled).toBe(false);
-    await fireEvent.click(toggle);
-    expect(bridge.writesEnabled).toBe(true);
+    expect(screen.getByText(/saved immediately/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("explains why sharing ended", () => {

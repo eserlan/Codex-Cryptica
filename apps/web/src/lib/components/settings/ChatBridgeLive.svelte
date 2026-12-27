@@ -36,14 +36,17 @@
     <div class="mt-1 flex items-center gap-2">
       <code
         class="min-w-0 flex-1 break-all rounded border border-chrome-border bg-chrome-bg px-3 py-2 text-xs text-chrome-text"
-        >{text}</code
       >
+        {text}
+      </code>
       <button
         type="button"
         class="min-h-11 shrink-0 rounded border border-chrome-border px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
         aria-label="Copy {label}"
-        onclick={() => copy(text, label)}>Copy</button
+        onclick={() => copy(text, label)}
       >
+        Copy
+      </button>
     </div>
   </div>
 {/snippet}
@@ -53,8 +56,14 @@
   class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
 >
   {#if connection.status === "paired"}
-    <strong>{connection.client}</strong> can read <strong>{vaultName}</strong>
-    until {timeOf(connection.grant?.expiresAt ?? 0)}.
+    <strong>{connection.client}</strong> can read
+    {connection.canWrite ? "and edit " : ""}<strong>{vaultName}</strong> until
+    {timeOf(connection.grant?.expiresAt ?? 0)}.
+    {#if connection.canWrite}
+      <span class="block">
+        Edits to notes and GM-only lore are saved immediately.
+      </span>
+    {/if}
     <span class="block text-xs text-chrome-muted">
       It chose that name itself. If you did not just connect it, disconnect.
     </span>
@@ -78,21 +87,22 @@
       {@render copyRow("Server address", serverUrl)}
     </li>
     <li class="space-y-2">
-      Paste this code on the page ChatGPT opens. It works once, until {timeOf(
-        connection.codeExpiresAt ?? 0,
-      )}. Do not give it to anyone.
+      Paste this code on the page ChatGPT opens. It works once, until
+      {timeOf(connection.codeExpiresAt ?? 0)}. Do not give it to anyone.
       {@render copyRow("Pairing code", connection.pairingCode)}
     </li>
   </ol>
 {/if}
 
 <p class="text-xs text-chrome-muted">
-  Keep this tab open. On a phone, ChatGPT can only read while this tab is in
+  Keep this tab open. On a phone, ChatGPT can only connect while this tab is in
   front. Opening another vault disconnects ChatGPT.
 </p>
 <button
   type="button"
   class="min-h-11 rounded border border-chrome-accent px-4 text-sm font-semibold text-chrome-accent hover:bg-chrome-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
-  onclick={onDisconnect}>Disconnect</button
+  onclick={onDisconnect}
 >
+  Disconnect
+</button>
 <p class="text-xs text-chrome-muted" role="status">{copied ?? ""}</p>

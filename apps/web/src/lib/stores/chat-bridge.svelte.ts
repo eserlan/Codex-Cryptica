@@ -202,7 +202,6 @@ export class ChatBridgeStore {
   state = $state.raw<BridgeState>() as BridgeState;
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
-  writesEnabled = $state(false);
   hasPassword = $state(false);
   private stopListening: (() => void) | null = null;
   /** The password being tried, kept only until the relay answers. */
@@ -214,8 +213,7 @@ export class ChatBridgeStore {
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
       commitNote: async (before, edit, current) => {
-        const allowed = () =>
-          this.writesEnabled && this.deps.isAllowed() && current();
+        const allowed = () => this.deps.isAllowed() && current();
         const result = await this.deps.write(before, edit, allowed);
         if (result === "saved")
           this.deps.notify(
@@ -292,9 +290,13 @@ export class ChatBridgeStore {
   private handleChange(next: BridgeState): void {
     const before = this.state;
     this.state = next;
-    if (!next.grant || next.grant !== before.grant) this.writesEnabled = false;
     if (next.client && !before.client)
-      this.deps.notify(`${next.client} can now read this vault.`, "info");
+      this.deps.notify(
+        next.canWrite
+          ? `${next.client} can now read and edit this vault.`
+          : `${next.client} can now read this vault.`,
+        "info",
+      );
     if (next.status !== "ended") return;
     this.tried = null;
     if (next.endReason === "refused") this.forgetPassword();

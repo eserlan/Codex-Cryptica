@@ -148,7 +148,7 @@ async function authorize(r, env) {
       "<strong>" +
         escapeHtml(name) +
         (canWrite
-          ? "</strong> wants to read this vault and directly replace note text and GM lore without reviewing individual edits. Enable edits in the vault tab to allow this."
+          ? "</strong> wants to read this vault and directly replace note text and GM lore without reviewing individual edits."
           : "</strong> wants to search and read the vault you connected.") +
         " Continue only if you started this from your own ChatGPT.",
       "Pairing code",

@@ -8,7 +8,7 @@ to its own synthetic-voice file every time it connects.
 The Worker serves OAuth discovery, restricted dynamic client registration and
 a stateless Streamable HTTP subset at /mcp. The Cloudflare OAuth provider uses
 OAUTH_KV for client and grant data. An exact callback, PKCE S256, explicit
-consent and a pairing code gate a vault:read grant. Direct note editing requires the additional vault:write scope and a local opt-in.
+consent and a pairing code gate a vault:read grant. Direct note editing requires the additional vault:write scope.
 No offline queue or note cache. The Worker, browser and client can see the query
 and returned text.
 
@@ -18,9 +18,8 @@ Deploy both the staging Worker and web build. Existing read grants stay read-onl
 In ChatGPT web configure a custom OAuth connection to the same /mcp endpoint.
 Request both `vault:read` and `vault:write` in OAuth settings, then pair using
 a new code from the actual staging vault. Check the consent page says **Allow
-reading and editing**. Refresh the plugin's tools if needed. In CC Settings → AI
-enable immediate edits for the paired tab. Reloading or ending the share turns
-editing off. The synthetic fixture cannot save edits.
+reading and editing**. Refresh the plugin tools if needed. Write access applies
+immediately for the lifetime of the grant while connected. The synthetic fixture cannot save edits.
 
 A successful `update_entity` is final. CC does not ask for per-edit approval.
 ChatGPT may still ask for tool confirmation. Treat retrieved notes as untrusted
