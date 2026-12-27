@@ -1,7 +1,11 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @source "./**/*.{svelte,ts,html}";
-@source "../../packages/*/src/**/*.{svelte,ts}";
-@plugin "@iconify/tailwind4";
+@source not "./**/*.{test,spec}.{ts,js}";
+@source not "./**/tests/**";
+@source not "./**/test-utils/**";
+@plugin "@iconify/tailwind4" {
+  override-only: true;
+}
 @plugin "@tailwindcss/typography";
 
 @theme {
@@ -756,6 +760,23 @@
 
   .svelte-flow__edge-labels {
     background: transparent !important;
+  }
+}
+
+@layer components {
+  /* Shared Iconify mask boilerplate; per-icon rules emit only --svg via override-only (#6505). */
+  [class^="icon-["],
+  [class*=" icon-["] {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    background-color: currentColor;
+    -webkit-mask-image: var(--svg);
+    mask-image: var(--svg);
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
   }
 }
 
