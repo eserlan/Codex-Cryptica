@@ -111,3 +111,58 @@ test("the entity explorer's title, tabs and search fold away", async ({
   await close.click();
   await expect(page.getByTestId("header-create-button")).toBeInViewport();
 });
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`the bars slide with motion set to ${reducedMotion}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await setupVaultPage(page);
+    await addEntries(page);
+    await page.getByTestId("world-switcher-table").click();
+    await expect(page.getByText("Entry 00")).toBeVisible();
+
+    // How much of the header shows, frame by frame, from the next change on.
+    const record = () =>
+      page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>(
+          '[data-testid="phone-top-bar"]',
+        )!;
+        const frames: { height: number; gap: number }[] = [];
+        (window as any).frames = frames;
+        new MutationObserver((_, observer) => {
+          observer.disconnect();
+          const start = performance.now();
+          const sample = () => {
+            const box = bar.getBoundingClientRect();
+            const header = bar.querySelector("header")!.getBoundingClientRect();
+            frames.push({
+              height: box.height,
+              gap: Math.abs(box.bottom - header.bottom),
+            });
+            if (performance.now() - start < 400) requestAnimationFrame(sample);
+          };
+          sample();
+        }).observe(bar, { attributeFilter: ["data-folded"] });
+      });
+
+    for (const distance of [600, -120]) {
+      await record();
+      await scrollBy(page, distance);
+      const frames: { height: number; gap: number }[] = await page.evaluate(
+        () => (window as any).frames,
+      );
+      const open = Math.max(...frames.map((frame) => frame.height));
+      const between = frames.filter(
+        ({ height }) => height > 1 && height < open - 1,
+      );
+      if (reducedMotion === "reduce") {
+        expect(between).toHaveLength(0);
+      } else {
+        expect(between.length).toBeGreaterThan(2);
+        // The bar hangs from the edge that moves, both ways.
+        for (const { gap } of between) expect(gap).toBeLessThan(1);
+      }
+    }
+  });
+}
