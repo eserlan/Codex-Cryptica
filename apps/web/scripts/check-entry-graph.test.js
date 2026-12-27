@@ -213,6 +213,13 @@ describe("analyzeEntryGraph / findViolations", () => {
       "src/lib/content/changelog/releases.json",
       "packages/solo-session-engine/src/",
       "src/lib/stores/solo-session-instance.ts",
+      "packages/oracle-engine/src/",
+      "src/lib/stores/oracle.svelte.ts",
+      "packages/random-source-engine/src/",
+      "src/lib/features/random/index.ts",
+      "src/lib/stores/guest-chat.svelte.ts",
+      "packages/audio-engine/src/",
+      "packages/ai-engine/src/vault-tools.ts",
     ]);
   });
 
@@ -275,6 +282,39 @@ describe("analyzeEntryGraph / findViolations", () => {
         v.includes("src/lib/stores/solo-session-instance.ts"),
       ),
     ).toBe(true);
+  });
+
+  it("rejects deferred oracle, random-source, guest-chat, audio-engine, and vault-tools modules when statically imported", () => {
+    const f = fixture({
+      pageImports: ["_a.js"],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: [
+            "../../../packages/oracle-engine/src/index.ts",
+            "../../../src/lib/stores/oracle.svelte.ts",
+            "../../../packages/random-source-engine/src/index.ts",
+            "../../../src/lib/features/random/index.ts",
+            "../../../src/lib/stores/guest-chat.svelte.ts",
+            "../../../packages/audio-engine/src/index.ts",
+            "../../../packages/ai-engine/src/vault-tools.ts",
+          ],
+        }),
+      },
+    });
+
+    const violations = findViolations(analyzeEntryGraph(f));
+    expect(violations).toHaveLength(7);
+    for (const pattern of [
+      "packages/oracle-engine/src/",
+      "src/lib/stores/oracle.svelte.ts",
+      "packages/random-source-engine/src/",
+      "src/lib/features/random/index.ts",
+      "src/lib/stores/guest-chat.svelte.ts",
+      "packages/audio-engine/src/",
+      "packages/ai-engine/src/vault-tools.ts",
+    ]) {
+      expect(violations.some((v) => v.includes(pattern))).toBe(true);
+    }
   });
 
   it("rejects deferred root modules when they re-enter the static closure", () => {

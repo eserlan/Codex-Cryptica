@@ -50,6 +50,10 @@ import { OracleActionManager } from "./oracle/action-manager.svelte";
 import { OracleSettingsManager } from "./oracle/settings-manager.svelte";
 import { OracleRevisionManager } from "./oracle/revision-manager.svelte";
 import type { AdventureManager } from "./oracle/adventure-manager.svelte";
+import {
+  oracleShellState,
+  type OracleShellUiState,
+} from "./oracle/shell-state.svelte";
 
 const defaultGraph = createLazyOracleGraph();
 const defaultContextRetrieval = lazyOracleAIServices.contextRetrievalService;
@@ -217,6 +221,7 @@ export class OracleStore implements IOracleStore {
       settingsManager?: OracleSettingsManager;
       revision?: OracleRevisionManager;
       adventure?: AdventureManager;
+      shellState?: OracleShellUiState;
     } = {},
   ) {
     this._vault = deps.vault;
@@ -243,7 +248,7 @@ export class OracleStore implements IOracleStore {
       deps.executor ?? new OracleActionExecutor(undefined, this.draftingEngine);
 
     // Initialize Managers
-    this.ui = deps.ui ?? new OracleUiManager(this);
+    this.ui = deps.ui ?? new OracleUiManager(this, deps.shellState);
     this.chat = deps.chat ?? new OracleChatManager(this);
     this.context = deps.context ?? new OracleContextManager(this);
     this.actions = deps.actions ?? new OracleActionManager(this);
@@ -578,7 +583,9 @@ export class OracleStore implements IOracleStore {
 const ORACLE_KEY = "__codex_oracle_instance__";
 export const oracle: OracleStore =
   (globalThis as any)[ORACLE_KEY] ??
-  ((globalThis as any)[ORACLE_KEY] = new OracleStore());
+  ((globalThis as any)[ORACLE_KEY] = new OracleStore({
+    shellState: oracleShellState,
+  }));
 
 setOracleApiKeyProvider(() => oracle.effectiveApiKey);
 setOracleTierProvider(() => oracle.tier);

@@ -25,11 +25,37 @@ vi.mock("#lib/stores/help.svelte.js", () => ({
   },
 }));
 
-vi.mock("#lib/stores/oracle.svelte.js", () => ({
-  oracle: {
+const { oracleWindowMockState, oracleShellMock } = vi.hoisted(() => ({
+  oracleWindowMockState: {
+    shouldThrow: false,
+    reads: 0,
+  },
+  oracleShellMock: {
     isOpen: false,
+    loadError: null as string | null,
+    loadOracle: vi.fn().mockResolvedValue({}),
+    close: vi.fn(() => {
+      oracleShellMock.isOpen = false;
+    }),
   },
 }));
+
+vi.mock("#lib/stores/oracle/shell-facade.svelte.js", () => ({
+  oracleShell: oracleShellMock,
+}));
+
+vi.mock("#lib/components/oracle/OracleWindow.svelte", async () => {
+  const mod = await import("./__tests__/ModalStub.svelte");
+  return {
+    get default() {
+      oracleWindowMockState.reads += 1;
+      if (oracleWindowMockState.shouldThrow) {
+        throw new Error("OracleWindow chunk failed");
+      }
+      return mod.default;
+    },
+  };
+});
 
 vi.mock("#lib/stores/search.svelte.js", () => ({
   searchStore: {
@@ -124,6 +150,7 @@ vi.mock(
 
 import GlobalModalProvider from "./GlobalModalProvider.svelte";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+import { fireEvent } from "@testing-library/svelte";
 
 describe("GlobalModalProvider", () => {
   afterEach(() => {
@@ -131,9 +158,50 @@ describe("GlobalModalProvider", () => {
   });
 
   beforeEach(() => {
+    oracleWindowMockState.shouldThrow = false;
+    oracleWindowMockState.reads = 0;
+    oracleShellMock.isOpen = false;
+    oracleShellMock.loadError = null;
+    oracleShellMock.loadOracle.mockClear();
+    oracleShellMock.close.mockClear();
     modalUIStore.showCanvasSelector = false;
     modalUIStore.showMobileCreateSheet = false;
     modalUIStore.showZenMode = false;
+  });
+
+  it("renders OracleWindow when oracleShell.isOpen is true and shows retry UI on failure", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    oracleWindowMockState.shouldThrow = true;
+    oracleShellMock.isOpen = true;
+
+    try {
+      render(GlobalModalProvider);
+
+      const errorAlert = await screen.findByTestId("oracle-window-load-error");
+      expect(errorAlert.textContent).toContain("Could not open Lore Oracle.");
+      expect(oracleWindowMockState.reads).toBe(1);
+
+      oracleWindowMockState.shouldThrow = false;
+      await fireEvent.click(screen.getByTestId("oracle-window-retry"));
+
+      expect(oracleShellMock.loadOracle).toHaveBeenCalledTimes(1);
+      expect(await screen.findByTestId("modal-stub")).toBeTruthy();
+      expect(screen.queryByTestId("oracle-window-load-error")).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("allows closing the OracleWindow error notice via oracleShell.close()", async () => {
+    oracleShellMock.isOpen = true;
+    oracleShellMock.loadError = "chunk error";
+
+    render(GlobalModalProvider);
+
+    const closeBtn = await screen.findByTestId("oracle-window-close");
+    await fireEvent.click(closeBtn);
+
+    expect(oracleShellMock.close).toHaveBeenCalledTimes(1);
   });
 
   it("renders ZenModeModal when showZenMode is true", async () => {

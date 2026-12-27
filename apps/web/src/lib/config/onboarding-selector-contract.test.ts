@@ -37,7 +37,7 @@ import WorldSwitcher from "#lib/components/layout/WorldSwitcher.svelte";
 import AppHeader from "#lib/components/layout/AppHeader.svelte";
 import GraphToolbar from "#lib/components/graph/GraphToolbar.svelte";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
-import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
+import { guestChatUI } from "#lib/stores/ui/guest-chat-ui.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { guestStore } from "#lib/stores/guest.svelte.js";
@@ -50,9 +50,6 @@ vi.mock("$app/paths", () => ({
   base: "",
   asset: (p: string) => p,
   resolve: (p: string) => p.replace(/\/\([^)]+\)/g, "") || "/",
-}));
-vi.mock("#lib/stores/guest-chat.svelte.js", () => ({
-  guestChatStore: { showChatModal: false },
 }));
 vi.mock("#lib/config/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#lib/config/index.js")>();
@@ -93,7 +90,7 @@ describe("onboarding selector contract", () => {
     layoutUIStore.leftSidebarOpen = false;
     layoutUIStore.mainViewMode = "visualization";
     layoutUIStore.isMobile = false;
-    guestChatStore.showChatModal = false;
+    guestChatUI.showChatModal = false;
     sessionModeStore.isGuestMode = false;
     sessionModeStore.sharedMode = false;
     guestStore.guestRoster = {};

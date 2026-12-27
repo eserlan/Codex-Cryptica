@@ -8,6 +8,7 @@ async function loadP2pGuestService() {
 import { oracle } from "./oracle.svelte";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+import { guestChatUI } from "#lib/stores/ui/guest-chat-ui.svelte.js";
 import type { OracleExecutionContext } from "@codex/oracle-engine";
 import { extractCueAndQuery } from "@codex/oracle-engine";
 import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
@@ -43,7 +44,12 @@ export class GuestChatStore {
   activeCharacterId = $state<string | null>(null);
   isGenerating = $state(false);
 
-  showChatModal = $state(false);
+  get showChatModal() {
+    return guestChatUI.showChatModal;
+  }
+  set showChatModal(value: boolean) {
+    guestChatUI.showChatModal = value;
+  }
 
   activeTranscript = $derived(
     this.activeCharacterId ? this.transcripts[this.activeCharacterId] : null,

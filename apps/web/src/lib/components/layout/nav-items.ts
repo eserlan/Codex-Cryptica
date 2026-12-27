@@ -7,7 +7,7 @@ import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { isLiveSessionGuest } from "./live-session";
 import { guestVault } from "#lib/stores/guest-vault.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
-import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
+import { guestChatUI } from "#lib/stores/ui/guest-chat-ui.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { isVaultReadyForGenerators } from "#lib/stores/vault/readiness.js";
 
@@ -102,7 +102,7 @@ export function isViewActive(
 export function isToolActive(item: NavItem): boolean {
   if (item.id === "guest-chat") {
     return sessionModeStore.isGuestMode
-      ? guestChatStore.showChatModal
+      ? guestChatUI.showChatModal
       : layoutUIStore.mainViewMode === "guest-chat";
   }
   if (item.id === "generators") {
@@ -311,8 +311,8 @@ export function navItems(): NavItem[] {
       title: "Guest Chat — speak with enabled characters in-character.",
       action: () => {
         if (sessionModeStore.isGuestMode) {
-          guestChatStore.showChatModal = !guestChatStore.showChatModal;
-          if (guestChatStore.showChatModal) {
+          guestChatUI.showChatModal = !guestChatUI.showChatModal;
+          if (guestChatUI.showChatModal) {
             layoutUIStore.leftSidebarOpen = false;
           }
           return;

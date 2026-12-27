@@ -330,6 +330,53 @@ describe("QuickNoteStore (Svelte 5 Runes)", () => {
     expect(store.isOpen).toBe(false);
   });
 
+  it("should fallback to raw draft creation when lazy oracle import rejects", async () => {
+    mockService.getNoteById = vi.fn().mockResolvedValue({
+      id: 3,
+      vaultId: "vault-1",
+      content: "Offline note content",
+      status: "active",
+      createdAt: 300,
+    });
+    vi.mocked(vault.createEntity).mockClear();
+    vi.mocked(textGenerationService.generateStructuredEntity).mockClear();
+
+    const oracleModule = await import("./oracle.svelte");
+    const originalDesc = Object.getOwnPropertyDescriptor(
+      oracleModule.oracle,
+      "effectiveApiKey",
+    );
+    Object.defineProperty(oracleModule.oracle, "effectiveApiKey", {
+      configurable: true,
+      get() {
+        throw new Error("oracle chunk unavailable");
+      },
+    });
+
+    try {
+      await store.triggerAIElevation(3);
+
+      expect(store.elevationError).toBe("oracle chunk unavailable");
+      expect(store.isElevating).toBe(false);
+      expect(
+        textGenerationService.generateStructuredEntity,
+      ).not.toHaveBeenCalled();
+      expect(vault.createEntity).toHaveBeenCalledWith("note", "Draft Entity", {
+        status: "draft",
+        content: "Offline note content",
+        discoverySource: "quicknote:3",
+      });
+    } finally {
+      if (originalDesc) {
+        Object.defineProperty(
+          oracleModule.oracle,
+          "effectiveApiKey",
+          originalDesc,
+        );
+      }
+    }
+  });
+
   it("should open note by ID if already active in state", async () => {
     const mockNote = {
       id: 42,

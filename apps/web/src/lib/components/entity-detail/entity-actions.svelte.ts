@@ -2,7 +2,6 @@ import type { Entity } from "schema";
 import { shelf } from "#lib/features/shelf/index.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { themeStore } from "#lib/stores/theme.svelte.js";
-import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
@@ -10,6 +9,7 @@ import { canvasRegistry } from "#lib/stores/canvas-registry.svelte.js";
 import { openCanvasFromZen } from "#lib/stores/ui/navigation.js";
 import { revisionService } from "#lib/services/RevisionService.svelte.js";
 import { copyGuestEntityLink } from "#lib/services/publishing/guest-link.js";
+import { ensureAudioEngineInitialized } from "#lib/services/audio-engine-loader.js";
 import {
   dungeonDelveService,
   isDelveLocationEntity,
@@ -24,7 +24,6 @@ import {
   DEFAULT_SEARCH_ENTITY_ZOOM,
 } from "#lib/components/search/search-focus.js";
 import { goto } from "$app/navigation";
-import { soundBiteService } from "@codex/audio-engine";
 
 export interface EntityAction {
   id: string;
@@ -75,8 +74,8 @@ export interface EntityActionsDeps {
   findInGraph: (entityId: string) => void;
   shelve: (entityId: string) => Promise<boolean>;
   copyLink: (publishId: string, entityId: string) => Promise<unknown>;
-  openGuestChat: (entityId: string, title: string) => void;
-  openSoundBite: (entity: Entity) => void;
+  openGuestChat: (entityId: string, title: string) => void | Promise<void>;
+  openSoundBite: (entity: Entity) => void | Promise<void>;
   openCanvas: (canvas: { id?: string; slug?: string }) => void;
   buildDelveCanvas: (entity: Entity) => Promise<{ slug: string }>;
   delveLabel: () => string;
@@ -95,8 +94,12 @@ const defaultDeps: EntityActionsDeps = {
   },
   shelve: (id) => shelf.shelve([id], vault.vaultName ?? "This vault"),
   copyLink: (publishId, id) => copyGuestEntityLink(publishId, id),
-  openGuestChat: (id, title) => guestChatStore.openChat(id, title),
-  openSoundBite: (entity) => {
+  openGuestChat: async (id, title) => {
+    const { guestChatStore } = await import("#lib/stores/guest-chat.svelte.js");
+    guestChatStore.openChat(id, title);
+  },
+  openSoundBite: async (entity) => {
+    const { soundBiteService } = await ensureAudioEngineInitialized();
     // Skip loadFromEntity if the modal is already showing this entity —
     // calling it again would reset result/error and interrupt active playback.
     const alreadyOpen =

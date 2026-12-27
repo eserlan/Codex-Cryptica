@@ -3,7 +3,6 @@ import { match, resolve } from "$app/paths";
 import { basePath } from "#lib/utils/base-path.js";
 import { page } from "$app/state";
 import { onMount, onDestroy } from "svelte";
-import { ensureRandomSourcesLoaded } from "#lib/features/random/index.js";
 import { preloadCode } from "$app/navigation";
 import { helpStore } from "#lib/stores/help.svelte.js";
 import { searchStore } from "#lib/stores/search.svelte.js";
@@ -13,7 +12,6 @@ import { themeStore } from "#lib/stores/theme.svelte.js";
 import { categories } from "#lib/stores/categories.svelte.js";
 import { appEventBus, CrossTabBroadcaster } from "@codex/events";
 import { configureGDriveSyncLoader } from "#lib/services/gdrive-sync-loader.js";
-import { createLazyAIClientManager } from "#lib/services/lazy-ai-client-manager.js";
 import { getDB, DB_NAME, DB_VERSION } from "#lib/utils/idb.js";
 import { isEntityVisible } from "schema";
 import {
@@ -34,11 +32,6 @@ import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js"
 import { connectionModeStore } from "#lib/stores/ui/connection-mode.svelte.js";
 import { explorerUIStore } from "#lib/stores/ui/explorer-ui.svelte.js";
 import { worldStore } from "#lib/stores/world.svelte.js";
-import { initAudioEngine } from "@codex/audio-engine";
-import { debugStore } from "#lib/stores/debug.svelte.js";
-import { oracle } from "#lib/stores/oracle.svelte.js";
-import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
-import { writeOpfsFile, deleteOpfsEntry } from "#lib/utils/opfs.js";
 import {
   vaultEventBus,
   type VaultEvent,
@@ -212,8 +205,23 @@ export function initializeLayoutBootstrap(
   // Tables and decks are needed wherever /table and /deck can be typed, which
   // is anywhere the Oracle is — not only on their own routes (#2247, FR-039).
   $effect(() => {
-    void vault.activeVaultId;
-    void ensureRandomSourcesLoaded();
+    const activeVaultId = vault.activeVaultId;
+    if (!browser || !activeVaultId) return;
+    let cancelled = false;
+    void import("#lib/features/random/index.js")
+      .then(({ ensureRandomSourcesLoaded }) => {
+        if (cancelled || disposed || vault.activeVaultId !== activeVaultId) {
+          return;
+        }
+        return ensureRandomSourcesLoaded();
+      })
+      .catch((error) => {
+        if (cancelled || disposed) return;
+        console.warn("[RandomSources] Failed to load random sources", error);
+      });
+    return () => {
+      cancelled = true;
+    };
   });
 
   // Map and canvas only matter once a real Vault session is active. Keeping
@@ -259,16 +267,6 @@ export function initializeLayoutBootstrap(
         m.capacitorBridge.init(),
       );
     }
-
-    initAudioEngine({
-      vault,
-      oracle,
-      debugStore,
-      oracleBridge,
-      aiClientManager: createLazyAIClientManager(),
-      writeOpfsFile,
-      deleteOpfsEntry,
-    });
 
     (async () => {
       setDocumentVisible(!document.hidden);

@@ -2,13 +2,13 @@
   import { browser } from "$app/env";
   import { helpStore } from "#lib/stores/help.svelte.js";
   import { page } from "$app/state";
-  import { oracle } from "#lib/stores/oracle.svelte.js";
+  import { oracleShell } from "#lib/stores/oracle/shell-facade.svelte.js";
   import { searchStore } from "#lib/stores/search.svelte.js";
   import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { loreMergeStore } from "#lib/stores/ui/lore-merge.svelte.js";
-  import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
+  import { guestChatUI } from "#lib/stores/ui/guest-chat-ui.svelte.js";
   import { reportPanelStore } from "#lib/stores/ui/report-panel.svelte.js";
   import { isHelpAssistantEnabled } from "#lib/config/help-assistant.js";
 
@@ -30,6 +30,39 @@
       return null;
     }
   };
+
+  let oracleWindowPromise = $state<Promise<any> | null>(null);
+  let oracleWindowError = $state(false);
+
+  function startLoadingOracleWindow() {
+    oracleWindowError = false;
+    oracleWindowPromise = import("#lib/components/oracle/OracleWindow.svelte")
+      .then((module) => {
+        if (!module?.default) {
+          throw new Error("OracleWindow module missing default export");
+        }
+        return module.default;
+      })
+      .catch((err) => {
+        console.error(
+          "[GlobalModalProvider] Failed to load OracleWindow:",
+          err,
+        );
+        oracleWindowError = true;
+        return null;
+      });
+  }
+
+  $effect(() => {
+    if (!isLoginRoute && oracleShell.isOpen) {
+      if (!oracleWindowPromise && !oracleWindowError) {
+        startLoadingOracleWindow();
+      }
+    } else {
+      oracleWindowPromise = null;
+      oracleWindowError = false;
+    }
+  });
 
   let hasOpenedLightbox = $state(false);
   $effect(() => {
@@ -57,12 +90,49 @@
 {/if}
 
 {#if !isLoginRoute}
-  {#if oracle.isOpen}
-    {#await loadModal(() => import("#lib/components/oracle/OracleWindow.svelte"), "OracleWindow") then OracleWindow}
-      {#if OracleWindow}
-        <OracleWindow />
-      {/if}
-    {/await}
+  {#if oracleShell.isOpen}
+    {#if oracleWindowError || oracleShell.loadError}
+      <div
+        role="alert"
+        data-testid="oracle-window-load-error"
+        class="fixed bottom-4 right-4 z-[90] flex max-w-sm items-center justify-between gap-3 rounded-xl border border-theme-border bg-theme-surface px-4 py-3 text-sm text-theme-text shadow-xl"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <span
+            class="icon-[lucide--alert-circle] h-4 w-4 shrink-0 text-theme-primary"
+            aria-hidden="true"
+          ></span>
+          <span>Could not open Lore Oracle.</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="oracle-window-retry"
+            class="rounded-md border border-theme-text/75 bg-theme-surface px-2.5 py-1 text-xs font-medium text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+            onclick={() => {
+              void oracleShell.loadOracle().catch(() => {});
+              startLoadingOracleWindow();
+            }}
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            data-testid="oracle-window-close"
+            class="rounded-md border border-theme-text/75 bg-theme-surface px-2.5 py-1 text-xs font-medium text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+            onclick={() => oracleShell.close()}
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    {:else if oracleWindowPromise}
+      {#await oracleWindowPromise then OracleWindow}
+        {#if OracleWindow}
+          <OracleWindow />
+        {/if}
+      {/await}
+    {/if}
   {/if}
 
   {#if browser}
@@ -369,7 +439,7 @@
     {/if}
 
     <!-- Guest Character Chat Modal -->
-    {#if guestChatStore.showChatModal}
+    {#if guestChatUI.showChatModal}
       {#await loadModal(() => import("#lib/components/modals/GuestChatModal.svelte"), "GuestChatModal") then GuestChatModal}
         {#if GuestChatModal}
           <GuestChatModal />
