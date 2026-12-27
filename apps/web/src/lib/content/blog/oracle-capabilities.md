@@ -15,6 +15,7 @@ keywords:
     "D&D AI Tools",
   ]
 publishedAt: 2026-03-22T15:00:00Z
+updatedAt: 2026-12-27T12:00:00Z
 image: "https://assets.codexcryptica.com/images/blog/oracle-capabilities/oracle-capabilities-hero.png"
 imageAlt: "Lore Oracle Interface in Codex Cryptica"
 ---
@@ -30,7 +31,7 @@ The Oracle is the AI engine embedded directly in your Codex. It's not a generic 
 ## **The Two States of the Oracle**
 
 - **AI Disabled** — Turns off the AI engine. Natural language chat, `/plot`, and `/draw` are disabled, but deterministic commands like `/roll`, `/create`, and `/connect` still work instantly and offline.
-- **AI-Powered Mode** — Unlocks full natural language reasoning, narrative analysis, and image generation using the OpenAI/Luna API.
+- **AI-Powered Mode** — Unlocks full natural language reasoning, narrative analysis, and image generation, using the free shared AI or your own Google Gemini key.
 
 ---
 
