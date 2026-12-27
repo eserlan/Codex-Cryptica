@@ -321,6 +321,25 @@ jobs:
             popd
           fi
 
+      - name: Run perf contract tests
+        if: needs.select-validation.outputs.affected != ''
+        env:
+          WEB_AFFECTED: ${{ needs.select-validation.outputs.web }}
+          FULL: ${{ needs.select-validation.outputs.full }}
+        run: |
+          bun test scripts/package-side-effects.test.ts
+          if [ "$WEB_AFFECTED" = "true" ] && [ "$FULL" != "true" ]; then
+            pushd apps/web
+            bunx vitest run \
+              src/lib/utils/entity-mention-detector.test.ts \
+              src/lib/components/MarkdownEditor.sync.test.ts \
+              src/lib/components/oracle/OracleChat.streaming-perf.test.ts \
+              src/lib/stores/vault/vault-load-cache.contract.test.ts \
+              src/lib/seo/pages-routing.test.ts \
+              scripts/split-icon-css.test.js
+            popd
+          fi
+
   build:
     name: Build
     needs: select-validation
@@ -564,6 +583,14 @@ jobs:
     if: github.ref_name == 'staging' && github.event_name == 'push' && needs.deploy.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+
       - name: Wait for deployment to propagate
         run: sleep 10
 
@@ -621,3 +648,6 @@ jobs:
           check_staging "/shares?generator=npc" "200" "no"
           # Missing share returns 404 with non-prod noindex, nofollow (#6234, #6377).
           check_staging "/share/does-not-exist-000000" "404" "no"
+
+      - name: Verify CDN perf headers
+        run: bun scripts/verify-cdn-perf-headers.mjs --base-url https://staging.codexcryptica.com

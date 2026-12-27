@@ -49,3 +49,41 @@ describe("deploy workflow critical path", () => {
     );
   });
 });
+
+describe("deploy workflow performance gates", () => {
+  test("runs fast perf-contract tests on PRs without duplicating full web runs", () => {
+    expect(workflow).toContain("- name: Run perf contract tests");
+    expect(workflow).toContain(
+      "if: needs.select-validation.outputs.affected != ''",
+    );
+    expect(workflow).toContain("bun test scripts/package-side-effects.test.ts");
+    expect(workflow).toContain(
+      'if [ "$WEB_AFFECTED" = "true" ] && [ "$FULL" != "true" ]; then',
+    );
+    expect(workflow).toContain("src/lib/utils/entity-mention-detector.test.ts");
+    expect(workflow).toContain(
+      "src/lib/components/MarkdownEditor.sync.test.ts",
+    );
+    expect(workflow).toContain(
+      "src/lib/components/oracle/OracleChat.streaming-perf.test.ts",
+    );
+    expect(workflow).toContain(
+      "src/lib/stores/vault/vault-load-cache.contract.test.ts",
+    );
+    expect(workflow).toContain("src/lib/seo/pages-routing.test.ts");
+    expect(workflow).toContain("scripts/split-icon-css.test.js");
+  });
+
+  test("checks out repo, sets up Bun 1.4.3, and verifies staging CDN perf headers in smoke-test", () => {
+    const smokeStart = workflow.indexOf("  smoke-test:");
+    expect(smokeStart).toBeGreaterThan(-1);
+    const smokeSection = workflow.slice(smokeStart);
+
+    expect(smokeSection).toContain("uses: actions/checkout@v7");
+    expect(smokeSection).toContain("uses: oven-sh/setup-bun@v2");
+    expect(smokeSection).toContain("bun-version: 1.4.3");
+    expect(smokeSection).toContain(
+      "bun scripts/verify-cdn-perf-headers.mjs --base-url https://staging.codexcryptica.com",
+    );
+  });
+});
