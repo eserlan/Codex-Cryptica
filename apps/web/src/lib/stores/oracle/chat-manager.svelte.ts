@@ -27,6 +27,10 @@ export class OracleChatManager {
     return this.store.chatHistoryService?.messages ?? [];
   }
 
+  get streamingMessageId(): string | null {
+    return this.store.chatHistoryService?.streamingMessageId ?? null;
+  }
+
   get activeTurnSignal(): AbortSignal | undefined {
     return this.activeTurnController?.signal;
   }

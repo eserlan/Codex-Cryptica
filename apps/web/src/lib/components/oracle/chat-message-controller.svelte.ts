@@ -74,6 +74,8 @@ export interface ChatMessageControllerDeps {
   revisionService?: RevisionServiceLike;
   browser?: boolean;
   actions?: ChatMessageActionsLike;
+  streamRenderIntervalMs?: number;
+  now?: () => number;
 }
 
 export class ChatMessageController {
@@ -84,9 +86,14 @@ export class ChatMessageController {
   isSelectingEntity = $state(false);
   selectedEntityId = $state<string | null>(null);
   htmlCache = $state("");
+  renderedContent = $state("");
 
-  private lastParsedContent = "";
   private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private renderTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingMessage: Pick<ChatMessage, "content"> | null = null;
+  private lastRenderAt: number | null = null;
+  private renderGeneration = 0;
+  private isDestroyed = false;
   private undoUnsubscribe: (() => void) | null = null;
   private readonly oracle: OracleLike;
   private readonly vault: VaultLike;
@@ -97,6 +104,8 @@ export class ChatMessageController {
   private readonly revisionService: RevisionServiceLike;
   private readonly browser: boolean;
   private readonly actions: ChatMessageActionsLike;
+  private readonly streamRenderIntervalMs: number;
+  private readonly now: () => number;
 
   constructor(deps: ChatMessageControllerDeps = {}) {
     this.oracle = deps.oracle ?? defaultOracle;
@@ -108,6 +117,8 @@ export class ChatMessageController {
     this.appEventBus = deps.appEventBus ?? defaultAppEventBus;
     this.revisionService = deps.revisionService ?? defaultRevisionService;
     this.browser = deps.browser ?? defaultBrowser;
+    this.streamRenderIntervalMs = deps.streamRenderIntervalMs ?? 100;
+    this.now = deps.now ?? Date.now;
     this.actions =
       deps.actions ??
       new ChatMessageActions({
@@ -118,7 +129,18 @@ export class ChatMessageController {
       });
   }
 
+  private clearRenderTimer() {
+    if (this.renderTimer) {
+      clearTimeout(this.renderTimer);
+      this.renderTimer = null;
+    }
+    this.pendingMessage = null;
+  }
+
   destroy() {
+    this.isDestroyed = true;
+    this.renderGeneration++;
+    this.clearRenderTimer();
     if (this.copyResetTimer) {
       clearTimeout(this.copyResetTimer);
       this.copyResetTimer = null;
@@ -209,13 +231,44 @@ export class ChatMessageController {
   }
 
   private getCachedHtmlFor(message: Pick<ChatMessage, "content">) {
-    return message.content === this.lastParsedContent ? this.htmlCache : "";
+    return message.content === this.renderedContent ? this.htmlCache : "";
   }
 
-  async renderContent(message: Pick<ChatMessage, "content">) {
-    if (!message.content || message.content === this.lastParsedContent) return;
+  private isStaleRender(
+    generation: number,
+    message: Pick<ChatMessage, "content">,
+    currentContent: string,
+  ): boolean {
+    return (
+      this.isDestroyed ||
+      generation !== this.renderGeneration ||
+      currentContent !== message.content
+    );
+  }
 
+  private scheduleTrailingRender(
+    message: Pick<ChatMessage, "content">,
+    remainingMs: number,
+  ) {
+    this.pendingMessage = message;
+    if (this.renderTimer) return;
+    this.renderTimer = setTimeout(() => {
+      this.renderTimer = null;
+      const target = this.pendingMessage;
+      this.pendingMessage = null;
+      if (this.isDestroyed || !target?.content) return;
+      if (target.content === this.renderedContent) return;
+      this.lastRenderAt = this.now();
+      void this.executeRender(target);
+    }, remainingMs);
+  }
+
+  private async executeRender(message: Pick<ChatMessage, "content">) {
+    if (this.isDestroyed || !message.content) return;
     const currentContent = message.content;
+    if (currentContent === this.renderedContent) return;
+
+    const generation = ++this.renderGeneration;
     try {
       const html = await renderMessageHtml(
         currentContent,
@@ -223,37 +276,82 @@ export class ChatMessageController {
         this.browser,
         this.domPurify,
       );
-      if (currentContent !== message.content) return;
+      if (this.isStaleRender(generation, message, currentContent)) return;
       this.htmlCache = html;
-      this.lastParsedContent = currentContent;
+      this.renderedContent = currentContent;
     } catch (err) {
+      if (this.isStaleRender(generation, message, currentContent)) return;
       console.error("[ChatMessage] Parsing failed:", err);
       this.htmlCache = `<p class="text-red-400">Failed to render chronicle.</p>`;
     }
   }
 
+  async renderContent(
+    message: Pick<ChatMessage, "content">,
+    options: { isStreaming?: boolean } = {},
+  ) {
+    if (this.isDestroyed) return;
+    const isStreaming = options.isStreaming ?? false;
+
+    if (!isStreaming) {
+      this.clearRenderTimer();
+      this.lastRenderAt = null;
+    }
+    if (!message.content) {
+      this.clearRenderTimer();
+      return;
+    }
+    if (message.content === this.renderedContent) return;
+
+    if (isStreaming && this.streamRenderIntervalMs > 0) {
+      const currentTime = this.now();
+      const elapsed =
+        this.lastRenderAt === null ? Infinity : currentTime - this.lastRenderAt;
+      if (elapsed < this.streamRenderIntervalMs) {
+        const remaining = Math.max(0, this.streamRenderIntervalMs - elapsed);
+        this.scheduleTrailingRender(message, remaining);
+        return;
+      }
+      this.clearRenderTimer();
+      this.lastRenderAt = currentTime;
+    }
+
+    await this.executeRender(message);
+  }
+
   async copyToClipboard(message: Pick<ChatMessage, "content">) {
-    if (!message.content) return;
+    if (this.isDestroyed || !message.content) return;
 
     try {
       let contentToCopy = this.getCachedHtmlFor(message);
       if (!contentToCopy) {
+        this.clearRenderTimer();
+        const currentContent = message.content;
+        const generation = ++this.renderGeneration;
         contentToCopy = await renderMessageHtml(
-          message.content,
+          currentContent,
           this.parserService,
           this.browser,
           this.domPurify,
         );
-        this.htmlCache = contentToCopy;
-        this.lastParsedContent = message.content;
+        if (
+          !this.isDestroyed &&
+          generation === this.renderGeneration &&
+          currentContent === message.content
+        ) {
+          this.htmlCache = contentToCopy;
+          this.renderedContent = currentContent;
+        }
       }
+
+      if (this.isDestroyed) return;
 
       const success = await this.clipboardService.copyHtmlAndText(
         contentToCopy,
         message.content,
       );
 
-      if (success) {
+      if (success && !this.isDestroyed) {
         this.isCopied = true;
         if (this.copyResetTimer) clearTimeout(this.copyResetTimer);
         this.copyResetTimer = setTimeout(() => {

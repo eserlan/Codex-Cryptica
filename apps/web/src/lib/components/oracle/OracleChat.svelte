@@ -1,6 +1,7 @@
 <script lang="ts">
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import ChatMessage from "./ChatMessage.svelte";
+  import { resolveIsLore } from "./chat-message.helpers";
   import CommandMenu from "./CommandMenu.svelte";
   import EntityMentionPicker from "./EntityMentionPicker.svelte";
   import EntityMentionDisambiguation, {
@@ -30,6 +31,14 @@
   } from "./oracle-chat-input";
 
   let { onOpenSettings }: { onOpenSettings?: () => void } = $props();
+
+  const messageIsLore = (index: number): boolean =>
+    resolveIsLore(
+      oracle.messages[index].content,
+      index > 0 ? oracle.messages[index - 1] : undefined,
+    );
+  const isMessageStreaming = (id: string): boolean =>
+    oracle.chat?.streamingMessageId === id;
 
   let input = $state("");
 
@@ -476,7 +485,11 @@
     {/if}
 
     {#each oracle.messages as _msg, i (oracle.messages[i].id)}
-      <ChatMessage bind:message={oracle.messages[i]} />
+      <ChatMessage
+        bind:message={oracle.messages[i]}
+        isLore={messageIsLore(i)}
+        isStreaming={isMessageStreaming(oracle.messages[i].id)}
+      />
     {/each}
 
     {#if oracle.chat?.isSearchingVault}
