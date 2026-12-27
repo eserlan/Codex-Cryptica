@@ -16,6 +16,7 @@
     clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
 
+  const FIELDS = { content: "text", gmOnlyLore: "GM-only lore", title: "name" };
   let copied = $state("");
   const button =
     "min-h-11 rounded border border-chrome-border px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent";
@@ -45,8 +46,7 @@
   function headingOf(change: StoredChange): string {
     if (change.kind === "entry") return "New entry: " + change.title;
     if (change.kind === "link") return "New relationship: " + change.title;
-    const field = change.edit.field === "content" ? "text" : "GM-only lore";
-    return `${change.title} (${field})`;
+    return `${change.title} (${FIELDS[change.edit.field]})`;
   }
 
   async function copy(text: string) {

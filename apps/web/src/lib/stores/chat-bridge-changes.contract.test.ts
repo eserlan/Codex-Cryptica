@@ -171,6 +171,43 @@ describe("changes from ChatGPT that waited for the page", () => {
     ]);
   });
 
+  it("renames an entry, and asks when the user renamed it too", async () => {
+    const rename = async (body: string, requestId: string) => {
+      const { revision } = await readKing();
+      const edit = { id: "king", revision, requestId, field: "title", body };
+      const [answer] = await fromChatGPT([send("update_entity", edit)]);
+      expect(answer.status).toBe("stored");
+    };
+    await rename("Agatha", "t1");
+    // Builds on the new name, so the order matters.
+    await changeKing("New.");
+    const { page, entities } = openPage();
+    const { connections, aliases, visibility } = entities.king;
+    await page.save();
+    expect(entities.king).toMatchObject({
+      id: "king",
+      title: "Agatha",
+      content: "New.",
+      lore: "S",
+    });
+    expect(entities.king).toMatchObject({ connections });
+    expect([entities.king.aliases, entities.king.visibility]).toEqual([
+      aliases,
+      visibility,
+    ]);
+    expect(await waiting()).toEqual([]);
+
+    await rename("Beatrice", "t2");
+    const later = openPage();
+    later.entities.king.title = "Mine";
+    await later.page.save();
+    expect(later.entities.king.title).toBe("Mine");
+    expect(later.page.problems).toMatchObject([{ problem: "conflict" }]);
+    await later.page.useTheirs(later.page.problems[0]);
+    expect(later.entities.king.title).toBe("Beatrice");
+    expect(later.page.problems).toEqual([]);
+  });
+
   it("does nothing twice when the page closed right after a save", async () => {
     await changeKing("New.");
     await fromChatGPT([queen, link]);

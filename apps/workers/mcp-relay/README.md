@@ -40,8 +40,11 @@ data and only enable this on a vault you intend to change.
    revision. The browser remembers the last 16 snapshots for the current socket.
    The main text is returned as `text`. Never name a reply field `content`:
    ChatGPT then shows the whole reply as `{}` (#6516).
-2. Send `id`, `revision`, a unique `requestId`, `field` (either `content` or
-   `gmOnlyLore`) and `body` (complete non-blank Markdown up to 32,000 characters).
+2. Send `id`, `revision`, a unique `requestId`, `field` (`content`,
+   `gmOnlyLore` or `title`) and `body` (complete non-blank Markdown up to 32,000
+   characters, or for a title one line of up to 180). A rename follows the app's own
+   editor: the ID, links and aliases stay, two entries may share a name, and no text
+   that mentions the old name is rewritten.
    Preserve links in the replacement. Never copy GM lore to public content.
 3. Only `saved` or `stored` confirms a write. `stored` means that the service worker
    keeps it on the device until the app opens. Re-read on conflicts, reconnects or timeouts.

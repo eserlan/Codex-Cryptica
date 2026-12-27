@@ -42,6 +42,19 @@ it("saves only the chosen field without a review step", async () => {
   );
   expect(updateEntity).toHaveBeenLastCalledWith("voice", { content: "Canon" });
 });
+it("renames an entry, and refuses a rename based on an old name", async () => {
+  const { write, live, updateEntity } = setup();
+  const rename = { ...edit, field: "title" as const, body: "Tone" };
+  expect(await write(before, rename, () => true)).toBe("saved");
+  // Nothing but the title changes. The same text makes it save at once.
+  expect(updateEntity).toHaveBeenCalledWith("voice", {
+    title: "Tone",
+    content: "Intro",
+  });
+  live.title = "My own name";
+  expect(await write(before, rename, () => true)).toBe("conflict");
+  expect(updateEntity).toHaveBeenCalledOnce();
+});
 it("saves an entry that is not a note", async () => {
   const { write, live, updateEntity } = setup();
   live.type = "character";

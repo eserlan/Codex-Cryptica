@@ -244,6 +244,43 @@ describe("changes in the background", () => {
     ]);
   });
 
+  it("renames an entry without changing anything else", async () => {
+    const revision = await kingRevision();
+    const rename = { field: "title", body: "Agatha" };
+    const { answers, changes, run } = setup([
+      batch([
+        edit(revision, { ...rename, body: "Two\nlines" }),
+        edit(revision, rename),
+        edit(revision, rename),
+        // Read before the rename, so it has to be read again.
+        edit(revision, { requestId: "late" }),
+      ]),
+      batch([], [read("1", "get_entity", "king")]),
+      batch([], [read("2", "search_entities", "agatha")]),
+      batch([], [read("3", "get_entity", "duke")]),
+    ]);
+    await run();
+    const [bad, first, again, late, king, found, duke] = answers();
+    expect([bad, first, again, late].map(({ status }) => status)).toEqual([
+      "invalid",
+      "stored",
+      "stored",
+      "conflict",
+    ]);
+    expect(changes).toHaveLength(1);
+    expect(king).toMatchObject({
+      id: "king",
+      title: "Agatha",
+      aliases: ["Rex"],
+      text: "Rules the north.",
+      gmOnlyLore: "Poisoned his brother.",
+      hiddenFromPlayers: true,
+      connections: [{ id: "duke" }],
+    });
+    expect(found).toMatchObject([{ id: "king", title: "Agatha" }]);
+    expect(duke.connections).toMatchObject([{ id: "king", title: "Agatha" }]);
+  });
+
   it("stores a repeated request once, and refuses a reused ID", async () => {
     const revision = await kingRevision();
     const { answers, changes, told, run } = setup([
@@ -269,7 +306,7 @@ describe("changes in the background", () => {
       ["conflict", edit("0".repeat(64))],
       ["conflict", edit(revision, { id: "duke" })],
       ["conflict", edit(revision, { id: "nobody" })],
-      ["invalid", edit(revision, { field: "title" })],
+      ["invalid", edit(revision, { field: "labels" })],
       [
         "conflict",
         send("1", "create_entity", { requestId: "1", title: "the king" }),

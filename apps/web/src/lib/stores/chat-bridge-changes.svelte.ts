@@ -254,10 +254,9 @@ export class ChatBridgeChanges {
     if (result === "saved") return "done";
     if (result !== "conflict") return "later";
     // It may have been saved just before the page was closed.
-    const { content, lore } = notes.entities[edit.id];
-    return (edit.field === "content" ? content : lore) === edit.body
-      ? "done"
-      : "conflict";
+    const { title, content, lore } = notes.entities[edit.id];
+    const live = { title, content, gmOnlyLore: lore };
+    return live[edit.field] === edit.body ? "done" : "conflict";
   }
 
   private async saveEntry(

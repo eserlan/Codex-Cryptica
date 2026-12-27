@@ -382,7 +382,7 @@ describe("the browser tab", () => {
       },
       commitNote: async (before, edit, current) => {
         if (!current() || before.id !== "king") return "conflict";
-        notes.king.lore = edit.body;
+        notes.king[edit.field === "title" ? "title" : "lore"] = edit.body;
         return "saved";
       },
       relayUrl: base,
@@ -466,6 +466,33 @@ describe("the browser tab", () => {
       "conflict",
     );
     expect(notes.king.lore).toBe("Canon");
+    const rename = {
+      ...edit,
+      field: "title",
+      requestId: "rename",
+      revision: JSON.parse(textOf(after)).revision,
+      body: "Agatha Whitcombe",
+    };
+    const renaming = { name: "update_entity", arguments: rename };
+    expect((await legacy("tools/call", renaming)).error).toBeTruthy();
+    for (const body of ["", " ", "Two\nlines", "x".repeat(181)])
+      expect(
+        (await call("update_entity", { ...rename, body }, bearer)).error,
+      ).toBeTruthy();
+    expect(notes.king.title).toBe("king");
+    expect(textOf(await call("update_entity", rename, bearer))).toContain(
+      "saved",
+    );
+    const renamed = await call("get_entity", { id: "king" }, bearer);
+    expect(JSON.parse(textOf(renamed))).toMatchObject({
+      id: "king",
+      title: "Agatha Whitcombe",
+      text: "Nothing to see.",
+      gmOnlyLore: "Canon",
+    });
+    expect(
+      textOf(await call("search_entities", { query: "agatha" }, bearer)),
+    ).toContain("Agatha Whitcombe");
     const args = {
       title: "Market",
       requestId: "new",
