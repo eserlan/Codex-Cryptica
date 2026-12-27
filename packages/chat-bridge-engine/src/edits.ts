@@ -39,10 +39,12 @@ export class NoteEdits {
     { payload: string; result: Promise<string> }
   >();
   constructor(private commit: CommitNote) {}
+  /** Entries of every type can be edited. An answer that is not one cannot. */
   remember(text: string) {
     const note = JSON.parse(text);
     if (
-      note.type !== "note" ||
+      typeof note.id !== "string" ||
+      typeof note.content !== "string" ||
       note.truncated ||
       JSON.stringify(text).length > 63000
     )

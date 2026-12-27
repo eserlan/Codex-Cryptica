@@ -30,7 +30,6 @@ export function vaultWriter(
     if (editing(id)) return "editing";
     const live = notes.entities[id];
     if (
-      live.type !== "note" ||
       live.id !== id ||
       live.title !== before.title ||
       (live.content ?? "") !== before.content ||

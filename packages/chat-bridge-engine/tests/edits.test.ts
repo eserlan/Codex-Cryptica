@@ -41,6 +41,19 @@ it("binds a single-use revision to an exact note and deduplicates concurrent del
     ),
   ).toContain("conflict");
 });
+it.each(["character", "location", "faction", "a-custom-type"])(
+  "gives a %s a revision, like a note",
+  (type) => {
+    const { edits } = setup();
+    const text = edits.remember(JSON.stringify({ ...note, type }));
+    expect(JSON.parse(text).revision).toBeTruthy();
+  },
+);
+it("gives no revision to an answer that is not an entry", () => {
+  const { edits } = setup();
+  const missing = JSON.stringify({ error: "No such entry" });
+  expect(edits.remember(missing)).toBe(missing);
+});
 it("fails closed on revocation, extra fields, mismatched IDs and truncated reads", async () => {
   const { commit, edits, request } = setup();
   for (const patch of [
