@@ -22,7 +22,7 @@
 </script>
 
 <div
-  class="p-6 border border-theme-primary/30 rounded-xl bg-theme-primary/5 space-y-6"
+  class="p-6 border border-theme-primary/30 rounded-xl bg-theme-primary/5 space-y-6 max-md:p-4"
   transition:fade
 >
   <div class="flex items-start gap-4">

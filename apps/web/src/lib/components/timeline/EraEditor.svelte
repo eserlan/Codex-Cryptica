@@ -27,7 +27,9 @@
 </script>
 
 <div class="space-y-6">
-  <div class="p-4 bg-theme-primary/5 border border-theme-primary/20 rounded-lg">
+  <div
+    class="p-4 bg-theme-primary/5 border border-theme-primary/20 rounded-lg max-md:panel-flat"
+  >
     <h4
       class="text-sm font-bold text-theme-primary uppercase font-header tracking-[0.2em] mb-4"
     >

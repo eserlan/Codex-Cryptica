@@ -133,7 +133,7 @@
           aria-label="Category name for {cat.label}"
           value={cat.label}
           onchange={(e) => handleLabelUpdate(cat.id, e.currentTarget.value)}
-          class="flex-1 bg-transparent border-0 text-sm font-medium text-theme-text focus:text-theme-primary focus:outline-none transition-colors py-0.5 px-0"
+          class="flex-1 min-w-0 bg-transparent border-0 text-sm font-medium text-theme-text focus:text-theme-primary focus:outline-none transition-colors py-0.5 px-0"
         />
 
         <!-- Icon Trigger -->
@@ -141,7 +141,7 @@
           type="button"
           aria-label="Change {cat.label} Icon"
           onclick={() => openPicker(cat.id)}
-          class="w-8 h-8 flex items-center justify-center bg-theme-bg/30 border border-theme-border rounded hover:border-theme-primary transition-all text-theme-primary"
+          class="w-11 h-11 md:w-8 md:h-8 shrink-0 flex items-center justify-center bg-theme-bg/30 border border-theme-border rounded hover:border-theme-primary transition-all text-theme-text"
           title="Change Icon"
         >
           <span aria-hidden="true" class="{getIconClass(cat.icon)} w-4 h-4"
@@ -163,7 +163,7 @@
               categories.removeCategory(cat.id);
             }
           }}
-          class="opacity-0 group-hover:opacity-100 focus:opacity-100 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none text-gray-600 hover:text-red-500 transition-all p-1"
+          class="max-md:min-h-11 max-md:min-w-11 inline-flex shrink-0 items-center justify-center md:opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus:opacity-100 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none text-theme-text hover:text-red-500 transition-all p-1"
           aria-label="Delete category {cat.label}"
           title="Delete Category"
         >
@@ -175,7 +175,9 @@
   </div>
 
   <!-- Create Section -->
-  <div class="bg-theme-primary/5 p-4 rounded-lg border border-theme-primary/20">
+  <div
+    class="bg-theme-primary/5 p-4 rounded-lg border border-theme-primary/20 max-md:panel-flat"
+  >
     <div class="flex items-center gap-3">
       <input
         type="color"
@@ -188,7 +190,7 @@
         aria-label="New category name"
         bind:value={newLabel}
         placeholder="New category..."
-        class="flex-1 bg-theme-surface border border-theme-border rounded px-3 py-1.5 text-sm text-theme-text focus:outline-none focus:border-theme-primary placeholder-theme-muted"
+        class="flex-1 min-w-0 bg-theme-surface border border-theme-text/70 rounded px-3 py-1.5 text-sm text-theme-text focus:outline-none focus:border-theme-primary placeholder-theme-muted"
         onkeydown={(e) => e.key === "Enter" && handleAdd()}
         onfocus={() => (errorMessage = "")}
       />
