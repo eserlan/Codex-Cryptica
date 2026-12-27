@@ -50,6 +50,10 @@ type ResolvedVisual = {
   oldUrl: string | undefined;
 };
 
+type StylableNode = {
+  updateStyle?: () => void;
+};
+
 export class GraphImageManager {
   private urlCache = new Map<string, string>();
   private resolvingIds = new Set<string>();
@@ -458,10 +462,13 @@ export class GraphImageManager {
     this.resolvingIds.clear();
     this.failedImages.clear();
     this.urlCache.clear(); // Ensure we don't hold onto stale/revoked blob URLs
-    this.cy
-      .nodes()
-      .filter((n) => n.data("resolvedImage"))
-      .forEach((node) => {
+    if (!this.cy || this.cy.destroyed()) return;
+    const nodesToClear = Array.from(
+      this.cy.nodes().filter((n) => n.data("resolvedImage")),
+    );
+    if (nodesToClear.length === 0) return;
+    this.cy.batch(() => {
+      for (const node of nodesToClear) {
         const nodeId = node.id();
         const path = this.nodePathMap.get(nodeId);
         if (path && options) {
@@ -471,8 +478,9 @@ export class GraphImageManager {
         node.removeData("resolvedImage");
         node.removeData("isSilhouette");
         node.removeData("appliedSilhouetteKey");
-      });
-    this.cy.style().update();
+        (node as StylableNode).updateStyle?.();
+      }
+    });
   }
 
   private startViewportWatch() {
