@@ -85,7 +85,42 @@ once: if the socket drops or the time runs out after that, the answer is
 `unknown`. A write that never went out answers `unavailable`, and nothing was
 changed.
 
-APP_ORIGIN is the only other site that may call /pair, /revoke and /connect. It
+## Waking a phone (#6518)
+
+A phone freezes a page in the background, but it still wakes the page's service
+worker for a push message. The app can use that to answer reads while its page
+sleeps. All four routes accept APP_ORIGIN only, and the POSTs take form fields,
+with the browser key in `key`.
+
+1. GET /push-key returns the public key to subscribe with, or 404 when waking is
+   not set up.
+2. POST /subscribe with `address`, the push endpoint, turns waking on for this
+   session. An empty `address` turns it off. Only known push services are accepted.
+3. When a request is still unanswered after 1.5 seconds, or no page is connected,
+   the relay sends an empty push. The push service learns the time, and nothing
+   about the request.
+4. POST /take returns `{reads:[{id, name, value}], writes}`. It waits up to 20
+   seconds for work, so a follow-up question needs no new push. `writes` counts
+   changes that are waiting for the page, which the service worker cannot make.
+5. POST /answer with `id` and either `text` or `refused` answers one read. 404
+   means that somebody else answered it first, or that it has timed out.
+
+An ended session answers 410, and the service worker must then forget its key.
+The push address is stored with the session and deleted with it.
+
+Set the signing key once per environment. Changing it ends all wake-ups until
+the app subscribes again:
+
+```sh
+bun -e 'const k = await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"}, true, ["sign","verify"]);
+console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", k.privateKey)))' |
+  bunx wrangler secret put PUSH_KEY --env staging
+```
+
+## Allowed app
+
+APP_ORIGIN is the only other site that may call /pair, /revoke, /connect and the
+routes above. It
 is unset by default, which leaves only the synthetic page. For the app panel
 (Settings, AI, behind the `chatBridge` flag) set it to
 https://staging.codexcryptica.com.

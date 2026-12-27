@@ -1,0 +1,265 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Relay } from "./relay.js";
+import { isPushAddress, publicPushKey } from "./wake.js";
+
+const address = "https://fcm.googleapis.com/fcm/send/abc";
+const curve = { name: "ECDSA", namedCurve: "P-256" };
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+const decode = (part) => Buffer.from(part, "base64url");
+
+async function newKey() {
+  const pair = await crypto.subtle.generateKey(curve, true, ["sign", "verify"]);
+  return JSON.stringify(await crypto.subtle.exportKey("jwk", pair.privateKey));
+}
+
+async function setup({ PUSH_KEY, pushStatus = 201 } = {}) {
+  const env = {
+    ORIGIN: "https://relay.example",
+    PUSH_KEY: PUSH_KEY ?? (await newKey()),
+  };
+  const stored = new Map();
+  const sockets = [];
+  const relay = new Relay(
+    {
+      storage: {
+        get: async (key) => stored.get(key),
+        put: async (key, value) => void stored.set(key, value),
+        delete: async (key) => stored.delete(key),
+        deleteAll: async () => stored.clear(),
+        setAlarm: vi.fn(),
+        deleteAlarm: vi.fn(),
+      },
+      getWebSockets: () => sockets,
+    },
+    env,
+  );
+  const pushes = [];
+  vi.stubGlobal("fetch", async (url, init) => {
+    pushes.push({ url, ...init });
+    return new Response(null, { status: pushStatus });
+  });
+  const send = (path, body) =>
+    relay.fetch(
+      new Request("https://relay" + path, {
+        method: "POST",
+        body: JSON.stringify({ secret: "b", ...body }),
+      }),
+    );
+  const request = (name) =>
+    relay.read({ client: "c1", command: { name, value: "x" } });
+  /** A page whose socket is open. A frozen one never answers. */
+  const addPage = (awake) => {
+    const page = {
+      readyState: 1,
+      close: vi.fn(),
+      send(data) {
+        const { id, type } = JSON.parse(data);
+        if (awake && type === "read")
+          relay.webSocketMessage(page, JSON.stringify({ id, text: "page" }));
+      },
+    };
+    sockets.push(page);
+  };
+  await send("/open", { browser: "b", code: "c" });
+  await send("/claim", {
+    secret: "c",
+    client: { id: "c1", name: "ChatGPT", canWrite: true },
+  });
+  await send("/subscribe", { address });
+  const take = async () => (await send("/take")).json();
+  // Hashing the key takes real time, which fake timers do not wait for.
+  const listening = () =>
+    vi.waitFor(() => expect(relay.waker.release).not.toBeNull());
+  return {
+    env,
+    stored,
+    relay,
+    pushes,
+    send,
+    request,
+    addPage,
+    take,
+    listening,
+  };
+}
+
+/** Real signing takes real time, which fake timers do not wait for. */
+const pushed = (pushes, count) =>
+  vi.waitFor(() => expect(pushes).toHaveLength(count));
+
+describe("waking a phone", () => {
+  beforeEach(() =>
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }),
+  );
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("accepts push services only", () => {
+    for (const good of [
+      address,
+      "https://updates.push.services.mozilla.com/wpush/v2/x",
+      "https://web.push.apple.com/x",
+    ])
+      expect(isPushAddress(good)).toBe(true);
+    for (const bad of [
+      "http://fcm.googleapis.com/x",
+      "https://fcm.googleapis.com.evil.example/x",
+      "https://evil.example/fcm.googleapis.com/x",
+      "https://fcm.googleapis.com@evil.example/x",
+      "https://evilpush.apple.com/x",
+      address + "x".repeat(2048),
+      null,
+    ])
+      expect(isPushAddress(bad)).toBe(false);
+  });
+
+  it("sends a signed wake-up that says nothing about the request", async () => {
+    const { env, pushes, request, addPage } = await setup();
+    addPage(false);
+    void request("get_entity");
+    await tick(1499);
+    expect(pushes).toHaveLength(0);
+    await tick(1);
+    await pushed(pushes, 1);
+
+    const [push] = pushes;
+    expect(push).toMatchObject({ url: address, method: "POST" });
+    expect(push.body).toBeUndefined();
+    const [, jwt, key] = /^vapid t=(.+), k=(.+)$/.exec(
+      push.headers.Authorization,
+    );
+    expect(key).toBe(await publicPushKey(env));
+    const [head, claims, signature] = jwt.split(".");
+    expect(JSON.parse(decode(claims))).toMatchObject({
+      aud: "https://fcm.googleapis.com",
+      sub: env.ORIGIN,
+    });
+    const verifier = await crypto.subtle.importKey(
+      "raw",
+      decode(key),
+      curve,
+      false,
+      ["verify"],
+    );
+    const valid = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      verifier,
+      decode(signature),
+      Buffer.from(head + "." + claims),
+    );
+    expect(valid).toBe(true);
+  });
+
+  it("leaves the phone alone while the page answers", async () => {
+    const { pushes, request, addPage, send } = await setup();
+    addPage(true);
+    expect(await (await request("get_entity")).text()).toBe("page");
+    await tick(5000);
+    expect(pushes).toHaveLength(0);
+    // Nothing is waiting, so a worker cannot answer either.
+    expect((await send("/answer", { id: "x", text: "y" })).status).toBe(404);
+  });
+
+  it("wakes at once without a page, and only once for a burst", async () => {
+    const { pushes, request, take, send } = await setup();
+    const held = [request("get_entity"), request("search_entities")];
+    await tick();
+    await pushed(pushes, 1);
+    const { reads } = await take();
+    expect(reads.map((read) => read.name)).toEqual([
+      "get_entity",
+      "search_entities",
+    ]);
+    await send("/answer", { id: reads[0].id, text: "from the phone" });
+    await send("/answer", { id: reads[1].id, refused: "true" });
+    const [first, second] = await Promise.all(held);
+    expect(await first.text()).toBe("from the phone");
+    expect(second.status).toBe(404);
+    expect(pushes).toHaveLength(1);
+  });
+
+  it("hands a follow-up to the waiting worker, and pushes if it died", async () => {
+    const { pushes, request, take, listening } = await setup();
+    const waiting = take();
+    await listening();
+    await tick(10_000);
+    void request("get_entity");
+    await tick();
+    expect((await waiting).reads).toHaveLength(1);
+    await tick(2999);
+    expect(pushes).toHaveLength(0);
+    await tick(1);
+    await pushed(pushes, 1);
+  });
+
+  it("lets a worker go after 20 seconds without work", async () => {
+    const { take, listening } = await setup();
+    const waiting = take();
+    await listening();
+    await tick(20_000);
+    expect(await waiting).toEqual({ reads: [], writes: 0 });
+  });
+
+  it("reports a write once, and never hands it over", async () => {
+    const { request, take, send, relay, listening } = await setup();
+    const held = request("update_entity");
+    await tick();
+    expect(await take()).toEqual({ reads: [], writes: 1 });
+    const [id] = relay.pending.keys();
+    expect((await send("/answer", { id, text: "saved" })).status).toBe(404);
+    // Told already, so the worker waits instead of asking in a loop.
+    let again = null;
+    void take().then((work) => (again = work));
+    await listening();
+    await tick(1000);
+    expect(again).toBeNull();
+    await tick(24_000);
+    expect((await held).status).toBe(503);
+  });
+
+  it("refuses other keys, bad answers and an ended session", async () => {
+    const { request, take, send, stored, listening } = await setup();
+    const held = request("get_entity");
+    await tick();
+    for (const path of ["/take", "/answer", "/subscribe"])
+      expect((await send(path, { secret: "c", address })).status).toBe(403);
+    const { reads } = await take();
+    const { id } = reads[0];
+    for (const text of [undefined, "x".repeat(65_537)])
+      expect((await send("/answer", { id, text })).status).toBe(400);
+
+    await send("/answer", { id, text: "ok" });
+    expect((await held).status).toBe(200);
+    const waiting = send("/take");
+    await listening();
+    await send("/revoke");
+    expect((await waiting).status).toBe(410);
+    expect(stored.size).toBe(0);
+    expect((await send("/subscribe", { address })).status).toBe(410);
+    expect(stored.size).toBe(0);
+  });
+
+  it("forgets an address that no longer works, or on request", async () => {
+    const gone = await setup({ pushStatus: 410 });
+    void gone.request("get_entity");
+    await tick();
+    await vi.waitFor(() => expect(gone.stored.has("push")).toBe(false));
+
+    const off = await setup();
+    await off.send("/subscribe", { address: "" });
+    void off.request("get_entity");
+    await tick(3000);
+    expect(off.pushes).toHaveLength(0);
+  });
+
+  it("works as before without a push key", async () => {
+    const { env, pushes, request } = await setup({ PUSH_KEY: "" });
+    expect(await publicPushKey(env)).toBeNull();
+    const held = request("get_entity");
+    await tick(25_000);
+    expect((await held).status).toBe(503);
+    expect(pushes).toHaveLength(0);
+  });
+});

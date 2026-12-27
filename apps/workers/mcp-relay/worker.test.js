@@ -1,5 +1,5 @@
 import { apiHandler } from "./mcp.js";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 // Test only: proves the app's half and this Worker agree on the messages.
@@ -24,7 +24,14 @@ let client;
 let paired;
 let tab;
 let token;
+/** A second pairing, whose page never answers. The rate limit allows few. */
+let sleeper;
 const sockets = [];
+const pushKey = JSON.stringify(
+  generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({
+    format: "jwk",
+  }),
+);
 
 beforeAll(async () => {
   worker = await unstable_dev(file("index.js"), {
@@ -40,6 +47,7 @@ beforeAll(async () => {
       CALLBACK: callback,
       PILOT_SECRET: password,
       APP_ORIGIN: app,
+      PUSH_KEY: pushKey,
     },
     experimental: { disableExperimentalWarning: true, testMode: true },
   });
@@ -47,6 +55,8 @@ beforeAll(async () => {
   paired = await openPair();
   tab = await openTab(paired.browserKey, () => ({ text: "Vault A" }));
   token = await signIn(paired.pairingCode);
+  sleeper = await openPair();
+  sleeper.bearer = await signIn(sleeper.pairingCode);
 }, 60_000);
 
 afterAll(async () => {
@@ -559,12 +569,57 @@ describe("the browser tab", () => {
       .toMatch(/has ended/);
   });
 
+  it("lets the app's service worker answer for a sleeping page", async () => {
+    const { browserKey: key, pairingCode, bearer } = sleeper;
+    await openTab(key, () => null);
+    const reading = readNote(bearer);
+
+    const taken = await submit("/take", { key }, app);
+    expect(taken.headers.get("access-control-allow-origin")).toBe(app);
+    expect(taken.headers.get("cache-control")).toBe("no-store");
+    const { reads, writes } = await taken.json();
+    expect(writes).toBe(0);
+    expect(reads).toEqual([
+      { id: expect.any(String), name: "get_entity", value: "voice" },
+    ]);
+    const answer = { id: reads[0].id, text: "From the worker" };
+
+    // Another session, another site and the pairing code all get nothing.
+    for (const [fields, origin, status] of [
+      [{ key: paired.browserKey, ...answer }, app, 404],
+      [{ key, ...answer }, "https://example.org", 403],
+      [{ key: pairingCode, ...answer }, app, 403],
+    ])
+      expect((await submit("/answer", fields, origin)).status).toBe(status);
+
+    expect((await submit("/answer", { key, ...answer }, app)).status).toBe(204);
+    expect(textOf({ result: await reading })).toBe("From the worker");
+  });
+
+  it("gives the app its public push key, and refuses a made-up address", async () => {
+    const ask = (origin) =>
+      fetch(base + "/push-key", { headers: { origin } }).then(async (r) => [
+        r.status,
+        await r.text(),
+      ]);
+    const [status, key] = await ask(app);
+    expect(status).toBe(200);
+    // An uncompressed P-256 point: a 4, then two 32-byte coordinates.
+    const bytes = Buffer.from(key, "base64url");
+    expect([bytes.length, bytes[0]]).toEqual([65, 4]);
+    expect(await ask("https://example.org")).toEqual([404, ""]);
+
+    const subscribe = (address) =>
+      submit("/subscribe", { key: paired.browserKey, address }, app);
+    expect((await subscribe("https://example.org/push")).status).toBe(400);
+    expect((await subscribe("")).status).toBe(204);
+  });
+
   it("ends at once when revoked, even during a read", async () => {
-    const doomed = await openPair();
+    const { bearer, ...doomed } = sleeper;
     let asked;
     const reading = new Promise((resolve) => (asked = resolve));
     const { ended } = await openTab(doomed.browserKey, () => void asked());
-    const bearer = await signIn(doomed.pairingCode);
     const pending = readNote(bearer);
     await reading;
 
@@ -576,6 +631,8 @@ describe("the browser tab", () => {
       expect(textOf({ result })).toMatch(/has ended/);
     }
     expect(await ended).toBe("Revoked");
+    const late = await submit("/take", { key: doomed.browserKey }, app);
+    expect(late.status).toBe(410);
     // A tab that comes back is told, so that it stops trying.
     const back = new TabSocket(
       "/connect",
