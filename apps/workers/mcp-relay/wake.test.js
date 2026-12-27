@@ -217,6 +217,11 @@ describe("waking a phone", () => {
     await listening();
     await tick(1000);
     expect(again).toBeNull();
+    // A follow-up question does not announce the same change again.
+    void request("get_entity");
+    await tick(1);
+    await vi.waitFor(() => expect(again).not.toBeNull());
+    expect([again.reads.length, again.writes]).toEqual([1, 0]);
     await tick(24_000);
     expect((await held).status).toBe(503);
   });

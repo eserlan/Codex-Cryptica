@@ -1,4 +1,10 @@
+export {
+  answerInBackground,
+  storedVault,
+  type BackgroundShare,
+} from "./background";
 export { ChatBridgeConnection } from "./connection";
+export { connectionsOf, toSharedNote } from "./entries";
 export type {
   BridgeDependencies,
   BridgeEndReason,

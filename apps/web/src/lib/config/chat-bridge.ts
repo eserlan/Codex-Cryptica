@@ -12,3 +12,5 @@ export const CHAT_BRIDGE_RELAY_URL: string =
 export const CHAT_BRIDGE_SHARE_KEY = "codex-chat-bridge-share";
 /** The trial password, kept on this device once the relay accepted it. */
 export const CHAT_BRIDGE_PASSWORD_KEY = "codex-chat-bridge-password";
+/** In the entry database, for the service worker, which cannot see a tab. */
+export const CHAT_BRIDGE_BACKGROUND_KEY = "chat-bridge-background";

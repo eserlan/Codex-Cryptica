@@ -217,7 +217,7 @@ export class Relay {
   /** What the page left unanswered. Waits a while when there is nothing. */
   async take() {
     this.waker.arrived();
-    if (!this.asleep().some((item) => !item.told)) await this.waker.listen();
+    if (this.asleep().length === 0) await this.waker.listen();
     const session = await this.live();
     if (!session) return empty(410);
     const items = this.asleep().filter((item) => !refusal(session, item));
@@ -227,14 +227,14 @@ export class Relay {
       reads: items
         .filter(isRead)
         .map(({ id, command }) => ({ id, ...command })),
-      // Only the page can save, so the worker can do no more than say so.
+      // Only the page can save, so the worker says so once and no more.
       writes: items.filter((item) => !isRead(item)).length,
     });
   }
 
   asleep() {
     return [...this.pending.values()].filter(
-      (item) => item.asleep && !item.sent,
+      (item) => item.asleep && !item.sent && !item.told,
     );
   }
 

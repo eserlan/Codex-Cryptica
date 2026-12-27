@@ -12,6 +12,10 @@ import {
   shouldBypassFetchSynchronously,
   shouldHandleVaultRequest,
 } from "#lib/service-worker/lifecycle.js";
+import {
+  handleChatNotificationClick,
+  handleChatPush,
+} from "#lib/service-worker/chat-answers.js";
 
 const CACHE_VERSION = "821";
 const appVersion =
@@ -66,6 +70,27 @@ sw.addEventListener("message", (event) => {
       cacheStorage: caches,
       fetchResource: (url) => fetch(url),
       warn: (message, error) => console.warn(message, error),
+    }),
+  );
+});
+
+// Only the ChatGPT relay sends pushes, and only after the user asks for them.
+sw.addEventListener("push", (event) => {
+  event.waitUntil(
+    handleChatPush({
+      showNotification: (title, options) =>
+        sw.registration.showNotification(title, options),
+    }),
+  );
+});
+
+sw.addEventListener("notificationclick", (event) => {
+  event.waitUntil(
+    handleChatNotificationClick({
+      notification: event.notification,
+      action: event.action,
+      clients: sw.clients,
+      fetch: (input, init) => fetch(input, init),
     }),
   );
 });

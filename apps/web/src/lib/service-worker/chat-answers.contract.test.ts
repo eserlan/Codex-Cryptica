@@ -1,0 +1,202 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHAT_BRIDGE_BACKGROUND_KEY } from "../config/chat-bridge";
+import { cacheService } from "../services/cache.svelte";
+import type { LocalEntity } from "../stores/vault/types";
+import { entityDb } from "../utils/entity-db";
+import {
+  handleChatNotificationClick,
+  handleChatPush,
+  type StoredBackgroundShare,
+} from "./chat-answers";
+
+// The app's own cache writes the entries here, and the worker reads them back.
+const share: StoredBackgroundShare = {
+  key: "k1",
+  relayUrl: "https://relay",
+  grant: { vaultId: "vault-a", expiresAt: Date.now() + 60_000 },
+  defaultVisibility: "visible",
+};
+const entity = (id: string, extra: object) =>
+  ({
+    id,
+    title: id,
+    type: "note",
+    labels: [],
+    aliases: [],
+    connections: [],
+    ...extra,
+  }) as unknown as LocalEntity;
+const allow = (value: object = share) =>
+  entityDb.appSettings.put({
+    key: CHAT_BRIDGE_BACKGROUND_KEY,
+    value,
+    updatedAt: 1,
+  });
+const allowed = () => entityDb.appSettings.get(CHAT_BRIDGE_BACKGROUND_KEY);
+
+function setup(reads: { name: string; value: string }[], status = 200) {
+  const sent: Record<string, string>[] = [];
+  let given = false;
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === "https://relay/take") {
+      const work = given
+        ? []
+        : reads.map((read, i) => ({ id: `${i}`, ...read }));
+      given = true;
+      return status === 200
+        ? Response.json({ reads: work, writes: 0 })
+        : new Response(null, { status });
+    }
+    sent.push(Object.fromEntries(init.body as URLSearchParams) as never);
+    return new Response(null, { status: 204 });
+  });
+  const showNotification = vi.fn(
+    async (_title: string, _options?: object) => {},
+  );
+  const push = () => handleChatPush({ showNotification, fetch });
+  return { sent, fetch, showNotification, push };
+}
+
+describe("ChatGPT answers from the service worker", () => {
+  beforeEach(async () => {
+    await cacheService.set(
+      "vault-a:king.md",
+      1,
+      entity("king", {
+        content: "Rules the north.",
+        lore: "Poisoned his brother.",
+        labels: ["hidden"],
+        connections: [{ target: "duke", type: "enemy" }],
+      }),
+    );
+    await cacheService.set(
+      "vault-a:duke.md",
+      1,
+      entity("duke", { content: "Loyal." }),
+    );
+    await cacheService.set(
+      "vault-b:other.md",
+      1,
+      entity("other", { content: "A king of another vault." }),
+    );
+  });
+  afterEach(async () => {
+    await Promise.all(entityDb.tables.map((table) => table.clear()));
+  });
+
+  it("reads what the app stored, with its lore, links and secrecy", async () => {
+    await allow();
+    const { sent, showNotification, push } = setup([
+      { name: "get_entity", value: "king" },
+    ]);
+    await push();
+    expect(JSON.parse(sent[0].text)).toMatchObject({
+      text: "Rules the north.",
+      gmOnlyLore: "Poisoned his brother.",
+      hiddenFromPlayers: true,
+      connections: [{ id: "duke", direction: "to", relation: "enemy" }],
+    });
+    expect(showNotification).toHaveBeenCalledOnce();
+    expect(showNotification.mock.calls[0][1]).toMatchObject({ silent: true });
+  });
+
+  it("never reaches into another vault", async () => {
+    await allow();
+    const { sent, push } = setup([
+      { name: "search_entities", value: "king" },
+      { name: "get_entity", value: "other" },
+    ]);
+    await push();
+    const found = sent.find((answer) => answer.id === "0")!;
+    expect(JSON.parse(found.text).map((note: any) => note.id)).toEqual([
+      "king",
+    ]);
+    expect(sent.find((answer) => answer.id === "1")).toMatchObject({
+      refused: "true",
+    });
+  });
+
+  it("follows the vault's default visibility", async () => {
+    await allow({ ...share, defaultVisibility: "hidden" });
+    const { sent, push } = setup([{ name: "get_entity", value: "duke" }]);
+    await push();
+    expect(JSON.parse(sent[0].text).hiddenFromPlayers).toBe(true);
+  });
+
+  it("asks the relay nothing while background answers are off", async () => {
+    const { fetch, showNotification, push } = setup([]);
+    await push();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(showNotification.mock.calls[0][0]).toMatch(/not connected/);
+  });
+
+  it("still answers when the notification is refused", async () => {
+    await allow();
+    const { sent, showNotification, push } = setup([
+      { name: "get_entity", value: "duke" },
+    ]);
+    showNotification.mockRejectedValue(new TypeError("no permission"));
+    await push();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("forgets a share that the relay has ended", async () => {
+    await allow();
+    await setup([], 410).push();
+    expect(await allowed()).toBeUndefined();
+  });
+
+  it("leaves the database to the app when there is none yet", async () => {
+    entityDb.close();
+    await entityDb.delete();
+    await setup([]).push();
+    const names = (await indexedDB.databases()).map(({ name }) => name);
+    expect(names).not.toContain("CodexEntityDb");
+    await entityDb.open();
+    expect(entityDb.tables.length).toBeGreaterThan(0);
+  });
+
+  function click(action: string, urls: string[] = [], tag = "chat-bridge") {
+    const pages = urls.map((url) => ({ url, focus: vi.fn() }));
+    const openWindow = vi.fn();
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const done = handleChatNotificationClick({
+      notification: { tag, close: vi.fn() },
+      action,
+      clients: { matchAll: async () => pages, openWindow } as never,
+      fetch: fetch as never,
+    });
+    return { pages, openWindow, fetch, done };
+  }
+
+  it("disconnects from the notification, on the device and the relay", async () => {
+    await allow();
+    const { fetch, openWindow, done } = click("disconnect");
+    await done;
+    expect(await allowed()).toBeUndefined();
+    expect(fetch).toHaveBeenCalledWith(
+      "https://relay/revoke",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  it("opens the vault, and not one of the public pages", async () => {
+    await allow();
+    const site = "https://codexcryptica.com";
+    const back = click("", [`${site}/blog`, `${site}/map`]);
+    await back.done;
+    expect(back.pages.map((page) => page.focus.mock.calls.length)).toEqual([
+      0, 1,
+    ]);
+    const fresh = click("", [`${site}/blog`]);
+    await fresh.done;
+    expect(fresh.openWindow).toHaveBeenCalledWith("/");
+    expect(await allowed()).toBeDefined();
+
+    const foreign = click("disconnect", [], "something-else");
+    await foreign.done;
+    expect(foreign.fetch).not.toHaveBeenCalled();
+  });
+});
