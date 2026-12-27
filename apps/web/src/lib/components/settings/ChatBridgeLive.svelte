@@ -1,0 +1,93 @@
+<script lang="ts">
+  import type { BridgeState } from "chat-bridge-engine";
+  import { CHAT_BRIDGE_RELAY_URL } from "#lib/config/chat-bridge.js";
+
+  let {
+    connection,
+    vaultName,
+    onDisconnect,
+    clipboard,
+  }: {
+    connection: BridgeState;
+    vaultName: string;
+    onDisconnect: () => void;
+    clipboard: Pick<Clipboard, "writeText">;
+  } = $props();
+
+  const serverUrl = CHAT_BRIDGE_RELAY_URL + "/mcp";
+  let copied = $state<string | null>(null);
+
+  const timeOf = (at: number) =>
+    new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  async function copy(text: string, what: string) {
+    try {
+      await clipboard.writeText(text);
+      copied = what + " copied.";
+    } catch {
+      copied = "Could not copy. Select the text and copy it yourself.";
+    }
+  }
+</script>
+
+{#snippet copyRow(label: string, text: string)}
+  <div>
+    <span class="block text-xs font-semibold text-chrome-text">{label}</span>
+    <div class="mt-1 flex items-center gap-2">
+      <code
+        class="min-w-0 flex-1 break-all rounded border border-chrome-border bg-chrome-bg px-3 py-2 text-xs text-chrome-text"
+        >{text}</code
+      >
+      <button
+        type="button"
+        class="min-h-11 shrink-0 rounded border border-chrome-border px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
+        aria-label="Copy {label}"
+        onclick={() => copy(text, label)}>Copy</button
+      >
+    </div>
+  </div>
+{/snippet}
+
+<div
+  role="status"
+  class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
+>
+  {#if connection.status === "paired"}
+    <strong>{connection.client}</strong> can read <strong>{vaultName}</strong>
+    until {timeOf(connection.grant?.expiresAt ?? 0)}.
+    <span class="block text-xs text-chrome-muted">
+      It chose that name itself. If you did not just connect it, disconnect.
+    </span>
+  {:else if connection.pairingCode}
+    Waiting for ChatGPT. Nothing is shared yet.
+  {:else}
+    Connecting…
+  {/if}
+</div>
+
+{#if connection.pairingCode}
+  <ol class="list-decimal space-y-4 pl-5 text-sm text-chrome-text">
+    <li class="space-y-2">
+      In ChatGPT on the web, add a custom MCP server with this address and
+      OAuth.
+      {@render copyRow("Server address", serverUrl)}
+    </li>
+    <li class="space-y-2">
+      Paste this code on the page ChatGPT opens. It works once, until {timeOf(
+        connection.codeExpiresAt ?? 0,
+      )}. Do not give it to anyone.
+      {@render copyRow("Pairing code", connection.pairingCode)}
+    </li>
+  </ol>
+{/if}
+
+<p class="text-xs text-chrome-muted">
+  Keep this tab open. Reloading it, or opening another vault, disconnects
+  ChatGPT.
+</p>
+<button
+  type="button"
+  class="min-h-11 rounded border border-chrome-accent px-4 text-sm font-semibold text-chrome-accent hover:bg-chrome-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
+  onclick={onDisconnect}>Disconnect</button
+>
+<p class="text-xs text-chrome-muted" role="status">{copied ?? ""}</p>

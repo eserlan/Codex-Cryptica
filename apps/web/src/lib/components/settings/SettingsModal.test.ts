@@ -47,6 +47,7 @@ vi.mock("#lib/utils/base-path.js", () => ({ basePath: () => "" }));
 
 // The tabs have their own tests.
 vi.mock("./AISettings.svelte", () => ({ default: () => ({}) }));
+vi.mock("./ChatBridgeSettings.svelte", () => ({ default: () => ({}) }));
 vi.mock("../timeline/EraEditor.svelte", () => ({ default: () => ({}) }));
 vi.mock("./ThemeSelector.svelte", () => ({ default: () => ({}) }));
 vi.mock("./CategorySettings.svelte", () => ({ default: () => ({}) }));

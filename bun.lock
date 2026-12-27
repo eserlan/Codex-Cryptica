@@ -88,6 +88,7 @@
         "@types/gapi.client.drive": "^3.0.15",
         "@xyflow/svelte": "^1.7.1",
         "biome-engine": "workspace:*",
+        "chat-bridge-engine": "workspace:*",
         "chronology-engine": "workspace:*",
         "comlink": "^4.4.2",
         "compromise": "^14.20.0",

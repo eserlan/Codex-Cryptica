@@ -2,6 +2,7 @@
   import type { SettingsTab } from "#lib/stores/ui/modal-ui.svelte.js";
   import { fly, fade } from "svelte/transition";
   import AISettings from "./AISettings.svelte";
+  import ChatBridgeSettings from "./ChatBridgeSettings.svelte";
   import EraEditor from "../timeline/EraEditor.svelte";
   import ThemeSelector from "./ThemeSelector.svelte";
   import CategorySettings from "./CategorySettings.svelte";
@@ -269,6 +270,8 @@
                 <AISettings />
               </div>
             </section>
+
+            <ChatBridgeSettings />
 
             <section>
               <h3

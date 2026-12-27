@@ -1,21 +1,29 @@
-/** A note as the chat client may see it. GM-only lore has no field here. */
+/** A vault entry as the chat client may see it. */
 export interface SharedNote {
   id: string;
   title: string;
+  type: string;
+  aliases: string[];
   content: string;
+  /** GM secrets. Always sent apart from `content` and named as such. */
+  lore: string;
 }
 
 /** The app's view of the vault that is open right now. */
 export interface NoteSource {
   activeVaultId(): string | null;
-  /** Reads one note of the active vault, or null when it no longer exists. */
+  /**
+   * IDs of likely matches in the active vault, best first. These may match on
+   * fields the client is not sent, so the bridge checks each one first.
+   */
+  findNotes(query: string, limit: number): Promise<string[]>;
+  /** Reads one entry of the active vault, or null when it does not exist. */
   readNote(id: string): Promise<SharedNote | null>;
 }
 
-/** What the user agreed to share: these notes, in this vault, until then. */
+/** What the user agreed to share: every entry of this vault, until then. */
 export interface ShareGrant {
   readonly vaultId: string;
-  readonly noteIds: readonly string[];
   readonly expiresAt: number;
 }
 
@@ -42,7 +50,7 @@ export type BridgeEndReason =
 
 export interface BridgeState {
   status: BridgeStatus;
-  /** The notes and vault being shared, or null when nothing is. */
+  /** The vault being shared, or null when nothing is. */
   grant: ShareGrant | null;
   /** Shown to the user until a client pairs. */
   pairingCode: string | null;

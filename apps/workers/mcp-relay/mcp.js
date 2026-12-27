@@ -1,11 +1,13 @@
 import { readThrough } from "./relay.js";
+// Entry IDs come from titles, so they can be long.
+const MAX_ARGUMENT_CHARS = 300;
 const tools = ["search_entities", "get_entity"].map((name, i) => {
   const key = i ? "id" : "query";
   return {
     name,
     description: i
-      ? "Read a synthetic publishing note by ID"
-      : "Search synthetic notes by title or text",
+      ? "Read one entry of the connected Codex Cryptica vault by its ID from search_entities. gmOnlyLore holds secrets the players must not learn"
+      : "Search the connected Codex Cryptica vault. Returns matching entries with IDs and short excerpts. gmOnlyExcerpt is a secret the players must not learn",
     annotations: {
       readOnlyHint: true,
       openWorldHint: false,
@@ -13,7 +15,9 @@ const tools = ["search_entities", "get_entity"].map((name, i) => {
     },
     inputSchema: {
       type: "object",
-      properties: { [key]: { type: "string", minLength: 1, maxLength: 100 } },
+      properties: {
+        [key]: { type: "string", minLength: 1, maxLength: MAX_ARGUMENT_CHARS },
+      },
       required: [key],
       additionalProperties: false,
     },
@@ -32,7 +36,7 @@ function initialize(params) {
       ? params.protocolVersion
       : supported[0],
     capabilities: { tools: {} },
-    serverInfo: { name: "cc-synthetic-relay", version: "0.1.0" },
+    serverInfo: { name: "codex-cryptica-vault", version: "0.1.0" },
   };
 }
 
@@ -41,7 +45,11 @@ function argument(tool, args) {
   const key = tool.inputSchema.required[0];
   if (!args || Object.keys(args).length !== 1) return null;
   const value = args[key];
-  if (typeof value !== "string" || !value.trim() || value.length > 100)
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.length > MAX_ARGUMENT_CHARS
+  )
     return null;
   return value;
 }

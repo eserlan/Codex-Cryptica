@@ -1,4 +1,3 @@
-export { MAX_SHARED_NOTES } from "./answer";
 export { ChatBridgeConnection } from "./connection";
 export type {
   BridgeDependencies,

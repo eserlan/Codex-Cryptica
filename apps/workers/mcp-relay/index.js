@@ -23,7 +23,7 @@ const escapeHtml = (value) =>
   value.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 function page(body, env, nonce = crypto.randomUUID()) {
   return new Response(
-    "<!doctype html><title>CC relay pilot</title><h1>CC staging · synthetic data only</h1>" +
+    "<!doctype html><title>CC relay pilot</title><h1>Codex Cryptica · ChatGPT trial</h1>" +
       body,
     {
       headers: {
@@ -146,7 +146,7 @@ async function authorize(r, env) {
       env,
       "<strong>" +
         escapeHtml(name) +
-        "</strong> wants to search and read the notes you shared. Continue only if you started this from your own ChatGPT.",
+        "</strong> wants to search and read the vault you connected. Continue only if you started this from your own ChatGPT.",
       "Pairing code",
       "code",
       "Allow reading",

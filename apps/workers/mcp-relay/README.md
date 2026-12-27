@@ -31,12 +31,14 @@ and returned text.
 Each session is its own Durable Object holding hashes, expiry and the client's
 name, never note text. It accepts one tab, eight reads in flight and a
 five-second timeout. A client name is self-declared, so treat it as a label.
-The Worker does not know which vault or notes are shared: the browser must check
-both before it answers, and must revoke when the vault changes. That side is
+The Worker does not know which vault is shared: the browser must check it before
+it answers, and must revoke when the vault changes. That side is
 `packages/chat-bridge-engine`, which the relay tests run against this Worker.
 
 APP_ORIGIN is the only other site that may call /pair, /revoke and /connect. It
-is unset by default, which leaves only the synthetic page.
+is unset by default, which leaves only the synthetic page. For the app panel
+(Settings, AI, behind the `chatBridge` flag) set it to
+https://staging.codexcryptica.com.
 
 ## Run locally
 
@@ -93,5 +95,4 @@ real Worker locally and runs the fixture script against an in-memory file.
 
 Access tokens last 15 minutes and refresh tokens four hours, but the session is
 checked on every read, so revoking or expiry takes effect at once. Rotating the
-password alone does not end existing sessions. No production deployment, real
-vault access, write approval or general MCP conformance is claimed.
+password alone does not end existing sessions. No production deployment, write approval or general MCP conformance is claimed.

@@ -1,0 +1,9 @@
+/**
+ * Where the ChatGPT relay lives (`apps/workers/mcp-relay`). It is a staging
+ * trial (#6472): the relay accepts calls from the staging site only, and the
+ * panel that uses it is behind the `chatBridge` flag.
+ */
+const STAGING_RELAY_URL = "https://cc-mcp-staging.espen-erlandsen.workers.dev";
+
+export const CHAT_BRIDGE_RELAY_URL: string =
+  import.meta.env?.VITE_CHAT_BRIDGE_URL || STAGING_RELAY_URL;
