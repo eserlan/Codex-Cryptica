@@ -1,3 +1,6 @@
+import { completionEventId } from "./adventure-completion-identity";
+import type { AdventureJsonV1 } from "./adventure-json/schema";
+import { buildEndingCompletionCandidate } from "./package-endings";
 import {
   buildCompletionCandidate,
   type AdventureCompletionSummary,
@@ -112,10 +115,29 @@ function* collectAdventureCompletions(
 
 function selectLatestUnacknowledgedCompletion(
   session: AdventureSession,
+  sourcePackage?: AdventureJsonV1,
 ): AdventureCompletionSummary | null {
-  const candidates = [...collectAdventureCompletions(session)].sort(
-    (a, b) => b.sequence - a.sequence,
-  );
+  const candidates: SequencedCompletion[] = [];
+  if (sourcePackage) {
+    const endingSummary = buildEndingCompletionCandidate(
+      session,
+      sourcePackage,
+      { includeUnacknowledged: true },
+    );
+    if (endingSummary) {
+      const turnSeq =
+        session.turns.find(
+          (turn) =>
+            turn.reachedEndingId === endingSummary.targetId &&
+            completionEventId("ending", turn.reachedEndingId, {
+              sourceTurnId: turn.id,
+            }) === endingSummary.eventId,
+        )?.sequence ?? session.turns.length;
+      candidates.push({ sequence: turnSeq, summary: endingSummary });
+    }
+  }
+  candidates.push(...collectAdventureCompletions(session));
+  candidates.sort((a, b) => b.sequence - a.sequence);
   return candidates[0]?.summary ?? null;
 }
 
@@ -128,14 +150,24 @@ function selectLatestUnacknowledgedCompletion(
  */
 export function selectPendingAdventureCompletion(
   session: AdventureSession,
-  options: { includeUnacknowledged?: boolean } = {},
+  options: {
+    includeUnacknowledged?: boolean;
+    sourcePackage?: AdventureJsonV1;
+  } = {},
 ): AdventureCompletionSummary | null {
   if (session.status !== "active" || session.pendingRoll) return null;
   if (options.includeUnacknowledged) {
-    return selectLatestUnacknowledgedCompletion(session);
+    return selectLatestUnacknowledgedCompletion(session, options.sourcePackage);
   }
   const lastTurn = session.turns.at(-1);
   if (!lastTurn) return null;
+  if (options.sourcePackage) {
+    const endingCandidate = buildEndingCompletionCandidate(
+      session,
+      options.sourcePackage,
+    );
+    if (endingCandidate) return endingCandidate;
+  }
   const [candidate] = collectAdventureCompletions(session, lastTurn.id);
   return candidate?.summary ?? null;
 }

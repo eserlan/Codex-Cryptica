@@ -1,10 +1,17 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AdventureJsonV1Schema,
   applyCompletedTurn,
+  compileAdventureJsonV1Sync,
   parseAdventureSession,
   type AdventureJsonV1,
   type AdventureSession,
@@ -588,8 +595,17 @@ describe("SoloAdventureJournal", () => {
     });
 
     await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
-    const panel = await screen.findByTestId("adventure-play-map-panel");
+    const journalDialog = screen.getByTestId("solo-journal-overlay");
+    const panel = await within(journalDialog).findByTestId(
+      "adventure-play-map-panel",
+    );
     expect(panel).toBeTruthy();
+    // The desktop scene sidebar has the same map, and the same shield.
+    const sidebar = screen.getByTestId("solo-scene-panel");
+    expect(
+      within(sidebar).getByTestId("adventure-play-map-panel"),
+    ).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("CANARY_SOLO");
 
     await fireEvent.click(panel.querySelector("summary")!);
     const map = await screen.findByTestId("adventure-scenario-map");
@@ -599,6 +615,81 @@ describe("SoloAdventureJournal", () => {
     expect(map.textContent).not.toContain("CANARY_SOLO_SECRET_ROOM");
     expect(map.textContent).not.toContain("CANARY_SOLO_KEY");
     expect(screen.queryByTestId("solo-journal-places")).toBeNull();
+    unmount();
+  });
+
+  it("renders clock readout and Horizon badge inside the Situation tab while keeping Character tab intact", async () => {
+    const root = createMemoryDirectory();
+    const { controller, repository } = makeHarness(root);
+    const seed = {
+      ...buildSeedSession(),
+      eventClock: {
+        version: 1 as const,
+        steps: 3,
+        currentStep: 2,
+        movedBy: "a bell cracks",
+        events: [
+          {
+            id: "t1:clock",
+            turnId: "t1",
+            fromStep: 0,
+            toStep: 2,
+            cause: "SECRET_JOURNAL_CAUSE",
+          },
+        ],
+      },
+    };
+    const compiled = compileAdventureJsonV1Sync({
+      title: "Harbor Lantern",
+      summary: "Cross the bay.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Fog settles.",
+        "",
+        "## Primary Objective & Pressure",
+        "Cross the bay.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Events |",
+        "| Steps | 3 |",
+        "| Trigger | a bell cracks |",
+        "",
+        "## Key Locations",
+        "- **Dock**: Timber pier.",
+        "- **[Horizon — Act 2] Fog Shoal**: Distant shoal.",
+        "  - **Hook:** Lights flicker.",
+        "  - **Stakes:** Secret shoal stakes.",
+      ].join("\n"),
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const saved = await repository.save(null, seed);
+    expect(saved.ok).toBe(true);
+    await controller.openSession(seed.vaultId, seed.id);
+    controller.sourcePackage = compiled.package;
+
+    const { unmount } = render(SoloAdventureSessionView, {
+      props: { controller },
+    });
+
+    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    await fireEvent.click(screen.getByTestId("solo-journal-tab-situation"));
+
+    const clockSection = screen.getByTestId("solo-journal-clock-status");
+    expect(clockSection.textContent).toContain("2/3 steps");
+    expect(clockSection.textContent).toContain("Advances when a bell cracks");
+    expect(clockSection.textContent).toContain(
+      "Act I prepped · AI improvising beyond Act I",
+    );
+    expect(clockSection.textContent).not.toContain("SECRET_JOURNAL_CAUSE");
+
+    // Character tab remains intact
+    await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
+    expect(
+      screen.getByTestId("solo-character-inventory").textContent,
+    ).toContain("brass ferry token");
     unmount();
   });
 });

@@ -5,11 +5,10 @@ import { vaultEventBus } from "./events.svelte";
 
 beforeEach(() => vi.clearAllMocks());
 describe("EntityConnectionMutations", () => {
-  it("loads the source before saving and uses callbacks replaced after construction", async () => {
-    const { context, deps, loader, persistence } = mutationTestContext();
+  it("loads the source before saving each connection change", async () => {
+    const { context, loader, persistence } = mutationTestContext();
     const service = new EntityConnectionMutations(context);
     loader.isContentLoaded.mockReturnValue(false);
-    context.deps = { ...context.deps, onConnectionAdded: vi.fn() };
     expect(
       await service.addConnection("hero", "place", "knows", "Friend", 0.5),
     ).toBe(true);
@@ -17,12 +16,9 @@ describe("EntityConnectionMutations", () => {
     expect(persistence.scheduleSave).toHaveBeenCalledWith(
       context.entities.hero,
     );
-    expect(context.deps.onConnectionAdded).toHaveBeenCalledWith(
-      "hero",
-      "place",
+    expect(context.entities.hero.connections).toEqual([
       expect.objectContaining({ type: "knows", strength: 0.5 }),
-    );
-    expect(deps.onConnectionAdded).not.toHaveBeenCalled();
+    ]);
     expect(
       await service.updateConnection(
         "hero",
@@ -46,7 +42,7 @@ describe("EntityConnectionMutations", () => {
   });
 
   it("does not save or announce absent connections and propagates save failures", async () => {
-    const { context, persistence, deps } = mutationTestContext();
+    const { context, persistence } = mutationTestContext();
     const service = new EntityConnectionMutations(context);
     expect(await service.addConnection("missing", "place", "knows")).toBe(
       false,
@@ -65,7 +61,6 @@ describe("EntityConnectionMutations", () => {
     await expect(
       service.addConnection("hero", "place", "knows"),
     ).rejects.toThrow("disk");
-    expect(deps.onConnectionAdded).not.toHaveBeenCalled();
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
   });
 });

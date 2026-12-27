@@ -28,7 +28,7 @@ The **Vault Audit** is a checklist for your vault. It counts the entries that ar
 
 ## Open it
 
-- In the **Table**, choose **Audit** in the toolbar. Choose **Audit** again to return to the full table list.
+- In the **Table**, choose **Audit** in the toolbar. Choose **Audit** again to return to the full table list. On a phone, it is under **More** beside the search box.
 - Or use the **Vault Audit** card on the Front Page.
 
 ## What it checks

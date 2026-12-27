@@ -71,7 +71,7 @@
 
 <!-- Article loading, retry, expansion, labels, and parsed body states are tested together in HelpTab tests. -->
 <!-- fallow-ignore-next-line complexity -->
-<div class="help-tab-container" class:p-2={!isStandalone}>
+<div class={["help-tab-container", !isStandalone && "md:p-2"]}>
   <HelpHeader {isStandalone} />
   <GettingStartedChecklist {isStandalone} />
 
@@ -100,15 +100,18 @@
           >
             <button
               onclick={() => helpStore.toggleArticle(article.id)}
-              class="flex-1 px-4 py-3 flex justify-between items-center text-left"
+              class="flex-1 min-w-0 px-4 py-3 flex justify-between items-center text-left"
               aria-expanded={helpStore.expandedId === article.id}
             >
-              <div class="flex flex-col">
+              <div class="flex min-w-0 flex-col">
                 <span
                   class="text-sm font-bold text-theme-text uppercase font-header tracking-wider"
                   >{article.title}</span
                 >
-                <div class="flex gap-2 mt-1">
+                <!-- Phones show the first row of labels only -->
+                <div
+                  class="flex flex-wrap gap-x-2 gap-y-1 mt-1 max-md:h-6 max-md:overflow-hidden"
+                >
                   {#each article.labels as label}
                     <span
                       class="text-xs bg-theme-primary/10 text-theme-text px-1.5 py-0.5 rounded uppercase font-bold font-header tracking-tighter"
@@ -118,7 +121,7 @@
                 </div>
               </div>
               <span
-                class="icon-[lucide--chevron-down] w-4 h-4 text-theme-muted transition-transform {helpStore.expandedId ===
+                class="icon-[lucide--chevron-down] w-4 h-4 shrink-0 text-theme-muted transition-transform {helpStore.expandedId ===
                 article.id
                   ? 'rotate-180 text-theme-primary'
                   : ''}"

@@ -17,8 +17,11 @@ import {
   type RetrievalDiagnostics,
 } from "@codex/adventure-engine";
 import {
+  deriveGatedRouteSoftLocks,
+  projectGmEndings,
   retrieveAdventureJsonContext,
   type PromptAdventurePackage,
+  readScenarioExtension,
 } from "@codex/adventure-engine";
 import {
   adventurePackageContextCache,
@@ -113,6 +116,7 @@ export class AdventureGroundingService {
   /** The current scene's excerpts for a package session; none for any other. */
   private async packageContext(
     intent: GroundingIntent,
+    includeGmMeta = true,
   ): Promise<PromptAdventurePackage | undefined> {
     if (!intent.session.sourcePackage || intent.purpose === "background")
       return undefined;
@@ -123,7 +127,22 @@ export class AdventureGroundingService {
     const { playerSafe, gmOnly } = retrieveAdventureJsonContext(pkg, {
       sceneId: intent.session.packageProgress?.sceneId,
     });
-    return { playerSafe, gmOnly };
+    if (!includeGmMeta) {
+      return { playerSafe, gmOnly };
+    }
+    const clockSpec = readScenarioExtension(pkg)?.clockSpec;
+    const endings = projectGmEndings(pkg);
+    const softLocks = deriveGatedRouteSoftLocks(
+      pkg,
+      intent.session.packageProgress,
+    );
+    return {
+      playerSafe,
+      gmOnly,
+      ...(clockSpec ? { clockSpec } : {}),
+      ...(endings.length > 0 ? { endings } : {}),
+      ...(softLocks.length > 0 ? { softLocks } : {}),
+    };
   }
 
   /**
@@ -153,11 +172,14 @@ export class AdventureGroundingService {
       checkCancellation(signal);
       await this.context.verifyRequiredSources?.(session);
       checkCancellation(signal);
-      const adventurePackage = await this.packageContext({
-        session,
-        purpose: "action",
-        playerAction: question,
-      });
+      const adventurePackage = await this.packageContext(
+        {
+          session,
+          purpose: "action",
+          playerAction: question,
+        },
+        false,
+      );
       checkCancellation(signal);
       const selected = selectPartitionedExcerpts(anchors, relevant);
       const request = buildAdventureOocPrompt({
@@ -220,7 +242,6 @@ export class AdventureGroundingService {
     };
   }
 }
-export const adventureGroundingService = new AdventureGroundingService();
 
 function selectPartitionedExcerpts(
   anchors: ResolvedSourceExcerpt[],

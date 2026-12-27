@@ -281,7 +281,8 @@
     rowTestId="adventure-pending-generation-row"
     messageTestId="adventure-generating-message"
     bind:cancelButton
-    onCancel={() => manager.cancel()}
+    onCancel={() =>
+      manager.starting ? manager.cancelStart() : manager.cancel()}
   />
 {/snippet}
 

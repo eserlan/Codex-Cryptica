@@ -741,14 +741,14 @@
     width: 6px;
   }
   .custom-scrollbar::-webkit-scrollbar-track {
-    background: #000;
+    background: transparent;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #15803d33;
+    background: color-mix(in srgb, var(--color-theme-text) 30%, transparent);
     border-radius: 10px;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #15803d66;
+    background: color-mix(in srgb, var(--color-theme-text) 50%, transparent);
   }
 
   .no-scrollbar::-webkit-scrollbar {

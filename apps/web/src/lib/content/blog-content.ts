@@ -43,13 +43,28 @@ const loadLocalArticles = (): BlogArticle[] => {
   );
 };
 
-const fetchRemoteText = async (url: string) => {
-  try {
-    const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) return null;
-    return await response.text();
-  } catch {
-    return null;
+// One failed download would otherwise fail the whole site build.
+const RETRY_DELAYS_MS = [500, 2000];
+
+const isTemporary = (status: number) => status === 429 || status >= 500;
+
+const fetchRemoteText = async (url: string): Promise<string | null> => {
+  for (let attempt = 0; ; attempt++) {
+    let problem: string;
+    try {
+      const response = await fetch(url, { cache: "no-store" });
+      if (response.ok) return await response.text();
+      if (!isTemporary(response.status)) return null;
+      problem = `HTTP ${response.status}`;
+    } catch (error) {
+      problem = String(error);
+    }
+    const delay = RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) {
+      console.warn(`[Blog] Could not download ${url}: ${problem}`);
+      return null;
+    }
+    await new Promise((resolve) => setTimeout(resolve, delay));
   }
 };
 

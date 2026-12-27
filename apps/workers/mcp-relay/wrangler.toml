@@ -1,0 +1,35 @@
+name = "cc-mcp-local"
+main = "index.js"
+compatibility_date = "2026-03-01"
+workers_dev = false
+preview_urls = false
+
+[env.staging]
+name = "cc-mcp-staging"
+workers_dev = true
+preview_urls = false
+
+[env.staging.observability]
+enabled = false
+
+[[env.staging.kv_namespaces]]
+binding = "OAUTH_KV"
+# Wrangler auto-provisions this isolated staging namespace.
+
+# Applies to each of /register, /authorize, /fixture and /pair, across all callers.
+# The namespace ID must stay unique within the Cloudflare account.
+[[env.staging.ratelimits]]
+name = "LIMITER"
+namespace_id = "6473"
+
+  [env.staging.ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[env.staging.durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "Relay"
+
+[[env.staging.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]

@@ -1,3 +1,4 @@
+import type { CompilableClockSpec } from "./adventure-json/compiler/types";
 import {
   MAX_GENERATION_INPUT_CHARS,
   MAX_SERIALIZED_STATE_CHARS,
@@ -7,8 +8,10 @@ import {
   type AdventureJsonExcerpt,
 } from "./adventure-json/retrieval";
 import type {
+  AdventureEndingPromptItem,
   DirectorFocusSource,
   DirectorRecoveryReason,
+  GatedRouteSoftLock,
   ResolvedSourceExcerpt,
 } from "./types";
 
@@ -39,6 +42,10 @@ const PACKAGE_GM_ONLY_KEY = "GM-ONLY adventure package";
 export interface PromptAdventurePackage {
   playerSafe: AdventureJsonExcerpt[];
   gmOnly: AdventureJsonExcerpt[];
+  /** The authored clock, so the GM can judge a time limit. GM-only. */
+  clockSpec?: CompilableClockSpec;
+  endings?: AdventureEndingPromptItem[];
+  softLocks?: GatedRouteSoftLock[];
 }
 
 export interface PromptBudgetInput {

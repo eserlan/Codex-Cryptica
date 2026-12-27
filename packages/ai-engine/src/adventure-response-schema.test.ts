@@ -795,4 +795,62 @@ describe("response patch normalization edge cases", () => {
       ).toThrow("invalid-adventure-response");
     }
   });
+
+  it("keeps reachedEndingId in 3-way lockstep, gates behind hasPackage, and respects combined char budgets", () => {
+    const completeJsonSchema = adventureTurnResponseSchema.oneOf[0];
+    expect(completeJsonSchema.required).not.toContain("reachedEndingId");
+    expect(completeJsonSchema.properties.reachedEndingId).toEqual({
+      type: "string",
+      minLength: 1,
+    });
+    const order = completeJsonSchema.propertyOrdering;
+    expect(order.indexOf("reachedEndingId")).toBeGreaterThan(
+      order.indexOf("threadOutcomes"),
+    );
+    expect(order.indexOf("reachedEndingId")).toBeLessThan(
+      order.indexOf("narration"),
+    );
+
+    const withoutPackage = formatAdventureTurnResponseSchemaContract({
+      hasPackage: false,
+    });
+    const withPackage = formatAdventureTurnResponseSchemaContract({
+      hasPackage: true,
+    });
+    expect(withoutPackage).not.toContain("reachedEndingId?:");
+    expect(withPackage).toContain("  reachedEndingId?: Id;");
+
+    const fullCombined = formatAdventureTurnResponseSchemaContract({
+      hasPackage: true,
+      hasEventClock: true,
+      esser: true,
+    });
+    const minimal = formatAdventureTurnResponseSchemaContract({
+      phase: "roll-resolution",
+      hasPackage: false,
+      directorEnabled: false,
+      hasScenariosOrThreads: false,
+      hasEventClock: false,
+    });
+    expect(fullCombined.length).toBeLessThan(4_500);
+    expect(minimal.length).toBeLessThan(3_000);
+    expect(minimal).not.toContain("reachedEndingId?:");
+
+    const base = JSON.parse(completeResponse) as Record<string, unknown>;
+    expect(
+      turnProposalSchema.parse({ ...base, reachedEndingId: "ending-restored" }),
+    ).toMatchObject({ reachedEndingId: "ending-restored" });
+    expect(
+      parseAdventureResponse(
+        JSON.stringify({ ...base, reachedEndingId: "ending-restored" }),
+      ),
+    ).toMatchObject({ reachedEndingId: "ending-restored" });
+
+    expect(() =>
+      parseAdventureResponse(JSON.stringify({ ...base, reachedEndingId: "" })),
+    ).toThrow("invalid-adventure-response");
+    expect(() =>
+      turnProposalSchema.parse({ ...base, reachedEndingId: "" }),
+    ).toThrow();
+  });
 });

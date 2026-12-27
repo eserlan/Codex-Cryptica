@@ -1,3 +1,4 @@
+import { aiProviderPathLabel } from "#lib/services/adventure/ai-provider-path.js";
 import { type AdventurePackageRepository } from "#lib/services/adventure/adventure-package-storage.js";
 import {
   adventureSessionRepository,
@@ -224,9 +225,7 @@ export class SoloAdventureSessionController {
   }
 
   get aiProviderPathLabel(): string {
-    return this.settings.connectionMode === "custom-key" || this.hasPersonalKey
-      ? "Google's Gemini API using your personal API key"
-      : "Google's Gemini API via Codex's shared AI proxy";
+    return aiProviderPathLabel(this.settings);
   }
 
   get hasUnsavedProgress(): boolean {

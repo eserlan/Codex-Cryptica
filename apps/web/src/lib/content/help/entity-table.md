@@ -13,6 +13,10 @@ The **Entity Table** lists every entry in your vault in one grid, so you can sca
 
 To explore the same entries as a network instead, choose **View as graph** at the top right.
 
+## On a phone
+
+Entries are shown as a compact list with a type icon, a one-line summary and the number of connections. Tap an entry to open it. Beside the search box are buttons for filters, sorting and **More**, which holds **Audit**, **Saved views** and **View as graph**. You can sort by name, type, connections or last changed; choose the same one again to reverse the order.
+
 ## Vault Audit
 
 Choose **Audit** in the table toolbar to review entries missing a portrait, description or connection. You can also open it from the **Vault Audit** workbench card on the Front Page. Toggle **Audit** again to return to the full table list. See [Vault Audit](/help#help/vault-audit) for what each card counts.

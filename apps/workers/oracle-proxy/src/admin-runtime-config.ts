@@ -52,6 +52,8 @@ const FLAG_DESCRIPTIONS: Record<FeatureFlagName, string> = {
     "Shows a local cue and artwork-signal inspector under public generator results.",
   npcAncestryConflicts:
     "Checks portrait identities for conflicts with the character's ancestry.",
+  chatBridge:
+    "Shows the trial panel in Settings, AI, for sharing a vault with ChatGPT. The relay only accepts the staging site.",
 };
 
 const SETTINGS: Record<

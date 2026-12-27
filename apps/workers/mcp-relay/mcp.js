@@ -1,0 +1,163 @@
+import { creationTools, parseCreation } from "schema/src/chat-bridge-creation";
+import { updateTool, encodeEdit } from "./update.js";
+import { readThrough } from "./relay.js";
+// Entry IDs come from titles, so they can be long.
+const MAX_ARGUMENT_CHARS = 300;
+const tools = ["search_entities", "get_entity"].map((name, i) => {
+  const key = i ? "id" : "query";
+  return {
+    name,
+    description: i
+      ? 'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn'
+      : "Search the connected Codex Cryptica vault. Returns matching entries with IDs and short excerpts. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn",
+    annotations: {
+      readOnlyHint: true,
+      openWorldHint: false,
+      destructiveHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        [key]: { type: "string", minLength: 1, maxLength: MAX_ARGUMENT_CHARS },
+      },
+      required: [key],
+      additionalProperties: false,
+    },
+  };
+});
+const text = (value) => ({ content: [{ type: "text", text: value }] });
+const unavailable = (status) => ({
+  isError: true,
+  ...text(
+    status === 404
+      ? "No entry with that ID, or it could not be read."
+      : "The Codex Cryptica tab is not answering. It reconnects by itself once it is open and in front. Ask the user to open it, then try again.",
+  ),
+});
+
+function initialize(params) {
+  const supported = ["2025-03-26", "2025-06-18", "2025-11-25"];
+  return {
+    protocolVersion: supported.includes(params?.protocolVersion)
+      ? params.protocolVersion
+      : supported[0],
+    capabilities: { tools: {} },
+    serverInfo: { name: "codex-cryptica-vault", version: "0.1.0" },
+  };
+}
+
+// The tool's single argument, or null when anything else was sent.
+function argument(tool, args) {
+  const key = tool.inputSchema.required[0];
+  if (!args || Object.keys(args).length !== 1) return null;
+  const value = args[key];
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.length > MAX_ARGUMENT_CHARS
+  )
+    return null;
+  return value;
+}
+
+const ended = () => ({
+  isError: true,
+  ...text("This connection has ended. Pair again from Codex Cryptica."),
+});
+
+async function read(env, props, name, value) {
+  const response = await readThrough(env, props, { name, value });
+  if (response.status === 410) return ended();
+  return response.ok
+    ? text(await response.text())
+    : unavailable(response.status);
+}
+
+const failure = (code, message) => ({ error: { code, message } });
+
+function saved(result) {
+  try {
+    return JSON.parse(result)?.status === "saved";
+  } catch {
+    return false;
+  }
+}
+function encodeWrite(name, args) {
+  if (name === updateTool.name) return encodeEdit(args);
+  return parseCreation(name, args) && JSON.stringify(args);
+}
+async function callTool(env, props, params) {
+  const name = params?.name;
+  if (
+    props.canWrite &&
+    (name === updateTool.name || creationTools.some((t) => t.name === name))
+  ) {
+    const value = encodeWrite(name, params.arguments);
+    if (!value) return failure(-32602, "Invalid edit");
+    const response = await readThrough(env, props, {
+      name,
+      value,
+    });
+    const result = response.ok ? await response.text() : '{"status":"unknown"}';
+    return {
+      result: { ...text(result), isError: !saved(result) },
+    };
+  }
+  const tool = tools.find((t) => t.name === params?.name);
+  if (!tool) return failure(-32602, "Unknown tool");
+  const value = argument(tool, params.arguments);
+  if (value === null) return failure(-32602, "Invalid arguments");
+  return { result: await read(env, props, tool.name, value) };
+}
+
+function dispatch(env, props, method, params) {
+  switch (method) {
+    case "initialize":
+      return { result: initialize(params) };
+    case "ping":
+      return { result: {} };
+    case "tools/list":
+      return {
+        result: {
+          tools: props.canWrite
+            ? [...tools, updateTool, ...creationTools]
+            : tools,
+        },
+      };
+    case "tools/call":
+      return callTool(env, props, params);
+    default:
+      return failure(-32601, "Unknown method");
+  }
+}
+
+// The HTTP error for a request we will not read, or null when it may proceed.
+function refuse(r, ctx) {
+  if (!ctx.auth?.scope.includes("vault:read") || !ctx.props?.session)
+    return new Response(null, { status: 403 });
+  if (r.method !== "POST")
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  if (!r.headers.get("Content-Type")?.startsWith("application/json"))
+    return new Response(null, { status: 415 });
+  return null;
+}
+
+export const apiHandler = {
+  async fetch(r, env, ctx) {
+    const refused = refuse(r, ctx);
+    if (refused) return refused;
+    const msg = await r.json().catch(() => null);
+    if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
+      return new Response(null, { status: 400 });
+    if (msg.id === undefined) return new Response(null, { status: 202 });
+    const canWrite =
+      ctx.props.canWrite === true && ctx.auth.scope.includes("vault:write");
+    const outcome = await dispatch(
+      env,
+      { ...ctx.props, canWrite },
+      msg.method,
+      msg.params,
+    );
+    return Response.json({ jsonrpc: "2.0", id: msg.id, ...outcome });
+  },
+};

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { render, screen } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsModal from "./SettingsModal.svelte";
 
 const { modalUIStoreMock, sessionModeStoreMock } = vi.hoisted(() => ({
@@ -47,6 +47,7 @@ vi.mock("#lib/utils/base-path.js", () => ({ basePath: () => "" }));
 
 // The tabs have their own tests.
 vi.mock("./AISettings.svelte", () => ({ default: () => ({}) }));
+vi.mock("./ChatBridgeSettings.svelte", () => ({ default: () => ({}) }));
 vi.mock("../timeline/EraEditor.svelte", () => ({ default: () => ({}) }));
 vi.mock("./ThemeSelector.svelte", () => ({ default: () => ({}) }));
 vi.mock("./CategorySettings.svelte", () => ({ default: () => ({}) }));
@@ -143,5 +144,39 @@ describe("SettingsModal moved footer links (#5527, #5513)", () => {
     expect(screen.queryByRole("tab", { name: "Publishing" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Templates" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "About" })).toBeNull();
+  });
+});
+
+describe("SettingsModal phone tab row", () => {
+  const original = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    modalUIStoreMock.showSettings = true;
+    modalUIStoreMock.activeSettingsTab = "about";
+    sessionModeStoreMock.isGuestMode = false;
+    sessionModeStoreMock.guestUsername = null;
+  });
+
+  afterEach(() => {
+    Element.prototype.scrollIntoView = original;
+  });
+
+  it("scrolls the open tab into view", () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    render(SettingsModal);
+
+    expect(scrolled).toEqual(["settings-tab-about"]);
+  });
+
+  it("still opens where scrollIntoView is unavailable", () => {
+    Element.prototype.scrollIntoView = undefined as unknown as typeof original;
+    render(SettingsModal);
+
+    expect(
+      screen.getByRole("tab", { name: "About" }).getAttribute("aria-selected"),
+    ).toBe("true");
   });
 });

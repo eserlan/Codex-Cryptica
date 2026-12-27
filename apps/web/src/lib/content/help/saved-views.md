@@ -100,7 +100,7 @@ Because views are query-based, you don't drag-and-drop entities into them:
 
 Saved Views are fully accessible on mobile devices:
 
-- **On Table View**: Tap the **Saved views** button in the header toolbar.
+- **On Table View**: Tap the **More** button beside the search box, then **Saved views**.
 - **On Graph View**: Tap the floating **Settings / Graph Controls** button in the bottom corner to open the mobile controls panel, then tap the **Bookmark** icon.
 
 ---

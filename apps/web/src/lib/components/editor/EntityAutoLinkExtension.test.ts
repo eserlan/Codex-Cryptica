@@ -1,8 +1,15 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+
+vi.mock("#lib/utils/entity-mention-detector.js", { spy: true });
+
 import { Editor } from "@tiptap/core";
+import { Node as PMNode } from "@tiptap/pm/model";
+import { DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
+import * as detector from "#lib/utils/entity-mention-detector.js";
 import {
   createEntityAutoLinkExtension,
+  ENTITY_AUTO_LINK_KEY,
   ENTITY_INDEX_CHANGED_META,
   type EntityAutoLinkOptions,
 } from "./EntityAutoLinkExtension";
@@ -38,6 +45,10 @@ function getDecoratedSpans(editor: Editor): NodeListOf<Element> {
   return editor.view.dom.querySelectorAll("[data-entity-id]");
 }
 
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
 afterEach(() => {
   for (const e of editors) {
     if (!e.isDestroyed) e.destroy();
@@ -45,6 +56,7 @@ afterEach(() => {
   editors.length = 0;
   // Clean up any orphaned editor mounts
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
 });
 
 // ─── Read-mode decorations ────────────────────────────────────────────────────
@@ -449,5 +461,219 @@ describe("EntityAutoLinkExtension — alias matching", () => {
     const spans = getDecoratedSpans(editor);
     expect(spans.length).toBe(1);
     expect(spans[0].getAttribute("data-entity-id")).toBe("aldric-1");
+  });
+});
+
+// ─── Caching, short-circuit & structural equality (#6497) ────────────────────
+
+describe("EntityAutoLinkExtension — caching and skip guards", () => {
+  it("short-circuits doc.descendants on init and docChanged when index is empty or has only empty-text entries", () => {
+    const descendantsSpy = vi.spyOn(PMNode.prototype, "descendants");
+
+    const editor = createTestEditor(
+      {
+        entityIndex: [],
+        currentEntityId: "",
+        onEntityClick: vi.fn(),
+      },
+      false,
+      "<p>Aldric the Sage was here.</p>",
+    );
+
+    expect(ENTITY_AUTO_LINK_KEY.getState(editor.state)).toBe(
+      DecorationSet.empty,
+    );
+    expect(descendantsSpy).not.toHaveBeenCalled();
+
+    // Update to all-empty-text entries -> still empty compiled index, no traversal
+    descendantsSpy.mockClear();
+    editor.view.dispatch(
+      editor.state.tr.insertText(
+        " more prose",
+        editor.state.doc.content.size - 1,
+      ),
+    );
+    expect(descendantsSpy).not.toHaveBeenCalled();
+    expect(ENTITY_AUTO_LINK_KEY.getState(editor.state)).toBe(
+      DecorationSet.empty,
+    );
+
+    const options2: EntityAutoLinkOptions = {
+      entityIndex: [{ text: "", id: "blank-only" }],
+      currentEntityId: "",
+      onEntityClick: vi.fn(),
+    };
+    const editor2 = createTestEditor(
+      options2,
+      false,
+      "<p>Aldric the Sage.</p>",
+    );
+    expect(descendantsSpy).not.toHaveBeenCalled();
+    expect(ENTITY_AUTO_LINK_KEY.getState(editor2.state)).toBe(
+      DecorationSet.empty,
+    );
+  });
+
+  it("skips recompile and doc rebuild when ENTITY_INDEX_CHANGED_META fires with structurally unchanged entries", () => {
+    const options: EntityAutoLinkOptions = {
+      entityIndex: [
+        { text: "aldric the sage", id: "aldric-1" },
+        { text: "crimson enclave", id: "crimson-3" },
+      ],
+      currentEntityId: "",
+      onEntityClick: vi.fn(),
+    };
+
+    const editor = createTestEditor(
+      options,
+      false,
+      "<p>Aldric the Sage met Crimson Enclave.</p>",
+    );
+    expect(detector.compileEntityIndex).toHaveBeenCalledTimes(1);
+    const initialDecos = ENTITY_AUTO_LINK_KEY.getState(editor.state);
+
+    const descendantsSpy = vi.spyOn(PMNode.prototype, "descendants");
+    vi.mocked(detector.compileEntityIndex).mockClear();
+    vi.mocked(detector.detectEntityMentionsWithIndex).mockClear();
+
+    // Fresh array reference with identical entries (simulates Svelte $derived recompute)
+    options.entityIndex = [
+      { text: "aldric the sage", id: "aldric-1" },
+      { text: "crimson enclave", id: "crimson-3" },
+    ];
+    editor.view.dispatch(
+      editor.state.tr.setMeta(ENTITY_INDEX_CHANGED_META, true),
+    );
+
+    expect(detector.compileEntityIndex).not.toHaveBeenCalled();
+    expect(detector.detectEntityMentionsWithIndex).not.toHaveBeenCalled();
+    expect(descendantsSpy).not.toHaveBeenCalled();
+    expect(ENTITY_AUTO_LINK_KEY.getState(editor.state)).toBe(initialDecos);
+  });
+
+  it("reuses compiled matcher when only currentEntityId changes", () => {
+    const options: EntityAutoLinkOptions = {
+      entityIndex: [
+        { text: "aldric the sage", id: "aldric-1" },
+        { text: "crimson enclave", id: "crimson-3" },
+      ],
+      currentEntityId: "",
+      onEntityClick: vi.fn(),
+    };
+
+    const editor = createTestEditor(
+      options,
+      false,
+      "<p>Aldric the Sage and Crimson Enclave.</p>",
+    );
+    expect(getDecoratedSpans(editor).length).toBe(2);
+    expect(detector.compileEntityIndex).toHaveBeenCalledTimes(1);
+
+    vi.mocked(detector.compileEntityIndex).mockClear();
+    vi.mocked(detector.detectEntityMentionsWithIndex).mockClear();
+
+    // Switch currentEntityId while index is unchanged
+    options.currentEntityId = "aldric-1";
+    editor.view.dispatch(
+      editor.state.tr.setMeta(ENTITY_INDEX_CHANGED_META, true),
+    );
+
+    expect(detector.compileEntityIndex).not.toHaveBeenCalled();
+    expect(detector.detectEntityMentionsWithIndex).toHaveBeenCalled();
+    const spans = getDecoratedSpans(editor);
+    expect(spans.length).toBe(1);
+    expect(spans[0].getAttribute("data-entity-id")).toBe("crimson-3");
+  });
+
+  it("detects in-place mutation of options.entityIndex and non-empty to empty transitions", () => {
+    const sharedIndex: EntityIndexEntry[] = [
+      { text: "aldric the sage", id: "aldric-1" },
+    ];
+    const options: EntityAutoLinkOptions = {
+      entityIndex: sharedIndex,
+      currentEntityId: "",
+      onEntityClick: vi.fn(),
+    };
+
+    const editor = createTestEditor(
+      options,
+      false,
+      "<p>Aldric the Sage and Crimson Enclave.</p>",
+    );
+    expect(getDecoratedSpans(editor).length).toBe(1);
+
+    // In-place array push without reassigning options.entityIndex
+    sharedIndex.push({ text: "crimson enclave", id: "crimson-3" });
+    editor.view.dispatch(
+      editor.state.tr.setMeta(ENTITY_INDEX_CHANGED_META, true),
+    );
+    expect(getDecoratedSpans(editor).length).toBe(2);
+
+    // Transition non-empty -> empty via reassignment
+    options.entityIndex = [];
+    const descendantsSpy = vi.spyOn(PMNode.prototype, "descendants");
+    editor.view.dispatch(
+      editor.state.tr.setMeta(ENTITY_INDEX_CHANGED_META, true),
+    );
+    expect(descendantsSpy).not.toHaveBeenCalled();
+    expect(getDecoratedSpans(editor).length).toBe(0);
+    expect(ENTITY_AUTO_LINK_KEY.getState(editor.state)).toBe(
+      DecorationSet.empty,
+    );
+  });
+
+  it("still rebuilds decorations when docChanged and unchanged ENTITY_INDEX_CHANGED_META arrive in the same transaction", () => {
+    const options: EntityAutoLinkOptions = {
+      entityIndex: [
+        { text: "aldric the sage", id: "aldric-1" },
+        { text: "crimson enclave", id: "crimson-3" },
+      ],
+      currentEntityId: "",
+      onEntityClick: vi.fn(),
+    };
+
+    const editor = createTestEditor(options, false, "<p>Aldric the Sage.</p>");
+    expect(getDecoratedSpans(editor).length).toBe(1);
+
+    vi.mocked(detector.compileEntityIndex).mockClear();
+
+    // Mutate document text AND attach ENTITY_INDEX_CHANGED_META with unchanged index
+    const endPos = editor.state.doc.content.size - 1;
+    const tr = editor.state.tr
+      .insertText(" Welcome to Crimson Enclave.", endPos)
+      .setMeta(ENTITY_INDEX_CHANGED_META, true);
+    editor.view.dispatch(tr);
+
+    expect(detector.compileEntityIndex).not.toHaveBeenCalled();
+    expect(getDecoratedSpans(editor).length).toBe(2);
+  });
+
+  it("updates cached currentEntityId while editable so setEditable(false) reflects it immediately", () => {
+    const options: EntityAutoLinkOptions = {
+      entityIndex: [
+        { text: "aldric the sage", id: "aldric-1" },
+        { text: "crimson enclave", id: "crimson-3" },
+      ],
+      currentEntityId: "",
+      onEntityClick: vi.fn(),
+    };
+
+    const editor = createTestEditor(
+      options,
+      true,
+      "<p>Aldric the Sage and Crimson Enclave.</p>",
+    );
+    expect(getDecoratedSpans(editor).length).toBe(0);
+
+    options.currentEntityId = "aldric-1";
+    editor.view.dispatch(
+      editor.state.tr.setMeta(ENTITY_INDEX_CHANGED_META, true),
+    );
+    expect(getDecoratedSpans(editor).length).toBe(0);
+
+    editor.setEditable(false);
+    const spans = getDecoratedSpans(editor);
+    expect(spans.length).toBe(1);
+    expect(spans[0].getAttribute("data-entity-id")).toBe("crimson-3");
   });
 });

@@ -76,7 +76,7 @@
     Portable Backup
   </h3>
   <div
-    class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4"
+    class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4 max-md:panel-flat"
   >
     <p class="text-xs text-theme-text leading-relaxed">
       Download your entire vault as a single <code class="text-theme-secondary"

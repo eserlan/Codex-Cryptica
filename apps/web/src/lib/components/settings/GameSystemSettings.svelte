@@ -47,10 +47,12 @@
 </script>
 
 <div
-  class="bg-chrome-bg/50 border border-chrome-border p-4 rounded-lg space-y-3"
+  class="bg-chrome-bg/50 border border-chrome-border p-4 rounded-lg space-y-3 max-md:panel-flat"
   data-testid="game-system-settings"
 >
-  <div class="flex items-start justify-between gap-4">
+  <div
+    class="flex flex-col md:flex-row md:items-start justify-between gap-2 md:gap-4"
+  >
     <div class="flex-1">
       <label
         for="vault-game-system"

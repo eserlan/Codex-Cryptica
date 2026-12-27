@@ -534,4 +534,39 @@ describe("AdventureStart", () => {
       (screen.getByLabelText("Player character") as HTMLInputElement).value,
     ).toBe("Starliner Cook");
   });
+
+  it("says what is sent to the AI before the player starts", () => {
+    render(AdventureStart, {
+      props: { manager: manager(async () => undefined), vaultId: "vault-1" },
+    });
+    const notice = screen.getByTestId("adventure-ai-disclosure").textContent;
+    expect(notice).toContain("Google's Gemini API");
+    expect(notice).toContain("GM notes");
+  });
+
+  it("offers Cancel only while starting, and keeps the setup", async () => {
+    let reject!: (cause: unknown) => void;
+    const m = manager(
+      () => new Promise((_resolve, fail) => (reject = fail)),
+    ) as any;
+    m.cancelStart = vi.fn(() =>
+      reject(Object.assign(new Error("cancelled"), { name: "AbortError" })),
+    );
+    render(AdventureStart, { props: { manager: m, vaultId: "vault-1" } });
+    await fillForm();
+    expect(screen.queryByTestId("adventure-start-cancel")).toBeNull();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start adventure" }),
+    );
+    await fireEvent.click(screen.getByTestId("adventure-start-cancel"));
+
+    expect(m.cancelStart).toHaveBeenCalledOnce();
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Opening cancelled",
+    );
+    expect(screen.queryByTestId("adventure-start-cancel")).toBeNull();
+    expect(
+      (screen.getByLabelText("Premise") as HTMLTextAreaElement).value,
+    ).toContain("A lantern has gone dark");
+  });
 });

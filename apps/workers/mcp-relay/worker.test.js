@@ -1,0 +1,561 @@
+import { apiHandler } from "./mcp.js";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+// Test only: proves the app's half and this Worker agree on the messages.
+// fallow-ignore-next-line boundary-violation
+import { ChatBridgeConnection } from "chat-bridge-engine";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { unstable_dev } from "wrangler";
+
+// The Worker accepts plain HTTP on this one loopback origin only.
+const base = "http://127.0.0.1:8791";
+const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
+const password = randomBytes(32).toString("hex");
+const file = (name) => fileURLToPath(new URL(name, import.meta.url));
+const tabScript = readFileSync(file("fixture.txt"), "utf8");
+
+const app = "https://app.example.org";
+
+// The real rate limits apply: at most ten requests to each limited path before
+// the flood tests at the end.
+let worker;
+let client;
+let paired;
+let tab;
+let token;
+const sockets = [];
+
+beforeAll(async () => {
+  worker = await unstable_dev(file("index.js"), {
+    config: file("wrangler.toml"),
+    env: "staging",
+    ip: "127.0.0.1",
+    port: 8791,
+    local: true,
+    persist: false,
+    logLevel: "error",
+    vars: {
+      ORIGIN: base,
+      CALLBACK: callback,
+      PILOT_SECRET: password,
+      APP_ORIGIN: app,
+    },
+    experimental: { disableExperimentalWarning: true, testMode: true },
+  });
+  client = await newClient("Test <b>");
+  paired = await openPair();
+  tab = await openTab(paired.browserKey, () => ({ text: "Vault A" }));
+  token = await signIn(paired.pairingCode);
+}, 60_000);
+
+afterAll(async () => {
+  for (const socket of sockets) socket.close();
+  await worker?.stop();
+});
+
+const post = (path, body, headers = {}) =>
+  fetch(base + path, { method: "POST", body, headers, redirect: "manual" });
+const submit = (path, fields, origin = base) =>
+  post(path, new URLSearchParams(fields), { origin });
+const register = (redirect, name = "Test") =>
+  post(
+    "/register",
+    JSON.stringify({
+      client_name: name,
+      redirect_uris: [redirect],
+      token_endpoint_auth_method: "none",
+    }),
+    { "content-type": "application/json" },
+  );
+const newClient = async (name) =>
+  (await (await register(callback, name)).json()).client_id;
+const openPair = async () =>
+  (await submit("/pair", { secret: password }, app)).json();
+
+function authorizePath(overrides = {}) {
+  const verifier = randomBytes(32).toString("base64url");
+  const query = new URLSearchParams({
+    client_id: client,
+    redirect_uri: callback,
+    response_type: "code",
+    scope: "vault:read vault:write",
+    state: "s",
+    resource: base + "/mcp",
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    ...overrides,
+  });
+  return { verifier, path: "/authorize?" + query };
+}
+
+async function signIn(
+  code,
+  client_id = client,
+  scope = "vault:read vault:write",
+) {
+  const { verifier, path } = authorizePath({ client_id, scope });
+  const consent = await submit(path, { code });
+  const response = await post(
+    "/token",
+    new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id,
+      redirect_uri: callback,
+      code: new URL(consent.headers.get("location")).searchParams.get("code"),
+      code_verifier: verifier,
+      resource: base + "/mcp",
+    }),
+  );
+  return (await response.json()).access_token;
+}
+
+class TabSocket extends WebSocket {
+  constructor(path, protocols, origin = base) {
+    super(base.replace("http", "ws") + path, {
+      protocols,
+      headers: { origin },
+    });
+    sockets.push(this);
+  }
+}
+
+/** A stand-in for the CC tab, answering reads with `reply`. */
+function openTab(key, reply, origin = app) {
+  return new Promise((resolve, reject) => {
+    const socket = new TabSocket("/connect", ["cc-relay", key], origin);
+    const states = [];
+    let end;
+    const ended = new Promise((done) => (end = done));
+    socket.onerror = () => reject(new Error("refused"));
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.type === "state") {
+        states.push(message);
+        return resolve({ socket, states, ended });
+      }
+      if (message.type === "ended") return end(message.reason);
+      const answer = reply(message);
+      if (answer) socket.send(JSON.stringify({ id: message.id, ...answer }));
+    };
+  });
+}
+
+const mcp = (body, headers = {}, bearer = token) =>
+  post("/mcp", JSON.stringify(body), {
+    authorization: "Bearer " + bearer,
+    "content-type": "application/json",
+    ...headers,
+  });
+const rpc = async (method, params, bearer) =>
+  (await mcp({ jsonrpc: "2.0", id: 1, method, params }, {}, bearer)).json();
+const call = (name, args, bearer) =>
+  rpc("tools/call", { name, arguments: args }, bearer);
+const readNote = async (bearer) =>
+  (await call("get_entity", { id: "voice" }, bearer)).result;
+const textOf = (reply) => reply.result.content[0].text;
+
+describe("pairing", () => {
+  it("shares a session only with the app, and only for the password", async () => {
+    const ok = await submit("/pair", { secret: password }, app);
+    expect(ok.headers.get("access-control-allow-origin")).toBe(app);
+    expect((await submit("/pair", { secret: "wrong" }, app)).status).toBe(403);
+    const foreign = await submit(
+      "/pair",
+      { secret: password },
+      "https://example.org",
+    );
+    expect(foreign.status).toBe(403);
+    expect(foreign.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("tells the tab which client was paired, and until when", () => {
+    expect(tab.states.map((state) => state.client)).toEqual([null, "Test <b>"]);
+    expect(tab.states[1].expiresAt).toBe(paired.expiresAt);
+  });
+
+  it("shows the client's own name safely on the consent page", async () => {
+    const page = await (await fetch(base + authorizePath().path)).text();
+    expect(page).toContain("Allow reading and editing");
+    expect(page).toContain("Test &#60;b&#62;");
+    expect(page).not.toContain("Test <b>");
+  });
+
+  it("refuses a used code and a post from another site", async () => {
+    const { path } = authorizePath();
+    for (const [code, origin] of [
+      [paired.pairingCode, base],
+      [paired.pairingCode, "https://example.org"],
+    ])
+      expect((await submit(path, { code }, origin)).status).toBe(403);
+  });
+
+  it("refuses other callbacks, plain PKCE and incomplete scopes", async () => {
+    expect((await register("https://example.org/callback")).status).toBe(400);
+    for (const bad of [
+      { code_challenge_method: "plain" },
+      { scope: "vault:read" },
+    ])
+      expect((await fetch(base + authorizePath(bad).path)).status).toBe(403);
+  });
+});
+
+async function legacy(method, params) {
+  const request = new Request(base + "/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  return (
+    await apiHandler.fetch(
+      request,
+      {},
+      { auth: { scope: ["vault:read"] }, props: { session: "old" } },
+    )
+  ).json();
+}
+
+describe("/mcp", () => {
+  it("keeps existing read grants read-only", async () => {
+    expect(
+      (await legacy("tools/list")).result.tools.map((t) => t.name),
+    ).toEqual(["search_entities", "get_entity"]);
+  });
+  it("requests both scopes in the challenge and resource metadata", async () => {
+    const challenge = (await post("/mcp", "{}")).headers.get(
+      "www-authenticate",
+    );
+    expect(challenge).toContain('scope="vault:read vault:write"');
+    const url = challenge.match(/resource_metadata="([^"]+)"/)[1];
+    expect((await (await fetch(url)).json()).scopes_supported).toEqual([
+      "vault:read",
+      "vault:write",
+    ]);
+  });
+  it("refuses missing or invalid tokens and foreign origins", async () => {
+    expect((await post("/mcp", "{}")).status).toBe(401);
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    expect((await mcp(ping, { authorization: "Bearer nope" })).status).toBe(
+      401,
+    );
+    expect((await mcp(ping, { origin: "https://example.org" })).status).toBe(
+      403,
+    );
+  });
+
+  it("offers all five tools after consent", async () => {
+    const { result } = await rpc("tools/list");
+    expect(result.tools.map((tool) => tool.name)).toEqual([
+      "search_entities",
+      "get_entity",
+      "update_entity",
+      "create_entity",
+      "create_relationship",
+    ]);
+    expect((await call("update_entity", { id: "voice" })).error.code).toBe(
+      -32602,
+    );
+    expect((await rpc("resources/list")).error.code).toBe(-32601);
+  });
+
+  it("rejects extra, empty and oversized arguments", async () => {
+    for (const args of [
+      { id: "voice", vault: "other" },
+      { id: " " },
+      { id: "x".repeat(301) },
+      undefined,
+    ])
+      expect((await call("get_entity", args)).error.code).toBe(-32602);
+  });
+});
+
+describe("the browser tab", () => {
+  it("answers through its own session only", async () => {
+    const other = await openPair();
+    const unpaired = await openTab(other.browserKey, () => ({
+      text: "Vault B",
+    }));
+    expect(textOf({ result: await readNote() })).toBe("Vault A");
+
+    const otherToken = await signIn(other.pairingCode);
+    expect(textOf({ result: await readNote(otherToken) })).toBe("Vault B");
+    expect(textOf({ result: await readNote() })).toBe("Vault A");
+
+    // The other vault's tab closing must not fall back to this one.
+    unpaired.socket.close();
+    await expect
+      .poll(async () => (await readNote(otherToken)).isError)
+      .toBe(true);
+    expect(textOf({ result: await readNote() })).toBe("Vault A");
+  });
+
+  it("refuses a pairing code and a foreign origin", async () => {
+    const reply = () => null;
+    for (const [key, origin] of [
+      [paired.pairingCode, app],
+      [paired.browserKey, "https://example.org"],
+      ["nonsense", app],
+    ])
+      await expect(openTab(key, reply, origin)).rejects.toThrow("refused");
+  });
+
+  it("runs the synthetic page from password to answer", async () => {
+    const wrong = await submit("/fixture", { secret: "wrong" });
+    expect(wrong.status).toBe(403);
+    const html = await (await submit("/fixture", { secret: password })).text();
+    const key = /BROWSER_KEY="([^"]+)"/.exec(html)[1];
+    const code = /<code>([^<]+)</.exec(html)[1];
+    let stored = "";
+    const handle = {
+      createWritable: async () => ({
+        write: async (value) => void (stored = value),
+        close: async () => {},
+      }),
+      getFile: async () => ({ text: async () => stored }),
+    };
+    const storage = {
+      getDirectory: async () => ({ getFileHandle: async () => handle }),
+    };
+    const output = {};
+    new Function(
+      "document",
+      "navigator",
+      "WebSocket",
+      "BROWSER_KEY",
+      tabScript,
+    )({ querySelector: () => output }, { storage }, TabSocket, key);
+    await expect.poll(() => output.textContent).toBe("Connected");
+    const bearer = await signIn(code);
+    await expect.poll(() => output.textContent).toBe("Paired with Test <b>");
+
+    expect(textOf({ result: await readNote(bearer) })).toMatch(/Humour/);
+    const find = async (query) =>
+      textOf(await call("search_entities", { query }, bearer));
+    expect(await find("writing voice humour")).toMatch(/Writing Voice/);
+    expect(await find("dragons")).toBe("[]");
+    const hidden = await call("get_entity", { id: "private" }, bearer);
+    expect(hidden.result.isError).toBe(true);
+  });
+
+  it("carries the app's own sharing rules end to end", async () => {
+    let vault = "vault-a";
+    let live;
+    let saved;
+    const entry = (id, content, lore = "") => ({
+      id,
+      title: id,
+      type: "note",
+      aliases: [],
+      content,
+      lore,
+      hidden: false,
+    });
+    const notes = {
+      guide: entry("guide", "Tone. ".repeat(6000)),
+      king: entry("king", "Nothing to see.", "He poisoned his brother."),
+    };
+    const created = [];
+    const bridge = new ChatBridgeConnection({
+      createRecord: async (cmd, current) => {
+        if (!current()) return { status: "unavailable" };
+        created.push(cmd);
+        if (cmd.name === "create_entity")
+          notes.market = entry("market", cmd.content, cmd.gmOnlyLore);
+        return { status: "saved", id: "market" };
+      },
+      commitNote: async (before, edit, current) => {
+        if (!current() || before.id !== "king") return "conflict";
+        notes.king.lore = edit.body;
+        return "saved";
+      },
+      relayUrl: base,
+      source: {
+        activeVaultId: () => vault,
+        findNotes: async () => Object.keys(notes),
+        readNote: async (id) => notes[id] ?? null,
+        connectionsOf: (id) =>
+          id === "king"
+            ? [
+                {
+                  ...notes.guide,
+                  direction: "to",
+                  relation: "neutral",
+                  hidden: true,
+                },
+              ]
+            : [],
+      },
+      fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
+      createSocket: (_url, protocols) =>
+        (live = new TabSocket("/connect", protocols, app)),
+      remember: (share) => (saved = share),
+    });
+    await bridge.start(password);
+    await expect.poll(() => bridge.state.status).toBe("waiting-for-client");
+    const bearer = await signIn(
+      bridge.state.pairingCode,
+      client,
+      "vault:read vault:write",
+    );
+    await expect.poll(() => bridge.state.client).toBe("Test <b>");
+
+    const found = await call("search_entities", { query: "tone" }, bearer);
+    expect(JSON.parse(textOf(found)).map((n) => n.id)).toEqual(["guide"]);
+    const guide = await call("get_entity", { id: "guide" }, bearer);
+    expect(JSON.parse(textOf(guide)).truncated).toBe(true);
+    const king = await call("get_entity", { id: "king" }, bearer);
+    expect(JSON.parse(textOf(king))).toMatchObject({
+      content: "Nothing to see.",
+      gmOnlyLore: "He poisoned his brother.",
+      connections: [
+        { id: "guide", relation: "neutral", hiddenFromPlayers: true },
+      ],
+    });
+    const missing = await call("get_entity", { id: "missing" }, bearer);
+    expect(textOf(missing)).toMatch(/No entry/);
+
+    expect(
+      (await rpc("tools/list", {}, bearer)).result.tools.map((t) => t.name),
+    ).toContain("update_entity");
+    const edit = {
+      id: "king",
+      field: "gmOnlyLore",
+      requestId: "req",
+      revision: JSON.parse(textOf(king)).revision,
+      body: "Canon",
+    };
+    expect(edit.revision).toBeTruthy();
+    expect(
+      (await legacy("tools/call", { name: "update_entity", arguments: edit }))
+        .error,
+    ).toBeTruthy();
+    expect(
+      (await call("update_entity", { ...edit, field: "labels" }, bearer)).error,
+    ).toBeTruthy();
+    expect(textOf(await call("update_entity", edit, bearer))).toContain(
+      "saved",
+    );
+    expect(notes.king.lore).toBe("Canon");
+    expect(notes.king.content).toBe("Nothing to see.");
+    const args = {
+      title: "Market",
+      requestId: "new",
+      content: "Plan",
+      gmOnlyLore: "Budget",
+    };
+    const rel = {
+      sourceId: "market",
+      targetId: "king",
+      relation: "related_to",
+      requestId: "link",
+    };
+    for (const [name, input] of [
+      ["create_entity", args],
+      ["create_relationship", rel],
+    ]) {
+      expect(
+        (await legacy("tools/call", { name, arguments: input })).error,
+      ).toBeTruthy();
+      expect(
+        (await call(name, { ...input, vault: "foreign" }, bearer)).error,
+      ).toBeTruthy();
+      const responses = await Promise.all([
+        call(name, input, bearer),
+        call(name, input, bearer),
+      ]);
+      for (const response of responses) {
+        expect(response.result.isError).toBe(false);
+        expect(JSON.parse(textOf(response))).toEqual({
+          status: "saved",
+          id: "market",
+        });
+      }
+    }
+    expect(created).toEqual([
+      { ...args, name: "create_entity" },
+      { ...rel, name: "create_relationship" },
+    ]);
+    expect(
+      JSON.parse(textOf(await call("get_entity", { id: "market" }, bearer))),
+    ).toMatchObject({ content: "Plan", gmOnlyLore: "Budget" });
+    const readGuide = async () =>
+      textOf(await call("get_entity", { id: "guide" }, bearer));
+    live.close();
+    await expect.poll(() => bridge.state.status).toBe("reconnecting");
+    expect(await readGuide()).toMatch(/not answering/);
+    await expect
+      .poll(() => bridge.state.status, { timeout: 4000 })
+      .toBe("paired");
+    expect(await readGuide()).toMatch(/Tone/);
+
+    // A reloaded tab takes over from the socket it left behind.
+    const reloaded = new ChatBridgeConnection(bridge.deps);
+    reloaded.resume(saved);
+    await expect.poll(() => reloaded.state.client).toBe("Test <b>");
+    await expect.poll(() => bridge.state.endReason).toBe("opened-elsewhere");
+    expect(await readGuide()).toMatch(/Tone/);
+
+    vault = "vault-b";
+    reloaded.checkVault();
+    await expect
+      .poll(async () =>
+        textOf(await call("get_entity", { id: "guide" }, bearer)),
+      )
+      .toMatch(/has ended/);
+  });
+
+  it("ends at once when revoked, even during a read", async () => {
+    const doomed = await openPair();
+    let asked;
+    const reading = new Promise((resolve) => (asked = resolve));
+    const { ended } = await openTab(doomed.browserKey, () => void asked());
+    const bearer = await signIn(doomed.pairingCode);
+    const pending = readNote(bearer);
+    await reading;
+
+    const revoke = (key) => submit("/revoke", { key }, app);
+    expect((await revoke(doomed.pairingCode)).status).toBe(403);
+    expect((await revoke(doomed.browserKey)).status).toBe(204);
+    for (const result of [await pending, await readNote(bearer)]) {
+      expect(result.isError).toBe(true);
+      expect(textOf({ result })).toMatch(/has ended/);
+    }
+    expect(await ended).toBe("Revoked");
+    // A tab that comes back is told, so that it stops trying.
+    const back = new TabSocket(
+      "/connect",
+      ["cc-relay", doomed.browserKey],
+      app,
+    );
+    expect(await new Promise((done) => (back.onmessage = done))).toMatchObject({
+      data: JSON.stringify({ type: "ended", reason: "Gone" }),
+    });
+    expect(textOf({ result: await readNote() })).toBe("Vault A");
+  });
+});
+
+// Last, because it uses up the minute's allowance for /register.
+describe("rate limits", () => {
+  it("stops a flood of sign-ups without blocking the other routes", async () => {
+    // Over twice the limit, so a minute boundary mid-flood cannot hide it.
+    const replies = await Promise.all(
+      Array.from({ length: 25 }, () =>
+        register("https://example.org/callback"),
+      ),
+    );
+    const refused = replies.filter((reply) => reply.status === 429);
+    expect(refused.length).toBeGreaterThan(0);
+    expect(refused[0].headers.get("retry-after")).toBe("60");
+    expect((await fetch(base + "/fixture")).status).toBe(200);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(5);
+  });
+
+  it("limits the password and pairing pages as well", async () => {
+    for (const path of ["/authorize", "/fixture", "/pair"]) {
+      const replies = await Promise.all(
+        Array.from({ length: 25 }, () => submit(path, { secret: "wrong" })),
+      );
+      expect(replies.some((reply) => reply.status === 429)).toBe(true);
+    }
+  });
+});

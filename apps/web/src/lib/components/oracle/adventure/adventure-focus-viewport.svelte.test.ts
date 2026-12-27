@@ -140,4 +140,35 @@ describe("AdventureFocusViewport", () => {
     );
     expect(viewport.fullscreenTransitioning).toBe(false);
   });
+
+  it("keeps an inline surface in its page: no focus grab, pinned only above the keyboard", async () => {
+    const { keyboard } = setup();
+    const outside = document.createElement("button");
+    const surface = document.createElement("div");
+    surface.append(document.createElement("button"));
+    document.body.append(outside, surface);
+    outside.focus();
+    let viewport!: AdventureFocusViewport;
+    disposers.push(
+      $effect.root(() => {
+        viewport = new AdventureFocusViewport(
+          keyboard,
+          { notify: vi.fn() },
+          "inline",
+        );
+        viewport.element = surface;
+      }),
+    );
+    flushSync();
+    viewport.phone = true;
+    flushSync();
+    await tick();
+    expect(document.activeElement).toBe(outside);
+    expect(viewport.keyboardStyle).toBeUndefined();
+    keyboard.visibleHeight = 500;
+    keyboard.offsetTop = 12;
+    keyboard.inset = 10;
+    expect(viewport.keyboardStyle).toContain("position: fixed");
+    expect(viewport.keyboardStyle).toContain("height: 500px");
+  });
 });

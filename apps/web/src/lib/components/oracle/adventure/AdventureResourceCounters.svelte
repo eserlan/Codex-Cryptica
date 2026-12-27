@@ -1,7 +1,14 @@
 <script lang="ts">
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
 
-  let { manager }: { manager: AdventureManager } = $props();
+  let {
+    manager,
+    counters = manager.session?.resourceCounters ?? [],
+  }: {
+    manager: AdventureManager;
+    /** Limits what is listed, for screens that hide some counters. */
+    counters?: ReadonlyArray<{ id: string; label: string; value: number }>;
+  } = $props();
 
   const NEW_COUNTER_ID = "__new__";
 
@@ -64,9 +71,9 @@
       Simple counters for your own bookkeeping — ammo, favor, a countdown. Codex
       Cryptica doesn't apply any rules to these values.
     </p>
-    {#if manager.session.resourceCounters.length}
+    {#if counters.length}
       <ul class="space-y-2">
-        {#each manager.session.resourceCounters as counter (counter.id)}
+        {#each counters as counter (counter.id)}
           <li class="flex items-center justify-between gap-2 text-sm">
             <span class="text-theme-primary">{counter.label}</span>
             <div class="flex items-center gap-1">

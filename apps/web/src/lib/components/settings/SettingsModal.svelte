@@ -2,6 +2,7 @@
   import type { SettingsTab } from "#lib/stores/ui/modal-ui.svelte.js";
   import { fly, fade } from "svelte/transition";
   import AISettings from "./AISettings.svelte";
+  import ChatBridgeSettings from "./ChatBridgeSettings.svelte";
   import EraEditor from "../timeline/EraEditor.svelte";
   import ThemeSelector from "./ThemeSelector.svelte";
   import CategorySettings from "./CategorySettings.svelte";
@@ -52,6 +53,15 @@
     isLiveSessionGuest() ? "help" : modalUIStore.activeSettingsTab,
   );
 
+  let tabList = $state<HTMLElement>();
+
+  // The phone tab row scrolls, so Settings can open on a tab that is off-screen.
+  $effect(() => {
+    tabList
+      ?.querySelector(`#settings-tab-${activeTab}`)
+      ?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  });
+
   const close = async () => {
     if (modalUIStore.isImporting) {
       if (
@@ -92,7 +102,7 @@
 
   <div
     use:focusTrap
-    class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-6xl h-[90vh] bg-chrome-bg border border-chrome-border shadow-2xl rounded-lg overflow-hidden flex z-[101] font-body"
+    class="fixed inset-0 md:inset-auto md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 w-full md:max-w-6xl h-dvh md:h-[90vh] pt-[env(safe-area-inset-top,0px)] md:pt-0 bg-chrome-bg md:border border-chrome-border shadow-2xl md:rounded-lg overflow-hidden flex flex-col md:flex-row z-[101] font-body"
     role="dialog"
     aria-modal="true"
     aria-labelledby="settings-heading"
@@ -101,9 +111,10 @@
     transition:fly={{ y: 20, duration: 300 }}
     data-testid="settings-modal"
   >
-    <!-- Sidebar Navigation -->
+    <!-- Navigation: a scrolling row of tabs on phones, a sidebar from md up -->
     <div
-      class="w-16 md:w-48 bg-chrome-surface border-r border-chrome-border flex flex-col pt-6"
+      bind:this={tabList}
+      class="max-md:pr-14 md:w-48 shrink-0 bg-chrome-surface border-b md:border-b-0 md:border-r border-chrome-border flex flex-col md:pt-6"
       role="tablist"
       aria-label="Settings Categories"
     >
@@ -114,7 +125,9 @@
         >
       </div>
 
-      <div class="flex flex-col gap-1">
+      <div
+        class="flex md:flex-col md:gap-1 max-md:overflow-x-auto max-md:overscroll-x-contain [scrollbar-width:none]"
+      >
         {#each visibleTabs as tab}
           <button
             onclick={() => (modalUIStore.activeSettingsTab = tab.id)}
@@ -128,7 +141,7 @@
             aria-selected={activeTab === tab.id}
             aria-controls="settings-panel-{tab.id}"
             id="settings-tab-{tab.id}"
-            class="px-4 md:px-6 py-3 flex items-center gap-3 transition-all relative {activeTab ===
+            class="px-3 md:px-6 py-3 max-md:min-h-12 max-md:shrink-0 flex items-center gap-2 md:gap-3 transition-all relative focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chrome-accent {activeTab ===
             tab.id
               ? 'text-chrome-accent bg-chrome-accent/10'
               : 'text-chrome-muted hover:text-chrome-text hover:bg-chrome-muted/10'} {modalUIStore.isImporting
@@ -136,13 +149,11 @@
               : ''}"
           >
             <span class="{tab.icon} w-5 h-5" aria-hidden="true"></span>
-            <span class="text-sm font-semibold hidden md:block"
-              >{tab.label}</span
-            >
+            <span class="text-sm font-semibold">{tab.label}</span>
 
             {#if activeTab === tab.id}
               <div
-                class="absolute left-0 top-0 bottom-0 w-1 bg-chrome-accent shadow-[0_0_10px_var(--chrome-accent)]"
+                class="absolute left-0 bottom-0 right-0 h-0.5 md:right-auto md:top-0 md:h-auto md:w-1 bg-chrome-accent shadow-[0_0_10px_var(--chrome-accent)]"
               ></div>
             {/if}
           </button>
@@ -155,14 +166,15 @@
     </div>
 
     <!-- Content Area -->
-    <div class="flex-1 flex flex-col min-w-0 bg-chrome-bg">
-      <!-- Header -->
+    <div class="flex-1 flex flex-col min-w-0 min-h-0 bg-chrome-bg">
+      <!-- Header: on phones the selected tab is the title, and Close sits
+           at the end of the tab row. -->
       <div
-        class="px-8 py-6 flex justify-between items-center border-b border-chrome-border"
+        class="max-md:absolute max-md:right-1 max-md:top-[calc(env(safe-area-inset-top,0px)+0.125rem)] md:px-8 md:py-6 flex justify-between items-center md:border-b border-chrome-border"
       >
         <h2
           id="settings-heading"
-          class="text-lg font-bold text-chrome-text font-header flex items-center gap-3"
+          class="max-md:sr-only text-lg font-bold text-chrome-text font-header flex items-center gap-3"
         >
           <span
             class="{tabs.find((t) => t.id === activeTab)
@@ -187,7 +199,9 @@
       </div>
 
       <!-- Body -->
-      <div class="flex-1 overflow-y-auto p-8 custom-scrollbar">
+      <div
+        class="flex-1 overflow-y-auto px-4 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:p-8 custom-scrollbar"
+      >
         {#if activeTab === "vault"}
           <div
             role="tabpanel"
@@ -232,7 +246,7 @@
           >
             <section>
               <div
-                class="bg-chrome-surface border border-chrome-border p-6 rounded-lg mb-8 flex items-center justify-between shadow-sm"
+                class="bg-chrome-surface border border-chrome-border p-6 rounded-lg mb-6 md:mb-8 flex items-center justify-between gap-4 shadow-sm max-md:panel-flat"
               >
                 <div>
                   <label
@@ -252,7 +266,7 @@
                     discoveryPolicyStore.toggleAiDisabled(
                       e.currentTarget.checked,
                     )}
-                  class="w-4 h-4 accent-chrome-accent cursor-pointer"
+                  class="w-5 h-5 md:w-4 md:h-4 shrink-0 accent-chrome-accent cursor-pointer"
                 />
               </div>
 
@@ -269,6 +283,8 @@
                 <AISettings />
               </div>
             </section>
+
+            <ChatBridgeSettings />
 
             <section>
               <h3
@@ -297,7 +313,7 @@
               narrative.
             </p>
             <div
-              class="bg-chrome-surface border border-chrome-border p-6 rounded"
+              class="bg-chrome-surface border border-chrome-border p-6 rounded max-md:panel-flat"
             >
               <CategorySettings />
             </div>
@@ -330,9 +346,9 @@
                 Interface Configuration
               </h3>
               <div
-                class="bg-chrome-bg/50 border border-chrome-border p-6 rounded-lg space-y-6"
+                class="bg-chrome-bg/50 border border-chrome-border p-6 rounded-lg space-y-6 max-md:panel-flat"
               >
-                <div class="flex items-center justify-between pb-4">
+                <div class="flex items-center justify-between gap-4 pb-4">
                   <div>
                     <label
                       class="block text-sm font-semibold text-chrome-text cursor-pointer"
@@ -352,7 +368,7 @@
                       onboardingStore.toggleWelcomeScreen(
                         e.currentTarget.checked,
                       )}
-                    class="w-4 h-4 accent-chrome-accent cursor-pointer"
+                    class="w-5 h-5 md:w-4 md:h-4 shrink-0 accent-chrome-accent cursor-pointer"
                   />
                 </div>
               </div>

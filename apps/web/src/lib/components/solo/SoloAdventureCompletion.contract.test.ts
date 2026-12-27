@@ -4,12 +4,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyCompletedTurn,
+  compileAdventureToJsonV1,
   parseAdventureSession,
   type AdventureSession,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
+import { generateAdventureLocal } from "generator-engine";
 import { AdventureControlCoordinator } from "#lib/services/adventure/adventure-control-coordinator.js";
 import { AdventureControlAuthority } from "#lib/services/adventure/adventure-control-lease.js";
+import { AdventurePackageContextCache } from "#lib/services/adventure/adventure-package-context.js";
+import { AdventurePackageRepository } from "#lib/services/adventure/adventure-package-storage.js";
 import { AdventureSessionRepository } from "#lib/services/adventure/adventure-session-repository.js";
 import { initialSession } from "#lib/stores/oracle/adventure-session.js";
 import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
@@ -286,10 +290,30 @@ function createHarness(shared: {
 }) {
   const clock = { now: () => (shared.clockMs += 10) };
   const ids = { uuid: () => `c-${++shared.seq}` };
+  const withPackagePinLock = async <T>(
+    _vaultId: string,
+    _hash: string,
+    work: () => Promise<T>,
+  ): Promise<T> => work();
+  const packageRepository = new AdventurePackageRepository(
+    async () => shared.root,
+  );
+  packageRepository.setPackagePinCoordination(
+    withPackagePinLock,
+    async () => new Set<string>(),
+  );
   const repository = new AdventureSessionRepository(async () => shared.root, {
     clock,
     idGenerator: ids,
+    withPackagePinLock,
+    hasApprovedPackage: async (vaultId, hash) =>
+      (await packageRepository.loadStored(vaultId, hash)) !== null,
   });
+  const packages = new AdventurePackageContextCache(
+    (vaultId, hash) => packageRepository.loadStored(vaultId, hash),
+    (vaultId, pkgId, excluded) =>
+      packageRepository.hasOtherApprovedVersion(vaultId, pkgId, excluded),
+  );
   const authority = new AdventureControlAuthority(
     shared.db as never,
     clock,
@@ -319,6 +343,8 @@ function createHarness(shared: {
     repository,
     authority,
     coordinator: new AdventureControlCoordinator(authority, () => null),
+    packages,
+    packageRepository,
     saveStore,
     policy: { aiDisabled: false, toggleAiDisabled() {} },
     settings,
@@ -331,7 +357,7 @@ function createHarness(shared: {
     clearGenerationInteraction: async () => {},
     confirmGenerationInteraction: async () => {},
   });
-  return { controller, repository };
+  return { controller, repository, packageRepository };
 }
 
 describe("SoloAdventureCompletion contract (#6111)", () => {
@@ -577,5 +603,180 @@ describe("SoloAdventureCompletion contract (#6111)", () => {
     ).toContain("read-only");
     expect(screen.queryByTestId("solo-completion-related-list")).toBeNull();
     roView.unmount();
+  });
+
+  it("auto-surfaces pkg.endings[] completion mid-scene without stale guard cache stripping and preserves Continue exploring (#6446)", async () => {
+    const shared = {
+      root: createMemoryDirectory(),
+      db: createMemoryDb(),
+      storage: createMemoryStorage(),
+      clockMs: 20_000,
+      seq: 0,
+    };
+    const { controller, repository, packageRepository } = createHarness(shared);
+
+    const generated = generateAdventureLocal({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+      tone: "Tense & Atmospheric",
+      seed: "Flooded Dock",
+    });
+    const compiled = await compileAdventureToJsonV1(
+      generated.adventureScenario!,
+    );
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const basePkg = compiled.package;
+    const reachedEnding = {
+      id: "ending-reached-bell",
+      title: "The Harbor Bell Rings",
+      description:
+        "You hoist the bronze harbor bell back into its cradle and dawn breaks clear.",
+      conditions: ["GM condition: reach the bell ending"],
+      epistemicStatus: "explicit" as const,
+      fieldVisibility: {
+        description: "gm-only" as const,
+        conditions: "gm-only" as const,
+      },
+    };
+    const unreachedEnding = {
+      id: "ending-unreached-ruin",
+      title: "Tide of Ash",
+      description:
+        "Unreached epilogue: the lighthouse lantern shatters into the black surf.",
+      conditions: ["GM condition: let the lantern fall"],
+      epistemicStatus: "explicit" as const,
+      fieldVisibility: {
+        description: "gm-only" as const,
+        conditions: "gm-only" as const,
+      },
+    };
+    const pkg = {
+      ...basePkg,
+      endings: [reachedEnding, unreachedEnding],
+    };
+    const storedPkg = await packageRepository.saveApprovedJson(
+      "vault-complete",
+      pkg,
+    );
+    const openingSceneId = pkg.scenes[0]?.id ?? "scene-1";
+
+    const seededBase = initialSession({
+      vaultId: "vault-complete",
+      title: pkg.title,
+      premise: "Restore the harbor bell.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Harbor courier.",
+      },
+      sourcePackage: {
+        packageId: pkg.id,
+        hash: storedPkg.hash,
+        version: pkg.version,
+        formatVersion: pkg.formatVersion,
+      },
+      now: "2026-12-20T05:00:00.000Z",
+      idGenerator: () => "sess-pkg-ending",
+    });
+    const seeded: AdventureSession = {
+      ...seededBase,
+      packageProgress: {
+        version: 1,
+        sceneId: openingSceneId,
+        records: [],
+        events: [],
+      },
+    };
+    const turn1 = applyCompletedTurn(
+      seeded,
+      makeProposal(
+        "Fog clings to the stone quay as you approach the bell.",
+        false,
+      ),
+      {
+        turnId: "turn-pkg-1",
+        inputId: "in-pkg-1",
+        playerAction: "",
+        now: "2026-12-20T05:05:00.000Z",
+        packageSceneIds: pkg.scenes.map((s) => s.id),
+        packageEndingIds: pkg.endings.map((e) => e.id),
+      },
+      "2026-12-20T05:05:00.000Z",
+      () => `p-${++shared.seq}`,
+    );
+    expect(turn1.ok).toBe(true);
+    if (!turn1.ok) return;
+    const saved1 = await repository.savePinned(turn1.value);
+    expect(saved1.ok).toBe(true);
+
+    // Open session BEFORE reaching the ending to warm the package guard cache for the current scene.
+    const opened1 = await controller.openSession(
+      "vault-complete",
+      "sess-pkg-ending",
+    );
+    expect(controller.loadError).toBeNull();
+    expect(opened1).toBe(true);
+    expect(controller.playerView?.completion).toBeNull();
+
+    // Commit an ending mid-scene (same sceneId) and verify the guard cache invalidates for revealedEndingIds.
+    const turn2 = applyCompletedTurn(
+      controller.session!,
+      {
+        ...makeProposal(
+          "You heave the bronze bell home and its clear note rolls across the bay.",
+          true,
+        ),
+        reachedEndingId: reachedEnding.id,
+      },
+      {
+        turnId: "turn-pkg-2",
+        inputId: "in-pkg-2",
+        playerAction: "Ring the harbor bell",
+        now: "2026-12-20T05:10:00.000Z",
+        packageSceneIds: pkg.scenes.map((s) => s.id),
+        packageEndingIds: pkg.endings.map((e) => e.id),
+      },
+      "2026-12-20T05:10:00.000Z",
+      () => `p-${++shared.seq}`,
+    );
+    expect(turn2.ok).toBe(true);
+    if (!turn2.ok) return;
+    expect(turn2.value.packageProgress?.sceneId).toBe(openingSceneId);
+    expect(turn2.value.packageProgress?.reachedEndingIds).toEqual([
+      reachedEnding.id,
+    ]);
+    const saved2 = await repository.save(
+      controller.session!.revision,
+      turn2.value,
+    );
+    expect(saved2.ok).toBe(true);
+    await controller.closeSession();
+    expect(
+      await controller.openSession("vault-complete", "sess-pkg-ending"),
+    ).toBe(true);
+    const view = render(SoloAdventureSessionView, {
+      props: { controller },
+    });
+    const panel = await screen.findByTestId("solo-completion-panel");
+    expect(panel.textContent).toContain("The Harbor Bell Rings");
+    expect(panel.textContent).toContain(
+      "You hoist the bronze harbor bell back into its cradle and dawn breaks clear.",
+    );
+    expect(panel.textContent).not.toContain("Unreached epilogue");
+    expect(panel.textContent).not.toContain("GM condition");
+
+    await fireEvent.click(screen.getByTestId("solo-completion-continue"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("solo-completion-panel")).toBeNull();
+    });
+    const listed = await repository.list("vault-complete");
+    expect(listed.entries.map((e) => e.id)).toContain("sess-pkg-ending");
+    view.unmount();
+    await controller.destroy();
   });
 });
