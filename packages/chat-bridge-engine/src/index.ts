@@ -6,6 +6,7 @@ export type {
   BridgeState,
   BridgeStatus,
   NoteSource,
+  SharedConnection,
   SharedNote,
   ShareGrant,
 } from "./types";

@@ -4,7 +4,9 @@ import {
   type BridgeEndReason,
   type BridgeState,
   type NoteSource,
+  type SharedConnection,
 } from "chat-bridge-engine";
+import { isPlayerSafeEntity, type Entity } from "schema";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
 import { CHAT_BRIDGE_RELAY_URL } from "#lib/config/chat-bridge.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
@@ -35,9 +37,58 @@ export const END_MESSAGES: Record<BridgeEndReason, string> = {
   unreachable: "The relay could not be reached. Check your connection.",
 };
 
+type VaultView = Pick<
+  typeof vault,
+  | "activeVaultId"
+  | "allEntities"
+  | "defaultVisibility"
+  | "entities"
+  | "isGuest"
+  | "readFullEntity"
+>;
+
+/** Links stored on the entry, links other entries hold to it, and nesting. */
+function connectionsOf(notes: VaultView, id: string): SharedConnection[] {
+  const links: SharedConnection[] = [];
+  const add = (
+    otherId: string,
+    direction: SharedConnection["direction"],
+    link: { type: string; label?: string; hidden?: boolean },
+  ) => {
+    const other = notes.entities[otherId];
+    // A deleted entry can leave a link behind.
+    if (!other) return;
+    links.push({
+      id: other.id,
+      title: other.title,
+      type: other.type,
+      direction,
+      relation: link.type,
+      label: link.label,
+      hidden: !!link.hidden || isSecret(notes, other),
+    });
+  };
+  const entity = notes.entities[id];
+  if (!entity) return links;
+  if (entity.parent) add(entity.parent, "to", { type: "is inside" });
+  for (const link of entity.connections ?? []) add(link.target, "to", link);
+  // Not vault.inboundConnections: it misses links saved together with an entry
+  // until the vault is reloaded.
+  for (const other of notes.allEntities) {
+    if (other.id === id) continue;
+    if (other.parent === id) add(other.id, "from", { type: "is inside" });
+    for (const link of other.connections ?? [])
+      if (link.target === id) add(other.id, "from", link);
+  }
+  return links;
+}
+
+const isSecret = (notes: VaultView, entity: Entity): boolean =>
+  !isPlayerSafeEntity(entity, notes.defaultVisibility);
+
 /** Reads whole entries, GM lore included, without changing the vault. */
 export function createVaultNoteSource(
-  notes: Pick<typeof vault, "activeVaultId" | "isGuest" | "readFullEntity">,
+  notes: VaultView,
   isAiDisabled: () => boolean,
   search: Pick<typeof defaultSearch, "search"> = defaultSearch,
 ): NoteSource {
@@ -59,9 +110,11 @@ export function createVaultNoteSource(
             aliases: entity.aliases ?? [],
             content: entity.content ?? "",
             lore: entity.lore ?? "",
+            hidden: isSecret(notes, entity),
           }
         : null;
     },
+    connectionsOf: (id) => (isAiDisabled() ? [] : connectionsOf(notes, id)),
   };
 }
 

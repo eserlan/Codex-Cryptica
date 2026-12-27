@@ -7,6 +7,21 @@ export interface SharedNote {
   content: string;
   /** GM secrets. Always sent apart from `content` and named as such. */
   lore: string;
+  /** True when players cannot see this entry, so its existence is a secret. */
+  hidden: boolean;
+}
+
+/** A link between the entry being read and another entry. */
+export interface SharedConnection {
+  id: string;
+  title: string;
+  type: string;
+  /** "to" when the entry being read holds the link, "from" when the other does. */
+  direction: "to" | "from";
+  relation: string;
+  label?: string;
+  /** True when the link, or the entry at its other end, is a secret. */
+  hidden: boolean;
 }
 
 /** The app's view of the vault that is open right now. */
@@ -19,6 +34,8 @@ export interface NoteSource {
   findNotes(query: string, limit: number): Promise<string[]>;
   /** Reads one entry of the active vault, or null when it does not exist. */
   readNote(id: string): Promise<SharedNote | null>;
+  /** Links to and from one entry of the active vault, as they are right now. */
+  connectionsOf(id: string): SharedConnection[];
 }
 
 /** What the user agreed to share: every entry of this vault, until then. */

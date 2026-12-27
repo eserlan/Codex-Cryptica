@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { answerCommand, MAX_REPLY_CHARS } from "../src/answer";
-import type { NoteSource, SharedNote, ShareGrant } from "../src/types";
+import type {
+  NoteSource,
+  SharedConnection,
+  SharedNote,
+  ShareGrant,
+} from "../src/types";
 
 const voice: SharedNote = {
   id: "voice",
@@ -9,6 +14,7 @@ const voice: SharedNote = {
   aliases: ["House style"],
   content: "Humour should arise naturally from the situation.",
   lore: "",
+  hidden: false,
 };
 const king: SharedNote = {
   id: "king",
@@ -17,9 +23,23 @@ const king: SharedNote = {
   aliases: [],
   content: "Rules the north.",
   lore: "Secretly poisoned his brother.",
+  hidden: true,
 };
 
-function setup(notes: SharedNote[] = [voice, king]) {
+const rival: SharedConnection = {
+  id: "duke",
+  title: "The Duke",
+  type: "character",
+  direction: "to",
+  relation: "enemy",
+  label: "Rival",
+  hidden: true,
+};
+
+function setup(
+  notes: SharedNote[] = [voice, king],
+  links: Record<string, SharedConnection[]> = {},
+) {
   let vault: string | null = "vault-a";
   let time = 0;
   const reads: string[] = [];
@@ -31,6 +51,7 @@ function setup(notes: SharedNote[] = [voice, king]) {
       reads.push(id);
       return notes.find((note) => note.id === id) ?? null;
     },
+    connectionsOf: (id) => links[id] ?? [],
   };
   const grant: ShareGrant = {
     vaultId: "vault-a",
@@ -50,12 +71,17 @@ function setup(notes: SharedNote[] = [voice, king]) {
 describe("answerCommand", () => {
   it("returns any entry of the vault, and nothing for an unknown ID", async () => {
     const { ask } = setup();
-    const { lore: _none, ...plain } = voice;
-    expect(JSON.parse((await ask("get_entity", "voice"))!)).toEqual(plain);
-    const { lore, ...open } = king;
+    const { lore: _none, hidden: _shown, ...plain } = voice;
+    expect(JSON.parse((await ask("get_entity", "voice"))!)).toEqual({
+      ...plain,
+      connections: [],
+    });
+    const { lore, hidden: _secret, ...open } = king;
     expect(JSON.parse((await ask("get_entity", "king"))!)).toEqual({
       ...open,
+      hiddenFromPlayers: true,
       gmOnlyLore: lore,
+      connections: [],
     });
     expect(await ask("get_entity", "missing")).toBeNull();
   });
@@ -64,7 +90,12 @@ describe("answerCommand", () => {
     const { ask } = setup();
     const found = async (query: string) =>
       JSON.parse((await ask("search_entities", query))!);
-    const named = { id: "king", title: "The King", type: "character" };
+    const named = {
+      id: "king",
+      title: "The King",
+      type: "character",
+      hiddenFromPlayers: true,
+    };
     expect(await found("poisoned")).toEqual([
       { ...named, gmOnlyExcerpt: king.lore },
     ]);
@@ -137,5 +168,55 @@ describe("answerCommand", () => {
       MAX_REPLY_CHARS,
     );
     expect(JSON.parse(reply).gmOnlyLore.length).toBeGreaterThan(2500);
+  });
+
+  it("lists links both ways and marks the secret ones", async () => {
+    const open: SharedConnection = {
+      id: "voice",
+      title: "Writing Voice",
+      type: "note",
+      direction: "from",
+      relation: "neutral",
+      hidden: false,
+    };
+    const { ask } = setup([king], { king: [rival, open] });
+    const { hidden: _secret, ...duke } = rival;
+    const { hidden: _shown, ...plain } = open;
+    const answer = JSON.parse((await ask("get_entity", "king"))!);
+    expect(answer.connections).toEqual([
+      { ...duke, hiddenFromPlayers: true },
+      plain,
+    ]);
+    expect(answer).not.toHaveProperty("connectionsOmitted");
+  });
+
+  it("never lists links of a vault that was not shared", async () => {
+    const { ask, source, openVault } = setup([king], { king: [rival] });
+    const read = source.readNote;
+    source.readNote = async (id) => {
+      const note = await read(id);
+      openVault("vault-b");
+      return note;
+    };
+    const links = vi.spyOn(source, "connectionsOf");
+    expect(await ask("get_entity", "king")).toBeNull();
+    expect(links).not.toHaveBeenCalled();
+  });
+
+  it("fits a long entry with many links and says how many it left out", async () => {
+    const links = Array.from({ length: 2000 }, () => ({
+      ...rival,
+      label: '"'.repeat(500),
+    }));
+    const long = { ...king, content: '"\n'.repeat(40_000) };
+    const { ask } = setup([long], { king: links });
+    const text = (await ask("get_entity", "king"))!;
+    expect(JSON.stringify({ id: "x", text }).length).toBeLessThan(
+      MAX_REPLY_CHARS,
+    );
+    const answer = JSON.parse(text);
+    expect(answer.connections.length).toBeGreaterThan(10);
+    expect(answer.connections.length + answer.connectionsOmitted).toBe(2000);
+    expect(answer.content.length).toBeGreaterThan(5000);
   });
 });

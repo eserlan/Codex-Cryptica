@@ -16,8 +16,9 @@
 </script>
 
 <p class="text-sm leading-relaxed text-chrome-text/70">
-  Let ChatGPT search and read every entry in <strong>{vaultName}</strong>,
-  including drafts, entries hidden from players and GM-only lore. It cannot
+  Let ChatGPT search and read every entry and connection in <strong
+    >{vaultName}</strong
+  >, including drafts, entries hidden from players and GM-only lore. It cannot
   change them. What it reads goes through our relay to OpenAI.
 </p>
 

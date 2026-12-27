@@ -307,6 +307,7 @@ describe("the browser tab", () => {
       aliases: [],
       content,
       lore,
+      hidden: false,
     });
     const notes = {
       guide: entry("guide", "Tone. ".repeat(6000)),
@@ -318,6 +319,17 @@ describe("the browser tab", () => {
         activeVaultId: () => vault,
         findNotes: async () => Object.keys(notes),
         readNote: async (id) => notes[id] ?? null,
+        connectionsOf: (id) =>
+          id === "king"
+            ? [
+                {
+                  ...notes.guide,
+                  direction: "to",
+                  relation: "neutral",
+                  hidden: true,
+                },
+              ]
+            : [],
       },
       fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
       createSocket: (_url, protocols) =>
@@ -336,6 +348,9 @@ describe("the browser tab", () => {
     expect(JSON.parse(textOf(king))).toMatchObject({
       content: "Nothing to see.",
       gmOnlyLore: "He poisoned his brother.",
+      connections: [
+        { id: "guide", relation: "neutral", hiddenFromPlayers: true },
+      ],
     });
     const missing = await call("get_entity", { id: "missing" }, bearer);
     expect(missing.result.isError).toBe(true);
