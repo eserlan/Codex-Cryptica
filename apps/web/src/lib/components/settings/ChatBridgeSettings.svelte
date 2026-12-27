@@ -19,7 +19,12 @@
   }: {
     bridge?: Pick<
       ChatBridgeStore,
-      "state" | "isActive" | "start" | "disconnect"
+      | "state"
+      | "isActive"
+      | "hasPassword"
+      | "start"
+      | "disconnect"
+      | "forgetPassword"
     >;
     vault?: Pick<typeof defaultVault, "vaultName" | "isGuest">;
     policy?: { aiDisabled: boolean };
@@ -64,7 +69,9 @@
       {/if}
       <ChatBridgeForm
         vaultName={vault.vaultName}
+        hasPassword={bridge.hasPassword}
         onStart={(password) => void bridge.start(password)}
+        onForget={() => bridge.forgetPassword()}
       />
     {/if}
   </section>

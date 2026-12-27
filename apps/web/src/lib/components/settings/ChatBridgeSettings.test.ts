@@ -16,14 +16,21 @@ const OFF: BridgeState = {
 const grant = { vaultId: "a", expiresAt: 0 };
 function setup(
   state: Partial<BridgeState> = {},
-  { isGuest = false, aiDisabled = false, flagOn = true } = {},
+  {
+    isGuest = false,
+    aiDisabled = false,
+    flagOn = true,
+    hasPassword = false,
+  } = {},
 ) {
   const status = state.status ?? "off";
   const bridge = {
     state: { ...OFF, ...state },
     isActive: status !== "off" && status !== "ended",
+    hasPassword,
     start: vi.fn(async () => {}),
     disconnect: vi.fn(),
+    forgetPassword: vi.fn(),
   };
   const writeText = vi.fn(async (_: string) => {});
   const props = {
@@ -48,12 +55,27 @@ describe("ChatBridgeSettings", () => {
     expect(
       screen.getByText(/hidden from players and GM-only lore/),
     ).toBeTruthy();
-    const password = screen.getByLabelText("Trial password");
+    const password = screen.getByLabelText(/Trial password/);
     expect(submit().disabled).toBe(true);
     await fireEvent.input(password, { target: { value: " secret " } });
     await fireEvent.click(submit());
     expect(bridge.start).toHaveBeenCalledWith("secret");
     expect((password as HTMLInputElement).value).toBe("");
+  });
+
+  it("asks for no password once it is saved, and can forget it", async () => {
+    const { bridge } = setup({}, { hasPassword: true });
+    expect(screen.queryByLabelText(/Trial password/)).toBeNull();
+    await fireEvent.click(submit());
+    expect(bridge.start).toHaveBeenCalledWith(undefined);
+    await fireEvent.click(screen.getByRole("button", { name: /Forget/ }));
+    expect(bridge.forgetPassword).toHaveBeenCalled();
+  });
+
+  it("says it is reconnecting and keeps an unused code in view", () => {
+    setup({ status: "reconnecting", grant, pairingCode: "the-code" });
+    expect(screen.getByText(/Trying again/)).toBeTruthy();
+    expect(screen.getByText("the-code")).toBeTruthy();
   });
 
   it("shows the code to copy while waiting", async () => {

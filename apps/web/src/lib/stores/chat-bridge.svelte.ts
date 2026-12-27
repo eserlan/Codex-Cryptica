@@ -4,19 +4,31 @@ import {
   type BridgeEndReason,
   type BridgeState,
   type NoteSource,
+  type SavedShare,
   type SharedConnection,
 } from "chat-bridge-engine";
 import { isPlayerSafeEntity, type Entity } from "schema";
+import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
-import { CHAT_BRIDGE_RELAY_URL } from "#lib/config/chat-bridge.js";
+import {
+  CHAT_BRIDGE_PASSWORD_KEY,
+  CHAT_BRIDGE_RELAY_URL,
+  CHAT_BRIDGE_SHARE_KEY,
+} from "#lib/config/chat-bridge.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import {
+  browserSessionStorage,
+  browserStorage,
+  type StorageLike,
+} from "#lib/utils/runtime-deps.js";
 
 type Bridge = Pick<
   ChatBridgeConnection,
-  "state" | "start" | "disconnect" | "checkVault"
+  "state" | "start" | "resume" | "reconnect" | "disconnect" | "checkVault"
 >;
 
 export interface ChatBridgeStoreDependencies {
@@ -24,14 +36,25 @@ export interface ChatBridgeStoreDependencies {
   createBridge: (deps: BridgeDependencies) => Bridge;
   /** Reports a vault as it starts opening. Returns an unsubscribe function. */
   onVaultOpening: (listener: (vaultId: string) => void) => () => void;
+  /** Reports that the page woke up or came online. Returns an unsubscribe. */
+  onWake: (listener: () => void) => () => void;
+  /** Runs once a vault is open and readable. Returns a cancel function. */
+  whenVaultReady: (listener: () => void) => () => void;
+  /** Whether sharing may run at all: the trial is on and AI is not turned off. */
+  isAllowed: () => boolean;
   notify: (message: string, type: "info" | "error") => void;
+  /** Lasts as long as the tab. Holds the running share. */
+  tabStorage: StorageLike;
+  /** Lasts on this device. Holds the trial password. */
+  deviceStorage: StorageLike;
 }
 
 export const END_MESSAGES: Record<BridgeEndReason, string> = {
   disconnected: "ChatGPT is disconnected.",
   "vault-changed": "ChatGPT was disconnected because you changed vault.",
   expired: "The ChatGPT connection reached its time limit.",
-  "connection-lost": "The ChatGPT connection was lost.",
+  "connection-lost": "The ChatGPT connection has ended. Get a new code.",
+  "opened-elsewhere": "Another tab took over the ChatGPT connection.",
   refused: "The relay refused that password.",
   "rate-limited": "Too many attempts. Wait a minute, then try again.",
   unreachable: "The relay could not be reached. Check your connection.",
@@ -124,8 +147,47 @@ const defaults = (): ChatBridgeStoreDependencies => ({
       if (event.type === "VAULT_OPENING" || event.type === "VAULT_SWITCHED")
         listener(event.vaultId);
     }, "chat-bridge-vault-switch"),
+  onWake,
+  whenVaultReady,
+  isAllowed: () =>
+    featureFlags.isEnabled("chatBridge") && !discoveryPolicyStore.aiDisabled,
   notify: (message, type) => notificationStore.notify(message, type),
+  tabStorage: browserSessionStorage,
+  deviceStorage: browserStorage,
 });
+
+function onWake(listener: () => void): () => void {
+  const onVisible = () => {
+    if (document.visibilityState === "visible") listener();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("online", listener);
+  return () => {
+    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("online", listener);
+  };
+}
+
+function whenVaultReady(listener: () => void): () => void {
+  let done = false;
+  const stop = $effect.root(() => {
+    $effect(() => {
+      if (done || !vault.isInitialized || !vault.activeVaultId) return;
+      done = true;
+      untrack(listener);
+    });
+  });
+  return stop;
+}
+
+function parseShare(raw: string | null): SavedShare | null {
+  try {
+    const share = JSON.parse(raw ?? "null") as SavedShare | null;
+    return share?.key && share.grant?.vaultId ? share : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The live ChatGPT connection. It outlives the Settings window, so it also
@@ -135,7 +197,10 @@ export class ChatBridgeStore {
   state = $state.raw<BridgeState>() as BridgeState;
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
+  hasPassword = $state(false);
   private stopListening: (() => void) | null = null;
+  /** The password being tried, kept only until the relay answers. */
+  private tried: string | null = null;
 
   constructor(deps: Partial<ChatBridgeStoreDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
@@ -143,31 +208,78 @@ export class ChatBridgeStore {
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
       onChange: (state) => this.handleChange(state),
+      remember: (share) => this.remember(share),
     });
     this.state = this.bridge.state;
+    this.hasPassword = !!this.savedPassword();
   }
 
   get isActive(): boolean {
     return this.state.status !== "off" && this.state.status !== "ended";
   }
 
-  async start(password: string): Promise<void> {
-    this.stopListening ??= this.deps.onVaultOpening((vaultId) =>
-      this.bridge.checkVault(vaultId),
-    );
+  /** Starts with the given password, or with the one saved on this device. */
+  async start(password = this.savedPassword()): Promise<void> {
+    if (!password) return;
+    this.listen();
+    this.tried = password;
     await this.bridge.start(password);
+  }
+
+  /** Picks up the share this tab held before it was reloaded, if any. */
+  resume(): () => void {
+    const saved = this.deps.tabStorage.getItem(CHAT_BRIDGE_SHARE_KEY);
+    const share = parseShare(saved);
+    if (!share) return () => {};
+    return this.deps.whenVaultReady(() => {
+      if (this.isActive) return;
+      this.listen();
+      this.bridge.resume(share);
+      if (!this.deps.isAllowed()) this.bridge.disconnect();
+    });
+  }
+
+  forgetPassword(): void {
+    this.deps.deviceStorage.removeItem(CHAT_BRIDGE_PASSWORD_KEY);
+    this.hasPassword = false;
   }
 
   disconnect(): void {
     this.bridge.disconnect();
   }
 
+  private savedPassword(): string {
+    return this.deps.deviceStorage.getItem(CHAT_BRIDGE_PASSWORD_KEY) ?? "";
+  }
+
+  private listen(): void {
+    if (this.stopListening) return;
+    const stops = [
+      this.deps.onVaultOpening((vaultId) => this.bridge.checkVault(vaultId)),
+      this.deps.onWake(() => this.bridge.reconnect()),
+    ];
+    this.stopListening = () => stops.forEach((stop) => stop());
+  }
+
+  private remember(share: SavedShare | null): void {
+    const { tabStorage, deviceStorage } = this.deps;
+    if (!share) return tabStorage.removeItem(CHAT_BRIDGE_SHARE_KEY);
+    tabStorage.setItem(CHAT_BRIDGE_SHARE_KEY, JSON.stringify(share));
+    // A share can only start once the relay accepted the password.
+    if (!this.tried) return;
+    deviceStorage.setItem(CHAT_BRIDGE_PASSWORD_KEY, this.tried);
+    this.tried = null;
+    this.hasPassword = true;
+  }
+
   private handleChange(next: BridgeState): void {
     const before = this.state;
     this.state = next;
-    if (next.status === "paired" && before.status !== "paired")
+    if (next.client && !before.client)
       this.deps.notify(`${next.client} can now read this vault.`, "info");
     if (next.status !== "ended") return;
+    this.tried = null;
+    if (next.endReason === "refused") this.forgetPassword();
     this.stopListening?.();
     this.stopListening = null;
     // Ending it yourself, or failing to start, is already on screen.

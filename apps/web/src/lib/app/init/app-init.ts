@@ -4,7 +4,9 @@ import { requestPersistentStorage } from "#lib/utils/persistent-storage.js";
 import { initOracleEventListeners } from "../../listeners/oracle-events";
 import { initSessionJournalCapture } from "../../listeners/session-journal-events";
 import { registerFlushSavesOnHide } from "./flush-saves-on-hide";
+import { CHAT_BRIDGE_SHARE_KEY } from "#lib/config/chat-bridge.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { browserSessionStorage } from "#lib/utils/runtime-deps.js";
 import { registerGlobalErrorListeners } from "./global-errors";
 import { registerVaultSwitchListener } from "./vault-switch";
 
@@ -61,9 +63,20 @@ export function initializeGlobalListeners(_calendarStore?: any) {
         error,
       );
     });
+  // Only a tab that was sharing with ChatGPT before a reload needs this.
+  let cancelChatBridge: (() => void) | null = null;
+  if (browserSessionStorage.getItem(CHAT_BRIDGE_SHARE_KEY))
+    void import("#lib/stores/chat-bridge.svelte.js")
+      .then(({ chatBridgeStore }) => {
+        if (!disposed) cancelChatBridge = chatBridgeStore.resume();
+      })
+      .catch((error) => {
+        console.warn("[ChatBridge] Failed to resume sharing", error);
+      });
 
   return () => {
     disposed = true;
+    cancelChatBridge?.();
     unsubOracle();
     unsubJournalCapture();
     unsubFlushSaves();

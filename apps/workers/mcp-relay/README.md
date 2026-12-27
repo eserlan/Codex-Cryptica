@@ -29,8 +29,11 @@ and returned text.
    the browser gets `{type:"ended", reason}` and the socket closes with 4001.
 
 Each session is its own Durable Object holding hashes, expiry and the client's
-name, never note text. It accepts one tab, eight reads in flight and a
-five-second timeout. A client name is self-declared, so treat it as a label.
+name, never note text. It serves one
+tab, eight reads in flight and a five-second timeout. The tab may connect again
+with the same key after a drop: the newest connection wins, the old one gets
+`{type:"ended", reason:"Replaced"}`, and a session that no longer exists answers
+with the reason `Gone`. A client name is self-declared, so treat it as a label.
 The Worker does not know which vault is shared: the browser must check it before
 it answers, and must revoke when the vault changes. That side is
 `packages/chat-bridge-engine`, which the relay tests run against this Worker.

@@ -127,11 +127,22 @@ export class Relay {
   async connect(secret) {
     const offered = await hash(secret ?? "");
     const session = await this.live();
-    if (session?.browser !== offered) return empty(403);
-    if (this.socket()) return empty(409);
+    if (session && session.browser !== offered) return empty(403);
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
-    this.announce(server, session);
+    // A browser cannot see why a WebSocket was refused, so an ended session
+    // says so in a message. Otherwise the tab would keep trying.
+    if (!session) {
+      server.accept();
+      this.dismiss(server, "Gone");
+    } else {
+      // The same tab coming back after a drop we have not noticed yet.
+      for (const old of this.ctx.getWebSockets()) {
+        this.failReads(old);
+        this.dismiss(old, "Replaced");
+      }
+      this.ctx.acceptWebSocket(server);
+      this.announce(server, session);
+    }
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -156,12 +167,13 @@ export class Relay {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     for (const { done } of [...this.pending.values()]) done(410);
+    for (const ws of this.ctx.getWebSockets()) this.dismiss(ws, reason);
+  }
+
+  dismiss(ws, reason) {
     // Clients can report a close late, so say it in a message first.
-    const ended = JSON.stringify({ type: "ended", reason });
-    for (const ws of this.ctx.getWebSockets()) {
-      if (ws.readyState === 1) ws.send(ended);
-      ws.close(4001, reason);
-    }
+    if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ended", reason }));
+    ws.close(4001, reason);
   }
 
   socket() {
@@ -217,12 +229,18 @@ export class Relay {
     if (typeof message.text === "string") item.done(200, message.text);
     else if (message.refused === true) item.done(404);
   }
+  // fallow-ignore-next-line unused-class-member
   webSocketClose(ws) {
+    this.failReads(ws);
+    // Completes the closing handshake, so that the tab notices at once.
+    ws.close();
+  }
+  failReads(ws) {
     for (const p of [...this.pending.values()]) if (p.ws === ws) p.done(503);
   }
   // Called by the Workers runtime.
   // fallow-ignore-next-line unused-class-member
   webSocketError(ws) {
-    this.webSocketClose(ws);
+    this.failReads(ws);
   }
 }

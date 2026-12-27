@@ -249,10 +249,9 @@ describe("the browser tab", () => {
     expect(textOf({ result: await readNote() })).toBe("Vault A");
   });
 
-  it("refuses a second tab, a pairing code and a foreign origin", async () => {
+  it("refuses a pairing code and a foreign origin", async () => {
     const reply = () => null;
     for (const [key, origin] of [
-      [paired.browserKey, app],
       [paired.pairingCode, app],
       [paired.browserKey, "https://example.org"],
       ["nonsense", app],
@@ -300,6 +299,8 @@ describe("the browser tab", () => {
 
   it("carries the app's own sharing rules end to end", async () => {
     let vault = "vault-a";
+    let live;
+    let saved;
     const entry = (id, content, lore = "") => ({
       id,
       title: id,
@@ -333,7 +334,8 @@ describe("the browser tab", () => {
       },
       fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
       createSocket: (_url, protocols) =>
-        new TabSocket("/connect", protocols, app),
+        (live = new TabSocket("/connect", protocols, app)),
+      remember: (share) => (saved = share),
     });
     await bridge.start(password);
     await expect.poll(() => bridge.state.status).toBe("waiting-for-client");
@@ -353,10 +355,28 @@ describe("the browser tab", () => {
       ],
     });
     const missing = await call("get_entity", { id: "missing" }, bearer);
-    expect(missing.result.isError).toBe(true);
+    expect(textOf(missing)).toMatch(/No entry/);
+
+    // A dropped socket comes back without a new pairing.
+    const readGuide = async () =>
+      textOf(await call("get_entity", { id: "guide" }, bearer));
+    live.close();
+    await expect.poll(() => bridge.state.status).toBe("reconnecting");
+    expect(await readGuide()).toMatch(/not answering/);
+    await expect
+      .poll(() => bridge.state.status, { timeout: 4000 })
+      .toBe("paired");
+    expect(await readGuide()).toMatch(/Tone/);
+
+    // A reloaded tab takes over from the socket it left behind.
+    const reloaded = new ChatBridgeConnection(bridge.deps);
+    reloaded.resume(saved);
+    await expect.poll(() => reloaded.state.client).toBe("Test <b>");
+    await expect.poll(() => bridge.state.endReason).toBe("opened-elsewhere");
+    expect(await readGuide()).toMatch(/Tone/);
 
     vault = "vault-b";
-    bridge.checkVault();
+    reloaded.checkVault();
     await expect
       .poll(async () =>
         textOf(await call("get_entity", { id: "guide" }, bearer)),
@@ -381,9 +401,15 @@ describe("the browser tab", () => {
       expect(textOf({ result })).toMatch(/has ended/);
     }
     expect(await ended).toBe("Revoked");
-    await expect(openTab(doomed.browserKey, () => null)).rejects.toThrow(
-      "refused",
+    // A tab that comes back is told, so that it stops trying.
+    const back = new TabSocket(
+      "/connect",
+      ["cc-relay", doomed.browserKey],
+      app,
     );
+    expect(await new Promise((done) => (back.onmessage = done))).toMatchObject({
+      data: JSON.stringify({ type: "ended", reason: "Gone" }),
+    });
     expect(textOf({ result: await readNote() })).toBe("Vault A");
   });
 });

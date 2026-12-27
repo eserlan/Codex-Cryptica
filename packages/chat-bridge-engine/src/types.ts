@@ -54,6 +54,8 @@ export type BridgeStatus =
   | "connecting"
   | "waiting-for-client"
   | "paired"
+  /** The relay is out of reach. The share stands, and we keep trying. */
+  | "reconnecting"
   | "ended";
 
 export type BridgeEndReason =
@@ -61,9 +63,19 @@ export type BridgeEndReason =
   | "vault-changed"
   | "expired"
   | "connection-lost"
+  | "opened-elsewhere"
   | "refused"
   | "rate-limited"
   | "unreachable";
+
+/** What a reloaded page needs to pick its own share up again. */
+export interface SavedShare {
+  /** Lets its holder answer for this session, so keep it in this tab only. */
+  key: string;
+  grant: ShareGrant;
+  pairingCode: string;
+  codeExpiresAt: number;
+}
 
 export interface BridgeState {
   status: BridgeStatus;
@@ -91,4 +103,6 @@ export interface BridgeDependencies {
   createSocket?: (url: string, protocols: string[]) => BridgeSocket;
   now?: () => number;
   onChange?: (state: BridgeState) => void;
+  /** Called with the share when it starts, and with null when it ends. */
+  remember?: (share: SavedShare | null) => void;
 }
