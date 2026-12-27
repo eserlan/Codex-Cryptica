@@ -5,20 +5,26 @@ import type { NoteSource, SharedNote, ShareGrant } from "../src/types";
 const voice: SharedNote = {
   id: "voice",
   title: "Writing Voice",
+  type: "note",
+  aliases: ["House style"],
   content: "Humour should arise naturally from the situation.",
 };
-const secret: SharedNote = {
-  id: "secret",
-  title: "Humour of the hidden king",
-  content: "Humour humour humour",
+const king: SharedNote = {
+  id: "king",
+  title: "The King",
+  type: "character",
+  aliases: [],
+  content: "Rules the north.",
 };
 
-function setup(notes: SharedNote[] = [voice, secret]) {
+function setup(notes: SharedNote[] = [voice, king]) {
   let vault: string | null = "vault-a";
   let time = 0;
   const reads: string[] = [];
   const source: NoteSource = {
     activeVaultId: () => vault,
+    // Like the app's index, this can match text the client may not see.
+    findNotes: async () => notes.map((note) => note.id),
     readNote: async (id) => {
       reads.push(id);
       return notes.find((note) => note.id === id) ?? null;
@@ -26,11 +32,10 @@ function setup(notes: SharedNote[] = [voice, secret]) {
   };
   const grant: ShareGrant = {
     vaultId: "vault-a",
-    noteIds: ["voice"],
     expiresAt: 1000,
   };
-  const ask = (name: string, value: string, over: Partial<ShareGrant> = {}) =>
-    answerCommand({ name, value }, { ...grant, ...over }, source, () => time);
+  const ask = (name: string, value: string) =>
+    answerCommand({ name, value }, grant, source, () => time);
   return {
     ask,
     reads,
@@ -41,19 +46,25 @@ function setup(notes: SharedNote[] = [voice, secret]) {
 }
 
 describe("answerCommand", () => {
-  it("returns a shared note", async () => {
+  it("returns any entry of the vault, and nothing for an unknown ID", async () => {
     const { ask } = setup();
     expect(JSON.parse((await ask("get_entity", "voice"))!)).toEqual(voice);
+    expect(JSON.parse((await ask("get_entity", "king"))!)).toEqual(king);
+    expect(await ask("get_entity", "missing")).toBeNull();
   });
 
-  it("never reads or reveals a note that was not shared", async () => {
-    const { ask, reads } = setup();
-    expect(await ask("get_entity", "secret")).toBeNull();
-    const results = await ask("search_entities", "humour king");
-    expect(JSON.parse(results!)).toEqual([
-      { id: "voice", title: "Writing Voice", excerpt: voice.content },
+  it("does not reveal that a word appears only in private text", async () => {
+    // The index returned the king for a word found only in GM lore.
+    const { ask } = setup([king]);
+    expect(await ask("search_entities", "poisoned")).toBe("[]");
+    expect(JSON.parse((await ask("search_entities", "king"))!)).toEqual([
+      {
+        id: "king",
+        title: "The King",
+        type: "character",
+        excerpt: king.content,
+      },
     ]);
-    expect(reads).not.toContain("secret");
   });
 
   it("refuses another vault, an expired share and unknown tools", async () => {
@@ -81,17 +92,23 @@ describe("answerCommand", () => {
     expect(await ask("search_entities", "voice")).toBeNull();
   });
 
-  it("ranks title matches first and ignores short words", async () => {
-    const other = { id: "other", title: "Style", content: "A voice, writing." };
+  it("ranks name matches first and accepts aliases", async () => {
+    const other = {
+      ...king,
+      id: "other",
+      title: "Style",
+      content: "A voice, writing.",
+    };
     const { ask } = setup([other, voice]);
-    const noteIds = ["other", "voice"];
     const ids = async (query: string) =>
-      JSON.parse((await ask("search_entities", query, { noteIds }))!).map(
+      JSON.parse((await ask("search_entities", query))!).map(
         (result: SharedNote) => result.id,
       );
     expect(await ids("the writing voice")).toEqual(["voice", "other"]);
+    expect(await ids("house")).toEqual(["voice"]);
     expect(await ids("dragons")).toEqual([]);
-    expect(await ids("st")).toEqual(["other"]);
+    expect(await ids("st")).toEqual(["other", "voice"]);
+    expect(await ids("  ")).toEqual([]);
   });
 
   it("keeps a long note within the relay's limit and says it was cut", async () => {

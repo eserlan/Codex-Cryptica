@@ -1,4 +1,4 @@
-import { answerCommand, isGrantCurrent, MAX_SHARED_NOTES } from "./answer";
+import { answerCommand, isGrantCurrent } from "./answer";
 import type {
   BridgeCommand,
   BridgeDependencies,
@@ -51,7 +51,7 @@ function parseMessage(data: unknown): RelayMessage | null {
 }
 
 /**
- * Shares chosen notes of one vault with one chat client, read-only.
+ * Shares one vault with one chat client, read-only.
  *
  * Nothing is stored: the key and pairing code live in memory, so closing or
  * reloading the page ends the share. Any doubt also ends it, and starting again
@@ -80,12 +80,9 @@ export class ChatBridgeConnection {
     return this.current;
   }
 
-  async start(password: string, noteIds: readonly string[]): Promise<void> {
-    const ids = [...new Set(noteIds)];
+  async start(password: string): Promise<void> {
     const vaultId = this.deps.source.activeVaultId();
-    if (!vaultId) throw new Error("Open a vault before sharing notes.");
-    if (ids.length === 0 || ids.length > MAX_SHARED_NOTES)
-      throw new Error(`Choose between 1 and ${MAX_SHARED_NOTES} notes.`);
+    if (!vaultId) throw new Error("Open a vault before sharing it.");
 
     this.stop("disconnected");
     const start = ++this.starts;
@@ -98,7 +95,7 @@ export class ChatBridgeConnection {
     }
     if (typeof session === "string") return this.fail(session);
 
-    const grant = { vaultId, noteIds: ids, expiresAt: session.expiresAt };
+    const grant = { vaultId, expiresAt: session.expiresAt };
     if (!isGrantCurrent(grant, this.deps.source, this.now())) {
       this.revoke(session.browserKey);
       return this.fail("vault-changed");
@@ -110,11 +107,10 @@ export class ChatBridgeConnection {
     this.stop("disconnected");
   }
 
-  /** Call when the open vault may have changed. Ends the share if it has. */
-  checkVault(): void {
+  /** Call when a vault opens. Ends the share unless it is the shared one. */
+  checkVault(openVaultId = this.deps.source.activeVaultId()): void {
     const grant = this.attempt?.grant;
-    if (grant && this.deps.source.activeVaultId() !== grant.vaultId)
-      this.stop("vault-changed");
+    if (grant && openVaultId !== grant.vaultId) this.stop("vault-changed");
   }
 
   private async open(password: string): Promise<Session | BridgeEndReason> {

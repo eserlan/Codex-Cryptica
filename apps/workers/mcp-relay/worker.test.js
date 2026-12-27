@@ -222,7 +222,7 @@ describe("/mcp", () => {
     for (const args of [
       { id: "voice", vault: "other" },
       { id: " " },
-      { id: "x".repeat(101) },
+      { id: "x".repeat(301) },
       undefined,
     ])
       expect((await call("get_entity", args)).error.code).toBe(-32602);
@@ -300,21 +300,30 @@ describe("the browser tab", () => {
 
   it("carries the app's own sharing rules end to end", async () => {
     let vault = "vault-a";
+    const entry = (id, content) => ({
+      id,
+      title: id,
+      type: "note",
+      aliases: [],
+      content,
+    });
     const notes = {
-      guide: { id: "guide", title: "Guide", content: "Tone. ".repeat(6000) },
-      hidden: { id: "hidden", title: "Hidden", content: "Tone" },
+      guide: entry("guide", "Tone. ".repeat(6000)),
+      // The app's index found this one through its private lore.
+      secretive: entry("secretive", "Nothing to see."),
     };
     const bridge = new ChatBridgeConnection({
       relayUrl: base,
       source: {
         activeVaultId: () => vault,
+        findNotes: async () => Object.keys(notes),
         readNote: async (id) => notes[id] ?? null,
       },
       fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
       createSocket: (_url, protocols) =>
         new TabSocket("/connect", protocols, app),
     });
-    await bridge.start(password, ["guide"]);
+    await bridge.start(password);
     await expect.poll(() => bridge.state.status).toBe("waiting-for-client");
     const bearer = await signIn(bridge.state.pairingCode);
     await expect.poll(() => bridge.state.client).toBe("Test <b>");
@@ -323,8 +332,8 @@ describe("the browser tab", () => {
     expect(JSON.parse(textOf(found)).map((n) => n.id)).toEqual(["guide"]);
     const guide = await call("get_entity", { id: "guide" }, bearer);
     expect(JSON.parse(textOf(guide)).truncated).toBe(true);
-    const hidden = await call("get_entity", { id: "hidden" }, bearer);
-    expect(hidden.result.isError).toBe(true);
+    const missing = await call("get_entity", { id: "missing" }, bearer);
+    expect(missing.result.isError).toBe(true);
 
     vault = "vault-b";
     bridge.checkVault();

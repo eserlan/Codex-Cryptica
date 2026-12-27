@@ -18,11 +18,13 @@ function setup(reply: () => Promise<Response> = async () => json(session)) {
   const readNote = vi.fn(async (id: string) => ({
     id,
     title: "Title",
+    type: "note",
+    aliases: [],
     content: vault ?? "",
   }));
   const bridge = new ChatBridgeConnection({
     relayUrl: "https://relay.test",
-    source: { activeVaultId: () => vault, readNote },
+    source: { activeVaultId: () => vault, findNotes: async () => [], readNote },
     now: () => time,
     onChange: (state) => states.push(state),
     fetch: async (url, init) => {
@@ -50,7 +52,7 @@ function setup(reply: () => Promise<Response> = async () => json(session)) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const pair = async () => {
-    await bridge.start("password", ["voice"]);
+    await bridge.start("password");
     await receive({ type: "state", client: null });
     await receive({ type: "state", client: "ChatGPT" });
   };
@@ -73,12 +75,12 @@ const read = { type: "read", id: "1", name: "get_entity", value: "voice" };
 describe("ChatBridgeConnection", () => {
   it("shows the code until a client pairs, then the client", async () => {
     const { bridge, receive, states } = setup();
-    await bridge.start("password", ["voice", "voice"]);
+    await bridge.start("password");
     await receive({ type: "state", client: null });
     expect(bridge.state).toMatchObject({
       status: "waiting-for-client",
       pairingCode: "code",
-      grant: { vaultId: "vault-a", noteIds: ["voice"], expiresAt: 1000 },
+      grant: { vaultId: "vault-a", expiresAt: 1000 },
     });
     await receive({ type: "state", client: "ChatGPT" });
     expect(bridge.state).toMatchObject({
@@ -89,11 +91,11 @@ describe("ChatBridgeConnection", () => {
     expect(states[0].status).toBe("connecting");
   });
 
-  it("answers a shared note and refuses any other", async () => {
+  it("answers an entry and refuses an unknown tool", async () => {
     const { pair, receive, sockets } = setup();
     await pair();
     await receive(read);
-    await receive({ ...read, id: "2", value: "secret" });
+    await receive({ ...read, id: "2", name: "update_entity" });
     expect(sockets[0].sent.map((data) => JSON.parse(data))).toEqual([
       { id: "1", text: expect.stringContaining('"voice"') },
       { id: "2", refused: true },
@@ -104,6 +106,7 @@ describe("ChatBridgeConnection", () => {
     const { bridge, pair, openVault, receive, sockets, revoked } = setup();
     await pair();
     bridge.checkVault();
+    bridge.checkVault("vault-a");
     expect(bridge.state.status).toBe("paired");
     openVault("vault-b");
     bridge.checkVault();
@@ -116,6 +119,13 @@ describe("ChatBridgeConnection", () => {
     expect(revoked()).toBe(1);
     await receive(read);
     expect(sockets[0].sent).toEqual([]);
+  });
+
+  it("ends as another vault starts opening", async () => {
+    const { bridge, pair } = setup();
+    await pair();
+    bridge.checkVault("vault-b");
+    expect(bridge.state.endReason).toBe("vault-changed");
   });
 
   it("ends on a read after a vault change nobody reported", async () => {
@@ -161,7 +171,7 @@ describe("ChatBridgeConnection", () => {
     const { bridge, sockets, revoked } = setup(
       () => new Promise((resolve) => (finish = resolve)),
     );
-    const starting = bridge.start("password", ["voice"]);
+    const starting = bridge.start("password");
     bridge.disconnect();
     finish(json(session));
     await starting;
@@ -175,7 +185,7 @@ describe("ChatBridgeConnection", () => {
       openVault("vault-b");
       return json(session);
     });
-    await bridge.start("password", ["voice"]);
+    await bridge.start("password");
     expect(bridge.state.endReason).toBe("vault-changed");
     expect(sockets).toEqual([]);
     expect(revoked()).toBe(1);
@@ -190,7 +200,7 @@ describe("ChatBridgeConnection", () => {
       [() => Promise.reject(new Error("offline")), "unreachable"],
     ] as const) {
       const { bridge } = setup(reply);
-      await bridge.start("password", ["voice"]);
+      await bridge.start("password");
       expect(bridge.state).toMatchObject({
         status: "ended",
         endReason: reason,
@@ -198,13 +208,10 @@ describe("ChatBridgeConnection", () => {
     }
   });
 
-  it("needs an open vault and between 1 and 50 notes", async () => {
+  it("needs an open vault", async () => {
     const { bridge, openVault, posts } = setup();
-    await expect(bridge.start("p", [])).rejects.toThrow("Choose between");
-    const many = Array.from({ length: 51 }, (_, i) => "n" + i);
-    await expect(bridge.start("p", many)).rejects.toThrow("Choose between");
     openVault(null);
-    await expect(bridge.start("p", ["voice"])).rejects.toThrow("Open a vault");
+    await expect(bridge.start("p")).rejects.toThrow("Open a vault");
     expect(posts).toEqual([]);
   });
 });

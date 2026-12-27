@@ -97,6 +97,7 @@ describe("GET /api/admin/config", () => {
       "artworkDemandTelemetry",
       "artworkCueInspector",
       "npcAncestryConflicts",
+      "chatBridge",
       "artworkImageModel",
       "feedbackHourlyLimit",
       "feedbackDailyLimit",

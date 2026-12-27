@@ -19,6 +19,7 @@ export const DEFAULT_FEATURE_FLAGS = {
   artworkDemandTelemetry: false,
   artworkCueInspector: false,
   npcAncestryConflicts: false,
+  chatBridge: false,
 } as const;
 
 export type FeatureFlagName = keyof typeof DEFAULT_FEATURE_FLAGS;

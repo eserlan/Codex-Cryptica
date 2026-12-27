@@ -5,11 +5,13 @@ import type {
   ShareGrant,
 } from "./types";
 
-export const MAX_SHARED_NOTES = 50;
 const MAX_SEARCH_RESULTS = 10;
+// Extra candidates, because some match only on private fields and are dropped.
+const MAX_CANDIDATES = 30;
 const EXCERPT_CHARS = 240;
 /** The relay drops any larger message, so an answer must stay below this. */
 export const MAX_REPLY_CHARS = 64_000;
+const MAX_ALIASES = 16;
 const MAX_CONTENT_CHARS = 32_000;
 
 /** Whether the grant still covers the vault that is open now. */
@@ -27,7 +29,6 @@ async function readShared(
   source: NoteSource,
   now: () => number,
 ): Promise<SharedNote | null> {
-  if (!grant.noteIds.includes(id)) return null;
   if (!isGrantCurrent(grant, source, now())) return null;
   const note = await source.readNote(id);
   // The vault can change while a note loads, and two vaults can hold the same
@@ -52,13 +53,14 @@ function excerptAround(content: string, words: string[]): string {
   );
 }
 
+/** Scores visible text only, so 0 means the match came from private fields. */
 function score(note: SharedNote, words: string[], phrase: string): number {
-  const title = note.title.toLowerCase();
+  const names = [note.title, ...note.aliases].join("\n").toLowerCase();
   const content = note.content.toLowerCase();
-  if (words.length === 0) return title.includes(phrase) ? 1 : 0;
+  if (words.length === 0) return names.includes(phrase) ? 1 : 0;
   return words.reduce(
     (sum, word) =>
-      sum + (title.includes(word) ? 3 : 0) + (content.includes(word) ? 1 : 0),
+      sum + (names.includes(word) ? 3 : 0) + (content.includes(word) ? 1 : 0),
     0,
   );
 }
@@ -71,8 +73,12 @@ async function search(
 ): Promise<string> {
   const words = wordsOf(query);
   const phrase = query.trim().toLowerCase();
+  if (!phrase) return "[]";
+  const ids = await source.findNotes(query, MAX_CANDIDATES);
   const notes = await Promise.all(
-    grant.noteIds.map((id) => readShared(id, grant, source, now)),
+    [...new Set(ids)]
+      .slice(0, MAX_CANDIDATES)
+      .map((id) => readShared(id, grant, source, now)),
   );
   const results = notes
     .filter((note): note is SharedNote => note !== null)
@@ -83,18 +89,23 @@ async function search(
     .map(({ note }) => ({
       id: note.id,
       title: note.title.slice(0, EXCERPT_CHARS),
+      type: note.type,
       excerpt: excerptAround(note.content, words),
     }));
   return JSON.stringify(results);
 }
 
-function describe({ id, title, content }: SharedNote): string {
+function describe({ id, title, type, aliases, content }: SharedNote): string {
   // Escaping can lengthen text, so shorten until the whole answer fits.
   let kept = content.slice(0, MAX_CONTENT_CHARS);
   for (;;) {
     const answer = JSON.stringify({
       id,
       title: title.slice(0, EXCERPT_CHARS),
+      type,
+      aliases: aliases
+        .slice(0, MAX_ALIASES)
+        .map((alias) => alias.slice(0, EXCERPT_CHARS)),
       content: kept,
       ...(kept.length < content.length ? { truncated: true } : {}),
     });
@@ -104,7 +115,7 @@ function describe({ id, title, content }: SharedNote): string {
   }
 }
 
-/** Answers one request from the shared notes, or null to refuse it. */
+/** Answers one request from the shared vault, or null to refuse it. */
 export async function answerCommand(
   command: BridgeCommand,
   grant: ShareGrant,
