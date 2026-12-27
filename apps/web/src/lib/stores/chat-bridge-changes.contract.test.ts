@@ -80,11 +80,13 @@ function openPage() {
     activeVaultId: "a" as string | null,
     isInitialized: true,
     isGuest: false,
-    status: "idle" as "idle" | "loading",
+    status: "idle" as "idle" | "loading" | "saving" | "error",
     loadEntityContent: vi.fn(async () => {}),
     isContentVerified: () => true,
     updateEntity: vi.fn(async (id: string, patch: Partial<Entry>) => {
       Object.assign(entities[id], patch);
+      // As in the app, where this lasts a little longer than the save.
+      notes.status = "saving";
       return true;
     }),
     entityStore: {
@@ -92,6 +94,7 @@ function openPage() {
       createEntity: vi.fn(async (type: string, title: string, data: any) => {
         const entry = createEntity(title, type, data, entities);
         entities[entry.id] = entry;
+        notes.status = "saving";
         return entry.id;
       }),
     },
@@ -287,6 +290,7 @@ describe("changes from ChatGPT that waited for the page", () => {
       { isGuest: true },
       { isInitialized: false },
       { status: "loading" as const },
+      { status: "error" as const },
     ]) {
       const before = { ...notes };
       Object.assign(notes, patch);

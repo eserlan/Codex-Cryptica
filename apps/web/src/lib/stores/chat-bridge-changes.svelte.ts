@@ -39,6 +39,9 @@ export interface ChatBridgeChangesDependencies {
   notify: (message: string, type: "info" | "error") => void;
 }
 
+// Not only "idle", because each save turns that into "saving" for a moment.
+const hasEntries = (status: typeof vault.status) =>
+  status !== "loading" && status !== "error";
 const isEditing = (id: string) => entityEditingRegistry.isEditing(id);
 
 const defaults = (): ChatBridgeChangesDependencies => ({
@@ -60,7 +63,11 @@ const defaults = (): ChatBridgeChangesDependencies => ({
 function listen(listener: () => void): () => void {
   const stop = $effect.root(() => {
     $effect(() => {
-      if (vault.isInitialized && vault.activeVaultId && vault.status === "idle")
+      if (
+        vault.isInitialized &&
+        vault.activeVaultId &&
+        hasEntries(vault.status)
+      )
         queueMicrotask(listener);
     });
   });
@@ -178,7 +185,7 @@ export class ChatBridgeChanges {
   /** The vault that can be saved to right now. */
   private openVault(): string | null {
     const { activeVaultId, isGuest, isInitialized, status } = this.deps.notes;
-    const isReady = isInitialized && !isGuest && status === "idle";
+    const isReady = isInitialized && !isGuest && hasEntries(status);
     return isReady ? activeVaultId : null;
   }
 
