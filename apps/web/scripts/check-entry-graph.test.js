@@ -3,6 +3,7 @@ import { join } from "path";
 import {
   ANSWER_DETAIL_ROUTE_DENYLIST,
   ENTRY_GRAPH_DENYLIST,
+  GENERATOR_SLUG_DENYLIST,
   analyzeEntryGraph,
   analyzeRouteEntryGraph,
   checkEntryGraph,
@@ -330,6 +331,88 @@ describe("generator route entry graphs", () => {
     expect(findViolations(lazyGraph, ["packages/graph-engine/src/"])).toEqual(
       [],
     );
+  });
+
+  it("applies GENERATOR_SLUG_DENYLIST to both [slug=generator_slug] routes and rejects all-slug meta, guide, and draft modules", () => {
+    const slugRoutes = [
+      "/(marketing)/generators/[slug=generator_slug]",
+      "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]",
+    ];
+    for (const route of slugRoutes) {
+      const check = GENERATOR_ROUTE_CHECKS.find(
+        (entry) => entry.route === route,
+      );
+      expect(check?.denylist).toBe(GENERATOR_SLUG_DENYLIST);
+    }
+
+    const forbiddenSources = [
+      "../../../src/lib/components/seo/generator-page-meta.ts",
+      "../../../src/lib/components/seo/generator-page-guides.ts",
+      "../../../src/lib/components/seo/generator-page-drafts.ts",
+      "../../../src/lib/components/seo/generator-page-drafts-extended.ts",
+    ];
+
+    for (const [index, routePath] of slugRoutes.entries()) {
+      const leaky = fixture({
+        extraRoutes: [{ routePath, node: 15 + index, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: forbiddenSources,
+          }),
+        },
+      });
+      const leakyGraph = analyzeRouteEntryGraph({
+        manifest: leaky.manifest,
+        readText: leaky.readText,
+        routePath,
+      });
+      const violations = findViolations(leakyGraph, GENERATOR_SLUG_DENYLIST);
+      expect(violations).toHaveLength(forbiddenSources.length);
+      for (const pattern of [
+        "generator-page-meta.ts",
+        "generator-page-guides.ts",
+        "generator-page-drafts",
+      ]) {
+        expect(violations.some((msg) => msg.includes(pattern))).toBe(true);
+      }
+
+      const clean = fixture({
+        extraRoutes: [{ routePath, node: 15 + index, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              "../../../src/lib/components/seo/GeneratorPageContent.svelte",
+            ],
+          }),
+        },
+      });
+      const cleanGraph = analyzeRouteEntryGraph({
+        manifest: clean.manifest,
+        readText: clean.readText,
+        routePath,
+      });
+      expect(findViolations(cleanGraph, GENERATOR_SLUG_DENYLIST)).toEqual([]);
+    }
+  });
+
+  it("decodes negative and ~node server-load indexes in app.js route dictionaries", () => {
+    const routePath = "/(marketing)/generators/[slug=generator_slug]";
+    for (const encodedNode of ["-35", "~34"]) {
+      const f = fixture({
+        extraRoutes: [{ routePath, node: 34, imports: ["_a.js"] }],
+      });
+      f.files["_app/immutable/entry/app.js"] =
+        `x={"/(app)":[4,[2]],${JSON.stringify(routePath)}:[${encodedNode},[3]]}`;
+
+      const graph = analyzeRouteEntryGraph({
+        manifest: f.manifest,
+        readText: f.readText,
+        routePath,
+      });
+      expect(graph.chunks).toContain("_app/immutable/nodes/34.js");
+      expect(graph.chunks).toContain("_app/immutable/nodes/3.js");
+      expect(graph.chunks).toContain("_app/immutable/chunks/a.js");
+    }
   });
 
   it("applies ANSWER_DETAIL_ROUTE_DENYLIST to /(marketing)/answers/[slug] and catches each forbidden module", () => {

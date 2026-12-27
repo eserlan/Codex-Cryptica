@@ -1,16 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { load, entries } from "./+page";
-import { entries as generatorEntries } from "../../[slug=generator_slug]/+page";
+import { load, entries } from "./+page.server";
+import { entries as generatorEntries } from "../../[slug=generator_slug]/+page.server";
 import { VALID_HUB_THEMES } from "../../../../../params/theme_hub";
 
 describe("Themed Generator Route", () => {
   describe("load", () => {
-    it("loads a valid theme + slug combination", () => {
+    it("loads a valid theme + slug combination with server-loaded data", () => {
       const res = load({
         params: { theme: "lancer", slug: "npc" },
       } as any) as any;
       expect(res.theme).toBe("lancer");
       expect(res.slug).toBe("npc");
+      expect(res.meta?.canonicalPath).toBe("/generators/npc");
+      expect(res.guide?.summary).toBeTruthy();
+      expect(res.initialDraft?.title).toBe("Mara Reed");
     });
 
     it("loads the World Generator from a sci-fi hub", () => {
@@ -18,7 +21,13 @@ describe("Themed Generator Route", () => {
         params: { theme: "sci-fi", slug: "world" },
       } as any) as any;
 
-      expect(res).toEqual({ theme: "sci-fi", slug: "world" });
+      expect(res).toMatchObject({
+        theme: "sci-fi",
+        slug: "world",
+        meta: { canonicalPath: "/generators/world" },
+        initialDraft: { title: "Khepri IV" },
+      });
+      expect(res.guide?.summary).toBeTruthy();
     });
 
     it("throws 404 for an unknown theme", () => {

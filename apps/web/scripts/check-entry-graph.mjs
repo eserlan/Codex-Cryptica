@@ -83,16 +83,33 @@ export const ANSWER_DETAIL_ROUTE_DENYLIST = [
   "answers/loader.ts",
 ];
 
+/** All-slug generator data modules that must stay server-loaded on [slug] pages. */
+export const GENERATOR_SLUG_DENYLIST = [
+  ...MARKETING_ROUTE_DENYLIST,
+  "generator-page-meta.ts",
+  "generator-page-guides.ts",
+  "generator-page-drafts",
+];
+
 /** Heavy runtime that must stay off the first-load graph of public generators. */
 export const GENERATOR_ROUTE_CHECKS = [
-  "/(marketing)/generators/[slug=generator_slug]",
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]",
-  "/(marketing)/tools/session-prep-builder",
-  "/(marketing)/tools/idea-developer",
-].map((route) => ({
-  route,
-  denylist: MARKETING_ROUTE_DENYLIST,
-}));
+  {
+    route: "/(marketing)/generators/[slug=generator_slug]",
+    denylist: GENERATOR_SLUG_DENYLIST,
+  },
+  {
+    route: "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]",
+    denylist: GENERATOR_SLUG_DENYLIST,
+  },
+  {
+    route: "/(marketing)/tools/session-prep-builder",
+    denylist: MARKETING_ROUTE_DENYLIST,
+  },
+  {
+    route: "/(marketing)/tools/idea-developer",
+    denylist: MARKETING_ROUTE_DENYLIST,
+  },
+];
 
 /** Representative marketing routes checked alongside `/` on every build. */
 export const MARKETING_ROUTE_CHECKS = [
@@ -120,10 +137,11 @@ export const ROUTE_GZIP_BUDGETS_KB = {
   // answerPath brings the measured route to 243.16 KiB gzip (59 JS files)
   // from 570.87 KiB / 279 JS files (#6499).
   "/(marketing)/answers/[slug]": 285,
-  // Decoupling public generator handoffs from vault.svelte.ts (#6495) drops
-  // measured routes to 1446.54 / 1446.67 KiB gzip (from ~1603 KiB).
-  "/(marketing)/generators/[slug=generator_slug]": 1465,
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1465,
+  // Decoupling public generator handoffs from vault.svelte.ts (#6495) and
+  // server-loading per-slug meta, guides, and drafts via +page.server.ts (#6498 slice 1)
+  // bring the measured routes to 1326.07 / 1326.08 KiB gzip.
+  "/(marketing)/generators/[slug=generator_slug]": 1340,
+  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1340,
   // Decoupling public generator handoffs from vault.svelte.ts (#6495) drops
   // measured route to 471.24 KiB gzip (from ~628 KiB).
   "/(marketing)/tools/session-prep-builder": 485,
@@ -162,16 +180,17 @@ function escapeRegExp(value) {
 /** Manifest entry nodes for one built route plus its shared layout nodes. */
 export function findRouteEntryKeys(manifest, appCode, routePath) {
   const route = new RegExp(
-    `${escapeRegExp(JSON.stringify(routePath))}:\\[(-?\\d+),\\[([\\d,-]*)\\]\\]`,
+    `${escapeRegExp(JSON.stringify(routePath))}:\\[([~-]?\\d+),\\[([\\d,~-]*)\\]\\]`,
   ).exec(appCode);
   if (!route) {
     throw new Error(
       `Could not find the "${routePath}" route in the built app.js`,
     );
   }
-  // SvelteKit encodes routes with a server load (`+page.server.ts` / `+layout.server.ts`)
-  // as bitwise-NOT `~index` (`-(index + 1)`).
+  // SvelteKit emits bitwise-NOT `~index` for routes with server loads (`+page.server.ts`),
+  // which Rollup/esbuild may keep as `~index` or constant-fold to `-(index + 1)`.
   const decodeNodeIndex = (raw) => {
+    if (raw.startsWith("~")) return Number(raw.slice(1));
     const n = Number(raw);
     return n < 0 ? ~n : n;
   };

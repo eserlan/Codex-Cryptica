@@ -49,6 +49,25 @@ const draft = {
   title: "Custom initial draft",
   content: "Draft",
 } as GeneratorOutput;
+const businessMeta = {
+  pageTitle: "Business Generator | Codex Cryptica",
+  metaDescription: "Generate campaign-ready businesses for your RPG.",
+  introTitle: "Business Generator",
+  eyebrow: "Business Generator",
+  introText: "Create an establishment with staff and secrets.",
+  canonicalPath: "/generators/business",
+  keywords: ["rpg business generator"],
+  labels: ["location"],
+  faqs: [],
+  relatedLinks: [{ href: "/generators/npc", label: "NPC Generator" }],
+};
+const businessGuide = {
+  summary: "Draft a business with owners, customers, and pressure.",
+  tips: [
+    { title: "Start with clientele", detail: "Pick who pays the bills." },
+    { title: "Add a pressure", detail: "Give the owner a debt or rival." },
+  ],
+};
 const persistence = new UIPersistence({
   storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() },
 });
@@ -58,6 +77,8 @@ function renderBusiness() {
     props: {
       slug: "business",
       persistence,
+      meta: businessMeta,
+      guide: businessGuide,
       initialDraftOverride: draft,
       metaOverrides: { pageTitle: "Alternative business page" },
     },
