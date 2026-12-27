@@ -1,7 +1,9 @@
 import { getContext, setContext, untrack } from "svelte";
 import type { Attachment } from "svelte/attachments";
-import { layoutUIStore } from "./layout-ui.svelte";
 
+/** Matches PhoneTopBar.svelte and MarketingShell.svelte. Asked of the browser,
+ *  not the app's layout store, which public pages do not load. */
+const PHONE_QUERY = "(max-width: 767.98px)";
 /** Finger travel, in px, before the bars fold away or come back. */
 const HIDE_AFTER = 12;
 const SHOW_AFTER = 24;
@@ -41,7 +43,7 @@ export class PhoneChrome {
 
   constructor(deps: Partial<PhoneChromeDeps> = {}) {
     this.#deps = {
-      isPhone: () => layoutUIStore.isMobile,
+      isPhone: () => window.matchMedia?.(PHONE_QUERY)?.matches ?? false,
       now: () => performance.now(),
       viewportHeight: () => window.innerHeight,
       ...deps,
@@ -64,11 +66,16 @@ export class PhoneChrome {
     };
   };
 
-  /** Watches every scroller inside an element. Scroll events do not bubble. */
-  watch: Attachment<HTMLElement> = (node) => {
+  /** Watches every scroller inside an element, or the page itself when given
+   *  the document. Scroll events do not bubble. */
+  watch: Attachment<HTMLElement | Document> = (node) => {
     const options = { capture: true, passive: true };
     const onScroll = (event: Event) => {
-      if (event.target instanceof HTMLElement) this.onScroll(event.target);
+      const target =
+        event.target instanceof Document
+          ? event.target.scrollingElement
+          : event.target;
+      if (target instanceof HTMLElement) this.onScroll(target);
     };
     node.addEventListener("scroll", onScroll, options);
     node.addEventListener("touchmove", this.onInput, options);

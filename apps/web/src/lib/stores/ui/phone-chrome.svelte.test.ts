@@ -146,4 +146,34 @@ describe("PhoneChrome", () => {
     step(0);
     expect(chrome.hidden).toBe(true);
   });
+
+  it("hears the page itself scroll when it watches the document", () => {
+    const pageEl = scroller();
+    Object.defineProperty(document, "scrollingElement", {
+      value: pageEl,
+      configurable: true,
+    });
+    const detach = chrome.watch(document) as () => void;
+    const step = (top: number) => {
+      document.dispatchEvent(new Event("touchmove"));
+      pageEl.scrollTop = top;
+      document.dispatchEvent(new Event("scroll"));
+    };
+    step(10);
+    step(40);
+    expect(chrome.hidden).toBe(true);
+    detach();
+    Reflect.deleteProperty(document, "scrollingElement");
+  });
+
+  it("stays put by default where the browser cannot tell the screen width", () => {
+    const wide = new PhoneChrome({ now: () => now });
+    const el = scroller();
+    for (const top of [0, 40, 80]) {
+      wide.onInput();
+      el.scrollTop = top;
+      wide.onScroll(el);
+    }
+    expect(wide.hidden).toBe(false);
+  });
 });
