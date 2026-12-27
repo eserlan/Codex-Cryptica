@@ -46,6 +46,7 @@ export const UI_STORAGE_KEYS = {
   TILE_DECK_GRID_EXPANDED: "codex_tile_deck_grid_expanded",
   VTT_SIDEBAR_WIDTH: "codex_vtt_sidebar_width",
   ADVENTURE_AUTO_PROMOTE: "codex_adventure_auto_promote",
+  TABLE_SORT: "codex_table_sort",
 } as const;
 
 export type UIStorageKey =

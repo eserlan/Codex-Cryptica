@@ -1,18 +1,46 @@
 import type { Entity } from "schema";
 
 /** Columns the Entity Table can be sorted by. */
-export type SortKey =
-  | "title"
-  | "type"
-  | "connections"
-  | "labels"
-  | "created"
-  | "modified";
+export const SORT_KEYS = [
+  "title",
+  "type",
+  "connections",
+  "labels",
+  "created",
+  "modified",
+] as const;
+
+export type SortKey = (typeof SORT_KEYS)[number];
 export type SortDirection = "asc" | "desc";
 
 export interface SortState {
   key: SortKey;
   direction: SortDirection;
+}
+
+export const DEFAULT_SORT_STATE: SortState = {
+  key: "title",
+  direction: "asc",
+};
+
+const SORT_KEY_SET: ReadonlySet<string> = new Set(SORT_KEYS);
+
+/** Strictly validates an unknown persisted value into a fresh SortState. */
+export function parseSortState(raw: unknown): SortState | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const candidate = raw as Record<string, unknown>;
+  if (typeof candidate.key !== "string" || !SORT_KEY_SET.has(candidate.key)) {
+    return undefined;
+  }
+  if (candidate.direction !== "asc" && candidate.direction !== "desc") {
+    return undefined;
+  }
+  return {
+    key: candidate.key as SortKey,
+    direction: candidate.direction,
+  };
 }
 
 /** Directional connection counts for a single entity. */
