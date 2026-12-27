@@ -18,3 +18,7 @@ export const CHAT_BRIDGE_BACKGROUND_CHOICE_KEY = "codex-chat-bridge-background";
 export const CHAT_BRIDGE_BACKGROUND_KEY = "chat-bridge-background";
 /** In the entry database, per vault: changes that wait for the page. */
 export const CHAT_BRIDGE_CHANGES_PREFIX = "chat-bridge-changes:";
+/** Between tabs and the service worker. */
+export const CHAT_BRIDGE_CHANNEL = "codex-chat-bridge";
+/** Sent on that channel once the service worker has stored a change. */
+export const CHAT_BRIDGE_NEW_CHANGES = "new-changes";

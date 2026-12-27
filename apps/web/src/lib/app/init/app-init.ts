@@ -6,9 +6,11 @@ import { initSessionJournalCapture } from "../../listeners/session-journal-event
 import { registerFlushSavesOnHide } from "./flush-saves-on-hide";
 import {
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
+  CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_SHARE_KEY,
 } from "#lib/config/chat-bridge.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { entityDb } from "#lib/utils/entity-db.js";
 import {
   browserSessionStorage,
   browserStorage,
@@ -83,9 +85,27 @@ export function initializeGlobalListeners(_calendarStore?: any) {
       .catch((error) => {
         console.warn("[ChatBridge] Failed to resume sharing", error);
       });
+  // Changes from ChatGPT can wait for any vault, long after sharing has ended.
+  let stopChatChanges: (() => void) | null = null;
+  void entityDb.appSettings
+    .where("key")
+    .startsWith(CHAT_BRIDGE_CHANGES_PREFIX)
+    .count()
+    .then(async (count) => {
+      if (count === 0) return;
+      const { chatBridgeChanges } =
+        await import("#lib/stores/chat-bridge-changes.svelte.js");
+      if (disposed) return;
+      chatBridgeChanges.start();
+      stopChatChanges = () => chatBridgeChanges.stop();
+    })
+    .catch((error) => {
+      console.warn("[ChatBridge] Failed to look for stored changes", error);
+    });
 
   return () => {
     disposed = true;
+    stopChatChanges?.();
     cancelChatBridge?.();
     unsubOracle();
     unsubJournalCapture();

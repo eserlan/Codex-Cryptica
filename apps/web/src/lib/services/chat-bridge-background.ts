@@ -1,12 +1,12 @@
 import type { SavedShare } from "chat-bridge-engine";
 import {
   CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_CHANNEL,
   CHAT_BRIDGE_RELAY_URL,
 } from "#lib/config/chat-bridge.js";
 import type { StoredBackgroundShare } from "#lib/service-worker/chat-answers.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 
-const CHANNEL = "codex-chat-bridge";
 // An awake tab answers at once. A frozen one does not, and may be replaced.
 const REPLY_MS = 400;
 const WORKER_MS = 5000;
@@ -43,7 +43,7 @@ const defaults = (): ChatBridgeBackgroundDependencies => ({
       ? Notification
       : null,
   worker: () => navigator.serviceWorker.ready,
-  openChannel: () => new BroadcastChannel(CHANNEL),
+  openChannel: () => new BroadcastChannel(CHAT_BRIDGE_CHANNEL),
   now: () => Date.now(),
 });
 

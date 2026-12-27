@@ -59,6 +59,7 @@ function setup({
     hold: vi.fn(() => unsubscribe),
     ...answers,
   };
+  const changes = { start: vi.fn() };
   let remember = (_: SavedShare | null) => {};
   let wake = () => {};
   let ready = () => {};
@@ -103,6 +104,7 @@ function setup({
       return unsubscribe;
     },
     background,
+    changes,
     defaultVisibility: () => "hidden",
     isAllowed: () => allowed,
     notify,
@@ -120,6 +122,7 @@ function setup({
     deviceStorage,
     remember: (saved: SavedShare | null) => remember(saved),
     background,
+    changes,
     hide: () => hide(),
     wake: () => wake(),
     vaultReady: () => ready(),
@@ -141,6 +144,13 @@ describe("ChatBridgeStore", () => {
       "info",
     );
     expect(store.isActive).toBe(true);
+  });
+
+  it("starts saving stored changes along with a share", async () => {
+    const { store, changes } = setup();
+    expect(changes.start).not.toHaveBeenCalled();
+    await store.start("password");
+    expect(changes.start).toHaveBeenCalledOnce();
   });
 
   it("passes on vault changes while sharing, and warns when they end it", async () => {

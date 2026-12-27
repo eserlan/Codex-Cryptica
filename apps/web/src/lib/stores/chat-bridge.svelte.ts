@@ -1,3 +1,4 @@
+import { chatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
 import { vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
@@ -66,6 +67,8 @@ export interface ChatBridgeStoreDependencies {
     | "hold"
   >;
   defaultVisibility: () => "visible" | "hidden";
+  /** Saves what the service worker stores while the page sleeps. */
+  changes: Pick<typeof chatBridgeChanges, "start">;
   /** Runs once a vault is open and readable. Returns a cancel function. */
   whenVaultReady: (listener: () => void) => () => void;
   /** Whether sharing may run at all: the trial is on and AI is not turned off. */
@@ -146,6 +149,7 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   onWake,
   onHide,
   background: new ChatBridgeBackground(),
+  changes: chatBridgeChanges,
   defaultVisibility: () => vault.defaultVisibility,
   whenVaultReady,
   isAllowed: () =>
@@ -358,6 +362,8 @@ export class ChatBridgeStore {
 
   private listen(): void {
     if (this.stopListening) return;
+    // It keeps running after the share ends, as something may still wait.
+    this.deps.changes.start();
     const stops = [
       this.deps.onVaultOpening((vaultId) => this.bridge.checkVault(vaultId)),
       this.deps.onWake(() => this.bridge.reconnect()),

@@ -1,0 +1,311 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_CHANGES_PREFIX,
+} from "../config/chat-bridge";
+import { handleChatPush } from "../service-worker/chat-answers";
+import { cacheService } from "../services/cache.svelte";
+import { entityDb } from "../utils/entity-db";
+import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
+import { vaultCreator } from "./chat-bridge-create";
+import { vaultWriter } from "./chat-bridge-write";
+import { createEntity } from "./vault/entities";
+
+// The real worker stores the changes, and the page's own code saves them. Only
+// the relay and the vault's files are made up.
+type Entry = ReturnType<typeof createEntity>;
+
+const get = (id: string) => ({ name: "get_entity", value: id });
+const send = (name: string, args: object) => ({
+  name,
+  value: JSON.stringify(args),
+});
+const queen = send("create_entity", {
+  requestId: "c1",
+  title: "Queen",
+  content: "Rules now.",
+  hidden: true,
+});
+const link = send("create_relationship", {
+  requestId: "l1",
+  sourceId: "queen",
+  targetId: "king",
+  relation: "enemy",
+});
+
+async function fromChatGPT(
+  changes: { name: string; value: string }[],
+  reads: { name: string; value: string }[] = [],
+) {
+  const answers: any[] = [];
+  let given = false;
+  const id = (command: object, i: number) => ({ id: `${i}`, ...command });
+  await handleChatPush({
+    showNotification: async () => {},
+    fetch: async (url, init) => {
+      if (url.endsWith("/take")) {
+        const work = given
+          ? { reads: [], changes: [] }
+          : { reads: reads.map(id), changes: changes.map(id) };
+        given = true;
+        return Response.json({ ...work, writes: 0 });
+      }
+      const { text } = Object.fromEntries(init.body as URLSearchParams) as any;
+      answers.push(text && JSON.parse(text));
+      return new Response(null, { status: 204 });
+    },
+  });
+  return answers;
+}
+
+const readKing = async () => (await fromChatGPT([], [get("king")]))[0];
+async function changeKing(body: string, requestId = "e1") {
+  const { revision } = await readKing();
+  const edit = { id: "king", revision, requestId, field: "content", body };
+  const [answer] = await fromChatGPT([send("update_entity", edit)]);
+  expect(answer.status).toBe("stored");
+}
+const waiting = async () =>
+  (await entityDb.appSettings.get(CHAT_BRIDGE_CHANGES_PREFIX + "a"))?.value ??
+  [];
+
+function openPage() {
+  const entities: Record<string, Entry> = {
+    king: createEntity("King", "character", { content: "Old.", lore: "S" }, {}),
+  };
+  const editing = new Set<string>();
+  const notes = {
+    entities,
+    activeVaultId: "a" as string | null,
+    isInitialized: true,
+    isGuest: false,
+    status: "idle" as "idle" | "loading",
+    loadEntityContent: vi.fn(async () => {}),
+    isContentVerified: () => true,
+    updateEntity: vi.fn(async (id: string, patch: Partial<Entry>) => {
+      Object.assign(entities[id], patch);
+      return true;
+    }),
+    entityStore: {
+      entities,
+      createEntity: vi.fn(async (type: string, title: string, data: any) => {
+        const entry = createEntity(title, type, data, entities);
+        entities[entry.id] = entry;
+        return entry.id;
+      }),
+    },
+  };
+  const notify = vi.fn();
+  let tell = () => {};
+  const stopped = vi.fn();
+  const isEditing = (id: string) => editing.has(id);
+  const write = vi.fn(vaultWriter(notes, isEditing));
+  const page = new ChatBridgeChanges({
+    notes,
+    write,
+    create: vaultCreator(notes, isEditing),
+    alone: (run) => run(),
+    listen: (listener) => {
+      tell = listener;
+      return stopped;
+    },
+    notify,
+  });
+  return {
+    page,
+    notes,
+    entities,
+    editing,
+    notify,
+    write,
+    stopped,
+    tell: () => tell(),
+  };
+}
+
+describe("changes from ChatGPT that waited for the page", () => {
+  beforeEach(async () => {
+    const king = createEntity(
+      "King",
+      "character",
+      { content: "Old.", lore: "S" },
+      {},
+    );
+    await cacheService.set("a:king.md", 1, king);
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_BACKGROUND_KEY,
+      value: {
+        key: "k1",
+        relayUrl: "https://relay",
+        grant: { vaultId: "a", expiresAt: Date.now() + 60_000 },
+        defaultVisibility: "visible",
+      },
+      updatedAt: 1,
+    });
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    await Promise.all(entityDb.tables.map((table) => table.clear()));
+  });
+
+  it("saves an edit, a new entry and a link to it, in order", async () => {
+    await changeKing("New.");
+    await changeKing("Newer.", "e2");
+    await fromChatGPT([queen, link]);
+    const { page, entities, notify } = openPage();
+    await page.save();
+    expect(entities.king).toMatchObject({ content: "Newer.", lore: "S" });
+    expect(entities.queen).toMatchObject({
+      title: "Queen",
+      content: "Rules now.",
+      visibility: "hidden",
+      connections: [{ target: "king", type: "enemy" }],
+    });
+    expect(await waiting()).toEqual([]);
+    expect(notify.mock.calls).toEqual([
+      ["Added 4 changes from ChatGPT to your vault.", "info"],
+    ]);
+  });
+
+  it("does nothing twice when the page closed right after a save", async () => {
+    await changeKing("New.");
+    await fromChatGPT([queen, link]);
+    const row = await waiting();
+    const { page, entities, notes } = openPage();
+    await page.save();
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+      value: row,
+      updatedAt: 1,
+    });
+    const { length } = notes.updateEntity.mock.calls;
+    await page.save();
+    expect(await waiting()).toEqual([]);
+    expect(page.problems).toEqual([]);
+    expect(notes.updateEntity).toHaveBeenCalledTimes(length);
+    expect(Object.keys(entities)).toEqual(["king", "queen"]);
+    expect(entities.queen.connections).toHaveLength(1);
+  });
+
+  it("keeps the user's text on a clash, until they choose", async () => {
+    await changeKing("Theirs.");
+    const { page, entities, notify } = openPage();
+    entities.king.content = "Mine.";
+    await page.save();
+    expect(entities.king.content).toBe("Mine.");
+    expect(page.problems).toMatchObject([{ problem: "conflict" }]);
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringContaining("Settings"),
+      "error",
+    );
+    // Told once, and ChatGPT no longer sees its own version as the text.
+    await page.save();
+    expect(notify).toHaveBeenCalledOnce();
+    expect((await readKing()).text).toBe("Old.");
+
+    await page.useTheirs(page.problems[0]);
+    expect(entities.king).toMatchObject({ content: "Theirs.", lore: "S" });
+    expect([page.problems, await waiting()]).toEqual([[], []]);
+  });
+
+  it("leaves everything as it is when the user discards a change", async () => {
+    await changeKing("Theirs.");
+    const { page, entities } = openPage();
+    entities.king.content = "Mine.";
+    await page.save();
+    await page.discard(page.problems[0]);
+    expect(entities.king.content).toBe("Mine.");
+    expect([page.problems, await waiting()]).toEqual([[], []]);
+  });
+
+  it("does not take the user's own Queen for the one from ChatGPT", async () => {
+    await fromChatGPT([queen]);
+    const { page, entities } = openPage();
+    entities.queen = createEntity(
+      "Queen",
+      "character",
+      { content: "Mine" },
+      {},
+    );
+    await page.save();
+    expect(entities.queen.content).toBe("Mine");
+    expect(page.problems).toMatchObject([{ problem: "conflict" }]);
+
+    // Renaming keeps the ID, so it has to be out of the way altogether.
+    delete entities.queen;
+    await page.tryAgain(page.problems[0]);
+    expect(entities.queen.content).toBe("Rules now.");
+    expect(page.problems).toEqual([]);
+  });
+
+  it("reports changes to an entry that is gone", async () => {
+    await changeKing("New.");
+    await fromChatGPT([queen, link]);
+    const { page, entities, write } = openPage();
+    delete entities.king;
+    await page.save();
+    expect(page.problems.map(({ kind, problem }) => [kind, problem])).toEqual([
+      ["edit", "missing"],
+      ["link", "missing"],
+    ]);
+    expect(entities.queen).toBeDefined();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("waits while the entry is being edited, and tries again", async () => {
+    await changeKing("New.");
+    await fromChatGPT([queen]);
+    const { page, entities, editing, tell, stopped } = openPage();
+    page.start();
+    editing.add("king");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await page.save();
+    expect(entities).toMatchObject({ king: { content: "Old." } });
+    expect(entities.queen).toBeUndefined();
+    expect(await waiting()).toHaveLength(2);
+    editing.clear();
+    vi.advanceTimersByTime(15_000);
+    vi.useRealTimers();
+    await vi.waitFor(async () => expect(await waiting()).toEqual([]));
+    expect(entities.king.content).toBe("New.");
+
+    // The worker says when there is more.
+    await fromChatGPT([link]);
+    tell();
+    await vi.waitFor(async () => expect(await waiting()).toEqual([]));
+    page.stop();
+    expect(stopped).toHaveBeenCalledOnce();
+  });
+
+  it("touches nothing in another vault, as a guest or while loading", async () => {
+    await changeKing("New.");
+    const { page, notes, entities } = openPage();
+    for (const patch of [
+      { activeVaultId: "b" },
+      { activeVaultId: null },
+      { isGuest: true },
+      { isInitialized: false },
+      { status: "loading" as const },
+    ]) {
+      const before = { ...notes };
+      Object.assign(notes, patch);
+      await page.save();
+      Object.assign(notes, before);
+    }
+    expect(entities.king.content).toBe("Old.");
+    expect(await waiting()).toHaveLength(1);
+  });
+
+  it("stops when the user opens another vault halfway", async () => {
+    await changeKing("New.");
+    const { page, notes, entities } = openPage();
+    notes.loadEntityContent.mockImplementationOnce(async () => {
+      notes.activeVaultId = "b";
+    });
+    await page.save();
+    expect(entities.king.content).toBe("Old.");
+    expect(await waiting()).toMatchObject([{ kind: "edit" }]);
+    expect((await waiting())[0].problem).toBeUndefined();
+  });
+});

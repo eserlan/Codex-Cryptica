@@ -1,4 +1,8 @@
-import type { BridgeDependencies } from "chat-bridge-engine";
+import {
+  hasLink,
+  normalTitle,
+  type BridgeDependencies,
+} from "chat-bridge-engine";
 import { sanitizeId } from "../utils/markdown";
 import type { vault } from "./vault.svelte";
 import { addConnection } from "./vault/entities";
@@ -16,7 +20,6 @@ type Target = Pick<
   entityStore: Pick<typeof vault.entityStore, "createEntity" | "entities">;
 };
 type Command = Parameters<CreateRecord>[0];
-const normal = (s: string) => s.normalize("NFC").trim().toLowerCase();
 const has = (notes: Target, id: string) =>
   Object.hasOwn(notes.entityStore.entities, id) &&
   notes.entityStore.entities[id]?.id === id;
@@ -28,13 +31,15 @@ async function createEntry(
   notes: Target,
   cmd: Extract<Command, { name: "create_entity" }>,
   allowed: () => boolean,
+  wantedId?: string,
 ): ReturnType<CreateRecord> {
   const parent = cmd.parentId;
   if (parent && !validParent(notes, parent)) return { status: "invalid" };
-  const title = normal(cmd.title);
+  const title = normalTitle(cmd.title);
   if (
+    (wantedId && has(notes, wantedId)) ||
     Object.values(notes.entityStore.entities).some(
-      (e) => normal(e.title) === title,
+      (e) => normalTitle(e.title) === title,
     )
   )
     return { status: "conflict" };
@@ -44,18 +49,20 @@ async function createEntry(
   const id = await notes.entityStore.createEntity(
     cmd.type ?? "note",
     cmd.title,
-    initialFields(cmd),
+    { ...initialFields(cmd), ...(wantedId ? { id: wantedId } : {}) },
   );
   return allowed() && has(notes, id)
     ? { status: "saved", id }
     : { status: "unknown" };
 }
 
-export function vaultCreator(
-  notes: Target,
-  editing: (id: string) => boolean,
-): CreateRecord {
-  return async (cmd, current) => {
+export function vaultCreator(notes: Target, editing: (id: string) => boolean) {
+  return async (
+    cmd: Command,
+    current: () => boolean,
+    /** The ID a new entry was promised, if any. */
+    wantedId?: string,
+  ): ReturnType<CreateRecord> => {
     const vaultId = notes.activeVaultId;
     const allowed = () =>
       !!vaultId &&
@@ -64,7 +71,8 @@ export function vaultCreator(
       !notes.isGuest &&
       current();
     if (!allowed()) return { status: "unavailable" };
-    if (cmd.name === "create_entity") return createEntry(notes, cmd, allowed);
+    if (cmd.name === "create_entity")
+      return createEntry(notes, cmd, allowed, wantedId);
     return createLink(notes, cmd, allowed, editing);
   };
 }
@@ -82,7 +90,8 @@ async function createLink(
   if (!allowed() || !present() || !notes.isContentVerified(id))
     return { status: "unavailable" };
   if (editing(id)) return { status: "editing" };
-  if (hasLink(notes, cmd)) return { status: "conflict" };
+  if (hasLink(notes.entityStore.entities[id].connections, cmd))
+    return { status: "conflict" };
   return persistLink(notes, cmd, allowed);
 }
 async function persistLink(
@@ -108,18 +117,6 @@ async function persistLink(
     content: source.content ?? "",
   });
   return saved && allowed() ? { status: "saved", id } : { status: "unknown" };
-}
-
-function hasLink(
-  notes: Target,
-  cmd: Extract<Command, { name: "create_relationship" }>,
-) {
-  return notes.entityStore.entities[cmd.sourceId].connections?.some(
-    (link) =>
-      link.target === cmd.targetId &&
-      link.type === cmd.relation &&
-      normal(link.label ?? "") === normal(cmd.label ?? ""),
-  );
 }
 
 function initialFields(
