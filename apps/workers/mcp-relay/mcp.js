@@ -26,12 +26,14 @@ const tools = ["search_entities", "get_entity"].map((name, i) => {
   };
 });
 const text = (value) => ({ content: [{ type: "text", text: value }] });
+const NOT_ANSWERING =
+  "The Codex Cryptica tab is not answering. It reconnects by itself once it is open and in front. Ask the user to open it, then try again.";
 const unavailable = (status) => ({
   isError: true,
   ...text(
     status === 404
       ? "No entry with that ID, or it could not be read."
-      : "The Codex Cryptica tab is not answering. It reconnects by itself once it is open and in front. Ask the user to open it, then try again.",
+      : NOT_ANSWERING,
   ),
 });
 
@@ -64,6 +66,24 @@ const ended = () => ({
   isError: true,
   ...text("This connection has ended. Pair again from Codex Cryptica."),
 });
+
+/** What to say when the tab did not report on a write. */
+function unconfirmed(status) {
+  if (status === 410) return ended();
+  // Only 504 means the write may have run.
+  const answer =
+    status === 504
+      ? {
+          status: "unknown",
+          message:
+            "The change may have been saved. Ask the user to open the Codex Cryptica tab, then read or search again before retrying.",
+        }
+      : {
+          status: "unavailable",
+          message: "Nothing was changed. " + NOT_ANSWERING,
+        };
+  return { isError: true, ...text(JSON.stringify(answer)) };
+}
 
 // An empty answer must never look like an entry without any text.
 const unreadable = () => ({
@@ -106,7 +126,8 @@ async function callTool(env, props, params) {
       name,
       value,
     });
-    const result = response.ok ? await response.text() : '{"status":"unknown"}';
+    if (!response.ok) return { result: unconfirmed(response.status) };
+    const result = await response.text();
     return {
       result: { ...text(result), isError: !saved(result) },
     };

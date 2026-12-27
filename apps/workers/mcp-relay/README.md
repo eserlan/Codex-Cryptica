@@ -9,7 +9,7 @@ The Worker serves OAuth discovery, restricted dynamic client registration and
 a stateless Streamable HTTP subset at /mcp. The Cloudflare OAuth provider uses
 OAUTH_KV for client and grant data. An exact callback, PKCE S256, explicit
 consent and a pairing code gate new grants. Both `vault:read` and `vault:write` are required for new pairings. Refresh cached OAuth settings if the client requests only read access.
-No offline queue or note cache. The Worker, browser and client can see the query
+Nothing is stored: no note cache, and no queue beyond the hold below. The Worker, browser and client can see the query
 and returned text.
 
 ## Creating entries and links
@@ -69,13 +69,21 @@ data and only enable this on a vault you intend to change.
 
 Each session is its own Durable Object holding hashes, expiry and the client's
 name, never note text. It serves one
-tab, eight reads in flight and a five-second timeout. The tab may connect again
+tab, eight requests in flight and a 25-second hold, because a phone freezes a
+background tab. The tab may connect again
 with the same key after a drop: the newest connection wins, the old one gets
 `{type:"ended", reason:"Replaced"}`, and a session that no longer exists answers
 with the reason `Gone`. A client name is self-declared, so treat it as a label.
 The Worker does not know which vault is shared: the browser must check it before
 it answers, and must revoke when the vault changes. That side is
 `packages/chat-bridge-engine`, which the relay tests run against this Worker.
+
+A request waits for up to 25 seconds in all. A read is sent at once, and sent
+again if the tab connects on a new socket. A write first sends a harmless probe,
+a read named `awake`, and goes out only once the tab has refused it. It is sent
+once: if the socket drops or the time runs out after that, the answer is
+`unknown`. A write that never went out answers `unavailable`, and nothing was
+changed.
 
 APP_ORIGIN is the only other site that may call /pair, /revoke and /connect. It
 is unset by default, which leaves only the synthetic page. For the app panel
@@ -132,7 +140,7 @@ real Worker locally and runs the fixture script against an in-memory file.
    client registration. Approve the read grant on the Worker with that code.
    Confirm that exactly search_entities and get_entity are discovered.
 5. Ask what Writing Voice says about humour. Close the tab and repeat a fresh
-   tool call. Verify the tool reports unavailable. Record redacted results in
+   tool call. Verify the tool reports unavailable, after about 25 seconds. Record redacted results in
    #6473. Disconnect the plugin, remove the Worker and dispose of pilot KV data.
 
 Access tokens last 15 minutes and refresh tokens four hours, but the session is
