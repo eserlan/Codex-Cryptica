@@ -15,6 +15,7 @@ keywords:
   - "AI Entity Extraction"
   - "Local-First RPG Tool"
 publishedAt: 2026-03-27T14:00:00Z
+updatedAt: 2026-12-27T12:00:00Z
 image: "https://assets.codexcryptica.com/images/blog/how-import-works/how-import-works-start.png"
 imageAlt: "Archive Controls and Import Button in Codex Cryptica"
 ---
@@ -92,7 +93,7 @@ The final step is where your lore becomes part of the permanent record. Discover
 
 ## **Privacy First**
 
-No file is ever uploaded to a Codex Cryptica server. This is a **local-first** pipeline: analysis runs via your browser and OpenAI/Luna API, and the final results live exclusively in your local storage.
+This is a **local-first** pipeline: your file is read in your browser, and the results are saved in your local storage. Analysis needs AI, so the text is sent to an AI provider: through our relay on the free shared AI, or straight to Google if you add your own Gemini key.
 
 ---
 
