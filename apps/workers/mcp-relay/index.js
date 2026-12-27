@@ -1,12 +1,14 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { apiHandler } from "./mcp.js";
 import {
+  askSession,
   claimSession,
   connectBrowser,
   openSession,
   parseCredential,
   revokeSession,
 } from "./relay.js";
+import { publicPushKey } from "./wake.js";
 import script from "./fixture.txt";
 export { Relay } from "./relay.js";
 
@@ -54,8 +56,8 @@ const form = (env, intro, label, name, action) =>
     env,
   );
 
-// The CC app may call /pair, /revoke and /connect. Only our own pages may
-// post to /authorize and /fixture.
+// The CC app may call /pair, /revoke, /connect and the service worker routes.
+// Only our own pages may post to /authorize and /fixture.
 const fromApp = (r, env) =>
   Boolean(env.APP_ORIGIN) && r.headers.get("Origin") === env.APP_ORIGIN;
 const fromSelf = (r, env) => r.headers.get("Origin") === env.ORIGIN;
@@ -66,16 +68,19 @@ function shareWithApp(r, env, response) {
   shared.headers.set("Vary", "Origin");
   return shared;
 }
-async function field(r, name) {
+async function fields(r) {
   const type = r.headers.get("Content-Type");
   if (
     r.method !== "POST" ||
     !type?.startsWith("application/x-www-form-urlencoded")
   )
     return null;
-  const value = (await r.formData()).get(name);
-  return typeof value === "string" ? value : null;
+  // Files are never expected, so only text fields are kept.
+  return Object.fromEntries(
+    [...(await r.formData())].filter(([, value]) => typeof value === "string"),
+  );
 }
+const field = async (r, name) => (await fields(r))?.[name] ?? null;
 async function passwordMatches(r, env) {
   const value = await field(r, "secret");
   if (value === null) return false;
@@ -104,6 +109,21 @@ async function revoke(r, env) {
     env,
     done ? new Response(null, { status: 204 }) : deny(),
   );
+}
+/** A call from the app's service worker, passed on to its own session. */
+const fromWorker = (path) => async (r, env) => {
+  const { key, ...body } = (fromApp(r, env) && (await fields(r))) || {};
+  const credential = parseCredential(key);
+  const response = credential
+    ? await askSession(env, credential, path, body)
+    : deny();
+  const reply = new Response(response.body, response);
+  reply.headers.set("Cache-Control", "no-store");
+  return shareWithApp(r, env, reply);
+};
+async function pushKey(r, env) {
+  const key = fromApp(r, env) ? await publicPushKey(env) : null;
+  return shareWithApp(r, env, new Response(key, { status: key ? 200 : 404 }));
 }
 // Browsers cannot set headers on a WebSocket, so the key travels as a second
 // subprotocol. That keeps it out of the URL.
@@ -199,6 +219,10 @@ const routes = new Map([
   ["/fixture", openFixture],
   ["/pair", pair],
   ["/revoke", revoke],
+  ["/push-key", pushKey],
+  ["/subscribe", fromWorker("/subscribe")],
+  ["/take", fromWorker("/take")],
+  ["/answer", fromWorker("/answer")],
 ]);
 const defaultHandler = {
   async fetch(r, env) {

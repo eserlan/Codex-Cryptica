@@ -1,9 +1,13 @@
+import { Waker } from "./wake.js";
+
 const SESSION_MS = 4 * 60 * 60 * 1000;
 // Keep above MAX_REPLY_CHARS in packages/chat-bridge-engine.
 const MAX_MESSAGE_CHARS = 65_536;
 const CODE_MS = 10 * 60 * 1000;
 // Long enough for the user to switch to a tab that the phone has frozen.
 const HOLD_MS = 25_000;
+// An awake page answers well within this. After it, the phone is woken.
+const GRACE_MS = 1500;
 const READS = new Set(["get_entity", "search_entities"]);
 // No tab knows this name, so an awake one refuses it and changes nothing.
 const PROBE = { name: "awake", value: "" };
@@ -64,6 +68,10 @@ export async function revokeSession(env, value) {
   return (await ask(env, session, "/revoke", { secret })).ok;
 }
 
+/** One call from the browser that holds this session's key. */
+export const askSession = (env, { session, secret }, path, body) =>
+  ask(env, session, path, { ...body, secret });
+
 export function connectBrowser(env, { session, secret }) {
   return object(env, session).fetch("https://relay/connect", {
     headers: { Upgrade: "websocket", "X-Browser-Secret": secret },
@@ -89,8 +97,9 @@ function refusal(session, { client, command }) {
 /** One object per pairing. It stores hashes and expiry, never note text. */
 export class Relay {
   pending = new Map();
-  constructor(ctx) {
+  constructor(ctx, env = {}) {
     this.ctx = ctx;
+    this.waker = new Waker(ctx.storage, env);
   }
 
   // Called by the Workers runtime.
@@ -103,6 +112,8 @@ export class Relay {
     if (path === "/open") return this.open(body);
     if (path === "/claim") return this.claim(body);
     if (path === "/revoke") return this.revoke(body);
+    if (path === "/subscribe" || path === "/take" || path === "/answer")
+      return this.serve(path, body);
     return this.read(body);
   }
 
@@ -188,7 +199,56 @@ export class Relay {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     for (const item of [...this.pending.values()]) this.fail(item, 410);
+    this.waker.release?.();
     for (const ws of this.ctx.getWebSockets()) this.dismiss(ws, reason);
+  }
+
+  /** Calls from the browser's service worker, which works without the page. */
+  async serve(path, body) {
+    const offered = await hash(body.secret);
+    const session = await this.live();
+    if (!session) return empty(410);
+    if (session.browser !== offered) return empty(403);
+    if (path === "/take") return this.take();
+    if (path === "/answer") return this.accept(session, body);
+    return empty((await this.waker.subscribe(body.address)) ? 204 : 400);
+  }
+
+  /** What the page left unanswered. Waits a while when there is nothing. */
+  async take() {
+    this.waker.arrived();
+    if (!this.asleep().some((item) => !item.told)) await this.waker.listen();
+    const session = await this.live();
+    if (!session) return empty(410);
+    const items = this.asleep().filter((item) => !refusal(session, item));
+    const isRead = (item) => READS.has(item.command.name);
+    for (const item of items) item.told = !isRead(item);
+    return Response.json({
+      reads: items
+        .filter(isRead)
+        .map(({ id, command }) => ({ id, ...command })),
+      // Only the page can save, so the worker can do no more than say so.
+      writes: items.filter((item) => !isRead(item)).length,
+    });
+  }
+
+  asleep() {
+    return [...this.pending.values()].filter(
+      (item) => item.asleep && !item.sent,
+    );
+  }
+
+  /** An answer from the service worker, for a read the page left waiting. */
+  accept(session, { id, text, refused }) {
+    const item = this.pending.get(id);
+    if (!item?.asleep || !READS.has(item.command.name)) return empty(404);
+    const status = refusal(session, item);
+    if (status) item.done(status);
+    else if (refused) item.done(404);
+    else if (typeof text !== "string" || text.length > MAX_MESSAGE_CHARS)
+      return empty(400);
+    else item.done(200, text);
+    return empty(204);
   }
 
   dismiss(ws, reason) {
@@ -221,14 +281,26 @@ export class Relay {
       const id = crypto.randomUUID();
       // `sent` means a write has gone out, so it may have run.
       const item = { id, client, command, ws: null, sent: false };
-      const timer = setTimeout(() => this.fail(item, 503), HOLD_MS);
+      const timers = [];
+      const later = (run, ms) => timers.push(setTimeout(run, ms));
+      later(() => this.fail(item, 503), HOLD_MS);
       item.done = (status, text = null) => {
-        clearTimeout(timer);
+        timers.forEach(clearTimeout);
         this.pending.delete(id);
         resolve(new Response(text, { status }));
       };
       this.pending.set(id, item);
       const ws = this.socket();
+      // Before the offer, because an answer clears the timers.
+      later(
+        () => {
+          // The page is awake and saving, so there is nobody to wake.
+          if (item.sent) return;
+          item.asleep = true;
+          void this.waker.wake(later);
+        },
+        ws ? GRACE_MS : 0,
+      );
       if (ws) this.offer(item, ws);
     });
   }
