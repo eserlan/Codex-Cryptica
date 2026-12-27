@@ -71,14 +71,16 @@ function setup(
 describe("answerCommand", () => {
   it("returns any entry of the vault, and nothing for an unknown ID", async () => {
     const { ask } = setup();
-    const { lore: _none, hidden: _shown, ...plain } = voice;
+    const { lore: _none, hidden: _shown, content, ...plain } = voice;
     expect(JSON.parse((await ask("get_entity", "voice"))!)).toEqual({
       ...plain,
+      text: content,
       connections: [],
     });
-    const { lore, hidden: _secret, ...open } = king;
+    const { lore, hidden: _secret, content: body, ...open } = king;
     expect(JSON.parse((await ask("get_entity", "king"))!)).toEqual({
       ...open,
+      text: body,
       hiddenFromPlayers: true,
       gmOnlyLore: lore,
       connections: [],
@@ -136,7 +138,7 @@ describe("answerCommand", () => {
       ...king,
       id: "other",
       title: "Style",
-      content: "A voice, writing.",
+      text: "A voice, writing.",
     };
     const { ask } = setup([other, voice]);
     const ids = async (query: string) =>
@@ -159,8 +161,8 @@ describe("answerCommand", () => {
     );
     const answer = JSON.parse(text);
     expect(answer.truncated).toBe(true);
-    expect(long.content.startsWith(answer.content)).toBe(true);
-    expect(answer.content.length).toBeGreaterThan(5000);
+    expect(long.content.startsWith(answer.text)).toBe(true);
+    expect(answer.text.length).toBeGreaterThan(5000);
 
     const both = setup([{ ...long, lore: long.content }]);
     const reply = (await both.ask("get_entity", "voice"))!;
@@ -217,6 +219,6 @@ describe("answerCommand", () => {
     const answer = JSON.parse(text);
     expect(answer.connections.length).toBeGreaterThan(10);
     expect(answer.connections.length + answer.connectionsOmitted).toBe(2000);
-    expect(answer.content.length).toBeGreaterThan(5000);
+    expect(answer.text.length).toBeGreaterThan(5000);
   });
 });

@@ -155,7 +155,8 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
       aliases: aliases
         .slice(0, MAX_ALIASES)
         .map((alias) => alias.slice(0, EXCERPT_CHARS)),
-      content: content.slice(0, limit),
+      // Never name this "content": ChatGPT then shows the whole answer as {}.
+      text: content.slice(0, limit),
       ...(lore ? { gmOnlyLore: lore.slice(0, limit) } : {}),
       ...(Math.max(content.length, lore.length) > limit
         ? { truncated: true }

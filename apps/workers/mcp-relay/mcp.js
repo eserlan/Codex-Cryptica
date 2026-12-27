@@ -8,7 +8,7 @@ const tools = ["search_entities", "get_entity"].map((name, i) => {
   return {
     name,
     description: i
-      ? 'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn'
+      ? 'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn'
       : "Search the connected Codex Cryptica vault. Returns matching entries with IDs and short excerpts. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn",
     annotations: {
       readOnlyHint: true,
@@ -65,12 +65,20 @@ const ended = () => ({
   ...text("This connection has ended. Pair again from Codex Cryptica."),
 });
 
+// An empty answer must never look like an entry without any text.
+const unreadable = () => ({
+  isError: true,
+  ...text(
+    "Codex Cryptica sent an empty answer. Ask the user to reload its tab, then try again.",
+  ),
+});
+
 async function read(env, props, name, value) {
   const response = await readThrough(env, props, { name, value });
   if (response.status === 410) return ended();
-  return response.ok
-    ? text(await response.text())
-    : unavailable(response.status);
+  if (!response.ok) return unavailable(response.status);
+  const answer = (await response.text()).trim();
+  return answer && answer !== "{}" ? text(answer) : unreadable();
 }
 
 const failure = (code, message) => ({ error: { code, message } });
