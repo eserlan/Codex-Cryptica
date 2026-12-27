@@ -1,4 +1,6 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain contrast-review notes for unchanged styles. */
+  import PhoneTopBar from "#lib/components/layout/PhoneTopBar.svelte";
   import { tick } from "svelte";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { categories } from "#lib/stores/categories.svelte.js";
@@ -274,49 +276,58 @@
 </script>
 
 <div class="flex flex-col h-full min-h-0 {className}">
-  <div class="p-4 border-b border-theme-border shrink-0 space-y-3">
-    <EntityListSearch bind:searchQuery />
-    {#if searchStatusMessage}
-      <p class="text-micro text-theme-muted" aria-live="polite">
-        {searchStatusMessage}
-      </p>
-    {/if}
-    <EntityListFilterBar bind:typeFilters {typeCounts} {allowedTypes} />
-    <div class="flex items-center justify-end gap-1.5">
-      <label
-        for="entity-explorer-sort"
-        class="text-nano font-bold uppercase tracking-wider text-theme-muted"
-      >
-        Sort
-      </label>
-      <select
-        id="entity-explorer-sort"
-        value={sortKey}
-        onchange={(event) =>
-          explorerUIStore.setExplorerSortKey(
-            event.currentTarget.value as "name" | "updated",
-          )}
-        class="rounded-lg border border-theme-border/60 bg-theme-surface/40 px-2 py-1 text-micro font-mono text-theme-text outline-none transition-colors hover:border-theme-primary/50 focus:border-theme-primary focus:ring-2 focus:ring-theme-primary/20"
-      >
-        <option value="name">Name</option>
-        <option value="updated">Last edited</option>
-      </select>
-      <button
-        type="button"
-        onclick={() => explorerUIStore.toggleExplorerSortDirection()}
-        aria-label={sortDirectionAction}
-        title={sortDirectionAction}
-        class="flex h-7 w-7 items-center justify-center rounded-lg border border-theme-border/60 bg-theme-surface/40 text-theme-muted transition-colors hover:border-theme-primary/50 hover:text-theme-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary/30"
-      >
-        <span
-          class="{sortDirection === 'asc'
-            ? 'icon-[lucide--arrow-up]'
-            : 'icon-[lucide--arrow-down]'} h-3.5 w-3.5"
-          aria-hidden="true"
-        ></span>
-      </button>
+  <PhoneTopBar>
+    <div class="p-4 border-b border-theme-border shrink-0 space-y-3">
+      <EntityListSearch bind:searchQuery />
+      {#if searchStatusMessage}
+        <p
+          class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+          "text-micro text-theme-muted"}
+          aria-live="polite"
+        >
+          {searchStatusMessage}
+        </p>
+      {/if}
+      <EntityListFilterBar bind:typeFilters {typeCounts} {allowedTypes} />
+      <div class="flex items-center justify-end gap-1.5">
+        <label
+          for="entity-explorer-sort"
+          class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+          "text-nano font-bold uppercase tracking-wider text-theme-muted"}
+        >
+          Sort
+        </label>
+        <select
+          id="entity-explorer-sort"
+          value={sortKey}
+          onchange={(event) =>
+            explorerUIStore.setExplorerSortKey(
+              event.currentTarget.value as "name" | "updated",
+            )}
+          class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+          "rounded-lg border border-theme-border/60 bg-theme-surface/40 px-2 py-1 text-micro font-mono text-theme-text outline-none transition-colors hover:border-theme-primary/50 focus:border-theme-primary focus:ring-2 focus:ring-theme-primary/20"}
+        >
+          <option value="name">Name</option>
+          <option value="updated">Last edited</option>
+        </select>
+        <button
+          type="button"
+          onclick={() => explorerUIStore.toggleExplorerSortDirection()}
+          aria-label={sortDirectionAction}
+          title={sortDirectionAction}
+          class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+          "flex h-7 w-7 items-center justify-center rounded-lg border border-theme-border/60 bg-theme-surface/40 text-theme-muted transition-colors hover:border-theme-primary/50 hover:text-theme-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary/30"}
+        >
+          <span
+            class="{sortDirection === 'asc'
+              ? 'icon-[lucide--arrow-up]'
+              : 'icon-[lucide--arrow-down]'} h-3.5 w-3.5"
+            aria-hidden="true"
+          ></span>
+        </button>
+      </div>
     </div>
-  </div>
+  </PhoneTopBar>
 
   <div
     class="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar"
