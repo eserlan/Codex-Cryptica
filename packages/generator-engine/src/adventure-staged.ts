@@ -19,6 +19,11 @@ import {
   finaleCompanyLine,
   leftBehindProblems,
 } from "./adventure/adventure-finale-company";
+import {
+  farHelpHint,
+  farHelpLine,
+  farHelpProblems,
+} from "./adventure/adventure-finale-far-help";
 import { fundingLine, fundingProblems } from "./adventure/adventure-funding";
 import {
   retoldTurnLine,
@@ -771,6 +776,7 @@ async function runStaged(
         actPlacesLine(actPlaces) +
         finaleDecidersLine(contract, plan, finalePlace) +
         finaleCompanyLine(plan, finalePlace) +
+        farHelpLine(castData, actPlaces) +
         retoldTurn +
         facts,
       retoldTurn !== "",
@@ -810,6 +816,7 @@ async function runStaged(
           ...earlyDeliveryProblems(fixed, plan?.delivery, skeleton, names),
           ...unseenDeciderProblems(contract, d, castData, finalePlace, plan),
           ...leftBehindProblems(fixed, plan, finalePlace),
+          ...farHelpProblems(fixed, castData, actPlaces),
         ],
       };
     },
@@ -910,6 +917,7 @@ async function runStaged(
     ) +
       actPlaceHint(consequenceData, actPlaces, names) +
       skippedNeedHint(consequenceData, skeleton, names) +
+      farHelpHint(consequenceData, castData, actPlaces) +
       unseenDeciderHint(contract, consequenceData, castData, finalePlace, plan),
   );
 }

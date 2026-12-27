@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import {
   applyCompletedTurn,
+  compileAdventureJsonV1Sync,
   parseAdventureSession,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
@@ -18,6 +19,8 @@ import SoloAdventureSessionView from "./SoloAdventureSessionView.svelte";
 import { SoloAdventureSessionController } from "./solo-adventure-session.svelte.js";
 import type { SoloAiSettingsPort } from "./solo-adventure-eligibility.js";
 import { createRawSnippet } from "svelte";
+import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 
 function createMemoryDirectory(): FileSystemDirectoryHandle {
   const dirs = new Map<string, ReturnType<typeof createMemoryDirectory>>();
@@ -223,7 +226,11 @@ async function setup() {
   });
   saveStore.registerSoloVault("vault-1");
 
-  function makeController() {
+  function makeController(
+    overrides: Partial<
+      ConstructorParameters<typeof SoloAdventureSessionController>[0]
+    > = {},
+  ) {
     return new SoloAdventureSessionController({
       repository,
       authority,
@@ -247,6 +254,7 @@ async function setup() {
       isOnline: () => true,
       bootstrapStorage: async () => {},
       getDefaultVaultId: () => "vault-1",
+      ...overrides,
     });
   }
 
@@ -587,6 +595,90 @@ describe("SoloAdventureSessionView", () => {
       expect(screen.getAllByTestId("solo-turn")).toHaveLength(2),
     );
     expect(generation.generate).toHaveBeenCalledOnce();
+    expect(controller.session?.pendingRoll).toBeNull();
+
+    await controller.destroy();
+  });
+
+  it("auto-resolves a live 1-click digital roll without flashing Resume resolution", async () => {
+    const { repository, makeController, generation } = await setup();
+    let session = initialSession({
+      vaultId: "vault-1",
+      title: "Live Roll",
+      premise: "Cross the ridge.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Kestrel",
+        description: "Harbor scout",
+      },
+      idGenerator: () => "session-live-roll",
+      now: "2026-12-20T05:00:00.000Z",
+    });
+    const opened = applyCompletedTurn(
+      session,
+      proposal("Wind sweeps the ridge."),
+      {
+        turnId: "turn-0",
+        inputId: "input-0",
+        playerAction: "",
+        now: "2026-12-20T05:00:00.000Z",
+      },
+    );
+    if (!opened.ok) throw new Error("Failed to seed opening turn");
+    session = parseAdventureSession({
+      ...opened.value,
+      pendingRoll: {
+        id: "roll-live-1",
+        inputId: "input-roll-live-1",
+        playerAction: "Leap the chasm",
+        uncertainty: "Do you clear the gap?",
+        stakes: "A hard fall onto the rocks.",
+        sourceRecordIds: [],
+        resolutionStatus: "awaiting-outcome",
+        createdAt: "2026-12-20T05:00:00.000Z",
+        dice: {
+          expression: "1d20",
+          bands: [
+            { id: "b-fail", maximum: 9, label: "Slip" },
+            { id: "b-ok", minimum: 10, label: "Clear it" },
+          ],
+        },
+      },
+    });
+    await repository.save(null, session);
+
+    let releaseResolve!: (value: AdventureTurnProposal) => void;
+    let resolveStarted!: () => void;
+    const resolveCalled = new Promise<void>((resolve) => {
+      resolveStarted = resolve;
+    });
+    generation.generate.mockImplementationOnce(
+      () =>
+        new Promise<AdventureTurnProposal>((resolve) => {
+          resolveStarted();
+          releaseResolve = resolve;
+        }),
+    );
+
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-live-roll");
+    render(SoloAdventureSessionView, { controller });
+
+    const rollButton = screen.getByRole("button", { name: "Roll 1d20" });
+    expect(rollButton.className).toContain("bg-theme-primary");
+    await fireEvent.click(rollButton);
+    await resolveCalled;
+
+    // During live resolution, manual "Resume resolution" must never flash.
+    expect(screen.queryByTestId("adventure-roll-resume-resolution")).toBeNull();
+    expect(
+      screen.getByText("Result recorded. Oracle is resolving it."),
+    ).toBeTruthy();
+
+    releaseResolve(proposal("You land cleanly on the far ledge."));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("solo-turn")).toHaveLength(2),
+    );
     expect(controller.session?.pendingRoll).toBeNull();
 
     await controller.destroy();
@@ -1220,5 +1312,201 @@ describe("SoloAdventureSessionView", () => {
     expect(scrollTop).toBe(820);
 
     await controller.destroy();
+  });
+
+  it("renders AdventureClockReadout and AdventureHorizonBadge in SoloAdventureSessionStatusBar for pinned Horizon clock packages", async () => {
+    const compiled = compileAdventureJsonV1Sync({
+      title: "Clockwork Pier",
+      summary: "Stop the tide gate.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Cold surf crashes against the iron pier.",
+        "",
+        "## Primary Objective & Pressure",
+        "Stop the tide gate.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Events |",
+        "| Steps | 3 |",
+        "| Trigger | a lock gate snaps |",
+        "| Climax at | SECRET_UNDERPIER_CLIMAX |",
+        "",
+        "## Key Locations",
+        "- **Iron Pier**: Salt-crusted pilings.",
+        "- **[Horizon — Act 2] Underpier Lock**: Flooded lock.",
+        "  - **Hook:** Chains rattle underwater.",
+        "  - **Stakes:** Secret underpier stakes.",
+      ].join("\n"),
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const { makeController, repository } = await setup();
+
+    const base = initialSession({
+      vaultId: "vault-1",
+      title: "Clockwork Pier",
+      premise: "Stop the tide gate.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Courier",
+      },
+      sourcePackage: {
+        formatVersion: "adventure-json/v1",
+        packageId: compiled.package.id,
+        version: compiled.package.version,
+        hash: "a".repeat(64),
+      },
+      sourcePackageDoc: compiled.package,
+      now: "2026-12-20T05:00:00.000Z",
+      idGenerator: () => "session-clock",
+    });
+    let clockId = 0;
+    const turnResult = applyCompletedTurn(
+      base,
+      {
+        kind: "complete",
+        narration: "Spray stings your cheeks.",
+        visiblePatch: {
+          location: { text: "Iron Pier", source: "provisional" },
+          situation: { text: "Tide rises.", source: "provisional" },
+          objectives: { add: [], update: [], removeIds: [] },
+          activeCharacters: { add: [], update: [], removeIds: [] },
+          knownFacts: { add: [], update: [], removeIds: [] },
+          relationships: { add: [], update: [], removeIds: [] },
+        },
+        hiddenPatch: {
+          secrets: { add: [], update: [], removeIds: [] },
+          gmThreads: { add: [], update: [], removeIds: [] },
+        },
+        revealSecretIds: [],
+        provisionalFacts: [],
+        sourceRecordIds: [],
+        suggestedActions: [
+          "Check the chain",
+          "Climb the piling",
+          "Signal the tower",
+        ],
+        clockAdvance: {
+          steps: 1,
+          cause: "SECRET_GM_CAUSE_HIDDEN",
+        },
+      },
+      {
+        turnId: "t1",
+        inputId: "in-1",
+        playerAction: "Inspect the pier",
+        now: "2026-12-20T05:05:00.000Z",
+      },
+      "2026-12-20T05:05:00.000Z",
+      () => `id-clock-${++clockId}`,
+    );
+    if (!turnResult.ok) {
+      throw new Error(JSON.stringify(turnResult));
+    }
+    const session = parseAdventureSession({
+      ...turnResult.value,
+      worldTime: { version: 1, elapsedMinutes: 30, events: [] },
+    });
+    await repository.save(null, session);
+
+    const controller = makeController({
+      packages: {
+        verifyPin: async () => ({ status: "available" }),
+        load: async () => compiled.package,
+        peek: () => compiled.package,
+      },
+    });
+    expect(await controller.openSession("vault-1", "session-clock")).toBe(true);
+
+    const view = render(SoloAdventureSessionView, { controller });
+
+    expect(screen.queryByTestId("solo-elapsed-time")).toBeNull();
+    const meters = screen.getAllByRole("meter", { name: "Event clock" });
+    expect(meters.length).toBeGreaterThanOrEqual(1);
+    expect(meters[0]?.getAttribute("aria-valuenow")).toBe("1");
+    expect(meters[0]?.getAttribute("aria-valuemax")).toBe("3");
+    expect(
+      screen.getAllByTestId("adventure-horizon-badge")[0]?.textContent,
+    ).toContain("Act I prepped");
+    expect(view.container.textContent).not.toContain("SECRET_GM_CAUSE_HIDDEN");
+    expect(view.container.textContent).not.toContain("SECRET_UNDERPIER_CLIMAX");
+
+    view.unmount();
+    await controller.destroy();
+  });
+
+  it("lets the player edit their own counters but never lists one that names a secret", async () => {
+    const { makeController, repository } = await setup();
+    const loaded = await repository.load("vault-1", "session-1");
+    if (loaded.condition !== "normal") throw new Error("missing session");
+    const stamp = "2026-12-20T05:00:00.000Z";
+    await repository.save(loaded.session.revision, {
+      ...loaded.session,
+      hiddenState: {
+        ...loaded.session.hiddenState,
+        secrets: [{ id: "s1", text: "Crimson Mask", status: "hidden" }],
+      },
+      resourceCounters: [
+        {
+          id: "ammo",
+          label: "Ammo",
+          value: 3,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+        {
+          id: "leak",
+          label: "Crimson Mask",
+          value: 1,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      ],
+    } as never);
+    const controller = makeController();
+    expect(await controller.openSession("vault-1", "session-1")).toBe(true);
+    render(SoloAdventureSessionView, { props: { controller } });
+
+    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
+    expect(screen.getAllByText("Ammo")).toHaveLength(1);
+    expect(document.body.innerHTML).not.toContain("Crimson Mask");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Increase Ammo" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("counter-value-ammo").textContent).toBe("4"),
+    );
+  });
+
+  it("turns illustrations on and off from the options menu", async () => {
+    const { makeController } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    render(SoloAdventureSessionView, { props: { controller } });
+    await fireEvent.click(screen.getByTestId("solo-secondary-menu-trigger"));
+    const item = screen.getByRole("menuitemcheckbox", {
+      name: "Show illustrations",
+    });
+    expect(item.getAttribute("aria-checked")).toBe("true");
+    await fireEvent.click(item);
+    expect(item.getAttribute("aria-checked")).toBe("false");
+    expect(artworkPreferences.enabled).toBe(false);
+    await fireEvent.click(item);
+    expect(artworkPreferences.enabled).toBe(true);
+  });
+
+  it("offers no illustration setting while the feature is off", async () => {
+    vi.spyOn(featureFlags, "isEnabled").mockReturnValue(false);
+    const { makeController } = await setup();
+    const controller = makeController();
+    await controller.openSession("vault-1", "session-1");
+    render(SoloAdventureSessionView, { props: { controller } });
+    await fireEvent.click(screen.getByTestId("solo-secondary-menu-trigger"));
+    expect(screen.queryByTestId("solo-menu-illustrations")).toBeNull();
+    vi.restoreAllMocks();
   });
 });

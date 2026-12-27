@@ -67,6 +67,20 @@ export const MARKETING_ROUTE_DENYLIST = [
   "prosemirror-",
   "cytoscape",
   "packages/graph-engine/src/",
+  "src/lib/stores/vault.svelte.ts",
+  "src/lib/stores/canvas-registry.svelte.ts",
+  "packages/vault-engine/src/",
+  "node_modules/dexie/",
+];
+
+/** Answer detail pages must never pull the eager metadata glob, registry, or loader into the client bundle. */
+export const ANSWER_DETAIL_ROUTE_DENYLIST = [
+  ...MARKETING_ROUTE_DENYLIST,
+  "discover-metadata.vite.ts",
+  "answers/pages/metadata",
+  "answers/metadata-registry.ts",
+  "answers/pages/related.ts",
+  "answers/loader.ts",
 ];
 
 /** All-slug generator data modules that must stay server-loaded on [slug] pages. */
@@ -99,14 +113,15 @@ export const GENERATOR_ROUTE_CHECKS = [
 
 /** Representative marketing routes checked alongside `/` on every build. */
 export const MARKETING_ROUTE_CHECKS = [
-  "/(marketing)/for/[slug]",
-  "/(marketing)/answers/[slug]",
-]
-  .map((route) => ({
-    route,
+  {
+    route: "/(marketing)/for/[slug]",
     denylist: MARKETING_ROUTE_DENYLIST,
-  }))
-  .concat(GENERATOR_ROUTE_CHECKS);
+  },
+  {
+    route: "/(marketing)/answers/[slug]",
+    denylist: ANSWER_DETAIL_ROUTE_DENYLIST,
+  },
+].concat(GENERATOR_ROUTE_CHECKS);
 
 /**
  * Per-route compressed (gzip) static JS+CSS budgets in KiB (~17% headroom
@@ -118,19 +133,21 @@ export const MARKETING_ROUTE_CHECKS = [
 export const ROUTE_GZIP_BUDGETS_KB = {
   "/(app)": 750,
   "/(marketing)/for/[slug]": 290,
-  // Adding the public gallery link in GeneratorShareModal (loaded via ShareButton
-  // on answer pages) brings the CI measured route to 570.03 KiB gzip (#6287).
-  "/(marketing)/answers/[slug]": 575,
-  // Server-loading per-slug meta, guides, and drafts via +page.server.ts
-  // brings the measured routes to 1482.37 / 1482.39 KiB gzip (from 1603.39 / 1603.52 KiB, #6498 slice 1).
-  "/(marketing)/generators/[slug=generator_slug]": 1495,
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1495,
-  // Typed topology / top-loaded GM briefing additions in @codex/generator-engine
-  // bring the CI measured route to 625.09 KiB gzip (from ~621 KiB in #6382/#6384).
-  "/(marketing)/tools/session-prep-builder": 635,
-  // Spoiler shield (#6422) and adventure topology schema additions (#6421)
-  // bring the CI measured route to ~617 KiB gzip (from 615.77 KiB in #6422).
-  "/(marketing)/tools/idea-developer": 625,
+  // Serving /answers/[slug] metadata via +page.server.ts and decoupling
+  // answerPath brings the measured route to 243.16 KiB gzip (59 JS files)
+  // from 570.87 KiB / 279 JS files (#6499).
+  "/(marketing)/answers/[slug]": 285,
+  // Decoupling public generator handoffs from vault.svelte.ts (#6495) and
+  // server-loading per-slug meta, guides, and drafts via +page.server.ts (#6498 slice 1)
+  // bring the measured routes to 1326.07 / 1326.08 KiB gzip.
+  "/(marketing)/generators/[slug=generator_slug]": 1340,
+  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1340,
+  // Decoupling public generator handoffs from vault.svelte.ts (#6495) drops
+  // measured route to 471.24 KiB gzip (from ~628 KiB).
+  "/(marketing)/tools/session-prep-builder": 485,
+  // Decoupling public generator handoffs from vault.svelte.ts (#6495) drops
+  // measured route to 459.99 KiB gzip (from ~617 KiB).
+  "/(marketing)/tools/idea-developer": 475,
 };
 
 const MANIFEST_PATH = ".svelte-kit/output/client/.vite/manifest.json";

@@ -93,6 +93,7 @@ const completeProposalSchema = z.object({
   actorEvents: z.array(actorEventProposalSchema).max(8).optional(),
   threadOutcomes: z.array(threadOutcomeProposalSchema).max(4).optional(),
   esserStrikes: z.array(esserStrikeDeclarationSchema).max(4).optional(),
+  reachedEndingId: z.string().min(1).optional(),
 });
 
 const rollProposalSchema = z.object({
@@ -282,6 +283,7 @@ export const persistedTurnSchema = z.object({
     .object({ steps: z.number().int().min(1).max(4) })
     .strict()
     .optional(),
+  reachedEndingId: z.string().min(1).optional(),
   suggestedActions: z.array(text).length(3).optional(),
   dropped: z.array(z.string().max(240)).max(24).optional(),
 });

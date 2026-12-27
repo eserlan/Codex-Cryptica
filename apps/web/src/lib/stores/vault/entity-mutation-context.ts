@@ -23,22 +23,6 @@ export interface MutationDependencies {
     oldEntities: Record<string, LocalEntity>,
     newEntities: Record<string, LocalEntity>,
   ) => void;
-  onConnectionAdded?: (
-    sourceId: string,
-    targetId: string,
-    connection: any,
-  ) => void;
-  onConnectionRemoved?: (
-    sourceId: string,
-    targetId: string,
-    connectionType: string,
-  ) => void;
-  onConnectionUpdated?: (
-    sourceId: string,
-    targetId: string,
-    oldType: string,
-    connection: any,
-  ) => void;
   getInboundConnections?: () => Record<
     string,
     { sourceId: string; connection: any }[]

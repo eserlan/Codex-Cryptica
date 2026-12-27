@@ -11,7 +11,7 @@ export function fnv1a32(input: string, seed: number): string {
 
 /** Stable completion-event ID used to deduplicate one-time epilogue panels. */
 export function completionEventId(
-  source: "emergent" | "scenario",
+  source: "emergent" | "scenario" | "ending",
   targetId: string,
   outcome: Pick<ThreadOutcome, "sourceTurnId">,
 ): string {

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { join } from "path";
 import {
+  ANSWER_DETAIL_ROUTE_DENYLIST,
   ENTRY_GRAPH_DENYLIST,
   GENERATOR_SLUG_DENYLIST,
   analyzeEntryGraph,
@@ -414,6 +415,96 @@ describe("generator route entry graphs", () => {
     }
   });
 
+  it("applies ANSWER_DETAIL_ROUTE_DENYLIST to /(marketing)/answers/[slug] and catches each forbidden module", () => {
+    const answerRouteCheck = MARKETING_ROUTE_CHECKS.find(
+      ({ route }) => route === "/(marketing)/answers/[slug]",
+    );
+    expect(answerRouteCheck?.denylist).toBe(ANSWER_DETAIL_ROUTE_DENYLIST);
+
+    const forbiddenSources = [
+      "../../../src/lib/content/answers/discover-metadata.vite.ts",
+      "../../../src/lib/content/answers/pages/metadata.ts",
+      "../../../src/lib/content/answers/metadata-registry.ts",
+      "../../../src/lib/content/answers/pages/related.ts",
+      "../../../src/lib/content/answers/loader.ts",
+    ];
+    const leaky = fixture({
+      extraRoutes: [
+        {
+          routePath: "/(marketing)/answers/[slug]",
+          node: 15,
+          imports: ["_a.js"],
+        },
+      ],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: forbiddenSources,
+        }),
+      },
+    });
+    const leakyGraph = analyzeRouteEntryGraph({
+      manifest: leaky.manifest,
+      readText: leaky.readText,
+      routePath: "/(marketing)/answers/[slug]",
+    });
+    const violations = findViolations(leakyGraph, ANSWER_DETAIL_ROUTE_DENYLIST);
+    expect(violations).toHaveLength(forbiddenSources.length);
+    for (const pattern of [
+      "discover-metadata.vite.ts",
+      "answers/pages/metadata",
+      "answers/metadata-registry.ts",
+      "answers/pages/related.ts",
+      "answers/loader.ts",
+    ]) {
+      expect(violations.some((msg) => msg.includes(pattern))).toBe(true);
+    }
+
+    const clean = fixture({
+      extraRoutes: [
+        {
+          routePath: "/(marketing)/answers/[slug]",
+          node: 15,
+          imports: ["_a.js"],
+        },
+      ],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: [
+            "../../../src/lib/content/answers/path.ts",
+            "../../../src/lib/content/answers/json-ld.ts",
+          ],
+        }),
+      },
+    });
+    const cleanGraph = analyzeRouteEntryGraph({
+      manifest: clean.manifest,
+      readText: clean.readText,
+      routePath: "/(marketing)/answers/[slug]",
+    });
+    expect(findViolations(cleanGraph, ANSWER_DETAIL_ROUTE_DENYLIST)).toEqual(
+      [],
+    );
+  });
+
+  it("decodes negative ~node server-load indexes in app.js route dictionaries", () => {
+    const routePath = "/(marketing)/answers/[slug]";
+    const f = fixture({
+      extraRoutes: [{ routePath, node: 34, imports: ["_a.js"] }],
+    });
+    // SvelteKit encodes routes with +page.server.ts using bitwise-NOT `~34 === -35`.
+    f.files["_app/immutable/entry/app.js"] =
+      `x={"/(app)":[4,[2]],${JSON.stringify(routePath)}:[-35,[3]]}`;
+
+    const graph = analyzeRouteEntryGraph({
+      manifest: f.manifest,
+      readText: f.readText,
+      routePath,
+    });
+    expect(graph.chunks).toContain("_app/immutable/nodes/34.js");
+    expect(graph.chunks).toContain("_app/immutable/nodes/3.js");
+    expect(graph.chunks).toContain("_app/immutable/chunks/a.js");
+  });
+
   it("fails clearly when a configured route cannot be resolved from app.js", () => {
     const f = fixture();
     expect(() =>
@@ -531,6 +622,42 @@ describe("checkEntryGraph", () => {
     expect(
       errors.some((message) => message.includes("packages/graph-engine/src/")),
     ).toBe(true);
+  });
+
+  it("rejects vault, canvas registry, vault-engine, and dexie on marketing routes", () => {
+    const publicRoutes = MARKETING_ROUTE_CHECKS.map(({ route }, index) => ({
+      routePath: route,
+      node: 20 + index,
+      imports: ["_vault-leak.js"],
+    }));
+    const f = fixture({ extraRoutes: publicRoutes });
+    f.manifest["_vault-leak.js"] = {
+      file: "_app/immutable/chunks/vault-leak.js",
+    };
+    f.files["_app/immutable/chunks/vault-leak.js"] = "export {}";
+    f.files["_app/immutable/chunks/vault-leak.js.map"] = JSON.stringify({
+      sources: [
+        "../../../src/lib/stores/vault.svelte.ts",
+        "../../../src/lib/stores/canvas-registry.svelte.ts",
+        "../../packages/vault-engine/src/repository.svelte.ts",
+        "../../node_modules/dexie/dist/dexie.mjs",
+      ],
+    });
+
+    const { errors } = checkEntryGraph({
+      appDir: "/app",
+      exists: () => true,
+      read: (path) =>
+        path.endsWith("manifest.json")
+          ? JSON.stringify(f.manifest)
+          : f.readText(path.replace("/app/build/", "")),
+    });
+
+    expect(errors).toHaveLength(publicRoutes.length * 4);
+    expect(
+      errors.some((m) => m.includes("src/lib/stores/vault.svelte.ts")),
+    ).toBe(true);
+    expect(errors.some((m) => m.includes("node_modules/dexie/"))).toBe(true);
   });
 
   it("reports a missing manifest as an error", () => {

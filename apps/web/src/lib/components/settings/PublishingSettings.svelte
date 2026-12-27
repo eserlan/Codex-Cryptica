@@ -70,7 +70,7 @@
 
 <div class="space-y-6">
   <div
-    class="bg-theme-bg/30 border border-theme-border/50 p-6 rounded-lg space-y-4"
+    class="bg-theme-bg/30 border border-theme-border/50 p-6 rounded-lg space-y-4 max-md:panel-flat"
   >
     <div class="flex items-start gap-4">
       <span
@@ -183,7 +183,7 @@
     <!-- Already Published Status -->
     <div class="border border-theme-border rounded-lg overflow-hidden">
       <div
-        class="bg-theme-primary/5 px-6 py-4 border-b border-theme-border flex justify-between items-center"
+        class="bg-theme-primary/5 px-4 md:px-6 py-4 border-b border-theme-border flex justify-between items-center"
       >
         <div>
           <span
@@ -205,7 +205,7 @@
         </div>
       </div>
 
-      <div class="p-6 space-y-6">
+      <div class="p-4 md:p-6 space-y-6">
         <div class="space-y-2">
           <label
             for="shareable-link-input"
@@ -311,7 +311,7 @@
   {:else}
     <!-- Not Published Yet -->
     <div
-      class="border border-theme-border rounded-lg p-8 text-center space-y-5 bg-theme-surface/30"
+      class="border border-theme-border rounded-lg p-5 md:p-8 text-center space-y-5 bg-theme-surface/30"
     >
       <div
         class="mx-auto w-12 h-12 rounded-full bg-theme-primary/10 flex items-center justify-center"

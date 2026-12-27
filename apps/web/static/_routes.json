@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": [
+    "/_app/*",
+    "/_internal/*",
+    "/blog/assets/*",
+    "/images/*",
+    "/schemas/*",
+    "/screenshots/*",
+    "/themes/*",
+    "/vault-samples/*",
+    "/favicon.png",
+    "/logo.png",
+    "/og-image.png",
+    "/manifest.webmanifest",
+    "/service-worker.js",
+    "/service-worker.js.map",
+    "/sitemap.xsl"
+  ]
+}

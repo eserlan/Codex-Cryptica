@@ -1,0 +1,113 @@
+import type { CreateRecord } from "./creations";
+import type { CommitNote } from "./edits";
+/** A vault entry as the chat client may see it. */
+export interface SharedNote {
+  id: string;
+  title: string;
+  type: string;
+  aliases: string[];
+  content: string;
+  /** GM secrets. Always sent apart from `content` and named as such. */
+  lore: string;
+  /** True when players cannot see this entry, so its existence is a secret. */
+  hidden: boolean;
+}
+
+/** A link between the entry being read and another entry. */
+export interface SharedConnection {
+  id: string;
+  title: string;
+  type: string;
+  /** "to" when the entry being read holds the link, "from" when the other does. */
+  direction: "to" | "from";
+  relation: string;
+  label?: string;
+  /** True when the link, or the entry at its other end, is a secret. */
+  hidden: boolean;
+}
+
+/** The app's view of the vault that is open right now. */
+export interface NoteSource {
+  activeVaultId(): string | null;
+  /**
+   * IDs of likely matches in the active vault, best first. These may match on
+   * fields the client is not sent, so the bridge checks each one first.
+   */
+  findNotes(query: string, limit: number): Promise<string[]>;
+  /** Reads one entry of the active vault, or null when it does not exist. */
+  readNote(id: string): Promise<SharedNote | null>;
+  /** Links to and from one entry of the active vault, as they are right now. */
+  connectionsOf(id: string): SharedConnection[];
+}
+
+/** What the user agreed to share: every entry of this vault, until then. */
+export interface ShareGrant {
+  readonly vaultId: string;
+  readonly expiresAt: number;
+}
+
+export interface BridgeCommand {
+  name: string;
+  value: string;
+}
+
+export type BridgeStatus =
+  | "off"
+  | "connecting"
+  | "waiting-for-client"
+  | "paired"
+  /** The relay is out of reach. The share stands, and we keep trying. */
+  | "reconnecting"
+  | "ended";
+
+export type BridgeEndReason =
+  | "disconnected"
+  | "vault-changed"
+  | "expired"
+  | "connection-lost"
+  | "opened-elsewhere"
+  | "refused"
+  | "rate-limited"
+  | "unreachable";
+
+/** What a reloaded page needs to pick its own share up again. */
+export interface SavedShare {
+  /** Lets its holder answer for this session, so keep it in this tab only. */
+  key: string;
+  grant: ShareGrant;
+  pairingCode: string;
+  codeExpiresAt: number;
+}
+
+export interface BridgeState {
+  status: BridgeStatus;
+  /** The vault being shared, or null when nothing is. */
+  grant: ShareGrant | null;
+  /** Shown to the user until a client pairs. */
+  pairingCode: string | null;
+  codeExpiresAt: number | null;
+  /** The client's self-declared name: a label, not proof of identity. */
+  client: string | null;
+  canWrite?: boolean;
+  endReason: BridgeEndReason | null;
+}
+
+export interface BridgeSocket {
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onclose: (() => void) | null;
+  send(data: string): void;
+  close(): void;
+}
+
+export interface BridgeDependencies {
+  commitNote?: CommitNote;
+  createRecord?: CreateRecord;
+  relayUrl: string;
+  source: NoteSource;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  createSocket?: (url: string, protocols: string[]) => BridgeSocket;
+  now?: () => number;
+  onChange?: (state: BridgeState) => void;
+  /** Called with the share when it starts, and with null when it ends. */
+  remember?: (share: SavedShare | null) => void;
+}

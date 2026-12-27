@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
+  areEntityIndexesEqual,
+  compileEntityIndex,
   detectEntityMentions,
+  detectEntityMentionsWithIndex,
+  snapshotEntityIndex,
   sortEntityIndex,
+  type DetectedMatch,
   type EntityIndexEntry,
 } from "./entity-mention-detector";
 
@@ -306,5 +311,426 @@ describe("detectEntityMentions", () => {
       "",
     );
     expect(matches).toHaveLength(0);
+  });
+});
+
+// ─── Compiled index & snapshot helpers ───────────────────────────────────────
+
+describe("compileEntityIndex / detectEntityMentionsWithIndex / snapshot", () => {
+  it("returns an empty singleton metadata for empty or all-empty-text indexes", () => {
+    const empty1 = compileEntityIndex([]);
+    expect(empty1.isEmpty).toBe(true);
+    expect(empty1.termCount).toBe(0);
+    expect(detectEntityMentionsWithIndex("Aldric", empty1, "")).toEqual([]);
+
+    const empty2 = compileEntityIndex([
+      { text: "", id: "e1" },
+      { text: "", id: "e2" },
+    ]);
+    expect(empty2.isEmpty).toBe(true);
+    expect(empty2.termCount).toBe(0);
+    expect(detectEntityMentionsWithIndex("Aldric", empty2, "")).toEqual([]);
+  });
+
+  it("counts unique non-empty lowercase terms and normalises mixed-case entries", () => {
+    const compiled = compileEntityIndex([
+      { text: "Aldric the Sage", id: "aldric-1" },
+      { text: "ALDRIC THE SAGE", id: "aldric-2" },
+      { text: "", id: "empty" },
+      { text: "Crimson Enclave", id: "crimson-3" },
+    ]);
+    expect(compiled.isEmpty).toBe(false);
+    expect(compiled.termCount).toBe(2);
+
+    const matches = detectEntityMentionsWithIndex(
+      "aldric the sage met crimson enclave",
+      compiled,
+      "",
+    );
+    expect(matches.map((m) => m.entityId)).toEqual(["aldric-1", "crimson-3"]);
+  });
+
+  it("resolves duplicate-text collisions with self-exclusion fallback", () => {
+    const entries: EntityIndexEntry[] = [
+      { text: "ward", id: "e1" },
+      { text: "ward", id: "e1" }, // duplicate identical entry must not hide e2
+      { text: "ward", id: "e2" },
+    ];
+    const compiled = compileEntityIndex(entries);
+
+    expect(
+      detectEntityMentionsWithIndex("The Ward", compiled, "")[0]?.entityId,
+    ).toBe("e1");
+    expect(
+      detectEntityMentionsWithIndex("The Ward", compiled, "e1")[0]?.entityId,
+    ).toBe("e2");
+    expect(
+      detectEntityMentionsWithIndex("The Ward", compiled, "e2")[0]?.entityId,
+    ).toBe("e1");
+
+    // When only one entity exists for the term and it is self-excluded, no match is emitted
+    const single = compileEntityIndex([{ text: "ward", id: "e1" }]);
+    expect(detectEntityMentionsWithIndex("The Ward", single, "e1")).toEqual([]);
+  });
+
+  it("preserves leftmost-longest sweep on overlapping back-to-back candidates", () => {
+    // Counterexample: ["x alpha", "alpha beta", "beta"] on "x alpha beta".
+    // "x alpha" [0,7) blocks "alpha beta" [2,12), allowing "beta" [8,12).
+    const sorted = sortEntityIndex([
+      { text: "x alpha", id: "e1" },
+      { text: "alpha beta", id: "e2" },
+      { text: "beta", id: "e3" },
+    ]);
+    const matches = detectEntityMentions("x alpha beta", sorted, "");
+    expect(matches).toEqual([
+      { start: 0, end: 7, entityId: "e1", matchedText: "x alpha" },
+      { start: 8, end: 12, entityId: "e3", matchedText: "beta" },
+    ]);
+  });
+
+  it("snapshotEntityIndex and areEntityIndexesEqual detect length, text, and id changes", () => {
+    const base: EntityIndexEntry[] = [
+      { text: "aldric", id: "e1" },
+      { text: "sage", id: "e2" },
+    ];
+    const snap = snapshotEntityIndex(base);
+
+    expect(
+      areEntityIndexesEqual(snap, [
+        { text: "aldric", id: "e1" },
+        { text: "sage", id: "e2" },
+      ]),
+    ).toBe(true);
+    expect(areEntityIndexesEqual(snap, [{ text: "aldric", id: "e1" }])).toBe(
+      false,
+    );
+    expect(
+      areEntityIndexesEqual(snap, [
+        { text: "borin", id: "e1" },
+        { text: "sage", id: "e2" },
+      ]),
+    ).toBe(false);
+    expect(
+      areEntityIndexesEqual(snap, [
+        { text: "aldric", id: "e99" },
+        { text: "sage", id: "e2" },
+      ]),
+    ).toBe(false);
+  });
+
+  it("WeakMap cache invalidates when caller mutates the index array or entries in place", () => {
+    const mutable: EntityIndexEntry[] = [{ text: "aldric", id: "e1" }];
+    const first = detectEntityMentions("Aldric met Borin.", mutable, "");
+    expect(first.map((m) => m.entityId)).toEqual(["e1"]);
+
+    mutable.push({ text: "borin", id: "e2" });
+    const second = detectEntityMentions("Aldric met Borin.", mutable, "");
+    expect(second.map((m) => m.entityId)).toEqual(["e1", "e2"]);
+
+    mutable[0].id = "e1-renamed";
+    const third = detectEntityMentions("Aldric met Borin.", mutable, "");
+    expect(third.map((m) => m.entityId)).toEqual(["e1-renamed", "e2"]);
+  });
+});
+
+// ─── Unicode, surrogate pairs & length-changing case folding ─────────────────
+
+describe("Unicode boundaries and case-folding offset fidelity", () => {
+  it("handles Unicode letters and digits as word characters, and punctuation/emoji as boundaries", () => {
+    const sorted = sortEntityIndex([
+      { text: "åsgard", id: "u1" },
+      { text: "élodie", id: "u2" },
+      { text: "aldric", id: "a1" },
+    ]);
+
+    expect(
+      detectEntityMentions("Åsgard, Élodie—and (Aldric)!", sorted, "").map(
+        (m) => m.matchedText,
+      ),
+    ).toEqual(["Åsgard", "Élodie", "Aldric"]);
+
+    // Embedded inside Unicode letters or digits must NOT match
+    expect(
+      detectEntityMentions("øåsgard åsgardø 3aldric aldric3", sorted, ""),
+    ).toEqual([]);
+
+    // Non-letter symbols/emoji act as word boundaries
+    expect(
+      detectEntityMentions("😀Aldric😀 ‘Aldric’", sorted, "").map(
+        (m) => m.matchedText,
+      ),
+    ).toEqual(["Aldric", "Aldric"]);
+  });
+
+  it("handles astral surrogate-pair letters at boundaries and inside entity names", () => {
+    const sorted = sortEntityIndex([
+      { text: "aldric", id: "a1" },
+      { text: "𐐀aldric", id: "astral-1" },
+    ]);
+
+    // Surrogate-pair letter "𐐀" adjacent to "aldric" blocks standalone "aldric"
+    const m1 = detectEntityMentions("𐐀aldric", sorted, "");
+    expect(m1).toEqual([
+      { start: 0, end: 8, entityId: "astral-1", matchedText: "𐐀aldric" },
+    ]);
+
+    // Trailing surrogate-pair letter also blocks standalone "aldric"
+    expect(detectEntityMentions("aldric𐐀", sorted, "")).toEqual([]);
+  });
+
+  it("preserves exact UTF-16 offsets when length-changing Unicode case folding ('İ' -> 'i\\u0307') occurs", () => {
+    const sorted = sortEntityIndex([
+      { text: "i", id: "letter-i" },
+      { text: "İstanbul", id: "ist-1" },
+      { text: "aldric", id: "ald-1" },
+    ]);
+
+    // "i" must NOT match the first half of "İ"
+    expect(detectEntityMentions("İ", sorted, "")).toEqual([]);
+
+    // "İ" expands 1->2 in .toLowerCase(); "Aldric" after it must still report original UTF-16 offsets
+    const text = "İ visited İstanbul with Aldric.";
+    const matches = detectEntityMentions(text, sorted, "");
+    expect(matches).toEqual([
+      {
+        start: 10,
+        end: 18,
+        entityId: "ist-1",
+        matchedText: "İstanbul",
+      },
+      {
+        start: 24,
+        end: 30,
+        entityId: "ald-1",
+        matchedText: "Aldric",
+      },
+    ]);
+    for (const m of matches) {
+      expect(text.slice(m.start, m.end)).toBe(m.matchedText);
+    }
+
+    // Direct match on single-char 'İ'
+    const singleDotI = sortEntityIndex([{ text: "İ", id: "dot-i" }]);
+    expect(detectEntityMentions("İ and İ.", singleDotI, "")).toEqual([
+      { start: 0, end: 1, entityId: "dot-i", matchedText: "İ" },
+      { start: 6, end: 7, entityId: "dot-i", matchedText: "İ" },
+    ]);
+  });
+});
+
+// ─── Reference brute-force parity (deterministic fuzzing) ─────────────────────
+
+function referenceDetectEntityMentions(
+  text: string,
+  sortedIndex: EntityIndexEntry[],
+  currentEntityId: string,
+): DetectedMatch[] {
+  if (sortedIndex.length === 0 || text.length === 0) return [];
+  const lower = text.toLowerCase();
+  const wordChar = /[a-zA-Z0-9']/;
+  const results: DetectedMatch[] = [];
+  let pos = 0;
+
+  while (pos < lower.length) {
+    let matched = false;
+    for (const entry of sortedIndex) {
+      if (entry.id === currentEntityId || entry.text.length === 0) continue;
+      if (!lower.startsWith(entry.text, pos)) continue;
+      const matchEnd = pos + entry.text.length;
+      const before = pos > 0 ? text[pos - 1] : null;
+      const after = matchEnd < text.length ? text[matchEnd] : null;
+      if (
+        (before === null || !wordChar.test(before)) &&
+        (after === null || !wordChar.test(after))
+      ) {
+        results.push({
+          start: pos,
+          end: matchEnd,
+          entityId: entry.id,
+          matchedText: text.slice(pos, matchEnd),
+        });
+        pos = matchEnd;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) pos++;
+  }
+  return results;
+}
+
+function createRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
+describe("parity vs brute-force reference detector", () => {
+  it("matches legacy brute-force output across 100 deterministic ASCII fuzz cases", () => {
+    const rng = createRng(6497);
+    const tokens = [
+      "a",
+      "al",
+      "alpha",
+      "beta",
+      "gamma",
+      "x",
+      "red",
+      "lanterns",
+      "gang",
+      "district",
+      "ward",
+      "sage",
+      "aldric",
+      "the",
+    ];
+    const separators = [" ", ", ", "-", "_", "'s ", ". ", " (", ") "];
+
+    for (let trial = 0; trial < 100; trial++) {
+      const entries: EntityIndexEntry[] = [];
+      const count = 4 + Math.floor(rng() * 14);
+      for (let i = 0; i < count; i++) {
+        const words = 1 + Math.floor(rng() * 3);
+        const parts: string[] = [];
+        for (let w = 0; w < words; w++) {
+          parts.push(tokens[Math.floor(rng() * tokens.length)]);
+        }
+        const sep = rng() < 0.15 ? "-" : " ";
+        entries.push({
+          text: parts.join(sep),
+          id: `e-${Math.floor(rng() * 6)}`,
+        });
+      }
+      const sorted = sortEntityIndex(entries);
+      const compiled = compileEntityIndex(sorted);
+
+      const textParts: string[] = [];
+      const segs = 12 + Math.floor(rng() * 25);
+      for (let k = 0; k < segs; k++) {
+        const tok = tokens[Math.floor(rng() * tokens.length)];
+        const cased =
+          rng() < 0.3
+            ? tok.toUpperCase()
+            : rng() < 0.6
+              ? tok[0].toUpperCase() + tok.slice(1)
+              : tok;
+        textParts.push(cased);
+        textParts.push(separators[Math.floor(rng() * separators.length)]);
+      }
+      const text = textParts.join("");
+      const selfId = rng() < 0.4 ? `e-${Math.floor(rng() * 6)}` : "";
+
+      const expected = referenceDetectEntityMentions(text, sorted, selfId);
+      expect(detectEntityMentions(text, sorted, selfId)).toEqual(expected);
+      expect(detectEntityMentionsWithIndex(text, compiled, selfId)).toEqual(
+        expected,
+      );
+    }
+  });
+});
+
+// ─── Performance benchmarks (#6497) ──────────────────────────────────────────
+
+describe("performance benchmarks", () => {
+  it("scans 60,000 chars against 3,000 titles with median time < 30 ms", () => {
+    const rng = createRng(649701);
+    const syllables = [
+      "al",
+      "bor",
+      "cor",
+      "dal",
+      "el",
+      "fen",
+      "gal",
+      "hal",
+      "ior",
+      "jor",
+      "kal",
+      "lor",
+      "mal",
+      "nor",
+      "or",
+      "pel",
+      "quel",
+      "ral",
+      "sar",
+      "tal",
+      "ul",
+      "val",
+      "wen",
+      "xan",
+      "yor",
+      "zar",
+    ];
+    const index: EntityIndexEntry[] = [];
+    for (let i = 0; i < 3000; i++) {
+      const w1 =
+        syllables[Math.floor(rng() * syllables.length)] +
+        syllables[Math.floor(rng() * syllables.length)];
+      const w2 =
+        syllables[Math.floor(rng() * syllables.length)] +
+        syllables[Math.floor(rng() * syllables.length)];
+      index.push({
+        text: i % 3 === 0 ? w1 : `${w1} ${w2}`,
+        id: `ent-${i}`,
+      });
+    }
+
+    const filler =
+      "The travellers walked along the ancient cobbled highway beneath overcast autumn skies, ";
+    const chunks: string[] = [];
+    let totalLen = 0;
+    let idx = 0;
+    while (totalLen < 60000) {
+      const piece =
+        idx % 10 === 0
+          ? `${filler}${index[(idx * 17) % index.length].text} waited ahead. `
+          : filler;
+      chunks.push(piece);
+      totalLen += piece.length;
+      idx++;
+    }
+    const text = chunks.join("").slice(0, 60000);
+
+    const compiled = compileEntityIndex(index);
+    // Warm-up run
+    const warm = detectEntityMentionsWithIndex(text, compiled, "ent-0");
+    expect(warm.length).toBeGreaterThan(0);
+
+    const samples: number[] = [];
+    for (let r = 0; r < 7; r++) {
+      const t0 = performance.now();
+      detectEntityMentionsWithIndex(text, compiled, "ent-0");
+      samples.push(performance.now() - t0);
+    }
+    samples.sort((a, b) => a - b);
+    const medianMs = samples[Math.floor(samples.length / 2)];
+    expect(medianMs).toBeLessThan(30);
+  });
+
+  it("handles adversarial repeated-prefix input in < 30 ms with zero matches", () => {
+    const adversarialEntry = `${"a ".repeat(200)}b`;
+    const compiled = compileEntityIndex([
+      { text: adversarialEntry, id: "adv" },
+    ]);
+    const adversarialText = "a ".repeat(15000);
+
+    // Warm-up
+    expect(
+      detectEntityMentionsWithIndex(adversarialText, compiled, ""),
+    ).toEqual([]);
+
+    const t0 = performance.now();
+    const matches = detectEntityMentionsWithIndex(
+      adversarialText,
+      compiled,
+      "",
+    );
+    const elapsed = performance.now() - t0;
+
+    expect(matches).toEqual([]);
+    expect(elapsed).toBeLessThan(30);
   });
 });

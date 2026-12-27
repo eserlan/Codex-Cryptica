@@ -40,7 +40,7 @@
     },
     "apps/web": {
       "name": "web",
-      "version": "0.39.17",
+      "version": "0.39.19",
       "dependencies": {
         "@capacitor/app": "^8.1.2",
         "@capacitor/core": "^8.6.2",
@@ -88,6 +88,7 @@
         "@types/gapi.client.drive": "^3.0.15",
         "@xyflow/svelte": "^1.7.1",
         "biome-engine": "workspace:*",
+        "chat-bridge-engine": "workspace:*",
         "chronology-engine": "workspace:*",
         "comlink": "^4.4.2",
         "compromise": "^14.20.0",
@@ -156,6 +157,17 @@
         "tailwindcss": "^4.3.5",
         "typescript": "^6.0.3",
         "vite": "^8.3.8",
+        "vitest": "^5.1.1",
+      },
+    },
+    "apps/workers/mcp-relay": {
+      "name": "@codex/mcp-relay",
+      "dependencies": {
+        "@cloudflare/workers-oauth-provider": "1.5.0",
+        "schema": "workspace:*",
+      },
+      "devDependencies": {
+        "chat-bridge-engine": "workspace:*",
         "vitest": "^5.1.1",
       },
     },
@@ -279,6 +291,18 @@
       "peerDependencies": {
         "@xyflow/svelte": "^1.7.1",
         "svelte": "^5.59.1",
+      },
+    },
+    "packages/chat-bridge-engine": {
+      "name": "chat-bridge-engine",
+      "version": "0.0.0",
+      "dependencies": {
+        "schema": "workspace:*",
+      },
+      "devDependencies": {
+        "@vitest/coverage-v8": "^5.1.1",
+        "typescript": "^6.0.3",
+        "vitest": "^5.1.1",
       },
     },
     "packages/chronology-engine": {
@@ -835,6 +859,8 @@
 
     "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261123.1", "", { "os": "win32", "cpu": "x64" }, "sha512-/zl++/e/0JLMttdz4lUsCo58NaLKQZKancI2YPciaLH9iLHq6UOP2BQZt+dejGRrV9UxdpPYPHUYU9Km5PcALA=="],
 
+    "@cloudflare/workers-oauth-provider": ["@cloudflare/workers-oauth-provider@1.5.0", "", {}, "sha512-XkvUdpCCW0sOPw7r/G4K9b4A0/Sngutp6fAhBa6syfSkch6wczzIXDyHDEq6Mzm+6SQja2Qt/kThPvZ0bDkWRw=="],
+
     "@cloudflare/workers-utils": ["@cloudflare/workers-utils@0.57.0", "", { "dependencies": { "@cspotcode/source-map-support": "0.8.1", "chalk": "5.3.0", "dotenv": "16.3.1", "undici": "7.30.2" }, "peerDependencies": { "vitest": "^4.1.0 || ^5.0.0" }, "optionalPeers": ["vitest"] }, "sha512-6NulTDuddhxZUvCmDeyIVtn54Wo0rTV58YztF46V8NKBpH+PISm3aiudkCn0vLlRWeyYReNu5XmdE7hyvTwoLg=="],
 
     "@codex/adventure-artwork-engine": ["@codex/adventure-artwork-engine@workspace:packages/adventure-artwork-engine"],
@@ -860,6 +886,8 @@
     "@codex/gdrive-sync": ["@codex/gdrive-sync@workspace:packages/gdrive-sync"],
 
     "@codex/importer": ["@codex/importer@workspace:packages/importer"],
+
+    "@codex/mcp-relay": ["@codex/mcp-relay@workspace:apps/workers/mcp-relay"],
 
     "@codex/oracle-engine": ["@codex/oracle-engine@workspace:packages/oracle-engine"],
 
@@ -1724,6 +1752,8 @@
     "chalk": ["chalk@5.6.2", "", {}, "sha512-7NzBL0rN6fMUW+f7A6Io4h40qQlG+xGmtMxfbnH/K7TAtt8JQWVQK+6g0UXKMeVJoyV5EkkNsErQ8pVD3bLHbA=="],
 
     "chardet": ["chardet@2.2.0", "", {}, "sha512-rddelWYNPRrXq6PtNEN2S3f6t9ILzvqaN5pVgi4kqt9jHQaXIial9PznB5iSPVlQSLNaaH22ItWz3EJtQ10+OA=="],
+
+    "chat-bridge-engine": ["chat-bridge-engine@workspace:packages/chat-bridge-engine"],
 
     "chokidar": ["chokidar@4.0.3", "", { "dependencies": { "readdirp": "^4.0.1" } }, "sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA=="],
 

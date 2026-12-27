@@ -31,9 +31,6 @@ export class EntityMutationService {
         | "onEntityDelete"
         | "onBatchUpdate"
         | "onEntitiesUpdated"
-        | "onConnectionAdded"
-        | "onConnectionRemoved"
-        | "onConnectionUpdated"
         | "getInboundConnections"
         | "getParentToChildren"
       >

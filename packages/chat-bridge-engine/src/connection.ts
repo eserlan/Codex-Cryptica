@@ -1,0 +1,319 @@
+import { Creations } from "./creations";
+import { NoteEdits } from "./edits";
+import { answerCommand, isGrantCurrent } from "./answer";
+import type {
+  BridgeCommand,
+  BridgeDependencies,
+  BridgeEndReason,
+  BridgeSocket,
+  BridgeState,
+  SavedShare,
+} from "./types";
+
+const OFF: BridgeState = {
+  status: "off",
+  grant: null,
+  pairingCode: null,
+  codeExpiresAt: null,
+  client: null,
+  endReason: null,
+};
+
+// The last delay repeats until the share expires.
+const RETRY_MS = [500, 2000, 5000, 10_000, 20_000];
+
+interface Session {
+  browserKey: string;
+  pairingCode: string;
+  codeExpiresAt: number;
+  expiresAt: number;
+}
+
+// What the relay says when it ends a session by itself.
+const END_REASONS: Record<string, BridgeEndReason> = {
+  Expired: "expired",
+  Gone: "connection-lost",
+  Replaced: "opened-elsewhere",
+};
+
+interface RelayMessage {
+  type?: string;
+  id?: string;
+  name?: string;
+  value?: string;
+  client?: string | null;
+  canWrite?: boolean;
+  reason?: string;
+}
+
+/** One live share. A new object per attempt, so late replies find it closed. */
+interface Attempt {
+  readonly share: SavedShare;
+  socket: BridgeSocket | null;
+  edits?: NoteEdits;
+  creations?: Creations;
+  drops: number;
+  retry: ReturnType<typeof setTimeout> | null;
+}
+
+function parseMessage(data: unknown): RelayMessage | null {
+  if (typeof data !== "string") return null;
+  try {
+    const message: unknown = JSON.parse(data);
+    return typeof message === "object" && message !== null ? message : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Shares one vault with one chat client. Editing requires a separate grant.
+ *
+ * A dropped connection is retried with the same key until the share expires, so
+ * a locked phone or a reload does not need a new pairing. Disconnecting, another
+ * vault or expiry ends the share for good.
+ */
+export class ChatBridgeConnection {
+  private current: BridgeState = OFF;
+  private attempt: Attempt | null = null;
+  private starts = 0;
+  private readonly send: NonNullable<BridgeDependencies["fetch"]>;
+  private readonly createSocket: NonNullable<
+    BridgeDependencies["createSocket"]
+  >;
+  private readonly now: () => number;
+
+  constructor(private readonly deps: BridgeDependencies) {
+    this.send = deps.fetch ?? ((url, init) => fetch(url, init));
+    this.createSocket =
+      deps.createSocket ??
+      ((url, protocols) =>
+        new WebSocket(url, protocols) as unknown as BridgeSocket);
+    this.now = deps.now ?? (() => Date.now());
+  }
+
+  get state(): BridgeState {
+    return this.current;
+  }
+
+  async start(password: string): Promise<void> {
+    const vaultId = this.deps.source.activeVaultId();
+    if (!vaultId) throw new Error("Open a vault before sharing it.");
+
+    this.stop("disconnected");
+    const start = ++this.starts;
+    this.update({ ...OFF, status: "connecting" });
+
+    const session = await this.open(password);
+    if (start !== this.starts) {
+      if (typeof session !== "string") this.revoke(session.browserKey);
+      return;
+    }
+    if (typeof session === "string") return this.fail(session);
+
+    const grant = { vaultId, expiresAt: session.expiresAt };
+    if (!isGrantCurrent(grant, this.deps.source, this.now())) {
+      this.revoke(session.browserKey);
+      return this.fail("vault-changed");
+    }
+    const { browserKey: key, pairingCode, codeExpiresAt } = session;
+    this.share({ key, grant, pairingCode, codeExpiresAt }, "connecting");
+  }
+
+  /** Picks up a share that this tab held before it was reloaded. */
+  resume(share: SavedShare): void {
+    if (this.attempt) return;
+    this.share(share, "reconnecting");
+  }
+
+  /** Call when the page wakes up or comes online, to skip the retry delay. */
+  reconnect(): void {
+    if (this.attempt?.retry) this.connect(this.attempt);
+  }
+
+  disconnect(): void {
+    this.stop("disconnected");
+  }
+
+  /** Call when a vault opens. Ends the share unless it is the shared one. */
+  checkVault(openVaultId = this.deps.source.activeVaultId()): void {
+    const grant = this.attempt?.share.grant;
+    if (grant && openVaultId !== grant.vaultId) this.stop("vault-changed");
+  }
+
+  private async open(password: string): Promise<Session | BridgeEndReason> {
+    try {
+      const response = await this.post("/pair", { secret: password });
+      if (response.status === 429) return "rate-limited";
+      if (!response.ok) return "refused";
+      return (await response.json()) as Session;
+    } catch {
+      return "unreachable";
+    }
+  }
+
+  private share(share: SavedShare, status: "connecting" | "reconnecting") {
+    const attempt = { share, socket: null, drops: 0, retry: null };
+    this.attempt = attempt;
+    this.deps.remember?.(share);
+    const codeWorks = this.now() < share.codeExpiresAt;
+    this.update({
+      ...OFF,
+      status,
+      grant: share.grant,
+      pairingCode: codeWorks ? share.pairingCode : null,
+      codeExpiresAt: codeWorks ? share.codeExpiresAt : null,
+    });
+    this.connect(attempt);
+  }
+
+  private connect(attempt: Attempt): void {
+    if (attempt.retry) clearTimeout(attempt.retry);
+    attempt.retry = null;
+    if (!this.stillShared(attempt)) return;
+    const url = this.deps.relayUrl.replace(/^http/, "ws") + "/connect";
+    const socket = this.createSocket(url, ["cc-relay", attempt.share.key]);
+    attempt.socket = socket;
+    const isCurrent = () =>
+      this.attempt === attempt && attempt.socket === socket;
+    socket.onclose = () => {
+      if (isCurrent()) this.retryLater(attempt);
+    };
+    socket.onmessage = ({ data }) => {
+      if (isCurrent()) void this.receive(attempt, socket, data);
+    };
+  }
+
+  private retryLater(attempt: Attempt): void {
+    attempt.socket = null;
+    if (!this.stillShared(attempt)) return;
+    const delay = RETRY_MS[Math.min(attempt.drops++, RETRY_MS.length - 1)];
+    attempt.retry = setTimeout(() => this.connect(attempt), delay);
+    if (this.current.status !== "reconnecting")
+      this.update({ ...this.current, status: "reconnecting" });
+  }
+
+  /** Ends the share, and says why, once its vault or time no longer fits. */
+  private stillShared({ share: { grant } }: Attempt): boolean {
+    if (isGrantCurrent(grant, this.deps.source, this.now())) return true;
+    this.stop(this.now() < grant.expiresAt ? "vault-changed" : "expired");
+    return false;
+  }
+
+  private async receive(
+    attempt: Attempt,
+    socket: BridgeSocket,
+    data: unknown,
+  ): Promise<void> {
+    const message = parseMessage(data);
+    if (message?.type === "state") {
+      attempt.drops = 0;
+      this.setPermissions(attempt, message);
+    } else if (message?.type === "ended")
+      this.stop(END_REASONS[message.reason ?? ""] ?? "disconnected");
+    else if (message?.type === "read")
+      await this.answer(attempt, socket, message);
+  }
+
+  private setPermissions(attempt: Attempt, message: RelayMessage) {
+    const canWrite =
+      message.canWrite === true && !!message.client && !!this.deps.commitNote;
+    attempt.edits = canWrite ? new NoteEdits(this.deps.commitNote!) : undefined;
+    attempt.creations =
+      canWrite && this.deps.createRecord
+        ? new Creations(this.deps.createRecord)
+        : undefined;
+    this.showClient(message.client ?? null, canWrite);
+  }
+  private dispatch(
+    attempt: Attempt,
+    command: BridgeCommand,
+    current: () => boolean,
+  ) {
+    const { name, value } = command;
+    if (
+      (name === "create_entity" || name === "create_relationship") &&
+      attempt.creations
+    )
+      return attempt.creations.apply(name, value, current);
+    if (name === "update_entity" && attempt.edits)
+      return attempt.edits.apply(value, current);
+    return answerCommand(
+      command,
+      attempt.share.grant,
+      this.deps.source,
+      this.now,
+    ).catch(() => null);
+  }
+  private showClient(client: string | null, canWrite: boolean): void {
+    this.update({
+      ...this.current,
+      status: client ? "paired" : "waiting-for-client",
+      client,
+      canWrite,
+      ...(client ? { pairingCode: null, codeExpiresAt: null } : {}),
+    });
+  }
+
+  private async answer(
+    attempt: Attempt,
+    socket: BridgeSocket,
+    { id, name = "", value = "" }: RelayMessage,
+  ): Promise<void> {
+    const command: BridgeCommand = { name, value };
+    const edits = attempt.edits;
+    const current = () =>
+      this.attempt === attempt &&
+      attempt.socket === socket &&
+      attempt.edits === edits &&
+      this.current.status === "paired" &&
+      this.stillShared(attempt);
+    let text = await this.dispatch(attempt, command, current);
+    // The share may have ended, or the socket changed, while the note loaded.
+    if (this.attempt !== attempt || !this.stillShared(attempt)) return;
+    if (attempt.socket !== socket) return;
+    if (name === "get_entity" && text && edits && current())
+      text = edits.remember(text);
+    socket.send(
+      JSON.stringify(text === null ? { id, refused: true } : { id, text }),
+    );
+  }
+
+  private stop(reason: BridgeEndReason): void {
+    this.starts++;
+    const attempt = this.attempt;
+    this.attempt = null;
+    if (attempt) {
+      if (attempt.retry) clearTimeout(attempt.retry);
+      this.deps.remember?.(null);
+      // Another tab holds the session now, so leave it running.
+      if (reason !== "opened-elsewhere") this.revoke(attempt.share.key);
+      attempt.socket?.close();
+    }
+    if (attempt || this.current.status === "connecting") this.fail(reason);
+  }
+
+  private fail(endReason: BridgeEndReason): void {
+    this.update({ ...OFF, status: "ended", endReason });
+  }
+
+  /** Best effort: closing the socket already stops every read. */
+  private revoke(key: string): void {
+    void this.post("/revoke", { key }).catch(() => undefined);
+  }
+
+  private post(path: string, fields: Record<string, string>) {
+    return this.send(this.deps.relayUrl + path, {
+      method: "POST",
+      body: new URLSearchParams(fields),
+      credentials: "omit",
+      // Lets a revoke finish while the page is closing.
+      keepalive: path === "/revoke",
+    });
+  }
+
+  private update(state: BridgeState): void {
+    this.current = state;
+    this.deps.onChange?.(state);
+  }
+}

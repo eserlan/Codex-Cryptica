@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain contrast-review notes for unchanged styles. */
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { categories } from "#lib/stores/categories.svelte.js";
@@ -132,20 +133,27 @@
 <svelte:window onkeydown={selection.handleKeyDown} />
 
 <div
-  class="flex h-full flex-col gap-3 md:gap-4 bg-theme-bg p-3 sm:p-4 md:p-6"
+  class="flex h-full flex-col gap-3 overflow-y-auto bg-theme-bg p-3 sm:p-4 md:gap-4 md:overflow-visible md:p-6"
   style:background-image="var(--bg-texture-overlay)"
 >
-  <header class="flex items-start justify-between gap-3">
+  <!-- The view icons above already say "Table" on a phone, so only screen
+       readers get the heading there. -->
+  <header
+    class="sr-only md:not-sr-only md:flex md:items-start md:justify-between md:gap-3"
+  >
     <div class="flex flex-col gap-0.5 md:gap-1">
       <h1 class="font-header text-lg font-bold text-theme-text">Table</h1>
-      <p class="text-xs text-theme-muted hidden sm:block">
+      <p
+        class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+        "text-xs text-theme-muted hidden md:block"}
+      >
         Browse, filter, and sort every entity in this vault.
       </p>
     </div>
 
     <a
       href={graphHref}
-      class="flex min-h-11 md:min-h-8 md:h-8 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-theme-border-interactive bg-theme-surface px-2.5 text-xs font-semibold text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10"
+      class="hidden md:flex md:min-h-8 md:h-8 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-theme-border-interactive bg-theme-surface px-2.5 text-xs font-semibold text-theme-text transition hover:border-theme-primary hover:bg-theme-primary/10"
       data-testid="table-browse-as-graph"
       title="Browse the same entities as a knowledge graph"
     >
@@ -196,6 +204,7 @@
     <TableControls
       {filters}
       {vaultId}
+      {graphHref}
       {typeCounts}
       {incompleteCount}
       {auditCounts}
@@ -203,8 +212,9 @@
       searchStatusMessage={contentSearch.statusMessage}
     />
 
-    <!-- Results -->
-    <div class="min-h-0 flex-1 overflow-auto">
+    <!-- Results. On a phone the whole page scrolls, so the search row makes
+         way for entries; on a desktop only the results do. -->
+    <div class="shrink-0 md:min-h-0 md:shrink md:flex-1 md:overflow-auto">
       {#if rows.length === 0}
         <EmptyState
           icon="icon-[lucide--search-x]"

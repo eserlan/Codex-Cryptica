@@ -4,8 +4,11 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { decodeEntityLinkId } from "@codex/vault-engine";
 import {
-  detectEntityMentions,
-  sortEntityIndex,
+  areEntityIndexesEqual,
+  compileEntityIndex,
+  detectEntityMentionsWithIndex,
+  snapshotEntityIndex,
+  type CompiledEntityIndex,
   type EntityIndexEntry,
 } from "#lib/utils/entity-mention-detector.js";
 
@@ -19,16 +22,16 @@ export const ENTITY_AUTO_LINK_KEY = new PluginKey<DecorationSet>(
 
 /**
  * Meta key used by MarkdownEditor.svelte's $effect to signal that the entity
- * index has changed. The plugin re-sorts and rebuilds decorations on receipt.
+ * index or currentEntityId may have changed. The plugin skips recompiling and
+ * rebuilding when the index snapshot and currentEntityId are unchanged.
  */
 export const ENTITY_INDEX_CHANGED_META = "entityIndexChanged";
 
 export interface EntityAutoLinkOptions {
   /**
    * Flat array of title/alias entries (lowercase text) from the active vault.
-   * Mutated in-place by the MarkdownEditor.svelte $effect before dispatching
-   * the ENTITY_INDEX_CHANGED_META transaction, so the apply hook always sees
-   * the latest snapshot.
+   * May be mutated in-place or reassigned before dispatching
+   * ENTITY_INDEX_CHANGED_META; snapshot equality checks detect both.
    */
   entityIndex: EntityIndexEntry[];
 
@@ -64,8 +67,11 @@ export function createEntityAutoLinkExtension(
       // `editor.isEditable` is read at render-time (not snapshot at creation).
       const editor = this.editor;
 
-      // Mutable sorted index — re-sorted when ENTITY_INDEX_CHANGED_META fires.
-      let sorted = sortEntityIndex(options.entityIndex);
+      // Compiled Aho-Corasick matcher + structural snapshot — refreshed only
+      // when ENTITY_INDEX_CHANGED_META sees an actual entry change.
+      let compiled = compileEntityIndex(options.entityIndex);
+      let lastSnapshot = snapshotEntityIndex(options.entityIndex);
+      let lastEntityId = options.currentEntityId;
 
       return [
         new Plugin({
@@ -76,34 +82,33 @@ export function createEntityAutoLinkExtension(
           // always holds "what decorations would look like in read mode".
           state: {
             init(_config, state) {
-              return buildDecorations(
-                state.doc,
-                sorted,
-                options.currentEntityId,
-              );
+              if (compiled.isEmpty) return DecorationSet.empty;
+              return buildDecorations(state.doc, compiled, lastEntityId);
             },
 
             apply(tr, old, _prevState, newState) {
-              // EntityIndex changed: re-sort using the updated options ref and rebuild.
-              if (tr.getMeta(ENTITY_INDEX_CHANGED_META)) {
-                sorted = sortEntityIndex(options.entityIndex);
-                return buildDecorations(
-                  newState.doc,
-                  sorted,
-                  options.currentEntityId,
-                );
+              const metaChanged = Boolean(
+                tr.getMeta(ENTITY_INDEX_CHANGED_META),
+              );
+              let needsRebuild = tr.docChanged;
+
+              if (metaChanged) {
+                const nextIndex = options.entityIndex;
+                const nextEntityId = options.currentEntityId;
+                if (!areEntityIndexesEqual(lastSnapshot, nextIndex)) {
+                  compiled = compileEntityIndex(nextIndex);
+                  lastSnapshot = snapshotEntityIndex(nextIndex);
+                  lastEntityId = nextEntityId;
+                  needsRebuild = true;
+                } else if (nextEntityId !== lastEntityId) {
+                  lastEntityId = nextEntityId;
+                  needsRebuild = true;
+                }
               }
 
-              // Document content changed: rebuild with existing sorted index.
-              if (tr.docChanged) {
-                return buildDecorations(
-                  newState.doc,
-                  sorted,
-                  options.currentEntityId,
-                );
-              }
-
-              return old;
+              if (!needsRebuild) return old;
+              if (compiled.isEmpty) return DecorationSet.empty;
+              return buildDecorations(newState.doc, compiled, lastEntityId);
             },
           },
 
@@ -154,10 +159,10 @@ export function createEntityAutoLinkExtension(
 
 function buildDecorations(
   doc: PMNode,
-  sorted: EntityIndexEntry[],
+  compiled: CompiledEntityIndex,
   currentEntityId: string,
 ): DecorationSet {
-  if (sorted.length === 0) return DecorationSet.empty;
+  if (compiled.isEmpty) return DecorationSet.empty;
 
   const decos: Decoration[] = [];
   // First-occurrence-only: each entity ID is linked once per render.
@@ -180,7 +185,11 @@ function buildDecorations(
         return;
       }
     }
-    const matches = detectEntityMentions(node.text, sorted, currentEntityId);
+    const matches = detectEntityMentionsWithIndex(
+      node.text,
+      compiled,
+      currentEntityId,
+    );
     for (const m of matches) {
       if (seen.has(m.entityId)) continue;
       seen.add(m.entityId);

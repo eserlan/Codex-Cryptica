@@ -43,3 +43,4 @@ export * from "./trait-package";
 
 export * from "./adventure-artwork";
 export * from "./entity-evidence";
+export { parseCreation, type Creation } from "./chat-bridge-creation";

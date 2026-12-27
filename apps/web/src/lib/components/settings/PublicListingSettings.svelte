@@ -281,7 +281,7 @@
 </script>
 
 <section
-  class="border border-theme-border rounded-lg bg-theme-surface/30 p-6 space-y-5"
+  class="border border-theme-border rounded-lg bg-theme-surface/30 p-6 space-y-5 max-md:panel-flat"
   data-testid="public-listing-settings"
 >
   <div class="space-y-2">

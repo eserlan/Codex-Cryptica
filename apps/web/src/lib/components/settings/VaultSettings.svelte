@@ -146,7 +146,7 @@
       Active Archive
     </h3>
     <div
-      class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4"
+      class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4 max-md:panel-flat"
     >
       <div class="flex flex-col gap-4">
         <div>
@@ -227,9 +227,11 @@
       Fog of War
     </h3>
     <div
-      class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4"
+      class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4 max-md:panel-flat"
     >
-      <div class="flex items-start justify-between gap-4">
+      <div
+        class="flex flex-col md:flex-row md:items-start justify-between gap-2 md:gap-4"
+      >
         <div class="flex-1">
           <label
             for="default-visibility"
@@ -284,7 +286,7 @@
       Chronology & Calendar
     </h3>
     <div
-      class="bg-theme-bg/50 border border-theme-border p-6 rounded-lg space-y-6"
+      class="bg-theme-bg/50 border border-theme-border p-6 rounded-lg space-y-6 max-md:panel-flat"
     >
       <!-- Standard Toggle -->
       <div
@@ -380,7 +382,7 @@
                   value={month.name}
                   oninput={(e) =>
                     updateMonth(month.id, { name: e.currentTarget.value })}
-                  class="flex-1 bg-theme-surface border border-theme-border rounded px-2 py-1 text-sm text-theme-text focus:border-theme-primary outline-none"
+                  class="flex-1 min-w-0 bg-theme-surface border border-theme-text/70 rounded px-2 py-1 text-sm text-theme-text focus:border-theme-primary outline-none"
                 />
                 <div
                   class="flex items-center bg-theme-bg border border-theme-border rounded overflow-hidden"
@@ -403,7 +405,7 @@
                 <button
                   type="button"
                   onclick={() => removeMonth(month.id)}
-                  class="p-1 text-chrome-text opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                  class="p-1 text-chrome-text md:opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                   aria-label="Remove month {i + 1}: {month.name}"
                 >
                   <span

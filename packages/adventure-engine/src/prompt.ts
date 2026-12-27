@@ -32,7 +32,9 @@ import { projectGmHistoricalAnchor } from "./historical-anchor";
 import { projectOocPromptExchanges } from "./ooc";
 import { extractEstablishedItemCustody } from "./item-custody";
 import { reconcileScenarioPressure } from "./scenario-pressure";
+import { projectGmTimeLimit } from "./scenario-clock";
 import { formatWorldElapsedMinutes } from "./world-time";
+import { matchOutcomeBand } from "./roll-outcome-bands";
 import type {
   AdventureSession,
   ProvisionalFact,
@@ -256,6 +258,13 @@ export function buildAdventurePrompt(input: AdventurePromptInput) {
     ...baseState,
     ...(directorBrief ? { "GM-ONLY director brief": directorBrief } : {}),
   });
+  const matchedBand =
+    input.phase === "roll-resolution"
+      ? matchOutcomeBand(
+          input.session.pendingRoll?.dice?.bands,
+          input.rollResolution,
+        )
+      : undefined;
   return allocatePromptBudget({
     behavior,
     state,
@@ -268,6 +277,7 @@ export function buildAdventurePrompt(input: AdventurePromptInput) {
       phase: input.phase,
       playerAction: input.playerAction,
       rollResolution: input.rollResolution,
+      ...(matchedBand ? { matchedBand } : {}),
     }),
     anchors: input.anchors,
     relevant: input.relevant,
@@ -300,6 +310,7 @@ function buildBasePromptState(
   const focusedScenarioId = input.session.scenarioCollection?.focusedScenarioId;
   const worldEntry = input.session.worldEntry;
   const oocExchanges = projectOocPromptExchanges(input.session);
+  const timeLimit = gmTimeLimit(input);
   return {
     playerVisibleState: projectVisibleState(input.session, relevance),
     ...gmOnlyCustodyPromptState(input.session, relevance),
@@ -334,6 +345,12 @@ function buildBasePromptState(
     // Includes registered scenario secrets so their IDs can be revealed.
     "GM-ONLY state": ensureScenarioSecrets(input.session).hiddenState,
     ...packageProgressState(input.session, input.adventurePackage),
+    ...(input.adventurePackage?.endings?.length
+      ? { "GM-ONLY available endings": input.adventurePackage.endings }
+      : {}),
+    ...(input.adventurePackage?.softLocks?.length
+      ? { "GM-ONLY gated routes": input.adventurePackage.softLocks }
+      : {}),
     ...(input.session.historicalAnchor
       ? {
           "GM-ONLY historicalAnchor": projectGmHistoricalAnchor(input.session),
@@ -341,6 +358,7 @@ function buildBasePromptState(
       : {}),
     "GM-ONLY fictional time": input.session.worldTime,
     ...eventClockPromptEntry(input.session),
+    ...(timeLimit ? { "GM-ONLY time limit": timeLimit } : {}),
     // Turns older than the transcript window, written from player-visible text only.
     storySoFar: input.session.storySoFar?.text,
     ...provisionalFactsPromptState(input.session.provisionalFacts),
@@ -380,6 +398,7 @@ function buildPromptBehavior(
     ...scenarioBehavior(options.scenarioCount > 0, options.directorEnabled),
     ...worldTimeBehavior(),
     ...(input.session.eventClock ? eventClockBehavior() : []),
+    ...(gmTimeLimit(input) ? timeLimitBehavior() : []),
     ...directorStateBehavior(options.directorEnabled),
     ...custodyBehavior(),
     ...gmCustodyBehavior(input.session),
@@ -408,7 +427,7 @@ function sceneBehavior(
     input.phase === "opening"
       ? "This is the opening scene. No player action is expected yet; introduce an immediate situation and return a complete or roll-required proposal instead of asking the player for input."
       : input.phase === "roll-resolution"
-        ? "This is a roll resolution. Apply the supplied roll outcome to the pending situation and return the resulting complete proposal."
+        ? "This is a roll resolution. Apply the supplied roll outcome to the pending situation and return the resulting complete proposal. When input.matchedBand is present, that matched outcome band is authoritative—do not upgrade a failure/partial band into a full success or downgrade a success."
         : "This is an action turn. Resolve the player's submitted action and return a complete or roll-required proposal.";
   return [
     "Act as the adventure GM.",
@@ -546,6 +565,19 @@ function eventClockBehavior(): string[] {
   ];
 }
 
+/** The authored time limit; an event clock replaces it. */
+function gmTimeLimit(input: AdventurePromptInput) {
+  return input.session.eventClock
+    ? null
+    : projectGmTimeLimit(input.session, input.adventurePackage?.clockSpec);
+}
+
+function timeLimitBehavior(): string[] {
+  return [
+    "GM-ONLY time limit is the authored deadline, and the player sees the time left. Charge timeAdvance for travel, rest and long delays (longDelayCosts is the price of one long delay) in the length unitLasts gives. When left is absent, judge it from fictional time. As it runs low, show the deadline approaching in the scene. When left is 0, bring the threatened consequence into play and carry on from there; never end the session or decide the player's response because of it.",
+  ];
+}
+
 function directorStateBehavior(directorEnabled: boolean): string[] {
   if (!directorEnabled) return [];
   return [
@@ -617,6 +649,16 @@ function packageBehavior(pkg?: PromptAdventurePackage): string[] {
     "Package record IDs are metadata, never prose, suggestedActions, roll copy, or provisionalFacts. For canonical visiblePatch facts set sourceRecordId to the matching session.sourceRecords or player-visible package ID (or 'premise'). This is provenance, not player-facing prose. Use a GM-only source ID only when that exact secret ID is in revealSecretIds this turn; preserve canonical provenance on updates.",
     "Never use a package scene or record ID as provisionalFacts[].scenarioId (set it only to an existing scenario ID, or omit). Set visiblePatch.packageSceneId only when player actions enter a package scene (copied from package blocks; omit if leaving the authored path).",
     'Record package progress via packageEvents (copy recordId/kind; omit event IDs; use supersedes with an event ID from GM-ONLY package progress to correct; certainty "claimed" for rumours/unverified/ambiguous, "confirmed" only when caused/witnessed) and NPC status/disposition/facts via actorEvents (copy actorId; omit event IDs; dead actors require a confirmed superseding event to return).',
+    ...(pkg.softLocks?.length
+      ? [
+          "GM-ONLY gated routes list adjacent locked paths or closed shortcuts not yet unlocked by confirmed clues: block or challenge direct entry unless the player holds the unlocking lead/key or executes a credible creative bypass, and never reveal unfound clue text.",
+        ]
+      : []),
+    ...(pkg.endings?.length
+      ? [
+          "When committed play genuinely reaches one of GM-ONLY available endings, set reachedEndingId to that exact ending id (omit reachedEndingId otherwise; never guess from generic objective conditions or emit multiple endings).",
+        ]
+      : []),
   ];
 }
 

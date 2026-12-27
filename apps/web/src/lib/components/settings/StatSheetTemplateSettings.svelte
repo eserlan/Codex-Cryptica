@@ -20,7 +20,9 @@
 </script>
 
 <div class="space-y-6">
-  <div class="p-4 bg-theme-primary/5 border border-theme-primary/20 rounded-lg">
+  <div
+    class="p-4 bg-theme-primary/5 border border-theme-primary/20 rounded-lg max-md:panel-flat"
+  >
     <div class="mb-4">
       <div>
         <h4

@@ -4,6 +4,8 @@
   import { formatWorldElapsedMinutes } from "@codex/adventure-engine";
   import type { ProvisionalFact } from "@codex/adventure-engine";
   import { deriveAdventureHeaderStatus } from "./adventure-header-state.js";
+  import AdventureClockReadout from "./AdventureClockReadout.svelte";
+  import AdventureHorizonBadge from "./AdventureHorizonBadge.svelte";
   import AdventureJournal from "./AdventureJournal.svelte";
   import type { SoloStructuredCharacterInput } from "#lib/components/solo/solo-player-journal.js";
   import { isAdventureManagerBusy } from "#lib/components/solo/solo-full-gm-handoff.js";
@@ -74,6 +76,8 @@
       ? formatWorldElapsedMinutes(manager.session.worldTime.elapsedMinutes)
       : null,
   );
+  const playerClock = $derived(manager.playerClock ?? null);
+  const isUnexpandedHorizon = $derived(Boolean(manager.isUnexpandedHorizon));
   const headerStatus = $derived(
     deriveAdventureHeaderStatus({
       readOnly: manager.readOnly,
@@ -124,51 +128,80 @@
   {/if}
 {/snippet}
 
+{#snippet phoneStatusLabel()}
+  <span
+    class={[
+      "inline-flex min-w-0 items-center gap-1.5 truncate",
+      headerStatus.tone === "primary"
+        ? "rounded bg-theme-primary/15 px-1.5 py-0.5 font-semibold"
+        : "",
+    ]}
+  >
+    {#if headerStatus.icon}
+      <span
+        aria-hidden="true"
+        class={[
+          headerStatus.icon,
+          "h-3.5 w-3.5 shrink-0",
+          headerStatus.busy ? "animate-spin motion-reduce:animate-none" : "",
+        ]}
+      ></span>
+    {/if}
+    <span class="min-w-0 truncate">{headerStatus.phoneLabel}</span>
+  </span>
+{/snippet}
+
+{#snippet desktopStatusLabel()}
+  <span class="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span>{headerStatus.desktopLabel}</span>
+    {#if playerClock}
+      <AdventureClockReadout clock={playerClock} compact />
+    {:else if elapsedLabel}
+      <span
+        class="normal-case tracking-normal"
+        title="Elapsed fictional time since the adventure began"
+      >
+        · {elapsedLabel} elapsed
+      </span>
+    {/if}
+    {#if isUnexpandedHorizon}
+      <AdventureHorizonBadge compact={false} />
+    {/if}
+  </span>
+{/snippet}
+
 {#snippet statusLabel()}
   <p
-    class={[
-      "flex items-center gap-1.5 truncate text-xs font-medium sm:block sm:text-sm sm:font-normal",
-      phone && headerStatus.tone === "danger"
-        ? "text-theme-text"
-        : "text-theme-text",
-    ]}
+    class="flex items-center gap-1.5 truncate text-xs font-medium text-theme-text sm:block sm:text-sm sm:font-normal"
     data-testid="adventure-header-status"
   >
     {#if phone}
-      <span
-        class={[
-          "inline-flex min-w-0 items-center gap-1.5 truncate",
-          headerStatus.tone === "primary"
-            ? "rounded bg-theme-primary/15 px-1.5 py-0.5 font-semibold"
-            : "",
-        ]}
-      >
-        {#if headerStatus.icon}
-          <span
-            aria-hidden="true"
-            class={[
-              headerStatus.icon,
-              "h-3.5 w-3.5 shrink-0",
-              headerStatus.busy
-                ? "animate-spin motion-reduce:animate-none"
-                : "",
-            ]}
-          ></span>
-        {/if}
-        <span class="min-w-0 truncate">{headerStatus.phoneLabel}</span>
-      </span>
+      {@render phoneStatusLabel()}
     {:else}
-      {headerStatus.desktopLabel}
-      {#if elapsedLabel}
-        <span
-          class="ml-2 normal-case tracking-normal"
-          title="Elapsed fictional time since the adventure began"
-        >
-          · {elapsedLabel} elapsed
-        </span>
-      {/if}
+      {@render desktopStatusLabel()}
     {/if}
   </p>
+{/snippet}
+
+{#snippet headerTitleBlock()}
+  <div class="min-w-0 flex-1">
+    <h2
+      id="adventure-heading"
+      class="font-header truncate text-base font-bold leading-tight text-theme-text sm:text-lg"
+      title={adventureTitle}
+      aria-label={adventureTitle}
+    >
+      {adventureTitle}
+    </h2>
+    {#if !phone || showPhoneStatus}
+      {@render statusLabel()}
+    {/if}
+    {#if phone && isUnexpandedHorizon}
+      <div class="mt-0.5">
+        <AdventureHorizonBadge compact />
+      </div>
+    {/if}
+  </div>
 {/snippet}
 
 <div
@@ -206,19 +239,7 @@
             <span class="hidden sm:inline">Exit</span>
           </button>
           {@render returnToSoloButton()}
-          <div class="min-w-0 flex-1">
-            <h2
-              id="adventure-heading"
-              class="font-header truncate text-base font-bold leading-tight text-theme-text sm:text-lg"
-              title={adventureTitle}
-              aria-label={adventureTitle}
-            >
-              {adventureTitle}
-            </h2>
-            {#if !phone || showPhoneStatus}
-              {@render statusLabel()}
-            {/if}
-          </div>
+          {@render headerTitleBlock()}
         </div>
         <div class="flex shrink-0 items-center gap-1 sm:gap-2">
           {#if !phone}

@@ -145,7 +145,7 @@
     {/await}
   {/key}
 {:else if slug === "adventure-generator" || slug === "adventure-idea-generator"}
-  <AdventureModuleActions {output} {slug} />
+  <AdventureModuleActions {output} {slug} {useAI} {onReplace} />
   {#if output.adventureScenario}
     {#key retryAttempt}
       {#await loadAdventurePanel() then { default: AdventureRefinePanel }}

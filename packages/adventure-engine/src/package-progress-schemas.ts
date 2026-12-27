@@ -128,6 +128,7 @@ export const packageProgressSchema = z
       .array(packageId)
       .max(MAX_PACKAGE_PROGRESS_ENTRIES)
       .optional(),
+    reachedEndingIds: z.array(packageId).max(32).optional(),
   })
   .strict()
   .refine(hasCompleteProgressMetadata, {

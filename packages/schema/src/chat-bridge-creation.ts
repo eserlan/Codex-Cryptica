@@ -1,0 +1,126 @@
+const types = [
+  "note",
+  "character",
+  "creature",
+  "location",
+  "item",
+  "event",
+  "faction",
+];
+const relations = [
+  "neutral",
+  "friendly",
+  "enemy",
+  "located_in",
+  "related_to",
+  "knows",
+  "owns",
+  "part_of",
+  "secret_advisor",
+];
+const key = { type: "string", minLength: 1, maxLength: 300 };
+const markdown = { ...key, maxLength: 24000 };
+const hidden = {
+  type: "boolean",
+  description:
+    "Optional. Entities inherit vault visibility when omitted. Links are visible by default.",
+};
+const common = { requestId: key, hidden };
+const hints = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false,
+};
+const guidance =
+  " Saves immediately. Use a fresh requestId. Only saved confirms success. On uncertainty search or read before retrying.";
+export const creationTools = [
+  {
+    name: "create_entity",
+    description:
+      "Create a vault entity. Supply a title, optional type (default note), Markdown content, private gmOnlyLore and optional existing parentId for containment. Returns the new id." +
+      guidance,
+    annotations: hints,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["requestId", "title"],
+      properties: {
+        ...common,
+        title: { ...key, maxLength: 180 },
+        type: { type: "string", enum: types },
+        content: markdown,
+        gmOnlyLore: markdown,
+        parentId: key,
+      },
+    },
+  },
+  {
+    name: "create_relationship",
+    description:
+      "Add one directed connection between distinct existing IDs. Use relation related_to with a custom label such as uses. Visible on the graph by default. No family links or reparenting." +
+      guidance,
+    annotations: hints,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["requestId", "sourceId", "targetId", "relation"],
+      properties: {
+        ...common,
+        sourceId: key,
+        targetId: key,
+        relation: { type: "string", enum: relations },
+        label: { ...key, maxLength: 120 },
+      },
+    },
+  },
+];
+type Common = { requestId: string; hidden?: boolean };
+export type Creation = Common &
+  (
+    | {
+        name: "create_entity";
+        title: string;
+        type?: string;
+        content?: string;
+        gmOnlyLore?: string;
+        parentId?: string;
+      }
+    | {
+        name: "create_relationship";
+        sourceId: string;
+        targetId: string;
+        relation: string;
+        label?: string;
+      }
+  );
+type Rule = { type: string; maxLength?: number; enum?: string[] };
+function accepts(rule: Rule, value: unknown, field: string) {
+  if (rule.type === "boolean") return typeof value === "boolean";
+  if (typeof value !== "string" || !value.trim()) return false;
+  if (rule.enum) return rule.enum.includes(value);
+  if (value.length > rule.maxLength!) return false;
+  return (
+    field === "content" ||
+    field === "gmOnlyLore" ||
+    (value.trim() === value && !/[\r\n\0]/.test(value))
+  );
+}
+// Apply the same strict schema before forwarding and again at the vault boundary.
+export function parseCreation(name: string, args: unknown): Creation | null {
+  const schema = creationTools.find((tool) => tool.name === name)?.inputSchema;
+  if (!schema || !args || typeof args !== "object" || Array.isArray(args))
+    return null;
+  if (!schema.required.every((k) => Object.hasOwn(args, k))) return null;
+  const fields = schema.properties as Record<string, Rule>;
+  for (const [k, v] of Object.entries(args)) {
+    if (!Object.hasOwn(fields, k) || !accepts(fields[k], v, k)) return null;
+  }
+  const command = { ...args, name } as Creation;
+  if (
+    command.name === "create_relationship" &&
+    command.sourceId === command.targetId
+  )
+    return null;
+  if (JSON.stringify(JSON.stringify(args)).length > 63000) return null;
+  return command;
+}

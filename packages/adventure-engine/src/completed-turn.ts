@@ -43,6 +43,7 @@ import {
   planSceneProgress,
   type PackageProgressIndex,
 } from "./package-progress";
+import { validateReachedEndingId } from "./package-endings";
 import { applyPlaces } from "./places";
 import { syncPersonFromFact } from "./people";
 import { resolvePersonIdForFact } from "./npc-presence";
@@ -227,6 +228,29 @@ function dropMissingPackageProposals(
   }
 }
 
+function applyReachedEnding(
+  candidate: AdventureSession,
+  proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
+  meta: CommitMetadata,
+  dropped: string[],
+): string | undefined {
+  const reachedEndingId = validateReachedEndingId(
+    candidate,
+    proposal,
+    meta,
+    dropped,
+  );
+  if (!reachedEndingId || !candidate.packageProgress) return reachedEndingId;
+  const existingEndings = candidate.packageProgress.reachedEndingIds ?? [];
+  if (!existingEndings.includes(reachedEndingId)) {
+    candidate.packageProgress.reachedEndingIds = [
+      ...existingEndings,
+      reachedEndingId,
+    ].slice(-32);
+  }
+  return reachedEndingId;
+}
+
 function resolvePackageProgress(
   candidate: AdventureSession,
   proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
@@ -255,6 +279,9 @@ function resolvePackageProgress(
       meta,
       dropped,
     );
+    if (before.reachedEndingIds?.length) {
+      candidate.packageProgress.reachedEndingIds = [...before.reachedEndingIds];
+    }
     return packageSceneMoved;
   }
   dropMissingPackageProposals(proposed, proposedActors, dropped);
@@ -364,6 +391,12 @@ export function applyCompletedTurn(
     meta,
     dropped,
   );
+  const reachedEndingId = applyReachedEnding(
+    candidate,
+    proposal,
+    meta,
+    dropped,
+  );
   candidate.visibleState = materialized.visibleState;
   candidate.hiddenState = materialized.hiddenState;
   candidate.provisionalFacts = mergeProvisionalFacts(
@@ -397,6 +430,7 @@ export function applyCompletedTurn(
     now,
     timeAdvance,
     clockAdvance,
+    reachedEndingId,
   );
   const sameTurnResolvedScenarioIds = validResolvedScenarioIdsForTurn(
     candidate,
@@ -727,6 +761,7 @@ function createCommittedTurn(
     AdventureTurnProposal,
     { kind: "complete" }
   >["clockAdvance"],
+  reachedEndingId?: string,
 ): CommittedAdventureTurn {
   const turn: CommittedAdventureTurn = {
     id: meta.turnId,
@@ -757,6 +792,7 @@ function createCommittedTurn(
         }
       : {}),
     ...(clockAdvance ? { clockAdvance: { steps: clockAdvance.steps } } : {}),
+    ...(reachedEndingId ? { reachedEndingId } : {}),
     suggestedActions: proposal.suggestedActions,
   };
   if (meta.generation) {

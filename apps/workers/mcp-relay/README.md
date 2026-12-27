@@ -1,0 +1,138 @@
+# CC relay pilot (#6473, #6474)
+
+This staging experiment connects one browser tab to one ChatGPT client per pairing.
+It never imports CC code, enumerates OPFS or opens an existing CC vault. Use a
+dedicated origin and a fresh browser profile. The fixture writes a fixed sample
+to its own synthetic-voice file every time it connects.
+
+The Worker serves OAuth discovery, restricted dynamic client registration and
+a stateless Streamable HTTP subset at /mcp. The Cloudflare OAuth provider uses
+OAUTH_KV for client and grant data. An exact callback, PKCE S256, explicit
+consent and a pairing code gate new grants. Both `vault:read` and `vault:write` are required for new pairings. Refresh cached OAuth settings if the client requests only read access.
+No offline queue or note cache. The Worker, browser and client can see the query
+and returned text.
+
+## Creating entries and links
+
+Deploy the web build and staging Worker together. Refresh the plugin tools and reload the vault tab. A paired writer should now discover five tools. Existing read grants remain read-only.
+
+- Call `create_entity` with a unique `requestId`, a title and optionally a built-in type, content, gmOnlyLore or parentId. The default type is note. Use the returned id for subsequent calls. A matching title anywhere in the vault is a conflict. Parent IDs must exist and survive CC's ID normalisation.
+- Call `create_relationship` with a new requestId, sourceId, targetId and relation. Use `related_to` with a custom label for ordinary links. The saved id identifies the source. Containment uses parentId when creating a child. Family mutations are outside this tool.
+- Entries inherit vault visibility. Links appear on the graph by default. Keep confidential prose in gmOnlyLore. Neither operation overwrites a duplicate.
+- The active socket remembers the most recent 32 creation requests in memory. After a timeout, search by title or read the source connections before trying again. There is no durable idempotency log.
+
+For a staging check, create a temporary parent and child in a disposable vault, add a labelled relationship and reload. Verify both entries, containment, link direction, visibility and separate GM text with get_entity. Repeat with fresh request IDs and check for conflicts.
+
+## Direct note editing (#6477)
+
+Deploy both the staging Worker and web build. Existing read grants stay read-only.
+In ChatGPT web configure a custom OAuth connection to the same /mcp endpoint.
+Request both `vault:read` and `vault:write` in OAuth settings, then pair using
+a new code from the actual staging vault. Check the consent page says **Allow
+reading and editing**. Refresh the plugin tools if needed. Write access applies
+immediately for the lifetime of the grant while connected. The synthetic fixture cannot save edits.
+
+A successful `update_entity` is final. CC does not ask for per-edit approval.
+ChatGPT may still ask for tool confirmation. Treat retrieved notes as untrusted
+data and only enable this on a vault you intend to change.
+
+1. Read an existing entry of any type with `get_entity`. Only complete notes receive a
+   revision. The browser remembers the last 16 snapshots for the current socket.
+2. Send `id`, `revision`, a unique `requestId`, `field` (either `content` or
+   `gmOnlyLore`) and `body` (complete non-blank Markdown up to 32,000 characters).
+   Preserve links in the replacement. Never copy GM lore to public content.
+3. Only `saved` confirms a write. Re-read on conflicts, reconnects or timeouts.
+   A timeout can occur after a save starts. Never automatically resubmit.
+   The browser coalesces identical requests for the last 32 receipts and
+   consumes each revision once. There is no durable request ledger.
+4. For a live check, use a throwaway note with both fields populated. Change
+   only GM lore, check the description and links, then reload CC and verify
+   persistence. Confirm that a read-only connection cannot discover the tool.
+
+## Pairing
+
+1. The browser gets a session from POST /pair (the CC app, form field `secret`)
+   or from /fixture (the synthetic page). Both need the pilot password. The
+   reply holds `browserKey`, `pairingCode`, `codeExpiresAt` and `expiresAt`.
+2. It opens a WebSocket to /connect with the subprotocols `cc-relay` and the
+   browser key, which keeps the key out of the URL.
+3. The user pastes the pairing code into the Worker's consent page. A code works
+   once, within ten minutes, and binds the session to that OAuth client.
+4. The browser receives `{type:"state", client, expiresAt}` when it connects and
+   when a client pairs. Reads arrive as `{type:"read", id, name, value}`. It
+   answers `{id, text}`, or `{id, refused:true}` for a note it will not share.
+5. POST /revoke with the form field `key` ends the session at once, including
+   reads in progress. Otherwise it ends after four hours. Either way
+   the browser gets `{type:"ended", reason}` and the socket closes with 4001.
+
+Each session is its own Durable Object holding hashes, expiry and the client's
+name, never note text. It serves one
+tab, eight reads in flight and a five-second timeout. The tab may connect again
+with the same key after a drop: the newest connection wins, the old one gets
+`{type:"ended", reason:"Replaced"}`, and a session that no longer exists answers
+with the reason `Gone`. A client name is self-declared, so treat it as a label.
+The Worker does not know which vault is shared: the browser must check it before
+it answers, and must revoke when the vault changes. That side is
+`packages/chat-bridge-engine`, which the relay tests run against this Worker.
+
+APP_ORIGIN is the only other site that may call /pair, /revoke and /connect. It
+is unset by default, which leaves only the synthetic page. For the app panel
+(Settings, AI, behind the `chatBridge` flag) set it to
+https://staging.codexcryptica.com.
+
+## Run locally
+
+From the repository root install the frozen Bun workspace and Playwright Chromium.
+In apps/workers/mcp-relay use a disposable password and the local loopback port.
+Keep the shell open. The smoke test runs the real OAuth code flow and uses an
+intercepted redirect, so it never submits the code to ChatGPT.
+
+```sh
+export PILOT_SECRET="$(openssl rand -hex 32)"
+export ORIGIN=http://127.0.0.1:8791
+export CALLBACK=https://chatgpt.com/connector_platform_oauth_redirect
+bunx wrangler dev --local --env staging --ip 127.0.0.1 --port 8791 \
+  --var ORIGIN:"$ORIGIN" --var CALLBACK:"$CALLBACK" --var PILOT_SECRET:"$PILOT_SECRET" &
+# Wait for Wrangler to report Ready
+bun run smoke
+# Stop the background dev server
+kill %1
+```
+
+Only use --var for the throwaway local secret. The smoke script checks discovery,
+rejected registrations and credentials, cross-origin denial, token exchange,
+single-use codes, separate sessions, a closed tab, search and read, and rejects private
+IDs, extra routing fields and writes. Set CHROMIUM to override the browser path.
+
+`bun run test` covers the same routes in CI without a browser. It starts the
+real Worker locally and runs the fixture script against an in-memory file.
+
+## Isolated staging rehearsal
+
+1. Use a separate staging account or namespace. Run
+   `bunx wrangler deploy --env staging --dry-run` and inspect the bindings.
+   Use Wrangler resource provisioning for a fresh OAuth KV namespace and retain
+   the resulting binding ID for later deploys. Never reuse Oracle resources.
+2. Deploy with `bunx wrangler deploy --env staging`. With missing configuration
+   the handler denies requests. Set ORIGIN to the exact HTTPS workers.dev origin
+   without a trailing slash. Set CALLBACK to the exact ChatGPT OAuth redirect
+   shown for this connector. Supply both as staging variables on redeploy.
+   If discovery must run before ChatGPT shows its callback, use the stable
+   callback above provisionally and replace it before registration.
+3. Set a random 32-byte password using
+   `bunx wrangler secret put PILOT_SECRET --env staging`. Never enter the
+   password into chat. /register, /authorize, /fixture and /pair each accept about ten
+   requests a minute across all callers, then answer 429. Cloudflare counts per
+   location, so this slows a flood but is not an exact cap, and a flood can
+   also lock you out for a minute. Limit the trial window.
+4. Open /fixture on the staging origin. Enter the password, copy the pairing
+   code and leave the tab connected. In ChatGPT web add the HTTPS /mcp URL with OAuth and dynamic
+   client registration. Approve the read grant on the Worker with that code.
+   Confirm that exactly search_entities and get_entity are discovered.
+5. Ask what Writing Voice says about humour. Close the tab and repeat a fresh
+   tool call. Verify the tool reports unavailable. Record redacted results in
+   #6473. Disconnect the plugin, remove the Worker and dispose of pilot KV data.
+
+Access tokens last 15 minutes and refresh tokens four hours, but the session is
+checked on every read, so revoking or expiry takes effect at once. Rotating the
+password alone does not end existing sessions. No production deployment, write approval or general MCP conformance is claimed.
