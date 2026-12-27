@@ -15,6 +15,11 @@
   import { EmbedExtension } from "./editor/EmbedExtension";
   import { MarkdownTablePasteExtension } from "./editor/MarkdownTablePasteExtension";
   import { protectVaultImageSource } from "./editor/vault-image";
+  import {
+    createMarkdownSyncState,
+    emitMarkdownUpdate,
+    resolveMarkdownSyncAction,
+  } from "./editor/markdown-sync";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { openCanvasHref } from "#lib/stores/ui/navigation.js";
   import { vault } from "#lib/stores/vault.svelte.js";
@@ -304,18 +309,15 @@
       },
       content: content,
       editable: editable,
-      onUpdate: ({ editor }) => {
-        if (!editable) return;
-        const markdown = (editor.storage as any).markdown.getMarkdown();
-        if (onUpdate) onUpdate(markdown);
+      onUpdate: ({ editor: ed }) => {
+        if (editable)
+          emitMarkdownUpdate(syncState, () => readMarkdown(ed), onUpdate);
       },
     });
-    if (!editable) {
-      applyReadOnlyWikilinks(editor, entityLookup);
-    }
-    lastAppliedContent = content;
-    lastAppliedEditable = editable;
-    lastAppliedLookup = entityLookup;
+    if (!editable) applyReadOnlyWikilinks(editor, entityLookup);
+    syncState.lastAppliedContent = content;
+    syncState.lastAppliedEditable = editable;
+    syncState.lastAppliedLookup = entityLookup;
     void resolveLocalImages();
 
     try {
@@ -335,32 +337,28 @@
     });
   }
 
-  let lastAppliedContent: string | undefined;
-  let lastAppliedEditable: boolean | undefined;
-  let lastAppliedLookup: Map<string, string> | undefined;
+  let syncState = createMarkdownSyncState();
+  const readMarkdown = (ed: Editor): string =>
+    (ed.storage as any).markdown.getMarkdown();
 
   $effect(() => {
-    if (!editor || content === undefined) return;
-    if (editable) {
-      if (
-        (lastAppliedEditable !== true || content !== lastAppliedContent) &&
-        (editor.storage as any).markdown.getMarkdown() !== content
-      ) {
-        editor.commands.setContent(content);
-        void resolveLocalImages();
+    const activeEditor = editor;
+    if (!activeEditor || content === undefined) return;
+    const action = resolveMarkdownSyncAction(
+      syncState,
+      { content, editable, entityLookup },
+      () => readMarkdown(activeEditor),
+    );
+    if (action !== "none") {
+      activeEditor.commands.setContent(content);
+      if (action === "apply-readonly") {
+        applyReadOnlyWikilinks(activeEditor, entityLookup);
       }
-    } else if (
-      content !== lastAppliedContent ||
-      editable !== lastAppliedEditable ||
-      entityLookup !== lastAppliedLookup
-    ) {
-      editor.commands.setContent(content);
-      applyReadOnlyWikilinks(editor, entityLookup);
       void resolveLocalImages();
     }
-    lastAppliedContent = content;
-    lastAppliedEditable = editable;
-    lastAppliedLookup = entityLookup;
+    syncState.lastAppliedContent = content;
+    syncState.lastAppliedEditable = editable;
+    syncState.lastAppliedLookup = entityLookup;
   });
 
   $effect(() => {
@@ -391,6 +389,7 @@
   });
 
   onDestroy(() => {
+    syncState = createMarkdownSyncState();
     for (const assetPath of resolvedVaultImages.keys()) {
       vault.releaseImageUrl(assetPath);
     }
