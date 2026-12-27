@@ -99,7 +99,13 @@ try {
   );
   assert.deepEqual(
     (await rpc("tools/list")).result.tools.map((t) => t.name),
-    ["search_entities", "get_entity", "update_entity"],
+    [
+      "search_entities",
+      "get_entity",
+      "update_entity",
+      "create_entity",
+      "create_relationship",
+    ],
   );
   const call = async (name, args) =>
     await rpc("tools/call", { name, arguments: args });

@@ -243,12 +243,14 @@ describe("/mcp", () => {
     );
   });
 
-  it("offers all three tools after consent", async () => {
+  it("offers all five tools after consent", async () => {
     const { result } = await rpc("tools/list");
     expect(result.tools.map((tool) => tool.name)).toEqual([
       "search_entities",
       "get_entity",
       "update_entity",
+      "create_entity",
+      "create_relationship",
     ]);
     expect((await call("update_entity", { id: "voice" })).error.code).toBe(
       -32602,
@@ -352,7 +354,15 @@ describe("the browser tab", () => {
       guide: entry("guide", "Tone. ".repeat(6000)),
       king: entry("king", "Nothing to see.", "He poisoned his brother."),
     };
+    const created = [];
     const bridge = new ChatBridgeConnection({
+      createRecord: async (cmd, current) => {
+        if (!current()) return { status: "unavailable" };
+        created.push(cmd);
+        if (cmd.name === "create_entity")
+          notes.market = entry("market", cmd.content, cmd.gmOnlyLore);
+        return { status: "saved", id: "market" };
+      },
       commitNote: async (before, edit, current) => {
         if (!current() || before.id !== "king") return "conflict";
         notes.king.lore = edit.body;
@@ -427,6 +437,47 @@ describe("the browser tab", () => {
     );
     expect(notes.king.lore).toBe("Canon");
     expect(notes.king.content).toBe("Nothing to see.");
+    const args = {
+      title: "Market",
+      requestId: "new",
+      content: "Plan",
+      gmOnlyLore: "Budget",
+    };
+    const rel = {
+      sourceId: "market",
+      targetId: "king",
+      relation: "related_to",
+      requestId: "link",
+    };
+    for (const [name, input] of [
+      ["create_entity", args],
+      ["create_relationship", rel],
+    ]) {
+      expect(
+        (await legacy("tools/call", { name, arguments: input })).error,
+      ).toBeTruthy();
+      expect(
+        (await call(name, { ...input, vault: "foreign" }, bearer)).error,
+      ).toBeTruthy();
+      const responses = await Promise.all([
+        call(name, input, bearer),
+        call(name, input, bearer),
+      ]);
+      for (const response of responses) {
+        expect(response.result.isError).toBe(false);
+        expect(JSON.parse(textOf(response))).toEqual({
+          status: "saved",
+          id: "market",
+        });
+      }
+    }
+    expect(created).toEqual([
+      { ...args, name: "create_entity" },
+      { ...rel, name: "create_relationship" },
+    ]);
+    expect(
+      JSON.parse(textOf(await call("get_entity", { id: "market" }, bearer))),
+    ).toMatchObject({ content: "Plan", gmOnlyLore: "Budget" });
     const readGuide = async () =>
       textOf(await call("get_entity", { id: "guide" }, bearer));
     live.close();
@@ -496,7 +547,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(3);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(5);
   });
 
   it("limits the password and pairing pages as well", async () => {

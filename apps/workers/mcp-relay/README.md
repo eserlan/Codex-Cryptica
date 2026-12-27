@@ -12,6 +12,17 @@ consent and a pairing code gate new grants. Both `vault:read` and `vault:write` 
 No offline queue or note cache. The Worker, browser and client can see the query
 and returned text.
 
+## Creating entries and links
+
+Deploy the web build and staging Worker together. Refresh the plugin tools and reload the vault tab. A paired writer should now discover five tools. Existing read grants remain read-only.
+
+- Call `create_entity` with a unique `requestId`, a title and optionally a built-in type, content, gmOnlyLore or parentId. The default type is note. Use the returned id for subsequent calls. A matching title anywhere in the vault is a conflict. Parent IDs must exist and survive CC's ID normalisation.
+- Call `create_relationship` with a new requestId, sourceId, targetId and relation. Use `related_to` with a custom label for ordinary links. The saved id identifies the source. Containment uses parentId when creating a child. Family mutations are outside this tool.
+- Entries inherit vault visibility. Links appear on the graph by default. Keep confidential prose in gmOnlyLore. Neither operation overwrites a duplicate.
+- The active socket remembers the most recent 32 creation requests in memory. After a timeout, search by title or read the source connections before trying again. There is no durable idempotency log.
+
+For a staging check, create a temporary parent and child in a disposable vault, add a labelled relationship and reload. Verify both entries, containment, link direction, visibility and separate GM text with get_entity. Repeat with fresh request IDs and check for conflicts.
+
 ## Direct note editing (#6477)
 
 Deploy both the staging Worker and web build. Existing read grants stay read-only.

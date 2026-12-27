@@ -1,3 +1,4 @@
+import { creationTools, parseCreation } from "schema/src/chat-bridge-creation";
 import { updateTool, encodeEdit } from "./update.js";
 import { readThrough } from "./relay.js";
 // Entry IDs come from titles, so they can be long.
@@ -74,17 +75,32 @@ async function read(env, props, name, value) {
 
 const failure = (code, message) => ({ error: { code, message } });
 
+function saved(result) {
+  try {
+    return JSON.parse(result)?.status === "saved";
+  } catch {
+    return false;
+  }
+}
+function encodeWrite(name, args) {
+  if (name === updateTool.name) return encodeEdit(args);
+  return parseCreation(name, args) && JSON.stringify(args);
+}
 async function callTool(env, props, params) {
-  if (params?.name === "update_entity" && props.canWrite) {
-    const value = encodeEdit(params.arguments);
+  const name = params?.name;
+  if (
+    props.canWrite &&
+    (name === updateTool.name || creationTools.some((t) => t.name === name))
+  ) {
+    const value = encodeWrite(name, params.arguments);
     if (!value) return failure(-32602, "Invalid edit");
     const response = await readThrough(env, props, {
-      name: updateTool.name,
+      name,
       value,
     });
     const result = response.ok ? await response.text() : '{"status":"unknown"}';
     return {
-      result: { ...text(result), isError: result !== '{"status":"saved"}' },
+      result: { ...text(result), isError: !saved(result) },
     };
   }
   const tool = tools.find((t) => t.name === params?.name);
@@ -102,7 +118,11 @@ function dispatch(env, props, method, params) {
       return { result: {} };
     case "tools/list":
       return {
-        result: { tools: props.canWrite ? [...tools, updateTool] : tools },
+        result: {
+          tools: props.canWrite
+            ? [...tools, updateTool, ...creationTools]
+            : tools,
+        },
       };
     case "tools/call":
       return callTool(env, props, params);
