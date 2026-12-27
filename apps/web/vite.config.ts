@@ -8,6 +8,7 @@ import { dirname, resolve } from "node:path";
 import { execSync } from "node:child_process";
 import { svelteTesting } from "@testing-library/svelte/vite";
 import { PRERENDER_ENTRIES } from "./src/lib/config/prerender-entries";
+import { createIconSplitPlugin } from "./scripts/vite-plugin-icon-split.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -104,6 +105,10 @@ const NODE_TEST_GLOBS = NODE_TEST_PREFIXES.map((pattern) =>
 export default defineConfig({
   plugins: [
     ...(process.env.VITEST ? [] : [tailwindcss()]),
+    createIconSplitPlugin({
+      appDir: __dirname,
+      enabled: !process.env.VITEST,
+    }),
     sveltekit({
       // The app checks for service-worker updates on launch and tab return.
       version: { pollInterval: 0 },

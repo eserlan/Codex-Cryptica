@@ -1,5 +1,6 @@
 <script lang="ts">
   import "../../app.css";
+  import "virtual:codex-app-icons.css";
   import { onMount } from "svelte";
   import { browser } from "$app/env";
   import { themeStore } from "#lib/stores/theme.svelte.js";

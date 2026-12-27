@@ -1,5 +1,6 @@
 <script lang="ts">
   import "../../app.css";
+  import "virtual:codex-app-icons.css";
   import { initializeLayoutBrowser } from "./layout-browser.svelte.js";
   import { initializeLayoutMap } from "./layout-map.svelte.js";
   import LayoutHeader from "./LayoutHeader.svelte";
