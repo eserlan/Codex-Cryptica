@@ -20,12 +20,10 @@ describe("EntityMutationService facade", () => {
     const service = new EntityMutationService(publicDeps);
     const onEntitiesUpdated = vi.fn();
     const onBatchUpdate = vi.fn();
-    const onConnectionAdded = vi.fn();
     const onEntityDelete = vi.fn();
     service.registerStoreCallbacks({
       onEntitiesUpdated,
       onBatchUpdate,
-      onConnectionAdded,
       onEntityDelete,
     });
     const previous = service.entities;
@@ -37,11 +35,10 @@ describe("EntityMutationService facade", () => {
     expect(await service.updateEntity("hero", { title: "Hero" })).toBe(true);
     expect(await service.addLabel("hero", "brave")).toBe(true);
     expect(await service.addConnection("hero", "place", "knows")).toBe(true);
-    expect(onConnectionAdded).toHaveBeenCalledWith(
-      "hero",
-      "place",
-      expect.anything(),
-    );
+    // The store keeps its incoming-link index in step through this callback.
+    expect(onEntitiesUpdated.mock.lastCall?.[1].hero.connections).toEqual([
+      expect.objectContaining({ target: "place", type: "knows" }),
+    ]);
     expect(await service.batchUpdate({ hero: { title: "Changed" } })).toBe(
       true,
     );
@@ -50,7 +47,7 @@ describe("EntityMutationService facade", () => {
     await service.deleteEntity("place");
     expect(onEntityDelete).toHaveBeenCalledWith("place");
     expect(service.entities.place).toBeUndefined();
-    expect(deps.onConnectionAdded).not.toHaveBeenCalled();
+    expect(deps.onEntitiesUpdated).not.toHaveBeenCalled();
     expect(persistence.scheduleSave).toHaveBeenCalledTimes(3);
   });
 

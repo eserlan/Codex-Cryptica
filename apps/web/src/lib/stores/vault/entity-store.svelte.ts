@@ -50,27 +50,6 @@ export interface EntityStoreDependencies {
   ) => void;
 }
 
-/**
- * Order-independent identity of an entity's outgoing connections, for telling a
- * real connection change apart from a record that was merely replaced.
- */
-function connectionSignature(
-  connections: LocalEntity["connections"] | undefined,
-): string {
-  // Full content with sorted keys: the inbound map keeps the connection
-  // objects themselves, so any field difference must trigger a resync.
-  return (connections ?? [])
-    .map((c) =>
-      JSON.stringify(
-        Object.keys(c)
-          .sort()
-          .map((key) => [key, (c as Record<string, unknown>)[key]]),
-      ),
-    )
-    .sort()
-    .join("\n");
-}
-
 export class EntityStore {
   private repository: VaultRepository;
   public loader: EntityContentLoader;
@@ -169,15 +148,6 @@ export class EntityStore {
           this.handleEntitiesUpdate(oldVal, val);
           originalOnEntitiesUpdated?.(oldVal, val);
         },
-        onConnectionAdded: (sourceId, targetId, connection) => {
-          this.patchAddConnection(sourceId, targetId, connection);
-        },
-        onConnectionRemoved: (sourceId, targetId, type) => {
-          this.patchRemoveConnection(sourceId, targetId, type);
-        },
-        onConnectionUpdated: (sourceId, targetId, oldType, connection) => {
-          this.patchUpdateConnection(sourceId, targetId, oldType, connection);
-        },
         getInboundConnections: () => this.inboundConnections,
         getParentToChildren: () => this.parentToChildren,
       });
@@ -227,15 +197,6 @@ export class EntityStore {
           if (deps.onEntitiesUpdated) deps.onEntitiesUpdated(oldVal, val);
         },
         updateEntityCount: deps.updateEntityCount,
-        onConnectionAdded: (sourceId, targetId, connection) => {
-          this.patchAddConnection(sourceId, targetId, connection);
-        },
-        onConnectionRemoved: (sourceId, targetId, type) => {
-          this.patchRemoveConnection(sourceId, targetId, type);
-        },
-        onConnectionUpdated: (sourceId, targetId, oldType, connection) => {
-          this.patchUpdateConnection(sourceId, targetId, oldType, connection);
-        },
         getInboundConnections: () => this.inboundConnections,
         getParentToChildren: () => this.parentToChildren,
       });
@@ -250,16 +211,6 @@ export class EntityStore {
 
     this.loader.registerStoreCallbacks?.({
       onMetadataRestored: (oldEntity, newEntity) => {
-        // Hydrated connections bypass the mutation service, so keep the
-        // reverse lookup used by focus-view traversal in sync incrementally —
-        // but only when they changed. Re-patching an identical set replaces
-        // every target's inbound list, which rebuilds the graph for nothing.
-        if (
-          connectionSignature(oldEntity.connections) !==
-          connectionSignature(newEntity.connections)
-        ) {
-          this.resyncRestoredConnections(oldEntity, newEntity);
-        }
         this.handleEntitiesUpdate(
           { [oldEntity.id]: oldEntity },
           { [newEntity.id]: newEntity },
@@ -295,6 +246,7 @@ export class EntityStore {
     oldMap: Record<string, LocalEntity>,
     newMap: Record<string, LocalEntity>,
   ) {
+    vaultRelationships.syncInboundMap(this.inboundConnections, oldMap, newMap);
     this.index.handleEntitiesUpdate(oldMap, newMap);
   }
 
@@ -472,73 +424,12 @@ export class EntityStore {
     return this.mutations.batchCreateEntities(newEntitiesList);
   }
 
-  // --- Delta Connection Patching (O(1) Hot-Path Optimization) ---
+  // --- Inbound Connections ---
 
   initializeInboundConnections() {
     this.inboundConnections = vaultRelationships.rebuildInboundMap(
       this.entities,
     );
-  }
-
-  /** Replaces an entity's inbound-map contributions after a disk restore. */
-  private resyncRestoredConnections(
-    oldEntity: LocalEntity,
-    newEntity: LocalEntity,
-  ) {
-    for (const connection of oldEntity.connections ?? []) {
-      this.patchRemoveConnection(
-        oldEntity.id,
-        connection.target,
-        connection.type,
-      );
-    }
-    for (const connection of newEntity.connections ?? []) {
-      this.patchAddConnection(newEntity.id, connection.target, connection);
-    }
-  }
-
-  patchAddConnection(sourceId: string, targetId: string, connection: any) {
-    if (!this.inboundConnections[targetId]) {
-      this.inboundConnections[targetId] = [];
-    }
-    const list = this.inboundConnections[targetId];
-    const exists = list.some(
-      (item) =>
-        item.sourceId === sourceId && item.connection.type === connection.type,
-    );
-    if (!exists) {
-      this.inboundConnections[targetId] = [...list, { sourceId, connection }];
-    }
-  }
-
-  patchRemoveConnection(sourceId: string, targetId: string, type: string) {
-    const list = this.inboundConnections[targetId];
-    if (list) {
-      this.inboundConnections[targetId] = list.filter(
-        (item) =>
-          !(item.sourceId === sourceId && item.connection.type === type),
-      );
-    }
-  }
-
-  patchUpdateConnection(
-    sourceId: string,
-    targetId: string,
-    oldType: string,
-    connection: any,
-  ) {
-    const list = this.inboundConnections[targetId];
-    if (list) {
-      const idx = list.findIndex(
-        (item) =>
-          item.sourceId === sourceId && item.connection.type === oldType,
-      );
-      if (idx !== -1) {
-        const updated = [...list];
-        updated[idx] = { sourceId, connection };
-        this.inboundConnections[targetId] = updated;
-      }
-    }
   }
 
   patchDeleteEntity(id: string) {

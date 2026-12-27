@@ -72,8 +72,6 @@ function connectionsOf(notes: VaultView, id: string): SharedConnection[] {
   if (!entity) return links;
   if (entity.parent) add(entity.parent, "to", { type: "is inside" });
   for (const link of entity.connections ?? []) add(link.target, "to", link);
-  // Not vault.inboundConnections: it misses links saved together with an entry
-  // until the vault is reloaded.
   for (const other of notes.allEntities) {
     if (other.id === id) continue;
     if (other.parent === id) add(other.id, "from", { type: "is inside" });
