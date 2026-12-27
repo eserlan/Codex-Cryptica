@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PhoneTopBar from "#lib/components/layout/PhoneTopBar.svelte";
   import { timelineStore } from "#lib/stores/timeline.svelte.js";
   import { graph } from "#lib/stores/graph.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
@@ -121,23 +122,25 @@
   style:background-image="var(--bg-texture-overlay)"
 >
   <!-- Header / Controls -->
-  <div
-    class="p-4 border-b border-theme-border bg-theme-surface flex flex-wrap items-center justify-between gap-4"
-  >
-    <div class="flex items-center gap-3">
-      <span
-        aria-hidden="true"
-        class="icon-[lucide--calendar-days] text-theme-primary w-6 h-6"
-      ></span>
-      <h2 class="font-header text-lg font-bold text-theme-text">Timeline</h2>
-    </div>
+  <PhoneTopBar>
+    <div
+      class="p-4 border-b border-theme-border bg-theme-surface flex flex-wrap items-center justify-between gap-4"
+    >
+      <div class="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          class="icon-[lucide--calendar-days] text-theme-primary w-6 h-6"
+        ></span>
+        <h2 class="font-header text-lg font-bold text-theme-text">Timeline</h2>
+      </div>
 
-    <div class="flex items-center gap-4">
-      <TimelineFilterBar />
-      <div class="h-6 w-px bg-theme-border mx-2"></div>
-      <TimelineLayoutToggle />
+      <div class="flex items-center gap-4">
+        <TimelineFilterBar />
+        <div class="h-6 w-px bg-theme-border mx-2"></div>
+        <TimelineLayoutToggle />
+      </div>
     </div>
-  </div>
+  </PhoneTopBar>
 
   <!-- Main View + Entity Panel -->
   <div class="flex flex-1 overflow-hidden">

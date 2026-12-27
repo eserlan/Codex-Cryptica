@@ -355,6 +355,7 @@
         </button>
         <button
           onclick={onSave}
+          aria-label="Save"
           disabled={isSaving}
           class="touch-target px-2 md:px-4 py-1.5 bg-theme-primary hover:bg-theme-secondary disabled:opacity-50 text-theme-bg text-micro md:text-xs font-bold rounded tracking-widest transition flex items-center gap-2"
         >

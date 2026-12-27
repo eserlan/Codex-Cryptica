@@ -9,6 +9,7 @@ export function initializeLayoutBrowser(
   getHeader: () => HTMLElement | undefined,
   isMapFullscreen: () => boolean,
   isAnyModalOpen: () => boolean,
+  isHeaderFolded: () => boolean,
 ) {
   $effect(() => {
     // When navigating to a new route, if focus is on document.body, focus the
@@ -72,6 +73,15 @@ export function initializeLayoutBrowser(
     const headerEl = getHeader();
     if (isMapFullscreen() || !headerEl) {
       document.documentElement.style.setProperty("--header-height", "0px");
+      return;
+    }
+
+    // Folded away on a phone: only the space under the status bar is left.
+    if (isHeaderFolded()) {
+      document.documentElement.style.setProperty(
+        "--header-height",
+        "env(safe-area-inset-top, 0px)",
+      );
       return;
     }
 
