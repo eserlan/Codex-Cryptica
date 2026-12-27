@@ -275,7 +275,7 @@ export const solutions: Record<string, SEOPageData> = {
       {
         title: "Bring Your Own API Key",
         description:
-          "Connect your OpenAI/Luna key for full AI generation, no subscription or data sent to Codex servers.",
+          "Start on the free shared AI, or add your own Google Gemini key. With your own key, requests go straight from your browser to Google.",
         icon: "icon-[lucide--key]",
       },
     ],
@@ -288,7 +288,7 @@ export const solutions: Record<string, SEOPageData> = {
       {
         question: "Does the AI DM assistant require a subscription?",
         answer:
-          "No. You bring your own API key (OpenAI/Luna). Codex never charges for AI usage; you pay only your API provider's standard rates.",
+          "No. You can use the free shared AI, within its usage limits, or add your own Google Gemini API key. Codex never charges for AI usage; with your own key, Google's limits and rates apply.",
       },
       {
         question: "Does the AI see my campaign notes?",

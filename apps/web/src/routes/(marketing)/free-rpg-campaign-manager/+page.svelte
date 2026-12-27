@@ -45,7 +45,7 @@
         name: "How does the AI GM assistant work?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "Codex Cryptica's AI Lore Oracle assistant integrates directly with your own OpenAI/Luna API key, which can be configured securely in the settings panel. Codex Cryptica also provides a shared system proxy for quick, free trials of the AI co-author features.",
+          text: "Codex Cryptica's AI assistant, the Lore Oracle, works straight away on the free shared AI, within its usage limits. You can also add your own Google Gemini API key in Settings, and requests then go straight from your browser to Google.",
         },
       },
     ],
@@ -71,7 +71,7 @@
     },
     {
       title: "AI-Powered Lore Oracle",
-      desc: "Co-author stories, parse draft summaries, and generate visual character art using local Luna models.",
+      desc: "Co-author stories, parse draft summaries, and generate character art with the free shared AI or your own Google Gemini key.",
       icon: "icon-[lucide--sparkles]",
     },
     {
