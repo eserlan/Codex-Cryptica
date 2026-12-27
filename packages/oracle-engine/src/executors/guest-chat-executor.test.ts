@@ -562,4 +562,200 @@ describe("GuestChatExecutor", () => {
       "Will you grant us passage?",
     );
   });
+
+  describe("stream coalescing lifecycle (#6501)", () => {
+    it("cancels pending stream updates before removing assistantMsg on abort so a delayed frame cannot resurrect it", async () => {
+      const executor = new GuestChatExecutor();
+      const messages: any[] = [];
+      const pending = new Map<string, any>();
+      const callOrder: string[] = [];
+
+      const abortController = new AbortController();
+      const cancelStreamUpdates = vi.fn((id?: string) => {
+        callOrder.push(`cancel:${id}`);
+        if (id) pending.delete(id);
+        else pending.clear();
+      });
+      const flushStreamUpdates = vi.fn(() => {
+        callOrder.push("flush");
+        for (const [id, patch] of pending.entries()) {
+          const target = messages.find((m) => m.id === id);
+          if (target) Object.assign(target, patch);
+        }
+        pending.clear();
+      });
+      const setStreamingMessageId = vi.fn((id: string | null) => {
+        callOrder.push(`streaming:${id}`);
+      });
+
+      const ctx = makeContext(
+        { "char-1": makeCharacter() },
+        {
+          abortSignal: abortController.signal,
+          chatHistory: {
+            messages,
+            addMessage: vi.fn(async (msg: any) => {
+              messages.push({ ...msg });
+            }),
+            updateMessage: vi.fn(
+              async (id: string, updates: any, persist = true) => {
+                if (!persist) {
+                  pending.set(id, { ...(pending.get(id) ?? {}), ...updates });
+                }
+              },
+            ),
+            getMessages: vi.fn(async () => {
+              flushStreamUpdates();
+              return [...messages];
+            }),
+            setMessages: vi.fn(async (next: any[]) => {
+              callOrder.push("setMessages");
+              messages.length = 0;
+              messages.push(...next);
+            }),
+            cancelStreamUpdates,
+            flushStreamUpdates,
+            setStreamingMessageId,
+          },
+          textGeneration: {
+            vaultToolDeclarations: [],
+            generateToolTurn: vi.fn(async () => {
+              const assistant = messages.find((m) => m.role === "assistant");
+              pending.set(assistant.id, { content: "Buffered ghost text" });
+              abortController.abort();
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              throw err;
+            }),
+            executeVaultTool: vi.fn(),
+            generateResponse: vi.fn(),
+          },
+        },
+      );
+
+      await executor.execute(
+        { type: "guest-chat", query: "Hello", entityId: "char-1" },
+        ctx,
+      );
+
+      expect(cancelStreamUpdates).toHaveBeenCalledTimes(1);
+      const cancelIdx = callOrder.findIndex((c) => c.startsWith("cancel:"));
+      const setIdx = callOrder.indexOf("setMessages");
+      expect(cancelIdx).toBeGreaterThanOrEqual(0);
+      expect(cancelIdx).toBeLessThan(setIdx);
+      expect(setStreamingMessageId).toHaveBeenCalledWith(null);
+      expect(messages.some((m) => m.role === "assistant")).toBe(false);
+
+      // Even if a delayed frame flushes afterwards, nothing is resurrected
+      flushStreamUpdates();
+      expect(messages.some((m) => m.role === "assistant")).toBe(false);
+    });
+
+    it("flushes pending stream updates on completion and on error", async () => {
+      const executor = new GuestChatExecutor();
+      const messages: any[] = [];
+      const pending = new Map<string, any>();
+
+      const flushStreamUpdates = vi.fn(() => {
+        for (const [id, patch] of pending.entries()) {
+          const target = messages.find((m) => m.id === id);
+          if (target) Object.assign(target, patch);
+        }
+        pending.clear();
+      });
+      const setStreamingMessageId = vi.fn();
+
+      const ctx = makeContext(
+        { "char-1": makeCharacter() },
+        {
+          chatHistory: {
+            messages,
+            addMessage: vi.fn(async (msg: any) => {
+              messages.push({ ...msg });
+            }),
+            updateMessage: vi.fn(
+              async (id: string, updates: any, persist = true) => {
+                if (!persist) {
+                  pending.set(id, { ...(pending.get(id) ?? {}), ...updates });
+                }
+              },
+            ),
+            getMessages: vi.fn(async () => {
+              flushStreamUpdates();
+              return [...messages];
+            }),
+            setMessages: vi.fn(async (next: any[]) => {
+              pending.clear();
+              messages.length = 0;
+              messages.push(...next);
+            }),
+            flushStreamUpdates,
+            setStreamingMessageId,
+          },
+          textGeneration: {
+            generateResponse: vi.fn(
+              async (
+                _key: string,
+                _q: string,
+                _h: any,
+                _ctx: string,
+                _model: string,
+                onPartial: (p: string) => void,
+              ) => {
+                onPartial("Greetings, traveler.");
+              },
+            ),
+          },
+        },
+      );
+
+      await executor.execute(
+        { type: "guest-chat", query: "Hello", entityId: "char-1" },
+        ctx,
+      );
+
+      expect(flushStreamUpdates).toHaveBeenCalled();
+      expect(setStreamingMessageId).toHaveBeenCalledWith(null);
+      expect(messages.at(-1)).toEqual(
+        expect.objectContaining({
+          role: "assistant",
+          content: "Greetings, traveler.",
+          entityId: "char-1",
+        }),
+      );
+
+      // Now simulate mid-stream error
+      messages.length = 0;
+      pending.clear();
+      flushStreamUpdates.mockClear();
+      setStreamingMessageId.mockClear();
+      ctx.textGeneration.generateResponse.mockImplementationOnce(
+        async (
+          _key: string,
+          _q: string,
+          _h: any,
+          _ctx: string,
+          _model: string,
+          onPartial: (p: string) => void,
+        ) => {
+          onPartial("Partial reply");
+          throw new Error("Network drop");
+        },
+      );
+
+      await executor.execute(
+        { type: "guest-chat", query: "Again?", entityId: "char-1" },
+        ctx,
+      );
+
+      expect(flushStreamUpdates).toHaveBeenCalled();
+      expect(setStreamingMessageId).toHaveBeenCalledWith(null);
+      expect(messages.find((m) => m.role === "assistant")?.content).toBe(
+        "Partial reply",
+      );
+      expect(messages.find((m) => m.role === "system")?.content).toContain(
+        "Network drop",
+      );
+    });
+  });
 });
