@@ -99,6 +99,12 @@ test.describe("Settings on a phone", () => {
       expect(overflow, (await tab.textContent()) ?? "").toBeLessThanOrEqual(0);
     }
 
+    // Touch has no hover, so row actions must show without it.
+    await modal.getByRole("tab", { name: "Schema" }).click();
+    await expect(
+      modal.getByRole("button", { name: /^Delete category/ }).first(),
+    ).toHaveCSS("opacity", "1");
+
     await modal.getByRole("button", { name: "Close Settings" }).click();
     await expect(modal).not.toBeVisible();
   });

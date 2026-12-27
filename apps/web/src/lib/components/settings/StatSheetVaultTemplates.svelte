@@ -178,7 +178,7 @@
 
           {#if editingId !== template.id}
             <div
-              class="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+              class="flex items-center gap-1 md:opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
             >
               <button
                 type="button"

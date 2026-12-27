@@ -382,7 +382,7 @@
                   value={month.name}
                   oninput={(e) =>
                     updateMonth(month.id, { name: e.currentTarget.value })}
-                  class="flex-1 bg-theme-surface border border-theme-border rounded px-2 py-1 text-sm text-theme-text focus:border-theme-primary outline-none"
+                  class="flex-1 min-w-0 bg-theme-surface border border-theme-text/70 rounded px-2 py-1 text-sm text-theme-text focus:border-theme-primary outline-none"
                 />
                 <div
                   class="flex items-center bg-theme-bg border border-theme-border rounded overflow-hidden"
@@ -405,7 +405,7 @@
                 <button
                   type="button"
                   onclick={() => removeMonth(month.id)}
-                  class="p-1 text-chrome-text opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                  class="p-1 text-chrome-text md:opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                   aria-label="Remove month {i + 1}: {month.name}"
                 >
                   <span
