@@ -4,12 +4,13 @@ import { entityEditingRegistry } from "./entity-editing-registry";
 import type { CommitNote } from "chat-bridge-engine";
 import {
   ChatBridgeConnection,
+  connectionsOf,
+  toSharedNote,
   type BridgeDependencies,
   type BridgeEndReason,
   type BridgeState,
   type NoteSource,
   type SavedShare,
-  type SharedConnection,
 } from "chat-bridge-engine";
 import { isPlayerSafeEntity, type Entity } from "schema";
 import { untrack } from "svelte";
@@ -76,40 +77,6 @@ type VaultView = Pick<
   | "readFullEntity"
 >;
 
-/** Links stored on the entry, links other entries hold to it, and nesting. */
-function connectionsOf(notes: VaultView, id: string): SharedConnection[] {
-  const links: SharedConnection[] = [];
-  const add = (
-    otherId: string,
-    direction: SharedConnection["direction"],
-    link: { type: string; label?: string; hidden?: boolean },
-  ) => {
-    const other = notes.entities[otherId];
-    // A deleted entry can leave a link behind.
-    if (!other) return;
-    links.push({
-      id: other.id,
-      title: other.title,
-      type: other.type,
-      direction,
-      relation: link.type,
-      label: link.label,
-      hidden: !!link.hidden || isSecret(notes, other),
-    });
-  };
-  const entity = notes.entities[id];
-  if (!entity) return links;
-  if (entity.parent) add(entity.parent, "to", { type: "is inside" });
-  for (const link of entity.connections ?? []) add(link.target, "to", link);
-  for (const other of notes.allEntities) {
-    if (other.id === id) continue;
-    if (other.parent === id) add(other.id, "from", { type: "is inside" });
-    for (const link of other.connections ?? [])
-      if (link.target === id) add(other.id, "from", link);
-  }
-  return links;
-}
-
 const isSecret = (notes: VaultView, entity: Entity): boolean =>
   !isPlayerSafeEntity(entity, notes.defaultVisibility);
 
@@ -130,18 +97,18 @@ export function createVaultNoteSource(
       if (isAiDisabled()) return null;
       const entity = await notes.readFullEntity(id);
       return entity
-        ? {
-            id: entity.id,
-            title: entity.title,
-            type: entity.type,
-            aliases: entity.aliases ?? [],
-            content: entity.content ?? "",
-            lore: entity.lore ?? "",
-            hidden: isSecret(notes, entity),
-          }
+        ? toSharedNote(entity, entity, isSecret(notes, entity))
         : null;
     },
-    connectionsOf: (id) => (isAiDisabled() ? [] : connectionsOf(notes, id)),
+    connectionsOf: (id) =>
+      isAiDisabled()
+        ? []
+        : connectionsOf(
+            id,
+            (other) => notes.entities[other],
+            notes.allEntities,
+            (entry) => isSecret(notes, entry),
+          ),
   };
 }
 

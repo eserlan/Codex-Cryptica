@@ -102,6 +102,7 @@ with the browser key in `key`.
 4. POST /take returns `{reads:[{id, name, value}], writes}`. It waits up to 20
    seconds for work, so a follow-up question needs no new push. `writes` counts
    changes that are waiting for the page, which the service worker cannot make.
+   Each is reported once.
 5. POST /answer with `id` and either `text` or `refused` answers one read. 404
    means that somebody else answered it first, or that it has timed out.
 

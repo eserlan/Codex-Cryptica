@@ -72,6 +72,23 @@ function score(note: SharedNote, words: string[], phrase: string): number {
   );
 }
 
+/** IDs of the notes that match what a client is sent, best first. */
+export function rankNotes(
+  notes: SharedNote[],
+  query: string,
+  limit: number,
+): string[] {
+  const words = wordsOf(query);
+  const phrase = query.trim().toLowerCase();
+  if (!phrase) return [];
+  return notes
+    .map((note) => ({ id: note.id, score: score(note, words, phrase) }))
+    .filter((match) => match.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(({ id }) => id);
+}
+
 const secrecy = ({ hidden }: { hidden: boolean }) =>
   hidden ? { hiddenFromPlayers: true } : {};
 
