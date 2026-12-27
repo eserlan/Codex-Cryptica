@@ -186,6 +186,7 @@ export class Relay {
       JSON.stringify({
         type: "state",
         client: client?.name ?? null,
+        ...(client?.canWrite ? { canWrite: true } : {}),
         expiresAt: until,
       }),
     );
@@ -195,6 +196,8 @@ export class Relay {
     const session = await this.live();
     if (!session) return empty(410);
     if (!session.client || session.client.id !== client) return empty(403);
+    if (command.name === "update_entity" && !session.client.canWrite)
+      return empty(403);
     const ws = this.socket();
     if (!ws || this.pending.size >= 8) return empty(503);
     const id = crypto.randomUUID();

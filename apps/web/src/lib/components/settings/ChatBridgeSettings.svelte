@@ -21,6 +21,7 @@
       ChatBridgeStore,
       | "state"
       | "isActive"
+      | "writesEnabled"
       | "hasPassword"
       | "start"
       | "disconnect"
@@ -61,6 +62,13 @@
         {clipboard}
         onDisconnect={() => bridge.disconnect()}
       />
+      {#if connection.status === "paired" && connection.canWrite}
+        <label class="flex items-start gap-2 text-sm text-chrome-text">
+          <input type="checkbox" bind:checked={bridge.writesEnabled} />
+          Allow ChatGPT to save edits to existing notes immediately, including GM-only
+          lore. No per-edit review. Reloading this tab turns editing off.
+        </label>
+      {/if}
     {:else}
       {#if connection.endReason}
         <p role="status" class="text-sm text-chrome-text">

@@ -11,3 +11,4 @@ export type {
   SharedNote,
   ShareGrant,
 } from "./types";
+export type { CommitNote } from "./edits";

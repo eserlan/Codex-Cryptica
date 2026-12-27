@@ -1,0 +1,59 @@
+import { it, expect, vi } from "vitest";
+import { vaultWriter } from "./chat-bridge-write";
+
+const before = {
+  id: "voice",
+  content: "Intro",
+  gmOnlyLore: "Secret",
+  title: "Voice",
+};
+const edit = {
+  id: "voice",
+  revision: "r",
+  requestId: "1",
+  field: "gmOnlyLore" as const,
+  body: "Canon",
+};
+function setup() {
+  const live = { ...before, type: "note", lore: "Secret", labels: ["guide"] };
+  const updateEntity = vi.fn(async () => true);
+  const loadEntityContent = vi.fn(async () => {});
+  const notes = {
+    entities: { voice: live },
+    isGuest: false,
+    isInitialized: true,
+    loadEntityContent,
+    isContentVerified: () => true,
+    updateEntity,
+  };
+  const editing = vi.fn(() => false);
+  const write = vaultWriter(
+    notes as unknown as Parameters<typeof vaultWriter>[0],
+    editing,
+  );
+  return { write, live, notes, editing, updateEntity };
+}
+it("saves only the chosen field without a review step", async () => {
+  const { write, updateEntity } = setup();
+  expect(await write(before, edit, () => true)).toBe("saved");
+  expect(updateEntity).toHaveBeenCalledWith("voice", { lore: "Canon" });
+  expect(await write(before, { ...edit, field: "content" }, () => true)).toBe(
+    "saved",
+  );
+  expect(updateEntity).toHaveBeenLastCalledWith("voice", { content: "Canon" });
+});
+it("checks the live editor, vault and note again after loading", async () => {
+  const { write, live, notes, editing, updateEntity } = setup();
+  let active = true;
+  notes.loadEntityContent.mockImplementationOnce(async () => {
+    active = false;
+  });
+  expect(await write(before, edit, () => active)).toBe("unavailable");
+  editing.mockReturnValueOnce(false).mockReturnValueOnce(true);
+  expect(await write(before, edit, () => true)).toBe("editing");
+  live.content = "A newer intro";
+  expect(await write(before, edit, () => true)).toBe("conflict");
+  notes.isGuest = true;
+  expect(await write(before, edit, () => true)).toBe("unavailable");
+  expect(updateEntity).not.toHaveBeenCalled();
+});

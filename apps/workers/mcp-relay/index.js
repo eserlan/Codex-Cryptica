@@ -140,27 +140,31 @@ async function authorize(r, env) {
   const { clientName } =
     (await env.OAUTH_PROVIDER.lookupClient(request.clientId)) ?? {};
   // The client chooses its own name, so it is a label and not proof.
+  const canWrite = request.scope.includes("vault:write");
   const name = (clientName || "Unnamed client").slice(0, 80);
   if (r.method === "GET")
     return form(
       env,
       "<strong>" +
         escapeHtml(name) +
-        "</strong> wants to search and read the vault you connected. Continue only if you started this from your own ChatGPT.",
+        (canWrite
+          ? "</strong> wants to read this vault and directly replace note text and GM lore without reviewing individual edits. Enable edits in the vault tab to allow this."
+          : "</strong> wants to search and read the vault you connected.") +
+        " Continue only if you started this from your own ChatGPT.",
       "Pairing code",
       "code",
-      "Allow reading",
+      canWrite ? "Allow reading and editing" : "Allow reading",
     );
   if (!fromSelf(r, env)) return deny();
-  const client = { id: request.clientId, name };
+  const client = { id: request.clientId, name, canWrite };
   const session = await claimSession(env, await field(r, "code"), client);
   if (!session) return deny();
   const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
     request,
     userId: session,
     metadata: {},
-    scope: ["vault:read"],
-    props: { session, client: client.id },
+    scope: canWrite ? ["vault:read", "vault:write"] : ["vault:read"],
+    props: { session, client: client.id, canWrite },
   });
   return Response.redirect(redirectTo, 303);
 }
@@ -252,7 +256,7 @@ export default {
       // As long as a pairing. The session object still refuses once it ends.
       refreshTokenTTL: 14400,
       clientRegistrationTTL: 86400,
-      scopesSupported: ["vault:read"],
+      scopesSupported: ["vault:read", "vault:write"],
       requiredScopes: ["vault:read"],
       resourceMetadata: {
         resource: origin + "/mcp",

@@ -88,8 +88,8 @@ function authorizePath(overrides = {}) {
   return { verifier, path: "/authorize?" + query };
 }
 
-async function signIn(code, client_id = client) {
-  const { verifier, path } = authorizePath({ client_id });
+async function signIn(code, client_id = client, scope = "vault:read") {
+  const { verifier, path } = authorizePath({ client_id, scope });
   const consent = await submit(path, { code });
   const response = await post(
     "/token",
@@ -315,6 +315,11 @@ describe("the browser tab", () => {
       king: entry("king", "Nothing to see.", "He poisoned his brother."),
     };
     const bridge = new ChatBridgeConnection({
+      commitNote: async (before, edit, current) => {
+        if (!current() || before.id !== "king") return "conflict";
+        notes.king.lore = edit.body;
+        return "saved";
+      },
       relayUrl: base,
       source: {
         activeVaultId: () => vault,
@@ -339,7 +344,11 @@ describe("the browser tab", () => {
     });
     await bridge.start(password);
     await expect.poll(() => bridge.state.status).toBe("waiting-for-client");
-    const bearer = await signIn(bridge.state.pairingCode);
+    const bearer = await signIn(
+      bridge.state.pairingCode,
+      client,
+      "vault:read vault:write",
+    );
     await expect.poll(() => bridge.state.client).toBe("Test <b>");
 
     const found = await call("search_entities", { query: "tone" }, bearer);
@@ -357,7 +366,26 @@ describe("the browser tab", () => {
     const missing = await call("get_entity", { id: "missing" }, bearer);
     expect(textOf(missing)).toMatch(/No entry/);
 
-    // A dropped socket comes back without a new pairing.
+    expect(
+      (await rpc("tools/list", {}, bearer)).result.tools.map((t) => t.name),
+    ).toContain("update_entity");
+    const edit = {
+      id: "king",
+      field: "gmOnlyLore",
+      requestId: "req",
+      revision: JSON.parse(textOf(king)).revision,
+      body: "Canon",
+    };
+    expect(edit.revision).toBeTruthy();
+    expect((await call("update_entity", edit, token)).error).toBeTruthy();
+    expect(
+      (await call("update_entity", { ...edit, field: "labels" }, bearer)).error,
+    ).toBeTruthy();
+    expect(textOf(await call("update_entity", edit, bearer))).toContain(
+      "saved",
+    );
+    expect(notes.king.lore).toBe("Canon");
+    expect(notes.king.content).toBe("Nothing to see.");
     const readGuide = async () =>
       textOf(await call("get_entity", { id: "guide" }, bearer));
     live.close();
