@@ -89,3 +89,25 @@ test("an entry's title and tabs fold away, but not while editing", async ({
   await scrollBy(page, 600);
   await expect(entry.getByRole("button", { name: "Save" })).toBeInViewport();
 });
+
+test("the entity explorer's title, tabs and search fold away", async ({
+  page,
+}) => {
+  await setupVaultPage(page);
+  await addEntries(page);
+  await page.getByTestId("world-switcher-explorer").click();
+  const panel = page.getByTestId("entity-explorer-panel");
+  const close = panel.getByRole("button", { name: "Close Explorer" });
+  const sort = panel.getByLabel("Sort", { exact: true });
+  await expect(panel.getByText("Entry 00")).toBeVisible();
+
+  await scrollBy(page, 600);
+  await expect(close).not.toBeInViewport();
+  await expect(sort).not.toBeInViewport();
+
+  await scrollBy(page, -120);
+  await expect(close).toBeInViewport();
+  await expect(sort).toBeInViewport();
+  await close.click();
+  await expect(page.getByTestId("header-create-button")).toBeInViewport();
+});
