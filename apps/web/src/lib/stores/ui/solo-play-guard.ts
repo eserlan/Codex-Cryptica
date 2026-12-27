@@ -1,6 +1,10 @@
-import { SHARED_SOLO_NOTE, SOLO_SHARED_NOTE } from "../solo-session.svelte";
+export const SOLO_SESSION_KEY_PREFIX = "codex-solo-session:";
+export const SHARED_SOLO_NOTE = "End shared play to start a solo session.";
+export const SOLO_SHARED_NOTE =
+  "End your solo session to share or preview as a player.";
 
-export { SHARED_SOLO_NOTE, SOLO_SHARED_NOTE };
+export const soloSessionKey = (vaultId: string) =>
+  `${SOLO_SESSION_KEY_PREFIX}${vaultId}`;
 
 export interface SoloPlayGuardDeps {
   soloActive(): boolean;
@@ -55,5 +59,3 @@ export function createSoloPlayGuard(deps: SoloPlayGuardDeps) {
     requestShare,
   };
 }
-
-export type SoloPlayGuard = ReturnType<typeof createSoloPlayGuard>;

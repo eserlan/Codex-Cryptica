@@ -211,6 +211,8 @@ describe("analyzeEntryGraph / findViolations", () => {
       "packages/proposer/src/",
       "node_modules/@google/generative-ai/",
       "src/lib/content/changelog/releases.json",
+      "packages/solo-session-engine/src/",
+      "src/lib/stores/solo-session-instance.ts",
     ]);
   });
 
@@ -246,6 +248,31 @@ describe("analyzeEntryGraph / findViolations", () => {
     expect(
       violations.some((v) =>
         v.includes("src/lib/content/changelog/releases.json"),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects deferred solo-session-engine and solo-session-instance modules when statically imported", () => {
+    const f = fixture({
+      pageImports: ["_a.js"],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: [
+            "../../../packages/solo-session-engine/src/session.ts",
+            "../../../src/lib/stores/solo-session-instance.ts",
+          ],
+        }),
+      },
+    });
+
+    const violations = findViolations(analyzeEntryGraph(f));
+    expect(violations).toHaveLength(2);
+    expect(
+      violations.some((v) => v.includes("packages/solo-session-engine/src/")),
+    ).toBe(true);
+    expect(
+      violations.some((v) =>
+        v.includes("src/lib/stores/solo-session-instance.ts"),
       ),
     ).toBe(true);
   });

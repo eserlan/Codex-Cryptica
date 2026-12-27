@@ -122,7 +122,7 @@ describe("no direct shared-play writes outside the guard", () => {
   it("assigns sharedMode directly only in the guard and the guest-only bootstrap", () => {
     const allowed = [
       "lib/stores/ui/solo-play-guard.ts",
-      "lib/stores/solo-session-instance.ts",
+      "lib/stores/ui/solo-play-state.svelte.ts",
       "lib/components/vtt/GuestSessionBootstrap.svelte",
     ];
     const offenders = files
@@ -139,7 +139,7 @@ describe("no direct shared-play writes outside the guard", () => {
     // so its direct call is the guarded path, not a bypass.
     const allowed = [
       "lib/stores/ui/solo-play-guard.ts",
-      "lib/stores/solo-session-instance.ts",
+      "lib/stores/ui/solo-play-state.svelte.ts",
       "lib/stores/ui/modal-ui.svelte.ts",
       "lib/stores/map/map-page-controller.svelte.ts",
     ];

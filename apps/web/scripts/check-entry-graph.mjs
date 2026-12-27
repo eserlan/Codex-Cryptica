@@ -53,6 +53,8 @@ export const ENTRY_GRAPH_DENYLIST = [
   "packages/proposer/src/",
   "node_modules/@google/generative-ai/",
   "src/lib/content/changelog/releases.json",
+  "packages/solo-session-engine/src/",
+  "src/lib/stores/solo-session-instance.ts",
 ];
 
 /** Heavy runtime that must stay off the first-load graph of public marketing routes. */
@@ -149,10 +151,10 @@ export const MARKETING_ROUTE_CHECKS = [
  * adjust the route's entry here with a brief note in the PR description.
  */
 export const ROUTE_GZIP_BUDGETS_KB = {
-  // Deferring proposer (@codex/proposer + @google/generative-ai) and
-  // releases.json off /(app) (#6502 slice 1) drops measured route from
-  // 693.84 KiB to 665.15 KiB gzip (152 -> 148 JS files).
-  "/(app)": 705,
+  // Deferring SoloSessionBar and solo-session-instance / solo-session-engine
+  // off /(app) (#6502 slice 2) drops measured route from 665.15 KiB to
+  // 646.38 KiB gzip (148 -> 147 JS files, plus 14 inlined Solo* modules out of nodes/2).
+  "/(app)": 690,
   "/(marketing)/for/[slug]": 290,
   // Serving /answers/[slug] metadata via +page.server.ts and decoupling
   // answerPath brings the measured route to 243.16 KiB gzip (59 JS files)

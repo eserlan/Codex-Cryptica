@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-  import { soloPlayGuard } from "#lib/stores/solo-session-instance.js";
+  import { soloPlayGuard } from "#lib/stores/ui/solo-play-state.svelte.js";
   import { openImportWindow } from "#lib/stores/ui/navigation.js";
 
   let {
