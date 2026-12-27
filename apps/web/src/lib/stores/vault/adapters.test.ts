@@ -34,6 +34,7 @@ vi.mock("../../utils/markdown", () => ({
 vi.mock("../../services/cache.svelte", () => ({
   cacheService: {
     get: vi.fn(),
+    getVaultEntries: vi.fn(),
     set: vi.fn(),
     bulkSet: vi.fn(),
   },
@@ -112,6 +113,16 @@ describe("Adapters", () => {
       const entity = await adapters.fileIOAdapter.getCachedEntity("v1", "path");
       expect((entity as any).id).toBe("e1");
       expect(cacheService.get).toHaveBeenCalledWith("v1:path");
+    });
+
+    it("should get cached entities in bulk", async () => {
+      const bulkMap = new Map([
+        ["a.md", { lastModified: 100, entity: { id: "e1" } as any }],
+      ]);
+      vi.mocked(cacheService.getVaultEntries).mockResolvedValue(bulkMap);
+      const result = await adapters.fileIOAdapter.getCachedEntitiesBulk!("v1");
+      expect(cacheService.getVaultEntries).toHaveBeenCalledWith("v1");
+      expect(result).toBe(bulkMap);
     });
 
     it("should set cached entity", async () => {

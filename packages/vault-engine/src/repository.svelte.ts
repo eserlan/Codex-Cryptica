@@ -15,6 +15,9 @@ export interface IFileIOAdapter {
     vaultId: string,
     path: string,
   ): Promise<{ lastModified: number; entity: LocalEntity } | null>;
+  getCachedEntitiesBulk?(
+    vaultId: string,
+  ): Promise<Map<string, { lastModified: number; entity: LocalEntity }>>;
   setCachedEntity(
     vaultId: string,
     path: string,
@@ -68,6 +71,7 @@ export class VaultRepository {
   ) {
     const loadId = ++this._currentLoadId;
     const files = await this.ioAdapter.walkDirectory(vaultHandle);
+    if (this._currentLoadId !== loadId) return this.entities;
 
     const mdFiles = files.filter((f) => {
       if (isReservedVaultPath(f.path)) return false;
@@ -76,102 +80,27 @@ export class VaultRepository {
     });
 
     const total = mdFiles.length;
-    const newEntities: Record<string, LocalEntity> = {};
+    const { bulkCache, skipCache } = await this.readBulkCache(activeVaultId);
+    if (this._currentLoadId !== loadId) return this.entities;
 
-    const processFile = async (
-      fileEntry: FileEntry,
-    ): Promise<
-      | {
-          entity: LocalEntity;
-          isHit: true;
-          filePath: string;
-          lastModified: number;
-        }
-      | {
-          entity: LocalEntity;
-          isHit: false;
-          filePath: string;
-          lastModified: number;
-        }
-      | null
-    > => {
-      const filePath = fileEntry.path.join("/");
-      const file = await fileEntry.handle.getFile();
-      const lastModified = Math.floor(file.lastModified);
-
-      const cached = await this.ioAdapter.getCachedEntity(
-        activeVaultId,
-        filePath,
-      );
-
-      if (cached && Math.abs(cached.lastModified - lastModified) <= SKEW_MS) {
-        const parsed = EntitySchema.safeParse(cached.entity);
-        if (parsed.success) {
-          const entity: LocalEntity = { ...parsed.data, _path: fileEntry.path };
-          return { entity, isHit: true, lastModified, filePath };
-        } else {
-          console.warn(
-            `[VaultRepository] Quarantined corrupted cached entity at ${filePath}`,
-            parsed.error,
-          );
-          // Fall through to re-parse from disk
-        }
-      }
-
-      const text = await this.ioAdapter.readFileAsText(fileEntry);
-      const entity = this.ioAdapter.parseMarkdown(text, fileEntry.path);
-
-      if (entity) {
-        if (!this.ioAdapter.setCachedEntitiesBulk) {
-          await this.ioAdapter.setCachedEntity(
-            activeVaultId,
-            filePath,
-            lastModified,
-            entity,
-          );
-        }
-        return { entity, isHit: false, filePath, lastModified };
-      }
-
-      return null;
-    };
-
+    const staged = new Map<string, { entity: LocalEntity; isHit: boolean }>();
+    const foundIds = new Set<string>();
     const CHUNK_SIZE = 40;
+
     for (let i = 0; i < mdFiles.length; i += CHUNK_SIZE) {
       if (this._currentLoadId !== loadId) return this.entities;
 
       const chunk = mdFiles.slice(i, i + CHUNK_SIZE);
-      const chunkResults = await Promise.all(chunk.map(processFile));
+      const chunkResults = await Promise.all(
+        chunk.map((fileEntry) =>
+          this.processFileEntry(activeVaultId, fileEntry, bulkCache, skipCache),
+        ),
+      );
 
       if (this._currentLoadId !== loadId) return this.entities;
 
-      const updatedEntities: Record<string, LocalEntity> = {};
-      const newOrChanged: Record<string, LocalEntity> = {};
-      const cacheHitIds = new Set<string>();
-      const cacheEntriesToWrite: Array<{
-        path: string;
-        lastModified: number;
-        entity: LocalEntity;
-      }> = [];
-
-      for (const res of chunkResults) {
-        if (res) {
-          newEntities[res.entity.id] = res.entity;
-          updatedEntities[res.entity.id] = res.entity;
-          if (res.isHit) {
-            cacheHitIds.add(res.entity.id);
-          } else {
-            newOrChanged[res.entity.id] = res.entity;
-            if (this.ioAdapter.setCachedEntitiesBulk) {
-              cacheEntriesToWrite.push({
-                path: res.filePath,
-                lastModified: res.lastModified,
-                entity: res.entity,
-              });
-            }
-          }
-        }
-      }
+      const { updatedEntities, newOrChanged, cacheEntriesToWrite } =
+        this.stageChunkResults(chunkResults, staged, foundIds);
 
       if (
         cacheEntriesToWrite.length > 0 &&
@@ -187,58 +116,7 @@ export class VaultRepository {
         }
       }
 
-      // Update incrementally to allow search/UI to work during load.
-      // We only update the specific entities in this chunk.
-      let changedInMemory = false;
-      const nextEntities = { ...this.entities };
-      for (const [id, entity] of Object.entries(updatedEntities)) {
-        const existing = nextEntities[id];
-
-        // A cache hit is the entity the warm open already seeded from the
-        // same cache. Re-assigning it would invalidate everything that reads
-        // the entity map (the graph included) for no change at all, which
-        // made the post-open reconcile compete with image loading.
-        if (
-          cacheHitIds.has(id) &&
-          existing &&
-          existing.updatedAt !== undefined &&
-          existing.updatedAt === entity.updatedAt &&
-          existing._path?.join("/") === entity._path?.join("/")
-        ) {
-          continue;
-        }
-
-        // SAFETY: If we have a newer version in memory (e.g. from a recent user edit
-        // or a more complete load), do not let the background scan clobber it.
-        if (
-          existing &&
-          existing.updatedAt !== undefined &&
-          entity.updatedAt !== undefined &&
-          existing.updatedAt > entity.updatedAt
-        ) {
-          continue;
-        }
-
-        // CRITICAL: Metadata-only updates (cache hits) have content = "".
-        // We MUST NOT overwrite an existing entity that already has
-        // content/lore loaded in memory.
-        const hasNewContent =
-          entity.content !== undefined && entity.content !== "";
-        const finalContent = hasNewContent
-          ? entity.content
-          : existing?.content || "";
-
-        const hasNewLore = entity.lore !== undefined && entity.lore !== "";
-        const finalLore = hasNewLore ? entity.lore : existing?.lore || "";
-
-        nextEntities[id] = {
-          ...entity,
-          content: finalContent,
-          lore: finalLore,
-        };
-        changedInMemory = true;
-      }
-      if (changedInMemory) this.entities = nextEntities;
+      if (this._currentLoadId !== loadId) return this.entities;
 
       if (onProgress) {
         await onProgress(
@@ -258,20 +136,206 @@ export class VaultRepository {
 
     if (this._currentLoadId !== loadId) return this.entities;
 
+    return await this.publishLoadResult(activeVaultId, staged, foundIds);
+  }
+
+  private async readBulkCache(activeVaultId: string): Promise<{
+    bulkCache: Map<
+      string,
+      { lastModified: number; entity: LocalEntity }
+    > | null;
+    skipCache: boolean;
+  }> {
+    if (!this.ioAdapter.getCachedEntitiesBulk) {
+      return { bulkCache: null, skipCache: false };
+    }
+    try {
+      const bulkCache =
+        await this.ioAdapter.getCachedEntitiesBulk(activeVaultId);
+      return { bulkCache, skipCache: false };
+    } catch (err) {
+      console.warn(
+        "[VaultRepository] Bulk cache read failed — falling back to disk parse",
+        err,
+      );
+      return { bulkCache: null, skipCache: true };
+    }
+  }
+
+  private async processFileEntry(
+    activeVaultId: string,
+    fileEntry: FileEntry,
+    bulkCache: Map<
+      string,
+      { lastModified: number; entity: LocalEntity }
+    > | null,
+    skipCache: boolean,
+  ): Promise<{
+    entity: LocalEntity;
+    isHit: boolean;
+    filePath: string;
+    lastModified: number;
+  } | null> {
+    const filePath = fileEntry.path.join("/");
+    const file = await fileEntry.handle.getFile();
+    const lastModified = Math.floor(file.lastModified);
+
+    const cached = skipCache
+      ? null
+      : bulkCache
+        ? (bulkCache.get(filePath) ?? null)
+        : await this.ioAdapter.getCachedEntity(activeVaultId, filePath);
+
+    if (cached && Math.abs(cached.lastModified - lastModified) <= SKEW_MS) {
+      const parsed = EntitySchema.safeParse(cached.entity);
+      if (parsed.success) {
+        const entity: LocalEntity = { ...parsed.data, _path: fileEntry.path };
+        return { entity, isHit: true, lastModified, filePath };
+      }
+      console.warn(
+        `[VaultRepository] Quarantined corrupted cached entity at ${filePath}`,
+        parsed.error,
+      );
+      // Fall through to re-parse from disk
+    }
+
+    const text = await this.ioAdapter.readFileAsText(fileEntry);
+    const entity = this.ioAdapter.parseMarkdown(text, fileEntry.path);
+    if (!entity) return null;
+
+    if (!this.ioAdapter.setCachedEntitiesBulk) {
+      await this.ioAdapter.setCachedEntity(
+        activeVaultId,
+        filePath,
+        lastModified,
+        entity,
+      );
+    }
+    return { entity, isHit: false, filePath, lastModified };
+  }
+
+  private stageChunkResults(
+    chunkResults: Array<{
+      entity: LocalEntity;
+      isHit: boolean;
+      filePath: string;
+      lastModified: number;
+    } | null>,
+    staged: Map<string, { entity: LocalEntity; isHit: boolean }>,
+    foundIds: Set<string>,
+  ) {
+    const updatedEntities: Record<string, LocalEntity> = {};
+    const newOrChanged: Record<string, LocalEntity> = {};
+    const cacheEntriesToWrite: Array<{
+      path: string;
+      lastModified: number;
+      entity: LocalEntity;
+    }> = [];
+
+    for (const res of chunkResults) {
+      if (!res) continue;
+      foundIds.add(res.entity.id);
+      staged.set(res.entity.id, { entity: res.entity, isHit: res.isHit });
+      updatedEntities[res.entity.id] = res.entity;
+      if (!res.isHit) {
+        newOrChanged[res.entity.id] = res.entity;
+        if (this.ioAdapter.setCachedEntitiesBulk) {
+          cacheEntriesToWrite.push({
+            path: res.filePath,
+            lastModified: res.lastModified,
+            entity: res.entity,
+          });
+        }
+      }
+    }
+
+    return { updatedEntities, newOrChanged, cacheEntriesToWrite };
+  }
+
+  private mergeStagedEntity(
+    existing: LocalEntity | undefined,
+    entity: LocalEntity,
+    isHit: boolean,
+  ): LocalEntity | null {
+    // A cache hit is the entity the warm open already seeded from the
+    // same cache. Re-assigning it would invalidate everything that reads
+    // the entity map (the graph included) for no change at all, which
+    // made the post-open reconcile compete with image loading.
+    if (
+      isHit &&
+      existing &&
+      existing.updatedAt !== undefined &&
+      existing.updatedAt === entity.updatedAt &&
+      existing._path?.join("/") === entity._path?.join("/")
+    ) {
+      return null;
+    }
+
+    // SAFETY: If we have a newer version in memory (e.g. from a recent user edit
+    // or a more complete load), do not let the background scan clobber it.
+    if (
+      existing &&
+      existing.updatedAt !== undefined &&
+      entity.updatedAt !== undefined &&
+      existing.updatedAt > entity.updatedAt
+    ) {
+      return null;
+    }
+
+    // CRITICAL: Metadata-only updates (cache hits) have content = "".
+    // We MUST NOT overwrite an existing entity that already has
+    // content/lore loaded in memory.
+    const hasNewContent = entity.content !== undefined && entity.content !== "";
+    const finalContent = hasNewContent
+      ? entity.content
+      : existing?.content || "";
+
+    const hasNewLore = entity.lore !== undefined && entity.lore !== "";
+    const finalLore = hasNewLore ? entity.lore : existing?.lore || "";
+
+    return {
+      ...entity,
+      content: finalContent,
+      lore: finalLore,
+    };
+  }
+
+  private async publishLoadResult(
+    activeVaultId: string,
+    staged: Map<string, { entity: LocalEntity; isHit: boolean }>,
+    foundIds: Set<string>,
+  ): Promise<Record<string, LocalEntity>> {
+    const liveEntities = this.entities;
+    let nextEntities: Record<string, LocalEntity> | null = null;
+
+    for (const [id, { entity, isHit }] of staged) {
+      const existing = (nextEntities ?? liveEntities)[id];
+      const merged = this.mergeStagedEntity(existing, entity, isHit);
+      if (merged) {
+        nextEntities ??= { ...liveEntities };
+        nextEntities[id] = merged;
+      }
+    }
+
     // Final cleanup: Remove any entities that no longer exist on disk.
     // We ONLY remove entities that have a _path (meaning they came from disk)
     // but were NOT found in the current disk scan. This preserves
     // newly created in-memory entities that haven't been scanned yet.
-    const toDelete = Object.keys(this.entities).filter(
-      (id) => this.entities[id]._path && !newEntities[id],
-    );
+    const removedPaths: string[][] = [];
+    for (const id of Object.keys(liveEntities)) {
+      const existing = liveEntities[id];
+      if (existing._path && !foundIds.has(id)) {
+        removedPaths.push(existing._path);
+        nextEntities ??= { ...liveEntities };
+        delete nextEntities[id];
+      }
+    }
 
-    if (toDelete.length > 0) {
-      const removedPaths = toDelete.map((id) => this.entities[id]._path!);
-      const nextEntities = { ...this.entities };
-      toDelete.forEach((id) => delete nextEntities[id]);
+    if (nextEntities) {
       this.entities = nextEntities;
+    }
 
+    if (removedPaths.length > 0) {
       // Without this the cache keeps the entry, the next warm open seeds it
       // again, and this cleanup removes it again: two full rebuilds of every
       // reader of the entity map on every load, for an entity that is gone.
@@ -335,6 +399,7 @@ export class VaultRepository {
   }
 
   clear() {
+    this._currentLoadId++;
     this.entities = {};
   }
 }
