@@ -152,6 +152,16 @@
   --text-xs--line-height: var(--type-xs-lh);
 }
 
+/* Drops a panel's box where width is scarce, e.g. `max-md:panel-flat` in
+   Settings, so its content gets the full width of the phone. */
+@utility panel-flat {
+  padding: 0;
+  border-width: 0;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
 @layer base {
   /* Mobile typography scale (#3718): micro/meta >= 13px, helper >= 14px, body 16px. */
   :root {

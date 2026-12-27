@@ -22,7 +22,7 @@
     />
   </div>
 
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
     <ReportProblemButton area="help" />
     {#if !isStandalone}
       <button

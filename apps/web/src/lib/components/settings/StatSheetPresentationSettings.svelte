@@ -81,7 +81,9 @@
   }
 </script>
 
-<div class="p-4 bg-theme-primary/5 border border-theme-primary/20 rounded-lg">
+<div
+  class="p-4 bg-theme-primary/5 border border-theme-primary/20 rounded-lg max-md:panel-flat"
+>
   <div class="flex items-center justify-between gap-3 mb-2">
     <div>
       <h4

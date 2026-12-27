@@ -146,7 +146,7 @@
       Active Archive
     </h3>
     <div
-      class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4"
+      class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4 max-md:panel-flat"
     >
       <div class="flex flex-col gap-4">
         <div>
@@ -227,9 +227,11 @@
       Fog of War
     </h3>
     <div
-      class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4"
+      class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4 max-md:panel-flat"
     >
-      <div class="flex items-start justify-between gap-4">
+      <div
+        class="flex flex-col md:flex-row md:items-start justify-between gap-2 md:gap-4"
+      >
         <div class="flex-1">
           <label
             for="default-visibility"
@@ -284,7 +286,7 @@
       Chronology & Calendar
     </h3>
     <div
-      class="bg-theme-bg/50 border border-theme-border p-6 rounded-lg space-y-6"
+      class="bg-theme-bg/50 border border-theme-border p-6 rounded-lg space-y-6 max-md:panel-flat"
     >
       <!-- Standard Toggle -->
       <div
