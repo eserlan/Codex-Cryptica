@@ -48,6 +48,9 @@ export const fileIOAdapter: IFileIOAdapter = {
     const cached = await cacheService.get(`${vaultId}:${path}`);
     return cached as any;
   },
+  getCachedEntitiesBulk: async (vaultId) => {
+    return await cacheService.getVaultEntries(vaultId);
+  },
   setCachedEntity: async (vaultId, path, lastModified, entity) => {
     await cacheService.set(`${vaultId}:${path}`, lastModified, entity);
   },

@@ -361,4 +361,136 @@ describe("CacheService", () => {
       expect(await service.isVaultContentEmpty("v1")).toBe(true);
     });
   });
+
+  describe("get with preload guard", () => {
+    it("returns null directly from memory on miss when the requested vault is preloaded", async () => {
+      vi.mocked(entityDb.graphEntities.toArray).mockResolvedValue([
+        {
+          vaultId: "v1",
+          filePath: "present.md",
+          id: "e1",
+          title: "Present",
+          lastModified: 100,
+        },
+      ]);
+      await service.preloadVault("v1");
+      vi.mocked(entityDb.graphEntities.where).mockClear();
+      vi.mocked(entityDb.graphEntities.first).mockClear();
+
+      const miss = await service.get("v1:missing.md");
+
+      expect(miss).toBeNull();
+      expect(entityDb.graphEntities.where).not.toHaveBeenCalled();
+      expect(entityDb.graphEntities.first).not.toHaveBeenCalled();
+    });
+
+    it("falls through to Dexie when a different vault is preloaded", async () => {
+      vi.mocked(entityDb.graphEntities.toArray).mockResolvedValue([
+        {
+          vaultId: "v1",
+          filePath: "a.md",
+          id: "e1",
+          title: "V1 A",
+          lastModified: 100,
+        },
+      ]);
+      await service.preloadVault("v1");
+      vi.mocked(entityDb.graphEntities.first).mockResolvedValueOnce({
+        vaultId: "v2",
+        filePath: "a.md",
+        id: "e2",
+        title: "V2 A",
+        lastModified: 200,
+      });
+
+      const hit = await service.get("v2:a.md");
+
+      expect(hit?.entity.title).toBe("V2 A");
+      expect(entityDb.graphEntities.where).toHaveBeenCalledWith(
+        "[vaultId+filePath]",
+      );
+      expect(entityDb.graphEntities.equals).toHaveBeenCalledWith([
+        "v2",
+        "a.md",
+      ]);
+      expect(entityDb.graphEntities.first).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("getVaultEntries", () => {
+    it("reuses the preloaded snapshot for the matching vault without querying Dexie or calling preloadVault", async () => {
+      vi.mocked(entityDb.graphEntities.toArray).mockResolvedValue([
+        {
+          vaultId: "v1",
+          filePath: "chars/hero.md",
+          id: "hero",
+          title: "Hero",
+          lastModified: 100,
+        },
+      ]);
+      await service.preloadVault("v1");
+      // Inject a mismatched-prefix key into preloaded to ensure prefix filtering holds
+      (service as any).preloaded.set("v2:other.md", {
+        lastModified: 50,
+        entity: { id: "other", title: "Other" },
+      });
+
+      const preloadSpy = vi.spyOn(service, "preloadVault");
+      vi.mocked(entityDb.graphEntities.toArray).mockClear();
+
+      const entries = await service.getVaultEntries("v1");
+
+      expect(preloadSpy).not.toHaveBeenCalled();
+      expect(entityDb.graphEntities.toArray).not.toHaveBeenCalled();
+      expect(Array.from(entries.keys())).toEqual(["chars/hero.md"]);
+      expect(entries.get("chars/hero.md")?.entity.title).toBe("Hero");
+      expect(entries.get("chars/hero.md")?.entity._path).toEqual([
+        "chars",
+        "hero.md",
+      ]);
+    });
+
+    it("issues one bulk Dexie read when not preloaded and does not mutate this.preloaded", async () => {
+      vi.mocked(entityDb.graphEntities.toArray).mockResolvedValueOnce([
+        {
+          vaultId: "v1",
+          filePath: "a.md",
+          id: "e1",
+          title: "V1",
+          lastModified: 100,
+        },
+      ]);
+      await service.preloadVault("v1");
+
+      vi.mocked(entityDb.graphEntities.toArray).mockResolvedValueOnce([
+        {
+          vaultId: "v2",
+          filePath: "b.md",
+          id: "e2",
+          title: "V2",
+          lastModified: 200,
+        },
+      ]);
+
+      const entries = await service.getVaultEntries("v2");
+
+      expect(entityDb.graphEntities.where).toHaveBeenLastCalledWith("vaultId");
+      expect(entityDb.graphEntities.equals).toHaveBeenLastCalledWith("v2");
+      expect(entries.get("b.md")?.entity.title).toBe("V2");
+      expect(service.getPreloadedEntities("v2")).toEqual([]);
+      expect(service.getPreloadedEntities("v1").map((e) => e.id)).toEqual([
+        "e1",
+      ]);
+    });
+
+    it("propagates Dexie errors instead of swallowing them", async () => {
+      vi.mocked(entityDb.graphEntities.toArray).mockRejectedValueOnce(
+        new Error("Dexie read error"),
+      );
+
+      await expect(service.getVaultEntries("v1")).rejects.toThrow(
+        "Dexie read error",
+      );
+    });
+  });
 });
