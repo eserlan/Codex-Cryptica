@@ -9,6 +9,8 @@ export class Relay {
     this.ctx = ctx;
   }
 
+  // Called by the Workers runtime.
+  // fallow-ignore-next-line unused-class-member
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === "/ticket") {
@@ -55,6 +57,8 @@ export class Relay {
       }
     });
   }
+  // Called by the Workers runtime.
+  // fallow-ignore-next-line unused-class-member
   webSocketMessage(ws, data) {
     if (typeof data !== "string" || data.length > 8192) return;
     let message;
@@ -70,6 +74,8 @@ export class Relay {
   webSocketClose(ws) {
     for (const p of this.pending.values()) if (p.ws === ws) p.done(503);
   }
+  // Called by the Workers runtime.
+  // fallow-ignore-next-line unused-class-member
   webSocketError(ws) {
     this.webSocketClose(ws);
   }

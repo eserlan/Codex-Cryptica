@@ -27,7 +27,7 @@ export CALLBACK=https://chatgpt.com/connector_platform_oauth_redirect
 bunx wrangler dev --local --env staging --ip 127.0.0.1 --port 8791 \
   --var ORIGIN:"$ORIGIN" --var CALLBACK:"$CALLBACK" --var PILOT_SECRET:"$PILOT_SECRET" &
 # Wait for Wrangler to report Ready
-node smoke.mjs
+bun run smoke
 # Stop the background dev server
 kill %1
 ```
@@ -36,6 +36,9 @@ Only use --var for the throwaway local secret. The smoke script checks discovery
 rejected registrations and credentials, cross-origin denial, token exchange,
 offline and duplicate-browser behaviour, search and read, and rejects private
 IDs, extra routing fields and writes. Set CHROMIUM to override the browser path.
+
+`bun run test` covers the same routes in CI without a browser. It starts the
+real Worker locally and runs the fixture script against an in-memory file.
 
 ## Isolated staging rehearsal
 

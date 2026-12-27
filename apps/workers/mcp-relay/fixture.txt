@@ -12,7 +12,12 @@
  socket.onmessage=async event=>{
  const {id,name,value}=JSON.parse(event.data)
  let text
- if(name==='search_entities')text=JSON.stringify('writing voice'.includes(value.toLowerCase())?[{id:'voice',title:'Writing Voice'}]:[])
+ if(name==='search_entities'){
+ // Any word of the query may match, so "writing voice humour" finds the note.
+ const note=(await (await file.getFile()).text()).toLowerCase()
+ const words=value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]
+ text=JSON.stringify(words.some(word=>note.includes(word))?[{id:'voice',title:'Writing Voice'}]:[])
+ }
  else if(name==='get_entity'&&value==='voice')text=await (await file.getFile()).text()
  else return
  socket.send(JSON.stringify({id,text}))

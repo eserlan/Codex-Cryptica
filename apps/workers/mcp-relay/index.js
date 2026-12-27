@@ -49,76 +49,82 @@ async function approved(r, env) {
     crypto.subtle.timingSafeEqual(secret, provided)
   );
 }
+function connect(r, env) {
+  if (
+    r.headers.get("Origin") !== env.ORIGIN ||
+    r.headers.get("Upgrade") !== "websocket"
+  )
+    return deny();
+  const ticket = r.headers
+    .get("Cookie")
+    ?.match(/(?:^|; *)__Host-relay=([a-f0-9-]+)/)?.[1];
+  if (!ticket) return deny();
+  return fixture(env).fetch("https://relay/connect", {
+    headers: { Upgrade: "websocket", "X-Ticket": ticket },
+  });
+}
+const form = (action) =>
+  page(
+    '<form method="post"><label>Pilot password <input type="password" name="secret" required></label> <button>' +
+      action +
+      "</button></form>",
+  );
+async function authRequest(r, env) {
+  const request = await env.OAUTH_PROVIDER.parseAuthRequest(r).catch(
+    () => null,
+  );
+  const allowed =
+    request?.redirectUri === env.CALLBACK &&
+    request.codeChallengeMethod === "S256" &&
+    request.codeChallenge &&
+    request.responseType === "code" &&
+    request.scope.includes("vault:read");
+  return allowed ? request : null;
+}
+async function authorize(r, env) {
+  const request = await authRequest(r, env);
+  if (!request) return deny();
+  if (r.method === "GET")
+    return form(
+      "Allow ChatGPT to search and read the synthetic Writing Voice note",
+    );
+  if (!(await approved(r, env))) return deny();
+  const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
+    request,
+    userId: "pilot",
+    metadata: {},
+    scope: ["vault:read"],
+    props: { fixture: true },
+  });
+  return Response.redirect(redirectTo, 303);
+}
+async function openFixture(r, env) {
+  if (r.method === "GET")
+    return form("Connect this tab to the synthetic vault");
+  if (!(await approved(r, env))) return deny();
+  const nonce = crypto.randomUUID();
+  const ticket = await (
+    await fixture(env).fetch("https://relay/ticket")
+  ).text();
+  return page(
+    '<output>Connecting</output><script nonce="' +
+      nonce +
+      '">' +
+      script +
+      "</script>",
+    nonce,
+    { ticket, origin: env.ORIGIN },
+  );
+}
+const routes = new Map([
+  ["/connect", connect],
+  ["/authorize", authorize],
+  ["/fixture", openFixture],
+]);
 const defaultHandler = {
   async fetch(r, env) {
-    const path = new URL(r.url).pathname;
-    if (path === "/connect") {
-      if (
-        r.headers.get("Origin") !== env.ORIGIN ||
-        r.headers.get("Upgrade") !== "websocket"
-      )
-        return deny();
-      const ticket = r.headers
-        .get("Cookie")
-        ?.match(/(?:^|; *)__Host-relay=([a-f0-9-]+)/)?.[1];
-      if (!ticket) return deny();
-      return fixture(env).fetch("https://relay/connect", {
-        headers: { Upgrade: "websocket", "X-Ticket": ticket },
-      });
-    }
-    const auth = path === "/authorize";
-    if (!auth && path !== "/fixture")
-      return new Response(null, { status: 404 });
-    let request;
-    if (auth) {
-      try {
-        request = await env.OAUTH_PROVIDER.parseAuthRequest(r);
-      } catch {
-        return deny();
-      }
-      if (
-        request.redirectUri !== env.CALLBACK ||
-        request.codeChallengeMethod !== "S256" ||
-        !request.codeChallenge ||
-        request.responseType !== "code" ||
-        !request.scope.includes("vault:read")
-      )
-        return deny();
-    }
-    if (r.method === "GET") {
-      const action = auth
-        ? "Allow ChatGPT to search and read the synthetic Writing Voice note"
-        : "Connect this tab to the synthetic vault";
-      return page(
-        '<form method="post"><label>Pilot password <input type="password" name="secret" required></label> <button>' +
-          action +
-          "</button></form>",
-      );
-    }
-    if (!(await approved(r, env))) return deny();
-    if (auth) {
-      const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
-        request,
-        userId: "pilot",
-        metadata: {},
-        scope: ["vault:read"],
-        props: { fixture: true },
-      });
-      return Response.redirect(redirectTo, 303);
-    }
-    const nonce = crypto.randomUUID();
-    const ticket = await (
-      await fixture(env).fetch("https://relay/ticket")
-    ).text();
-    return page(
-      '<output>Connecting</output><script nonce="' +
-        nonce +
-        '">' +
-        script +
-        "</script>",
-      nonce,
-      { ticket, origin: env.ORIGIN },
-    );
+    const route = routes.get(new URL(r.url).pathname);
+    return route ? route(r, env) : new Response(null, { status: 404 });
   },
 };
 

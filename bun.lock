@@ -164,6 +164,9 @@
       "dependencies": {
         "@cloudflare/workers-oauth-provider": "1.5.0",
       },
+      "devDependencies": {
+        "vitest": "^5.1.1",
+      },
     },
     "apps/workers/oracle-proxy": {
       "name": "@codex/oracle-proxy",

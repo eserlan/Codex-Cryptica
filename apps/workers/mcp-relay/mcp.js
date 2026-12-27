@@ -5,7 +5,7 @@ const tools = ["search_entities", "get_entity"].map((name, i) => {
     name,
     description: i
       ? "Read a synthetic publishing note by ID"
-      : "Search synthetic notes by title",
+      : "Search synthetic notes by title or text",
     annotations: {
       readOnlyHint: true,
       openWorldHint: false,
@@ -19,58 +19,87 @@ const tools = ["search_entities", "get_entity"].map((name, i) => {
     },
   };
 });
+const text = (value) => ({ content: [{ type: "text", text: value }] });
+const unavailable = () => ({
+  isError: true,
+  ...text("Note or browser unavailable"),
+});
+
+function initialize(params) {
+  const supported = ["2025-03-26", "2025-06-18", "2025-11-25"];
+  return {
+    protocolVersion: supported.includes(params?.protocolVersion)
+      ? params.protocolVersion
+      : supported[0],
+    capabilities: { tools: {} },
+    serverInfo: { name: "cc-synthetic-relay", version: "0.1.0" },
+  };
+}
+
+// The tool's single argument, or null when anything else was sent.
+function argument(tool, args) {
+  const key = tool.inputSchema.required[0];
+  if (!args || Object.keys(args).length !== 1) return null;
+  const value = args[key];
+  if (typeof value !== "string" || !value.trim() || value.length > 100)
+    return null;
+  return value;
+}
+
+async function read(env, name, value) {
+  if (name === "get_entity" && value !== "voice") return unavailable();
+  const response = await fixture(env).fetch("https://relay/read", {
+    method: "POST",
+    body: JSON.stringify({ name, value }),
+  });
+  return response.ok ? text(await response.text()) : unavailable();
+}
+
+const failure = (code, message) => ({ error: { code, message } });
+
+async function callTool(env, params) {
+  const tool = tools.find((t) => t.name === params?.name);
+  if (!tool) return failure(-32602, "Unknown tool");
+  const value = argument(tool, params.arguments);
+  if (value === null) return failure(-32602, "Invalid arguments");
+  return { result: await read(env, tool.name, value) };
+}
+
+function dispatch(env, method, params) {
+  switch (method) {
+    case "initialize":
+      return { result: initialize(params) };
+    case "ping":
+      return { result: {} };
+    case "tools/list":
+      return { result: { tools } };
+    case "tools/call":
+      return callTool(env, params);
+    default:
+      return failure(-32601, "Unknown method");
+  }
+}
+
+// The HTTP error for a request we will not read, or null when it may proceed.
+function refuse(r, ctx) {
+  if (!ctx.auth?.scope.includes("vault:read") || ctx.props?.fixture !== true)
+    return new Response(null, { status: 403 });
+  if (r.method !== "POST")
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  if (!r.headers.get("Content-Type")?.startsWith("application/json"))
+    return new Response(null, { status: 415 });
+  return null;
+}
+
 export const apiHandler = {
   async fetch(r, env, ctx) {
-    if (!ctx.auth?.scope.includes("vault:read") || ctx.props?.fixture !== true)
-      return new Response(null, { status: 403 });
-    if (r.method !== "POST")
-      return new Response(null, { status: 405, headers: { Allow: "POST" } });
-    if (!r.headers.get("Content-Type")?.startsWith("application/json"))
-      return new Response(null, { status: 415 });
+    const refused = refuse(r, ctx);
+    if (refused) return refused;
     const msg = await r.json().catch(() => null);
     if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
       return new Response(null, { status: 400 });
-    const { method, id, params } = msg;
-    if (id === undefined) return new Response(null, { status: 202 });
-    const reply = (result) => Response.json({ jsonrpc: "2.0", id, result });
-    const invalid = (code, message) =>
-      Response.json({ jsonrpc: "2.0", id, error: { code, message } });
-    if (method === "initialize")
-      return reply({
-        protocolVersion: ["2025-03-26", "2025-06-18", "2025-11-25"].includes(
-          params?.protocolVersion,
-        )
-          ? params.protocolVersion
-          : "2025-03-26",
-        capabilities: { tools: {} },
-        serverInfo: { name: "cc-synthetic-relay", version: "0.1.0" },
-      });
-    if (method === "ping") return reply({});
-    if (method === "tools/list") return reply({ tools });
-    if (method !== "tools/call") return invalid(-32601, "Unknown method");
-    const tool = tools.find((t) => t.name === params?.name);
-    if (!tool) return invalid(-32602, "Unknown tool");
-    const key = tool.inputSchema.required[0],
-      args = params.arguments;
-    if (
-      !args ||
-      Object.keys(args).length !== 1 ||
-      typeof args[key] !== "string" ||
-      !args[key].trim() ||
-      args[key].length > 100
-    )
-      return invalid(-32602, "Invalid arguments");
-    const error = () =>
-      reply({
-        isError: true,
-        content: [{ type: "text", text: "Note or browser unavailable" }],
-      });
-    if (tool.name === "get_entity" && args.id !== "voice") return error();
-    const response = await fixture(env).fetch("https://relay/read", {
-      method: "POST",
-      body: JSON.stringify({ name: tool.name, value: args[key] }),
-    });
-    if (!response.ok) return error();
-    return reply({ content: [{ type: "text", text: await response.text() }] });
+    if (msg.id === undefined) return new Response(null, { status: 202 });
+    const outcome = await dispatch(env, msg.method, msg.params);
+    return Response.json({ jsonrpc: "2.0", id: msg.id, ...outcome });
   },
 };

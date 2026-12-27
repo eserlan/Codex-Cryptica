@@ -117,6 +117,12 @@ try {
   await second.getByText(/^Disconnected/).waitFor({ timeout: 5000 });
   const hit = await call("search_entities", { query: "Voice" });
   assert.match(hit.result.content[0].text, /Writing Voice/);
+  const topic = await call("search_entities", {
+    query: "writing voice humour",
+  });
+  assert.match(topic.result.content[0].text, /Writing Voice/);
+  const miss = await call("search_entities", { query: "dragons" });
+  assert.equal(miss.result.content[0].text, "[]");
   assert.match((await read()).result.content[0].text, /Humour/);
   assert((await call("get_entity", { id: "private" })).result.isError);
   assert((await call("get_entity", { id: "voice", vault: "other" })).error);
