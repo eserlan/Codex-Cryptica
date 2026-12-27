@@ -74,3 +74,18 @@ it("fails closed on revocation, extra fields, mismatched IDs and truncated reads
   );
   expect(commit).not.toHaveBeenCalled();
 });
+
+it("accepts a one-line title, and refuses any other", async () => {
+  const { commit, edits, request } = setup();
+  const send = (body: string) =>
+    edits.apply(
+      JSON.stringify({ ...request, field: "title", body }),
+      () => true,
+    );
+  for (const body of ["", "  ", "Two\nlines", " Padded", "x".repeat(181)])
+    expect(await send(body)).toContain("invalid");
+  expect(commit).not.toHaveBeenCalled();
+  expect(await send("New voice")).toContain("saved");
+  expect(await send("New voice")).toContain("saved");
+  expect(commit).toHaveBeenCalledOnce();
+});

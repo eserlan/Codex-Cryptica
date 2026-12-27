@@ -28,8 +28,8 @@
   Let ChatGPT search and read every entry and connection in
   <strong>{vaultName}</strong>, including drafts, entries hidden from players
   and GM-only lore. If you grant write access, ChatGPT can immediately create
-  entries and relationships and edit existing entries and GM-only lore without
-  further review in CC. What it reads goes through our relay to OpenAI.
+  entries and relationships and rename or edit existing entries and GM-only lore
+  without further review in CC. What it reads goes through our relay to OpenAI.
 </p>
 
 <form class="space-y-4" onsubmit={start}>

@@ -85,7 +85,16 @@ export async function revisionOf(note: SharedNote): Promise<string> {
 type Entries = Map<string, VaultEntry>;
 type Kind<K extends StoredChange["kind"]> = Extract<StoredChange, { kind: K }>;
 
-function applyEdit({ edit }: Kind<"edit">, texts: Map<string, Texts>) {
+function applyEdit(
+  { edit }: Kind<"edit">,
+  byId: Entries,
+  texts: Map<string, Texts>,
+) {
+  if (edit.field === "title") {
+    const entry = byId.get(edit.id);
+    if (entry) byId.set(edit.id, { ...entry, title: edit.body });
+    return;
+  }
   const text = texts.get(edit.id);
   if (!text) return;
   const field = edit.field === "content" ? "content" : "lore";
@@ -127,7 +136,7 @@ export function withChanges({ entries, texts, changes }: StoredVault) {
   const newTexts = new Map(texts);
   for (const change of changes) {
     if (change.problem) continue;
-    if (change.kind === "edit") applyEdit(change, newTexts);
+    if (change.kind === "edit") applyEdit(change, byId, newTexts);
     else if (change.kind === "entry") applyEntry(change, byId, newTexts);
     else applyLink(change, byId);
   }

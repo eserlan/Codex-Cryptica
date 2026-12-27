@@ -1,4 +1,5 @@
 import type { CommitNote } from "chat-bridge-engine";
+import type { LocalEntity } from "./vault/types";
 import type { vault } from "./vault.svelte";
 
 type Target = Pick<
@@ -10,6 +11,16 @@ type Target = Pick<
   | "isGuest"
   | "isInitialized"
 >;
+
+function patchOf(
+  { field, body }: Parameters<CommitNote>[1],
+  live: Pick<LocalEntity, "content">,
+): Partial<LocalEntity> {
+  if (field === "gmOnlyLore") return { lore: body };
+  if (field === "content") return { content: body };
+  // Include verified content so the ordinary update path saves immediately.
+  return { title: body, content: live.content ?? "" };
+}
 
 export function vaultWriter(
   notes: Target,
@@ -37,10 +48,8 @@ export function vaultWriter(
     )
       return "conflict";
     // updateEntity patches memory synchronously before awaiting the immediate save.
-    const patch =
-      edit.field === "gmOnlyLore"
-        ? { lore: edit.body }
-        : { content: edit.body };
-    return (await notes.updateEntity(id, patch)) ? "saved" : "unavailable";
+    return (await notes.updateEntity(id, patchOf(edit, live)))
+      ? "saved"
+      : "unavailable";
   };
 }

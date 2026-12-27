@@ -146,6 +146,10 @@ async function addChange(
 }
 
 const DONE = { edit: "changed", entry: "created", link: "linked" };
+const describe = (change: StoredChange) =>
+  change.kind === "edit" && change.edit.field === "title"
+    ? `ChatGPT renamed ${change.title} to ${change.edit.body}`
+    : `ChatGPT ${DONE[change.kind]} ${change.title}`;
 
 /** Answers ChatGPT after a wake-up from the relay. */
 export async function handleChatPush({
@@ -181,13 +185,13 @@ export async function handleChatPush({
     addChange,
     fetch,
     // A sound for the first one only, as a session can bring many.
-    onStored: ({ kind, title }, waiting) => {
+    onStored: (change, waiting) => {
       // A page that was only slow to answer can save it right away.
       const channel = new BroadcastChannel(CHAT_BRIDGE_CHANNEL);
       channel.postMessage(CHAT_BRIDGE_NEW_CHANGES);
       channel.close();
       return notify(
-        `ChatGPT ${DONE[kind]} ${title}`,
+        describe(change),
         waiting === 1
           ? "Open Codex Cryptica to add this to your vault."
           : `Open Codex Cryptica to add ${waiting} changes to your vault.`,

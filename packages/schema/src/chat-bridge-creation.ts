@@ -19,6 +19,7 @@ const relations = [
   "secret_advisor",
 ];
 const key = { type: "string", minLength: 1, maxLength: 300 };
+const titleRule = { ...key, maxLength: 180 };
 const markdown = { ...key, maxLength: 24000 };
 const hidden = {
   type: "boolean",
@@ -46,7 +47,7 @@ export const creationTools = [
       required: ["requestId", "title"],
       properties: {
         ...common,
-        title: { ...key, maxLength: 180 },
+        title: titleRule,
         type: { type: "string", enum: types },
         content: markdown,
         gmOnlyLore: markdown,
@@ -105,6 +106,9 @@ function accepts(rule: Rule, value: unknown, field: string) {
     (value.trim() === value && !/[\r\n\0]/.test(value))
   );
 }
+/** Whether a client may give an entry this title: one line, and not blank. */
+export const isEntryTitle = (value: unknown): value is string =>
+  accepts(titleRule, value, "title");
 // Apply the same strict schema before forwarding and again at the vault boundary.
 export function parseCreation(name: string, args: unknown): Creation | null {
   const schema = creationTools.find((tool) => tool.name === name)?.inputSchema;

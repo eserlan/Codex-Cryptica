@@ -1,3 +1,5 @@
+import { isEntryTitle } from "schema";
+
 export interface Snapshot {
   id: string;
   title: string;
@@ -8,7 +10,7 @@ export interface Edit {
   id: string;
   revision: string;
   requestId: string;
-  field: "content" | "gmOnlyLore";
+  field: "content" | "gmOnlyLore" | "title";
   body: string;
 }
 export type CommitNote = (
@@ -24,10 +26,11 @@ function valid(edit: Edit) {
     [edit.id, edit.revision, edit.requestId].every(
       (v) => typeof v === "string" && v.trim() && v.length <= 300,
     ) &&
-    (edit.field === "content" || edit.field === "gmOnlyLore") &&
+    ["content", "gmOnlyLore", "title"].includes(edit.field) &&
     typeof edit.body === "string" &&
     edit.body.trim() &&
-    edit.body.length <= 32000
+    edit.body.length <= 32000 &&
+    (edit.field !== "title" || isEntryTitle(edit.body))
   );
 }
 /** The edit in a request, or null when it is not one. */
