@@ -863,4 +863,54 @@ describe("checkEntryGraph", () => {
     expect(errors).toHaveLength(1);
     expect(report).toContain("Chunks on the entry graph");
   });
+
+  it("fails loudly when a route graph has JS chunks but zero sourcemaps exist", () => {
+    const f = fixture();
+    const { errors } = checkEntryGraph({
+      appDir: "/app",
+      generatorRouteChecks: [],
+      exists: (path) => !path.endsWith(".map"),
+      read: (path) =>
+        path.endsWith("manifest.json")
+          ? JSON.stringify(f.manifest)
+          : f.readText(path.replace("/app/build/", "")),
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("No sourcemaps found");
+    expect(errors[0]).toContain("/(app)");
+  });
+
+  it("falls back to .svelte-kit/output/client/ when .map files are stripped from build/", () => {
+    const f = fixture({
+      pageImports: ["_a.js"],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: ["../../../src/lib/workers/oracle.worker.ts"],
+        }),
+      },
+    });
+    const { errors } = checkEntryGraph({
+      appDir: "/app",
+      generatorRouteChecks: [],
+      exists: (path) => {
+        if (path.startsWith("/app/build/") && path.endsWith(".map")) {
+          return false;
+        }
+        return true;
+      },
+      read: (path) => {
+        if (path.endsWith("manifest.json")) {
+          return JSON.stringify(f.manifest);
+        }
+        const rel = path
+          .replace("/app/build/", "")
+          .replace("/app/.svelte-kit/output/client/", "");
+        return f.readText(rel);
+      },
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("src/lib/workers/oracle.worker.ts");
+  });
 });
