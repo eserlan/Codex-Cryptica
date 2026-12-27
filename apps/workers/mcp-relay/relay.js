@@ -209,26 +209,38 @@ export class Relay {
     const session = await this.live();
     if (!session) return empty(410);
     if (session.browser !== offered) return empty(403);
-    if (path === "/take") return this.take();
+    if (path === "/take") return this.take(body.changes === "true");
     if (path === "/answer") return this.accept(session, body);
     return empty((await this.waker.subscribe(body.address)) ? 204 : 400);
   }
 
-  /** What the page left unanswered. Waits a while when there is nothing. */
-  async take() {
+  /**
+   * What the page left unanswered. Waits a while when there is nothing.
+   * A worker that can store changes asks for them, and others get a count.
+   */
+  async take(wantsChanges) {
     this.waker.arrived();
     if (this.asleep().length === 0) await this.waker.listen();
     const session = await this.live();
     if (!session) return empty(410);
     const items = this.asleep().filter((item) => !refusal(session, item));
     const isRead = (item) => READS.has(item.command.name);
-    for (const item of items) item.told = !isRead(item);
+    const reads = items.filter(isRead);
+    const writes = items.filter((item) => !isRead(item));
+    const describe = ({ id, command }) => ({ id, ...command });
+    for (const item of writes) {
+      if (!wantsChanges) item.told = true;
+      else {
+        // From here it may be stored, so the page must never get it as well.
+        item.sent = item.taken = true;
+        item.ws = null;
+      }
+    }
     return Response.json({
-      reads: items
-        .filter(isRead)
-        .map(({ id, command }) => ({ id, ...command })),
-      // Only the page can save, so the worker says so once and no more.
-      writes: items.filter((item) => !isRead(item)).length,
+      reads: reads.map(describe),
+      // Counted once and no more, for a worker that leaves them to the page.
+      writes: wantsChanges ? 0 : writes.length,
+      ...(wantsChanges ? { changes: writes.map(describe) } : {}),
     });
   }
 
@@ -238,10 +250,11 @@ export class Relay {
     );
   }
 
-  /** An answer from the service worker, for a read the page left waiting. */
+  /** An answer from the service worker, for something it was handed. */
   accept(session, { id, text, refused }) {
     const item = this.pending.get(id);
-    if (!item?.asleep || !READS.has(item.command.name)) return empty(404);
+    const isTheirs = item?.taken || READS.has(item?.command.name);
+    if (!item?.asleep || !isTheirs) return empty(404);
     const status = refusal(session, item);
     if (status) item.done(status);
     else if (refused) item.done(404);

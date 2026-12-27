@@ -66,7 +66,7 @@ async function setup({ PUSH_KEY, pushStatus = 201 } = {}) {
     client: { id: "c1", name: "ChatGPT", canWrite: true },
   });
   await send("/subscribe", { address });
-  const take = async () => (await send("/take")).json();
+  const take = async (body) => (await send("/take", body)).json();
   // Hashing the key takes real time, which fake timers do not wait for.
   const listening = () =>
     vi.waitFor(() => expect(relay.waker.release).not.toBeNull());
@@ -224,6 +224,56 @@ describe("waking a phone", () => {
     expect([again.reads.length, again.writes]).toEqual([1, 0]);
     await tick(24_000);
     expect((await held).status).toBe(503);
+  });
+
+  const changes = { changes: "true" };
+
+  it("hands a change once to a worker that can store it", async () => {
+    const { request, take, send, relay, addPage } = await setup();
+    addPage(false);
+    const held = request("update_entity");
+    await tick(1500);
+    const work = await take(changes);
+    const [{ id }] = work.changes;
+    expect(work).toEqual({
+      reads: [],
+      writes: 0,
+      changes: [{ id, name: "update_entity", value: "x" }],
+    });
+    // The page wakes up and refuses the question it was asked earlier.
+    const [page] = relay.ctx.getWebSockets();
+    page.send = vi.fn();
+    relay.webSocketMessage(page, JSON.stringify({ id, refused: true }));
+    expect(page.send).not.toHaveBeenCalled();
+    await send("/answer", { id, text: "stored" });
+    expect(await (await held).text()).toBe("stored");
+    expect((await send("/answer", { id, text: "again" })).status).toBe(404);
+  });
+
+  it("calls a change unknown when the worker dies with it", async () => {
+    const { request, take } = await setup();
+    const held = request("create_entity");
+    await tick();
+    expect((await take(changes)).changes).toHaveLength(1);
+    await tick(25_000);
+    expect((await held).status).toBe(504);
+  });
+
+  it("does not hand over a change that the page is saving", async () => {
+    const { request, take, relay, addPage, send, listening } = await setup();
+    addPage(false);
+    const held = request("update_entity");
+    await tick(1500);
+    const [page] = relay.ctx.getWebSockets();
+    const [id] = relay.pending.keys();
+    relay.webSocketMessage(page, JSON.stringify({ id, refused: true }));
+    const waiting = take(changes);
+    await listening();
+    await tick(20_000);
+    expect(await waiting).toEqual({ reads: [], writes: 0, changes: [] });
+    expect((await send("/answer", { id, text: "stored" })).status).toBe(404);
+    relay.webSocketMessage(page, JSON.stringify({ id, text: "saved" }));
+    expect(await (await held).text()).toBe("saved");
   });
 
   it("refuses other keys, bad answers and an ended session", async () => {
