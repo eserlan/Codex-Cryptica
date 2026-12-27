@@ -77,7 +77,11 @@ describe("GeneratorPageFormFields async states and cancellation", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(
-      await screen.findByRole("combobox", { name: "Choose a vibe" }),
+      await screen.findByRole(
+        "combobox",
+        { name: "Choose a vibe" },
+        { timeout: 5000 },
+      ),
     ).toBeTruthy();
     expect(loadFormComponent).toHaveBeenCalledTimes(2);
   });

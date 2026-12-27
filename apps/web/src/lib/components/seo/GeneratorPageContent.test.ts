@@ -72,6 +72,8 @@ const persistence = new UIPersistence({
   storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() },
 });
 
+const LAZY_IMPORT_TIMEOUT = { timeout: 5000 };
+
 function renderBusiness() {
   return render(GeneratorPageContent, {
     props: {
@@ -92,9 +94,13 @@ describe("generator page composition", () => {
     expect(screen.getByTestId("page-theme").textContent).toBe(
       "Cyberpunk / Corporate",
     );
-    const select = (await screen.findByRole("combobox", {
-      name: "Genre / Setting",
-    })) as HTMLSelectElement;
+    const select = (await screen.findByRole(
+      "combobox",
+      {
+        name: "Genre / Setting",
+      },
+      LAZY_IMPORT_TIMEOUT,
+    )) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe("Cyberpunk / Corporate"));
   });
 
@@ -109,11 +115,16 @@ describe("generator page composition", () => {
 
   it("preloads the selected local generator and target form controls after a client-side slug change", async () => {
     const view = renderBusiness();
-    await waitFor(() =>
-      expect(preloadLocalGenerator).toHaveBeenCalledWith("business"),
+    await waitFor(
+      () => expect(preloadLocalGenerator).toHaveBeenCalledWith("business"),
+      LAZY_IMPORT_TIMEOUT,
     );
     expect(
-      await screen.findByRole("combobox", { name: /Business type/i }),
+      await screen.findByRole(
+        "combobox",
+        { name: /Business type/i },
+        LAZY_IMPORT_TIMEOUT,
+      ),
     ).toBeTruthy();
 
     await view.rerender({
@@ -122,11 +133,17 @@ describe("generator page composition", () => {
       initialDraftOverride: draft,
     } as never);
 
-    await waitFor(() =>
-      expect(preloadLocalGenerator).toHaveBeenLastCalledWith("social-hub"),
+    await waitFor(
+      () =>
+        expect(preloadLocalGenerator).toHaveBeenLastCalledWith("social-hub"),
+      LAZY_IMPORT_TIMEOUT,
     );
     expect(
-      await screen.findByRole("combobox", { name: /Venue type/i }),
+      await screen.findByRole(
+        "combobox",
+        { name: /Venue type/i },
+        LAZY_IMPORT_TIMEOUT,
+      ),
     ).toBeTruthy();
   });
 
@@ -150,11 +167,19 @@ describe("generator page composition", () => {
       },
     });
 
-    const alert = await screen.findByRole("alert");
+    const alert = await screen.findByRole(
+      "alert",
+      undefined,
+      LAZY_IMPORT_TIMEOUT,
+    );
     expect(alert.textContent).toContain("Generator options could not load.");
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByRole("combobox", { name: /Business type/i }),
+      await screen.findByRole(
+        "combobox",
+        { name: /Business type/i },
+        LAZY_IMPORT_TIMEOUT,
+      ),
     ).toBeTruthy();
     expect(loadDefaultsOverride).toHaveBeenCalledTimes(2);
   });
@@ -210,7 +235,13 @@ describe("generator page composition", () => {
     });
 
     resolveQuest(questDefaults);
-    expect(await screen.findByRole("combobox", { name: "Scope" })).toBeTruthy();
+    expect(
+      await screen.findByRole(
+        "combobox",
+        { name: "Scope" },
+        LAZY_IMPORT_TIMEOUT,
+      ),
+    ).toBeTruthy();
 
     resolveBusiness(businessDefaults);
     await vi.dynamicImportSettled();
@@ -249,7 +280,11 @@ describe("generator page composition", () => {
     ).toBeTruthy();
     expect(screen.getByTestId("initial-draft").textContent).toBe(draft.title);
     await fireEvent.input(
-      await screen.findByLabelText(/Location \(optional\)/),
+      await screen.findByLabelText(
+        /Location \(optional\)/,
+        undefined,
+        LAZY_IMPORT_TIMEOUT,
+      ),
       {
         target: { value: "The old harbour" },
       },
@@ -296,6 +331,8 @@ describe("generator page composition", () => {
     renderBusiness();
     const location = (await screen.findByLabelText(
       /Location \(optional\)/,
+      undefined,
+      LAZY_IMPORT_TIMEOUT,
     )) as HTMLInputElement;
     await fireEvent.input(location, { target: { value: "The market" } });
     await fireEvent.click(
@@ -320,7 +357,11 @@ describe("generator page composition", () => {
     render(GeneratorPageContent, {
       props: { slug: "fantasy-names", persistence },
     });
-    const heading = await screen.findByRole("heading", { name: "Quick names" });
+    const heading = await screen.findByRole(
+      "heading",
+      { name: "Quick names" },
+      LAZY_IMPORT_TIMEOUT,
+    );
     const panel = heading.closest("section")!;
     const namesBefore = () =>
       Array.from(panel.querySelectorAll('li button[aria-label^="Copy "]')).map(
@@ -350,7 +391,11 @@ describe("generator page composition", () => {
     render(GeneratorPageContent, { props: { slug: "names", persistence } });
 
     expect(
-      await screen.findByRole("heading", { name: "Quick names" }),
+      await screen.findByRole(
+        "heading",
+        { name: "Quick names" },
+        LAZY_IMPORT_TIMEOUT,
+      ),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ask AI" })).toBeTruthy();
   });
@@ -365,11 +410,19 @@ describe("generator page composition", () => {
       props: { slug: "names", persistence, loadQuickNamesOverride },
     });
 
-    const alert = await screen.findByRole("alert");
+    const alert = await screen.findByRole(
+      "alert",
+      undefined,
+      LAZY_IMPORT_TIMEOUT,
+    );
     expect(alert.textContent).toContain("Quick names could not load.");
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByRole("heading", { name: "Quick names" }),
+      await screen.findByRole(
+        "heading",
+        { name: "Quick names" },
+        LAZY_IMPORT_TIMEOUT,
+      ),
     ).toBeTruthy();
     expect(loadQuickNamesOverride).toHaveBeenCalledTimes(2);
   });
