@@ -450,6 +450,42 @@ describe("checkEntryGraph", () => {
     ).toBe(true);
   });
 
+  it("rejects vault, canvas registry, vault-engine, and dexie on marketing routes", () => {
+    const publicRoutes = MARKETING_ROUTE_CHECKS.map(({ route }, index) => ({
+      routePath: route,
+      node: 20 + index,
+      imports: ["_vault-leak.js"],
+    }));
+    const f = fixture({ extraRoutes: publicRoutes });
+    f.manifest["_vault-leak.js"] = {
+      file: "_app/immutable/chunks/vault-leak.js",
+    };
+    f.files["_app/immutable/chunks/vault-leak.js"] = "export {}";
+    f.files["_app/immutable/chunks/vault-leak.js.map"] = JSON.stringify({
+      sources: [
+        "../../../src/lib/stores/vault.svelte.ts",
+        "../../../src/lib/stores/canvas-registry.svelte.ts",
+        "../../packages/vault-engine/src/repository.svelte.ts",
+        "../../node_modules/dexie/dist/dexie.mjs",
+      ],
+    });
+
+    const { errors } = checkEntryGraph({
+      appDir: "/app",
+      exists: () => true,
+      read: (path) =>
+        path.endsWith("manifest.json")
+          ? JSON.stringify(f.manifest)
+          : f.readText(path.replace("/app/build/", "")),
+    });
+
+    expect(errors).toHaveLength(publicRoutes.length * 4);
+    expect(
+      errors.some((m) => m.includes("src/lib/stores/vault.svelte.ts")),
+    ).toBe(true);
+    expect(errors.some((m) => m.includes("node_modules/dexie/"))).toBe(true);
+  });
+
   it("reports a missing manifest as an error", () => {
     const { errors } = checkEntryGraph({
       appDir: "/nowhere",
