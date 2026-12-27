@@ -88,7 +88,12 @@ describe("ChatMessageController", () => {
     vi.useRealTimers();
   });
 
-  function createController() {
+  function createController(
+    overrides: Partial<{
+      streamRenderIntervalMs: number;
+      now: () => number;
+    }> = {},
+  ) {
     return new ChatMessageController({
       oracle,
       vault,
@@ -99,6 +104,7 @@ describe("ChatMessageController", () => {
       revisionService,
       browser: true,
       actions,
+      ...overrides,
     });
   }
 
@@ -221,5 +227,172 @@ describe("ChatMessageController", () => {
     expect(actions.applySmart).toHaveBeenCalled();
     expect(controller.isSaved).toBe(true);
     expect(controller.activeAction).toBeNull();
+  });
+
+  it("throttles streaming renders with leading and trailing edges and sanitizes every preview", async () => {
+    let clock = 0;
+    const controller = createController({
+      streamRenderIntervalMs: 100,
+      now: () => clock,
+    });
+    parserService.parse.mockImplementation(
+      async (content: string) => `<p>${content}</p>`,
+    );
+    domPurify.sanitize.mockImplementation((html: string) => `safe:${html}`);
+
+    // Leading edge fires immediately even when clock starts at 0
+    await controller.renderContent({ content: "c1" }, { isStreaming: true });
+    expect(parserService.parse).toHaveBeenCalledTimes(1);
+    expect(parserService.parse).toHaveBeenLastCalledWith("c1");
+    expect(domPurify.sanitize).toHaveBeenCalledTimes(1);
+    expect(controller.htmlCache).toBe("safe:<p>c1</p>");
+
+    // Chunks within 100ms coalesce into a single trailing render at t=100 (throttle, not debounce)
+    clock = 20;
+    await controller.renderContent({ content: "c2" }, { isStreaming: true });
+    clock = 60;
+    await controller.renderContent({ content: "c3" }, { isStreaming: true });
+    expect(parserService.parse).toHaveBeenCalledTimes(1);
+
+    clock = 100;
+    await vi.advanceTimersByTimeAsync(80);
+    expect(parserService.parse).toHaveBeenCalledTimes(2);
+    expect(parserService.parse).toHaveBeenLastCalledWith("c3");
+    expect(domPurify.sanitize).toHaveBeenCalledTimes(2);
+    expect(controller.htmlCache).toBe("safe:<p>c3</p>");
+
+    // Next interval schedules trailing edge at t=200
+    clock = 130;
+    await controller.renderContent({ content: "c4" }, { isStreaming: true });
+    expect(parserService.parse).toHaveBeenCalledTimes(2);
+
+    clock = 200;
+    await vi.advanceTimersByTimeAsync(70);
+    expect(parserService.parse).toHaveBeenCalledTimes(3);
+    expect(parserService.parse).toHaveBeenLastCalledWith("c4");
+    expect(domPurify.sanitize).toHaveBeenCalledTimes(3);
+  });
+
+  it("flushes immediately and cancels pending trailing timer when isStreaming becomes false", async () => {
+    let clock = 1000;
+    const controller = createController({
+      streamRenderIntervalMs: 100,
+      now: () => clock,
+    });
+    parserService.parse.mockImplementation(
+      async (content: string) => `<p>${content}</p>`,
+    );
+
+    await controller.renderContent({ content: "c1" }, { isStreaming: true });
+    clock = 1020;
+    await controller.renderContent({ content: "c2" }, { isStreaming: true });
+    expect(parserService.parse).toHaveBeenCalledTimes(1);
+
+    clock = 1040;
+    await controller.renderContent(
+      { content: "c2 final" },
+      { isStreaming: false },
+    );
+    expect(parserService.parse).toHaveBeenCalledTimes(2);
+    expect(parserService.parse).toHaveBeenLastCalledWith("c2 final");
+    expect(controller.htmlCache).toBe("<p>c2 final</p>");
+
+    // Cancelled trailing timer must not fire
+    await vi.advanceTimersByTimeAsync(200);
+    expect(parserService.parse).toHaveBeenCalledTimes(2);
+  });
+
+  it("discards stale async parse successes and stale rejections", async () => {
+    const controller = createController();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const slowSuccess = Promise.withResolvers<string>();
+    const slowFailure = Promise.withResolvers<string>();
+    parserService.parse
+      .mockImplementationOnce(() => slowSuccess.promise)
+      .mockResolvedValueOnce("<p>Rendered Fresh</p>")
+      .mockImplementationOnce(() => slowFailure.promise)
+      .mockResolvedValueOnce("<p>Rendered Final</p>");
+
+    // 1. Stale success discarded
+    const first = controller.renderContent({ content: "stale-ok" });
+    const second = controller.renderContent({ content: "fresh-ok" });
+    await second;
+    expect(controller.htmlCache).toBe("<p>Clean Fresh</p>");
+
+    slowSuccess.resolve("<p>Rendered Stale</p>");
+    await first;
+    expect(controller.htmlCache).toBe("<p>Clean Fresh</p>");
+
+    // 2. Stale rejection discarded
+    const third = controller.renderContent({ content: "stale-err" });
+    const fourth = controller.renderContent({ content: "final-ok" });
+    await fourth;
+    expect(controller.htmlCache).toBe("<p>Clean Final</p>");
+
+    slowFailure.reject(new Error("boom"));
+    await third;
+    expect(controller.htmlCache).toBe("<p>Clean Final</p>");
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("bypasses pending render throttle in copyToClipboard and cancels duplicate timer", async () => {
+    let clock = 1000;
+    const controller = createController({
+      streamRenderIntervalMs: 100,
+      now: () => clock,
+    });
+    parserService.parse.mockImplementation(
+      async (content: string) => `<p>${content}</p>`,
+    );
+
+    await controller.renderContent({ content: "c1" }, { isStreaming: true });
+    clock = 1020;
+    await controller.renderContent({ content: "c2" }, { isStreaming: true });
+
+    clock = 1030;
+    await controller.copyToClipboard({ content: "c2" });
+
+    expect(parserService.parse).toHaveBeenCalledTimes(2);
+    expect(clipboardService.copyHtmlAndText).toHaveBeenCalledWith(
+      "<p>c2</p>",
+      "c2",
+    );
+
+    // Pending trailing timer was cancelled
+    await vi.advanceTimersByTimeAsync(200);
+    expect(parserService.parse).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels pending render timers and ignores late parse results after destroy", async () => {
+    let clock = 1000;
+    const controller = createController({
+      streamRenderIntervalMs: 100,
+      now: () => clock,
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    // Pending timer cancelled by destroy
+    await controller.renderContent({ content: "c1" }, { isStreaming: true });
+    clock = 1020;
+    await controller.renderContent({ content: "c2" }, { isStreaming: true });
+
+    const inFlight = Promise.withResolvers<string>();
+    parserService.parse.mockImplementationOnce(() => inFlight.promise);
+    const pendingRender = controller.renderContent(
+      { content: "c3" },
+      { isStreaming: false },
+    );
+
+    controller.destroy();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(parserService.parse).toHaveBeenCalledTimes(2);
+
+    inFlight.reject(new Error("late failure after unmount"));
+    await pendingRender;
+    expect(controller.htmlCache).toBe("<p>Clean</p>");
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });
