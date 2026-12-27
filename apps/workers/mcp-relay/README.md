@@ -8,7 +8,7 @@ to its own synthetic-voice file every time it connects.
 The Worker serves OAuth discovery, restricted dynamic client registration and
 a stateless Streamable HTTP subset at /mcp. The Cloudflare OAuth provider uses
 OAUTH_KV for client and grant data. An exact callback, PKCE S256, explicit
-consent and a pairing code gate a vault:read grant. Direct note editing requires the additional vault:write scope.
+consent and a pairing code gate new grants. Both `vault:read` and `vault:write` are required for new pairings. Refresh cached OAuth settings if the client requests only read access.
 No offline queue or note cache. The Worker, browser and client can see the query
 and returned text.
 

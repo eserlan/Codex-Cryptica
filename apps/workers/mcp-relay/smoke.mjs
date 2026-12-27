@@ -36,7 +36,7 @@ const params = new URLSearchParams({
   client_id,
   redirect_uri: redirect,
   response_type: "code",
-  scope: "vault:read",
+  scope: "vault:read vault:write",
   state: "test-state",
   resource: base + "/mcp",
   code_challenge_method: "S256",
@@ -99,7 +99,7 @@ try {
   );
   assert.deepEqual(
     (await rpc("tools/list")).result.tools.map((t) => t.name),
-    ["search_entities", "get_entity"],
+    ["search_entities", "get_entity", "update_entity"],
   );
   const call = async (name, args) =>
     await rpc("tools/call", { name, arguments: args });
