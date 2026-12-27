@@ -151,7 +151,7 @@
   <title>Codex Cryptica | AI RPG Campaign Manager</title>
   <meta
     name="description"
-    content="AI-assisted, local-first RPG campaign manager. Organize your lore, visualize your world's knowledge graph, and generate content with OpenAI/Luna."
+    content="AI-assisted, local-first RPG campaign manager. Organize your lore, visualize your world's knowledge graph, and generate content with AI."
   />
 </svelte:head>
 <NavigationShortcuts />
