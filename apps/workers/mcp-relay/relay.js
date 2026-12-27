@@ -291,7 +291,7 @@ export class Relay {
       };
       this.pending.set(id, item);
       const ws = this.socket();
-      if (ws) this.offer(item, ws);
+      // Before the offer, because an answer clears the timers.
       later(
         () => {
           // The page is awake and saving, so there is nobody to wake.
@@ -301,6 +301,7 @@ export class Relay {
         },
         ws ? GRACE_MS : 0,
       );
+      if (ws) this.offer(item, ws);
     });
   }
 

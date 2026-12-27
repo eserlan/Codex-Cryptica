@@ -156,6 +156,8 @@ describe("waking a phone", () => {
     const { pushes, request, addPage, send } = await setup();
     addPage(true);
     expect(await (await request("get_entity")).text()).toBe("page");
+    // Counted, because a stray push would only show up some time later.
+    expect(vi.getTimerCount()).toBe(0);
     await tick(5000);
     expect(pushes).toHaveLength(0);
     // Nothing is waiting, so a worker cannot answer either.
