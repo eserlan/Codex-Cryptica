@@ -22,7 +22,7 @@ export const load: PageServerLoad = ({ params }) => {
   return {
     theme: params.theme,
     slug,
-    ...loadGeneratorPageData(slug),
+    ...loadGeneratorPageData(slug, params.theme),
   };
 };
 

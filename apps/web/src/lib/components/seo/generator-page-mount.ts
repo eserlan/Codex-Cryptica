@@ -1,4 +1,4 @@
-import { themeIdToLabel } from "#lib/services/seo/generator-config.js";
+import { themeIdToLabel } from "generator-engine/theme-id-labels";
 import {
   UI_STORAGE_KEYS,
   type UIPersistence,

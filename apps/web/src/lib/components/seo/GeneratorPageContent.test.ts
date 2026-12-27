@@ -224,9 +224,8 @@ describe("generator page composition", () => {
     render(GeneratorPageContent, {
       props: { slug: "fantasy-names", persistence },
     });
-    const panel = screen
-      .getByRole("heading", { name: "Quick names" })
-      .closest("section")!;
+    const heading = await screen.findByRole("heading", { name: "Quick names" });
+    const panel = heading.closest("section")!;
     const namesBefore = () =>
       Array.from(panel.querySelectorAll('li button[aria-label^="Copy "]')).map(
         (button) => button.textContent,
@@ -251,11 +250,32 @@ describe("generator page composition", () => {
     expect(cultures).not.toContain("Sailor's Nickname");
   });
 
-  it("gives the any-genre names page Quick Names too", () => {
+  it("gives the any-genre names page Quick Names too", async () => {
     render(GeneratorPageContent, { props: { slug: "names", persistence } });
 
-    expect(screen.getByRole("heading", { name: "Quick names" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Quick names" }),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ask AI" })).toBeTruthy();
+  });
+
+  it("shows an inline retry state when Quick Names fails to load and recovers on retry", async () => {
+    const loadQuickNamesOverride = vi
+      .fn<() => Promise<typeof import("./QuickNamesPanel.svelte")>>()
+      .mockRejectedValueOnce(new Error("chunk unavailable"))
+      .mockImplementation(() => import("./QuickNamesPanel.svelte"));
+
+    render(GeneratorPageContent, {
+      props: { slug: "names", persistence, loadQuickNamesOverride },
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Quick names could not load.");
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByRole("heading", { name: "Quick names" }),
+    ).toBeTruthy();
+    expect(loadQuickNamesOverride).toHaveBeenCalledTimes(2);
   });
 
   it("relabels the full generator and scopes its AI toggle on names pages", () => {
@@ -271,8 +291,9 @@ describe("generator page composition", () => {
     );
   });
 
-  it("keeps Quick Names off other generator pages", () => {
+  it("keeps Quick Names off other generator pages", async () => {
     renderBusiness();
+    await vi.dynamicImportSettled();
     expect(screen.getByTestId("generate-label").textContent).toBe("");
 
     expect(screen.queryByRole("heading", { name: "Quick names" })).toBeNull();

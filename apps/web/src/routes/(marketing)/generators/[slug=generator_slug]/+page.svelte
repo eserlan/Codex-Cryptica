@@ -14,4 +14,5 @@
   meta={data.meta}
   guide={data.guide}
   initialDraft={data.initialDraft}
+  themeBootstrapConfig={data.themeBootstrapConfig}
 />
