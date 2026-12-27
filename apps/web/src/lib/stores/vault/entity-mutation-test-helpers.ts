@@ -78,9 +78,6 @@ export function mutationTestContext() {
     onEntityDelete: vi.fn(),
     onBatchUpdate: vi.fn(),
     onEntitiesUpdated: vi.fn(),
-    onConnectionAdded: vi.fn(),
-    onConnectionRemoved: vi.fn(),
-    onConnectionUpdated: vi.fn(),
   };
   const context: EntityMutationContext = {
     deps: deps as unknown as MutationDependencies,
