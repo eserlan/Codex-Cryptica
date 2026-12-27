@@ -1,3 +1,4 @@
+import { Creations } from "./creations";
 import { NoteEdits } from "./edits";
 import { answerCommand, isGrantCurrent } from "./answer";
 import type {
@@ -50,6 +51,7 @@ interface Attempt {
   readonly share: SavedShare;
   socket: BridgeSocket | null;
   edits?: NoteEdits;
+  creations?: Creations;
   drops: number;
   retry: ReturnType<typeof setTimeout> | null;
 }
@@ -206,18 +208,43 @@ export class ChatBridgeConnection {
     const message = parseMessage(data);
     if (message?.type === "state") {
       attempt.drops = 0;
-      const canWrite =
-        message.canWrite === true && !!message.client && !!this.deps.commitNote;
-      attempt.edits = canWrite
-        ? new NoteEdits(this.deps.commitNote!)
-        : undefined;
-      this.showClient(message.client ?? null, canWrite);
+      this.setPermissions(attempt, message);
     } else if (message?.type === "ended")
       this.stop(END_REASONS[message.reason ?? ""] ?? "disconnected");
     else if (message?.type === "read")
       await this.answer(attempt, socket, message);
   }
 
+  private setPermissions(attempt: Attempt, message: RelayMessage) {
+    const canWrite =
+      message.canWrite === true && !!message.client && !!this.deps.commitNote;
+    attempt.edits = canWrite ? new NoteEdits(this.deps.commitNote!) : undefined;
+    attempt.creations =
+      canWrite && this.deps.createRecord
+        ? new Creations(this.deps.createRecord)
+        : undefined;
+    this.showClient(message.client ?? null, canWrite);
+  }
+  private dispatch(
+    attempt: Attempt,
+    command: BridgeCommand,
+    current: () => boolean,
+  ) {
+    const { name, value } = command;
+    if (
+      (name === "create_entity" || name === "create_relationship") &&
+      attempt.creations
+    )
+      return attempt.creations.apply(name, value, current);
+    if (name === "update_entity" && attempt.edits)
+      return attempt.edits.apply(value, current);
+    return answerCommand(
+      command,
+      attempt.share.grant,
+      this.deps.source,
+      this.now,
+    ).catch(() => null);
+  }
   private showClient(client: string | null, canWrite: boolean): void {
     this.update({
       ...this.current,
@@ -241,15 +268,7 @@ export class ChatBridgeConnection {
       attempt.edits === edits &&
       this.current.status === "paired" &&
       this.stillShared(attempt);
-    let text =
-      name === "update_entity" && edits
-        ? await edits.apply(value, current)
-        : await answerCommand(
-            command,
-            attempt.share.grant,
-            this.deps.source,
-            this.now,
-          ).catch(() => null);
+    let text = await this.dispatch(attempt, command, current);
     // The share may have ended, or the socket changed, while the note loaded.
     if (this.attempt !== attempt || !this.stillShared(attempt)) return;
     if (attempt.socket !== socket) return;

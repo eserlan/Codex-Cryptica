@@ -61,7 +61,8 @@
     {timeOf(connection.grant?.expiresAt ?? 0)}.
     {#if connection.canWrite}
       <span class="block">
-        Edits to notes and GM-only lore are saved immediately.
+        New entries, relationships and edits to entries and GM-only lore are
+        saved immediately.
       </span>
     {/if}
     <span class="block text-xs text-chrome-muted">

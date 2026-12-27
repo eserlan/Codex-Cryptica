@@ -8,7 +8,8 @@
     "smoke": "bun smoke.mjs"
   },
   "dependencies": {
-    "@cloudflare/workers-oauth-provider": "1.5.0"
+    "@cloudflare/workers-oauth-provider": "1.5.0",
+    "schema": "workspace:*"
   },
   "devDependencies": {
     "chat-bridge-engine": "workspace:*",

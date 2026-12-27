@@ -196,7 +196,10 @@ export class Relay {
     const session = await this.live();
     if (!session) return empty(410);
     if (!session.client || session.client.id !== client) return empty(403);
-    if (command.name === "update_entity" && !session.client.canWrite)
+    if (
+      !session.client.canWrite &&
+      !["get_entity", "search_entities"].includes(command.name)
+    )
       return empty(403);
     const ws = this.socket();
     if (!ws || this.pending.size >= 8) return empty(503);

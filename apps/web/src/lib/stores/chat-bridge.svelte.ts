@@ -1,3 +1,4 @@
+import { vaultCreator } from "./chat-bridge-create";
 import { vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
 import type { CommitNote } from "chat-bridge-engine";
@@ -37,6 +38,7 @@ type Bridge = Pick<
 export interface ChatBridgeStoreDependencies {
   source: NoteSource;
   write: CommitNote;
+  create: NonNullable<BridgeDependencies["createRecord"]>;
   createBridge: (deps: BridgeDependencies) => Bridge;
   /** Reports a vault as it starts opening. Returns an unsubscribe function. */
   onVaultOpening: (listener: (vaultId: string) => void) => () => void;
@@ -144,6 +146,7 @@ export function createVaultNoteSource(
 }
 
 const defaults = (): ChatBridgeStoreDependencies => ({
+  create: vaultCreator(vault, (id) => entityEditingRegistry.isEditing(id)),
   write: vaultWriter(vault, (id) => entityEditingRegistry.isEditing(id)),
   source: createVaultNoteSource(vault, () => discoveryPolicyStore.aiDisabled),
   createBridge: (deps) => new ChatBridgeConnection(deps),
@@ -212,6 +215,20 @@ export class ChatBridgeStore {
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
+      createRecord: async (cmd, current) => {
+        const result = await this.deps.create(
+          cmd,
+          () => this.deps.isAllowed() && current(),
+        );
+        if (result.status === "saved" && current())
+          this.deps.notify(
+            cmd.name === "create_entity"
+              ? "ChatGPT created " + cmd.title + "."
+              : "ChatGPT added a relationship.",
+            "info",
+          );
+        return result;
+      },
       commitNote: async (before, edit, current) => {
         const allowed = () => this.deps.isAllowed() && current();
         const result = await this.deps.write(before, edit, allowed);
