@@ -11,7 +11,14 @@ const password = randomBytes(32).toString("hex");
 const file = (name) => fileURLToPath(new URL(name, import.meta.url));
 const tabScript = readFileSync(file("fixture.txt"), "utf8");
 
+const app = "https://app.example.org";
+
+// The real rate limits apply: at most ten requests to each limited path before
+// the flood tests at the end.
 let worker;
+let client;
+let paired;
+let tab;
 let token;
 const sockets = [];
 
@@ -24,10 +31,18 @@ beforeAll(async () => {
     local: true,
     persist: false,
     logLevel: "error",
-    vars: { ORIGIN: base, CALLBACK: callback, PILOT_SECRET: password },
+    vars: {
+      ORIGIN: base,
+      CALLBACK: callback,
+      PILOT_SECRET: password,
+      APP_ORIGIN: app,
+    },
     experimental: { disableExperimentalWarning: true, testMode: true },
   });
-  token = await signIn();
+  client = await newClient("Test <b>");
+  paired = await openPair();
+  tab = await openTab(paired.browserKey, () => ({ text: "Vault A" }));
+  token = await signIn(paired.pairingCode);
 }, 60_000);
 
 afterAll(async () => {
@@ -37,24 +52,27 @@ afterAll(async () => {
 
 const post = (path, body, headers = {}) =>
   fetch(base + path, { method: "POST", body, headers, redirect: "manual" });
-const submitPassword = (path, secret, origin = base) =>
-  post(path, new URLSearchParams({ secret }), { origin });
-const register = (redirect) =>
+const submit = (path, fields, origin = base) =>
+  post(path, new URLSearchParams(fields), { origin });
+const register = (redirect, name = "Test") =>
   post(
     "/register",
     JSON.stringify({
-      client_name: "Test",
+      client_name: name,
       redirect_uris: [redirect],
       token_endpoint_auth_method: "none",
     }),
     { "content-type": "application/json" },
   );
+const newClient = async (name) =>
+  (await (await register(callback, name)).json()).client_id;
+const openPair = async () =>
+  (await submit("/pair", { secret: password }, app)).json();
 
-async function authorizePath(overrides = {}) {
-  const { client_id } = await (await register(callback)).json();
+function authorizePath(overrides = {}) {
   const verifier = randomBytes(32).toString("base64url");
   const query = new URLSearchParams({
-    client_id,
+    client_id: client,
     redirect_uri: callback,
     response_type: "code",
     scope: "vault:read",
@@ -64,22 +82,19 @@ async function authorizePath(overrides = {}) {
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     ...overrides,
   });
-  return { client_id, verifier, path: "/authorize?" + query };
+  return { verifier, path: "/authorize?" + query };
 }
 
-async function signIn() {
-  const { client_id, verifier, path } = await authorizePath();
-  const consent = await submitPassword(path, password);
-  const code = new URL(consent.headers.get("location")).searchParams.get(
-    "code",
-  );
+async function signIn(code, client_id = client) {
+  const { verifier, path } = authorizePath({ client_id });
+  const consent = await submit(path, { code });
   const response = await post(
     "/token",
     new URLSearchParams({
       grant_type: "authorization_code",
       client_id,
       redirect_uri: callback,
-      code,
+      code: new URL(consent.headers.get("location")).searchParams.get("code"),
       code_verifier: verifier,
       resource: base + "/mcp",
     }),
@@ -87,78 +102,93 @@ async function signIn() {
   return (await response.json()).access_token;
 }
 
-const mcp = (body, headers = {}) =>
+class TabSocket extends WebSocket {
+  constructor(path, protocols, origin = base) {
+    super(base.replace("http", "ws") + path, {
+      protocols,
+      headers: { origin },
+    });
+    sockets.push(this);
+  }
+}
+
+/** A stand-in for the CC tab, answering reads with `reply`. */
+function openTab(key, reply, origin = app) {
+  return new Promise((resolve, reject) => {
+    const socket = new TabSocket("/connect", ["cc-relay", key], origin);
+    const states = [];
+    let end;
+    const ended = new Promise((done) => (end = done));
+    socket.onerror = () => reject(new Error("refused"));
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.type === "state") {
+        states.push(message);
+        return resolve({ socket, states, ended });
+      }
+      if (message.type === "ended") return end(message.reason);
+      const answer = reply(message);
+      if (answer) socket.send(JSON.stringify({ id: message.id, ...answer }));
+    };
+  });
+}
+
+const mcp = (body, headers = {}, bearer = token) =>
   post("/mcp", JSON.stringify(body), {
-    authorization: "Bearer " + token,
+    authorization: "Bearer " + bearer,
     "content-type": "application/json",
     ...headers,
   });
-const rpc = async (method, params) =>
-  (await mcp({ jsonrpc: "2.0", id: 1, method, params })).json();
-const call = (name, args) => rpc("tools/call", { name, arguments: args });
+const rpc = async (method, params, bearer) =>
+  (await mcp({ jsonrpc: "2.0", id: 1, method, params }, {}, bearer)).json();
+const call = (name, args, bearer) =>
+  rpc("tools/call", { name, arguments: args }, bearer);
+const readNote = async (bearer) =>
+  (await call("get_entity", { id: "voice" }, bearer)).result;
 const textOf = (reply) => reply.result.content[0].text;
 
-/** Runs the real tab script with a real socket and an in-memory file. */
-async function openTab() {
-  const response = await submitPassword("/fixture", password);
-  const cookie = response.headers.get("set-cookie").split(";")[0];
-  let stored = "";
-  const handle = {
-    createWritable: async () => ({
-      write: async (value) => void (stored = value),
-      close: async () => {},
-    }),
-    getFile: async () => ({ text: async () => stored }),
-  };
-  const output = {};
-  const storage = {
-    getDirectory: async () => ({ getFileHandle: async () => handle }),
-  };
-  class TabSocket extends WebSocket {
-    constructor(path) {
-      super(base.replace("http", "ws") + path, {
-        headers: { cookie, origin: base },
-      });
-      sockets.push(this);
-    }
-  }
-  new Function("document", "navigator", "WebSocket", tabScript)(
-    { querySelector: () => output },
-    { storage },
-    TabSocket,
-  );
-  await expect
-    .poll(() => output.textContent, { timeout: 5000 })
-    .toMatch(/connected/i);
-  return { cookie, status: output.textContent };
-}
-
-describe("sign-in", () => {
-  it("issues a token for the exact callback, PKCE and password", () => {
-    expect(token).toEqual(expect.any(String));
+describe("pairing", () => {
+  it("shares a session only with the app, and only for the password", async () => {
+    const ok = await submit("/pair", { secret: password }, app);
+    expect(ok.headers.get("access-control-allow-origin")).toBe(app);
+    expect((await submit("/pair", { secret: "wrong" }, app)).status).toBe(403);
+    const foreign = await submit(
+      "/pair",
+      { secret: password },
+      "https://example.org",
+    );
+    expect(foreign.status).toBe(403);
+    expect(foreign.headers.get("access-control-allow-origin")).toBeNull();
   });
 
-  it("refuses a client with any other callback", async () => {
+  it("tells the tab which client was paired, and until when", () => {
+    expect(tab.states.map((state) => state.client)).toEqual([null, "Test <b>"]);
+    expect(tab.states[1].expiresAt).toBe(paired.expiresAt);
+  });
+
+  it("shows the client's own name safely on the consent page", async () => {
+    const page = await (await fetch(base + authorizePath().path)).text();
+    expect(page).toContain("Test &#60;b&#62;");
+    expect(page).not.toContain("Test <b>");
+  });
+
+  it("refuses a used code, a browser key and a post from another site", async () => {
+    const { path } = authorizePath();
+    for (const [code, origin] of [
+      [paired.pairingCode, base],
+      [paired.browserKey, base],
+      [paired.pairingCode, "https://example.org"],
+    ])
+      expect((await submit(path, { code }, origin)).status).toBe(403);
+  });
+
+  it("refuses other callbacks, plain PKCE and the write scope", async () => {
     expect((await register("https://example.org/callback")).status).toBe(400);
-  });
-
-  it("refuses a wrong password and a post from another site", async () => {
-    const { path } = await authorizePath();
-    expect((await submitPassword(path, "wrong")).status).toBe(403);
-    expect(
-      (await submitPassword(path, password, "https://example.org")).status,
-    ).toBe(403);
-    expect((await submitPassword("/fixture", "wrong")).status).toBe(403);
-  });
-
-  it("refuses a request without S256 or the read scope", async () => {
     for (const bad of [
       { code_challenge_method: "plain" },
       { scope: "vault:write" },
-    ]) {
-      const { path } = await authorizePath(bad);
-      expect((await submitPassword(path, password)).status).toBe(403);
-    }
+    ])
+      expect((await fetch(base + authorizePath(bad).path)).status).toBe(403);
   });
 });
 
@@ -197,36 +227,96 @@ describe("/mcp", () => {
   });
 });
 
-// These run in order: the tab is closed, then open for the rest.
 describe("the browser tab", () => {
-  it("reports the note unavailable while no tab is open", async () => {
-    expect((await call("get_entity", { id: "voice" })).result.isError).toBe(
-      true,
-    );
+  it("answers through its own session only", async () => {
+    const other = await openPair();
+    const unpaired = await openTab(other.browserKey, () => ({
+      text: "Vault B",
+    }));
+    expect(textOf({ result: await readNote() })).toBe("Vault A");
+
+    const otherToken = await signIn(other.pairingCode);
+    expect(textOf({ result: await readNote(otherToken) })).toBe("Vault B");
+    expect(textOf({ result: await readNote() })).toBe("Vault A");
+
+    // The other vault's tab closing must not fall back to this one.
+    unpaired.socket.close();
+    await expect
+      .poll(async () => (await readNote(otherToken)).isError)
+      .toBe(true);
+    expect(textOf({ result: await readNote() })).toBe("Vault A");
   });
 
-  it("refuses a connection without a ticket", async () => {
-    expect((await fetch(base + "/connect")).status).toBe(403);
+  it("refuses a second tab, a pairing code and a foreign origin", async () => {
+    const reply = () => null;
+    for (const [key, origin] of [
+      [paired.browserKey, app],
+      [paired.pairingCode, app],
+      [paired.browserKey, "https://example.org"],
+      ["nonsense", app],
+    ])
+      await expect(openTab(key, reply, origin)).rejects.toThrow("refused");
   });
 
-  it("reads and searches the note once a tab connects", async () => {
-    const tab = await openTab();
-    expect(tab.status).toBe("Connected");
-    expect(textOf(await call("get_entity", { id: "voice" }))).toMatch(/Humour/);
-    for (const query of ["Voice", "writing voice humour"])
-      expect(textOf(await call("search_entities", { query }))).toMatch(
-        /Writing Voice/,
-      );
-    expect(textOf(await call("search_entities", { query: "dragons" }))).toBe(
-      "[]",
-    );
-    expect((await call("get_entity", { id: "private" })).result.isError).toBe(
-      true,
-    );
+  it("runs the synthetic page from password to answer", async () => {
+    const wrong = await submit("/fixture", { secret: "wrong" });
+    expect(wrong.status).toBe(403);
+    const html = await (await submit("/fixture", { secret: password })).text();
+    const key = /BROWSER_KEY="([^"]+)"/.exec(html)[1];
+    const code = /<code>([^<]+)</.exec(html)[1];
+    let stored = "";
+    const handle = {
+      createWritable: async () => ({
+        write: async (value) => void (stored = value),
+        close: async () => {},
+      }),
+      getFile: async () => ({ text: async () => stored }),
+    };
+    const storage = {
+      getDirectory: async () => ({ getFileHandle: async () => handle }),
+    };
+    const output = {};
+    new Function(
+      "document",
+      "navigator",
+      "WebSocket",
+      "BROWSER_KEY",
+      tabScript,
+    )({ querySelector: () => output }, { storage }, TabSocket, key);
+    await expect.poll(() => output.textContent).toBe("Connected");
+    const bearer = await signIn(code);
+    await expect.poll(() => output.textContent).toBe("Paired with Test <b>");
+
+    expect(textOf({ result: await readNote(bearer) })).toMatch(/Humour/);
+    const find = async (query) =>
+      textOf(await call("search_entities", { query }, bearer));
+    expect(await find("writing voice humour")).toMatch(/Writing Voice/);
+    expect(await find("dragons")).toBe("[]");
+    const hidden = await call("get_entity", { id: "private" }, bearer);
+    expect(hidden.result.isError).toBe(true);
   });
 
-  it("refuses a second tab", async () => {
-    expect((await openTab()).status).toMatch(/^Disconnected/);
+  it("ends at once when revoked, even during a read", async () => {
+    const doomed = await openPair();
+    let asked;
+    const reading = new Promise((resolve) => (asked = resolve));
+    const { ended } = await openTab(doomed.browserKey, () => void asked());
+    const bearer = await signIn(doomed.pairingCode);
+    const pending = readNote(bearer);
+    await reading;
+
+    const revoke = (key) => submit("/revoke", { key }, app);
+    expect((await revoke(doomed.pairingCode)).status).toBe(403);
+    expect((await revoke(doomed.browserKey)).status).toBe(204);
+    for (const result of [await pending, await readNote(bearer)]) {
+      expect(result.isError).toBe(true);
+      expect(textOf({ result })).toMatch(/has ended/);
+    }
+    expect(await ended).toBe("Revoked");
+    await expect(openTab(doomed.browserKey, () => null)).rejects.toThrow(
+      "refused",
+    );
+    expect(textOf({ result: await readNote() })).toBe("Vault A");
   });
 });
 
@@ -246,10 +336,10 @@ describe("rate limits", () => {
     expect((await rpc("tools/list")).result.tools).toHaveLength(2);
   });
 
-  it("limits the two password pages as well", async () => {
-    for (const path of ["/authorize", "/fixture"]) {
+  it("limits the password and pairing pages as well", async () => {
+    for (const path of ["/authorize", "/fixture", "/pair"]) {
       const replies = await Promise.all(
-        Array.from({ length: 25 }, () => submitPassword(path, "wrong")),
+        Array.from({ length: 25 }, () => submit(path, { secret: "wrong" })),
       );
       expect(replies.some((reply) => reply.status === 429)).toBe(true);
     }

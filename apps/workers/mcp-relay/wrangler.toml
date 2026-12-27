@@ -16,7 +16,7 @@ enabled = false
 binding = "OAUTH_KV"
 # Wrangler auto-provisions this isolated staging namespace.
 
-# Applies to each of /register, /authorize and /fixture, across all callers.
+# Applies to each of /register, /authorize, /fixture and /pair, across all callers.
 # The namespace ID must stay unique within the Cloudflare account.
 [[env.staging.ratelimits]]
 name = "LIMITER"
