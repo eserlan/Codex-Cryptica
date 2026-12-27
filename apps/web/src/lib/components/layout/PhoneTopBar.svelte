@@ -28,39 +28,62 @@
   data-testid="phone-top-bar"
   onfocusin={() => chrome?.show()}
 >
-  <div class="phone-top-bar-content" {@attach chrome?.bar}>
-    {@render children()}
+  <div class="window">
+    <div class="content" {@attach chrome?.bar}>
+      {@render children()}
+    </div>
   </div>
 </div>
 
 <style>
   .phone-top-bar,
-  .phone-top-bar-content {
+  .window,
+  .content {
     display: contents;
   }
 
   @media (max-width: 767.98px) {
     .phone-top-bar {
+      /* Must stay under SETTLE_MS in phone-chrome.svelte.ts. */
+      --fold-time: 260ms;
+      --fold-ease: cubic-bezier(0.3, 0.7, 0.2, 1);
       display: grid;
       flex-shrink: 0;
       grid-template-rows: 1fr;
       grid-template-columns: minmax(0, 1fr);
+      /* Hangs the bar from the moving edge, so it leaves over the top instead
+         of being cut off from below. */
+      align-content: end;
+      /* Overflow opens again only at the end, so menus can reach outside. */
       transition:
-        grid-template-rows 200ms ease-out,
-        padding-top 200ms ease-out;
+        grid-template-rows var(--fold-time) var(--fold-ease),
+        padding-top var(--fold-time) var(--fold-ease),
+        overflow 0s var(--fold-time) allow-discrete;
     }
 
-    .phone-top-bar-content {
-      display: block;
+    .window {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
       min-height: 0;
+    }
+
+    /* Fades rather than moves: a transform would trap the fixed sheets some
+       bars open. */
+    .content {
+      display: block;
+      flex-shrink: 0;
+      transition: opacity var(--fold-time) ease-out;
     }
 
     .folded {
       grid-template-rows: 0fr;
+      overflow: hidden;
+      transition-delay: 0s;
     }
 
-    .folded > .phone-top-bar-content {
-      overflow: hidden;
+    .folded > .window > .content {
+      opacity: 0;
     }
 
     .folded.screen-top {
@@ -69,7 +92,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .phone-top-bar {
+    .phone-top-bar,
+    .content {
       transition: none;
     }
   }

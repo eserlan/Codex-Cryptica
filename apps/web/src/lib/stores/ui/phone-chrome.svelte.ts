@@ -9,8 +9,8 @@ const SHOW_AFTER = 24;
 const TOP_ZONE = 8;
 /** Scrolling a view must still have left once the bars are gone. */
 const MIN_ROOM = 96;
-/** How long the fold takes, including the scroll events it causes itself. */
-export const SETTLE_MS = 300;
+/** Outlasts the fold (PhoneTopBar.svelte), whose own scroll events are ignored. */
+export const SETTLE_MS = 400;
 /** Covers the momentum after a finger lifts. */
 export const INPUT_WINDOW_MS = 1500;
 
