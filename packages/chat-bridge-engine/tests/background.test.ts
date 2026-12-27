@@ -3,7 +3,9 @@ import {
   answerInBackground,
   storedVault,
   type BackgroundShare,
+  type OpenedVault,
 } from "../src/background";
+import type { AddResult, StoredChange } from "../src/changes";
 
 const share: BackgroundShare = {
   key: "k1",
@@ -24,8 +26,8 @@ const texts = new Map([
   ["king", { content: "Rules the north.", lore: "Poisoned his brother." }],
   ["duke", { content: "Serves the king.", lore: "" }],
 ]);
-const vault = () =>
-  storedVault("v", entries, texts, (entry) => entry.id === "king");
+const isSecret = (entry: { id: string }) => entry.id === "king";
+const source = () => storedVault("v", entries, texts, isSecret);
 
 const read = (id: string, name: string, value: string) => ({ id, name, value });
 
@@ -35,11 +37,22 @@ function setup(batches: (object | number)[], start = 0) {
   const forgotten: string[] = [];
   const state = { saved: share as BackgroundShare | null, time: start };
   let writes = 0;
-  const run = (openVault = async () => vault()) =>
+  const changes: StoredChange[] = [];
+  const told: [string, number][] = [];
+  const vault = () => ({ entries, texts, isSecret, changes: [...changes] });
+  const run = (
+    openVault: () => Promise<OpenedVault> = async () => vault(),
+    addChange = async (_share: BackgroundShare, change: StoredChange) => {
+      changes.push(change);
+      return "added" as AddResult;
+    },
+  ) =>
     answerInBackground({
       loadShare: async () => state.saved,
       forgetShare: async (key) => void forgotten.push(key),
       openVault,
+      addChange,
+      onStored: async ({ title }, waiting) => void told.push([title, waiting]),
       onWaitingWrite: async () => void writes++,
       now: () => state.time,
       fetch: async (url, init) => {
@@ -58,7 +71,18 @@ function setup(batches: (object | number)[], start = 0) {
           : Response.json(next);
       },
     });
-  return { calls, forgotten, state, run, writes: () => writes };
+  const answers = () => calls.map(({ fields }) => JSON.parse(fields.text));
+  return {
+    calls,
+    answers,
+    changes,
+    told,
+    vault,
+    forgotten,
+    state,
+    run,
+    writes: () => writes,
+  };
 }
 
 describe("answerInBackground", () => {
@@ -80,9 +104,8 @@ describe("answerInBackground", () => {
     expect(entry).toMatchObject({
       text: "Rules the north.",
       connections: [{ id: "duke", direction: "from", relation: "enemy" }],
-      note: expect.stringContaining("cannot be edited"),
+      revision: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
-    expect(entry.revision).toBeUndefined();
   });
 
   it("refuses unknown entries, and one whose text is not stored", async () => {
@@ -112,7 +135,7 @@ describe("answerInBackground", () => {
   });
 
   it("sends nothing once the user ends the share during a read", async () => {
-    const { calls, run, state } = setup([
+    const { calls, run, state, vault } = setup([
       { reads: [read("1", "get_entity", "king")], writes: 0 },
     ]);
     await run(async () => {
@@ -141,12 +164,198 @@ describe("answerInBackground", () => {
   });
 });
 
+const send = (id: string, name: string, args: object) =>
+  read(id, name, JSON.stringify(args));
+const created = send("c", "create_entity", {
+  requestId: "new",
+  title: "Salt Harbour",
+  gmOnlyLore: "Sinking.",
+});
+const linked = send("l", "create_relationship", {
+  requestId: "link",
+  sourceId: "salt-harbour",
+  targetId: "king",
+  relation: "knows",
+});
+const batch = (changes: object[], reads: object[] = []) => ({
+  changes,
+  reads,
+  writes: 0,
+});
+
+/** The revision a client gets when it reads the king. */
+async function kingRevision() {
+  const { answers, run } = setup([
+    batch([], [read("r", "get_entity", "king")]),
+  ]);
+  await run();
+  return answers()[0].revision as string;
+}
+const edit = (revision: string, extra = {}) =>
+  send("e", "update_entity", {
+    id: "king",
+    revision,
+    requestId: "edit",
+    field: "content",
+    body: "Rules the south.",
+    ...extra,
+  });
+
+describe("changes in the background", () => {
+  it("stores each kind and shows them in later answers", async () => {
+    const { answers, changes, told, run } = setup([
+      batch([edit(await kingRevision()), created]),
+      batch([linked]),
+      batch(
+        [],
+        [
+          read("1", "get_entity", "king"),
+          read("2", "search_entities", "sinking"),
+        ],
+      ),
+    ]);
+    await run();
+    expect(answers().slice(0, 3)).toMatchObject([
+      { status: "stored", id: "king" },
+      { status: "stored", id: "salt-harbour" },
+      { status: "stored", id: "salt-harbour" },
+    ]);
+    const [king, found] = answers()
+      .slice(3)
+      .sort((a, b) => Number(Array.isArray(a)) - Number(Array.isArray(b)));
+    expect(king).toMatchObject({
+      text: "Rules the south.",
+      gmOnlyLore: "Poisoned his brother.",
+    });
+    expect(king.connections).toContainEqual(
+      expect.objectContaining({ id: "salt-harbour", relation: "knows" }),
+    );
+    expect(king.revision).not.toBe(await kingRevision());
+    expect(found).toMatchObject([{ id: "salt-harbour" }]);
+    // The page needs the old text, to see whether the user changed it since.
+    expect(changes[0]).toMatchObject({
+      kind: "edit",
+      before: { content: "Rules the north." },
+    });
+    expect(told).toEqual([
+      ["The King", 1],
+      ["Salt Harbour", 2],
+      ["Salt Harbour", 3],
+    ]);
+  });
+
+  it("stores a repeated request once, and refuses a reused ID", async () => {
+    const revision = await kingRevision();
+    const { answers, changes, told, run } = setup([
+      batch([
+        edit(revision),
+        edit(revision),
+        edit(revision, { body: "Something else" }),
+      ]),
+    ]);
+    await run();
+    expect(answers().map(({ status }) => status)).toEqual([
+      "stored",
+      "stored",
+      "conflict",
+    ]);
+    expect([changes.length, told.length]).toEqual([1, 1]);
+  });
+
+  it("refuses what does not fit the vault", async () => {
+    const revision = await kingRevision();
+    const link = { sourceId: "duke", targetId: "king", relation: "enemy" };
+    const refused = [
+      ["conflict", edit("0".repeat(64))],
+      ["conflict", edit(revision, { id: "duke" })],
+      ["conflict", edit(revision, { id: "nobody" })],
+      ["invalid", edit(revision, { field: "title" })],
+      [
+        "conflict",
+        send("1", "create_entity", { requestId: "1", title: "the king" }),
+      ],
+      [
+        "invalid",
+        send("2", "create_entity", {
+          requestId: "2",
+          title: "New",
+          parentId: "nobody",
+        }),
+      ],
+      [
+        "conflict",
+        send("3", "create_relationship", { requestId: "3", ...link }),
+      ],
+      [
+        "invalid",
+        send("4", "create_relationship", {
+          requestId: "4",
+          ...link,
+          targetId: "nobody",
+        }),
+      ],
+      ["invalid", read("5", "delete_entity", "{}")],
+      ["invalid", read("6", "create_entity", "not json")],
+    ] as const;
+    const { answers, changes, run } = setup([
+      batch(refused.map(([, change]) => change)),
+    ]);
+    await run();
+    expect(answers().map(({ status }) => status)).toEqual(
+      refused.map(([status]) => status),
+    );
+    expect(changes).toEqual([]);
+  });
+
+  it("leaves out a change that the page could not save", async () => {
+    const { answers, changes, run } = setup([
+      batch([edit(await kingRevision())]),
+      batch([], [read("1", "get_entity", "king")]),
+    ]);
+    await run(undefined, async (_share, change) => {
+      changes.push({ ...change, problem: "conflict" });
+      return "added";
+    });
+    expect(answers()[1].text).toBe("Rules the north.");
+  });
+
+  it("checks again when the waiting changes moved, then gives up", async () => {
+    let tries = 0;
+    const second = setup([batch([created])]);
+    await second.run(undefined, async (_share, change) => {
+      if (++tries === 1) return "changed";
+      second.changes.push(change);
+      return "added";
+    });
+    expect(second.answers()[0].status).toBe("stored");
+
+    const never = setup([batch([created])]);
+    await never.run(undefined, async () => "changed");
+    expect(never.calls[0].fields).toEqual({ id: "c", refused: "true" });
+  });
+
+  it("says that nothing changed when there is no room or it fails", async () => {
+    const full = setup([batch([created])]);
+    await full.run(undefined, async () => "full");
+    expect(full.answers()[0]).toMatchObject({
+      status: "unavailable",
+      message: expect.stringMatching(/^Nothing was changed/),
+    });
+    const broken = setup([batch([created])]);
+    await broken.run(undefined, async () => {
+      throw new Error("disk full");
+    });
+    expect(broken.calls[0].fields).toEqual({ id: "c", refused: "true" });
+    expect([...full.told, ...broken.told]).toEqual([]);
+  });
+});
+
 describe("storedVault", () => {
   it("ranks a name above a mention, and finds nothing for a blank query", async () => {
-    expect(await vault().findNotes("king", 10)).toEqual(["king", "duke"]);
-    expect(await vault().findNotes("king", 1)).toEqual(["king"]);
-    expect(await vault().findNotes("rex", 10)).toEqual(["king"]);
-    expect(await vault().findNotes("  ", 10)).toEqual([]);
-    expect(await vault().findNotes("dragon", 10)).toEqual([]);
+    expect(await source().findNotes("king", 10)).toEqual(["king", "duke"]);
+    expect(await source().findNotes("king", 1)).toEqual(["king"]);
+    expect(await source().findNotes("rex", 10)).toEqual(["king"]);
+    expect(await source().findNotes("  ", 10)).toEqual([]);
+    expect(await source().findNotes("dragon", 10)).toEqual([]);
   });
 });

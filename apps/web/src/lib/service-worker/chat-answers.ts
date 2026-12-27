@@ -1,12 +1,19 @@
 import {
   answerInBackground,
-  storedVault,
+  MAX_STORED_CHANGES,
+  type AddResult,
   type BackgroundShare,
+  type OpenedVault,
+  type StoredChange,
 } from "chat-bridge-engine";
 import { openDB, type IDBPDatabase } from "idb";
-import { isPlayerSafeEntity } from "schema";
-import { CHAT_BRIDGE_BACKGROUND_KEY } from "../config/chat-bridge";
+import { isPlayerSafeEntity, type Entity } from "schema";
+import {
+  CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_CHANGES_PREFIX,
+} from "../config/chat-bridge";
 import type {
+  AppSettingRecord,
   EntityContentRecord,
   GraphEntityRecord,
 } from "../utils/entity-db";
@@ -66,7 +73,12 @@ async function forgetShare(key: string): Promise<void> {
   });
 }
 
-async function openVault({ grant: { vaultId } }: BackgroundShare) {
+const changesIn = (row: AppSettingRecord | undefined): StoredChange[] =>
+  row?.value ?? [];
+
+async function openVault({
+  grant: { vaultId },
+}: BackgroundShare): Promise<OpenedVault> {
   const stored = await withEntryDb(async (db) => {
     const transaction = db.transaction([
       "graphEntities",
@@ -75,22 +87,63 @@ async function openVault({ grant: { vaultId } }: BackgroundShare) {
     ]);
     const rows = (table: "graphEntities" | "entityContent") =>
       transaction.objectStore(table).index("vaultId").getAll(vaultId);
-    const [entries, texts, share] = await Promise.all([
+    const settings = transaction.objectStore("appSettings");
+    // Together, so that a change the page saves meanwhile is seen once.
+    const [entries, texts, share, changes] = await Promise.all([
       rows("graphEntities") as Promise<GraphEntityRecord[]>,
       rows("entityContent") as Promise<EntityContentRecord[]>,
-      transaction.objectStore("appSettings").get(CHAT_BRIDGE_BACKGROUND_KEY),
+      settings.get(CHAT_BRIDGE_BACKGROUND_KEY),
+      settings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId),
     ]);
-    return { entries, texts, share: share?.value as StoredBackgroundShare };
+    return {
+      entries,
+      texts,
+      share: share?.value as StoredBackgroundShare,
+      changes: changesIn(changes),
+    };
   });
   // Hiding too much is the safe mistake, so that is what a gap leads to.
   const visibility = stored?.share?.defaultVisibility ?? "hidden";
-  return storedVault(
-    vaultId,
-    stored?.entries ?? [],
-    new Map(stored?.texts.map((text) => [text.entityId, text])),
-    (entry) => !isPlayerSafeEntity(entry, visibility),
-  );
+  return {
+    entries: stored?.entries ?? [],
+    texts: new Map(stored?.texts.map((text) => [text.entityId, text])),
+    changes: stored?.changes ?? [],
+    isSecret: (entry) => !isPlayerSafeEntity(entry as Entity, visibility),
+  };
 }
+
+const sameChanges = (a: StoredChange[], b: StoredChange[]) =>
+  a.length === b.length && a.every((c, i) => c.requestId === b[i].requestId);
+
+/** One transaction, so that Disconnect or the page can never come between. */
+async function addChange(
+  { key, grant: { vaultId } }: BackgroundShare,
+  change: StoredChange,
+  seen: StoredChange[],
+): Promise<AddResult> {
+  const result = await withEntryDb(async (db): Promise<AddResult> => {
+    const { store, done } = db.transaction("appSettings", "readwrite");
+    const row = CHAT_BRIDGE_CHANGES_PREFIX + vaultId;
+    const [share, saved] = await Promise.all([
+      store.get(CHAT_BRIDGE_BACKGROUND_KEY),
+      store.get(row),
+    ]);
+    const waiting = changesIn(saved);
+    if (share?.value?.key !== key) return "ended";
+    if (!sameChanges(waiting, seen)) return "changed";
+    if (waiting.length >= MAX_STORED_CHANGES) return "full";
+    await store.put({
+      key: row,
+      value: [...waiting, change],
+      updatedAt: Date.now(),
+    });
+    await done;
+    return "added";
+  });
+  return result ?? "ended";
+}
+
+const DONE = { edit: "changed", entry: "created", link: "linked" };
 
 /** Answers ChatGPT after a wake-up from the relay. */
 export async function handleChatPush({
@@ -123,7 +176,17 @@ export async function handleChatPush({
     loadShare,
     forgetShare,
     openVault,
+    addChange,
     fetch,
+    // A sound for the first one only, as a session can bring many.
+    onStored: ({ kind, title }, waiting) =>
+      notify(
+        `ChatGPT ${DONE[kind]} ${title}`,
+        waiting === 1
+          ? "Open Codex Cryptica to add this to your vault."
+          : `Open Codex Cryptica to add ${waiting} changes to your vault.`,
+        waiting === 1,
+      ),
     onWaitingWrite: () =>
       notify(
         "ChatGPT wants to change your vault",
