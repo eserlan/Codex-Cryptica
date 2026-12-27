@@ -1,15 +1,4 @@
 {
-  "updated_at": 1797961145,
-  "candidates": [
-    {
-      "id": "reddit-51082378558-an-adventure-outline-with-more-than-one-",
-      "title": "An adventure outline with more than one route to the climax",
-      "body": "I sometimes end up with an outline full of interesting stops, but only one path that reaches the climax. I built a planning pass in Adventure Builder that lays out the adventure before the model writes the story.\n\nAdventure Builder: https://codexcryptica.com/generators/adventure-generator\n\n- Places, people, and factions in the plan\n- Several routes to the climax\n- Optional side trips\n- Travel plans shaped by deadlines\n\nWhen you prep an adventure, how many routes to the climax do you like to have ready?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/screenshots/generator-adventure-generator.jpg)",
-      "url": "https://codexcryptica.com/generators/adventure-generator",
-      "image_url": "https://assets.codexcryptica.com/screenshots/generator-adventure-generator.jpg",
-      "source_id": "51082378558",
-      "status": "approved",
-      "created_at": 1797951286
-    }
-  ]
+  "updated_at": 1798412533,
+  "candidates": []
 }
