@@ -52,6 +52,22 @@ export class TableFilters {
     });
   };
 
+  /**
+   * Picks a sort from the phone's menu. Counts and dates start with the
+   * largest, since that is what someone choosing from a list expects; picking
+   * the current sort again reverses it.
+   */
+  chooseSort = (key: SortKey) => {
+    const largestFirst = key === "connections" || key === "modified";
+    if (this.sort.key === key || !largestFirst) {
+      this.handleSort(key);
+      return;
+    }
+    this.measure("table_sort", () => {
+      this.sort = { key, direction: "desc" };
+    });
+  };
+
   toggleType = (type: string) => {
     this.measure("table_filter", () => {
       this.typeFilters = toggleValue(this.typeFilters, type);

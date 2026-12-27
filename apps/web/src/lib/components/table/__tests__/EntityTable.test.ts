@@ -575,12 +575,21 @@ describe("EntityTable", () => {
       expect(filterBtn.className).toContain("min-w-6");
 
       const rowLink = screen.getAllByTestId("entity-table-row-link")[0];
-      expect(rowLink.className).toContain("min-h-11");
+      // On a phone the link stretches over the whole row, which is 56px tall.
+      expect(rowLink.className).toContain("after:inset-0");
+      expect(rowLink.closest("tr")?.className).toContain("min-h-14");
       expect(rowLink.className).toContain("md:min-h-6");
 
       const typeChip = screen.getAllByTestId("entity-table-row-type-filter")[0];
-      expect(typeChip.className).toContain("min-h-11");
       expect(typeChip.className).toContain("md:min-h-6");
+      // The phone names the type with an icon instead of the chip.
+      expect(typeChip.className).toContain("hidden");
+      expect(
+        screen
+          .getAllByTestId("entity-table-row-type-icon")[0]
+          .querySelector('[role="img"]')
+          ?.getAttribute("aria-label"),
+      ).toBe("Character");
     });
   });
 });

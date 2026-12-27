@@ -227,7 +227,7 @@
       : undefined}
     role="combobox"
     data-testid="entity-table-search"
-    class="w-full rounded-lg border border-theme-border bg-theme-surface min-h-11 md:min-h-0 py-1.5 md:py-2 pl-9 pr-9 text-sm text-theme-text placeholder:text-theme-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary"
+    class="w-full rounded-lg border border-theme-border bg-theme-surface min-h-11 md:min-h-0 py-1.5 md:py-2 pl-9 pr-9 text-sm text-ellipsis text-theme-text placeholder:text-theme-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary"
   />
   {#if searchQuery}
     <button

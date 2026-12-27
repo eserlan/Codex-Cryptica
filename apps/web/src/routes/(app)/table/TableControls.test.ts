@@ -10,6 +10,7 @@ function setup(typeCounts = new Map<string, number>()) {
   render(TableControls, {
     filters,
     vaultId: "test-vault",
+    graphHref: "/graph-view",
     typeCounts,
     incompleteCount: 2,
     auditCounts: computeVaultAuditCounts([]),
@@ -35,9 +36,8 @@ describe("TableControls", () => {
         .getByTestId("entity-table-active-filter-badge")
         .textContent?.trim(),
     ).toBe("1");
-    await fireEvent.click(
-      screen.getByTestId("entity-table-mobile-audit-toggle"),
-    );
+    await fireEvent.click(screen.getByTestId("table-phone-more-button"));
+    await fireEvent.click(screen.getByTestId("table-phone-more-audit"));
     expect(
       screen
         .getByTestId("entity-table-audit-toggle")
@@ -51,16 +51,50 @@ describe("TableControls", () => {
     ).toBe("polite");
   });
 
-  it("gives the search box its own row on a narrow screen (#5523)", () => {
+  it("sorts from the phone's menu, starting with the largest for counts and dates", async () => {
+    const filters = setup();
+    const choose = async (id: string) => {
+      await fireEvent.click(screen.getByTestId("table-phone-sort-button"));
+      await fireEvent.click(screen.getByTestId(`table-phone-sort-${id}`));
+    };
+    await choose("connections");
+    expect(filters.sort).toEqual({ key: "connections", direction: "desc" });
+    await choose("connections");
+    expect(filters.sort).toEqual({ key: "connections", direction: "asc" });
+    await choose("modified");
+    expect(filters.sort).toEqual({ key: "modified", direction: "desc" });
+    await choose("type");
+    expect(filters.sort).toEqual({ key: "type", direction: "asc" });
+
+    await fireEvent.click(screen.getByTestId("table-phone-sort-button"));
+    const current = screen.getByRole("menuitemradio", { checked: true });
+    expect(current.textContent).toContain("Type");
+    expect(current.textContent).toContain("A to Z");
+  });
+
+  it("opens saved views and the graph from the phone's More menu", async () => {
     setup();
-    const row = screen.getByTestId("entity-table-search-row");
-    expect(row.className.split(/\s+/)).toEqual(
-      // The width cap keeps the desktop buttons beside the search box.
-      expect.arrayContaining(["w-full", "md:flex-1", "md:max-w-md"]),
-    );
-    expect(row.parentElement!.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["flex-wrap", "md:flex-nowrap"]),
-    );
+    await fireEvent.click(screen.getByTestId("table-phone-more-button"));
+    expect(
+      screen.getByTestId("table-phone-more-graph").getAttribute("href"),
+    ).toBe("/graph-view");
+    await fireEvent.click(screen.getByTestId("table-phone-more-saved-views"));
+    expect(screen.getByTestId("table-view-presets-panel")).toBeTruthy();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("closes a phone menu without choosing on Escape or a tap elsewhere", async () => {
+    const filters = setup();
+    const button = screen.getByTestId("table-phone-sort-button");
+    await fireEvent.click(button);
+    await fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(button);
+
+    await fireEvent.click(button);
+    await fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(filters.sort).toEqual({ key: "title", direction: "asc" });
   });
 
   it("fits the search box to a phone: short hint, 44px tall (#5523)", () => {
