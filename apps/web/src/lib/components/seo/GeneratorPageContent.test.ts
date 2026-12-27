@@ -371,7 +371,11 @@ describe("generator page composition", () => {
     await waitFor(() => expect(namesBefore()).toHaveLength(10));
     const first = namesBefore();
     await fireEvent.change(
-      screen.getByRole("combobox", { name: "Culture / Style" }),
+      await screen.findByRole(
+        "combobox",
+        { name: "Culture / Style" },
+        LAZY_IMPORT_TIMEOUT,
+      ),
       { target: { value: "Dwarven" } },
     );
     await waitFor(() => expect(namesBefore()).not.toEqual(first));
