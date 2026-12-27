@@ -37,7 +37,7 @@ Long lists are shown 50 entries at a time. Use the page controls under the table
 
 ## Sorting
 
-Click a column heading to sort by it. Click the same heading again to reverse the order. Name, Type, Connections, Labels, Created and Modified can be sorted; Summary cannot.
+Click a column heading to sort by it. Click the same heading again to reverse the order. Name, Type, Connections, Labels, Created and Modified can be sorted; Summary cannot. Your sort order is remembered on this device across reloads; **Reset to default** in **Saved views** returns it to Name (A to Z).
 
 ## Searching and filtering
 

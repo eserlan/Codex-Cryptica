@@ -3,12 +3,13 @@
 import { render, screen, fireEvent } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { SvelteURL } from "svelte/reactivity";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Entity } from "schema";
 import RoutePage from "./+page.svelte";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { graph } from "#lib/stores/graph.svelte.js";
 import { explorerUIStore } from "#lib/stores/ui/explorer-ui.svelte.js";
+import { UI_STORAGE_KEYS } from "#lib/stores/ui/persistence.js";
 import { feedbackDialog } from "#lib/stores/ui/feedback-dialog.svelte.js";
 
 vi.mock("$app/paths", () => ({
@@ -103,7 +104,12 @@ describe("/table page", () => {
     // must be reset between tests to avoid cross-test leakage.
     graph.clearCategoryFilters();
     explorerUIStore.clearLabelFilters();
+    window.localStorage.removeItem(UI_STORAGE_KEYS.TABLE_SORT);
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    window.localStorage.removeItem(UI_STORAGE_KEYS.TABLE_SORT);
   });
 
   const openAuditPanel = async () => {
@@ -696,5 +702,68 @@ describe("/table page", () => {
     const recovery = screen.getByTestId("vault-startup-recovery");
     expect(recovery.getAttribute("data-recovery-mode")).toBe("vault-stalled");
     expect(screen.queryByText("No entities yet")).toBeNull();
+  });
+
+  it("persists desktop column sort across remount and restores row order and aria-sort", async () => {
+    mutableVault.allEntities = [
+      entity({ id: "e1", title: "Aldric", modifiedAt: 100 }),
+      entity({ id: "e2", title: "Brindlewood", modifiedAt: 300 }),
+      entity({ id: "e3", title: "Cinder", modifiedAt: 200 }),
+    ];
+
+    const { unmount } = render(RoutePage);
+
+    expect(
+      screen
+        .getAllByTestId("entity-table-row")
+        .map((row) => row.textContent?.trim()),
+    ).toEqual([
+      expect.stringContaining("Aldric"),
+      expect.stringContaining("Brindlewood"),
+      expect.stringContaining("Cinder"),
+    ]);
+
+    const modifiedSortBtn = screen.getByTestId("entity-table-sort-modified");
+    await fireEvent.click(modifiedSortBtn);
+    await fireEvent.click(modifiedSortBtn);
+
+    expect(
+      JSON.parse(window.localStorage.getItem(UI_STORAGE_KEYS.TABLE_SORT)!),
+    ).toEqual({ key: "modified", direction: "desc" });
+    expect(modifiedSortBtn.closest("th")?.getAttribute("aria-sort")).toBe(
+      "descending",
+    );
+    expect(
+      screen
+        .getAllByTestId("entity-table-row")
+        .map((row) => row.textContent?.trim()),
+    ).toEqual([
+      expect.stringContaining("Brindlewood"),
+      expect.stringContaining("Cinder"),
+      expect.stringContaining("Aldric"),
+    ]);
+
+    unmount();
+
+    render(RoutePage);
+    const restoredSortBtn = screen.getByTestId("entity-table-sort-modified");
+    expect(restoredSortBtn.closest("th")?.getAttribute("aria-sort")).toBe(
+      "descending",
+    );
+    expect(
+      screen
+        .getByTestId("entity-table-sort-title")
+        .closest("th")
+        ?.getAttribute("aria-sort"),
+    ).toBe("none");
+    expect(
+      screen
+        .getAllByTestId("entity-table-row")
+        .map((row) => row.textContent?.trim()),
+    ).toEqual([
+      expect.stringContaining("Brindlewood"),
+      expect.stringContaining("Cinder"),
+      expect.stringContaining("Aldric"),
+    ]);
   });
 });
