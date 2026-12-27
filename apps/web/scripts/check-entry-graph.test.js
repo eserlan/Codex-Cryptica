@@ -208,7 +208,46 @@ describe("analyzeEntryGraph / findViolations", () => {
       "packages/stat-sheet-engine/src/",
       "src/lib/stores/vtt/",
       "packages/help-engine/src/",
+      "packages/proposer/src/",
+      "node_modules/@google/generative-ai/",
+      "src/lib/content/changelog/releases.json",
     ]);
+  });
+
+  it("rejects deferred proposer, generative-ai, and releases.json modules when statically imported", () => {
+    const f = fixture({
+      pageImports: ["_a.js", "_b.js", "_releases.js"],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: [
+            "../../../packages/proposer/src/service.ts",
+            "../../../node_modules/@google/generative-ai/dist/index.mjs",
+          ],
+        }),
+        "_app/immutable/chunks/releases.js": "export default [];",
+        "_app/immutable/chunks/releases.js.map": JSON.stringify({
+          sources: [],
+        }),
+      },
+    });
+    f.manifest["_releases.js"] = {
+      file: "_app/immutable/chunks/releases.js",
+      name: "releases",
+    };
+
+    const violations = findViolations(analyzeEntryGraph(f));
+    expect(violations).toHaveLength(3);
+    expect(violations.some((v) => v.includes("packages/proposer/src/"))).toBe(
+      true,
+    );
+    expect(
+      violations.some((v) => v.includes("node_modules/@google/generative-ai/")),
+    ).toBe(true);
+    expect(
+      violations.some((v) =>
+        v.includes("src/lib/content/changelog/releases.json"),
+      ),
+    ).toBe(true);
   });
 
   it("rejects deferred root modules when they re-enter the static closure", () => {

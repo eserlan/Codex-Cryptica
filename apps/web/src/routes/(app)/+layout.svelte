@@ -2,7 +2,6 @@
   import "../../app.css";
   import { initializeLayoutBrowser } from "./layout-browser.svelte.js";
   import { initializeLayoutMap } from "./layout-map.svelte.js";
-  import "#lib/stores/proposer.svelte.js";
   import LayoutHeader from "./LayoutHeader.svelte";
   import LayoutWorkspace from "./LayoutWorkspace.svelte";
   import { initializeLayoutBootstrap } from "./layout-bootstrap.svelte.js";

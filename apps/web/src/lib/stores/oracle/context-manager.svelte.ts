@@ -6,7 +6,7 @@ import { oracleBridge } from "../../cloud-bridge/oracle-bridge";
 import * as Comlink from "comlink";
 import { appEventBus } from "@codex/events";
 import { interactionSessions } from "@codex/ai-engine/interaction-session";
-import { getConnectionProposer } from "./hooks";
+import { proposeConnectionsForEntity } from "./proposer-loader";
 import { withLoreTemplate } from "./lore-template";
 import type { OracleUiSnapshot, IOracleStore } from "./types";
 import { createRandomSourceOracleAdapter } from "#lib/features/random/oracle-adapter.svelte.js";
@@ -423,20 +423,7 @@ export class OracleContextManager {
         async (
           entityId: string,
           options?: { apply?: boolean; analysisText?: string },
-        ) => {
-          const proposerStore = getConnectionProposer();
-          if (options?.apply) {
-            return proposerStore.analyzeAndApplyEntityById(
-              entityId,
-              options.analysisText,
-            );
-          }
-          return proposerStore.analyzeEntityById(
-            entityId,
-            false,
-            options?.analysisText,
-          );
-        },
+        ) => proposeConnectionsForEntity(entityId, options),
       ),
       logActivity: wrap((event: any) =>
         s.sessionActivity.addEvent?.({

@@ -12,6 +12,10 @@ import { isRetrievalEntityVisible } from "@codex/ai-engine/vault-tools";
 import { searchService as defaultSearchService } from "@codex/search-orchestrator";
 import { getDB, DB_NAME, DB_VERSION } from "../utils/idb";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+import {
+  proposerDraft,
+  type ProposerDraftEntity,
+} from "#lib/stores/ui/proposer-draft.svelte.js";
 import { notificationStore } from "./ui/notification.svelte";
 import { systemClock, type Clock } from "#lib/utils/runtime-deps.js";
 import {
@@ -70,7 +74,7 @@ class ProposerStore {
     this.activeAnalysisControllers.clear();
   }
 
-  private async handleManualRemoval(
+  async handleManualRemoval(
     vaultId: string,
     sourceId: string,
     targetId: string,
@@ -105,20 +109,21 @@ class ProposerStore {
   isAnalyzing = $state(false);
   isLoadingProposals = $state(false);
   analysisError = $state<string | null>(null);
-  draftEntity = $state<{ title: string; content: string; type: string } | null>(
-    null,
-  );
+
+  get draftEntity(): ProposerDraftEntity | null {
+    return proposerDraft.draftEntity;
+  }
+
+  set draftEntity(value: ProposerDraftEntity | null) {
+    proposerDraft.setDraftEntity(value);
+  }
 
   promoteToRumor(content: string) {
-    this.draftEntity = {
-      title: "New Rumor",
-      content,
-      type: "rumor",
-    };
+    proposerDraft.promoteToRumor(content);
   }
 
   clearDraftEntity() {
-    this.draftEntity = null;
+    proposerDraft.clearDraftEntity();
   }
   analysisErrors = $state<Record<string, string | null>>({});
   proposals = $state<Record<string, Proposal[]>>({}); // keyed by entityId
@@ -818,6 +823,7 @@ class ProposerStore {
     this.isLoadingProposals = false;
     this.analysisError = null;
     this.analysisErrors = {};
+    proposerDraft.clearDraftEntity();
   }
 }
 
