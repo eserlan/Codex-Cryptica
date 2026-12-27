@@ -67,6 +67,13 @@ describe("Relay", () => {
     expect((await read()).status).toBe(410);
   });
 
+  it("refuses a browser key offered as a pairing code", async () => {
+    const { send } = setup();
+    await send("/open", { browser: "b", code: "c" });
+    const swapped = await send("/claim", { secret: "b", client: chatgpt });
+    expect(swapped.status).toBe(403);
+  });
+
   it("refuses a different client holding the same session", async () => {
     const { send, read, addTab } = setup();
     await send("/open", { browser: "b", code: "c" });

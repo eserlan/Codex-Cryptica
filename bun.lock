@@ -165,6 +165,7 @@
         "@cloudflare/workers-oauth-provider": "1.5.0",
       },
       "devDependencies": {
+        "chat-bridge-engine": "workspace:*",
         "vitest": "^5.1.1",
       },
     },
@@ -288,6 +289,15 @@
       "peerDependencies": {
         "@xyflow/svelte": "^1.7.1",
         "svelte": "^5.59.1",
+      },
+    },
+    "packages/chat-bridge-engine": {
+      "name": "chat-bridge-engine",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@vitest/coverage-v8": "^5.1.1",
+        "typescript": "^6.0.3",
+        "vitest": "^5.1.1",
       },
     },
     "packages/chronology-engine": {
@@ -1737,6 +1747,8 @@
     "chalk": ["chalk@5.6.2", "", {}, "sha512-7NzBL0rN6fMUW+f7A6Io4h40qQlG+xGmtMxfbnH/K7TAtt8JQWVQK+6g0UXKMeVJoyV5EkkNsErQ8pVD3bLHbA=="],
 
     "chardet": ["chardet@2.2.0", "", {}, "sha512-rddelWYNPRrXq6PtNEN2S3f6t9ILzvqaN5pVgi4kqt9jHQaXIial9PznB5iSPVlQSLNaaH22ItWz3EJtQ10+OA=="],
+
+    "chat-bridge-engine": ["chat-bridge-engine@workspace:packages/chat-bridge-engine"],
 
     "chokidar": ["chokidar@4.0.3", "", { "dependencies": { "readdirp": "^4.0.1" } }, "sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA=="],
 
