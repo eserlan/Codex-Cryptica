@@ -1,6 +1,7 @@
 import type {
   BridgeCommand,
   NoteSource,
+  SharedConnection,
   SharedNote,
   ShareGrant,
 } from "./types";
@@ -13,6 +14,9 @@ const EXCERPT_CHARS = 240;
 export const MAX_REPLY_CHARS = 64_000;
 const MAX_ALIASES = 16;
 const MAX_CONTENT_CHARS = 32_000;
+const MAX_LABEL_CHARS = 160;
+// Counted as sent. It leaves most of an answer for the entry's own text.
+const MAX_CONNECTIONS_CHARS = 20_000;
 
 /** Whether the grant still covers the vault that is open now. */
 export function isGrantCurrent(
@@ -68,6 +72,9 @@ function score(note: SharedNote, words: string[], phrase: string): number {
   );
 }
 
+const secrecy = ({ hidden }: { hidden: boolean }) =>
+  hidden ? { hiddenFromPlayers: true } : {};
+
 /** An excerpt around the match. One taken from lore is marked as a secret. */
 function excerptOf(note: SharedNote, words: string[]) {
   const has = (text: string) =>
@@ -103,13 +110,40 @@ async function search(
       id: note.id,
       title: note.title.slice(0, EXCERPT_CHARS),
       type: note.type,
+      ...secrecy(note),
       ...excerptOf(note, words),
     }));
   return JSON.stringify(results);
 }
 
-function describe(note: SharedNote): string {
+/** As many links as fit, and how many were left out. */
+function describeConnections(connections: SharedConnection[]) {
+  const kept: object[] = [];
+  let size = 0;
+  for (const link of connections) {
+    const entry = {
+      id: link.id,
+      title: link.title.slice(0, EXCERPT_CHARS),
+      type: link.type,
+      direction: link.direction,
+      relation: link.relation.slice(0, MAX_LABEL_CHARS),
+      ...(link.label ? { label: link.label.slice(0, MAX_LABEL_CHARS) } : {}),
+      ...secrecy(link),
+    };
+    size += JSON.stringify(JSON.stringify(entry)).length;
+    if (size > MAX_CONNECTIONS_CHARS) break;
+    kept.push(entry);
+  }
+  const omitted = connections.length - kept.length;
+  return {
+    connections: kept,
+    ...(omitted > 0 ? { connectionsOmitted: omitted } : {}),
+  };
+}
+
+function describe(note: SharedNote, connections: SharedConnection[]): string {
   const { id, title, type, aliases, content, lore } = note;
+  const links = describeConnections(connections);
   // Escaping can lengthen text, so shorten until the whole answer fits.
   let limit = MAX_CONTENT_CHARS;
   for (;;) {
@@ -117,6 +151,7 @@ function describe(note: SharedNote): string {
       id,
       title: title.slice(0, EXCERPT_CHARS),
       type,
+      ...secrecy(note),
       aliases: aliases
         .slice(0, MAX_ALIASES)
         .map((alias) => alias.slice(0, EXCERPT_CHARS)),
@@ -125,6 +160,7 @@ function describe(note: SharedNote): string {
       ...(Math.max(content.length, lore.length) > limit
         ? { truncated: true }
         : {}),
+      ...links,
     });
     // The answer is escaped once more inside the message that carries it.
     if (JSON.stringify(answer).length <= MAX_REPLY_CHARS - 200) return answer;
@@ -146,5 +182,5 @@ export async function answerCommand(
   }
   if (command.name !== "get_entity") return null;
   const note = await readShared(command.value, grant, source, now);
-  return note ? describe(note) : null;
+  return note ? describe(note, source.connectionsOf(note.id)) : null;
 }

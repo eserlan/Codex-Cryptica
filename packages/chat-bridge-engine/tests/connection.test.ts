@@ -22,10 +22,16 @@ function setup(reply: () => Promise<Response> = async () => json(session)) {
     aliases: [],
     content: vault ?? "",
     lore: "",
+    hidden: false,
   }));
   const bridge = new ChatBridgeConnection({
     relayUrl: "https://relay.test",
-    source: { activeVaultId: () => vault, findNotes: async () => [], readNote },
+    source: {
+      activeVaultId: () => vault,
+      findNotes: async () => [],
+      connectionsOf: () => [],
+      readNote,
+    },
     now: () => time,
     onChange: (state) => states.push(state),
     fetch: async (url, init) => {

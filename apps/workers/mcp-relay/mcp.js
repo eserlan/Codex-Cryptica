@@ -6,8 +6,8 @@ const tools = ["search_entities", "get_entity"].map((name, i) => {
   return {
     name,
     description: i
-      ? "Read one entry of the connected Codex Cryptica vault by its ID from search_entities. gmOnlyLore holds secrets the players must not learn"
-      : "Search the connected Codex Cryptica vault. Returns matching entries with IDs and short excerpts. gmOnlyExcerpt is a secret the players must not learn",
+      ? 'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn'
+      : "Search the connected Codex Cryptica vault. Returns matching entries with IDs and short excerpts. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn",
     annotations: {
       readOnlyHint: true,
       openWorldHint: false,
