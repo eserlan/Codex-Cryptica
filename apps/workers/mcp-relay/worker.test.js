@@ -272,14 +272,20 @@ describe("/mcp", () => {
 describe("the browser tab", () => {
   it("answers through its own session only", async () => {
     const other = await openPair();
-    const unpaired = await openTab(other.browserKey, () => ({
-      text: "Vault B",
-    }));
+    let reply = "Vault B";
+    const unpaired = await openTab(other.browserKey, () => ({ text: reply }));
     expect(textOf({ result: await readNote() })).toBe("Vault A");
 
     const otherToken = await signIn(other.pairingCode);
     expect(textOf({ result: await readNote(otherToken) })).toBe("Vault B");
     expect(textOf({ result: await readNote() })).toBe("Vault A");
+
+    // An empty answer is an error, never an entry without any text.
+    for (reply of ["{}", ""]) {
+      const empty = await readNote(otherToken);
+      expect(empty.isError).toBe(true);
+      expect(empty.content[0].text).toMatch(/empty answer/);
+    }
 
     // The other vault's tab closing must not fall back to this one.
     unpaired.socket.close();
@@ -405,12 +411,14 @@ describe("the browser tab", () => {
     expect(JSON.parse(textOf(guide)).truncated).toBe(true);
     const king = await call("get_entity", { id: "king" }, bearer);
     expect(JSON.parse(textOf(king))).toMatchObject({
-      content: "Nothing to see.",
+      text: "Nothing to see.",
       gmOnlyLore: "He poisoned his brother.",
       connections: [
         { id: "guide", relation: "neutral", hiddenFromPlayers: true },
       ],
     });
+    // ChatGPT shows an answer with a field of this name as {} (#6516).
+    expect(JSON.parse(textOf(king))).not.toHaveProperty("content");
     const missing = await call("get_entity", { id: "missing" }, bearer);
     expect(textOf(missing)).toMatch(/No entry/);
 
@@ -437,6 +445,16 @@ describe("the browser tab", () => {
     );
     expect(notes.king.lore).toBe("Canon");
     expect(notes.king.content).toBe("Nothing to see.");
+    const after = await call("get_entity", { id: "king" }, bearer);
+    expect(JSON.parse(textOf(after))).toMatchObject({
+      text: "Nothing to see.",
+      gmOnlyLore: "Canon",
+    });
+    const stale = { ...edit, requestId: "again", body: "Stale" };
+    expect(textOf(await call("update_entity", stale, bearer))).toContain(
+      "conflict",
+    );
+    expect(notes.king.lore).toBe("Canon");
     const args = {
       title: "Market",
       requestId: "new",
@@ -477,7 +495,7 @@ describe("the browser tab", () => {
     ]);
     expect(
       JSON.parse(textOf(await call("get_entity", { id: "market" }, bearer))),
-    ).toMatchObject({ content: "Plan", gmOnlyLore: "Budget" });
+    ).toMatchObject({ text: "Plan", gmOnlyLore: "Budget" });
     const readGuide = async () =>
       textOf(await call("get_entity", { id: "guide" }, bearer));
     live.close();

@@ -38,6 +38,8 @@ data and only enable this on a vault you intend to change.
 
 1. Read an existing entry of any type with `get_entity`. Only complete notes receive a
    revision. The browser remembers the last 16 snapshots for the current socket.
+   The main text is returned as `text`. Never name a reply field `content`:
+   ChatGPT then shows the whole reply as `{}` (#6516).
 2. Send `id`, `revision`, a unique `requestId`, `field` (either `content` or
    `gmOnlyLore`) and `body` (complete non-blank Markdown up to 32,000 characters).
    Preserve links in the replacement. Never copy GM lore to public content.

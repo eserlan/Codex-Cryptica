@@ -44,7 +44,7 @@ export class NoteEdits {
     const note = JSON.parse(text);
     if (
       typeof note.id !== "string" ||
-      typeof note.content !== "string" ||
+      typeof note.text !== "string" ||
       note.truncated ||
       JSON.stringify(text).length > 63000
     )
@@ -52,7 +52,7 @@ export class NoteEdits {
     const revision = crypto.randomUUID();
     if (this.snapshots.size >= 16)
       this.snapshots.delete(this.snapshots.keys().next().value!);
-    const { id, title, content, gmOnlyLore } = note;
+    const { id, title, text: content, gmOnlyLore } = note;
     this.snapshots.set(revision, { id, title, content, gmOnlyLore });
     return JSON.stringify({ ...note, revision });
   }

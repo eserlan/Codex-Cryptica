@@ -4,7 +4,7 @@ const note = {
   id: "voice",
   type: "note",
   title: "Voice",
-  content: "Intro",
+  text: "Intro",
   gmOnlyLore: "Secret",
 };
 function setup() {
