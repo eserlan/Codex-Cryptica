@@ -175,6 +175,9 @@ export class ChatExecutor
                 handlePartialResponse,
               );
 
+            await context.chatHistory.flushStreamUpdates?.();
+            await context.chatHistory.setStreamingMessageId?.(null);
+
             // Final update with entity context
             const finalMsgs = (await context.chatHistory.getMessages?.()) ?? [
               ...context.chatHistory.messages,
@@ -208,6 +211,9 @@ export class ChatExecutor
                     : {}),
                 },
               );
+
+            await context.chatHistory.flushStreamUpdates?.();
+            await context.chatHistory.setStreamingMessageId?.(null);
 
             // Final update with entity context — read live messages, not the stale snapshot
             const finalMsgs = (await context.chatHistory.getMessages?.()) ?? [
@@ -455,6 +461,8 @@ export class ChatExecutor
             payload: { intent },
           });
         } catch (err: any) {
+          await context.chatHistory.flushStreamUpdates?.();
+          await context.chatHistory.setStreamingMessageId?.(null);
           const error = err.message || "Error generating response.";
           await context.chatHistory.addMessage({
             id: this.idGenerator.uuid(),
@@ -468,6 +476,8 @@ export class ChatExecutor
         }
       });
     } finally {
+      await context.chatHistory.flushStreamUpdates?.();
+      await context.chatHistory.setStreamingMessageId?.(null);
       this.isExecuting = false;
     }
   }

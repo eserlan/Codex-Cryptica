@@ -150,7 +150,10 @@ export class OracleContextManager {
       uiStore: this.createUiStoreSnapshot(),
       chatHistory: {
         messages: $state.snapshot(s.chatHistoryService.messages),
-        getMessages: wrap(() => [...s.chatHistoryService.messages]),
+        getMessages: wrap(() => {
+          s.chatHistoryService.flushStreamUpdates?.();
+          return [...s.chatHistoryService.messages];
+        }),
         addMessage: wrap(
           s.chatHistoryService.addMessage?.bind(s.chatHistoryService),
         ),
@@ -168,6 +171,17 @@ export class OracleContextManager {
         ),
         addProposal: wrap(
           s.chatHistoryService.addProposal?.bind(s.chatHistoryService),
+        ),
+        flushStreamUpdates: wrap(
+          s.chatHistoryService.flushStreamUpdates?.bind(s.chatHistoryService),
+        ),
+        cancelStreamUpdates: wrap(
+          s.chatHistoryService.cancelStreamUpdates?.bind(s.chatHistoryService),
+        ),
+        setStreamingMessageId: wrap(
+          s.chatHistoryService.setStreamingMessageId?.bind(
+            s.chatHistoryService,
+          ),
         ),
       },
       contextRetrieval: {

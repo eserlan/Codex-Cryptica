@@ -193,4 +193,188 @@ describe("ChatExecutor", () => {
       }),
     );
   });
+
+  describe("stream coalescing lifecycle (#6501)", () => {
+    function createCoalescingChatHistory() {
+      const messages: any[] = [];
+      const pending = new Map<string, Record<string, unknown>>();
+      const flushStreamUpdates = vi.fn((id?: string) => {
+        if (id) {
+          const patch = pending.get(id);
+          if (!patch) return;
+          pending.delete(id);
+          const idx = messages.findIndex((m) => m.id === id);
+          if (idx !== -1) Object.assign(messages[idx], patch);
+          return;
+        }
+        for (const [entryId, patch] of pending.entries()) {
+          const idx = messages.findIndex((m) => m.id === entryId);
+          if (idx !== -1) Object.assign(messages[idx], patch);
+        }
+        pending.clear();
+      });
+      const setStreamingMessageId = vi.fn();
+      let streamingId: string | null = null;
+      setStreamingMessageId.mockImplementation((id: string | null) => {
+        streamingId = id;
+      });
+
+      return {
+        get streamingId() {
+          return streamingId;
+        },
+        history: {
+          messages,
+          addMessage: vi.fn(async (msg: any) => {
+            messages.push({ ...msg });
+          }),
+          updateMessage: vi.fn(
+            async (
+              id: string,
+              updates: Record<string, unknown>,
+              persist = true,
+            ) => {
+              if (!persist) {
+                streamingId = id;
+                pending.set(id, { ...(pending.get(id) ?? {}), ...updates });
+                return;
+              }
+              flushStreamUpdates(id);
+              const idx = messages.findIndex((m) => m.id === id);
+              if (idx !== -1) Object.assign(messages[idx], updates);
+            },
+          ),
+          getMessages: vi.fn(async () => {
+            flushStreamUpdates();
+            return [...messages];
+          }),
+          setMessages: vi.fn(async (next: any[]) => {
+            pending.clear();
+            streamingId = null;
+            messages.length = 0;
+            messages.push(...next);
+          }),
+          flushStreamUpdates,
+          setStreamingMessageId,
+        },
+      };
+    }
+
+    it("flushes trailing buffered chunks before reading finalMsgs and drafting on normal completion", async () => {
+      const state = createCoalescingChatHistory();
+      const propose = vi.fn().mockResolvedValue([]);
+      const generator = {
+        generateChatResponse: vi.fn(
+          async (
+            _q: string,
+            _ctx: any,
+            onPartial: (partial: string) => void,
+          ) => {
+            onPartial("First chunk");
+            onPartial("First chunk + trailing chunk");
+            return { primaryEntityId: "e1", sourceIds: ["e1"] };
+          },
+        ),
+      };
+      const executor = new ChatExecutor(generator as any, { propose } as any);
+
+      await executor.execute(
+        { type: "chat", query: "Describe the gate" } as any,
+        {
+          chatHistory: state.history,
+          eventBus: { emit: vi.fn() },
+          vault: { entities: {} },
+          uiStore: { entityDiscoveryMode: "suggest" },
+        } as any,
+      );
+
+      expect(state.history.flushStreamUpdates).toHaveBeenCalled();
+      expect(state.history.setStreamingMessageId).toHaveBeenCalledWith(null);
+      expect(state.streamingId).toBeNull();
+      expect(propose).toHaveBeenCalledWith(
+        expect.stringContaining("First chunk + trailing chunk"),
+        expect.any(Object),
+      );
+      expect(state.history.messages.at(-1)?.content).toBe(
+        "First chunk + trailing chunk",
+      );
+    });
+
+    it("flushes trailing buffered chunks on creation request completion", async () => {
+      const state = createCoalescingChatHistory();
+      const generator = {
+        generateCreationResponse: vi.fn(
+          async (
+            _q: string,
+            _ctx: any,
+            onPartial: (partial: string) => void,
+          ) => {
+            onPartial("Created NPC draft");
+            return { primaryEntityId: "npc-1", sourceIds: ["npc-1"] };
+          },
+        ),
+      };
+      const executor = new ChatExecutor(generator as any);
+
+      await executor.execute(
+        { type: "chat", query: "Create an NPC tavern keeper" } as any,
+        {
+          chatHistory: state.history,
+          eventBus: { emit: vi.fn() },
+          vault: { entities: {} },
+          uiStore: { entityDiscoveryMode: "off" },
+        } as any,
+      );
+
+      expect(state.history.flushStreamUpdates).toHaveBeenCalled();
+      expect(state.history.setStreamingMessageId).toHaveBeenCalledWith(null);
+      expect(state.history.messages.at(-1)).toEqual(
+        expect.objectContaining({
+          content: "Created NPC draft",
+          entityId: "npc-1",
+        }),
+      );
+    });
+
+    it("flushes partial streamed text and clears streamingMessageId when generation throws or aborts", async () => {
+      const state = createCoalescingChatHistory();
+      const generator = {
+        generateChatResponse: vi.fn(
+          async (
+            _q: string,
+            _ctx: any,
+            onPartial: (partial: string) => void,
+          ) => {
+            onPartial("Partial before failure");
+            throw new Error("Stream aborted");
+          },
+        ),
+      };
+      const executor = new ChatExecutor(generator as any);
+      const emit = vi.fn();
+
+      await executor.execute(
+        { type: "chat", query: "Tell me a tale" } as any,
+        {
+          chatHistory: state.history,
+          eventBus: { emit },
+          vault: { entities: {} },
+          uiStore: { entityDiscoveryMode: "off" },
+        } as any,
+      );
+
+      expect(state.history.flushStreamUpdates).toHaveBeenCalled();
+      expect(state.history.setStreamingMessageId).toHaveBeenCalledWith(null);
+      expect(state.streamingId).toBeNull();
+      const assistant = state.history.messages.find(
+        (m) => m.role === "assistant",
+      );
+      const systemErr = state.history.messages.find((m) => m.role === "system");
+      expect(assistant?.content).toBe("Partial before failure");
+      expect(systemErr?.content).toBe("Stream aborted");
+      expect(emit).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "ORACLE:COMMAND_FAILED" }),
+      );
+    });
+  });
 });

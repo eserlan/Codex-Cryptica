@@ -288,4 +288,43 @@ describe("OracleContextManager", () => {
     expect(await pending).toBeUndefined();
     expect(repo.load).not.toHaveBeenCalled();
   });
+
+  it("flushes pending stream updates inside getMessages and forwards streaming lifecycle methods", async () => {
+    const flushStreamUpdates = vi.fn(() => {
+      mockStore.chatHistoryService.messages[0].content = "flushed";
+    });
+    const cancelStreamUpdates = vi.fn();
+    const setStreamingMessageId = vi.fn();
+
+    mockStore.chatHistoryService = {
+      messages: [{ id: "m1", role: "assistant", content: "stale" }],
+      flushStreamUpdates,
+      cancelStreamUpdates,
+      setStreamingMessageId,
+    };
+
+    const ctx = manager.getExecutionContext();
+    const result = await ctx.chatHistory.getMessages();
+
+    expect(flushStreamUpdates).toHaveBeenCalledTimes(1);
+    expect(result).toEqual([
+      { id: "m1", role: "assistant", content: "flushed" },
+    ]);
+
+    ctx.chatHistory.cancelStreamUpdates("m1");
+    expect(cancelStreamUpdates).toHaveBeenCalledWith("m1");
+
+    ctx.chatHistory.setStreamingMessageId(null);
+    expect(setStreamingMessageId).toHaveBeenCalledWith(null);
+  });
+
+  it("keeps minimal chatHistory mocks working via optional chaining", async () => {
+    mockStore.chatHistoryService = { messages: [] };
+    const ctx = manager.getExecutionContext();
+
+    expect(await ctx.chatHistory.getMessages()).toEqual([]);
+    expect(ctx.chatHistory.flushStreamUpdates).toBeUndefined();
+    expect(ctx.chatHistory.cancelStreamUpdates).toBeUndefined();
+    expect(ctx.chatHistory.setStreamingMessageId).toBeUndefined();
+  });
 });
