@@ -4,9 +4,15 @@ import { requestPersistentStorage } from "#lib/utils/persistent-storage.js";
 import { initOracleEventListeners } from "../../listeners/oracle-events";
 import { initSessionJournalCapture } from "../../listeners/session-journal-events";
 import { registerFlushSavesOnHide } from "./flush-saves-on-hide";
-import { CHAT_BRIDGE_SHARE_KEY } from "#lib/config/chat-bridge.js";
+import {
+  CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
+  CHAT_BRIDGE_SHARE_KEY,
+} from "#lib/config/chat-bridge.js";
 import { vault } from "#lib/stores/vault.svelte.js";
-import { browserSessionStorage } from "#lib/utils/runtime-deps.js";
+import {
+  browserSessionStorage,
+  browserStorage,
+} from "#lib/utils/runtime-deps.js";
 import { registerGlobalErrorListeners } from "./global-errors";
 import { registerVaultSwitchListener } from "./vault-switch";
 
@@ -63,9 +69,13 @@ export function initializeGlobalListeners(_calendarStore?: any) {
         error,
       );
     });
-  // Only a tab that was sharing with ChatGPT before a reload needs this.
+  // Needed after a reload while sharing with ChatGPT, and when sharing may have
+  // kept running in the background after the page was closed.
   let cancelChatBridge: (() => void) | null = null;
-  if (browserSessionStorage.getItem(CHAT_BRIDGE_SHARE_KEY))
+  if (
+    browserSessionStorage.getItem(CHAT_BRIDGE_SHARE_KEY) ||
+    browserStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY)
+  )
     void import("#lib/stores/chat-bridge.svelte.js")
       .then(({ chatBridgeStore }) => {
         if (!disposed) cancelChatBridge = chatBridgeStore.resume();

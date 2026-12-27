@@ -53,6 +53,11 @@ vi.mock("#lib/stores/timeline.svelte.js", () => ({
   },
 }));
 
+const resumeChatBridge = vi.hoisted(() => vi.fn(() => () => {}));
+vi.mock("#lib/stores/chat-bridge.svelte.js", () => ({
+  chatBridgeStore: { resume: resumeChatBridge },
+}));
+
 import { initializeGlobalListeners, setupWindowGlobals } from "./app-init";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { calendarStore } from "#lib/stores/calendar.svelte.js";
@@ -184,6 +189,18 @@ describe("app-init", () => {
         "Rejection Reason",
         expect.any(String),
       );
+    });
+
+    it("looks for a ChatGPT share only when one may be running", async () => {
+      listenersCleanup.push(initializeGlobalListeners());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(resumeChatBridge).not.toHaveBeenCalled();
+
+      // Left on by a page that was closed since.
+      localStorage.setItem("codex-chat-bridge-background", "on");
+      listenersCleanup.push(() => localStorage.clear());
+      listenersCleanup.push(initializeGlobalListeners());
+      await vi.waitFor(() => expect(resumeChatBridge).toHaveBeenCalledOnce());
     });
 
     it("should lazy-load calendar handling for vault-switched event", async () => {

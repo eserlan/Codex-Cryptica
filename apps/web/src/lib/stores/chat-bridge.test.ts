@@ -5,6 +5,7 @@ import type {
 } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
 import {
+  CHAT_BRIDGE_BACKGROUND_CHOICE_KEY as CHOICE,
   CHAT_BRIDGE_PASSWORD_KEY as PASSWORD,
   CHAT_BRIDGE_SHARE_KEY as SHARE,
 } from "#lib/config/chat-bridge.js";
@@ -43,7 +44,21 @@ function setup({
   tabStorage = memory(),
   deviceStorage = memory(),
   allowed = true,
+  background: answers = {} as object,
 } = {}) {
+  let hide = () => {};
+  const background = {
+    isSupported: true,
+    isAllowed: true,
+    turnOn: vi.fn(async (): Promise<"blocked" | "unavailable" | null> => null),
+    turnOff: vi.fn(async () => {}),
+    save: vi.fn(async () => {}),
+    load: vi.fn(async () => null),
+    forget: vi.fn(async () => {}),
+    findAbandoned: vi.fn(async () => null),
+    hold: vi.fn(() => unsubscribe),
+    ...answers,
+  };
   let remember = (_: SavedShare | null) => {};
   let wake = () => {};
   let ready = () => {};
@@ -83,6 +98,12 @@ function setup({
       ready = listener;
       return unsubscribe;
     },
+    onHide: (listener) => {
+      hide = listener;
+      return unsubscribe;
+    },
+    background,
+    defaultVisibility: () => "hidden",
     isAllowed: () => allowed,
     notify,
     tabStorage,
@@ -98,6 +119,8 @@ function setup({
     tabStorage,
     deviceStorage,
     remember: (saved: SavedShare | null) => remember(saved),
+    background,
+    hide: () => hide(),
     wake: () => wake(),
     vaultReady: () => ready(),
     open: (id: string) => opening(id),
@@ -131,7 +154,7 @@ describe("ChatBridgeStore", () => {
       expect.stringContaining("changed vault"),
       "error",
     );
-    expect(unsubscribe).toHaveBeenCalledTimes(2);
+    expect(unsubscribe).toHaveBeenCalledTimes(4);
     expect(store.isActive).toBe(false);
   });
 
@@ -204,6 +227,107 @@ describe("ChatBridgeStore", () => {
     become({ status: "waiting-for-client", grant });
     become({ status: "ended", endReason: "disconnected" });
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("background answers", () => {
+  const settled = () => new Promise((resolve) => setTimeout(resolve));
+  const running = async (options = {}) => {
+    const all = setup(options);
+    await all.store.start("password");
+    all.remember(share);
+    all.become({ status: "paired", grant, client: "ChatGPT" });
+    await settled();
+    return all;
+  };
+
+  it("turns on and off, and remembers the choice", async () => {
+    const { store, background, deviceStorage } = await running();
+    expect(store.background.isOn).toBe(false);
+    const turning = store.setBackground(true);
+    expect(store.background.isBusy).toBe(true);
+    await turning;
+    expect(background.turnOn).toHaveBeenCalledWith(
+      share,
+      "hidden",
+      expect.any(Function),
+    );
+    expect(store.background).toMatchObject({ isOn: true, isBusy: false });
+    expect(deviceStorage.getItem(CHOICE)).toBe("on");
+
+    await store.setBackground(false);
+    expect(background.turnOff).toHaveBeenCalledWith("k");
+    expect(store.background.isOn).toBe(false);
+    expect(deviceStorage.getItem(CHOICE)).toBeNull();
+  });
+
+  it("says why it could not turn on, and stays off", async () => {
+    const { store, deviceStorage } = await running({
+      background: { turnOn: async () => "blocked" },
+    });
+    await store.setBackground(true);
+    expect(store.background).toMatchObject({ isOn: false, failure: "blocked" });
+    expect(deviceStorage.getItem(CHOICE)).toBeNull();
+  });
+
+  it("does nothing without a running share", async () => {
+    const { store, background } = setup();
+    await store.setBackground(true);
+    expect(background.turnOn).not.toHaveBeenCalled();
+  });
+
+  it("repeats the choice for a new share, but never asks unprompted", async () => {
+    const chosen = () => memory({ [CHOICE]: "on" });
+    const again = await running({ deviceStorage: chosen() });
+    expect(again.store.background.isOn).toBe(true);
+    const revoked = await running({
+      deviceStorage: chosen(),
+      background: { isAllowed: false },
+    });
+    expect(revoked.background.turnOn).not.toHaveBeenCalled();
+    expect(revoked.store.background.isOn).toBe(false);
+  });
+
+  it("stores the share again when the page is hidden, only while on", async () => {
+    const { store, background, hide } = await running();
+    hide();
+    expect(background.save).not.toHaveBeenCalled();
+    await store.setBackground(true);
+    hide();
+    expect(background.save).toHaveBeenCalledWith(share, "hidden");
+  });
+
+  it("forgets the share when it ends, but not when another tab has it", async () => {
+    const ended = await running({ background: { load: async () => share } });
+    expect(ended.store.background.isOn).toBe(true);
+    ended.become({ status: "ended", endReason: "disconnected" });
+    expect(ended.background.forget).toHaveBeenCalledWith("k");
+    expect(ended.store.background.isOn).toBe(false);
+
+    const moved = await running();
+    moved.become({ status: "ended", endReason: "opened-elsewhere" });
+    expect(moved.background.forget).not.toHaveBeenCalled();
+  });
+
+  it("picks up a share that outlived its page", async () => {
+    const found = { background: { findAbandoned: async () => share } };
+    const { store, bridge, vaultReady } = setup(found);
+    store.resume();
+    vaultReady();
+    await settled();
+    expect(bridge.resume).toHaveBeenCalledWith(share);
+
+    const off = setup({ ...found, allowed: false });
+    off.store.resume();
+    off.vaultReady();
+    await settled();
+    expect(off.bridge.disconnect).toHaveBeenCalled();
+
+    const left = setup(found);
+    left.store.resume()();
+    left.vaultReady();
+    await settled();
+    expect(left.bridge.resume).not.toHaveBeenCalled();
   });
 });
 

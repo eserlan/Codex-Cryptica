@@ -16,10 +16,15 @@ import { isPlayerSafeEntity, type Entity } from "schema";
 import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
 import {
+  CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
   CHAT_BRIDGE_PASSWORD_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
 } from "#lib/config/chat-bridge.js";
+import {
+  ChatBridgeBackground,
+  type BackgroundFailure,
+} from "#lib/services/chat-bridge-background.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
@@ -45,6 +50,22 @@ export interface ChatBridgeStoreDependencies {
   onVaultOpening: (listener: (vaultId: string) => void) => () => void;
   /** Reports that the page woke up or came online. Returns an unsubscribe. */
   onWake: (listener: () => void) => () => void;
+  /** Reports that the page is no longer on screen. Returns an unsubscribe. */
+  onHide: (listener: () => void) => () => void;
+  /** Lets the service worker answer without the page. */
+  background: Pick<
+    ChatBridgeBackground,
+    | "isSupported"
+    | "isAllowed"
+    | "turnOn"
+    | "turnOff"
+    | "save"
+    | "load"
+    | "forget"
+    | "findAbandoned"
+    | "hold"
+  >;
+  defaultVisibility: () => "visible" | "hidden";
   /** Runs once a vault is open and readable. Returns a cancel function. */
   whenVaultReady: (listener: () => void) => () => void;
   /** Whether sharing may run at all: the trial is on and AI is not turned off. */
@@ -123,6 +144,9 @@ const defaults = (): ChatBridgeStoreDependencies => ({
         listener(event.vaultId);
     }, "chat-bridge-vault-switch"),
   onWake,
+  onHide,
+  background: new ChatBridgeBackground(),
+  defaultVisibility: () => vault.defaultVisibility,
   whenVaultReady,
   isAllowed: () =>
     featureFlags.isEnabled("chatBridge") && !discoveryPolicyStore.aiDisabled,
@@ -141,6 +165,14 @@ function onWake(listener: () => void): () => void {
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("online", listener);
   };
+}
+
+function onHide(listener: () => void): () => void {
+  const onHidden = () => {
+    if (document.visibilityState === "hidden") listener();
+  };
+  document.addEventListener("visibilitychange", onHidden);
+  return () => document.removeEventListener("visibilitychange", onHidden);
 }
 
 function whenVaultReady(listener: () => void): () => void {
@@ -173,6 +205,13 @@ export class ChatBridgeStore {
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
   hasPassword = $state(false);
+  private backgroundState = $state.raw<{
+    isOn: boolean;
+    isBusy: boolean;
+    failure: BackgroundFailure | null;
+  }>({ isOn: false, isBusy: false, failure: null });
+  /** The share this tab holds, for as long as it runs. */
+  private share: SavedShare | null = null;
   private stopListening: (() => void) | null = null;
   /** The password being tried, kept only until the relay answers. */
   private tried: string | null = null;
@@ -225,17 +264,83 @@ export class ChatBridgeStore {
     await this.bridge.start(password);
   }
 
-  /** Picks up the share this tab held before it was reloaded, if any. */
+  /**
+   * Picks up the share this tab held before it was reloaded, or one that kept
+   * running in the background after its page was closed.
+   */
   resume(): () => void {
     const saved = this.deps.tabStorage.getItem(CHAT_BRIDGE_SHARE_KEY);
     const share = parseShare(saved);
-    if (!share) return () => {};
-    return this.deps.whenVaultReady(() => {
-      if (this.isActive) return;
-      this.listen();
-      this.bridge.resume(share);
-      if (!this.deps.isAllowed()) this.bridge.disconnect();
+    let cancelled = false;
+    const stop = this.deps.whenVaultReady(() => {
+      if (share) return this.pickUp(share);
+      void this.deps.background.findAbandoned().then(
+        (found) => {
+          if (found && !cancelled) this.pickUp(found);
+        },
+        () => undefined,
+      );
     });
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }
+
+  /** The bridge ends the share by itself when another vault is open. */
+  private pickUp(share: SavedShare): void {
+    if (this.isActive) return;
+    this.listen();
+    this.bridge.resume(share);
+    if (!this.deps.isAllowed()) this.bridge.disconnect();
+  }
+
+  get background() {
+    const { isSupported } = this.deps.background;
+    return { isSupported, ...this.backgroundState };
+  }
+
+  /** Call straight from a click, because the browser may ask for permission. */
+  async setBackground(on: boolean): Promise<void> {
+    const { background, deviceStorage } = this.deps;
+    const share = this.share;
+    if (!share || this.backgroundState.isBusy) return;
+    if (!on) {
+      deviceStorage.removeItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY);
+      this.backgroundState = { isOn: false, isBusy: false, failure: null };
+      return background.turnOff(share.key);
+    }
+    const isCurrent = () => this.share?.key === share.key;
+    this.backgroundState = { isOn: false, isBusy: true, failure: null };
+    const failure = await background
+      .turnOn(share, this.deps.defaultVisibility(), isCurrent)
+      .catch((): BackgroundFailure => "unavailable");
+    if (!isCurrent()) return;
+    this.backgroundState = { isOn: !failure, isBusy: false, failure };
+    if (!failure)
+      deviceStorage.setItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY, "on");
+  }
+
+  /** Shows a running share's real state, or repeats the user's last choice. */
+  private async restoreBackground(share: SavedShare): Promise<void> {
+    const { background, deviceStorage } = this.deps;
+    const saved = await background.load().catch(() => null);
+    if (this.share?.key !== share.key || this.backgroundState.isBusy) return;
+    if (saved?.key === share.key) {
+      this.backgroundState = { isOn: true, isBusy: false, failure: null };
+      return;
+    }
+    const wanted = deviceStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY);
+    // Without a click the browser would refuse to ask, so do not try.
+    if (wanted && background.isAllowed) await this.setBackground(true);
+  }
+
+  /** The service worker reads this copy, so keep it as the page last was. */
+  private refreshBackground(): void {
+    if (!this.share || !this.backgroundState.isOn) return;
+    void this.deps.background
+      .save(this.share, this.deps.defaultVisibility())
+      .catch(() => undefined);
   }
 
   forgetPassword(): void {
@@ -256,6 +361,8 @@ export class ChatBridgeStore {
     const stops = [
       this.deps.onVaultOpening((vaultId) => this.bridge.checkVault(vaultId)),
       this.deps.onWake(() => this.bridge.reconnect()),
+      this.deps.onHide(() => this.refreshBackground()),
+      this.deps.background.hold(),
     ];
     this.stopListening = () => stops.forEach((stop) => stop());
   }
@@ -264,6 +371,9 @@ export class ChatBridgeStore {
     const { tabStorage, deviceStorage } = this.deps;
     if (!share) return tabStorage.removeItem(CHAT_BRIDGE_SHARE_KEY);
     tabStorage.setItem(CHAT_BRIDGE_SHARE_KEY, JSON.stringify(share));
+    this.share = share;
+    this.backgroundState = { isOn: false, isBusy: false, failure: null };
+    void this.restoreBackground(share);
     // A share can only start once the relay accepted the password.
     if (!this.tried) return;
     deviceStorage.setItem(CHAT_BRIDGE_PASSWORD_KEY, this.tried);
@@ -286,6 +396,12 @@ export class ChatBridgeStore {
     if (next.endReason === "refused") this.forgetPassword();
     this.stopListening?.();
     this.stopListening = null;
+    const ended = this.share;
+    this.share = null;
+    this.backgroundState = { isOn: false, isBusy: false, failure: null };
+    // The tab that took over uses the same share, so leave that one alone.
+    if (ended && next.endReason !== "opened-elsewhere")
+      void this.deps.background.forget(ended.key).catch(() => undefined);
     // Ending it yourself, or failing to start, is already on screen.
     const wasSharing = before.grant !== null;
     if (wasSharing && next.endReason && next.endReason !== "disconnected")
