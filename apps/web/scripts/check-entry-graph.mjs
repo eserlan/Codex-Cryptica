@@ -158,27 +158,20 @@ export const MARKETING_ROUTE_CHECKS = [
  * adjust the route's entry here with a brief note in the PR description.
  */
 export const ROUTE_GZIP_BUDGETS_KB = {
-  // Deferring oracle, random-source-engine, guest-chat, audio-engine, and
-  // ai-engine/vault-tools off /(app) (#6502 slice 3) drops measured route from
-  // 646.38 KiB (147 JS files) to 577.31 KiB gzip (135 JS files; -69.07 KiB in
-  // slice 3, -114.64 KiB total from 691.95 KiB across slices 1-3).
-  "/(app)": 615,
-  "/(marketing)/for/[slug]": 290,
-  // Serving /answers/[slug] metadata via +page.server.ts and decoupling
-  // answerPath brings the measured route to 243.16 KiB gzip (59 JS files)
-  // from 570.87 KiB / 279 JS files (#6499).
-  "/(marketing)/answers/[slug]": 285,
-  // Per-slug dynamic leaf form loader, direct leaf generator-engine imports,
-  // and server-seeded initialFormDefaults (#6498 slice 3) drop the measured
-  // routes to 681.32 / 681.33 KiB gzip (from 1324.02 / 1324.03 KiB gzip).
-  "/(marketing)/generators/[slug=generator_slug]": 725,
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 725,
-  // Decoupling public generator handoffs from vault.svelte.ts (#6495) drops
-  // measured route to 471.24 KiB gzip (from ~628 KiB).
-  "/(marketing)/tools/session-prep-builder": 485,
-  // Decoupling public generator handoffs from vault.svelte.ts (#6495) drops
-  // measured route to 459.99 KiB gzip (from ~617 KiB).
-  "/(marketing)/tools/idea-developer": 475,
+  // Declaring explicit sideEffects across all 41 workspace packages (#6503
+  // slice 1) drops measured route from 571.22 KiB to 528.55 KiB gzip (-42.67 KiB).
+  "/(app)": 565,
+  // #6503 slice 1 drops measured route from 261.39 KiB to 222.50 KiB gzip (-38.89 KiB).
+  "/(marketing)/for/[slug]": 250,
+  // #6503 slice 1 drops measured route from 242.00 KiB to 197.69 KiB gzip (-44.31 KiB).
+  "/(marketing)/answers/[slug]": 225,
+  // #6503 slice 1 drops measured routes from 675.39 / 675.41 KiB to 620.34 / 620.36 KiB gzip (-55.05 KiB).
+  "/(marketing)/generators/[slug=generator_slug]": 665,
+  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 665,
+  // #6503 slice 1 drops measured route from 466.77 KiB to 432.37 KiB gzip (-34.40 KiB).
+  "/(marketing)/tools/session-prep-builder": 455,
+  // #6503 slice 1 drops measured route from 455.55 KiB to 421.83 KiB gzip (-33.72 KiB).
+  "/(marketing)/tools/idea-developer": 445,
 };
 
 const MANIFEST_PATH = ".svelte-kit/output/client/.vite/manifest.json";
