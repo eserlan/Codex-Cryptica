@@ -1,4 +1,6 @@
 const SESSION_MS = 4 * 60 * 60 * 1000;
+// Keep above MAX_REPLY_CHARS in packages/chat-bridge-engine.
+const MAX_MESSAGE_CHARS = 65_536;
 const CODE_MS = 10 * 60 * 1000;
 const CREDENTIAL =
   /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.([0-9a-f]{64})$/;
@@ -203,7 +205,7 @@ export class Relay {
   // Called by the Workers runtime.
   // fallow-ignore-next-line unused-class-member
   webSocketMessage(ws, data) {
-    if (typeof data !== "string" || data.length > 8192) return;
+    if (typeof data !== "string" || data.length > MAX_MESSAGE_CHARS) return;
     let message;
     try {
       message = JSON.parse(data);

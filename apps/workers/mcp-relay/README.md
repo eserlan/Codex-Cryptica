@@ -32,7 +32,8 @@ Each session is its own Durable Object holding hashes, expiry and the client's
 name, never note text. It accepts one tab, eight reads in flight and a
 five-second timeout. A client name is self-declared, so treat it as a label.
 The Worker does not know which vault or notes are shared: the browser must check
-both before it answers, and must revoke when the vault changes.
+both before it answers, and must revoke when the vault changes. That side is
+`packages/chat-bridge-engine`, which the relay tests run against this Worker.
 
 APP_ORIGIN is the only other site that may call /pair, /revoke and /connect. It
 is unset by default, which leaves only the synthetic page.

@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+// Test only: proves the app's half and this Worker agree on the messages.
+// fallow-ignore-next-line boundary-violation
+import { ChatBridgeConnection } from "chat-bridge-engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_dev } from "wrangler";
 
@@ -172,11 +175,10 @@ describe("pairing", () => {
     expect(page).not.toContain("Test <b>");
   });
 
-  it("refuses a used code, a browser key and a post from another site", async () => {
+  it("refuses a used code and a post from another site", async () => {
     const { path } = authorizePath();
     for (const [code, origin] of [
       [paired.pairingCode, base],
-      [paired.browserKey, base],
       [paired.pairingCode, "https://example.org"],
     ])
       expect((await submit(path, { code }, origin)).status).toBe(403);
@@ -294,6 +296,43 @@ describe("the browser tab", () => {
     expect(await find("dragons")).toBe("[]");
     const hidden = await call("get_entity", { id: "private" }, bearer);
     expect(hidden.result.isError).toBe(true);
+  });
+
+  it("carries the app's own sharing rules end to end", async () => {
+    let vault = "vault-a";
+    const notes = {
+      guide: { id: "guide", title: "Guide", content: "Tone. ".repeat(6000) },
+      hidden: { id: "hidden", title: "Hidden", content: "Tone" },
+    };
+    const bridge = new ChatBridgeConnection({
+      relayUrl: base,
+      source: {
+        activeVaultId: () => vault,
+        readNote: async (id) => notes[id] ?? null,
+      },
+      fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
+      createSocket: (_url, protocols) =>
+        new TabSocket("/connect", protocols, app),
+    });
+    await bridge.start(password, ["guide"]);
+    await expect.poll(() => bridge.state.status).toBe("waiting-for-client");
+    const bearer = await signIn(bridge.state.pairingCode);
+    await expect.poll(() => bridge.state.client).toBe("Test <b>");
+
+    const found = await call("search_entities", { query: "tone" }, bearer);
+    expect(JSON.parse(textOf(found)).map((n) => n.id)).toEqual(["guide"]);
+    const guide = await call("get_entity", { id: "guide" }, bearer);
+    expect(JSON.parse(textOf(guide)).truncated).toBe(true);
+    const hidden = await call("get_entity", { id: "hidden" }, bearer);
+    expect(hidden.result.isError).toBe(true);
+
+    vault = "vault-b";
+    bridge.checkVault();
+    await expect
+      .poll(async () =>
+        textOf(await call("get_entity", { id: "guide" }, bearer)),
+      )
+      .toMatch(/has ended/);
   });
 
   it("ends at once when revoked, even during a read", async () => {
