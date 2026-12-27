@@ -152,3 +152,28 @@ describe("zen-connections builder", () => {
     expect(result).toHaveLength(0);
   });
 });
+
+describe("connection labels without custom text", () => {
+  it("reads the type as words, both ways", () => {
+    const here = {
+      id: "here",
+      connections: [{ target: "there", type: "part_of", strength: 1 }],
+    } as any;
+    const vault = {
+      isGuest: false,
+      entities: { here, there: { id: "there", title: "There" } },
+      inboundConnections: {
+        here: [
+          {
+            sourceId: "there",
+            connection: { target: "here", type: "located_in", label: " " },
+          },
+        ],
+      },
+    };
+
+    expect(buildZenConnections(here, vault).map((c) => c.displayLabel)).toEqual(
+      ["part of", "located in"],
+    );
+  });
+});

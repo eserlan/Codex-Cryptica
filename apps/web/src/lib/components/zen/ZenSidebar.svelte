@@ -42,6 +42,10 @@
 
   let fileInput = $state<HTMLInputElement | null>(null);
   let imageUploadError = $state("");
+  // On phones the label field and suggestions stay folded, so the text is on
+  // the first screen. Kept per entry: opening another one folds them again.
+  let labelToolsFor = $state<string | null>(null);
+  const labelToolsOpen = $derived(!!entity && labelToolsFor === entity.id);
 
   async function handleFileInputChange(event: Event) {
     if (!entity) return;
@@ -181,7 +185,7 @@
 
 <div
   style="background-image: var(--bg-texture-overlay)"
-  class="w-full border-b md:border-b-0 md:w-80 lg:w-96 md:border-r border-theme-border p-4 md:p-5 md:overflow-y-auto custom-scrollbar bg-theme-surface shrink-0"
+  class="w-full border-b md:border-b-0 md:w-80 lg:w-96 md:border-r border-theme-border px-4 py-2 md:p-5 md:overflow-y-auto custom-scrollbar bg-theme-surface shrink-0"
   data-testid="zen-sidebar"
 >
   <!-- Guest Character Chat -->
@@ -201,14 +205,19 @@
   {/if}
 
   <!-- Labels -->
-  <div class="mb-4 space-y-4">
+  <div class="mb-2 md:mb-4 space-y-4">
     {#if !editState.isEditing}
       <div class="space-y-2">
         {#if entity?.labels?.length || !vault.isGuest}
           <div class="space-y-1">
-            {#if entity?.labels?.length}
-              <div class="flex flex-wrap gap-1.5">
-                {#each entity.labels as label}
+            {#if entity?.labels?.length || !vault.isGuest}
+              <div
+                class={[
+                  "flex flex-wrap items-center gap-1.5",
+                  !entity?.labels?.length && "md:hidden",
+                ]}
+              >
+                {#each entity?.labels ?? [] as label}
                   <LabelBadge
                     {label}
                     removable={!vault.isGuest}
@@ -223,14 +232,41 @@
                     }}
                   />
                 {/each}
+                {#if !vault.isGuest}
+                  <button
+                    type="button"
+                    onclick={() =>
+                      (labelToolsFor = labelToolsOpen
+                        ? null
+                        : (entity?.id ?? null))}
+                    aria-expanded={labelToolsOpen}
+                    aria-controls="zen-label-tools"
+                    class="touch-target inline-flex items-center gap-1.5 px-2 text-xs font-bold text-theme-text focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none md:hidden"
+                    data-testid="zen-label-tools-toggle"
+                  >
+                    <span
+                      aria-hidden="true"
+                      class="{labelToolsOpen
+                        ? 'icon-[lucide--chevron-up]'
+                        : 'icon-[lucide--plus]'} h-3.5 w-3.5"
+                    ></span>
+                    {labelToolsOpen ? "Done" : "Add label"}
+                  </button>
+                {/if}
               </div>
             {/if}
             {#if !vault.isGuest}
-              <LabelInput
-                entityId={entity?.id || ""}
-                ariaLabel="Quick add label"
-              />
-              <EntityLabelSuggestions entityId={entity?.id || ""} />
+              <div
+                id="zen-label-tools"
+                class={["space-y-1", !labelToolsOpen && "max-md:hidden"]}
+                data-testid="zen-label-tools"
+              >
+                <LabelInput
+                  entityId={entity?.id || ""}
+                  ariaLabel="Quick add label"
+                />
+                <EntityLabelSuggestions entityId={entity?.id || ""} />
+              </div>
             {/if}
           </div>
         {/if}
@@ -263,7 +299,7 @@
   </div>
 
   <!-- Image -->
-  <div class="relative mb-4 rounded-lg">
+  <div class="relative md:mb-4 rounded-lg">
     {#if !editState.isEditing && !vault.isGuest}
       <input
         bind:this={fileInput}
