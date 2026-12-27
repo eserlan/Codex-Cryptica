@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "test:coverage": "vitest run",
     "smoke": "bun smoke.mjs"
   },
   "dependencies": {
