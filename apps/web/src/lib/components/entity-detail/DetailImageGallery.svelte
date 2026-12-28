@@ -1,0 +1,316 @@
+<script lang="ts">
+  import type { Entity, ResolvedEntityImage } from "schema";
+  import { SvelteMap } from "svelte/reactivity";
+  import { vault } from "#lib/stores/vault.svelte.js";
+  import { themeStore } from "#lib/stores/theme.svelte.js";
+  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import DetailImageGalleryCard from "./DetailImageGalleryCard.svelte";
+  import DetailImageGalleryAddForm from "./DetailImageGalleryAddForm.svelte";
+  import {
+    addEntityGalleryImage,
+    detachEntityImage,
+    getVisibleGalleryImages,
+    setPrimaryEntityImage,
+    shouldAutoExpandGallery,
+    toggleEntityImageVisibility,
+    type AddGalleryImageOptions,
+  } from "./entity-image-gallery.js";
+
+  let {
+    entity,
+    isEditing = false,
+    initialExpanded = false,
+    onPrimaryImageChange,
+  }: {
+    entity: Entity;
+    isEditing?: boolean;
+    initialExpanded?: boolean;
+    onPrimaryImageChange?: (nextImage: string) => void;
+  } = $props();
+
+  let manualExpandedForEntityId = $state<string | null>(null);
+  let showAddFormForEntityId = $state<string | null>(null);
+  let isBusy = $state(false);
+  let errorMessage = $state("");
+
+  const previewUrls = new SvelteMap<string, string>();
+
+  const visibleImages = $derived(
+    getVisibleGalleryImages(entity, {
+      isGuest: vault.isGuest,
+      defaultVisibility: vault.defaultVisibility,
+    }),
+  );
+  const autoExpanded = $derived(shouldAutoExpandGallery(entity, visibleImages));
+  const isExpanded = $derived(
+    initialExpanded ||
+      autoExpanded ||
+      isEditing ||
+      manualExpandedForEntityId === entity.id,
+  );
+  const canCollapse = $derived(
+    !autoExpanded &&
+      !initialExpanded &&
+      !isEditing &&
+      manualExpandedForEntityId === entity.id,
+  );
+  const isAddFormOpen = $derived(showAddFormForEntityId === entity.id);
+  const showGallerySection = $derived(
+    !vault.isGuest || (autoExpanded && visibleImages.length > 0),
+  );
+  const expandButtonLabel = $derived(
+    visibleImages.length > 0
+      ? `Image gallery (${visibleImages.length})`
+      : "Add gallery image",
+  );
+  const showAddForm = $derived(isAddFormOpen && !vault.isGuest);
+  const isFantasyTheme = $derived(themeStore.activeTheme.id === "fantasy");
+
+  async function resolvePreviewItem(item: {
+    image: string;
+    thumbnail?: string;
+  }): Promise<string> {
+    if (item.thumbnail) {
+      const thumbUrl =
+        typeof vault.resolveThumbnailUrl === "function"
+          ? await vault.resolveThumbnailUrl(item.thumbnail)
+          : await vault.resolveImageUrl(item.thumbnail);
+      if (thumbUrl) return thumbUrl;
+    }
+    return item.image ? vault.resolveImageUrl(item.image) : "";
+  }
+
+  $effect(() => {
+    const items = visibleImages.map((img) => ({
+      id: img.id,
+      image: img.image,
+      thumbnail: img.thumbnail,
+    }));
+    const validKeys = new Set(
+      items.map((item) => `${item.id}:${item.thumbnail ?? item.image}`),
+    );
+    for (const key of [...previewUrls.keys()]) {
+      if (!validKeys.has(key)) previewUrls.delete(key);
+    }
+
+    let stale = false;
+    void (async () => {
+      for (const item of items) {
+        const cacheKey = `${item.id}:${item.thumbnail ?? item.image}`;
+        if (previewUrls.has(cacheKey)) continue;
+        const url = await resolvePreviewItem(item);
+        if (!stale && url) {
+          previewUrls.set(cacheKey, url);
+        }
+      }
+    })();
+
+    return () => {
+      stale = true;
+    };
+  });
+
+  function getPreviewUrl(attachment: ResolvedEntityImage): string {
+    const key = `${attachment.id}:${attachment.thumbnail ?? attachment.image}`;
+    return previewUrls.get(key) ?? "";
+  }
+
+  async function handleOpenLightbox(
+    attachment: ResolvedEntityImage,
+    rect: DOMRect,
+  ) {
+    const fullUrl =
+      (await vault.resolveImageUrl(attachment.image)) ||
+      getPreviewUrl(attachment);
+    if (!fullUrl) return;
+    const displayTitle = attachment.label
+      ? `${entity.title} — ${attachment.label}`
+      : entity.title;
+    modalUIStore.openLightbox(
+      fullUrl,
+      displayTitle,
+      {
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+      attachment.image,
+    );
+  }
+
+  async function runBusyMutation(fn: () => Promise<void>) {
+    if (vault.isGuest || isBusy) return;
+    isBusy = true;
+    errorMessage = "";
+    try {
+      await fn();
+    } finally {
+      isBusy = false;
+    }
+  }
+
+  function handleAddFile(file: File, options: AddGalleryImageOptions) {
+    return runBusyMutation(async () => {
+      const result = await addEntityGalleryImage(entity, file, options);
+      if (!result.ok) {
+        errorMessage = result.error;
+        return;
+      }
+      showAddFormForEntityId = null;
+      manualExpandedForEntityId = entity.id;
+      if (result.isPrimary) {
+        onPrimaryImageChange?.(result.attachment.image);
+      }
+    });
+  }
+
+  function handleToggleVisibility(imageId: string) {
+    return runBusyMutation(async () => {
+      const result = await toggleEntityImageVisibility(entity, imageId);
+      if (!result.ok) errorMessage = result.error;
+    });
+  }
+
+  function handleSetPrimary(imageId: string) {
+    return runBusyMutation(async () => {
+      const result = await setPrimaryEntityImage(entity, imageId);
+      if (!result.ok) {
+        errorMessage = result.error;
+        return;
+      }
+      onPrimaryImageChange?.(result.image);
+    });
+  }
+
+  function handleDetach(imageId: string) {
+    return runBusyMutation(async () => {
+      const result = await detachEntityImage(entity, imageId);
+      if (!result.ok) {
+        errorMessage = result.error;
+        return;
+      }
+      if (result.clearedPrimary) {
+        onPrimaryImageChange?.("");
+      }
+    });
+  }
+</script>
+
+{#snippet galleryHeader()}
+  <div
+    class="flex items-center justify-between border-b border-theme-border pb-1"
+    style:border-color={isFantasyTheme
+      ? "var(--theme-selected-border)"
+      : undefined}
+  >
+    <h3
+      class="font-header text-lg {isFantasyTheme
+        ? 'text-sm font-bold'
+        : 'italic'}"
+      style:color="var(--theme-section-title)"
+    >
+      Images ({visibleImages.length})
+    </h3>
+    <div class="flex items-center gap-2">
+      {#if !vault.isGuest}
+        <button
+          type="button"
+          onclick={() =>
+            (showAddFormForEntityId = isAddFormOpen ? null : entity.id)}
+          data-testid="gallery-add-toggle-button"
+          class="inline-flex items-center gap-1 rounded border border-theme-text/75 bg-theme-surface px-2 py-1 text-xs font-semibold text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+        >
+          <span
+            aria-hidden="true"
+            class="{isAddFormOpen
+              ? 'icon-[lucide--x]'
+              : 'icon-[lucide--plus]'} h-3.5 w-3.5"
+          ></span>
+          {isAddFormOpen ? "Close" : "Add image"}
+        </button>
+      {/if}
+      {#if canCollapse}
+        <button
+          type="button"
+          onclick={() => {
+            manualExpandedForEntityId = null;
+            showAddFormForEntityId = null;
+          }}
+          data-testid="gallery-collapse-button"
+          class="inline-flex items-center gap-1 rounded border border-theme-text/75 bg-theme-bg px-2 py-1 text-xs font-semibold text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+        >
+          Hide
+        </button>
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet galleryBody()}
+  {@render galleryHeader()}
+
+  {#if showAddForm}
+    <DetailImageGalleryAddForm
+      entityType={entity.type}
+      isSaving={isBusy}
+      onSubmitFile={handleAddFile}
+      onCancel={() => (showAddFormForEntityId = null)}
+    />
+  {/if}
+
+  {#if errorMessage}
+    <p
+      role="alert"
+      class="rounded border border-theme-border bg-theme-bg px-3 py-2 text-xs font-semibold text-theme-text"
+      data-testid="gallery-error-message"
+    >
+      {errorMessage}
+    </p>
+  {/if}
+
+  {#if visibleImages.length === 0}
+    <p class="text-xs text-theme-text" data-testid="gallery-empty-state">
+      No gallery images attached yet.
+    </p>
+  {:else}
+    <div class="space-y-2.5" data-testid="gallery-list">
+      {#each visibleImages as attachment (attachment.id)}
+        <DetailImageGalleryCard
+          {attachment}
+          entityTitle={entity.title}
+          previewUrl={getPreviewUrl(attachment)}
+          isGuest={vault.isGuest}
+          {isBusy}
+          onOpenLightbox={handleOpenLightbox}
+          onToggleVisibility={handleToggleVisibility}
+          onSetPrimary={handleSetPrimary}
+          onDetach={handleDetach}
+        />
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#if showGallerySection}
+  <section
+    aria-label="Image gallery"
+    data-testid="entity-image-gallery"
+    class="space-y-3"
+  >
+    {#if isExpanded}
+      {@render galleryBody()}
+    {:else}
+      <button
+        type="button"
+        onclick={() => (manualExpandedForEntityId = entity.id)}
+        data-testid="gallery-expand-button"
+        class="inline-flex items-center gap-1.5 rounded border border-theme-text/75 bg-theme-surface px-2.5 py-1 text-xs font-semibold text-theme-text transition hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+      >
+        <span aria-hidden="true" class="icon-[lucide--images] h-3.5 w-3.5"
+        ></span>
+        {expandButtonLabel}
+      </button>
+    {/if}
+  </section>
+{/if}
