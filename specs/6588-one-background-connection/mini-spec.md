@@ -43,7 +43,7 @@ Reading the code shows a second way into the same state. An older tab that still
 ### Architecture & Touchpoints
 
 - **`apps/web/src/lib/services/chat-bridge-background.ts`**
-  - `turnOn`: load the previous share, store the new one, register its push address, and only then POST `/revoke` with the previous key if it differs. On failure, put the previous share back if the slot still holds the new one.
+  - `turnOn`: load the previous share, store the new one, register its push address, and only then POST `/revoke` with the previous key if it differs. On failure, put the previous share back if the slot still holds the new one, or is empty because the new one was disconnected meanwhile.
   - New `renew(share, visibility)`: updates the stored share only if its key still matches, in one database operation (Dexie `update` with a function).
 - **`apps/web/src/lib/stores/chat-bridge.svelte.ts`**
   - `refreshBackground` uses `renew` instead of `save`.
@@ -94,7 +94,7 @@ One PR to `staging`. The web part goes live with the staging build. The log fix 
 - [x] **Task 4: End reason, tests first**: engine mapping, store message, help text.
 - [x] **Task 5: Relay log, tests first**: a waiting worker that answers logs `true`; one that never answers logs `false`. Update the README.
 - [x] **Task 6: Contract test**: against the real relay code, pair A and B, revoke A as the app does, and check that A gets the "pair again" answer while B's read is still answered.
-- [ ] **Task 7: Local review**: `codex-review` on `git diff origin/staging...HEAD`, fix findings, then `bun scripts/codex-review-stamp.mjs`.
+- [x] **Task 7: Local review**: `codex-review` on `git diff origin/staging...HEAD`, fix findings, then `bun scripts/codex-review-stamp.mjs`.
 - [ ] **Task 8: Verification gate**: section 4, then open the PR.
 - [ ] **Task 9: After the merge**: comment on #6588 with the findings, ask before deploying the relay, then check on a phone: connect in one tab, connect in a second, and confirm that the old ChatGPT connection says "Pair again" at once.
 
