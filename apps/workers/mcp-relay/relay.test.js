@@ -216,6 +216,24 @@ describe("Relay", () => {
     expect(names(tab)).toEqual(["awake"]);
   });
 
+  it("probes before sending update_entity_labels and never re-sends after send", async () => {
+    const { relay, pair, addTab, makeTab, adopt, hold, names } = setup();
+    await pair();
+    const first = addTab(false);
+    const held = hold("update_entity_labels");
+    await tick();
+    expect(names(first)).toEqual(["awake"]);
+    first.answer(first.asked[0]);
+    await tick();
+    expect(names(first)).toEqual(["awake", "update_entity_labels"]);
+    first.readyState = 3;
+    relay.webSocketClose(first);
+    const second = makeTab();
+    adopt(second);
+    expect((await held).status).toBe(504);
+    expect(second.asked).toEqual([]);
+  });
+
   it("sends a held write once, to the tab that wakes", async () => {
     const { pair, addTab, makeTab, adopt, hold, names } = setup();
     await pair();
@@ -366,9 +384,14 @@ describe("a write the tab did not report on", () => {
     fetch.mockReset().mockRejectedValue(new Error("reset"));
     expect((await readThrough(env, props, command)).status).toBe(503);
     fetch.mockClear();
-    const write = { name: "update_entity", value: "x" };
-    expect((await readThrough(env, props, write)).status).toBe(504);
-    expect(fetch).toHaveBeenCalledOnce();
+    for (const write of [
+      { name: "update_entity", value: "x" },
+      { name: "update_entity_labels", value: "x" },
+    ]) {
+      fetch.mockClear();
+      expect((await readThrough(env, props, write)).status).toBe(504);
+      expect(fetch).toHaveBeenCalledOnce();
+    }
   });
 
   it("permits list_labels and JSON-encoded search_entities on read-only sessions", async () => {
@@ -394,11 +417,13 @@ describe("a write the tab did not report on", () => {
       "search_entities",
     ]);
 
-    const denied = await send("/read", {
-      client: chatgpt.id,
-      command: { name: "update_entity", value: "{}" },
-    });
-    expect(denied.status).toBe(403);
+    for (const name of ["update_entity", "update_entity_labels"]) {
+      const denied = await send("/read", {
+        client: chatgpt.id,
+        command: { name, value: "{}" },
+      });
+      expect(denied.status).toBe(403);
+    }
 
     const fetch = vi.fn(
       async () => new Response('{"labels":[],"truncated":false}'),
@@ -458,6 +483,38 @@ describe("a write the tab did not report on", () => {
       name: "search_entities",
       value: '{"labels":["publishing"]}',
     });
+  });
+
+  it("refuses update_entity_labels in mcp.js when vault:write scope is missing even if props.canWrite is true", async () => {
+    const fetch = vi.fn();
+    const env = {
+      SESSIONS: { idFromName: () => "id", get: () => ({ fetch }) },
+    };
+    const request = new Request("https://relay/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "update_entity_labels",
+          arguments: {
+            id: "voice",
+            revision: "rev-1",
+            requestId: "req-1",
+            add: ["publishing"],
+          },
+        },
+      }),
+    });
+    const ctx = {
+      auth: { scope: ["vault:read"] },
+      props: { session: "s", client: chatgpt.id, canWrite: true },
+    };
+    const reply = await (await apiHandler.fetch(request, env, ctx)).json();
+    expect(reply.error).toEqual({ code: -32602, message: "Unknown tool" });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("says the connection has ended after 410", async () => {
