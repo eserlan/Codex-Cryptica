@@ -1,5 +1,5 @@
 import { Creations } from "./creations";
-import { NoteEdits } from "./edits";
+import { addRevision, NoteEdits } from "./edits";
 import { Heartbeat, PING } from "./heartbeat";
 import { answerCommand, isGrantCurrent } from "./answer";
 import type {
@@ -53,6 +53,7 @@ interface RelayMessage {
 interface Attempt {
   readonly share: SavedShare;
   socket: BridgeSocket | null;
+  /** Set once the client may write. */
   edits?: NoteEdits;
   creations?: Creations;
   heartbeat?: Heartbeat;
@@ -243,10 +244,14 @@ export class ChatBridgeConnection {
   private setPermissions(attempt: Attempt, message: RelayMessage) {
     const canWrite =
       message.canWrite === true && !!message.client && !!this.deps.commitNote;
-    attempt.edits = canWrite ? new NoteEdits(this.deps.commitNote!) : undefined;
+    const { commitNote, createRecord, source } = this.deps;
+    // Kept across reconnects, so that a repeated request is not run twice.
+    attempt.edits = canWrite
+      ? (attempt.edits ?? new NoteEdits(commitNote!, source))
+      : undefined;
     attempt.creations =
-      canWrite && this.deps.createRecord
-        ? new Creations(this.deps.createRecord)
+      canWrite && createRecord
+        ? (attempt.creations ?? new Creations(createRecord))
         : undefined;
     this.showClient(message.client ?? null, canWrite);
   }
@@ -294,11 +299,10 @@ export class ChatBridgeConnection {
       this.current.status === "paired" &&
       this.stillShared(attempt);
     let text = await this.dispatch(attempt, command, current);
+    if (name === "get_entity" && text && edits) text = await addRevision(text);
     // The share may have ended, or the socket changed, while the note loaded.
     if (this.attempt !== attempt || !this.stillShared(attempt)) return;
     if (attempt.socket !== socket) return;
-    if (name === "get_entity" && text && edits && current())
-      text = edits.remember(text);
     socket.send(
       JSON.stringify(text === null ? { id, refused: true } : { id, text }),
     );

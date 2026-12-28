@@ -1,13 +1,12 @@
 import { answerCommand, rankNotes } from "./answer";
 import {
-  revisionOf,
   storeChange,
   withChanges,
   type AddResult,
   type StoredChange,
   type StoredVault,
 } from "./changes";
-import { isEditable } from "./edits";
+import { addRevision } from "./edits";
 import { connectionsOf, toSharedNote, type VaultEntry } from "./entries";
 import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
 
@@ -84,15 +83,6 @@ interface Work {
 }
 type Request = { id: string } & BridgeCommand;
 
-/** Adds the revision that an edit of this entry has to name. */
-async function addRevision(text: string, source: NoteSource): Promise<string> {
-  const answer = JSON.parse(text);
-  const note = isEditable(answer, text) && (await source.readNote(answer.id));
-  return note
-    ? JSON.stringify({ ...answer, revision: await revisionOf(note) })
-    : text;
-}
-
 /** One wake-up. Each round reads the share again, as the user can end it. */
 class BackgroundRun {
   private readonly send: NonNullable<BackgroundDependencies["fetch"]>;
@@ -153,9 +143,7 @@ class BackgroundRun {
   ) {
     const text = await answerCommand(command, share.grant, source, this.now)
       .then((found) =>
-        found && command.name === "get_entity"
-          ? addRevision(found, source)
-          : found,
+        found && command.name === "get_entity" ? addRevision(found) : found,
       )
       .catch(() => null);
     // The user can end the share while the vault loads.

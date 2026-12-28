@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatBridgeConnection } from "../src/connection";
-import type { BridgeSocket, BridgeState, SavedShare } from "../src/types";
+import type { CommitNote } from "../src/edits";
+import type {
+  BridgeDependencies,
+  BridgeSocket,
+  BridgeState,
+  SavedShare,
+} from "../src/types";
 
 const session = {
   browserKey: "key",
@@ -9,7 +15,10 @@ const session = {
   expiresAt: 1000,
 };
 
-function setup(reply: () => Promise<Response> = async () => json(session)) {
+function setup(
+  reply: () => Promise<Response> = async () => json(session),
+  more: Partial<BridgeDependencies> = {},
+) {
   let vault: string | null = "vault-a";
   let time = 0;
   const posts: { path: string; body: string }[] = [];
@@ -26,6 +35,7 @@ function setup(reply: () => Promise<Response> = async () => json(session)) {
     hidden: false,
   }));
   const bridge = new ChatBridgeConnection({
+    ...more,
     relayUrl: "https://relay.test",
     source: {
       activeVaultId: () => vault,
@@ -199,6 +209,45 @@ describe("ChatBridgeConnection", () => {
     expect(sockets[0].sent).toEqual([]);
     expect(sockets[2].sent).toHaveLength(1);
     expect(revoked()).toBe(0);
+  });
+
+  it("accepts an edit across a reconnect, and runs a repeat only once", async () => {
+    let text = "Old";
+    const commitNote = vi.fn<CommitNote>(async (_before, { body }) => {
+      text = body;
+      return "saved";
+    });
+    const { bridge, receive, sockets, readNote } = setup(undefined, {
+      commitNote,
+    });
+    readNote.mockImplementation(async (id) => ({
+      ...{ id, title: "Title", type: "note", aliases: [], hidden: false },
+      ...{ content: text, lore: "" },
+    }));
+    const greeting = { type: "state", client: "ChatGPT", canWrite: true };
+    const ask = async (name: string, value: string, at: number) => {
+      await receive({ type: "read", id: "1", name, value }, at);
+      await vi.waitFor(() => expect(sockets[at].sent).toHaveLength(1));
+      return JSON.parse(JSON.parse(sockets[at].sent.pop()!).text);
+    };
+    const reconnect = async (at: number) => {
+      sockets[at].onclose?.();
+      bridge.reconnect();
+      await receive(greeting, at + 1);
+    };
+    await bridge.start("password");
+    await receive(greeting);
+    const { revision } = await ask("get_entity", "a", 0);
+    await reconnect(0);
+    const edit = { id: "a", revision, field: "content", body: "New" };
+    const send = (requestId: string, at: number) =>
+      ask("update_entity", JSON.stringify({ ...edit, requestId }), at);
+    expect(await send("r1", 1)).toEqual({ status: "saved" });
+    await reconnect(1);
+    expect(await send("r1", 2)).toEqual({ status: "saved" });
+    // Another edit of the old text would undo the first one.
+    expect(await send("r2", 2)).toEqual({ status: "conflict" });
+    expect(commitNote).toHaveBeenCalledOnce();
   });
 
   describe("on a line that went dead without closing", () => {

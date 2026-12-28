@@ -1,4 +1,6 @@
 import { parseCreation, type Creation } from "schema";
+import { Receipts } from "./edits";
+
 export type CreateRecord = (
   command: Creation,
   current: () => boolean,
@@ -8,12 +10,9 @@ export type CreateRecord = (
 >;
 
 const reply = (status: string) => JSON.stringify({ status });
-/** One queue per authenticated socket. Validate again when a queued save starts. */
+/** One queue per share. Validate again when a queued save starts. */
 export class Creations {
-  private receipts = new Map<
-    string,
-    { key: string; result: Promise<string> }
-  >();
+  private receipts = new Receipts();
   private tail: Promise<unknown> = Promise.resolve();
   constructor(private create: CreateRecord) {}
   async apply(name: string, value: string, current: () => boolean) {
@@ -27,8 +26,8 @@ export class Creations {
     if (!command) return reply("invalid");
     const input = command;
     const key = JSON.stringify(input, Object.keys(input).sort());
-    const known = this.receipts.get(input.requestId);
-    if (known) return known.key === key ? known.result : reply("conflict");
+    const known = this.receipts.find(input.requestId, key);
+    if (known) return known;
     const result = this.tail
       .then(async () =>
         current()
@@ -37,9 +36,6 @@ export class Creations {
       )
       .catch(() => reply("unknown"));
     this.tail = result;
-    if (this.receipts.size >= 32)
-      this.receipts.delete(this.receipts.keys().next().value!);
-    this.receipts.set(input.requestId, { key, result });
-    return result;
+    return this.receipts.add(input.requestId, key, result);
   }
 }

@@ -1,4 +1,5 @@
 import { isEntryTitle } from "schema";
+import type { NoteSource, SharedNote } from "./types";
 
 export interface Snapshot {
   id: string;
@@ -44,7 +45,7 @@ export function parseEdit(value: string): Edit | null {
 }
 const status = (status: string) => JSON.stringify({ status });
 /** Entries of every type can be edited. An answer that is not one cannot. */
-export const isEditable = (
+const isEditable = (
   note: { id?: unknown; text?: unknown; truncated?: boolean },
   answer: string,
 ) =>
@@ -53,42 +54,85 @@ export const isEditable = (
   !note.truncated &&
   JSON.stringify(answer).length <= 63000;
 
-/** Per socket. Evicted or consumed tokens can never authorise another write. */
-export class NoteEdits {
-  private snapshots = new Map<string, Snapshot>();
-  private receipts = new Map<
+/**
+ * Identifies an entry's exact text. The page may answer a read and the service
+ * worker the edit, or the page may have reconnected in between, so this has to
+ * be the same wherever and whenever it is worked out.
+ */
+export async function revisionOf(
+  note: Pick<SharedNote, "id" | "title" | "content" | "lore">,
+): Promise<string> {
+  const { id, title, content, lore } = note;
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([id, title, content, lore]),
+  );
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+/** Adds the revision that an edit of the entry in this answer has to name. */
+export async function addRevision(text: string): Promise<string> {
+  const answer = JSON.parse(text);
+  if (!isEditable(answer, text)) return text;
+  // From what the client was sent, so it can only replace text it has seen.
+  const { id, title, text: content, gmOnlyLore: lore = "" } = answer;
+  const revision = await revisionOf({ id, title, content, lore });
+  return JSON.stringify({ ...answer, revision });
+}
+
+/**
+ * The outcome of each recent request, by the client's own ID, so that a repeat
+ * is not run twice. One that changed nothing is forgotten, so it can be retried.
+ */
+export class Receipts {
+  private byId = new Map<
     string,
     { payload: string; result: Promise<string> }
   >();
-  constructor(private commit: CommitNote) {}
-  remember(text: string) {
-    const note = JSON.parse(text);
-    if (!isEditable(note, text)) return text;
-    const revision = crypto.randomUUID();
-    if (this.snapshots.size >= 16)
-      this.snapshots.delete(this.snapshots.keys().next().value!);
-    const { id, title, text: content, gmOnlyLore } = note;
-    this.snapshots.set(revision, { id, title, content, gmOnlyLore });
-    return JSON.stringify({ ...note, revision });
+  /** The earlier outcome, a conflict for a reused ID, or null when it is new. */
+  find(requestId: string, payload: string) {
+    const known = this.byId.get(requestId);
+    if (!known) return null;
+    return known.payload === payload ? known.result : status("conflict");
   }
+  add(requestId: string, payload: string, result: Promise<string>) {
+    if (this.byId.size >= 32) this.byId.delete(this.byId.keys().next().value!);
+    this.byId.set(requestId, { payload, result });
+    void result.then((answer) => {
+      const changed = ["saved", "unknown"].includes(JSON.parse(answer).status);
+      if (!changed) this.byId.delete(requestId);
+    });
+    return result;
+  }
+}
+
+/** Lasts as long as the share, so that a repeat after a drop is recognised. */
+export class NoteEdits {
+  private receipts = new Receipts();
+  constructor(
+    private commit: CommitNote,
+    private source: Pick<NoteSource, "readNote">,
+  ) {}
   async apply(payload: string, current: () => boolean) {
     if (!current()) return status("unavailable");
     const edit = parseEdit(payload);
     if (!edit) return status("invalid");
-    const existing = this.receipts.get(edit.requestId);
-    if (existing)
-      return existing.payload === payload
-        ? existing.result
-        : status("conflict");
-    const before = this.snapshots.get(edit.revision);
-    if (!before || before.id !== edit.id) return status("conflict");
-    this.snapshots.delete(edit.revision);
-    const result = this.commit(before, edit, current).then(status, () =>
-      status("unknown"),
+    return (
+      this.receipts.find(edit.requestId, payload) ??
+      this.receipts.add(
+        edit.requestId,
+        payload,
+        this.save(edit, current).then(status, () => status("unknown")),
+      )
     );
-    if (this.receipts.size >= 32)
-      this.receipts.delete(this.receipts.keys().next().value!);
-    this.receipts.set(edit.requestId, { payload, result });
-    return result;
+  }
+  private async save(edit: Edit, current: () => boolean) {
+    const note = await this.source.readNote(edit.id);
+    if (!note || (await revisionOf(note)) !== edit.revision) return "conflict";
+    const { id, title, content, lore } = note;
+    // This checks the entry against `before` again, just before it saves.
+    return this.commit({ id, title, content, gmOnlyLore: lore }, edit, current);
   }
 }

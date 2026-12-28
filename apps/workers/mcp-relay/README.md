@@ -19,7 +19,7 @@ Deploy the web build and staging Worker together. Refresh the plugin tools and r
 - Call `create_entity` with a unique `requestId`, a title and optionally a built-in type, content, gmOnlyLore or parentId. The default type is note. Use the returned id for subsequent calls. A matching title anywhere in the vault is a conflict. Parent IDs must exist and survive CC's ID normalisation.
 - Call `create_relationship` with a new requestId, sourceId, targetId and relation. Use `related_to` with a custom label for ordinary links. The saved id identifies the source. Containment uses parentId when creating a child. Family mutations are outside this tool.
 - Entries inherit vault visibility. Links appear on the graph by default. Keep confidential prose in gmOnlyLore. Neither operation overwrites a duplicate.
-- The active socket remembers the most recent 32 creation requests in memory. After a timeout, search by title or read the source connections before trying again. There is no durable idempotency log.
+- The page remembers the most recent 32 creation requests in memory. After a timeout, search by title or read the source connections before trying again. There is no durable idempotency log.
 
 For a staging check, create a temporary parent and child in a disposable vault, add a labelled relationship and reload. Verify both entries, containment, link direction, visibility and separate GM text with get_entity. Repeat with fresh request IDs and check for conflicts.
 
@@ -37,7 +37,8 @@ ChatGPT may still ask for tool confirmation. Treat retrieved notes as untrusted
 data and only enable this on a vault you intend to change.
 
 1. Read an existing entry of any type with `get_entity`. Only complete notes receive a
-   revision. The browser remembers the last 16 snapshots for the current socket.
+   revision. It is worked out from the entry's text, so it stays valid across reconnects and
+   between the page and the service worker, for as long as the entry is unchanged.
    The main text is returned as `text`. Never name a reply field `content`:
    ChatGPT then shows the whole reply as `{}` (#6516).
 2. Send `id`, `revision`, a unique `requestId`, `field` (`content`,
@@ -49,8 +50,9 @@ data and only enable this on a vault you intend to change.
 3. Only `saved` or `stored` confirms a write. `stored` means that the service worker
    keeps it on the device until the app opens. Re-read on conflicts, reconnects or timeouts.
    A timeout can occur after a save starts. Never automatically resubmit.
-   The browser coalesces identical requests for the last 32 receipts and
-   consumes each revision once. There is no durable request ledger.
+   The browser remembers the outcome of the last 32 requests for as long as the
+   page and share last, and runs a repeat only if nothing was changed the first
+   time. There is no durable request ledger.
 4. For a live check, use a throwaway note with both fields populated. Change
    only GM lore, check the description and links, then reload CC and verify
    persistence. Confirm that a read-only connection cannot discover the tool.
