@@ -273,6 +273,23 @@ describe("/mcp", () => {
       destructiveHint: false,
     });
     expect(listLabelsTool.inputSchema.additionalProperties).toBe(false);
+    const searchTool = result.tools.find(
+      (tool) => tool.name === "search_entities",
+    );
+    expect(searchTool.annotations).toEqual({
+      readOnlyHint: true,
+      openWorldHint: false,
+      destructiveHint: false,
+    });
+    expect(searchTool.inputSchema.additionalProperties).toBe(false);
+    expect(Object.keys(searchTool.inputSchema.properties)).toEqual([
+      "query",
+      "labels",
+      "labelMatch",
+      "type",
+      "limit",
+      "cursor",
+    ]);
     expect((await call("update_entity", { id: "voice" })).error.code).toBe(
       -32602,
     );
@@ -303,6 +320,40 @@ describe("/mcp", () => {
       "invalid",
     ])
       expect((await call("list_labels", args)).error.code).toBe(-32602);
+
+    for (const args of [
+      {},
+      undefined,
+      null,
+      [],
+      { limit: 5 },
+      { cursor: "0" },
+      { labelMatch: "any" },
+      { query: "king", labelMatch: "any" },
+      { labels: [] },
+      { labels: "npc" },
+      { labels: [""] },
+      { labels: ["bad\nlabel"] },
+      { labels: ["x".repeat(65)] },
+      { labels: Array.from({ length: 21 }, () => "a") },
+      { labels: ["a"], labelMatch: "some" },
+      { labelMatch: "some" },
+      { type: "" },
+      { type: "  " },
+      { type: "a\nb" },
+      { type: "x".repeat(65) },
+      { limit: 0 },
+      { limit: 51 },
+      { limit: 1.5 },
+      { limit: "10" },
+      { cursor: "-1" },
+      { cursor: "01" },
+      { cursor: "abc" },
+      { query: "x", vault: "other" },
+      { query: "   " },
+      { query: "x".repeat(301), labels: ["a"] },
+    ])
+      expect((await call("search_entities", args)).error.code).toBe(-32602);
   });
 });
 
@@ -432,6 +483,14 @@ describe("the browser tab", () => {
               ]
             : [],
         listLabels: async () => engine.aggregateLabels(Object.values(notes)),
+        listNotes: async () =>
+          Object.values(notes).map((note) => ({
+            id: note.id,
+            title: note.title,
+            type: note.type,
+            labels: note.labels ?? [],
+            hidden: note.hidden,
+          })),
       },
       fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
       createSocket: (_url, protocols) =>
@@ -451,6 +510,81 @@ describe("the browser tab", () => {
     expect(JSON.parse(textOf(found))).toMatchObject([
       { id: "guide", labels: [] },
     ]);
+    expect(
+      JSON.parse(
+        textOf(
+          await call(
+            "search_entities",
+            { query: "", labels: ["Royalty"] },
+            bearer,
+          ),
+        ),
+      ),
+    ).toEqual({
+      results: [
+        {
+          id: "king",
+          title: "king",
+          type: "note",
+          labels: ["royalty"],
+          excerpt: "Nothing to see.",
+        },
+      ],
+      truncated: false,
+    });
+    expect(
+      JSON.parse(
+        textOf(
+          await call(
+            "search_entities",
+            {
+              query: "poisoned",
+              labels: ["royalty", "unknown"],
+              labelMatch: "any",
+              type: "note",
+            },
+            bearer,
+          ),
+        ),
+      ),
+    ).toEqual({
+      results: [
+        {
+          id: "king",
+          title: "king",
+          type: "note",
+          labels: ["royalty"],
+          gmOnlyExcerpt: "He poisoned his brother.",
+        },
+      ],
+      truncated: false,
+    });
+    expect(
+      JSON.parse(
+        textOf(await call("search_entities", { labels: ["unknown"] }, bearer)),
+      ),
+    ).toEqual({ results: [], truncated: false });
+    const guidePage1 = JSON.parse(
+      textOf(await call("search_entities", { type: "note", limit: 1 }, bearer)),
+    );
+    expect(guidePage1).toMatchObject({
+      results: [{ id: "guide" }],
+      truncated: true,
+      nextCursor: "1",
+    });
+    const guidePage2 = JSON.parse(
+      textOf(
+        await call(
+          "search_entities",
+          { type: "note", limit: 1, cursor: guidePage1.nextCursor },
+          bearer,
+        ),
+      ),
+    );
+    expect(guidePage2).toMatchObject({
+      results: [{ id: "king" }],
+      truncated: false,
+    });
     const guide = await call("get_entity", { id: "guide" }, bearer);
     expect(JSON.parse(textOf(guide))).toMatchObject({
       truncated: true,
@@ -754,6 +888,48 @@ describe("the browser tab", () => {
     expect(JSON.parse(textOf(await searching))).toMatchObject([
       { id: "voice", labels: ["publishing"] },
     ]);
+    expect(
+      JSON.parse(
+        textOf(
+          await call("search_entities", { labels: ["publishing"] }, bearer),
+        ),
+      ),
+    ).toEqual({
+      results: [
+        {
+          id: "voice",
+          title: "Writing Voice",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: ["publishing"],
+          excerpt: "Humour is dry.",
+        },
+      ],
+      truncated: false,
+    });
+    expect(
+      JSON.parse(
+        textOf(
+          await call(
+            "search_entities",
+            { query: "secret", labels: ["publishing"], type: "note", limit: 1 },
+            bearer,
+          ),
+        ),
+      ),
+    ).toEqual({
+      results: [
+        {
+          id: "voice",
+          title: "Writing Voice",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: ["publishing"],
+          gmOnlyExcerpt: "Secret.",
+        },
+      ],
+      truncated: false,
+    });
     expect(JSON.parse(textOf(await listing))).toEqual({
       labels: [{ label: "publishing", count: 1, hiddenCount: 1 }],
       truncated: false,

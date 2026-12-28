@@ -475,10 +475,69 @@ describe("createVaultNoteSource", () => {
     });
   });
 
+  it("returns normalised metadata and hidden flags from listNotes without OPFS reads", async () => {
+    const vault = notes();
+    vault.allEntities = [
+      {
+        id: "1",
+        title: "Voice",
+        type: "note",
+        labels: ["  Publishing ", "publishing", "World-Building"],
+      },
+      {
+        id: "2",
+        title: "Spy",
+        type: "character",
+        labels: ["hidden", "Royalty"],
+      },
+      {
+        id: "3",
+        title: "Secret Draft",
+        type: "location",
+        labels: ["Draft-Only"],
+        status: "draft",
+      },
+    ] as never;
+
+    const source = createVaultNoteSource(vault, () => false);
+    expect(await source.listNotes?.()).toEqual([
+      {
+        id: "1",
+        title: "Voice",
+        type: "note",
+        labels: ["publishing", "world-building"],
+        hidden: false,
+      },
+      {
+        id: "2",
+        title: "Spy",
+        type: "character",
+        labels: ["hidden", "royalty"],
+        hidden: true,
+      },
+      {
+        id: "3",
+        title: "Secret Draft",
+        type: "location",
+        labels: ["draft-only"],
+        hidden: true,
+      },
+    ]);
+    expect(vault.readFullEntity).not.toHaveBeenCalled();
+
+    const hiddenVault = { ...vault, defaultVisibility: "hidden" as const };
+    expect(
+      (
+        await createVaultNoteSource(hiddenVault, () => false).listNotes?.()
+      )?.every((item) => item.hidden),
+    ).toBe(true);
+  });
+
   it("offers nothing to guests or while AI is turned off", async () => {
     const guestSource = createVaultNoteSource(notes(true), () => false);
     expect(guestSource.activeVaultId()).toBeNull();
     expect(await guestSource.listLabels?.()).toEqual([]);
+    expect(await guestSource.listNotes?.()).toEqual([]);
     const vault = notes();
     const search = { search: vi.fn() };
     const off = createVaultNoteSource(vault, () => true, search);
@@ -486,6 +545,7 @@ describe("createVaultNoteSource", () => {
     expect(await off.findNotes("voice", 5)).toEqual([]);
     expect(off.connectionsOf("1")).toEqual([]);
     expect(await off.listLabels?.()).toEqual([]);
+    expect(await off.listNotes?.()).toEqual([]);
     expect(search.search).not.toHaveBeenCalled();
     expect(vault.readFullEntity).not.toHaveBeenCalled();
   });

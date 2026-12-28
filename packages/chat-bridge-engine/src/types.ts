@@ -24,6 +24,15 @@ export interface VaultLabelSummary {
   hiddenCount: number;
 }
 
+/** Lightweight vault entry metadata used for label/type filtering before reads. */
+export interface VaultNoteSummary {
+  id: string;
+  title: string;
+  type: string;
+  labels: string[];
+  hidden: boolean;
+}
+
 /** A link between the entry being read and another entry. */
 export interface SharedConnection {
   id: string;
@@ -51,6 +60,8 @@ export interface NoteSource {
   connectionsOf(id: string): SharedConnection[];
   /** Counts normalised labels across entries visible to the paired GM. */
   listLabels?(): Promise<VaultLabelSummary[]>;
+  /** Lists lightweight metadata for all entries visible to the paired GM. */
+  listNotes?(): Promise<VaultNoteSummary[]>;
 }
 
 /** What the user agreed to share: every entry of this vault, until then. */

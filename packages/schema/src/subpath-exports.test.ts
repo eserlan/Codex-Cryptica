@@ -19,6 +19,7 @@ describe("schema subpath exports (#6503 slice 2)", () => {
       "./theme-templates": "./src/theme-templates.ts",
       "./jargon": "./src/jargon.ts",
       "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts",
+      "./src/labels": "./src/labels.ts",
     });
     expect(SCHEMA_PKG_JSON.exports?.["."]).toBe(SCHEMA_PKG_JSON.main);
 
@@ -39,6 +40,7 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     const templatesMod = await import("schema/theme-templates");
     const jargonMod = await import("schema/jargon");
     const bridgeMod = await import("schema/src/chat-bridge-creation");
+    const labelsMod = await import("schema/src/labels");
 
     expect(themeMod.DEFAULT_JARGON.entity).toBe("Note");
     expect(themeMod.ThemeTokensSchema).toBeDefined();
@@ -49,6 +51,9 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     expect(jargonMod).toBeDefined();
     expect(typeof bridgeMod.parseCreation).toBe("function");
     expect(Array.isArray(bridgeMod.creationTools)).toBe(true);
+    expect(typeof labelsMod.normalizeEntityLabel).toBe("function");
+    expect(typeof labelsMod.normalizeEntityLabels).toBe("function");
+    expect(labelsMod.MAX_ENTITY_LABEL_CHARS).toBe(64);
   });
 
   it("rejects unexported internal subpaths once exports map is active", async () => {

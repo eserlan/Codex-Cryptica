@@ -1,8 +1,95 @@
 import { creationTools, parseCreation } from "schema/src/chat-bridge-creation";
+import {
+  MAX_ENTITY_LABEL_CHARS,
+  normalizeEntityLabel,
+} from "schema/src/labels";
 import { updateTool, encodeEdit } from "./update.js";
 import { readThrough } from "./relay.js";
 // Entry IDs come from titles, so they can be long.
 const MAX_ARGUMENT_CHARS = 300;
+const CONTROL_CHAR_RE = /[\r\n\0]/;
+const searchEntitiesTool = {
+  name: "search_entities",
+  description:
+    "Search the connected Codex Cryptica vault by text query, labels, and/or entity type. Supports labelMatch ('all' default, or 'any') and pagination with limit and cursor. Calling with only query returns a bare array; calling with labels, type, limit, or cursor returns { results, truncated, nextCursor? }. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn.",
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        maxLength: MAX_ARGUMENT_CHARS,
+        description:
+          "Optional search text (max 300 chars). Required unless labels or type is provided.",
+      },
+      labels: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: {
+          type: "string",
+          minLength: 1,
+          maxLength: MAX_ENTITY_LABEL_CHARS,
+        },
+        description:
+          "Filter to entities carrying these labels (1-20 normalised labels).",
+      },
+      labelMatch: {
+        type: "string",
+        enum: ["all", "any"],
+        description:
+          "How labels must match: 'all' (default) requires every label; 'any' requires at least one. Only valid when labels is provided.",
+      },
+      type: {
+        type: "string",
+        minLength: 1,
+        maxLength: 64,
+        description: "Optional case-insensitive entity type filter.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description: "Maximum number of results per page (1-50, default 10).",
+      },
+      cursor: {
+        type: "string",
+        minLength: 1,
+        maxLength: 6,
+        pattern: "^(0|[1-9]\\d{0,5})$",
+        description:
+          "Pagination cursor from a previous search_entities response.",
+      },
+    },
+    additionalProperties: false,
+  },
+};
+const getEntityTool = {
+  name: "get_entity",
+  description:
+    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        minLength: 1,
+        maxLength: MAX_ARGUMENT_CHARS,
+      },
+    },
+    required: ["id"],
+    additionalProperties: false,
+  },
+};
 const listLabelsTool = {
   name: "list_labels",
   description:
@@ -32,35 +119,7 @@ const listLabelsTool = {
     additionalProperties: false,
   },
 };
-const tools = [
-  ...["search_entities", "get_entity"].map((name, i) => {
-    const key = i ? "id" : "query";
-    return {
-      name,
-      description: i
-        ? 'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn'
-        : "Search the connected Codex Cryptica vault. Returns matching entries with IDs and short excerpts. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn",
-      annotations: {
-        readOnlyHint: true,
-        openWorldHint: false,
-        destructiveHint: false,
-      },
-      inputSchema: {
-        type: "object",
-        properties: {
-          [key]: {
-            type: "string",
-            minLength: 1,
-            maxLength: MAX_ARGUMENT_CHARS,
-          },
-        },
-        required: [key],
-        additionalProperties: false,
-      },
-    };
-  }),
-  listLabelsTool,
-];
+const tools = [searchEntitiesTool, getEntityTool, listLabelsTool];
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
   "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to open Codex Cryptica and keep it in front.";
@@ -88,16 +147,23 @@ function initialize(params) {
   };
 }
 
-const LEGACY_READ_TOOLS = new Set(["search_entities", "get_entity"]);
+const LEGACY_READ_TOOLS = new Set(["get_entity"]);
 const isPlainObject = (value) =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-function validateStringProperty(rule, value) {
-  if (typeof value !== "string" || !value.trim()) return false;
+function matchesStringConstraints(rule, value) {
   const min = rule.minLength ?? 0;
   const max = rule.maxLength ?? Infinity;
   if (value.length < min || value.length > max) return false;
+  if (rule.enum && !rule.enum.includes(value)) return false;
   return !rule.pattern || new RegExp(rule.pattern).test(value);
+}
+
+function validateStringProperty(rule, value) {
+  if (typeof value !== "string") return false;
+  if (!rule.allowEmpty && !value.trim()) return false;
+  if (rule.noControlChars && CONTROL_CHAR_RE.test(value)) return false;
+  return matchesStringConstraints(rule, value);
 }
 
 function validateIntegerProperty(rule, value) {
@@ -107,9 +173,22 @@ function validateIntegerProperty(rule, value) {
   return value >= min && value <= max;
 }
 
+function validateArrayProperty(rule, value) {
+  if (!Array.isArray(value)) return false;
+  const min = rule.minItems ?? 0;
+  const max = rule.maxItems ?? Infinity;
+  if (value.length < min || value.length > max) return false;
+  return value.every((item) =>
+    rule.itemValidator
+      ? rule.itemValidator(item)
+      : validateProperty(rule.items ?? {}, item),
+  );
+}
+
 function validateProperty(rule, value) {
   if (rule.type === "string") return validateStringProperty(rule, value);
   if (rule.type === "integer") return validateIntegerProperty(rule, value);
+  if (rule.type === "array") return validateArrayProperty(rule, value);
   return false;
 }
 
@@ -137,8 +216,55 @@ function objectArgument(schema, args) {
   return JSON.stringify(clean);
 }
 
+const searchValidationSchema = {
+  ...searchEntitiesTool.inputSchema,
+  properties: {
+    ...searchEntitiesTool.inputSchema.properties,
+    query: {
+      ...searchEntitiesTool.inputSchema.properties.query,
+      allowEmpty: true,
+    },
+    labels: {
+      ...searchEntitiesTool.inputSchema.properties.labels,
+      itemValidator: (item) => normalizeEntityLabel(item) !== null,
+    },
+    type: {
+      ...searchEntitiesTool.inputSchema.properties.type,
+      noControlChars: true,
+    },
+  },
+};
+
+const isNonEmptyString = (val) =>
+  typeof val === "string" && val.trim().length > 0;
+
+function hasSearchTarget(args) {
+  return (
+    isNonEmptyString(args.query) ||
+    isNonEmptyString(args.type) ||
+    (Array.isArray(args.labels) && args.labels.length > 0)
+  );
+}
+
+function searchArgument(schema, args) {
+  if (!isPlainObject(args)) return null;
+  if (Object.keys(args).length === 1 && Object.hasOwn(args, "query")) {
+    return legacyArgument({ required: ["query"] }, args);
+  }
+  if (Object.hasOwn(args, "labelMatch") && !Object.hasOwn(args, "labels")) {
+    return null;
+  }
+  if (!hasSearchTarget(args)) return null;
+  const targetSchema =
+    schema === searchEntitiesTool.inputSchema ? searchValidationSchema : schema;
+  return objectArgument(targetSchema, args);
+}
+
 // Encodes read arguments: raw string for legacy reads, JSON for object-arg reads.
 function readArgument(tool, args) {
+  if (tool.name === "search_entities") {
+    return searchArgument(tool.inputSchema, args);
+  }
   return LEGACY_READ_TOOLS.has(tool.name)
     ? legacyArgument(tool.inputSchema, args)
     : objectArgument(tool.inputSchema, args);

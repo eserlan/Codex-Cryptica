@@ -27,5 +27,6 @@ export type {
   SharedNote,
   ShareGrant,
   VaultLabelSummary,
+  VaultNoteSummary,
 } from "./types";
 export type { CommitNote } from "./edits";

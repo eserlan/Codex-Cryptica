@@ -443,21 +443,115 @@ describe("changes in the background", () => {
       id: "salt-harbour",
       labels: [],
     });
-    // Label-only text queries remain empty until WS02.
+    // Bare-string text search does not score labels; structured label filter finds duke.
     expect(byId.r4).toEqual([]);
+  });
+
+  it("answers label-only and combined search_entities across pending creates, renames, and edits", async () => {
+    const revision = await kingRevision();
+    const first = setup([
+      batch(
+        [edit(revision, { field: "title", body: "Agatha" })],
+        [read("k", "get_entity", "king")],
+      ),
+    ]);
+    await first.run();
+    const renamedRev = JSON.parse(first.calls[1].fields.text)
+      .revision as string;
+    const { calls, run } = setup([
+      batch(
+        [
+          edit(revision, { field: "title", body: "Agatha" }),
+          edit(renamedRev, { requestId: "edit2", body: "Rules the south." }),
+          created,
+        ],
+        [],
+      ),
+      batch(
+        [],
+        [
+          send("s1", "search_entities", { labels: ["nobility"] }),
+          send("s2", "search_entities", {
+            query: "agatha",
+            labels: ["royalty"],
+            type: "character",
+          }),
+          send("s3", "search_entities", { type: "note" }),
+        ],
+      ),
+    ]);
+    await run();
+    const byId = Object.fromEntries(
+      calls.map((call) => [call.fields.id, JSON.parse(call.fields.text)]),
+    );
+    expect(byId.s1).toEqual({
+      results: [
+        {
+          id: "duke",
+          title: "The Duke",
+          type: "character",
+          labels: ["nobility"],
+          excerpt: "Serves the king.",
+        },
+      ],
+      truncated: false,
+    });
+    expect(byId.s2).toEqual({
+      results: [
+        {
+          id: "king",
+          title: "Agatha",
+          type: "character",
+          hiddenFromPlayers: true,
+          labels: ["royalty", "hidden"],
+          excerpt: "Rules the south.",
+        },
+      ],
+      truncated: false,
+    });
+    // Pending create_entity ("Salt Harbour") is visible in type-only listNotes()
+    expect(byId.s3).toEqual({
+      results: [
+        {
+          id: "salt-harbour",
+          title: "Salt Harbour",
+          type: "note",
+          labels: [],
+          gmOnlyExcerpt: "Sinking.",
+        },
+      ],
+      truncated: false,
+    });
   });
 });
 
 describe("storedVault", () => {
-  it("ranks a name above a mention, and finds nothing for a blank query", async () => {
+  it("ranks a name above a mention, tie-breaks deterministically, and finds nothing for a blank query", async () => {
     expect(await source().findNotes("king", 10)).toEqual(["king", "duke"]);
     expect(await source().findNotes("king", 1)).toEqual(["king"]);
     expect(await source().findNotes("rex", 10)).toEqual(["king"]);
     expect(await source().findNotes("  ", 10)).toEqual([]);
     expect(await source().findNotes("dragon", 10)).toEqual([]);
+
+    const tiedEntries = [
+      { id: "id-b", title: "alpha", type: "note" },
+      { id: "id-a", title: "Alpha", type: "note" },
+      { id: "id-c", title: "alpha", type: "note" },
+      { id: "id-z", title: "Zebra", type: "note" },
+    ];
+    const tiedTexts = new Map(
+      tiedEntries.map((e) => [e.id, { content: "shared keyword", lore: "" }]),
+    );
+    const tied = storedVault("v", tiedEntries, tiedTexts, () => false);
+    expect(await tied.findNotes("keyword", 10)).toEqual([
+      "id-a",
+      "id-b",
+      "id-c",
+      "id-z",
+    ]);
   });
 
-  it("exposes normalised labels on readNote and excludes missing-text entries from listLabels", async () => {
+  it("exposes normalised labels on readNote and excludes missing-text entries from listLabels and listNotes", async () => {
     expect((await source().readNote("king"))?.labels).toEqual([
       "royalty",
       "hidden",
@@ -467,6 +561,22 @@ describe("storedVault", () => {
       { label: "hidden", count: 1, hiddenCount: 1 },
       { label: "nobility", count: 1, hiddenCount: 0 },
       { label: "royalty", count: 1, hiddenCount: 1 },
+    ]);
+    expect(await source().listNotes?.()).toEqual([
+      {
+        id: "king",
+        title: "The King",
+        type: "character",
+        labels: ["royalty", "hidden"],
+        hidden: true,
+      },
+      {
+        id: "duke",
+        title: "The Duke",
+        type: "character",
+        labels: ["nobility"],
+        hidden: false,
+      },
     ]);
   });
 });

@@ -63,6 +63,14 @@ function setup(
         aggregateLabels(
           notes.map((note) => ({ labels: note.labels, hidden: note.hidden })),
         )),
+    listNotes: async () =>
+      notes.map((note) => ({
+        id: note.id,
+        title: note.title,
+        type: note.type,
+        labels: note.labels,
+        hidden: note.hidden,
+      })),
   };
   const grant: ShareGrant = {
     vaultId: "vault-a",
@@ -452,6 +460,543 @@ describe("answerCommand", () => {
         return res;
       };
       expect(await askSwitch("list_labels", "{}")).toBeNull();
+    });
+  });
+
+  describe("search_entities filtering and pagination", () => {
+    it("matches all labels by default, any label when requested, and returns empty envelope for unknown labels", async () => {
+      const notes: SharedNote[] = [
+        voice, // labels: ["publishing", "worldbuilding"], type: "note"
+        king, // labels: ["royalty"], type: "character", hidden: true
+        {
+          id: "editor",
+          title: "Senior Editor",
+          type: "character",
+          aliases: [],
+          labels: ["Publishing", "publishing", "editorial"],
+          content: "Edits manuscripts.",
+          lore: "",
+          hidden: false,
+        },
+      ];
+      const { ask } = setup(notes);
+
+      // Default labelMatch ("all") requires every requested label
+      const both = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ labels: ["Publishing", "Worldbuilding"] }),
+        ))!,
+      );
+      expect(both).toEqual({
+        results: [
+          {
+            id: "voice",
+            title: "Writing Voice",
+            type: "note",
+            labels: ["publishing", "worldbuilding"],
+            excerpt: voice.content,
+          },
+        ],
+        truncated: false,
+      });
+
+      // Single label matches both voice and editor, sorted code-unit title asc
+      const pubOnly = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ labels: ["publishing"] }),
+        ))!,
+      );
+      expect(pubOnly.results.map((r: { id: string }) => r.id)).toEqual([
+        "editor",
+        "voice",
+      ]);
+      expect(pubOnly.truncated).toBe(false);
+      expect(pubOnly).not.toHaveProperty("nextCursor");
+
+      // Unknown label with labelMatch: "all" returns empty envelope
+      expect(
+        await ask(
+          "search_entities",
+          JSON.stringify({ labels: ["publishing", "unknown"] }),
+        ),
+      ).toBe('{"results":[],"truncated":false}');
+
+      // labelMatch: "any" matches when at least one requested label is present
+      const anyMatch = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({
+            labels: ["royalty", "unknown"],
+            labelMatch: "any",
+          }),
+        ))!,
+      );
+      expect(anyMatch).toEqual({
+        results: [
+          {
+            id: "king",
+            title: "The King",
+            type: "character",
+            hiddenFromPlayers: true,
+            labels: ["royalty"],
+            excerpt: king.content,
+          },
+        ],
+        truncated: false,
+      });
+
+      // Sole unknown label with labelMatch: "any" returns empty envelope
+      expect(
+        await ask(
+          "search_entities",
+          JSON.stringify({ labels: ["unknown"], labelMatch: "any" }),
+        ),
+      ).toBe('{"results":[],"truncated":false}');
+    });
+
+    it("supports label-only (including blank query), type-only, and combined text + label + type queries", async () => {
+      const notes: SharedNote[] = [
+        voice,
+        king,
+        {
+          id: "queen",
+          title: "The Queen",
+          type: "Character",
+          aliases: [],
+          labels: ["Royalty"],
+          content: "Rules the south.",
+          lore: "Secretly poisoned the wine.",
+          hidden: true,
+        },
+        {
+          id: "crown",
+          title: "The Crown",
+          type: "item",
+          aliases: [],
+          labels: ["royalty"],
+          content: "Poisoned gold.",
+          lore: "",
+          hidden: false,
+        },
+      ];
+      const { ask, reads } = setup(notes);
+
+      // Blank query + labels triggers label-only search and only reads matching entries
+      const labelOnly = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ query: "   ", labels: ["royalty"] }),
+        ))!,
+      );
+      expect(labelOnly.results.map((r: { id: string }) => r.id)).toEqual([
+        "crown",
+        "king",
+        "queen",
+      ]);
+      expect(reads).not.toContain("voice");
+
+      reads.length = 0;
+      // Type-only query matches case-insensitively
+      const typeOnly = JSON.parse(
+        (await ask("search_entities", JSON.stringify({ type: "CHARACTER" })))!,
+      );
+      expect(typeOnly.results.map((r: { id: string }) => r.id)).toEqual([
+        "king",
+        "queen",
+      ]);
+      expect(reads).toEqual(["king", "queen"]);
+
+      // Combined query + labels + type filters before scoring and returns gmOnlyExcerpt
+      const combined = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({
+            query: "poisoned",
+            labels: ["royalty"],
+            type: "character",
+          }),
+        ))!,
+      );
+      expect(combined).toEqual({
+        results: [
+          {
+            id: "king",
+            title: "The King",
+            type: "character",
+            hiddenFromPlayers: true,
+            labels: ["royalty"],
+            gmOnlyExcerpt: king.lore,
+          },
+          {
+            id: "queen",
+            title: "The Queen",
+            type: "Character",
+            hiddenFromPlayers: true,
+            labels: ["royalty"],
+            gmOnlyExcerpt: "Secretly poisoned the wine.",
+          },
+        ],
+        truncated: false,
+      });
+    });
+
+    it("filters before limits so a labelled entry ranked past 30 text hits is still found", async () => {
+      const decoys: SharedNote[] = Array.from({ length: 35 }, (_, i) => ({
+        id: `decoy-${String(i).padStart(2, "0")}`,
+        title: `Voice Decoy ${i}`,
+        type: "note",
+        aliases: [],
+        labels: ["common"],
+        content: "Humour and voice in every line.",
+        lore: "",
+        hidden: false,
+      }));
+      const rare: SharedNote = {
+        id: "rare-hit",
+        title: "Obscure Scroll",
+        type: "note",
+        aliases: [],
+        labels: ["rare"],
+        content: "Mentions voice once at the bottom.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask, source, reads } = setup([...decoys, rare]);
+      // Simulate findNotes truncating at 30 with only decoys in top 30
+      source.findNotes = async (_query, limit) =>
+        decoys.slice(0, limit).map((n) => n.id);
+
+      // Legacy search without filter misses rare-hit
+      const legacy = JSON.parse((await ask("search_entities", "voice"))!);
+      expect(
+        legacy.some((item: { id: string }) => item.id === "rare-hit"),
+      ).toBe(false);
+
+      reads.length = 0;
+      // Filtered search scans listNotes() before limit and finds rare-hit without reading decoys
+      const filtered = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ query: "voice", labels: ["rare"] }),
+        ))!,
+      );
+      expect(filtered).toEqual({
+        results: [
+          {
+            id: "rare-hit",
+            title: "Obscure Scroll",
+            type: "note",
+            labels: ["rare"],
+            excerpt: rare.content,
+          },
+        ],
+        truncated: false,
+      });
+      expect(reads).toEqual(["rare-hit"]);
+    });
+
+    it("sorts deterministically by code-unit title and id and paginates without gaps or duplicates", async () => {
+      const notes: SharedNote[] = [
+        {
+          id: "id-b",
+          title: "alpha",
+          type: "note",
+          aliases: [],
+          labels: ["pack"],
+          content: "Body",
+          lore: "",
+          hidden: false,
+        },
+        {
+          id: "id-a",
+          title: "Alpha",
+          type: "note",
+          aliases: [],
+          labels: ["pack"],
+          content: "Body",
+          lore: "",
+          hidden: false,
+        },
+        {
+          id: "id-c",
+          title: "alpha",
+          type: "note",
+          aliases: [],
+          labels: ["pack"],
+          content: "Body",
+          lore: "",
+          hidden: false,
+        },
+        {
+          id: "id-z",
+          title: "Zebra",
+          type: "note",
+          aliases: [],
+          labels: ["pack"],
+          content: "Body",
+          lore: "",
+          hidden: false,
+        },
+      ];
+      const { ask, reads } = setup(notes);
+
+      const page1 = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ labels: ["pack"], limit: 2 }),
+        ))!,
+      );
+      // Lowercased "alpha" precedes "Zebra"; raw "Alpha" < "alpha"; then id-b < id-c
+      expect(page1).toMatchObject({
+        results: [{ id: "id-a" }, { id: "id-b" }],
+        truncated: true,
+        nextCursor: "2",
+      });
+      expect(reads).toEqual(["id-a", "id-b"]);
+
+      const page2 = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({
+            labels: ["pack"],
+            limit: 2,
+            cursor: page1.nextCursor,
+          }),
+        ))!,
+      );
+      expect(page2).toMatchObject({
+        results: [{ id: "id-c" }, { id: "id-z" }],
+        truncated: false,
+      });
+      expect(page2).not.toHaveProperty("nextCursor");
+
+      // Past-end cursor returns empty structured envelope
+      expect(
+        await ask(
+          "search_entities",
+          JSON.stringify({ labels: ["pack"], cursor: "500" }),
+        ),
+      ).toBe('{"results":[],"truncated":false}');
+
+      // Unfiltered paginated text query returns structured envelope too
+      const textPage = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ query: "body", limit: 2 }),
+        ))!,
+      );
+      expect(textPage).toMatchObject({
+        results: [{ id: "id-a" }, { id: "id-b" }],
+        truncated: true,
+        nextCursor: "2",
+      });
+    });
+
+    it("uses gmOnlyExcerpt on label-only hits with blank content and non-blank lore", async () => {
+      const secretOnly: SharedNote = {
+        id: "secret-only",
+        title: "Secret Only",
+        type: "note",
+        aliases: [],
+        labels: ["cult"],
+        content: "   ",
+        lore: "Hidden ritual under the keep.",
+        hidden: true,
+      };
+      const { ask } = setup([secretOnly]);
+      const reply = JSON.parse(
+        (await ask("search_entities", JSON.stringify({ labels: ["cult"] })))!,
+      );
+      expect(reply).toEqual({
+        results: [
+          {
+            id: "secret-only",
+            title: "Secret Only",
+            type: "note",
+            hiddenFromPlayers: true,
+            labels: ["cult"],
+            gmOnlyExcerpt: "Hidden ritual under the keep.",
+          },
+        ],
+        truncated: false,
+      });
+      expect(reply.results[0]).not.toHaveProperty("excerpt");
+    });
+
+    it("truncates oversized structured pages within MAX_REPLY_CHARS - 200 double-serialised", async () => {
+      const notes: SharedNote[] = Array.from({ length: 50 }, (_, i) => ({
+        id: `heavy-${String(i).padStart(2, "0")}`,
+        title: `Heavy ${i}`,
+        type: "note",
+        aliases: [],
+        labels: Array.from(
+          { length: 20 },
+          (_, j) => `lbl-${j}-${"\\".repeat(25)}`,
+        ),
+        content: '"'.repeat(300),
+        lore: "",
+        hidden: false,
+      }));
+      const { ask } = setup(notes);
+      const raw = (await ask(
+        "search_entities",
+        JSON.stringify({ labels: ["lbl-0-" + "\\".repeat(25)], limit: 50 }),
+      ))!;
+      expect(JSON.stringify(raw).length).toBeLessThanOrEqual(
+        MAX_REPLY_CHARS - 200,
+      );
+      const parsed = JSON.parse(raw);
+      expect(parsed.results.length).toBeGreaterThan(0);
+      expect(parsed.results.length).toBeLessThan(50);
+      expect(parsed.truncated).toBe(true);
+      expect(parsed.nextCursor).toBe(String(parsed.results.length));
+    });
+
+    it("skips vanished entries during paginated reads and avoids infinite cursor loops on tiny budgets", async () => {
+      const notes: SharedNote[] = [
+        { ...voice, id: "a", title: "A", labels: ["x"] },
+        { ...voice, id: "b", title: "B", labels: ["x"] },
+        { ...voice, id: "c", title: "C", labels: ["x"] },
+      ];
+      const { ask, source } = setup(notes);
+      const origRead = source.readNote;
+      source.readNote = async (id) => (id === "b" ? null : origRead(id));
+
+      const page1 = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ labels: ["x"], limit: 2 }),
+        ))!,
+      );
+      expect(page1).toMatchObject({
+        results: [{ id: "a" }],
+        truncated: true,
+        nextCursor: "2",
+      });
+      const page2 = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ labels: ["x"], limit: 2, cursor: page1.nextCursor }),
+        ))!,
+      );
+      expect(page2).toMatchObject({
+        results: [{ id: "c" }],
+        truncated: false,
+      });
+
+      const { formatSearchPage } = await import("../src/search");
+      const tiny = JSON.parse(
+        formatSearchPage([{ id: "a", title: "A" }], 0, 5, 220),
+      );
+      expect(tiny).toEqual({ results: [], truncated: false });
+    });
+
+    it("treats malformed brace-prefixed text as legacy literal search and rejects invalid structured args", async () => {
+      const braceNote: SharedNote = {
+        ...voice,
+        id: "brace",
+        title: "{draft",
+        content: "{draft note",
+      };
+      const { ask } = setup([braceNote]);
+
+      // Malformed JSON starting with '{' falls back to legacy literal text query
+      const literal = JSON.parse((await ask("search_entities", "{draft"))!);
+      expect(literal).toEqual([
+        {
+          id: "brace",
+          title: "{draft",
+          type: "note",
+          labels: ["publishing", "worldbuilding"],
+          excerpt: "{draft note",
+        },
+      ]);
+
+      // Valid JSON violations fail closed with null
+      for (const bad of [
+        "{}",
+        '{"limit":5}',
+        '{"cursor":"0"}',
+        '{"query":"   "}',
+        '{"labelMatch":"any"}',
+        '{"query":"voice","labelMatch":"any"}',
+        '{"labels":[]}',
+        '{"labels":"npc"}',
+        '{"labels":[""]}',
+        '{"labels":["bad\\nlabel"]}',
+        JSON.stringify({ labels: ["x".repeat(65)] }),
+        JSON.stringify({ labels: Array.from({ length: 21 }, () => "a") }),
+        '{"labels":["a"],"labelMatch":"some"}',
+        '{"type":""}',
+        '{"type":"  "}',
+        '{"type":"a\\nb"}',
+        JSON.stringify({ type: "x".repeat(65) }),
+        JSON.stringify({ query: "x".repeat(301) }),
+        '{"labels":["a"],"limit":0}',
+        '{"labels":["a"],"limit":51}',
+        '{"labels":["a"],"limit":1.5}',
+        '{"labels":["a"],"limit":"10"}',
+        '{"labels":["a"],"cursor":"-1"}',
+        '{"labels":["a"],"cursor":"01"}',
+        '{"labels":["a"],"cursor":"abc"}',
+        '{"labels":["a"],"vault":"other"}',
+      ]) {
+        expect(await ask("search_entities", bad)).toBeNull();
+      }
+    });
+
+    it("fails closed when listNotes is missing or vault switches mid-flight", async () => {
+      const { ask: askWithout, source: without } = setup();
+      delete without.listNotes;
+      expect(
+        await askWithout(
+          "search_entities",
+          JSON.stringify({ labels: ["publishing"] }),
+        ),
+      ).toBeNull();
+      // Legacy search still works without listNotes
+      expect(
+        JSON.parse((await askWithout("search_entities", "voice"))!),
+      ).toHaveLength(1);
+
+      // Vault switch during listNotes drops reply
+      const { ask: askSwitch1, source: s1, openVault: ov1 } = setup();
+      const origList = s1.listNotes!;
+      s1.listNotes = async () => {
+        const res = await origList();
+        ov1("vault-b");
+        return res;
+      };
+      expect(
+        await askSwitch1(
+          "search_entities",
+          JSON.stringify({ labels: ["publishing"] }),
+        ),
+      ).toBeNull();
+
+      // Vault switch between readShared batches drops reply
+      const many: SharedNote[] = Array.from({ length: 20 }, (_, i) => ({
+        ...voice,
+        id: `n-${i}`,
+        title: `Note ${i}`,
+        labels: ["batch"],
+      }));
+      const { ask: askSwitch2, source: s2, openVault: ov2 } = setup(many);
+      const origRead = s2.readNote;
+      let count = 0;
+      s2.readNote = async (id) => {
+        count += 1;
+        if (count === 17) ov2("vault-b");
+        return origRead(id);
+      };
+      expect(
+        await askSwitch2(
+          "search_entities",
+          JSON.stringify({ query: "humour", labels: ["batch"] }),
+        ),
+      ).toBeNull();
     });
   });
 });

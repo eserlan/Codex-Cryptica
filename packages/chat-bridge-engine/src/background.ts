@@ -1,3 +1,4 @@
+import { normalizeEntityLabels } from "schema";
 import { answerCommand, rankNotes } from "./answer";
 import {
   storeChange,
@@ -85,6 +86,16 @@ export function storedVault<Entry extends VaultEntry>(
           }
         })(),
       ),
+    listNotes: async () =>
+      entries
+        .filter((entry) => texts.has(entry.id))
+        .map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          type: entry.type,
+          labels: normalizeEntityLabels(entry.labels),
+          hidden: isSecret(entry),
+        })),
   };
 }
 

@@ -264,6 +264,15 @@ describe("ChatGPT answers from the service worker", () => {
     const later = setup([
       { name: "get_entity", value: "queen" },
       { name: "list_labels", value: "{}" },
+      { name: "search_entities", value: JSON.stringify({ type: "note" }) },
+      {
+        name: "search_entities",
+        value: JSON.stringify({
+          query: "did not",
+          labels: ["royalty"],
+          type: "note",
+        }),
+      },
     ]);
     await later.push();
     const laterById = Object.fromEntries(
@@ -279,6 +288,163 @@ describe("ChatGPT answers from the service worker", () => {
         { label: "royalty", count: 2, hiddenCount: 1 },
         { label: "hidden", count: 1, hiddenCount: 1 },
         { label: "nobility", count: 1 },
+      ],
+      truncated: false,
+    });
+    expect(laterById["2"]).toEqual({
+      results: [
+        {
+          id: "duke",
+          title: "duke",
+          type: "note",
+          labels: ["nobility", "royalty"],
+          excerpt: "Loyal.",
+        },
+        {
+          id: "king",
+          title: "king",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: ["hidden", "royalty"],
+          excerpt: "Rules the north.",
+        },
+        {
+          id: "queen",
+          title: "Queen",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: [],
+          excerpt: "",
+        },
+      ],
+      truncated: false,
+    });
+    expect(laterById["3"]).toEqual({
+      results: [
+        {
+          id: "king",
+          title: "king",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: ["hidden", "royalty"],
+          gmOnlyExcerpt: "Did not do it.",
+        },
+      ],
+      truncated: false,
+    });
+  });
+
+  it("answers label-filtered, combined, and paginated search_entities from Dexie while respecting vault isolation and defaultVisibility", async () => {
+    await allow();
+    const { sent, push } = setup([
+      {
+        name: "search_entities",
+        value: JSON.stringify({ labels: ["Nobility", "Royalty"] }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({
+          labels: ["nobility", "unknown"],
+          labelMatch: "any",
+        }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({ labels: ["other-vault-only"] }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({ labels: ["royalty"], limit: 1 }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({ labels: ["royalty"], limit: 1, cursor: "1" }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({
+          query: "poisoned",
+          labels: ["royalty"],
+          type: "note",
+        }),
+      },
+    ]);
+    await push();
+    const byId = Object.fromEntries(
+      sent.map((entry) => [entry.id, JSON.parse(entry.text)]),
+    );
+    expect(byId["0"]).toEqual({
+      results: [
+        {
+          id: "duke",
+          title: "duke",
+          type: "note",
+          labels: ["nobility", "royalty"],
+          excerpt: "Loyal.",
+        },
+      ],
+      truncated: false,
+    });
+    expect(byId["1"]).toEqual(byId["0"]);
+    expect(byId["2"]).toEqual({ results: [], truncated: false });
+    expect(byId["3"]).toEqual({
+      results: [
+        {
+          id: "duke",
+          title: "duke",
+          type: "note",
+          labels: ["nobility", "royalty"],
+          excerpt: "Loyal.",
+        },
+      ],
+      truncated: true,
+      nextCursor: "1",
+    });
+    expect(byId["4"]).toEqual({
+      results: [
+        {
+          id: "king",
+          title: "king",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: ["hidden", "royalty"],
+          excerpt: "Rules the north.",
+        },
+      ],
+      truncated: false,
+    });
+    expect(byId["5"]).toEqual({
+      results: [
+        {
+          id: "king",
+          title: "king",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: ["hidden", "royalty"],
+          gmOnlyExcerpt: "Poisoned his brother.",
+        },
+      ],
+      truncated: false,
+    });
+
+    await allow({ ...share, defaultVisibility: "hidden" });
+    const hiddenRes = setup([
+      {
+        name: "search_entities",
+        value: JSON.stringify({ labels: ["nobility"] }),
+      },
+    ]);
+    await hiddenRes.push();
+    expect(JSON.parse(hiddenRes.sent[0].text)).toEqual({
+      results: [
+        {
+          id: "duke",
+          title: "duke",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: ["nobility", "royalty"],
+          excerpt: "Loyal.",
+        },
       ],
       truncated: false,
     });
