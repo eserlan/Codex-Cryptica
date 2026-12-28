@@ -1,3 +1,4 @@
+import { normalizeEntityLabels } from "schema";
 import type { SharedConnection, SharedNote } from "./types";
 
 /** The part of a vault entry that a chat client can ask about. */
@@ -6,6 +7,7 @@ export interface VaultEntry {
   title: string;
   type: string;
   aliases?: string[];
+  labels?: string[];
   parent?: string | null;
   visibility?: string;
   connections?: {
@@ -18,7 +20,7 @@ export interface VaultEntry {
 
 /** The entry as the client may see it, with its text given separately. */
 export const toSharedNote = (
-  { id, title, type, aliases }: VaultEntry,
+  { id, title, type, aliases, labels }: VaultEntry,
   text: { content?: string; lore?: string },
   hidden: boolean,
 ): SharedNote => ({
@@ -26,6 +28,7 @@ export const toSharedNote = (
   title,
   type,
   aliases: aliases ?? [],
+  labels: normalizeEntityLabels(labels),
   content: text.content ?? "",
   lore: text.lore ?? "",
   hidden,

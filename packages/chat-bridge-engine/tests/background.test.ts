@@ -13,14 +13,21 @@ const share: BackgroundShare = {
   grant: { vaultId: "v", expiresAt: 1000 },
 };
 const entries = [
-  { id: "king", title: "The King", type: "character", aliases: ["Rex"] },
+  {
+    id: "king",
+    title: "The King",
+    type: "character",
+    aliases: ["Rex"],
+    labels: ["Royalty", "royalty", "hidden"],
+  },
   {
     id: "duke",
     title: "The Duke",
     type: "character",
+    labels: ["Nobility"],
     connections: [{ target: "king", type: "enemy" }],
   },
-  { id: "lost", title: "Lost text", type: "note" },
+  { id: "lost", title: "Lost text", type: "note", labels: ["orphan-only"] },
 ];
 const texts = new Map([
   ["king", { content: "Rules the north.", lore: "Poisoned his brother." }],
@@ -385,6 +392,42 @@ describe("changes in the background", () => {
     expect(broken.calls[0].fields).toEqual({ id: "c", refused: "true" });
     expect([...full.told, ...broken.told]).toEqual([]);
   });
+  it("includes normalised labels and answers list_labels across pending changes", async () => {
+    const { calls, run } = setup([
+      batch([edit(await kingRevision()), created]),
+      batch(
+        [],
+        [
+          read("r1", "list_labels", "{}"),
+          read("r2", "get_entity", "king"),
+          read("r3", "get_entity", "salt-harbour"),
+          read("r4", "search_entities", "nobility"),
+        ],
+      ),
+    ]);
+    await run();
+    const byId = Object.fromEntries(
+      calls.map((call) => [call.fields.id, JSON.parse(call.fields.text)]),
+    );
+    expect(byId.r1).toEqual({
+      labels: [
+        { label: "hidden", count: 1, hiddenCount: 1 },
+        { label: "nobility", count: 1 },
+        { label: "royalty", count: 1, hiddenCount: 1 },
+      ],
+      truncated: false,
+    });
+    expect(byId.r2).toMatchObject({
+      id: "king",
+      labels: ["royalty", "hidden"],
+    });
+    expect(byId.r3).toMatchObject({
+      id: "salt-harbour",
+      labels: [],
+    });
+    // Label-only text queries remain empty until WS02.
+    expect(byId.r4).toEqual([]);
+  });
 });
 
 describe("storedVault", () => {
@@ -394,5 +437,18 @@ describe("storedVault", () => {
     expect(await source().findNotes("rex", 10)).toEqual(["king"]);
     expect(await source().findNotes("  ", 10)).toEqual([]);
     expect(await source().findNotes("dragon", 10)).toEqual([]);
+  });
+
+  it("exposes normalised labels on readNote and excludes missing-text entries from listLabels", async () => {
+    expect((await source().readNote("king"))?.labels).toEqual([
+      "royalty",
+      "hidden",
+    ]);
+    expect((await source().readNote("duke"))?.labels).toEqual(["nobility"]);
+    expect(await source().listLabels?.()).toEqual([
+      { label: "hidden", count: 1, hiddenCount: 1 },
+      { label: "nobility", count: 1, hiddenCount: 0 },
+      { label: "royalty", count: 1, hiddenCount: 1 },
+    ]);
   });
 });

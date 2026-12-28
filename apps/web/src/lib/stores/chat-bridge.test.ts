@@ -391,11 +391,50 @@ describe("createVaultNoteSource", () => {
       title: "Voice",
       type: "note",
       aliases: [],
+      labels: [],
       content: "Body",
       lore: "GM secret",
       hidden: false,
     });
     expect(await source.readNote("2")).toBeNull();
+  });
+
+  it("normalises mixed-case duplicate labels in readNote and aggregates listLabels", async () => {
+    const vault = notes();
+    const tagged = {
+      ...entity,
+      labels: ["  Publishing ", "publishing", "World-Building"],
+    };
+    vault.readFullEntity = vi.fn(async (id: string) =>
+      id === "1" ? (tagged as never) : null,
+    );
+    vault.allEntities = [
+      { id: "1", labels: ["  Publishing ", "publishing", "World-Building"] },
+      { id: "2", labels: ["publishing", "hidden"] },
+      { id: "3", labels: ["Draft-Only"], status: "draft" },
+    ] as never;
+
+    const source = createVaultNoteSource(vault, () => false);
+    expect((await source.readNote("1"))?.labels).toEqual([
+      "publishing",
+      "world-building",
+    ]);
+    expect(await source.listLabels?.()).toEqual([
+      { label: "publishing", count: 2, hiddenCount: 1 },
+      { label: "draft-only", count: 1, hiddenCount: 1 },
+      { label: "hidden", count: 1, hiddenCount: 1 },
+      { label: "world-building", count: 1, hiddenCount: 0 },
+    ]);
+
+    const hiddenVault = { ...vault, defaultVisibility: "hidden" as const };
+    expect(
+      await createVaultNoteSource(hiddenVault, () => false).listLabels?.(),
+    ).toEqual([
+      { label: "publishing", count: 2, hiddenCount: 2 },
+      { label: "draft-only", count: 1, hiddenCount: 1 },
+      { label: "hidden", count: 1, hiddenCount: 1 },
+      { label: "world-building", count: 1, hiddenCount: 1 },
+    ]);
   });
 
   it("lists links both ways, nesting included, and skips deleted entries", () => {
@@ -437,15 +476,16 @@ describe("createVaultNoteSource", () => {
   });
 
   it("offers nothing to guests or while AI is turned off", async () => {
-    expect(
-      createVaultNoteSource(notes(true), () => false).activeVaultId(),
-    ).toBeNull();
+    const guestSource = createVaultNoteSource(notes(true), () => false);
+    expect(guestSource.activeVaultId()).toBeNull();
+    expect(await guestSource.listLabels?.()).toEqual([]);
     const vault = notes();
     const search = { search: vi.fn() };
     const off = createVaultNoteSource(vault, () => true, search);
     expect(await off.readNote("1")).toBeNull();
     expect(await off.findNotes("voice", 5)).toEqual([]);
     expect(off.connectionsOf("1")).toEqual([]);
+    expect(await off.listLabels?.()).toEqual([]);
     expect(search.search).not.toHaveBeenCalled();
     expect(vault.readFullEntity).not.toHaveBeenCalled();
   });

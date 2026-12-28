@@ -10,7 +10,7 @@ const HOLD_MS = 25_000;
 const GRACE_MS = 1500;
 // ChatGPT may ask for a whole batch at once. A page answers them in order.
 const MAX_WAITING = 40;
-const READS = new Set(["get_entity", "search_entities"]);
+const READS = new Set(["get_entity", "search_entities", "list_labels"]);
 // No tab knows this name, so an awake one refuses it and changes nothing.
 const PROBE = { name: "awake", value: "" };
 const CREDENTIAL =

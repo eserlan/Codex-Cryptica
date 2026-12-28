@@ -1,18 +1,23 @@
-import type {
-  BridgeCommand,
-  NoteSource,
-  SharedConnection,
-  SharedNote,
-  ShareGrant,
+import { normalizeEntityLabels } from "schema";
+import { formatListLabelsPage, parseListLabelsArgs } from "./labels";
+import {
+  MAX_REPLY_CHARS,
+  type BridgeCommand,
+  type NoteSource,
+  type SharedConnection,
+  type SharedNote,
+  type ShareGrant,
 } from "./types";
+
+export { MAX_REPLY_CHARS };
 
 const MAX_SEARCH_RESULTS = 10;
 // Extra candidates, because some match only on unsent fields and are dropped.
 const MAX_CANDIDATES = 30;
 const EXCERPT_CHARS = 240;
-/** The relay drops any larger message, so an answer must stay below this. */
-export const MAX_REPLY_CHARS = 64_000;
 const MAX_ALIASES = 16;
+const MAX_ENTITY_LABELS = 64;
+const MAX_SEARCH_LABELS = 20;
 const MAX_CONTENT_CHARS = 32_000;
 const MAX_LABEL_CHARS = 160;
 // Counted as sent. It leaves most of an answer for the entry's own text.
@@ -92,6 +97,17 @@ export function rankNotes(
 const secrecy = ({ hidden }: { hidden: boolean }) =>
   hidden ? { hiddenFromPlayers: true } : {};
 
+/** Normalised labels capped to `max`, plus how many were left out. */
+function boundLabels(labels: readonly unknown[] | undefined, max: number) {
+  const normalized = normalizeEntityLabels(labels);
+  const kept = normalized.slice(0, max);
+  const omitted = normalized.length - kept.length;
+  return {
+    labels: kept,
+    ...(omitted > 0 ? { labelsOmitted: omitted } : {}),
+  };
+}
+
 /** An excerpt around the match. One taken from lore is marked as a secret. */
 function excerptOf(note: SharedNote, words: string[]) {
   const has = (text: string) =>
@@ -128,6 +144,7 @@ async function search(
       title: note.title.slice(0, EXCERPT_CHARS),
       type: note.type,
       ...secrecy(note),
+      ...boundLabels(note.labels, MAX_SEARCH_LABELS),
       ...excerptOf(note, words),
     }));
   return JSON.stringify(results);
@@ -161,6 +178,7 @@ function describeConnections(connections: SharedConnection[]) {
 function describe(note: SharedNote, connections: SharedConnection[]): string {
   const { id, title, type, aliases, content, lore } = note;
   const links = describeConnections(connections);
+  const labels = boundLabels(note.labels, MAX_ENTITY_LABELS);
   // Escaping can lengthen text, so shorten until the whole answer fits.
   let limit = MAX_CONTENT_CHARS;
   for (;;) {
@@ -172,6 +190,7 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
       aliases: aliases
         .slice(0, MAX_ALIASES)
         .map((alias) => alias.slice(0, EXCERPT_CHARS)),
+      ...labels,
       // Never name this "content": ChatGPT then shows the whole answer as {}.
       text: content.slice(0, limit),
       ...(lore ? { gmOnlyLore: lore.slice(0, limit) } : {}),
@@ -197,6 +216,14 @@ export async function answerCommand(
   if (command.name === "search_entities") {
     const results = await search(command.value, grant, source, now);
     return isGrantCurrent(grant, source, now()) ? results : null;
+  }
+  if (command.name === "list_labels") {
+    if (!source.listLabels) return null;
+    const args = parseListLabelsArgs(command.value);
+    if (!args) return null;
+    const summaries = await source.listLabels();
+    if (!isGrantCurrent(grant, source, now())) return null;
+    return formatListLabelsPage(summaries, args);
   }
   if (command.name !== "get_entity") return null;
   const note = await readShared(command.value, grant, source, now);

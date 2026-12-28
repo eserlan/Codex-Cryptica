@@ -77,36 +77,52 @@ describe("ChatGPT answers from the service worker", () => {
       entity("king", {
         content: "Rules the north.",
         lore: "Poisoned his brother.",
-        labels: ["hidden"],
+        labels: ["hidden", "Royalty", "royalty"],
         connections: [{ target: "duke", type: "enemy" }],
       }),
     );
     await cacheService.set(
       "vault-a:duke.md",
       1,
-      entity("duke", { content: "Loyal." }),
+      entity("duke", { content: "Loyal.", labels: ["Nobility", "Royalty"] }),
     );
     await cacheService.set(
       "vault-b:other.md",
       1,
-      entity("other", { content: "A king of another vault." }),
+      entity("other", {
+        content: "A king of another vault.",
+        labels: ["other-vault-only"],
+      }),
     );
   });
   afterEach(async () => {
     await Promise.all(entityDb.tables.map((table) => table.clear()));
   });
 
-  it("reads what the app stored, with its lore, links and secrecy", async () => {
+  it("reads what the app stored, with its lore, links, labels and secrecy", async () => {
     await allow();
     const { sent, showNotification, push } = setup([
       { name: "get_entity", value: "king" },
+      { name: "list_labels", value: "{}" },
     ]);
     await push();
-    expect(JSON.parse(sent[0].text)).toMatchObject({
+    const byId = Object.fromEntries(
+      sent.map((entry) => [entry.id, JSON.parse(entry.text)]),
+    );
+    expect(byId["0"]).toMatchObject({
       text: "Rules the north.",
       gmOnlyLore: "Poisoned his brother.",
       hiddenFromPlayers: true,
+      labels: ["hidden", "royalty"],
       connections: [{ id: "duke", direction: "to", relation: "enemy" }],
+    });
+    expect(byId["1"]).toEqual({
+      labels: [
+        { label: "royalty", count: 2, hiddenCount: 1 },
+        { label: "hidden", count: 1, hiddenCount: 1 },
+        { label: "nobility", count: 1 },
+      ],
+      truncated: false,
     });
     expect(showNotification).toHaveBeenCalledOnce();
     expect(showNotification.mock.calls[0][1]).toMatchObject({ silent: true });
@@ -136,6 +152,7 @@ describe("ChatGPT answers from the service worker", () => {
     });
     expect(JSON.parse(on.sent[0].text)).toMatchObject({
       text: "Loyal.",
+      labels: ["nobility", "royalty"],
       hiddenFromPlayers: true,
     });
     await background.turnOff(share.key);
@@ -149,22 +166,43 @@ describe("ChatGPT answers from the service worker", () => {
     const { sent, push } = setup([
       { name: "search_entities", value: "king" },
       { name: "get_entity", value: "other" },
+      { name: "list_labels", value: "{}" },
     ]);
     await push();
     const found = sent.find((answer) => answer.id === "0")!;
-    expect(JSON.parse(found.text).map((note: any) => note.id)).toEqual([
-      "king",
+    expect(JSON.parse(found.text)).toMatchObject([
+      { id: "king", labels: ["hidden", "royalty"] },
     ]);
     expect(sent.find((answer) => answer.id === "1")).toMatchObject({
       refused: "true",
     });
+    const labelsReply = JSON.parse(
+      sent.find((answer) => answer.id === "2")!.text,
+    ) as { labels: Array<{ label: string }> };
+    expect(labelsReply.labels.map((item) => item.label)).not.toContain(
+      "other-vault-only",
+    );
   });
 
   it("follows the vault's default visibility", async () => {
     await allow({ ...share, defaultVisibility: "hidden" });
-    const { sent, push } = setup([{ name: "get_entity", value: "duke" }]);
+    const { sent, push } = setup([
+      { name: "get_entity", value: "duke" },
+      { name: "list_labels", value: "{}" },
+    ]);
     await push();
-    expect(JSON.parse(sent[0].text).hiddenFromPlayers).toBe(true);
+    const byId = Object.fromEntries(
+      sent.map((entry) => [entry.id, JSON.parse(entry.text)]),
+    );
+    expect(byId["0"].hiddenFromPlayers).toBe(true);
+    expect(byId["1"]).toEqual({
+      labels: [
+        { label: "royalty", count: 2, hiddenCount: 2 },
+        { label: "hidden", count: 1, hiddenCount: 1 },
+        { label: "nobility", count: 1, hiddenCount: 1 },
+      ],
+      truncated: false,
+    });
   });
 
   it("stores changes and reads them back, without touching the entries", async () => {
@@ -223,11 +261,26 @@ describe("ChatGPT answers from the service worker", () => {
     ]);
 
     // A later wake-up starts from nothing but what is stored.
-    const later = setup([{ name: "get_entity", value: "queen" }]);
+    const later = setup([
+      { name: "get_entity", value: "queen" },
+      { name: "list_labels", value: "{}" },
+    ]);
     await later.push();
-    expect(JSON.parse(later.sent[0].text)).toMatchObject({
+    const laterById = Object.fromEntries(
+      later.sent.map((entry) => [entry.id, JSON.parse(entry.text)]),
+    );
+    expect(laterById["0"]).toMatchObject({
       hiddenFromPlayers: true,
+      labels: [],
       connections: [{ id: "duke", relation: "is inside" }],
+    });
+    expect(laterById["1"]).toEqual({
+      labels: [
+        { label: "royalty", count: 2, hiddenCount: 1 },
+        { label: "hidden", count: 1, hiddenCount: 1 },
+        { label: "nobility", count: 1 },
+      ],
+      truncated: false,
     });
   });
 

@@ -102,6 +102,7 @@ try {
     [
       "search_entities",
       "get_entity",
+      "list_labels",
       "update_entity",
       "create_entity",
       "create_relationship",
