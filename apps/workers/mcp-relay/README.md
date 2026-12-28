@@ -316,12 +316,19 @@ real Worker locally and runs the fixture script against an in-memory file.
    `bunx wrangler deploy --env staging --dry-run` and inspect the bindings.
    Use Wrangler resource provisioning for a fresh OAuth KV namespace and retain
    the resulting binding ID for later deploys. Never reuse Oracle resources.
-2. Deploy with `bunx wrangler deploy --env staging`. With missing configuration
-   the handler denies requests. Set ORIGIN to the exact HTTPS workers.dev origin
-   without a trailing slash. Set CALLBACK to the exact ChatGPT OAuth redirect
-   shown for this connector. Supply both as staging variables on redeploy.
-   If discovery must run before ChatGPT shows its callback, use the stable
-   callback above provisionally and replace it before registration.
+2. Deploy with `bunx wrangler deploy --env staging`. ORIGIN, CALLBACK and
+   APP_ORIGIN come from `[env.staging.vars]` in `wrangler.toml`. Change them
+   there, never only in the Cloudflare dashboard: the next deploy drops
+   dashboard-only variables, and the Worker then denies every request (#6622).
+   ORIGIN is the exact HTTPS workers.dev origin without a trailing slash, and
+   CALLBACK the exact ChatGPT OAuth redirect shown for this connector.
+   After every deploy, check that discovery answers 200 with that origin as
+   `issuer`; `Access denied` means the configuration is incomplete:
+
+   ```sh
+   curl -i https://cc-mcp-staging.espen-erlandsen.workers.dev/.well-known/oauth-authorization-server
+   ```
+
 3. Set a random 32-byte password using
    `bunx wrangler secret put PILOT_SECRET --env staging`. Never enter the
    password into chat. /register, /authorize, /fixture and /pair each accept about ten
