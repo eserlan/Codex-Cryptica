@@ -8,29 +8,60 @@ import {
   CHAT_BRIDGE_BACKGROUND_KEY,
 } from "#lib/config/chat-bridge.js";
 import type { ActivityEvent } from "#lib/types/activity.js";
-import { entityDb } from "#lib/utils/entity-db.js";
 import type { UIPersistence } from "./persistence";
 import {
   UIPersistence as DefaultPersistence,
   UI_STORAGE_KEYS,
 } from "./persistence";
 
-async function syncAiDisabledToIndexedDb(enabled: boolean): Promise<void> {
-  if (typeof indexedDB === "undefined") return;
-  try {
-    await entityDb.transaction("rw", entityDb.appSettings, async () => {
-      await entityDb.appSettings.put({
-        key: CHAT_BRIDGE_AI_DISABLED_KEY,
-        value: enabled,
-        updatedAt: Date.now(),
-      });
-      if (enabled) {
-        await entityDb.appSettings.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+// Uses raw IndexedDB instead of Dexie/entityDb because marketing routes import this store.
+function syncAiDisabledToIndexedDb(enabled: boolean): Promise<void> {
+  if (typeof indexedDB === "undefined") return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.open("CodexEntityDb");
+    } catch {
+      resolve();
+      return;
+    }
+    request.onupgradeneeded = () => {
+      // Never create CodexEntityDb with an empty schema; wait until the app initializes it.
+      request.transaction?.abort();
+    };
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      if (!db.objectStoreNames.contains("appSettings")) {
+        db.close();
+        resolve();
+        return;
       }
-    });
-  } catch {
-    // IndexedDB may be unavailable or restricted; localStorage remains authoritative in the page.
-  }
+      const finish = () => {
+        db.close();
+        resolve();
+      };
+      try {
+        const tx = db.transaction("appSettings", "readwrite");
+        const store = tx.objectStore("appSettings");
+        store.put({
+          key: CHAT_BRIDGE_AI_DISABLED_KEY,
+          value: enabled,
+          updatedAt: Date.now(),
+        });
+        if (enabled) {
+          store.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+        }
+        tx.oncomplete = finish;
+        tx.onerror = finish;
+        tx.onabort = finish;
+      } catch {
+        finish();
+      }
+    };
+  });
 }
 
 function isEntityDiscoveryMode(
