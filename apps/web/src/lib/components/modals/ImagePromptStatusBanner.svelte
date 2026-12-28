@@ -1,9 +1,6 @@
 <script lang="ts">
   import type { ImagePromptReviewMeta } from "#lib/stores/ui/modal-ui.svelte.js";
-  import type {
-    ImagePromptFallbackReason,
-    ThemeResolutionSource,
-  } from "schema";
+  import type { ImagePromptFallbackReason } from "schema";
 
   interface Props {
     meta?: ImagePromptReviewMeta;
@@ -26,21 +23,9 @@
       "The AI rewrite was cancelled, so this prompt was put together from your notes.",
   };
 
-  const THEME_SOURCE_COPY: Record<ThemeResolutionSource, string> = {
-    "entity-override": "Styled from this record's custom art direction.",
-    "inherited-override":
-      "Styled from inherited art direction on a linked record.",
-    "explicit-theme": "Styled from your active vault theme and entity notes.",
-    "context-inferred": "Style inferred from the record's genre and setting.",
-    "neutral-editorial":
-      "Neutral editorial illustration style applied (no theme or genre cues found).",
-  };
-
+  /** Only what needs attention: a normal, fresh prompt shows no banner. */
   function resolveBanner(current: ImagePromptReviewMeta | undefined) {
     if (!current) return null;
-    const themeText = current.themeResolutionSource
-      ? THEME_SOURCE_COPY[current.themeResolutionSource]
-      : "";
 
     if (current.enrichmentMode === "deterministic-fallback") {
       const reasonText = current.fallbackReason
@@ -50,26 +35,10 @@
         kind: "fallback" as const,
         icon: "icon-[lucide--alert-triangle]",
         title: current.isSavedPrompt ? "Basic prompt (saved)" : "Basic prompt",
-        detail: themeText ? `${reasonText} ${themeText}` : reasonText,
+        detail: reasonText,
         containerClass:
           "border-theme-warning/50 bg-theme-warning/10 text-theme-text",
         iconClass: "text-theme-text",
-      };
-    }
-
-    if (current.enrichmentMode === "llm-authored") {
-      return {
-        kind: "enriched" as const,
-        icon: "icon-[lucide--sparkles]",
-        title: current.isSavedPrompt
-          ? "AI-enriched prompt (saved)"
-          : "AI-enriched prompt",
-        detail:
-          themeText ||
-          "Crafted from public entity facts and active art direction.",
-        containerClass:
-          "border-theme-primary/40 bg-theme-primary/10 text-theme-text",
-        iconClass: "text-theme-primary",
       };
     }
 
@@ -79,21 +48,13 @@
         icon: "icon-[lucide--history]",
         title: "Saved prompt",
         detail:
-          "Reusing the previously saved prompt. Choose Revise Prompt to recompute from current notes and controls.",
+          "This is the prompt you used last time. Choose Revise Prompt to write a new one from your current notes.",
         containerClass: "border-theme-border bg-theme-bg/40 text-theme-text",
         iconClass: "text-theme-muted",
       };
     }
 
-    if (!themeText) return null;
-    return {
-      kind: "info" as const,
-      icon: "icon-[lucide--info]",
-      title: "Prompt styling",
-      detail: themeText,
-      containerClass: "border-theme-border bg-theme-bg/40 text-theme-text",
-      iconClass: "text-theme-muted",
-    };
+    return null;
   }
 
   const banner = $derived(resolveBanner(meta));
