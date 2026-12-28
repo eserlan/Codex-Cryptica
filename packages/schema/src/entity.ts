@@ -168,6 +168,27 @@ export const ImageArtDirectionRecordSchema = z.object({
   provider: z.string().optional(),
   model: z.string().optional(),
   generatedAt: z.number().optional(),
+  enrichmentMode: z.enum(["llm-authored", "deterministic-fallback"]).optional(),
+  fallbackReason: z
+    .enum([
+      "ai-disabled",
+      "no-context",
+      "timeout",
+      "validation-failed",
+      "upstream-error",
+      "aborted",
+    ])
+    .optional(),
+  themeResolutionSource: z
+    .enum([
+      "entity-override",
+      "inherited-override",
+      "explicit-theme",
+      "context-inferred",
+      "neutral-editorial",
+    ])
+    .optional(),
+  visualAnchors: z.array(z.string()).optional(),
 });
 
 export type ImageArtDirectionRecord = z.infer<

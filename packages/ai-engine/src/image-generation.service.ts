@@ -3,6 +3,8 @@ import type {
   DistilledVisualSubject,
   ImageGenerationService,
   ImageGenerationOptions,
+  ImagePromptAuthorRequest,
+  ImagePromptAuthorResult,
 } from "schema";
 import {
   buildVisualCanonResolutionPrompt,
@@ -12,6 +14,7 @@ import {
 import { isAIEnabled, assertAIEnabled } from "./capability-guard";
 import { GEMINI_API_BASE_URL } from "./config";
 import { classifyApiError } from "./api-error-classifier";
+import { authorVaultImagePrompt } from "./image-prompt-author";
 
 export class DefaultImageGenerationService implements ImageGenerationService {
   constructor(
@@ -78,6 +81,12 @@ export class DefaultImageGenerationService implements ImageGenerationService {
       // it still stands.
       return { subject: canonSummary || query, stature };
     }
+  }
+
+  async authorImagePrompt(
+    request: ImagePromptAuthorRequest,
+  ): Promise<ImagePromptAuthorResult> {
+    return authorVaultImagePrompt(request, this.aiClientManager);
   }
 
   async generateImage(
