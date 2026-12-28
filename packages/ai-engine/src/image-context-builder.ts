@@ -158,6 +158,31 @@ function addCandidateToken(
   if (!publicLower.includes(candidate.toLowerCase())) tokens.add(candidate);
 }
 
+function collectSecretPhrases(
+  plain: string,
+  publicLower: string,
+  tokens: Set<string>,
+): void {
+  const phrases =
+    plain.match(/\b[A-Z][A-Za-z0-9'-]+(?:\s+[A-Z][A-Za-z0-9'-]+)+\b/g) || [];
+  for (const phrase of phrases) {
+    if (phrase.length >= 5) addCandidateToken(phrase, publicLower, tokens);
+  }
+}
+
+function collectSecretWords(
+  plain: string,
+  publicLower: string,
+  tokens: Set<string>,
+): void {
+  for (const raw of plain.split(/[^a-z0-9\p{L}\p{N}_-]+/iu)) {
+    const word = raw.trim();
+    if (word.length >= 5 && !SECRET_STOPWORDS.has(word.toLowerCase())) {
+      addCandidateToken(word, publicLower, tokens);
+    }
+  }
+}
+
 function extractSecretTokens(
   secretBlocks: readonly string[],
   publicText: string,
@@ -168,17 +193,8 @@ function extractSecretTokens(
   for (const block of secretBlocks) {
     const plain = cleanMarkdownToPlain(block);
     if (!plain) continue;
-    for (const phrase of plain.match(
-      /\b[A-Z][A-Za-z0-9'-]+(?:\s+[A-Z][A-Za-z0-9'-]+)+\b/g,
-    ) || []) {
-      if (phrase.length >= 5) addCandidateToken(phrase, publicLower, tokens);
-    }
-    for (const raw of plain.split(/[^a-z0-9\p{L}\p{N}_-]+/iu)) {
-      const word = raw.trim();
-      if (word.length >= 5 && !SECRET_STOPWORDS.has(word.toLowerCase())) {
-        addCandidateToken(word, publicLower, tokens);
-      }
-    }
+    collectSecretPhrases(plain, publicLower, tokens);
+    collectSecretWords(plain, publicLower, tokens);
   }
   return Array.from(tokens).slice(0, 64);
 }

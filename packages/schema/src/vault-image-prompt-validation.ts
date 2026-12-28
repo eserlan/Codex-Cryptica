@@ -388,6 +388,49 @@ function stripCommentSecretBlocks(
     .replace(SINGLE_GM_COMMENT_RE, (full, body) => capture(full, body));
 }
 
+interface SecretScanState {
+  inFence: boolean;
+  activeSecretLevel: number | null;
+  activeSecretLines: string[];
+  kept: string[];
+  omittedBlocks: string[];
+}
+
+function flushSecretLines(state: SecretScanState): void {
+  const joined = state.activeSecretLines.join("\n").trim();
+  if (joined) state.omittedBlocks.push(joined);
+  state.activeSecretLines = [];
+}
+
+function processSecretScanLine(line: string, state: SecretScanState): void {
+  if (/^\s*(?:```|~~~)/.test(line)) state.inFence = !state.inFence;
+  if (state.inFence) {
+    (state.activeSecretLevel !== null
+      ? state.activeSecretLines
+      : state.kept
+    ).push(line);
+    return;
+  }
+
+  const level = headingLevel(line);
+  if (state.activeSecretLevel !== null) {
+    if (level === null || level > state.activeSecretLevel) {
+      state.activeSecretLines.push(line);
+      return;
+    }
+    flushSecretLines(state);
+    state.activeSecretLevel = null;
+  }
+
+  const secretLevel = isGmHeadingLine(line);
+  if (secretLevel !== null) {
+    state.activeSecretLevel = secretLevel;
+    state.activeSecretLines.push(line);
+    return;
+  }
+  state.kept.push(line);
+}
+
 /**
  * Strips GM-only/secret Markdown headings and HTML comment blocks while
  * returning the omitted blocks separately for in-memory secrecy validation.
@@ -399,56 +442,25 @@ export function stripGmOnlySectionsWithSecrets(markdown: string): {
   if (!markdown) return { publicMarkdown: "", omittedBlocks: [] };
   const omittedBlocks: string[] = [];
   const stripped = stripCommentSecretBlocks(markdown, omittedBlocks);
-
-  const lines = stripped.split(/\r?\n/);
-  const kept: string[] = [];
-  let inFence = false;
-  let activeSecretLevel: number | null = null;
-  let activeSecretLines: string[] = [];
-
-  const flushSecret = () => {
-    const joined = activeSecretLines.join("\n").trim();
-    if (joined) omittedBlocks.push(joined);
-    activeSecretLines = [];
+  const state: SecretScanState = {
+    inFence: false,
+    activeSecretLevel: null,
+    activeSecretLines: [],
+    kept: [],
+    omittedBlocks,
   };
 
-  for (const line of lines) {
-    if (/^\s*(?:```|~~~)/.test(line)) inFence = !inFence;
-
-    if (inFence) {
-      if (activeSecretLevel !== null) activeSecretLines.push(line);
-      else kept.push(line);
-      continue;
-    }
-
-    const level = headingLevel(line);
-    if (activeSecretLevel !== null) {
-      if (level !== null && level <= activeSecretLevel) {
-        flushSecret();
-        activeSecretLevel = null;
-      } else {
-        activeSecretLines.push(line);
-        continue;
-      }
-    }
-
-    const secretLevel = isGmHeadingLine(line);
-    if (secretLevel !== null) {
-      activeSecretLevel = secretLevel;
-      activeSecretLines.push(line);
-    } else {
-      kept.push(line);
-    }
+  for (const line of stripped.split(/\r?\n/)) {
+    processSecretScanLine(line, state);
   }
-
-  flushSecret();
+  flushSecretLines(state);
 
   return {
-    publicMarkdown: kept
+    publicMarkdown: state.kept
       .join("\n")
       .replace(/\n{3,}/g, "\n\n")
       .trim(),
-    omittedBlocks,
+    omittedBlocks: state.omittedBlocks,
   };
 }
 
