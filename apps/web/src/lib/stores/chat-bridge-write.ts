@@ -1,3 +1,4 @@
+import { normalizeEntityLabels } from "schema";
 import type { CommitNote } from "chat-bridge-engine";
 import type { LocalEntity } from "./vault/types";
 import type { vault } from "./vault.svelte";
@@ -11,6 +12,15 @@ type Target = Pick<
   | "isGuest"
   | "isInitialized"
 >;
+
+export const sameLabels = (a?: readonly string[], b?: readonly string[]) => {
+  const left = normalizeEntityLabels(a);
+  const right = normalizeEntityLabels(b);
+  return (
+    left.length === right.length &&
+    left.every((label, index) => label === right[index])
+  );
+};
 
 function patchOf(
   { field, body }: Parameters<CommitNote>[1],
@@ -44,7 +54,8 @@ export function vaultWriter(
       live.id !== id ||
       live.title !== before.title ||
       (live.content ?? "") !== before.content ||
-      (live.lore ?? "") !== (before.gmOnlyLore ?? "")
+      (live.lore ?? "") !== (before.gmOnlyLore ?? "") ||
+      !sameLabels(live.labels, before.labels)
     )
       return "conflict";
     // updateEntity patches memory synchronously before awaiting the immediate save.

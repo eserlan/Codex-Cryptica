@@ -1,3 +1,4 @@
+import { normalizeEntityLabels } from "schema";
 import { normalTitle, type StoredChange } from "chat-bridge-engine";
 import {
   CHAT_BRIDGE_CHANGES_PREFIX,
@@ -8,7 +9,7 @@ import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { vaultCreator } from "./chat-bridge-create";
-import { vaultWriter } from "./chat-bridge-write";
+import { sameLabels, vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
 
 const LOCK = "codex-chat-bridge-changes";
@@ -152,6 +153,7 @@ export class ChatBridgeChanges {
           title: live.title,
           content: live.content ?? "",
           gmOnlyLore: live.lore ?? "",
+          labels: normalizeEntityLabels(live.labels),
         },
         change.edit,
         () => this.openVault() === vaultId,
@@ -274,7 +276,8 @@ export class ChatBridgeChanges {
       live &&
       normalTitle(live.title) === normalTitle(command.title) &&
       (live.content ?? "") === (command.content ?? "") &&
-      (live.lore ?? "") === (command.gmOnlyLore ?? "");
+      (live.lore ?? "") === (command.gmOnlyLore ?? "") &&
+      sameLabels(live.labels, command.labels);
     return isSame ? "done" : "conflict";
   }
 

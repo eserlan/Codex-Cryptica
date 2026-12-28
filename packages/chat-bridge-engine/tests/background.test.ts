@@ -523,6 +523,117 @@ describe("changes in the background", () => {
       truncated: false,
     });
   });
+
+  it("persists normalised create_entity labels across background readback, hiddenCount, and mixed-case retries", async () => {
+    const labelledCreate = send("c1", "create_entity", {
+      requestId: "tag-req",
+      title: "Smuggler Cove",
+      labels: ["  Publishing ", "publishing", "hidden"],
+    });
+    const replaySame = send("c2", "create_entity", {
+      requestId: "tag-req",
+      title: "Smuggler Cove",
+      labels: ["PUBLISHING", "Hidden"],
+    });
+    const replayDifferent = send("c3", "create_entity", {
+      requestId: "tag-req",
+      title: "Smuggler Cove",
+      labels: ["publishing", "different"],
+    });
+    const invalidCreate = send("c4", "create_entity", {
+      requestId: "bad-req",
+      title: "Bad Cove",
+      labels: ["bad\nlabel"],
+    });
+    const { calls, changes, run } = setup([
+      batch([labelledCreate, replaySame, replayDifferent, invalidCreate]),
+      batch(
+        [],
+        [
+          read("r1", "get_entity", "smuggler-cove"),
+          read("r2", "list_labels", "{}"),
+          send("r3", "search_entities", { labels: ["publishing"] }),
+        ],
+      ),
+    ]);
+    await run(async () => ({
+      entries,
+      texts,
+      changes: [...changes],
+      isSecret: (entry) =>
+        entry.id === "king" ||
+        entry.visibility === "hidden" ||
+        Boolean(entry.labels?.includes("hidden")),
+    }));
+
+    const byId = Object.fromEntries(
+      calls.map((call) => [call.fields.id, JSON.parse(call.fields.text)]),
+    );
+    expect(byId.c1).toMatchObject({ status: "stored", id: "smuggler-cove" });
+    expect(byId.c2).toMatchObject({ status: "stored", id: "smuggler-cove" });
+    expect(byId.c3.status).toBe("conflict");
+    expect(byId.c4.status).toBe("invalid");
+    expect(changes).toHaveLength(1);
+    expect(byId.r1).toMatchObject({
+      id: "smuggler-cove",
+      labels: ["publishing", "hidden"],
+      hiddenFromPlayers: true,
+    });
+    expect(byId.r2).toEqual({
+      labels: [
+        { label: "hidden", count: 2, hiddenCount: 2 },
+        { label: "nobility", count: 1 },
+        { label: "publishing", count: 1, hiddenCount: 1 },
+        { label: "royalty", count: 1, hiddenCount: 1 },
+      ],
+      truncated: false,
+    });
+    expect(byId.r3).toEqual({
+      results: [
+        {
+          id: "smuggler-cove",
+          title: "Smuggler Cove",
+          type: "note",
+          hiddenFromPlayers: true,
+          labels: ["publishing", "hidden"],
+          excerpt: "",
+        },
+      ],
+      truncated: false,
+    });
+  });
+
+  it("includes canonical labels in StoredChange before snapshot and detects label drift", async () => {
+    const revision = await kingRevision();
+    const { changes, run } = setup([batch([edit(revision)])]);
+    await run();
+    expect(changes[0]).toMatchObject({
+      kind: "edit",
+      before: {
+        id: "king",
+        labels: ["royalty", "hidden"],
+      },
+    });
+
+    const drifted = setup([
+      batch([
+        {
+          ...edit(revision, { requestId: "drift" }),
+        },
+      ]),
+    ]);
+    const origKing = entries[0];
+    await drifted.run(async () => ({
+      entries: [
+        { ...origKing, labels: ["royalty", "hidden", "extra"] },
+        ...entries.slice(1),
+      ],
+      texts,
+      changes: [],
+      isSecret,
+    }));
+    expect(drifted.answers()[0].status).toBe("conflict");
+  });
 });
 
 describe("storedVault", () => {

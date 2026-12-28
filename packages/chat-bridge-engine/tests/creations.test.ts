@@ -18,6 +18,11 @@ it("rejects malformed or overprivileged commands at the tab", async () => {
     { ...entry, type: "bogus" },
     { ...entry, content: "a".repeat(24001) },
     { ...entry, hidden: "true" },
+    { ...entry, labels: "publishing" },
+    { ...entry, labels: [""] },
+    { ...entry, labels: ["bad\nlabel"] },
+    { ...entry, labels: ["x".repeat(65)] },
+    { ...entry, labels: Array.from({ length: 65 }, (_, i) => `l-${i}`) },
   ])
     expect(
       await queue.apply("create_entity", JSON.stringify(args), current),
@@ -31,6 +36,42 @@ it("rejects malformed or overprivileged commands at the tab", async () => {
       await queue.apply("create_relationship", JSON.stringify(args), current),
     ).toContain("invalid");
   expect(create).not.toHaveBeenCalled();
+});
+it("normalises create_entity labels and replays mixed-case retries cleanly", async () => {
+  const create = vi.fn(async () => saved);
+  const queue = new Creations(create);
+  const first = await queue.apply(
+    "create_entity",
+    JSON.stringify({
+      ...entry,
+      labels: ["  Publishing ", "publishing", "World-Building"],
+    }),
+    current,
+  );
+  expect(first).toEqual(JSON.stringify(saved));
+  expect(create).toHaveBeenCalledWith(
+    {
+      name: "create_entity",
+      ...entry,
+      labels: ["publishing", "world-building"],
+    },
+    current,
+  );
+  expect(
+    await queue.apply(
+      "create_entity",
+      JSON.stringify({ ...entry, labels: ["publishing", "world-building"] }),
+      current,
+    ),
+  ).toEqual(first);
+  expect(
+    await queue.apply(
+      "create_entity",
+      JSON.stringify({ ...entry, labels: ["different"] }),
+      current,
+    ),
+  ).toContain("conflict");
+  expect(create).toHaveBeenCalledTimes(1);
 });
 it("checks again after a queued operation and detects reused IDs", async () => {
   let active = true;

@@ -221,7 +221,14 @@ describe("ChatBridgeConnection", () => {
       commitNote,
     });
     readNote.mockImplementation(async (id) => ({
-      ...{ id, title: "Title", type: "note", aliases: [], hidden: false },
+      ...{
+        id,
+        title: "Title",
+        type: "note",
+        aliases: [],
+        labels: [],
+        hidden: false,
+      },
       ...{ content: text, lore: "" },
     }));
     const greeting = { type: "state", client: "ChatGPT", canWrite: true };

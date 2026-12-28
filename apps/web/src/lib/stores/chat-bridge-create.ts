@@ -1,3 +1,4 @@
+import { normalizeEntityLabels } from "schema";
 import {
   hasLink,
   normalTitle,
@@ -123,10 +124,12 @@ function initialFields(
   cmd: Extract<Command, { name: "create_entity" }>,
 ): Parameters<Target["entityStore"]["createEntity"]>[2] {
   const parent = cmd.parentId;
+  const labels = normalizeEntityLabels(cmd.labels);
   return {
     content: cmd.content ?? "",
     lore: cmd.gmOnlyLore ?? "",
     ...(parent ? { parent } : {}),
+    ...(labels.length > 0 ? { labels } : {}),
     ...(cmd.hidden === undefined
       ? {}
       : { visibility: cmd.hidden ? "hidden" : "visible" }),

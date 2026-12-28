@@ -349,4 +349,65 @@ describe("changes from ChatGPT that waited for the page", () => {
     expect(await waiting()).toMatchObject([{ kind: "edit" }]);
     expect((await waiting())[0].problem).toBeUndefined();
   });
+
+  it("creates a labelled entry in background, reflects labels on readback, reconciles, and stays idempotent on close-after-save", async () => {
+    const labelled = send("create_entity", {
+      requestId: "c-lbl",
+      title: "Smuggler Cove",
+      content: "Hidden bay.",
+      labels: ["  Publishing ", "publishing", "hidden"],
+    });
+    const [stored] = await fromChatGPT([labelled]);
+    expect(stored).toMatchObject({ status: "stored", id: "smuggler-cove" });
+
+    const readAnswers = await fromChatGPT(
+      [],
+      [get("smuggler-cove"), { name: "list_labels", value: "{}" }],
+    );
+    const note = readAnswers.find((item) => item.id === "smuggler-cove");
+    const listed = readAnswers.find((item) => !item.id);
+    expect(note).toMatchObject({
+      id: "smuggler-cove",
+      labels: ["publishing", "hidden"],
+      hiddenFromPlayers: true,
+    });
+    expect(listed.labels).toEqual([
+      { label: "hidden", count: 1, hiddenCount: 1 },
+      { label: "publishing", count: 1, hiddenCount: 1 },
+    ]);
+
+    const row = await waiting();
+    const { page, entities, notes } = openPage();
+    await page.save();
+    expect(entities["smuggler-cove"]).toMatchObject({
+      title: "Smuggler Cove",
+      content: "Hidden bay.",
+      labels: ["publishing", "hidden"],
+    });
+    expect(await waiting()).toEqual([]);
+
+    // Simulate page closing right after save before deleting the waiting row.
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+      value: row,
+      updatedAt: 1,
+    });
+    const createdCalls = notes.entityStore.createEntity.mock.calls.length;
+    await page.save();
+    expect(await waiting()).toEqual([]);
+    expect(page.problems).toEqual([]);
+    expect(notes.entityStore.createEntity).toHaveBeenCalledTimes(createdCalls);
+
+    // If an entry with the same title already exists with different labels, surface a conflict.
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+      value: row,
+      updatedAt: 2,
+    });
+    entities["smuggler-cove"].labels = ["different"];
+    await page.save();
+    expect(page.problems).toMatchObject([
+      { kind: "entry", id: "smuggler-cove", problem: "conflict" },
+    ]);
+  });
 });
