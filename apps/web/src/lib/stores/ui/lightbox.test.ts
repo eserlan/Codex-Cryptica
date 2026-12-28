@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LightboxStore, lightboxStore } from "./lightbox.svelte";
 import { modalUIStore } from "./modal-ui.svelte";
 
@@ -63,5 +63,28 @@ describe("LightboxStore", () => {
     expect(lightboxStore.state.show).toBe(false);
     expect(lightboxStore.state.originRect).toBeNull();
     expect(modalUIStore.panelDialogOpen).toBe(false);
+  });
+
+  it("releases owned image callback on close and on replacement open", () => {
+    const store = new LightboxStore();
+    const releaseFirst = vi.fn();
+    const releaseSecond = vi.fn();
+
+    store.open("blob:first", "First", null, "images/first.webp", releaseFirst);
+    expect(releaseFirst).not.toHaveBeenCalled();
+
+    store.open(
+      "blob:second",
+      "Second",
+      null,
+      "images/second.webp",
+      releaseSecond,
+    );
+    expect(releaseFirst).toHaveBeenCalledTimes(1);
+    expect(releaseSecond).not.toHaveBeenCalled();
+
+    store.close();
+    store.close();
+    expect(releaseSecond).toHaveBeenCalledTimes(1);
   });
 });
