@@ -68,6 +68,40 @@ export interface ImmediateSaveResult {
   error?: unknown;
 }
 
+export interface VaultScopedEntityCommitParams {
+  entityId: string;
+  vaultId: string;
+  vaultHandle: FileSystemDirectoryHandle;
+  /** Runs inside the per-entity save queue immediately before saving to disk. */
+  prepare: (
+    live: LocalEntity,
+  ) =>
+    | Promise<
+        | { ok: true; next: LocalEntity; patch: Partial<LocalEntity> }
+        | { ok: false; reason: string }
+      >
+    | { ok: true; next: LocalEntity; patch: Partial<LocalEntity> }
+    | { ok: false; reason: string };
+  /** Synchronous pre-commit guard checked before `prepare` and again before `saveToDisk`. */
+  canCommit?: () => boolean;
+  /** Publishes `next` into reactive store state once the disk write has succeeded. */
+  applyInMemory?: (
+    expectedLive: LocalEntity,
+    next: LocalEntity,
+    patch: Partial<LocalEntity>,
+  ) => boolean;
+}
+
+export type VaultScopedEntityCommitResult =
+  | { status: "saved"; entity: LocalEntity }
+  | { status: "aborted"; reason: string }
+  | { status: "write-failed"; error?: unknown }
+  | {
+      status: "ambiguous";
+      reason: "vault-changed" | "concurrent-memory-change" | "not-applied";
+      entity: LocalEntity;
+    };
+
 const SAVE_DEBOUNCE_MS = 400;
 
 // Disk-write resilience tuning. A single _persistEntity call retries the OPFS
@@ -257,6 +291,182 @@ export class EntityPersistenceService {
     return runWithConcurrency(tasks, concurrency);
   }
 
+  /**
+   * Serializes a single conditional entity update against the per-entity save
+   * queue using the caller's captured vault handle. Never overwrites a
+   * concurrently mutated entity and reports `ambiguous` (rather than failed)
+   * once the disk write has succeeded.
+   */
+  async persistEntityConditionally(
+    params: VaultScopedEntityCommitParams,
+  ): Promise<VaultScopedEntityCommitResult> {
+    const { entityId, vaultId, vaultHandle, prepare, canCommit } = params;
+    return this.deps.repository.enqueueSave(entityId, async () => {
+      const checkAborted = (): string | null => {
+        if (sessionModeStore.isDemoMode || this.deps.isGuest()) {
+          return "unavailable";
+        }
+        if (this.deps.activeVaultId() !== vaultId) {
+          return "vault-changed";
+        }
+        if (canCommit && !canCommit()) {
+          return "not-allowed";
+        }
+        return null;
+      };
+
+      const preReason = checkAborted();
+      if (preReason) return { status: "aborted", reason: preReason };
+
+      const live = this.entities[entityId];
+      if (!live) return { status: "aborted", reason: "missing" };
+
+      const prepared = await prepare(live);
+      if (!prepared.ok) return { status: "aborted", reason: prepared.reason };
+
+      const postPrepareReason = checkAborted();
+      if (postPrepareReason) {
+        return { status: "aborted", reason: postPrepareReason };
+      }
+      if (this.entities[entityId] !== live) {
+        return { status: "aborted", reason: "concurrent-memory-change" };
+      }
+
+      this.deps.setStatus("saving");
+      try {
+        await this.deps.repository.saveToDisk(
+          vaultHandle,
+          vaultId,
+          prepared.next,
+          false,
+        );
+      } catch (error) {
+        if (this.deps.activeVaultId() === vaultId) {
+          this.deps.setStatus("error");
+          this.deps.setErrorMessage("Failed to access storage for saving.");
+        }
+        return { status: "write-failed", error };
+      }
+
+      this._failedSaveRetries.delete(entityId);
+      return this._finalizeCommittedEntity(params, live, prepared);
+    });
+  }
+
+  private async _finalizeCommittedEntity(
+    params: VaultScopedEntityCommitParams,
+    expectedLive: LocalEntity,
+    prepared: { next: LocalEntity; patch: Partial<LocalEntity> },
+  ): Promise<VaultScopedEntityCommitResult> {
+    const { entityId, vaultId, applyInMemory } = params;
+    const sameVaultAtCommit = this.deps.activeVaultId() === vaultId;
+    const sameEntityAtCommit = this.entities[entityId] === expectedLive;
+
+    let applied = false;
+    if (sameVaultAtCommit && sameEntityAtCommit) {
+      applied = applyInMemory
+        ? applyInMemory(expectedLive, prepared.next, prepared.patch)
+        : true;
+      if (applied) {
+        this.deps.markContentLoaded(entityId);
+      }
+    }
+
+    await this._recordCommittedEntityBestEffort(
+      vaultId,
+      prepared.next,
+      applied,
+      sameEntityAtCommit,
+    );
+
+    if (this.deps.activeVaultId() !== vaultId) {
+      return {
+        status: "ambiguous",
+        reason: "vault-changed",
+        entity: prepared.next,
+      };
+    }
+    if (!sameEntityAtCommit) {
+      return {
+        status: "ambiguous",
+        reason: "concurrent-memory-change",
+        entity: prepared.next,
+      };
+    }
+    if (!applied) {
+      return {
+        status: "ambiguous",
+        reason: "not-applied",
+        entity: prepared.next,
+      };
+    }
+    return { status: "saved", entity: prepared.next };
+  }
+
+  private async _recordCommittedEntityBestEffort(
+    vaultId: string,
+    entity: LocalEntity,
+    applied: boolean,
+    shouldWriteCache: boolean,
+  ): Promise<void> {
+    if (applied && this.deps.activeVaultId() === vaultId) {
+      try {
+        this.deps.onEntityUpdate?.(entity);
+      } catch (error) {
+        debugStore.warn(
+          "[EntityPersistence] onEntityUpdate failed after durable write",
+          error,
+        );
+      }
+    }
+    await this._syncCommittedMetadataBestEffort(
+      vaultId,
+      entity,
+      shouldWriteCache,
+    );
+    if (this.deps.activeVaultId() === vaultId) {
+      this._setSettledStatus();
+    }
+  }
+
+  private async _syncCommittedMetadataBestEffort(
+    vaultId: string,
+    entity: LocalEntity,
+    shouldWriteCache: boolean,
+  ): Promise<void> {
+    try {
+      await updateLastInternalChange(vaultId, {
+        kind: "entity",
+        ids: [entity.id],
+      });
+      if (!shouldWriteCache) {
+        cacheService.invalidatePreload();
+        return;
+      }
+      const path = entity._path || [`${entity.id}.md`];
+      const cached = await cacheService.set(
+        `${vaultId}:${path.join("/")}`,
+        systemClock.now(),
+        entity,
+      );
+      if (cached === false) {
+        cacheService.invalidatePreload();
+      }
+    } catch (error) {
+      debugStore.warn(
+        "[EntityPersistence] Post-commit bookkeeping failed after durable write",
+        error,
+      );
+    }
+  }
+
+  private _setSettledStatus(): void {
+    const isIdle =
+      this._saveTimers.size === 0 &&
+      (this.deps.repository.pendingSaveCount ?? 0) <= 1;
+    this.deps.setStatus(isIdle ? "saved" : "idle");
+  }
+
   private async _persistEntity(
     id: string,
     vaultIdAtStart: string,
@@ -302,14 +512,7 @@ export class EntityPersistenceService {
       const vaultHandle =
         await this.deps.getSpecificVaultHandle(vaultIdAtStart);
       if (!vaultHandle) {
-        if (
-          this._saveTimers.size === 0 &&
-          (this.deps.repository.pendingSaveCount ?? 0) <= 1
-        ) {
-          this.deps.setStatus("saved");
-        } else {
-          this.deps.setStatus("idle");
-        }
+        this._setSettledStatus();
         // Preserve the historical no-handle behavior used by guest/test
         // adapters: there is no durable target to write, but the in-memory
         // mutation itself remains valid.
@@ -352,14 +555,7 @@ export class EntityPersistenceService {
       if (hydratedContent) {
         this.deps.markContentLoaded(latestEntity.id);
       }
-      if (
-        this._saveTimers.size === 0 &&
-        (this.deps.repository.pendingSaveCount ?? 0) <= 1
-      ) {
-        this.deps.setStatus("saved");
-      } else {
-        this.deps.setStatus("idle");
-      }
+      this._setSettledStatus();
       return true;
     } catch (error) {
       debugStore.error(

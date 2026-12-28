@@ -4,7 +4,11 @@ import { VaultRepository } from "@codex/vault-engine";
 import type { Entity } from "schema";
 import type { InboundMap } from "./relationships";
 import { EntityContentLoader } from "./entity-content-loader.svelte";
-import { EntityPersistenceService } from "./entity-persistence";
+import {
+  EntityPersistenceService,
+  type VaultScopedEntityCommitParams,
+  type VaultScopedEntityCommitResult,
+} from "./entity-persistence";
 import { EntityMutationService } from "./entity-mutations";
 import { EntityIndexMaintainer } from "./entity-index-maintainer.svelte";
 import { vaultEventBus } from "./events.svelte";
@@ -262,6 +266,28 @@ export class EntityStore {
 
   async flushPendingSaves(timeoutMs?: number): Promise<void> {
     return this.persistence.flushPendingSaves(timeoutMs);
+  }
+
+  commitEntityConditionally(
+    params: Omit<VaultScopedEntityCommitParams, "applyInMemory">,
+  ): Promise<VaultScopedEntityCommitResult> {
+    return this.persistence.persistEntityConditionally({
+      ...params,
+      applyInMemory: (expectedLive, next, patch) => {
+        const oldEntities = this.entities;
+        if (oldEntities[params.entityId] !== expectedLive) return false;
+        const nextEntities = { ...oldEntities, [params.entityId]: next };
+        this.entities = nextEntities;
+        this.handleEntitiesUpdate(oldEntities, nextEntities);
+        vaultEventBus.emit({
+          type: "ENTITY_UPDATED",
+          vaultId: params.vaultId,
+          entity: next,
+          patch,
+        });
+        return true;
+      },
+    });
   }
 
   suspendSaving() {

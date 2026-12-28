@@ -32,15 +32,10 @@ export type VaultImageWriteTarget = Pick<
   | "entities"
   | "loadEntityContent"
   | "isContentVerified"
-  | "bulkUpdate"
+  | "commitEntityConditionally"
   | "saveImageToVault"
   | "getActiveVaultHandle"
-> & {
-  entityStore?: {
-    entities: Record<string, LocalEntity>;
-    rebuildIndexes?: () => void;
-  };
-};
+>;
 
 type VaultEntity = VaultImageWriteTarget["entities"][string];
 
@@ -52,7 +47,8 @@ export type UndoEntityImageTarget = Pick<
   | "entities"
   | "loadEntityContent"
   | "isContentVerified"
-  | "bulkUpdate"
+  | "commitEntityConditionally"
+  | "getActiveVaultHandle"
 >;
 
 export interface AddedEntityImageUndoInfo {
@@ -85,17 +81,6 @@ export interface VaultEntityImageWriterOptions {
   onAdded?: (undo: AddedEntityImageUndoInfo) => void;
 }
 
-type CapturedImageFields = Pick<
-  VaultEntity,
-  | "image"
-  | "thumbnail"
-  | "imageFocus"
-  | "imageArtDirection"
-  | "images"
-  | "updatedAt"
-  | "modifiedAt"
->;
-
 function defaultCreateImageId(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -112,51 +97,23 @@ function toPathSegments(path: string): string[] {
     .filter((segment) => segment.length > 0 && segment !== ".");
 }
 
-function captureImageFields(entity: VaultEntity): CapturedImageFields {
-  return {
-    image: entity.image,
-    thumbnail: entity.thumbnail,
-    imageFocus: entity.imageFocus,
-    imageArtDirection: entity.imageArtDirection,
-    images: entity.images
-      ? entity.images.map((item) => ({ ...item }))
-      : undefined,
-    updatedAt: entity.updatedAt,
-    modifiedAt: entity.modifiedAt,
-  };
-}
-
-function restoreImageFields(
-  notes: VaultImageWriteTarget,
-  entityId: string,
-  before: CapturedImageFields,
-): void {
-  const current = notes.entities[entityId];
-  if (!current) return;
-  const restored = { ...current } as Record<string, unknown>;
-  for (const key of [
-    "image",
-    "thumbnail",
-    "imageFocus",
-    "imageArtDirection",
-    "images",
-    "updatedAt",
-    "modifiedAt",
-  ] as const) {
-    const val = before[key];
-    if (val !== undefined) restored[key] = val;
-    else delete restored[key];
+function applyEntityPatch(
+  live: VaultEntity,
+  patch: Partial<LocalEntity>,
+  timestamp: number,
+): LocalEntity {
+  const next = {
+    ...live,
+    ...patch,
+    content: patch.content !== undefined ? patch.content : live.content,
+    lore: patch.lore !== undefined ? patch.lore : live.lore,
+    updatedAt: timestamp,
+    modifiedAt: timestamp,
+  } as LocalEntity;
+  for (const key of Object.keys(patch) as (keyof LocalEntity)[]) {
+    if (patch[key] === undefined) delete next[key];
   }
-  if (notes.entityStore) {
-    notes.entityStore.entities = {
-      ...notes.entityStore.entities,
-      [entityId]: restored as LocalEntity,
-    };
-    notes.entityStore.rebuildIndexes?.();
-    return;
-  }
-  (notes.entities as Record<string, VaultEntity>)[entityId] =
-    restored as VaultEntity;
+  return next;
 }
 
 async function cleanupSavedFiles(
@@ -398,56 +355,6 @@ function validatePreCommitState(
   return null;
 }
 
-async function verifyPostSaveGuards(
-  notes: VaultImageWriteTarget,
-  editing: (id: string) => boolean,
-  entityId: string,
-  startingVaultId: string,
-  expectedImageRevision: string,
-  current: () => boolean,
-): Promise<
-  | { ok: true; live: VaultEntity }
-  | {
-      ok: false;
-      outcome: "unavailable" | "editing" | "conflict";
-      code?: AddEntityImageErrorCode;
-      message: string;
-    }
-> {
-  if (
-    !current() ||
-    notes.activeVaultId !== startingVaultId ||
-    !isVaultEntityReady(notes, entityId)
-  ) {
-    return {
-      ok: false,
-      outcome: "unavailable",
-      code: "persistence_failed",
-      message:
-        "Active vault or share changed while saving the image. Newly written files were rolled back; stage a new transfer to retry.",
-    };
-  }
-  if (editing(entityId)) {
-    return {
-      ok: false,
-      outcome: "editing",
-      message:
-        "Entry was opened for editing while saving the image. Newly written files were rolled back; stage a new transfer when done.",
-    };
-  }
-  const live = notes.entities[entityId];
-  const liveRevision = await computeImageRevision(live);
-  if (liveRevision !== expectedImageRevision.toLowerCase()) {
-    return {
-      ok: false,
-      outcome: "conflict",
-      message:
-        "Entity images changed while saving the image. Newly written files were rolled back; read list_entity_images and stage a new transfer.",
-    };
-  }
-  return { ok: true, live };
-}
-
 function tryMaterialiseImages(
   live: VaultEntity,
   timestamp: number,
@@ -481,17 +388,198 @@ async function saveStagedBlobToVault(
   }
 }
 
-async function commitEntityPatch(
-  notes: Pick<VaultImageWriteTarget, "bulkUpdate">,
-  entityId: string,
-  patch: Partial<LocalEntity>,
-): Promise<boolean> {
-  try {
-    const result = await notes.bulkUpdate({ [entityId]: patch });
-    return result.succeededIds.includes(entityId);
-  } catch {
-    return false;
+function mapAbortedAddOutcome(reason: string): {
+  outcome: "unavailable" | "editing" | "conflict";
+  code?: AddEntityImageErrorCode;
+  message: string;
+} {
+  if (reason === "editing") {
+    return {
+      outcome: "editing",
+      message:
+        "Entry was opened for editing while saving the image. Newly written files were rolled back; stage a new transfer when done.",
+    };
   }
+  if (reason === "conflict") {
+    return {
+      outcome: "conflict",
+      message:
+        "Entity images changed while saving the image. Newly written files were rolled back; read list_entity_images and stage a new transfer.",
+    };
+  }
+  if (reason === "capacity_exceeded") {
+    return {
+      outcome: "conflict",
+      code: "capacity_exceeded",
+      message: `Entity already has the maximum of ${MAX_ENTITY_IMAGES} images.`,
+    };
+  }
+  if (reason === "concurrent-memory-change") {
+    return {
+      outcome: "conflict",
+      message:
+        "Entry changed concurrently while preparing the image attachment. Newly written files were rolled back; read list_entity_images and stage a new transfer.",
+    };
+  }
+  return {
+    outcome: "unavailable",
+    code: "persistence_failed",
+    message:
+      "Active vault or share changed while saving the image. Newly written files were rolled back; stage a new transfer to retry.",
+  };
+}
+
+interface PreparedAttachmentCommit {
+  entityTitle: string;
+  visibility: EntityImageVisibility;
+  attachment: EntityImageAttachment;
+  mimeType: "image/webp" | "image/png" | "image/jpeg";
+  width: number;
+  height: number;
+  sha256: string;
+  setAsPrimary: boolean;
+  previousPrimary: AddedEntityImageUndoInfo["previousPrimary"];
+}
+
+const UNKNOWN_SAVE_RESULT: EntityImageMutationResult = {
+  outcome: "unknown",
+  message:
+    "The image attachment may have been saved to the vault. Read list_entity_images before retrying.",
+};
+
+async function prepareAttachmentCommit(
+  live: VaultEntity,
+  params: {
+    notes: VaultImageWriteTarget;
+    editing: (id: string) => boolean;
+    entityId: string;
+    imageId: string;
+    saved: SavedVaultImageResult;
+    command: AddEntityImageInput;
+    staged: StagedTransferPayload;
+    timestamp: number;
+  },
+): Promise<
+  | {
+      ok: true;
+      next: LocalEntity;
+      patch: Partial<LocalEntity>;
+      meta: PreparedAttachmentCommit;
+    }
+  | { ok: false; reason: string }
+> {
+  if (params.editing(params.entityId)) return { ok: false, reason: "editing" };
+  const liveRevision = await computeImageRevision(live);
+  if (liveRevision !== params.command.expectedImageRevision.toLowerCase()) {
+    return { ok: false, reason: "conflict" };
+  }
+  const baseImages = tryMaterialiseImages(live, params.timestamp);
+  if (!baseImages) return { ok: false, reason: "capacity_exceeded" };
+
+  const isParentHidden = !isPlayerSafeEntity(
+    live,
+    params.notes.defaultVisibility,
+  );
+  const visibility: EntityImageVisibility = isParentHidden
+    ? "hidden"
+    : (params.command.visibility ?? params.notes.defaultVisibility);
+  const built = buildAttachment({
+    imageId: params.imageId,
+    saved: params.saved,
+    command: params.command,
+    staged: params.staged,
+    visibility,
+    now: params.timestamp,
+  });
+  const setAsPrimary = params.command.setAsPrimary === true;
+  const patch = buildAddPatch(live, baseImages, built.attachment, setAsPrimary);
+  const next = applyEntityPatch(live, patch, params.timestamp);
+  if (!next.images?.some((item) => item.id === params.imageId)) {
+    return { ok: false, reason: "persistence_failed" };
+  }
+
+  return {
+    ok: true,
+    next,
+    patch,
+    meta: {
+      entityTitle: live.title,
+      visibility,
+      attachment: built.attachment,
+      mimeType: built.mimeType,
+      width: built.width,
+      height: built.height,
+      sha256: built.sha256,
+      setAsPrimary,
+      previousPrimary: {
+        image: live.image,
+        thumbnail: live.thumbnail,
+        imageFocus: live.imageFocus,
+        imageArtDirection: live.imageArtDirection,
+      },
+    },
+  };
+}
+
+async function finalizeCommittedAttachment(
+  params: {
+    notes: VaultImageWriteTarget;
+    entityId: string;
+    startingVaultId: string;
+    imageId: string;
+    command: AddEntityImageInput;
+    staged: StagedTransferPayload;
+    current: () => boolean;
+    options?: VaultEntityImageWriterOptions;
+  },
+  meta: PreparedAttachmentCommit,
+): Promise<EntityImageMutationResult> {
+  const persistedEntity = params.notes.entities[params.entityId];
+  if (
+    params.notes.activeVaultId !== params.startingVaultId ||
+    !params.current() ||
+    !persistedEntity?.images?.some((item) => item.id === params.imageId)
+  ) {
+    return UNKNOWN_SAVE_RESULT;
+  }
+
+  let imageRevision: string;
+  try {
+    imageRevision = await computeImageRevision(persistedEntity);
+  } catch {
+    return UNKNOWN_SAVE_RESULT;
+  }
+  if (
+    params.notes.activeVaultId !== params.startingVaultId ||
+    !params.current()
+  ) {
+    return UNKNOWN_SAVE_RESULT;
+  }
+
+  params.options?.onAdded?.({
+    vaultId: params.startingVaultId,
+    entityId: params.entityId,
+    entityTitle: meta.entityTitle,
+    role: params.command.role,
+    addedImageId: params.imageId,
+    addedImagePath: meta.attachment.image,
+    previousPrimary: meta.previousPrimary,
+  });
+
+  return {
+    outcome: "saved",
+    entityId: params.entityId,
+    imageId: params.imageId,
+    imageRevision,
+    isPrimary: meta.setAsPrimary,
+    role: params.command.role,
+    visibility: meta.visibility,
+    mimeType: meta.mimeType,
+    width: meta.width,
+    height: meta.height,
+    sourceSha256: params.staged.asset.sourceSha256,
+    sha256: meta.sha256,
+  };
 }
 
 async function persistAttachmentAfterSave(params: {
@@ -499,7 +587,6 @@ async function persistAttachmentAfterSave(params: {
   editing: (id: string) => boolean;
   entityId: string;
   startingVaultId: string;
-  previousFields: CapturedImageFields;
   vaultHandle: FileSystemDirectoryHandle;
   imageId: string;
   saved: SavedVaultImageResult;
@@ -509,13 +596,13 @@ async function persistAttachmentAfterSave(params: {
   options?: VaultEntityImageWriterOptions;
   timestamp: number;
 }): Promise<EntityImageMutationResult> {
-  const { notes, editing, entityId, startingVaultId, previousFields, saved } =
-    params;
+  const { notes, editing, entityId, startingVaultId, saved } = params;
   const deleteFile =
     params.options?.deleteFile ??
     ((path, root, vaultId) => assetIOAdapter.deleteFile!(path, root, vaultId));
 
-  const rollback = async (
+  // Only invoke when Vault A's entity file is confirmed NOT updated.
+  const rollbackUncommittedFiles = async (
     outcome: "unavailable" | "editing" | "conflict",
     message: string,
     code?: AddEntityImageErrorCode,
@@ -526,12 +613,6 @@ async function persistAttachmentAfterSave(params: {
       startingVaultId,
       deleteFile,
     );
-    if (
-      notes.activeVaultId === startingVaultId &&
-      Object.hasOwn(notes.entities, entityId)
-    ) {
-      restoreImageFields(notes, entityId, previousFields);
-    }
     return { outcome, ...(code ? { code } : {}), message };
   };
 
@@ -541,96 +622,60 @@ async function persistAttachmentAfterSave(params: {
     params.options?.readStoredBlob,
   );
   if (!sizeCheck.ok) {
-    return rollback("unavailable", sizeCheck.message, sizeCheck.code);
-  }
-
-  const postGuard = await verifyPostSaveGuards(
-    notes,
-    editing,
-    entityId,
-    startingVaultId,
-    params.command.expectedImageRevision,
-    params.current,
-  );
-  if (!postGuard.ok) {
-    return rollback(postGuard.outcome, postGuard.message, postGuard.code);
-  }
-
-  const baseImages = tryMaterialiseImages(postGuard.live, params.timestamp);
-  if (!baseImages) {
-    return rollback(
-      "conflict",
-      `Entity already has the maximum of ${MAX_ENTITY_IMAGES} images.`,
-      "capacity_exceeded",
+    return rollbackUncommittedFiles(
+      "unavailable",
+      sizeCheck.message,
+      sizeCheck.code,
     );
   }
 
-  const isParentHidden = !isPlayerSafeEntity(
-    postGuard.live,
-    notes.defaultVisibility,
-  );
-  const visibility: EntityImageVisibility = isParentHidden
-    ? "hidden"
-    : (params.command.visibility ?? notes.defaultVisibility);
-  const { attachment, mimeType, width, height, sha256 } = buildAttachment({
-    imageId: params.imageId,
-    saved,
-    command: params.command,
-    staged: params.staged,
-    visibility,
-    now: params.timestamp,
+  let preparedMeta: PreparedAttachmentCommit | null = null;
+  const commitResult = await notes.commitEntityConditionally({
+    entityId,
+    vaultId: startingVaultId,
+    vaultHandle: params.vaultHandle,
+    canCommit: () =>
+      params.current() &&
+      isVaultEntityReady(notes, entityId) &&
+      !editing(entityId) &&
+      notes.isContentVerified(entityId),
+    prepare: async (live) => {
+      const prepared = await prepareAttachmentCommit(live, params);
+      if (!prepared.ok) return prepared;
+      preparedMeta = prepared.meta;
+      return { ok: true, next: prepared.next, patch: prepared.patch };
+    },
   });
-  const setAsPrimary = params.command.setAsPrimary === true;
-  const patch = buildAddPatch(
-    postGuard.live,
-    baseImages,
-    attachment,
-    setAsPrimary,
-  );
 
-  if (!(await commitEntityPatch(notes, entityId, patch))) {
-    return rollback(
+  if (commitResult.status === "aborted") {
+    const isNowEditing =
+      commitResult.reason === "not-allowed" &&
+      notes.activeVaultId === startingVaultId &&
+      params.current() &&
+      editing(entityId);
+    const mapped = mapAbortedAddOutcome(
+      isNowEditing ? "editing" : commitResult.reason,
+    );
+    return rollbackUncommittedFiles(
+      mapped.outcome,
+      mapped.message,
+      mapped.code,
+    );
+  }
+  if (commitResult.status === "write-failed") {
+    return rollbackUncommittedFiles(
       "unavailable",
       "Could not save the image attachment to the entry. Newly written files were rolled back; stage a new transfer to retry.",
       "persistence_failed",
     );
   }
 
-  const persistedEntity = notes.entities[entityId] ?? {
-    ...postGuard.live,
-    ...patch,
-  };
-  const imageRevision = await computeImageRevision(persistedEntity);
-
-  params.options?.onAdded?.({
-    vaultId: startingVaultId,
-    entityId,
-    entityTitle: postGuard.live.title,
-    role: params.command.role,
-    addedImageId: params.imageId,
-    addedImagePath: attachment.image,
-    previousPrimary: {
-      image: previousFields.image,
-      thumbnail: previousFields.thumbnail,
-      imageFocus: previousFields.imageFocus,
-      imageArtDirection: previousFields.imageArtDirection,
-    },
-  });
-
-  return {
-    outcome: "saved",
-    entityId,
-    imageId: params.imageId,
-    imageRevision,
-    isPrimary: setAsPrimary,
-    role: params.command.role,
-    visibility,
-    mimeType,
-    width,
-    height,
-    sourceSha256: params.staged.asset.sourceSha256,
-    sha256,
-  };
+  // From here onward the vault entity file was already written on disk:
+  // NEVER delete `saved.image` or `saved.thumbnail`.
+  if (commitResult.status === "ambiguous" || !preparedMeta) {
+    return UNKNOWN_SAVE_RESULT;
+  }
+  return finalizeCommittedAttachment(params, preparedMeta);
 }
 
 /**
@@ -692,7 +737,6 @@ export function vaultEntityImageWriter(
       if (preError) return preError;
 
       const startingVaultId = notes.activeVaultId!;
-      const previousFields = captureImageFields(notes.entities[snapshot.id]);
       const vaultHandle = await notes.getActiveVaultHandle();
       if (!vaultHandle) {
         return {
@@ -745,7 +789,6 @@ export function vaultEntityImageWriter(
         editing,
         entityId: snapshot.id,
         startingVaultId,
-        previousFields,
         vaultHandle,
         imageId,
         saved,
@@ -780,6 +823,58 @@ function undoPrecheckFailure(
   return null;
 }
 
+function buildUndoEntityUpdate(
+  live: VaultEntity,
+  editing: (id: string) => boolean,
+  undo: AddedEntityImageUndoInfo,
+):
+  | { ok: true; next: LocalEntity; patch: Partial<LocalEntity> }
+  | { ok: false; reason: string } {
+  if (editing(undo.entityId)) return { ok: false, reason: "editing" };
+  const existing = live.images ?? [];
+  const nextImages = existing.filter((item) => item.id !== undo.addedImageId);
+  if (nextImages.length === existing.length) {
+    return { ok: false, reason: "already_removed" };
+  }
+
+  const patch: Partial<LocalEntity> = {
+    images: nextImages.length > 0 ? nextImages : undefined,
+    content: live.content ?? "",
+  };
+  if (live.image === undo.addedImagePath) {
+    patch.image = undo.previousPrimary.image;
+    patch.thumbnail = undo.previousPrimary.thumbnail;
+    patch.imageFocus = undo.previousPrimary.imageFocus;
+    patch.imageArtDirection = undo.previousPrimary.imageArtDirection;
+  }
+  return { ok: true, next: applyEntityPatch(live, patch, Date.now()), patch };
+}
+
+function undoAbortNotice(reason: string): {
+  message: string;
+  type: "info" | "error";
+} {
+  if (reason === "already_removed") {
+    return {
+      message: "That image attachment was already removed.",
+      type: "info",
+    };
+  }
+  if (reason === "vault-changed") {
+    return {
+      message: "Cannot undo: the active vault has changed.",
+      type: "info",
+    };
+  }
+  if (reason === "editing") {
+    return {
+      message: "Cannot undo while this entry is open for editing.",
+      type: "info",
+    };
+  }
+  return { message: "Could not undo image attachment.", type: "error" };
+}
+
 /**
  * Soft-detaches a recently added image from live `entity.images` without deleting
  * OPFS bytes, refusing cleanly if the vault changed or the entry is being edited.
@@ -803,7 +898,6 @@ export async function undoAddedEntityImage(
   }
 
   await notes.loadEntityContent(undo.entityId);
-
   const postLoadFailure = undoPrecheckFailure(notes, editing, undo);
   if (postLoadFailure || !notes.isContentVerified(undo.entityId)) {
     notify(
@@ -813,30 +907,46 @@ export async function undoAddedEntityImage(
     return false;
   }
 
-  const live = notes.entities[undo.entityId];
-  const existing = live.images ?? [];
-  const nextImages = existing.filter((item) => item.id !== undo.addedImageId);
-  if (nextImages.length === existing.length) {
-    notify("That image attachment was already removed.", "info");
+  const vaultHandle = await notes.getActiveVaultHandle();
+  if (!vaultHandle) {
+    notify("Could not access vault storage to undo image attachment.", "error");
+    return false;
+  }
+  const postHandleFailure = undoPrecheckFailure(notes, editing, undo);
+  if (postHandleFailure || !notes.isContentVerified(undo.entityId)) {
+    notify(
+      postHandleFailure ?? "Cannot undo: the entry could not be verified.",
+      "info",
+    );
     return false;
   }
 
-  const patch: Partial<LocalEntity> = {
-    images: nextImages.length > 0 ? nextImages : undefined,
-    content: live.content ?? "",
-  };
-  if (live.image === undo.addedImagePath) {
-    patch.image = undo.previousPrimary.image;
-    patch.thumbnail = undo.previousPrimary.thumbnail;
-    patch.imageFocus = undo.previousPrimary.imageFocus;
-    patch.imageArtDirection = undo.previousPrimary.imageArtDirection;
+  const result = await notes.commitEntityConditionally({
+    entityId: undo.entityId,
+    vaultId: undo.vaultId,
+    vaultHandle,
+    canCommit: () =>
+      notes.isInitialized &&
+      !notes.isGuest &&
+      !editing(undo.entityId) &&
+      notes.isContentVerified(undo.entityId),
+    prepare: (live) => buildUndoEntityUpdate(live, editing, undo),
+  });
+
+  if (result.status === "aborted") {
+    const notice = undoAbortNotice(result.reason);
+    notify(notice.message, notice.type);
+    return false;
   }
 
-  const ok = await commitEntityPatch(notes, undo.entityId, patch);
-  if (!ok) {
+  const stillAttached = (notes.entities[undo.entityId]?.images ?? []).some(
+    (item) => item.id === undo.addedImageId,
+  );
+  if (result.status !== "saved" || stillAttached) {
     notify("Could not undo image attachment.", "error");
     return false;
   }
-  notify(`Removed added image from ${live.title}.`, "info");
+
+  notify(`Removed added image from ${result.entity.title}.`, "info");
   return true;
 }

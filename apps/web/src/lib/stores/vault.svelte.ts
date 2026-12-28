@@ -15,6 +15,10 @@ import { canvasRegistry } from "./canvas-registry.svelte";
 import type { LocalEntity, BatchCreateInput } from "./vault/types";
 import type { Entity, GuestChatTranscript } from "schema";
 import type { BulkMutationResult } from "./vault/bulk-results";
+import type {
+  VaultScopedEntityCommitParams,
+  VaultScopedEntityCommitResult,
+} from "./vault/entity-persistence";
 import { getDB } from "../utils/idb";
 import type { VaultLifecycleManager } from "./vault/lifecycle";
 import type { EntityStore } from "./vault/entity-store.svelte";
@@ -325,6 +329,11 @@ export class VaultStore {
     updates: Record<string, Partial<LocalEntity>>,
   ): Promise<BulkMutationResult> {
     return this.entityStore.bulkUpdate(updates);
+  }
+  commitEntityConditionally(
+    params: Omit<VaultScopedEntityCommitParams, "applyInMemory">,
+  ): Promise<VaultScopedEntityCommitResult> {
+    return this.entityStore.commitEntityConditionally(params);
   }
   deleteEntity(id: string) {
     return this.entityStore.deleteEntity(id);

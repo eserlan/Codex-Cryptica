@@ -6,15 +6,35 @@ import {
   type EntityImageAttachment,
 } from "schema";
 import type { StagedTransferPayload } from "chat-bridge-engine";
+
+const cacheSet = vi.fn(async () => true);
+const cacheInvalidatePreload = vi.fn();
+const updateLastInternalChangeMock = vi.fn(async () => undefined);
+
+vi.mock("../services/cache.svelte", () => ({
+  cacheService: {
+    set: (...args: unknown[]) =>
+      (cacheSet as (...a: unknown[]) => unknown)(...args),
+    getEntityContent: vi.fn(async () => null),
+    invalidatePreload: (...args: unknown[]) =>
+      (cacheInvalidatePreload as (...a: unknown[]) => unknown)(...args),
+  },
+}));
+vi.mock("./vault/registry", () => ({
+  updateLastInternalChange: (...args: unknown[]) =>
+    (updateLastInternalChangeMock as (...a: unknown[]) => unknown)(...args),
+}));
+
 import {
   undoAddedEntityImage,
   vaultEntityImageWriter,
   type AddedEntityImageUndoInfo,
   type VaultImageWriteTarget,
 } from "./chat-bridge-images";
-import type { BulkMutationResult } from "./vault/bulk-results";
-import { EntityBulkUpdate } from "./vault/entity-bulk-update";
-import { EntityPersistenceService } from "./vault/entity-persistence";
+import {
+  EntityPersistenceService,
+  type VaultScopedEntityCommitParams,
+} from "./vault/entity-persistence";
 import type { LocalEntity } from "./vault/types";
 
 function makeEntity(overrides: Partial<LocalEntity> = {}): LocalEntity {
@@ -67,11 +87,57 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
   let activeVaultId: string | null = "vault_1";
   let editingId: string | null = null;
   let contentVerified = true;
-  let updateResult: boolean | Error = true;
+  let saveToDiskImpl: (
+    vaultHandle: FileSystemDirectoryHandle,
+    vaultId: string,
+    entity: LocalEntity,
+    isGuest: boolean,
+  ) => Promise<void> = async () => {};
   const onAddedCalls: AddedEntityImageUndoInfo[] = [];
   const notifyCalls: Array<{ message: string; type: string }> = [];
+  const diskWrites: Array<{
+    vaultHandle: FileSystemDirectoryHandle;
+    vaultId: string;
+    entity: LocalEntity;
+  }> = [];
 
   const vaultHandle = { name: "vault_1" } as FileSystemDirectoryHandle;
+  const saveToDisk = vi.fn(
+    async (
+      handle: FileSystemDirectoryHandle,
+      vaultId: string,
+      entity: LocalEntity,
+      isGuest: boolean,
+    ) => {
+      diskWrites.push({ vaultHandle: handle, vaultId, entity });
+      await saveToDiskImpl(handle, vaultId, entity, isGuest);
+    },
+  );
+  const enqueueSave = vi.fn(
+    async <T>(_id: string, task: () => Promise<T>): Promise<T> => task(),
+  );
+
+  const persistence = new EntityPersistenceService({
+    repository: {
+      get entities() {
+        return entities;
+      },
+      pendingSaveCount: 0,
+      enqueueSave,
+      waitForAllSaves: async () => {},
+      saveToDisk,
+    } as unknown as ConstructorParameters<
+      typeof EntityPersistenceService
+    >[0]["repository"],
+    activeVaultId: () => activeVaultId,
+    isGuest: () => false,
+    getSpecificVaultHandle: async () => vaultHandle,
+    isContentLoaded: () => true,
+    loadContent: async () => {},
+    markContentLoaded: () => {},
+    setStatus: () => {},
+    setErrorMessage: () => {},
+  });
 
   const target: VaultImageWriteTarget = {
     get activeVaultId() {
@@ -104,47 +170,17 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
         height: 768,
       };
     }),
-    bulkUpdate: vi.fn(async (updates): Promise<BulkMutationResult> => {
-      const ids = Object.keys(updates);
-      if (updateResult instanceof Error) throw updateResult;
-      if (!updateResult) {
-        return {
-          succeededIds: [],
-          failedIds: ids,
-          skippedIds: [],
-          cancelledIds: [],
-          items: ids.map((id) => ({ id, status: "failed" })),
-        };
-      }
-      const succeededIds: string[] = [];
-      const skippedIds: string[] = [];
-      const items: BulkMutationResult["items"] = [];
-      for (const [id, patch] of Object.entries(updates)) {
-        const live = entities[id];
-        if (!live) {
-          skippedIds.push(id);
-          items.push({ id, status: "skipped" });
-          continue;
-        }
-        entities[id] = {
-          ...live,
-          ...patch,
-          updatedAt: 9999,
-        };
-        for (const key of Object.keys(patch) as (keyof LocalEntity)[]) {
-          if (patch[key] === undefined) delete entities[id][key];
-        }
-        succeededIds.push(id);
-        items.push({ id, status: "success" });
-      }
-      return {
-        succeededIds,
-        failedIds: [],
-        skippedIds,
-        cancelledIds: [],
-        items,
-      };
-    }),
+    commitEntityConditionally: vi.fn(
+      (params: Omit<VaultScopedEntityCommitParams, "applyInMemory">) =>
+        persistence.persistEntityConditionally({
+          ...params,
+          applyInMemory: (expectedLive, next) => {
+            if (entities[params.entityId] !== expectedLive) return false;
+            entities[params.entityId] = next;
+            return true;
+          },
+        }),
+    ),
   };
 
   const writer = vaultEntityImageWriter(target, (id) => editingId === id, {
@@ -164,9 +200,13 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
 
   return {
     target,
+    persistence,
     entities,
     opfsFiles,
     deletedPaths,
+    diskWrites,
+    saveToDisk,
+    vaultHandle,
     onAddedCalls,
     notifyCalls,
     writer,
@@ -179,8 +219,8 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
     setContentVerified: (v: boolean) => {
       contentVerified = v;
     },
-    setUpdateResult: (v: boolean | Error) => {
-      updateResult = v;
+    setSaveToDiskImpl: (fn: typeof saveToDiskImpl) => {
+      saveToDiskImpl = fn;
     },
     undo: (info: AddedEntityImageUndoInfo) =>
       undoAddedEntityImage(target, (id) => editingId === id, info, {
@@ -388,135 +428,237 @@ describe("vaultEntityImageWriter & undoAddedEntityImage (#6594)", () => {
     ]);
   });
 
-  it("rolls back OPFS files and in-memory fields when bulkUpdate fails, throws, or disk persistence fails", async () => {
-    for (const failure of [false, new Error("disk full")] as const) {
-      const h = createHarness(
-        makeEntity({
-          image: "images/original.webp",
-          thumbnail: "images/original_thumb.webp",
-          imageFocus: "center",
-        }),
-      );
-      h.setUpdateResult(failure);
-      const prep = await h.writer.prepareEntity("tavern", () => true);
-      if (!prep.ok) throw new Error("prep failed");
-      const rev = await computeImageRevision(prep.snapshot);
-
-      const res = await h.writer.commitAdd(
-        prep.snapshot,
-        {
-          entityId: "tavern",
-          transferId: "tr_test_1",
-          expectedImageRevision: rev,
-          requestId: "req-fail",
-          role: "interior",
-          setAsPrimary: true,
-        },
-        makeStagedPayload(),
-        () => true,
-      );
-
-      expect(res).toMatchObject({
-        outcome: "unavailable",
-        code: "persistence_failed",
-      });
-      expect(h.opfsFiles.size).toBe(0);
-      expect(h.deletedPaths).toEqual([
-        ["images", "img_tavern_img_added_1.webp"],
-        ["images", "img_tavern_img_added_1_thumb.webp"],
-      ]);
-      expect(h.entities.tavern.image).toBe("images/original.webp");
-      expect(h.entities.tavern.thumbnail).toBe("images/original_thumb.webp");
-      expect(h.entities.tavern.imageFocus).toBe("center");
-      expect(h.entities.tavern.images).toBeUndefined();
-      expect(h.entities.tavern.updatedAt).toBe(200);
-      expect(h.onAddedCalls).toHaveLength(0);
-    }
-
-    // Real EntityBulkUpdate + EntityPersistenceService disk write failure contract
-    const hReal = createHarness(makeEntity());
-    const vaultHandle = await hReal.target.getActiveVaultHandle();
-    const persistence = new EntityPersistenceService({
-      repository: {
-        get entities() {
-          return hReal.entities;
-        },
-        set entities(val) {
-          for (const key of Object.keys(hReal.entities)) {
-            delete hReal.entities[key];
-          }
-          Object.assign(hReal.entities, val);
-        },
-        pendingSaveCount: 0,
-        enqueueSave: async (_id, fn) => fn(),
-        waitForAllSaves: async () => {},
-        saveToDisk: vi.fn(async () => {
-          throw new Error("OPFS quota exceeded");
-        }),
-      } as unknown as ConstructorParameters<
-        typeof EntityPersistenceService
-      >[0]["repository"],
-      activeVaultId: () => "vault_1",
-      isGuest: () => false,
-      getSpecificVaultHandle: async () => vaultHandle,
-      isContentLoaded: () => true,
-      loadContent: async () => {},
-      markContentLoaded: () => {},
-      setStatus: () => {},
-      setErrorMessage: () => {},
-    });
-    const bulkUpdater = new EntityBulkUpdate(
-      {
-        get entities() {
-          return hReal.entities;
-        },
-        set entities(val) {
-          for (const key of Object.keys(hReal.entities)) {
-            delete hReal.entities[key];
-          }
-          Object.assign(hReal.entities, val);
-        },
-        deps: {
-          persistence,
-          activeVaultId: () => "vault_1",
-          isGuest: () => false,
-          loader: { markContentLoaded: () => {} } as never,
-          repository: { entities: hReal.entities } as never,
-        },
-      } as unknown as ConstructorParameters<typeof EntityBulkUpdate>[0],
-      {
-        start: () => ({
-          complete: () => {},
-          cancel: () => {},
-          fail: () => {},
-        }),
-      } as never,
+  it("rolls back OPFS files and preserves entity state when disk persistence fails", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/original.webp",
+        thumbnail: "images/original_thumb.webp",
+        imageFocus: "center",
+      }),
     );
-    hReal.target.bulkUpdate = (updates) => bulkUpdater.bulkUpdate(updates);
+    h.setSaveToDiskImpl(async () => {
+      throw new Error("OPFS quota exceeded");
+    });
 
-    const prepReal = await hReal.writer.prepareEntity("tavern", () => true);
-    if (!prepReal.ok) throw new Error("prep failed");
-    const revReal = await computeImageRevision(prepReal.snapshot);
-    const resReal = await hReal.writer.commitAdd(
-      prepReal.snapshot,
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitAdd(
+      prep.snapshot,
       {
         entityId: "tavern",
         transferId: "tr_test_1",
-        expectedImageRevision: revReal,
+        expectedImageRevision: rev,
         requestId: "req-disk-fail",
         role: "interior",
+        setAsPrimary: true,
       },
       makeStagedPayload(),
       () => true,
     );
-    expect(resReal).toMatchObject({
+
+    expect(res).toMatchObject({
       outcome: "unavailable",
       code: "persistence_failed",
     });
-    expect(hReal.opfsFiles.size).toBe(0);
-    expect(hReal.deletedPaths).toHaveLength(2);
-    expect(hReal.entities.tavern.images).toBeUndefined();
-    expect(hReal.onAddedCalls).toHaveLength(0);
+    expect(h.opfsFiles.size).toBe(0);
+    expect(h.deletedPaths).toEqual([
+      ["images", "img_tavern_img_added_1.webp"],
+      ["images", "img_tavern_img_added_1_thumb.webp"],
+    ]);
+    expect(h.entities.tavern.image).toBe("images/original.webp");
+    expect(h.entities.tavern.thumbnail).toBe("images/original_thumb.webp");
+    expect(h.entities.tavern.imageFocus).toBe("center");
+    expect(h.entities.tavern.images).toBeUndefined();
+    expect(h.entities.tavern.updatedAt).toBe(200);
+    expect(h.onAddedCalls).toHaveLength(0);
+  });
+
+  it("rejects concurrent entity mutations without silently dropping images or reporting saved", async () => {
+    // 1. Concurrent images mutation during saveImageToVault -> abort before saveToDisk, roll back OPFS files
+    const h1 = createHarness(makeEntity());
+    const prep1 = await h1.writer.prepareEntity("tavern", () => true);
+    if (!prep1.ok) throw new Error("prep failed");
+    const rev1 = await computeImageRevision(prep1.snapshot);
+    const origSave = h1.target.saveImageToVault;
+    h1.target.saveImageToVault = vi.fn(async (blob, entityId, name, opts) => {
+      h1.entities.tavern = {
+        ...h1.entities.tavern,
+        images: [
+          {
+            id: "img_concurrent",
+            image: "images/concurrent.webp",
+            role: "handout",
+            visibility: "visible",
+            createdAt: 4000,
+            updatedAt: 4000,
+          },
+        ],
+      };
+      return origSave(blob, entityId, name, opts);
+    });
+
+    const res1 = await h1.writer.commitAdd(
+      prep1.snapshot,
+      {
+        entityId: "tavern",
+        transferId: "tr_test_1",
+        expectedImageRevision: rev1,
+        requestId: "req-concurrent-save",
+        role: "exterior",
+      },
+      makeStagedPayload(),
+      () => true,
+    );
+    expect(res1).toMatchObject({ outcome: "conflict" });
+    expect(h1.saveToDisk).not.toHaveBeenCalled();
+    expect(h1.opfsFiles.size).toBe(0);
+    expect(h1.deletedPaths).toHaveLength(2);
+    expect(h1.entities.tavern.images?.map((i) => i.id)).toEqual([
+      "img_concurrent",
+    ]);
+    expect(h1.onAddedCalls).toHaveLength(0);
+
+    // 2. Concurrent in-memory mutation while saveToDisk is in flight -> disk write landed, so keep OPFS files and return unknown
+    const h2 = createHarness(makeEntity());
+    const prep2 = await h2.writer.prepareEntity("tavern", () => true);
+    if (!prep2.ok) throw new Error("prep failed");
+    const rev2 = await computeImageRevision(prep2.snapshot);
+    h2.setSaveToDiskImpl(async () => {
+      h2.entities.tavern = {
+        ...h2.entities.tavern,
+        title: "Renamed Mid-Write",
+        images: [
+          {
+            id: "img_mid_write",
+            image: "images/mid_write.webp",
+            role: "portrait",
+            visibility: "visible",
+            createdAt: 4500,
+            updatedAt: 4500,
+          },
+        ],
+      };
+    });
+
+    const res2 = await h2.writer.commitAdd(
+      prep2.snapshot,
+      {
+        entityId: "tavern",
+        transferId: "tr_test_1",
+        expectedImageRevision: rev2,
+        requestId: "req-concurrent-disk",
+        role: "exterior",
+      },
+      makeStagedPayload(),
+      () => true,
+    );
+    expect(res2).toMatchObject({ outcome: "unknown" });
+    expect(h2.saveToDisk).toHaveBeenCalledTimes(1);
+    expect(h2.opfsFiles.size).toBe(2);
+    expect(h2.deletedPaths).toHaveLength(0);
+    expect(h2.entities.tavern.title).toBe("Renamed Mid-Write");
+    expect(h2.entities.tavern.images?.map((i) => i.id)).toEqual([
+      "img_mid_write",
+    ]);
+    expect(h2.onAddedCalls).toHaveLength(0);
+
+    // 3. Defensive check: if commit reports saved without addedImageId present, return unknown with no Undo toast or OPFS deletion
+    const h3 = createHarness(makeEntity());
+    h3.target.commitEntityConditionally = vi.fn(async (params) => {
+      const prepared = await params.prepare(h3.entities.tavern);
+      if (!prepared.ok) throw new Error(`unexpected abort: ${prepared.reason}`);
+      // Intentionally drop images (simulating an overtaken merge bug)
+      h3.entities.tavern = { ...h3.entities.tavern, updatedAt: 9999 };
+      return { status: "saved", entity: h3.entities.tavern };
+    });
+    const prep3 = await h3.writer.prepareEntity("tavern", () => true);
+    if (!prep3.ok) throw new Error("prep failed");
+    const rev3 = await computeImageRevision(prep3.snapshot);
+    const res3 = await h3.writer.commitAdd(
+      prep3.snapshot,
+      {
+        entityId: "tavern",
+        transferId: "tr_test_1",
+        expectedImageRevision: rev3,
+        requestId: "req-missing-image",
+        role: "exterior",
+      },
+      makeStagedPayload(),
+      () => true,
+    );
+    expect(res3).toMatchObject({ outcome: "unknown" });
+    expect(h3.opfsFiles.size).toBe(2);
+    expect(h3.deletedPaths).toHaveLength(0);
+    expect(h3.onAddedCalls).toHaveLength(0);
+  });
+
+  it("preserves Vault A OPFS files and leaves Vault B untouched on vault switch after disk write", async () => {
+    const h = createHarness(makeEntity());
+    const vaultBEntity = makeEntity({
+      title: "Vault B Tavern",
+      content: "Different vault prose.",
+    });
+    h.setSaveToDiskImpl(async (_handle, vaultId, entity) => {
+      expect(vaultId).toBe("vault_1");
+      expect(entity.images?.map((i) => i.id)).toEqual(["img_added_1"]);
+      h.setVaultId("vault_2");
+      h.entities.tavern = vaultBEntity;
+    });
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+    const res = await h.writer.commitAdd(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        transferId: "tr_test_1",
+        expectedImageRevision: rev,
+        requestId: "req-switch-after-disk",
+        role: "exterior",
+        setAsPrimary: true,
+      },
+      makeStagedPayload(),
+      () => true,
+    );
+
+    expect(res).toMatchObject({ outcome: "unknown" });
+    expect(h.diskWrites).toHaveLength(1);
+    expect(h.diskWrites[0].vaultHandle).toBe(h.vaultHandle);
+    expect(h.opfsFiles.size).toBe(2);
+    expect(h.deletedPaths).toHaveLength(0);
+    expect(h.entities.tavern).toBe(vaultBEntity);
+    expect(h.entities.tavern.images).toBeUndefined();
+    expect(h.onAddedCalls).toHaveLength(0);
+  });
+
+  it("keeps OPFS files and returns saved if post-disk cache bookkeeping fails", async () => {
+    cacheSet.mockRejectedValueOnce(new Error("IDB quota exceeded"));
+    const h = createHarness(makeEntity());
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitAdd(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        transferId: "tr_test_1",
+        expectedImageRevision: rev,
+        requestId: "req-cache-fail",
+        role: "floorplan",
+      },
+      makeStagedPayload(),
+      () => true,
+    );
+
+    expect(res).toMatchObject({ outcome: "saved", imageId: "img_added_1" });
+    expect(h.opfsFiles.size).toBe(2);
+    expect(h.deletedPaths).toHaveLength(0);
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual(["img_added_1"]);
+    expect(h.onAddedCalls).toHaveLength(1);
   });
 
   it("aborts before writing on vault switch during handle lookup and scopes save+rollback to the captured handle", async () => {
@@ -641,7 +783,7 @@ describe("vaultEntityImageWriter & undoAddedEntityImage (#6594)", () => {
     });
     expect(h.opfsFiles.size).toBe(0);
     expect(h.deletedPaths).toHaveLength(2);
-    expect(h.target.bulkUpdate).not.toHaveBeenCalled();
+    expect(h.saveToDisk).not.toHaveBeenCalled();
     expect(h.onAddedCalls).toHaveLength(0);
   });
 
