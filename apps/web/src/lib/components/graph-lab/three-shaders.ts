@@ -1,6 +1,11 @@
 import { SIDE } from "./art-texture";
 import { SHIELD } from "./look";
 
+/** Picture numbers from here up are layers of `closeArt`. */
+export const CLOSE_UP = 4096;
+/** How much larger those are; the shader's `+ 2.0` is its base 2 logarithm. */
+export const CLOSE_UP_SIDE = SIDE * 4;
+
 const vec2 = (x: number, y: number) => `vec2(${x.toFixed(4)}, ${y.toFixed(4)})`;
 const corners = Array.from({ length: SHIELD.length / 2 }, (_, i) =>
   vec2(SHIELD[i * 2], SHIELD[i * 2 + 1]),
@@ -15,7 +20,7 @@ const vec2 corner[CORNERS] = vec2[CORNERS](${corners.join(", ")});
 
 // All shaders look positions up by node index in one texture, so moving the
 // graph costs a single upload however many edges there are.
-const COMMON = /* glsl */ `
+export const COMMON = /* glsl */ `
 precision highp float;
 precision highp int;
 uniform highp sampler2D positions;
@@ -33,9 +38,10 @@ vec4 toClip(vec2 world) {
 }
 `;
 
-export const NODE_VERTEX = /* glsl */ `${COMMON}
+/** `place` is GLSL for the node's position, from what `input` declares. */
+const nodeVertex = (input: string, place: string) => /* glsl */ `${COMMON}
 in vec3 position;
-in uint node;
+${input}
 in vec4 fill;
 in vec4 border;
 in vec4 glow;
@@ -59,9 +65,13 @@ void main() {
   glowColour = glow;
   sizes = measures;
   kind = kinds;
-  gl_Position = toClip(place(node) + at);
+  gl_Position = toClip(${place} + at);
 }
 `;
+
+export const NODE_VERTEX = nodeVertex("in uint node;", "place(node)");
+/** For nodes that carry their own position. */
+export const PLACED_NODE_VERTEX = nodeVertex("in vec2 spot;", "spot");
 
 export const NODE_FRAGMENT = /* glsl */ `
 precision highp float;
@@ -69,7 +79,10 @@ precision highp int;
 precision highp sampler2DArray;
 ${SHAPE}
 const float ART_SIDE = ${SIDE.toFixed(1)};
+const float CLOSE_UP = ${CLOSE_UP.toFixed(1)};
 uniform sampler2DArray art;
+/** Larger pictures, for nodes that fill much of the screen. */
+uniform sampler2DArray closeArt;
 uniform float zoom;
 uniform bool textured;
 /** Layers below this hold the theme's texture, not a picture. */
@@ -140,7 +153,10 @@ void main() {
     // Inside a branch, the right size of picture has to be named.
     float level = log2(ART_SIDE / (2.0 * radius * zoom));
     vec3 spot = vec3(at / radius * 0.5 + 0.5, kind.z);
-    colour = over(textureLod(art, spot, level) * inside, colour);
+    vec4 picture = kind.z >= CLOSE_UP
+      ? textureLod(closeArt, spot - vec3(0.0, 0.0, CLOSE_UP), level + 2.0)
+      : textureLod(art, spot, level);
+    colour = over(picture * inside, colour);
   }
 
   float line = cover(abs(edge.x) - borderWidth * 0.5);
@@ -199,6 +215,29 @@ void main() {
 }
 `;
 
+/** Needs `zoom`. `dash` is two lengths of line and gap; all zero is solid. */
+export const DASHES = /* glsl */ `
+float cover(float distance) {
+  return clamp(0.5 - distance * zoom, 0.0, 1.0);
+}
+
+/** cap is the radius of rounded ends, or zero. */
+float dashes(float along, float across, vec4 dash, float cap) {
+  float total = dash.x + dash.y + dash.z + dash.w;
+  if (total <= 0.0) return 1.0;
+  float at = mod(along + cap, total) - cap;
+  float second = dash.x + dash.y;
+  float gap = min(
+    max(-cap - at, at - dash.x - cap),
+    max(second - cap - at, at - second - dash.z - cap)
+  );
+  if (cap > 0.0) gap = length(vec2(max(gap + cap, 0.0), across)) - cap;
+  float share = min(1.0, (dash.x + dash.z + 4.0 * cap) / total);
+  // Dashes smaller than a pixel blend into an even tone.
+  return mix(share, cover(gap), clamp(total * zoom / 2.0 - 0.5, 0.0, 1.0));
+}
+`;
+
 export const EDGE_FRAGMENT = /* glsl */ `
 precision highp float;
 uniform float zoom;
@@ -214,27 +253,12 @@ in float along;
 flat in vec4 lineColour;
 out vec4 colour;
 
-float cover(float distance) {
-  return clamp(0.5 - distance * zoom, 0.0, 1.0);
-}
-
+${DASHES}
 void main() {
   float half_ = width * 0.5;
   // A line thinner than a pixel is drawn fainter instead.
   float line = min(cover(abs(across) - half_), width * zoom);
-  float total = dash.x + dash.y + dash.z + dash.w;
-  if (total > 0.0) {
-    float cap = roundDash ? half_ : 0.0;
-    float at = mod(along + dashOffset + cap, total) - cap;
-    float second = dash.x + dash.y;
-    float gap = min(
-      max(-cap - at, at - dash.x - cap),
-      max(second - cap - at, at - second - dash.z - cap)
-    );
-    float share = min(1.0, (dash.x + dash.z + 4.0 * cap) / total);
-    // Dashes smaller than a pixel blend into an even tone.
-    line *= mix(share, cover(gap), clamp(total * zoom / 2.0 - 0.5, 0.0, 1.0));
-  }
+  line *= dashes(along + dashOffset, across, dash, roundDash ? half_ : 0.0);
   float alpha = line * lineColour.a;
   float under = halo * min(cover(abs(across) - half_ - 2.0), 1.0) * (1.0 - alpha);
   colour = vec4(lineColour.rgb * alpha + background * under, alpha + under);

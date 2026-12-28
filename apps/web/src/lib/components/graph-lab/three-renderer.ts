@@ -197,6 +197,8 @@ export class ThreeRenderer implements LabRenderer {
       simple: { value: false },
       textured: { value: true },
       art: { value: this.art.texture },
+      // Unused here, but every sampler needs a texture.
+      closeArt: { value: this.art.texture },
       ownArt: { value: this.ownArt },
     };
 

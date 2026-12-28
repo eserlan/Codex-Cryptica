@@ -14,6 +14,7 @@ import {
 } from "schema";
 import { categories } from "#lib/stores/categories.svelte.js";
 import {
+  initGraph,
   syncGraphElements,
   applyLargeGraphRenderHints,
   isLayoutCollinear,
@@ -185,6 +186,27 @@ describe("GraphViewController", () => {
     await tick();
     expect(controller.graphVisible).toBe(true);
     expect(controller.cy).toBeDefined();
+  });
+
+  it("draws with the renderer it is given", async () => {
+    vi.mocked(initGraph).mockClear();
+    deps.loadRenderer = async () => ({ name: "three" });
+    await controller.init(document.createElement("div"), {});
+    expect(initGraph).toHaveBeenCalledWith(
+      expect.objectContaining({ renderer: { name: "three" } }),
+    );
+  });
+
+  it("builds nothing when it closes while the renderer loads", async () => {
+    vi.mocked(initGraph).mockClear();
+    let finish = () => {};
+    deps.loadRenderer = () =>
+      new Promise<undefined>((done) => (finish = () => done(undefined)));
+    const opening = controller.init(document.createElement("div"), {});
+    controller.destroy();
+    finish();
+    await opening;
+    expect(initGraph).not.toHaveBeenCalled();
   });
 
   it("reserves room for the toolbar and fits clear of it (#5523)", async () => {
