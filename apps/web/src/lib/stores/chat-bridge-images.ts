@@ -88,6 +88,7 @@ export interface UpdatedEntityImageUndoInfo {
   writtenAttachment: EntityImageAttachment;
   writtenImagePath: string;
   previousPrimary: PreviousPrimaryFields;
+  writtenPrimary: PreviousPrimaryFields;
   changedPrimary: boolean;
   wasLegacyVirtual: boolean;
   previousIndex: number;
@@ -103,6 +104,7 @@ export interface DetachedEntityImageUndoInfo {
   originalIndex: number;
   clearedPrimary: boolean;
   previousPrimary: PreviousPrimaryFields;
+  writtenPrimary: PreviousPrimaryFields;
 }
 
 export interface VaultEntityImageWriterOptions {
@@ -773,13 +775,60 @@ async function prepareEntityForBridge(
   };
 }
 
+function cloneArtDirection(
+  value: VaultEntity["imageArtDirection"],
+): VaultEntity["imageArtDirection"] {
+  if (!value) return undefined;
+  return {
+    ...value,
+    ...(value.visualAnchors ? { visualAnchors: [...value.visualAnchors] } : {}),
+  };
+}
+
 function capturePrimaryFields(live: VaultEntity): PreviousPrimaryFields {
   return {
     image: live.image,
     thumbnail: live.thumbnail,
     imageFocus: live.imageFocus,
-    imageArtDirection: live.imageArtDirection,
+    imageArtDirection: cloneArtDirection(live.imageArtDirection),
   };
+}
+
+function stableSerializeRecord(obj: Record<string, unknown>): string {
+  const sorted = Object.keys(obj)
+    .sort()
+    .reduce<Record<string, unknown>>((acc, key) => {
+      if (obj[key] !== undefined) acc[key] = obj[key];
+      return acc;
+    }, {});
+  return JSON.stringify(sorted);
+}
+
+function sameOptionalRecord(
+  a: object | undefined,
+  b: object | undefined,
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    stableSerializeRecord(a as Record<string, unknown>) ===
+    stableSerializeRecord(b as Record<string, unknown>)
+  );
+}
+
+function samePrimaryFields(
+  entity: Pick<
+    VaultEntity,
+    "image" | "thumbnail" | "imageFocus" | "imageArtDirection"
+  >,
+  expected: PreviousPrimaryFields,
+): boolean {
+  return (
+    entity.image === expected.image &&
+    entity.thumbnail === expected.thumbnail &&
+    entity.imageFocus === expected.imageFocus &&
+    sameOptionalRecord(entity.imageArtDirection, expected.imageArtDirection)
+  );
 }
 
 function cloneAttachment(item: EntityImageAttachment): EntityImageAttachment {
@@ -817,19 +866,7 @@ function sameProvenance(
   a: EntityImageProvenance | undefined,
   b: EntityImageProvenance | undefined,
 ): boolean {
-  if (!a && !b) return true;
-  if (!a || !b) return false;
-  const sortObj = (obj: Record<string, unknown>) =>
-    Object.keys(obj)
-      .sort()
-      .reduce<Record<string, unknown>>((acc, key) => {
-        if (obj[key] !== undefined) acc[key] = obj[key];
-        return acc;
-      }, {});
-  return (
-    JSON.stringify(sortObj(a as Record<string, unknown>)) ===
-    JSON.stringify(sortObj(b as Record<string, unknown>))
-  );
+  return sameOptionalRecord(a, b);
 }
 
 function resolveAbortMapping(
@@ -937,6 +974,7 @@ interface PreparedUpdateCommit {
   previousAttachment: EntityImageAttachment;
   attachment: EntityImageAttachment;
   previousPrimary: PreviousPrimaryFields;
+  writtenPrimary: PreviousPrimaryFields;
   changedPrimary: boolean;
   wasLegacyVirtual: boolean;
   previousIndex: number;
@@ -1176,6 +1214,7 @@ async function prepareUpdateCommit(
         previousAttachment,
         attachment: previousAttachment,
         previousPrimary: capturePrimaryFields(live),
+        writtenPrimary: capturePrimaryFields(live),
         changedPrimary: false,
         wasLegacyVirtual: Boolean(found.target.isLegacyVirtual),
         previousIndex: targetIndex,
@@ -1200,16 +1239,18 @@ async function prepareUpdateCommit(
     },
   );
   const promotesCover = !wasPrimary && params.command.setAsPrimary === true;
+  const next = applyEntityPatch(live, patch, params.timestamp);
 
   return {
     ok: true,
-    next: applyEntityPatch(live, patch, params.timestamp),
+    next,
     patch,
     meta: {
       entityTitle: live.title,
       previousAttachment,
       attachment: nextAttachment,
       previousPrimary: capturePrimaryFields(live),
+      writtenPrimary: capturePrimaryFields(next),
       changedPrimary: promotesCover || (wasPrimary && Boolean(params.saved)),
       wasLegacyVirtual: Boolean(found.target.isLegacyVirtual),
       previousIndex: targetIndex,
@@ -1585,6 +1626,7 @@ async function finalizeCommittedUpdate(params: {
     writtenAttachment: cloneAttachment(meta.attachment),
     writtenImagePath: meta.attachment.image,
     previousPrimary: meta.previousPrimary,
+    writtenPrimary: meta.writtenPrimary,
     changedPrimary: meta.changedPrimary,
     wasLegacyVirtual: meta.wasLegacyVirtual,
     previousIndex: meta.previousIndex,
@@ -1727,6 +1769,7 @@ interface PreparedDetachCommit {
   originalIndex: number;
   clearedPrimary: boolean;
   previousPrimary: PreviousPrimaryFields;
+  writtenPrimary: PreviousPrimaryFields;
 }
 
 function unlinkTargetAttachment(
@@ -1813,9 +1856,11 @@ async function prepareDetachCommit(
     patch.imageArtDirection = undefined;
   }
 
+  const next = applyEntityPatch(live, patch, params.timestamp);
+
   return {
     ok: true,
-    next: applyEntityPatch(live, patch, params.timestamp),
+    next,
     patch,
     meta: {
       entityTitle: live.title,
@@ -1823,6 +1868,7 @@ async function prepareDetachCommit(
       originalIndex: unlinked.originalIndex,
       clearedPrimary: wasPrimary,
       previousPrimary,
+      writtenPrimary: capturePrimaryFields(next),
     },
   };
 }
@@ -1903,6 +1949,7 @@ async function commitEntityDetach(params: {
     originalIndex: meta.originalIndex,
     clearedPrimary: meta.clearedPrimary,
     previousPrimary: meta.previousPrimary,
+    writtenPrimary: meta.writtenPrimary,
   });
 
   return {
@@ -2084,7 +2131,9 @@ function restorePrimaryFieldsPatch(
   patch.image = previousPrimary.image;
   patch.thumbnail = previousPrimary.thumbnail;
   patch.imageFocus = previousPrimary.imageFocus;
-  patch.imageArtDirection = previousPrimary.imageArtDirection;
+  patch.imageArtDirection = cloneArtDirection(
+    previousPrimary.imageArtDirection,
+  );
 }
 
 function buildUndoImageListPatch(
@@ -2156,6 +2205,14 @@ function buildUndoUpdatedImagePatch(
       if (!sameAttachmentState(existing[idx], undo.writtenAttachment)) {
         return { ok: false, reason: "superseded" };
       }
+      if (
+        undo.changedPrimary &&
+        (!samePrimaryFields(live, undo.writtenPrimary) ||
+          resolveEntityImages(live).find((item) => item.isPrimary)?.id !==
+            undo.imageId)
+      ) {
+        return { ok: false, reason: "superseded" };
+      }
       const nextImages = [...existing];
       const restored = cloneAttachment(undo.previousAttachment);
       if (
@@ -2173,11 +2230,7 @@ function buildUndoUpdatedImagePatch(
       }
       return { ok: true, images: nextImages };
     },
-    (current) =>
-      undo.changedPrimary &&
-      current.image === undo.writtenImagePath &&
-      resolveEntityImages(current).find((item) => item.isPrimary)?.id ===
-        undo.imageId,
+    () => undo.changedPrimary,
     undo.previousPrimary,
   );
 }
@@ -2213,7 +2266,8 @@ function buildUndoDetachedImagePatch(
       );
       return { ok: true, images: nextImages };
     },
-    (current) => undo.clearedPrimary && !current.image,
+    (current) =>
+      undo.clearedPrimary && samePrimaryFields(current, undo.writtenPrimary),
     undo.previousPrimary,
     timestamp,
   );

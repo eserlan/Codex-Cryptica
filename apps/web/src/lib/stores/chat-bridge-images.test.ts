@@ -1416,4 +1416,130 @@ describe("vaultEntityImageUpdater, vaultEntityImageDetacher & Undo (#6596)", () 
       false,
     );
   });
+
+  it("refuses update Undo without clobbering newer entity-level imageFocus or imageArtDirection", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/old_cover.webp",
+        thumbnail: "images/old_cover_thumb.webp",
+        imageFocus: "top",
+        imageArtDirection: {
+          artDirectionVersion: 2,
+          prompt: "Old cover prompt",
+          provider: "gemini",
+        },
+      }),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "legacy-primary",
+        expectedImageRevision: rev,
+        requestId: "req-replace-focus-guard",
+      },
+      makeStagedPayload({
+        binding: {
+          sessionKey: "sess_1",
+          vaultId: "vault_1",
+          entityId: "tavern",
+          entityTitle: "The Crooked Copper",
+          intent: "replace",
+          targetImageId: "legacy-primary",
+        },
+      }),
+      () => true,
+    );
+    expect(res).toMatchObject({ outcome: "saved", replacedBytes: true });
+    const undoInfo = h.onUpdatedCalls[0];
+    expect(undoInfo).toBeDefined();
+    const replacedPath = h.entities.tavern.image;
+
+    // User changes entity-level imageFocus without touching entity.images[0]
+    h.entities.tavern.imageFocus = "bottom";
+    expect(await h.undoUpdate(undoInfo)).toBe(false);
+    expect(h.entities.tavern.image).toBe(replacedPath);
+    expect(h.entities.tavern.imageFocus).toBe("bottom");
+    expect(h.notifyCalls.at(-1)).toEqual({
+      message: "Cannot undo: this image was modified again more recently.",
+      type: "info",
+    });
+
+    // Restoring imageFocus allows Undo check to move on; changing imageArtDirection also refuses Undo
+    h.entities.tavern.imageFocus = "top";
+    h.entities.tavern.imageArtDirection = {
+      artDirectionVersion: 2,
+      prompt: "Newer art direction",
+      provider: "openai",
+    };
+    expect(await h.undoUpdate(undoInfo)).toBe(false);
+    expect(h.entities.tavern.image).toBe(replacedPath);
+    expect(h.entities.tavern.imageArtDirection).toEqual({
+      artDirectionVersion: 2,
+      prompt: "Newer art direction",
+      provider: "openai",
+    });
+    expect(h.notifyCalls.at(-1)).toEqual({
+      message: "Cannot undo: this image was modified again more recently.",
+      type: "info",
+    });
+  });
+
+  it("preserves newer entity-level imageFocus on detach Undo when primary fields changed after detach", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/cover.webp",
+        thumbnail: "images/cover_thumb.webp",
+        imageFocus: "top",
+        imageArtDirection: {
+          artDirectionVersion: 2,
+          prompt: "Cover prompt",
+          provider: "gemini",
+        },
+        images: [
+          {
+            id: "img_cover",
+            image: "images/cover.webp",
+            thumbnail: "images/cover_thumb.webp",
+            role: "exterior",
+            visibility: "visible",
+            imageFocus: "top",
+            createdAt: 100,
+            updatedAt: 100,
+          },
+        ],
+      }),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const detachRes = await h.writer.commitDetach!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_cover",
+        expectedImageRevision: rev,
+        requestId: "req-detach-focus-guard",
+      },
+      () => true,
+    );
+    expect(detachRes).toMatchObject({ outcome: "saved", clearedPrimary: true });
+    const undoInfo = h.onDetachedCalls[0];
+    expect(undoInfo).toBeDefined();
+
+    // Entity-level imageFocus edited while image remains undefined must not be clobbered on Undo
+    h.entities.tavern.imageFocus = "bottom";
+    expect(await h.undoDetach(undoInfo)).toBe(true);
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual(["img_cover"]);
+    expect(h.entities.tavern.image).toBeUndefined();
+    expect(h.entities.tavern.imageFocus).toBe("bottom");
+    expect(h.entities.tavern.imageArtDirection).toBeUndefined();
+  });
 });
