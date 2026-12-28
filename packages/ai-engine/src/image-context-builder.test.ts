@@ -250,7 +250,51 @@ describe("buildEntityImageContext", () => {
     expect(ctx.primarySubjectText).toContain("scarred brow");
     expect(ctx.primarySubjectText).not.toContain("Shadow Broker");
     expect(ctx.primarySubjectText).not.toContain("Crimson Key");
+    expect(ctx.gmBackgroundText).toBeUndefined();
     expect(ctx.sourceIds).toEqual(["ent-public"]);
+  });
+
+  it("guards secret names and phrases without banning ordinary words", async () => {
+    const vault = makeVault({
+      entities: {
+        "ent-innkeeper": {
+          id: "ent-innkeeper",
+          type: "character",
+          title: "Agatha Whitcombe",
+          labels: [],
+          aliases: [],
+          connections: [
+            { target: "ent-hidden", type: "serves", strength: 1, hidden: true },
+          ],
+          content: "A coaching innkeeper with iron-grey hair.",
+          lore: "She lets the woman in the brown shawl leave by the window. Pays Vexatra in silver.",
+          status: "active",
+        },
+        "ent-hidden": {
+          id: "ent-hidden",
+          type: "character",
+          title: "Whisper",
+          labels: ["hidden"],
+          aliases: [],
+          connections: [],
+          content: "",
+          status: "active",
+        },
+      },
+    });
+
+    const { omittedSecretTokens, gmBackgroundText, primarySubjectText } =
+      await buildEntityImageContext("ent-innkeeper", vault);
+
+    expect(omittedSecretTokens).toEqual(
+      expect.arrayContaining(["Vexatra", "Whisper"]),
+    );
+    expect(gmBackgroundText).toContain("brown shawl");
+    expect(gmBackgroundText).not.toContain("Whisper");
+    expect(primarySubjectText).not.toContain("brown shawl");
+    for (const word of ["woman", "brown", "window", "silver", "leave"]) {
+      expect(omittedSecretTokens).not.toContain(word);
+    }
   });
 
   it("marks empty or GM-only-content entities as hasUsableContext=false", async () => {
@@ -272,7 +316,7 @@ describe("buildEntityImageContext", () => {
 
     const ctx = await buildEntityImageContext("ent-secret-only", vault);
     expect(ctx.hasUsableContext).toBe(false);
-    expect(ctx.omittedSecretTokens).toContain("velvet");
+    expect(ctx.gmBackgroundText).toContain("velvet mask");
     expect(stripGmOnlySections(vault.entities["ent-secret-only"].content)).toBe(
       "",
     );

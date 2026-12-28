@@ -246,8 +246,8 @@ describe("ImagePromptReviewModal status banner, controls, copy & provenance", ()
     const { getByTestId } = render(ImagePromptReviewModal);
     const banner = getByTestId("image-prompt-status-banner");
     expect(banner.getAttribute("data-status-kind")).toBe("fallback");
-    expect(banner.textContent).toContain("Deterministic fallback");
-    expect(banner.textContent).toContain("AI prompt enrichment is disabled");
+    expect(banner.textContent).toContain("Basic prompt");
+    expect(banner.textContent).toContain("AI is off in settings");
   });
 
   it("renders neutral saved prompt banner for legacy records without claiming AI enrichment", () => {

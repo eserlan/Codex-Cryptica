@@ -199,6 +199,11 @@ leave a fragment. Removed names are kept in metadata for provenance. Multi-word
 titles are matched whole and by word, but common nouns inside a title
 (`Keep`, `Tower`, `Guild`, …) are left alone so ordinary prose survives.
 
+**GM notes**: when the vault owner makes an image, the entry's own GM notes are sent
+to the prompt author as separate background. They may tint mood or a small detail,
+but never become the subject or reveal a secret, and names found in them are
+rejected. Linked entries' GM notes are not sent, and guests' prompts never use any.
+
 ## Style override
 
 Vault- or entity-authored art direction (`entity.artDirection`, or an

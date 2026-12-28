@@ -124,8 +124,13 @@ export interface ImageEntityContext {
   /** Proper names (entity title, aliases, linked titles) kept out of provider prompt. */
   forbiddenNames: string[];
   /**
-   * In-memory secret phrases extracted from excluded lore/GM-only sections/hidden links.
-   * Never sent to the LLM or persisted.
+   * The subject's own GM notes, bounded. Set only for the vault owner. The
+   * author may let them tint mood and small details, never the subject.
+   */
+  gmBackgroundText?: string;
+  /**
+   * In-memory names found in lore, GM-only sections and hidden links. Used only
+   * to check the authored prompt; never persisted.
    */
   omittedSecretTokens: string[];
   /** Concise descriptive subject extracted from public facts for deterministic fallback. */
