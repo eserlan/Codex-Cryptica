@@ -43,7 +43,9 @@ export interface ChatBridgeChangesDependencies {
   /** Reports each moment that may bring something to save. */
   listen: (listener: () => void) => () => void;
   notify: (message: string, type: "info" | "error") => void;
-  onImageTransfer?: (change: Kind<"image-transfer">) => Promise<void> | void;
+  onImageTransfer?: (
+    change: Kind<"image-transfer">,
+  ) => Promise<boolean | void> | boolean | void;
 }
 
 // Not only "idle", because each save turns that into "saving" for a moment.
@@ -101,7 +103,7 @@ function listen(listener: () => void): () => void {
  */
 type ImageTransferHandler = (
   change: Kind<"image-transfer">,
-) => Promise<void> | void;
+) => Promise<boolean | void> | boolean | void;
 
 let registeredImageTransferHandler: ImageTransferHandler | null = null;
 
@@ -288,8 +290,9 @@ export class ChatBridgeChanges {
     change: Kind<"image-transfer">,
   ): Promise<Outcome> {
     const handler = this.deps.onImageTransfer ?? registeredImageTransferHandler;
-    await handler?.(change);
-    return "done";
+    if (!handler) return "later";
+    const adopted = await handler(change);
+    return adopted === false ? "later" : "done";
   }
 
   private async saveEdit(

@@ -52,6 +52,7 @@ export {
   type TransferSessionBinding,
   type TransferSessionRecord,
   type TransferSessionStore,
+  type VerifyPreparedImageResult,
 } from "./image-transfers";
 export {
   computeSha256Hex,

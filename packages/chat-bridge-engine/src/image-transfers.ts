@@ -16,6 +16,7 @@ import {
 import { isGrantCurrent } from "./answer";
 import { Receipts } from "./edits";
 import {
+  computeSha256Hex,
   validateImageIntakeBytes,
   type ValidatedImageMeta,
 } from "./image-validation";
@@ -69,13 +70,25 @@ export type ConsumeTransferResult =
 /** Pluggable store for bounded private image handoff sessions (Path B or future Path A). */
 export interface TransferSessionStore {
   create(
-    binding: TransferSessionBinding,
+    binding: TransferSessionBinding & {
+      requestId?: string;
+      requestPayload?: string;
+    },
     now: number,
   ): TransferSessionRecord | null;
   adopt(
-    record: Omit<TransferSessionRecord, "hasStagedBytes">,
+    record: Omit<TransferSessionRecord, "hasStagedBytes"> & {
+      requestId?: string;
+      requestPayload?: string;
+    },
     now: number,
   ): TransferSessionRecord | null;
+  findByRequestId?(
+    sessionKey: string,
+    vaultId: string,
+    requestId: string,
+    now: number,
+  ): { record: TransferSessionRecord; requestPayload?: string } | null;
   get(transferId: string, now: number): TransferSessionRecord | null;
   listActive(
     now: number,
@@ -176,6 +189,10 @@ function extractBinding(entry: InternalEntry): TransferSessionBinding {
 /** In-memory `TransferSessionStore` with strict TTL, concurrency cap, and immediate byte purging. */
 export class InMemoryTransferSessionStore implements TransferSessionStore {
   private entries = new Map<string, InternalEntry>();
+  private requestIndex = new Map<
+    string,
+    { transferId: string; requestPayload?: string }
+  >();
   private readonly maxConcurrentPerSession: number;
   private readonly ttlMs: number;
   private readonly onChange?: () => void;
@@ -191,40 +208,101 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     this.onChange = options?.onChange;
   }
 
+  private requestKey(
+    sessionKey: string,
+    vaultId: string,
+    requestId: string,
+  ): string {
+    return `${sessionKey}\0${vaultId}\0${requestId}`;
+  }
+
   create(
-    binding: TransferSessionBinding,
+    binding: TransferSessionBinding & {
+      requestId?: string;
+      requestPayload?: string;
+    },
     now: number,
   ): TransferSessionRecord | null {
     this.sweepExpired(now);
     if (!this.hasSessionSlot(binding.sessionKey)) return null;
 
     const transferId = createTransferId();
-    return this.insertActive({
+    const record = this.insertActive({
       ...pickBinding(binding),
       transferId,
       state: "awaiting_upload",
       createdAt: now,
       expiresAt: now + this.ttlMs,
     });
+    if (binding.requestId) {
+      this.requestIndex.set(
+        this.requestKey(binding.sessionKey, binding.vaultId, binding.requestId),
+        { transferId, requestPayload: binding.requestPayload },
+      );
+    }
+    return record;
   }
 
   adopt(
-    record: Omit<TransferSessionRecord, "hasStagedBytes">,
+    record: Omit<TransferSessionRecord, "hasStagedBytes"> & {
+      requestId?: string;
+      requestPayload?: string;
+    },
     now: number,
   ): TransferSessionRecord | null {
     this.sweepExpired(now);
     const existing = this.entries.get(record.transferId);
-    if (existing) return toRecord(existing);
+    if (existing) {
+      if (record.requestId) {
+        this.requestIndex.set(
+          this.requestKey(record.sessionKey, record.vaultId, record.requestId),
+          {
+            transferId: existing.transferId,
+            requestPayload: record.requestPayload,
+          },
+        );
+      }
+      return toRecord(existing);
+    }
     if (now >= record.expiresAt || !this.hasSessionSlot(record.sessionKey)) {
       return null;
     }
-    return this.insertActive({
+    const inserted = this.insertActive({
       ...pickBinding(record),
       transferId: record.transferId,
       state: "awaiting_upload",
       createdAt: record.createdAt,
       expiresAt: record.expiresAt,
     });
+    if (record.requestId) {
+      this.requestIndex.set(
+        this.requestKey(record.sessionKey, record.vaultId, record.requestId),
+        {
+          transferId: inserted.transferId,
+          requestPayload: record.requestPayload,
+        },
+      );
+    }
+    return inserted;
+  }
+
+  findByRequestId(
+    sessionKey: string,
+    vaultId: string,
+    requestId: string,
+    now: number,
+  ): { record: TransferSessionRecord; requestPayload?: string } | null {
+    const indexed = this.requestIndex.get(
+      this.requestKey(sessionKey, vaultId, requestId),
+    );
+    if (!indexed) return null;
+    const entry = this.entries.get(indexed.transferId);
+    if (!entry) return null;
+    if (this.expireIfNeeded(entry, now)) this.onChange?.();
+    return {
+      record: toRecord(entry),
+      requestPayload: indexed.requestPayload,
+    };
   }
 
   get(transferId: string, now: number): TransferSessionRecord | null {
@@ -268,7 +346,8 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     const entry = this.activeEntry(transferId, now);
     if (
       !entry ||
-      (entry.state !== "awaiting_upload" && entry.state !== "validating")
+      (entry.state !== "awaiting_upload" && entry.state !== "validating") ||
+      stagedBytes.byteLength > MAX_IMAGE_TRANSFER_STORED_BYTES
     ) {
       return null;
     }
@@ -448,6 +527,18 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
   }
 }
 
+export type VerifyPreparedImageResult =
+  | {
+      ok: true;
+      prepared?: {
+        bytes: Uint8Array;
+        mimeType?: AcceptedImageTransferMimeType;
+        width?: number;
+        height?: number;
+      };
+    }
+  | { ok: false; errorCode: ImageTransferErrorCode; message: string };
+
 export type SubmitTransferBytesResult =
   | { ok: true; record: TransferSessionRecord }
   | {
@@ -456,26 +547,35 @@ export type SubmitTransferBytesResult =
       message: string;
     };
 
-/**
- * Runs magic-byte, dimension, pixel, and optional browser decode/transcode checks
- * before transitioning a pending transfer session to `ready`.
- */
-export async function submitTransferBytes(
+function failOrExpire(
   store: TransferSessionStore,
   transferId: string,
-  bytes: Uint8Array,
-  options?: {
-    now?: number;
-    verifyPrepared?: (
-      bytes: Uint8Array,
-      meta: ValidatedImageMeta,
-    ) => Promise<
-      | { ok: true }
-      | { ok: false; errorCode: ImageTransferErrorCode; message: string }
-    >;
-  },
-): Promise<SubmitTransferBytesResult> {
-  const now = options?.now ?? Date.now();
+  errorCode: ImageTransferErrorCode,
+  message: string,
+  now: number,
+): SubmitTransferBytesResult {
+  const failed = store.markFailed(transferId, errorCode, message, now);
+  if (!failed || failed.state === "expired") {
+    return {
+      ok: false,
+      errorCode: "unavailable",
+      message: "This image transfer expired during validation.",
+    };
+  }
+  return { ok: false, errorCode, message };
+}
+
+const toClockReader = (now?: number | (() => number)): (() => number) => {
+  if (typeof now === "function") return now;
+  if (now !== undefined) return () => now;
+  return () => Date.now();
+};
+
+function beginTransferValidation(
+  store: TransferSessionStore,
+  transferId: string,
+  now: number,
+): SubmitTransferBytesResult | null {
   const existing = store.get(transferId, now);
   if (!existing) {
     return {
@@ -491,7 +591,6 @@ export async function submitTransferBytes(
       message: `This image transfer is already ${existing.state}.`,
     };
   }
-
   if (!store.markValidating(transferId, now)) {
     return {
       ok: false,
@@ -499,32 +598,115 @@ export async function submitTransferBytes(
       message: "This image transfer expired before validation started.",
     };
   }
+  return null;
+}
+
+async function resolveStagedPayload(
+  rawBytes: Uint8Array,
+  validated: ValidatedImageMeta,
+  prepared: VerifyPreparedImageResult | undefined,
+): Promise<
+  | { ok: true; stagedBytes: Uint8Array; asset: TransferAssetMetadata }
+  | { ok: false; errorCode: ImageTransferErrorCode; message: string }
+> {
+  const converted = prepared?.ok ? prepared.prepared : undefined;
+  const stagedBytes = converted ? converted.bytes : rawBytes;
+  if (stagedBytes.byteLength > MAX_IMAGE_TRANSFER_STORED_BYTES) {
+    return {
+      ok: false,
+      errorCode: "converted_exceeds_backup_limit",
+      message: converted
+        ? "Converted image exceeds the 5 MiB vault backup limit."
+        : "Image exceeds the 5 MiB vault backup limit.",
+    };
+  }
+  if (!converted) {
+    return {
+      ok: true,
+      stagedBytes,
+      asset: {
+        mimeType: validated.mimeType,
+        bytes: validated.bytes,
+        width: validated.width,
+        height: validated.height,
+        sourceSha256: validated.sourceSha256,
+      },
+    };
+  }
+  const sourceSha256 = await computeSha256Hex(converted.bytes);
+  return {
+    ok: true,
+    stagedBytes,
+    asset: {
+      mimeType: converted.mimeType ?? validated.mimeType,
+      bytes: stagedBytes.byteLength,
+      width: converted.width ?? validated.width,
+      height: converted.height ?? validated.height,
+      sourceSha256,
+    },
+  };
+}
+
+/**
+ * Runs magic-byte, dimension, pixel, and optional browser decode/transcode checks
+ * before transitioning a pending transfer session to `ready`.
+ */
+export async function submitTransferBytes(
+  store: TransferSessionStore,
+  transferId: string,
+  bytes: Uint8Array,
+  options?: {
+    now?: number | (() => number);
+    verifyPrepared?: (
+      bytes: Uint8Array,
+      meta: ValidatedImageMeta,
+    ) => Promise<VerifyPreparedImageResult>;
+  },
+): Promise<SubmitTransferBytesResult> {
+  const readNow = toClockReader(options?.now);
+  const blocked = beginTransferValidation(store, transferId, readNow());
+  if (blocked) return blocked;
 
   const validated = await validateImageIntakeBytes(bytes);
   if (!validated.ok) {
-    store.markFailed(transferId, validated.errorCode, validated.message, now);
-    return validated;
+    return failOrExpire(
+      store,
+      transferId,
+      validated.errorCode,
+      validated.message,
+      readNow(),
+    );
   }
 
-  if (options?.verifyPrepared) {
-    const prepared = await options.verifyPrepared(bytes, validated);
-    if (!prepared.ok) {
-      store.markFailed(transferId, prepared.errorCode, prepared.message, now);
-      return prepared;
-    }
+  const prepared = options?.verifyPrepared
+    ? await options.verifyPrepared(bytes, validated)
+    : undefined;
+  if (prepared && !prepared.ok) {
+    return failOrExpire(
+      store,
+      transferId,
+      prepared.errorCode,
+      prepared.message,
+      readNow(),
+    );
+  }
+
+  const staged = await resolveStagedPayload(bytes, validated, prepared);
+  if (!staged.ok) {
+    return failOrExpire(
+      store,
+      transferId,
+      staged.errorCode,
+      staged.message,
+      readNow(),
+    );
   }
 
   const ready = store.markReady(
     transferId,
-    {
-      mimeType: validated.mimeType,
-      bytes: validated.bytes,
-      width: validated.width,
-      height: validated.height,
-      sourceSha256: validated.sourceSha256,
-    },
-    bytes,
-    now,
+    staged.asset,
+    staged.stagedBytes,
+    readNow(),
   );
   if (!ready) {
     return {
@@ -542,7 +724,7 @@ export function buildImageTransferHandoffUrl(
 ): string {
   const param = `?imageTransfer=${encodeURIComponent(transferId)}`;
   if (!appOrigin) return `/${param}`;
-  return `${appOrigin.replace(/\/$/, "")}/${param}`;
+  return `${appOrigin.replace(/\/+$/, "")}/${param}`;
 }
 
 export function formatStoredTransferRequestReply(params: {
@@ -656,10 +838,37 @@ export class ImageTransfers {
     const known = this.receipts.find(parsed.requestId, canonical);
     if (known) return known;
 
+    const persisted = this.deps.store.findByRequestId?.(
+      this.deps.sessionKey,
+      this.deps.grant.vaultId,
+      parsed.requestId,
+      this.now(),
+    );
+    if (persisted) {
+      if (
+        persisted.requestPayload !== undefined &&
+        persisted.requestPayload !== canonical
+      ) {
+        return statusReply(
+          "conflict",
+          "That requestId was used before with different arguments.",
+        );
+      }
+      const reply = formatOpenedTransferReply(
+        persisted.record,
+        this.deps.appOrigin,
+      );
+      return this.receipts.add(
+        parsed.requestId,
+        canonical,
+        Promise.resolve(reply),
+      );
+    }
+
     return this.receipts.add(
       parsed.requestId,
       canonical,
-      this.openSession(parsed, current).catch(() =>
+      this.openSession(parsed, canonical, current).catch(() =>
         statusReply(
           "unavailable",
           "Nothing was changed. Could not open image transfer.",
@@ -686,6 +895,7 @@ export class ImageTransfers {
 
   private async openSession(
     parsed: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
+    canonical: string,
     current: () => boolean,
   ): Promise<string> {
     const note = await this.deps.source.readNote(parsed.entityId);
@@ -704,7 +914,11 @@ export class ImageTransfers {
     }
 
     const record = this.deps.store.create(
-      this.toSessionBinding(parsed, note.title),
+      {
+        ...this.toSessionBinding(parsed, note.title),
+        requestId: parsed.requestId,
+        requestPayload: canonical,
+      },
       now,
     );
     if (!record) {

@@ -199,6 +199,12 @@ export async function handleChatPush({
       silent: true,
     });
   await notify("ChatGPT is reading your vault", "Tap to open Codex Cryptica.");
+  const sw = globalThis as {
+    registration?: { scope?: string };
+    location?: { origin?: string };
+  };
+  const appOrigin = sw.registration?.scope ?? sw.location?.origin;
+
   await answerInBackground({
     loadShare,
     forgetShare,
@@ -206,6 +212,7 @@ export async function handleChatPush({
     openVault,
     addChange,
     fetch,
+    appOrigin,
     // A sound for the first one only, as a session can bring many.
     onStored: (change, waiting) => {
       // A page that was only slow to answer can save it right away.

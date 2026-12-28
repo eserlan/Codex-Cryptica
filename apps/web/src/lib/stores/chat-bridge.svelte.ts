@@ -23,13 +23,15 @@ import {
   type TransferSessionRecord,
   type TransferSessionStore,
   type ValidatedImageMeta,
+  type VerifyPreparedImageResult,
 } from "chat-bridge-engine";
 import {
+  IMAGE_TRANSFER_TTL_MS,
   isPlayerSafeEntity,
+  MAX_IMAGE_TRANSFER_INPUT_BYTES,
   MAX_IMAGE_TRANSFER_STORED_BYTES,
   normalizeEntityLabels,
   type Entity,
-  type ImageTransferErrorCode,
 } from "schema";
 import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
@@ -49,6 +51,7 @@ import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { basePath } from "#lib/utils/base-path.js";
 import { convertToWebP } from "#lib/utils/image-processing.js";
 import {
   browserSessionStorage,
@@ -89,7 +92,9 @@ export interface ChatBridgeStoreDependencies {
   >;
   defaultVisibility: () => "visible" | "hidden";
   /** Saves what the service worker stores while the page sleeps. */
-  changes: Pick<typeof chatBridgeChanges, "start">;
+  changes: Pick<typeof chatBridgeChanges, "start"> & {
+    save?: () => Promise<void>;
+  };
   /** Runs once a vault is open and readable. Returns a cancel function. */
   whenVaultReady: (listener: () => void) => () => void;
   /** Whether sharing may run at all: the trial is on and AI is not turned off. */
@@ -112,10 +117,7 @@ export interface ChatBridgeStoreDependencies {
   verifyPreparedImage?: (
     bytes: Uint8Array,
     meta: ValidatedImageMeta,
-  ) => Promise<
-    | { ok: true }
-    | { ok: false; errorCode: ImageTransferErrorCode; message: string }
-  >;
+  ) => Promise<VerifyPreparedImageResult>;
   /** Lasts as long as the tab. Holds the running share. */
   tabStorage: StorageLike;
   /** Lasts on this device. Holds the trial password. */
@@ -224,7 +226,7 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   notify: (message, type, action) =>
     notificationStore.notify(message, type, false, action),
   notifyEdit: (message) => notificationStore.notifySeries("chatgpt", message),
-  appOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+  appOrigin: defaultAppUrl(),
   openTransferDialog: (transferId) =>
     modalUIStore.openImageTransfer(transferId),
   closeTransferDialog: () => modalUIStore.closeImageTransfer(),
@@ -233,13 +235,32 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   deviceStorage: browserStorage,
 });
 
+function defaultAppUrl(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const base = basePath();
+    if (base.startsWith("/")) return `${window.location.origin}${base}`;
+  } catch {
+    // SvelteKit $app/paths runtime is absent in standalone unit tests.
+  }
+  return window.location.origin;
+}
+
+let verifyQueue: Promise<void> = Promise.resolve();
+
+function runSerializedVerify<T>(task: () => Promise<T>): Promise<T> {
+  const next = verifyQueue.then(task, task);
+  verifyQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
 async function defaultVerifyPreparedImage(
   bytes: Uint8Array,
   meta: ValidatedImageMeta,
-): Promise<
-  | { ok: true }
-  | { ok: false; errorCode: ImageTransferErrorCode; message: string }
-> {
+): Promise<VerifyPreparedImageResult> {
   if (
     typeof Image === "undefined" ||
     typeof document === "undefined" ||
@@ -260,7 +281,20 @@ async function defaultVerifyPreparedImage(
         message: "Converted image exceeds the 5 MiB vault backup limit.",
       };
     }
-    return { ok: true };
+    const convertedBytes = new Uint8Array(await converted.arrayBuffer());
+    const mimeType =
+      converted.type === "image/png" ||
+      converted.type === "image/jpeg" ||
+      converted.type === "image/webp"
+        ? converted.type
+        : "image/webp";
+    return {
+      ok: true,
+      prepared: {
+        bytes: convertedBytes,
+        mimeType,
+      },
+    };
   } catch {
     return {
       ok: false,
@@ -542,14 +576,55 @@ export class ChatBridgeStore {
     transferId: string,
     file: Blob,
   ): Promise<SubmitTransferBytesResult> {
+    const now = Date.now();
+    const existing = this.transfers.get(transferId, now);
+    if (!existing) {
+      this.syncPendingTransfers();
+      return {
+        ok: false,
+        errorCode: "unavailable",
+        message: "This image transfer request could not be found.",
+      };
+    }
+    if (existing.state !== "awaiting_upload") {
+      this.syncPendingTransfers();
+      return {
+        ok: false,
+        errorCode: "unavailable",
+        message: `This image transfer is already ${existing.state}.`,
+      };
+    }
+    if (file.size === 0) {
+      const message = "The selected file is empty.";
+      this.transfers.markFailed(
+        transferId,
+        "invalid_magic_bytes",
+        message,
+        now,
+      );
+      this.syncPendingTransfers();
+      return { ok: false, errorCode: "invalid_magic_bytes", message };
+    }
+    if (file.size > MAX_IMAGE_TRANSFER_INPUT_BYTES) {
+      const message = "Image exceeds the 10 MiB transfer limit.";
+      this.transfers.markFailed(transferId, "too_large", message, now);
+      this.syncPendingTransfers();
+      return { ok: false, errorCode: "too_large", message };
+    }
+
     const bytes = new Uint8Array(await file.arrayBuffer());
     const result = await submitTransferBytes(
       this.transfers,
       transferId,
       bytes,
       {
-        now: Date.now(),
-        verifyPrepared: this.deps.verifyPreparedImage,
+        now: () => Date.now(),
+        verifyPrepared: this.deps.verifyPreparedImage
+          ? (rawBytes, meta) =>
+              runSerializedVerify(() =>
+                this.deps.verifyPreparedImage!(rawBytes, meta),
+              )
+          : undefined,
       },
     );
     this.syncPendingTransfers();
@@ -567,13 +642,19 @@ export class ChatBridgeStore {
 
   adoptPendingTransfer(
     change: Extract<StoredChange, { kind: "image-transfer" }>,
-  ): void {
-    if (!this.share) return;
+  ): boolean {
+    const now = Date.now();
+    if (now >= change.expiresAt) return true;
+    if (!this.share) return false;
     const activeVaultId = this.deps.source.activeVaultId();
-    if (!activeVaultId || this.share.grant.vaultId !== activeVaultId) return;
+    if (!activeVaultId || this.share.grant.vaultId !== activeVaultId) {
+      return false;
+    }
     const adopted = this.transfers.adopt(
       {
         transferId: change.transferId,
+        requestId: change.requestId,
+        requestPayload: change.payload,
         sessionKey: this.share.key,
         vaultId: activeVaultId,
         entityId: change.command.entityId,
@@ -589,12 +670,14 @@ export class ChatBridgeStore {
           ? { labelHint: change.command.labelHint }
           : {}),
         state: "awaiting_upload",
-        createdAt: change.expiresAt - 10 * 60 * 1000,
+        createdAt: change.expiresAt - IMAGE_TRANSFER_TTL_MS,
         expiresAt: change.expiresAt,
       },
-      Date.now(),
+      now,
     );
-    if (adopted) this.handleTransferRequested(adopted);
+    if (!adopted) return false;
+    this.handleTransferRequested(adopted);
+    return true;
   }
 
   private handleTransferRequested(transfer: TransferSessionRecord): void {
@@ -662,6 +745,7 @@ export class ChatBridgeStore {
     tabStorage.setItem(CHAT_BRIDGE_SHARE_KEY, JSON.stringify(share));
     const isRenewed = this.share?.key === share.key;
     this.share = share;
+    if (!isRenewed) void this.deps.changes.save?.();
     if (isRenewed) return this.refreshBackground();
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
     // Only a share that was just started still has its password on trial.

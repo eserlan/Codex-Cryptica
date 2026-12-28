@@ -8,7 +8,8 @@
   const transferId = $derived(dialog.transferId);
 
   let isDragOver = $state(false);
-  let isSubmitting = $state(false);
+  let activeSubmissions = $state(0);
+  const isSubmitting = $derived(activeSubmissions > 0);
   let localError = $state<string | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
 
@@ -20,7 +21,6 @@
   $effect(() => {
     void transferId;
     isDragOver = false;
-    isSubmitting = false;
     localError = null;
   });
 
@@ -45,7 +45,7 @@
   const dropzoneClass = $derived(
     isDragOver
       ? "border-theme-primary bg-theme-primary/10"
-      : "border-theme-border bg-theme-bg",
+      : "border-theme-text/80 bg-theme-bg",
   );
   const uploadIconClass = $derived(
     isValidating
@@ -140,19 +140,24 @@
   }
 
   async function processFile(file: File | undefined | null) {
-    if (!file || !transferId || isSubmitting) return;
+    const targetTransferId = transferId;
+    if (!file || !targetTransferId || isSubmitting) return;
     localError = null;
-    isSubmitting = true;
+    activeSubmissions += 1;
     try {
       const result = await chatBridgeStore.submitImageTransferFile(
-        transferId,
+        targetTransferId,
         file,
       );
-      if (!result.ok) localError = result.message;
+      if (!result.ok && transferId === targetTransferId) {
+        localError = result.message;
+      }
     } catch {
-      localError = "Could not read the selected file. Please try again.";
+      if (transferId === targetTransferId) {
+        localError = "Could not read the selected file. Please try again.";
+      }
     } finally {
-      isSubmitting = false;
+      activeSubmissions = Math.max(0, activeSubmissions - 1);
     }
   }
 

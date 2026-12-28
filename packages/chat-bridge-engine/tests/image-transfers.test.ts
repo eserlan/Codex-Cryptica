@@ -3,11 +3,13 @@ import {
   IMAGE_TRANSFER_TTL_MS,
   MAX_CONCURRENT_IMAGE_TRANSFERS,
   MAX_IMAGE_TRANSFER_INPUT_BYTES,
+  MAX_IMAGE_TRANSFER_STORED_BYTES,
 } from "schema";
 import { answerInBackground } from "../src/background";
 import { storeChange, type StoredChange } from "../src/changes";
 import { ChatBridgeConnection } from "../src/connection";
 import {
+  buildImageTransferHandoffUrl,
   ImageTransfers,
   InMemoryTransferSessionStore,
   submitTransferBytes,
@@ -611,5 +613,164 @@ describe("TransferSessionStore & ImageTransfers (#6593)", () => {
       intent: "add",
     });
     expect(noteSource.activeVaultId()).toBe("vault-1");
+  });
+
+  it("stages converted WebP bytes, checks post-await expiry, replays adopted requestId, and preserves base paths", async () => {
+    // 1. Base-path handoff URL
+    expect(
+      buildImageTransferHandoffUrl("https://host.example/codex/", "tr_1"),
+    ).toBe("https://host.example/codex/?imageTransfer=tr_1");
+
+    // 2. Stages converted bytes & digest from verifyPrepared, and rejects raw > 5 MiB without prepared bytes
+    const store = new InMemoryTransferSessionStore();
+    let clock = 10_000;
+    const t1 = store.create(
+      {
+        sessionKey: "s1",
+        vaultId: "vault-1",
+        entityId: "crooked-copper",
+        intent: "add",
+      },
+      clock,
+    )!;
+    const rawPng = makePng(640, 480, 64);
+    const convertedWebp = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+    ]);
+    const res1 = await submitTransferBytes(store, t1.transferId, rawPng, {
+      now: () => clock,
+      verifyPrepared: async () => ({
+        ok: true,
+        prepared: { bytes: convertedWebp, mimeType: "image/webp" },
+      }),
+    });
+    expect(res1.ok).toBe(true);
+    const consumed = store.consume(
+      t1.transferId,
+      { sessionKey: "s1", vaultId: "vault-1", entityId: "crooked-copper" },
+      clock,
+    );
+    expect(consumed.ok).toBe(true);
+    if (consumed.ok) {
+      expect(consumed.payload.bytes).toEqual(convertedWebp);
+      expect(consumed.payload.asset.mimeType).toBe("image/webp");
+      expect(consumed.payload.asset.bytes).toBe(convertedWebp.byteLength);
+      expect(consumed.payload.asset.sourceSha256).toBe(
+        await computeSha256Hex(convertedWebp),
+      );
+    }
+
+    // Raw > 5 MiB without verifyPrepared conversion is rejected
+    const tRaw = store.create(
+      {
+        sessionKey: "s1",
+        vaultId: "vault-1",
+        entityId: "crooked-copper",
+        intent: "add",
+      },
+      clock,
+    )!;
+    const oversizedRaw = new Uint8Array(MAX_IMAGE_TRANSFER_STORED_BYTES + 1);
+    oversizedRaw.set(makePng(100, 100), 0);
+    const resRaw = await submitTransferBytes(
+      store,
+      tRaw.transferId,
+      oversizedRaw,
+      {
+        now: () => clock,
+      },
+    );
+    expect(resRaw).toMatchObject({
+      ok: false,
+      errorCode: "converted_exceeds_backup_limit",
+    });
+
+    // 3. Post-await expiry check refuses to mark ready when clock advances past expiresAt during verification
+    const tExpire = store.create(
+      {
+        sessionKey: "s1",
+        vaultId: "vault-1",
+        entityId: "crooked-copper",
+        intent: "add",
+      },
+      clock,
+    )!;
+    const resExpired = await submitTransferBytes(
+      store,
+      tExpire.transferId,
+      rawPng,
+      {
+        now: () => clock,
+        verifyPrepared: async () => {
+          clock += IMAGE_TRANSFER_TTL_MS + 1;
+          return { ok: true };
+        },
+      },
+    );
+    expect(resExpired).toMatchObject({
+      ok: false,
+      errorCode: "unavailable",
+    });
+    expect(store.get(tExpire.transferId, clock)?.state).toBe("expired");
+
+    // 4. Adopted transfer replays requestId idempotently and rejects mismatched reuse
+    const canonical = JSON.stringify({
+      entityId: "crooked-copper",
+      intent: "add",
+      requestId: "bg-adopted-1",
+    });
+    const adopted = store.adopt(
+      {
+        transferId: "tr_adopted_1",
+        requestId: "bg-adopted-1",
+        requestPayload: canonical,
+        sessionKey: "s1",
+        vaultId: "vault-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        state: "awaiting_upload",
+        createdAt: clock,
+        expiresAt: clock + IMAGE_TRANSFER_TTL_MS,
+      },
+      clock,
+    );
+    expect(adopted?.transferId).toBe("tr_adopted_1");
+
+    const manager = new ImageTransfers({
+      store,
+      source: makeNoteSource("vault-1"),
+      grant: { vaultId: "vault-1", expiresAt: clock + 9_999_999 },
+      sessionKey: "s1",
+      appOrigin: "https://host.example/codex",
+      now: () => clock,
+    });
+    const replay = JSON.parse(
+      await manager.request(
+        JSON.stringify({
+          requestId: "bg-adopted-1",
+          entityId: "crooked-copper",
+          intent: "add",
+        }),
+        () => true,
+      ),
+    );
+    expect(replay.status).toBe("saved");
+    expect(replay.transferId).toBe("tr_adopted_1");
+    expect(replay.handoffUrl).toBe(
+      "https://host.example/codex/?imageTransfer=tr_adopted_1",
+    );
+
+    const conflict = JSON.parse(
+      await manager.request(
+        JSON.stringify({
+          requestId: "bg-adopted-1",
+          entityId: "crooked-copper",
+          intent: "replace",
+          targetImageId: "img-1",
+        }),
+        () => true,
+      ),
+    );
+    expect(conflict.status).toBe("conflict");
   });
 });
