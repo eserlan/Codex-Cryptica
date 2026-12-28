@@ -27,6 +27,8 @@
   const PAN_STEP = 60;
 
   let source = $state<"vault" | "1600" | "10000">("vault");
+  /** Shows the settings and measurements that only matter for comparing. */
+  let showExperiment = $state(false);
   let stage: HTMLDivElement;
   let host: HTMLDivElement;
   let hoverPosition = $state<{ x: number; y: number } | null>(null);
@@ -151,54 +153,7 @@
       class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-theme-border bg-theme-surface px-4 py-2"
     >
       <h2 class="font-header text-lg font-bold text-theme-text">Graph lab</h2>
-      <label class="flex items-center gap-2 text-xs text-theme-text">
-        Show
-        <select
-          class={selectClass}
-          bind:value={source}
-          disabled={session.measuring}
-        >
-          <option value="vault">My vault</option>
-          <option value="1600">Sample: 1,600 entities</option>
-          <option value="10000">Sample: 10,000 entities</option>
-        </select>
-      </label>
-      <label class="flex items-center gap-2 text-xs text-theme-text">
-        Drawing
-        <select
-          class={selectClass}
-          disabled={session.measuring}
-          bind:value={
-            () => session.renderer, (renderer) => void session.use({ renderer })
-          }
-        >
-          {#each Object.entries(RENDERERS) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="flex items-center gap-2 text-xs text-theme-text">
-        Layout
-        <select
-          class={selectClass}
-          disabled={session.measuring}
-          bind:value={
-            () => session.engine, (engine) => void session.use({ engine })
-          }
-        >
-          {#each Object.entries(ENGINES) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </label>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          disabled={session.measuring}
-          onclick={() => session.toggleRunning()}
-        >
-          {session.running ? "Pause layout" : "Resume layout"}
-        </Button>
+      <div class="ml-auto flex items-center gap-2">
         <Button
           size="sm"
           disabled={session.measuring}
@@ -208,13 +163,80 @@
         </Button>
         <Button
           size="sm"
-          variant="primary"
-          disabled={session.loading || session.graph.nodes.length === 0}
-          loading={session.measuring}
-          onclick={() => session.measure()}
+          aria-expanded={showExperiment}
+          aria-controls="graph-lab-experiment"
+          onclick={() => (showExperiment = !showExperiment)}
         >
-          {session.measuring ? "Measuring…" : "Measure speed"}
+          <span class="icon-[lucide--flask-conical] h-4 w-4" aria-hidden="true"
+          ></span>
+          Experiment
         </Button>
+      </div>
+      <div
+        id="graph-lab-experiment"
+        class="w-full flex-wrap items-center gap-x-4 gap-y-2 {showExperiment
+          ? 'flex'
+          : 'hidden'}"
+      >
+        <label class="flex items-center gap-2 text-xs text-theme-text">
+          Show
+          <select
+            class={selectClass}
+            bind:value={source}
+            disabled={session.measuring}
+          >
+            <option value="vault">My vault</option>
+            <option value="1600">Sample: 1,600 entities</option>
+            <option value="10000">Sample: 10,000 entities</option>
+          </select>
+        </label>
+        <label class="flex items-center gap-2 text-xs text-theme-text">
+          Drawing
+          <select
+            class={selectClass}
+            disabled={session.measuring}
+            bind:value={
+              () => session.renderer,
+              (renderer) => void session.use({ renderer })
+            }
+          >
+            {#each Object.entries(RENDERERS) as [value, label] (value)}
+              <option {value}>{label}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="flex items-center gap-2 text-xs text-theme-text">
+          Layout
+          <select
+            class={selectClass}
+            disabled={session.measuring}
+            bind:value={
+              () => session.engine, (engine) => void session.use({ engine })
+            }
+          >
+            {#each Object.entries(ENGINES) as [value, label] (value)}
+              <option {value}>{label}</option>
+            {/each}
+          </select>
+        </label>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            disabled={session.measuring}
+            onclick={() => session.toggleRunning()}
+          >
+            {session.running ? "Pause layout" : "Resume layout"}
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={session.loading || session.graph.nodes.length === 0}
+            loading={session.measuring}
+            onclick={() => session.measure()}
+          >
+            {session.measuring ? "Measuring…" : "Measure speed"}
+          </Button>
+        </div>
       </div>
     </div>
   </PhoneTopBar>
@@ -272,11 +294,13 @@
       </div>
     {/if}
 
-    <LabResults
-      {summary}
-      stats={session.stats}
-      measurements={session.measurements}
-    />
+    {#if showExperiment}
+      <LabResults
+        {summary}
+        stats={session.stats}
+        measurements={session.measurements}
+      />
+    {/if}
 
     <GraphTooltip {hoveredEntity} {hoverPosition} />
     <ContextMenu cy={menu.core} mainGraph={false} />
