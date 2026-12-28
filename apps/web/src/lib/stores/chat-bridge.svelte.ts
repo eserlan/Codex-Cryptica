@@ -15,11 +15,17 @@ import {
   type UpdatedEntityImageUndoInfo,
 } from "./chat-bridge-images";
 import { vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
+import {
+  createVaultOutboundImageReader,
+  encodeOutboundPreviewImage,
+} from "./chat-bridge-outbound-images";
 import { entityEditingRegistry } from "./entity-editing-registry";
 import type {
   CommitEntityImage,
   CommitLabels,
   CommitNote,
+  OutboundImageReader,
+  PreviewImageEncoder,
 } from "chat-bridge-engine";
 import {
   aggregateLabels,
@@ -54,6 +60,7 @@ import { searchService as defaultSearch } from "@codex/search-orchestrator";
 import {
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
   CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY,
+  CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY,
   CHAT_BRIDGE_PASSWORD_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
@@ -88,6 +95,7 @@ type Bridge = Pick<
   | "disconnect"
   | "checkVault"
   | "revokeDirectImageTransfer"
+  | "revokeOutboundImageExport"
 >;
 
 export interface ChatBridgeStoreDependencies {
@@ -154,6 +162,10 @@ export interface ChatBridgeStoreDependencies {
     bytes: Uint8Array,
     meta: ValidatedImageMeta,
   ) => Promise<VerifyPreparedImageResult>;
+  /** Vault-local OPFS reader for outbound entity image previews/exports. */
+  readEntityImageForExport?: OutboundImageReader;
+  /** Canvas preview encoder (<= 512 px / <= 32 KiB JPEG or WebP). */
+  encodePreviewImage?: PreviewImageEncoder;
   /** Lasts as long as the tab. Holds the running share. */
   tabStorage: StorageLike;
   /** Lasts on this device. Holds the trial password. */
@@ -303,6 +315,11 @@ const defaults = (): ChatBridgeStoreDependencies => ({
     modalUIStore.openImageTransfer(transferId),
   closeTransferDialog: () => modalUIStore.closeImageTransfer(),
   verifyPreparedImage: defaultVerifyPreparedImage,
+  readEntityImageForExport: createVaultOutboundImageReader({
+    vault,
+    isAiDisabled: () => discoveryPolicyStore.aiDisabled,
+  }),
+  encodePreviewImage: encodeOutboundPreviewImage,
   tabStorage: browserSessionStorage,
   deviceStorage: browserStorage,
 });
@@ -432,6 +449,7 @@ export class ChatBridgeStore {
   private readonly deps: ChatBridgeStoreDependencies;
   hasPassword = $state(false);
   directImageTransfer = $state(false);
+  outboundImageExport = $state(false);
   private backgroundState = $state.raw<{
     isOn: boolean;
     isBusy: boolean;
@@ -492,6 +510,10 @@ export class ChatBridgeStore {
           : typeof document === "undefined" ||
             document.visibilityState === "visible",
       allowDirectImageTransfer: () => this.directImageTransfer,
+      allowOutboundImageExport: () =>
+        this.outboundImageExport && this.deps.isAllowed(),
+      readEntityImageForExport: this.deps.readEntityImageForExport,
+      encodePreviewImage: this.deps.encodePreviewImage,
       onTransferRequested: (transfer) => this.handleTransferRequested(transfer),
       commitEntityImage: {
         prepareEntity: (entityId, current) =>
@@ -570,6 +592,9 @@ export class ChatBridgeStore {
     this.directImageTransfer =
       this.deps.deviceStorage.getItem(CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY) ===
       "on";
+    this.outboundImageExport =
+      this.deps.deviceStorage.getItem(CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY) ===
+      "on";
   }
 
   /** Opts into or out of temporary Cloudflare relay fetches for ChatGPT images. */
@@ -584,6 +609,20 @@ export class ChatBridgeStore {
       this.deps.deviceStorage.removeItem(CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY);
       this.bridge.revokeDirectImageTransfer();
       this.syncPendingTransfers();
+    }
+  }
+
+  /** Opts into or out of foreground outbound vault image previews and exports. */
+  setOutboundImageExport(on: boolean): void {
+    this.outboundImageExport = on;
+    if (on) {
+      this.deps.deviceStorage.setItem(
+        CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY,
+        "on",
+      );
+    } else {
+      this.deps.deviceStorage.removeItem(CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY);
+      this.bridge.revokeOutboundImageExport();
     }
   }
 
@@ -712,6 +751,7 @@ export class ChatBridgeStore {
 
   disconnect(): void {
     this.purgeActiveTransfers("cancelled");
+    this.bridge.revokeOutboundImageExport();
     this.bridge.disconnect();
   }
 
@@ -908,6 +948,13 @@ export class ChatBridgeStore {
       this.deps.onVaultOpening((vaultId) => {
         if (this.share && this.share.grant.vaultId !== vaultId) {
           this.purgeActiveTransfers("cancelled");
+          this.bridge.revokeOutboundImageExport();
+        } else if (
+          this.isActive &&
+          this.state.grant &&
+          this.state.grant.vaultId !== vaultId
+        ) {
+          this.bridge.revokeOutboundImageExport();
         }
         this.bridge.checkVault(vaultId);
       }),

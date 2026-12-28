@@ -9,8 +9,10 @@
     vaultName,
     background,
     directImageTransfer = false,
+    outboundImageExport = false,
     onBackgroundChange,
     onDirectImageTransferChange,
+    onOutboundImageExportChange,
     onDisconnect,
     clipboard,
   }: {
@@ -18,8 +20,10 @@
     vaultName: string;
     background: ChatBridgeStore["background"];
     directImageTransfer?: boolean;
+    outboundImageExport?: boolean;
     onBackgroundChange: (on: boolean) => void;
     onDirectImageTransferChange?: (on: boolean) => void;
+    onOutboundImageExportChange?: (on: boolean) => void;
     onDisconnect: () => void;
     clipboard: Pick<Clipboard, "writeText">;
   } = $props();
@@ -135,6 +139,29 @@
     ChatGPT are fetched by our Cloudflare relay and held temporarily in memory
     for up to 120 seconds until this tab pulls them once. Local image uploads
     from your device always stay in your browser.
+  </p>
+</div>
+
+<div class="space-y-2">
+  <label
+    class="flex min-h-11 items-center gap-3 text-sm font-semibold text-chrome-text"
+  >
+    <input
+      type="checkbox"
+      class="h-5 w-5 shrink-0 accent-chrome-accent"
+      checked={outboundImageExport}
+      aria-describedby="chat-bridge-outbound-image-help"
+      onchange={(event) => {
+        onOutboundImageExportChange?.(event.currentTarget.checked);
+      }}
+    />
+    Allow outbound image previews and exports
+  </label>
+  <p id="chat-bridge-outbound-image-help" class="text-xs text-chrome-muted">
+    Off by default. When on and this tab is open in front, selected vault images
+    pass temporarily through Cloudflare in-memory relay buffers (for up to 120
+    seconds for exports) to the connected AI client. Local-only browsing stays
+    on your device.
   </p>
 </div>
 
