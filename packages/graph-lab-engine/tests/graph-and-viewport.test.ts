@@ -5,6 +5,7 @@ import {
   pickEdge,
   pickLabels,
   pickNode,
+  pointOnEdge,
   sampleGraph,
   toScreen,
   toWorld,
@@ -45,6 +46,28 @@ describe("buildLabGraph", () => {
     expect([...graph.degree]).toEqual([0]);
   });
 
+  it("counts a repeated link once, and spreads links between one pair", () => {
+    const graph = buildLabGraph(
+      [at("a", 0, 0), at("b", 100, 0), at("c", 200, 0)],
+      [
+        link("a", "b"),
+        link("a", "b"),
+        link("b", "a"),
+        { ...link("a", "b"), type: "enemy" },
+        link("b", "c"),
+      ],
+    );
+    expect(graph.links).toHaveLength(4);
+    // Reversed links measure from the other side: 40 up, straight, 40 down.
+    expect([...graph.bends]).toEqual([-40, -0, 40, 0]);
+    expect(pointOnEdge(graph, graph.start, 0, 0.5)).toEqual({ x: 50, y: -20 });
+  });
+
+  it("sizes nodes by the weight they are given", () => {
+    const { radius } = buildLabGraph([{ ...at("a", 0, 0), weight: 12 }], []);
+    expect([...radius]).toEqual([48]);
+  });
+
   it("separates nodes that share a position", () => {
     const { start } = buildLabGraph([at("a", 3, 3), at("b", 3, 3)], []);
     expect([start[0], start[1]]).not.toEqual([start[2], start[3]]);
@@ -55,7 +78,8 @@ describe("sampleGraph", () => {
   it("is repeatable and has the promised size", () => {
     const graph = sampleGraph(1600, ["npc", "location"]);
     expect(graph.nodes).toHaveLength(1600);
-    expect(graph.links).toHaveLength(1600 * 5.6);
+    // Repeated links are merged, so slightly fewer than three each.
+    expect(graph.links.length / 1600).toBeCloseTo(3, 1);
     expect(sampleGraph(1600, ["npc", "location"]).edges).toEqual(graph.edges);
   });
 
@@ -107,19 +131,39 @@ describe("viewport", () => {
     expect(pickEdge(graph, graph.start, { x: 500, y: 0 }, 5)).toBe(-1);
   });
 
-  it("labels hubs first, without overlap, and only on screen", () => {
-    const hub = at("hub", 0, 0);
-    const crowd = Array.from({ length: 12 }, (_, i) => at(`n${i}`, i, 0));
+  it("tells links between the same two nodes apart", () => {
     const graph = buildLabGraph(
-      [...crowd, hub, at("far", 9000, 0)],
-      crowd.map(({ id }) => link("hub", id)),
+      [at("a", 0, 0), at("b", 400, 0)],
+      [link("a", "b"), link("b", "a")],
     );
-    const view = { x: 0, y: 0, zoom: 1 };
-    const labels = pickLabels(graph, graph.start, view, size, 50);
-    expect(labels[0]).toBe(graph.indexById.get("hub"));
-    expect(labels).not.toContain(graph.indexById.get("far"));
-    expect(labels.length).toBeLessThan(5);
-    const tiny = { ...view, zoom: 0.05 };
-    expect(pickLabels(graph, graph.start, tiny, size, 50)).toEqual([]);
+    const middles = [0, 1].map((e) => pointOnEdge(graph, graph.start, e, 0.5));
+    expect(middles.map(({ y }) => y)).toEqual([-10, 10]);
+    expect(middles.map((m) => pickEdge(graph, graph.start, m, 5))).toEqual([
+      0, 1,
+    ]);
+    expect(pickEdge(graph, graph.start, { x: 200, y: 0 }, 5)).toBe(-1);
+  });
+
+  it("labels the highest rank first, without overlap, and only on screen", () => {
+    const names = ["left", "overlaps", "chosen", "right", "far"];
+    const places = [0, 30, 50, 200, 9000];
+    const graph = buildLabGraph(
+      names.map((id, i) => at(id, places[i], 0)),
+      [link("left", "right")],
+    );
+    const pick = (ranks: Record<string, number>) =>
+      pickLabels(
+        graph,
+        { x: 0, y: 0, zoom: 1 },
+        size,
+        (i) => ranks[names[i]] ?? 0,
+        (i) =>
+          names[i] === "right"
+            ? null
+            : { x: places[i], y: 8, width: 60, height: 10 },
+      ).map((i) => names[i]);
+    expect(pick({})).toEqual(["left"]);
+    expect(pick({ overlaps: 1 })).toEqual(["overlaps"]);
+    expect(pick({ overlaps: 3, chosen: 4 })).toEqual(["chosen", "overlaps"]);
   });
 });

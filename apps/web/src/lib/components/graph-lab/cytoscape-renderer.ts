@@ -1,5 +1,5 @@
-import type { Core, NodeSingular } from "cytoscape";
-import { initGraph } from "graph-engine";
+import type { Core, EdgeSingular, NodeSingular } from "cytoscape";
+import { initGraph, setupGraphEvents } from "graph-engine";
 import {
   EMPHASIS,
   type Camera,
@@ -11,16 +11,35 @@ import type { LabRenderer, NodeArt, RendererOptions } from "./lab-renderer";
 
 function toElements({ nodes, links, degree }: LabGraph, xy: Float32Array) {
   return [
-    ...nodes.map(({ id, label, type }, i) => ({
+    ...nodes.map(({ image: _image, position: _position, ...data }, i) => ({
       group: "nodes" as const,
-      data: { id, label, type, weight: degree[i] },
+      data: { ...data, weight: data.weight ?? degree[i] },
       position: { x: xy[i * 2], y: xy[i * 2 + 1] },
     })),
-    ...links.map(({ source, target, type }, e) => ({
+    ...links.map(({ source, target, type, label = type }, e) => ({
       group: "edges" as const,
-      data: { id: `edge-${e}`, source, target, connectionType: type },
+      data: { id: `edge-${e}`, source, target, label, connectionType: type },
     })),
   ];
+}
+
+/** How long after the last movement Cytoscape draws in full again. */
+const SETTLE_MS = 150;
+
+const FOCUS_CLASSES: Record<number, string> = {
+  [EMPHASIS.faded]: "dimmed",
+  [EMPHASIS.normal]: "",
+  [EMPHASIS.second]: "secondary-neighborhood",
+  [EMPHASIS.near]: "neighborhood",
+  [EMPHASIS.selected]: "neighborhood",
+};
+const ALL_FOCUS_CLASSES = "dimmed neighborhood secondary-neighborhood";
+
+/** The parts of Cytoscape's renderer that its own gestures use. */
+interface GestureRenderer {
+  data: { wheelZooming?: boolean };
+  redrawHint(group: "eles", redraw: boolean): void;
+  redraw(): void;
 }
 
 /**
@@ -29,6 +48,9 @@ function toElements({ nodes, links, degree }: LabGraph, xy: Float32Array) {
  */
 export class CytoscapeRenderer implements LabRenderer {
   private readonly nodes: NodeSingular[];
+  private readonly edges: EdgeSingular[];
+  private readonly stopEvents: () => void;
+  private settling: ReturnType<typeof setTimeout> | undefined;
 
   private constructor(
     private readonly cy: Core,
@@ -37,6 +59,9 @@ export class CytoscapeRenderer implements LabRenderer {
     private size: Size,
   ) {
     this.nodes = cy.nodes().toArray() as NodeSingular[];
+    this.edges = cy.edges().toArray() as EdgeSingular[];
+    // Less detail when zoomed out, and names that do not overlap.
+    this.stopEvents = setupGraphEvents(cy, {});
   }
 
   static async create(
@@ -68,6 +93,8 @@ export class CytoscapeRenderer implements LabRenderer {
           node.position({ x: xy[i * 2], y: xy[i * 2 + 1] }),
         );
       });
+    } else {
+      this.slide();
     }
     cy.viewport({
       zoom: camera.zoom,
@@ -83,10 +110,21 @@ export class CytoscapeRenderer implements LabRenderer {
     this.cy.resize();
   }
 
-  setFocus({ nodes }: Focus): void {
-    this.cy.batch(() => {
+  setFocus({ nodes, edges }: Focus): void {
+    const { cy } = this;
+    cy.batch(() => {
+      const apply = (
+        elements: (NodeSingular | EdgeSingular)[],
+        emphasis: Uint8Array,
+      ) =>
+        elements.forEach((element, i) => {
+          element.addClass(FOCUS_CLASSES[emphasis[i]]);
+        });
+      cy.elements().removeClass(ALL_FOCUS_CLASSES);
+      apply(this.nodes, nodes);
+      apply(this.edges, edges);
       this.nodes.forEach((node, i) => {
-        const selected = nodes[i] === EMPHASIS.strong;
+        const selected = nodes[i] === EMPHASIS.selected;
         if (node.selected() === selected) return;
         if (selected) node.select();
         else node.unselect();
@@ -102,7 +140,27 @@ export class CytoscapeRenderer implements LabRenderer {
   }
 
   destroy(): void {
+    clearTimeout(this.settling);
+    this.stopEvents();
     this.cy.destroy();
     this.element.remove();
+  }
+
+  /**
+   * While the main graph moves, Cytoscape slides a picture of it and draws it
+   * properly afterwards. It only does so for its own gestures, so this marks
+   * the page's gestures as one of those.
+   */
+  private slide(): void {
+    const renderer = (
+      this.cy as unknown as { renderer(): GestureRenderer }
+    ).renderer();
+    renderer.data.wheelZooming = true;
+    clearTimeout(this.settling);
+    this.settling = setTimeout(() => {
+      renderer.data.wheelZooming = false;
+      renderer.redrawHint("eles", true);
+      renderer.redraw();
+    }, SETTLE_MS);
   }
 }

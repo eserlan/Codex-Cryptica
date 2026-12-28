@@ -100,6 +100,38 @@ export function pickNode(
   return -1;
 }
 
+/** Squared distance from a point to the line between two others. */
+function distanceToLine(at: Point, from: Point, to: Point): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const along =
+    ((at.x - from.x) * dx + (at.y - from.y) * dy) / (dx * dx + dy * dy || 1);
+  const t = Math.min(1, Math.max(0, along));
+  return (from.x + dx * t - at.x) ** 2 + (from.y + dy * t - at.y) ** 2;
+}
+
+/** A point along a link: 0 is its source, 1 its target. */
+export function pointOnEdge(
+  graph: LabGraph,
+  xy: Float32Array,
+  edge: number,
+  t: number,
+): Point {
+  const a = graph.edges[edge * 2] * 2;
+  const b = graph.edges[edge * 2 + 1] * 2;
+  const dx = xy[b] - xy[a];
+  const dy = xy[b + 1] - xy[a + 1];
+  // A quadratic curve, whose control point is `bend` to the side.
+  const aside =
+    (2 * t * (1 - t) * graph.bends[edge]) / Math.max(1e-6, Math.hypot(dx, dy));
+  return {
+    x: xy[a] + dx * t - dy * aside,
+    y: xy[a + 1] + dy * t + dx * aside,
+  };
+}
+
+const CURVE_STEPS = 8;
+
 /** The nearest edge within `slack` units of a world point, or -1. */
 export function pickEdge(
   graph: LabGraph,
@@ -110,57 +142,69 @@ export function pickEdge(
   let best = -1;
   let nearest = slack * slack;
   for (let e = 0; e < graph.links.length; e++) {
-    const a = graph.edges[e * 2] * 2;
-    const b = graph.edges[e * 2 + 1] * 2;
-    const dx = xy[b] - xy[a];
-    const dy = xy[b + 1] - xy[a + 1];
-    const along =
-      ((at.x - xy[a]) * dx + (at.y - xy[a + 1]) * dy) /
-      (dx * dx + dy * dy || 1);
-    const t = Math.min(1, Math.max(0, along));
-    const ox = xy[a] + dx * t - at.x;
-    const oy = xy[a + 1] + dy * t - at.y;
-    const distance = ox * ox + oy * oy;
-    if (distance <= nearest) {
-      nearest = distance;
-      best = e;
+    const steps = graph.bends[e] === 0 ? 1 : CURVE_STEPS;
+    let from = pointOnEdge(graph, xy, e, 0);
+    for (let step = 1; step <= steps; step++) {
+      const to = pointOnEdge(graph, xy, e, step / steps);
+      const distance = distanceToLine(at, from, to);
+      if (distance <= nearest) {
+        nearest = distance;
+        best = e;
+      }
+      from = to;
     }
   }
   return best;
 }
 
-const LABEL_CELL = { width: 110, height: 26 };
-/** Labels show once the node is at least this many pixels in radius. */
-const LABEL_MIN_RADIUS = 9;
+export interface LabelBox {
+  /** Middle of the top edge, in world units. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Labels at this rank or above are always kept. */
+export const ALWAYS_LABELLED = 2;
+const LABEL_GAP = 2;
 
 /**
- * The nodes to label: those on screen and large enough, most connected first,
- * at most one per patch of screen so that labels do not pile up.
+ * The labels to draw: those on screen, highest rank first and then most
+ * connected, leaving out any that would cover one already chosen. `boxOf`
+ * returns null for a node that has no label.
  */
 export function pickLabels(
   graph: LabGraph,
-  xy: Float32Array,
   camera: Camera,
   size: Size,
-  max: number,
+  rankOf: (node: number) => number,
+  boxOf: (node: number) => LabelBox | null,
 ): number[] {
-  const picked: number[] = [];
-  const taken = new Set<number>();
-  const minRadius = LABEL_MIN_RADIUS / camera.zoom;
-  for (const i of graph.byDegree) {
-    if (picked.length === max) break;
-    // Nodes only get smaller from here on.
-    if (graph.radius[i] < minRadius) break;
-    const at = toScreen(camera, size, { x: xy[i * 2], y: xy[i * 2 + 1] });
-    if (at.x < 0 || at.y < 0 || at.x > size.width || at.y > size.height)
-      continue;
-    const labelY = at.y + graph.radius[i] * camera.zoom;
-    const cell =
-      Math.floor(at.x / LABEL_CELL.width) +
-      Math.floor(labelY / LABEL_CELL.height) * 1000;
-    if (taken.has(cell)) continue;
-    taken.add(cell);
-    picked.push(i);
+  const halfWidth = size.width / 2 / camera.zoom;
+  const halfHeight = size.height / 2 / camera.zoom;
+  const visible: { node: number; rank: number; box: LabelBox }[] = [];
+  for (const node of graph.byDegree) {
+    const box = boxOf(node);
+    if (
+      box &&
+      Math.abs(box.x - camera.x) < halfWidth + box.width / 2 &&
+      Math.abs(box.y + box.height / 2 - camera.y) < halfHeight + box.height / 2
+    )
+      visible.push({ node, rank: rankOf(node), box });
   }
-  return picked;
+  visible.sort((a, b) => b.rank - a.rank);
+  const gap = LABEL_GAP / camera.zoom;
+  const kept: typeof visible = [];
+  for (const label of visible) {
+    const { box } = label;
+    const covers = kept.some(
+      ({ box: other }) =>
+        Math.abs(box.x - other.x) < (box.width + other.width) / 2 + gap &&
+        box.y < other.y + other.height + gap &&
+        other.y < box.y + box.height + gap,
+    );
+    if (label.rank >= ALWAYS_LABELLED || !covers) kept.push(label);
+  }
+  return kept.map(({ node }) => node);
 }

@@ -13,16 +13,22 @@ import {
   type Entity,
   type StylingTemplate,
 } from "schema";
-import { resolveLibraryArt } from "#lib/services/library-artwork.js";
+import {
+  resolveLibraryArt,
+  type ArtworkMode,
+} from "#lib/services/library-artwork.js";
 import type { vault as vaultStore } from "#lib/stores/vault.svelte.js";
 import type { SessionDependencies } from "./graph-lab-session.svelte";
 import { loadArt } from "./lab-art";
-import type { LabColours, NodeArt } from "./lab-renderer";
+import type { NodeArt } from "./lab-renderer";
+import { createLook } from "./look";
 
 export interface LabContext {
   host(): HTMLElement;
   theme(): StylingTemplate;
   categories(): Category[];
+  /** The vault's choice between illustrations and silhouettes. */
+  artworkMode(): ArtworkMode;
   vault: Pick<
     typeof vaultStore,
     "entities" | "resolveThumbnailUrl" | "releaseThumbnailUrl"
@@ -45,45 +51,30 @@ async function loadLayout(): Promise<WebAssembly.Module> {
   }
 }
 
-function labColours(
-  theme: StylingTemplate,
-  categories: Category[],
-): LabColours {
-  const palette = deriveEntityTypePalette(theme, categories);
-  const { tokens, graph } = theme;
-  const plain = { fill: tokens.surface, border: tokens.primary };
-  return {
-    background: tokens.background,
-    text: tokens.text,
-    edge: graph.edgeColor,
-    highlight: tokens.accent,
-    font: tokens.fontHeader,
-    node: (type) => palette[type] ?? plain,
-  };
-}
-
-/** The picture the main graph would show: a portrait, or else a silhouette. */
+/** The picture the main graph would show: its own, or else library artwork. */
 async function resolveArt(
-  { vault, theme, categories }: LabContext,
+  { vault, theme, categories, artworkMode }: LabContext,
   node: LabNode,
   useThumbnail: (path: string) => void,
 ): Promise<NodeArt | null> {
   if (node.image) {
     useThumbnail(node.image);
     const url = await vault.resolveThumbnailUrl(node.image);
-    if (url) return { url, silhouette: false };
+    if (url) return { url, silhouette: false, focus: node.imageFocus };
   }
   const entity: Entity | undefined = vault.entities[node.id];
-  const { glyph } = await resolveLibraryArt(
+  const { asset, glyph } = await resolveLibraryArt(
     {
       title: node.label,
       type: node.type,
       labels: entity?.labels,
       silhouette: entity?.silhouette,
+      illustrationId: entity?.illustrationId,
     },
     theme().id,
-    "silhouettes-only",
+    artworkMode(),
   );
+  if (asset) return { url: asset.variants.preview.url, silhouette: false };
   if (!glyph) return null;
   const tone = deriveEntityTypePalette(theme(), categories())[node.type];
   const url = await loadSilhouetteImageUrl(
@@ -107,7 +98,7 @@ export function createLabDependencies(
       const options = { host: host(), graph, xy, size };
       if (name === "three") {
         const { ThreeRenderer } = await import("./three-renderer");
-        return new ThreeRenderer(options, labColours(theme(), categories()));
+        return new ThreeRenderer(options, createLook(theme(), categories()));
       }
       const { CytoscapeRenderer } = await import("./cytoscape-renderer");
       return CytoscapeRenderer.create(options, mainGraphStyle(graph, context));
