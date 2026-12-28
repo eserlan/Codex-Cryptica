@@ -68,6 +68,8 @@
   $effect(() => {
     if (modalUIStore.lightbox.show) {
       hasOpenedLightbox = true;
+    } else if (hasOpenedLightbox) {
+      modalUIStore.closeLightbox();
     }
   });
 </script>

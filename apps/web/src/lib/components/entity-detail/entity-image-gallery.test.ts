@@ -8,6 +8,8 @@ import {
   addEntityGalleryImage,
   detachEntityImage,
   getVisibleGalleryImages,
+  isExternalImageReference,
+  isVaultLocalImagePath,
   setPrimaryEntityImage,
   shouldAutoExpandGallery,
   toggleEntityImageVisibility,
@@ -168,6 +170,18 @@ describe("entity-image-gallery helpers", () => {
           defaultVisibility: "visible",
         }),
       ).toEqual([]);
+    });
+
+    it("distinguishes vault-local paths from external image references", () => {
+      expect(isVaultLocalImagePath("images/tavern.webp")).toBe(true);
+      expect(isVaultLocalImagePath("/images/tavern.webp")).toBe(true);
+      expect(isVaultLocalImagePath("https://example.com/a.webp")).toBe(false);
+      expect(isVaultLocalImagePath("http://example.com/a.webp")).toBe(false);
+      expect(isVaultLocalImagePath("//cdn.example.com/a.webp")).toBe(false);
+      expect(isVaultLocalImagePath("data:image/png;base64,abc")).toBe(false);
+      expect(isExternalImageReference("https://example.com/a.webp")).toBe(true);
+      expect(isExternalImageReference("images/tavern.webp")).toBe(false);
+      expect(isExternalImageReference("")).toBe(false);
     });
   });
 

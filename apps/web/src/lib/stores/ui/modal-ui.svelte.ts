@@ -249,8 +249,9 @@ export class ModalUIStore {
     title?: string,
     originRect?: LightboxOriginRect | null,
     imagePath?: string,
+    onRelease?: () => void,
   ) {
-    this.lightboxState.open(imageUrl, title, originRect, imagePath);
+    this.lightboxState.open(imageUrl, title, originRect, imagePath, onRelease);
   }
 
   closeLightbox() {

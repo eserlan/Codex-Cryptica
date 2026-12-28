@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import type { Entity, ResolvedEntityImage } from "schema";
   import { SvelteMap } from "svelte/reactivity";
   import { vault } from "#lib/stores/vault.svelte.js";
@@ -10,6 +11,7 @@
     addEntityGalleryImage,
     detachEntityImage,
     getVisibleGalleryImages,
+    isVaultLocalImagePath,
     setPrimaryEntityImage,
     shouldAutoExpandGallery,
     toggleEntityImageVisibility,
@@ -71,6 +73,23 @@
     kind: "thumbnail" | "image";
   };
 
+  let isAlive = true;
+  let lightboxRequestToken = 0;
+  const explicitExternalRefs = new Map<string, ResolvedPreviewRef>();
+
+  onDestroy(() => {
+    isAlive = false;
+    releaseExplicitExternalRefs();
+  });
+
+  function previewCacheKey(item: {
+    id: string;
+    image: string;
+    thumbnail?: string;
+  }): string {
+    return `${item.id}:${item.thumbnail ?? item.image}`;
+  }
+
   function releasePreviewRef(ref: ResolvedPreviewRef) {
     if (ref.kind === "thumbnail") {
       vault.releaseThumbnailUrl?.(ref.path);
@@ -79,11 +98,25 @@
     }
   }
 
-  async function resolvePreviewItem(item: {
-    image: string;
-    thumbnail?: string;
-  }): Promise<{ url: string; ref: ResolvedPreviewRef | null }> {
-    if (item.thumbnail) {
+  function releaseExplicitExternalRefs() {
+    for (const [key, ref] of explicitExternalRefs) {
+      untrack(() => previewUrls.delete(key));
+      releasePreviewRef(ref);
+    }
+    explicitExternalRefs.clear();
+  }
+
+  async function resolvePreviewItem(
+    item: {
+      image: string;
+      thumbnail?: string;
+    },
+    allowExternal = false,
+  ): Promise<{ url: string; ref: ResolvedPreviewRef | null }> {
+    if (
+      item.thumbnail &&
+      (allowExternal || isVaultLocalImagePath(item.thumbnail))
+    ) {
       const useThumbnailResolver =
         typeof vault.resolveThumbnailUrl === "function";
       const thumbUrl = useThumbnailResolver
@@ -99,7 +132,9 @@
         };
       }
     }
-    if (!item.image) return { url: "", ref: null };
+    if (!item.image || (!allowExternal && !isVaultLocalImagePath(item.image))) {
+      return { url: "", ref: null };
+    }
     const imageUrl = await vault.resolveImageUrl(item.image);
     return {
       url: imageUrl,
@@ -108,19 +143,34 @@
   }
 
   $effect(() => {
+    const _entityId = entity.id;
+    return () => {
+      releaseExplicitExternalRefs();
+    };
+  });
+
+  $effect(() => {
     const items = visibleImages.map((img) => ({
       id: img.id,
       image: img.image,
       thumbnail: img.thumbnail,
     }));
+    const validKeys = new Set(items.map(previewCacheKey));
+    for (const [key, ref] of [...explicitExternalRefs.entries()]) {
+      if (!validKeys.has(key)) {
+        explicitExternalRefs.delete(key);
+        untrack(() => previewUrls.delete(key));
+        releasePreviewRef(ref);
+      }
+    }
 
     let stale = false;
     const resolvedInRun: Array<{ key: string; ref: ResolvedPreviewRef }> = [];
     void (async () => {
       for (const item of items) {
         if (stale) break;
-        const cacheKey = `${item.id}:${item.thumbnail ?? item.image}`;
-        const { url, ref } = await resolvePreviewItem(item);
+        const cacheKey = previewCacheKey(item);
+        const { url, ref } = await resolvePreviewItem(item, false);
         if (stale) {
           if (ref) releasePreviewRef(ref);
           break;
@@ -143,21 +193,49 @@
   });
 
   function getPreviewUrl(attachment: ResolvedEntityImage): string {
-    const key = `${attachment.id}:${attachment.thumbnail ?? attachment.image}`;
-    return previewUrls.get(key) ?? "";
+    return previewUrls.get(previewCacheKey(attachment)) ?? "";
+  }
+
+  async function handleLoadExternal(attachment: ResolvedEntityImage) {
+    const originatingEntityId = entity.id;
+    const cacheKey = previewCacheKey(attachment);
+    const { url, ref } = await resolvePreviewItem(attachment, true);
+    if (!isAlive || entity.id !== originatingEntityId || !url || !ref) {
+      if (ref) releasePreviewRef(ref);
+      return;
+    }
+    const previousRef = explicitExternalRefs.get(cacheKey);
+    if (previousRef) releasePreviewRef(previousRef);
+    explicitExternalRefs.set(cacheKey, ref);
+    previewUrls.set(cacheKey, url);
   }
 
   async function handleOpenLightbox(
     attachment: ResolvedEntityImage,
     rect: DOMRect,
   ) {
-    const fullUrl =
-      (await vault.resolveImageUrl(attachment.image)) ||
-      getPreviewUrl(attachment);
+    const originatingEntityId = entity.id;
+    const originatingTitle = entity.title;
+    const requestToken = ++lightboxRequestToken;
+    const resolvedFullUrl = attachment.image
+      ? await vault.resolveImageUrl(attachment.image)
+      : "";
+    const acquiredFullRef = Boolean(resolvedFullUrl && attachment.image);
+    if (
+      !isAlive ||
+      entity.id !== originatingEntityId ||
+      requestToken !== lightboxRequestToken
+    ) {
+      if (acquiredFullRef) {
+        vault.releaseImageUrl?.(attachment.image);
+      }
+      return;
+    }
+    const fullUrl = resolvedFullUrl || getPreviewUrl(attachment);
     if (!fullUrl) return;
     const displayTitle = attachment.label
-      ? `${entity.title} — ${attachment.label}`
-      : entity.title;
+      ? `${originatingTitle} — ${attachment.label}`
+      : originatingTitle;
     modalUIStore.openLightbox(
       fullUrl,
       displayTitle,
@@ -168,6 +246,9 @@
         height: rect.height,
       },
       attachment.image,
+      acquiredFullRef
+        ? () => vault.releaseImageUrl?.(attachment.image)
+        : undefined,
     );
   }
 
@@ -318,6 +399,7 @@
           isGuest={vault.isGuest}
           {isBusy}
           onOpenLightbox={handleOpenLightbox}
+          onLoadExternal={handleLoadExternal}
           onToggleVisibility={handleToggleVisibility}
           onSetPrimary={handleSetPrimary}
           onDetach={handleDetach}

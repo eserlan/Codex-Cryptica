@@ -41,6 +41,27 @@ const ENTITY_IMAGE_PROVENANCE_KIND_LABELS: Record<
 
 export { ENTITY_IMAGE_ROLES };
 
+const EXTERNAL_IMAGE_URL = /^(?:https?:)?\/\//i;
+const URI_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/**
+ * Returns true only for vault-local asset paths (not remote URLs or non-local
+ * schemes), so gallery auto-resolution never issues unsolicited network requests.
+ */
+export function isVaultLocalImagePath(rawPath?: string | null): boolean {
+  const trimmed = rawPath?.trim() ?? "";
+  if (!trimmed) return false;
+  if (EXTERNAL_IMAGE_URL.test(trimmed)) return false;
+  if (URI_SCHEME.test(trimmed)) return false;
+  return true;
+}
+
+/** Returns true when a non-empty image reference points outside the vault. */
+export function isExternalImageReference(rawPath?: string | null): boolean {
+  const trimmed = rawPath?.trim() ?? "";
+  return Boolean(trimmed) && !isVaultLocalImagePath(trimmed);
+}
+
 export interface SavedGalleryVaultImage {
   image: string;
   thumbnail?: string;

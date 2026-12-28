@@ -3,6 +3,7 @@
   import {
     ENTITY_IMAGE_ROLE_LABELS,
     buildProvenanceRows,
+    isExternalImageReference,
   } from "./entity-image-gallery.js";
 
   let {
@@ -12,6 +13,7 @@
     isGuest,
     isBusy = false,
     onOpenLightbox,
+    onLoadExternal,
     onToggleVisibility,
     onSetPrimary,
     onDetach,
@@ -22,6 +24,7 @@
     isGuest: boolean;
     isBusy?: boolean;
     onOpenLightbox: (attachment: ResolvedEntityImage, rect: DOMRect) => void;
+    onLoadExternal?: (attachment: ResolvedEntityImage) => void;
     onToggleVisibility: (imageId: string) => void;
     onSetPrimary: (imageId: string) => void;
     onDetach: (imageId: string) => void;
@@ -37,6 +40,10 @@
   const provenanceRows = $derived(buildProvenanceRows(attachment, isGuest));
   const previewAlt = $derived(
     attachment.alt || attachment.label || `${entityTitle} (${roleLabel})`,
+  );
+  const isExternalPreview = $derived(
+    !previewUrl &&
+      isExternalImageReference(attachment.thumbnail ?? attachment.image),
   );
 
   interface CardBadge {
@@ -89,6 +96,16 @@
 
   const cardActions = $derived.by<CardAction[]>(() => {
     const actions: CardAction[] = [];
+    if (isExternalPreview && onLoadExternal) {
+      actions.push({
+        key: "load-external",
+        label: "Load external image",
+        icon: "icon-[lucide--download]",
+        testId: `gallery-load-external-${attachment.id}`,
+        ariaLabel: `Load external image for ${displayTitle}`,
+        onclick: () => onLoadExternal(attachment),
+      });
+    }
     if (provenanceRows.length > 0) {
       actions.push({
         key: "provenance",

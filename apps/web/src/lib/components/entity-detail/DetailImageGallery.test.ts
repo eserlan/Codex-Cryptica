@@ -220,8 +220,17 @@ describe("DetailImageGallery", () => {
           y: expect.any(Number),
         }),
         "images/floor_ground.webp",
+        expect.any(Function),
       );
     });
+
+    const releaseCallback = vi.mocked(modalUIStore.openLightbox).mock
+      .calls[0][4] as (() => void) | undefined;
+    expect(releaseCallback).toBeTypeOf("function");
+    releaseCallback?.();
+    expect(vault.releaseImageUrl).toHaveBeenCalledWith(
+      "images/floor_ground.webp",
+    );
   });
 
   it("supports visibility toggle, set-as-primary, and non-destructive detach", async () => {
@@ -459,5 +468,82 @@ describe("DetailImageGallery", () => {
         "crooked-copper",
       );
     });
+  });
+
+  it("keeps external attachment URLs inert until explicitly loaded and releases them on unmount", async () => {
+    const entity = makeTavernEntity({
+      images: [
+        {
+          id: "img_remote",
+          image: "https://remote.example/secret-track.png",
+          role: "handout",
+          label: "Remote Handout",
+          visibility: "visible",
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ],
+    });
+
+    const view = render(DetailImageGallery, { entity });
+    await waitFor(() => {
+      expect(view.getByTestId("gallery-card-img_remote")).toBeTruthy();
+    });
+
+    expect(vault.resolveImageUrl).not.toHaveBeenCalled();
+    expect(vault.resolveThumbnailUrl).not.toHaveBeenCalled();
+    const previewBtn = view.getByTestId(
+      "gallery-image-preview-img_remote",
+    ) as HTMLButtonElement;
+    expect(previewBtn.disabled).toBe(true);
+    expect(previewBtn.querySelector("img")).toBeNull();
+
+    await fireEvent.click(view.getByTestId("gallery-load-external-img_remote"));
+    await waitFor(() => {
+      expect(vault.resolveImageUrl).toHaveBeenCalledWith(
+        "https://remote.example/secret-track.png",
+      );
+      expect(previewBtn.disabled).toBe(false);
+    });
+
+    view.unmount();
+    expect(vault.releaseImageUrl).toHaveBeenCalledWith(
+      "https://remote.example/secret-track.png",
+    );
+  });
+
+  it("discards and releases stale lightbox resolution if entity changes mid-request", async () => {
+    let resolveFull!: (value: string) => void;
+    vi.mocked(vault.resolveImageUrl).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFull = resolve;
+        }),
+    );
+
+    const entityA = multiImageTavern();
+    const entityB = makeTavernEntity({
+      id: "other-entity",
+      title: "Other Entity",
+    });
+
+    const view = render(DetailImageGallery, { entity: entityA });
+    const previewBtn = view.getByTestId(
+      "gallery-image-preview-img_ground",
+    ) as HTMLButtonElement;
+    await waitFor(() => {
+      expect(previewBtn.disabled).toBe(false);
+    });
+
+    await fireEvent.click(previewBtn);
+    await view.rerender({ entity: entityB });
+
+    resolveFull("blob:images/floor_ground.webp");
+    await waitFor(() => {
+      expect(vault.releaseImageUrl).toHaveBeenCalledWith(
+        "images/floor_ground.webp",
+      );
+    });
+    expect(modalUIStore.openLightbox).not.toHaveBeenCalled();
   });
 });
