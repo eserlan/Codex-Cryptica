@@ -1,6 +1,15 @@
 import { normalizeEntityLabels } from "schema";
 import { formatListLabelsPage, parseListLabelsArgs } from "./labels";
 import {
+  compareByTitleAndId,
+  DEFAULT_SEARCH_LIMIT,
+  formatSearchPage,
+  matchesNoteFilters,
+  MAX_UNFILTERED_CANDIDATES,
+  parseSearchEntitiesArgs,
+  READ_BATCH_SIZE,
+} from "./search";
+import {
   MAX_REPLY_CHARS,
   type BridgeCommand,
   type NoteSource,
@@ -11,7 +20,6 @@ import {
 
 export { MAX_REPLY_CHARS };
 
-const MAX_SEARCH_RESULTS = 10;
 // Extra candidates, because some match only on unsent fields and are dropped.
 const MAX_CANDIDATES = 30;
 const EXCERPT_CHARS = 240;
@@ -87,11 +95,11 @@ export function rankNotes(
   const phrase = query.trim().toLowerCase();
   if (!phrase) return [];
   return notes
-    .map((note) => ({ id: note.id, score: score(note, words, phrase) }))
+    .map((note) => ({ note, score: score(note, words, phrase) }))
     .filter((match) => match.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score || compareByTitleAndId(a.note, b.note))
     .slice(0, limit)
-    .map(({ id }) => id);
+    .map(({ note }) => note.id);
 }
 
 const secrecy = ({ hidden }: { hidden: boolean }) =>
@@ -110,6 +118,11 @@ function boundLabels(labels: readonly unknown[] | undefined, max: number) {
 
 /** An excerpt around the match. One taken from lore is marked as a secret. */
 function excerptOf(note: SharedNote, words: string[]) {
+  if (words.length === 0) {
+    return !note.content.trim() && note.lore.trim()
+      ? { gmOnlyExcerpt: excerptAround(note.lore, []) }
+      : { excerpt: excerptAround(note.content, []) };
+  }
   const has = (text: string) =>
     words.some((word) => text.toLowerCase().includes(word));
   const fromLore = !has(note.content) && has(note.lore);
@@ -118,36 +131,151 @@ function excerptOf(note: SharedNote, words: string[]) {
     : { excerpt: excerptAround(note.content, words) };
 }
 
-async function search(
-  query: string,
+function formatSearchResult(note: SharedNote, words: string[]) {
+  return {
+    id: note.id,
+    title: note.title.slice(0, EXCERPT_CHARS),
+    type: note.type,
+    ...secrecy(note),
+    ...boundLabels(note.labels, MAX_SEARCH_LABELS),
+    ...excerptOf(note, words),
+  };
+}
+
+async function readAndScoreIds(
+  ids: string[],
+  words: string[],
+  phrase: string,
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
-): Promise<string> {
-  const words = wordsOf(query);
-  const phrase = query.trim().toLowerCase();
-  if (!phrase) return "[]";
-  const ids = await source.findNotes(query, MAX_CANDIDATES);
-  const notes = await Promise.all(
-    [...new Set(ids)]
-      .slice(0, MAX_CANDIDATES)
-      .map((id) => readShared(id, grant, source, now)),
+): Promise<Array<{ note: SharedNote; score: number }> | null> {
+  const scored: Array<{ note: SharedNote; score: number }> = [];
+  for (let i = 0; i < ids.length; i += READ_BATCH_SIZE) {
+    if (!isGrantCurrent(grant, source, now())) return null;
+    const chunk = ids.slice(i, i + READ_BATCH_SIZE);
+    const notes = await Promise.all(
+      chunk.map((id) => readShared(id, grant, source, now)),
+    );
+    if (!isGrantCurrent(grant, source, now())) return null;
+    for (const note of notes) {
+      if (!note) continue;
+      const value = score(note, words, phrase);
+      if (value > 0) scored.push({ note, score: value });
+    }
+  }
+  scored.sort(
+    (a, b) => b.score - a.score || compareByTitleAndId(a.note, b.note),
   );
-  const results = notes
-    .filter((note): note is SharedNote => note !== null)
-    .map((note) => ({ note, score: score(note, words, phrase) }))
-    .filter((match) => match.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_SEARCH_RESULTS)
-    .map(({ note }) => ({
-      id: note.id,
-      title: note.title.slice(0, EXCERPT_CHARS),
-      type: note.type,
-      ...secrecy(note),
-      ...boundLabels(note.labels, MAX_SEARCH_LABELS),
-      ...excerptOf(note, words),
-    }));
-  return JSON.stringify(results);
+  return scored;
+}
+
+async function scoreAndFormatPage(
+  ids: string[],
+  words: string[],
+  phrase: string,
+  req: { limit: number; offset: number },
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+): Promise<string | null> {
+  const scored = await readAndScoreIds(ids, words, phrase, grant, source, now);
+  if (!scored) return null;
+  const slice = scored.slice(req.offset, req.offset + req.limit);
+  return formatSearchPage(
+    slice.map(({ note }) => formatSearchResult(note, words)),
+    req.offset,
+    scored.length,
+  );
+}
+
+async function searchFiltered(
+  req: NonNullable<ReturnType<typeof parseSearchEntitiesArgs>>,
+  words: string[],
+  phrase: string,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+): Promise<string | null> {
+  if (!source.listNotes) return null;
+  const summaries = await source.listNotes();
+  if (!isGrantCurrent(grant, source, now())) return null;
+  const matched = summaries
+    .filter((entry) => matchesNoteFilters(entry, req))
+    .sort(compareByTitleAndId);
+  if (phrase) {
+    return scoreAndFormatPage(
+      matched.map((entry) => entry.id),
+      words,
+      phrase,
+      req,
+      grant,
+      source,
+      now,
+    );
+  }
+  const slice = matched.slice(req.offset, req.offset + req.limit);
+  const notes = await Promise.all(
+    slice.map((entry) => readShared(entry.id, grant, source, now)),
+  );
+  if (!isGrantCurrent(grant, source, now())) return null;
+  return formatSearchPage(
+    notes.map((note) => (note ? formatSearchResult(note, words) : null)),
+    req.offset,
+    matched.length,
+  );
+}
+
+async function search(
+  rawValue: string,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+): Promise<string | null> {
+  const req = parseSearchEntitiesArgs(rawValue);
+  if (!req) return null;
+  const words = wordsOf(req.query);
+  const phrase = req.query.trim().toLowerCase();
+
+  if (!req.structured) {
+    if (!phrase) return "[]";
+    const ids = await source.findNotes(req.query, MAX_CANDIDATES);
+    if (!isGrantCurrent(grant, source, now())) return null;
+    const scored = await readAndScoreIds(
+      [...new Set(ids)].slice(0, MAX_CANDIDATES),
+      words,
+      phrase,
+      grant,
+      source,
+      now,
+    );
+    if (!scored) return null;
+    return JSON.stringify(
+      scored
+        .slice(0, DEFAULT_SEARCH_LIMIT)
+        .map(({ note }) => formatSearchResult(note, words)),
+    );
+  }
+
+  if (req.labels !== undefined || req.type !== undefined) {
+    return searchFiltered(req, words, phrase, grant, source, now);
+  }
+
+  const candidateLimit = Math.min(
+    MAX_UNFILTERED_CANDIDATES,
+    Math.max(MAX_CANDIDATES, (req.offset + req.limit) * 3),
+  );
+  const ids = await source.findNotes(req.query, candidateLimit);
+  if (!isGrantCurrent(grant, source, now())) return null;
+  return scoreAndFormatPage(
+    [...new Set(ids)].slice(0, candidateLimit),
+    words,
+    phrase,
+    req,
+    grant,
+    source,
+    now,
+  );
 }
 
 /** As many links as fit, and how many were left out. */

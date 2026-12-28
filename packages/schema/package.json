@@ -11,7 +11,8 @@
     "./theme": "./src/theme.ts",
     "./theme-templates": "./src/theme-templates.ts",
     "./jargon": "./src/jargon.ts",
-    "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts"
+    "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts",
+    "./src/labels": "./src/labels.ts"
   },
   "scripts": {
     "test": "bun test",

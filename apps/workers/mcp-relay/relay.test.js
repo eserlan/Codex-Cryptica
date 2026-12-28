@@ -350,6 +350,10 @@ describe("a write the tab did not report on", () => {
     for (const command of [
       { name: "get_entity", value: "x" },
       { name: "list_labels", value: "{}" },
+      {
+        name: "search_entities",
+        value: JSON.stringify({ labels: ["publishing"] }),
+      },
     ]) {
       fetch
         .mockReset()
@@ -367,7 +371,7 @@ describe("a write the tab did not report on", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
-  it("permits list_labels on read-only sessions and encodes omitted arguments as {}", async () => {
+  it("permits list_labels and JSON-encoded search_entities on read-only sessions", async () => {
     const { send, addTab } = setup();
     await send("/open", { browser: "b", code: "c" });
     const tab = addTab();
@@ -377,7 +381,18 @@ describe("a write the tab did not report on", () => {
       command: { name: "list_labels", value: "{}" },
     });
     expect(allowed.status).toBe(200);
-    expect(tab.asked.map((m) => m.name)).toEqual(["list_labels"]);
+    const filteredAllowed = await send("/read", {
+      client: chatgpt.id,
+      command: {
+        name: "search_entities",
+        value: JSON.stringify({ labels: ["publishing"] }),
+      },
+    });
+    expect(filteredAllowed.status).toBe(200);
+    expect(tab.asked.map((m) => m.name)).toEqual([
+      "list_labels",
+      "search_entities",
+    ]);
 
     const denied = await send("/read", {
       client: chatgpt.id,
@@ -412,6 +427,36 @@ describe("a write the tab did not report on", () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body).command).toEqual({
       name: "list_labels",
       value: "{}",
+    });
+
+    const searchFetch = vi.fn(
+      async () => new Response('{"results":[],"truncated":false}'),
+    );
+    const searchEnv = {
+      SESSIONS: { idFromName: () => "id", get: () => ({ fetch: searchFetch }) },
+    };
+    const searchReq = new Request("https://relay/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "search_entities",
+          arguments: { labels: ["publishing"] },
+        },
+      }),
+    });
+    const searchReply = await (
+      await apiHandler.fetch(searchReq, searchEnv, ctx)
+    ).json();
+    expect(searchReply.result).toEqual({
+      content: [{ type: "text", text: '{"results":[],"truncated":false}' }],
+    });
+    expect(JSON.parse(searchFetch.mock.calls[0][1].body).command).toEqual({
+      name: "search_entities",
+      value: '{"labels":["publishing"]}',
     });
   });
 

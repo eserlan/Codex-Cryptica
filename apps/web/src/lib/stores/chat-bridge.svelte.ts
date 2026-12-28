@@ -14,7 +14,7 @@ import {
   type NoteSource,
   type SavedShare,
 } from "chat-bridge-engine";
-import { isPlayerSafeEntity, type Entity } from "schema";
+import { isPlayerSafeEntity, normalizeEntityLabels, type Entity } from "schema";
 import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
 import {
@@ -143,6 +143,16 @@ export function createVaultNoteSource(
           }
         })(),
       );
+    },
+    listNotes: async () => {
+      if (notes.isGuest || isAiDisabled()) return [];
+      return notes.allEntities.map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        type: entry.type,
+        labels: normalizeEntityLabels(entry.labels),
+        hidden: isSecret(notes, entry),
+      }));
     },
   };
 }
