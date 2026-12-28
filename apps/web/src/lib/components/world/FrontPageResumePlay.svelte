@@ -102,7 +102,7 @@
   <section
     aria-label="Resume active play"
     data-testid="front-page-resume-play"
-    class="flex flex-col gap-3 rounded-2xl border border-theme-primary/35 bg-theme-surface/85 px-4 py-3 shadow-sm backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between"
+    class="flex flex-col gap-3 rounded-2xl border border-theme-primary/35 bg-theme-surface/85 shadow-sm max-md:panel-flat md:px-4 md:py-3 md:backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between"
   >
     <div
       class="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-theme-text"

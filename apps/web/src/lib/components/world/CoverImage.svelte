@@ -62,7 +62,7 @@
 </script>
 
 <section
-  class="rounded-3xl border border-theme-border bg-gradient-to-br from-theme-surface via-theme-surface to-theme-bg p-4 md:p-5 shadow-[0_24px_80px_rgba(0,0,0,0.22)]"
+  class="rounded-3xl border border-theme-border bg-gradient-to-br from-theme-surface via-theme-surface to-theme-bg shadow-[0_24px_80px_rgba(0,0,0,0.22)] max-md:panel-flat max-md:bg-none md:p-5"
   data-testid="cover-image-panel"
 >
   <div class="mb-4 flex items-start justify-between gap-3">

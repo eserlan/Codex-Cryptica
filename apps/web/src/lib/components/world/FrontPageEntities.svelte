@@ -49,7 +49,7 @@
 
 <section
   data-testid="entities-section"
-  class="flex flex-1 flex-col rounded-3xl border border-theme-border bg-theme-surface/80 p-4 sm:p-5 md:p-6"
+  class="flex flex-1 flex-col rounded-3xl border border-theme-border bg-theme-surface/80 max-md:panel-flat md:p-6"
 >
   <header class="mb-4 flex items-center justify-between">
     <div class="flex items-center gap-2">

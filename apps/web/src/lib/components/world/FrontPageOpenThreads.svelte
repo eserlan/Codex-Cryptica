@@ -29,7 +29,7 @@
   <section
     data-testid="front-page-open-threads"
     aria-labelledby="front-page-open-threads-heading"
-    class="rounded-3xl border border-theme-border/70 bg-theme-surface/70 p-5 sm:p-6 backdrop-blur-sm shadow-lg space-y-4"
+    class="rounded-3xl border border-theme-border/70 bg-theme-surface/70 shadow-lg space-y-4 max-md:panel-flat md:p-6 md:backdrop-blur-sm"
   >
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
