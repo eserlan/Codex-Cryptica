@@ -4,6 +4,7 @@ import { vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
 import type { CommitNote } from "chat-bridge-engine";
 import {
+  aggregateLabels,
   ChatBridgeConnection,
   connectionsOf,
   toSharedNote,
@@ -133,6 +134,16 @@ export function createVaultNoteSource(
             notes.allEntities,
             (entry) => isSecret(notes, entry),
           ),
+    listLabels: async () => {
+      if (notes.isGuest || isAiDisabled()) return [];
+      return aggregateLabels(
+        (function* () {
+          for (const entry of notes.allEntities) {
+            yield { labels: entry.labels, hidden: isSecret(notes, entry) };
+          }
+        })(),
+      );
+    },
   };
 }
 

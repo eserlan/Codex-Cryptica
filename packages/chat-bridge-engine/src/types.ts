@@ -1,16 +1,27 @@
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
+/** The relay drops any larger message, so an answer must stay below this. */
+export const MAX_REPLY_CHARS = 64_000;
+
 /** A vault entry as the chat client may see it. */
 export interface SharedNote {
   id: string;
   title: string;
   type: string;
   aliases: string[];
+  labels: string[];
   content: string;
   /** GM secrets. Always sent apart from `content` and named as such. */
   lore: string;
   /** True when players cannot see this entry, so its existence is a secret. */
   hidden: boolean;
+}
+
+/** Per-label vault usage summary, including how many carrying entries are hidden. */
+export interface VaultLabelSummary {
+  label: string;
+  count: number;
+  hiddenCount: number;
 }
 
 /** A link between the entry being read and another entry. */
@@ -38,6 +49,8 @@ export interface NoteSource {
   readNote(id: string): Promise<SharedNote | null>;
   /** Links to and from one entry of the active vault, as they are right now. */
   connectionsOf(id: string): SharedConnection[];
+  /** Counts normalised labels across entries visible to the paired GM. */
+  listLabels?(): Promise<VaultLabelSummary[]>;
 }
 
 /** What the user agreed to share: every entry of this vault, until then. */

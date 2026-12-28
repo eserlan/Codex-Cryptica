@@ -3,28 +3,64 @@ import { updateTool, encodeEdit } from "./update.js";
 import { readThrough } from "./relay.js";
 // Entry IDs come from titles, so they can be long.
 const MAX_ARGUMENT_CHARS = 300;
-const tools = ["search_entities", "get_entity"].map((name, i) => {
-  const key = i ? "id" : "query";
-  return {
-    name,
-    description: i
-      ? 'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn'
-      : "Search the connected Codex Cryptica vault. Returns matching entries with IDs and short excerpts. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn",
-    annotations: {
-      readOnlyHint: true,
-      openWorldHint: false,
-      destructiveHint: false,
-    },
-    inputSchema: {
-      type: "object",
-      properties: {
-        [key]: { type: "string", minLength: 1, maxLength: MAX_ARGUMENT_CHARS },
+const listLabelsTool = {
+  name: "list_labels",
+  description:
+    "List the labels used across the connected Codex Cryptica vault, ordered by frequency. Returns canonical lowercase label names, entity counts, and hiddenCount when any labelled entries are hidden from players. Supports pagination with limit and cursor.",
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 200,
+        description: "Maximum number of labels to return (1-200, default 100).",
       },
-      required: [key],
-      additionalProperties: false,
+      cursor: {
+        type: "string",
+        minLength: 1,
+        maxLength: 6,
+        pattern: "^(0|[1-9]\\d{0,5})$",
+        description: "Pagination cursor from a previous list_labels response.",
+      },
     },
-  };
-});
+    additionalProperties: false,
+  },
+};
+const tools = [
+  ...["search_entities", "get_entity"].map((name, i) => {
+    const key = i ? "id" : "query";
+    return {
+      name,
+      description: i
+        ? 'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn'
+        : "Search the connected Codex Cryptica vault. Returns matching entries with IDs and short excerpts. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn",
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
+      inputSchema: {
+        type: "object",
+        properties: {
+          [key]: {
+            type: "string",
+            minLength: 1,
+            maxLength: MAX_ARGUMENT_CHARS,
+          },
+        },
+        required: [key],
+        additionalProperties: false,
+      },
+    };
+  }),
+  listLabelsTool,
+];
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
   "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to open Codex Cryptica and keep it in front.";
@@ -52,18 +88,60 @@ function initialize(params) {
   };
 }
 
-// The tool's single argument, or null when anything else was sent.
-function argument(tool, args) {
-  const key = tool.inputSchema.required[0];
-  if (!args || Object.keys(args).length !== 1) return null;
-  const value = args[key];
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    value.length > MAX_ARGUMENT_CHARS
-  )
-    return null;
-  return value;
+const LEGACY_READ_TOOLS = new Set(["search_entities", "get_entity"]);
+const isPlainObject = (value) =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+function validateStringProperty(rule, value) {
+  if (typeof value !== "string" || !value.trim()) return false;
+  const min = rule.minLength ?? 0;
+  const max = rule.maxLength ?? Infinity;
+  if (value.length < min || value.length > max) return false;
+  return !rule.pattern || new RegExp(rule.pattern).test(value);
+}
+
+function validateIntegerProperty(rule, value) {
+  if (typeof value !== "number" || !Number.isInteger(value)) return false;
+  const min = rule.minimum ?? -Infinity;
+  const max = rule.maximum ?? Infinity;
+  return value >= min && value <= max;
+}
+
+function validateProperty(rule, value) {
+  if (rule.type === "string") return validateStringProperty(rule, value);
+  if (rule.type === "integer") return validateIntegerProperty(rule, value);
+  return false;
+}
+
+function legacyArgument(schema, args) {
+  if (!isPlainObject(args) || Object.keys(args).length !== 1) return null;
+  const value = args[schema.required[0]];
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value.length <= MAX_ARGUMENT_CHARS ? value : null;
+}
+
+function objectArgument(schema, args) {
+  const input = args === undefined ? {} : args;
+  if (!isPlainObject(input)) return null;
+  const required = schema.required ?? [];
+  if (!required.every((key) => Object.hasOwn(input, key))) return null;
+  const properties = schema.properties ?? {};
+  const strict = schema.additionalProperties === false;
+  const clean = {};
+  for (const key of Object.keys(input)) {
+    const hasProp = Object.hasOwn(properties, key);
+    if (strict && !hasProp) return null;
+    if (hasProp && !validateProperty(properties[key], input[key])) return null;
+    clean[key] = input[key];
+  }
+  return JSON.stringify(clean);
+}
+
+// Encodes read arguments: raw string for legacy reads, JSON for object-arg reads.
+function readArgument(tool, args) {
+  return LEGACY_READ_TOOLS.has(tool.name)
+    ? legacyArgument(tool.inputSchema, args)
+    : objectArgument(tool.inputSchema, args);
 }
 
 const ended = () => ({
@@ -144,7 +222,7 @@ async function callTool(env, props, params) {
   }
   const tool = tools.find((t) => t.name === params?.name);
   if (!tool) return failure(-32602, "Unknown tool");
-  const value = argument(tool, params.arguments);
+  const value = readArgument(tool, params.arguments);
   if (value === null) return failure(-32602, "Invalid arguments");
   return { result: await read(env, props, tool.name, value) };
 }

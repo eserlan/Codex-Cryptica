@@ -230,7 +230,7 @@ describe("/mcp", () => {
   it("keeps existing read grants read-only", async () => {
     expect(
       (await legacy("tools/list")).result.tools.map((t) => t.name),
-    ).toEqual(["search_entities", "get_entity"]);
+    ).toEqual(["search_entities", "get_entity", "list_labels"]);
   });
   it("requests both scopes in the challenge and resource metadata", async () => {
     const challenge = (await post("/mcp", "{}")).headers.get(
@@ -254,15 +254,25 @@ describe("/mcp", () => {
     );
   });
 
-  it("offers all five tools after consent", async () => {
+  it("offers all six tools after consent", async () => {
     const { result } = await rpc("tools/list");
     expect(result.tools.map((tool) => tool.name)).toEqual([
       "search_entities",
       "get_entity",
+      "list_labels",
       "update_entity",
       "create_entity",
       "create_relationship",
     ]);
+    const listLabelsTool = result.tools.find(
+      (tool) => tool.name === "list_labels",
+    );
+    expect(listLabelsTool.annotations).toEqual({
+      readOnlyHint: true,
+      openWorldHint: false,
+      destructiveHint: false,
+    });
+    expect(listLabelsTool.inputSchema.additionalProperties).toBe(false);
     expect((await call("update_entity", { id: "voice" })).error.code).toBe(
       -32602,
     );
@@ -277,6 +287,22 @@ describe("/mcp", () => {
       undefined,
     ])
       expect((await call("get_entity", args)).error.code).toBe(-32602);
+
+    for (const args of [
+      { vault: "other" },
+      { limit: 0 },
+      { limit: 201 },
+      { limit: 1.5 },
+      { limit: "10" },
+      { cursor: "-1" },
+      { cursor: "01" },
+      { cursor: "abc" },
+      { cursor: "" },
+      null,
+      [],
+      "invalid",
+    ])
+      expect((await call("list_labels", args)).error.code).toBe(-32602);
   });
 });
 
@@ -358,18 +384,22 @@ describe("the browser tab", () => {
     let vault = "vault-a";
     let live;
     let saved;
-    const entry = (id, content, lore = "") => ({
+    const entry = (id, content, lore = "", labels = undefined) => ({
       id,
       title: id,
       type: "note",
       aliases: [],
+      ...(labels ? { labels } : {}),
       content,
       lore,
       hidden: false,
     });
     const notes = {
       guide: entry("guide", "Tone. ".repeat(6000)),
-      king: entry("king", "Nothing to see.", "He poisoned his brother."),
+      king: entry("king", "Nothing to see.", "He poisoned his brother.", [
+        "Royalty",
+        "royalty",
+      ]),
     };
     const created = [];
     const bridge = new ChatBridgeConnection({
@@ -401,6 +431,7 @@ describe("the browser tab", () => {
                 },
               ]
             : [],
+        listLabels: async () => engine.aggregateLabels(Object.values(notes)),
       },
       fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
       createSocket: (_url, protocols) =>
@@ -417,19 +448,36 @@ describe("the browser tab", () => {
     await expect.poll(() => bridge.state.client).toBe("Test <b>");
 
     const found = await call("search_entities", { query: "tone" }, bearer);
-    expect(JSON.parse(textOf(found)).map((n) => n.id)).toEqual(["guide"]);
+    expect(JSON.parse(textOf(found))).toMatchObject([
+      { id: "guide", labels: [] },
+    ]);
     const guide = await call("get_entity", { id: "guide" }, bearer);
-    expect(JSON.parse(textOf(guide)).truncated).toBe(true);
+    expect(JSON.parse(textOf(guide))).toMatchObject({
+      truncated: true,
+      labels: [],
+    });
     const king = await call("get_entity", { id: "king" }, bearer);
     expect(JSON.parse(textOf(king))).toMatchObject({
       text: "Nothing to see.",
       gmOnlyLore: "He poisoned his brother.",
+      labels: ["royalty"],
       connections: [
         { id: "guide", relation: "neutral", hiddenFromPlayers: true },
       ],
     });
     // ChatGPT shows an answer with a field of this name as {} (#6516).
     expect(JSON.parse(textOf(king))).not.toHaveProperty("content");
+    const listedLabels = await call("list_labels", {}, bearer);
+    expect(JSON.parse(textOf(listedLabels))).toEqual({
+      labels: [{ label: "royalty", count: 1 }],
+      truncated: false,
+    });
+    expect(
+      JSON.parse(textOf(await call("list_labels", undefined, bearer))),
+    ).toEqual({
+      labels: [{ label: "royalty", count: 1 }],
+      truncated: false,
+    });
     const missing = await call("get_entity", { id: "missing" }, bearer);
     expect(textOf(missing)).toMatch(/No entry/);
 
@@ -663,15 +711,21 @@ describe("the browser tab", () => {
       relayUrl: base,
       grant: { vaultId: "v", expiresAt: Date.now() + 60_000 },
     };
-    const entry = { id: "voice", title: "Writing Voice", type: "note" };
+    const entry = {
+      id: "voice",
+      title: "Writing Voice",
+      type: "note",
+      labels: ["Publishing", "publishing"],
+    };
     const text = { content: "Humour is dry.", lore: "Secret." };
+    let entries = [entry];
     const changes = [];
     const stop = new AbortController();
     const running = answerInBackground({
       loadShare: async () => share,
       forgetShare: async () => {},
       openVault: async () => ({
-        entries: [entry],
+        entries,
         texts: new Map([["voice", text]]),
         changes: [...changes],
         isSecret: () => true,
@@ -689,15 +743,28 @@ describe("the browser tab", () => {
     const read = async () =>
       JSON.parse(textOf({ result: await readNote(bearer) }));
     const searching = call("search_entities", { query: "humour" }, bearer);
+    const listing = call("list_labels", {}, bearer);
     const before = await read();
     expect(before).toMatchObject({
       text: "Humour is dry.",
       gmOnlyLore: "Secret.",
+      labels: ["publishing"],
       hiddenFromPlayers: true,
     });
     expect(JSON.parse(textOf(await searching))).toMatchObject([
-      { id: "voice" },
+      { id: "voice", labels: ["publishing"] },
     ]);
+    expect(JSON.parse(textOf(await listing))).toEqual({
+      labels: [{ label: "publishing", count: 1, hiddenCount: 1 }],
+      truncated: false,
+    });
+
+    entries = [];
+    expect(JSON.parse(textOf(await call("list_labels", {}, bearer)))).toEqual({
+      labels: [],
+      truncated: false,
+    });
+    entries = [entry];
 
     const edit = {
       id: "voice",
@@ -785,7 +852,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(5);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(6);
   });
 
   it("limits the password and pairing pages as well", async () => {

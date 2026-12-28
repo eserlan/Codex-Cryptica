@@ -14,6 +14,7 @@ export {
 } from "./changes";
 export { ChatBridgeConnection } from "./connection";
 export { connectionsOf, toSharedNote } from "./entries";
+export { aggregateLabels } from "./labels";
 export type {
   BridgeDependencies,
   BridgeEndReason,
@@ -25,5 +26,6 @@ export type {
   SharedConnection,
   SharedNote,
   ShareGrant,
+  VaultLabelSummary,
 } from "./types";
 export type { CommitNote } from "./edits";

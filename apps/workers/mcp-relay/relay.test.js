@@ -347,15 +347,72 @@ describe("a write the tab did not report on", () => {
       SESSIONS: { idFromName: (id) => id, get: () => ({ fetch }) },
     };
     const props = { session: "s", client: chatgpt.id };
+    for (const command of [
+      { name: "get_entity", value: "x" },
+      { name: "list_labels", value: "{}" },
+    ]) {
+      fetch
+        .mockReset()
+        .mockRejectedValueOnce(new Error("reset"))
+        .mockResolvedValue(new Response("saved"));
+      expect((await readThrough(env, props, command)).status).toBe(200);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    }
     const command = { name: "get_entity", value: "x" };
-    expect((await readThrough(env, props, command)).status).toBe(200);
-    expect(fetch).toHaveBeenCalledTimes(2);
     fetch.mockReset().mockRejectedValue(new Error("reset"));
     expect((await readThrough(env, props, command)).status).toBe(503);
     fetch.mockClear();
     const write = { name: "update_entity", value: "x" };
     expect((await readThrough(env, props, write)).status).toBe(504);
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("permits list_labels on read-only sessions and encodes omitted arguments as {}", async () => {
+    const { send, addTab } = setup();
+    await send("/open", { browser: "b", code: "c" });
+    const tab = addTab();
+    await send("/claim", { secret: "c", client: chatgpt });
+    const allowed = await send("/read", {
+      client: chatgpt.id,
+      command: { name: "list_labels", value: "{}" },
+    });
+    expect(allowed.status).toBe(200);
+    expect(tab.asked.map((m) => m.name)).toEqual(["list_labels"]);
+
+    const denied = await send("/read", {
+      client: chatgpt.id,
+      command: { name: "update_entity", value: "{}" },
+    });
+    expect(denied.status).toBe(403);
+
+    const fetch = vi.fn(
+      async () => new Response('{"labels":[],"truncated":false}'),
+    );
+    const env = {
+      SESSIONS: { idFromName: () => "id", get: () => ({ fetch }) },
+    };
+    const request = new Request("https://relay/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_labels" },
+      }),
+    });
+    const ctx = {
+      auth: { scope: ["vault:read"] },
+      props: { session: "s", client: chatgpt.id },
+    };
+    const rpcReply = await (await apiHandler.fetch(request, env, ctx)).json();
+    expect(rpcReply.result).toEqual({
+      content: [{ type: "text", text: '{"labels":[],"truncated":false}' }],
+    });
+    expect(JSON.parse(fetch.mock.calls[0][1].body).command).toEqual({
+      name: "list_labels",
+      value: "{}",
+    });
   });
 
   it("says the connection has ended after 410", async () => {

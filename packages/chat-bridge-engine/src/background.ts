@@ -8,6 +8,7 @@ import {
 } from "./changes";
 import { addRevision } from "./edits";
 import { connectionsOf, toSharedNote, type VaultEntry } from "./entries";
+import { aggregateLabels } from "./labels";
 import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
 
 // A browser stops a service worker that runs for five minutes. Whatever comes
@@ -74,6 +75,16 @@ export function storedVault<Entry extends VaultEntry>(
       ),
     connectionsOf: (id) =>
       connectionsOf(id, (other) => byId.get(other), entries, isSecret),
+    listLabels: async () =>
+      aggregateLabels(
+        (function* () {
+          for (const entry of entries) {
+            if (texts.has(entry.id)) {
+              yield { labels: entry.labels, hidden: isSecret(entry) };
+            }
+          }
+        })(),
+      ),
   };
 }
 
