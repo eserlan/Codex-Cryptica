@@ -25,7 +25,7 @@ export interface VaultImagePromptValidationInput {
   /** Proper names (entity title, aliases, linked titles) forbidden from prompt/style. */
   forbiddenNames?: readonly (string | undefined)[];
   /**
-   * In-memory secret phrases from excluded GM-only/lore content.
+   * In-memory secret names or phrases from GM-only/lore content.
    * Never persisted or included in validation issue messages sent to LLMs.
    */
   forbiddenTerms?: readonly string[];
@@ -115,6 +115,22 @@ function matchesWholeToken(text: string, token: string): boolean {
   return text.toLowerCase().includes(trimmed.toLowerCase());
 }
 
+/**
+ * One-word tokens often come from longer titles, where they are ordinary words
+ * (`Iron Merchants`, `Coaching House`). They only count as a name when written
+ * like one, so `iron-grey hair` passes and `Iron's hammer` does not.
+ */
+function leaksName(text: string, token: string): boolean {
+  if (/\s/.test(token.trim())) return matchesWholeToken(text, token);
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}])${escapeRegExp(token)}(?![\\p{L}\\p{N}])`,
+    "giu",
+  );
+  return Array.from(text.matchAll(pattern)).some(([match]) =>
+    /^[^\p{Ll}]/u.test(match),
+  );
+}
+
 function anchorTokens(anchor: string): string[] {
   return anchor
     .toLowerCase()
@@ -155,7 +171,7 @@ function checkForbiddenSecrets(
     const term = rawTerm.trim();
     if (term.length < 4) continue;
     for (const text of texts) {
-      if (text && matchesWholeToken(text, term)) return true;
+      if (text && leaksName(text, term)) return true;
     }
   }
   return false;
@@ -229,7 +245,7 @@ function checkAnchorsAndNames(
   const nameTokens = collectNameTokens([...(input.forbiddenNames || [])]);
   const surfaces = [prompt, resolvedStyle || "", ...anchors];
   for (const token of nameTokens) {
-    if (surfaces.some((surface) => matchesWholeToken(surface, token))) {
+    if (surfaces.some((surface) => leaksName(surface, token))) {
       issues.push(`Prompt leaks proper name (${token})`);
     }
   }

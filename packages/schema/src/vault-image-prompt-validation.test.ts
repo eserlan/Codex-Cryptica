@@ -64,6 +64,28 @@ describe("validateAuthoredVaultPrompt", () => {
     expect(result.issues.some((i) => /proper name/i.test(i))).toBe(true);
   });
 
+  it("allows ordinary words that also appear in a linked title", () => {
+    const response = {
+      prompt: VALID_MATILDA_PROMPT.replace("dark curls", "iron-grey curls"),
+      anchors: ["iron-grey curls", "patched waterproof coat"],
+      stature: "mundane",
+    };
+    const forbiddenNames = ["Iron Merchants of Ashford", "The Coaching House"];
+
+    expect(
+      validateAuthoredVaultPrompt({ response, forbiddenNames }).issues,
+    ).toEqual([]);
+
+    const named = validateAuthoredVaultPrompt({
+      response: {
+        ...response,
+        prompt: `${response.prompt} A road sign points to Ashford.`,
+      },
+      forbiddenNames,
+    });
+    expect(named.issues).toEqual(["Prompt leaks proper name (Ashford)"]);
+  });
+
   it("rejects tight-crop contradictions with full-body or boots/feet", () => {
     const result = validateAuthoredVaultPrompt({
       response: {

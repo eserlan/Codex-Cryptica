@@ -242,7 +242,7 @@
     >
       <form class="flex min-h-0 flex-1 flex-col" onsubmit={handleSubmit}>
         <div
-          class="flex items-start justify-between gap-4 border-b border-theme-border px-4 py-4 md:px-6"
+          class="flex items-start justify-between gap-4 border-b border-theme-border px-4 py-3 md:px-6 md:py-4"
         >
           <div class="min-w-0">
             <h2
@@ -426,13 +426,13 @@
         </div>
 
         <div
-          class="flex flex-col-reverse gap-2 border-t border-theme-border bg-theme-bg/30 px-4 py-4 md:flex-row md:justify-end md:px-6"
+          class="grid grid-cols-[2fr_3fr] gap-2 border-t border-theme-border bg-theme-bg/30 px-4 py-3 md:flex md:justify-end md:px-6 md:py-4"
         >
           <button
             type="button"
             onclick={copyPrompt}
             disabled={isBusy}
-            class="inline-flex min-h-11 items-center justify-center gap-2 rounded border border-theme-border bg-theme-surface px-4 py-2 text-xs font-bold uppercase tracking-widest text-theme-muted transition hover:border-theme-primary hover:text-theme-primary disabled:cursor-wait disabled:opacity-50"
+            class="inline-flex min-h-11 items-center justify-center gap-2 rounded border border-theme-text/70 bg-theme-surface px-2 py-2 text-xs font-bold whitespace-nowrap uppercase tracking-wider text-theme-text transition hover:border-theme-primary md:px-4 md:tracking-widest disabled:cursor-wait"
           >
             <span class="icon-[lucide--copy] h-4 w-4" aria-hidden="true"></span>
             Copy
@@ -442,7 +442,7 @@
             onclick={regeneratePrompt}
             disabled={isBusy}
             aria-busy={isRevisingPrompt}
-            class="inline-flex min-h-11 items-center justify-center gap-2 rounded border border-theme-border bg-theme-surface px-4 py-2 text-xs font-bold uppercase tracking-widest text-theme-muted transition hover:border-theme-primary hover:text-theme-primary disabled:cursor-wait disabled:opacity-50"
+            class="inline-flex min-h-11 items-center justify-center gap-2 rounded border border-theme-text/70 bg-theme-surface px-2 py-2 text-xs font-bold whitespace-nowrap uppercase tracking-wider text-theme-text transition hover:border-theme-primary md:px-4 md:tracking-widest disabled:cursor-wait"
           >
             {#if isRevisingPrompt}
               <span
@@ -460,7 +460,7 @@
             type="button"
             onclick={handleCancel}
             disabled={isBusy}
-            class="inline-flex min-h-11 items-center justify-center rounded border border-theme-border bg-theme-surface px-4 py-2 text-xs font-bold uppercase tracking-widest text-theme-muted transition hover:text-theme-text disabled:cursor-wait disabled:opacity-50"
+            class="inline-flex min-h-11 items-center justify-center rounded border border-theme-text/70 bg-theme-surface px-4 py-2 text-xs font-bold uppercase tracking-widest text-theme-text transition hover:border-theme-primary disabled:cursor-wait max-md:hidden"
           >
             Cancel
           </button>
@@ -468,7 +468,7 @@
             type="submit"
             disabled={isBusy}
             aria-busy={isRevising}
-            class="inline-flex min-h-11 items-center justify-center gap-2 rounded border border-theme-primary bg-theme-primary px-4 py-2 text-xs font-bold uppercase tracking-widest text-theme-bg transition hover:bg-theme-secondary disabled:cursor-wait disabled:opacity-60"
+            class="inline-flex min-h-11 items-center justify-center gap-2 rounded border border-theme-primary bg-theme-primary max-md:col-span-2 px-4 py-2 text-xs font-bold uppercase tracking-widest text-theme-on-primary transition hover:brightness-110 disabled:cursor-wait"
           >
             {#if isRevising}
               <span

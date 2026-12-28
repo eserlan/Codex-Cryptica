@@ -13,17 +13,17 @@
 
   const FALLBACK_REASON_COPY: Record<ImagePromptFallbackReason, string> = {
     "ai-disabled":
-      "AI prompt enrichment is disabled in settings, so this prompt was built deterministically from public entity facts.",
+      "AI is off in settings, so this prompt was put together from your notes.",
     "no-context":
-      "No public descriptive notes were available to enrich, so a baseline prompt was assembled.",
+      "This entry has no public notes to work from, so this is a basic prompt. Add a description for a better picture.",
     timeout:
-      "AI prompt enrichment timed out, so this prompt fell back to deterministic assembly from public facts.",
+      "The AI took too long, so this prompt was put together from your notes. Choose Revise Prompt to try again.",
     "validation-failed":
-      "AI output did not pass prompt checks after retry, so this prompt fell back to deterministic assembly from public facts.",
+      "The AI's version didn't pass our checks, so this prompt was put together from your notes. Edit it, or choose Revise Prompt to try again.",
     "upstream-error":
-      "The AI provider returned an error, so this prompt fell back to deterministic assembly from public facts.",
+      "The AI couldn't be reached, so this prompt was put together from your notes. Choose Revise Prompt to try again.",
     aborted:
-      "AI prompt enrichment was cancelled, so this prompt fell back to deterministic assembly.",
+      "The AI rewrite was cancelled, so this prompt was put together from your notes.",
   };
 
   const THEME_SOURCE_COPY: Record<ThemeResolutionSource, string> = {
@@ -45,13 +45,11 @@
     if (current.enrichmentMode === "deterministic-fallback") {
       const reasonText = current.fallbackReason
         ? FALLBACK_REASON_COPY[current.fallbackReason]
-        : "Built deterministically from public entity facts without AI rewriting.";
+        : "This prompt was put together from your notes, without AI.";
       return {
         kind: "fallback" as const,
         icon: "icon-[lucide--alert-triangle]",
-        title: current.isSavedPrompt
-          ? "Deterministic fallback (saved)"
-          : "Deterministic fallback",
+        title: current.isSavedPrompt ? "Basic prompt (saved)" : "Basic prompt",
         detail: themeText ? `${reasonText} ${themeText}` : reasonText,
         containerClass:
           "border-theme-warning/50 bg-theme-warning/10 text-theme-text",

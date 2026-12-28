@@ -24,7 +24,7 @@ NON-NEGOTIABLE RULES:
 2. BEARING, ACTION & OCCUPATIONAL GEAR (#6363):
    - For people or personality-bearing creatures, weave visible bearing directly into the scene: gaze focus, mouth/expression, posture, what the hands are doing, and an occupational prop or action (e.g. an assessing glance toward harnessed horses).
    - Never fall back on generic trade/ancestry clichés ("jovial innkeeper", "snarling orc") unless the subject text specifies them.
-   - Depict only what a public observer can see; never invent or hint at hidden secrets.
+   - Depict only what a public observer can see; never invent secrets.
 3. ZERO PROPER NAMES & ZERO OMISSION META-FILLER:
    - NEVER include proper names of characters, factions, locations, items, or worlds in "prompt", "anchors", or "resolvedStyle". Replace names with concrete visual descriptions.
    - NEVER emit omission meta-filler ("with no further physical features specified", "details not provided", "according to the vault").
@@ -39,7 +39,11 @@ NON-NEGOTIABLE RULES:
    - If the setting/era is genuinely ambiguous, follow the provided neutral editorial illustration brief.
 6. STATURE:
    - Classify "mundane" | "renowned" | "mythic" | "divine" ("mundane" by default; "divine" only when worshipped/given offerings as a god; "mythic" when treated as legend; "renowned" when deferred to by name/office).
-   - If the brief already locks stature via explicit choice or user labels, preserve that standing.`;
+   - If the brief already locks stature via explicit choice or user labels, preserve that standing.
+7. GM BACKGROUND (only when provided):
+   - It is private to the game master, and players may see the image. Let it tint mood, expression, posture, or one or two small incidental details.
+   - It must never become the subject, the focal point, or the main action, and must never contradict PRIMARY SUBJECT.
+   - Never state, name, or plainly reveal a secret in "prompt", "anchors", or "resolvedStyle". When unsure, leave it out.`;
 
 function formatThemeBriefLine(brief: ArtDirectionBrief): string {
   if (brief.styleOverridden && brief.themeLayer) {
@@ -114,6 +118,11 @@ function buildContextSection(request: ImagePromptAuthorRequest): string {
     if (request.entityContext.linkedContextText.trim()) {
       sections.push(
         `LINKED CONTEXT:\n${u(request.entityContext.linkedContextText)}`,
+      );
+    }
+    if (request.entityContext.gmBackgroundText) {
+      sections.push(
+        `GM BACKGROUND (subtle influence only, never the focus):\n${u(request.entityContext.gmBackgroundText)}`,
       );
     }
     return sections.join("\n\n");

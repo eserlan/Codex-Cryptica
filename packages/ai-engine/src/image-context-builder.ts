@@ -24,6 +24,8 @@ export { stripGmOnlySections };
 
 const DEFAULT_MAX_LINKED_CHARS = 4000;
 const MAX_HYDRATED_NEIGHBORS = 8;
+const MAX_GM_BACKGROUND_CHARS = 2000;
+const MAX_TITLE_WORDS = 6;
 
 const SYSTEM_VISIBILITY_LABELS = new Set([
   "hidden",
@@ -170,31 +172,47 @@ function collectSecretPhrases(
   }
 }
 
-function collectSecretWords(
+/**
+ * Single capitalised names (`Vexatra`). A sentence's first word is capitalised
+ * anyway, so it only counts when the whole block is a title.
+ */
+function collectSecretNames(
   plain: string,
   publicLower: string,
   tokens: Set<string>,
 ): void {
-  for (const raw of plain.split(/[^a-z0-9\p{L}\p{N}_-]+/iu)) {
-    const word = raw.trim();
-    if (word.length >= 5 && !SECRET_STOPWORDS.has(word.toLowerCase())) {
-      addCandidateToken(word, publicLower, tokens);
+  if (!/[.!?]/.test(plain) && plain.split(" ").length <= MAX_TITLE_WORDS) {
+    addCandidateToken(plain, publicLower, tokens);
+  }
+  for (const sentence of splitSentences(plain)) {
+    for (const word of sentence.split(/[^\p{L}\p{N}'-]+/u).slice(1)) {
+      if (
+        /^\p{Lu}/u.test(word) &&
+        word.length >= 4 &&
+        !SECRET_STOPWORDS.has(word.toLowerCase())
+      ) {
+        addCandidateToken(word, publicLower, tokens);
+      }
     }
   }
 }
 
+/**
+ * Names that must stay out of the prompt. Ordinary words are left out: `woman`
+ * or `window` in a secret says nothing, and banning them rejects harmless
+ * prompts.
+ */
 function extractSecretTokens(
   secretBlocks: readonly string[],
   publicText: string,
 ): string[] {
-  if (secretBlocks.length === 0) return [];
   const publicLower = publicText.toLowerCase();
   const tokens = new Set<string>();
   for (const block of secretBlocks) {
     const plain = cleanMarkdownToPlain(block);
     if (!plain) continue;
     collectSecretPhrases(plain, publicLower, tokens);
-    collectSecretWords(plain, publicLower, tokens);
+    collectSecretNames(plain, publicLower, tokens);
   }
   return Array.from(tokens).slice(0, 64);
 }
@@ -310,6 +328,20 @@ function formatPrimarySubject(
   ];
   if (publicBody.trim()) lines.push("", publicBody.trim());
   return lines.join("\n");
+}
+
+/** The subject's own GM notes, for the vault owner only. */
+function buildGmBackground(
+  vault: VaultMinimal,
+  secretSources: readonly string[],
+): Pick<ImageEntityContext, "gmBackgroundText"> {
+  if (vault.isGuest) return {};
+  const text = secretSources
+    .map(cleanMarkdownToPlain)
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, MAX_GM_BACKGROUND_CHARS);
+  return text ? { gmBackgroundText: text } : {};
 }
 
 function emptyImageContext(
@@ -456,6 +488,9 @@ export async function buildEntityImageContext(
     secretSources,
   );
 
+  // Taken before linked entries add their own secrets, which stay excluded.
+  const gmBackground = buildGmBackground(vault, secretSources);
+
   const publicLabels = (safePrimary.labels || [])
     .map((l) => l.trim())
     .filter((l) => l && !SYSTEM_VISIBILITY_LABELS.has(l.toLowerCase()));
@@ -502,6 +537,7 @@ export async function buildEntityImageContext(
       publicLabels,
     ),
     linkedContextText: linked.linkedContextText,
+    ...gmBackground,
     activeStyleTitle: linked.activeStyleTitle,
     sourceIds: [entityId, ...linked.linkedSourceIds],
     forbiddenNames,

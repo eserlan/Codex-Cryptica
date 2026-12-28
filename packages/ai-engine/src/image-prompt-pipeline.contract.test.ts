@@ -110,6 +110,79 @@ describe("vault image prompt pipeline contract", () => {
     );
   });
 
+  it("keeps a harmless AI prompt that shares ordinary words with GM notes and linked titles", async () => {
+    const prompt =
+      "A broad-shouldered woman in her fifties with iron-grey hair pinned under a linen cap stands behind the counter of a coaching inn, one hand on a ring of keys, warm lantern light from the window, full-length shot with headroom.";
+    generateContent.mockResolvedValueOnce({
+      response: {
+        text: () =>
+          JSON.stringify({
+            prompt,
+            anchors: ["iron-grey hair", "linen cap", "ring of keys"],
+            stature: "mundane",
+          }),
+      },
+    });
+    const entity = (id: string, title: string, extra: object) => ({
+      id,
+      title,
+      type: "character",
+      labels: [],
+      aliases: [],
+      connections: [],
+      status: "active",
+      ...extra,
+    });
+    const vault: any = {
+      id: "v3",
+      selectedEntityId: null,
+      isGuest: false,
+      defaultVisibility: "visible",
+      inboundConnections: {},
+      entities: {
+        "ent-agatha": entity("ent-agatha", "Agatha Whitcombe", {
+          content:
+            "An innkeeper in her fifties, iron-grey hair under a linen cap, a ring of keys at her belt.",
+          lore: "She lets the woman in the brown shawl leave by the window with a lantern.",
+          connections: [
+            { target: "ent-inn", type: "located_at" },
+            { target: "ent-guild", type: "knows" },
+          ],
+        }),
+        "ent-inn": entity("ent-inn", "The Last Grind Coaching House", {
+          type: "location",
+          content: "A busy inn.",
+        }),
+        "ent-guild": entity("ent-guild", "Iron Merchants", {
+          type: "faction",
+          content: "Traders.",
+        }),
+      },
+    };
+
+    const prepared = await oracleGenerator.prepareEntityVisualizationPrompt(
+      "ent-agatha",
+      {
+        modelName: "gemini-3-flash-preview",
+        effectiveApiKey: "key",
+        vault,
+        chatHistory: { messages: [] },
+        uiStore: { activeThemeId: "workspace" },
+        contextRetrieval,
+        imageGeneration,
+      },
+    );
+
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    expect(prepared.metadata.enrichmentMode).toBe("llm-authored");
+    expect(prepared.prompt).toBe(prompt);
+
+    const sent = generateContent.mock.calls[0][0].contents[0].parts[0].text;
+    const [publicPart, gmPart] = sent.split("GM BACKGROUND");
+    expect(publicPart).not.toContain("brown shawl");
+    expect(gmPart).toContain("brown shawl");
+  });
+
   it("handles unlabelled draft MCP entity with lazy hydration and rejects/repairs GM-secret leaks", async () => {
     const leakyResponse = JSON.stringify({
       prompt:
