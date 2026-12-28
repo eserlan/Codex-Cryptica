@@ -568,15 +568,19 @@ describe("the browser tab", () => {
     ]);
     expect(guideAfter).toMatch(/Tone/);
     expect(textOf(heldCreate)).toContain("saved");
-    // Its revision went with the old socket, so nothing is written.
-    expect(textOf(heldUpdate)).toContain("conflict");
+    // The entry has not changed, so its revision outlives the old socket.
+    expect(textOf(heldUpdate)).toContain("saved");
+    const again = { ...late, requestId: "again", body: "Later" };
+    expect(textOf(await call("update_entity", again, bearer))).toContain(
+      "conflict",
+    );
     expect(created.map((cmd) => cmd.requestId)).toEqual([
       "new",
       "link",
       "frozen",
       "held",
     ]);
-    expect(notes.king.lore).toBe("Canon");
+    expect(notes.king.lore).toBe("Late");
     await expect
       .poll(() => bridge.state.status, { timeout: 4000 })
       .toBe("paired");

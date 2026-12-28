@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { NoteEdits } from "../src/edits";
+import { addRevision, NoteEdits, type CommitNote } from "../src/edits";
 const note = {
   id: "voice",
   type: "note",
@@ -7,10 +7,25 @@ const note = {
   text: "Intro",
   gmOnlyLore: "Secret",
 };
-function setup() {
-  const commit = vi.fn(async () => "saved" as const);
-  const edits = new NoteEdits(commit);
-  const { revision } = JSON.parse(edits.remember(JSON.stringify(note)));
+async function setup() {
+  const live = {
+    id: "voice",
+    type: "note",
+    title: "Voice",
+    aliases: [],
+    content: "Intro",
+    lore: "Secret",
+    hidden: false,
+  };
+  const commit = vi.fn<CommitNote>(async (before, { body }) => {
+    if (live.lore !== before.gmOnlyLore) return "conflict";
+    live.lore = body;
+    return "saved";
+  });
+  const edits = new NoteEdits(commit, {
+    readNote: async (id) => (id === live.id ? { ...live } : null),
+  });
+  const { revision } = JSON.parse(await addRevision(JSON.stringify(note)));
   const request = {
     id: "voice",
     revision,
@@ -18,10 +33,10 @@ function setup() {
     field: "gmOnlyLore",
     body: "New secret",
   };
-  return { commit, edits, request };
+  return { commit, edits, request, live };
 }
 it("binds a single-use revision to an exact note and deduplicates concurrent deliveries", async () => {
-  const { commit, edits, request } = setup();
+  const { commit, edits, request } = await setup();
   const send = () => edits.apply(JSON.stringify(request), () => true);
   expect(await Promise.all([send(), send()])).toEqual([
     '{"status":"saved"}',
@@ -43,19 +58,17 @@ it("binds a single-use revision to an exact note and deduplicates concurrent del
 });
 it.each(["character", "location", "faction", "a-custom-type"])(
   "gives a %s a revision, like a note",
-  (type) => {
-    const { edits } = setup();
-    const text = edits.remember(JSON.stringify({ ...note, type }));
+  async (type) => {
+    const text = await addRevision(JSON.stringify({ ...note, type }));
     expect(JSON.parse(text).revision).toBeTruthy();
   },
 );
-it("gives no revision to an answer that is not an entry", () => {
-  const { edits } = setup();
+it("gives no revision to an answer that is not an entry", async () => {
   const missing = JSON.stringify({ error: "No such entry" });
-  expect(edits.remember(missing)).toBe(missing);
+  expect(await addRevision(missing)).toBe(missing);
 });
 it("fails closed on revocation, extra fields, mismatched IDs and truncated reads", async () => {
-  const { commit, edits, request } = setup();
+  const { commit, edits, request } = await setup();
   for (const patch of [
     { id: "other" },
     { field: "labels" },
@@ -67,7 +80,7 @@ it("fails closed on revocation, extra fields, mismatched IDs and truncated reads
     ).not.toContain("saved");
   }
   expect(
-    edits.remember(JSON.stringify({ ...note, truncated: true })),
+    await addRevision(JSON.stringify({ ...note, truncated: true })),
   ).not.toContain("revision");
   expect(await edits.apply(JSON.stringify(request), () => false)).not.toContain(
     "saved",
@@ -76,7 +89,7 @@ it("fails closed on revocation, extra fields, mismatched IDs and truncated reads
 });
 
 it("accepts a one-line title, and refuses any other", async () => {
-  const { commit, edits, request } = setup();
+  const { commit, edits, request } = await setup();
   const send = (body: string) =>
     edits.apply(
       JSON.stringify({ ...request, field: "title", body }),
@@ -88,4 +101,30 @@ it("accepts a one-line title, and refuses any other", async () => {
   expect(await send("New voice")).toContain("saved");
   expect(await send("New voice")).toContain("saved");
   expect(commit).toHaveBeenCalledOnce();
+});
+
+it("refuses a revision once the entry has changed", async () => {
+  const { commit, edits, request, live } = await setup();
+  live.content = "The user's own words";
+  const send = () => edits.apply(JSON.stringify(request), () => true);
+  expect(await send()).toContain("conflict");
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it("lets the same request be tried again only when it changed nothing", async () => {
+  const { commit, edits, request } = await setup();
+  const send = () => edits.apply(JSON.stringify(request), () => true);
+  commit.mockResolvedValueOnce("editing");
+  expect(await send()).toContain("editing");
+  expect(await send()).toContain("saved");
+  expect(await send()).toContain("saved");
+  expect(commit).toHaveBeenCalledTimes(2);
+
+  const lost = await setup();
+  lost.commit.mockRejectedValueOnce(new Error("disk"));
+  const resend = () =>
+    lost.edits.apply(JSON.stringify(lost.request), () => true);
+  expect(await resend()).toContain("unknown");
+  expect(await resend()).toContain("unknown");
+  expect(lost.commit).toHaveBeenCalledOnce();
 });

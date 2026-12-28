@@ -1,7 +1,7 @@
 import { parseCreation, sanitizeId, type Creation } from "schema";
-import { parseEdit, type Edit, type Snapshot } from "./edits";
+import { parseEdit, revisionOf, type Edit, type Snapshot } from "./edits";
 import { toSharedNote, type VaultEntry } from "./entries";
-import type { BridgeCommand, SharedNote } from "./types";
+import type { BridgeCommand } from "./types";
 
 type NewEntry = Extract<Creation, { name: "create_entity" }>;
 type NewLink = Extract<Creation, { name: "create_relationship" }>;
@@ -66,21 +66,6 @@ export const hasLink = (
       link.type === relation &&
       normalTitle(link.label ?? "") === normalTitle(label ?? ""),
   );
-
-/**
- * Identifies an entry's exact text. A service worker can stop between a read
- * and the edit, so this has to be the same whenever it is worked out.
- */
-export async function revisionOf(note: SharedNote): Promise<string> {
-  const { id, title, content, lore } = note;
-  const bytes = new TextEncoder().encode(
-    JSON.stringify([id, title, content, lore]),
-  );
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
-}
 
 type Entries = Map<string, VaultEntry>;
 type Kind<K extends StoredChange["kind"]> = Extract<StoredChange, { kind: K }>;
