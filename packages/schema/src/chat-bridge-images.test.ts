@@ -10,6 +10,9 @@ import {
   imageTransferReadTools,
   imageTransferTools,
   imageTransferWriteTools,
+  addEntityImageTool,
+  addImageWriteTools,
+  parseAddEntityImage,
   parseImageTransferCommand,
   parseImageTransferRequest,
   parseImageTransferStatusQuery,
@@ -147,5 +150,147 @@ describe("chat-bridge-images schema & parsers (#6593)", () => {
     expect(
       parseImageTransferCommand("unknown_tool", { transferId: "tr_1" }),
     ).toBeNull();
+  });
+
+  it("exposes addEntityImageTool without content or internalNotes in schema", () => {
+    expect(addEntityImageTool.name).toBe("add_entity_image");
+    expect(addEntityImageTool.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: false,
+    });
+    expect(addImageWriteTools.map((t) => t.name)).toEqual(["add_entity_image"]);
+    expect(addEntityImageTool.inputSchema.additionalProperties).toBe(false);
+    expect(addEntityImageTool.inputSchema.required).toEqual([
+      "entityId",
+      "transferId",
+      "expectedImageRevision",
+      "requestId",
+      "role",
+    ]);
+    const props = addEntityImageTool.inputSchema.properties;
+    expect(Object.hasOwn(props, "content")).toBe(false);
+    expect(Object.hasOwn(props.provenance.properties, "internalNotes")).toBe(
+      false,
+    );
+    expect(Object.hasOwn(props.provenance.properties, "sourceSha256")).toBe(
+      false,
+    );
+  });
+
+  it("parses valid add_entity_image payloads with optional provenance", () => {
+    const rev = "a1".repeat(32);
+    const minimal = parseAddEntityImage({
+      entityId: "crooked-copper",
+      transferId: "tr_0123456789abcdef",
+      expectedImageRevision: rev,
+      requestId: "req-add-1",
+      role: "floorplan",
+    });
+    expect(minimal).toEqual({
+      entityId: "crooked-copper",
+      transferId: "tr_0123456789abcdef",
+      expectedImageRevision: rev,
+      requestId: "req-add-1",
+      role: "floorplan",
+    });
+
+    const full = parseAddEntityImage({
+      entityId: "crooked-copper",
+      transferId: "tr_0123456789abcdef",
+      expectedImageRevision: rev.toUpperCase(),
+      requestId: "req-add-2",
+      role: "exterior",
+      label: "Harbour Front",
+      caption: "Rain-slicked sign above the door.",
+      alt: "Wooden tavern exterior by a misty dock",
+      visibility: "hidden",
+      setAsPrimary: true,
+      provenance: {
+        kind: "external",
+        sourceUrl: "https://example.com/art/tavern.png",
+        sourceLabel: "Campaign Commission",
+        creator: "Alex Artist",
+        license: "CC-BY-4.0",
+        attribution: "Art by Alex Artist",
+        generator: "custom",
+        generatorVersion: "1.0",
+        seed: "42",
+        modifications: "Cropped to 16:9",
+      },
+    });
+    expect(full).toMatchObject({
+      entityId: "crooked-copper",
+      role: "exterior",
+      visibility: "hidden",
+      setAsPrimary: true,
+      provenance: {
+        kind: "external",
+        sourceUrl: "https://example.com/art/tavern.png",
+        creator: "Alex Artist",
+      },
+    });
+  });
+
+  it("rejects content, internalNotes, sourceSha256, bad URLs, bad revisions, unknown keys, and control chars", () => {
+    const rev = "a1".repeat(32);
+    const base = {
+      entityId: "crooked-copper",
+      transferId: "tr_0123456789abcdef",
+      expectedImageRevision: rev,
+      requestId: "req-1",
+      role: "floorplan",
+    };
+
+    const invalidInputs: unknown[] = [
+      null,
+      [],
+      "bad",
+      { ...base, content: "never allowed" },
+      { ...base, extra: true },
+      { ...base, entityId: " crooked-copper " },
+      { ...base, entityId: "bad\nid" },
+      { ...base, transferId: "tr\0bad" },
+      { ...base, requestId: "   " },
+      { ...base, expectedImageRevision: "short" },
+      { ...base, expectedImageRevision: "g".repeat(64) },
+      { ...base, role: "avatar" },
+      { ...base, label: "x".repeat(121) },
+      { ...base, label: "line\nbreak" },
+      { ...base, caption: "x".repeat(501) },
+      { ...base, alt: "bad\nalt" },
+      { ...base, visibility: "public" },
+      { ...base, setAsPrimary: "true" },
+      { ...base, provenance: { kind: "unknown", internalNotes: "secret" } },
+      {
+        ...base,
+        provenance: { kind: "unknown", sourceSha256: "b".repeat(64) },
+      },
+      { ...base, provenance: { kind: "unknown", extra: "nope" } },
+      { ...base, provenance: { kind: "stolen" } },
+      {
+        ...base,
+        provenance: { kind: "external", sourceUrl: "javascript:alert(1)" },
+      },
+      {
+        ...base,
+        provenance: { kind: "external", sourceUrl: "file:///etc/passwd" },
+      },
+      {
+        ...base,
+        provenance: {
+          kind: "external",
+          sourceUrl: "https://user:pass@example.com/a.png",
+        },
+      },
+      {
+        ...base,
+        provenance: { kind: "external", sourceUrl: "not a url" },
+      },
+    ];
+
+    for (const bad of invalidInputs) {
+      expect(parseAddEntityImage(bad)).toBeNull();
+    }
   });
 });

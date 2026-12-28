@@ -1,7 +1,9 @@
 import { creationTools, parseCreation } from "schema/src/chat-bridge-creation";
 import {
+  addImageWriteTools,
   imageTransferReadTools,
   imageTransferWriteTools,
+  parseAddEntityImage,
   parseImageTransferRequest,
   parseImageTransferStatusQuery,
 } from "schema/src/chat-bridge-images";
@@ -339,9 +341,32 @@ const WHY = {
   404: "Codex Cryptica could not make this change. Read or search again before trying once more.",
   429: TOO_MANY,
 };
+const FOREGROUND_ONLY_WRITES = new Set(addImageWriteTools.map((t) => t.name));
+
 /** What to say when the tab did not report on a write. */
-function unconfirmed(status) {
+function unconfirmed(status, name) {
   if (status === 410) return ended();
+  if (FOREGROUND_ONLY_WRITES.has(name)) {
+    const answer =
+      status === 504
+        ? {
+            outcome: "unknown",
+            message:
+              "The image attachment may have been saved. Ask the user to open Codex Cryptica, then call list_entity_images before retrying.",
+          }
+        : status === 503
+          ? {
+              outcome: "unavailable",
+              code: "tab_offline",
+              message:
+                "Open Codex Cryptica in the foreground to finish saving this staged image. Your transfer stays ready until it expires.",
+            }
+          : {
+              outcome: "unavailable",
+              message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
+            };
+    return { isError: true, ...text(JSON.stringify(answer)) };
+  }
   // Only 504 means the write may have run.
   const answer =
     status === 504
@@ -378,7 +403,11 @@ const failure = (code, message) => ({ error: { code, message } });
 /** Saved in the vault, or stored on the device until the app opens. */
 function accepted(result) {
   try {
-    return ["saved", "stored"].includes(JSON.parse(result)?.status);
+    const parsed = JSON.parse(result);
+    return (
+      ["saved", "stored"].includes(parsed?.status) ||
+      ["saved", "stored", "no_change"].includes(parsed?.outcome)
+    );
   } catch {
     return false;
   }
@@ -388,12 +417,17 @@ const WRITE_TOOLS = new Set([
   updateLabelsTool.name,
   ...creationTools.map((t) => t.name),
   ...imageTransferWriteTools.map((t) => t.name),
+  ...addImageWriteTools.map((t) => t.name),
 ]);
 function encodeWrite(name, args) {
   if (name === updateTool.name) return encodeEdit(args);
   if (name === updateLabelsTool.name) return encodeLabelEdit(args);
   if (name === "request_image_transfer") {
     const parsed = parseImageTransferRequest(args);
+    return parsed ? JSON.stringify(parsed) : null;
+  }
+  if (name === "add_entity_image") {
+    const parsed = parseAddEntityImage(args);
     return parsed ? JSON.stringify(parsed) : null;
   }
   return parseCreation(name, args) && JSON.stringify(args);
@@ -407,7 +441,7 @@ async function callTool(env, props, params) {
       name,
       value,
     });
-    if (!response.ok) return { result: unconfirmed(response.status) };
+    if (!response.ok) return { result: unconfirmed(response.status, name) };
     const result = await response.text();
     return {
       result: { ...text(result), isError: !accepted(result) },
@@ -436,6 +470,7 @@ function dispatch(env, props, method, params) {
                 updateLabelsTool,
                 ...creationTools,
                 ...imageTransferWriteTools,
+                ...addImageWriteTools,
               ]
             : tools,
         },

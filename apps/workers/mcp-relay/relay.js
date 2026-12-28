@@ -22,6 +22,22 @@ const READS = new Set([
   "list_entity_images",
   "get_image_transfer_status",
 ]);
+// Binary image commits require live tab memory (`InMemoryTransferSessionStore`)
+// and must never be queued into the service worker's `changes` store.
+const FOREGROUND_WRITES = new Set(["add_entity_image"]);
+
+function partitionTakeItems(items, wantsChanges) {
+  const reads = [];
+  const workerWrites = [];
+  const pageWrites = [];
+  for (const item of items) {
+    if (READS.has(item.command.name)) reads.push(item);
+    else if (wantsChanges && !FOREGROUND_WRITES.has(item.command.name))
+      workerWrites.push(item);
+    else pageWrites.push(item);
+  }
+  return { reads, workerWrites, pageWrites };
+}
 // No tab knows this name, so an awake one refuses it and changes nothing.
 const PROBE = { name: "awake", value: "" };
 const CREDENTIAL =
@@ -257,13 +273,19 @@ export class Relay {
     const session = await this.live();
     if (!session) return empty(410);
     const items = this.asleep().filter((item) => !refusal(session, item));
-    const isRead = (item) => READS.has(item.command.name);
-    const reads = items.filter(isRead);
-    const writes = items.filter((item) => !isRead(item));
+    const { reads, workerWrites, pageWrites } = partitionTakeItems(
+      items,
+      wantsChanges,
+    );
     const describe = ({ id, command }) => ({ id, ...command });
     // The line may have died while the worker waited. A change that is handed
     // over is never sent again, so first let it show that it is still there.
-    if (waited && wantsChanges && asksAgain === "true" && writes.length > 0)
+    if (
+      waited &&
+      wantsChanges &&
+      asksAgain === "true" &&
+      workerWrites.length > 0
+    )
       return Response.json({
         reads: reads.map(describe),
         writes: 0,
@@ -271,19 +293,17 @@ export class Relay {
         again: true,
         expiresAt: session.until,
       });
-    for (const item of writes) {
-      if (!wantsChanges) item.told = true;
-      else {
-        // From here it may be stored, so the page must never get it as well.
-        item.sent = item.taken = true;
-        item.ws = null;
-      }
+    for (const item of pageWrites) item.told = true;
+    for (const item of workerWrites) {
+      // From here it may be stored, so the page must never get it as well.
+      item.sent = item.taken = true;
+      item.ws = null;
     }
     return Response.json({
       reads: reads.map(describe),
-      // Counted once and no more, for a worker that leaves them to the page.
-      writes: wantsChanges ? 0 : writes.length,
-      ...(wantsChanges ? { changes: writes.map(describe) } : {}),
+      // Counted once and no more, for writes that must wait for the page.
+      writes: pageWrites.length,
+      ...(wantsChanges ? { changes: workerWrites.map(describe) } : {}),
       expiresAt: session.until,
     });
   }

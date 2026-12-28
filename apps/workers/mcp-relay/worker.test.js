@@ -287,6 +287,17 @@ describe("/mcp", () => {
       "list_entity_images",
       "get_image_transfer_status",
     ]);
+    const deniedImg = await legacy("tools/call", {
+      name: "add_entity_image",
+      arguments: {
+        entityId: "voice",
+        transferId: "tr_1",
+        expectedImageRevision: "a".repeat(64),
+        requestId: "ro-img",
+        role: "portrait",
+      },
+    });
+    expect(deniedImg.error).toEqual({ code: -32602, message: "Unknown tool" });
     const denied = await legacy("tools/call", {
       name: "update_entity_labels",
       arguments: {
@@ -333,6 +344,7 @@ describe("/mcp", () => {
       "create_entity",
       "create_relationship",
       "request_image_transfer",
+      "add_entity_image",
     ]);
     const listImagesTool = result.tools.find(
       (tool) => tool.name === "list_entity_images",
@@ -398,6 +410,14 @@ describe("/mcp", () => {
     ]);
     expect(labelsTool.description).toMatch(/hidden.*revealed/i);
     expect(labelsTool.description).toMatch(/visibility.*hidden/i);
+    expect(
+      result.tools.find((tool) => tool.name === "add_entity_image")
+        ?.annotations,
+    ).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: false,
+    });
     expect((await call("update_entity", { id: "voice" })).error.code).toBe(
       -32602,
     );
@@ -1700,6 +1720,43 @@ describe("the browser tab", () => {
     });
     expect(textOf({ result: await readNote() })).toBe("Vault A");
   });
+
+  it("maps 503 on foreground-only add_entity_image to tab_offline", async () => {
+    const fetch503 = async () => new Response(null, { status: 503 });
+    const env = {
+      SESSIONS: { idFromName: () => "id", get: () => ({ fetch: fetch503 }) },
+    };
+    const request = new Request(base + "/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "add_entity_image",
+          arguments: {
+            entityId: "voice",
+            transferId: "tr_1",
+            expectedImageRevision: "a".repeat(64),
+            requestId: "req-offline",
+            role: "portrait",
+          },
+        },
+      }),
+    });
+    const reply = await (
+      await apiHandler.fetch(request, env, {
+        auth: { scope: ["vault:read", "vault:write"] },
+        props: { session: "s", client: "Test <b>", canWrite: true },
+      })
+    ).json();
+    expect(reply.result.isError).toBe(true);
+    expect(JSON.parse(reply.result.content[0].text)).toMatchObject({
+      outcome: "unavailable",
+      code: "tab_offline",
+    });
+  });
 });
 
 // Last, because it uses up the minute's allowance for /register.
@@ -1715,7 +1772,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(10);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(11);
   });
 
   it("limits the password and pairing pages as well", async () => {

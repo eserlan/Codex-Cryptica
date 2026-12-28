@@ -1,6 +1,7 @@
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
 import type { EntityImageDiscoverySource } from "./image-discovery";
+import type { CommitEntityImage } from "./image-mutations";
 import type {
   TransferSessionRecord,
   TransferSessionStore,
@@ -140,6 +141,7 @@ export interface BridgeDependencies {
   commitNote?: CommitNote;
   commitLabels?: CommitLabels;
   createRecord?: CreateRecord;
+  commitEntityImage?: CommitEntityImage;
   transfers?: TransferSessionStore;
   appOrigin?: string;
   onTransferRequested?: (transfer: TransferSessionRecord) => void;

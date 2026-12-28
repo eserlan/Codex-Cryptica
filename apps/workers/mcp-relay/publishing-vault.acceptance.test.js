@@ -46,6 +46,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "create_entity",
         "create_relationship",
         "request_image_transfer",
+        "add_entity_image",
       ]);
       expect(
         (await h.rpc("tools/list", {}, roCtx)).result.tools.map((t) => t.name),
