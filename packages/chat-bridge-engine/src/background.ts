@@ -1,5 +1,5 @@
-import { normalizeEntityLabels } from "schema";
-import { answerCommand, rankNotes } from "./answer";
+import { normalizeEntityLabels, parseImageTransferStatusQuery } from "schema";
+import { answerCommand, isGrantCurrent, rankNotes } from "./answer";
 import {
   storeChange,
   withChanges,
@@ -9,6 +9,7 @@ import {
 } from "./changes";
 import { addRevision } from "./edits";
 import { connectionsOf, toSharedNote, type VaultEntry } from "./entries";
+import { formatTransferStatusReply } from "./image-transfers";
 import { aggregateLabels } from "./labels";
 import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
 
@@ -51,6 +52,7 @@ export interface BackgroundDependencies {
   onWaitingWrite(): Promise<void>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
+  appOrigin?: string;
   /** A signal that aborts after this long. */
   timeLimit?: (ms: number) => AbortSignal;
 }
@@ -190,31 +192,74 @@ class BackgroundRun {
       texts,
       vault.isSecret,
     );
-    await Promise.all(reads.map((read) => this.answer(share, source, read)));
+    await Promise.all(
+      reads.map((read) => this.answer(share, source, vault.changes, read)),
+    );
   }
 
   private async answer(
     share: BackgroundShare,
     source: NoteSource,
+    changes: StoredChange[],
     { id, ...command }: Request,
   ) {
-    const text = await answerCommand(command, share.grant, source, this.now)
-      .then((found) =>
-        found && command.name === "get_entity" ? addRevision(found) : found,
-      )
-      .catch(() => null);
+    let text: string | null;
+    if (command.name === "get_image_transfer_status") {
+      text = this.answerTransferStatus(share, source, changes, command.value);
+    } else {
+      text = await answerCommand(command, share.grant, source, this.now)
+        .then((found) =>
+          found && command.name === "get_entity" ? addRevision(found) : found,
+        )
+        .catch(() => null);
+    }
     // The user can end the share while the vault loads.
     if ((await this.deps.loadShare())?.key !== share.key) return;
     await this.reply(share, id, text);
   }
 
+  private answerTransferStatus(
+    share: BackgroundShare,
+    source: NoteSource,
+    changes: StoredChange[],
+    rawValue: string,
+  ): string | null {
+    const now = this.now();
+    if (!isGrantCurrent(share.grant, source, now)) return null;
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawValue);
+    } catch {
+      return null;
+    }
+    const query = parseImageTransferStatusQuery(parsedJson);
+    if (!query) return null;
+    const match = changes.find(
+      (change): change is Extract<StoredChange, { kind: "image-transfer" }> =>
+        change.kind === "image-transfer" &&
+        change.transferId === query.transferId,
+    );
+    if (!match) return null;
+    return formatTransferStatusReply({
+      transferId: match.transferId,
+      state: now >= match.expiresAt ? "expired" : "awaiting_upload",
+      entityId: match.command.entityId,
+      intent: match.command.intent,
+      expiresAt: match.expiresAt,
+    });
+  }
+
   private async store(share: BackgroundShare, { id, ...command }: Request) {
-    const { openVault, addChange, onStored } = this.deps;
+    const { openVault, addChange, onStored, appOrigin } = this.deps;
     // An error means that it was not stored, which is what a refusal says.
-    const answer = await storeChange(command, {
-      open: () => openVault(share),
-      add: (change, seen) => addChange(share, change, seen),
-    }).catch(() => null);
+    const answer = await storeChange(
+      command,
+      {
+        open: () => openVault(share),
+        add: (change, seen) => addChange(share, change, seen),
+      },
+      { now: this.now, appOrigin },
+    ).catch(() => null);
     await this.reply(share, id, answer?.text ?? null);
     if (answer?.added)
       await onStored(answer.added.change, answer.added.waiting);

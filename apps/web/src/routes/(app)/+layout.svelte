@@ -8,7 +8,7 @@
   import { initializeLayoutBootstrap } from "./layout-bootstrap.svelte.js";
   import { initializeLayoutOnboarding } from "./layout-onboarding.svelte.js";
   import { initializeLayoutVaultState } from "./layout-vault-state.svelte.js";
-  import { building } from "$app/env";
+  import { browser, building } from "$app/env";
   import { basePath } from "#lib/utils/base-path.js";
   import { page } from "$app/state";
   import { searchStore } from "#lib/stores/search.svelte.js";
@@ -141,6 +141,21 @@
   $effect(() => {
     void page.url.pathname;
     phoneChrome.show();
+  });
+
+  // Path B ChatGPT image handoff deep link (?imageTransfer=<transferId>).
+  $effect(() => {
+    if (!browser || isPopup || sessionModeStore.isGuestMode) return;
+    const transferId = page.url.searchParams.get("imageTransfer")?.trim();
+    if (!transferId) return;
+    const cleaned = new URL(page.url.href);
+    cleaned.searchParams.delete("imageTransfer");
+    window.history.replaceState(window.history.state, "", cleaned.toString());
+    void import("#lib/stores/chat-bridge.svelte.js")
+      .then(({ chatBridgeStore }) =>
+        chatBridgeStore.handleHandoffParam(transferId),
+      )
+      .catch(() => undefined);
   });
 
   // Keyboard Shortcuts

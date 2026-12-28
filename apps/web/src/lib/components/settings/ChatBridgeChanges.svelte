@@ -35,6 +35,8 @@
       return isMissing
         ? "The entry it belongs inside no longer exists."
         : "You already have an entry with this name.";
+    if (change.kind === "image-transfer")
+      return "This image upload request could not be completed.";
     return "One of the entries it links no longer exists.";
   }
 
@@ -45,7 +47,7 @@
       const removed = (change.edit.remove ?? []).map((label) => `-${label}`);
       return [...added, ...removed].join("\n");
     }
-    if (change.kind === "link") return "";
+    if (change.kind !== "entry") return "";
     const { content, gmOnlyLore } = change.command;
     return [content, gmOnlyLore && "GM-only lore:\n" + gmOnlyLore]
       .filter(Boolean)
@@ -55,6 +57,8 @@
   function headingOf(change: StoredChange): string {
     if (change.kind === "entry") return "New entry: " + change.title;
     if (change.kind === "link") return "New relationship: " + change.title;
+    if (change.kind === "image-transfer")
+      return "Image request: " + change.title;
     if (change.kind === "labels") return `${change.title} (labels)`;
     return `${change.title} (${FIELDS[change.edit.field]})`;
   }

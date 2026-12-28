@@ -1,6 +1,11 @@
 import { Creations } from "./creations";
 import { addRevision, NoteEdits } from "./edits";
 import { Heartbeat, PING } from "./heartbeat";
+import {
+  ImageTransfers,
+  InMemoryTransferSessionStore,
+  type TransferSessionStore,
+} from "./image-transfers";
 import { NoteLabelEdits } from "./label-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
 import type {
@@ -58,10 +63,13 @@ interface RelayMessage {
 interface Attempt {
   share: SavedShare;
   socket: BridgeSocket | null;
+  transfersStore: TransferSessionStore;
+  canWrite?: boolean;
   /** Set once the client may write. */
   edits?: NoteEdits;
   labelEdits?: NoteLabelEdits;
   creations?: Creations;
+  imageTransfers?: ImageTransfers;
   heartbeat?: Heartbeat;
   drops: number;
   retry: ReturnType<typeof setTimeout> | null;
@@ -165,7 +173,13 @@ export class ChatBridgeConnection {
   }
 
   private share(share: SavedShare, status: "connecting" | "reconnecting") {
-    const attempt: Attempt = { share, socket: null, drops: 0, retry: null };
+    const attempt: Attempt = {
+      share,
+      socket: null,
+      transfersStore: this.deps.transfers ?? new InMemoryTransferSessionStore(),
+      drops: 0,
+      retry: null,
+    };
     this.attempt = attempt;
     this.deps.remember?.(share);
     const codeWorks = this.now() < share.codeExpiresAt;
@@ -261,9 +275,17 @@ export class ChatBridgeConnection {
   }
 
   private setPermissions(attempt: Attempt, message: RelayMessage) {
-    const { commitNote, commitLabels, createRecord, source } = this.deps;
-    const canWrite =
-      message.canWrite === true && !!message.client && !!commitNote;
+    const {
+      commitNote,
+      commitLabels,
+      createRecord,
+      source,
+      appOrigin,
+      onTransferRequested,
+    } = this.deps;
+    const clientWrite = message.canWrite === true && !!message.client;
+    const canWrite = clientWrite && !!commitNote;
+    attempt.canWrite = clientWrite;
     const keep = <T>(active: boolean, current: T | undefined, make: () => T) =>
       active ? (current ?? make()) : undefined;
     // Kept across reconnects, so that a repeated request is not run twice.
@@ -282,6 +304,20 @@ export class ChatBridgeConnection {
       attempt.creations,
       () => new Creations(createRecord!),
     );
+    attempt.imageTransfers = keep(
+      !!message.client,
+      attempt.imageTransfers,
+      () =>
+        new ImageTransfers({
+          store: attempt.transfersStore,
+          source,
+          grant: attempt.share.grant,
+          sessionKey: attempt.share.key,
+          appOrigin,
+          now: this.now,
+          onTransferRequested,
+        }),
+    );
     this.showClient(message.client ?? null, canWrite);
   }
   private dispatch(
@@ -289,6 +325,9 @@ export class ChatBridgeConnection {
     command: BridgeCommand,
     current: () => boolean,
   ) {
+    const transferReply = this.dispatchImageTransfer(attempt, command, current);
+    if (transferReply !== undefined) return transferReply;
+
     const { name, value } = command;
     if (
       (name === "create_entity" || name === "create_relationship") &&
@@ -305,6 +344,21 @@ export class ChatBridgeConnection {
       this.deps.source,
       this.now,
     ).catch(() => null);
+  }
+
+  private dispatchImageTransfer(
+    attempt: Attempt,
+    { name, value }: BridgeCommand,
+    current: () => boolean,
+  ): Promise<string | null> | undefined {
+    if (!attempt.imageTransfers) return undefined;
+    if (name === "request_image_transfer" && attempt.canWrite) {
+      return attempt.imageTransfers.request(value, current);
+    }
+    if (name === "get_image_transfer_status") {
+      return Promise.resolve(attempt.imageTransfers.status(value));
+    }
+    return undefined;
   }
   private showClient(client: string | null, canWrite: boolean): void {
     this.update({
@@ -347,6 +401,10 @@ export class ChatBridgeConnection {
     const attempt = this.attempt;
     this.attempt = null;
     if (attempt) {
+      attempt.transfersStore.purgeScope(
+        { sessionKey: attempt.share.key },
+        reason === "expired" ? "expired" : "cancelled",
+      );
       if (attempt.retry) clearTimeout(attempt.retry);
       attempt.heartbeat?.stop();
       this.deps.remember?.(null);

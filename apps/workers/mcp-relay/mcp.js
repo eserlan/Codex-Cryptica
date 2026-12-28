@@ -1,5 +1,11 @@
 import { creationTools, parseCreation } from "schema/src/chat-bridge-creation";
 import {
+  imageTransferReadTools,
+  imageTransferWriteTools,
+  parseImageTransferRequest,
+  parseImageTransferStatusQuery,
+} from "schema/src/chat-bridge-images";
+import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
 } from "schema/src/labels";
@@ -124,7 +130,12 @@ const listLabelsTool = {
     additionalProperties: false,
   },
 };
-const tools = [searchEntitiesTool, getEntityTool, listLabelsTool];
+const tools = [
+  searchEntitiesTool,
+  getEntityTool,
+  listLabelsTool,
+  ...imageTransferReadTools,
+];
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
   "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to open Codex Cryptica and keep it in front.";
@@ -270,6 +281,10 @@ function readArgument(tool, args) {
   if (tool.name === "search_entities") {
     return searchArgument(tool.inputSchema, args);
   }
+  if (tool.name === "get_image_transfer_status") {
+    const parsed = parseImageTransferStatusQuery(args);
+    return parsed ? JSON.stringify(parsed) : null;
+  }
   return LEGACY_READ_TOOLS.has(tool.name)
     ? legacyArgument(tool.inputSchema, args)
     : objectArgument(tool.inputSchema, args);
@@ -333,10 +348,15 @@ const WRITE_TOOLS = new Set([
   updateTool.name,
   updateLabelsTool.name,
   ...creationTools.map((t) => t.name),
+  ...imageTransferWriteTools.map((t) => t.name),
 ]);
 function encodeWrite(name, args) {
   if (name === updateTool.name) return encodeEdit(args);
   if (name === updateLabelsTool.name) return encodeLabelEdit(args);
+  if (name === "request_image_transfer") {
+    const parsed = parseImageTransferRequest(args);
+    return parsed ? JSON.stringify(parsed) : null;
+  }
   return parseCreation(name, args) && JSON.stringify(args);
 }
 async function callTool(env, props, params) {
@@ -371,7 +391,13 @@ function dispatch(env, props, method, params) {
       return {
         result: {
           tools: props.canWrite
-            ? [...tools, updateTool, updateLabelsTool, ...creationTools]
+            ? [
+                ...tools,
+                updateTool,
+                updateLabelsTool,
+                ...creationTools,
+                ...imageTransferWriteTools,
+              ]
             : tools,
         },
       };

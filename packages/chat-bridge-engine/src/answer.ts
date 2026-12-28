@@ -34,7 +34,7 @@ const MAX_CONNECTIONS_CHARS = 20_000;
 /** Whether the grant still covers the vault that is open now. */
 export function isGrantCurrent(
   grant: ShareGrant,
-  source: NoteSource,
+  source: Pick<NoteSource, "activeVaultId">,
   now: number,
 ): boolean {
   return now < grant.expiresAt && source.activeVaultId() === grant.vaultId;

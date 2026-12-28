@@ -584,4 +584,43 @@ describe("changes from ChatGPT that waited for the page", () => {
       hiddenFromPlayers: true,
     });
   });
+
+  it("keeps an image-transfer change queued until the share handler adopts it", async () => {
+    const [stored] = await fromChatGPT([
+      send("request_image_transfer", {
+        requestId: "img-bg-1",
+        entityId: "king",
+        intent: "add",
+      }),
+    ]);
+    expect(stored.status).toBe("stored");
+    expect((await waiting()).length).toBe(1);
+
+    let ready = false;
+    const adopted: string[] = [];
+    const { notes, write, writeLabels } = openPage();
+    const page = new ChatBridgeChanges({
+      notes,
+      write,
+      writeLabels,
+      create: vaultCreator(notes, () => false),
+      alone: (run) => run(),
+      listen: () => () => {},
+      notify: vi.fn(),
+      onImageTransfer: (change) => {
+        if (!ready) return false;
+        adopted.push(change.transferId);
+        return true;
+      },
+    });
+
+    await page.save();
+    expect(adopted).toEqual([]);
+    expect((await waiting()).length).toBe(1);
+
+    ready = true;
+    await page.save();
+    expect(adopted).toEqual([stored.transferId]);
+    expect(await waiting()).toEqual([]);
+  });
 });
