@@ -8,6 +8,8 @@ const CODE_MS = 10 * 60 * 1000;
 const HOLD_MS = 25_000;
 // An awake page answers well within this. After it, the phone is woken.
 const GRACE_MS = 1500;
+// ChatGPT may ask for a whole batch at once. A page answers them in order.
+const MAX_WAITING = 40;
 const READS = new Set(["get_entity", "search_entities"]);
 // No tab knows this name, so an awake one refuses it and changes nothing.
 const PROBE = { name: "awake", value: "" };
@@ -80,10 +82,15 @@ export function connectBrowser(env, { session, secret }) {
 
 /** `props` come from the OAuth grant, never from the caller's arguments. */
 export const readThrough = (env, props, command) =>
-  // A restarted object forgets its requests, so the outcome is unknown.
-  ask(env, props.session, "/read", { client: props.client, command }).catch(
-    () => empty(504),
+  sendRead(env, props, command).catch(() =>
+    // A new version of the relay restarts the object, which forgets what it
+    // was doing. A read can simply be asked again. A write may have run.
+    READS.has(command.name)
+      ? sendRead(env, props, command).catch(() => empty(503))
+      : empty(504),
   );
+const sendRead = (env, props, command) =>
+  ask(env, props.session, "/read", { client: props.client, command });
 
 const empty = (status) => new Response(null, { status });
 
@@ -99,6 +106,10 @@ export class Relay {
   pending = new Map();
   constructor(ctx, env = {}) {
     this.ctx = ctx;
+    // The runtime answers these itself, so an idle session costs nothing.
+    ctx.setWebSocketAutoResponse?.(
+      new WebSocketRequestResponsePair("ping", "pong"),
+    );
     this.waker = new Waker(ctx.storage, env);
   }
 
@@ -281,6 +292,7 @@ export class Relay {
     ws.send(
       JSON.stringify({
         type: "state",
+        pings: true,
         client: client?.name ?? null,
         ...(client?.canWrite ? { canWrite: true } : {}),
         expiresAt: until,
@@ -291,7 +303,7 @@ export class Relay {
   async read({ client, command }) {
     const status = refusal(await this.live(), { client, command });
     if (status) return empty(status);
-    if (this.pending.size >= 8) return empty(503);
+    if (this.pending.size >= MAX_WAITING) return empty(429);
     return new Promise((resolve) => {
       const id = crypto.randomUUID();
       // `sent` means a write has gone out, so it may have run.
@@ -299,7 +311,19 @@ export class Relay {
       const timers = [];
       const later = (run, ms) => timers.push(setTimeout(run, ms));
       later(() => this.fail(item, 503), HOLD_MS);
+      const askedAt = Date.now();
+      const hadPage = !!this.socket();
       item.done = (status, text = null) => {
+        // For `wrangler tail` only, which stores nothing. Never add names,
+        // entry IDs or text: this may show how it went, not what it was.
+        console.log({
+          request: id,
+          kind: READS.has(command.name) ? "read" : "write",
+          status,
+          ms: Date.now() - askedAt,
+          hadPage,
+          neededWorker: item.asleep === true,
+        });
         timers.forEach(clearTimeout);
         this.pending.delete(id);
         resolve(new Response(text, { status }));

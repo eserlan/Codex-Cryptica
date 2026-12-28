@@ -1,5 +1,6 @@
 import { Creations } from "./creations";
 import { NoteEdits } from "./edits";
+import { Heartbeat, PING } from "./heartbeat";
 import { answerCommand, isGrantCurrent } from "./answer";
 import type {
   BridgeCommand,
@@ -43,6 +44,8 @@ interface RelayMessage {
   value?: string;
   client?: string | null;
   canWrite?: boolean;
+  /** The relay answers pings, so silence means that the line is dead. */
+  pings?: boolean;
   reason?: string;
 }
 
@@ -52,6 +55,7 @@ interface Attempt {
   socket: BridgeSocket | null;
   edits?: NoteEdits;
   creations?: Creations;
+  heartbeat?: Heartbeat;
   drops: number;
   retry: ReturnType<typeof setTimeout> | null;
 }
@@ -126,9 +130,10 @@ export class ChatBridgeConnection {
     this.share(share, "reconnecting");
   }
 
-  /** Call when the page wakes up or comes online, to skip the retry delay. */
+  /** Call when the page wakes up or comes online. Finds out what still works. */
   reconnect(): void {
     if (this.attempt?.retry) this.connect(this.attempt);
+    else this.attempt?.heartbeat?.wake();
   }
 
   disconnect(): void {
@@ -153,7 +158,7 @@ export class ChatBridgeConnection {
   }
 
   private share(share: SavedShare, status: "connecting" | "reconnecting") {
-    const attempt = { share, socket: null, drops: 0, retry: null };
+    const attempt: Attempt = { share, socket: null, drops: 0, retry: null };
     this.attempt = attempt;
     this.deps.remember?.(share);
     const codeWorks = this.now() < share.codeExpiresAt;
@@ -170,21 +175,42 @@ export class ChatBridgeConnection {
   private connect(attempt: Attempt): void {
     if (attempt.retry) clearTimeout(attempt.retry);
     attempt.retry = null;
+    attempt.heartbeat?.stop();
     if (!this.stillShared(attempt)) return;
     const url = this.deps.relayUrl.replace(/^http/, "ws") + "/connect";
     const socket = this.createSocket(url, ["cc-relay", attempt.share.key]);
     attempt.socket = socket;
     const isCurrent = () =>
       this.attempt === attempt && attempt.socket === socket;
+    let greeted = false;
+    const heartbeat = new Heartbeat({
+      ping: () => socket.send(PING),
+      onDead: () => {
+        if (!isCurrent()) return;
+        attempt.socket = null;
+        socket.close();
+        // A line that worked until now is worth trying again at once.
+        if (greeted) this.connect(attempt);
+        else this.retryLater(attempt);
+      },
+      now: this.now,
+    });
+    attempt.heartbeat = heartbeat;
+    heartbeat.start();
     socket.onclose = () => {
       if (isCurrent()) this.retryLater(attempt);
     };
     socket.onmessage = ({ data }) => {
-      if (isCurrent()) void this.receive(attempt, socket, data);
+      if (!isCurrent()) return;
+      const message = parseMessage(data);
+      greeted ||= message?.type === "state";
+      heartbeat.heard(message?.type === "state" ? !!message.pings : undefined);
+      void this.receive(attempt, socket, message);
     };
   }
 
   private retryLater(attempt: Attempt): void {
+    attempt.heartbeat?.stop();
     attempt.socket = null;
     if (!this.stillShared(attempt)) return;
     const delay = RETRY_MS[Math.min(attempt.drops++, RETRY_MS.length - 1)];
@@ -203,9 +229,8 @@ export class ChatBridgeConnection {
   private async receive(
     attempt: Attempt,
     socket: BridgeSocket,
-    data: unknown,
+    message: RelayMessage | null,
   ): Promise<void> {
-    const message = parseMessage(data);
     if (message?.type === "state") {
       attempt.drops = 0;
       this.setPermissions(attempt, message);
@@ -285,6 +310,7 @@ export class ChatBridgeConnection {
     this.attempt = null;
     if (attempt) {
       if (attempt.retry) clearTimeout(attempt.retry);
+      attempt.heartbeat?.stop();
       this.deps.remember?.(null);
       // Another tab holds the session now, so leave it running.
       if (reason !== "opened-elsewhere") this.revoke(attempt.share.key);

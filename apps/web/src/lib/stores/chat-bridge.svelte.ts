@@ -165,9 +165,12 @@ function onWake(listener: () => void): () => void {
   };
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("online", listener);
+  // A phone thaws a frozen page here, before anything else happens.
+  document.addEventListener("resume", listener);
   return () => {
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("online", listener);
+    document.removeEventListener("resume", listener);
   };
 }
 

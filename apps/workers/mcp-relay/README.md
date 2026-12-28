@@ -89,6 +89,16 @@ once: if the socket drops or the time runs out after that, the answer is
 `unknown`. A write that never went out answers `unavailable`, and nothing was
 changed.
 
+Up to 40 requests can wait at once. More are refused with a message that says so.
+The app sends `ping` on an idle connection and the runtime answers `pong` without
+waking the session. A page that hears nothing closes its dead line and opens a new
+one (#6559). `pings: true` in the state message tells the app that it may ask.
+
+To see why something was slow or failed, run `wrangler tail --env staging`. Each
+request logs its ID, whether it was a read or a write, the status, the time taken,
+whether a page was connected and whether the service worker was needed. It never
+logs names, entry IDs or text, and nothing is stored.
+
 ## Waking a phone (#6518)
 
 A phone freezes a page in the background, but it still wakes the page's service

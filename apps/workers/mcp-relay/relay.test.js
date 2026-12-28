@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiHandler } from "./mcp.js";
-import { Relay } from "./relay.js";
+import { readThrough, Relay } from "./relay.js";
 
 const MINUTE = 60_000;
 const chatgpt = { id: "client-1", name: "ChatGPT" };
@@ -95,6 +95,19 @@ function watch(promise) {
 describe("Relay", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it("holds a whole batch, and says when there is no more room", async () => {
+    const { pair, addTab, read, relay } = setup();
+    await pair();
+    const tab = addTab(false);
+    const batch = Array.from({ length: 40 }, () => read());
+    await tick();
+    expect((await read()).status).toBe(429);
+    for (const message of [...tab.asked]) tab.answer(message);
+    const statuses = (await Promise.all(batch)).map(({ status }) => status);
+    expect(statuses).toEqual(Array(40).fill(200));
+    expect(relay.pending.size).toBe(0);
+  });
 
   it("refuses a pairing code after ten minutes", async () => {
     const { send } = setup();
@@ -268,22 +281,6 @@ describe("Relay", () => {
     const statuses = (await Promise.all(held)).map((r) => r.status);
     expect(statuses).toEqual([410, 410, 504]);
   });
-
-  it("refuses a ninth request while eight are held", async () => {
-    const { pair, addTab, hold } = setup();
-    await pair();
-    const tab = addTab(false);
-    const held = Array.from({ length: 8 }, () => hold("get_entity"));
-    await tick();
-    expect((await hold("update_entity")).status).toBe(503);
-    expect(tab.asked).toHaveLength(8);
-    await tick(25_000);
-    await Promise.all(held);
-    const next = hold("get_entity");
-    await tick();
-    tab.answer(tab.asked[8]);
-    expect((await next).status).toBe(200);
-  });
 });
 
 describe("a write the tab did not report on", () => {
@@ -331,6 +328,34 @@ describe("a write the tab did not report on", () => {
       status: "unknown",
       message: expect.stringMatching(/may have been saved/),
     });
+  });
+
+  it("tells a full queue apart from a page that is asleep", async () => {
+    const result = await answer(status(429));
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      status: "unavailable",
+      message: expect.stringMatching(/^Nothing was changed\. Too many/),
+    });
+  });
+
+  it("asks again for a read that a restart lost, but never a write", async () => {
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("reset"))
+      .mockResolvedValue(new Response("saved"));
+    const env = {
+      SESSIONS: { idFromName: (id) => id, get: () => ({ fetch }) },
+    };
+    const props = { session: "s", client: chatgpt.id };
+    const command = { name: "get_entity", value: "x" };
+    expect((await readThrough(env, props, command)).status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockReset().mockRejectedValue(new Error("reset"));
+    expect((await readThrough(env, props, command)).status).toBe(503);
+    fetch.mockClear();
+    const write = { name: "update_entity", value: "x" };
+    expect((await readThrough(env, props, write)).status).toBe(504);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("says the connection has ended after 410", async () => {
