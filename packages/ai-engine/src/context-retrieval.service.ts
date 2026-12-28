@@ -1,4 +1,9 @@
-import type { ContextRetrievalService, VaultMinimal } from "schema";
+import type {
+  BuildEntityImageContextOptions,
+  ContextRetrievalService,
+  ImageEntityContext,
+  VaultMinimal,
+} from "schema";
 import { getAISearchService, type AISearchService } from "./config";
 import { RetrievalContextAssembly } from "./context-retrieval-assembly";
 import { retrieveContextCandidates } from "./context-retrieval-candidates";
@@ -8,6 +13,7 @@ import {
 } from "./context-retrieval-output";
 import { searchVault } from "./context-retrieval-search";
 import { RetrievalStyleCache } from "./context-retrieval-style";
+import { buildEntityImageContext } from "./image-context-builder";
 import { getConsolidatedContext } from "./text-generation-context";
 
 export class DefaultContextRetrievalService implements ContextRetrievalService {
@@ -27,6 +33,16 @@ export class DefaultContextRetrievalService implements ContextRetrievalService {
 
   getConsolidatedContext(entity: any, options?: { isGuest?: boolean }): string {
     return getConsolidatedContext(entity, options);
+  }
+
+  async buildEntityImageContext(
+    entityId: string,
+    vault: VaultMinimal,
+    options?: BuildEntityImageContextOptions,
+  ): Promise<ImageEntityContext> {
+    return buildEntityImageContext(entityId, vault, options, {
+      retrieveStyle: (v) => this.styleCache.retrieve(v),
+    });
   }
 
   async retrieveContext(

@@ -1,4 +1,13 @@
+import type {
+  ArtDirectionBrief,
+  ImagePromptEnrichmentMode,
+  ImagePromptFallbackReason,
+  ThemeResolutionSource,
+} from "./art-direction-brief";
+import type { StatureId, StatureSource } from "./art-direction-stature";
 import type { Entity } from "./entity";
+
+export type { ImagePromptEnrichmentMode, ImagePromptFallbackReason };
 
 export const TIER_MODES = {
   lite: "gemini-3.5-flash-lite",
@@ -85,6 +94,43 @@ export interface ContextRetrievalService {
     entity: Entity,
     options?: { isGuest?: boolean },
   ): string;
+  buildEntityImageContext?(
+    entityId: string,
+    vault: VaultMinimal,
+    options?: BuildEntityImageContextOptions,
+  ): Promise<ImageEntityContext>;
+}
+
+export interface BuildEntityImageContextOptions {
+  /** Explicit opt-in for GM-only/lore-aware flows; defaults to false. */
+  includeGmLore?: boolean;
+  /** Maximum characters for bounded 1-hop linked context (default 4000). */
+  maxLinkedChars?: number;
+}
+
+export interface ImageEntityContext {
+  entityId: string;
+  title: string;
+  entityType: string;
+  categoryId?: string;
+  labels: string[];
+  aliases: string[];
+  /** Full public primary subject body (independent of activeId, draft status, or 10k chat cap). */
+  primarySubjectText: string;
+  /** Bounded 1-hop public neighbours + active vault style note (<= 4000 chars). */
+  linkedContextText: string;
+  activeStyleTitle?: string;
+  sourceIds: string[];
+  /** Proper names (entity title, aliases, linked titles) kept out of provider prompt. */
+  forbiddenNames: string[];
+  /**
+   * In-memory secret phrases extracted from excluded lore/GM-only sections/hidden links.
+   * Never sent to the LLM or persisted.
+   */
+  omittedSecretTokens: string[];
+  /** Concise descriptive subject extracted from public facts for deterministic fallback. */
+  groundedFallbackSubject: string;
+  hasUsableContext: boolean;
 }
 
 export interface TextGenerationToolTurnRequest {
@@ -273,6 +319,41 @@ export interface DistilledVisualSubject {
   stature?: string;
 }
 
+export interface ImagePromptAuthorUsage {
+  promptTokens?: number | null;
+  candidatesTokens?: number | null;
+  totalTokens?: number | null;
+}
+
+export interface ImagePromptAuthorRequest {
+  apiKey: string;
+  modelName: string;
+  brief: ArtDirectionBrief;
+  entityContext?: ImageEntityContext;
+  subjectSeed?: string;
+  retrievedContext?: string;
+  demoMode?: boolean;
+  abortSignal?: AbortSignal;
+  maxPromptLength?: number;
+}
+
+export interface ImagePromptAuthorResult {
+  enrichmentMode: ImagePromptEnrichmentMode;
+  fallbackReason?: ImagePromptFallbackReason;
+  prompt: string;
+  negativeTerms: string[];
+  visualAnchors: string[];
+  statureId?: StatureId;
+  statureSource?: StatureSource;
+  resolvedStyle?: string;
+  themeResolutionSource: ThemeResolutionSource;
+  repaired: boolean;
+  attempts: number;
+  validationIssues: string[];
+  latencyMs: number;
+  usage?: ImagePromptAuthorUsage | null;
+}
+
 export interface ImageGenerationService {
   generateImage(
     apiKey: string,
@@ -293,6 +374,9 @@ export interface ImageGenerationService {
     modelName: string,
     demoMode?: boolean,
   ): Promise<DistilledVisualSubject>;
+  authorImagePrompt?(
+    request: ImagePromptAuthorRequest,
+  ): Promise<ImagePromptAuthorResult>;
 }
 
 // ─── Sound Bite ───────────────────────────────────────────────────────────────

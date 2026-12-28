@@ -11,53 +11,25 @@
  */
 
 import {
-  composeThemeLayer,
-  getCategory,
-  getFactionBlueprint,
-  getTheme,
-  resolveCategoryId,
-  resolveThemeId,
-  type ArtCategory,
-  type ArtTheme,
-} from "./art-direction-catalogue";
-import { composeNegativeTerms } from "./art-direction-negatives";
-import {
-  parseArtDirectionOverride,
-  type ArtDirectionOverrideFields,
-} from "./art-direction-override";
-import {
-  formatOptics,
-  mergeOptics,
-  validateOptics,
-  type AspectRatio,
-  type OpticsOverrides,
-  type OpticsPreset,
-  type OpticsWarning,
+  MAX_ACTIVE_STYLE_REFERENCES,
+  resolveArtDirectionBrief,
+  type ImagePromptEnrichmentMode,
+  type ImagePromptFallbackReason,
+  type StyleReferenceMode,
+  type ThemeResolutionSource,
+} from "./art-direction-brief";
+import type {
+  AspectRatio,
+  OpticsOverrides,
+  OpticsWarning,
 } from "./art-direction-optics";
-import {
-  getStature,
-  resolveStatureFromLabels,
-  resolveStatureId,
-  type ArtStature,
-  type StatureId,
-  type StatureSource,
-} from "./art-direction-stature";
+import type { StatureId, StatureSource } from "./art-direction-stature";
 import {
   prepareSubject,
   type SubjectPreparationOptions,
 } from "./art-direction-subject";
 
-/** How named style lineages are handled. */
-export type StyleReferenceMode =
-  /** Emit the reviewed named references (default). */
-  | "named"
-  /** Emit the reviewed name-free fallback instead. */
-  | "name-free"
-  /** Emit no style lineage at all. */
-  | "disabled";
-
-/** At most this many named lineages are active at once; more muddies the style. */
-export const MAX_ACTIVE_STYLE_REFERENCES = 2;
+export { MAX_ACTIVE_STYLE_REFERENCES, type StyleReferenceMode };
 
 export const ART_DIRECTION_VERSION = 2 as const;
 
@@ -110,6 +82,11 @@ export interface ComposeImagePromptInput {
   includeNegatives?: boolean;
   /** Hard cap on the composed positive prompt. */
   maxPromptLength?: number;
+  /**
+   * When true and no mapped theme or override is present, emits the neutral
+   * editorial style brief instead of leaving the theme layer empty.
+   */
+  useNeutralThemeFallback?: boolean;
 }
 
 export interface ComposedPromptLayers {
@@ -165,6 +142,11 @@ export interface ComposedPromptMetadata {
   /** Proper names removed from the subject. Kept for provenance only. */
   removedNames: string[];
   truncated: boolean;
+  /** Provenance for Vault image prompt authoring / fallback transparency. */
+  enrichmentMode?: ImagePromptEnrichmentMode;
+  fallbackReason?: ImagePromptFallbackReason;
+  themeResolutionSource?: ThemeResolutionSource;
+  visualAnchors?: string[];
 }
 
 const DEFAULT_MAX_PROMPT_LENGTH = 4000;
@@ -204,189 +186,40 @@ function capPrompt(
   return { prompt: cut, truncated: true };
 }
 
-function buildStyleReferenceLayer(
-  theme: ArtTheme | undefined,
-  mode: StyleReferenceMode,
-): string {
-  if (!theme || mode === "disabled") return "";
-
-  if (mode === "name-free") {
-    return theme.nameFreeFallback || "";
-  }
-
-  const references = (theme.styleReferences || []).slice(
-    0,
-    MAX_ACTIVE_STYLE_REFERENCES,
-  );
-  if (references.length === 0) return theme.nameFreeFallback || "";
-  return `in the tradition of ${references.join(" and ")}`;
-}
-
-/**
- * Factions default to a defining moment rather than a lineup. The blueprint's
- * signals are appended to the category layer; the moments themselves are
- * guidance for subject generation and are not forced into the prompt.
- */
-function buildCategoryLayer(
-  category: ArtCategory | undefined,
-  categoryId: string | undefined,
-  themeId: string | undefined,
-  stature: ArtStature | undefined,
-): string {
-  if (!category) return "";
-  // An exalted subject shows no wear, so the prompt asking for stains and
-  // repairs is replaced rather than contradicted by a negative term.
-  const prompt =
-    (stature?.materialFocus === "exalted" && category.exaltedPrompt) ||
-    category.prompt;
-  if (categoryId !== "faction") return prompt;
-
-  // A blueprint describes a mortal order — livery, tabards, battle standards.
-  // An exalted stature says how rank reads instead.
-  const signals =
-    stature?.factionSignals || getFactionBlueprint(themeId)?.signals;
-  if (!signals) return prompt;
-  // Category prompts carry no trailing punctuation, so the break is added here.
-  return `${prompt}. Establish the group through ${signals}`;
-}
-
-/** Renders named fields on their own, in the same order a theme layer uses. */
-function composeFieldsOnly(fields: Record<string, string>): string {
-  return [
-    fields.medium,
-    fields.materials ? `Materials — ${fields.materials}` : "",
-    fields.palette,
-    fields.lighting,
-  ]
-    .filter(Boolean)
-    .map((part) => part.trim().replace(/[.\s]+$/, ""))
-    .join(". ");
-}
-
-/** Drops the non-theme keys and any field the block did not actually name. */
-function toThemeFieldOverrides(fields: ArtDirectionOverrideFields) {
-  const overrides: Record<string, string> = {};
-  for (const key of ["medium", "materials", "palette", "lighting"] as const) {
-    const value = fields[key];
-    if (value) overrides[key] = value;
-  }
-  return overrides;
-}
-
-/**
- * A shipped lineage carries a place and a century with it, which is usually
- * the thing a vault is overriding — so any override suppresses it, and a block
- * that wants one names it.
- */
-function buildOverriddenStyleReference(
-  theme: ArtTheme | undefined,
-  mode: StyleReferenceMode,
-  styleOverride: string,
-  namedStyle?: string,
-): string {
-  if (namedStyle) return `in the tradition of ${namedStyle}`;
-  if (styleOverride) return "";
-  return buildStyleReferenceLayer(theme, mode);
-}
-
-function resolveCamera(
-  category: ArtCategory | undefined,
-  theme: ArtTheme | undefined,
-  stature: ArtStature | undefined,
-  variant: string | undefined,
-  overrides: OpticsOverrides | undefined,
-): OpticsPreset | undefined {
-  if (!category) return undefined;
-
-  const base =
-    (variant && category.variants?.[variant]) || category.defaultCamera;
-  // Theme camera bias sits between the category default and user overrides:
-  // a theme may prefer a film stock, but an explicit override always wins.
-  // Stature sits above the theme: a god shot in any theme is still shot from
-  // below, in light of its own.
-  const themed = mergeOptics(base, theme?.defaultCamera);
-  const statured = mergeOptics(themed, stature?.defaultCamera);
-  return mergeOptics(statured, overrides);
-}
-
 /**
  * Composes a complete image prompt from independently replaceable layers.
  */
 export function composeImagePrompt(
   input: ComposeImagePromptInput,
 ): ComposedImagePrompt {
-  const styleReferenceMode = input.styleReferenceMode || "named";
-  const categoryId = resolveCategoryId(input.category);
-  const themeId = resolveThemeId(input.theme);
-  const category = getCategory(categoryId);
-  const theme = getTheme(themeId);
-  // Explicit beats labels beats inference: the user's own words win over a
-  // model's reading of the lore, and both win over nothing.
-  const statureId =
-    resolveStatureId(input.stature) ??
-    resolveStatureFromLabels(input.statureLabels) ??
-    resolveStatureId(input.inferredStature);
-  const statureSource: StatureSource | undefined = !statureId
-    ? undefined
-    : resolveStatureId(input.stature)
-      ? "explicit"
-      : resolveStatureFromLabels(input.statureLabels)
-        ? "labels"
-        : "inferred";
-  const stature = getStature(statureId);
-
   const prepared = prepareSubject(input.subject, input.subjectOptions || {});
   if (!prepared.subject) {
     throw new Error("Draw request subject is required.");
   }
 
-  const camera =
-    input.includeCamera === false
-      ? undefined
-      : resolveCamera(
-          category,
-          theme,
-          stature,
-          input.cameraVariant,
-          input.opticsOverrides,
-        );
-
-  // Vault-authored direction either replaces the shipped theme wholesale — a
-  // free-text block, where mixing the two would specify two mediums at once —
-  // or names individual fields, where the theme still supplies the rest.
-  const styleOverride = (input.styleOverride || "").trim();
-  const override = parseArtDirectionOverride(styleOverride);
-  const themeFields = toThemeFieldOverrides(override.fields);
-
-  // Stature overrides the category's material focus: what a thing is made of
-  // follows from its standing before it follows from its kind.
-  const themeLayer = theme
-    ? composeThemeLayer(
-        theme,
-        stature?.materialFocus ?? category?.materialFocus,
-        override.layered ? themeFields : {},
-      )
-    : // With no theme to layer onto — an unrecognised theme id, or a vault that
-      // has none — the named fields are all there is, and dropping them would
-      // silently discard the vault's own direction.
-      composeFieldsOnly(themeFields);
-
-  const layeredTheme = [themeLayer, override.remainder]
-    .filter(Boolean)
-    .join(". ");
+  const brief = resolveArtDirectionBrief({
+    category: input.category,
+    theme: input.theme,
+    stature: input.stature,
+    statureLabels: input.statureLabels,
+    inferredStature: input.inferredStature,
+    cameraVariant: input.cameraVariant,
+    opticsOverrides: input.opticsOverrides,
+    styleReferenceMode: input.styleReferenceMode,
+    styleOverride: input.styleOverride,
+    styleOverrideSource: input.styleOverrideSource,
+    includeCamera: input.includeCamera,
+    includeNegatives: input.includeNegatives,
+    useNeutralThemeFallback: input.useNeutralThemeFallback,
+  });
 
   const layers: ComposedPromptLayers = {
     subject: prepared.subject,
-    stature: stature?.prompt || "",
-    category: buildCategoryLayer(category, categoryId, themeId, stature),
-    theme: override.layered ? layeredTheme : styleOverride || themeLayer,
-    camera: formatOptics(camera),
-    styleReference: buildOverriddenStyleReference(
-      theme,
-      styleReferenceMode,
-      styleOverride,
-      override.fields.style,
-    ),
+    stature: brief.stature?.prompt || "",
+    category: brief.categoryLayer,
+    theme: brief.themeLayer,
+    camera: brief.cameraFormatted,
+    styleReference: brief.styleReferenceLayer,
   };
 
   const { prompt, truncated } = capPrompt(
@@ -401,46 +234,30 @@ export function composeImagePrompt(
     input.maxPromptLength || DEFAULT_MAX_PROMPT_LENGTH,
   );
 
-  // Anatomy negatives are only worth spending on images that contain anatomy.
-  // A preset or override can add a figure to a category that normally has none
-  // (the item `in-hand` framing) or take one away, so an explicit value wins
-  // over the category default in both directions.
-  const figureInFrame =
-    camera?.figureInFrame ?? category?.includesFigures ?? false;
-
   return {
     prompt,
-    negativeTerms:
-      input.includeNegatives === false
-        ? []
-        : composeNegativeTerms(categoryId, {
-            figureInFrame,
-            extraTerms: stature?.negativePrompt,
-          }),
+    negativeTerms: brief.negativeTerms,
     layers,
     metadata: {
       artDirectionVersion: ART_DIRECTION_VERSION,
-      categoryId,
-      themeId,
-      statureId,
-      statureSource,
-      cameraPresetId: camera?.id,
-      cameraVariant: input.cameraVariant,
-      styleReferenceMode,
-      styleOverridden: Boolean(styleOverride),
-      styleOverrideMode: styleOverride
-        ? override.layered
-          ? "layered"
-          : "replace"
-        : undefined,
-      styleOverrideSource: styleOverride
-        ? input.styleOverrideSource
-        : undefined,
-      figureInFrame,
-      aspectRatio: camera?.aspectRatio,
+      categoryId: brief.categoryId,
+      themeId: brief.themeId,
+      statureId: brief.statureId,
+      statureSource: brief.statureSource,
+      cameraPresetId: brief.camera?.id,
+      cameraVariant: brief.cameraVariant,
+      styleReferenceMode: brief.styleReferenceMode,
+      styleOverridden: brief.styleOverridden,
+      styleOverrideMode: brief.styleOverrideMode,
+      styleOverrideSource: brief.styleOverrideSource,
+      figureInFrame: brief.figureInFrame,
+      aspectRatio: brief.camera?.aspectRatio,
       removedNames: prepared.removedNames,
       truncated,
+      ...(input.useNeutralThemeFallback
+        ? { themeResolutionSource: brief.themeResolutionSource }
+        : {}),
     },
-    warnings: camera ? validateOptics(camera) : [],
+    warnings: brief.warnings,
   };
 }

@@ -86,7 +86,7 @@ const TITLE_COMMON_NOUNS = new Set([
   "and",
 ]);
 
-function collectNameTokens(names: (string | undefined)[]): string[] {
+export function collectNameTokens(names: (string | undefined)[]): string[] {
   const tokens = new Set<string>();
 
   for (const raw of names) {
