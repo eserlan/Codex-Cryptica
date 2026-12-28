@@ -1,11 +1,18 @@
 import {
+  IMAGE_TRANSFER_TTL_MS,
   normalizeEntityLabels,
   parseCreation,
+  parseImageTransferRequest,
   sanitizeId,
   type Creation,
+  type ImageTransferRequestInput,
 } from "schema";
 import { parseEdit, revisionOf, type Edit, type Snapshot } from "./edits";
 import { toSharedNote, type VaultEntry } from "./entries";
+import {
+  createTransferId,
+  formatStoredTransferRequestReply,
+} from "./image-transfers";
 import {
   applyLabelMutation,
   canonicalLabelEditPayload,
@@ -32,6 +39,13 @@ export type StoredChange = {
   | { kind: "labels"; before: Snapshot; edit: LabelEdit; afterLabels: string[] }
   | { kind: "entry"; id: string; command: NewEntry }
   | { kind: "link"; command: NewLink }
+  | {
+      kind: "image-transfer";
+      transferId: string;
+      expiresAt: number;
+      command: ImageTransferRequestInput;
+      appOrigin?: string;
+    }
 );
 
 export interface Texts {
@@ -147,7 +161,7 @@ export function withChanges({ entries, texts, changes }: StoredVault) {
     if (change.kind === "edit") applyEdit(change, byId, newTexts);
     else if (change.kind === "labels") applyLabels(change, byId);
     else if (change.kind === "entry") applyEntry(change, byId, newTexts);
-    else applyLink(change, byId);
+    else if (change.kind === "link") applyLink(change, byId);
   }
   return { byId, texts: newTexts };
 }
@@ -252,6 +266,28 @@ function planEntry(command: NewEntry, { byId }: View): StoredChange | Refusal {
   return { kind: "entry", ...common(command), title, id, command };
 }
 
+function planImageTransfer(
+  value: string,
+  { byId }: View,
+  now: number,
+  appOrigin?: string,
+): StoredChange | Refusal {
+  const command = parseImageTransferRequest(parseJson(value));
+  if (!command) return invalid("The image transfer request is not valid.");
+  const entry = byId.get(command.entityId);
+  if (!entry) return invalid("That entity does not exist.");
+  return {
+    kind: "image-transfer",
+    requestId: command.requestId,
+    payload: sortedJson(command),
+    title: entry.title,
+    transferId: createTransferId(),
+    expiresAt: now + IMAGE_TRANSFER_TTL_MS,
+    command,
+    ...(appOrigin ? { appOrigin } : {}),
+  };
+}
+
 function planCreation({ name, value }: BridgeCommand, view: View) {
   const command = parseCreation(name, parseJson(value));
   if (!command) return invalid("The request is not valid.");
@@ -272,15 +308,23 @@ function parseJson(value: string): unknown {
 const idOf = (change: StoredChange) => {
   if (change.kind === "entry") return change.id;
   if (change.kind === "edit" || change.kind === "labels") return change.edit.id;
+  if (change.kind === "image-transfer") return change.command.entityId;
   return change.command.sourceId;
 };
 const stored = (change: StoredChange) =>
-  JSON.stringify({
-    status: "stored",
-    id: idOf(change),
-    ...(change.kind === "labels" ? { labels: change.afterLabels } : {}),
-    message: STORED,
-  });
+  change.kind === "image-transfer"
+    ? formatStoredTransferRequestReply({
+        transferId: change.transferId,
+        entityId: change.command.entityId,
+        expiresAt: change.expiresAt,
+        appOrigin: change.appOrigin,
+      })
+    : JSON.stringify({
+        status: "stored",
+        id: idOf(change),
+        ...(change.kind === "labels" ? { labels: change.afterLabels } : {}),
+        message: STORED,
+      });
 
 export interface StoredAnswer {
   text: string;
@@ -291,10 +335,14 @@ export interface StoredAnswer {
 function planCommand(
   command: BridgeCommand,
   view: View,
+  now: number,
+  appOrigin?: string,
 ): Promise<StoredChange | Refusal> | StoredChange | Refusal {
   if (command.name === "update_entity") return planEdit(command.value, view);
   if (command.name === "update_entity_labels")
     return planLabels(command.value, view);
+  if (command.name === "request_image_transfer")
+    return planImageTransfer(command.value, view, now, appOrigin);
   return planCreation(command, view);
 }
 
@@ -302,7 +350,9 @@ function planCommand(
 export async function storeChange(
   command: BridgeCommand,
   store: ChangeStore,
+  options?: { now?: () => number; appOrigin?: string },
 ): Promise<StoredAnswer | null> {
+  const now = options?.now ?? (() => Date.now());
   for (let tries = 0; tries < MAX_TRIES; tries++) {
     const vault = await store.open();
     const view = withChanges(vault);
@@ -311,7 +361,7 @@ export async function storeChange(
       ({ requestId }) => requestId === sent?.requestId,
     );
     if (known) return repeat(known, command);
-    const plan = await planCommand(command, view);
+    const plan = await planCommand(command, view, now(), options?.appOrigin);
     if ("status" in plan) return { text: JSON.stringify(plan) };
     const result = await store.add(plan, vault.changes);
     if (result === "added")
@@ -342,6 +392,9 @@ function repeat(known: StoredChange, { name, value }: BridgeCommand) {
   } else if (name === "update_entity") {
     const sent = parseJson(value) as object | null;
     payload = sent ? sortedJson(sent) : null;
+  } else if (name === "request_image_transfer") {
+    const parsed = parseImageTransferRequest(parseJson(value));
+    payload = parsed ? sortedJson(parsed) : null;
   } else {
     const sent = parseJson(value);
     const normalized = parseCreation(name, sent);

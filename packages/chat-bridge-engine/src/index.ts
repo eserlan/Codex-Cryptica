@@ -51,3 +51,29 @@ export {
   type LabelEdit,
   type LabelEditResult,
 } from "./label-edits";
+export {
+  buildImageTransferHandoffUrl,
+  createTransferId,
+  formatStoredTransferRequestReply,
+  formatTransferStatusReply,
+  ImageTransfers,
+  InMemoryTransferSessionStore,
+  submitTransferBytes,
+  type ConsumeTransferResult,
+  type ImageTransfersDependencies,
+  type StagedTransferPayload,
+  type SubmitTransferBytesResult,
+  type TransferAssetMetadata,
+  type TransferSessionBinding,
+  type TransferSessionRecord,
+  type TransferSessionStore,
+  type VerifyPreparedImageResult,
+} from "./image-transfers";
+export {
+  computeSha256Hex,
+  parseImageHeaderDimensions,
+  sniffImageMagicBytes,
+  validateImageIntakeBytes,
+  type ImageIntakeValidationResult,
+  type ValidatedImageMeta,
+} from "./image-validation";

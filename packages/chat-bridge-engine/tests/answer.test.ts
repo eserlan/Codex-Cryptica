@@ -1408,5 +1408,95 @@ describe("answerCommand", () => {
         await ask("list_entity_images", JSON.stringify({ id: "tavern" })),
       ).toBeNull();
     });
+
+    it("changes imageRevision when legacy Art Direction provider or model changes and omits credential-bearing sourceUrl", async () => {
+      const legacyBase = makeImageEntry({
+        id: "knight",
+        type: "character",
+        image: "images/knight.webp",
+        imageArtDirection: {
+          provider: "gemini",
+          model: "imagen-3",
+        },
+        createdAt: 10,
+        updatedAt: 20,
+      });
+      const legacyUpdatedModel = makeImageEntry({
+        ...legacyBase,
+        imageArtDirection: {
+          provider: "gemini",
+          model: "imagen-4",
+        },
+      });
+
+      const firstReply = JSON.parse(
+        await formatListEntityImagesPage(
+          { ...legacyBase, hidden: false },
+          { limit: 20, offset: 0 },
+        ),
+      );
+      const secondReply = JSON.parse(
+        await formatListEntityImagesPage(
+          { ...legacyUpdatedModel, hidden: false },
+          { limit: 20, offset: 0 },
+        ),
+      );
+      expect(firstReply.imageRevision).not.toBe(secondReply.imageRevision);
+
+      const withCreds = makeImageEntry({
+        id: "cred-map",
+        image: "images/map.webp",
+        images: [
+          makeAttachment({
+            id: "img_cred",
+            image: "images/map.webp",
+            provenance: {
+              kind: "external",
+              sourceUrl: "https://user:secretpass@cdn.example.com/map.webp",
+              sourceLabel: "Private CDN",
+            },
+          }),
+          makeAttachment({
+            id: "img_query",
+            image: "images/map2.webp",
+            provenance: {
+              kind: "external",
+              sourceUrl: "https://cdn.example.com/map2.webp?token=secret-jwt",
+              sourceLabel: "Signed CDN",
+            },
+          }),
+          makeAttachment({
+            id: "img_clean",
+            image: "images/map3.webp",
+            provenance: {
+              kind: "external",
+              sourceUrl: "https://watabou.itch.io/one-page-dungeon",
+              sourceLabel: "Watabou",
+            },
+          }),
+        ],
+      });
+      const { ask } = setupVault([withCreds]);
+      const raw = (await ask(
+        "list_entity_images",
+        JSON.stringify({ id: "cred-map" }),
+      ))!;
+      const parsed = JSON.parse(raw);
+      expect(raw).not.toContain("secretpass");
+      expect(raw).not.toContain("secret-jwt");
+      expect(parsed.images[0].provenance).toEqual({
+        kind: "external",
+        sourceLabel: "Private CDN",
+      });
+      expect(parsed.images[1].provenance).toEqual({
+        kind: "external",
+        sourceLabel: "Signed CDN",
+      });
+      expect(parsed.images[2].provenance).toEqual({
+        kind: "external",
+        sourceUrl: "https://watabou.itch.io/one-page-dungeon",
+        sourceLabel: "Watabou",
+      });
+    });
   });
 });

@@ -285,6 +285,7 @@ describe("/mcp", () => {
       "get_entity",
       "list_labels",
       "list_entity_images",
+      "get_image_transfer_status",
     ]);
     const denied = await legacy("tools/call", {
       name: "update_entity_labels",
@@ -326,10 +327,12 @@ describe("/mcp", () => {
       "get_entity",
       "list_labels",
       "list_entity_images",
+      "get_image_transfer_status",
       "update_entity",
       "update_entity_labels",
       "create_entity",
       "create_relationship",
+      "request_image_transfer",
     ]);
     const listImagesTool = result.tools.find(
       (tool) => tool.name === "list_entity_images",
@@ -707,6 +710,7 @@ describe("the browser tab", () => {
       ),
     };
     const created = [];
+    const transfers = new engine.InMemoryTransferSessionStore();
     const bridge = new ChatBridgeConnection({
       createRecord: async (cmd, current) => {
         if (!current()) return { status: "unavailable" };
@@ -759,6 +763,8 @@ describe("the browser tab", () => {
             hidden: note.hidden,
           })),
       },
+      transfers,
+      appOrigin: app,
       fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
       createSocket: (_url, protocols) =>
         (live = new TabSocket("/connect", protocols, app)),
@@ -1029,6 +1035,119 @@ describe("the browser tab", () => {
     expect(
       JSON.parse(textOf(await call("get_entity", { id: "market" }, bearer))),
     ).toMatchObject({ text: "Plan", gmOnlyLore: "Budget" });
+
+    // Cross-layer #6593 image transfer contract test through live Worker -> Relay -> ChatBridgeConnection
+    expect(
+      (
+        await legacy("tools/call", {
+          name: "request_image_transfer",
+          arguments: { requestId: "ro-img", entityId: "king", intent: "add" },
+        })
+      ).error,
+    ).toEqual({ code: -32602, message: "Unknown tool" });
+    expect(
+      (
+        await call(
+          "request_image_transfer",
+          {
+            requestId: "bad-add",
+            entityId: "king",
+            intent: "add",
+            targetImageId: "img_1",
+          },
+          bearer,
+        )
+      ).error.code,
+    ).toBe(-32602);
+    const transferRes = await call(
+      "request_image_transfer",
+      {
+        requestId: "img-req-1",
+        entityId: "king",
+        intent: "add",
+        roleHint: "portrait",
+        labelHint: "Royal portrait",
+      },
+      bearer,
+    );
+    expect(transferRes.result.isError).toBe(false);
+    const transferReply = JSON.parse(textOf(transferRes));
+    expect(transferReply).toMatchObject({
+      status: "saved",
+      transferState: "awaiting_upload",
+      entityId: "king",
+      maxInputBytes: 10 * 1024 * 1024,
+      maxStoredBytes: 5 * 1024 * 1024,
+      maxPixels: 25_000_000,
+    });
+    expect(transferReply).not.toHaveProperty("content");
+
+    // Validate PNG locally via binary intake validator -> ready status read back over MCP
+    const png = new Uint8Array(32);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    const pngView = new DataView(png.buffer);
+    pngView.setUint32(8, 13, false);
+    png.set([0x49, 0x48, 0x44, 0x52], 12);
+    pngView.setUint32(16, 1024, false);
+    pngView.setUint32(20, 768, false);
+    const submitted = await engine.submitTransferBytes(
+      transfers,
+      transferReply.transferId,
+      png,
+    );
+    expect(submitted.ok).toBe(true);
+
+    const statusRes = await call(
+      "get_image_transfer_status",
+      { transferId: transferReply.transferId },
+      bearer,
+    );
+    const statusReply = JSON.parse(textOf(statusRes));
+    expect(statusReply).toMatchObject({
+      transferId: transferReply.transferId,
+      transferState: "ready",
+      entityId: "king",
+      intent: "add",
+      asset: {
+        mimeType: "image/png",
+        bytes: 32,
+        width: 1024,
+        height: 768,
+      },
+    });
+    expect(statusReply.asset.sourceSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(statusReply).not.toHaveProperty("content");
+
+    // Spoofed SVG fails validation and marks transfer failed
+    const svgReq = JSON.parse(
+      textOf(
+        await call(
+          "request_image_transfer",
+          { requestId: "img-req-svg", entityId: "king", intent: "add" },
+          bearer,
+        ),
+      ),
+    );
+    await engine.submitTransferBytes(
+      transfers,
+      svgReq.transferId,
+      new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+    );
+    const failedStatus = JSON.parse(
+      textOf(
+        await call(
+          "get_image_transfer_status",
+          { transferId: svgReq.transferId },
+          bearer,
+        ),
+      ),
+    );
+    expect(failedStatus).toMatchObject({
+      transferId: svgReq.transferId,
+      transferState: "failed",
+      errorCode: "unsupported_mime",
+    });
+
     const readGuide = async () =>
       textOf(await call("get_entity", { id: "guide" }, bearer));
     // A frozen tab gets only the probe, and the write once it has thawed.
@@ -1596,7 +1715,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(8);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(10);
   });
 
   it("limits the password and pairing pages as well", async () => {

@@ -198,6 +198,14 @@ export class ModalUIStore {
     instructions: "",
   });
 
+  imageTransferDialog = $state<{
+    open: boolean;
+    transferId: string | null;
+  }>({
+    open: false,
+    transferId: null,
+  });
+
   silhouettePickerState = $state<{
     onImageChange?: (path: string) => void;
     open: boolean;
@@ -513,6 +521,20 @@ export class ModalUIStore {
     };
   }
 
+  openImageTransfer(transferId: string) {
+    this.imageTransferDialog = {
+      open: true,
+      transferId,
+    };
+  }
+
+  closeImageTransfer() {
+    this.imageTransferDialog = {
+      open: false,
+      transferId: null,
+    };
+  }
+
   openCanvasSelection(pendingEntities: string[]) {
     this.pendingCanvasEntities = pendingEntities;
     this.showCanvasSelector = true;
@@ -623,6 +645,7 @@ export class ModalUIStore {
       this.lightbox.show,
       this.soundBite.show,
       this.revisionDialog.open,
+      this.imageTransferDialog.open,
       this.generatorWorkflow.open,
       this.statBlockImport.open,
       this.showIntentCreateMenu,
@@ -644,7 +667,7 @@ export class ModalUIStore {
 // cached instance that predates the current class definition — which would
 // cause new properties to be undefined and their reactive assignments to be
 // silently dropped.
-const KEY = "__codex_modal_ui_store__v19__";
+const KEY = "__codex_modal_ui_store__v20__";
 export const modalUIStore: ModalUIStore =
   (globalThis as any)[KEY] ??
   ((globalThis as any)[KEY] = new ModalUIStore(lightboxStore));

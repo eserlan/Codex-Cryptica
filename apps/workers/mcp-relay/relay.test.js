@@ -604,4 +604,36 @@ describe("a write the tab did not report on", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/has ended/);
   });
+
+  it("treats get_image_transfer_status as read-only and request_image_transfer as write-scoped (#6593)", async () => {
+    const { relay, send, addTab } = setup();
+    await send("/open", { browser: "b", code: "c" });
+    addTab();
+    await send("/claim", { secret: "c", client: chatgpt }); // read-only client
+
+    expect(
+      (
+        await send("/read", {
+          client: chatgpt.id,
+          command: {
+            name: "get_image_transfer_status",
+            value: '{"transferId":"tr_123"}',
+          },
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
+        await send("/read", {
+          client: chatgpt.id,
+          command: {
+            name: "request_image_transfer",
+            value: '{"requestId":"r1","entityId":"king","intent":"add"}',
+          },
+        })
+      ).status,
+    ).toBe(403);
+    expect(relay.pending.size).toBe(0);
+  });
 });

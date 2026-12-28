@@ -64,6 +64,13 @@ describe("EntityImage schemas", () => {
     expect(
       EntityImageProvenanceSchema.safeParse({
         kind: "external",
+        sourceUrl: "https://user:secret@example.com/art.webp",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      EntityImageProvenanceSchema.safeParse({
+        kind: "external",
         sourceSha256: "not-a-sha",
       }).success,
     ).toBe(false);
@@ -276,6 +283,34 @@ describe("safe metadata projection & sanitization", () => {
       creator: "GM",
       generator: "gemini",
     });
+
+    const credentialUrlAttachment = makeAttachment({
+      provenance: {
+        kind: "external",
+        sourceUrl: "https://user:pass@cdn.example.com/art.webp",
+        creator: "Artist",
+      },
+    });
+    expect(
+      projectSafeEntityImageMetadata(credentialUrlAttachment).provenance,
+    ).toEqual({
+      kind: "external",
+      creator: "Artist",
+    });
+
+    const queryUrlAttachment = makeAttachment({
+      provenance: {
+        kind: "external",
+        sourceUrl: "https://cdn.example.com/art.webp?token=secret-jwt",
+        creator: "Artist",
+      },
+    });
+    expect(
+      projectSafeEntityImageMetadata(queryUrlAttachment).provenance,
+    ).toEqual({
+      kind: "external",
+      creator: "Artist",
+    });
   });
 
   it("filters hidden and private snapshot attachments in sanitizePlayerSafeEntityImages", () => {
@@ -344,6 +379,29 @@ describe("computeImageRevision", () => {
     expect(rev1).toMatch(/^[a-f0-9]{64}$/);
     expect(rev1).toBe(rev2);
     expect(rev1).not.toBe(rev3);
+  });
+
+  it("changes revision when legacy Art Direction provider or model changes", async () => {
+    const revA = await computeImageRevision({
+      id: "hero",
+      type: "character",
+      image: "images/hero.webp",
+      imageArtDirection: { provider: "gemini", model: "imagen-3" },
+    });
+    const revB = await computeImageRevision({
+      id: "hero",
+      type: "character",
+      image: "images/hero.webp",
+      imageArtDirection: { provider: "openai", model: "imagen-3" },
+    });
+    const revC = await computeImageRevision({
+      id: "hero",
+      type: "character",
+      image: "images/hero.webp",
+      imageArtDirection: { provider: "gemini", model: "imagen-4" },
+    });
+    expect(revA).not.toBe(revB);
+    expect(revA).not.toBe(revC);
   });
 });
 

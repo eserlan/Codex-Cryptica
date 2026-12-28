@@ -728,4 +728,90 @@ describe("ChatGPT answers from the service worker", () => {
       refused: "true",
     });
   });
+
+  it("records request_image_transfer while asleep, wakes with an urgent notification, and answers status polls (#6593)", async () => {
+    await allow();
+    const { sent, showNotification, push } = setup([], 200, [
+      {
+        name: "request_image_transfer",
+        value: JSON.stringify({
+          requestId: "sw-img-1",
+          entityId: "king",
+          intent: "add",
+          roleHint: "portrait",
+        }),
+      },
+    ]);
+    await push();
+
+    const reply = JSON.parse(sent[0].text);
+    expect(reply).toMatchObject({
+      status: "stored",
+      transferState: "awaiting_upload",
+      entityId: "king",
+    });
+    expect(reply.transferId).toMatch(/^tr_/);
+    expect(showNotification).toHaveBeenCalledWith(
+      "ChatGPT wants an image for king",
+      expect.objectContaining({
+        body: "Tap to open Codex Cryptica and choose a file.",
+        silent: false,
+      }),
+    );
+    const saved = await waiting();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      kind: "image-transfer",
+      transferId: reply.transferId,
+    });
+  });
+
+  it("normalizes notification click routing against a base-prefixed service-worker scope and opens image handoff URLs (#6593)", async () => {
+    const prevReg = (globalThis as { registration?: unknown }).registration;
+    (globalThis as { registration?: unknown }).registration = {
+      scope: "https://codexcryptica.com/codex/",
+    };
+    try {
+      const baseTab = click("", [
+        "https://codexcryptica.com/codex/blog",
+        "https://codexcryptica.com/codex/map",
+      ]);
+      await baseTab.done;
+      expect(baseTab.pages.map((p) => p.focus.mock.calls.length)).toEqual([
+        0, 1,
+      ]);
+      expect(baseTab.openWindow).not.toHaveBeenCalled();
+
+      const openWindow = vi.fn();
+      await handleChatNotificationClick({
+        notification: {
+          tag: "chat-bridge",
+          close: vi.fn(),
+          data: {
+            handoffUrl:
+              "https://codexcryptica.com/codex/?imageTransfer=tr_bg_99",
+          },
+        },
+        action: "",
+        clients: {
+          matchAll: async () => [
+            { url: "https://codexcryptica.com/codex/blog", focus: vi.fn() },
+          ],
+          openWindow,
+        } as never,
+        fetch: vi.fn() as never,
+      });
+      expect(openWindow).toHaveBeenCalledWith(
+        "https://codexcryptica.com/codex/?imageTransfer=tr_bg_99",
+      );
+
+      const fallback = click("", ["https://codexcryptica.com/codex/blog"]);
+      await fallback.done;
+      expect(fallback.openWindow).toHaveBeenCalledWith(
+        "https://codexcryptica.com/codex/",
+      );
+    } finally {
+      (globalThis as { registration?: unknown }).registration = prevReg;
+    }
+  });
 });

@@ -1,7 +1,8 @@
 import FlexSearch from "flexsearch";
 import type { SearchEntry, SearchResult, SearchOptions } from "schema";
 import * as Comlink from "comlink";
-import { compressSync, decompressSync, strFromU8, strToU8 } from "fflate";
+import { decompressSync, strFromU8, strToU8 } from "fflate";
+import { removeDocuments } from "./batch-removal";
 import {
   CorpusIndexStats,
   computeBm25FieldScore,
@@ -9,6 +10,7 @@ import {
   stripStopWords,
   type SearchField,
 } from "./bm25";
+import { compressIndex } from "./index-compression";
 
 /**
  * Rebuilds bytes from a JSON-serialised typed array (`{ "0": 12, "1": 34 }`)
@@ -235,6 +237,12 @@ export class SearchEngine {
       }
       let count = 0;
       const errors: string[] = [];
+      // Must stay in the same synchronous step as the adds below, so that a
+      // search never sees these documents missing.
+      removeDocuments(
+        this.index,
+        docs.map((doc) => doc.id),
+      );
       for (const doc of docs) {
         try {
           this.index.add(doc);
@@ -578,7 +586,9 @@ export class SearchEngine {
       ...segmented,
       segments,
     };
-    const compressed = compressSync(strToU8(JSON.stringify(serializable)));
+    const compressed = await compressIndex(
+      strToU8(JSON.stringify(serializable)),
+    );
     return Comlink.transfer(
       {
         format: SEARCH_INDEX_COMPRESSION_FORMAT,

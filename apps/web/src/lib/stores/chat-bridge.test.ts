@@ -1,7 +1,8 @@
-import type {
-  BridgeDependencies,
-  BridgeState,
-  SavedShare,
+import {
+  InMemoryTransferSessionStore,
+  type BridgeDependencies,
+  type BridgeState,
+  type SavedShare,
 } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -782,5 +783,332 @@ describe("createVaultNoteSource", () => {
         "tavern",
       ),
     ).toBeNull();
+  });
+});
+
+describe("ChatBridgeStore image transfers (#6593)", () => {
+  function makeValidPng(width = 640, height = 480): Blob {
+    const buf = new Uint8Array(32);
+    buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    const view = new DataView(buf.buffer);
+    view.setUint32(8, 13, false);
+    buf.set([0x49, 0x48, 0x44, 0x52], 12);
+    view.setUint32(16, width, false);
+    view.setUint32(20, height, false);
+    return new Blob([buf], { type: "image/png" });
+  }
+
+  it("opens handoff UI on request, validates locally, cancels, and purges on vault switch", async () => {
+    const openTransferDialog = vi.fn();
+    const closeTransferDialog = vi.fn();
+    const notify = vi.fn();
+    const transfers = new InMemoryTransferSessionStore();
+    let bridgeDeps: BridgeDependencies | undefined;
+    let onVaultOpening = (_id: string) => {};
+    let onBridgeChange = (_state: BridgeState) => {};
+    let remember = (_s: SavedShare | null) => {};
+
+    const store = new ChatBridgeStore({
+      source: {
+        activeVaultId: () => "a",
+        findNotes: async () => [],
+        connectionsOf: () => [],
+        readNote: async () => null,
+      },
+      transfers,
+      appOrigin: "https://staging.codexcryptica.com",
+      openTransferDialog,
+      closeTransferDialog,
+      notify,
+      verifyPreparedImage: async () => ({ ok: true }),
+      createBridge: (deps) => {
+        bridgeDeps = deps;
+        onBridgeChange = deps.onChange!;
+        remember = deps.remember!;
+        return {
+          state: OFF,
+          start: vi.fn(async () => {}),
+          resume: vi.fn(),
+          reconnect: vi.fn(),
+          disconnect: vi.fn(),
+          checkVault: vi.fn(),
+        };
+      },
+      onVaultOpening: (listener) => {
+        onVaultOpening = listener;
+        return () => {};
+      },
+      onWake: () => () => {},
+      onHide: () => () => {},
+      whenVaultReady: () => () => {},
+      background: {
+        isSupported: false,
+        isAllowed: false,
+        turnOn: vi.fn(async () => null),
+        turnOff: vi.fn(async () => {}),
+        renew: vi.fn(async () => {}),
+        load: vi.fn(async () => null),
+        refreshAddress: vi.fn(async () => {}),
+        forget: vi.fn(async () => {}),
+        findAbandoned: vi.fn(async () => null),
+        hold: vi.fn(() => () => {}),
+      },
+      changes: { start: vi.fn() },
+      defaultVisibility: () => "hidden",
+      isAllowed: () => true,
+      notifyEdit: vi.fn(),
+      write: vi.fn(),
+      writeLabels: vi.fn(),
+      create: vi.fn(),
+      tabStorage: memory(),
+      deviceStorage: memory(),
+    });
+
+    await store.start("pw");
+    remember(share);
+    onBridgeChange({ ...OFF, status: "paired", grant, client: "ChatGPT" });
+
+    const created = transfers.create(
+      {
+        sessionKey: share.key,
+        vaultId: "a",
+        entityId: "crooked-copper",
+        entityTitle: "The Crooked Copper",
+        intent: "add",
+      },
+      Date.now(),
+    )!;
+    bridgeDeps!.onTransferRequested?.(created);
+
+    expect(openTransferDialog).toHaveBeenCalledWith(created.transferId);
+    expect(store.pendingImageTransfers).toHaveLength(1);
+    expect(notify).toHaveBeenCalledWith(
+      "ChatGPT wants an image for The Crooked Copper.",
+      "info",
+      expect.objectContaining({ label: "Choose image" }),
+    );
+
+    const submitted = await store.submitImageTransferFile(
+      created.transferId,
+      makeValidPng(1024, 768),
+    );
+    expect(submitted.ok).toBe(true);
+    expect(store.getImageTransfer(created.transferId)?.state).toBe("ready");
+
+    // Switching to another vault purges staged bytes & closes dialog
+    onVaultOpening("b");
+    expect(store.pendingImageTransfers).toEqual([]);
+    expect(closeTransferDialog).toHaveBeenCalled();
+    expect(store.getImageTransfer(created.transferId)?.state).toBe("cancelled");
+    expect(store.getImageTransfer(created.transferId)?.hasStagedBytes).toBe(
+      false,
+    );
+  });
+
+  it("rejects files whose converted WebP exceeds 5 MiB backup cap", async () => {
+    const transfers = new InMemoryTransferSessionStore();
+    const store = new ChatBridgeStore({
+      source: {
+        activeVaultId: () => "a",
+        findNotes: async () => [],
+        connectionsOf: () => [],
+        readNote: async () => null,
+      },
+      transfers,
+      openTransferDialog: vi.fn(),
+      closeTransferDialog: vi.fn(),
+      notify: vi.fn(),
+      verifyPreparedImage: async () => ({
+        ok: false,
+        errorCode: "converted_exceeds_backup_limit",
+        message: "Converted image exceeds the 5 MiB vault backup limit.",
+      }),
+      createBridge: () => ({
+        state: OFF,
+        start: vi.fn(async () => {}),
+        resume: vi.fn(),
+        reconnect: vi.fn(),
+        disconnect: vi.fn(),
+        checkVault: vi.fn(),
+      }),
+      onVaultOpening: () => () => {},
+      onWake: () => () => {},
+      onHide: () => () => {},
+      whenVaultReady: () => () => {},
+      background: {
+        isSupported: false,
+        isAllowed: false,
+        turnOn: vi.fn(async () => null),
+        turnOff: vi.fn(async () => {}),
+        renew: vi.fn(async () => {}),
+        load: vi.fn(async () => null),
+        refreshAddress: vi.fn(async () => {}),
+        forget: vi.fn(async () => {}),
+        findAbandoned: vi.fn(async () => null),
+        hold: vi.fn(() => () => {}),
+      },
+      changes: { start: vi.fn() },
+      defaultVisibility: () => "hidden",
+      isAllowed: () => true,
+      notifyEdit: vi.fn(),
+      write: vi.fn(),
+      writeLabels: vi.fn(),
+      create: vi.fn(),
+      tabStorage: memory(),
+      deviceStorage: memory(),
+    });
+
+    const created = transfers.create(
+      {
+        sessionKey: share.key,
+        vaultId: "a",
+        entityId: "crooked-copper",
+        intent: "add",
+      },
+      Date.now(),
+    )!;
+
+    const result = await store.submitImageTransferFile(
+      created.transferId,
+      makeValidPng(2000, 2000),
+    );
+    expect(result).toEqual({
+      ok: false,
+      errorCode: "converted_exceeds_backup_limit",
+      message: "Converted image exceeds the 5 MiB vault backup limit.",
+    });
+    expect(store.getImageTransfer(created.transferId)?.state).toBe("failed");
+  });
+
+  it("rejects oversized files before reading bytes into memory and defers adoption until share is ready", async () => {
+    const transfers = new InMemoryTransferSessionStore();
+    const saveChanges = vi.fn(async () => {});
+    let remember = (_s: SavedShare | null) => {};
+    let activeVerify = 0;
+    let maxConcurrentVerify = 0;
+
+    const store = new ChatBridgeStore({
+      source: {
+        activeVaultId: () => "a",
+        findNotes: async () => [],
+        connectionsOf: () => [],
+        readNote: async () => null,
+      },
+      transfers,
+      openTransferDialog: vi.fn(),
+      closeTransferDialog: vi.fn(),
+      notify: vi.fn(),
+      verifyPreparedImage: async () => {
+        activeVerify += 1;
+        maxConcurrentVerify = Math.max(maxConcurrentVerify, activeVerify);
+        await new Promise((r) => setTimeout(r, 15));
+        activeVerify -= 1;
+        return { ok: true };
+      },
+      createBridge: (deps) => {
+        remember = deps.remember!;
+        return {
+          state: OFF,
+          start: vi.fn(async () => {}),
+          resume: vi.fn(),
+          reconnect: vi.fn(),
+          disconnect: vi.fn(),
+          checkVault: vi.fn(),
+        };
+      },
+      onVaultOpening: () => () => {},
+      onWake: () => () => {},
+      onHide: () => () => {},
+      whenVaultReady: () => () => {},
+      background: {
+        isSupported: false,
+        isAllowed: false,
+        turnOn: vi.fn(async () => null),
+        turnOff: vi.fn(async () => {}),
+        renew: vi.fn(async () => {}),
+        load: vi.fn(async () => null),
+        refreshAddress: vi.fn(async () => {}),
+        forget: vi.fn(async () => {}),
+        findAbandoned: vi.fn(async () => null),
+        hold: vi.fn(() => () => {}),
+      },
+      changes: { start: vi.fn(), save: saveChanges },
+      defaultVisibility: () => "hidden",
+      isAllowed: () => true,
+      notifyEdit: vi.fn(),
+      write: vi.fn(),
+      writeLabels: vi.fn(),
+      create: vi.fn(),
+      tabStorage: memory(),
+      deviceStorage: memory(),
+    });
+
+    const pendingChange = {
+      kind: "image-transfer" as const,
+      requestId: "req-adopt-1",
+      payload: JSON.stringify({
+        entityId: "crooked-copper",
+        intent: "add",
+        requestId: "req-adopt-1",
+      }),
+      title: "The Crooked Copper",
+      transferId: "tr_bg_1",
+      expiresAt: Date.now() + 60_000,
+      command: {
+        name: "request_image_transfer" as const,
+        requestId: "req-adopt-1",
+        entityId: "crooked-copper",
+        intent: "add" as const,
+      },
+    };
+
+    // Before share is established, adoptPendingTransfer returns false so StoredChange stays queued
+    expect(store.adoptPendingTransfer(pendingChange)).toBe(false);
+
+    // Establishing share triggers immediate save() retry and allows adoption
+    remember(share);
+    expect(saveChanges).toHaveBeenCalledTimes(1);
+    expect(store.adoptPendingTransfer(pendingChange)).toBe(true);
+    expect(store.getImageTransfer("tr_bg_1")?.state).toBe("awaiting_upload");
+
+    // Oversized Blob is rejected without calling arrayBuffer()
+    const oversizedBlob = {
+      size: 11 * 1024 * 1024,
+      arrayBuffer: vi.fn(async () => new ArrayBuffer(0)),
+    } as unknown as Blob;
+    const oversizedRes = await store.submitImageTransferFile(
+      "tr_bg_1",
+      oversizedBlob,
+    );
+    expect(oversizedRes).toMatchObject({
+      ok: false,
+      errorCode: "too_large",
+    });
+    expect(oversizedBlob.arrayBuffer).not.toHaveBeenCalled();
+
+    // Concurrent verifyPreparedImage calls are serialized
+    const t2 = transfers.create(
+      {
+        sessionKey: share.key,
+        vaultId: "a",
+        entityId: "crooked-copper",
+        intent: "add",
+      },
+      Date.now(),
+    )!;
+    const t3 = transfers.create(
+      {
+        sessionKey: share.key,
+        vaultId: "a",
+        entityId: "crooked-copper",
+        intent: "add",
+      },
+      Date.now(),
+    )!;
+    await Promise.all([
+      store.submitImageTransferFile(t2.transferId, makeValidPng(64, 64)),
+      store.submitImageTransferFile(t3.transferId, makeValidPng(64, 64)),
+    ]);
+    expect(maxConcurrentVerify).toBe(1);
   });
 });

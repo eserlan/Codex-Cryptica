@@ -12,6 +12,8 @@
     "./theme-templates": "./src/theme-templates.ts",
     "./jargon": "./src/jargon.ts",
     "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts",
+    "./src/chat-bridge-images": "./src/chat-bridge-images.ts",
+    "./chat-bridge-images": "./src/chat-bridge-images.ts",
     "./src/labels": "./src/labels.ts"
   },
   "scripts": {
