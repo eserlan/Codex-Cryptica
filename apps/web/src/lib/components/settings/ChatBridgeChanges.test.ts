@@ -120,4 +120,30 @@ describe("ChatBridgeChanges", () => {
       screen.queryByRole("button", { name: "Apply label change" }),
     ).toBeNull();
   });
+
+  it("renders image-transfer problems without text-copy or edit actions", async () => {
+    const imageTransfer: StoredChange = {
+      kind: "image-transfer",
+      requestId: "img-1",
+      payload: "",
+      title: "Dragon Map",
+      problem: "failed",
+      transferId: "tx-1",
+      expiresAt: 1_700_000_000_000,
+      command: {
+        name: "request_image_transfer",
+        requestId: "img-1",
+        entityId: "dragon",
+        targetField: "portrait",
+      },
+    };
+    const { changes, click } = setup([imageTransfer]);
+    expect(screen.getByText("Image request: Dragon Map")).toBeTruthy();
+    expect(
+      screen.getByText("This image upload request could not be completed."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy text" })).toBeNull();
+    await click("Try again");
+    expect(changes.tryAgain).toHaveBeenCalledWith(imageTransfer);
+  });
 });
