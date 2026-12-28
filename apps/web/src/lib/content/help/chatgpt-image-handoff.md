@@ -25,13 +25,13 @@ When you pair Codex Cryptica with ChatGPT, ChatGPT can ask you to provide a loca
 ## Selecting and validating an image
 
 1. In the **Local Image Handoff** dialog, drop an image onto the upload area or choose **Choose image file**.
-2. Codex Cryptica validates the file's magic bytes, pixel dimensions, and size locally, and converts oversized or raw uploads to WebP within the vault backup limit.
+2. Codex Cryptica validates the file's magic bytes, pixel dimensions, and size locally in your browser, converting the image to WebP (or PNG when WebP encoding is unavailable in your browser) within the vault backup limit.
 3. Once the dialog shows the validated dimensions, format, and SHA-256 prefix, choose **Done** so ChatGPT can confirm the transfer status.
 
 ## Limits and formats
 
 - **Supported formats**: PNG, JPEG, and WebP (checked by file signature, not file extension).
 - **Maximum input size**: 10 MiB raw file size.
-- **Maximum stored size**: 5 MiB after browser WebP conversion for vault backup compatibility.
+- **Maximum stored size**: 5 MiB after browser-local conversion (WebP, or PNG fallback) for vault backup compatibility.
 - **Maximum dimensions**: 25 megapixels total and 8,192 px per edge.
 - **Session limits**: Each request expires after 10 minutes, and at most 8 active handoffs can be open at once.

@@ -1,5 +1,6 @@
 import {
   answerInBackground,
+  buildImageTransferHandoffUrl,
   MAX_STORED_CHANGES,
   type AddResult,
   type BackgroundShare,
@@ -178,7 +179,12 @@ export async function handleChatPush({
   fetch,
 }: ChatAnswerDependencies): Promise<void> {
   // Answering matters more, so a refused notification does not stop it.
-  const notify = (title: string, body: string, urgent = false) =>
+  const notify = (
+    title: string,
+    body: string,
+    urgent = false,
+    data?: Record<string, unknown>,
+  ) =>
     showNotification(title, {
       body,
       icon: "/logo.png",
@@ -186,6 +192,7 @@ export async function handleChatPush({
       tag: NOTIFICATION_TAG,
       silent: !urgent,
       renotify: urgent,
+      ...(data ? { data } : {}),
       actions: [{ action: DISCONNECT, title: "Disconnect" }],
     } as NotificationOptions).catch(() => undefined);
 
@@ -224,6 +231,12 @@ export async function handleChatPush({
           describe(change),
           "Tap to open Codex Cryptica and choose a file.",
           true,
+          {
+            handoffUrl: buildImageTransferHandoffUrl(
+              change.appOrigin ?? appOrigin,
+              change.transferId,
+            ),
+          },
         );
       }
       return notify(
@@ -256,10 +269,31 @@ async function disconnect(send: typeof fetch): Promise<void> {
 }
 
 export interface NotificationClickDependencies {
-  notification: Pick<Notification, "tag" | "close">;
+  notification: Pick<Notification, "tag" | "close"> & { data?: unknown };
   action: string;
   clients: Pick<Clients, "matchAll" | "openWindow">;
   fetch: typeof fetch;
+}
+
+function appScopeUrl(): string | undefined {
+  return (globalThis as { registration?: { scope?: string } }).registration
+    ?.scope;
+}
+
+function relativeClientPathname(
+  clientUrl: string,
+  scopeUrl: string | undefined,
+): string {
+  const client = new URL(clientUrl);
+  if (!scopeUrl) return client.pathname;
+  const scope = new URL(scopeUrl, client.origin);
+  if (client.origin !== scope.origin) return client.pathname;
+  const base = scope.pathname.replace(/\/+$/, "");
+  if (!base) return client.pathname;
+  if (client.pathname === base) return "/";
+  return client.pathname.startsWith(`${base}/`)
+    ? client.pathname.slice(base.length)
+    : client.pathname;
 }
 
 export async function handleChatNotificationClick({
@@ -271,11 +305,21 @@ export async function handleChatNotificationClick({
   if (notification.tag !== NOTIFICATION_TAG) return;
   notification.close();
   if (action === DISCONNECT) return disconnect(fetch);
+  const scopeUrl = appScopeUrl();
   const open = await clients.matchAll({
     type: "window",
     includeUncontrolled: true,
   });
-  const page = open.find(({ url }) => isVaultAppPath(new URL(url).pathname));
-  if (page) await page.focus();
-  else await clients.openWindow("/");
+  const page = open.find(({ url }) =>
+    isVaultAppPath(relativeClientPathname(url, scopeUrl)),
+  );
+  if (page) {
+    await page.focus();
+    return;
+  }
+  const handoff = (notification.data as { handoffUrl?: unknown } | undefined)
+    ?.handoffUrl;
+  const targetUrl =
+    typeof handoff === "string" && handoff ? handoff : (scopeUrl ?? "/");
+  await clients.openWindow(targetUrl);
 }

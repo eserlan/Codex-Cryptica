@@ -662,4 +662,53 @@ describe("ChatGPT answers from the service worker", () => {
       transferId: reply.transferId,
     });
   });
+
+  it("normalizes notification click routing against a base-prefixed service-worker scope and opens image handoff URLs (#6593)", async () => {
+    const prevReg = (globalThis as { registration?: unknown }).registration;
+    (globalThis as { registration?: unknown }).registration = {
+      scope: "https://codexcryptica.com/codex/",
+    };
+    try {
+      const baseTab = click("", [
+        "https://codexcryptica.com/codex/blog",
+        "https://codexcryptica.com/codex/map",
+      ]);
+      await baseTab.done;
+      expect(baseTab.pages.map((p) => p.focus.mock.calls.length)).toEqual([
+        0, 1,
+      ]);
+      expect(baseTab.openWindow).not.toHaveBeenCalled();
+
+      const openWindow = vi.fn();
+      await handleChatNotificationClick({
+        notification: {
+          tag: "chat-bridge",
+          close: vi.fn(),
+          data: {
+            handoffUrl:
+              "https://codexcryptica.com/codex/?imageTransfer=tr_bg_99",
+          },
+        },
+        action: "",
+        clients: {
+          matchAll: async () => [
+            { url: "https://codexcryptica.com/codex/blog", focus: vi.fn() },
+          ],
+          openWindow,
+        } as never,
+        fetch: vi.fn() as never,
+      });
+      expect(openWindow).toHaveBeenCalledWith(
+        "https://codexcryptica.com/codex/?imageTransfer=tr_bg_99",
+      );
+
+      const fallback = click("", ["https://codexcryptica.com/codex/blog"]);
+      await fallback.done;
+      expect(fallback.openWindow).toHaveBeenCalledWith(
+        "https://codexcryptica.com/codex/",
+      );
+    } finally {
+      (globalThis as { registration?: unknown }).registration = prevReg;
+    }
+  });
 });

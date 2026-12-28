@@ -133,6 +133,16 @@ interface InternalEntry extends TransferSessionBinding {
 }
 
 const MAX_TERMINAL_HISTORY = 64;
+const MAX_REQUEST_INDEX = 128;
+
+interface RequestIndexEntry {
+  transferId: string;
+  requestPayload?: string;
+  expiresAt: number;
+  sessionKey: string;
+  vaultId: string;
+  snapshot: TransferSessionRecord;
+}
 
 const isActiveState = (state: ImageTransferState): boolean =>
   state === "awaiting_upload" || state === "validating" || state === "ready";
@@ -189,10 +199,7 @@ function extractBinding(entry: InternalEntry): TransferSessionBinding {
 /** In-memory `TransferSessionStore` with strict TTL, concurrency cap, and immediate byte purging. */
 export class InMemoryTransferSessionStore implements TransferSessionStore {
   private entries = new Map<string, InternalEntry>();
-  private requestIndex = new Map<
-    string,
-    { transferId: string; requestPayload?: string }
-  >();
+  private requestIndex = new Map<string, RequestIndexEntry>();
   private readonly maxConcurrentPerSession: number;
   private readonly ttlMs: number;
   private readonly onChange?: () => void;
@@ -216,6 +223,37 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     return `${sessionKey}\0${vaultId}\0${requestId}`;
   }
 
+  private indexRequest(
+    requestId: string | undefined,
+    requestPayload: string | undefined,
+    record: TransferSessionRecord,
+  ): void {
+    if (!requestId) return;
+    const key = this.requestKey(record.sessionKey, record.vaultId, requestId);
+    this.requestIndex.set(key, {
+      transferId: record.transferId,
+      requestPayload,
+      expiresAt: record.expiresAt,
+      sessionKey: record.sessionKey,
+      vaultId: record.vaultId,
+      snapshot: record,
+    });
+    this.trimRequestIndex();
+  }
+
+  private trimRequestIndex(now?: number): void {
+    if (now !== undefined) {
+      for (const [key, item] of this.requestIndex) {
+        if (now >= item.expiresAt) this.requestIndex.delete(key);
+      }
+    }
+    while (this.requestIndex.size > MAX_REQUEST_INDEX) {
+      const oldest = this.requestIndex.keys().next().value;
+      if (!oldest) break;
+      this.requestIndex.delete(oldest);
+    }
+  }
+
   create(
     binding: TransferSessionBinding & {
       requestId?: string;
@@ -234,12 +272,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
       createdAt: now,
       expiresAt: now + this.ttlMs,
     });
-    if (binding.requestId) {
-      this.requestIndex.set(
-        this.requestKey(binding.sessionKey, binding.vaultId, binding.requestId),
-        { transferId, requestPayload: binding.requestPayload },
-      );
-    }
+    this.indexRequest(binding.requestId, binding.requestPayload, record);
     return record;
   }
 
@@ -253,16 +286,9 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     this.sweepExpired(now);
     const existing = this.entries.get(record.transferId);
     if (existing) {
-      if (record.requestId) {
-        this.requestIndex.set(
-          this.requestKey(record.sessionKey, record.vaultId, record.requestId),
-          {
-            transferId: existing.transferId,
-            requestPayload: record.requestPayload,
-          },
-        );
-      }
-      return toRecord(existing);
+      const current = toRecord(existing);
+      this.indexRequest(record.requestId, record.requestPayload, current);
+      return current;
     }
     if (now >= record.expiresAt || !this.hasSessionSlot(record.sessionKey)) {
       return null;
@@ -274,15 +300,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
       createdAt: record.createdAt,
       expiresAt: record.expiresAt,
     });
-    if (record.requestId) {
-      this.requestIndex.set(
-        this.requestKey(record.sessionKey, record.vaultId, record.requestId),
-        {
-          transferId: inserted.transferId,
-          requestPayload: record.requestPayload,
-        },
-      );
-    }
+    this.indexRequest(record.requestId, record.requestPayload, inserted);
     return inserted;
   }
 
@@ -292,17 +310,24 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     requestId: string,
     now: number,
   ): { record: TransferSessionRecord; requestPayload?: string } | null {
-    const indexed = this.requestIndex.get(
-      this.requestKey(sessionKey, vaultId, requestId),
-    );
+    const key = this.requestKey(sessionKey, vaultId, requestId);
+    const indexed = this.requestIndex.get(key);
     if (!indexed) return null;
+    if (now >= indexed.expiresAt) {
+      this.requestIndex.delete(key);
+      return null;
+    }
     const entry = this.entries.get(indexed.transferId);
-    if (!entry) return null;
+    if (!entry) {
+      return {
+        record: indexed.snapshot,
+        requestPayload: indexed.requestPayload,
+      };
+    }
     if (this.expireIfNeeded(entry, now)) this.onChange?.();
-    return {
-      record: toRecord(entry),
-      requestPayload: indexed.requestPayload,
-    };
+    const record = toRecord(entry);
+    indexed.snapshot = record;
+    return { record, requestPayload: indexed.requestPayload };
   }
 
   get(transferId: string, now: number): TransferSessionRecord | null {
@@ -448,6 +473,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
   purgeScope(
     scope?: { sessionKey?: string; vaultId?: string },
     reason: "cancelled" | "expired" = "cancelled",
+    now?: number,
   ): number {
     let purged = 0;
     for (const entry of this.entries.values()) {
@@ -458,6 +484,14 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
         purged++;
       }
       this.purgeBytes(entry);
+    }
+    for (const [key, item] of this.requestIndex) {
+      if (
+        matchesScope(item, scope) ||
+        (now !== undefined && now >= item.expiresAt)
+      ) {
+        this.requestIndex.delete(key);
+      }
     }
     if (purged > 0) this.onChange?.();
     return purged;
@@ -499,6 +533,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     for (const entry of this.entries.values()) {
       if (this.expireIfNeeded(entry, now)) expired++;
     }
+    this.trimRequestIndex(now);
     if (expired > 0) this.onChange?.();
     return expired;
   }

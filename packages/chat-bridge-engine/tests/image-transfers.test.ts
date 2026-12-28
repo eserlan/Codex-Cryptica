@@ -772,5 +772,36 @@ describe("TransferSessionStore & ImageTransfers (#6593)", () => {
       ),
     );
     expect(conflict.status).toBe("conflict");
+
+    // 5. Request-index retains replay across >64 terminal history trims within TTL, and prunes on expiry/purge
+    for (let i = 0; i < 70; i++) {
+      const extra = store.create(
+        {
+          sessionKey: "s1",
+          vaultId: "vault-1",
+          entityId: "crooked-copper",
+          intent: "add",
+        },
+        clock,
+      )!;
+      store.cancel(extra.transferId, clock);
+    }
+    const afterTrim = JSON.parse(
+      await manager.request(
+        JSON.stringify({
+          requestId: "bg-adopted-1",
+          entityId: "crooked-copper",
+          intent: "add",
+        }),
+        () => true,
+      ),
+    );
+    expect(afterTrim.transferId).toBe("tr_adopted_1");
+
+    // Advancing past TTL prunes the request index (returns fresh transfer on new ImageTransfers)
+    clock += IMAGE_TRANSFER_TTL_MS + 1;
+    expect(
+      store.findByRequestId("s1", "vault-1", "bg-adopted-1", clock),
+    ).toBeNull();
   });
 });
