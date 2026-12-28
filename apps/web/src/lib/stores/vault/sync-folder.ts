@@ -229,14 +229,38 @@ export class VaultFolderSync {
     vaultDir: FileSystemDirectoryHandle,
     signal: AbortSignal,
   ): Promise<void> {
-    for (const [id, baseline] of baselineRevisions) {
-      if (this.deps.repository.entities[id]) continue;
-      await vaultEntities.deleteEntityFiles(vaultDir, baseline.entity);
+    const deletedIds = new Set<string>();
+    for (const id of baselineRevisions.keys()) {
+      if (!this.deps.repository.entities[id]) {
+        deletedIds.add(id);
+      }
+    }
+    if (deletedIds.size === 0) return;
+
+    // Phase 1: remove entity `.md` files first so any failure aborts before media cleanup.
+    const removedEntities: LocalEntity[] = [];
+    const removedIds = new Set<string>();
+    for (const id of deletedIds) {
+      const baseline = baselineRevisions.get(id)!;
+      await vaultEntities.deleteEntityDocument(vaultDir, baseline.entity);
       if (this.context.isStale(vaultIdAtStart, signal)) return;
       const path = baseline.entity._path || [`${id}.md`];
       await cacheService.remove(`${vaultIdAtStart}:${path.join("/")}`);
       if (this.context.isStale(vaultIdAtStart, signal)) return;
+      removedEntities.push(baseline.entity);
+      removedIds.add(id);
     }
+
+    // Phase 2: clean up media unreferenced by surviving entities.
+    const survivingMediaPaths = vaultEntities.collectSurvivingMediaPaths(
+      this.deps.repository.entities,
+      removedIds,
+    );
+    await vaultEntities.deleteUnreferencedEntityMedia(
+      vaultDir,
+      removedEntities,
+      survivingMediaPaths,
+    );
   }
 
   private async persistConcurrentLocalEdits(

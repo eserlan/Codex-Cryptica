@@ -1,4 +1,4 @@
-import type { Entity, Connection } from "schema";
+import { normalizeImagePathKey, type Entity, type Connection } from "schema";
 import { sanitizeId } from "../../utils/markdown";
 import type { LocalEntity, BatchCreateInput } from "./types";
 import { deleteOpfsEntry } from "../../utils/opfs";
@@ -125,7 +125,7 @@ export async function deleteEntity(
   const entity = entities[id];
   if (!entity) return { entities, deletedEntity: null, modifiedIds: [] };
 
-  await deleteEntityFiles(vaultDir, entity);
+  await deleteEntityFiles(vaultDir, entity, entities);
 
   // 3. Remove from memory
   const newEntities = { ...entities };
@@ -187,31 +187,109 @@ export async function deleteEntity(
   };
 }
 
-export async function deleteEntityFiles(
+function collectEntityMediaPaths(
+  entity: Pick<LocalEntity, "image" | "thumbnail" | "images">,
+): string[] {
+  const paths = new Set<string>();
+  const add = (value: unknown) => {
+    if (
+      typeof value === "string" &&
+      value.length > 0 &&
+      !/^(?:https?:|data:|blob:)/i.test(value.trim())
+    ) {
+      const normalized = normalizeImagePathKey(value);
+      if (normalized) paths.add(normalized);
+    }
+  };
+  add(entity.image);
+  add(entity.thumbnail);
+  if (Array.isArray(entity.images)) {
+    for (const attachment of entity.images) {
+      add(attachment?.image);
+      add(attachment?.thumbnail);
+    }
+  }
+  return [...paths];
+}
+
+/**
+ * Collects all vault-relative media paths referenced by entities NOT in `excludedIds`.
+ * Build once before a single or bulk deletion so shared-file checks are O(E + D)
+ * instead of O(D * E) and files shared only among deleted entities are cleaned up.
+ */
+export function collectSurvivingMediaPaths(
+  entities: Record<string, LocalEntity> | readonly LocalEntity[],
+  excludedIds: ReadonlySet<string> = new Set(),
+): Set<string> {
+  const shared = new Set<string>();
+  const list = Array.isArray(entities) ? entities : Object.values(entities);
+  for (const other of list) {
+    if (!other || excludedIds.has(other.id)) continue;
+    for (const mediaPath of collectEntityMediaPaths(other)) {
+      shared.add(mediaPath);
+    }
+  }
+  return shared;
+}
+
+function isReadonlySet(value: unknown): value is ReadonlySet<string> {
+  return value instanceof Set;
+}
+
+export async function deleteEntityDocument(
   vaultDir: FileSystemDirectoryHandle,
   entity: LocalEntity,
 ): Promise<void> {
   const path = entity._path || [`${entity.id}.md`];
   await deleteOpfsEntry(vaultDir, path, vaultDir.name);
+}
 
-  if (entity.image) {
-    try {
-      await deleteOpfsEntry(vaultDir, entity.image.split("/"), vaultDir.name);
-    } catch (e) {
-      console.warn("Failed to delete image", e);
+/**
+ * Deletes deduplicated vault-relative media files referenced by `entities`
+ * that are absent from `survivingMediaPaths`.
+ */
+export async function deleteUnreferencedEntityMedia(
+  vaultDir: FileSystemDirectoryHandle,
+  entities: readonly LocalEntity[],
+  survivingMediaPaths: ReadonlySet<string>,
+): Promise<void> {
+  const candidatePaths = new Set<string>();
+  for (const entity of entities) {
+    for (const mediaPath of collectEntityMediaPaths(entity)) {
+      if (!survivingMediaPaths.has(mediaPath)) {
+        candidatePaths.add(mediaPath);
+      }
     }
   }
-  if (entity.thumbnail) {
+  for (const mediaPath of candidatePaths) {
     try {
-      await deleteOpfsEntry(
-        vaultDir,
-        entity.thumbnail.split("/"),
-        vaultDir.name,
-      );
+      await deleteOpfsEntry(vaultDir, mediaPath.split("/"), vaultDir.name);
     } catch (e) {
-      console.warn("Failed to delete thumbnail", e);
+      console.warn("Failed to delete entity media file", e);
     }
   }
+}
+
+export async function deleteEntityFiles(
+  vaultDir: FileSystemDirectoryHandle,
+  entity: LocalEntity,
+  sharedMediaPathsOrEntities?:
+    | ReadonlySet<string>
+    | Record<string, LocalEntity>
+    | readonly LocalEntity[],
+): Promise<void> {
+  await deleteEntityDocument(vaultDir, entity);
+
+  const sharedPaths = isReadonlySet(sharedMediaPathsOrEntities)
+    ? sharedMediaPathsOrEntities
+    : sharedMediaPathsOrEntities
+      ? collectSurvivingMediaPaths(
+          sharedMediaPathsOrEntities,
+          new Set([entity.id]),
+        )
+      : new Set<string>();
+
+  await deleteUnreferencedEntityMedia(vaultDir, [entity], sharedPaths);
 }
 
 export function applyBatchDelete(

@@ -1,4 +1,5 @@
 export * from "./entity";
+export * from "./entity-image";
 export * from "./image-focus";
 export * from "./placeholder-images";
 export * from "./connection";

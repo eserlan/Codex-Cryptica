@@ -23,7 +23,10 @@ vi.mock("./entities", () => ({
   createEntity: vi.fn(),
   updateEntity: vi.fn(),
   deleteEntity: vi.fn(),
+  deleteEntityDocument: vi.fn(),
+  deleteUnreferencedEntityMedia: vi.fn(),
   deleteEntityFiles: vi.fn(),
+  collectSurvivingMediaPaths: vi.fn(() => new Set()),
   applyBatchDelete: vi.fn(),
   addConnection: vi.fn(),
   updateConnection: vi.fn(),
@@ -322,7 +325,10 @@ describe("EntityStore", () => {
   });
 
   it("uses one batch delete path and reports missing IDs", async () => {
-    vi.mocked(vaultEntities.deleteEntityFiles).mockResolvedValue(undefined);
+    vi.mocked(vaultEntities.deleteEntityDocument).mockResolvedValue(undefined);
+    vi.mocked(vaultEntities.deleteUnreferencedEntityMedia).mockResolvedValue(
+      undefined,
+    );
     vi.mocked(vaultEntities.applyBatchDelete).mockReturnValue({
       entities: { place: repository.entities.place },
       deletedIds: ["hero"],
@@ -333,7 +339,10 @@ describe("EntityStore", () => {
 
     expect(result.succeededIds).toEqual(["hero"]);
     expect(result.skippedIds).toEqual(["missing"]);
-    expect(vaultEntities.deleteEntityFiles).toHaveBeenCalledTimes(1);
+    expect(vaultEntities.deleteEntityDocument).toHaveBeenCalledTimes(1);
+    expect(vaultEntities.deleteUnreferencedEntityMedia).toHaveBeenCalledTimes(
+      1,
+    );
     expect(vaultEntities.applyBatchDelete).toHaveBeenCalledWith(
       expect.anything(),
       ["hero"],

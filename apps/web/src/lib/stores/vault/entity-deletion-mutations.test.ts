@@ -13,11 +13,19 @@ import { sessionModeStore } from "../ui/session-mode.svelte";
 vi.mock("./entities", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./entities")>()),
   deleteEntity: vi.fn(),
+  deleteEntityDocument: vi.fn(),
+  deleteUnreferencedEntityMedia: vi.fn(),
   deleteEntityFiles: vi.fn(),
 }));
 beforeEach(() => {
   vi.clearAllMocks();
   sessionModeStore.isDemoMode = false;
+  vi.mocked(vaultEntities.deleteEntityDocument)
+    .mockReset()
+    .mockResolvedValue(undefined);
+  vi.mocked(vaultEntities.deleteUnreferencedEntityMedia)
+    .mockReset()
+    .mockResolvedValue(undefined);
   vi.mocked(vaultEntities.deleteEntityFiles)
     .mockReset()
     .mockResolvedValue(undefined);
@@ -158,7 +166,7 @@ describe("EntityDeletionMutations", () => {
     });
     context.deps.getParentToChildren = () => ({ hero: ["child"] });
     const error = new Error("disk");
-    vi.mocked(vaultEntities.deleteEntityFiles).mockImplementation(
+    vi.mocked(vaultEntities.deleteEntityDocument).mockImplementation(
       async (_handle, entity) => {
         if (entity.id === "place") throw error;
       },
@@ -204,7 +212,7 @@ describe("EntityDeletionMutations", () => {
   it("cancels published results on a vault switch after filesystem work", async () => {
     const { context, deps, recorder, span } = mutationTestContext();
     const before = context.entities;
-    vi.mocked(vaultEntities.deleteEntityFiles).mockImplementationOnce(
+    vi.mocked(vaultEntities.deleteEntityDocument).mockImplementationOnce(
       async () => {
         deps.activeVaultId.mockReturnValue("other");
       },
@@ -235,7 +243,8 @@ describe("EntityDeletionMutations", () => {
 
     expect(result.cancelledIds).toEqual(["hero"]);
     expect(deps.getActiveFolderHandle).not.toHaveBeenCalled();
-    expect(vaultEntities.deleteEntityFiles).not.toHaveBeenCalled();
+    expect(vaultEntities.deleteEntityDocument).not.toHaveBeenCalled();
+    expect(vaultEntities.deleteUnreferencedEntityMedia).not.toHaveBeenCalled();
     expect(context.entities).toBe(before);
     expect(span.cancel).toHaveBeenCalled();
   });
@@ -243,7 +252,7 @@ describe("EntityDeletionMutations", () => {
   it("does not commit or announce failed file deletions", async () => {
     const { context, deps, recorder, persistence } = mutationTestContext();
     const error = new Error("disk");
-    vi.mocked(vaultEntities.deleteEntityFiles).mockRejectedValueOnce(error);
+    vi.mocked(vaultEntities.deleteEntityDocument).mockRejectedValueOnce(error);
     const result = await new EntityDeletionMutations(
       context,
       recorder,
@@ -252,7 +261,75 @@ describe("EntityDeletionMutations", () => {
     expect(result.items[0].error).toBe(error);
     expect(context.entities.hero).toBeDefined();
     expect(persistence.persistImmediately).not.toHaveBeenCalled();
+    expect(vaultEntities.deleteUnreferencedEntityMedia).not.toHaveBeenCalled();
     expect(deps.onEntityDelete).not.toHaveBeenCalled();
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
+  });
+
+  it("computes surviving media after phase 1 excluding only successfully deleted ids", async () => {
+    const { context, recorder } = mutationTestContext();
+    context.entities.hero = makeMutationEntity("hero", {
+      images: [
+        { id: "i1", image: "images/batch_shared.webp" },
+        { id: "i2", image: "images/survivor_shared.webp" },
+      ] as any,
+    });
+    context.entities.place = makeMutationEntity("place", {
+      images: [{ id: "i1", image: "images/batch_shared.webp" }] as any,
+    });
+    context.entities.survivor = makeMutationEntity("survivor", {
+      images: [{ id: "i2", image: "images/survivor_shared.webp" }] as any,
+    });
+    const collectSpy = vi.spyOn(vaultEntities, "collectSurvivingMediaPaths");
+
+    const result = await new EntityDeletionMutations(
+      context,
+      recorder,
+    ).bulkDelete(["hero", "place"]);
+
+    expect(result.succeededIds).toEqual(["hero", "place"]);
+    expect(collectSpy).toHaveBeenCalledTimes(1);
+    const passedSet = vi.mocked(vaultEntities.deleteUnreferencedEntityMedia)
+      .mock.calls[0][2] as ReadonlySet<string>;
+    expect(passedSet).toBeInstanceOf(Set);
+    expect(passedSet.has("images/survivor_shared.webp")).toBe(true);
+    expect(passedSet.has("images/batch_shared.webp")).toBe(false);
+  });
+
+  it("preserves media shared between a failed deletion (A) and a succeeded deletion (B) in bulkDelete", async () => {
+    const { context, recorder } = mutationTestContext();
+    context.entities.a = makeMutationEntity("a", {
+      images: [{ id: "img_shared", image: "images/shared_ab.webp" }] as any,
+    });
+    context.entities.b = makeMutationEntity("b", {
+      images: [
+        { id: "img_shared", image: "images/shared_ab.webp" },
+        { id: "img_b_only", image: "images/b_only.webp" },
+      ] as any,
+    });
+    vi.mocked(vaultEntities.deleteEntityDocument).mockImplementation(
+      async (_handle, entity) => {
+        if (entity.id === "a") throw new Error("opfs locked");
+      },
+    );
+
+    const result = await new EntityDeletionMutations(
+      context,
+      recorder,
+    ).bulkDelete(["a", "b"]);
+
+    expect(result.failedIds).toEqual(["a"]);
+    expect(result.succeededIds).toEqual(["b"]);
+    expect(context.entities.a).toBeDefined();
+    expect(context.entities.b).toBeUndefined();
+    expect(vaultEntities.deleteUnreferencedEntityMedia).toHaveBeenCalledTimes(
+      1,
+    );
+    const [, deletedEntities, survivingMediaPaths] = vi.mocked(
+      vaultEntities.deleteUnreferencedEntityMedia,
+    ).mock.calls[0];
+    expect(deletedEntities.map((entity) => entity.id)).toEqual(["b"]);
+    expect(survivingMediaPaths.has("images/shared_ab.webp")).toBe(true);
+    expect(survivingMediaPaths.has("images/b_only.webp")).toBe(false);
   });
 });

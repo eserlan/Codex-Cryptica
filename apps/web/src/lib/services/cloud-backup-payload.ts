@@ -142,6 +142,17 @@ export function collectAssetPaths(
   for (const entity of entities) {
     add((entity as { image?: string }).image);
     add((entity as { thumbnail?: string }).thumbnail);
+    const images = (
+      entity as {
+        images?: readonly { image?: string; thumbnail?: string }[];
+      }
+    ).images;
+    if (Array.isArray(images)) {
+      for (const attachment of images) {
+        add(attachment?.image);
+        add(attachment?.thumbnail);
+      }
+    }
   }
   for (const map of maps) {
     add((map as { assetPath?: string }).assetPath);

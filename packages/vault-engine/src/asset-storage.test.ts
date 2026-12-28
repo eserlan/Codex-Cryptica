@@ -109,4 +109,41 @@ describe("AssetStorage", () => {
       warn.mockRestore();
     }
   });
+
+  it("avoids filename collisions with uniqueSuffix and optionally returns digest/dimension metadata", async () => {
+    const { root, io, processor, storage } = setup();
+    processor.getImageDimensions = vi
+      .fn()
+      .mockResolvedValue({ width: 1600, height: 1000 });
+    const blob = new Blob(["floorplan-bytes"], { type: "image/png" });
+
+    const first = await storage.saveImageToVault(
+      root,
+      blob,
+      "tavern",
+      "floorplan.png",
+      { uniqueSuffix: "img_1" },
+    );
+    const second = await storage.saveImageToVault(
+      root,
+      blob,
+      "tavern",
+      "floorplan.png",
+      { uniqueSuffix: "img_2", includeMetadata: true, quality: 0.92 },
+    );
+
+    expect(first).toEqual({
+      image: "images/floorplan_img_1.webp",
+      thumbnail: "images/floorplan_img_1_thumb.webp",
+    });
+    expect(first.image).not.toBe(second.image);
+    expect(second.image).toBe("images/floorplan_img_2.webp");
+    expect(second.thumbnail).toBe("images/floorplan_img_2_thumb.webp");
+    expect(second.mimeType).toBe("image/webp");
+    expect(second.width).toBe(1600);
+    expect(second.height).toBe(1000);
+    expect(second.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(processor.convertToWebP).toHaveBeenLastCalledWith(blob, 0.92);
+    expect(io.writeOpfsFile).toHaveBeenCalledTimes(4);
+  });
 });

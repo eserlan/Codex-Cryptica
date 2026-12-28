@@ -1,5 +1,57 @@
-import type { IAssetIOAdapter, IImageProcessor } from "./asset-types";
+import type {
+  IAssetIOAdapter,
+  IImageProcessor,
+  SavedVaultImageResult,
+  SaveImageOptions,
+} from "./asset-types";
 import type { Clock } from "./runtime";
+
+function sanitizeFilenamePart(value: string): string {
+  return value.replace(/[^A-Za-z0-9._-]/g, "_");
+}
+
+function buildImageBaseName(
+  entityId: string,
+  timestamp: number,
+  originalName?: string,
+  uniqueSuffix?: string,
+): string {
+  const safeEntityId = sanitizeFilenamePart(entityId) || "entity";
+  const safeSuffix = uniqueSuffix
+    ? uniqueSuffix.replace(/[^A-Za-z0-9_-]/g, "")
+    : "";
+  const rawOriginal = originalName
+    ? (originalName
+        .split(/[\\/]/)
+        .pop()
+        ?.replace(/\.[^/.]+$/, "") ?? "")
+    : "";
+  const cleanOriginal = rawOriginal ? sanitizeFilenamePart(rawOriginal) : "";
+
+  if (safeSuffix) {
+    return cleanOriginal
+      ? `${cleanOriginal}_${safeSuffix}`
+      : `img_${safeEntityId}_${safeSuffix}`;
+  }
+  return cleanOriginal || `img_${safeEntityId}_${timestamp}`;
+}
+
+async function computeBlobSha256Hex(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer();
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", buffer));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+function normalizeStoredMimeType(
+  type: string,
+): "image/webp" | "image/png" | "image/jpeg" {
+  if (type === "image/png" || type === "image/jpeg" || type === "image/webp") {
+    return type;
+  }
+  return "image/webp";
+}
 
 /** Vault image writes, local reads, and migration of resolved assets. */
 export class AssetStorage {
@@ -15,18 +67,25 @@ export class AssetStorage {
     blob: Blob,
     entityId: string,
     originalName?: string,
-  ): Promise<{ image: string; thumbnail: string }> {
+    options?: SaveImageOptions,
+  ): Promise<SavedVaultImageResult> {
     if (!vaultHandle) throw new Error("Vault not open");
 
     const timestamp = this.clock.now();
-    const baseName = originalName
-      ? originalName.replace(/\.[^/.]+$/, "")
-      : `img_${entityId}_${timestamp}`;
+    const baseName = buildImageBaseName(
+      entityId,
+      timestamp,
+      originalName,
+      options?.uniqueSuffix,
+    );
     const filename = `${baseName}.webp`;
     const thumbFilename = `${baseName}_thumb.webp`;
 
     // Convert original image to WebP and save
-    const webpBlob = await this.imageProcessor.convertToWebP(blob);
+    const webpBlob =
+      options?.quality !== undefined
+        ? await this.imageProcessor.convertToWebP(blob, options.quality)
+        : await this.imageProcessor.convertToWebP(blob);
     await this.ioAdapter.writeOpfsFile(
       ["images", filename],
       webpBlob,
@@ -46,9 +105,26 @@ export class AssetStorage {
       vaultHandle.name,
     );
 
-    return {
+    const baseResult: SavedVaultImageResult = {
       image: `images/${filename}`,
       thumbnail: `images/${thumbFilename}`,
+    };
+    if (!options?.includeMetadata) {
+      return baseResult;
+    }
+
+    const sha256 = await computeBlobSha256Hex(webpBlob);
+    const dimensions = this.imageProcessor.getImageDimensions
+      ? await this.imageProcessor.getImageDimensions(webpBlob)
+      : undefined;
+
+    return {
+      ...baseResult,
+      sha256,
+      mimeType: normalizeStoredMimeType(webpBlob.type),
+      ...(dimensions
+        ? { width: dimensions.width, height: dimensions.height }
+        : {}),
     };
   }
 

@@ -3,6 +3,9 @@ import {
   createEntity,
   updateEntity,
   deleteEntity,
+  deleteEntityFiles,
+  deleteUnreferencedEntityMedia,
+  collectSurvivingMediaPaths,
   addLabel,
   removeLabel,
   addConnection,
@@ -366,6 +369,136 @@ describe("Vault Entities Operations", () => {
       const { deletedEntity } = await deleteEntity(mockVaultDir, { e1 }, "e1");
       expect(deletedEntity).toBe(e1);
       expect(deleteOpfsEntry).toHaveBeenCalledTimes(2);
+    });
+
+    it("deletes unique entity.images files and preserves media shared with other entities (#6598)", async () => {
+      const e1 = {
+        id: "e1",
+        status: "active",
+        connections: [],
+        image: "images/unique_cover.webp",
+        images: [
+          {
+            id: "img_1",
+            image: "images/unique_cover.webp",
+            thumbnail: "images/unique_cover_thumb.webp",
+          },
+          {
+            id: "img_2",
+            image: "images/shared_map.webp",
+          },
+        ],
+      } as any;
+      const e2 = {
+        id: "e2",
+        status: "active",
+        connections: [],
+        images: [{ id: "img_other", image: "images/shared_map.webp" }],
+      } as any;
+
+      await deleteEntity(mockVaultDir, { e1, e2 }, "e1");
+
+      expect(deleteOpfsEntry).toHaveBeenCalledWith(
+        mockVaultDir,
+        ["e1.md"],
+        "test-vault",
+      );
+      expect(deleteOpfsEntry).toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "unique_cover.webp"],
+        "test-vault",
+      );
+      expect(deleteOpfsEntry).toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "unique_cover_thumb.webp"],
+        "test-vault",
+      );
+      expect(deleteOpfsEntry).not.toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "shared_map.webp"],
+        "test-vault",
+      );
+    });
+
+    it("supports precomputed surviving media sets for bulk deletions without orphan leaks", async () => {
+      const e1 = {
+        id: "e1",
+        status: "active",
+        connections: [],
+        images: [
+          { id: "img_ab", image: "images/shared_deleted_pair.webp" },
+          { id: "img_keep", image: "images/shared_with_survivor.webp" },
+        ],
+      } as any;
+      const e2 = {
+        id: "e2",
+        status: "active",
+        connections: [],
+        images: [{ id: "img_ab", image: "images/shared_deleted_pair.webp" }],
+      } as any;
+      const survivor = {
+        id: "survivor",
+        status: "active",
+        connections: [],
+        images: [{ id: "img_keep", image: "images/shared_with_survivor.webp" }],
+      } as any;
+
+      const survivingPaths = collectSurvivingMediaPaths(
+        { e1, e2, survivor },
+        new Set(["e1", "e2"]),
+      );
+      expect(survivingPaths.has("images/shared_with_survivor.webp")).toBe(true);
+      expect(survivingPaths.has("images/shared_deleted_pair.webp")).toBe(false);
+
+      await deleteEntityFiles(mockVaultDir, e1, survivingPaths);
+      expect(deleteOpfsEntry).toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "shared_deleted_pair.webp"],
+        "test-vault",
+      );
+      expect(deleteOpfsEntry).not.toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "shared_with_survivor.webp"],
+        "test-vault",
+      );
+    });
+
+    it("deduplicates media deletions and preserves normalized leading-slash shared aliases", async () => {
+      const a = {
+        id: "a",
+        status: "active",
+        connections: [],
+        images: [
+          { id: "i1", image: "/images/shared_pair.webp" },
+          { id: "i2", image: "/images/shared_survivor.webp" },
+        ],
+      } as any;
+      const b = {
+        id: "b",
+        status: "active",
+        connections: [],
+        images: [{ id: "i1", image: "images/shared_pair.webp" }],
+      } as any;
+      const survivor = {
+        id: "survivor",
+        status: "active",
+        connections: [],
+        image: "images/shared_survivor.webp",
+      } as any;
+
+      const surviving = collectSurvivingMediaPaths(
+        { a, b, survivor },
+        new Set(["a", "b"]),
+      );
+      expect(surviving.has("images/shared_survivor.webp")).toBe(true);
+
+      await deleteUnreferencedEntityMedia(mockVaultDir, [a, b], surviving);
+      expect(deleteOpfsEntry).toHaveBeenCalledTimes(1);
+      expect(deleteOpfsEntry).toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "shared_pair.webp"],
+        "test-vault",
+      );
     });
   });
 

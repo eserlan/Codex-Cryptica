@@ -318,5 +318,131 @@ describe("file-access-policy", () => {
         }),
       ).toBe(false);
     });
+
+    it("allowlists visible entity.images and blocks hidden or private snapshot attachments (#6598)", () => {
+      const ctx = makeContext({
+        vault: {
+          defaultVisibility: "visible",
+          entities: {
+            tavern: {
+              id: "tavern",
+              labels: [],
+              image: "images/exterior.webp",
+              images: [
+                {
+                  image: "images/exterior.webp",
+                  visibility: "visible",
+                },
+                {
+                  image: "images/floor1.webp",
+                  thumbnail: "images/floor1_thumb.webp",
+                  visibility: "visible",
+                },
+                {
+                  image: "images/secret_cellar.webp",
+                  thumbnail: "images/secret_cellar_thumb.webp",
+                  visibility: "hidden",
+                },
+                {
+                  image: "images/artwork_snap.webp",
+                  visibility: "visible",
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      expect(isGuestFileAllowed("images/exterior.webp", ctx)).toBe(true);
+      expect(isGuestFileAllowed("images/exterior_thumb.webp", ctx)).toBe(true);
+      expect(isGuestFileAllowed("images/floor1.webp", ctx)).toBe(true);
+      expect(isGuestFileAllowed("images/floor1_thumb.webp", ctx)).toBe(true);
+      expect(isGuestFileAllowed("images/secret_cellar.webp", ctx)).toBe(false);
+      expect(isGuestFileAllowed("images/secret_cellar_thumb.webp", ctx)).toBe(
+        false,
+      );
+      expect(isGuestFileAllowed("images/artwork_snap.webp", ctx)).toBe(false);
+    });
+
+    it("refuses legacy image/thumbnail paths when they alias a hidden attachment (#6598)", () => {
+      const ctx = makeContext({
+        vault: {
+          defaultVisibility: "visible",
+          entities: {
+            tavern: {
+              id: "tavern",
+              labels: [],
+              image: "images/secret_cellar.webp",
+              thumbnail: "images/secret_cellar_thumb.webp",
+              images: [
+                {
+                  image: "images/secret_cellar.webp",
+                  visibility: "hidden",
+                },
+                {
+                  image: "images/public_hall.webp",
+                  thumbnail: "images/public_hall_thumb.webp",
+                  visibility: "visible",
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      expect(isGuestFileAllowed("images/secret_cellar.webp", ctx)).toBe(false);
+      expect(isGuestFileAllowed("images/secret_cellar_thumb.webp", ctx)).toBe(
+        false,
+      );
+      expect(isGuestFileAllowed("images/public_hall.webp", ctx)).toBe(true);
+      expect(isGuestFileAllowed("images/public_hall_thumb.webp", ctx)).toBe(
+        true,
+      );
+    });
+
+    it("refuses leading-slash legacy aliases of hidden attachments (#6598)", () => {
+      const ctx = makeContext({
+        vault: {
+          defaultVisibility: "visible",
+          entities: {
+            tavern: {
+              id: "tavern",
+              labels: [],
+              image: "/images/secret_cellar.webp",
+              thumbnail: "/images/secret_cellar_thumb.webp",
+              images: [
+                {
+                  image: "images/secret_cellar.webp",
+                  visibility: "hidden",
+                },
+                {
+                  image: "/images/reverse_secret.webp",
+                  visibility: "hidden",
+                },
+              ],
+            },
+            reverseAlias: {
+              id: "reverseAlias",
+              labels: [],
+              image: "images/reverse_secret.webp",
+              images: [
+                {
+                  image: "/images/reverse_secret.webp",
+                  visibility: "hidden",
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      const allowlist = buildGuestFileAllowlist(ctx);
+      expect(allowlist.has("images/secret_cellar.webp")).toBe(false);
+      expect(allowlist.has("images/secret_cellar_thumb.webp")).toBe(false);
+      expect(allowlist.has("images/reverse_secret.webp")).toBe(false);
+      expect(allowlist.has("images/reverse_secret_thumb.webp")).toBe(false);
+      expect(isGuestFileAllowed("images/secret_cellar.webp", ctx)).toBe(false);
+      expect(isGuestFileAllowed("images/reverse_secret.webp", ctx)).toBe(false);
+    });
   });
 });
