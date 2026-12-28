@@ -272,7 +272,7 @@ function extractSecretTokens(
       }
     }
   }
-  return Array.from(tokens).slice(0, 64);
+  return Array.from(tokens);
 }
 
 function neighborPriority(

@@ -428,6 +428,33 @@ describe("buildEntityImageContext", () => {
     expect(ctx.groundedFallbackSubject).toBe("a event");
   });
 
+  it("guards every secret name in long GM notes", async () => {
+    const names = Array.from(
+      { length: 80 },
+      (_, i) =>
+        `Zor${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}eth`,
+    );
+    const vault = makeVault({
+      entities: {
+        "ent-long": {
+          id: "ent-long",
+          type: "event",
+          title: "Harvest Fair",
+          labels: [],
+          aliases: [],
+          connections: [],
+          content: "Stalls line the green.",
+          lore: names.map((name) => `## ${name}`).join("\n"),
+          status: "active",
+        },
+      },
+    });
+
+    const ctx = await buildEntityImageContext("ent-long", vault);
+
+    expect(ctx.omittedSecretTokens).toEqual(expect.arrayContaining(names));
+  });
+
   it("marks empty or GM-only-content entities as hasUsableContext=false", async () => {
     const vault = makeVault({
       entities: {
