@@ -479,6 +479,9 @@ async function callDirectImageTransfer(env, props, parsed) {
 
   const urlCheck = validateFileDownloadUrl(parsed.file.download_url, env);
   if (!urlCheck.ok) {
+    const { errorCode, reason, host, message } = urlCheck;
+    // For `wrangler tail` only, which stores nothing. Never add the URL.
+    console.log({ kind: "direct_image", refused: reason, host });
     return {
       result: {
         isError: true,
@@ -486,8 +489,10 @@ async function callDirectImageTransfer(env, props, parsed) {
           JSON.stringify({
             status: "unavailable",
             transferState: "failed",
-            errorCode: urlCheck.errorCode,
-            message: urlCheck.message,
+            errorCode,
+            reason,
+            host,
+            message,
           }),
         ),
       },
