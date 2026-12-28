@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { computeImageRevision } from "schema";
 import {
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
@@ -624,5 +625,107 @@ describe("ChatGPT answers from the service worker", () => {
     const foreign = click("disconnect", [], "something-else");
     await foreign.done;
     expect(foreign.fetch).not.toHaveBeenCalled();
+  });
+
+  it("answers get_entity image hints and list_entity_images from IndexedDB graphEntities without leaking paths or crossing vaults", async () => {
+    const tavernImages = [
+      {
+        id: "img_ext",
+        image: "images/tavern_ext.webp",
+        role: "exterior",
+        label: "Exterior",
+        visibility: "visible",
+        createdAt: 100,
+        updatedAt: 200,
+      },
+      {
+        id: "img_cellar",
+        image: "images/tavern_cellar.webp",
+        role: "floorplan",
+        label: "Secret Cellar",
+        visibility: "hidden",
+        provenance: {
+          kind: "generated",
+          generator: "gemini",
+          internalNotes: "Secret prompt",
+        },
+        createdAt: 101,
+        updatedAt: 201,
+      },
+    ];
+    await cacheService.set(
+      "vault-a:tavern.md",
+      1,
+      entity("tavern", {
+        type: "place",
+        content: "Dockside tavern.",
+        image: "images/tavern_ext.webp",
+        images: tavernImages,
+      }),
+    );
+    await cacheService.set(
+      "vault-b:foreign-img.md",
+      1,
+      entity("foreign-img", {
+        content: "Other vault.",
+        image: "images/other.webp",
+      }),
+    );
+    await allow();
+
+    const { sent, push } = setup([
+      { name: "get_entity", value: "tavern" },
+      { name: "list_entity_images", value: JSON.stringify({ id: "tavern" }) },
+      {
+        name: "list_entity_images",
+        value: JSON.stringify({ id: "foreign-img" }),
+      },
+    ]);
+    await push();
+
+    const getReply = JSON.parse(sent.find((answer) => answer.id === "0")!.text);
+    expect(getReply).toMatchObject({
+      id: "tavern",
+      hasImage: true,
+      imageCount: 2,
+      hiddenImageCount: 1,
+    });
+
+    const listRaw = sent.find((answer) => answer.id === "1")!.text;
+    const listReply = JSON.parse(listRaw);
+    expect(listReply).toMatchObject({
+      entityId: "tavern",
+      total: 2,
+      truncated: false,
+      primaryImageId: "img_ext",
+      imageRevision: await computeImageRevision({
+        id: "tavern",
+        image: "images/tavern_ext.webp",
+        images: tavernImages as never,
+      }),
+    });
+    expect(listReply.images).toEqual([
+      expect.objectContaining({
+        id: "img_ext",
+        role: "exterior",
+        isPrimary: true,
+        visibility: "visible",
+        hiddenFromPlayers: false,
+      }),
+      expect.objectContaining({
+        id: "img_cellar",
+        role: "floorplan",
+        isPrimary: false,
+        visibility: "hidden",
+        hiddenFromPlayers: true,
+        provenance: { kind: "generated", generator: "gemini" },
+      }),
+    ]);
+    expect(listRaw).not.toContain("images/tavern_");
+    expect(listRaw).not.toContain("Secret prompt");
+
+    expect(sent.find((answer) => answer.id === "2")).toMatchObject({
+      refused: "true",
+    });
   });
 });

@@ -1,5 +1,6 @@
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
+import type { EntityImageDiscoverySource } from "./image-discovery";
 import type { CommitLabels } from "./label-edits";
 /** The relay drops any larger message, so an answer must stay below this. */
 export const MAX_REPLY_CHARS = 64_000;
@@ -16,6 +17,10 @@ export interface SharedNote {
   lore: string;
   /** True when players cannot see this entry, so its existence is a secret. */
   hidden: boolean;
+  /** Lightweight image attachment counts for `get_entity`. */
+  hasImage?: boolean;
+  imageCount?: number;
+  hiddenImageCount?: number;
 }
 
 /** Per-label vault usage summary, including how many carrying entries are hidden. */
@@ -63,6 +68,8 @@ export interface NoteSource {
   listLabels?(): Promise<VaultLabelSummary[]>;
   /** Lists lightweight metadata for all entries visible to the paired GM. */
   listNotes?(): Promise<VaultNoteSummary[]>;
+  /** Reads image attachment metadata for one entry of the active vault, or null when missing. */
+  readEntityImages?(id: string): Promise<EntityImageDiscoverySource | null>;
 }
 
 /** What the user agreed to share: every entry of this vault, until then. */

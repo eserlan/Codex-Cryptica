@@ -7,6 +7,7 @@ import {
   aggregateLabels,
   ChatBridgeConnection,
   connectionsOf,
+  toEntityImageDiscoverySource,
   toSharedNote,
   type BridgeDependencies,
   type BridgeEndReason,
@@ -159,6 +160,13 @@ export function createVaultNoteSource(
         labels: normalizeEntityLabels(entry.labels),
         hidden: isSecret(notes, entry),
       }));
+    },
+    async readEntityImages(id) {
+      if (notes.isGuest || isAiDisabled()) return null;
+      const entity = await notes.readFullEntity(id);
+      return entity
+        ? toEntityImageDiscoverySource(entity, isSecret(notes, entity))
+        : null;
     },
   };
 }

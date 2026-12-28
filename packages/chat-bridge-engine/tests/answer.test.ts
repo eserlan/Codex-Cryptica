@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { computeImageRevision, type EntityImageAttachment } from "schema";
 import { answerCommand, MAX_REPLY_CHARS } from "../src/answer";
+import { storedVault } from "../src/background";
+import type { VaultEntry } from "../src/entries";
+import { formatListEntityImagesPage } from "../src/image-discovery";
 import { aggregateLabels, formatListLabelsPage } from "../src/labels";
 import type {
   NoteSource,
@@ -94,13 +98,18 @@ describe("answerCommand", () => {
     const voiceAnswer = JSON.parse((await ask("get_entity", "voice"))!);
     expect(voiceAnswer).toEqual({
       ...plain,
+      hasImage: false,
+      imageCount: 0,
       text: content,
       connections: [],
     });
     expect(voiceAnswer).not.toHaveProperty("labelsOmitted");
+    expect(voiceAnswer).not.toHaveProperty("hiddenImageCount");
     const { lore, hidden: _secret, content: body, ...open } = king;
     expect(JSON.parse((await ask("get_entity", "king"))!)).toEqual({
       ...open,
+      hasImage: false,
+      imageCount: 0,
       text: body,
       hiddenFromPlayers: true,
       gmOnlyLore: lore,
@@ -996,6 +1005,407 @@ describe("answerCommand", () => {
           "search_entities",
           JSON.stringify({ query: "humour", labels: ["batch"] }),
         ),
+      ).toBeNull();
+    });
+  });
+
+  describe("list_entity_images & get_entity image summary", () => {
+    function makeImageEntry(overrides: Partial<VaultEntry> = {}): VaultEntry {
+      return {
+        id: "tavern",
+        title: "The Crooked Copper",
+        type: "place",
+        labels: ["location"],
+        ...overrides,
+      };
+    }
+
+    function makeAttachment(
+      overrides: Partial<EntityImageAttachment> = {},
+    ): EntityImageAttachment {
+      return {
+        id: "img_1",
+        image: "images/tavern_1.webp",
+        thumbnail: "images/tavern_1_thumb.webp",
+        role: "exterior",
+        label: "Exterior",
+        caption: "Rain-slicked frontage",
+        alt: "Timber tavern with green copper sign",
+        visibility: "visible",
+        mimeType: "image/webp",
+        width: 1600,
+        height: 1000,
+        sha256: "a".repeat(64),
+        createdAt: 1000,
+        updatedAt: 2000,
+        ...overrides,
+      };
+    }
+
+    function setupVault(
+      entries: VaultEntry[],
+      isSecret: (entry: VaultEntry) => boolean = () => false,
+    ) {
+      let vaultId: string | null = "vault-a";
+      let time = 0;
+      const texts = new Map(
+        entries.map((entry) => [
+          entry.id,
+          { content: `Body for ${entry.id}`, lore: "GM secret" },
+        ]),
+      );
+      const base = storedVault("vault-a", entries, texts, isSecret);
+      const source: NoteSource = {
+        ...base,
+        activeVaultId: () => vaultId,
+      };
+      const grant: ShareGrant = { vaultId: "vault-a", expiresAt: 1000 };
+      const ask = (name: string, value: string) =>
+        answerCommand({ name, value }, grant, source, () => time);
+      return {
+        ask,
+        source,
+        openVault: (id: string | null) => (vaultId = id),
+        advanceTo: (at: number) => (time = at),
+      };
+    }
+
+    it("handles empty, legacy single-image, and multi-image entities without leaking paths or internalNotes", async () => {
+      const empty = makeImageEntry({ id: "empty-note", type: "note" });
+      const legacy = makeImageEntry({
+        id: "hero",
+        type: "character",
+        image: "images/hero.webp",
+        thumbnail: "images/hero_thumb.webp",
+        imageFocus: "top",
+        imageArtDirection: {
+          prompt: "Secret villain prompt",
+          negativePrompt: "blurry",
+          provider: "gemini",
+          model: "imagen-3",
+        },
+        createdAt: 10,
+        updatedAt: 20,
+      });
+      const multi = makeImageEntry({
+        id: "tavern",
+        type: "place",
+        image: "images/exterior.webp",
+        images: [
+          makeAttachment({
+            id: "img_ext",
+            image: "images/exterior.webp",
+            role: "exterior",
+            label: "Exterior",
+            provenance: {
+              kind: "commissioned",
+              creator: "A. Artist",
+              license: "All rights reserved",
+              sourceSha256: "b".repeat(64),
+              seed: "seed-9",
+              internalNotes: "Private commission brief",
+            },
+          }),
+          makeAttachment({
+            id: "img_fp1",
+            image: "images/floor_1.webp",
+            role: "floorplan",
+            label: "Ground floor",
+          }),
+          makeAttachment({
+            id: "img_fp2",
+            image: "images/floor_2.webp",
+            role: "floorplan",
+            label: "Cellar",
+          }),
+          makeAttachment({
+            id: "img_port",
+            image: "images/innkeeper.webp",
+            role: "portrait",
+            label: "Innkeeper portrait",
+          }),
+          makeAttachment({
+            id: "img_handout",
+            image: "images/smuggler_map.webp",
+            role: "handout",
+            label: "Smuggler ledger",
+            visibility: "hidden",
+            provenance: {
+              kind: "generated",
+              generator: "gemini",
+              internalNotes: "Do not reveal prompt",
+            },
+          }),
+          makeAttachment({
+            id: "img_priv",
+            image: "images/artwork_private.webp",
+            role: "other",
+            visibility: "visible",
+          }),
+        ],
+      });
+
+      const { ask } = setupVault([empty, legacy, multi]);
+
+      const emptyEntity = JSON.parse((await ask("get_entity", "empty-note"))!);
+      expect(emptyEntity).toMatchObject({ hasImage: false, imageCount: 0 });
+      expect(emptyEntity).not.toHaveProperty("hiddenImageCount");
+      const emptyList = JSON.parse(
+        (await ask(
+          "list_entity_images",
+          JSON.stringify({ id: "empty-note" }),
+        ))!,
+      );
+      expect(emptyList).toEqual({
+        entityId: "empty-note",
+        imageRevision: await computeImageRevision(empty),
+        total: 0,
+        truncated: false,
+        primaryImageId: null,
+        images: [],
+      });
+
+      const legacyEntity = JSON.parse((await ask("get_entity", "hero"))!);
+      expect(legacyEntity).toMatchObject({ hasImage: true, imageCount: 1 });
+      expect(legacyEntity).not.toHaveProperty("hiddenImageCount");
+      const legacyRaw = (await ask(
+        "list_entity_images",
+        JSON.stringify({ id: "hero" }),
+      ))!;
+      const legacyList = JSON.parse(legacyRaw);
+      expect(legacyList).toEqual({
+        entityId: "hero",
+        imageRevision: await computeImageRevision(legacy),
+        total: 1,
+        truncated: false,
+        primaryImageId: "legacy-primary",
+        images: [
+          {
+            id: "legacy-primary",
+            role: "portrait",
+            isPrimary: true,
+            visibility: "visible",
+            hiddenFromPlayers: false,
+            imageFocus: "top",
+            provenance: {
+              kind: "generated",
+              generator: "gemini",
+              generatorVersion: "imagen-3",
+            },
+            createdAt: 10,
+            updatedAt: 20,
+          },
+        ],
+      });
+      expect(legacyRaw).not.toContain("images/hero.webp");
+      expect(legacyRaw).not.toContain("Secret villain prompt");
+      expect(Object.hasOwn(legacyList, "content")).toBe(false);
+
+      const multiEntity = JSON.parse((await ask("get_entity", "tavern"))!);
+      expect(multiEntity).toMatchObject({
+        hasImage: true,
+        imageCount: 6,
+        hiddenImageCount: 2,
+      });
+      const multiRaw = (await ask(
+        "list_entity_images",
+        JSON.stringify({ id: "tavern" }),
+      ))!;
+      const multiList = JSON.parse(multiRaw);
+      expect(multiList.imageRevision).toBe(await computeImageRevision(multi));
+      expect(multiList.primaryImageId).toBe("img_ext");
+      expect(multiList.total).toBe(6);
+      expect(multiList.truncated).toBe(false);
+      expect(multiList.images.map((i: { id: string }) => i.id)).toEqual([
+        "img_ext",
+        "img_fp1",
+        "img_fp2",
+        "img_port",
+        "img_handout",
+        "img_priv",
+      ]);
+      expect(multiList.images[0].isPrimary).toBe(true);
+      expect(multiList.images[0].provenance).toEqual({
+        kind: "commissioned",
+        creator: "A. Artist",
+        license: "All rights reserved",
+        seed: "seed-9",
+        sourceSha256: "b".repeat(64),
+      });
+      expect(multiList.images[4]).toMatchObject({
+        id: "img_handout",
+        visibility: "hidden",
+        hiddenFromPlayers: true,
+      });
+      expect(multiList.images[5]).toMatchObject({
+        id: "img_priv",
+        hiddenFromPlayers: true,
+      });
+      for (const img of multiList.images) {
+        expect(img).not.toHaveProperty("image");
+        expect(img).not.toHaveProperty("thumbnail");
+        expect(img).not.toHaveProperty("content");
+        expect(img.provenance).not.toHaveProperty("internalNotes");
+      }
+      expect(multiRaw).not.toContain("images/");
+      expect(multiRaw).not.toContain("Private commission brief");
+      expect(multiRaw).not.toContain("Do not reveal prompt");
+    });
+
+    it("marks every attachment hiddenFromPlayers when the parent entity is hidden", async () => {
+      const secret = makeImageEntry({
+        id: "secret-keep",
+        images: [
+          makeAttachment({ id: "img_pub", visibility: "visible" }),
+          makeAttachment({ id: "img_hid", visibility: "hidden" }),
+        ],
+      });
+      const { ask } = setupVault([secret], () => true);
+
+      const entity = JSON.parse((await ask("get_entity", "secret-keep"))!);
+      expect(entity).toMatchObject({
+        hiddenFromPlayers: true,
+        hasImage: true,
+        imageCount: 2,
+        hiddenImageCount: 1,
+      });
+      const list = JSON.parse(
+        (await ask(
+          "list_entity_images",
+          JSON.stringify({ id: "secret-keep" }),
+        ))!,
+      );
+      expect(
+        list.images.map(
+          (i: { hiddenFromPlayers: boolean }) => i.hiddenFromPlayers,
+        ),
+      ).toEqual([true, true]);
+    });
+
+    it("paginates deterministically and enforces MAX_REPLY_CHARS", async () => {
+      const many = Array.from({ length: 12 }, (_, idx) =>
+        makeAttachment({
+          id: `img_${idx}`,
+          image: `images/floor_${idx}.webp`,
+          role: "floorplan",
+          label: `Floor ${idx}`,
+          caption: "x".repeat(350),
+        }),
+      );
+      const tower = makeImageEntry({
+        id: "tower",
+        image: "images/floor_0.webp",
+        images: many,
+      });
+      const { ask } = setupVault([tower]);
+
+      const collected: string[] = [];
+      let cursor: string | undefined;
+      for (;;) {
+        const page = JSON.parse(
+          (await ask(
+            "list_entity_images",
+            JSON.stringify({
+              id: "tower",
+              limit: 5,
+              ...(cursor ? { cursor } : {}),
+            }),
+          ))!,
+        );
+        collected.push(...page.images.map((i: { id: string }) => i.id));
+        if (!page.truncated) {
+          expect(page.nextCursor).toBeUndefined();
+          break;
+        }
+        cursor = page.nextCursor;
+      }
+      expect(collected).toEqual(many.map((m) => m.id));
+
+      const pastEnd = JSON.parse(
+        (await ask(
+          "list_entity_images",
+          JSON.stringify({ id: "tower", cursor: "12" }),
+        ))!,
+      );
+      expect(pastEnd.images).toEqual([]);
+      expect(pastEnd.truncated).toBe(false);
+      expect(pastEnd.total).toBe(12);
+
+      // Byte budget truncation when items exceed tight maxReplyChars
+      const boundedRaw = await formatListEntityImagesPage(
+        { ...tower, hidden: false },
+        { limit: 12, offset: 0 },
+        1800,
+      );
+      expect(JSON.stringify(boundedRaw).length).toBeLessThanOrEqual(1800);
+      const bounded = JSON.parse(boundedRaw);
+      expect(bounded.truncated).toBe(true);
+      expect(bounded.images.length).toBeGreaterThan(0);
+      expect(bounded.images.length).toBeLessThan(12);
+      expect(bounded.nextCursor).toBe(String(bounded.images.length));
+    });
+
+    it("enforces argument validation, missing entity refusal, expiry, and vault isolation", async () => {
+      const entry = makeImageEntry({ id: "tavern" });
+      const { ask, source, openVault, advanceTo } = setupVault([entry]);
+
+      for (const bad of [
+        "",
+        "tavern",
+        "{}",
+        JSON.stringify({ id: "  " }),
+        JSON.stringify({ id: 123 }),
+        JSON.stringify({ id: "x".repeat(301) }),
+        JSON.stringify({ id: "tavern", limit: 0 }),
+        JSON.stringify({ id: "tavern", limit: 51 }),
+        JSON.stringify({ id: "tavern", limit: 1.5 }),
+        JSON.stringify({ id: "tavern", cursor: "01" }),
+        JSON.stringify({ id: "tavern", cursor: "-1" }),
+        JSON.stringify({ id: "tavern", vault: "other" }),
+      ]) {
+        expect(await ask("list_entity_images", bad)).toBeNull();
+      }
+
+      expect(
+        await ask("list_entity_images", JSON.stringify({ id: "missing" })),
+      ).toBeNull();
+
+      openVault("vault-b");
+      expect(
+        await ask("list_entity_images", JSON.stringify({ id: "tavern" })),
+      ).toBeNull();
+      openVault("vault-a");
+
+      advanceTo(1000);
+      expect(
+        await ask("list_entity_images", JSON.stringify({ id: "tavern" })),
+      ).toBeNull();
+      advanceTo(0);
+
+      // Vault switch mid-flight drops reply
+      const origRead = source.readEntityImages!;
+      source.readEntityImages = async (id) => {
+        const res = await origRead(id);
+        openVault("vault-b");
+        return res;
+      };
+      expect(
+        await ask("list_entity_images", JSON.stringify({ id: "tavern" })),
+      ).toBeNull();
+      openVault("vault-a");
+
+      // Stale / mismatched entity ID drops reply
+      source.readEntityImages = async () => ({
+        id: "wrong-id",
+        hidden: false,
+      });
+      expect(
+        await ask("list_entity_images", JSON.stringify({ id: "tavern" })),
+      ).toBeNull();
+
+      delete source.readEntityImages;
+      expect(
+        await ask("list_entity_images", JSON.stringify({ id: "tavern" })),
       ).toBeNull();
     });
   });

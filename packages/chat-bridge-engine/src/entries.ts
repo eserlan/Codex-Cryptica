@@ -1,4 +1,13 @@
-import { normalizeEntityLabels } from "schema";
+import {
+  normalizeEntityLabels,
+  type EntityImageAttachment,
+  type ImageFocus,
+  type LegacyArtDirectionInput,
+} from "schema";
+import {
+  summarizeEntityImages,
+  type EntityImageDiscoverySource,
+} from "./image-discovery";
 import type { SharedConnection, SharedNote } from "./types";
 
 /** The part of a vault entry that a chat client can ask about. */
@@ -10,6 +19,13 @@ export interface VaultEntry {
   labels?: string[];
   parent?: string | null;
   visibility?: string;
+  image?: string;
+  thumbnail?: string;
+  imageFocus?: ImageFocus;
+  imageArtDirection?: LegacyArtDirectionInput;
+  images?: readonly EntityImageAttachment[];
+  createdAt?: number;
+  updatedAt?: number;
   connections?: {
     target: string;
     type: string;
@@ -20,17 +36,42 @@ export interface VaultEntry {
 
 /** The entry as the client may see it, with its text given separately. */
 export const toSharedNote = (
-  { id, title, type, aliases, labels }: VaultEntry,
+  entry: VaultEntry,
   text: { content?: string; lore?: string },
   hidden: boolean,
-): SharedNote => ({
-  id,
-  title,
-  type,
-  aliases: aliases ?? [],
-  labels: normalizeEntityLabels(labels),
-  content: text.content ?? "",
-  lore: text.lore ?? "",
+): SharedNote => {
+  const { id, title, type, aliases, labels } = entry;
+  const { hasImage, imageCount, hiddenImageCount } =
+    summarizeEntityImages(entry);
+  return {
+    id,
+    title,
+    type,
+    aliases: aliases ?? [],
+    labels: normalizeEntityLabels(labels),
+    content: text.content ?? "",
+    lore: text.lore ?? "",
+    hidden,
+    hasImage,
+    imageCount,
+    ...(hiddenImageCount > 0 ? { hiddenImageCount } : {}),
+  };
+};
+
+/** Projects a vault entry into a read-only image discovery source. */
+export const toEntityImageDiscoverySource = (
+  entry: VaultEntry,
+  hidden: boolean,
+): EntityImageDiscoverySource => ({
+  id: entry.id,
+  type: entry.type,
+  image: entry.image,
+  thumbnail: entry.thumbnail,
+  imageFocus: entry.imageFocus,
+  imageArtDirection: entry.imageArtDirection,
+  images: entry.images,
+  createdAt: entry.createdAt,
+  updatedAt: entry.updatedAt,
   hidden,
 });
 

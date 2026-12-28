@@ -1,4 +1,8 @@
 import { normalizeEntityLabels } from "schema";
+import {
+  formatListEntityImagesPage,
+  parseListEntityImagesArgs,
+} from "./image-discovery";
 import { formatListLabelsPage, parseListLabelsArgs } from "./labels";
 import {
   compareByTitleAndId,
@@ -307,6 +311,9 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
   const { id, title, type, aliases, content, lore } = note;
   const links = describeConnections(connections);
   const labels = boundLabels(note.labels, MAX_ENTITY_LABELS);
+  const imageCount = note.imageCount ?? 0;
+  const hasImage = note.hasImage ?? imageCount > 0;
+  const hiddenImageCount = note.hiddenImageCount ?? 0;
   // Escaping can lengthen text, so shorten until the whole answer fits.
   let limit = MAX_CONTENT_CHARS;
   for (;;) {
@@ -319,6 +326,9 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
         .slice(0, MAX_ALIASES)
         .map((alias) => alias.slice(0, EXCERPT_CHARS)),
       ...labels,
+      hasImage,
+      imageCount,
+      ...(hiddenImageCount > 0 ? { hiddenImageCount } : {}),
       // Never name this "content": ChatGPT then shows the whole answer as {}.
       text: content.slice(0, limit),
       ...(lore ? { gmOnlyLore: lore.slice(0, limit) } : {}),
@@ -331,6 +341,36 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
     if (JSON.stringify(answer).length <= MAX_REPLY_CHARS - 200) return answer;
     limit = Math.floor(limit / 2);
   }
+}
+
+async function listLabelsCommand(
+  rawValue: string,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+): Promise<string | null> {
+  if (!source.listLabels) return null;
+  const args = parseListLabelsArgs(rawValue);
+  if (!args) return null;
+  const summaries = await source.listLabels();
+  return isGrantCurrent(grant, source, now())
+    ? formatListLabelsPage(summaries, args)
+    : null;
+}
+
+async function listEntityImagesCommand(
+  rawValue: string,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+): Promise<string | null> {
+  if (!source.readEntityImages) return null;
+  const args = parseListEntityImagesArgs(rawValue);
+  if (!args) return null;
+  const entity = await source.readEntityImages(args.id);
+  if (!isGrantCurrent(grant, source, now())) return null;
+  if (!entity || entity.id !== args.id) return null;
+  return formatListEntityImagesPage(entity, args);
 }
 
 /** Answers one request from the shared vault, or null to refuse it. */
@@ -346,12 +386,10 @@ export async function answerCommand(
     return isGrantCurrent(grant, source, now()) ? results : null;
   }
   if (command.name === "list_labels") {
-    if (!source.listLabels) return null;
-    const args = parseListLabelsArgs(command.value);
-    if (!args) return null;
-    const summaries = await source.listLabels();
-    if (!isGrantCurrent(grant, source, now())) return null;
-    return formatListLabelsPage(summaries, args);
+    return listLabelsCommand(command.value, grant, source, now);
+  }
+  if (command.name === "list_entity_images") {
+    return listEntityImagesCommand(command.value, grant, source, now);
   }
   if (command.name !== "get_entity") return null;
   const note = await readShared(command.value, grant, source, now);

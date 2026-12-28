@@ -8,7 +8,12 @@ import {
   type StoredVault,
 } from "./changes";
 import { addRevision } from "./edits";
-import { connectionsOf, toSharedNote, type VaultEntry } from "./entries";
+import {
+  connectionsOf,
+  toEntityImageDiscoverySource,
+  toSharedNote,
+  type VaultEntry,
+} from "./entries";
 import { aggregateLabels } from "./labels";
 import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
 
@@ -105,6 +110,12 @@ export function storedVault<Entry extends VaultEntry>(
           labels: normalizeEntityLabels(entry.labels),
           hidden: isSecret(entry),
         })),
+    readEntityImages: async (id) => {
+      const entry = byId.get(id);
+      return entry && texts.has(id)
+        ? toEntityImageDiscoverySource(entry, isSecret(entry))
+        : null;
+    },
   };
 }
 
