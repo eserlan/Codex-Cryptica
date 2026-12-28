@@ -1,5 +1,6 @@
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
+import type { CommitLabels } from "./label-edits";
 /** The relay drops any larger message, so an answer must stay below this. */
 export const MAX_REPLY_CHARS = 64_000;
 
@@ -125,6 +126,7 @@ export interface BridgeSocket {
 
 export interface BridgeDependencies {
   commitNote?: CommitNote;
+  commitLabels?: CommitLabels;
   createRecord?: CreateRecord;
   relayUrl: string;
   source: NoteSource;

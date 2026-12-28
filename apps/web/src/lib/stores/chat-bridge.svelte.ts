@@ -1,8 +1,8 @@
 import { chatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
-import { vaultWriter } from "./chat-bridge-write";
+import { vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
-import type { CommitNote } from "chat-bridge-engine";
+import type { CommitLabels, CommitNote } from "chat-bridge-engine";
 import {
   aggregateLabels,
   ChatBridgeConnection,
@@ -46,6 +46,7 @@ type Bridge = Pick<
 export interface ChatBridgeStoreDependencies {
   source: NoteSource;
   write: CommitNote;
+  writeLabels: CommitLabels;
   create: NonNullable<BridgeDependencies["createRecord"]>;
   createBridge: (deps: BridgeDependencies) => Bridge;
   /** Reports a vault as it starts opening. Returns an unsubscribe function. */
@@ -160,6 +161,9 @@ export function createVaultNoteSource(
 const defaults = (): ChatBridgeStoreDependencies => ({
   create: vaultCreator(vault, (id) => entityEditingRegistry.isEditing(id)),
   write: vaultWriter(vault, (id) => entityEditingRegistry.isEditing(id)),
+  writeLabels: vaultLabelWriter(vault, (id) =>
+    entityEditingRegistry.isEditing(id),
+  ),
   source: createVaultNoteSource(vault, () => discoveryPolicyStore.aiDisabled),
   createBridge: (deps) => new ChatBridgeConnection(deps),
   onVaultOpening: (listener) =>
@@ -269,6 +273,16 @@ export class ChatBridgeStore {
         if (result === "saved")
           this.deps.notify(
             "ChatGPT saved changes to " + before.title + ".",
+            "info",
+          );
+        return result;
+      },
+      commitLabels: async (before, edit, current) => {
+        const allowed = () => this.deps.isAllowed() && current();
+        const result = await this.deps.writeLabels(before, edit, allowed);
+        if (result.status === "saved")
+          this.deps.notify(
+            "ChatGPT updated labels on " + before.title + ".",
             "info",
           );
         return result;

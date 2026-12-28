@@ -334,6 +334,62 @@ describe("ChatGPT answers from the service worker", () => {
     });
   });
 
+  it("applies update_entity_labels in background, reflects hiddenFromPlayers and hiddenCount, and notifies clearly", async () => {
+    await allow();
+    const before = setup([{ name: "get_entity", value: "duke" }]);
+    await before.push();
+    const { revision } = JSON.parse(before.sent[0].text);
+
+    const { sent, showNotification, push } = setup(
+      [
+        { name: "get_entity", value: "duke" },
+        { name: "list_labels", value: "{}" },
+      ],
+      200,
+      [
+        {
+          name: "update_entity_labels",
+          value: JSON.stringify({
+            id: "duke",
+            revision,
+            requestId: "lbl-1",
+            add: ["Hidden", "Publishing"],
+            remove: ["nobility"],
+          }),
+        },
+      ],
+    );
+    await push();
+    const byId = Object.fromEntries(
+      sent.map((entry) => [entry.id, JSON.parse(entry.text)]),
+    );
+    expect(byId.w0).toMatchObject({
+      status: "stored",
+      id: "duke",
+      labels: ["royalty", "hidden", "publishing"],
+    });
+    expect(byId["0"]).toMatchObject({
+      id: "duke",
+      hiddenFromPlayers: true,
+      labels: ["royalty", "hidden", "publishing"],
+    });
+    expect(byId["1"].labels).toEqual([
+      { label: "hidden", count: 2, hiddenCount: 2 },
+      { label: "royalty", count: 2, hiddenCount: 2 },
+      { label: "publishing", count: 1, hiddenCount: 1 },
+    ]);
+    expect(showNotification.mock.calls.slice(1)).toMatchObject([
+      ["ChatGPT updated labels on duke", { silent: false }],
+    ]);
+    expect(await waiting()).toMatchObject([
+      {
+        kind: "labels",
+        requestId: "lbl-1",
+        afterLabels: ["royalty", "hidden", "publishing"],
+      },
+    ]);
+  });
+
   it("answers label-filtered, combined, and paginated search_entities from Dexie while respecting vault isolation and defaultVisibility", async () => {
     await allow();
     const { sent, push } = setup([

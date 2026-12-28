@@ -30,3 +30,9 @@ export type {
   VaultNoteSummary,
 } from "./types";
 export type { CommitNote } from "./edits";
+export {
+  applyLabelMutation,
+  type CommitLabels,
+  type LabelEdit,
+  type LabelEditResult,
+} from "./label-edits";
