@@ -91,6 +91,7 @@ export type BridgeEndReason =
   | "expired"
   | "connection-lost"
   | "opened-elsewhere"
+  | "ended-elsewhere"
   | "refused"
   | "rate-limited"
   | "unreachable";

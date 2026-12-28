@@ -138,6 +138,13 @@ describe("ChatBridgeSettings", () => {
     expect(box.checked).toBe(false);
   });
 
+  it("says that only one connection can answer in the background", () => {
+    setup(paired);
+    expect(
+      screen.getByText(/Only one connection in this browser can do this/),
+    ).toBeTruthy();
+  });
+
   it("can turn background answers off again", async () => {
     const { bridge } = setup(paired, { background: { isOn: true } });
     expect(screen.queryByText(/Keep this tab open/)).toBeNull();

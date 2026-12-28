@@ -40,7 +40,9 @@
       <p class="text-xs text-chrome-muted">
         ChatGPT can then use this vault until {until}, even after you close
         Codex Cryptica. You get a notification when it does. Its changes are
-        kept on this device and added to your vault when you open it again.
+        kept on this device and added to your vault when you open it again. Only
+        one connection in this browser can do this. Turning it on here ends the
+        other one.
       </p>
       {#if isAndroid}
         <p class="text-xs text-chrome-muted">
